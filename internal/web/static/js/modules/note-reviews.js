@@ -14,7 +14,38 @@ function excerpt(note) {
   );
 }
 
-function ticketHTML(ticket, expanded) {
+const decisions = [
+  ['done', 'Looks good'],
+  ['in_progress', 'Ask for changes']
+];
+
+function canDecide(ticket, to) {
+  return (
+    ticket?.state === 'review' &&
+    Number.isSafeInteger(ticket.version) &&
+    ticket.version > 0 &&
+    decisions.some(([move]) => move === to) &&
+    ticket.legal_transitions?.includes(to) &&
+    ticket.notes.every(n => n.id && !n.unavailable)
+  );
+}
+
+function decisionHTML(ticket, busy) {
+  const buttons = decisions
+    .filter(([to]) => canDecide(ticket, to))
+    .map(
+      ([to, label]) =>
+        `<button type="button" class="modern-btn modern-btn-${to === 'done' ? 'primary' : 'secondary'}" data-review-move="${to}"${busy ? ' disabled' : ''}>${label}</button>`
+    );
+  if (!buttons.length) return '<p>Check this ticket in Tickets before deciding.</p>';
+  const scope =
+    ticket.notes.length > 1
+      ? `This decision covers all ${ticket.notes.length} notes on this ticket. `
+      : '';
+  return `<div class="note-review-actions">${buttons.join('')}</div><small>${scope}Asking for changes moves the ticket to In Progress without starting another run.</small>`;
+}
+
+function ticketHTML(ticket, expanded, busy) {
   const review = ticket.state === 'review';
   const caption = `${ticket.number ? `Ticket #${ticket.number}` : 'Ticket'} · ${ticket.title}`;
   const rows = ticket.notes.map(note => {
@@ -28,22 +59,54 @@ function ticketHTML(ticket, expanded) {
       ${
         open
           ? `<div class="note-preview"><p>${text(excerpt(note))}</p>
-        <a href="/notes/${encodeURIComponent(note.id)}" data-review-link="${text(key)}">Open the note</a></div>`
+        <a href="/notes/${encodeURIComponent(note.id)}" data-review-link="${text(key)}">Open the note</a>${decisionHTML(ticket, busy)}</div>`
           : ''
       }</li>`;
   });
   return `<article><small>${text(caption)}</small><ul>${rows.join('')}</ul></article>`;
 }
 
-export function noteReviewsHTML({ tickets = [], expanded, failed }) {
+export function noteReviewsHTML({ tickets = [], expanded, failed, busy, message }) {
   if (failed)
     return '<p role="status">Note reviews are unavailable. <button type="button" class="ws-cmd-agent-action" data-review-retry>Retry</button></p>';
   function section(state, title) {
     const entries = tickets.filter(t => t.state === state && t.notes.length);
     if (!entries.length) return '';
-    return `<section aria-label="${title}"><h3>${title}</h3>${entries.map(t => ticketHTML(t, expanded)).join('')}</section>`;
+    return `<section aria-label="${title}"><h3>${title}</h3>${entries.map(t => ticketHTML(t, expanded, busy)).join('')}</section>`;
   }
-  return section('review', 'Notes to review') + section('in_progress', 'Being written');
+  const status = message
+    ? `<p role="status">${text(message)} <button type="button" class="ws-cmd-nav-btn" data-review-dismiss>Dismiss</button></p>`
+    : '';
+  return status + section('review', 'Notes to review') + section('in_progress', 'Being written');
+}
+
+async function readReviews(id) {
+  const response = await fetch(`/api/workspaces/${encodeURIComponent(id)}/note-reviews`, {
+    cache: 'no-store'
+  });
+  if (!response.ok) throw new Error('Unavailable');
+  const data = await response.json();
+  if (data.workspace_id !== id || !Array.isArray(data.tickets)) throw new Error('Wrong workspace');
+  return data;
+}
+
+// A note may have been removed without touching the ticket version. Recheck
+// the displayed outputs, then use the board's versioned transition, never Start.
+export async function decideReview(api, id, ticket, to, current) {
+  if (!canDecide(ticket, to)) return;
+  const data = await readReviews(id);
+  const fresh = data.tickets.find(t => t.id === ticket.id);
+  if (
+    !canDecide(fresh, to) ||
+    fresh.version !== ticket.version ||
+    fresh.run_id !== ticket.run_id ||
+    JSON.stringify(fresh.notes) !== JSON.stringify(ticket.notes)
+  )
+    throw new Error('Review changed');
+  if (!current()) return;
+  const updated = await api.transition(id, ticket.id, to, { version: ticket.version });
+  if (updated?.id !== ticket.id || updated.owningWorkspaceId !== id || updated.state !== to)
+    throw new Error('Move not confirmed');
 }
 
 // Keep one controller per visible workspace. Overview replaces its DOM on
@@ -64,6 +127,7 @@ function reviewController(c, id) {
   let host;
   let timer;
   let loading = false;
+  let revision = 0;
   let again = false;
   let lastHTML;
   const state = { id, tickets: [], mount, refresh, stop: () => clearTimeout(timer) };
@@ -94,8 +158,11 @@ function reviewController(c, id) {
     host.addEventListener('click', event => {
       if (!current() || node !== host) return;
       const button = event.target.closest('button');
-      if (!button) return;
+      if (!button || state.busy) return;
       if (button.hasAttribute('data-review-retry')) return void refresh();
+      state.message = '';
+      if (button.hasAttribute('data-review-dismiss')) return paint();
+      if (button.dataset.reviewMove) return void decide(button.dataset.reviewMove);
       const key = button.dataset.reviewToggle;
       if (key) {
         state.expanded = key === state.expanded ? null : key;
@@ -107,31 +174,55 @@ function reviewController(c, id) {
     if (!timer && !loading) void refresh();
   }
 
+  async function decide(to) {
+    const ticket = state.tickets.find(t => t.notes.some(n => keyFor(t, n) === state.expanded));
+    if (!canDecide(ticket, to)) return;
+    const api = window.WorkspaceHubTickets?.api;
+    state.busy = true;
+    revision++;
+    clearTimeout(timer);
+    paint();
+    try {
+      await decideReview(api, id, ticket, to, current);
+      state.tickets = state.tickets.filter(t => t.id !== ticket.id);
+      state.expanded = null;
+    } catch {
+      const latest = await api?.get(id, ticket.id).catch(() => null);
+      const status = latest?.owningWorkspaceId === id ? latest.stateLabel : '';
+      state.message = `Decision not confirmed. ${status ? `Current ticket state: ${status}.` : 'Check the ticket in Tickets.'}`;
+      state.tickets = [];
+    } finally {
+      state.busy = false;
+      if (current()) {
+        paint();
+        await refresh();
+      }
+    }
+  }
+
   async function refresh() {
-    if (!current()) return;
+    if (!current() || state.busy) return;
     clearTimeout(timer);
     if (loading) {
       again = true;
       return;
     }
     loading = true;
+    const request = revision;
     let active = false;
     try {
-      const response = await fetch(`/api/workspaces/${encodeURIComponent(id)}/note-reviews`, {
-        cache: 'no-store'
-      });
-      if (!response.ok) throw new Error('Unavailable');
-      const data = await response.json();
-      if (data.workspace_id !== id || !Array.isArray(data.tickets))
-        throw new Error('Wrong workspace');
+      const data = await readReviews(id);
+      if (request !== revision) return;
       state.tickets = data.tickets;
       active = data.running;
       state.failed = false;
     } catch {
+      if (request !== revision) return;
       state.failed = true;
       state.tickets = [];
     } finally {
       loading = false;
+      if (request !== revision && !state.busy) void refresh();
     }
     if (!current()) return;
     if (!state.tickets.some(t => t.notes.some(n => keyFor(t, n) === state.expanded)))

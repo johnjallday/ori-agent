@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -17,6 +18,7 @@ type reviewNote struct {
 	ID          string `json:"id,omitempty"`
 	Name        string `json:"name,omitempty"`
 	Summary     string `json:"summary,omitempty"`
+	UpdatedAt   string `json:"updated_at,omitempty"`
 	Unavailable bool   `json:"unavailable,omitempty"`
 }
 
@@ -96,6 +98,7 @@ func (h *Handler) HandleNoteReviews(w http.ResponseWriter, r *http.Request) {
 			item := reviewNote{ID: note.ID, Name: note.Name}
 			if !active {
 				item.Summary = noteExcerpt(note.Content)
+				item.UpdatedAt = note.UpdatedAt.UTC().Format(time.RFC3339Nano)
 			}
 			entry.Notes = append(entry.Notes, item)
 		}

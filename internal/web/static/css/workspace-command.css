@@ -3218,6 +3218,12 @@ button.ws-cmd-rpg-class-card:focus-visible {
   flex-wrap: wrap;
   gap: 8px;
 }
+.note-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 6px;
+}
 .note-preview p {
   margin: 8px 0;
   max-width: 76ch;

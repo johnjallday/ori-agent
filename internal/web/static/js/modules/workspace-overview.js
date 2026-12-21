@@ -313,6 +313,8 @@ export function captureOverview(c) {
     'data-review-toggle',
     'data-review-link',
     'data-review-retry',
+    'data-review-move',
+    'data-review-dismiss',
     'data-welcome-note',
     'data-first-checklist',
     'data-welcome-manager',

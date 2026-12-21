@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { noteReviewsHTML } from './note-reviews.js';
+import { decideReview, noteReviewsHTML } from './note-reviews.js';
 
 const ticket = {
   id: 'list',
@@ -45,4 +45,52 @@ test('empty lists are quiet and unavailable notes leave no stale actions', () =>
   assert.doesNotMatch(missing, /<button|<a /);
   const empty = { ...ticket, notes: [{ id: 'a/b' }] };
   assert.match(noteReviewsHTML({ tickets: [empty], expanded }), /This note is empty/);
+});
+
+test('decisions cover a ticket and require its legal moves, readable outputs and version', () => {
+  const multi = { ...ticket, notes: [...ticket.notes, { id: 'b', name: 'Backup' }] };
+  const html = t => noteReviewsHTML({ tickets: [t], expanded });
+  assert.match(html(multi), /all 2 notes on this ticket/);
+  assert.match(html(multi), /Looks good.*Ask for changes/s);
+  assert.doesNotMatch(html({ ...ticket, legal_transitions: ['done'] }), /Ask for changes/);
+  assert.doesNotMatch(html({ ...ticket, version: 0 }), /data-review-move/);
+  assert.doesNotMatch(
+    html({ ...multi, notes: [...multi.notes, { unavailable: true }] }),
+    /data-review-move/
+  );
+});
+
+test('both decisions use only the versioned owning ticket transition; stale or foreign previews do nothing', async t => {
+  const moves = [];
+  let data = { workspace_id: 'w', tickets: [ticket] };
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, '/api/workspaces/w/note-reviews');
+    return { ok: true, json: async () => data };
+  });
+  const api = {
+    transition: async (...args) => {
+      moves.push(args);
+      return { id: ticket.id, owningWorkspaceId: 'w', state: args[2] };
+    }
+  };
+  const move = (to, current = true) => decideReview(api, 'w', ticket, to, () => current);
+  await move('in_progress');
+  await move('done');
+  await move('done', false);
+  await move('cancelled');
+  for (const change of [
+    { version: 5 },
+    { run_id: 'new' },
+    { notes: [{ unavailable: true }] },
+    { notes: [{ ...ticket.notes[0], updated_at: 'later' }] }
+  ]) {
+    data.tickets = [{ ...ticket, ...change }];
+    await assert.rejects(move('done'), /Review changed/);
+  }
+  data = { workspace_id: 'other', tickets: [ticket] };
+  await assert.rejects(move('done'), /Wrong workspace/);
+  assert.deepEqual(moves, [
+    ['w', 'list', 'in_progress', { version: 4 }],
+    ['w', 'list', 'done', { version: 4 }]
+  ]);
 });
