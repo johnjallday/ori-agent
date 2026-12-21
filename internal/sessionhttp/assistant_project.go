@@ -40,6 +40,7 @@ func (h *Handler) ReviewProject(ctx context.Context, offer *session.ProjectOffer
 	}
 	offer.Manager, offer.Provider, offer.Model = role.Name, role.Provider, role.Model
 	offer.PlanRevision, offer.ConfigDigest = plan.PlanRevision, role.ConfigDigest
+	offer.Destination, offer.DestinationPin = h.projectDestination(*offer)
 	return nil
 }
 
@@ -81,7 +82,7 @@ func (h *Handler) SetupProject(r *http.Request, owner assistantcontext.SaveOwner
 	}
 	if offer.OperationID == "" {
 		fresh := offer
-		if h.ReviewProject(ctx, &fresh) != nil || fresh.ProjectCard != offer.ProjectCard || fresh.PlanRevision != offer.PlanRevision || fresh.ConfigDigest != offer.ConfigDigest {
+		if h.ReviewProject(ctx, &fresh) != nil || fresh.ProjectCard != offer.ProjectCard || fresh.PlanRevision != offer.PlanRevision || fresh.ConfigDigest != offer.ConfigDigest || fresh.DestinationPin != offer.DestinationPin {
 			return nil, session.ErrProjectChanged
 		}
 		body, err := json.Marshal(map[string]any{

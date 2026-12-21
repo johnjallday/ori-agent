@@ -3254,6 +3254,9 @@ export class WorkspaceCommandView {
       this.container,
       ws,
       this.commandBarHTML(ws, name, mode, stats) +
+        (this.viewMode === 'details' && ws.shared_data?.assistant_project_note_id
+          ? '<div class="note-reviews project-look" data-project-look hidden></div>'
+          : '') +
         (this.viewMode === 'details'
           ? '<div class="note-reviews" data-note-reviews hidden></div>'
           : ''),

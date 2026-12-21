@@ -22,18 +22,28 @@ func (b *ServerBuilder) welcomePlanner(id, lead string) sessionhttp.WelcomePlann
 	if err != nil || !ok || a == nil || a.Status == types.AgentStatusDisabled || a.Settings.APIKey != "" {
 		return none
 	}
-	provider := strings.ToLower(strings.TrimSpace(a.Settings.Provider))
+	return b.managerPlanner(lead, a.Settings, 1200)
+}
+
+// Shared by the manual interview and the Assistant project card. Resolve the
+// exact destination for disclosure before a workspace exists, then again on use.
+func (b *ServerBuilder) managerPlanner(lead string, settings types.Settings, limit int) sessionhttp.WelcomePlanner {
+	var none sessionhttp.WelcomePlanner
+	if b.llmFactory == nil || settings.APIKey != "" || lead == "" {
+		return none
+	}
+	provider := strings.ToLower(strings.TrimSpace(settings.Provider))
 	if provider == "anthropic" {
 		provider = "claude"
 	}
-	model := strings.TrimSpace(a.Settings.Model)
+	model := strings.TrimSpace(settings.Model)
 	if provider == "codex" {
 		if model == "" {
 			return sessionhttp.WelcomePlanner{Reason: "Choose a Codex model for this manager before planning."}
 		}
 		raw, _ := b.llmFactory.GetProvider(provider)
 		codex, _ := raw.(*llm.CodexProvider)
-		review, reason := reviewCodexText(codex, a.Settings)
+		review, reason := reviewCodexText(codex, settings)
 		if reason != "" {
 			return sessionhttp.WelcomePlanner{Reason: reason}
 		}
@@ -49,9 +59,8 @@ func (b *ServerBuilder) welcomePlanner(id, lead string) sessionhttp.WelcomePlann
 	if p == nil || model == "" {
 		return none
 	}
-	limit := 1200
-	if a.Settings.MaxOutputTokens > 0 {
-		limit = min(limit, a.Settings.MaxOutputTokens)
+	if settings.MaxOutputTokens > 0 {
+		limit = min(limit, settings.MaxOutputTokens)
 	}
 	return sessionhttp.WelcomePlanner{Provider: destination, Model: model, Pin: pin, Send: func(ctx context.Context, system, payload string) (string, error) {
 		response, err := p.Chat(ctx, llm.ChatRequest{
