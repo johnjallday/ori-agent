@@ -48,6 +48,7 @@ type chatScan struct {
 	start                                           scanApproval
 	offers                                          map[string]string
 	run                                             string
+	delivery                                        chatDelivery
 }
 
 func (s *Service) ScanTool(ctx context.Context, owner string, actor Requester, question string) *ScanTool {
@@ -166,10 +167,11 @@ type ScanCard struct {
 	Recipient    string `json:"recipient"`
 	Manager      bool   `json:"manager"`
 	Started      bool   `json:"started,omitempty"`
+	Shared       bool   `json:"shared,omitempty"`
 }
 
 func (p *chatScan) card() ScanCard {
-	return ScanCard{Conversation: p.Conversation, Message: p.message, Recipient: p.recipient, Manager: p.key != "", Started: p.run != ""}
+	return ScanCard{Conversation: p.Conversation, Message: p.message, Recipient: p.recipient, Manager: p.key != "", Started: p.run != "", Shared: p.delivery.shared}
 }
 
 type ChatRequest struct {
@@ -181,13 +183,16 @@ type ChatRequest struct {
 	Criteria     *Criteria   `json:"criteria,omitempty"`
 	Offset       int         `json:"offset,omitempty"`
 	Citation     *FileRef    `json:"citation,omitempty"`
+	Citations    []FileRef   `json:"citations,omitempty"`
 }
 
 type ChatView struct {
-	Cards    []ScanCard `json:"cards,omitempty"`
-	Question string     `json:"question,omitempty"`
-	View     *View      `json:"view,omitempty"`
-	Approval string     `json:"approval,omitempty"`
+	Cards    []ScanCard    `json:"cards,omitempty"`
+	Question string        `json:"question,omitempty"`
+	View     *View         `json:"view,omitempty"`
+	Approval string        `json:"approval,omitempty"`
+	Delivery *DeliveryView `json:"delivery,omitempty"`
+	Shared   bool          `json:"shared,omitempty"`
 }
 
 func (s *Service) Chat(ctx context.Context, owner string, r ChatRequest) (ChatView, error) {
@@ -195,8 +200,9 @@ func (s *Service) Chat(ctx context.Context, owner string, r ChatRequest) (ChatVi
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var v ChatView
-	if s.closed || owner == "" || r.Conversation == "" ||
-		(r.Action != "start" && (r.Selected != nil || r.Criteria != nil || r.Approval != "")) ||
+	decision := r.Action == "start" || r.Action == "share" || r.Action == "private" || r.Action == "send" || r.Action == "local"
+	if s.closed || owner == "" || r.Conversation == "" || decision != (r.Approval != "") ||
+		(r.Action == "preview") != (r.Citations != nil) || (r.Action != "start" && (r.Selected != nil || r.Criteria != nil)) ||
 		(r.Action != "report" && r.Offset != 0) || (r.Action == "inspect") != (r.Citation != nil) {
 		return v, ErrChanged
 	}
@@ -215,6 +221,9 @@ func (s *Service) Chat(ctx context.Context, owner string, r ChatRequest) (ChatVi
 		}
 		if r.Action == "start" {
 			return s.startChat(ctx, p, r, confirmed)
+		}
+		if p.run != "" && r.Action != "report" && r.Action != "inspect" {
+			return s.chatDisclosure(ctx, p, r)
 		}
 		if !s.currentChat(ctx, p) {
 			return ChatView{}, ErrChanged

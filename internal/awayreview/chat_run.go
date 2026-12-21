@@ -61,5 +61,5 @@ func (s *Service) chatReport(ctx context.Context, p *chatScan, r ChatRequest) (C
 	if err != nil || !s.currentChat(ctx, p) {
 		return ChatView{}, ErrChanged
 	}
-	return ChatView{Question: p.question, View: &v}, nil
+	return ChatView{Question: p.question, View: &v, Shared: p.delivery.shared}, nil
 }

@@ -37,7 +37,7 @@ export function emptyMatches({ matches, folders }) {
   return 'No matches in the material checked.';
 }
 
-export function matchList(view, inspect, page, choose) {
+export function matchList(view, inspect, page, choose, select) {
   const box = node('section');
   box.className = 'scan-matches';
   const { criteria, items, limited, next, offset } = view.matches;
@@ -49,7 +49,7 @@ export function matchList(view, inspect, page, choose) {
     const row = button('', () => inspect(item.ref));
     row.className += ' scan-hit';
     row.append(node('bdi', item.name), node('span', matchReason(item)), node('small', label(item)));
-    box.append(row);
+    box.append(select ? select(item, row) : row);
   }
   if (offset) box.append(button('Previous matches', () => page(offset - 12)));
   if (next) box.append(button('More matches', () => page(next)));

@@ -1,7 +1,8 @@
 import { button, node, notifyScanStarted, onAwayChange } from './away-file.js';
 import { coverage } from './away-report.js';
 import { scanRequest } from './file-scanner.js';
-import { matchDetail, matchList } from './scan-matches.js';
+import { matchDetail } from './scan-matches.js';
+import { selectableMatches, showDelivery } from './chat-scan-delivery.js';
 import { scanChoices } from './file-scan-choices.js';
 import { questionEditor } from './scan-question.js';
 
@@ -61,11 +62,16 @@ function attach(row, card) {
       unavailable();
     }
   }
-  function started() {
+  function started(shared = false) {
     card.started = true;
-    host.replaceChildren(node('strong', recipient), button('Open Discovery Report', review, true));
+    card.shared = shared;
+    host.replaceChildren(
+      node('strong', recipient),
+      button('Open Discovery Report', () => review(), true)
+    );
+    if (shared) host.append(button('View shared findings', () => review(true)));
   }
-  function review() {
+  function review(inbox = false) {
     const dialog = node('dialog');
     dialog.className = 'away-explorer file-scanner';
     dialog.setAttribute('aria-label', 'Private scan request');
@@ -95,7 +101,15 @@ function attach(row, card) {
     const unsubscribe = onAwayChange(invalidate);
     window.addEventListener('focus', invalidate);
     document.addEventListener('visibilitychange', invalidate);
+    const observer = new MutationObserver(() => {
+      if (!current()) close();
+    });
+    observer.observe(document.getElementById('homeAssistantConversation'), {
+      childList: true,
+      subtree: true
+    });
     dialog.onclose = () => {
+      observer.disconnect();
       clearTimeout(timer);
       unsubscribe();
       window.removeEventListener('focus', invalidate);
@@ -103,7 +117,8 @@ function attach(row, card) {
       dialog.remove();
     };
     dialog.showModal();
-    if (card.started) void report();
+    if (inbox === true) void load('inbox');
+    else if (card.started) void report();
     else void load('options');
 
     function options({ question, view, approval }) {
@@ -148,19 +163,38 @@ function attach(row, card) {
           : action === 'report'
             ? () => report()
             : null;
-      body.replaceChildren(node('p', 'Checking scan…'));
+      body.replaceChildren(
+        node('p', action === 'send' ? 'Asking for one summary…' : 'Checking scan…')
+      );
+      dialog.scrollTop = 0;
       try {
         const result = await request(action, fields);
         if (action === 'start') {
           started();
           notifyScanStarted();
         }
+        if (result.shared && !card.shared) started(true);
         if (!dialog.open || id !== sequence) return;
         if (action === 'options') return options(result);
+        if (action === 'private' || action === 'local') return report();
+        if (result.delivery) {
+          refreshing = result.shared ? () => load('inbox') : () => report();
+          if (document.hidden) return;
+          showDelivery(body, result, load, report);
+          return;
+        }
         const { question, view } = result;
         if (action === 'inspect') {
           matchDetail(body, view, () => report());
           body.prepend(node('strong', question));
+          if (!result.shared)
+            body.append(
+              button(
+                'Preview sharing',
+                () => load('preview', { citations: [fields.citation] }),
+                true
+              )
+            );
           return;
         }
         refreshing = () => report();
@@ -188,20 +222,25 @@ function attach(row, card) {
             'p',
             'These are candidates. A term match or modification date does not verify an expiry. Check the date in a cited passage.'
           ),
-          matchList(view, citation => load('inspect', { citation }), report),
+          selectableMatches(view, result.shared, load, report),
           coverage(view.folders, true),
           button('Refresh report', () => report())
         );
       } catch {
         if (!dialog.open || id !== sequence) return;
         body.replaceChildren(
-          node('p', 'Request, review or access changed. No current evidence to show.'),
+          node(
+            'p',
+            action === 'provider-preview'
+              ? 'No eligible provider or the evidence changed. Nothing sent.'
+              : 'Request, review or access changed. No current evidence to show.'
+          ),
           button('Check again', () => (card.started ? report() : load('options')))
         );
       }
     }
   }
-  if (card.started) return started();
+  if (card.started) return started(card.shared);
   host.append(
     node('strong', recipient),
     button('Review private scan', review, true),
