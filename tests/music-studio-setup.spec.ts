@@ -152,7 +152,7 @@ test('Music Manager: studio setup, review and session suggestion', async ({
   );
   // The pinned package supplies all prompts together. Older Bases keep Ori's wording.
   const pinned = (await get(api)).studio_questions;
-  if (['0.16.0', '0.16.1'].includes(program.provider_upgrade.installed_version)) {
+  if (['0.16.0', '0.16.1', '0.17.0'].includes(program.provider_upgrade.installed_version)) {
     expect(pinned).toEqual(music016StudioQuestions);
   }
   const questions = pinned ?? {

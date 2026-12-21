@@ -5,6 +5,7 @@ import {
   WorkspaceMembersPanel,
   membersEmptyHTML,
   libraryEmptyStateFromSummary,
+  quietLibrary,
   escapeHtml,
   normalizeWorkspaceKind,
   isGroupNode,
@@ -302,6 +303,18 @@ test('an empty Home member list offers the setup sheet when projects wait (folde
     toSetUp: 5
   });
   assert.equal(libraryEmptyStateFromSummary({ digest: { projects: 6, activatable: 0 } }), null);
+  // A Base whose Overview asks which songs the owner works on counts none,
+  // and its set-up button and song list speak in its own nouns.
+  assert.deepEqual(
+    quietLibrary({ overview: true, words: { noun: 'Song', noun_plural: 'Songs' } }),
+    { one: 'song', many: 'songs' }
+  );
+  assert.equal(quietLibrary({ digest: { activatable: 3 } }), null);
+  assert.equal(quietLibrary(null), null);
+  assert.equal(
+    libraryEmptyStateFromSummary({ overview: true, digest: { projects: 6, activatable: 5 } }),
+    null
+  );
   assert.equal(
     libraryEmptyStateFromSummary({
       digest: { projects: 6, activatable: 5, setup_note: 'project_provider_unavailable' }

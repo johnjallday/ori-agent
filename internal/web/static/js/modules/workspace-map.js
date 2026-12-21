@@ -1279,6 +1279,22 @@
   function setLibraryEmptyState(state) {
     libraryEmptyState = null;
     if (!state || typeof state !== 'object') return;
+    // A Base whose Overview asks which songs the owner works on: no shelf
+    // count, a quiet lot with Add song (music-base-active-songs).
+    if (state.quiet === true) {
+      var active = Array.isArray(state.active) ? state.active.length : 0;
+      libraryEmptyState = {
+        quiet: true,
+        toSetUp:
+          typeof state.toSetUp === 'number' && isFinite(state.toSetUp) && state.toSetUp > 0
+            ? Math.floor(state.toSetUp)
+            : 0,
+        active: active,
+        noun: String(state.noun || 'song'),
+        nouns: String(state.nouns || 'songs')
+      };
+      return;
+    }
     var shelf = state.shelf;
     var toSetUp = state.toSetUp;
     if (
@@ -1305,6 +1321,32 @@
       '>';
     if (!libraryEmptyState) {
       return open + 'No members yet. Build a workspace here or add an existing one.</p>';
+    }
+    if (libraryEmptyState.quiet) {
+      var quiet = libraryEmptyState;
+      return (
+        open +
+        '<span class="ws-map-scoped-empty-count">No ' +
+        escapeHtml(quiet.noun) +
+        ' workspaces yet.</span>' +
+        (quiet.active
+          ? '<button type="button" class="ws-map-scoped-setup" data-setup-active="' +
+            escapeHtml(groupId) +
+            '">Add ' +
+            quiet.active +
+            ' active ' +
+            escapeHtml(quiet.active === 1 ? quiet.noun : quiet.nouns) +
+            '</button>'
+          : '') +
+        (quiet.toSetUp
+          ? '<button type="button" class="ws-map-scoped-setup is-secondary" data-setup-projects="' +
+            escapeHtml(groupId) +
+            '">Add ' +
+            escapeHtml(quiet.noun) +
+            '</button>'
+          : '') +
+        '</p>'
+      );
     }
     var shelf = libraryEmptyState.shelf;
     var count = libraryEmptyState.toSetUp;
@@ -3573,10 +3615,15 @@
     // Counts the server did not send leave the line at the agents alone: a dash
     // in a tile's name would be read out as nothing at all.
     var work = workCountLine(ws.ticket_counts);
+    // A song on hold says so first (the host words it "On hold · …";
+    // music-base-active-songs); its facts otherwise close the line.
+    var facts = songFacts[ws.id] || '';
+    var held = facts.indexOf('On hold') === 0;
     return [
+      held ? facts : '',
       compact && agents === 1 ? '' : agentsText,
       compact && work === window.OriTicketCounts?.NO_OPEN_WORK ? '' : work,
-      songFacts[ws.id]
+      held ? '' : facts
     ]
       .filter(Boolean)
       .join(' · ');
@@ -6915,6 +6962,21 @@
           e.stopPropagation();
           if (options && typeof options.onSetupProjects === 'function')
             options.onSetupProjects(button.getAttribute('data-setup-projects') || '', {
+              element: button
+            });
+        });
+      }
+    );
+    // A quiet Base's "Add N active songs": the host takes exactly those songs
+    // (music-base-active-songs).
+    Array.prototype.forEach.call(
+      container.querySelectorAll('[data-setup-active]'),
+      function (button) {
+        button.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (options && typeof options.onSetupActive === 'function')
+            options.onSetupActive(button.getAttribute('data-setup-active') || '', {
               element: button
             });
         });

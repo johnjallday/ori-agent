@@ -3,15 +3,15 @@ import { expect, type APIRequestContext } from '@playwright/test';
 // Disposable sandbox staging only. This is not canonical folder-card review
 // evidence; that independent install/update/enable path has its own journey.
 // Keep these at the already-reviewed fallback commits in reviewedintegration/entries.go.
-export const reviewedFolderVersions = { music: '0.16.1', reaper: '0.15.0' };
+export const reviewedFolderVersions = { music: '0.17.0', reaper: '0.15.0' };
 export const reviewedFolderSources = {
   music:
-    'https://github.com/johnjallday/music-project-management#sha=0f598a2008c479bfe4b3ff92a51b8212121a8854',
+    'https://github.com/johnjallday/music-project-management#sha=a705b198e60a038d356b271f4a9650813152fe58',
   reaper:
     'https://github.com/johnjallday/reaper-plugin#sha=1318eb908e5a5be27ab10356919b79a39db916bd'
 };
 
-// The published v0.16.0 and v0.16.1 manifests agree; do not derive this from Ori's response.
+// The published v0.16.0, v0.16.1 and v0.17.0 manifests agree; do not derive this from Ori's response.
 export const music016StudioQuestions = {
   main_daw: 'What’s your main DAW for making music?',
   other_daws: 'Which other DAWs do you use, if any?',

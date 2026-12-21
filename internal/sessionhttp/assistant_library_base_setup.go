@@ -71,6 +71,17 @@ type baseSetupView struct {
 	// exactly this team.
 	Tools     *libraryIntegrationOffer `json:"tools,omitempty"`
 	Assistant *baseSetupAssistantView  `json:"assistant,omitempty"`
+	// Overview says the Base's Overview asks which songs the owner is working
+	// on and about reading their details (music-base-active-songs), so neither
+	// the Map's card nor the lead's chip asks too. Set on an open set-up and a
+	// closed one alike.
+	Overview bool `json:"overview,omitempty"`
+}
+
+// withOverview marks a set-up view of a Base whose Overview asks.
+func (h *Handler) withOverview(scope projectlibrary.Scope, station *workspace.Workspace, view baseSetupView) baseSetupView {
+	view.Overview = h.homeExperience(scope, station) != nil
+	return view
 }
 
 // baseSetupState is the Map card's state for one Base.
@@ -176,7 +187,7 @@ func (h *Handler) GetAssistantLibraryBaseSetup(w http.ResponseWriter, r *http.Re
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	_ = orihttp.RespondSuccess(w, view)
+	_ = orihttp.RespondSuccess(w, h.withOverview(scope, station, view))
 }
 
 // RecordAssistantLibraryBaseSetupRoot handles
@@ -246,5 +257,5 @@ func (h *Handler) respondBaseSetupWrite(w http.ResponseWriter, scope projectlibr
 		respondLibraryReadError(w, err)
 		return
 	}
-	_ = orihttp.RespondSuccess(w, view)
+	_ = orihttp.RespondSuccess(w, h.withOverview(scope, station, view))
 }

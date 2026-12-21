@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/plugin"
+	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -73,6 +74,26 @@ func TestHomeExperienceOnlyServesThePinnedOwnersNativeView(t *testing.T) {
 			t.Errorf("leaked %s", secret)
 		}
 	}
+	// The Map's card and the lead's chip learn that this Overview asks, so
+	// neither asks again (music-base-active-songs).
+	setup := func() string {
+		response := httptest.NewRecorder()
+		handler.GetAssistantLibraryBaseSetup(response, assistantProgramRequest(http.MethodGet, "/library/base-setup", station.ID, ""))
+		return response.Body.String()
+	}
+	if body := setup(); !strings.Contains(body, `"overview":true`) {
+		t.Fatalf("set-up view without the Overview flag: %.200s", body)
+	}
+	// The Map and the outer badge read the summary: no songs to put on the map
+	// are counted on such a Base.
+	summary := func() string {
+		response := httptest.NewRecorder()
+		handler.GetAssistantLibrarySummary(response, assistantProgramRequest(http.MethodGet, "/library/summary", station.ID, ""))
+		return response.Body.String()
+	}
+	if body := summary(); !strings.Contains(body, `"overview":true`) {
+		t.Fatalf("summary without the Overview flag: %.200s", body)
+	}
 	disabled := record
 	disabled.Enabled = false
 	assign(disabled)
@@ -80,6 +101,12 @@ func TestHomeExperienceOnlyServesThePinnedOwnersNativeView(t *testing.T) {
 		t.Fatal("disabled provider kept setup destination")
 	}
 	fallback()
+	if body := setup(); strings.Contains(body, `"overview":true`) {
+		t.Fatalf("a Base without its Overview silenced the Map's card: %.200s", body)
+	}
+	if body := summary(); strings.Contains(body, `"overview":true`) {
+		t.Fatalf("a Base without its Overview stopped counting: %.200s", body)
+	}
 	newer := record
 	newer.InstalledAt = time.Now().Add(time.Hour)
 	assign(newer)
@@ -88,5 +115,32 @@ func TestHomeExperienceOnlyServesThePinnedOwnersNativeView(t *testing.T) {
 	handler.currentUserID = func(context.Context) (string, error) { return "elsewhere", nil }
 	if r := current(); r.Code != 404 || strings.Contains(r.Body.String(), "Active drafts") {
 		t.Fatalf("foreign owner: %d", r.Code)
+	}
+}
+
+// The Overview's one line about reading song details: the question only while
+// nothing was answered, then how the newest request stands.
+func TestHomeDetailsIsOneStandingNeverAnOfferAfterAnAnswer(t *testing.T) {
+	question := &libraryFillQuestion{Rows: 7, ReaderName: "REAPER", NotRead: []libraryFormatCount{{Name: "Logic Pro", Count: 1}}}
+	if got := homeDetails(nil, nil); got != nil {
+		t.Fatalf("nothing to ask: %+v", got)
+	}
+	if got := homeDetails(nil, question); got == nil || got.State != homeDetailsOffer || got.Rows != 7 || got.Reader != "REAPER" || len(got.NotRead) != 1 {
+		t.Fatalf("offer: %+v", got)
+	}
+	if got := homeDetails(&projectlibrary.FillStatus{Unfilled: 3}, question); got != nil {
+		t.Fatalf("an answered Base was offered again: %+v", got)
+	}
+	running := &projectlibrary.FillRequest{State: projectlibrary.FillWorking, Rows: 7, FillerName: "REAPER Assistant"}
+	if got := homeDetails(&projectlibrary.FillStatus{Request: running}, nil); got.State != homeDetailsReading || got.Rows != 7 || got.Filler != "REAPER Assistant" {
+		t.Fatalf("reading: %+v", got)
+	}
+	done := &projectlibrary.FillRequest{State: projectlibrary.FillCompleted, Rows: 7, Counts: projectlibrary.FillCounts{Filled: 6, Unreadable: 1}}
+	if got := homeDetails(&projectlibrary.FillStatus{Request: done}, nil); got.State != homeDetailsRead || got.Read != 6 {
+		t.Fatalf("read: %+v", got)
+	}
+	stopped := &projectlibrary.FillRequest{State: "failed", Rows: 7, Reason: "restarted"}
+	if got := homeDetails(&projectlibrary.FillStatus{Request: stopped}, nil); got.State != homeDetailsStopped {
+		t.Fatalf("stopped: %+v", got)
 	}
 }

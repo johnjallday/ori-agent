@@ -29,7 +29,7 @@ func TestFolderPrerequisiteProviderReviewIsIndependentAndStaleConsentCannotInsta
 			case "wrong_role_envelope":
 				confirm.RunID = "unrelated-integration-run"
 			case "changed_release":
-				f.builder.server.reviewedReleases = newHomeReleases(t, "0.16.2").updates()
+				f.builder.server.reviewedReleases = newHomeReleases(t, "0.17.1").updates()
 			}
 			if _, err := host.Prerequisite(t.Context(), request, confirm); !errors.Is(err, personalassistant.ErrFolderPlanChanged) {
 				t.Fatal("stale/mismatched consent was not refused", err)

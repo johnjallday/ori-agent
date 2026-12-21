@@ -39,21 +39,52 @@ export function baseFillScreenView(summary, { assistantPage = '' } = {}) {
   if (!summary.fill && rows) {
     return {
       kind: 'ask',
-      title: `Learn the ${rows} ${lowerNoun(words, { plural: rows !== 1 })}?`,
+      title: `Read details for ${rows} ${lowerNoun(words, { plural: rows !== 1 })}?`,
       text: songDetailsQuestion({ reader_name: summary.fill_reader }),
       action: null
     };
   }
   const role = String(summary.fill_role || '').trim() || 'assistant';
   const view = libraryFillView(summary.fill, { words, role });
-  const title = `Filling in the ${many}`;
-  if (!view) return { kind: 'none', title, text: `There is nothing to fill in now.`, action: null };
+  // The Overview's words: "Song details" (music-base-active-songs).
+  const noun = lowerNoun(words);
+  const title = `${noun[0].toUpperCase()}${noun.slice(1)} details`;
+  if (!view)
+    return {
+      kind: 'none',
+      title,
+      text: `There are no ${many}’ details to read now.`,
+      action: null
+    };
   return {
     kind: 'line',
     title,
     text: view.text,
     status: view.status,
     action: screenAction(view.action, assistantPage)
+  };
+}
+
+/**
+ * overviewAsk is the same question as the Overview asks it
+ * (music-base-active-songs): how many songs the reader reads, what it reads
+ * and keeps, what it never changes or opens, which songs it cannot read, and
+ * that choosing songs goes on while it reads. Allow and Not now are its two
+ * answers; Not now stops the Overview asking.
+ */
+export function overviewAsk(view, scope, words) {
+  const rows = count(scope?.rows);
+  return {
+    ...view,
+    title: `Read details for ${rows} ${lowerNoun(words, { plural: rows !== 1 })}?`,
+    text: [
+      view.text,
+      scope?.notRead,
+      `You can choose active ${lowerNoun(words, { plural: true })} while it reads.`
+    ]
+      .filter(Boolean)
+      .join(' '),
+    allow: 'Allow reading'
   };
 }
 
@@ -144,7 +175,7 @@ export function mountBaseFillScreen({
     if (!overview || view?.kind !== 'ask') return view;
     const scope = libraryFillQuestionView(summary.fill_question, { words: summary.words });
     if (!scope) return { kind: 'none', title: 'Project details', text: ANSWERED_ELSEWHERE };
-    return { ...view, text: [view.text, scope.notRead].filter(Boolean).join(' ') };
+    return overviewAsk(view, scope, summary.words);
   }
 
   const make = (tag, className, text) => {
@@ -216,7 +247,7 @@ export function mountBaseFillScreen({
     dialog.dataset.kind = view?.kind || 'error';
     if (view?.kind === 'ask') {
       actions.append(
-        button('Allow', 'btn-primary', () => void answer(true)),
+        button(view.allow || 'Allow', 'btn-primary', () => void answer(true)),
         button('Not now', 'btn-outline-secondary', () =>
           overview ? void answer(false) : dialog.close()
         )

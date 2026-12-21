@@ -5032,8 +5032,8 @@ test('a Home that was never asked is asked on its own shelf, and nothing is read
 
     panel.renderFactsRead();
     assert.equal(elements.projectLibraryFactsRead.hidden, false);
-    assert.equal(line.textContent, '7 songs are not filled in yet.');
-    assert.equal(button.textContent, 'Learn them');
+    assert.equal(line.textContent, 'Details aren’t read for 7 songs yet.');
+    assert.equal(button.textContent, 'Read song details');
     assert.equal(ask.hidden, true);
 
     // The button only asks, in the words of the switch and of the folder's agent.
@@ -5071,7 +5071,7 @@ test('a Home that was never asked is asked on its own shelf, and nothing is read
     assert.match(elements.projectLibraryStatus.textContent, /read-only right now/);
     assert.equal(refreshed, 0);
     assert.equal(ask.hidden, true);
-    assert.equal(line.textContent, '7 songs are not filled in yet.');
+    assert.equal(line.textContent, 'Details aren’t read for 7 songs yet.');
 
     // Allow: the whole answer, then one fill, then the list is read again.
     posts.length = 0;
@@ -5086,7 +5086,7 @@ test('a Home that was never asked is asked on its own shelf, and nothing is read
     assert.match(id, /^learn-/);
     assert.deepEqual(answer, { enabled: true, names: true, learn: true });
     assert.equal(panel.state.song_details.state, 'on');
-    assert.equal(line.textContent, 'REAPER is filling in 7 songs…');
+    assert.equal(line.textContent, 'REAPER is reading details for 7 songs…');
     assert.equal(ask.hidden, true);
     assert.equal(refreshed, 1);
     assert.equal(summaries, 2);

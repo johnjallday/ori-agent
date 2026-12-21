@@ -114,7 +114,8 @@ export async function exerciseBase({ page, request, home, card, details, path }:
     JSON.stringify((await get('/api/workspaces/' + home.id)).directory_references ?? [])
   ).not.toContain(path);
   await expect(panel.locator('.home-experience-lead')).toContainText('Demo Manager');
-  await expect(panel).toContainText('8 songs listed');
+  // One count, in the question (music-base-active-songs).
+  await expect(panel).toContainText('I found 8 songs');
   await expect(panel.locator('.home-experience-shared')).toHaveCount(details ? 2 : 0);
   await expect(panel).toContainText('Which songs are you working on?');
   await expect(songsTab(page)).toHaveCount(1);
@@ -137,8 +138,8 @@ export async function exerciseBase({ page, request, home, card, details, path }:
   };
   const start = posts.length;
   const writes = () => posts.slice(start).filter(s => s.startsWith(library));
-  await other();
-  const ask = button(panel, 'Review song details');
+  // Reading details is the hero's one quiet line, not a suggestion.
+  const ask = button(panel, 'Read song details');
   await expect(ask).toBeVisible();
   await ask.click();
   const fill = page.locator('dialog[data-base-fill-screen][open]');
@@ -147,7 +148,8 @@ export async function exerciseBase({ page, request, home, card, details, path }:
   await expect(fill).toContainText('audio is not opened');
   await shot('consent', fill);
   expect(writes()).toEqual([]);
-  await button(fill, details ? 'Allow' : 'Not now').click();
+  await expect(fill).toContainText('You can choose active songs while it reads.');
+  await button(fill, details ? 'Allow reading' : 'Not now').click();
   await expect(fill).toHaveCount(0);
   if (details) {
     await expect
@@ -163,7 +165,7 @@ export async function exerciseBase({ page, request, home, card, details, path }:
     expect(all.filter((row: any) => row.facts)).toHaveLength(6);
     await page.reload();
     await expect(panel).toBeVisible();
-    await expect(panel).toContainText('6 read · 1 unreadable');
+    await expect(panel).toContainText('Details read for 6 songs');
     await shot('read');
   } else {
     await expect.poll(async () => (await get(library + '/summary')).fill_question).toBeUndefined();
@@ -177,18 +179,24 @@ export async function exerciseBase({ page, request, home, card, details, path }:
     await page.keyboard.press('Escape');
     await expect(review).toHaveCount(0);
     expect(writes()).toEqual([library + '/song-details/offer']);
+    // The one picker (music-base-active-songs), active only for this journey:
+    // no song gets a workspace.
     await button(panel, 'Choose active songs').click();
-    const album = (name: string) => review.getByRole('checkbox', { name, exact: true });
-    await album('Album-1').check();
-    await album('Album-5').check();
-    const edit = review.locator('fieldset').filter({ hasText: 'Album-1' });
+    const album = (name: string) => review.locator('.active-song').filter({ hasText: name });
+    const more = review.locator('.active-songs-more');
+    if (await more.isVisible()) await more.click();
+    await album('Album-1').locator('input[data-pick]').check();
+    await album('Album-5').locator('input[data-pick]').check();
+    await review.locator('label.active-songs-create input').uncheck();
+    const edit = album('Album-1');
     await edit.locator('summary').click();
     await edit.getByLabel('Stage').selectOption('recording');
     await edit.getByLabel('Priority').selectOption('5');
     await edit.getByLabel('Next action').fill('Compare takes');
     await button(review, 'Review changes').click();
-    await expect(review).toContainText('Compare takes');
-    await expect(review).toContainText('Recording');
+    await expect(review).toContainText('Next action: Compare takes');
+    await expect(review).toContainText('Stage: Recording');
+    await expect(review).toContainText('No workspaces will be created or removed.');
     await shot('changes', review);
     expect(writes()).toEqual([library + '/song-details/offer']);
     await button(review, 'Save changes').click();
@@ -237,12 +245,17 @@ export async function exerciseBase({ page, request, home, card, details, path }:
       next_action: 'Compare takes'
     });
     expect(rows.some((r: any) => r.facts)).toBe(false);
+    // A status-only change is one explicit bulk write; edits are reviewed per
+    // song; saving ends the set-up's Map card.
     expect(
       writes().filter(
-        s => !/(\/song-details\/offer|\/(fields|goals|recaps)\/(review|commit))$/.test(s)
+        s =>
+          !/(\/song-details\/offer|\/projects\/fields\/bulk|\/base-setup\/dismiss|\/(fields|goals|recaps)\/(review|commit))$/.test(
+            s
+          )
       )
     ).toEqual([]);
-    expect(writes().filter(s => s.endsWith('/commit'))).toHaveLength(4);
+    expect(writes().filter(s => s.endsWith('/commit'))).toHaveLength(3);
   }
   expect((await get(library + '/projects?connection=connected&page_size=1')).total).toBe(0);
   expect(
@@ -251,8 +264,12 @@ export async function exerciseBase({ page, request, home, card, details, path }:
       .filter(s => /\/(tickets|handoff|launch|activate|activation|open|open-in-app)(\/|$)/.test(s))
   ).toEqual([]);
   await page.locator('[data-cmd-view-mode="map"]').first().click();
-  await expect(page.locator('#musicHomeMapFolder')).toContainText('8 songs found');
+  // The Overview asks; the Map's card, while it stands, only points there.
+  const mapCard = page.locator('#musicHomeMapFolder');
+  if (await mapCard.isVisible())
+    await expect(mapCard).toContainText('Choose the ones you’re working on from Overview.');
   await expect(page.locator('[data-folder-ask]')).toBeHidden();
+  await expect(page.locator('body')).not.toContainText('to put on the map');
   await shot('map');
   const dialog = await openSongsList(page);
   await expect(dialog).toBeVisible();

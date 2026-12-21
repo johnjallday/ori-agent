@@ -28,7 +28,7 @@ func TestHomeOverviewRanksOnlyOwnerEvidenceAndKeepsFocusSeparate(t *testing.T) {
 		id := fmt.Sprintf("draft-%d", i)
 		doc.Entries = append(doc.Entries, Entry{ID: id, Fields: Fields{DisplayName: id, Extra: map[string][]string{"personal": {"do not export"}}}, Observations: []Observation{{RootID: "root", Availability: "available", FileModifiedAt: now.Add(time.Duration(i) * time.Hour)}}})
 	}
-	view := func() HomeOverview { return homeOverview(doc, state, choices, true) }
+	view := func() HomeOverview { return homeOverview(doc, state, choices, true, nil) }
 	recent := view()
 	if recent.Total != 8 || recent.Active != 0 || len(recent.Projects) != 5 || recent.Projects[0].ID != "draft-7" || len(recent.Offers) != 2 || recent.Offers[0].Action != "choose_active" || recent.Offers[0].Project != nil {
 		t.Fatalf("recent save implied a priority: %+v", recent)
@@ -71,6 +71,32 @@ func TestHomeOverviewRanksOnlyOwnerEvidenceAndKeepsFocusSeparate(t *testing.T) {
 	v = view()
 	if v.Offers[0].Action != "recap" || v.Offers[0].Project.ID != "draft-3" || v.Offers[0].Session.Minutes != 30 || v.Active != 2 || doc.Entries[3].Fields.Status != "" {
 		t.Fatalf("session focus leaked into active status: %+v", v)
+	}
+}
+
+// A paused Base is not a new one: songs on hold are counted, and a song is on
+// the Map only through the verified link the song list reads, never a catalog
+// record that merely names a workspace.
+func TestHomeOverviewCountsHeldSongsAndMapsOnlyVerifiedLinks(t *testing.T) {
+	state := &workspace.AssistantProgramState{}
+	doc := Document{Roots: []Root{{ID: "root", Path: "/songs"}}, Entries: []Entry{
+		{ID: "a", Fields: Fields{DisplayName: "A", Status: "active"}, Link: &ExactLink{WorkspaceID: "ws-a"}},
+		{ID: "b", Fields: Fields{DisplayName: "B", Status: "on_hold"}, Link: &ExactLink{WorkspaceID: "ws-b"}},
+		{ID: "c", Fields: Fields{DisplayName: "C", Status: "on_hold"}},
+	}}
+	unverified := homeOverview(doc, state, nil, false, nil)
+	if unverified.Held != 2 || unverified.Active != 1 || len(unverified.Projects) != 1 || unverified.Projects[0].OnMap {
+		t.Fatalf("held count or unverified link: %+v", unverified)
+	}
+	verified := homeOverview(doc, state, nil, false, func(entry Entry, roots map[string]Root, inactive map[string]bool, factsOn bool) SearchRow {
+		row := catalogRow(entry, roots, inactive, "", factsOn)
+		if entry.Link != nil && entry.Link.WorkspaceID == "ws-a" {
+			row.Connection = "connected"
+		}
+		return row
+	})
+	if !verified.Projects[0].OnMap || verified.Projects[0].ID != "a" {
+		t.Fatalf("verified link not on the Map: %+v", verified)
 	}
 }
 

@@ -2197,6 +2197,17 @@ test('a linked song tile appends its facts to the meta line; other tiles are unc
   assert.match(map.tileHTML({ ws: song, col: 0, row: 0 }), /ws-map-tile-meta"[^>]*>2 ready</);
 });
 
+test('a song on hold says so first on its tile (music-base-active-songs)', () => {
+  const map = loadOriWorkspaceMap();
+  const song = { id: 'song', name: 'Song 001', agent_count: 1, ticket_counts: { ready: 1 } };
+  map.songFacts.setSnapshot({ song: 'On hold · 100 BPM · 2:30' });
+  assert.match(
+    map.tileHTML({ ws: song, col: 0, row: 0 }),
+    /ws-map-tile-meta has-song-facts" title="On hold · 100 BPM · 2:30 · 1 agent · 1 ready">On hold · 100 BPM · 2:30 · 1 ready</
+  );
+  map.songFacts.setSnapshot(null);
+});
+
 test('a folder agent line takes the tile status slot while it looks; other tiles keep Idle/Working', () => {
   const map = loadOriWorkspaceMap();
   map.folderAgentLines.setSnapshot({
@@ -13455,6 +13466,25 @@ test('district menu offers "Set up N projects…" only when the badge counts som
   assert.deepEqual(labels(), [], 'a non-integer count is ignored');
   assert.ok(!map.districtMenuItems(home, true).some(item => item.action === 'setup-projects'));
   map.libraryBadges.setSnapshot(null);
+});
+
+test('a quiet Base’s empty lot counts nothing and offers its active songs and Add song (music-base-active-songs)', () => {
+  const map = loadOriWorkspaceMap();
+  map.setLibraryEmptyState({
+    quiet: true,
+    toSetUp: 6,
+    active: ['a', 'b'],
+    noun: 'song',
+    nouns: 'songs'
+  });
+  const html = map.scopedEmptyHTML('home "x"', '', '');
+  assert.match(html, /No song workspaces yet\./);
+  assert.match(html, /data-setup-active="home &quot;x&quot;">Add 2 active songs<\/button>/);
+  assert.match(html, /data-setup-projects="home &quot;x&quot;">Add song<\/button>/);
+  assert.doesNotMatch(html, /on the shelf|to put on the map|<b>/);
+  map.setLibraryEmptyState({ quiet: true, toSetUp: 0, active: [], noun: 'song', nouns: 'songs' });
+  assert.doesNotMatch(map.scopedEmptyHTML('h', '', ''), /<button/, 'nothing to add: words only');
+  map.setLibraryEmptyState(null);
 });
 
 test('a Home with projects on its shelf says so on its empty lot instead of "build a workspace" (folder-to-map-handoff FR-6)', () => {

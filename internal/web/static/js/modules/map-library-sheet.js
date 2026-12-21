@@ -205,6 +205,15 @@ export function confirmStaffing(plan, count, choice = 'staff') {
  * The line a row shows once it has run: its connection and, separately, its
  * assistant. Pure.
  */
+// A reply that never came back is not a refusal: the assistant may have been
+// added, and retrying finds out (music-base-active-songs).
+const LOST_REPLY = /failed to fetch|networkerror|load failed|network request failed/i;
+function assistantFailure(message) {
+  return LOST_REPLY.test(String(message || ''))
+    ? 'assistant not confirmed: no reply came back, so it may have been added'
+    : `assistant not added: ${message || 'it could not be added'}`;
+}
+
 export function progressLine(progress) {
   if (!progress) return '';
   if (progress.status === 'working') return 'Putting on the map…';
@@ -213,7 +222,7 @@ export function progressLine(progress) {
     return assistant ? `On the map · ${assistant}` : 'On the map';
   }
   if (progress.stage === 'staffing') {
-    return `On the map · assistant not added: ${progress.message || 'it could not be added'}`;
+    return `On the map · ${assistantFailure(progress.message)}`;
   }
   return `Failed: ${progress.message || 'could not be put on the map'}`;
 }
@@ -250,7 +259,13 @@ export function summarizeRun(result, staffing, plan, noun = { one: 'project', ma
   if (failed) {
     parts.push(
       failed.stage === 'staffing'
-        ? sentence(`${failed.name} is on the map, but its ${role} was not added: ${failed.message}`)
+        ? LOST_REPLY.test(String(failed.message || ''))
+          ? sentence(
+              `${failed.name} is on the map, but whether its ${role} was added is not confirmed: no reply came back`
+            )
+          : sentence(
+              `${failed.name} is on the map, but its ${role} was not added: ${failed.message}`
+            )
         : sentence(`Stopped at ${failed.name}: ${failed.message}`)
     );
     if (remaining.length) parts.push(`${remaining.length} not reached.`);
@@ -324,7 +339,7 @@ export function resultRows(run) {
         row.placementNote = failed.placementNote || '';
         row.workspaceId = failed.workspaceId || '';
         row.connection = failed.created ? 'Put on the map' : 'On the map';
-        row.assistant = `assistant not added: ${failed.message || 'it could not be added'}`;
+        row.assistant = assistantFailure(failed.message);
         row.recovery = staffingRecovery(failed.reason);
       } else {
         row.connection = `Not put on the map: ${failed.message || 'it could not be put there'}`;
@@ -538,11 +553,30 @@ function el(doc, tag, className, text) {
  *   client: a library client (createLibraryClient by default)
  *   doc: the document (globalThis.document by default)
  */
+/**
+ * The sheet's subtitle on a Base whose Overview asks which songs the owner
+ * works on (music-base-active-songs): the Base's own noun and the Map, never
+ * a shelf. "8 songs · 4 already on the Map · 1 can't be put on the Map here".
+ */
+export function quietSubtitle(totals, noun = { one: 'project', many: 'projects' }) {
+  const t = totals || {};
+  const found = t.found || 0;
+  const parts = [`${found} ${found === 1 ? noun.one : noun.many}`];
+  if (t.connected > 0) parts.push(`${t.connected} already on the Map`);
+  if (t.dashboard > 0) parts.push(`${t.dashboard} can't be put on the Map here`);
+  return parts.join(' · ');
+}
+
 export function openLibrarySheet({
   homeID,
   homeName = 'this Base',
   take = null,
   noun = null,
+  // A Base whose Overview asks: no shelf words (music-base-active-songs).
+  quiet = false,
+  // "Add song": open on the list with nothing ticked, so only the songs the
+  // owner picks go on the Map (music-base-active-songs).
+  choose = false,
   intakeRootID = '',
   entryID = '',
   songSetup = false,
@@ -573,11 +607,15 @@ export function openLibrarySheet({
   const checkedTools = new Set();
   let readingSuggestions = false;
   const ticked = Array.isArray(take?.ids) ? take.ids.filter(Boolean) : null;
+  // The link to Team and settings' list, named for where it goes on a quiet
+  // Base (no shelf there).
+  const shelfLabel = quiet ? 'Open Team and settings' : 'Open the shelf';
+  const shownSubtitle = view => (quiet ? quietSubtitle(view.totals, state.noun) : view.subtitle);
   const state = {
     phase: 'loading', // loading | review | list | running | results | repair | move | moving | sharing
     // What the review loads: 'review' (the songs it takes) or 'list' (the
     // whole listing, to choose songs and files and to repair assistants).
-    loadMode: 'review',
+    loadMode: choose && !take && !entryID ? 'list' : 'review',
     rows: [],
     chosen: {},
     // The songs the review takes: the ids ticked in the song list (or in the
@@ -890,7 +928,7 @@ export function openLibrarySheet({
         why.title = item.reason;
         row.append(why);
         if (shelfRoute) {
-          const link = el(doc, 'a', `${SHEET_CLASS}-link`, 'Open the shelf');
+          const link = el(doc, 'a', `${SHEET_CLASS}-link`, shelfLabel);
           link.href = shelfRoute;
           row.append(link);
         }
@@ -1648,7 +1686,7 @@ export function openLibrarySheet({
       done.addEventListener('click', () => close());
       footer.append(back, done);
     } else if (state.phase === 'repair') {
-      subtitle.textContent = view.subtitle;
+      subtitle.textContent = shownSubtitle(view);
       const count = view.repairing.length;
       body.append(
         el(
@@ -1686,7 +1724,7 @@ export function openLibrarySheet({
       });
       footer.append(go, back);
     } else {
-      subtitle.textContent = view.subtitle;
+      subtitle.textContent = shownSubtitle(view);
       if (!view.items.length) {
         body.append(
           el(
@@ -1773,7 +1811,7 @@ export function openLibrarySheet({
       }
       footer.append(cancel);
       if (shelfRoute) {
-        const link = el(doc, 'a', `${SHEET_CLASS}-shelf`, 'Open the shelf');
+        const link = el(doc, 'a', `${SHEET_CLASS}-shelf`, shelfLabel);
         link.href = shelfRoute;
         footer.append(link);
       }
@@ -1921,6 +1959,7 @@ export function openLibrarySheet({
         if (
           !state.initialized &&
           !state.ticked.size &&
+          !choose &&
           !batch &&
           !intakeRootID &&
           !state.nextCursor &&

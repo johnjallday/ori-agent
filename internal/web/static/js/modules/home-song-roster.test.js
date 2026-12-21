@@ -256,6 +256,30 @@ test('tile facts use each Home’s own words, leaving out the track count and th
   });
 });
 
+test('a quiet Base’s empty song list says where songs go, not a badge', () => {
+  const empty = rosterView([], { quiet: { one: 'song', many: 'songs' }, sheet: { href: '/x' } });
+  assert.equal(empty.empty.action.label, 'Add songs to the Map.');
+  assert.equal(
+    rosterView([], {}).empty.action.label,
+    'Put projects on the map from the map’s library badge.'
+  );
+});
+
+test('a song on hold keeps its tile, which says so (music-base-active-songs)', () => {
+  const rosters = {
+    music: [
+      { workspace_id: 'a', status: 'on_hold', facts: { tempo_bpm: 92, length_seconds: 132 } },
+      { workspace_id: 'b', status: 'on_hold' },
+      { workspace_id: 'c', status: 'active', facts: { tempo_bpm: 96 } }
+    ]
+  };
+  assert.deepEqual(songFactsSnapshot(rosters, { music: MUSIC_WORDS }), {
+    a: 'On hold · 92 BPM · 2:12',
+    b: 'On hold',
+    c: '96 BPM'
+  });
+});
+
 test('rendering uses a native link per song, keeper as text, and one Show all button', () => {
   const rows = Array.from({ length: 11 }, (_, i) => row(i + 1));
   const container = makeDocument().createElement('div');

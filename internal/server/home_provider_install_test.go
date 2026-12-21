@@ -25,8 +25,8 @@ import (
 // Shared by the release, recovery and folder setup fixtures. Keep the
 // previous release below the reviewed minimum to exercise update paths.
 const (
-	musicFloor         = "0.16.1"
-	previousMusicFloor = "0.16.0"
+	musicFloor         = "0.17.0"
+	previousMusicFloor = "0.16.1"
 )
 
 // homeReleases publishes a fixed list of Home provider releases, newest first.
@@ -116,7 +116,7 @@ func (releases *homeReleases) updates() *reviewedIntegrationUpdates {
 func TestReviewedHomeProviderUpdatesFollowItsPublishedReleases(t *testing.T) {
 	// The old install stays eligible for a reviewed update; only releases at
 	// or above the new floor may be offered as replacements.
-	releases := newHomeReleases(t, "0.17.0", musicFloor, previousMusicFloor)
+	releases := newHomeReleases(t, "0.18.0", musicFloor, previousMusicFloor)
 	releases.newerHost[releases.candidates[0].Source] = true
 	updates := releases.updates()
 	provider := releases.provider
