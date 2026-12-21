@@ -32,6 +32,24 @@ test('Review leads; only a finished note expands, and only for the exact attempt
   assert.match(noteReviewsHTML({ tickets: [list], expanded }), /Buy · Tea · Coffee/);
 });
 
+test('expanded changes show actual names and passages as text, not the excerpt or HTML', () => {
+  const note = {
+    ...ticket.notes[0],
+    changes: [
+      { name: true, removed: '<Old>', added: 'A & B' },
+      { removed: '2 lemons', added: '4 lemons' },
+      { added: '<img onerror=alert()>' }
+    ]
+  };
+  const tickets = [{ ...ticket, notes: [note] }];
+  assert.doesNotMatch(noteReviewsHTML({ tickets }), /lemons/);
+  const html = noteReviewsHTML({ tickets, expanded });
+  assert.match(html, /Old name.*&lt;Old&gt;.*New name.*A &amp; B/s);
+  assert.match(html, /Removed.*2 lemons.*Added.*4 lemons.*&lt;img/s);
+  assert.doesNotMatch(html, /<img|milk/);
+  assert.match(html, /Open the note.*Looks good.*Ask for changes/s);
+});
+
 test('a ticket named for its one output lists the note title once', () => {
   const html = noteReviewsHTML({ tickets: [{ ...ticket, title: 'A & B' }] });
   assert.equal(html.split('A &amp; B').length, 2);

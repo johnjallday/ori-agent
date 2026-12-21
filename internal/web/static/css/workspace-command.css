@@ -3268,6 +3268,35 @@ button.ws-cmd-rpg-class-card:focus-visible {
   color: var(--ws-faction);
   text-underline-offset: 3px;
 }
+.note-changes {
+  max-block-size: 42vh;
+  overflow: auto;
+  margin-block: 10px;
+}
+.note-change + .note-change {
+  margin-block-start: 10px;
+}
+.note-change > div {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  align-items: baseline;
+  padding: 6px 10px;
+  border-inline-start: 2px solid var(--change-color);
+  background: color-mix(in srgb, var(--change-color) 9%, transparent);
+}
+.note-change-before {
+  --change-color: #d47760;
+}
+.note-change-after {
+  --change-color: #39a47e;
+}
+.note-change span {
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+.note-change small {
+  font-weight: 650;
+}
 
 /* ---------- layout (garrison + rail scaffold; filled in Phase 2-3) ---------- */
 .ws-cmd-layout {

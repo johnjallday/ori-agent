@@ -903,7 +903,7 @@ func (b *ServerBuilder) initializeOrchestration() error {
 			b.sessionHandler.SetNoteReviewRuns(b.workspaceRunService.TicketRunActive, b.workspaceRunService.TicketRunSucceeded)
 			b.sessionHandler.SetProjectNoteStarter(handler.StartProjectNote)
 			b.taskHandler.SetProjectNoteWriter(b.sessionHandler.WriteProjectNote)
-			handler.SetNoteReviewCheck(b.sessionHandler.CanReviewNotes)
+			handler.SetNoteReviewTransition(b.sessionHandler.TransitionNoteReview)
 		}
 	}
 

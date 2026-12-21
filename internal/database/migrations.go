@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 120
+const schemaVersion = 121
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -484,6 +484,16 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 		if isDuplicateColumnError(err) {
 			return nil // startup stopped before recording this version
 		}
+		return err
+	case 121:
+		// Local to this installation, like chat_note_undo. No reply, ticket
+		// payload, portable workspace record or continuity trigger owns it.
+		_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS note_review_copies (
+			note_id TEXT PRIMARY KEY REFERENCES workspace_notes(id) ON DELETE CASCADE,
+			workspace_id TEXT NOT NULL, kept_name TEXT NOT NULL, kept_content TEXT NOT NULL,
+			current_version TEXT NOT NULL, ticket_id TEXT NOT NULL DEFAULT '',
+			run_id TEXT NOT NULL DEFAULT '', wrote_at INTEGER NOT NULL DEFAULT 0,
+			restored INTEGER NOT NULL DEFAULT 0)`)
 		return err
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)

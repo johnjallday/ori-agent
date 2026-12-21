@@ -3,9 +3,12 @@ package sessionhttp
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/logger"
+	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -14,10 +17,11 @@ func (h *Handler) SetNoteReviewRuns(active func(string, string, string) bool, su
 }
 
 type reviewNote struct {
-	ID          string `json:"id,omitempty"`
-	Name        string `json:"name,omitempty"`
-	Summary     string `json:"summary,omitempty"`
-	Unavailable bool   `json:"unavailable,omitempty"`
+	ID          string       `json:"id,omitempty"`
+	Name        string       `json:"name,omitempty"`
+	Summary     string       `json:"summary,omitempty"`
+	Changes     []noteChange `json:"changes,omitempty"`
+	Unavailable bool         `json:"unavailable,omitempty"`
 }
 
 type noteReview struct {
@@ -58,34 +62,86 @@ func noteExcerpt(content string) string {
 
 // A later writer (even a failed attempt on another ticket) must not
 // substitute new contents for the output the person was asked to review.
-func (h *Handler) reviewOutput(ctx context.Context, t *workspace.Task, write workspace.RunNoteWrite, active bool) reviewNote {
+func (h *Handler) reviewOutput(ctx context.Context, t *workspace.Task, write workspace.RunNoteWrite, active bool) (*session.WorkspaceNote, *session.ReviewCopy) {
 	if write.RunID != t.CurrentRunID && (h.ticketRunSucceeded == nil || !h.ticketRunSucceeded(ctx, t.WorkspaceID, t.ID, write.RunID)) {
-		return reviewNote{Unavailable: true}
+		return nil, nil
 	}
 	note, err := h.store.GetNote(ctx, write.NoteID)
 	if err != nil || note == nil || note.ID != write.NoteID || note.WorkspaceID != t.WorkspaceID || write.UpdatedAt.IsZero() || !note.UpdatedAt.Equal(write.UpdatedAt) {
-		return reviewNote{Unavailable: true}
+		return nil, nil
 	}
-	item := reviewNote{ID: note.ID, Name: note.Name}
-	if !active {
-		item.Summary = noteExcerpt(note.Content)
+	if active {
+		return note, nil
 	}
-	return item
+	kept, err := session.NewSQLiteStore(h.store.DB()).NoteReviewCopy(ctx, note, t.ID, write)
+	if err != nil {
+		return nil, nil
+	}
+	return note, kept
 }
 
 // CanReviewNotes runs inside the ticket transition. It reads the independent
 // run and note stores only; never re-enter the locked workspace store.
 func (h *Handler) CanReviewNotes(ctx context.Context, t *workspace.Task) bool {
+	return len(h.reviewDecision(ctx, t)) > 0
+}
+
+func (h *Handler) reviewDecision(ctx context.Context, t *workspace.Task) []*session.WorkspaceNote {
 	if !h.reviewableRun(ctx, t) {
-		return false
+		return nil
 	}
-	outputs := t.NoteOutputs()
+	var notes []*session.WorkspaceNote
+	for _, write := range t.NoteOutputs() {
+		note, _ := h.reviewOutput(ctx, t, write, false)
+		if note == nil {
+			return nil
+		}
+		notes = append(notes, note)
+	}
+	return notes
+}
+
+// TransitionNoteReview serializes acceptance with tool writes. Take note
+// locks in stable order before the workspace update lock, as for a save.
+// Only keep the versions validated inside a successful Looks good move.
+func (h *Handler) TransitionNoteReview(ctx context.Context, service *workspace.TicketService, id, ticketID, runID string, input workspace.TicketTransitionInput) (*workspace.Ticket, error) {
+	if h.workspaceTaskStore == nil || runID == "" || (input.To != workspace.TicketStateDone && input.To != workspace.TicketStateInProgress) {
+		return nil, workspace.ErrTicketVersionConflict
+	}
+	ws, err := h.workspaceTaskStore.Get(id)
+	if err != nil || ws == nil || ws.ID != id {
+		return nil, workspace.ErrTicketVersionConflict
+	}
+	task, err := ws.GetTask(ticketID)
+	if err != nil || task.TicketVersion != input.IfVersion || task.CurrentRunID != runID {
+		return nil, workspace.ErrTicketVersionConflict
+	}
+	outputs := task.NoteOutputs()
+	var ids []string
 	for _, write := range outputs {
-		if h.reviewOutput(ctx, t, write, false).Unavailable {
+		ids = append(ids, strings.TrimSpace(write.NoteID))
+	}
+	slices.Sort(ids)
+	for _, noteID := range slices.Compact(ids) {
+		defer session.LockNoteWrite(noteID)()
+	}
+	var notes []*session.WorkspaceNote
+	input.NoteReview = func(live *workspace.Task) bool {
+		if live.WorkspaceID != id || live.CurrentRunID != runID || !slices.Equal(outputs, live.NoteOutputs()) {
 			return false
 		}
+		notes = h.reviewDecision(ctx, live)
+		return len(notes) > 0
 	}
-	return len(outputs) > 0
+	ticket, err := service.Transition(id, ticketID, input)
+	if err == nil && input.To == workspace.TicketStateDone {
+		// A bookkeeping failure cannot undo a committed decision. Fail closed:
+		// a later rewrite without proof gets an ordinary review, not a restore.
+		if keepErr := session.NewSQLiteStore(h.store.DB()).KeepApprovedNotes(context.WithoutCancel(ctx), notes); keepErr != nil {
+			logger.Warn("Could not keep approved notes", logger.Fields{"ticket_id": ticketID, "error": keepErr})
+		}
+	}
+	return ticket, err
 }
 
 // HandleNoteReviews projects only this workspace's output notes, not input
@@ -119,11 +175,20 @@ func (h *Handler) HandleNoteReviews(w http.ResponseWriter, r *http.Request) {
 			entry.Legal = workspace.LegalTicketTransitions(entry.State)
 		}
 		for _, write := range outputs {
-			note := h.reviewOutput(r.Context(), t, write, active)
-			if note.Unavailable {
+			note, kept := h.reviewOutput(r.Context(), t, write, active)
+			if note == nil {
 				entry.Legal = nil
+				entry.Notes = append(entry.Notes, reviewNote{Unavailable: true})
+				continue
 			}
-			entry.Notes = append(entry.Notes, note)
+			item := reviewNote{ID: note.ID, Name: note.Name}
+			if !active {
+				item.Summary = noteExcerpt(note.Content)
+				if kept != nil {
+					item.Changes = noteChanges(kept.Kept, session.VersionOf(note))
+				}
+			}
+			entry.Notes = append(entry.Notes, item)
 		}
 		items = append(items, entry)
 	}

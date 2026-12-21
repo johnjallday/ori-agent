@@ -146,6 +146,12 @@ func WithTicketRun(ctx context.Context, workspaceID, ticketID, runID string) con
 	return context.WithValue(ctx, ticketRunKey{workspaceID, ticketID}, runID)
 }
 
+// TicketRunID returns only the run bound by the host for this exact ticket.
+func TicketRunID(ctx context.Context, workspaceID, ticketID string) string {
+	runID, _ := ctx.Value(ticketRunKey{workspaceID, ticketID}).(string)
+	return runID
+}
+
 // BoundTicketRun verifies the executing host run, not a task payload's ID.
 func BoundTicketRun(ctx context.Context, t *Task) bool {
 	return t.CurrentRunID != "" && ctx.Value(ticketRunKey{t.WorkspaceID, t.ID}) == t.CurrentRunID
@@ -170,7 +176,7 @@ func (t *Task) AdvanceRunNote(ctx context.Context, id string, previous, next tim
 // LinkRunNote records a successful save, including rewrites of input notes.
 // An unbound tool call must not turn a copied task ID into a manual link.
 func (s *TicketService) LinkRunNote(ctx context.Context, workspaceID, ticketID, noteID string, updatedAt time.Time) error {
-	runID, _ := ctx.Value(ticketRunKey{workspaceID, ticketID}).(string)
+	runID := TicketRunID(ctx, workspaceID, ticketID)
 	if runID == "" || updatedAt.IsZero() {
 		return ErrTicketVersionConflict
 	}

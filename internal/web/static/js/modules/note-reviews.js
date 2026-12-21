@@ -47,6 +47,20 @@ function decisionHTML(ticket, busy) {
   return `<div class="note-review-actions">${buttons.join('')}</div><small>${scope}Asking for changes moves the ticket to In Progress without starting another run.</small>`;
 }
 
+function previewHTML(note) {
+  if (!note.changes?.length) return `<p>${text(excerpt(note))}</p>`;
+  function passage(kind, label, value) {
+    if (typeof value !== 'string') return '';
+    return `<div class="note-change-${kind}"><small>${label}</small><span>${text(value || '(blank line)')}</span></div>`;
+  }
+  const edits = note.changes.map(change => {
+    const before = passage('before', change.name ? 'Old name' : 'Removed', change.removed);
+    const after = passage('after', change.name ? 'New name' : 'Added', change.added);
+    return `<div class="note-change">${before}${after}</div>`;
+  });
+  return `<div class="note-changes" role="region" aria-label="Changes since approval" tabindex="0">${edits.join('')}</div>`;
+}
+
 function ticketHTML(ticket, expanded, busy, slug) {
   const review = ticket.state === 'review';
   const number = ticket.number ? `Ticket #${ticket.number}` : 'Ticket';
@@ -64,7 +78,7 @@ function ticketHTML(ticket, expanded, busy, slug) {
       <button type="button" class="ws-cmd-nav-btn" data-review-toggle="${text(key)}" aria-expanded="${open}">${open ? 'Close' : 'Review'}</button></div>
       ${
         open
-          ? `<div class="note-preview"><p>${text(excerpt(note))}</p>
+          ? `<div class="note-preview">${previewHTML(note)}
         <a href="/workspaces/${encodeURIComponent(slug)}/notes/${encodeURIComponent(note.id)}" data-review-link="${text(key)}">Open the note</a>${decisionHTML(ticket, busy)}</div>`
           : ''
       }</li>`;
