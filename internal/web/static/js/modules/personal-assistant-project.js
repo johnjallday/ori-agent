@@ -1,3 +1,5 @@
+import { codexLookNotice } from './project-first-look.js';
+
 // A transport success or an operation ID alone never earns a tick.
 export function projectReceipt(review) {
   const result = review?.result;
@@ -92,6 +94,8 @@ export function renderProject(row, initial, currentId) {
         )
       );
     else card.append(element('p', 'This model isn’t available for a tool-free first look.'));
+    if (review.codex_cli)
+      card.append(element('p', `${codexLookNotice} The first look times out after 60 seconds.`));
     actions.replaceChildren();
     if (receipt) {
       card.dataset.result = '';

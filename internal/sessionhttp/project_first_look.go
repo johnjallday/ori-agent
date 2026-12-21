@@ -22,12 +22,11 @@ type ProjectPlanner func(string, types.Settings, int) WelcomePlanner
 
 func (h *Handler) SetProjectPlanner(resolve ProjectPlanner) { h.projectPlanner = resolve }
 
-func (h *Handler) projectDestination(o session.ProjectOffer) (string, string) {
-	if h.projectPlanner == nil || o.Provider == "" || o.Model == "" {
-		return "", ""
+func (h *Handler) projectDestination(role ReviewedTemplateRole) WelcomePlanner {
+	if h.projectPlanner == nil || role.Provider == "" || role.Model == "" {
+		return WelcomePlanner{}
 	}
-	p := h.projectPlanner(o.Manager, types.Settings{Provider: o.Provider, Model: o.Model}, 1200)
-	return p.Provider, p.Pin
+	return h.projectPlanner(role.Name, types.Settings{Provider: role.Provider, Model: role.Model, ReasoningEffort: role.ReasoningEffort}, 1200)
 }
 
 type firstLookView struct {
@@ -35,6 +34,7 @@ type firstLookView struct {
 	Revision  string            `json:"revision,omitempty"`
 	Manager   string            `json:"manager,omitempty"`
 	Provider  string            `json:"provider,omitempty"`
+	CodexCLI  bool              `json:"codex_cli,omitempty"`
 	Model     string            `json:"model,omitempty"`
 	Summary   string            `json:"summary,omitempty"`
 	Questions string            `json:"questions,omitempty"`
@@ -142,7 +142,7 @@ func (l *firstLook) inputs(ctx context.Context, h *Handler, limit int) (WelcomeP
 		return none, "", false
 	}
 	planner := h.projectPlanner(o.Manager, profile.Settings, limit)
-	if planner.Send == nil || planner.Model != o.Model || planner.Pin != o.DestinationPin || planner.Provider != o.Destination {
+	if planner.Send == nil || planner.Model != o.Model || planner.Pin != o.DestinationPin || planner.Provider != o.Destination || planner.CodexCLI != o.CodexCLI {
 		return none, "", false
 	}
 	binding, err := digestJSON([]any{o.ProjectCard, o.OperationID, o.SourceDigest, o.DestinationPin, lead.NodeID, note.CreatedAt, note.UpdatedAt, profile.Settings.MaxOutputTokens})
@@ -193,7 +193,7 @@ func (l *firstLook) compose(ctx context.Context, h *Handler) firstLookView {
 	if _, _, ok := l.inputs(ctx, h, 1200); !ok {
 		return failed
 	}
-	return firstLookView{State: "offered", Revision: uuid.NewString(), Manager: l.offer.Manager, Provider: planner.Provider, Model: planner.Model,
+	return firstLookView{State: "offered", Revision: uuid.NewString(), Manager: l.offer.Manager, Provider: planner.Provider, Model: planner.Model, CodexCLI: planner.CodexCLI,
 		Summary: reply.Summary, Questions: *reply.Questions, Notes: reply.Notes}
 }
 
@@ -207,6 +207,12 @@ func (h *Handler) ProjectFirstLook(w http.ResponseWriter, r *http.Request) {
 	l, err := h.readFirstLook(ctx, id)
 	if err != nil {
 		orihttp.NotFound(w, "Project unavailable")
+		return
+	}
+	// The creation operation can be complete while setup is still saving the
+	// original note. A visit during that gap is not a first open.
+	if !l.offer.NoteSaved && l.raw == "" {
+		orihttp.WriteJSON(w, firstLookView{State: "setup"})
 		return
 	}
 	if r.Method == http.MethodPost && l.raw == "" {

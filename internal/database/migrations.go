@@ -481,6 +481,9 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 	case 120:
 		// The local project receipt owns the single opening turn and decision.
 		_, err := db.ExecContext(ctx, `ALTER TABLE assistant_project_offers ADD COLUMN first_look TEXT NOT NULL DEFAULT ''`)
+		if isDuplicateColumnError(err) {
+			return nil // startup stopped before recording this version
+		}
 		return err
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)

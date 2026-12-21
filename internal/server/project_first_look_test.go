@@ -57,6 +57,19 @@ func (f *firstLookFixture) look(method, path, body string) (int, map[string]any)
 	return w.Code, view
 }
 
+func TestProjectFirstLookWaitsForSetup(t *testing.T) {
+	f := newFirstLook(t)
+	for _, saved := range []bool{false, true} {
+		if _, err := f.builder.sessionStore.DB().ExecContext(t.Context(), `UPDATE assistant_project_offers SET note_saved=? WHERE id=?`, saved, f.note); err != nil {
+			t.Fatal(err)
+		}
+		status, view := f.look("POST", "/open", "")
+		if status != 200 || (!saved && (view["state"] != "setup" || f.calls.Load() != 0)) || (saved && (view["state"] != "offered" || f.calls.Load() != 1)) {
+			t.Fatal(status, view, f.calls.Load())
+		}
+	}
+}
+
 func TestProjectFirstLookCompetingOpens(t *testing.T) {
 	f := newFirstLook(t)
 	if status, view := f.look("GET", "", ""); status != 200 || view["state"] != "" || f.calls.Load() != 0 {

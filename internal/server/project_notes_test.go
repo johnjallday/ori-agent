@@ -94,6 +94,58 @@ func TestProjectNotesDoublePressAndRefusal(t *testing.T) {
 	}
 }
 
+func TestProjectNotesInterruptedStartDoesNotInventATicket(t *testing.T) {
+	f := newFirstLook(t)
+	rev := f.offer(t)
+	f.builder.sessionHandler.SetProjectNoteStarter(func(string, *workspace.Ticket) bool { return true })
+	_, view := f.look("POST", "/decide", choice(rev, "start", "Recipes", "Shopping list"))
+	id := view["work"].([]any)[0].(map[string]any)["ticket"].(string)
+	if err := f.builder.workspaceStore.Update(f.id, func(ws *workspace.Workspace) error {
+		return ws.MutateTask(id, func(task *workspace.Task) error {
+			task.ForceStatus(workspace.TaskStatusFailed)
+			return nil
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// A crash between the decision and the second ticket binding.
+	if _, err := f.builder.sessionStore.DB().ExecContext(t.Context(), `UPDATE assistant_project_offers SET first_look=json_set(first_look, '$.Claimed', ?, '$.View.work[1].ticket', '', '$.View.work[1].state', 'pending') WHERE id=?`, time.Now().Add(-time.Minute).Format(time.RFC3339), f.note); err != nil {
+		t.Fatal(err)
+	}
+	_, view = f.look("GET", "", "")
+	work := view["work"].([]any)
+	if work[0].(map[string]any)["state"] != "failed" || work[1].(map[string]any)["state"] != "interrupted" || work[1].(map[string]any)["ticket"] != nil {
+		t.Fatal(view)
+	}
+}
+
+func TestProjectNotesRefusalAllowsAnExplicitManualStart(t *testing.T) {
+	f := newFirstLook(t)
+	rev := f.offer(t)
+	f.builder.sessionHandler.SetProjectNoteStarter(func(string, *workspace.Ticket) bool { return false })
+	_, view := f.look("POST", "/decide", choice(rev, "start", "Recipes"))
+	work := view["work"].([]any)[0].(map[string]any)
+	if work["state"] != "refused" || f.calls.Load() != 1 {
+		t.Fatal(view)
+	}
+	f.send = func(_, _ string) (string, error) { return "NOTE\nRecipes", nil }
+	ticket, err := workspace.NewTicketService(f.builder.workspaceStore).Get(f.id, work["ticket"].(string))
+	if err != nil || !f.builder.orchestrationHandler.StartProjectNote(f.id, ticket) {
+		t.Fatal("manual start refused", err)
+	}
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		_, view = f.look("GET", "", "")
+		if view["work"].([]any)[0].(map[string]any)["state"] == "review" && f.calls.Load() == 3 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(view, f.calls.Load())
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+}
+
 func TestProjectNotesManualTicketRun(t *testing.T) {
 	f := newFirstLook(t)
 	rev := f.offer(t)
@@ -102,7 +154,7 @@ func TestProjectNotesManualTicketRun(t *testing.T) {
 		if json.Unmarshal([]byte(payload), &data) != nil || data["selected_note"] != "Shopping list" || data["project_description"] != projectPrompt {
 			t.Error("wrong note input", payload)
 		}
-		return "- Duck\n- Cherries", nil
+		return "NOTE\n- Duck\n- Cherries", nil
 	}
 	decision := choice(rev, "start", "Shopping list")
 	for range 2 {
@@ -148,7 +200,7 @@ func (f *firstLookFixture) reviews(t *testing.T) []any {
 }
 
 func TestProjectNotesLiveWriteAndInterruptedFinish(t *testing.T) {
-	for _, mode := range []string{"both", "person edited draft", "failed reply", "cancelled"} {
+	for _, mode := range []string{"both", "person edited draft", "unlinked", "deleted", "failed reply", "refused reply", "cancelled"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newFirstLook(t)
 			rev := f.offer(t)
@@ -170,14 +222,17 @@ func TestProjectNotesLiveWriteAndInterruptedFinish(t *testing.T) {
 					return "", err
 				}
 				if data["draft"] == "" {
-					return "An actual first draft for " + data["selected_note"], nil
+					return "NOTE\nAn actual first draft for " + data["selected_note"], nil
 				}
 				entered <- struct{}{}
 				<-resume
 				if mode == "failed reply" {
 					return "", errors.New("no answer")
 				}
-				return "Finished " + data["selected_note"], nil
+				if mode == "refused reply" {
+					return "I can’t prepare that note.", nil
+				}
+				return "NOTE\nFinished " + data["selected_note"], nil
 			}
 			decision := choice(rev, "start", selected...)
 			if status, view := f.look("POST", "/decide", decision); status != 200 {
@@ -206,6 +261,17 @@ func TestProjectNotesLiveWriteAndInterruptedFinish(t *testing.T) {
 			if mode == "person edited draft" {
 				if status, body := f.call(t, "PATCH", "/api/notes/"+id, map[string]string{"content": "My revision"}); status != 200 {
 					t.Fatal(status, body)
+				}
+			}
+			if mode == "deleted" {
+				if status, _ := f.call(t, "DELETE", "/api/notes/"+id, nil); status != 204 {
+					t.Fatal(status)
+				}
+			}
+			if mode == "unlinked" {
+				service := workspace.NewTicketService(f.builder.workspaceStore)
+				if _, err := service.UnlinkNote(t.Context(), f.id, first["id"].(string), id, int64(first["version"].(float64))); err != nil {
+					t.Fatal(err)
 				}
 			}
 			if mode == "cancelled" {
@@ -243,6 +309,19 @@ func TestProjectNotesLiveWriteAndInterruptedFinish(t *testing.T) {
 				}
 			} else if len(items) != 0 || f.calls.Load() != 3 {
 				t.Fatal(items, replay, f.calls.Load())
+			}
+			want := map[string]string{"both": "review", "cancelled": "cancelled"}[mode]
+			if want == "" {
+				want = "failed"
+			}
+			if got := replay["work"].([]any)[0].(map[string]any)["state"]; got != want {
+				t.Fatalf("%v: want %s", replay, want)
+			}
+			if mode == "unlinked" || mode == "deleted" {
+				note, _ := f.builder.sessionStore.GetNote(t.Context(), id)
+				if mode == "deleted" && note != nil || mode == "unlinked" && (note == nil || note.Content != "An actual first draft for Recipes") {
+					t.Fatal(note)
+				}
 			}
 			if mode == "person edited draft" {
 				note, err := f.builder.sessionStore.GetNote(t.Context(), id)

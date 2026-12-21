@@ -122,6 +122,9 @@ func (s *MemoryStore) UpdateStatus(_ context.Context, workspaceID, runID string,
 	if err != nil {
 		return err
 	}
+	if run.Status == RunStatusCancelled && status != RunStatusCancelled {
+		return context.Canceled
+	}
 	run.Status = status
 	now := time.Now()
 	if status == RunStatusExecuting && run.StartedAt == nil {

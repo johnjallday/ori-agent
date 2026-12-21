@@ -26,6 +26,7 @@ type ProjectCard struct {
 	Model          string         `json:"model"`
 	Brief          string         `json:"brief"`
 	Destination    string         `json:"destination,omitempty"`
+	CodexCLI       bool           `json:"codex_cli,omitempty"`
 	Result         *ProjectResult `json:"result,omitempty"`
 }
 

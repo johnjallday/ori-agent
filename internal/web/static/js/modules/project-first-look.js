@@ -1,15 +1,21 @@
 import { chromeText as text } from './workspace-command-chrome.js';
 
+export const codexLookNotice =
+  'Codex uses your CLI sign-in without tools. It controls the connection and may retry. Ori can’t verify the final endpoint or limit generated tokens. Replies are limited to 16 KiB.';
+
 const workLabels = {
   starting: 'Checking start…',
   started: 'Run started',
   refused: 'Not started',
   cancelled: 'Cancelled',
   failed: 'Run failed',
+  interrupted: 'Start interrupted. Check the workspace before trying again.',
   unconfirmed: 'Check the ticket in Tickets'
 };
 
 export function firstLookHTML(view, selected, busy = false) {
+  if (view.state === 'setup')
+    return '<p role="status">The project description isn’t saved yet. Reopen Overview after setup finishes.</p>';
   if (view.state === 'reading')
     return '<p role="status">Your manager is reading the project description…</p>';
   if (view.state === 'unavailable')
@@ -37,7 +43,8 @@ export function firstLookHTML(view, selected, busy = false) {
     <p>${text(view.summary)}</p>
     ${view.questions ? `<p>${text(view.questions)}</p>` : ''}
     ${choices.length ? `<fieldset${busy ? ' disabled' : ''}><legend>I can draft these notes now</legend>${choices.join('')}</fieldset>` : ''}
-    <small>${text(view.provider)} · ${text(view.model)}</small>
+    <small>${text(view.provider)} · ${text(view.model)}${choices.length ? ' · Each selected note uses two requests: a first draft, then the full note.' : ''}</small>
+    ${view.codex_cli ? `<p>${codexLookNotice}</p>` : ''}
     <div class="note-review-actions">${start}
       <button type="button" class="modern-btn modern-btn-secondary" data-look-action="later"${busy ? ' disabled' : ''}>${choices.length ? 'Not yet' : 'Close'}</button>
     </div>
@@ -124,14 +131,20 @@ function firstLookController(c, id) {
     )
       return;
     document.removeEventListener('visibilitychange', open);
-    view = { state: 'reading' };
-    paint();
+    // Reopening a decided project must not announce a second model turn.
+    view = { state: 'opening' };
+    timer = setTimeout(() => {
+      if (view.state === 'opening') {
+        view = { state: 'reading' };
+        paint();
+      }
+    }, 500);
     void load('/open');
   }
 
   async function load(path = '', decision) {
     if (!current()) return;
-    clearTimeout(timer);
+    if (path !== '/open') clearTimeout(timer);
     const request = ++generation;
     let next;
     try {
@@ -151,6 +164,7 @@ function firstLookController(c, id) {
       next = { state: 'unknown' };
     }
     if (request !== generation || !current()) return;
+    clearTimeout(timer);
     const changed = next.state !== view.state || next.revision !== view.revision;
     if (next.state === 'offered' && changed)
       selected = new Set((next.notes || []).map((_, i) => i));

@@ -662,7 +662,15 @@ func TestHandleCancelTask_CancelsRunningTask(t *testing.T) {
 		workspaceStore: store,
 		communicator:   agentcomm.NewCommunicator(store),
 	}
-	handler.registerRunningTask(task.ID, cancel)
+	handler.registerRunningTask(task.ID, func() {
+		cancel()
+		// Simulate a sibling write after the handler's initial read.
+		if err := store.Update(ws.ID, func(live *workspace.Workspace) error {
+			return live.AddTask(workspace.Task{ID: "sibling", Description: "Shopping list", Status: workspace.TaskStatusCompleted})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/orchestration/tasks/task-cancel/cancel", nil)
 	rec := httptest.NewRecorder()
@@ -688,6 +696,9 @@ func TestHandleCancelTask_CancelsRunningTask(t *testing.T) {
 	}
 	if savedTask.Status != workspace.TaskStatusCancelled {
 		t.Fatalf("expected cancelled status, got %q", savedTask.Status)
+	}
+	if _, err := savedWS.GetTask("sibling"); err != nil {
+		t.Fatal("cancel erased concurrent progress", err)
 	}
 	if savedTask.Error != "Cancelled by user" {
 		t.Fatalf("expected cancellation error, got %q", savedTask.Error)
