@@ -48,5 +48,48 @@ export async function chatScan(page: Page, home: string, summary: () => Promise<
   await expect(drawer).toContainText('Declined · Nothing scanned');
   expect(await summary()).toEqual(before);
   await shot('declined');
+  await send(question);
+  await review();
+  await scan.getByRole('checkbox', { name: /^Downloads ·/ }).check();
+  const read = scan.getByLabel('Read contents locally for Downloads');
+  await expect(read).not.toBeChecked();
+  await read.check();
+  await click('Review scan');
+  await expect(scan).toContainText('Metadata + local reading');
+  await shot('confirm');
+  const command = (action: string) =>
+    page.waitForResponse(
+      r =>
+        r.url().endsWith('/api/heading-out/chat-scan') &&
+        r.request().postDataJSON().action === action
+    );
+  const start = command('start');
+  await click('Start scan');
+  const started = await start;
+  expect(started.status(), await started.text()).toBe(200);
+  const replay = async (data: object) =>
+    page.evaluate(
+      async body =>
+        (
+          await fetch('/api/heading-out/chat-scan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+          })
+        ).status,
+      data
+    );
+  expect(await replay(started.request().postDataJSON())).toBe(409);
+  await expect(scan).toContainText('Discovery Report', { timeout: 30000 });
+  await expect(scan).toContainText(question);
+  await expect(scan.locator('.scan-hit')).toHaveCount(2);
+  await shot('report');
+  await click('Close');
+  await expect(drawer).not.toContainText(/Spruce|Oak.txt|Contract expires on/);
+  await drawer.getByRole('button', { name: 'Open Discovery Report' }).click();
+  await scan.locator('.scan-hit').filter({ hasText: 'Spruce.txt' }).click();
+  await expect(scan.locator('blockquote')).toContainText(`Contract expires on ${soon}.`);
+  await expect(drawer).not.toContainText(/Spruce|Oak.txt|Contract expires on/);
+  await shot('citation');
   await expect(readFile(join(home, 'requests.jsonl'))).rejects.toMatchObject({ code: 'ENOENT' });
 }

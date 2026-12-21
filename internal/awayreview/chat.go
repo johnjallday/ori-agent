@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/toolapi"
 )
 
@@ -44,6 +45,9 @@ type chatScan struct {
 	Requester
 	owner, question, message, key, proof, recipient string
 	expires                                         time.Time
+	start                                           scanApproval
+	offers                                          map[string]string
+	run                                             string
 }
 
 func (s *Service) ScanTool(ctx context.Context, owner string, actor Requester, question string) *ScanTool {
@@ -161,29 +165,39 @@ type ScanCard struct {
 	Message      string `json:"message"`
 	Recipient    string `json:"recipient"`
 	Manager      bool   `json:"manager"`
+	Started      bool   `json:"started,omitempty"`
 }
 
 func (p *chatScan) card() ScanCard {
-	return ScanCard{Conversation: p.Conversation, Message: p.message, Recipient: p.recipient, Manager: p.key != ""}
+	return ScanCard{Conversation: p.Conversation, Message: p.message, Recipient: p.recipient, Manager: p.key != "", Started: p.run != ""}
 }
 
 type ChatRequest struct {
-	Action       string `json:"action"`
-	Conversation string `json:"conversation"`
-	Message      string `json:"message,omitempty"`
+	Action       string      `json:"action"`
+	Conversation string      `json:"conversation"`
+	Message      string      `json:"message,omitempty"`
+	Approval     string      `json:"approval,omitempty"`
+	Selected     []Selection `json:"selected,omitempty"`
+	Criteria     *Criteria   `json:"criteria,omitempty"`
+	Offset       int         `json:"offset,omitempty"`
+	Citation     *FileRef    `json:"citation,omitempty"`
 }
 
 type ChatView struct {
 	Cards    []ScanCard `json:"cards,omitempty"`
 	Question string     `json:"question,omitempty"`
 	View     *View      `json:"view,omitempty"`
+	Approval string     `json:"approval,omitempty"`
 }
 
 func (s *Service) Chat(ctx context.Context, owner string, r ChatRequest) (ChatView, error) {
+	confirmed := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var v ChatView
-	if s.closed || owner == "" || r.Conversation == "" {
+	if s.closed || owner == "" || r.Conversation == "" ||
+		(r.Action != "start" && (r.Selected != nil || r.Criteria != nil || r.Approval != "")) ||
+		(r.Action != "report" && r.Offset != 0) || (r.Action == "inspect") != (r.Citation != nil) {
 		return v, ErrChanged
 	}
 	for i, p := range s.chats {
@@ -199,21 +213,40 @@ func (s *Service) Chat(ctx context.Context, owner string, r ChatRequest) (ChatVi
 		if p.message != r.Message {
 			continue
 		}
+		if r.Action == "start" {
+			return s.startChat(ctx, p, r, confirmed)
+		}
 		if !s.currentChat(ctx, p) {
 			return ChatView{}, ErrChanged
+		}
+		if p.run != "" {
+			return s.chatReport(ctx, p, r)
 		}
 		switch r.Action {
 		case "decline":
 			s.chats = append(s.chats[:i], s.chats[i+1:]...)
 			return v, nil
 		case "options":
+			run, err := s.load(ctx, owner)
+			if err != nil {
+				return ChatView{}, err
+			}
 			v.Question = p.question
-			v.View = &View{Revision: s.revision}
+			v.View = &View{State: run.State, Scan: isScan(run.ID)}
+			p.start = scanApproval{}
+			if run.ID != "" && run.State != "complete" {
+				return v, nil
+			}
+			p.offers = make(map[string]string)
 			for _, key := range keys {
 				if p.key == "" || p.key == key {
-					v.View.Folders = append(v.View.Folders, s.offer(ctx, owner, key))
+					f := s.offer(ctx, owner, key)
+					v.View.Folders = append(v.View.Folders, f)
+					p.offers[key] = f.Proof
 				}
 			}
+			p.start = scanApproval{uuid.NewString(), s.revision, time.Now().Add(5 * time.Minute)}
+			v.Approval = p.start.token
 			return v, nil
 		}
 	}

@@ -60,7 +60,7 @@ export function matchList(view, inspect, page, choose) {
         'Unchecked or unreadable text hasn’t been ruled out. Review coverage below before relying on these results.'
       )
     );
-  if (view.folders.some(f => !f.contents && !f.problem)) {
+  if (choose && view.folders.some(f => !f.contents && !f.problem)) {
     const offer = node('div');
     const gap = node(
       'p',
@@ -113,7 +113,7 @@ function helpPanel(help, ask) {
 }
 
 export function matchDetail(body, { matches, help }, back, ask) {
-  const panel = helpPanel(help, ask);
+  const panel = ask ? helpPanel(help, ask) : node('div');
   if (help?.preview) {
     body.replaceChildren(panel);
     return;

@@ -25,6 +25,11 @@ export function onAwayChange(listener) {
   return () => changes?.removeEventListener('message', listener);
 }
 
+export function notifyScanStarted() {
+  changes?.postMessage('changed');
+  document.dispatchEvent(new Event('file-scan-changed'));
+}
+
 export async function post(body) {
   const res = await fetch('/api/heading-out/review', {
     method: 'POST',

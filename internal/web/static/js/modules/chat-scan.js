@@ -1,4 +1,7 @@
-import { button, node } from './away-file.js';
+import { button, node, notifyScanStarted, onAwayChange } from './away-file.js';
+import { coverage } from './away-report.js';
+import { scanRequest } from './file-scanner.js';
+import { matchDetail, matchList } from './scan-matches.js';
 import { scanChoices } from './file-scan-choices.js';
 import { questionEditor } from './scan-question.js';
 
@@ -58,6 +61,10 @@ function attach(row, card) {
       unavailable();
     }
   }
+  function started() {
+    card.started = true;
+    host.replaceChildren(node('strong', recipient), button('Open Discovery Report', review, true));
+  }
   function review() {
     const dialog = node('dialog');
     dialog.className = 'away-explorer file-scanner';
@@ -69,28 +76,132 @@ function attach(row, card) {
     body.append(node('p', 'Checking access…'));
     dialog.append(head, body);
     document.body.append(dialog);
-    dialog.onclose = () => dialog.remove();
+    let sequence = 0;
+    let timer;
+    let offset = 0;
+    let refreshing;
+    const report = (page = offset) => {
+      offset = page;
+      return load('report', { offset });
+    };
+    const invalidate = () => {
+      if (!dialog.open || !refreshing) return;
+      if (document.hidden) {
+        clearTimeout(timer);
+        sequence++;
+        body.replaceChildren();
+      } else refreshing();
+    };
+    const unsubscribe = onAwayChange(invalidate);
+    window.addEventListener('focus', invalidate);
+    document.addEventListener('visibilitychange', invalidate);
+    dialog.onclose = () => {
+      clearTimeout(timer);
+      unsubscribe();
+      window.removeEventListener('focus', invalidate);
+      document.removeEventListener('visibilitychange', invalidate);
+      dialog.remove();
+    };
     dialog.showModal();
-    request('options')
-      .then(({ question, view }) => {
-        if (!dialog.open) return;
-        body.replaceChildren(node('h2', 'Private scan · On this Mac'));
-        questionEditor(body, question);
-        const choices = node('div');
+    if (card.started) void report();
+    else void load('options');
+
+    function options({ question, view, approval }) {
+      body.replaceChildren(node('h2', 'Private scan · On this Mac'));
+      if (!approval) {
         body.append(
-          choices,
-          button('Decline', () => {
-            close();
-            void decline();
-          })
+          node(
+            'p',
+            'Another review is active or paused. Finish it in Files or Heading out before starting this scan.'
+          ),
+          button('Check again', () => load('options'))
         );
-        scanChoices(choices, view, null, close);
-      })
-      .catch(() => {
-        close();
-        unavailable();
-      });
+        return;
+      }
+      const confirm = questionEditor(body, question);
+      const choices = node('div');
+      body.append(
+        choices,
+        button('Decline', () => {
+          close();
+          void decline();
+        })
+      );
+      scanChoices(
+        choices,
+        view,
+        folders =>
+          confirm(criteria => {
+            const { selected } = scanRequest(undefined, folders, criteria);
+            void load('start', { approval, selected, criteria });
+          }),
+        close
+      );
+    }
+
+    async function load(action, fields = {}) {
+      const id = ++sequence;
+      clearTimeout(timer);
+      refreshing =
+        action === 'inspect'
+          ? () => load(action, fields)
+          : action === 'report'
+            ? () => report()
+            : null;
+      body.replaceChildren(node('p', 'Checking scan…'));
+      try {
+        const result = await request(action, fields);
+        if (action === 'start') {
+          started();
+          notifyScanStarted();
+        }
+        if (!dialog.open || id !== sequence) return;
+        if (action === 'options') return options(result);
+        const { question, view } = result;
+        if (action === 'inspect') {
+          matchDetail(body, view, () => report());
+          body.prepend(node('strong', question));
+          return;
+        }
+        refreshing = () => report();
+        if (!view.matches) {
+          body.replaceChildren(
+            node('h2', view.state === 'paused' ? 'Scan paused' : 'Scanning files'),
+            node('strong', question),
+            node('p', view.reason),
+            coverage(view.folders, true),
+            node('p', 'Manage this scan in Files → Scan files. Close to keep it running.')
+          );
+          timer = setTimeout(() => report(), 1000);
+          return;
+        }
+        body.replaceChildren(
+          node('h2', 'Discovery Report'),
+          node('strong', question),
+          node(
+            'p',
+            view.references.incomplete
+              ? 'Incomplete coverage · Only checked files are represented.'
+              : 'Coverage complete · Only current matches are shown.'
+          ),
+          node(
+            'p',
+            'These are candidates. A term match or modification date does not verify an expiry. Check the date in a cited passage.'
+          ),
+          matchList(view, citation => load('inspect', { citation }), report),
+          coverage(view.folders, true),
+          button('Refresh report', () => report())
+        );
+      } catch {
+        if (!dialog.open || id !== sequence) return;
+        body.replaceChildren(
+          node('p', 'Request, review or access changed. No current evidence to show.'),
+          button('Check again', () => (card.started ? report() : load('options')))
+        );
+      }
+    }
   }
+  if (card.started) return started();
   host.append(
     node('strong', recipient),
     button('Review private scan', review, true),
