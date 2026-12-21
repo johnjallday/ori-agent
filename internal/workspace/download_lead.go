@@ -10,6 +10,11 @@ type DownloadLead struct {
 	WorkspaceCopy         bool                   `json:"workspace_copy"`
 	Appearance            *types.AgentAppearance `json:"appearance,omitempty"`
 	AppearanceWorkspaceID string                 `json:"appearance_workspace_id,omitempty"`
+	// Folder is the saved agent's own folder on this Mac, also when the
+	// workspace shows its own copy of that agent. It tells the agent from a
+	// later one given the same name. Empty for an agent only the workspace
+	// holds. Never sent to a page.
+	Folder string `json:"-"`
 }
 
 // SetDownloadLead resolves a workspace's lead by name, nil when its record is

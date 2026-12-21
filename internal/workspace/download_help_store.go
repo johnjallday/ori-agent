@@ -170,8 +170,9 @@ func (s *LinkedMoveStore) handledDownloads(refs []DirectoryReference, rootID str
 	return handled, nil
 }
 
-// ResetDownloadHelp forgets every choice and every file left in Downloads, and
-// keeps the move records: Undo of a file already moved is not Ori's to erase.
+// ResetDownloadHelp forgets every choice, every file left in Downloads and
+// every saved suggestion, and keeps the move records: Undo of a file already
+// moved is not Ori's to erase.
 func (s *LinkedMoveStore) ResetDownloadHelp() error {
 	if s == nil {
 		return nil
@@ -185,11 +186,33 @@ func (s *LinkedMoveStore) ResetDownloadHelp() error {
 	if err != nil {
 		return err
 	}
-	if len(doc.Help) == 0 {
+	if len(doc.Help) == 0 && len(doc.Suggestions) == 0 {
 		return nil
 	}
-	doc.Help = nil
+	doc.Help, doc.Suggestions = nil, nil
 	return s.save(doc)
+}
+
+// SavedSuggestions counts the suggestions saved in every link, for the reset
+// preview. A missing document holds none.
+func (s *LinkedMoveStore) SavedSuggestions() (int, error) {
+	if s == nil {
+		return 0, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := os.Lstat(s.path); errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	doc, err := s.load()
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, saved := range doc.Suggestions {
+		n += len(saved.Saved)
+	}
+	return n, nil
 }
 
 // PersistencePath is the private document the records live in.

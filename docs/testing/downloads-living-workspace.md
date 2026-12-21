@@ -56,6 +56,26 @@ LM_STUDIO_BASE_URL=http://127.0.0.1:19861/v1 ORI_GMAIL_ENDPOINT=http://127.0.0.1
 
 A real send through Google is not part of any test: do it by hand, to an address of your own, after connecting Gmail with **Enable sending** under Settings → Google Account.
 
+## Offer a sent step again
+
+After an email about a download is sent, its receipt asks whether the Downloads agent should offer the same step for similar downloads. Ori keeps only that step, the address Gmail accepted, the file's type and the words its name starts with, compared as Suggest folders compares names. It never keeps the name, the subject, the message, a summary, the attachment or where the file came from. The suggestion lives in Ori's own record beside **When to help**, never in the workspace folder, the agent's folder or the browser. It belongs to this workspace's Downloads and the agent assigned there. Every read, attachment and send is still asked for each time, and nothing happens by itself.
+
+1. Send an email about `Northstar-Invoice-1042.pdf` to a test address. The receipt asks **Offer this again?** and names the agent, the address and "PDF files whose names start with “northstar invoice”". **Just this once** keeps nothing: `Northstar-Invoice-1043.pdf`'s card shows no saved step.
+2. Send again and press **Remember suggestion**: the receipt says it is saved, with **Forget suggestion** beside it. Invoice 1043's card, from the Inbox and from the notice, now shows **Draft an email to** the address under its actions, with what it was saved for. `Hotel-Receipt-May.pdf` shows nothing. Restart Ori: it is still there.
+3. Use it. As with **Draft an email**, the next step names the file, the agent and the model and asks again. The draft's **To** holds the address, which the model is never sent, and **Attach original** is off. Nothing is sent before **Send** in the review, and that receipt says the step is already saved.
+4. Assign another agent: no saved step on the card, and **When to help** lists none, saying only that one more is kept for another agent, with **Forget it**. Assign the first agent again: it is back. A renamed agent, or a new agent with the same name, sees none.
+5. Under **When to help**, switch off **Suggest actions from previous choices**: no row on a card and no question on a receipt, and the saved step stays listed until it is forgotten. The switch is for this workspace's Downloads, whichever agent helps there. Switch it on and press **Forget suggestion**: it is gone, also after a restart. No file, ticket, draft or sent email changes.
+6. Only an email that was sent gets the question. "Not sent", "not known", a send the page learned of only later, a copied draft, a summary, a ticket and a move get none. Neither does a name with no leading words, such as a date alone, or one whose words run to its end, such as `Hotel-Receipt-May.pdf`, since that would keep the whole name. A Downloads keeps up to 50 suggestions; Remember then asks to forget one first. The App records reset lists the saved suggestions, and forgets them with the help choice.
+
+```sh
+LM_STUDIO_BASE_URL=http://127.0.0.1:19871/v1 ORI_GMAIL_ENDPOINT=http://127.0.0.1:19872/ \
+  ./scripts/e2e-fresh.sh --port 8963 --sandbox-env ORI_MAILROOM_SANDBOX \
+  --env ORI_SUGGESTIONS_MODEL_PORT=19871 --env ORI_SUGGESTIONS_GMAIL_PORT=19872 \
+  tests/downloads-action-suggestions.spec.ts -- -g 'offers it back'
+# The restart journey: the same command with --env ORI_SUGGESTIONS_PHASE=1, then 2, 3
+# and 4, each after the first with --sandbox <the sandbox the first printed>.
+```
+
 ## Review a new arrival
 
 1. Open the demo at `http://localhost:8931`. Designate a workspace as Personal HQ. In a second workspace open **Files → Link a folder**. Link the sandbox’s `Downloads` and `Night Drive` directories on the same disk. Leave agent write access off.

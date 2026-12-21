@@ -183,6 +183,10 @@ type linkedMovesDocument struct {
 	// person left there (download_help_store.go). It needs no move record, so
 	// dropLink, which a first move also runs, leaves it alone.
 	Help map[string]downloadHelp `json:"download_help,omitempty"`
+	// Suggestions are the steps the person chose to have offered again in
+	// this link (download_suggestions.go). Like Help they need no move record
+	// and dropLink leaves them alone; unlinking forgets them.
+	Suggestions map[string]downloadSuggestions `json:"download_suggestions,omitempty"`
 }
 
 // dropLink forgets everything kept beside a link's record.
@@ -403,11 +407,13 @@ func (s *LinkedMoveStore) Forget(workspaceID, linkID string) error {
 	key := linkedMoveKey(workspaceID, linkID)
 	_, moved := doc.Records[key]
 	_, helped := doc.Help[key]
-	if !moved && !helped {
+	_, suggested := doc.Suggestions[key]
+	if !moved && !helped && !suggested {
 		return nil
 	}
 	delete(doc.Records, key)
 	delete(doc.Help, key)
+	delete(doc.Suggestions, key)
 	doc.dropLink(key)
 	return s.save(doc)
 }
