@@ -52,7 +52,12 @@ test('each state says where Chrome stands and offers only what can be done', () 
   });
   assert.equal(reported.last, 'Last download Chrome reported: Invoice 1042.pdf');
   assert.match(reported.detail, /stays connected with its earlier pairing/);
-  assert.match(reported.detail, /doesn’t read, move or alert you/);
+  // Reports are turned away unless the browser is the choice.
+  assert.match(reported.detail, /turns Chrome’s reports away unless “When the browser finishes”/);
+  const listened = browserWords({ available: true, connected: true, reachable: true, wants: true });
+  assert.match(listened.detail, /offers help with each download Chrome finishes/);
+  assert.match(listened.detail, /doesn’t read, move or send a file unless you ask/);
+  assert.doesNotMatch(listened.detail, /turns Chrome’s reports away/);
 
   // A pairing Ori cannot use is never shown as working, and can be ended.
   for (const status of [

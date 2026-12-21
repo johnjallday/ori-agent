@@ -29,6 +29,11 @@ import (
 // link or the folder ends the trigger and its notice together, and every late
 // event or timer carries the trigger it was set for, so none can raise a
 // notice for one that has ended.
+//
+// In browser mode the trigger watches and lists nothing: only a file a paired
+// Chrome reports it just finished can join the notice (download_browser.go).
+// The pairing is part of that trigger, so disconnecting or pairing again ends
+// it too, with every exchange it said yes to.
 
 const (
 	// downloadListDelay gathers the events of one change into one listing.
@@ -38,6 +43,10 @@ const (
 	downloadLinkCheck = 30 * time.Second
 	// downloadReturnGap keeps two tabs that report one return to one check.
 	downloadReturnGap = 2 * time.Second
+	// downloadGather is how long a file Chrome reported waits for others that
+	// finish with it, so they share one notice. Chrome says it is complete, so
+	// it does not wait to settle.
+	downloadGather = 2 * time.Second
 )
 
 // downloadLink is one live link to the person's Downloads.
@@ -58,6 +67,11 @@ type downloadTrigger struct {
 	links   []DirectoryReference
 	tracker *arrivalTracker
 	events  folderEvents
+	// chrome is the pairing key a browser trigger listens for. heard ends with
+	// the trigger, and closes every exchange it said yes to.
+	chrome string
+	heard  context.Context
+	hush   context.CancelFunc
 
 	listing  *time.Timer
 	settling *time.Timer
@@ -69,6 +83,7 @@ type downloadHelpService struct {
 	list   func(path string) (downloadsListing, error)
 	now    func() time.Time
 	settle time.Duration
+	gather time.Duration
 	delay  time.Duration
 	every  time.Duration
 	// chosen tells the directory watcher that the mode changed.
@@ -86,6 +101,9 @@ type downloadHelpService struct {
 	checked time.Time // the last return
 	// chrome is the pairing with Downloads for Ori (download_browser.go).
 	chrome chromeConnection
+	// offered are the identities of files browser help has offered while Ori
+	// runs, so a report of one again under a later trigger brings up nothing.
+	offered map[string]bool
 
 	changed      atomic.Bool
 	wake         chan struct{}
@@ -103,7 +121,7 @@ type seenWorkspace struct {
 
 func newDownloadHelpService(h *HTTPHandler) *downloadHelpService {
 	return &downloadHelpService{h: h, watch: watchFolder, list: listDownloads, now: time.Now, seen: map[string]seenWorkspace{},
-		settle: downloadSettle, delay: downloadListDelay, every: downloadLinkCheck, wake: make(chan struct{}, 1)}
+		settle: downloadSettle, gather: downloadGather, delay: downloadListDelay, every: downloadLinkCheck, wake: make(chan struct{}, 1)}
 }
 
 // helpsWithDownloads says this is a Mac where the help can run.
@@ -435,14 +453,27 @@ func (s *downloadHelpService) verify() {
 			return
 		}
 	}
-	if t := s.trigger; t != nil && (directoryid.At(t.path) != t.rootID || !s.reachable(t)) {
+	t := s.trigger
+	if t != nil && (directoryid.At(t.path) != t.rootID || !s.reachable(t)) {
 		s.refresh()
+		return
+	}
+	// Paused browser help resumes as soon as Chrome can be heard again.
+	if t == nil && s.mode == HelpOnBrowser && len(s.links) > 0 {
+		if pairing, _ := s.browserPairing(directoryid.At(s.links[0].ref.Path)); pairing != nil {
+			s.refresh()
+		}
 	}
 }
 
 // reachable says a watched folder can still be opened: macOS can withdraw its
-// permission at any time. Return mode finds out when it checks.
+// permission at any time. Return mode finds out when it checks. A browser
+// trigger needs the pairing it listens for, with that very folder.
 func (s *downloadHelpService) reachable(t *downloadTrigger) bool {
+	if t.mode == HelpOnBrowser {
+		pairing, _ := s.browserPairing(t.rootID)
+		return pairing != nil && hmac.Equal([]byte(pairing.Key), []byte(t.chrome))
+	}
 	if t.mode != HelpOnArrival {
 		return true
 	}
@@ -459,6 +490,17 @@ func (s *downloadHelpService) reachable(t *downloadTrigger) bool {
 func (s *downloadHelpService) begin(path, rootID string, refs []DirectoryReference) {
 	t := &downloadTrigger{id: uuid.NewString(), mode: s.mode, path: path, rootID: rootID, links: refs, tracker: newArrivalTracker()}
 	if t.mode == HelpOnReturn {
+		s.trigger = t
+		return
+	}
+	if t.mode == HelpOnBrowser {
+		// Only reports join: no backlog, no watch and no listing, ever.
+		pairing, _ := s.browserPairing(rootID)
+		if pairing == nil {
+			return // paused until Chrome can be heard again
+		}
+		t.chrome, t.tracker.primed = pairing.Key, true
+		t.heard, t.hush = context.WithCancel(context.Background())
 		s.trigger = t
 		return
 	}
@@ -495,6 +537,9 @@ func (s *downloadHelpService) end() {
 	}
 	if t.events != nil {
 		t.events.Close()
+	}
+	if t.hush != nil {
+		t.hush()
 	}
 }
 
@@ -543,7 +588,11 @@ func (s *downloadHelpService) look(t *downloadTrigger) error {
 // decide announces the files that are ready and sets a timer for the next.
 // The links are checked again first, so a file never outlives its access.
 func (s *downloadHelpService) decide(t *downloadTrigger) {
-	if due, waiting := t.tracker.due(s.settle); waiting && !s.now().Before(due) {
+	wait := s.settle
+	if t.mode == HelpOnBrowser {
+		wait = s.gather
+	}
+	if due, waiting := t.tracker.due(wait); waiting && !s.now().Before(due) {
 		s.verify()
 		if s.trigger != t {
 			return
@@ -551,20 +600,23 @@ func (s *downloadHelpService) decide(t *downloadTrigger) {
 		handled, err := s.h.linkedMoves.handledDownloads(t.links, t.rootID)
 		if err != nil {
 			// Without the record Ori cannot tell new from decided. Ask later.
-			t.settling = time.AfterFunc(s.settle, func() { s.background(t, func() { s.decide(t) }) })
+			t.settling = time.AfterFunc(wait, func() { s.background(t, func() { s.decide(t) }) })
 			return
 		}
 		s.withFolder(t, func(look func(arrivedFile) (DirectoryEntry, bool)) {
-			t.tracker.settle(s.now(), s.settle, t.mode == HelpOnReturn, look, func(file DirectoryEntry) bool {
-				return !handled[file.downloadID] && s.h.asksAboutDownload(t.links[0], t.rootID, file)
+			t.tracker.settle(s.now(), wait, t.mode == HelpOnReturn, look, func(file DirectoryEntry) bool {
+				return !handled[file.downloadID] && !s.left[file.downloadID] && s.h.asksAboutDownload(t.links[0], t.rootID, file)
 			})
 		})
+		if t.mode == HelpOnBrowser {
+			s.rememberOffered(t)
+		}
 	}
 	if t.settling != nil {
 		t.settling.Stop()
 		t.settling = nil
 	}
-	if due, waiting := t.tracker.due(s.settle); waiting {
+	if due, waiting := t.tracker.due(wait); waiting {
 		t.settling = time.AfterFunc(max(due.Sub(s.now()), 10*time.Millisecond), func() {
 			s.background(t, func() { s.decide(t) })
 		})
@@ -595,7 +647,9 @@ func (s *downloadHelpService) withFolder(t *downloadTrigger, use func(func(arriv
 
 // openFiles is the notice as it is true now: every file still there and still
 // new to the Inbox. A file that is not under its name is looked for once, so a
-// rename does not withdraw it. Callers hold mu.
+// rename does not withdraw it, except in browser mode: it never lists
+// Downloads by itself, so a file that left its name leaves the notice. Callers
+// hold mu.
 func (s *downloadHelpService) openFiles() []arrivedFile {
 	t := s.trigger
 	if t == nil || len(t.tracker.open) == 0 {
@@ -609,7 +663,7 @@ func (s *downloadHelpService) openFiles() []arrivedFile {
 	s.withFolder(t, func(look func(arrivedFile) (DirectoryEntry, bool)) {
 		missing = slices.ContainsFunc(t.tracker.open, func(file arrivedFile) bool { _, here := look(file); return !here })
 	})
-	if missing {
+	if missing && t.mode != HelpOnBrowser {
 		if listing, err := s.list(t.path); err == nil && listing.rootID == t.rootID {
 			t.tracker.refind(listing)
 		}
@@ -628,6 +682,13 @@ func (s *downloadHelpService) choose(mode string) error {
 	s.verify()
 	if len(s.links) == 0 {
 		return errNoDownloads
+	}
+	// Pairing alone never chooses the browser, and choosing it needs Chrome
+	// paired with this very Downloads, which Ori can reach now.
+	if mode == HelpOnBrowser {
+		if pairing, _ := s.browserPairing(directoryid.At(s.links[0].ref.Path)); pairing == nil {
+			return errBrowserUnready
+		}
 	}
 	if err := s.h.linkedMoves.chooseDownloadHelp(linkRefs(s.links), mode); err != nil {
 		return err
@@ -685,8 +746,9 @@ func (s *downloadHelpService) leave(notice string, which func(arrivedFile) bool)
 }
 
 var (
-	errNoDownloads = errors.New("no linked Downloads")
-	errHelpChoice  = errors.New("unknown choice")
+	errNoDownloads    = errors.New("no linked Downloads")
+	errHelpChoice     = errors.New("unknown choice")
+	errBrowserUnready = errors.New("chrome cannot be heard")
 )
 
 // arrivalKey lets the page match a listed row to a file in the notice. It is

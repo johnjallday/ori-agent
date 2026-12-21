@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { askAgainIn, createDownloadsHelp, listsByItself, opensOri } from './downloads-help.js';
+import {
+  askAgainIn,
+  browserPaused,
+  createDownloadsHelp,
+  listsByItself,
+  opensOri
+} from './downloads-help.js';
+import { HELP_MODES, browserChoice, pausedWords } from './downloads-help-view.js';
 import { noticeWords } from './downloads-notice.js';
 
 // One browser with a shared localStorage and as many Ori tabs as a test opens.
@@ -60,6 +67,52 @@ test('the page asks often only while a notice can appear', () => {
   assert.equal(askAgainIn({ available: true, mode: 'return' }, 10000), 5000);
   assert.equal(askAgainIn({ available: false }), 60000);
   assert.equal(askAgainIn(undefined), 60000);
+  // Chrome's reports can bring up a notice only while it can be heard.
+  assert.equal(askAgainIn({ available: true, mode: 'browser', browser: 'ready' }), 5000);
+  assert.equal(askAgainIn({ available: true, mode: 'browser', browser: 'disconnected' }), 30000);
+});
+
+test('the browser is offered only with Chrome connected, and says why it is paused', () => {
+  assert.deepEqual(
+    HELP_MODES.map(([mode, title]) => [mode, title]),
+    [
+      ['arrival', 'As new files arrive'],
+      ['browser', 'When the browser finishes'],
+      ['return', 'When I return to Ori'],
+      ['manual', 'Only when I ask']
+    ]
+  );
+  // Pairing alone shows the choice; it never makes it.
+  for (const browser of [undefined, 'disconnected', 'unreachable'])
+    assert.equal(browserChoice({ available: true, mode: 'arrival', browser }).shown, false);
+  const offered = browserChoice({ available: true, mode: 'manual', browser: 'ready' });
+  assert.deepEqual(offered, {
+    shown: true,
+    disabled: false,
+    detail: 'Only show downloads from a connected browser. Leave folder monitoring off.'
+  });
+  assert.equal(browserPaused({ available: true, mode: 'browser', browser: 'ready' }), '');
+  assert.equal(browserPaused({ available: true, mode: 'manual', browser: 'disconnected' }), '');
+
+  // Chosen and paused, it stays the choice, can't be chosen again, and says why.
+  const off = { available: true, mode: 'browser', browser: 'disconnected' };
+  assert.equal(browserPaused(off), 'disconnected');
+  assert.deepEqual(browserChoice(off), {
+    shown: true,
+    disabled: true,
+    detail: 'Paused: Chrome isn’t connected. See Chrome below, or choose another way.'
+  });
+  assert.match(
+    pausedWords(off, 'mailroom'),
+    /^Help when the browser finishes is paused: Chrome isn’t connected\. Open When to help/
+  );
+  const away = { available: true, mode: 'browser', browser: 'unreachable' };
+  assert.match(browserChoice(away).detail, /Downloads folder Ori can’t reach now/);
+  assert.match(pausedWords(away, 'mailroom'), /Downloads folder Ori can’t reach now/);
+  // Unavailable Downloads says so elsewhere; nothing here names a pause.
+  assert.equal(pausedWords({ available: false, mode: 'browser' }), '');
+  assert.equal(listsByItself({ available: true, mode: 'browser', browser: 'ready' }), false);
+  assert.equal(listsByItself(off), false);
 });
 
 test('only arrival mode lets a page list Downloads by itself', () => {
@@ -224,4 +277,12 @@ test('one file is named and several are counted', () => {
   const many = noticeWords({ links, notice: { count: 3 } });
   assert.equal(many.title, '3 new downloads');
   assert.equal(many.action, 'Choose a file');
+  assert.equal(many.who, 'Ori · Downloads');
+  // The same notice, saying the files came from Chrome.
+  const reported = noticeWords({ mode: 'browser', links, notice: { count: 2 } });
+  assert.equal(reported.who, 'Ori · Downloads');
+  assert.equal(reported.source, 'Browser download');
+  assert.equal(many.source, '');
+  assert.equal(reported.title, '2 new downloads');
+  assert.equal(reported.action, 'Choose a file');
 });

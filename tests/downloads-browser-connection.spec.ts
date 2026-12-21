@@ -1,76 +1,28 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createHmac, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
+import { chrome, pair, report, secret } from './helpers/downloads-chrome';
 import { demoHome, json, requireMailroomDemo } from './helpers/downloads-mailroom';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 // Pairing Downloads for Ori from the Mailroom, on a fresh isolated demo:
 //   ./scripts/e2e-fresh.sh --sandbox-env ORI_MAILROOM_SANDBOX tests/downloads-browser-connection.spec.ts
 // This test plays Chrome over the extension's own protocol, with its exact
-// origin. Real Chrome with the unpacked extension is the manual check in
-// extensions/downloads/README.md.
+// origin (helpers/downloads-chrome.ts). What a report brings up is
+// tests/downloads-browser-completion.spec.ts.
 requireMailroomDemo();
 // One pairing per Ori: the tests share it, one after the other.
 test.describe.configure({ mode: 'serial', retries: 0, timeout: 180000 });
 
 const evidence = 'tasks/evidence-downloads-browser-connection';
-const ORIGIN = 'chrome-extension://cabmhlokdpnhppmbimdhdooepcfkibep';
 // The section asks again every 5 seconds while Chrome is connected.
 const live = { timeout: 12000 };
-const mac = (key: string, text: string) => createHmac('sha256', key).update(text).digest('hex');
-const secret = () => randomBytes(32).toString('hex');
 
-// One exchange, as extensions/downloads/bridge.js speaks it.
-async function chrome(base: string, kind: 'pair' | 'report' | 'revoke', key: string) {
-  const protocol = `ori-downloads-v1-${kind}`;
-  // The extension always dials 127.0.0.1, the only host its socket answers on.
-  const ws = new WebSocket(`ws://127.0.0.1:${new URL(base).port}/api/downloads/chrome`, {
-    protocols: [protocol],
-    headers: { Origin: ORIGIN }
-  } as unknown as string[]);
-  const inbox: (string | null)[] = [];
-  const waiting: ((value: string | null) => void)[] = [];
-  const put = (value: string | null) =>
-    waiting.length ? waiting.shift()!(value) : inbox.push(value);
-  ws.onmessage = ({ data }) => put(String(data));
-  ws.onclose = () => put(null);
-  ws.onerror = () => put(null);
-  const next = () =>
-    inbox.length
-      ? Promise.resolve(inbox.shift()!)
-      : new Promise<string | null>(resolve => waiting.push(resolve));
-  const nonce = await next();
-  if (!nonce) return { answer: null };
-  const client = secret();
-  const transcript = `${protocol}:${nonce}:${client}`;
-  ws.send(`${client}:${mac(key, 'client:' + transcript)}`);
-  const reply = await next();
-  const send = (data: string) => ws.send(data);
-  const close = () => ws.close();
-  if (kind === 'revoke')
-    return { answer: reply === mac(key, 'revoked:' + transcript) ? 'revoked' : null, close };
-  const [answer, proof] = (reply || '').split(':');
-  if (!reply || proof !== mac(key, `server:${transcript}:${answer}`)) return { answer: null };
-  return { answer, transcript, next, send, close };
-}
-
-async function pair(base: string, code: string) {
-  const talk = await chrome(base, 'pair', code);
-  if (talk.answer !== 'pair') return null;
-  talk.send!(mac(code, 'stored:' + talk.transcript));
-  const confirmed = (await talk.next!()) === mac(code, 'paired:' + talk.transcript);
-  talk.close!();
-  return confirmed ? mac(code, 'key:' + talk.transcript) : null;
-}
-
-async function report(base: string, key: string, location: string) {
-  const talk = await chrome(base, 'report', key);
-  if (talk.answer === 'want') {
-    talk.send!(`${mac(key, `location:${talk.transcript}:${location}`)}:${location}`);
-    while ((await talk.next!()) !== null);
-  } else talk.close?.();
-  return talk.answer;
+// "When the browser finishes", the one choice in which Ori wants reports.
+async function listen(room: Locator) {
+  await room.getByRole('radio', { name: 'When the browser finishes' }).check();
+  await room.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(room).toContainText('Saved: When the browser finishes.');
 }
 
 async function setUp(page: Page, anchored: boolean) {
@@ -164,10 +116,16 @@ test('an anchored Downloads pairs Chrome, shows the last download and disconnect
     await shot('3-connected');
     expect(await pair(base, first)).toBeNull(); // used
 
-    // Opening the Mailroom made its own reads. From here on, nothing may ask
-    // a model or act on a file.
-    const before = asked.length;
     writeFileSync(join(src, 'Invoice 1042.pdf'), 'invoice');
+    // Pairing alone chooses nothing: in "Only when I ask" Ori turns the report
+    // away before Chrome names the file.
+    expect(await report(base, key!, join(src, 'Invoice 1042.pdf'))).toBe('skip');
+    expect((await browser()).last).toBeUndefined();
+    await listen(room);
+    await whenToHelp();
+    // Opening the Mailroom and its Inbox made their own reads. From here on,
+    // nothing may ask a model or act on a file.
+    const before = asked.length;
     mkdirSync(join(home, 'Elsewhere'), { recursive: true });
     writeFileSync(join(home, 'Elsewhere', 'Outside.pdf'), 'x');
     symlinkSync(join(home, 'Elsewhere', 'Outside.pdf'), join(src, 'Link.pdf'));
@@ -183,9 +141,14 @@ test('an anchored Downloads pairs Chrome, shows the last download and disconnect
     await expect(section).toContainText('Last download Chrome reported: Invoice 1042.pdf', live);
     await expect(section).not.toContainText(src);
     await shot('4-reported');
-    await page.waitForTimeout(3000);
-    await expect(page.getByRole('complementary', { name: 'New downloads' })).toHaveCount(0);
-    expect((await json(await page.request.get('/api/downloads/help'))).mode).toBe('manual');
+    // The accepted file is offered once, and nothing else happens to it.
+    await expect
+      .poll(
+        async () => (await json(await page.request.get('/api/downloads/help'))).notice?.count,
+        live
+      )
+      .toBe(1);
+    expect((await json(await page.request.get('/api/downloads/help'))).mode).toBe('browser');
     expect(asked.slice(before)).toEqual([]);
 
     await test.step('Disconnect in Ori refuses the old key at once', async () => {
@@ -247,6 +210,8 @@ test('a linked Downloads pairs by keyboard on any screen', async ({ page, baseUR
   await page.keyboard.press('Enter');
   const key = await pair(base, await code());
   await expect(section).toContainText('Chrome is connected.');
+  await listen(room);
+  await whenToHelp();
   writeFileSync(join(src, 'Boarding pass.pdf'), 'pass');
   expect(await report(base, key!, join(src, 'Boarding pass.pdf'))).toBe('want');
   await expect(section).toContainText('Last download Chrome reported: Boarding pass.pdf', live);

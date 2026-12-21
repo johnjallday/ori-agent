@@ -10,12 +10,15 @@ import (
 // When Ori offers help with a new download.
 const (
 	HelpOnArrival = "arrival" // as new files arrive
-	HelpOnReturn  = "return"  // when the person comes back to Ori
-	HelpOnRequest = "manual"  // only when the person asks
+	// HelpOnBrowser offers help only for what a paired Chrome reports it just
+	// finished (download_browser.go). Nothing watches or lists Downloads.
+	HelpOnBrowser = "browser"
+	HelpOnReturn  = "return" // when the person comes back to Ori
+	HelpOnRequest = "manual" // only when the person asks
 )
 
 func validDownloadHelp(mode string) bool {
-	return mode == HelpOnArrival || mode == HelpOnReturn || mode == HelpOnRequest
+	return mode == HelpOnArrival || mode == HelpOnBrowser || mode == HelpOnReturn || mode == HelpOnRequest
 }
 
 const maxLeftDownloads = 2048

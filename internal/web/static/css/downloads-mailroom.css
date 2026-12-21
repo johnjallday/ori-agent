@@ -93,11 +93,21 @@
   min-width: 0;
 }
 .dl-notice-words small {
-  overflow: hidden;
+  display: flex;
+  gap: 0.3em;
+  min-width: 0;
   color: var(--faint);
   font-size: 12px;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* A long workspace or lead name gives way; where the files came from does not. */
+.dl-notice-who {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.dl-notice-source {
+  flex: none;
 }
 .dl-notice-words strong {
   display: -webkit-box;
@@ -1533,6 +1543,25 @@
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
+}
+/* "When the browser finishes" while Chrome can't be heard: still the choice,
+   not one to make again until Chrome connects. */
+.dm-mode.dm-paused {
+  cursor: default;
+}
+.dm-mode.dm-paused:hover {
+  border-color: var(--line);
+}
+.dm-mode.dm-paused:has(:checked) {
+  border-style: dashed;
+}
+.dm-panel > .dm-paused {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px dashed var(--line);
+  border-radius: 11px;
+  background: var(--wash);
+  font-size: 14px;
 }
 /* Learned in Downloads: one list (tally, rules, earlier decisions). */
 .dm-tally {

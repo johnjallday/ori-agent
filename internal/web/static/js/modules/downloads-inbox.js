@@ -5,7 +5,7 @@ import { askDownloads } from './downloads-chat.js';
 import { askingRows, downloadsAnswer } from './downloads-answer.js';
 import { findAgain, renewSelection, sinceThen } from './downloads-card.js';
 import { downloadsHelp } from './downloads-help.js';
-import { chooseWhenToHelp } from './downloads-help-view.js';
+import { chooseWhenToHelp, pausedWords } from './downloads-help-view.js';
 import { hireDownloadsAgent } from './downloads-hire.js';
 import { renderLearned, tallyLines } from './downloads-learned.js';
 import { addReader, details, renderInboxList, showPreview } from './downloads-list.js';
@@ -137,6 +137,9 @@ export function openInbox({
   let lead;
   let staffed = null; // redraws what the open view says or offers about the lead
   let guard = null; // the open view's say before it is left
+  // The Inbox's word on paused browser help; it stops with the room.
+  let pausedWatch = null;
+  dialog.addEventListener('close', () => pausedWatch?.(), { once: true });
   const typed = new Map(); // requests still in their cards, by path
   const done = new Map(); // what the last of them became
   const place = anchored ? 'Downloads workspace' : 'Linked Downloads';
@@ -332,7 +335,7 @@ export function openInbox({
   function list(message = '') {
     // Back controls can pass their click event.
     if (!page) return void load();
-    const { panel, status, footer } = view('Inbox', room);
+    const { panel, status, footer, current } = view('Inbox', room);
     const answer = downloadsAnswer(page);
     atDesk({ panel, status }, place, answer.reviewed && answer.count > 0);
     status.textContent = [
@@ -343,6 +346,18 @@ export function openInbox({
       .filter(Boolean)
       .join(' · ');
     if (page.readOnly) panel.append(node('p', 'Read-only. Check folder permissions in Files.'));
+    // Help when the browser finishes, paused while Chrome can't be heard: said
+    // as long as the Inbox is open, and gone once Chrome is back.
+    const paused = node('p', '', 'dm-paused');
+    paused.hidden = true;
+    panel.append(paused);
+    // One listener for the Inbox on screen, never one per visit.
+    pausedWatch?.();
+    pausedWatch = downloadsHelp.subscribe(next => {
+      if (!current()) return;
+      paused.textContent = pausedWords(next, 'mailroom');
+      paused.hidden = !paused.textContent;
+    });
     if (!answer.count && !page.partial) panel.append(node('h3', 'All caught up'));
     const tools = node('div', '', 'dm-tools');
     tools.append(

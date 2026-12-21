@@ -1,6 +1,6 @@
 // One compact notice for finished downloads, on whichever Ori page is open. It
 // opens the Mailroom; it never reads, moves or sends a file by itself.
-import { downloadsHelp } from './downloads-help.js';
+import { BROWSER, downloadsHelp } from './downloads-help.js';
 import { inboxPortrait } from './downloads-lead.js';
 import { workspaceRootURL } from './workspace-routes.js';
 
@@ -13,6 +13,9 @@ export function noticeWords(status) {
   return {
     lead,
     who: `Ori · ${lead?.lead || 'Downloads'}`,
+    // In browser mode every file in the notice is one Chrome reported. Said
+    // apart from the name, which a long one may cut short.
+    source: status.mode === BROWSER ? 'Browser download' : '',
     title: one ? notice.name : `${notice.count} new downloads`,
     action: !one ? 'Choose a file' : lead ? 'Help with this file' : 'File options'
   };
@@ -76,7 +79,8 @@ export function mountDownloadsNotice(help = downloadsHelp, doc = document, win =
       if (next.lead) inboxPortrait(face, next.lead, win);
       else face.append(node('i', 'bi bi-inbox'));
     }
-    who.textContent = next.who;
+    who.replaceChildren(node('span', 'dl-notice-who', next.who));
+    if (next.source) who.append(node('span', 'dl-notice-source', `· ${next.source}`));
     title.textContent = next.title;
     action.textContent = next.action + ' →';
   }

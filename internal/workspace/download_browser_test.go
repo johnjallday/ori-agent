@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -79,6 +81,15 @@ func (talk *chromeTalk) answer() string {
 
 func (talk *chromeTalk) send(message string) {
 	_ = talk.c.WriteMessage(websocket.TextMessage, []byte(message))
+}
+
+// shut says Ori closed the socket within two seconds: not the client giving
+// up at its own deadline, and well before Ori's own limit on an exchange.
+func (talk *chromeTalk) shut() bool {
+	_ = talk.c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _, err := talk.c.ReadMessage()
+	var timeout net.Error
+	return err != nil && (!errors.As(err, &timeout) || !timeout.Timeout())
 }
 
 // closed waits for Ori to end the exchange, which it does after deciding.
@@ -167,6 +178,15 @@ func (f *helpFixture) pairChrome(t *testing.T, url string) string {
 	return key
 }
 
+// listenToChrome pairs Chrome and chooses "When the browser finishes", the one
+// mode in which Ori wants its reports.
+func (f *helpFixture) listenToChrome(t *testing.T, url string) string {
+	t.Helper()
+	key := f.pairChrome(t, url)
+	f.choose(t, HelpOnBrowser)
+	return key
+}
+
 func (f *helpFixture) lastReported(t *testing.T) string {
 	t.Helper()
 	if last := f.browser(t, nil).Last; last != nil {
@@ -209,13 +229,22 @@ func TestDownloadsChromePairsOnceWithAFreshCode(t *testing.T) {
 		t.Fatal("the code itself was saved")
 	}
 
-	// Pairing survives a restart; what Chrome reported last does not.
+	// Pairing alone chooses nothing: until the person chooses the browser, Ori
+	// turns every report away before Chrome names a file.
 	f.add(t, "Before restart.pdf")
+	if answer := reportTo(t, url, key, filepath.Join(f.root, "Before restart.pdf")); answer != "skip" || f.lastReported(t) != "" || f.status(t).Mode != HelpOnArrival {
+		t.Fatalf("pairing alone asked for a report: %q", answer)
+	}
+	f.choose(t, HelpOnBrowser)
+	if !f.browser(t, nil).Wants {
+		t.Fatal("the browser was chosen and Ori does not say it wants reports")
+	}
+	// Pairing and the choice survive a restart; what Chrome reported last does not.
 	if reportTo(t, url, key, filepath.Join(f.root, "Before restart.pdf")); f.lastReported(t) != "Before restart.pdf" {
 		t.Fatal("the paired key was not accepted")
 	}
 	f.restart(t)
-	if status := f.browser(t, nil); !status.Connected || status.Last != nil {
+	if status := f.browser(t, nil); !status.Connected || status.Last != nil || !status.Wants {
 		t.Fatalf("after a restart: %+v", status)
 	}
 	if answer := reportTo(t, url, key, filepath.Join(f.root, "Before restart.pdf")); answer != "want" {
@@ -272,7 +301,7 @@ func TestDownloadsChromeCodeWorksOnceEvenAtOnce(t *testing.T) {
 func TestDownloadsChromeFailedPairingKeepsTheWorkingKey(t *testing.T) {
 	f := newHelpFixture(t)
 	url := f.chromeURL(t)
-	key := f.pairChrome(t, url)
+	key := f.listenToChrome(t, url)
 	f.add(t, "Report.pdf")
 
 	// Chrome claims a new code and never confirms it saved the key.
@@ -319,7 +348,7 @@ func TestDownloadsChromeFailedPairingKeepsTheWorkingKey(t *testing.T) {
 func TestDownloadsChromeReportsOnlyAFileTheInboxWouldList(t *testing.T) {
 	f := newHelpFixture(t)
 	url := f.chromeURL(t)
-	key := f.pairChrome(t, url)
+	key := f.listenToChrome(t, url)
 	f.add(t, "Invoice 1042.pdf")
 	outside := t.TempDir()
 	for _, name := range []string{"Invoice 1042.pdf", "Elsewhere.pdf"} {
@@ -371,16 +400,16 @@ func TestDownloadsChromeReportsOnlyAFileTheInboxWouldList(t *testing.T) {
 	if strings.Contains(out.Body.String(), "/") {
 		t.Fatalf("a path in the status: %s", out.Body.String())
 	}
-	// A report changes nothing else: no notice, no mode, no listing.
-	if status := f.status(t); status.Mode != HelpOnArrival {
-		t.Fatalf("mode %q", status.Mode)
+	// Only the accepted file is offered, and a report changes no mode.
+	if notice := f.notice(t, 1); notice.Name != "Invoice 1042.pdf" || f.status(t).Mode != HelpOnBrowser {
+		t.Fatalf("after one accepted report: %+v", notice)
 	}
 }
 
 func TestDownloadsChromeLocationIsBoundToItsExchange(t *testing.T) {
 	f := newHelpFixture(t)
 	url := f.chromeURL(t)
-	key := f.pairChrome(t, url)
+	key := f.listenToChrome(t, url)
 	f.add(t, "Replayed.pdf")
 	location := filepath.Join(f.root, "Replayed.pdf")
 
@@ -423,7 +452,7 @@ func TestDownloadsChromeLocationIsBoundToItsExchange(t *testing.T) {
 func TestDownloadsChromeDisconnectEndsTheKeyMidExchange(t *testing.T) {
 	f := newHelpFixture(t)
 	url := f.chromeURL(t)
-	key := f.pairChrome(t, url)
+	key := f.listenToChrome(t, url)
 	f.add(t, "Late.pdf")
 	location := filepath.Join(f.root, "Late.pdf")
 
@@ -433,14 +462,18 @@ func TestDownloadsChromeDisconnectEndsTheKeyMidExchange(t *testing.T) {
 	}
 	s := f.h.downloadHelp
 	during := s.grantChrome(chromeReportProtocol) // what that exchange holds
+	heard, wanted := s.wantsChromeReport(during)
+	if !wanted {
+		t.Fatal("no yes for the same exchange")
+	}
 	if status := f.browser(t, f.h.DisconnectDownloadsBrowser); status.Connected || status.Pairing {
 		t.Fatalf("after Disconnect: %+v", status)
 	}
-	if _, _, err := talk.c.ReadMessage(); err == nil {
+	if !talk.shut() {
 		t.Fatal("Disconnect left the exchange open")
 	}
 	// Had its location arrived anyway, Ori would refuse it.
-	if s.acceptChromeReport(during, location) {
+	if s.acceptChromeReport(during, heard, location) {
 		t.Fatal("accepted after Disconnect")
 	}
 	s.mu.Lock()
@@ -461,6 +494,9 @@ func TestDownloadsChromeDisconnectEndsTheKeyMidExchange(t *testing.T) {
 
 	// Disconnect from Chrome: it proves the key, and Ori says it forgot it.
 	key = f.pairChrome(t, url)
+	if answer := reportTo(t, url, key, location); answer != "want" {
+		t.Fatalf("pairing again did not resume the browser help: %q", answer)
+	}
 	if _, ok := openChrome(t, url, chromeRevokeProtocol, chromeSecret()); ok != "" {
 		t.Fatal("revoked without the key")
 	}
@@ -486,7 +522,7 @@ func TestDownloadsChromeDisconnectEndsTheKeyMidExchange(t *testing.T) {
 func TestDownloadsChromeRefusesAFolderPutInPlace(t *testing.T) {
 	f := newHelpFixture(t)
 	url := f.chromeURL(t)
-	key := f.pairChrome(t, url)
+	key := f.listenToChrome(t, url)
 	f.add(t, "Swapped.pdf")
 	location := filepath.Join(f.root, "Swapped.pdf")
 
@@ -512,9 +548,13 @@ func TestDownloadsChromeRefusesAFolderPutInPlace(t *testing.T) {
 	if answer := reportTo(t, url, key, location); answer == "want" {
 		t.Fatal("Ori wants reports for a folder it was not paired with")
 	}
-	// The Mailroom says the pairing can no longer be used.
-	if status := f.browser(t, nil); !status.Connected || status.Reachable {
+	// The Mailroom says the pairing can no longer be used, and that browser
+	// help waits for it, with nothing offered.
+	if status := f.browser(t, nil); !status.Connected || status.Reachable || status.Wants {
 		t.Fatalf("a pairing for a replaced folder: %+v", status)
+	}
+	if status := f.status(t); status.Mode != HelpOnBrowser || status.Browser != browserUnreachable || status.Notice != nil {
+		t.Fatalf("browser help with a replaced folder: %+v", status)
 	}
 }
 
@@ -523,7 +563,7 @@ func TestDownloadsChromeRefusesAFolderPutInPlace(t *testing.T) {
 func TestDownloadsChromeAcceptanceNeedsTheLiveEpoch(t *testing.T) {
 	f := newHelpFixture(t)
 	url := f.chromeURL(t)
-	key := f.pairChrome(t, url)
+	key := f.listenToChrome(t, url)
 	f.add(t, "Epoch.pdf")
 	location := filepath.Join(f.root, "Epoch.pdf")
 	s := f.h.downloadHelp
@@ -531,16 +571,21 @@ func TestDownloadsChromeAcceptanceNeedsTheLiveEpoch(t *testing.T) {
 	if old.key != key {
 		t.Fatal("not the saved key")
 	}
+	heard, wanted := s.wantsChromeReport(old)
+	if !wanted {
+		t.Fatal("a live exchange was not wanted")
+	}
 	s.mu.Lock()
 	s.endChromeEpoch()
 	s.mu.Unlock()
-	if s.wantsChromeReport(old) || s.acceptChromeReport(old, location) {
+	if _, wanted := s.wantsChromeReport(old); wanted || s.acceptChromeReport(old, heard, location) {
 		t.Fatal("an exchange from an ended epoch was answered or accepted")
 	}
 	if f.lastReported(t) != "" {
 		t.Fatal("a last report from an ended epoch")
 	}
-	if !s.acceptChromeReport(s.grantChrome(chromeReportProtocol), location) || f.lastReported(t) != "Epoch.pdf" {
+	live := s.grantChrome(chromeReportProtocol)
+	if heard, wanted = s.wantsChromeReport(live); !wanted || !s.acceptChromeReport(live, heard, location) || f.lastReported(t) != "Epoch.pdf" {
 		t.Fatal("a live exchange was refused")
 	}
 }
@@ -548,7 +593,7 @@ func TestDownloadsChromeAcceptanceNeedsTheLiveEpoch(t *testing.T) {
 func TestDownloadsChromeNeedsALiveLink(t *testing.T) {
 	f := newHelpFixture(t)
 	url := f.chromeURL(t)
-	key := f.pairChrome(t, url)
+	key := f.listenToChrome(t, url)
 	f.add(t, "Unlinked.pdf")
 	f.update(t, f.id, func(ws *Workspace) error { return ws.DeleteDirectoryReference("project") })
 	if answer := reportTo(t, url, key, filepath.Join(f.root, "Unlinked.pdf")); answer != "skip" {
