@@ -3,8 +3,40 @@ package workspace
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
+
+func TestNoteMirrorCreatesPrivateFiles(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX mode bits")
+	}
+	store, err := NewFileStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := newTestWorkspace("private-notes", "Private notes")
+	if err := store.Save(ws); err != nil {
+		t.Fatal(err)
+	}
+	folder, err := store.GetFolderPath(ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, note := range []NoteFileParams{
+		{ID: "ordinary", WorkspaceID: ws.ID, Name: "Ordinary"},
+		{ID: "project", WorkspaceID: ws.ID, Name: "Project description", CreateOnly: true},
+	} {
+		SyncNoteFile(store, note)
+		info, err := os.Stat(filepath.Join(folder, NotesDir, NoteFilename(note.Name, note.ID)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if perm := info.Mode().Perm(); perm != 0600 {
+			t.Errorf("%s permissions = %o, want 0600", note.ID, perm)
+		}
+	}
+}
 
 func TestNewNoteMirrorNeverReplacesFilesOrFollowsLinks(t *testing.T) {
 	folder := t.TempDir()

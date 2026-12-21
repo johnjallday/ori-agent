@@ -64,7 +64,7 @@ func SyncNoteFile(fs *FileStore, note NoteFileParams) {
 		return
 	}
 
-	if err := os.WriteFile(filePath, noteMarkdown(note), 0644); err != nil {
+	if err := os.WriteFile(filePath, noteMarkdown(note), 0600); err != nil {
 		logger.Error("Failed to write note file", logger.Fields{
 			"path":    filePath,
 			"note_id": note.ID,
