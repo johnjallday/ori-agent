@@ -53,10 +53,23 @@ const split = value => [
   )
 ];
 
-export function questionEditor(parent) {
+// Relative dates are a question for the owner to check against passages,
+// never a modification-date filter. Do not require every word of the request.
+export function chatTerms(question) {
+  return interpret(
+    question.replace(
+      /\b(?:expir(?:ing|es?) within (?:the next )?(?:six|6) months|scan|downloads|desktop|folders?|could|would|you)\b/gi,
+      ' '
+    )
+  );
+}
+
+export function questionEditor(parent, question = '') {
   const section = node('section');
   section.className = 'scan-question';
-  const ask = input('What should Ori find? (optional)', section);
+  const ask = question
+    ? node('strong', question)
+    : input('What should Ori find? (optional)', section);
   ask.maxLength = 300;
   ask.placeholder = 'Find invoices related to my 2025 taxes';
   const preview = node('div');
@@ -72,7 +85,9 @@ export function questionEditor(parent) {
   preview.append(
     node(
       'p',
-      'Edit these comma-separated terms. Match any one type and every other term. Changing the question resets your edits.'
+      question
+        ? 'Edit these comma-separated terms. Match any one type and every other term. Check expiry dates yourself in cited passages, not file dates.'
+        : 'Edit these comma-separated terms. Match any one type and every other term. Changing the question resets your edits.'
     ),
     grid,
     node(
@@ -92,10 +107,16 @@ export function questionEditor(parent) {
     mode.value = 'mentioned';
     warning.textContent = '';
   };
+  if (question) {
+    section.prepend(ask);
+    preview.hidden = false;
+    const parsed = chatTerms(question);
+    for (const key of Object.keys(fields)) controls[key].value = parsed[key].join(', ');
+  }
   section.append(preview);
   parent.append(section);
   return confirm => {
-    if (!ask.value.trim()) return confirm();
+    if (!question && !ask.value.trim()) return confirm();
     const criteria = {};
     for (const [key, el] of Object.entries(controls)) criteria[key] = split(el.value);
     const terms = Object.values(criteria).flat();
@@ -107,8 +128,9 @@ export function questionEditor(parent) {
       return !Number.isNaN(day.valueOf()) && day.toISOString().startsWith(date);
     };
     if (!terms.length || terms.length > 12 || terms.some(term => [...term].length > 64)) {
-      warning.textContent =
-        'Use 1–12 terms, up to 64 characters each, or clear the question for an ordinary scan.';
+      warning.textContent = question
+        ? 'Enter 1–12 search terms, up to 64 characters each.'
+        : 'Use 1–12 terms, up to 64 characters each, or clear the question for an ordinary scan.';
       controls.types.focus();
     } else if (!criteria.dates.every(validDate)) {
       warning.textContent = 'Use a four-digit tax year, or YYYY or YYYY-MM-DD for other dates.';

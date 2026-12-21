@@ -39,6 +39,7 @@ type PersonalAssistantWorkContext struct {
 	// it is a binding key only: it scopes assistant operations to the hire that
 	// requested them and is never rendered into a prompt.
 	AssistantID   string
+	ScanInstance  string `json:"-"` // current HQ seat; never prompt material
 	DisplayName   string
 	Role          string
 	Mandate       string

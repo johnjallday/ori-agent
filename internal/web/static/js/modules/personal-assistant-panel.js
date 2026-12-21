@@ -1656,6 +1656,7 @@ async function hydrateEntryConversation({ force = false, exact = false } = {}) {
         window.OriChatDelegation?.restoreOffer(element);
       }
     }
+    if (loaded.session?.id) window.OriChatScan?.restore(loaded.session.id);
     // The folder agent's report, when this thread holds it, carries its card.
     attachFolderAgentChatCard(
       document.getElementById('homeAssistantConversation'),

@@ -114,6 +114,7 @@ type Service struct {
 	host      Host
 	worker    *worker
 	approval  scanApproval
+	chats     []*chatScan // live drawer requests; never restored from scan or conversation history
 	closed    bool
 	idle      func() time.Duration
 	resources func(ctx context.Context, manual bool) sample
@@ -223,6 +224,11 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	confirmed := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.doLocked(ctx, owner, r, confirmed)
+}
+
+// Chat starts and their one-use decisions share the ordinary review lock.
+func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirmed time.Time) (View, error) {
 	var v View
 	if s.closed || owner == "" || (r.Action != "activate" && r.Action != "scan" && r.Selected != nil) || (r.Action != "activate" && r.AI != nil) || (r.File != nil) != (r.Action == "file") {
 		return v, ErrChanged

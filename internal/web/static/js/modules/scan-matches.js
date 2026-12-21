@@ -37,7 +37,7 @@ export function emptyMatches({ matches, folders }) {
   return 'No matches in the material checked.';
 }
 
-export function matchList(view, inspect, page, choose) {
+export function matchList(view, inspect, page, choose, select) {
   const box = node('section');
   box.className = 'scan-matches';
   const { criteria, items, limited, next, offset } = view.matches;
@@ -49,7 +49,7 @@ export function matchList(view, inspect, page, choose) {
     const row = button('', () => inspect(item.ref));
     row.className += ' scan-hit';
     row.append(node('bdi', item.name), node('span', matchReason(item)), node('small', label(item)));
-    box.append(row);
+    box.append(select ? select(item, row) : row);
   }
   if (offset) box.append(button('Previous matches', () => page(offset - 12)));
   if (next) box.append(button('More matches', () => page(next)));
@@ -60,7 +60,7 @@ export function matchList(view, inspect, page, choose) {
         'Unchecked or unreadable text hasn’t been ruled out. Review coverage below before relying on these results.'
       )
     );
-  if (view.folders.some(f => !f.contents && !f.problem)) {
+  if (choose && view.folders.some(f => !f.contents && !f.problem)) {
     const offer = node('div');
     const gap = node(
       'p',
@@ -113,7 +113,7 @@ function helpPanel(help, ask) {
 }
 
 export function matchDetail(body, { matches, help }, back, ask) {
-  const panel = helpPanel(help, ask);
+  const panel = ask ? helpPanel(help, ask) : node('div');
   if (help?.preview) {
     body.replaceChildren(panel);
     return;

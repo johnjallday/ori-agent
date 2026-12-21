@@ -94,12 +94,14 @@ func (w *window) check(now time.Time, s sample) string {
 // Host work and native probes are independent. Only the worker holds a
 // finite reset permit, and only while it can read or persist a checkpoint.
 type Host struct {
-	Assistant func(context.Context, string) Assistant
-	Gate      *resetstate.WorkGate
-	Busy      func() bool
-	Analyzer  func() Processor
-	Choices   func(ctx context.Context, owner, key string, scope Scope, path string) Choices
-	Desktop   func(ctx context.Context, owner string, scope Scope) func(string) Choices
+	ScanManager   func(Requester) bool
+	ScanProcessor func(Requester) Processor
+	Assistant     func(context.Context, string) Assistant
+	Gate          *resetstate.WorkGate
+	Busy          func() bool
+	Analyzer      func() Processor
+	Choices       func(ctx context.Context, owner, key string, scope Scope, path string) Choices
+	Desktop       func(ctx context.Context, owner string, scope Scope) func(string) Choices
 }
 
 type worker struct {

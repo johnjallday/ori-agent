@@ -38,8 +38,8 @@ func textConfiguration(parts ...string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func openAITextConfiguration() string {
-	return textConfiguration("openai", os.Getenv("OPENAI_BASE_URL"), os.Getenv("OPENAI_ORG_ID"), os.Getenv("OPENAI_PROJECT_ID"))
+func openAITextConfiguration(apiKey string) string {
+	return textConfiguration("openai", os.Getenv("OPENAI_BASE_URL"), os.Getenv("OPENAI_ORG_ID"), os.Getenv("OPENAI_PROJECT_ID"), apiKey)
 }
 
 func (p *OpenAIProvider) BoundedTextConfiguration() string {
@@ -55,7 +55,7 @@ func (p *ClaudeProvider) BoundedTextConfiguration() string {
 }
 
 func (p *GeminiProvider) BoundedTextConfiguration() string {
-	return textConfiguration(p.Name(), p.baseURL)
+	return textConfiguration(p.Name(), p.baseURL, p.apiKey)
 }
 
 func (p *OllamaProvider) BoundedTextConfiguration() string {
@@ -76,7 +76,8 @@ func ReviewedTextDestination(provider BoundedTextProvider) (string, string) {
 		return p.DirectTextDestination()
 	case *OpenAIProvider:
 		endpoint = os.Getenv("OPENAI_BASE_URL")
-		if pin != openAITextConfiguration() {
+		_, key := p.snapshot()
+		if pin != openAITextConfiguration(key) {
 			return "", ""
 		}
 		if endpoint == "" {
