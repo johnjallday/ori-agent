@@ -365,6 +365,14 @@ func recipeFailureCode(category llm.ErrorCategory) string {
 	}
 }
 
+// ProjectNoteRecipe permits only the host to save the selected output. The
+// writer holds the reviewed destination and local decision, not the task.
+const ProjectNoteRecipe = "assistant_project_note"
+
+func (h *LLMTaskHandler) SetProjectNoteWriter(write func(context.Context, string, Task) (string, error)) {
+	h.projectNoteWriter = write
+}
+
 // runRecipeTask makes the call. Such a task never falls through to the
 // ordinary agent path, whose tools and permissions belong to the agent rather
 // than to the recipe. The call is made with ChatRequest.Isolated: no tool
@@ -375,6 +383,12 @@ func recipeFailureCode(category llm.ErrorCategory) string {
 // fallback to another provider and no second attempt. A reply that asks to use
 // a tool is not acted on: the run fails.
 func (h *LLMTaskHandler) runRecipeTask(ctx context.Context, agentName string, task Task, recipe string) (string, error) {
+	if recipe == ProjectNoteRecipe {
+		if h.projectNoteWriter == nil {
+			return "", &RecipeRunError{Code: RecipeUnavailable, Sentence: "The project note writer is unavailable."}
+		}
+		return h.projectNoteWriter(ctx, agentName, task)
+	}
 	if recipe == ChatRecipe {
 		binding, ok := ChatAssignmentOf(&task)
 		if !ok || binding.Agent != agentName {

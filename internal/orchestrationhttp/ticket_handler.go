@@ -33,7 +33,8 @@ import (
 // Every success response carries a canonical Ticket envelope rather than a
 // legacy task/backlog shape (FR-92).
 type TicketHandler struct {
-	service *workspace.TicketService
+	service    *workspace.TicketService
+	noteReview NoteReviewTransition
 	// starter begins one run of a ticket through the manual execution path. Nil
 	// means a start intent reports that starting is unavailable.
 	starter func(workspaceID, ticketID string) error
@@ -147,12 +148,14 @@ type ticketUpdateRequest struct {
 }
 
 type ticketTransitionRequest struct {
-	To      string `json:"to"`
-	Reason  string `json:"reason"`
-	Actor   string `json:"actor"`
-	ActorID string `json:"actor_id"`
-	RunID   string `json:"run_id"`
-	Version *int64 `json:"version"`
+	NoteReviewRunID string   `json:"note_review_run_id"`
+	RestoredNoteIDs []string `json:"restored_note_ids"`
+	To              string   `json:"to"`
+	Reason          string   `json:"reason"`
+	Actor           string   `json:"actor"`
+	ActorID         string   `json:"actor_id"`
+	RunID           string   `json:"run_id"`
+	Version         *int64   `json:"version"`
 }
 
 type ticketReorderRequest struct {
@@ -683,7 +686,14 @@ func (th *TicketHandler) TicketTransitionHandler(w http.ResponseWriter, r *http.
 		input.IfVersion = *req.Version
 	}
 
-	ticket, err := th.service.Transition(studioID, ticketID, input)
+	var ticket *workspace.Ticket
+	if req.NoteReviewRunID == "" {
+		ticket, err = th.service.Transition(studioID, ticketID, input)
+	} else if th.noteReview == nil {
+		err = workspace.ErrTicketVersionConflict
+	} else {
+		ticket, err = th.noteReview(r.Context(), th.service, studioID, ticketID, req.NoteReviewRunID, req.RestoredNoteIDs, input)
+	}
 	if err != nil {
 		th.respondTicketError(w, "transition ticket", studioID, ticketID, err)
 		return

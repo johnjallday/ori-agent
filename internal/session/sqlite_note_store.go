@@ -30,11 +30,20 @@ func parseNoteTimes(createdAtRaw, updatedAtRaw any) (time.Time, time.Time, error
 
 // CreateNote creates a new workspace note in the database.
 func (s *SQLiteStore) CreateNote(ctx context.Context, note *WorkspaceNote) error {
+	if err := insertNote(ctx, s.db, note); err != nil {
+		return err
+	}
+	return s.indexNewNote(ctx, note)
+}
+
+func insertNote(ctx context.Context, exec interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, note *WorkspaceNote) error {
 	if note.ID == "" {
 		return ErrInvalidID
 	}
 
-	_, err := s.db.ExecContext(ctx, `
+	_, err := exec.ExecContext(ctx, `
 		INSERT INTO workspace_notes (id, workspace_id, name, content, vault_reference_json, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 	`, note.ID, note.WorkspaceID, note.Name, note.Content, encodeNoteVaultReference(note.VaultRef), note.CreatedAt, note.UpdatedAt)
@@ -48,7 +57,10 @@ func (s *SQLiteStore) CreateNote(ctx context.Context, note *WorkspaceNote) error
 		}
 		return fmt.Errorf("failed to create note: %w", err)
 	}
+	return nil
+}
 
+func (s *SQLiteStore) indexNewNote(ctx context.Context, note *WorkspaceNote) error {
 	if err := s.replaceNoteTags(ctx, note.ID, note.Tags); err != nil {
 		return fmt.Errorf("failed to save note tags: %w", err)
 	}
@@ -65,14 +77,23 @@ func (s *SQLiteStore) CreateNote(ctx context.Context, note *WorkspaceNote) error
 	return nil
 }
 
+type noteReader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
 // GetNote retrieves a note by ID.
 func (s *SQLiteStore) GetNote(ctx context.Context, id string) (*WorkspaceNote, error) {
+	return getNote(ctx, s.db, id)
+}
+
+func getNote(ctx context.Context, db noteReader, id string) (*WorkspaceNote, error) {
 	note := &WorkspaceNote{}
 	var vaultReferenceJSON sql.NullString
 	var createdAtRaw any
 	var updatedAtRaw any
 
-	err := s.db.QueryRowContext(ctx, `
+	err := db.QueryRowContext(ctx, `
 		SELECT id, workspace_id, name, content, COALESCE(vault_reference_json, ''), created_at, updated_at
 		FROM workspace_notes WHERE id = ?
 	`, id).Scan(&note.ID, &note.WorkspaceID, &note.Name, &note.Content,
@@ -91,7 +112,7 @@ func (s *SQLiteStore) GetNote(ctx context.Context, id string) (*WorkspaceNote, e
 	if note.VaultRef, err = decodeNoteVaultReference(vaultReferenceJSON.String); err != nil {
 		return nil, fmt.Errorf("failed to decode note vault reference: %w", err)
 	}
-	if note.Tags, err = s.getNoteTags(ctx, note.ID); err != nil {
+	if note.Tags, err = getNoteTags(ctx, db, note.ID); err != nil {
 		return nil, fmt.Errorf("failed to load note tags: %w", err)
 	}
 
@@ -131,6 +152,25 @@ func (s *SQLiteStore) UpdateNote(ctx context.Context, note *WorkspaceNote) error
 	}
 
 	return nil
+}
+
+// FinishNoteDraft expands only the unchanged draft written by this run. A
+// person may have edited, moved, deleted or protected it while the model ran.
+// Never restore an old version or replace the person's tags on a lost race.
+func (s *SQLiteStore) FinishNoteDraft(ctx context.Context, draft *WorkspaceNote, content string, at time.Time) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE workspace_notes SET content=?,updated_at=?
+		WHERE id=? AND workspace_id=? AND name=? AND content=? AND created_at=? AND updated_at=?
+		AND COALESCE(vault_reference_json,'')=''`, content, at, draft.ID, draft.WorkspaceID, draft.Name, draft.Content, draft.CreatedAt, draft.UpdatedAt)
+	if err != nil {
+		return err
+	}
+	if err := database.CheckRowsAffectedWithError(res, "note", ErrNoteNotFound); err != nil {
+		return err
+	}
+	if err := s.indexNoteHeadings(ctx, draft.ID, content); err != nil {
+		return err
+	}
+	return s.indexNoteLinks(ctx, draft.ID, content, draft.WorkspaceID)
 }
 
 // DeleteNote removes a note.
@@ -218,8 +258,8 @@ func (s *SQLiteStore) replaceNoteTags(ctx context.Context, noteID string, tags [
 }
 
 // getNoteTags returns the tags for a single note.
-func (s *SQLiteStore) getNoteTags(ctx context.Context, noteID string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT tag FROM note_tags WHERE note_id = ?", noteID)
+func getNoteTags(ctx context.Context, db noteReader, noteID string) ([]string, error) {
+	rows, err := db.QueryContext(ctx, "SELECT tag FROM note_tags WHERE note_id = ?", noteID)
 	if err != nil {
 		return nil, err
 	}
@@ -379,12 +419,12 @@ func decodeNoteVaultReference(raw string) (*vaultref.Reference, error) {
 // Old rows are deleted and fresh ones inserted in a single transaction so the FTS mirror
 // stays consistent with note_headings.
 func (s *SQLiteStore) indexNoteHeadings(ctx context.Context, noteID, content string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin tx: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
+	return s.db.InTransaction(ctx, func(tx *sql.Tx) error {
+		return indexNoteHeadingsTx(ctx, tx, noteID, content)
+	})
+}
 
+func indexNoteHeadingsTx(ctx context.Context, tx *sql.Tx, noteID, content string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM note_headings WHERE note_id = ?`, noteID); err != nil {
 		return fmt.Errorf("delete existing headings: %w", err)
 	}
@@ -397,7 +437,7 @@ func (s *SQLiteStore) indexNoteHeadings(ctx context.Context, noteID, content str
 		}
 	}
 
-	return tx.Commit()
+	return nil
 }
 
 // SearchHeadings performs full-text search over note headings across all workspaces.
@@ -484,12 +524,12 @@ func (s *SQLiteStore) BackfillHeadingIndex(ctx context.Context) (int, error) {
 // workspace's notes (exact title match, case-insensitive fallback). Broken
 // links keep target_note_id NULL so they're easy to find later.
 func (s *SQLiteStore) indexNoteLinks(ctx context.Context, noteID, content, workspaceID string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin tx: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
+	return s.db.InTransaction(ctx, func(tx *sql.Tx) error {
+		return s.indexNoteLinksTx(ctx, tx, noteID, content, workspaceID)
+	})
+}
 
+func (s *SQLiteStore) indexNoteLinksTx(ctx context.Context, tx *sql.Tx, noteID, content, workspaceID string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM note_links WHERE source_note_id = ?`, noteID); err != nil {
 		return fmt.Errorf("delete existing note_links: %w", err)
 	}
@@ -514,7 +554,7 @@ func (s *SQLiteStore) indexNoteLinks(ctx context.Context, noteID, content, works
 			return fmt.Errorf("insert note_link: %w", err)
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // resolveWikilinkTargetTx is the transactional twin of resolveWikilinkTarget
@@ -546,10 +586,16 @@ func (s *SQLiteStore) resolveWikilinkTargetTx(ctx context.Context, tx interface 
 // UpdateNote so that creating or renaming a note retroactively fixes broken
 // references in the workspace.
 func (s *SQLiteStore) retroResolveBrokenLinks(ctx context.Context, noteID, workspaceID, noteName string) error {
+	return retroResolveBrokenLinks(ctx, s.db, noteID, workspaceID, noteName)
+}
+
+func retroResolveBrokenLinks(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, noteID, workspaceID, noteName string) error {
 	if noteID == "" || workspaceID == "" || noteName == "" {
 		return nil
 	}
-	_, err := s.db.ExecContext(ctx, `
+	_, err := db.ExecContext(ctx, `
 		UPDATE note_links
 		SET target_note_id = ?
 		WHERE target_note_id IS NULL

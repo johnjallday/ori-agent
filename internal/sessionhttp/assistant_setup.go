@@ -24,6 +24,7 @@ type ReviewedTemplateRole struct {
 	Action          string
 	Provider        string
 	Model           string
+	ReasoningEffort string
 	ModelConfigured bool
 	ConfigDigest    string
 	Warning         string
@@ -137,7 +138,7 @@ func (h *Handler) reviewSingleRole(tpl projecttemplates.Template) (ReviewedTempl
 		BlueprintDigest: blueprintDigest, PlanRevision: plan.Revision,
 		Roles: []ReviewedTemplateRole{{
 			RoleID: roleIDs[0], Name: item.Name, Action: item.Action,
-			Provider: item.Provider, Model: item.Model,
+			Provider: item.Provider, Model: item.Model, ReasoningEffort: item.ReasoningEffort,
 			ModelConfigured: strings.TrimSpace(item.Model) != "", ConfigDigest: configDigest,
 			Warning: item.Warning,
 		}},

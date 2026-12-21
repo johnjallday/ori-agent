@@ -1339,22 +1339,30 @@ func (th *TaskHandler) handleCancelTask(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	now := time.Now()
-	for i := range ws.Tasks {
-		if ws.Tasks[i].ID == taskID {
-			if err := ws.Tasks[i].SetStatus(workspace.TaskStatusCancelled); err != nil {
-				http.Error(w, fmt.Sprintf("cannot cancel task in state %q: %v", ws.Tasks[i].Status, err), http.StatusConflict)
-				return
+	// Do not discard a sibling ticket's progress since the initial read.
+	var updatedTask workspace.Task
+	err = th.workspaceStore.Update(ws.ID, func(current *workspace.Workspace) error {
+		return current.MutateTask(taskID, func(live *workspace.Task) error {
+			if live.CurrentRunID != task.CurrentRunID {
+				return workspace.ErrTicketVersionConflict
 			}
-			ws.Tasks[i].CompletedAt = &now
-			ws.Tasks[i].Error = "Cancelled by user"
-			ws.Tasks[i].Result = ""
-			workspace.ApplyTaskResultMetadata(&ws.Tasks[i], "")
-			break
-		}
+			if live.Status != workspace.TaskStatusCancelled {
+				if live.SetStatus(workspace.TaskStatusCancelled) != nil {
+					return workspace.ErrTicketVersionConflict
+				}
+				now := time.Now()
+				live.CompletedAt, live.Error, live.Result = &now, "Cancelled by user", ""
+				workspace.ApplyTaskResultMetadata(live, "")
+			}
+			updatedTask = *live
+			return nil
+		})
+	})
+	if errors.Is(err, workspace.ErrTicketVersionConflict) {
+		_ = orihttp.RespondConflict(w, "This run changed. Check the ticket.")
+		return
 	}
-
-	if err := th.workspaceStore.Save(ws); err != nil {
+	if err != nil {
 		logger.Error("Failed to save cancelled task", logger.Fields{"task_id": taskID, "error": err})
 		orihttp.RespondErrorWithErr(w, http.StatusInternalServerError, "Failed to cancel task", err)
 		return
@@ -1368,8 +1376,6 @@ func (th *TaskHandler) handleCancelTask(w http.ResponseWriter, r *http.Request) 
 			"status":  workspace.TaskStatusCancelled,
 		}))
 	}
-
-	updatedTask, _ := ws.GetTask(taskID)
 	w.WriteHeader(http.StatusOK)
 	orihttp.WriteJSON(w, map[string]any{
 		"success": true,

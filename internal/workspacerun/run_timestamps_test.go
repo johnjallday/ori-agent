@@ -2,6 +2,31 @@ package workspacerun
 
 import "testing"
 
+func TestRunStatusStopWinsAgainstFinalization(t *testing.T) {
+	db := openTestDB(t, t.Context())
+	createTestWorkspace(t, t.Context(), db, "workspace")
+	for name, store := range map[string]Store{"sqlite": NewSQLiteStore(db), "memory": NewMemoryStore()} {
+		t.Run(name, func(t *testing.T) {
+			run := &Run{ID: "run", WorkspaceID: "workspace", ProfileID: ProfileGeneral, Executor: Executor{Kind: ExecutorKindOriAgent}, Status: RunStatusExecuting}
+			if err := store.CreateRun(t.Context(), run); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.UpdateStatus(t.Context(), "workspace", "run", RunStatusCancelled, ""); err != nil {
+				t.Fatal(err)
+			}
+			for _, state := range []RunStatus{RunStatusFailed, RunStatusValidating, RunStatusSucceeded} {
+				if err := store.UpdateStatus(t.Context(), "workspace", "run", state, ""); err == nil {
+					t.Fatal(state)
+				}
+			}
+			got, err := store.GetRun(t.Context(), "workspace", "run")
+			if err != nil || got.Status != RunStatusCancelled {
+				t.Fatal(got, err)
+			}
+		})
+	}
+}
+
 func TestRunStatusPersistsExecutionTimestampsOnce(t *testing.T) {
 	db := openTestDB(t, t.Context())
 	createTestWorkspace(t, t.Context(), db, "workspace")

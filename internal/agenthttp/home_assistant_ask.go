@@ -135,6 +135,7 @@ type HomeAssistantIdentity struct {
 }
 
 type HomeAssistantAskResponse struct {
+	Project              *session.ProjectCard          `json:"project,omitempty"`
 	Delegation           *delegation.Offer             `json:"delegation,omitempty"`
 	ServerReads          []session.ServerRead          `json:"server_reads,omitempty"`
 	WriteCard            *session.WriteCard            `json:"write_card,omitempty"`
@@ -285,6 +286,8 @@ type HomeAssistantAskHandler struct {
 	// so a reload shows the same card and a decline is remembered; nil offers
 	// no hire.
 	HireProposals personalassistant.HireProposalStore
+	Projects      session.ProjectOffers
+	ProjectSetup  ProjectSetup
 	ProposalHires personalassistant.HireRecordStore
 	// Operations records what the assistant asked Ori to do in the app and what
 	// the watching tab observed. Nil registers no operation tool and loads no
@@ -704,6 +707,14 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 	if proposal := h.hireProposalForPrompt(ctx, conversation, prompt); proposal != nil {
 		ctx = context.WithValue(ctx, hireProposalKey{}, proposal)
 		defer func() { proposal.finalize(ctx, &response) }()
+		if !namesFolder && operations == nil && req.LinkContext == nil && req.ResearchApproval == nil && req.Draft == nil && req.resume == nil {
+			proposal.project = h.projectTurn(ctx, proposal, prompt)
+			if proposal.project != nil {
+				if answer, ok := proposal.localProject(ctx, prompt); ok {
+					return HomeAssistantAskResponse{Response: answer, Identity: identity, Intent: intent, Conversation: h.storeTurn(ctx, conversation, prompt, answer)}
+				}
+			}
+		}
 	}
 	if isAssistantWorkspaceReviewRequest(prompt) && conversation != nil {
 		intent = homeAssistantConversationIntent.Key
@@ -1063,6 +1074,14 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 		proposalPrompt = hireProposalFolderInstructions
 	} else if proposal != nil && provider.Capabilities().SupportsTools {
 		proposalPrompt = hireProposalInstructions
+		if proposal.project != nil {
+			tools = append(tools, projectDefinition)
+			proposalPrompt += proposal.project.instructions()
+			if proposal.project.draft != nil {
+				tools = []llm.Tool{projectDefinition}
+				proposalPrompt = proposal.project.instructions()
+			}
+		}
 	}
 	systemText := turn.system + plainTextReplies + researchSystemPrompt(research, provider.Capabilities().SupportsTools) + proposalPrompt
 	if capture != nil {
@@ -1122,16 +1141,30 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 		if resp == nil {
 			return "", errors.New("provider returned no response")
 		}
+		if proposal != nil && proposal.project != nil && proposal.project.draft != nil {
+			if len(resp.ToolCalls) == 0 {
+				return proposal.reviewProject(ctx, *proposal.project.draft)
+			}
+			if len(resp.ToolCalls) != 1 || resp.ToolCalls[0].Name != projectTool {
+				return "", errHireProposalInvalid
+			}
+		}
 		// The terminal proposal is validated/rendered by Ori, not followed by
 		// another completion that could claim creation. Reject mixed batches
 		// before executing ANY call; this tool grants no other operations.
 		for _, call := range resp.ToolCalls {
-			if call.Name == hireProposalTool {
+			if call.Name == projectTool || call.Name == hireProposalTool {
 				if proposal == nil || len(tools) == 0 || len(resp.ToolCalls) != 1 {
 					return "", errHireProposalInvalid
 				}
 				if research != nil && research.revalidate(ctx) != nil {
 					return "", assistantdiscovery.ErrReviewRefused
+				}
+				if call.Name == projectTool {
+					if proposal.project == nil || round != 0 {
+						return "", errHireProposalInvalid
+					}
+					return proposal.proposeProject(ctx, call.Arguments)
 				}
 				// The one line of prose beside the call is kept above the card.
 				proposal.lead = hireProposalLead(resp.Content)

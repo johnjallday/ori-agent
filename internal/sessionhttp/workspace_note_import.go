@@ -132,6 +132,18 @@ func (h *Handler) syncImportedNoteIfChanged(ctx context.Context, existing, parse
 		return false, nil
 	}
 
+	// A review can put back (and rename) a note between the directory
+	// scan and this import. Never replay an old parse over the new row.
+	defer session.LockNoteWrite(existing.ID)()
+	current, err := h.store.GetNote(ctx, existing.ID)
+	if err != nil || current.WorkspaceID != existing.WorkspaceID || !current.UpdatedAt.Equal(existing.UpdatedAt) {
+		return false, nil
+	}
+	fresh, err := parseImportedWorkspaceNoteFile(existing.WorkspaceID, path, filepath.Base(path))
+	if err != nil || importedNoteDiffers(parsed, fresh) || !importedNoteDiffers(current, fresh) {
+		return false, nil
+	}
+	existing = current
 	existing.Name = parsed.Name
 	existing.Content = parsed.Content
 	existing.Tags = parsed.Tags

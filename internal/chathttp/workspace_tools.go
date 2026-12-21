@@ -39,7 +39,7 @@ type WorkspaceToolProvider struct {
 	// enables the current_task / task_runs tools.
 	taskID string
 	// runTaskID is the task a task run executes. Unlike taskID it enables no
-	// tools; it only attributes a global-memory proposal to the run.
+	// tools; it attributes note writes and global-memory proposals to the run.
 	runTaskID string
 
 	// executingAgent is the name of the agent driving this provider. It gates
@@ -737,6 +737,7 @@ func (p *WorkspaceToolProvider) saveNoteTool() toolapi.Tool {
 				if existing.WorkspaceID != p.workspaceID {
 					return "", fmt.Errorf("note does not belong to this workspace")
 				}
+				original := *existing
 				before := session.VersionOf(existing)
 				existing.Content = req.Content
 				if req.Name != "" {
@@ -760,12 +761,7 @@ func (p *WorkspaceToolProvider) saveNoteTool() toolapi.Tool {
 				// The owner's drawer turn shows the change under its reply,
 				// from this result and never from the reply's words (FR1, FR2).
 				p.panelTurn().recordNote(existing.ID, existing.WorkspaceID, &before, session.VersionOf(existing))
-				return marshalToolResponse(map[string]any{
-					"id":      existing.ID,
-					"name":    existing.Name,
-					"action":  "updated",
-					"message": fmt.Sprintf("Note '%s' updated successfully.", existing.Name),
-				})
+				return p.savedNoteResponse(ctx, existing, &original, "updated")
 			}
 
 			// Create new note
@@ -796,14 +792,39 @@ func (p *WorkspaceToolProvider) saveNoteTool() toolapi.Tool {
 				"name":         note.Name,
 			})
 			p.panelTurn().recordNote(note.ID, note.WorkspaceID, nil, session.VersionOf(note))
-			return marshalToolResponse(map[string]any{
-				"id":      note.ID,
-				"name":    note.Name,
-				"action":  "created",
-				"message": fmt.Sprintf("Note '%s' created successfully.", note.Name),
-			})
+			return p.savedNoteResponse(ctx, note, nil, "created")
 		},
 	}
+}
+
+func (p *WorkspaceToolProvider) savedNoteResponse(ctx context.Context, note, before *session.WorkspaceNote, action string) (string, error) {
+	result := map[string]any{
+		"id": note.ID, "name": note.Name, "action": action,
+		"message": fmt.Sprintf("Note '%s' %s successfully.", note.Name, action),
+	}
+	if p.runTaskID != "" {
+		// The save already committed, even if the run was just cancelled.
+		// A link failure must never turn this into a retryable create.
+		if p.workspaceStore != nil {
+			service := workspace.NewTicketService(p.workspaceStore)
+			service.SetNoteLookup(session.NewTicketNoteLookup(p.sessionStore))
+			service.SetEventBus(p.projectEventBus)
+			ctx = context.WithoutCancel(ctx)
+			// Capture before replacing the approval receipt, even if this
+			// first link fails and a later save in the run succeeds.
+			if before != nil && workspace.TicketRunID(ctx, p.workspaceID, p.runTaskID) != "" {
+				if err := session.NewSQLiteStore(p.sessionStore.DB()).TrackNoteRewrite(ctx, before, note, p.runTaskID, p.workspaceStore); err != nil {
+					logger.Warn("Could not keep note comparison", logger.Fields{"note_id": note.ID, "error": err})
+				}
+			}
+			if err := service.LinkRunNoteVersion(ctx, p.workspaceID, p.runTaskID, note.ID, note.UpdatedAt, session.ReviewVersion(note)); err == nil {
+				return marshalToolResponse(result)
+			}
+		}
+		logger.Warn("Saved note could not be linked to its ticket", logger.Fields{"workspace_id": p.workspaceID, "task_id": p.runTaskID, "note_id": note.ID})
+		result["warning"] = "The note was saved but could not be linked to the ticket. Do not create it again."
+	}
+	return marshalToolResponse(result)
 }
 
 // --- workspace_tasks (read) ---
