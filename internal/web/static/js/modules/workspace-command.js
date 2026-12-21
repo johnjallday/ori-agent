@@ -2469,6 +2469,7 @@ export class WorkspaceCommandView {
     window.addEventListener('ori:tickets-changed', event => {
       const changed = String((event && event.detail && event.detail.studioId) || '');
       if (changed && changed !== this.workspaceId()) return;
+      void this.noteReviews?.refresh();
       Promise.resolve(this.refreshTicketCounts()).catch(() => {});
     });
     // Any list response already carries the counts, so a board load or its
@@ -2492,6 +2493,7 @@ export class WorkspaceCommandView {
     if (this.ticketWorkChangedTimer) clearTimeout(this.ticketWorkChangedTimer);
     this.ticketWorkChangedTimer = setTimeout(() => {
       this.ticketWorkChangedTimer = null;
+      void this.noteReviews?.refresh();
       const tickets = typeof window !== 'undefined' ? window.WorkspaceHubTickets : null;
       const work =
         this.viewMode === 'tickets' && tickets && typeof tickets.load === 'function'
@@ -3251,7 +3253,10 @@ export class WorkspaceCommandView {
     renderWithDesign(
       this.container,
       ws,
-      this.commandBarHTML(ws, name, mode, stats),
+      this.commandBarHTML(ws, name, mode, stats) +
+        (this.viewMode === 'details'
+          ? '<div class="note-reviews" data-note-reviews hidden></div>'
+          : ''),
       body + this.loadoutAddModalHTML(this.loadoutAddAgent),
       designOverview && staffed,
       designOverview && !staffed && this.firstOpenRole()?.roleId === 'manager'

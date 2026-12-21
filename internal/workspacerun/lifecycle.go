@@ -27,7 +27,7 @@ type Service struct {
 	resolveRoots            WorkspaceRootResolver
 	resolveTaskReferenceURL TaskReferenceURLResolver
 	mu                      sync.Mutex
-	runningCancels          map[string]context.CancelFunc
+	running                 map[string]activeRun
 	approvalPermits         map[string]func()
 }
 
@@ -74,7 +74,7 @@ func NewService(store Store, profiles *ProfileRegistry, executors *ExecutorRegis
 		environments:    environments,
 		validator:       validator,
 		resolveRoots:    resolveRoots,
-		runningCancels:  make(map[string]context.CancelFunc),
+		running:         make(map[string]activeRun),
 		approvalPermits: make(map[string]func()),
 	}
 }
@@ -228,11 +228,11 @@ func (s *Service) ExecuteRun(ctx context.Context, workspaceID, runID string) err
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	s.mu.Lock()
-	s.runningCancels[runKey(workspaceID, runID)] = cancel
+	s.running[runKey(workspaceID, runID)] = activeRun{run.Scope.TargetTaskID, runCtx, cancel}
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		delete(s.runningCancels, runKey(workspaceID, runID))
+		delete(s.running, runKey(workspaceID, runID))
 		s.mu.Unlock()
 		cancel()
 	}()
@@ -349,6 +349,21 @@ func (s *Service) ExecuteRun(ctx context.Context, workspaceID, runID string) err
 	return s.transition(ctx, run, RunStatusSucceeded, "Run succeeded")
 }
 
+type activeRun struct {
+	ticketID string
+	ctx      context.Context
+	cancel   context.CancelFunc
+}
+
+// TicketRunActive requires a live, uncancelled executor for this exact
+// attempt. Persisted statuses can outlive the process that wrote them.
+func (s *Service) TicketRunActive(workspaceID, ticketID, runID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	active, ok := s.running[runKey(workspaceID, runID)]
+	return ok && active.ticketID == ticketID && active.ctx.Err() == nil
+}
+
 func (s *Service) StopRun(ctx context.Context, workspaceID, runID string) error {
 	release, err := s.enterMutation()
 	if err != nil {
@@ -357,8 +372,8 @@ func (s *Service) StopRun(ctx context.Context, workspaceID, runID string) error 
 	defer release()
 	key := runKey(workspaceID, runID)
 	s.mu.Lock()
-	if cancel, ok := s.runningCancels[key]; ok {
-		cancel()
+	if active, ok := s.running[key]; ok {
+		active.cancel()
 	}
 	s.mu.Unlock()
 	run, err := s.store.GetRun(ctx, workspaceID, runID)
