@@ -320,6 +320,41 @@ dialog.file-scanner {
   border-bottom: 1px solid var(--hairline);
   margin-bottom: 0.75rem;
 }
+.scan-question {
+  margin-bottom: 1.25rem;
+  padding: 0.9rem;
+  background: var(--tint);
+  border-left: 3px solid var(--atlas-accent);
+}
+.scan-question label {
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 600;
+  min-width: 0;
+}
+.scan-question input,
+.scan-question select {
+  background: var(--hc-panel-raised);
+  color: inherit;
+  border: 1px solid var(--atlas-edge);
+  border-radius: 0.4rem;
+  padding: 0.45rem 0.6rem;
+  min-width: 0;
+  width: 100%;
+  font-weight: 400;
+}
+.scan-terms {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: 0.65rem;
+}
+.scan-question p {
+  margin: 0.6rem 0;
+  font-size: 0.9rem;
+}
+.scan-question [role="alert"]:empty {
+  display: none;
+}
 .file-scanner .scan-folder {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));

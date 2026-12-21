@@ -42,7 +42,14 @@ func archive(ctx context.Context, tx *sql.Tx, owner string, run session) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_history(owner,run,started,ended,outcome,folders) VALUES(?,?,?,?,?,?)`, owner, run.ID, run.Started, run.Ended, run.State, string(data))
+	var criteria []byte
+	if run.Criteria != nil {
+		criteria, err = json.Marshal(run.Criteria)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_history(owner,run,started,ended,outcome,folders,criteria) VALUES(?,?,?,?,?,?,?)`, owner, run.ID, run.Started, run.Ended, run.State, string(data), string(criteria))
 	return err
 }
 

@@ -84,7 +84,7 @@ func TestScanReportRetainsPartialCountsAfterRevocation(t *testing.T) {
 	if err := s.save(t.Context(), "me", run); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := s.inventory(t.Context(), "me", run.ID, sel); err != nil || !ok {
+	if ok, err := s.inventory(t.Context(), "me", run, sel); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
 	if _, err := s.db.Exec(`UPDATE away_files SET priority=?,result=CASE WHEN path='one.txt' THEN '{"status":"unreadable"}' ELSE '{"status":"skipped"}' END WHERE path<>'three.txt'`, retryNextTime); err != nil {

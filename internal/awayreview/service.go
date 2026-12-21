@@ -41,6 +41,7 @@ type Selection struct {
 }
 
 type Request struct {
+	Criteria    *Criteria        `json:"criteria,omitempty"`
 	References  *ReferenceFilter `json:"references,omitempty"`
 	Connection  *ConnectionEdit  `json:"connection,omitempty"`
 	Sharing     *Sharing         `json:"sharing,omitempty"`
@@ -91,8 +92,9 @@ type View struct {
 }
 
 type session struct {
-	persisted         string  // last durable snapshot for compare-and-swap across workers
-	AI                *AIView `json:",omitempty"`
+	persisted         string    // last durable snapshot for compare-and-swap across workers
+	Criteria          *Criteria `json:",omitempty"`
+	AI                *AIView   `json:",omitempty"`
 	ID, State, Reason string
 	Started, Ended    string
 	Selected          []Selection
@@ -219,6 +221,9 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	if s.closed || owner == "" || (r.Action != "activate" && r.Action != "scan" && r.Selected != nil) || (r.Action != "activate" && r.AI != nil) || (r.File != nil) != (r.Action == "file") {
 		return v, ErrChanged
 	}
+	if r.Criteria != nil && (r.Action != "scan" || !r.Criteria.valid()) {
+		return v, ErrChanged
+	}
 	if (r.Sharing != nil) != (r.Action == "share") || (r.Withdraw != "") != (r.Action == "withdraw") {
 		return v, ErrChanged
 	}
@@ -338,6 +343,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		run = session{ID: uuid.NewString(), State: "waiting", Reason: "Checking this Mac.", Selected: r.Selected, KeepRunning: scan || r.KeepRunning, AI: ai}
 		if scan {
 			run.ID = scanPrefix + run.ID
+			run.Criteria = r.Criteria
 		}
 		if err = s.persist(ctx, owner, &run, previous); err != nil {
 			return v, err

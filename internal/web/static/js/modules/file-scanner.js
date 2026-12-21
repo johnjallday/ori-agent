@@ -3,10 +3,13 @@ import { coverage, historyPicker } from './away-report.js';
 import { referenceEntry } from './away-references.js';
 import { scanChoices } from './file-scan-choices.js';
 
-export function scanRequest(revision, folders) {
+import { questionEditor } from './scan-question.js';
+
+export function scanRequest(revision, folders, criteria) {
   return {
     action: 'scan',
     revision,
+    ...(criteria && { criteria }),
     selected: folders.map(({ key, proof, contents }) => ({
       key,
       proof,
@@ -139,7 +142,17 @@ export function openScanner() {
         );
         return;
       }
-      scanChoices(body, view, folders => request(scanRequest(view.revision, folders)), close);
+      body.replaceChildren();
+      const confirmQuestion = questionEditor(body);
+      const choices = node('div');
+      body.append(choices);
+      scanChoices(
+        choices,
+        view,
+        folders =>
+          confirmQuestion(criteria => request(scanRequest(view.revision, folders, criteria))),
+        close
+      );
       if (view.last_scan) body.append(button('Discovery Report', () => report(view.last_scan)));
     } catch (error) {
       if (!dialog.open || current !== sequence) return;

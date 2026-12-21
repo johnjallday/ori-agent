@@ -71,7 +71,8 @@ func (s *Service) stage(ctx context.Context, owner, key string, files []filesear
 // Publish one immutable work list for this session and folder. A crash
 // before commit has not begun any content reads; a crash afterwards never
 // substitutes a later listing (or another version at the same path).
-func (s *Service) inventory(ctx context.Context, owner, id string, sel Selection) (bool, error) {
+func (s *Service) inventory(ctx context.Context, owner string, run session, sel Selection) (bool, error) {
+	id := run.ID
 	var problem string
 	err := s.db.QueryRowContext(ctx, `SELECT problem FROM away_coverage WHERE owner=? AND scope=? AND run=?`, owner, sel.Proof, id).Scan(&problem)
 	if err == nil {
@@ -122,7 +123,12 @@ func (s *Service) inventory(ctx context.Context, owner, id string, sel Selection
 	// Preserve partial evidence for inspection until a retry replaces it.
 	// Upgrade pre-citation results and ambiguous legacy reference prefixes
 	// only during a newly approved content review.
-	if sel.Contents {
+	reusable := finished
+	if run.Criteria != nil {
+		// A finished ordinary observation is not a search index. Recheck
+		// even unchanged files within this new, one-time reading grant.
+		reusable = -1
+	} else if sel.Contents {
 		if _, err = tx.ExecContext(ctx, `UPDATE away_files SET priority=? WHERE owner=? AND scope=? AND contents=1 AND priority=?
 			AND json_extract(result,'$.status')='readable' AND (json_type(result,'$.understanding') IS NULL
 			 OR (json_extract(result,'$.understanding.reference') IS NOT NULL AND json_extract(result,'$.understanding.reference_checked') IS NOT 1))`, unfinished, owner, sel.Proof, finished); err != nil {
@@ -135,7 +141,7 @@ func (s *Service) inventory(ctx context.Context, owner, id string, sel Selection
 	 run=excluded.run,version=excluded.version,modified=excluded.modified,family=excluded.family,
 	 priority=CASE WHEN version<>excluded.version THEN ? WHEN priority=? THEN ? ELSE ? END,
 	 result=CASE WHEN version=excluded.version THEN result ELSE '' END,
-	 reused=(version=excluded.version AND priority=?)`, sel.Proof, sel.Contents, id, newFile, owner, newFile, finished, finished, unfinished, finished)
+	 reused=(version=excluded.version AND priority=?)`, sel.Proof, sel.Contents, id, newFile, owner, newFile, reusable, finished, unfinished, reusable)
 	if err != nil {
 		return false, err
 	}
@@ -181,7 +187,7 @@ func (s *Service) reviewFiles(ctx context.Context, owner string, run session) er
 		return errPriority
 	}
 	for _, sel := range run.Selected {
-		if err := s.reviewFolder(ctx, owner, run.ID, sel); err != nil {
+		if err := s.reviewFolder(ctx, owner, run, sel); err != nil {
 			return err
 		}
 	}
@@ -191,8 +197,10 @@ func (s *Service) reviewFiles(ctx context.Context, owner string, run session) er
 	return ctx.Err()
 }
 
-func (s *Service) reviewFolder(ctx context.Context, owner, id string, sel Selection) error {
-	ok, err := s.inventory(ctx, owner, id, sel)
+func (s *Service) reviewFolder(ctx context.Context, owner string, run session, sel Selection) error {
+	id := run.ID
+	question := compileQuestion(run.Criteria)
+	ok, err := s.inventory(ctx, owner, run, sel)
 	if err != nil || !ok {
 		return err
 	}
@@ -206,7 +214,11 @@ func (s *Service) reviewFolder(ctx context.Context, owner, id string, sel Select
 			if !ok {
 				return s.skip(ctx, owner, id, sel)
 			}
-			result := root.Observe(ctx, f, sel.Contents)
+			result, passages := root.ObserveWithPassages(ctx, f, sel.Contents)
+			var hit *scanEvidence
+			if result.Status != "skipped" {
+				hit = question.match(f, passages)
+			}
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -223,7 +235,7 @@ func (s *Service) reviewFolder(ctx context.Context, owner, id string, sel Select
 			if err != nil {
 				return err
 			}
-			if _, err = s.db.ExecContext(ctx, `UPDATE away_files SET priority=?,result=? WHERE owner=? AND scope=? AND run=? AND path=? AND contents=?`, status, string(data), owner, sel.Proof, id, f.Path, sel.Contents); err != nil {
+			if err = s.checkpoint(ctx, owner, id, sel, f.Path, status, string(data), hit); err != nil {
 				return err
 			}
 		}
