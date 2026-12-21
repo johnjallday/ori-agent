@@ -181,7 +181,7 @@ test('a lost reply is reconciled from what each song is now, then only unfinishe
   const rows = [song('a'), song('b')];
   let lose = true;
   const client = library(rows, {
-    bulk: (body, calls) => {
+    bulk: body => {
       if (!lose) return null;
       lose = false;
       // The write landed; its reply did not.
