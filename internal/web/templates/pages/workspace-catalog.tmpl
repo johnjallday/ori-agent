@@ -3,6 +3,7 @@
 <html data-bs-theme="light">
 {{template "head.tmpl" .}}
 <link rel="stylesheet" href="/css/resource-catalog.css">
+<link rel="stylesheet" href="/css/shared-assistant.css">
 <body class="bg-light resource-catalog-body" data-workspace-id="{{.Extra.WorkspaceID}}" data-workspace-slug="{{.Extra.WorkspaceSlug}}">
   {{template "navbar.tmpl" .}}
   <div class="main-content-wrapper">
@@ -22,6 +23,7 @@
           </header>
         <p id="resourceCatalogStatus" class="resource-catalog-status" role="status">Loading the catalog…</p>
         <div id="resourceCatalogContent" hidden>
+          <section class="shared-assistant ui-section" id="catalogAssistant" hidden></section>
           <section id="resourceCatalogOperation" class="resource-catalog-operation ui-section" aria-live="polite" hidden></section>
           <div id="resourceCatalogTabs" class="resource-catalog-tabs nav-tabs" role="tablist" aria-label="Categories"></div>
           <section id="resourceCatalogCategory" class="resource-catalog-category" role="tabpanel">
@@ -132,6 +134,8 @@
   {{template "theme-init.tmpl" .}}
   <script type="module">
     import { ResourceCatalogPage } from '/js/modules/resource-catalog.js';
+    import { mountSharedAssistant } from '/js/modules/shared-assistant.js';
+    void mountSharedAssistant({{.Extra.WorkspaceID}}, document.getElementById('catalogAssistant'), true);
     const page = new ResourceCatalogPage({
       workspaceId: {{.Extra.WorkspaceID}},
       workspaceSlug: {{.Extra.WorkspaceSlug}}

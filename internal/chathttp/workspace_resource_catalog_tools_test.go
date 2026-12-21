@@ -12,6 +12,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/resourcecatalog"
 	"github.com/johnjallday/ori-agent/internal/types"
+	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -117,12 +118,13 @@ func TestResourceCatalogTools_ALinkedSongSeesThemAndAnUnboundAgentDoesNot(t *tes
 	service := resourcecatalog.NewService(resourcecatalog.Deps{
 		Workspaces: store, Folders: store, DataDir: t.TempDir(), Provider: catalogToolProvider{declaration: catalogDeclaration},
 		HomeProviderAvailable: func(*workspace.Workspace) bool { return true },
+		LookupEvidence:        func(_, _, _ *workspace.Workspace) bool { return true },
 	})
 	review, err := service.ReviewSources(context.Background(), "local", "studio-one")
 	if err != nil {
 		t.Fatal(err)
 	}
-	op, err := service.CommitSources(context.Background(), "local", "studio-one", review.Token, "approve", []string{"project_templates", "reaper_scripts"})
+	op, err := service.CommitSources(context.Background(), "local", "studio-one", review.Token, "approve", []string{"project_templates", "track_templates", "reaper_scripts"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,6 +147,7 @@ func TestResourceCatalogTools_ALinkedSongSeesThemAndAnUnboundAgentDoesNot(t *tes
 		return names
 	}
 	song := NewWorkspaceToolProvider(nil, store, "song-one")
+	song.SetUserProfileDeps(nil, userprofile.LocalUserProvider{})
 	song.SetExecutingAgent("Assistant")
 	song.SetExecutingInstanceID("inst-song-one")
 	song.SetResourceCatalogs(func() *resourcecatalog.Service { return service })
@@ -156,11 +159,39 @@ func TestResourceCatalogTools_ALinkedSongSeesThemAndAnUnboundAgentDoesNot(t *tes
 	if err != nil || !strings.Contains(out, `"Vocal chain"`) || !strings.Contains(out, "/catalog?entry=") || !strings.Contains(out, resourcecatalog.DataNotice) {
 		t.Fatalf("search = %s, %v", out, err)
 	}
+	// A real ticket sent the list noun as a search query. The track
+	// template is named Vocal chain, not "track templates".
+	for _, args := range []string{
+		`{"query":"track templates","category":"templates","limit":10}`,
+		`{"query":"Track template"}`,
+		`{"kind":"track_template"}`,
+	} {
+		out, err := song.resourceCatalogSearchTool().Call(t.Context(), args)
+		if err != nil || !strings.Contains(out, `"total":1`) || !strings.Contains(out, `"kind_label":"Track template"`) || !strings.Contains(out, "/catalog?entry=") {
+			t.Fatalf("%s: %s, %v", args, out, err)
+		}
+	}
+	for _, args := range []string{
+		`{"query":"track templ"}`,
+		`{"query":"track templates","kind":"project_template"}`,
+		`{"query":"track templates","category":"scripts"}`,
+		`{"query":"track templates","favorites_only":true}`,
+	} {
+		out, err := song.resourceCatalogSearchTool().Call(t.Context(), args)
+		if err != nil || !strings.Contains(out, `"total":0`) || strings.Contains(out, "/catalog?entry=") {
+			t.Fatalf("ignored a filter for %s: %s, %v", args, out, err)
+		}
+	}
 	if _, err := song.resourceCatalogSearchTool().Call(context.Background(), `{"query":"vocal","workspace_id":"studio-one"}`); err == nil {
 		t.Fatal("a tool argument named a workspace")
 	}
 
+	song.userProvider = nil
+	if _, err := song.resourceCatalogSearchTool().Call(t.Context(), `{}`); err == nil {
+		t.Fatal("lookup reused the workspace owner's identity without a current user")
+	}
 	unbound := NewWorkspaceToolProvider(nil, store, "song-one")
+	unbound.SetUserProfileDeps(nil, userprofile.LocalUserProvider{})
 	unbound.SetExecutingAgent("Assistant")
 	unbound.SetExecutingInstanceID("not-an-instance")
 	unbound.SetResourceCatalogs(func() *resourcecatalog.Service { return service })
@@ -171,6 +202,7 @@ func TestResourceCatalogTools_ALinkedSongSeesThemAndAnUnboundAgentDoesNot(t *tes
 		t.Fatalf("unbound call err = %v", err)
 	}
 	home2 := NewWorkspaceToolProvider(nil, store, home.ID)
+	home2.SetUserProfileDeps(nil, userprofile.LocalUserProvider{})
 	home2.SetExecutingAgent("Assistant")
 	home2.SetExecutingInstanceID("inst-song-one")
 	home2.SetResourceCatalogs(func() *resourcecatalog.Service { return service })

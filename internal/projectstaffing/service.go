@@ -8,9 +8,11 @@
 package projectstaffing
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/store"
@@ -48,10 +50,11 @@ const (
 
 // Fill is how one project role is filled.
 type Fill struct {
-	RoleID string
-	Label  string
-	Name   string
-	Mode   string
+	SourceWitness string `json:"-"`
+	RoleID        string
+	Label         string
+	Name          string
+	Mode          string
 }
 
 // Grant asks Fill to record a fresh consent when the Home has none (or it is
@@ -63,9 +66,11 @@ type Grant struct {
 
 // Service decides and records shared staffing for linked projects.
 type Service struct {
-	workspaces workspace.Store
-	agents     Agents
-	consents   *workspace.ProjectStaffingConsents
+	// ResumeSkills is wired at startup for owner-confirmed retries only.
+	ResumeSkills func(context.Context, workspace.AssistantProgramRoleSpec, string, *agent.AssistantSetupProvenance) error
+	workspaces   workspace.Store
+	agents       Agents
+	consents     *workspace.ProjectStaffingConsents
 	// homes holds one *sync.Mutex per Home: see WithHome.
 	homes sync.Map
 }
@@ -102,7 +107,7 @@ func (s *Service) Song(projectID string) (Song, error) {
 		return Song{}, ErrNotShared
 	}
 	link := project.GetAssistantProjectLink()
-	if link == nil || link.ProjectProvider == nil || !link.ProjectProvider.Valid() {
+	if link == nil || link.ProjectProvider == nil || !link.ProjectProvider.Valid() || workspace.SeparateCatalogAssignment(link) {
 		return Song{}, ErrNotShared
 	}
 	home, err := s.workspaces.Get(link.StationWorkspaceID)
@@ -189,7 +194,29 @@ func (s *Service) decide(song Song, consent *workspace.ProjectStaffingConsent, r
 		PluginID: song.Provider.PluginID, BlueprintID: song.Provider.BlueprintID, Digest: song.Provider.ProjectTeamDigest,
 		Roles: song.RequiredRoles(),
 	}
-	return s.decideTeam(song.Home.ID, team, consent, roleIDs, s.nameTaken(song), reserve)
+	var witness string
+	roleID := sharedProjectRole(song.Provider)
+	if reserve && roleID != "" && consent != nil {
+		if entry, ok := consent.Role(roleID); ok && entry.AgentName != "" {
+			witness = s.bindWitness(entry.AgentName)
+			if witness == "" {
+				return nil, ErrAssistantMissing
+			}
+		}
+	}
+	if err := s.checkSongHire(song.Home.ID, song.Provider, team.Roles, consent); err != nil {
+		return nil, err
+	}
+	fills, err := s.decideTeam(song.Home.ID, team, consent, roleIDs, s.nameTaken(song), reserve)
+	for i := range fills {
+		if reserve && fills[i].RoleID == roleID && fills[i].Mode == ModeBind {
+			if witness == "" {
+				return nil, ErrAssistantMissing
+			}
+			fills[i].SourceWitness = witness
+		}
+	}
+	return fills, err
 }
 
 // decideTeam is decide for a team that need not belong to a project yet: the
@@ -299,8 +326,18 @@ func (s *Service) settle(projectID string) error {
 		if role.ReservedAt != nil && instance.CreatedAt.Before(*role.ReservedAt) {
 			continue
 		}
-		if err := s.consents.RecordAgent(song.Home.ID, song.Provider.PluginID, song.Provider.BlueprintID,
-			song.Provider.ProjectTeamDigest, role.RoleID, instance.Name); err != nil {
+		var createdAt time.Time
+		if sharedProjectRole(song.Provider) == role.RoleID {
+			root, ok := s.agents.GetAgent(instance.Name)
+			local, found, err := s.workspaces.GetWorkspaceAgent(projectID, instance.Name)
+			if !ok || root == nil || root.AssistantSetup != nil || err != nil || !found || local == nil || role.SkillsPending ||
+				!originalDefinition(root, local, instance, CopyDigest(local)) || (role.ReservedAt != nil && root.Statistics.CreatedAt.Before(*role.ReservedAt)) {
+				return ErrAssistantMissing
+			}
+			createdAt = root.Statistics.CreatedAt
+		}
+		if err := s.consents.RecordCreatedAgent(song.Home.ID, song.Provider.PluginID, song.Provider.BlueprintID,
+			song.Provider.ProjectTeamDigest, role.RoleID, instance.Name, createdAt); err != nil {
 			return err
 		}
 	}

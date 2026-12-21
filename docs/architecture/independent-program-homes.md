@@ -26,9 +26,11 @@ From 2026-09-30 the reviewed REAPER floor was `v0.9.0` at
 `0a597684f3b181735c961bfb44ed5c2b80994814` (blueprint v10, one REAPER Assistant
 project role, same project team schema/version 1); it moved to `v0.12.0`, the
 first release with the project reader, then to `v0.12.1` (Ask Ori entry removed).
-It moved to `v0.13.0` (private Recent Projects reader, Song blueprint 11) and is
-now `v0.14.2` at `bc666fdc2d1001de2f5404f3f8a9c5e920cea758`. It adds a
-waveform icon and keeps sheet fill, Song blueprint 12 and the team's schema and version.
+It moved to `v0.13.0` (private Recent Projects reader, Song blueprint 11),
+then `v0.14.2` (waveform icon) and now `v0.15.0` at
+`1318eb908e5a5be27ab10356919b79a39db916bd`. Studio blueprint 2 supports a
+separately reviewed assignment of the Base's REAPER Assistant. It keeps sheet
+fill, Song blueprint 12 and both teams' schema and version.
 Music Project Management `v0.1.1` was a guidance-only update that existing
 Homes could take through §6.1.
 

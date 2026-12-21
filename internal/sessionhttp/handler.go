@@ -132,6 +132,8 @@ type Handler struct {
 	// sharedAgentCreator creates the Home's shared assistant before any song
 	// exists, for the Home's offer to add it (assistant-reads-projects FR16).
 	sharedAgentCreator projectstaffing.SharedCreate
+	adviceCreator      func(provider, model string) projectstaffing.SharedCreate
+	adviceModel        AdviceModel
 	// factsReadRunner runs the Home assistant's read turns.
 	fillRunner *projectlibrary.FillRunner
 	// staffingReceipts refuses a finish request_id reused for another song or
@@ -656,6 +658,26 @@ func (h *Handler) getSession(w http.ResponseWriter, r *http.Request, id string) 
 	orihttp.WriteJSON(w, h.sessionReplyView(r.Context(), sess))
 }
 
+// A folder move is an organizational operation, not consent to give an
+// assistant another workspace's history. Check both sides, including moves
+// through the unfiled list, before touching the cached session pointer.
+func canMoveConversation(st session.HybridStore, from, to string) bool {
+	if from == to {
+		return true
+	}
+	adapter := session.NewWorkspaceStoreAdapter(st)
+	for _, id := range []string{from, to} {
+		if id == "" {
+			continue
+		}
+		ws, err := adapter.Get(id)
+		if err != nil || ws == nil || ws.SharedConversationScope() {
+			return false
+		}
+	}
+	return true
+}
+
 // updateSession handles PUT/PATCH /api/sessions/{id}.
 func (h *Handler) updateSession(w http.ResponseWriter, r *http.Request, id string) {
 	sess, err := h.store.GetSession(r.Context(), id)
@@ -679,10 +701,6 @@ func (h *Handler) updateSession(w http.ResponseWriter, r *http.Request, id strin
 		return
 	}
 
-	// Apply partial updates
-	if req.Title != nil {
-		sess.Title = *req.Title
-	}
 	if req.FolderID != nil {
 		if _, err := h.requireWorkspace(r.Context(), *req.FolderID); err != nil {
 			switch {
@@ -693,7 +711,14 @@ func (h *Handler) updateSession(w http.ResponseWriter, r *http.Request, id strin
 			}
 			return
 		}
+		if !canMoveConversation(h.store, sess.FolderID, *req.FolderID) {
+			_ = orihttp.RespondConflict(w, "Keep this conversation in its original workspace. Start a new conversation there instead.")
+			return
+		}
 		sess.FolderID = *req.FolderID
+	}
+	if req.Title != nil {
+		sess.Title = *req.Title
 	}
 	if req.Tags != nil {
 		sess.Tags = *req.Tags

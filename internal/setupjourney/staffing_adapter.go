@@ -292,6 +292,10 @@ func (a *AssistantStaffingAdapter) Commit(ctx context.Context, scope ReadScope, 
 // workspace-role endpoint resolve different owners without duplicating the
 // binding, rollback, or revision rules.
 func (a *AssistantStaffingAdapter) commitReviewedRoles(ctx context.Context, scope ReadScope, owner *staffingOwner, targetScope workspace.AssistantRoleScope, action ActionID, input staffingInput, reviewed ActionReviewMaterial) (CanonicalResult, error) {
+	if targetScope == workspace.AssistantRoleScopeProject && owner.project != nil && workspace.SeparateCatalogAssignment(owner.project.GetAssistantProjectLink()) {
+		// A general role fill would import the song's credentials and tools.
+		return CanonicalResult{}, ErrConflict
+	}
 	projection, err := a.reviewProjection(scope, owner, targetScope, input, action == ActionAddOptionalHomeStaffing)
 	// An agent assigned at review time and deleted before commit is a specific,
 	// explainable situation — say which one went away rather than "reload and

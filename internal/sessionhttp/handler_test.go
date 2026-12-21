@@ -16,6 +16,7 @@ import (
 	agentstore "github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/testutil/testdb"
 	"github.com/johnjallday/ori-agent/internal/types"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 	"github.com/johnjallday/ori-agent/internal/workspacesettings"
 )
 
@@ -428,6 +429,38 @@ func TestHandler_UpdateSession(t *testing.T) {
 	updatedSess := updateResp["session"].(map[string]any)
 	if updatedSess["title"] != "Updated Title" {
 		t.Errorf("Expected title 'Updated Title', got '%v'", updatedSess["title"])
+	}
+}
+
+func TestSharedAssistantConversationCannotBeRefiled(t *testing.T) {
+	h, cleanup := createTestHandler(t)
+	defer cleanup()
+	ctx := t.Context()
+	for _, id := range []string{"first", "second"} {
+		ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: id})
+		ws.ID = id
+		ws.SetAssistantProjectLink(&workspace.AssistantProjectLink{ProjectProvider: &workspace.AssistantProjectProviderOwner{PluginID: "reaper-plugin", BlueprintID: "reaper-song"}})
+		if err := h.store.CreateWorkspace(ctx, session.ConvertAgentWorkspace(ws)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, move := range [][2]string{{"first", "second"}, {"first", ""}, {"", "second"}} {
+		sess := &session.Session{Title: "Original", FolderID: move[0], AgentName: "Guide"}
+		if err := h.store.CreateSession(ctx, sess); err != nil {
+			t.Fatal(err)
+		}
+		if canMoveConversation(h.store, move[0], move[1]) {
+			t.Fatal("auto-classifier could refile", move)
+		}
+		body, _ := json.Marshal(map[string]string{"title": "Moved", "folder_id": move[1]})
+		req := httptest.NewRequest(http.MethodPatch, "/api/sessions/"+sess.ID, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.HandleSessions(w, req)
+		after, err := h.store.GetSession(ctx, sess.ID)
+		if w.Code != http.StatusConflict || err != nil || after.FolderID != move[0] || after.Title != "Original" {
+			t.Fatal(move, w.Code, w.Body.String(), err)
+		}
 	}
 }
 

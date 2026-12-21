@@ -289,9 +289,9 @@ func TestBaseSetupChoiceDrawsThePressStepsInOrder(t *testing.T) {
 // reaperTools is the songs' integration in the given step, as the card reads it.
 func reaperTools(step string) *baseTools {
 	entry, _ := reviewedintegration.Get("ori_reaper")
-	t := &baseTools{Entry: entry, Songs: 7, Step: step, Version: "0.14.2", Fingerprint: "fp", Revision: "rev"}
+	t := &baseTools{Entry: entry, Songs: 7, Step: step, Version: entry.MinimumVersion, Fingerprint: "fp", Revision: "rev"}
 	if step == personalassistant.FolderInstallUpdate {
-		t.Installed = "0.13.0"
+		t.Installed = "0.14.2"
 	}
 	t.Review = reaperProjection(t.Installed, false)
 	t.Review.Trust = &plugin.TrustReport{Name: entry.PluginID, Fingerprint: "fp"}
@@ -335,7 +335,7 @@ func TestBaseSetupChoiceDrawsTheToolsStep(t *testing.T) {
 				if shown == nil || shown.Step != tc.tools.Step || shown.Trust == nil || shown.About == "" {
 					t.Fatalf("tools on the card = %+v", shown)
 				}
-				if tc.tools.Step == personalassistant.FolderInstallUpdate && got.Plan.Steps[2].Chip != "0.13.0 → 0.14.2" {
+				if tc.tools.Step == personalassistant.FolderInstallUpdate && got.Plan.Steps[2].Chip != "0.14.2 → 0.15.0" {
 					t.Fatalf("update chip = %q", got.Plan.Steps[2].Chip)
 				}
 			default:

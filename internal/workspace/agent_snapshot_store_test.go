@@ -42,6 +42,24 @@ func TestAgentSnapshotStore_SaveSnapshotsReferencedAgents(t *testing.T) {
 	}
 }
 
+func TestAgentSnapshotStore_NoRootRecoveryOrToolboxForCatalogSeat(t *testing.T) {
+	primary := NewInMemoryStore()
+	agents := &resolverAgentStoreStub{agents: map[string]*agent.Agent{"Guide": {}}}
+	st := NewAgentSnapshotStore(primary, agents)
+	ws := &Workspace{ID: "studio", Name: "Studio", Status: StatusActive,
+		AgentInstances: []AgentInstance{{ID: "seat", Name: "Guide", CatalogOnly: true, EntryPoint: true}}}
+	if err := st.Save(ws); err != nil {
+		t.Fatal(err)
+	}
+	st.SnapshotReferencedAgents(ws)
+	if _, found, err := st.GetWorkspaceAgent(ws.ID, "Guide"); err != nil || found {
+		t.Fatal("imported the unrestricted root definition", err)
+	}
+	if plan := PlanToolboxMigration(ws, nil, nil); len(plan.Instances) != 0 {
+		t.Fatal("catalog seat acquired root skills", plan)
+	}
+}
+
 func TestAgentSnapshotStore_SavePreservesWorkspaceEditedSnapshot(t *testing.T) {
 	primary := NewInMemoryStore()
 	global := &agent.Agent{}

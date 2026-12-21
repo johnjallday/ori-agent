@@ -77,7 +77,7 @@ async function checkCandidateIcons(request: APIRequestContext, plugins: PluginSu
     const source = plugin.name === 'reaper-plugin' ? REAPER_PATH : MUSIC_PATH;
     expect(plugin.source).toBe(source);
     const hasIcon = existsSync(path.join(source, 'icon.png'));
-    const withIcon = plugin.name === 'reaper-plugin' ? ['0.14.2'] : ['0.16.1', '0.17.0'];
+    const withIcon = plugin.name === 'reaper-plugin' ? ['0.14.2', '0.15.0'] : ['0.16.1', '0.17.0'];
     if (withIcon.includes(plugin.version))
       expect(hasIcon, `${plugin.name} package icon`).toBe(true);
     if (!hasIcon) {

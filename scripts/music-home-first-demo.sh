@@ -41,7 +41,7 @@ if [[ -n "$journey" ]]; then
   done
 fi
 cp -R "$sandbox/fixture/Ori Music Demo" "$sandbox/second/Ori Music Demo"
-NO_BROWSER=1 ORI_REAPER_PLUGIN_REF=v0.14.2 scripts/reaper-demo.sh serve --port "$port" --reaper-source "$reaper" "${music_args[@]}" --keep --sandbox "$sandbox" >"$sandbox/staging.log" 2>&1 & server=$!
+NO_BROWSER=1 ORI_REAPER_PLUGIN_REF=v0.15.0 scripts/reaper-demo.sh serve --port "$port" --reaper-source "$reaper" "${music_args[@]}" --keep --sandbox "$sandbox" >"$sandbox/staging.log" 2>&1 & server=$!
 stop(){ kill -TERM "$server" 2>/dev/null || true; wait "$server" || true; }; trap stop EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
 for _ in $(seq 1 240); do grep -Fq 'Press Ctrl-C' "$sandbox/staging.log" && break; kill -0 "$server" 2>/dev/null || { echo "See $sandbox/staging.log" >&2; exit 1; }; sleep 1; done
 grep -Fq 'Press Ctrl-C' "$sandbox/staging.log" || { echo 'sandbox did not start' >&2; exit 1; }

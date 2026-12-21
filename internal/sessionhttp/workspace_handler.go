@@ -915,6 +915,10 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	// A versioned wizard request must prove its reviewed team before any group
 	// claim or creation side effect. Blank joins the same synthetic template
 	// machinery only on this strict path; legacy Blank behavior remains below.
+	if separateCatalogStaffing(resolvedTemplate) && (len(req.RoleStaffing) != 0 || len(req.ExistingAgentNames) != 0 || req.EntryAgentName != "") {
+		_ = orihttp.RespondBadRequest(w, "Create the catalog first, then review its assistant there.")
+		return
+	}
 	teamTemplate := resolvedTemplate
 	teamTemplateResolved := templateResolved
 	if req.teamIntentPresent && req.Blank && !wantsProject {
@@ -1285,7 +1289,7 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		// left empty, as its review listed; an API caller's empty roles stay
 		// empty.
 		var reviewedStaffing *projectstaffing.Grant
-		if teamIntent != nil && teamIntent.Mode == workspaceTeamModeStaffed {
+		if teamIntent != nil && teamIntent.Mode == workspaceTeamModeStaffed && !separateCatalogStaffing(resolvedTemplate) {
 			reviewedStaffing = &projectstaffing.Grant{Source: agentworkspace.ProjectStaffingConsentReviewedCreate}
 			if groupPlan != nil {
 				reviewedStaffing.OfferID = groupPlan.claim.Operation.ReviewDigest
@@ -1304,7 +1308,7 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 			// does not count them as needing an assignee.
 			h.claimUnassignedTasksForEntryAgentLogged(ws.ID)
 		}
-		if teamIntent != nil {
+		if teamIntent != nil && !separateCatalogStaffing(resolvedTemplate) {
 			teamCompletion = h.observeAssistantTeamCompletion(ws.ID, ws.FolderSlug, req.RoleStaffing)
 		}
 	}

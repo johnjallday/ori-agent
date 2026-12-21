@@ -29,6 +29,29 @@ func TestProjectAppIsExactReviewedHostMetadata(t *testing.T) {
 	}
 }
 
+func TestSharedAssistantUsesOnlyTheReviewedPair(t *testing.T) {
+	spec, ok := SharedAssistantForHome("music-project-management", "music-producer-assistant")
+	if !ok || spec.PluginID != "reaper-plugin" || spec.Name != "REAPER" ||
+		spec.Project != (AssistantSeat{"reaper-song", 12, "reaper-song-team", "reaper-assistant"}) ||
+		spec.Catalog != (AssistantSeat{"reaper-studio", 2, "reaper-studio-team", "reaper-studio-assistant"}) {
+		t.Fatalf("wrong seat identities: %+v", spec)
+	}
+	if byApp, ok := SharedAssistantForReader(spec.PluginID); !ok || byApp != spec {
+		t.Fatal("project and Home disagree")
+	}
+	if _, ok := SharedAssistantForHome(spec.HomePluginID, "another-program"); ok {
+		t.Fatal("shared across programs")
+	}
+	if _, ok := SharedAssistantForReader("another-plugin"); ok {
+		t.Fatal("shared with another reader")
+	}
+	app, _ := ProjectAppForReader(spec.PluginID)
+	app.assistant.Catalog.RoleID = app.ProjectRole
+	if _, ok := app.sharedAssistant(); ok {
+		t.Fatal("same role accepted in two contexts")
+	}
+}
+
 func TestProjectAppSelectionIsDrivenByOneToolRow(t *testing.T) {
 	row := CapabilityRow{Blueprint: ShapeBlueprint{BlueprintID: "drawing"}, Offer: &CapabilityOffer{ProjectExtensions: []string{".draw"}},
 		Markers: []Marker{{Kind: MarkerGlob, Name: "*.draw", ProjectFormat: "drawing"}},
@@ -38,6 +61,9 @@ func TestProjectAppSelectionIsDrivenByOneToolRow(t *testing.T) {
 	a, ok := selectProjectApp([]CapabilityRow{row}, match)
 	if !ok || !a.AcceptsFile("Ink.DRAW") || a.AcceptsFile("song.rpp") || a.RecentSource() != "Sketch Fixture’s last-written Recent Projects list" || a.RecentPanelID() != "drawing-recent-projects" {
 		t.Fatal("another reviewed app could not use the same path")
+	}
+	if _, ok := a.sharedAssistant(); ok {
+		t.Fatal("recognition and a reader implicitly enabled shared staffing")
 	}
 	if _, ok := selectProjectApp([]CapabilityRow{row, row}, match); ok {
 		t.Fatal("ambiguous binding accepted")

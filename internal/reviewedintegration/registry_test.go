@@ -21,20 +21,20 @@ func TestBuiltInRegistryMatchesSpecialistConstraintsAndPublishedRelease(t *testi
 		entry.ExpectedBlueprintID != specialistEntry.SuggestedTemplateID {
 		t.Fatalf("registry/specialist identity drift: %#v / %#v", entry, specialistEntry)
 	}
-	// The reviewed icon release keeps the previous blueprint and protocol.
-	if entry.MinimumVersion != "0.14.2" || entry.MinimumBlueprintVersion != 12 ||
+	// Studio v2 keeps the previous Song blueprint and protocol.
+	if entry.MinimumVersion != "0.15.0" || entry.MinimumBlueprintVersion != 12 ||
 		entry.ExpectedProgramSchema != 1 || entry.ExpectedProtocol != plugin.SurfaceProtocolVersion {
 		t.Fatalf("reviewed floor versions drifted: %#v", entry)
 	}
 	// Use the commit named by the tag, not the tag object or the candidate:
 	// the published asset was verified against this commit's manifest.
-	if entry.FallbackCommit != "bc666fdc2d1001de2f5404f3f8a9c5e920cea758" {
+	if entry.FallbackCommit != "1318eb908e5a5be27ab10356919b79a39db916bd" {
 		t.Fatalf("reviewed fallback commit drifted: %q", entry.FallbackCommit)
 	}
 	if !entry.ReleaseReady || entry.FallbackSource() != entry.SourceRepository+"#sha="+entry.FallbackCommit {
 		t.Fatalf("published release missing immutable fallback source: ready=%v source=%q", entry.ReleaseReady, entry.FallbackSource())
 	}
-	// The icon release keeps all eight required features from v0.14.0, where
+	// The Studio update keeps all eight required features from v0.14.0, where
 	// home_sheet_v1 replaced project_facts_v1. Sorted as the registry keeps them.
 	expectedFeatures := []string{
 		plugin.HostFeatureBlueprintInputsV1,

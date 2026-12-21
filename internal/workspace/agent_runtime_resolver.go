@@ -176,6 +176,9 @@ func (r *AgentRuntimeResolver) ResolveAgentDefinition(agentName, workspaceID str
 	if BackupAdvisorRuntimeRestricted(r.workspaceStore, workspaceID, agentName, r.agentStore) {
 		return nil, ErrBackupAdvisorRuntime
 	}
+	if CatalogOnlyRuntime(r.workspaceStore, workspaceID, agentName, r.agentStore) {
+		return nil, ErrCatalogOnlyRuntime
+	}
 	var baseAgent *agent.Agent
 	fromCopy := false
 	if strings.TrimSpace(workspaceID) != "" && r.workspaceStore != nil {

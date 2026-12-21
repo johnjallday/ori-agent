@@ -3,6 +3,7 @@
 <html data-bs-theme="light">
 {{template "head.tmpl" .}}
 <link rel="stylesheet" href="/css/assistant-program.css">
+<link rel="stylesheet" href="/css/shared-assistant.css">
 <link rel="stylesheet" href="/css/studio-setup.css">
 <link rel="stylesheet" href="/css/project-library-browser.css">
 <link rel="stylesheet" href="/css/home-package-upgrade.css">
@@ -88,6 +89,7 @@
                 <button id="assistantProgramHireOpen" class="modern-btn modern-btn-primary" type="button" hidden>Complete team setup</button>
               </div>
               <div id="assistantProgramRoster" class="assistant-program-roster"></div>
+              <article id="sharedAssistant" class="assistant-program-role shared-assistant" hidden></article>
             </section>
 
             <section class="assistant-program-panel assistant-program-progress-panel" aria-labelledby="assistantProgramProgressTitle">
@@ -322,6 +324,7 @@
   {{template "theme-init.tmpl" .}}
   <script type="module">
     import { AssistantProgramPage } from '/js/modules/assistant-program.js';
+    import { mountSharedAssistant } from '/js/modules/shared-assistant.js';
     import { SampleLibraryPanel } from '/js/modules/sample-library.js';
     import { ProjectLibraryPanel } from '/js/modules/project-library.js';
     import { HomeProfilePanel } from '/js/modules/home-profile.js';
@@ -347,6 +350,7 @@
       const profile = new HomeProfilePanel({workspaceId: page.workspaceId, program: page.program});
       void profile.init();
       if (page.program?.is_station) {
+        void mountSharedAssistant(page.workspaceId, document.getElementById('sharedAssistant'));
         // The Home's manager suggests opening songs the assistant brought here.
         void new HomeSongSuggestions({
           workspaceId: page.workspaceId,

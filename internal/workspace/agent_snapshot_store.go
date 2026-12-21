@@ -199,6 +199,11 @@ func (s *AgentSnapshotStore) snapshotReferencedAgents(ws *Workspace) {
 		return
 	}
 	for _, name := range referencedAgentNames(ws) {
+		// A missing restricted copy is not permission to import the root
+		// definition. Only the reviewed catalog assignment may create it.
+		if ws.catalogOnlyRuntime(name, s.agents) {
+			continue
+		}
 		_, exists, readErr := s.GetWorkspaceAgent(ws.ID, name)
 		if readErr != nil {
 			logger.Warn("Failed to inspect workspace-local agent snapshot", logger.Fields{
