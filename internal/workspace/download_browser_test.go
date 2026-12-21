@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -193,7 +194,7 @@ func TestDownloadsChromePairsOnceWithAFreshCode(t *testing.T) {
 		t.Fatal("a fresh code did not pair")
 	}
 	status := f.browser(t, nil)
-	if !status.Connected || status.Pairing || status.Last != nil || status.Failure != "" {
+	if !status.Connected || !status.Reachable || status.Pairing || status.Last != nil || status.Failure != "" {
 		t.Fatalf("not connected before the first report: %+v", status)
 	}
 	if _, ok := pairWith(t, url, code); ok {
@@ -430,15 +431,23 @@ func TestDownloadsChromeDisconnectEndsTheKeyMidExchange(t *testing.T) {
 	if answer != "want" {
 		t.Fatal("no yes")
 	}
+	s := f.h.downloadHelp
+	during := s.grantChrome(chromeReportProtocol) // what that exchange holds
 	if status := f.browser(t, f.h.DisconnectDownloadsBrowser); status.Connected || status.Pairing {
 		t.Fatalf("after Disconnect: %+v", status)
 	}
 	if _, _, err := talk.c.ReadMessage(); err == nil {
 		t.Fatal("Disconnect left the exchange open")
 	}
-	talk.send(chromeMAC(key, "location:"+talk.transcript+":"+location) + ":" + location)
-	if got := f.lastReported(t); got != "" {
-		t.Fatalf("accepted after Disconnect: %q", got)
+	// Had its location arrived anyway, Ori would refuse it.
+	if s.acceptChromeReport(during, location) {
+		t.Fatal("accepted after Disconnect")
+	}
+	s.mu.Lock()
+	last := s.chrome.last
+	s.mu.Unlock()
+	if last != nil {
+		t.Fatalf("a last report after Disconnect: %+v", last)
 	}
 	if answer := reportTo(t, url, key, location); answer != "" {
 		t.Fatalf("the old key was answered %q", answer)
@@ -503,6 +512,37 @@ func TestDownloadsChromeRefusesAFolderPutInPlace(t *testing.T) {
 	if answer := reportTo(t, url, key, location); answer == "want" {
 		t.Fatal("Ori wants reports for a folder it was not paired with")
 	}
+	// The Mailroom says the pairing can no longer be used.
+	if status := f.browser(t, nil); !status.Connected || status.Reachable {
+		t.Fatalf("a pairing for a replaced folder: %+v", status)
+	}
+}
+
+// Every exchange belongs to an epoch; one that ended is refused even while
+// its key is still the pairing, as when Ori stops mid-exchange.
+func TestDownloadsChromeAcceptanceNeedsTheLiveEpoch(t *testing.T) {
+	f := newHelpFixture(t)
+	url := f.chromeURL(t)
+	key := f.pairChrome(t, url)
+	f.add(t, "Epoch.pdf")
+	location := filepath.Join(f.root, "Epoch.pdf")
+	s := f.h.downloadHelp
+	old := s.grantChrome(chromeReportProtocol)
+	if old.key != key {
+		t.Fatal("not the saved key")
+	}
+	s.mu.Lock()
+	s.endChromeEpoch()
+	s.mu.Unlock()
+	if s.wantsChromeReport(old) || s.acceptChromeReport(old, location) {
+		t.Fatal("an exchange from an ended epoch was answered or accepted")
+	}
+	if f.lastReported(t) != "" {
+		t.Fatal("a last report from an ended epoch")
+	}
+	if !s.acceptChromeReport(s.grantChrome(chromeReportProtocol), location) || f.lastReported(t) != "Epoch.pdf" {
+		t.Fatal("a live exchange was refused")
+	}
 }
 
 func TestDownloadsChromeNeedsALiveLink(t *testing.T) {
@@ -518,8 +558,8 @@ func TestDownloadsChromeNeedsALiveLink(t *testing.T) {
 		t.Fatalf("accepted without a link: %q", got)
 	}
 	status := f.browser(t, nil)
-	if status.Available {
-		t.Fatalf("available without a link: %+v", status)
+	if status.Available || !status.Connected || status.Reachable {
+		t.Fatalf("without a link: %+v", status)
 	}
 	out, _ := proposalCall(t, f.linkedOpenFixture, f.h.PairDownloadsBrowser, "", map[string]any{})
 	if out.Code != http.StatusConflict {
@@ -563,6 +603,23 @@ func TestDownloadsChromeOriginIsTheManifestsID(t *testing.T) {
 	}
 	if strings.Join(manifest.Permissions, ",") != "downloads,storage" {
 		t.Fatalf("permissions %v", manifest.Permissions)
+	}
+}
+
+// Chrome must outwait Ori's whole exchange. Were it to give up first, Ori could
+// keep a key after Chrome had put its earlier one back.
+func TestDownloadsChromeOutwaitsOrisExchange(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "extensions", "downloads", "bridge.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	match := regexp.MustCompile(`(?m)^const LIMIT = (\d+);`).FindSubmatch(data)
+	if match == nil {
+		t.Fatal("bridge.js names no LIMIT")
+	}
+	limit, _ := strconv.Atoi(string(match[1]))
+	if time.Duration(limit)*time.Millisecond < chromeExchange+3*time.Second {
+		t.Fatalf("Chrome gives up after %d ms, Ori's exchange lasts %v", limit, chromeExchange)
 	}
 }
 

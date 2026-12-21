@@ -9,7 +9,9 @@ export const PROTOCOLS = {
   revoke: 'ori-downloads-v1-revoke'
 };
 const SECRET = /^[a-f0-9]{64}$/;
-const LIMIT = 8000;
+// Longer than Ori's whole exchange (chromeExchange, 10 s), so Ori has always
+// finished, kept a key or not, and closed before Chrome gives up on a pairing.
+const LIMIT = 15000;
 
 const bytes = text => new TextEncoder().encode(text);
 const hex = buffer =>

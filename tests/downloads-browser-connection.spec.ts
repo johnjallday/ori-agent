@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHmac, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { demoHome, json, requireMailroomDemo } from './helpers/downloads-mailroom';
@@ -212,6 +212,22 @@ test('an anchored Downloads pairs Chrome, shows the last download and disconnect
     await button('Cancel pairing').click();
     await expect(section).toContainText('Chrome isn’t connected.');
     expect(await pair(base, unused)).toBeNull();
+  });
+
+  await test.step('a pairing Ori can no longer use says so, and can be ended', async () => {
+    await button('Get pairing code').click();
+    const key = await pair(base, await code());
+    await expect(section).toContainText('Chrome is connected.');
+    chmodSync(src, 0o000);
+    try {
+      await expect(section).toContainText('Downloads folder Ori can’t reach now', live);
+      expect(await report(base, key!, join(src, 'Invoice 1042.pdf'))).toBe('skip');
+      await shot('6-unreachable');
+    } finally {
+      chmodSync(src, 0o755);
+    }
+    await button('Disconnect').click();
+    await expect(section).toContainText('Disconnected.');
   });
 });
 

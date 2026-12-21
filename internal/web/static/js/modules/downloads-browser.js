@@ -26,17 +26,29 @@ export function browserWords(status, code = '') {
     interrupted: 'Chrome began pairing and didn’t finish.'
   }[status.failure];
   if (status.pairing) {
+    // A waiting code never hides a pairing that works, or the way to end it.
+    const meanwhile = status.connected
+      ? ' Chrome stays connected with its earlier pairing until it uses this code.'
+      : '';
+    const disconnect = status.connected ? ['disconnect'] : [];
     if (code)
       return {
-        text: `Paste this code into Downloads for Ori’s options within ${minutes(status.expires_in)}. It works once. Keep it private.`,
+        text: `Paste this code into Downloads for Ori’s options within ${minutes(status.expires_in)}. It works once. Keep it private.${meanwhile}`,
         code,
-        actions: ['cancel']
+        actions: ['cancel', ...disconnect]
       };
     return {
-      text: 'A pairing code is waiting in another Ori window. Get a new code to show one here.',
-      actions: ['pair', 'cancel']
+      text: `A pairing code is waiting in another Ori window. Get a new code to show one here.${meanwhile}`,
+      actions: ['pair', 'cancel', ...disconnect]
     };
   }
+  if (status.connected && !status.reachable)
+    return {
+      text: 'Chrome is paired with a Downloads folder Ori can’t reach now, so Ori turns its reports away.',
+      detail:
+        'Check access to Downloads on your Mac and the Downloads link. If Downloads was replaced or moved to this Mac, disconnect and pair again.',
+      actions: ['disconnect', 'pair']
+    };
   if (status.connected) {
     const last = status.last?.name;
     return {

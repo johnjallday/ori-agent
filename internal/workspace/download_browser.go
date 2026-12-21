@@ -41,7 +41,9 @@ const (
 
 	// chromeCodeLifetime is how long a pairing code can be used, once.
 	chromeCodeLifetime = 5 * time.Minute
-	// chromeExchange bounds one whole socket, from upgrade to close.
+	// chromeExchange bounds one whole socket, from upgrade to close. Chrome
+	// waits longer (LIMIT in extensions/downloads/bridge.js), so it never gives
+	// up on a pairing Ori is still keeping.
 	chromeExchange = 10 * time.Second
 	// chromeLocationLimit bounds a reported location: a proof, a colon and an
 	// absolute path no longer than macOS allows.

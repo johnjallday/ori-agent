@@ -19,6 +19,9 @@ type chromeStatus struct {
 	// Available: a linked Downloads on a running Mac can be paired now.
 	Available bool `json:"available"`
 	Connected bool `json:"connected"`
+	// Reachable: the Downloads Chrome is paired with is linked, allowed and the
+	// same folder now. Without it Ori answers every report no, and says so.
+	Reachable bool `json:"reachable,omitempty"`
 	// Pairing: a code is waiting for Chrome, or Chrome is using it.
 	Pairing   bool `json:"pairing,omitempty"`
 	ExpiresIn int  `json:"expires_in,omitempty"` // seconds the code has left
@@ -49,6 +52,9 @@ func (s *downloadHelpService) chromeStatus() (chromeStatus, error) {
 	}
 	out.Available = len(s.links) > 0
 	out.Connected = pairing != nil
+	if pairing != nil {
+		_, out.Reachable = s.pairedLink(pairing.RootID)
+	}
 	if i := s.chrome.invite; i.code != "" {
 		out.Pairing = true
 		out.ExpiresIn = int(math.Ceil(i.until.Sub(s.now()).Seconds()))

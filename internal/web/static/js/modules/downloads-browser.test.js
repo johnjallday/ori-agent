@@ -39,24 +39,39 @@ test('each state says where Chrome stands and offers only what can be done', () 
     assert.deepEqual(failed.actions, ['pair']);
   }
 
-  const connected = browserWords({ available: true, connected: true });
+  const connected = browserWords({ available: true, connected: true, reachable: true });
   assert.equal(connected.text, 'Chrome is connected.');
   assert.match(connected.last, /hasn’t reported a download since Ori started/);
   assert.deepEqual(connected.actions, ['disconnect', 'pair']);
   const reported = browserWords({
     available: true,
     connected: true,
+    reachable: true,
     failure: 'expired',
     last: { name: 'Invoice 1042.pdf', at: '2026-12-21T10:00:00Z' }
   });
   assert.equal(reported.last, 'Last download Chrome reported: Invoice 1042.pdf');
   assert.match(reported.detail, /stays connected with its earlier pairing/);
   assert.match(reported.detail, /doesn’t read, move or alert you/);
-  // Connected and disconnectable even while Downloads cannot be reached.
-  assert.deepEqual(browserWords({ available: false, connected: true }).actions, [
-    'disconnect',
-    'pair'
-  ]);
+
+  // A pairing Ori cannot use is never shown as working, and can be ended.
+  for (const status of [
+    { available: true, connected: true },
+    { available: false, connected: true }
+  ]) {
+    const stuck = browserWords(status);
+    assert.match(stuck.text, /Downloads folder Ori can’t reach now/);
+    assert.doesNotMatch(stuck.text, /Chrome is connected/);
+    assert.equal(stuck.last, undefined);
+    assert.deepEqual(stuck.actions, ['disconnect', 'pair']);
+  }
+
+  // A code waiting beside a working pairing keeps Disconnect within reach.
+  const replacing = { available: true, connected: true, reachable: true, pairing: true };
+  const own = browserWords({ ...replacing, expires_in: 120 }, 'c0de');
+  assert.match(own.text, /stays connected with its earlier pairing until it uses this code/);
+  assert.deepEqual(own.actions, ['cancel', 'disconnect']);
+  assert.deepEqual(browserWords(replacing).actions, ['pair', 'cancel', 'disconnect']);
 });
 
 test('reads are not cached, actions post nothing but an empty body', async () => {
