@@ -309,11 +309,85 @@ dialog.away-explorer {
   border-radius: 1rem;
   overflow-wrap: anywhere;
 }
+dialog.file-scanner {
+  width: min(39rem, 94vw);
+  height: auto;
+  max-height: 94dvh;
+  padding-block: 1rem;
+  overflow-y: auto;
+}
+.file-scanner header {
+  border-bottom: 1px solid var(--hairline);
+  margin-bottom: 0.75rem;
+}
+.file-scanner .scan-folder {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: 0.25rem 1rem;
+  padding-block: 0.9rem;
+  border-top: 1px solid var(--hairline);
+}
+.scan-folder label {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  margin: 0;
+  min-height: 2.2rem;
+  cursor: pointer;
+}
+.scan-folder label:first-child {
+  font-weight: 600;
+}
+.scan-folder input {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--atlas-accent);
+}
+.scan-folder label:has(:disabled) {
+  color: var(--hc-ink-dim);
+  cursor: default;
+}
+.file-scanner .scan-folder:last-of-type {
+  border-bottom: 1px solid var(--hairline);
+  margin-bottom: 1rem;
+}
 .away-explorer::backdrop {
   background: #10211ebd;
 }
+.file-scanner .away-history {
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  margin-block: 0.65rem;
+}
+.file-scanner .away-history select {
+  min-width: 0;
+  min-height: 2.6rem;
+  padding-inline: 0.6rem;
+  border: 1px solid var(--atlas-edge);
+  border-radius: 0.4rem;
+  background: var(--hc-panel-raised);
+  color: inherit;
+}
+.file-scanner .away-coverage > div {
+  display: grid;
+  gap: 0.25rem;
+  padding-block: 0.6rem;
+  border-top: 1px solid var(--hairline);
+  font-variant-numeric: tabular-nums;
+}
+.file-scanner .away-coverage p {
+  margin: 0;
+}
+.file-scanner progress {
+  width: 100%;
+  height: 0.6rem;
+  accent-color: var(--atlas-accent);
+}
 .away-explorer header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
 }
@@ -487,9 +561,13 @@ dialog.away-explorer {
     width: 100vw;
     max-width: none;
     height: 100dvh;
+    max-height: 100dvh;
     border: 0;
     border-radius: 0;
     padding-block: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-bottom));
+  }
+  .away-explorer header > div {
+    flex-basis: 100%;
   }
   .reference-filters:not([hidden]) {
     grid-template-columns: minmax(0, 1fr) auto;

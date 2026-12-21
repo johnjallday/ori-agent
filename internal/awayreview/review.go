@@ -146,7 +146,9 @@ func (s *Service) inventory(ctx context.Context, owner, id string, sel Selection
 }
 
 func (s *Service) skip(ctx context.Context, owner, id string, sel Selection) error {
-	_, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO away_coverage(owner,scope,run,problem) VALUES(?,?,?,?)`, owner, sel.Proof, id, revoked)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO away_coverage(owner,scope,run,problem) VALUES(?,?,?,?)
+		ON CONFLICT(owner,scope) DO UPDATE SET run=excluded.run,problem=excluded.problem,
+		unavailable=CASE WHEN run=excluded.run THEN unavailable ELSE 0 END`, owner, sel.Proof, id, revoked)
 	return err
 }
 

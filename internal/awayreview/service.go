@@ -73,6 +73,8 @@ type Folder struct {
 }
 
 type View struct {
+	Scan        bool            `json:"scan,omitempty"`
+	LastScan    string          `json:"last_scan,omitempty"`
 	References  *ReferenceIndex `json:"references,omitempty"`
 	Discovery   *Discovery      `json:"discovery,omitempty"`
 	History     []Review        `json:"history,omitempty"`
@@ -134,6 +136,10 @@ func (s *Service) load(ctx context.Context, owner string) (session, error) {
 // An old worker must never recreate a dismissed session or overwrite a
 // withdrawal, even if another Ori process owns the newer transition.
 func (s *Service) transition(ctx context.Context, owner string, run *session) error {
+	return s.persist(ctx, owner, run, "")
+}
+
+func (s *Service) persist(ctx context.Context, owner string, run *session, completed string) error {
 	if run.persisted == "" {
 		run.Started = timestamp()
 	}
@@ -150,6 +156,13 @@ func (s *Service) transition(ctx context.Context, owner string, run *session) er
 		return err
 	}
 	if run.persisted == "" {
+		// Completion already archived the visit. Release only the exact completed
+		// session we offered to end, atomically with the new confirmation.
+		if completed != "" {
+			if err := changedOne(tx.ExecContext(ctx, `DELETE FROM away_sessions WHERE owner=? AND session=?`, owner, completed)); err != nil {
+				return err
+			}
+		}
 		err = changedOne(tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_sessions(owner,session) VALUES(?,?)`, owner, string(data)))
 		if err == nil {
 			err = advanceEpoch(ctx, tx, owner, nil)
@@ -203,20 +216,21 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var v View
-	if s.closed || owner == "" || (r.Action != "activate" && (r.Selected != nil || r.AI != nil)) || (r.File != nil) != (r.Action == "file") {
+	if s.closed || owner == "" || (r.Action != "activate" && r.Action != "scan" && r.Selected != nil) || (r.Action != "activate" && r.AI != nil) || (r.File != nil) != (r.Action == "file") {
 		return v, ErrChanged
 	}
 	if (r.Sharing != nil) != (r.Action == "share") || (r.Withdraw != "") != (r.Action == "withdraw") {
 		return v, ErrChanged
 	}
-	explorer := r.Action == "references" || r.Action == "connections"
+	scanCommand := r.Action == "scan-pause" || r.Action == "scan-resume" || r.Action == "scan-stop"
+	explorer := r.Action == "references" || r.Action == "connections" || r.Action == "scan-report"
 	if (r.References != nil) != (r.Action == "references") || (r.References != nil && !r.References.valid()) || (explorer && r.Review == "") {
 		return v, ErrChanged
 	}
-	if (r.Connection != nil) != (r.Action == "connection") || (r.Review != "" && r.Action != "history" && !explorer && r.Action != "share" && r.Action != "connection") {
+	if (r.Connection != nil) != (r.Action == "connection") || (r.Review != "" && !scanCommand && r.Action != "history" && !explorer && r.Action != "share" && r.Action != "connection") {
 		return v, ErrChanged
 	}
-	if r.Action != "view" && r.Action != "summary" && r.Action != "report" && r.Action != "history" && !explorer && r.Action != "file" && r.Revision != s.revision {
+	if r.Action != "scan-options" && r.Action != "view" && r.Action != "summary" && r.Action != "report" && r.Action != "history" && !explorer && r.Action != "file" && r.Revision != s.revision {
 		return v, ErrChanged
 	}
 	if r.KeepRunning && r.Action != "activate" && r.Action != "resume" {
@@ -238,7 +252,13 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 			run.State, run.Reason = "paused", "Ori restarted. Resume this review when you’re ready."
 		}
 	}
+	v.Scan = isScan(run.ID)
+	if scanCommand && (!v.Scan || r.Review != run.ID) {
+		return View{}, ErrChanged
+	}
 	switch r.Action {
+	case "scan-options":
+		return s.scanOptions(ctx, owner, run)
 	case "connection":
 		if run.State == "waiting" || run.State == "running" {
 			return View{}, ErrChanged
@@ -277,26 +297,32 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_coverage WHERE owner=?)`, owner).Scan(&v.Records); err != nil {
 			return View{}, err
 		}
-	case "history", "references", "connections":
+	case "history", "references", "connections", "scan-report":
 		return s.history(ctx, owner, run, r)
 	case "summary":
 		// Bind the toolbar switch to the displayed session without looking
 		// up folders or exposing names, managers or findings to Today.
-		v = View{Revision: s.revision, State: run.State, Reason: run.Reason, KeepRunning: run.KeepRunning}
+		v = View{Revision: s.revision, State: run.State, Reason: run.Reason, KeepRunning: run.KeepRunning, Scan: isScan(run.ID)}
 		err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_coverage WHERE owner=? UNION ALL SELECT 1 FROM away_history WHERE owner=?)`, owner, owner).Scan(&v.Saved)
 		return v, err
-	case "records":
-		if run.ID != "" {
+	case "records", "view":
+		if v.Scan && run.State == "complete" {
+			run = session{} // Away may offer a fresh review or inspect its records.
+		}
+		if r.Action == "records" && run.ID != "" {
 			return v, ErrChanged
 		}
-	case "view":
-	case "activate":
-		if s.worker != nil || run.ID != "" || len(r.Selected) == 0 || len(r.Selected) > len(keys) {
+	case "scan", "activate":
+		scan := r.Action == "scan"
+		if run.ID != "" && (run.State != "complete" || (!scan && !v.Scan)) {
+			return v, ErrChanged
+		}
+		if (s.worker != nil && s.worker.id != run.ID) || len(r.Selected) == 0 || len(r.Selected) > len(keys) {
 			return v, ErrChanged
 		}
 		seen := map[string]bool{}
 		for _, sel := range r.Selected {
-			if !slices.Contains(keys, sel.Key) || seen[sel.Key] || sel.Proof == "" || sel.Proof != s.offer(ctx, owner, sel.Key).Proof {
+			if (scan && sel.Share != "") || !slices.Contains(keys, sel.Key) || seen[sel.Key] || sel.Proof == "" || sel.Proof != s.offer(ctx, owner, sel.Key).Proof {
 				return v, ErrChanged
 			}
 			seen[sel.Key] = true
@@ -305,12 +331,28 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		if err != nil {
 			return v, err
 		}
-		run = session{ID: uuid.NewString(), State: "waiting", Reason: "Checking this Mac.", Selected: r.Selected, KeepRunning: r.KeepRunning, AI: ai}
-		if err = s.transition(ctx, owner, &run); err != nil {
+		if s.worker != nil {
+			s.worker.stop()
+		}
+		previous := run.persisted
+		run = session{ID: uuid.NewString(), State: "waiting", Reason: "Checking this Mac.", Selected: r.Selected, KeepRunning: scan || r.KeepRunning, AI: ai}
+		if scan {
+			run.ID = scanPrefix + run.ID
+		}
+		if err = s.persist(ctx, owner, &run, previous); err != nil {
 			return v, err
 		}
 		s.start(owner, run, confirmed)
 		s.revision = uuid.NewString()
+		if scan {
+			// Do not turn an accepted start into a 503 if a subsequent coverage
+			// read fails. The first poll will fetch the actual checkpoints.
+			ack := View{Revision: s.revision, Review: run.ID, Scan: true, State: run.State, Reason: run.Reason}
+			for _, sel := range run.Selected {
+				ack.Folders = append(ack.Folders, Folder{Selection: sel})
+			}
+			return ack, nil
+		}
 	case "disable-ai":
 		if run.AI == nil {
 			return v, ErrChanged
@@ -336,7 +378,10 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 			return v, err
 		}
 		s.revision = uuid.NewString()
-	case "pause":
+	case "pause", "scan-pause":
+		if v.Scan != scanCommand {
+			return v, ErrChanged
+		}
 		// Moving the pointer to the switch can itself pause an ordinary
 		// review before the click reaches us. Off is already satisfied.
 		if run.State == "paused" || run.State == "complete" {
@@ -354,8 +399,8 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 			s.worker.set(run.State, run.Reason)
 		}
 		s.revision = uuid.NewString()
-	case "resume":
-		if run.State != "paused" || (s.worker != nil && s.worker.id != run.ID) {
+	case "resume", "scan-resume":
+		if v.Scan != scanCommand || run.State != "paused" || (s.worker != nil && s.worker.id != run.ID) {
 			return v, ErrChanged
 		}
 		if s.worker != nil {
@@ -370,7 +415,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 				}
 			}
 		}
-		run.State, run.Reason, run.KeepRunning = "waiting", "Checking this Mac.", r.KeepRunning
+		run.State, run.Reason, run.KeepRunning = "waiting", "Checking this Mac.", scanCommand || r.KeepRunning
 		if err = s.transition(ctx, owner, &run); err != nil {
 			return v, err
 		}
@@ -386,8 +431,8 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		}
 		run = session{}
 		s.revision = uuid.NewString()
-	case "dismiss":
-		if run.ID == "" {
+	case "dismiss", "scan-stop":
+		if v.Scan != scanCommand || run.ID == "" {
 			return v, ErrChanged
 		}
 		if s.worker != nil && s.worker.id == run.ID {
@@ -397,11 +442,19 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		if err = s.end(ctx, owner, run.ID); err != nil {
 			return v, err
 		}
-		run = session{}
 		s.revision = uuid.NewString()
+		if scanCommand {
+			// The archive, not a pre-cancellation worker status, owns the outcome.
+			return View{Revision: s.revision, Review: run.ID, Scan: true}, nil
+		}
+		run = session{}
 	default:
 		return v, ErrChanged
 	}
+	if scanCommand {
+		return s.scanOptions(ctx, owner, run)
+	}
+	v.Scan = isScan(run.ID)
 	if v.AI, err = s.aiView(ctx, owner, run); err != nil {
 		return View{}, err
 	}

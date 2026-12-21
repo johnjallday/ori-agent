@@ -14,12 +14,14 @@ export function referenceSummary({ count, approved, incomplete }) {
   return count ? total : 'No current references found.';
 }
 
-export function referenceEntry(view, host, refresh) {
+export function referenceEntry(view, host, refresh, scanFiles, fromScan = false) {
   const section = node('section');
   section.className = 'away-reference-entry';
   section.append(
     node('strong', referenceSummary(view.references)),
-    button('View discovered references', () => openReferences(view.review, host, refresh))
+    button(fromScan ? 'Open Reference Explorer' : 'View discovered references', () =>
+      openReferences(view.review, host, refresh, scanFiles, fromScan)
+    )
   );
   return section;
 }
@@ -54,19 +56,27 @@ function tabBar(panel, select) {
   return { bar, activate };
 }
 
-function openReferences(review, host, refresh) {
+function openReferences(review, host, refresh, scanFiles, fromScan) {
+  let scanning = false;
   const dialog = node('dialog');
   dialog.className = 'away-explorer';
   dialog.setAttribute('aria-label', 'Reference Explorer');
   const head = node('header');
   const title = node('div');
-  title.append(node('small', 'While you were away'), node('h2', 'Reference Explorer'));
+  title.append(
+    node('small', fromScan ? 'Discovery Report' : 'While you were away'),
+    node('h2', 'Reference Explorer')
+  );
   const reload = button('Refresh', () => {
     refresh();
     load();
   });
   head.append(
     title,
+    button('Scan files', () => {
+      scanning = true;
+      dialog.close();
+    }),
     reload,
     button('Close', () => dialog.close())
   );
@@ -126,10 +136,11 @@ function openReferences(review, host, refresh) {
     document.removeEventListener('visibilitychange', invalidate);
     host.removeEventListener('away-state-changed', invalidate);
     dialog.remove();
+    if (scanning) return scanFiles();
     // The report may have been replaced while the dialog was open. Wait
     // for the new opener, without stealing focus if the owner has moved on.
     await refresh();
-    if (document.activeElement === document.body)
+    if (document.activeElement === document.body || document.activeElement === host)
       (host.querySelector('.away-reference-entry button') || host.querySelector('button'))?.focus();
   };
   dialog.showModal();
@@ -197,6 +208,14 @@ function openReferences(review, host, refresh) {
     }
   }
 
+  // BroadcastChannel does not notify its own tab. A scanner can sit on top
+  // of an open Away report, which must also drop withdrawn or forgotten data.
+  function changed() {
+    if (fromScan) document.dispatchEvent(new Event('file-scan-changed'));
+    refresh();
+    invalidate();
+  }
+
   // Use the existing workspace-local file authority, never a path or an
   // identifier lookup. A list refresh invalidates even an in-flight quote.
   async function inspect({ key, workspace: id, ref, filename, reference }) {
@@ -238,14 +257,7 @@ function openReferences(review, host, refresh) {
       );
       const link = roomLink(folder, finding);
       if (link) detail.append(link);
-      detail.append(
-        button('File details', () =>
-          openAwayFiles(key, id, ref, () => {
-            refresh();
-            if (dialog.open) load();
-          })
-        )
-      );
+      detail.append(button('File details', () => openAwayFiles(key, id, ref, changed)));
       results.append(detail);
       block.focus();
     } catch {
@@ -263,8 +275,7 @@ function openReferences(review, host, refresh) {
     results.focus();
     try {
       await post({ ...update, revision });
-      refresh();
-      invalidate();
+      changed();
     } catch {
       refresh();
       if (dialog.open && request === sequence) unavailable();

@@ -2,6 +2,7 @@ import { node, button, post, depth, openAwayFiles, onAwayChange } from './away-f
 import { historyPicker, reportLead, coverage, decisionSection, roomLink } from './away-report.js';
 import { rooms } from './away-links.js';
 import { referenceEntry } from './away-references.js';
+import { openScanner } from './file-scanner.js';
 import { connectionCards, sharingOptions } from './away-discoveries.js';
 
 const folders = {
@@ -164,11 +165,15 @@ export function awayPanel(host, control) {
   let pages;
   let pending = false;
   let invalidations = 0;
-  onAwayChange(() => {
+  const scanButton = document.getElementById('cockpitScanFiles');
+  if (scanButton) scanButton.onclick = () => openScanner();
+  function invalidate() {
     invalidations++;
     if (reportOpen) refresh();
-    else if (savedRecords) summary(null, true);
-  });
+    else summary(null, true);
+  }
+  document.addEventListener('file-scan-changed', invalidate);
+  onAwayChange(invalidate);
   // A status poll never requests folder details. It outlives the open panel,
   // but must not overwrite a newer command or a different tab's revision.
   let sequence = 0;
@@ -182,10 +187,14 @@ export function awayPanel(host, control) {
     if (detail.textContent !== wait) detail.textContent = wait;
     detail.hidden = !wait;
   }
-  function display({ state, revision, reason, saved }, delay = 3000) {
-    current = { state, revision };
+  function display({ state, revision, reason, saved, scan }, delay = 3000) {
+    if (scanButton) scanButton.hidden = false;
+    const scanning = Boolean(scan && state !== 'complete');
+    const poll = enabled(state);
+    current = { state, revision, scan };
+    if (scan) state = undefined;
     const on = enabled(state);
-    control.disabled = false;
+    control.disabled = scanning;
     control.setAttribute('aria-checked', String(on));
     setStatus(state || 'off', states[state] || 'Off', reason);
     control.title = on
@@ -195,7 +204,8 @@ export function awayPanel(host, control) {
         : 'Switch on to keep reviewing while you use this Mac.';
     if (today) today.hidden = !state && !saved;
     clearTimeout(timer);
-    if (on) timer = setTimeout(summary, delay);
+    if (scanning) control.title = 'A file scan is in progress. Manage it from Files.';
+    if (poll) timer = setTimeout(summary, delay);
   }
   async function summary(trigger, recheck = false) {
     if (trigger) today = trigger;
@@ -206,8 +216,10 @@ export function awayPanel(host, control) {
       if (seq !== sequence) return;
       const changed = current?.revision !== view.revision || current?.state !== view.state;
       display(view);
-      if (savedRecords && (changed || recheck))
-        return request(view.state ? 'view' : 'records', view.revision, { offsets: pages });
+      if (savedRecords && (changed || recheck)) {
+        const idle = !view.state || (view.scan && view.state === 'complete');
+        return request(idle ? 'records' : 'view', view.revision, { offsets: pages });
+      }
       if (reportOpen && (changed || recheck)) {
         if (changed) host.dispatchEvent(new Event('away-state-changed'));
         return refresh();
@@ -237,8 +249,8 @@ export function awayPanel(host, control) {
     host.replaceChildren();
   }
   function toggle() {
-    if (enabled(current?.state)) return request('pause', current.revision);
-    if (current?.state === 'paused')
+    if (!current?.scan && enabled(current?.state)) return request('pause', current.revision);
+    if (!current?.scan && current?.state === 'paused')
       return request('resume', current.revision, { keepRunning: true });
     // A switch isn't permission to read folders. A new review still needs
     // folder choices and confirmation, and a completed report stays intact.
@@ -453,7 +465,9 @@ export function awayPanel(host, control) {
         actions.push(node('p', 'Not enough budget for another request.'));
       actions.push(button('Turn off AI', () => request('disable-ai', view.revision)));
     }
-    if (!review && view.state === 'paused') {
+    if (!review && view.scan) {
+      actions.push(button('Scan files', () => openScanner()));
+    } else if (!review && view.state === 'paused') {
       const policy = inputPolicy(view.keep_running);
       actions.push(
         policy.label,
@@ -539,7 +553,7 @@ export function awayPanel(host, control) {
       reason,
       ...actions,
       historyPicker(view, review, select),
-      referenceEntry(view, host, refresh),
+      referenceEntry(view, host, refresh, openScanner),
       sharingOptions(view, submit),
       ...connectionCards(view, submit),
       coverage(view.folders),
@@ -549,8 +563,10 @@ export function awayPanel(host, control) {
       button('Refresh', refresh)
     );
     if (review) host.append(button('Latest report', () => request()));
-    else if (view.state) host.append(button('End review', () => request('dismiss', view.revision)));
-    else host.append(button('New review', () => request('view')));
+    else if (view.state && !view.scan)
+      host.append(button('End review', () => request('dismiss', view.revision)));
+    else if (!view.scan || view.state === 'complete')
+      host.append(button('New review', () => request('view')));
   }
   return { open: () => request(), close, summary, toggle };
 }
