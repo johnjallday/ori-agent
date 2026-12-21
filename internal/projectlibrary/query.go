@@ -118,7 +118,7 @@ type SearchRow struct {
 	Facts       *SongFacts `json:"facts,omitempty"`
 	NeedsChoice bool       `json:"needs_choice,omitempty"`
 	// App is the host table's name for the app the format's project files
-	// belong to ("REAPER", "Logic Pro"), or "" when it names none. Display
+	// belong to (a desktop app's name), or "" when it names none. Display
 	// only: never an eligibility or tool decision.
 	App string `json:"app,omitempty"`
 	// CanOpen says the owner can open the row in one click: it is connected, or
