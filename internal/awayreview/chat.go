@@ -120,7 +120,7 @@ func (t *ScanTool) Call(ctx context.Context, args string) (string, error) {
 	if key := t.request.key; key != "" {
 		for _, folder := range namedFolder.FindAllString(t.request.question, -1) {
 			if !strings.EqualFold(key, folder) {
-				return "", errors.New(ScanRefusal)
+				return "", errors.New("a manager may only propose a scan of their own folder")
 			}
 		}
 	}

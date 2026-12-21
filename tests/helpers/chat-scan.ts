@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { join } from 'node:path';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 
 export async function chatScan(page: Page, home: string, summary: () => Promise<unknown>) {
   const question = 'Find contracts expiring within six months.';
@@ -21,8 +21,12 @@ export async function chatScan(page: Page, home: string, summary: () => Promise<
   };
   const send = async (text: string, path = '/api/home-assistant/ask') => {
     await input.fill(text);
-    const reply = page.waitForResponse(r => new URL(r.url()).pathname === path);
+    const reply = page.waitForResponse(r => new URL(r.url()).pathname === path, { timeout: 20000 });
     await page.locator('#personalAssistantSend').click();
+    // Keep the existing private-records choice on workspace pages. The
+    // requesting manager is reached through ordinary drawer chat.
+    const ordinary = drawer.getByRole('button', { name: 'Send as ordinary chat' });
+    if (await ordinary.isVisible()) await ordinary.click();
     const response = await reply;
     expect(response.status(), await response.text()).toBe(200);
     await page.waitForFunction(() => !(window as any).OriAskRouting.getState().busy);
@@ -116,5 +120,59 @@ export async function chatScan(page: Page, home: string, summary: () => Promise<
   await expect(scan).not.toContainText(/Oak.txt/);
   await expect(drawer).not.toContainText(/Spruce|Oak.txt|Contract expires on/);
   await click('Close');
+  const options = await page.evaluate(async () =>
+    (
+      await fetch('/api/heading-out/review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'scan-options' })
+      })
+    ).json()
+  );
+  const docs = options.folders.find(f => f.key === 'documents');
+  expect(docs.slug).toBeTruthy();
+  await open(`/workspaces/${docs.slug}?mode=details`);
+  await expect(drawer).toHaveAttribute('data-recipient', 'workspace_entry');
+  const denied = await send('Scan Downloads for contracts.', '/api/chat');
+  expect(denied.scan_request).toBeUndefined();
+  expect(denied.response).toContain('only propose a scan of their own managed folder');
+  await expect(drawer).not.toContainText(/Spruce|Oak.txt|Contract expires on/);
+  await expect(drawer.getByRole('button', { name: 'View shared findings' })).toHaveCount(0);
+  await shot('manager-refusal');
+  const own = await send('Scan Documents for plans.', '/api/chat');
+  expect(own.scan_request, JSON.stringify(own)).toMatchObject({ manager: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+  await review();
+  await expect(scan).toContainText(docs.manager);
+  await expect(scan.getByRole('checkbox')).toHaveCount(2);
+  await expect(scan).not.toContainText('Downloads');
+  await scan.getByRole('checkbox', { name: /^Documents ·/ }).check();
+  await click('Review scan');
+  await expect(scan.locator('.scan-folder')).toContainText('Metadata only');
+  await shot('manager-confirm-phone-dark');
+  await click('Start scan');
+  await expect(scan).toContainText('Discovery Report', { timeout: 30000 });
+  await expect(scan.locator('.scan-hit')).toHaveCount(1);
+  await expect(scan).toContainText('Filename only');
+  await scan.getByLabel('Select Plan.txt for sharing').check();
+  await click('Preview sharing (1)');
+  await expect(scan).toContainText('No cited text');
+  expect(await scan.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  expect(await scan.evaluate(el => getComputedStyle(el).display)).toBe('flex');
+  await shot('manager-preview-phone-dark');
+  const plan = join(home, 'Documents', 'Plan.txt');
+  await rename(plan, join(home, 'original-plan.txt'));
+  await writeFile(plan, 'Replacement plan.', { flag: 'wx' });
+  const stale = command('share');
+  await click('Share once');
+  expect((await stale).status()).toBe(409);
+  await expect(scan).toContainText('No current evidence');
+  await expect(scan).not.toContainText('Plan.txt');
+  await shot('replacement-blocked');
+  await click('Close');
+  await expect(drawer.getByRole('button', { name: 'View shared findings' })).toHaveCount(0);
+  expect(await readFile(join(home, 'original-plan.txt'), 'utf8')).toBe('Project: MAP-113.');
+  expect(await readFile(file, 'utf8')).toBe(`Contract expires on ${soon}.`);
   await expect(readFile(join(home, 'requests.jsonl'))).rejects.toMatchObject({ code: 'ENOENT' });
 }

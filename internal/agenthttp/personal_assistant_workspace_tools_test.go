@@ -8,9 +8,41 @@ import (
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/assistantcontext"
+	"github.com/johnjallday/ori-agent/internal/awayreview"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
+
+func TestPanelWorkspaceTools_ScanIsProposalOnlyAndTurnLocal(t *testing.T) {
+	resolver, store, home, _, _ := workspaceResolverFixture(t)
+	rel := &workspaceRelationshipSnapshot{work: PersonalAssistantWorkContext{State: "active", StateVersion: 3, HQWorkspaceID: home.ID, ConversationAgent: "Atlas"}}
+	h := &HomeAssistantAskHandler{WorkspaceContext: resolver, UserID: "local", PersonalAssistantContext: rel}
+	ctx := t.Context()
+	turn := h.bindWorkspaceTurn(ctx, "hello", &HomeAssistantRouteContext{Origin: "personal_assistant_panel"}, &rel.work)
+	r := &panelToolRegistry{handler: h, turn: turn, home: newHomeToolRegistry(HomeSnapshotSources{Workspaces: store}), ledger: turn.ledger}
+	for _, d := range r.Definitions() {
+		if d.Name == awayreview.ScanToolName {
+			t.Fatal("unbound scan tool")
+		}
+	}
+	s := awayreview.New(nil, nil, awayreview.Host{Assistant: func(context.Context, string) awayreview.Assistant {
+		return awayreview.Assistant{ID: "hire", HQ: home.ID, Name: "Atlas", Instance: "seat"}
+	}})
+	r.scan = s.ScanTool(ctx, "local", awayreview.Requester{Agent: "Atlas", Workspace: home.ID, Instance: "seat", AssistantID: "hire"}, "Look for project files")
+	for _, d := range r.Definitions() {
+		if d.Name != awayreview.ScanToolName {
+			continue
+		}
+		if _, err := r.Execute(ctx, d.Name, `{"path":"/"}`); err == nil {
+			t.Fatal("model specified a folder")
+		}
+		if got, err := r.Execute(ctx, d.Name, `{}`); err != nil || got != `{"status":"proposed","scanned":false,"shared":false}` {
+			t.Fatal(got, err)
+		}
+		return
+	}
+	t.Fatal("missing request tool")
+}
 
 func TestPanelWorkspaceTools_PinnedFreshOwnedAndRevocable(t *testing.T) {
 	r, store, home, alpha, beta := workspaceResolverFixture(t)
