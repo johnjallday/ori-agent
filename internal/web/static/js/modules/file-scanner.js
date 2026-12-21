@@ -116,11 +116,13 @@ export function openScanner() {
     clearTimeout(timer);
     const current = ++sequence;
     const previous = watching?.review;
-    const reading = data.action === 'scan-report' || data.action === 'scan-inspect';
+    const reading = data.action === 'scan-report' || Boolean(back);
     reportID = reading ? data.review : undefined;
     if (!poll) {
       watching = null;
-      body.replaceChildren(node('p', 'Checking scan…'));
+      body.replaceChildren(
+        node('p', data.action === 'scan-send' ? 'Asking for one search term…' : 'Checking scan…')
+      );
       body.focus(); // Inert while an Explorer is open above us.
     }
     try {
@@ -128,7 +130,21 @@ export function openScanner() {
       if (!reading && data.action !== 'scan-options')
         document.dispatchEvent(new Event('file-scan-changed'));
       if (!dialog.open || current !== sequence) return;
-      if (data.action === 'scan-inspect') return matchDetail(body, view.matches, back);
+      if (back) {
+        const help = (action, approval) =>
+          request(
+            {
+              action,
+              approval,
+              citation: data.citation,
+              review: data.review,
+              revision: view.revision
+            },
+            false,
+            back
+          );
+        return matchDetail(body, view, back, help);
+      }
       if (reading) return showReport(view);
       // Another tab may already own a newer session. Follow the visit we
       // were watching, never the most recent report or pending decisions.
@@ -164,7 +180,12 @@ export function openScanner() {
       watching = null;
       if (back) {
         body.replaceChildren(
-          node('p', 'No current evidence. Check the file and folder access.'),
+          node(
+            'p',
+            data.action === 'scan-inspect'
+              ? 'No current evidence. Check the file and folder access.'
+              : 'AI help unavailable or the preview changed. Recheck the match and preview again.'
+          ),
           button('Back to matches', back)
         );
         return;

@@ -43,6 +43,7 @@ type Selection struct {
 type Request struct {
 	Criteria    *Criteria        `json:"criteria,omitempty"`
 	Citation    *FileRef         `json:"citation,omitempty"`
+	Approval    string           `json:"approval,omitempty"`
 	MatchOffset int              `json:"match_offset,omitempty"`
 	References  *ReferenceFilter `json:"references,omitempty"`
 	Connection  *ConnectionEdit  `json:"connection,omitempty"`
@@ -77,6 +78,7 @@ type Folder struct {
 
 type View struct {
 	Matches     *ScanMatches    `json:"matches,omitempty"`
+	Help        *ScanHelp       `json:"help,omitempty"`
 	Scan        bool            `json:"scan,omitempty"`
 	LastScan    string          `json:"last_scan,omitempty"`
 	References  *ReferenceIndex `json:"references,omitempty"`
@@ -111,6 +113,7 @@ type Service struct {
 	revision  string // changes on each transition and restart; invalidates old confirmation forms
 	host      Host
 	worker    *worker
+	approval  scanApproval
 	closed    bool
 	idle      func() time.Duration
 	resources func(ctx context.Context, manual bool) sample
@@ -234,7 +237,12 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	if r.MatchOffset != 0 && (r.Action != "scan-report" || r.MatchOffset < 0 || r.MatchOffset%matchPage != 0) {
 		return v, ErrChanged
 	}
-	inspection := r.Action == "scan-inspect"
+	decision := r.Action == "scan-send" || r.Action == "scan-decline"
+	help := r.Action == "scan-preview" || decision
+	if (r.Approval != "") != decision || (help && r.Revision != s.revision) {
+		return v, ErrChanged
+	}
+	inspection := r.Action == "scan-inspect" || help
 	if (r.Citation != nil) != inspection || (inspection && (r.Citation.Row <= 0 || r.Citation.Stamp == "" || r.Citation.Review != "")) {
 		return v, ErrChanged
 	}
@@ -274,6 +282,8 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	switch r.Action {
 	case "scan-options":
 		return s.scanOptions(ctx, owner, run)
+	case "scan-preview", "scan-send", "scan-decline":
+		return s.scanHelp(ctx, owner, r)
 	case "scan-inspect":
 		matches, err := s.inspectMatch(ctx, owner, r)
 		return View{Revision: s.revision, Matches: matches}, err

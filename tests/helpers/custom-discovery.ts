@@ -31,6 +31,26 @@ export async function customDiscovery(page: Page, home: string, restart: boolean
     await scan.locator('.scan-hit').filter({ hasText: 'Paper.txt' }).click();
     await expect(scan.locator('blockquote').last()).toContainText('Deductible for tax year 2025');
     await shot('citation-phone-dark');
+    await click('Preview AI help');
+    await expect(scan).toContainText('Recording test provider');
+    const exact = await scan.locator('pre').innerText();
+    expect(JSON.parse(exact)).toEqual({
+      criteria: {
+        types: ['invoice'],
+        identifiers: [],
+        keywords: ['tax'],
+        dates: ['2025'],
+        date_mode: 'tax'
+      },
+      match_basis: 'text'
+    });
+    await shot('preview-phone-dark');
+    await absent('requests.jsonl');
+    await click('Approve and send once');
+    await expect(scan).toContainText('AI suggestion · not evidence');
+    await expect(scan).toContainText('Research');
+    expect(await readFile(join(home, 'requests.jsonl'), 'utf8')).toBe(exact + '\n');
+    await shot('suggestion-phone-dark');
   } else {
     await put(
       'Documents/Paper.txt',
@@ -80,7 +100,15 @@ export async function customDiscovery(page: Page, home: string, restart: boolean
     await expect(scan).toContainText('Passage 2');
     await expect(scan.locator('blockquote').last()).toContainText('Deductible for tax year 2025');
     await shot('citation');
+    await click('Preview AI help');
+    await expect(scan).toContainText('Recording test provider');
+    await expect(scan).not.toContainText(/Paper.txt|Deductible|AC-413/);
+    await shot('preview');
+    await click('Keep local');
+    await expect(scan).toContainText('Kept local. Nothing sent.');
+    await expect(scan.locator('blockquote')).toHaveCount(2);
+    await shot('declined');
+    await absent('requests.jsonl');
   }
-  await absent('requests.jsonl');
   await absent('unexpected-read');
 }

@@ -355,6 +355,22 @@ dialog.file-scanner {
 .scan-question [role="alert"]:empty {
   display: none;
 }
+.scan-help {
+  border-top: 1px solid var(--hairline);
+  padding: 0.75rem 0;
+  margin-block: 0.5rem;
+}
+.scan-help pre {
+  padding: 0.75rem;
+  background: var(--tint);
+  color: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.scan-help small {
+  display: block;
+  margin-inline: 0.75rem;
+}
 .scan-matches {
   margin-block: 0.75rem 1rem;
   overflow-wrap: anywhere;

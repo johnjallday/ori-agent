@@ -70,7 +70,48 @@ export function matchList(view, inspect, page, choose) {
   return box;
 }
 
-export function matchDetail(body, matches, back) {
+function helpPanel(help, ask) {
+  const panel = node('section');
+  panel.className = 'scan-help';
+  panel.setAttribute('aria-label', 'Optional AI help');
+  if (help?.preview) {
+    const { provider, model, max_cents, prompt, data, token } = help.preview;
+    panel.append(
+      node('h2', 'Preview AI help'),
+      node('strong', `${provider} · ${model}`),
+      node(
+        'p',
+        `One request · at most ${max_cents}¢. No file text, names, or workspace context are added.`
+      ),
+      node('strong', 'Prompt'),
+      node('p', prompt),
+      node('strong', 'Exact data'),
+      node('pre', data),
+      button('Keep local', () => ask('scan-decline', token)),
+      button('Approve and send once', () => ask('scan-send', token), true)
+    );
+    return panel;
+  }
+  const notices = {
+    unavailable: 'No eligible provider or criteria. Local results are still available.',
+    failed: 'No usable AI suggestion. Local results are unchanged.',
+    declined: 'Kept local. Nothing sent.',
+    suggestion: `AI suggestion · not evidence. Try searching for “${help?.suggestion}”.`
+  };
+  if (help) panel.append(node('p', notices[help.status]));
+  panel.append(
+    button('Preview AI help', () => ask('scan-preview')),
+    node('small', 'Optional · suggest another search term. Nothing sent without approval.')
+  );
+  return panel;
+}
+
+export function matchDetail(body, { matches, help }, back, ask) {
+  const panel = helpPanel(help, ask);
+  if (help?.preview) {
+    body.replaceChildren(panel);
+    return;
+  }
   const item = matches.items[0];
   const detail = node('section');
   detail.className = 'scan-matches';
@@ -99,5 +140,6 @@ export function matchDetail(body, matches, back) {
       )
     );
   if (item.status !== 'readable') detail.append(node('p', 'The full text was not checked.'));
-  body.replaceChildren(detail, button('Back to matches', back));
+  body.replaceChildren(detail, panel, button('Back to matches', back));
+  if (help) panel.scrollIntoView({ block: 'nearest' });
 }
