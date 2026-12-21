@@ -493,7 +493,7 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 			workspace_id TEXT NOT NULL, kept_name TEXT NOT NULL, kept_content TEXT NOT NULL,
 			current_version TEXT NOT NULL, ticket_id TEXT NOT NULL DEFAULT '',
 			run_id TEXT NOT NULL DEFAULT '', wrote_at INTEGER NOT NULL DEFAULT 0,
-			restored INTEGER NOT NULL DEFAULT 0)`)
+			restored INTEGER NOT NULL DEFAULT 0, mirror_pending TEXT NOT NULL DEFAULT '')`)
 		return err
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)

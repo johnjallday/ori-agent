@@ -242,7 +242,9 @@ func (h *Handler) WriteProjectNote(ctx context.Context, manager string, task wor
 			return workspace.ErrTicketVersionConflict
 		}
 		return ws.MutateTask(task.ID, func(live *workspace.Task) error {
-			if err := live.AdvanceRunNote(ctx, draft.ID, now, finished); err != nil {
+			final := *draft
+			final.Content, final.UpdatedAt = content, finished
+			if err := live.AdvanceRunNote(ctx, draft.ID, now, finished, session.ReviewVersion(&final)); err != nil {
 				return err
 			}
 			return session.NewSQLiteStore(h.store.DB()).FinishNoteDraft(ctx, draft, content, finished)

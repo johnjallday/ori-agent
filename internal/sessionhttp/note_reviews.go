@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
-	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -78,8 +77,13 @@ func (h *Handler) reviewOutput(ctx context.Context, t *workspace.Task, write wor
 		return note, nil
 	}
 	kept, err := session.NewSQLiteStore(h.store.DB()).NoteReviewCopy(ctx, note, t.ID, write)
-	if err != nil || (!note.UpdatedAt.Equal(write.UpdatedAt) && (kept == nil || !kept.Restored)) {
+	if err != nil {
 		return nil, nil
+	}
+	if kept == nil || !kept.Restored {
+		if !note.UpdatedAt.Equal(write.UpdatedAt) || (write.Version != "" && write.Version != session.ReviewVersion(note)) {
+			return nil, nil
+		}
 	}
 	return note, kept
 }
@@ -138,23 +142,25 @@ func (h *Handler) TransitionNoteReview(ctx context.Context, service *workspace.T
 	for _, noteID := range slices.Compact(ids) {
 		defer session.LockNoteWrite(noteID)()
 	}
-	var notes []*session.WorkspaceNote
 	input.NoteReview = func(live *workspace.Task) bool {
 		if live.WorkspaceID != id || live.CurrentRunID != runID || !slices.Equal(outputs, live.NoteOutputs()) {
 			return false
 		}
-		notes = h.reviewDecision(ctx, live, restored)
+		notes := h.reviewDecision(ctx, live, restored)
+		if input.To == workspace.TicketStateDone {
+			// Commit proof with the decision itself. A legacy receipt with
+			// only a timestamp can still be reviewed, but cannot seed Undo.
+			for _, note := range notes {
+				for i, w := range live.RunNotes {
+					if w.NoteID == note.ID && w.Version != "" {
+						live.RunNotes[i].ApprovedVersion = session.ReviewVersion(note)
+					}
+				}
+			}
+		}
 		return len(notes) > 0
 	}
-	ticket, err := service.Transition(id, ticketID, input)
-	if err == nil && input.To == workspace.TicketStateDone {
-		// A bookkeeping failure cannot undo a committed decision. Fail closed:
-		// a later rewrite without proof gets an ordinary review, not a restore.
-		if keepErr := session.NewSQLiteStore(h.store.DB()).KeepApprovedNotes(context.WithoutCancel(ctx), notes); keepErr != nil {
-			logger.Warn("Could not keep approved notes", logger.Fields{"ticket_id": ticketID, "error": keepErr})
-		}
-	}
-	return ticket, err
+	return service.Transition(id, ticketID, input)
 }
 
 // HandleNoteReviews projects only this workspace's output notes, not input

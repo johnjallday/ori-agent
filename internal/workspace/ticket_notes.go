@@ -105,6 +105,10 @@ type RunNoteWrite struct {
 	NoteID    string    `json:"note_id"`
 	RunID     string    `json:"run_id"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// Body-free fingerprints distinguish an actual output from a reimport
+	// with its timestamp, and explicit acceptance from a generic Done move.
+	Version         string `json:"version,omitempty"`
+	ApprovedVersion string `json:"approved_version,omitempty"`
 }
 
 // Removing an output link ends its attribution. Manually linking the same
@@ -159,13 +163,15 @@ func BoundTicketRun(ctx context.Context, t *Task) bool {
 
 // AdvanceRunNote updates an existing receipt under the workspace update lock.
 // Never restore a removed output link or adopt a different run's draft.
-func (t *Task) AdvanceRunNote(ctx context.Context, id string, previous, next time.Time) error {
+func (t *Task) AdvanceRunNote(ctx context.Context, id string, previous, next time.Time, version string) error {
 	if !BoundTicketRun(ctx, t) || !slices.Contains(t.LinkedNoteIDs, id) || !next.After(previous) {
 		return ErrTicketVersionConflict
 	}
 	for i, write := range t.RunNotes {
 		if write.NoteID == id && write.RunID == t.CurrentRunID && write.UpdatedAt.Equal(previous) {
 			t.RunNotes[i].UpdatedAt = next
+			t.RunNotes[i].Version = version
+			t.RunNotes[i].ApprovedVersion = ""
 			touchTicket(t)
 			return nil
 		}
@@ -176,11 +182,15 @@ func (t *Task) AdvanceRunNote(ctx context.Context, id string, previous, next tim
 // LinkRunNote records a successful save, including rewrites of input notes.
 // An unbound tool call must not turn a copied task ID into a manual link.
 func (s *TicketService) LinkRunNote(ctx context.Context, workspaceID, ticketID, noteID string, updatedAt time.Time) error {
+	return s.LinkRunNoteVersion(ctx, workspaceID, ticketID, noteID, updatedAt, "")
+}
+
+func (s *TicketService) LinkRunNoteVersion(ctx context.Context, workspaceID, ticketID, noteID string, updatedAt time.Time, version string) error {
 	runID := TicketRunID(ctx, workspaceID, ticketID)
 	if runID == "" || updatedAt.IsZero() {
 		return ErrTicketVersionConflict
 	}
-	_, err := s.linkNote(ctx, workspaceID, ticketID, noteID, 0, RunNoteWrite{NoteID: noteID, RunID: runID, UpdatedAt: updatedAt})
+	_, err := s.linkNote(ctx, workspaceID, ticketID, noteID, 0, RunNoteWrite{NoteID: noteID, RunID: runID, UpdatedAt: updatedAt, Version: version})
 	return err
 }
 

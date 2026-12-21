@@ -38,7 +38,7 @@ func (h *Handler) RestoreNoteReview(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) restoreNoteReview(ctx context.Context, id string, req restoreNoteRequest) error {
 	stale := workspace.ErrTicketVersionConflict
-	if h.workspaceTaskStore == nil || h.store == nil || id == "" {
+	if h.workspaceTaskStore == nil || h.store == nil || h.workspaceStore == nil || id == "" {
 		return stale
 	}
 	defer session.LockNoteWrite(req.NoteID)()
@@ -61,7 +61,7 @@ func (h *Handler) restoreNoteReview(ctx context.Context, id string, req restoreN
 		if note == nil || kept == nil || kept.Restored || ctx.Err() != nil {
 			return stale
 		}
-		return session.NewSQLiteStore(h.store.DB()).RestoreReviewNote(context.WithoutCancel(ctx), h.workspaceStore, note, task.ID, write, kept.Kept)
+		return session.NewSQLiteStore(h.store.DB()).RestoreReviewNote(context.WithoutCancel(ctx), h.workspaceStore, note, task, write, kept.Kept)
 	}
 	return stale
 }

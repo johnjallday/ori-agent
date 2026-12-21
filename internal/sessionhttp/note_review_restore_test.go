@@ -12,23 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-func returningList(t *testing.T, files bool) (*reviewFixture, restoreNoteRequest) {
+func returningList(t *testing.T) (*reviewFixture, restoreNoteRequest) {
 	f := newReviewFixture(t)
-	if files {
-		fs, err := workspace.NewFileStore(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = fs.Close() })
-		if err := fs.Save(&workspace.Workspace{ID: f.id, Name: "Market", Status: workspace.StatusActive}); err != nil {
-			t.Fatal(err)
-		}
-		f.SetWorkspaceStore(fs)
-	}
 	f.begin("a", "first")
 	id := f.save("a", "first", "", "List", "# Pantry\n2 lemons\n[[Recipes]]")
 	f.finish("a")
@@ -70,7 +60,7 @@ func (f *reviewFixture) file(name, id string) string {
 }
 
 func TestRestoreReviewOnceLeavesSiblingAndDecisionIntact(t *testing.T) {
-	f, req := returningList(t, true)
+	f, req := returningList(t)
 	before := f.reviews()[0]
 	original := f.note(req.NoteID)
 	codes := make(chan int, 2)
@@ -120,7 +110,7 @@ func TestRestoreReviewOnceLeavesSiblingAndDecisionIntact(t *testing.T) {
 }
 
 func TestRestoreReviewRefusesStaleOrUntrustedRequest(t *testing.T) {
-	f, req := returningList(t, false)
+	f, req := returningList(t)
 	original := f.note(req.NoteID)
 	if f.postRestore(f.id, map[string]any{"ticket_id": req.TicketID, "version": req.Version, "run_id": req.RunID, "note_id": req.NoteID, "content": "injected"}) != 400 {
 		t.Fatal("accepted browser text")
@@ -148,12 +138,19 @@ func TestRestoreReviewRefusesStaleOrUntrustedRequest(t *testing.T) {
 }
 
 func TestRestoreReviewRechecksLiveOutput(t *testing.T) {
-	for _, scenario := range []string{"failed", "unlinked", "missing copy", "moved", "deleted", "superseded", "trashed", "later run"} {
+	for _, scenario := range []string{"failed", "unlinked", "missing copy", "moved", "deleted", "superseded", "trashed", "later run", "cancelled in database", "folder unavailable", "folder rebound"} {
 		t.Run(scenario, func(t *testing.T) {
-			f, req := returningList(t, false)
+			f, req := returningList(t)
 			n := f.note(req.NoteID)
 			var err error
 			switch scenario {
+			case "folder unavailable":
+				f.SetWorkspaceStore(nil)
+			case "folder rebound":
+				dir, _ := f.workspaceStore.GetFolderPath(f.id)
+				err = os.WriteFile(filepath.Join(dir, workspace.WorkspaceConfigFile), []byte(`{"id":"different"}`), 0600)
+			case "cancelled in database":
+				_, err = f.store.DB().ExecContext(t.Context(), `UPDATE workspace_runs SET status='cancelled' WHERE id=?`, req.RunID)
 			case "failed":
 				f.SetNoteReviewRuns(nil, nil)
 			case "unlinked":
@@ -196,10 +193,44 @@ func TestRestoreReviewRechecksLiveOutput(t *testing.T) {
 	}
 }
 
+func TestRestoreReviewRestartPublishesOnlyCommittedMirror(t *testing.T) {
+	for _, committed := range []bool{false, true} {
+		f, req := returningList(t)
+		prefix := ".tmp-previous-"
+		if committed {
+			if f.postRestore(f.id, req) != 204 {
+				t.Fatal("restore failed")
+			}
+			prefix = ".tmp-note-"
+		}
+		// Simulate process exit on either side of COMMIT, with no visible file.
+		token := uuid.NewString()
+		n := f.note(req.NoteID)
+		path := f.file(n.Name, n.ID)
+		if err := os.Rename(path, filepath.Join(filepath.Dir(path), prefix+token)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.store.DB().ExecContext(t.Context(), `UPDATE note_review_copies SET mirror_pending=? WHERE note_id=?`, token, n.ID); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := session.NewSQLiteStore(f.store.DB()).RecoverNoteReviews(t.Context(), f.workspaceStore); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if data, err := os.ReadFile(path); err != nil || !strings.Contains(string(data), n.Content) {
+			t.Fatal("missing committed mirror", err)
+		}
+		if row := f.reviews()[0]; row.Notes[0].Restored != committed || len(row.Legal) == 0 {
+			t.Fatal("blocked sibling after restart")
+		}
+	}
+}
+
 func TestRestoreReviewRollsBackOnUnsafeMirror(t *testing.T) {
 	for _, name := range []string{"Market list", "List"} {
 		t.Run(name, func(t *testing.T) {
-			f, req := returningList(t, true)
+			f, req := returningList(t)
 			path := f.file(name, req.NoteID)
 			before := f.note(req.NoteID)
 			if err := os.WriteFile(path, []byte("external edit"), 0600); err != nil {

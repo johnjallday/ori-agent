@@ -810,13 +810,14 @@ func (p *WorkspaceToolProvider) savedNoteResponse(ctx context.Context, note, bef
 			service.SetNoteLookup(session.NewTicketNoteLookup(p.sessionStore))
 			service.SetEventBus(p.projectEventBus)
 			ctx = context.WithoutCancel(ctx)
-			if err := service.LinkRunNote(ctx, p.workspaceID, p.runTaskID, note.ID, note.UpdatedAt); err == nil {
-				if before != nil {
-					runID := workspace.TicketRunID(ctx, p.workspaceID, p.runTaskID)
-					if err := session.NewSQLiteStore(p.sessionStore.DB()).TrackNoteRewrite(ctx, before, note, p.runTaskID, runID, p.workspaceStore); err != nil {
-						logger.Warn("Could not keep note comparison", logger.Fields{"note_id": note.ID, "error": err})
-					}
+			// Capture before replacing the approval receipt, even if this
+			// first link fails and a later save in the run succeeds.
+			if before != nil && workspace.TicketRunID(ctx, p.workspaceID, p.runTaskID) != "" {
+				if err := session.NewSQLiteStore(p.sessionStore.DB()).TrackNoteRewrite(ctx, before, note, p.runTaskID, p.workspaceStore); err != nil {
+					logger.Warn("Could not keep note comparison", logger.Fields{"note_id": note.ID, "error": err})
 				}
+			}
+			if err := service.LinkRunNoteVersion(ctx, p.workspaceID, p.runTaskID, note.ID, note.UpdatedAt, session.ReviewVersion(note)); err == nil {
 				return marshalToolResponse(result)
 			}
 		}
