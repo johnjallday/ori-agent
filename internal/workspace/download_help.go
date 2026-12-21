@@ -84,6 +84,8 @@ type downloadHelpService struct {
 	trigger *downloadTrigger
 	warned  bool
 	checked time.Time // the last return
+	// chrome is the pairing with Downloads for Ori (download_browser.go).
+	chrome chromeConnection
 
 	changed      atomic.Bool
 	wake         chan struct{}
@@ -191,6 +193,9 @@ func (s *downloadHelpService) stop() {
 	}
 	s.running, s.read = false, false
 	s.end()
+	// A stopped Ori answers no exchange, and a code made before it is spent.
+	s.chrome.invite = chromeInvite{}
+	s.endChromeEpoch()
 	s.links = nil
 	s.cancel()
 	done, subscription := s.done, s.subscription

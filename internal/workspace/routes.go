@@ -117,6 +117,13 @@ func RegisterRoutes(mux *http.ServeMux, h *HTTPHandler) {
 	mux.HandleFunc("POST /api/downloads/help/mode", h.ChooseDownloadHelp)
 	mux.HandleFunc("POST /api/downloads/help/leave", h.LeaveDownloads)
 	mux.HandleFunc("POST /api/downloads/help/return", h.ReturnToDownloads)
+	// Downloads for Ori: the Mailroom's controls, and the extension's one socket,
+	// the only path its origin may reach (internal/server/request_guard.go).
+	mux.HandleFunc("GET /api/downloads/browser", h.GetDownloadsBrowser)
+	mux.HandleFunc("POST /api/downloads/browser/pair", h.PairDownloadsBrowser)
+	mux.HandleFunc("POST /api/downloads/browser/cancel", h.CancelDownloadsBrowser)
+	mux.HandleFunc("POST /api/downloads/browser/disconnect", h.DisconnectDownloadsBrowser)
+	mux.HandleFunc("GET "+DownloadsChromePath, h.DownloadsChrome)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/download-batch", h.DownloadBatch)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/download-chat", h.DownloadChat)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/download-request", h.DownloadRequest)

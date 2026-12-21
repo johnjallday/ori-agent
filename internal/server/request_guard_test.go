@@ -9,6 +9,7 @@ import (
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/observe"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 func guardTestRequest(method, path, host, peer string, header map[string]string) *http.Request {
@@ -100,6 +101,27 @@ func TestObserveExtensionOriginOnlyReachesExactUpgrade(t *testing.T) {
 		if (refusedBy(t, rec) == orihttp.RefusedCrossOrigin) != (path != observe.ChromePath) {
 			t.Error(path, rec.Code)
 		}
+	}
+}
+
+// Downloads for Ori reaches its own socket and nothing else: not Observe's, not
+// the Mailroom's controls, not a query on its own path. Observe reaches none
+// of Downloads'.
+func TestDownloadsExtensionOriginOnlyReachesItsOwnUpgrade(t *testing.T) {
+	handler := newRoutesTestServer(t).HTTPServer("127.0.0.1:8765").Handler
+	upgrade := func(path, origin string) string {
+		r := guardTestRequest("GET", path, "127.0.0.1:8765", "127.0.0.1:50000", map[string]string{"Origin": origin, "Sec-Fetch-Site": "cross-site", "Connection": "Upgrade", "Upgrade": "websocket"})
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		return refusedBy(t, rec)
+	}
+	for _, path := range []string{workspace.DownloadsChromePath, workspace.DownloadsChromePath + "?other", observe.ChromePath, "/api/downloads/browser", "/api/downloads/help", "/api/observe"} {
+		if refused := upgrade(path, workspace.DownloadsChromeOrigin) == orihttp.RefusedCrossOrigin; refused != (path != workspace.DownloadsChromePath) {
+			t.Errorf("Downloads for Ori at %s: refused %v", path, refused)
+		}
+	}
+	if upgrade(workspace.DownloadsChromePath, observe.ChromeOrigin) != orihttp.RefusedCrossOrigin {
+		t.Error("Observe reached the Downloads socket")
 	}
 }
 
