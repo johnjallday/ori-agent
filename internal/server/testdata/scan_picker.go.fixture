@@ -1,0 +1,25 @@
+// Go overlay for scripts/e2e-away-review.sh --chosen. No browser paths.
+package server
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+
+	"github.com/johnjallday/ori-agent/internal/platform"
+)
+
+func pickSearchFolder(context.Context) (string, bool, error) {
+	home, _ := os.UserHomeDir()
+	root := os.Getenv("ORI_AWAY_TEST_ROOT")
+	if !filepath.IsAbs(root) || filepath.Dir(filepath.Dir(home)) != root {
+		return "", false, platform.ErrFolderDialogUnavailable
+	}
+	if _, err := os.Stat(filepath.Join(home, "picker-off")); err == nil {
+		return "", false, platform.ErrFolderDialogUnavailable
+	}
+	if _, err := os.Stat(filepath.Join(home, "picker-cancel")); err == nil {
+		return "", false, nil
+	}
+	return filepath.Join(home, "Fieldwork", "Project"), true, nil
+}

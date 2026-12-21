@@ -41,6 +41,7 @@ type Selection struct {
 }
 
 type Request struct {
+	Choice      *FolderChoice    `json:"choice,omitempty"`
 	Criteria    *Criteria        `json:"criteria,omitempty"`
 	Citation    *FileRef         `json:"citation,omitempty"`
 	Approval    string           `json:"approval,omitempty"`
@@ -77,6 +78,7 @@ type Folder struct {
 }
 
 type View struct {
+	Choice      *FolderPreview  `json:"choice,omitempty"`
 	Matches     *ScanMatches    `json:"matches,omitempty"`
 	Help        *ScanHelp       `json:"help,omitempty"`
 	Scan        bool            `json:"scan,omitempty"`
@@ -114,6 +116,8 @@ type Service struct {
 	host      Host
 	worker    *worker
 	approval  scanApproval
+	choice    pendingFolder
+	picking   bool
 	chats     []*chatScan // live drawer requests; never restored from scan or conversation history
 	closed    bool
 	idle      func() time.Duration
@@ -233,6 +237,9 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 	if s.closed || owner == "" || (r.Action != "activate" && r.Action != "scan" && r.Selected != nil) || (r.Action != "activate" && r.AI != nil) || (r.File != nil) != (r.Action == "file") {
 		return v, ErrChanged
 	}
+	if (r.Choice != nil) != (r.Action == "scan-review" || r.Action == "scan-discard") {
+		return v, ErrChanged
+	}
 	if r.Criteria != nil && (r.Action != "scan" || !r.Criteria.valid()) {
 		return v, ErrChanged
 	}
@@ -286,6 +293,11 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		return View{}, ErrChanged
 	}
 	switch r.Action {
+	case "scan-pick", "scan-review", "scan-discard":
+		if run.ID != "" && run.State != "complete" {
+			return View{}, ErrChanged
+		}
+		return s.previewFolder(ctx, owner, r)
 	case "scan-options":
 		return s.scanOptions(ctx, owner, run)
 	case "scan-preview", "scan-send", "scan-decline":

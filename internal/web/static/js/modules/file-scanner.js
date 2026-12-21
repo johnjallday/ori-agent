@@ -2,6 +2,7 @@ import { button, node, onAwayChange, post } from './away-file.js';
 import { coverage, historyPicker } from './away-report.js';
 import { referenceEntry } from './away-references.js';
 import { scanChoices } from './file-scan-choices.js';
+import { folderPicker, folderRequest } from './scan-folder.js';
 import { questionEditor } from './scan-question.js';
 import { matchDetail, matchList } from './scan-matches.js';
 
@@ -196,7 +197,17 @@ export function openScanner() {
         view,
         folders =>
           confirmQuestion(criteria => request(scanRequest(view.revision, folders, criteria))),
-        close
+        close,
+        folderPicker(
+          dialog,
+          choices,
+          view,
+          choice =>
+            confirmQuestion(criteria =>
+              request(folderRequest('scan', view.revision, choice, criteria))
+            ),
+          close
+        )
       );
       if (view.last_scan) body.append(button('Discovery Report', () => report(view.last_scan)));
     } catch (error) {

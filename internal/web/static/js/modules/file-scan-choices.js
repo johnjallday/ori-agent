@@ -16,7 +16,7 @@ function scope(folder) {
   return `${names[folder.key]} · ${folder.manager}${excluded}`;
 }
 
-export function scanChoices(host, view, confirm, cancel) {
+export function scanChoices(host, view, confirm, cancel, pick) {
   const selected = new Map();
   const next = button('Review scan', preview, true);
   next.disabled = true;
@@ -32,6 +32,14 @@ export function scanChoices(host, view, confirm, cancel) {
     ),
     note
   );
+  let choose;
+  if (pick) {
+    choose = button('Choose a folder…', pick);
+    const custom = node('div');
+    custom.className = 'scan-pick';
+    custom.append(choose, node('small', 'One-time scan · No manager needed'));
+    host.append(custom);
+  }
   for (const folder of view.folders) {
     const { key, problem } = folder;
     const row = node('div');
@@ -53,6 +61,7 @@ export function scanChoices(host, view, confirm, cancel) {
         selected.delete(key);
       }
       next.disabled = !selected.size;
+      if (choose) choose.disabled = selected.size > 0;
     };
   }
   host.append(next, button('Cancel', cancel));

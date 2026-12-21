@@ -65,6 +65,30 @@ func rootWitness(path string) (string, error) {
 	return pinnedRoot(f, &st)
 }
 
+// A direct pick must not bypass a denial that would prune an ancestor
+// during traversal. Check only directory attributes and the workspace marker.
+func eligibleSelection(path, home, identity string) bool {
+	if strings.HasPrefix(path, "/Volumes/") && !strings.HasPrefix(identity, "vol-") {
+		return false // not a fallback directory on the boot disk
+	}
+	for p := path; p != home && p != "/Volumes" && p != "/Users/Shared"; p = filepath.Dir(p) {
+		if p == "/" || workspace.ContainedEntryExcluded(filepath.Base(p)) {
+			return false
+		}
+		dir, _, err := openDirectory(p)
+		if err != nil {
+			return false
+		}
+		ok := libraryDirectory(dir)
+		_ = dir.Close()
+		if !ok {
+			return false
+		}
+	}
+	w, err := rootWitness(path)
+	return err == nil && w == identity
+}
+
 func pinnedRoot(f *os.File, st *unix.Stat_t) (string, error) {
 	var fs unix.Statfs_t
 	if unix.Fstatfs(int(f.Fd()), &fs) != nil || fs.Flags&unix.MNT_LOCAL == 0 || strings.TrimRight(string(fs.Fstypename[:]), "\x00") != "apfs" {
