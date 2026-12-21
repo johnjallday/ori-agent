@@ -13,6 +13,7 @@ import { downloadResultText } from './downloads-report.js';
 import { requestFor, sortRequest } from './downloads-intent.js';
 import { fileRequests, requestBox } from './downloads-request.js';
 import { sendsSinceThen } from './downloads-send.js';
+import { savedSteps } from './downloads-suggestions.js';
 import { loadLinkedPage } from './home-tree-sources.js';
 import { workspaceRootURL } from './workspace-routes.js';
 import { stationLink } from './workspace-station-link.js';
@@ -579,7 +580,12 @@ export function openInbox({
       ticket: actions.ticket,
       organize: found => void reviews.organize([found])
     });
-    const ask = (intent, text) => requests.ask(row, intent, text);
+    const ask = (intent, text, extra) => requests.ask(row, intent, text, extra);
+    // Draft an email as its button asks it, with To filled in or not.
+    const draftEmail = extra => {
+      const { path } = row.meta;
+      ask('draft', requestFor('draft', typed.get(path) || '', done.get(path)), extra);
+    };
     // Neither needs the agent. The words choose the review and nothing in it.
     const own = { organize: () => void latest(reviews.organize), ticket: toTicket };
     const pressed = (label, intent) =>
@@ -614,12 +620,31 @@ export function openInbox({
         if (!helps) actions.suggested({ row, match, move }, acts);
         const controls = node('div', '', 'dm-selection dm-actions');
         reviews.controls(controls, [row], [row], 0, {
-          asks: [pressed('Draft an email', 'draft'), pressed('Summarize', 'summary')],
+          asks: [button('Draft an email', () => draftEmail()), pressed('Summarize', 'summary')],
           organize: 'Organize',
           between: ticket ? [ticket] : [],
           latest: open => void latest(open)
         });
         acts.append(controls);
+        // The steps the person chose to have offered again for files like
+        // this one, for the agent assigned now. Never with no agent.
+        if (helps) {
+          const steps = node('div', '', 'dm-saved-steps');
+          acts.append(steps);
+          void savedSteps({
+            node,
+            button,
+            base,
+            request: downloadRequest,
+            name: row.meta.path.split('/').pop(),
+            host: steps,
+            current: () => current() && steps.isConnected,
+            use: to => draftEmail({ to }),
+            said: text => {
+              status.textContent = text;
+            }
+          });
+        }
         if (helps) actions.suggested({ row, match, move }, acts);
         actions.folders({ row, match, move }, acts, places);
       }
@@ -685,7 +710,14 @@ export function openInbox({
     return hint;
   }
   function helpView(back = list) {
-    chooseWhenToHelp({ node, button, view, back, lead: lead?.lead });
+    chooseWhenToHelp({
+      node,
+      button,
+      view,
+      back,
+      lead: lead?.lead,
+      suggestions: { base, request: downloadRequest }
+    });
   }
   // Learned in Downloads: the tally, the rules (edited in Memory), the
   // earlier decisions with Forget, Forget all and the switch. Forget never

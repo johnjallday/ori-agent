@@ -183,15 +183,17 @@ export function fileRequests({
    * the review they saw last, when something changed since; `unread` says why
    * a read they allowed gave nothing. `source` is the summary or the answer a
    * draft uses in place of the file: its word, its text and the way home to it.
+   * `address` is a saved suggestion's: it fills the draft's To and goes
+   * nowhere else, never to the agent.
    */
-  async function step({ row, intent, said, before, note = '', unread, source }) {
+  async function step({ row, intent, said, before, note = '', unread, source, address }) {
     let sending = false;
     let lead = '';
     const home = source?.home || back;
     const screen = open(titles[intent], () => home(sending ? cancelled(lead) : ''), source?.word);
     const { panel, status, footer, current } = screen;
     const last = row;
-    const again = (extra = {}) => step({ row, intent, said, source, ...extra });
+    const again = (extra = {}) => step({ row, intent, said, source, address, ...extra });
     const cancel = button('Cancel', () => screen.leave());
     footer.append(cancel);
     status.textContent = 'Checking the file…';
@@ -342,7 +344,7 @@ export function fileRequests({
         const result = await send(screen, body, 'Checking the file…');
         if (!current()) return;
         if (!source) finished(row, intent, said);
-        if (drafting) drafted({ row, said, result, source, read });
+        if (drafting) drafted({ row, said, result, source, read, address });
         else answered({ row, intent, said, result });
       } catch (error) {
         if (!current()) return;
@@ -467,9 +469,9 @@ export function fileRequests({
    * The draft, to edit, copy, or review and send. Its words live here only:
    * the review and its way back keep them, and nothing stores them.
    */
-  function drafted({ row, said, result, source, read }) {
+  function drafted({ row, said, result, source, read, address }) {
     const draft = {
-      to: source ? '' : addressIn(said),
+      to: address || (source ? '' : addressIn(said)),
       subject: result.draft.subject,
       message: result.draft.message
     };
@@ -498,6 +500,10 @@ export function fileRequests({
               )
       );
       if (!source && said !== usual.draft) panel.append(quote(said));
+      if (address)
+        panel.append(
+          node('p', 'To comes from your saved suggestion. Change it if you like.', 'dm-note')
+        );
       editDraft(screen, {
         node,
         button,
@@ -549,6 +555,6 @@ export function fileRequests({
   });
 
   return {
-    ask: (row, intent, text) => void step({ row, intent, said: text })
+    ask: (row, intent, text, { to } = {}) => void step({ row, intent, said: text, address: to })
   };
 }
