@@ -30,6 +30,7 @@ func (b *ServerBuilder) resetPreviewOwners() settingsreset.Owners {
 	if b.sessionStore != nil {
 		owners.Database = b.sessionStore.DB()
 	}
+	owners.LinkedMoves = b.workspaceHandler.LinkedMoveStore()
 	owners.FreshTargets, owners.CheckFresh = b.resetFreshOwners()
 	// Readiness is a capability declaration, not sampled permission to reset.
 	// TryFence remains the atomic active-work decision at execution time.

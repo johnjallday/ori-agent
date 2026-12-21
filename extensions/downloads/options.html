@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Downloads for Ori</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font: 17px/1.5 system-ui;
+    }
+    body {
+      margin: 8vh auto;
+      max-width: 32rem;
+      padding: 1rem;
+      font: inherit;
+    }
+    h1 {
+      font:
+        2.4rem Georgia,
+        serif;
+      margin-bottom: 0;
+    }
+    label {
+      display: block;
+      margin-block: 0.75rem;
+    }
+    input,
+    button {
+      accent-color: #24725f;
+      font: inherit;
+    }
+    input[type='password'] {
+      display: block;
+      width: 95%;
+      padding: 0.45rem;
+    }
+    button {
+      padding: 0.45rem 1rem;
+      border-radius: 0.5rem;
+      border: 1px solid;
+      cursor: pointer;
+    }
+    button[type='submit'] {
+      background: #195946;
+      color: white;
+    }
+    button:focus-visible,
+    input:focus-visible {
+      outline: 3px solid #24725f;
+      outline-offset: 2px;
+    }
+  </style>
+  <h1>Downloads for Ori</h1>
+  <p>
+    When a download finishes in Chrome, this extension asks Ori on this computer whether it wants to know. Only if Ori
+    answers yes does it send where the file was saved. It never sends web addresses, page titles or file contents, and
+    it never reports private windows. If Ori isn’t running, the download isn’t reported later.
+  </p>
+  <form>
+    <label
+      >One-time code from Ori → Downloads mailroom → When to help<input
+        type="password"
+        autocomplete="off"
+        spellcheck="false"
+        required
+    /></label>
+    <button type="submit">Connect to Ori</button>
+  </form>
+  <p role="status" aria-live="polite"></p>
+  <button type="button" id="disconnect" hidden>Disconnect</button>
+  <script type="module" src="options.js"></script>
+</html>

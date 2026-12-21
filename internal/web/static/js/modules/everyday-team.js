@@ -21,6 +21,10 @@ export const roles = {
   }
 };
 
+// A workspace's own open role brings its own words; the three everyday
+// folders have theirs here.
+const roleOf = row => row.role || roles[row.key];
+
 export function openRoles(rows) {
   return rows.filter(row => row.workspace_id && row.hire_review && !row.manager && !row.problem);
 }
@@ -38,7 +42,7 @@ export function teamDraft(rows, previous) {
         : {
             workspace_id: row.workspace_id,
             review: row.hire_review,
-            name: roles[row.key].name,
+            name: roleOf(row).name,
             character: row.character,
             provider: model?.provider || '',
             model: model?.model || ''
@@ -98,12 +102,17 @@ function picker(title, label, values, index, onChange) {
   return wrapper;
 }
 
-export function renderTeam(container, submit, drafts, send) {
+// With single, one role is offered on its own: there is nothing to tick, and
+// the button names who is hired.
+export function renderTeam(container, submit, drafts, send, { single = false } = {}) {
   const errors = new Map();
   function update() {
     const selection = selectedHires(drafts);
     const count = Object.keys(selection.hires).length;
-    submit.textContent = `Hire ${count} manager${count === 1 ? '' : 's'}`;
+    const [only] = single ? Object.values(selection.hires) : [];
+    submit.textContent = single
+      ? `Hire ${only?.name || 'an agent'}`
+      : `Hire ${count} manager${count === 1 ? '' : 's'}`;
     submit.disabled = !count || Object.keys(selection.errors).length > 0;
     for (const { row, selected } of drafts) {
       const note = errors.get(row.key);
@@ -113,7 +122,7 @@ export function renderTeam(container, submit, drafts, send) {
   }
   for (const draft of drafts) {
     const { row, choice } = draft;
-    const role = roles[row.key];
+    const role = roleOf(row);
     const item = node('div', '', 'everyday-role');
     const box = node('input');
     box.type = 'checkbox';
@@ -168,7 +177,8 @@ export function renderTeam(container, submit, drafts, send) {
       )
     );
     copy.append(name, node('strong', role.title), node('small', role.purpose), note, details);
-    item.append(box, portrait(choice.name, choice.character), copy);
+    if (!single) item.append(box);
+    item.append(portrait(choice.name, choice.character), copy);
     container.append(item);
   }
   update();

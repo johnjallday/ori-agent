@@ -125,10 +125,13 @@ test('Downloads mailroom uses the actual link, reviews one arrival and returns t
     expect(existsSync(into)).toBe(false);
   };
   const row = room.locator('.dm-item').filter({ hasText: zip });
-  const preview = async () => {
-    await row.click();
+  const review = async () => {
     await button('Review move to Night Drive').click();
     await expect(room.locator('.dm-path')).toHaveText(into);
+  };
+  const preview = async () => {
+    await row.click();
+    await review();
   };
   const title = 'Mix Night Drive vocals';
   const tickets = async () =>
@@ -173,17 +176,18 @@ test('Downloads mailroom uses the actual link, reviews one arrival and returns t
     await preview();
     await capture('preview');
     await button('Cancel').click();
-    await expect(row).toBeVisible();
+    await expect(room.getByRole('heading', { name: zip })).toBeVisible();
     checkOriginal();
-    await preview();
+    await review();
     await json(await page.request.delete(base + '/' + destination.id));
     await button('Confirm move').click();
     await expect(room).toContainText(/disconnected|changed/);
     checkOriginal();
     await capture('disconnect');
     await link(target, 'Night Drive');
+    // Back on the card, the folder linked again is the one it offers.
     await button('Cancel').click();
-    await preview();
+    await review();
     await button('Confirm move').click();
     await expect(room).toContainText('Moved to ' + into);
     expect(readFileSync(into)).toEqual(bytes);
@@ -193,7 +197,7 @@ test('Downloads mailroom uses the actual link, reviews one arrival and returns t
   });
   let ticketUrl = '';
   await test.step('approve an edited HQ ticket and retry a lost response', async () => {
-    await button('Review ticket').click();
+    await button('Create ticket').click();
     await expect(room.getByRole('combobox')).toHaveValue(hq.id);
     await expect(room.locator('option:checked')).toContainText('Personal HQ');
     await room.getByLabel('Title').fill(title);
@@ -253,7 +257,7 @@ test('Downloads mailroom uses the actual link, reviews one arrival and returns t
     await page.goto(url);
     await open();
     await row.click();
-    await button('Review ticket').click();
+    await button('Create ticket').click();
     await room.getByRole('combobox').selectOption(folder.id);
     await room.getByLabel('Title').fill('Review this download later');
     await button('Create ticket').click();
@@ -293,7 +297,7 @@ test('Downloads mailroom uses the actual link, reviews one arrival and returns t
   await expect(station).toContainText('1 new file');
   await station.click();
   await expect(room.locator('.dm-arrival')).toHaveCount(1);
-  await expect(room.locator('.dm-pip')).toHaveCSS('animation-name', 'none');
+  await expect(room.locator('.dm-agent')).toHaveCSS('animation-name', 'none');
   await expect(room.locator('.dm-incoming')).toHaveCSS('animation-name', 'none');
   await capture('phone-reduced-motion');
   await page.keyboard.press('Escape');

@@ -401,6 +401,7 @@ func independentlyResolvedTargets(root string) (map[string]string, error) {
 		"workspace_permissions":         filepath.Join(root, workspace.DefaultAllowlistFilename),
 		"database_records":              filepath.Join(root, "sessions.db"),
 		"owned_uploads":                 filepath.Join(root, "session_files"),
+		"download_help":                 workspace.NewLinkedMoveStore(root).PersistencePath(),
 		"setup_fields":                  filepath.Join(root, "app_state.json"),
 		"first_run_state":               filepath.Join(root, "app_state.json"),
 		"model_categories":              filepath.Join(root, "model_categories.json"),
@@ -510,6 +511,12 @@ func applyRecoveryCategory(ctx context.Context, result CategoryResult, selected 
 		}
 		if _, err := sessionfiles.ResetOwnedUploads(targets["owned_uploads"]); err != nil {
 			return result
+		}
+		// Optional: a receipt from before help with downloads does not name it.
+		if path := targets["download_help"]; path != "" {
+			if err := workspace.NewLinkedMoveStore(filepath.Dir(path)).ResetDownloadHelp(); err != nil {
+				return result
+			}
 		}
 		policy, err := ReadStartupPolicy(lease)
 		if err == nil && policy.SuppressWorkspaceAdoption && policy.SuppressProfileSeed {

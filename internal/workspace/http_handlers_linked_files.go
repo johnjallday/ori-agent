@@ -142,6 +142,13 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 		orihttp.NotFound(w, "Folder unavailable")
 		return
 	}
+	var arrivals map[string]string
+	if asking {
+		arrivals = h.downloadHelp.arrivals(source)
+		if listing.Truncated {
+			h.includeArrivals(source, &listing, arrivals)
+		}
+	}
 	pageLength := len(listing.Entries)
 	if !asking && listing.Truncated && r.URL.Query().Get("path") == "" {
 		includeLinkedOriginal(source, &listing, r.Header.Get("X-Ori-Folder-Name"), r.Header.Get("X-Ori-Folder-Stamp"))
@@ -150,6 +157,7 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 		DirectoryEntry
 		linkedActions
 		Asks          bool               `json:"asks,omitempty"`
+		Arrival       string             `json:"arrival,omitempty"` // in the open notice, under this key
 		ChatSelection string             `json:"chat_selection,omitempty"`
 		ChatVersion   string             `json:"chat_version,omitempty"`
 		Ticket        *downloadTicketRef `json:"ticket,omitempty"`
@@ -178,6 +186,9 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 		if local && len(entries) < pageLength && (entry.Kind == "file" && entry.mode.IsRegular() || entry.Kind == "folder" && entry.folderVerified) {
 			item.linkedActions = h.linkedActions(source, listing.rootIdentity, entry, expires)
 			item.Asks = asking && item.SuggestFolders && item.MoveSelection != "" && !seen[entry.downloadID]
+			if item.Asks {
+				item.Arrival = arrivals[entry.downloadID]
+			}
 			if asking && item.Selection != "" {
 				// Inbox Open only dispatches to a fixed reader, never the project
 				// marker's default app, even if Files offers that separately.

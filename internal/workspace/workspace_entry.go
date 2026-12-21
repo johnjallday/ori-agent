@@ -12,6 +12,10 @@ const sharedDataEntryAgentNameKey = "entry_agent_name"
 // by any route consumes it; clearing a manager never restores it.
 const EverydayVacancyKey = "everyday_folder_vacancy"
 
+// EverydayRootKey marks a workspace Quick setup connected to one of the
+// everyday folders. Its value is the physical identity of that folder.
+const EverydayRootKey = "everyday_folder_identity"
+
 // EntryAgentName returns the workspace's default entry agent name.
 func (w *Workspace) EntryAgentName() string {
 	if w == nil {
