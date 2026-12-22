@@ -379,7 +379,8 @@ func (h *LLMTaskHandler) ExecuteTask(ctx context.Context, agentName string, task
 		}
 	}
 	primaryProviderName := h.getProviderForAgent(ag.Settings.Provider, ag.Settings.Model)
-	result, err := h.runTaskOnProvider(ctx, primaryProviderName, ag.Settings.Model, ag, agentName, task)
+	pictures := &PictureBudget{} // one count for the whole run, a fallback included
+	result, err := h.runTaskOnProvider(ctx, primaryProviderName, ag.Settings.Model, ag, agentName, task, pictures)
 	if err == nil || !isLocalProviderOfflineError(err) {
 		return result, err
 	}
@@ -394,7 +395,7 @@ func (h *LLMTaskHandler) ExecuteTask(ctx context.Context, agentName string, task
 		return "", gateErr
 	}
 	h.reportProviderFallback(task, agentName, primaryProviderName, fallbackProvider)
-	return h.runTaskOnProvider(ctx, fallbackProvider, fallbackModel, ag, agentName, task)
+	return h.runTaskOnProvider(ctx, fallbackProvider, fallbackModel, ag, agentName, task, pictures)
 }
 
 // runTaskOnProvider resolves the named provider and runs the full task pipeline
@@ -402,7 +403,7 @@ func (h *LLMTaskHandler) ExecuteTask(ctx context.Context, agentName string, task
 // called once for the primary provider and, on an offline block with a configured
 // fallback, again for the fallback — so every provider-dependent decision is
 // re-made for whichever backend actually runs the task (WS8.33a).
-func (h *LLMTaskHandler) runTaskOnProvider(ctx context.Context, providerName, requestedModel string, ag *resolvedTaskAgent, agentName string, task Task) (string, error) {
+func (h *LLMTaskHandler) runTaskOnProvider(ctx context.Context, providerName, requestedModel string, ag *resolvedTaskAgent, agentName string, task Task, pictures *PictureBudget) (string, error) {
 	provider, err := h.llmFactory.GetProvider(providerName)
 	if err != nil {
 		return "", fmt.Errorf("failed to get LLM provider: %w", err)
@@ -498,6 +499,20 @@ func (h *LLMTaskHandler) runTaskOnProvider(ctx context.Context, providerName, re
 		llm.NewUserMessage(renderPromptSegments(segments)),
 	}
 
+	// The run's tools do not know its model, so the look at pictures goes with
+	// the context of their calls. A run without tools has none.
+	if len(tools) > 0 {
+		ctx = WithPictureLook(ctx, &PictureLook{
+			Provider:            provider,
+			ProviderName:        providerName,
+			Model:               modelName,
+			Temperature:         ag.Settings.Temperature,
+			ReasoningEffort:     ag.Settings.EffectiveReasoningEffort(providerName),
+			ContextWindowTokens: contextWindow,
+			Budget:              pictures,
+			Record:              func(usage llm.Usage) { h.recordTaskUsage(providerName, modelName, agentName, usage) },
+		})
+	}
 	return h.executeTaskConversation(ctx, provider, providerName, modelName, contextWindow, ag, agentName, task, taskSystemPrompt, messages, tools)
 }
 
