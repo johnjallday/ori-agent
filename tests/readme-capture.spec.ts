@@ -1545,6 +1545,14 @@ test('captures Workspace Command with agents, task state, note/file context, and
         String(ticketPayload().tickets.length)
       );
       await expect(scenePage.locator('#workspaceNextActionRegion')).toHaveCount(0);
+      // The assistant's chip floats over the page's bottom right corner. The
+      // scene's viewport is tall enough to show every station above it.
+      const stations = scenePage.locator('.ws-cmd-capability-access');
+      await expect(stations).toBeInViewport({ ratio: 1 });
+      const stationsBox = await stations.boundingBox();
+      const chipBox = await scenePage.locator('#personalAssistantLauncher').boundingBox();
+      expect(stationsBox && chipBox, 'stations and assistant chip are laid out').toBeTruthy();
+      expect(stationsBox!.y + stationsBox!.height).toBeLessThanOrEqual(chipBox!.y);
     }
   );
   await expect(page.locator('.ws-cmd-team')).toBeVisible();
