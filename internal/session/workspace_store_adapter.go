@@ -455,6 +455,7 @@ func (a *WorkspaceStoreAdapter) toSessionWorkspace(ws *workspace.Workspace) *Wor
 		MissionCadenceHeartbeat: ws.MissionCadenceHeartbeat,
 		MissionRuns:             ws.MissionRuns,
 		DismissedSuggestions:    ws.DismissedSuggestions,
+		BackupCheck:             ws.BackupCheck,
 		GoalFirstRunPending:     ws.GoalFirstRunPending,
 		GoalFirstRunState:       ws.GoalFirstRunState,
 	}); err != nil {
@@ -486,19 +487,20 @@ type workspaceAssistantProgramEnvelope struct {
 }
 
 type workspaceMissionState struct {
-	Mission                 string                          `json:"mission,omitempty"`
-	MissionEnabled          bool                            `json:"mission_enabled,omitempty"`
-	AutonomyPolicy          workspace.AutonomyPolicy        `json:"autonomy_policy,omitempty"`
-	Cadence                 *workspace.ScheduleConfig       `json:"cadence,omitempty"`
-	LastMissionRunAt        *time.Time                      `json:"last_mission_run_at,omitempty"`
-	NextMissionRunAt        *time.Time                      `json:"next_mission_run_at,omitempty"`
-	MissionExecutionCount   int                             `json:"mission_execution_count,omitempty"`
-	MissionFailureCount     int                             `json:"mission_failure_count,omitempty"`
-	MissionCadenceHeartbeat bool                            `json:"mission_cadence_heartbeat,omitempty"`
-	MissionRuns             []workspace.MissionRunRecord    `json:"mission_runs,omitempty"`
-	DismissedSuggestions    []workspace.DismissedSuggestion `json:"dismissed_suggestions,omitempty"`
-	GoalFirstRunPending     bool                            `json:"goal_first_run_pending,omitempty"`
-	GoalFirstRunState       string                          `json:"goal_first_run_state,omitempty"`
+	Mission                 string                           `json:"mission,omitempty"`
+	MissionEnabled          bool                             `json:"mission_enabled,omitempty"`
+	AutonomyPolicy          workspace.AutonomyPolicy         `json:"autonomy_policy,omitempty"`
+	Cadence                 *workspace.ScheduleConfig        `json:"cadence,omitempty"`
+	LastMissionRunAt        *time.Time                       `json:"last_mission_run_at,omitempty"`
+	NextMissionRunAt        *time.Time                       `json:"next_mission_run_at,omitempty"`
+	MissionExecutionCount   int                              `json:"mission_execution_count,omitempty"`
+	MissionFailureCount     int                              `json:"mission_failure_count,omitempty"`
+	MissionCadenceHeartbeat bool                             `json:"mission_cadence_heartbeat,omitempty"`
+	MissionRuns             []workspace.MissionRunRecord     `json:"mission_runs,omitempty"`
+	DismissedSuggestions    []workspace.DismissedSuggestion  `json:"dismissed_suggestions,omitempty"`
+	BackupCheck             *workspace.BackupCheckSettlement `json:"backup_check,omitempty"`
+	GoalFirstRunPending     bool                             `json:"goal_first_run_pending,omitempty"`
+	GoalFirstRunState       string                           `json:"goal_first_run_state,omitempty"`
 }
 
 // workspaceToolboxState is the envelope carried in ToolboxStateJSON.
@@ -730,6 +732,7 @@ func (a *WorkspaceStoreAdapter) toAgentWorkspace(ws *Workspace) *workspace.Works
 			agentWS.MissionCadenceHeartbeat = mission.MissionCadenceHeartbeat
 			agentWS.MissionRuns = mission.MissionRuns
 			agentWS.DismissedSuggestions = mission.DismissedSuggestions
+			agentWS.BackupCheck = mission.BackupCheck
 			agentWS.GoalFirstRunPending = mission.GoalFirstRunPending
 			agentWS.GoalFirstRunState = mission.GoalFirstRunState
 		}

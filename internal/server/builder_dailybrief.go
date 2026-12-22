@@ -449,7 +449,9 @@ func (b *ServerBuilder) initializeDailyBrief() {
 			b.chatHandler.SetWorkspaceProtectionReader(todayService)
 		}
 		// And asked by goal runs, which put Ori's backup check first in Backlog.
+		// The ticket reads the same evidence when a person marks the check done.
 		b.missionBridge.SetBackupEvidenceReader(backupEvidence(todayService))
+		b.orchestrationHandler.SetBackupEvidenceReader(backupEvidence(todayService))
 	}
 	// A workspace the assistant is still building asks to be finished.
 	if b.workspaceBuildStore != nil {

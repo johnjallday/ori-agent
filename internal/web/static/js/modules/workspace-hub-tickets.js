@@ -116,6 +116,8 @@
         : null,
       // Ori's own backup check, by the ticket's mark and never by its title.
       backupCheck: Boolean(raw.backup_check),
+      // How a person settled that check, in the server's sentence; closed only.
+      backupCheckSettled: raw.backup_check_settled?.sentence || '',
       linkedNoteIds: Array.isArray(raw.linked_note_ids) ? raw.linked_note_ids.slice() : [],
       assignee: raw.assignee || '',
       parentTicketId: raw.parent_ticket_id || '',
@@ -443,6 +445,29 @@
       return ticket;
     },
 
+    /**
+     * Closes Ori's backup check on a person's press: `own_word`, or `observed`,
+     * which the server refuses unless it sees a fresh backup itself.
+     */
+    async settleBackupCheck(studioId, ticketId, how, { version = 0 } = {}) {
+      const payload = await request(
+        'POST',
+        `${ticketsBasePath(studioId)}/${encodeURIComponent(ticketId)}/backup-check`,
+        { how, version }
+      );
+      announceChange(studioId);
+      return normalizeTicket(payload);
+    },
+
+    /** The workspace's Protection fact as it reads now, or null without one. */
+    async protection(studioId) {
+      const payload = await request(
+        'GET',
+        `/api/workspaces/${encodeURIComponent(studioId)}/protection`
+      );
+      return (payload && payload.protection) || null;
+    },
+
     /** Who can be asked to do a ticket: the owning workspace's agents, by name. */
     async workspaceAgents(studioId) {
       const payload = await request('GET', `/api/workspaces/${encodeURIComponent(studioId)}`);
@@ -657,7 +682,7 @@
 
   /** Start this is offered on open work nobody has picked up (PRD 760 FR-27). */
   function canStartThis(ticket) {
-    if (!ticket || ticket.archived) return false;
+    if (!ticket || ticket.archived || ticket.backupCheck) return false;
     return ticket.state === 'backlog' || ticket.state === 'ready';
   }
 
@@ -695,6 +720,38 @@
     }));
   }
 
+  // --- Ori's backup check -------------------------------------------------
+  //
+  // A person settles this ticket; no agent runs it. So while it is open it
+  // detail offers its own buttons, and Cancel is the only ordinary move there.
+  // On the board it moves like any other card.
+
+  function isOpenBackupCheck(ticket) {
+    return Boolean(ticket && ticket.backupCheck && !['done', 'cancelled'].includes(ticket.state));
+  }
+
+  /** The ordinary moves the detail offers: for an open check, only Cancel. */
+  function detailTransitionOptions(ticket) {
+    const options = transitionOptions(ticket);
+    return isOpenBackupCheck(ticket)
+      ? options.filter(option => option.id === 'cancelled')
+      : options;
+  }
+
+  /** What a fresh backup reads as, by the evidence's own day; '' without one. */
+  function backupCoveredText(fact) {
+    if (!fact || fact.fresh !== true) return '';
+    const at = new Date(fact.observed_at || '');
+    if (Number.isNaN(at.getTime())) return '';
+    return `evidence observed ${at.toLocaleDateString(undefined, { dateStyle: 'medium' })}`;
+  }
+
+  /** The fact's own link, only when it stays inside Ori. */
+  function backupProtectionRoute(fact) {
+    const route = String((fact && fact.route) || '');
+    return /^\/(?![/\\])[^\\]*$/.test(route) ? route : '';
+  }
+
   // --- Tickets destination view ------------------------------------------
   //
   // The canonical Tickets surface. It renders only server-returned records:
@@ -708,6 +765,9 @@
   const view = {
     outcomeAt: 0,
     detailOutcome: null,
+    // The Protection fact last read for the backup check shown in the detail.
+    backupFact: null,
+    backupFactBusy: false,
     elements: {},
     tickets: [],
     selectedTicketId: '',
@@ -1257,8 +1317,14 @@
       return;
     }
     if (view.selectedTicketId !== fresh.id) return;
+    renderDetailKeepingFocus(fresh);
+  }
+
+  /** Redraws the detail; a person who was in it is left in it. */
+  function renderDetailKeepingFocus(ticket) {
+    const body = view.elements.detailBody;
     const hadFocus = Boolean(body && body.contains(document.activeElement));
-    renderDetail(fresh);
+    renderDetail(ticket);
     if (hadFocus) focusDetailActions();
   }
 
@@ -1289,6 +1355,12 @@
       // and current version, not a snapshot that may already be stale.
       const ticket = await api.get(owningWorkspaceId, ticketId);
       if (!current()) return;
+      // The check's buttons depend on what Ori sees now, so that is read before
+      // they are shown: they must not change under a person's finger.
+      if (isOpenBackupCheck(ticket)) {
+        view.backupFact = await readBackupFact(ticket);
+        if (!current()) return;
+      }
       renderDetail(ticket);
     } catch (error) {
       if (!current()) return;
@@ -1318,9 +1390,13 @@
   function suggestionReasons(ticket) {
     const { suggestion } = ticket;
     if (!suggestion || suggestion.detailsEdited) return null;
+    // While Ori sees a fresh backup, the open check quotes it, not the reason it
+    // was written for.
+    const fact = isOpenBackupCheck(ticket) ? backupFactFor(ticket) : null;
+    const now = backupCoveredText(fact) ? fact.sentence : '';
     return [
       ['Why', suggestion.why],
-      ['Evidence', suggestion.evidence],
+      ['Evidence', now || suggestion.evidence],
       ['First step', suggestion.firstStep]
     ].filter(([, value]) => value);
   }
@@ -1482,6 +1558,7 @@
     body.replaceChildren();
 
     body.appendChild(buildActionRow(ticket));
+    if (ticket.backupCheck) body.appendChild(buildBackupCheckNote(ticket));
 
     if (view.detailOutcome && view.detailOutcome.ticketId === ticket.id) {
       const outcome = document.createElement('p');
@@ -2045,9 +2122,151 @@
     }
   }
 
+  /** What the server says about this ticket's folder now; null when it cannot. */
+  async function readBackupFact(ticket) {
+    try {
+      return { ticketId: ticket.id, fact: await api.protection(ticket.owningWorkspaceId) };
+    } catch {
+      // Nothing is claimed: the three buttons stay.
+      return { ticketId: ticket.id, fact: null };
+    }
+  }
+
+  function backupFactFor(ticket) {
+    return view.backupFact?.ticketId === ticket.id ? view.backupFact.fact : null;
+  }
+
+  /**
+   * Reads the evidence again when the person comes back to the page, from Backup
+   * & Recovery for one. The detail is redrawn only when what it says changed, and
+   * never while they are typing in it.
+   */
+  async function refreshBackupFact() {
+    const ticket = view.selectedTicket;
+    if (!isOpenBackupCheck(ticket) || view.elements.detail?.hidden || view.backupFactBusy) return;
+    view.backupFactBusy = true;
+    const next = await readBackupFact(ticket);
+    view.backupFactBusy = false;
+    if (view.selectedTicket?.id !== ticket.id || !isOpenBackupCheck(view.selectedTicket)) return;
+    const says = fact => backupCoveredText(fact) && `${backupCoveredText(fact)}|${fact.sentence}`;
+    if (says(next.fact) === says(backupFactFor(ticket))) return;
+    if (view.elements.detailBody?.querySelector('details[open]')) return;
+    view.backupFact = next;
+    renderDetailKeepingFocus(view.selectedTicket);
+  }
+
+  /** What Cancel means while the check is open; how it was settled once closed. */
+  function buildBackupCheckNote(ticket) {
+    const note = document.createElement('p');
+    note.className = 'ticket-detail-backup-note';
+    const strong = text => {
+      const element = document.createElement('strong');
+      element.textContent = text;
+      return element;
+    };
+    if (isOpenBackupCheck(ticket)) {
+      note.append(
+        strong('This comes first.'),
+        ' ',
+        strong('Cancel'),
+        ' means: go on without a backup.'
+      );
+    } else if (ticket.backupCheckSettled) {
+      note.append(strong(`${ticket.stateLabel}.`), ` ${ticket.backupCheckSettled}`);
+    } else {
+      note.hidden = true;
+    }
+    return note;
+  }
+
+  /** The check's own buttons, in place of Start this and Promote to Ready. */
+  function appendBackupCheckActions(row, ticket) {
+    const button = (label, action, primary, press) => {
+      const element = document.createElement('button');
+      element.type = 'button';
+      element.className = `modern-btn ${primary ? 'modern-btn-primary' : 'modern-btn-secondary'} modern-btn-sm ticket-action`;
+      element.dataset.backupCheck = action;
+      element.textContent = label;
+      element.addEventListener('click', () => {
+        element.disabled = true;
+        void press(element);
+      });
+      row.appendChild(element);
+    };
+    const covered = backupCoveredText(backupFactFor(ticket));
+    if (covered) {
+      const badge = document.createElement('span');
+      badge.className = 'ticket-detail-covered';
+      badge.setAttribute('role', 'status');
+      const word = document.createElement('strong');
+      word.textContent = 'Covered';
+      badge.append(word, ` · ${covered}`);
+      row.appendChild(badge);
+      button('Mark done', 'observed', true, () => settleBackupCheck(ticket, 'observed'));
+      return;
+    }
+    button('Check protection', 'check', true, trigger => openBackupProtection(ticket, trigger));
+    button('I back it up myself', 'own-word', false, () => settleBackupCheck(ticket, 'own_word'));
+  }
+
+  /**
+   * Opens Backup & Recovery where the Protection line's link leads. It changes
+   * nothing; when there is nowhere to go, the ticket says why.
+   */
+  async function openBackupProtection(ticket, trigger) {
+    let route = '';
+    let why = 'Ori has no place to open for this folder’s protection right now.';
+    try {
+      route = backupProtectionRoute(await api.protection(ticket.owningWorkspaceId));
+    } catch (error) {
+      why = `Ori could not read this folder’s protection: ${error.message}`;
+    }
+    if (route) {
+      trigger.disabled = false;
+      window.location.assign(route);
+      return;
+    }
+    if (view.selectedTicketId !== ticket.id) return;
+    noteStartOutcome(ticket.id, why, 'error');
+    renderDetail(view.selectedTicket);
+    focusDetailActions();
+  }
+
+  async function settleBackupCheck(ticket, how) {
+    view.detailOutcome = null;
+    let shown = null;
+    let message;
+    let tone = 'success';
+    try {
+      shown = await api.settleBackupCheck(ticket.owningWorkspaceId, ticket.id, how, {
+        version: ticket.version
+      });
+      message = `${shown.displayNumber} is now ${shown.stateLabel}.`;
+    } catch (error) {
+      tone = 'error';
+      message = error.message;
+      if (error.isVersionConflict && error.currentTicket) {
+        shown = error.currentTicket;
+        message = 'Someone else changed this ticket. Showing the current version.';
+      }
+      view.detailOutcome = { ticketId: ticket.id, message, tone };
+      // Refused because the backup is not fresh any more: ask again, so the
+      // buttons that fit come back.
+      if (how === 'observed') view.backupFact = await readBackupFact(ticket);
+    }
+    if (view.selectedTicketId === ticket.id) {
+      renderDetail(shown || view.selectedTicket);
+      focusDetailActions();
+    }
+    await load();
+    setStatus(message, tone);
+    announce(message);
+  }
+
   function buildActionRow(ticket) {
     const row = document.createElement('div');
     row.className = 'ticket-detail-actions';
+    if (isOpenBackupCheck(ticket)) appendBackupCheckActions(row, ticket);
 
     if (canStartThis(ticket)) {
       const start = document.createElement('button');
@@ -2065,7 +2284,7 @@
     // "Mark done" is the ONLY path to Done and it exists only from Review.
     // That is what makes acceptance an explicit human act rather than
     // something a successful Run can claim on the user's behalf (FR-29, FR-30).
-    transitionOptions(ticket).forEach(option => {
+    detailTransitionOptions(ticket).forEach(option => {
       const button = document.createElement('button');
       button.type = 'button';
       const primary = option.id === 'done';
@@ -2104,7 +2323,11 @@
       const updated = await api.transition(ticket.owningWorkspaceId, ticket.id, to, {
         version: ticket.version
       });
-      if (view.selectedTicketId === updated.id) renderDetail(updated);
+      if (view.selectedTicketId === updated.id) {
+        // A reopened check asks again what Ori sees before it shows its buttons.
+        if (isOpenBackupCheck(updated)) view.backupFact = await readBackupFact(updated);
+        renderDetailKeepingFocus(updated);
+      }
       await load();
       setStatus(`${updated.displayNumber} is now ${updated.stateLabel}.`, 'success');
       announce(`${updated.displayNumber} moved to ${updated.stateLabel}`);
@@ -2345,6 +2568,14 @@
     wireFilterControls();
     synchronizeWorkspace();
     view.initialized = true;
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      ['focus', 'pageshow'].forEach(event =>
+        window.addEventListener(event, () => void refreshBackupFact())
+      );
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') void refreshBackupFact();
+      });
+    }
     void openDeepLinkedTicket();
   }
 
@@ -2514,6 +2745,9 @@
     ticketEditChanges,
     api,
     canStartThis,
+    detailTransitionOptions,
+    backupCoveredText,
+    backupProtectionRoute,
     followUpStandingLabel,
     localDay,
     ticketSourceLabel,

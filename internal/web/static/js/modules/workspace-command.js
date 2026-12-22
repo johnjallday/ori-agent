@@ -358,21 +358,6 @@ export function goalSuggestionOf(task) {
   };
 }
 
-// The buttons a suggestion's action id offers, keyed by id so the next host
-// precondition adds one entry here and nothing in the card.
-const BACKLOG_SUGGESTION_ACTIONS = {};
-
-// coveredSentence is what a covered folder's ticket says in place of Check
-// protection: the stored evidence's time, in the viewer's local time.
-export function coveredSentence(observedAt) {
-  const at = new Date(observedAt || '');
-  if (Number.isNaN(at.getTime()) || at.getFullYear() < 2000) return 'Covered';
-  return (
-    'Covered · evidence observed ' +
-    at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-  );
-}
-
 // Clamp an HQ station's fractional map coordinate into [0,1]. Non-finite input
 // (a corrupt saved value) collapses to 0 so a station can never render or
 // persist off-field (FR11/FR13).
@@ -8447,7 +8432,6 @@ export class WorkspaceCommandView {
           escapeHtml(id) +
           '">Not useful</button>'
       : '';
-    const actionControl = suggestion ? this.backlogSuggestionActionHTML(id, suggestion) : '';
     return (
       '<div class="ws-cmd-drawer-preview-head">' +
       '<span class="ws-cmd-drawer-preview-state tone-neutral">' +
@@ -8460,7 +8444,6 @@ export class WorkspaceCommandView {
       '</div>' +
       body +
       '<div class="ws-cmd-drawer-preview-actions">' +
-      actionControl +
       promoteControl +
       notUsefulControl +
       moveControls +
@@ -8504,37 +8487,6 @@ export class WorkspaceCommandView {
         ? '<details class="ws-cmd-suggestion-details"><summary>Evidence</summary>' +
           evidenceParts.join('') +
           '</details>'
-        : '')
-    );
-  }
-
-  // A suggestion that meets a host precondition leads its action row with that
-  // precondition's button, and says on the card why it could not open.
-  backlogSuggestionActionHTML(id, suggestion) {
-    const action = BACKLOG_SUGGESTION_ACTIONS[suggestion.action];
-    if (!action) return '';
-    const state = this.backlogSuggestionAction || {};
-    const mine = state.id === id;
-    // A folder found covered says so in place of the button; the ticket stays
-    // as it is (FR17: no automatic closing).
-    if (mine && state.covered)
-      return (
-        '<span class="ws-cmd-backlog-action-covered" role="status">' +
-        escapeHtml(coveredSentence(state.observedAt)) +
-        '</span>'
-      );
-    return (
-      '<button type="button" class="ws-cmd-drawer-action" ' +
-      action.attribute +
-      ' data-cmd-backlog-item="' +
-      escapeHtml(id) +
-      '"' +
-      (mine && state.busy ? ' disabled' : '') +
-      '>' +
-      escapeHtml(action.label) +
-      '</button>' +
-      (mine && state.error
-        ? '<p class="ws-cmd-backlog-action-error" role="alert">' + escapeHtml(state.error) + '</p>'
         : '')
     );
   }

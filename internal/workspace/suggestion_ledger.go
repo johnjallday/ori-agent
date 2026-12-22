@@ -109,7 +109,10 @@ func normalizeSuggestionReason(reason string) string {
 }
 
 // DismissSuggestion removes a suggested ticket as not useful, recording the
-// optional reason in the ledger atomically with the delete.
+// optional reason in the ledger atomically with the delete. Ori's backup check
+// is settled instead: turning it down is going on without a backup, and a title
+// in the ledger would leave it never offered and never settled. Only a person
+// calls this.
 func (w *Workspace) DismissSuggestion(taskID, reason string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -119,6 +122,9 @@ func (w *Workspace) DismissSuggestion(taskID, reason string) error {
 	}
 	if w.Tasks[idx].SourceType != TicketSourceGoalSuggestion {
 		return ErrNotASuggestion
+	}
+	if task := &w.Tasks[idx]; IsBackupCheck(task) && !task.CanonicalState().Terminal() {
+		w.settleBackupCheckLocked(task, BackupSettledWithout, BackupEvidence{}, time.Now())
 	}
 	return w.deleteTaskLocked(taskID, reason)
 }

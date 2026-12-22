@@ -635,6 +635,67 @@ test('Start this is offered on open Backlog and Ready tickets only (PRD 760 FR-2
   }
 });
 
+test("Ori's open backup check offers no start and no move but Cancel", () => {
+  const { api } = loadTickets();
+  const moves = overrides =>
+    plain(
+      api.detailTransitionOptions(api.normalizeTicket(serverTicket(overrides))).map(o => o.label)
+    );
+  assert.deepEqual(moves({}), ['Promote to Ready', 'Cancel']);
+  assert.deepEqual(moves({ backup_check: true }), ['Cancel']);
+  assert.deepEqual(
+    moves({ backup_check: true, state: 'review', legal_transitions: ['done', 'cancelled'] }),
+    ['Cancel']
+  );
+  assert.deepEqual(
+    moves({ backup_check: true, state: 'cancelled', legal_transitions: ['ready'] }),
+    ['Reopen']
+  );
+  assert.equal(api.canStartThis({ state: 'backlog', backupCheck: true }), false);
+});
+
+test('Covered is said only for a fresh backup, with the evidence’s own day', () => {
+  const { api } = loadTickets();
+  const observed_at = '2026-12-21T12:00:00Z';
+  assert.match(api.backupCoveredText({ fresh: true, observed_at }), /^evidence observed .*2026$/);
+  for (const fact of [
+    null,
+    { fresh: false, observed_at },
+    { state: 'covered', observed_at },
+    { fresh: true },
+    { fresh: true, observed_at: 'soon' }
+  ]) {
+    assert.equal(api.backupCoveredText(fact), '');
+  }
+});
+
+test('Check protection opens only a link inside Ori', () => {
+  const { api } = loadTickets();
+  const route = '/workspaces/backup?open=protection';
+  assert.equal(api.backupProtectionRoute({ route }), route);
+  for (const bad of [
+    '',
+    'https://example.com',
+    '//example.com',
+    '/\\example.com',
+    'javascript:1'
+  ]) {
+    assert.equal(api.backupProtectionRoute({ route: bad }), '', bad);
+  }
+  assert.equal(api.backupProtectionRoute(null), '');
+});
+
+test('settling a backup check posts how and the version', async () => {
+  const sentence = 'You said you back Songs up yourself. Ori has not seen that backup.';
+  const { api, calls } = loadTickets(() => ({
+    body: serverTicket({ state: 'done', backup_check: true, backup_check_settled: { sentence } })
+  }));
+  const ticket = await api.api.settleBackupCheck('ws-1', 'tkt-1', 'own_word', { version: 4 });
+  assert.equal(calls[0].url, '/api/workspaces/ws-1/tickets/tkt-1/backup-check');
+  assert.deepEqual(calls[0].body, { how: 'own_word', version: 4 });
+  assert.equal(ticket.backupCheckSettled, sentence);
+});
+
 test('start carries the refusal beside the saved ticket', async () => {
   const { api, calls } = loadTickets(() => ({
     body: { ...serverTicket({ state: 'ready' }), start: { error: 'No key' } }

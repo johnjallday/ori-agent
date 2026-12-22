@@ -146,6 +146,10 @@ type TicketTransitionInput struct {
 	Reason     string
 	RunID      string
 	IfVersion  int64
+	// Person says a person pressed this, which only the HTTP route can know. It is
+	// never taken from Actor, which any caller may fill in. Cancelling Ori's backup
+	// check means going on without a backup only when it is set.
+	Person bool
 }
 
 // TicketQuery selects Tickets for a collection read. WorkspaceID is the
@@ -959,6 +963,10 @@ func (s *TicketService) Transition(workspaceID, ticketID string, input TicketTra
 			}
 			if err := task.TransitionTicket(input.To, change); err != nil {
 				return err
+			}
+			if settled := ws.noteBackupCheckTransitionLocked(task, previous, input.To, input.Person, change.Timestamp); settled != "" && reason == "" {
+				reason = settled
+				task.StateHistory[len(task.StateHistory)-1].Reason = settled
 			}
 			// Locked variant: MutateTask already holds ws.mu.
 			task.StateRank = nextTicketRankLocked(ws, input.To)

@@ -4,11 +4,15 @@
 # real browser against an isolated demo server backed by the fixture model.
 #
 # Usage:
-#   ./scripts/e2e-goal-suggestions.sh [--upgrade|--lead-welcome] [--port PORT] [--fixture-port PORT] [--tail N] [-- playwright args]
+#   ./scripts/e2e-goal-suggestions.sh [--upgrade|--lead-welcome|--backup-check] [--port PORT] [--fixture-port PORT] [--tail N] [-- playwright args]
 # --lead-welcome runs the proactive lead conversation journey using the same
 # isolated host and fixture review; it never calls a live provider.
 # --upgrade runs the stock-template upgrade journey before/after a real server
 # restart in the same disposable sandbox instead of the ordinary goal suite.
+# --backup-check runs the journey of Ori's backup check. Between its phases the
+# server is stopped and invented stored evidence is written into the sandbox
+# (internal/backuprecovery/evidence_seed_test.go): first a fresh backup of one
+# made-up folder, then an overdue one. The Keychain is off in this mode.
 #
 # This:
 #
@@ -35,9 +39,16 @@ fixture_port=11530
 tail_lines=40
 upgrade=0
 lead_welcome=0
+backup_check=0
+mission_delay=10
 pw_args=()
 while [[ $# -gt 0 ]]; do
 	case "$1" in
+	--backup-check)
+		backup_check=1
+		mission_delay=1
+		shift
+		;;
 	--lead-welcome)
 		lead_welcome=1
 		shift
@@ -64,7 +75,7 @@ while [[ $# -gt 0 ]]; do
 		break
 		;;
 	-h | --help)
-		echo "usage: $0 [--upgrade|--lead-welcome] [--port PORT] [--fixture-port PORT] [--tail N] [-- playwright args]"
+		echo "usage: $0 [--upgrade|--lead-welcome|--backup-check] [--port PORT] [--fixture-port PORT] [--tail N] [-- playwright args]"
 		echo "Runs tests/workspace-goal-suggestions.spec.ts against an isolated demo"
 		echo "server and the fixture model. See the header of this script."
 		exit 0
@@ -75,8 +86,8 @@ while [[ $# -gt 0 ]]; do
 		;;
 	esac
 done
-if [[ "$upgrade" == "1" && "$lead_welcome" == "1" ]]; then
-	echo "choose either --upgrade or --lead-welcome" >&2
+if ((upgrade + lead_welcome + backup_check > 1)); then
+	echo "choose one of --upgrade, --lead-welcome and --backup-check" >&2
 	exit 2
 fi
 for value in "$port" "$fixture_port" "$tail_lines"; do
@@ -130,7 +141,7 @@ trap cleanup EXIT
 python3 scripts/fixture-ollama.py --port "$fixture_port" \
 	--log "$sandbox/fixture-requests.jsonl" \
 	--mission-response "$sandbox/mission-response.txt" \
-	--mission-delay 10 >"$sandbox/fixture.log" 2>&1 &
+	--mission-delay "$mission_delay" >"$sandbox/fixture.log" 2>&1 &
 fixture_pid=$!
 
 run_phase() {
@@ -146,8 +157,22 @@ run_phase() {
 	return "$result"
 }
 
+# seed_backup writes the invented backup the spec described in seed-$1.json. The
+# server must be stopped.
+seed_backup() {
+	(cd "$sandbox" && HOME="$sandbox" ORI_DATA_DIR="$sandbox" \
+		ORI_BACKUP_EVIDENCE_SEED="$sandbox/seed-$1.json" \
+		./seed.test -test.v -test.run '^TestSeedInventedEvidence$')
+}
+
 status=0
-if [[ "$lead_welcome" == "1" ]]; then
+if [[ "$backup_check" == "1" ]]; then
+	export ORI_DISABLE_NATIVE_SECRET_STORE=1 ORI_VAULT_PASSPHRASE=fixture-only
+	go test -c -o "$sandbox/seed.test" ./internal/backuprecovery
+	spec=tests/backup-check-ticket.spec.ts
+	run_phase before "$spec" && seed_backup fresh && run_phase covered "$spec" &&
+		seed_backup overdue && run_phase overdue "$spec" || status=$?
+elif [[ "$lead_welcome" == "1" ]]; then
 	run_phase welcome tests/workspace-lead-welcome.spec.ts || status=$?
 elif [[ "$upgrade" == "1" ]]; then
 	if run_phase before tests/stock-template-upgrade.spec.ts; then

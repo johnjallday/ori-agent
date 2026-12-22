@@ -59,6 +59,9 @@ func (s *TicketService) PrepareStart(workspaceID, ticketID string, input TicketS
 	var updated Task
 	err := s.store.Update(workspaceID, func(ws *Workspace) error {
 		return mutateTicket(ws, ticketID, func(task *Task) error {
+			if IsBackupCheck(task) {
+				return &TicketValidationError{Field: "state", Message: "No agent runs Ori's backup check. You settle it here."}
+			}
 			state := task.CanonicalState()
 			if state != TicketStateBacklog && state != TicketStateReady {
 				return &TicketValidationError{

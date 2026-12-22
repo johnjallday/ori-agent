@@ -5058,6 +5058,29 @@ body.chat-panel-open .chat-panel-backdrop {
   color: var(--danger, #b42318);
 }
 
+/* Ori's backup check: what Ori sees, and what Cancel means or how it ended. */
+.ticket-detail-covered {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.7rem;
+  border: 1px solid var(--success-color, #16a34a);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  color: var(--text-primary);
+}
+
+.ticket-detail-backup-note {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.ticket-detail-backup-note strong {
+  color: var(--text-primary);
+}
+
 .ticket-detail-origin {
   margin: 0 0 0.5rem;
   font-size: 0.8rem;

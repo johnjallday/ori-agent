@@ -84,7 +84,17 @@ unknown: backup evidence is unavailable". Its entry agent can state the same
 stored fact ("Protection is set up in the Backup & Recovery workspace.") but
 gains no tool for backups. A decline never hides this line. Covered means a
 configured source contains the folder and a completed backup was observed; it
-is computed from stored evidence only and never checks a drive.
+is computed from stored evidence only and never checks a drive. When the last
+backup is older than its policy allows, the line says it is overdue.
+
+In a workspace with a goal, a goal run turns the same fact into a ticket while
+Ori sees no fresh backup of the folder: **Check that <folder> has a backup**,
+first in Backlog, from Ori. You settle it yourself. **Check protection** opens
+Backup & Recovery and changes nothing. **I back it up myself** closes it on your
+word, and **Cancel** means going on without a backup; Ori does not ask again after
+either. While Ori sees a fresh backup the ticket says **Covered** with the date of
+the evidence, and **Mark done** closes it. If that backup later goes overdue or
+disappears, the next goal run asks again.
 
 A fed **Documents** folder shows this same stored sentence and protection link
 on its folder report. Showing the report makes no new backup check. Existing

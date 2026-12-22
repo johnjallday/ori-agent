@@ -31,5 +31,6 @@ func backupEvidenceFromFact(fact *dailybrief.ProtectionFact) workspace.BackupEvi
 	return workspace.BackupEvidence{
 		OwnFolder: true, Folder: fact.FolderName, Fresh: fact.Fresh,
 		Overdue: fact.Overdue, Unknown: fact.State == backuprecovery.CoverageUnknown,
+		ProviderLabel: fact.ProviderLabel, CompletedAt: fact.LastCompletedAt, ObservedAt: fact.ObservedAt,
 	}
 }
