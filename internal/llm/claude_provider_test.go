@@ -299,7 +299,7 @@ func TestClaudeProviderConvertMessages(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			converted := provider.convertMessages(tt.messages)
+			converted := provider.convertMessages(tt.messages, nil)
 			if len(converted) != tt.expectedLen {
 				t.Errorf("Expected %d messages, got %d", tt.expectedLen, len(converted))
 			}
@@ -409,7 +409,7 @@ func TestClaudeProviderLive_ListsModelsAndRunsAToolRoundTrip(t *testing.T) {
 	}
 	model := os.Getenv("ORI_LIVE_CLAUDE_API_MODEL")
 	if model == "" {
-		model = "claude-opus-5-5"
+		model = ClaudeAPIModelForAlias("opus")
 	}
 	provider := NewClaudeProvider(ClaudeProviderConfig(apiKey, os.Getenv("ANTHROPIC_WORKSPACE_ID")))
 
@@ -442,7 +442,7 @@ func TestClaudeProviderLive_ListsModelsAndRunsAToolRoundTrip(t *testing.T) {
 	if len(first.ToolCalls) == 0 {
 		t.Fatalf("no tool call; stop reason %q, reply %q", first.FinishReason, first.Content)
 	}
-	messages = append(messages, Message{Role: RoleAssistant, Content: first.Content, ToolCalls: first.ToolCalls})
+	messages = append(messages, AssistantTurn(first))
 	for _, call := range first.ToolCalls {
 		messages = append(messages, NewToolMessage(call.ID, `{"city":"Paris","temperature_c":18,"conditions":"light rain"}`))
 	}

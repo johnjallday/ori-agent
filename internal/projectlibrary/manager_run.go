@@ -945,8 +945,7 @@ func (r *ManagerRunner) turn(ctx context.Context, authority ManagerAuthority, ch
 		if spent.tokens-spent.carried > budget {
 			return outcome(saved, "token_limit")
 		}
-		messages = append(messages, llm.Message{Role: llm.RoleAssistant, Content: response.Content,
-			ToolCalls: response.ToolCalls})
+		messages = append(messages, llm.AssistantTurn(response))
 		for _, call := range response.ToolCalls {
 			if spent.calls >= managerRunMaxToolCalls {
 				return outcome(saved, "step_limit")

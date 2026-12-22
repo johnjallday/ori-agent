@@ -297,7 +297,7 @@ func RunTurn(parent context.Context, in TurnInput) TurnResult {
 		if result.Tokens > budget {
 			return finish(ReasonTokenLimit)
 		}
-		messages = append(messages, llm.Message{Role: llm.RoleAssistant, Content: response.Content, ToolCalls: response.ToolCalls})
+		messages = append(messages, llm.AssistantTurn(response))
 		for _, call := range response.ToolCalls {
 			if result.ToolCalls >= MaxToolCalls {
 				return finish(ReasonStepLimit)

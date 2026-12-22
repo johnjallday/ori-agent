@@ -895,11 +895,9 @@ func (h *LLMTaskHandler) executeTaskConversation(
 				conversationToolCalls[index].ID = fmt.Sprintf("tool_%d_%d", round+1, index+1)
 			}
 		}
-		conversation = append(conversation, llm.Message{
-			Role:      llm.RoleAssistant,
-			Content:   resp.Content,
-			ToolCalls: conversationToolCalls,
-		})
+		assistantTurn := llm.AssistantTurn(resp)
+		assistantTurn.ToolCalls = conversationToolCalls
+		conversation = append(conversation, assistantTurn)
 
 		toolResults := h.executeToolCalls(ctx, ag, agentName, task, resp.ToolCalls)
 		lastToolSummary = buildToolResultsSummary(resp.Content, toolResults)

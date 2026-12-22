@@ -1199,7 +1199,9 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 				calls[i].ID = fmt.Sprintf("tool_%d_%d", round+1, i+1)
 			}
 		}
-		conversation = append(conversation, llm.Message{Role: llm.RoleAssistant, Content: resp.Content, ToolCalls: calls})
+		assistantTurn := llm.AssistantTurn(resp)
+		assistantTurn.ToolCalls = calls
+		conversation = append(conversation, assistantTurn)
 		// An operation is validated before anything in its batch acts: mixed
 		// with any other call, the whole batch is refused and nothing runs.
 		if len(calls) > 1 && slices.ContainsFunc(calls, func(call llm.ToolCall) bool { return assistantops.IsTool(call.Name) }) {
