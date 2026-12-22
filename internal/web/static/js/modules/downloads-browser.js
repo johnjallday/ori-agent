@@ -1,7 +1,10 @@
-// Chrome in "When to help": pairing Downloads for Ori, whether it is connected
-// and the name of the last download it reported. Only a name, never a path.
+// Chrome in "When to help": getting Downloads for Ori into Chrome
+// (downloads-chrome-folder.js), pairing it, whether it is connected and the
+// name of the last download it reported. Only a name, never where it is.
 // Nothing here reads, moves or announces a file, or changes when Ori helps:
 // only "When the browser finishes", chosen above, lets a report bring up help.
+import { chromeFolder } from './downloads-chrome-folder.js';
+
 const BASE = '/api/downloads/browser';
 
 /** The code as Downloads for Ori's options take it: this Ori's port and the code. */
@@ -18,6 +21,8 @@ function minutes(seconds) {
 /**
  * What the section says and offers for a status. `code` is the one this page
  * asked for, if it is still the one waiting. Actions: pair, cancel, disconnect.
+ * `load` shows how to get the extension into Chrome: 'first', before the code,
+ * or 'after' a code that is already waiting for something to be pasted into.
  */
 export function browserWords(status, code = '') {
   if (status === undefined) return { text: 'Checking Chrome…', actions: [] };
@@ -32,13 +37,16 @@ export function browserWords(status, code = '') {
       ? ' Chrome stays connected with its earlier pairing until it uses this code.'
       : '';
     const disconnect = status.connected ? ['disconnect'] : [];
+    const load = status.connected ? undefined : 'after';
     if (code)
       return {
+        load,
         text: `Paste this code into Downloads for Ori’s options within ${minutes(status.expires_in)}. It works once. Keep it private.${meanwhile}`,
         code,
         actions: ['cancel', ...disconnect]
       };
     return {
+      load,
       text: `A pairing code is waiting in another Ori window. Get a new code to show one here.${meanwhile}`,
       actions: ['pair', 'cancel', ...disconnect]
     };
@@ -76,7 +84,9 @@ export function browserWords(status, code = '') {
   return {
     text: failure ? `${failure} Get a new code to try again.` : 'Chrome isn’t connected.',
     detail:
-      'Downloads for Ori is a small Chrome extension that tells Ori which download it just finished. In Chrome → Extensions, turn on Developer mode and load the unpacked Downloads for Ori folder, then paste a code from here into its options.',
+      'Downloads for Ori is a small Chrome extension that tells Ori which download it just finished.',
+    load: 'first',
+    then: 'Then get a pairing code here and paste it into Downloads for Ori’s options: click its button in Chrome’s toolbar.',
     actions: ['pair']
   };
 }
@@ -116,6 +126,7 @@ export function chromeSection({ node, button, current, onChange }, request = bro
   title.id = 'dm-chrome-title';
   const status = node('p', '', 'dm-chrome-status');
   status.setAttribute('role', 'status');
+  const folder = chromeFolder({ node, button }, request);
   let answer;
   let code = '';
   let codeId = '';
@@ -161,6 +172,7 @@ export function chromeSection({ node, button, current, onChange }, request = bro
       parts.push(field);
     }
     if (words.detail) parts.push(node('p', words.detail, 'dm-note'));
+    if (words.load === 'first') parts.push(folder.box, node('p', words.then, 'dm-chrome-then'));
     if (words.actions.length) {
       const row = node('div', '', 'dm-tools dm-chrome-actions');
       for (const action of words.actions) {
@@ -172,15 +184,22 @@ export function chromeSection({ node, button, current, onChange }, request = bro
       }
       parts.push(row);
     }
+    if (words.load === 'after')
+      parts.push(
+        node('p', 'If Downloads for Ori isn’t in Chrome yet:', 'dm-chrome-then'),
+        folder.box
+      );
     box.replaceChildren(...parts);
     if (focused) box.querySelector(`[data-focus="${focused}"]`)?.focus({ preventScroll: true });
   }
 
   async function ask(path) {
     const run = ++asked;
+    const turn = folder.turn();
     const next = await request(path);
     if (run < answered) return false;
     answered = run;
+    folder.set(next.folder, turn);
     // A code made in this window is shown only while it is the one waiting.
     if (path === '/pair') [code, codeId] = [next.code || '', next.code_id || ''];
     else if (path || !next.pairing || next.code_id !== codeId) code = '';

@@ -13,10 +13,13 @@ test('each state says where Chrome stands and offers only what can be done', () 
 
   const off = browserWords({ available: true, connected: false });
   assert.equal(off.text, 'Chrome isn’t connected.');
-  assert.match(off.detail, /load the unpacked Downloads for Ori folder/);
+  assert.match(off.detail, /small Chrome extension that tells Ori which download it just finished/);
+  assert.equal(off.load, 'first', 'how to get the extension comes before the code');
+  assert.match(off.then, /paste it into Downloads for Ori’s options/);
   assert.deepEqual(off.actions, ['pair']);
 
   const unlinked = browserWords({ available: false, connected: false });
+  assert.equal(unlinked.load, undefined);
   assert.deepEqual(unlinked.actions, []);
   assert.match(unlinked.text, /Link Downloads/);
 
@@ -29,6 +32,8 @@ test('each state says where Chrome stands and offers only what can be done', () 
   const elsewhere = browserWords(waiting);
   assert.equal(elsewhere.code, undefined, 'a code shown in another window');
   assert.deepEqual(elsewhere.actions, ['pair', 'cancel']);
+  // A person may find only now that there is nothing to paste it into.
+  assert.deepEqual([mine.load, elsewhere.load], ['after', 'after']);
 
   for (const [failure, words] of [
     ['expired', /expired before Chrome used it/],
@@ -37,6 +42,7 @@ test('each state says where Chrome stands and offers only what can be done', () 
     const failed = browserWords({ available: true, connected: false, failure });
     assert.match(failed.text, words);
     assert.deepEqual(failed.actions, ['pair']);
+    assert.equal(failed.load, 'first');
   }
 
   const connected = browserWords({ available: true, connected: true, reachable: true });
@@ -77,6 +83,8 @@ test('each state says where Chrome stands and offers only what can be done', () 
   assert.match(own.text, /stays connected with its earlier pairing until it uses this code/);
   assert.deepEqual(own.actions, ['cancel', 'disconnect']);
   assert.deepEqual(browserWords(replacing).actions, ['pair', 'cancel', 'disconnect']);
+  for (const words of [connected, own, browserWords(replacing)])
+    assert.equal(words.load, undefined, 'a connected Chrome has the extension');
 });
 
 test('reads are not cached, actions post nothing but an empty body', async () => {
