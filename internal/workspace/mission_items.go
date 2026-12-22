@@ -571,8 +571,15 @@ func MissionSuggestionPriority(priority string) int {
 	}
 }
 
+// missionSuggestionRunLine opens the last line of a suggested ticket's details,
+// before the date and the run.
+const missionSuggestionRunLine = "_Suggested by a goal run on "
+
 // MissionSuggestionDetails renders a suggestion's reason as the ticket's
-// Markdown description, which is what a person (and BACKLOG.md readers) see.
+// Markdown description, which is what BACKLOG.md readers and the agent that
+// runs the ticket see. SuggestionDetailsUnchanged renders it again to tell
+// whether a person edited a ticket, so changing this text makes every ticket
+// stored before the change read as edited unless the old form is kept there.
 func MissionSuggestionDetails(s MissionTaskSuggestion, runID string, at time.Time) string {
 	var b strings.Builder
 	write := func(label, value string) {
@@ -597,8 +604,42 @@ func MissionSuggestionDetails(s MissionTaskSuggestion, runID string, at time.Tim
 		b.WriteString(strings.Join(facts, " · "))
 		b.WriteString("\n\n")
 	}
-	fmt.Fprintf(&b, "_Suggested by a goal run on %s (run %s)._", at.UTC().Format("2006-01-02"), runID)
+	fmt.Fprintf(&b, missionSuggestionRunLine+"%s (run %s)._", at.UTC().Format(time.DateOnly), runID)
 	return b.String()
+}
+
+// SuggestionDetailsUnchanged reports whether details are still the text Ori
+// wrote for the suggestion in reason (a ticket's MissionSuggestionContextKey).
+// It renders that text again for the date the details name, so it needs no
+// stored copy and works for tickets made before it existed. Line endings are
+// ignored: saving the Edit form without touching the details can rewrite them.
+func SuggestionDetailsUnchanged(details string, reason map[string]any) bool {
+	plain := func(value string) string {
+		value = strings.ReplaceAll(value, "\r\n", "\n")
+		return strings.TrimSpace(strings.ReplaceAll(value, "\r", "\n"))
+	}
+	details = plain(details)
+	at := strings.LastIndex(details, missionSuggestionRunLine)
+	if at < 0 {
+		return false
+	}
+	day, _, _ := strings.Cut(details[at+len(missionSuggestionRunLine):], " ")
+	written, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		return false
+	}
+	text := func(key string) string {
+		value, _ := reason[key].(string)
+		return value
+	}
+	return details == plain(MissionSuggestionDetails(MissionTaskSuggestion{
+		Why:            text("why"),
+		Evidence:       text("evidence"),
+		FirstStep:      text("first_step"),
+		SuggestedAgent: text("suggested_agent"),
+		Effort:         text("effort"),
+		Confidence:     text("confidence"),
+	}, text("run_id"), written))
 }
 
 // MissionSuggestionContext is the structured reason stored on a suggested

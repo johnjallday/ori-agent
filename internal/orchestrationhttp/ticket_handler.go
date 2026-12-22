@@ -173,6 +173,9 @@ type ticketListResponse struct {
 	// Counts is the workspace's own tickets by state, whatever the filters, so a
 	// one-row request refreshes the count line (PRD 760 FR-11).
 	Counts workspace.TicketCounts `json:"counts"`
+	// WaitingSuggestions counts the workspace's own Backlog tickets a goal run
+	// suggested, whatever the filters, for the Goal card.
+	WaitingSuggestions int `json:"waiting_suggestions"`
 	// PartialOwners names descendant workspaces that could not be read during
 	// a roll-up, so the UI can say the list is incomplete rather than present
 	// it as whole (FR-133).
@@ -312,6 +315,7 @@ func (th *TicketHandler) handleList(w http.ResponseWriter, r *http.Request, stud
 		Total:              page.Total,
 		Truncated:          page.Truncated,
 		Counts:             page.Counts,
+		WaitingSuggestions: page.WaitingSuggestions,
 		PartialOwners:      page.PartialOwners,
 		StudioID:           studioID,
 		IncludeDescendants: query.IncludeDescendants,

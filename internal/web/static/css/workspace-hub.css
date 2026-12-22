@@ -5431,6 +5431,15 @@ body.chat-panel-open .chat-panel-backdrop {
   overflow-wrap: anywhere;
 }
 
+.ticket-detail-suggestion {
+  margin-top: 0.7rem;
+}
+
+.ticket-detail-suggestion dd {
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
 .ticket-detail-description {
   margin: 0.7rem 0 0;
   padding: 0.6rem;

@@ -6,6 +6,91 @@ import (
 	"time"
 )
 
+// A suggested ticket carries its reason in parts, and says when a person has
+// changed the details those parts would stand in for.
+func TestNewTicket_CarriesASuggestionsReason(t *testing.T) {
+	const run = "run-7"
+	written := time.Date(2026, 12, 20, 23, 30, 0, 0, time.UTC)
+	full := MissionTaskSuggestion{
+		Why: "Nothing exists twice.\n\nIt matters.", Evidence: "3 folders", FirstStep: "Pick a disk",
+		SuggestedAgent: "Desk Lead", Effort: "small", Confidence: "high",
+	}
+	ours := MissionSuggestionDetails(full, run, written)
+	fresh := func() Task {
+		return Task{
+			ID: "t", SourceType: TicketSourceGoalSuggestion, Details: ours,
+			Context: map[string]any{MissionSuggestionContextKey: MissionSuggestionContext(full, run)},
+		}
+	}
+	reason := TicketSuggestion{Why: full.Why, Evidence: full.Evidence, FirstStep: full.FirstStep}
+	edited := reason
+	edited.DetailsEdited = true
+	for name, tc := range map[string]struct {
+		change func(*Task)
+		want   *TicketSuggestion
+	}{
+		"as Ori wrote it": {func(*Task) {}, &reason},
+		"saved unchanged from a form": {func(task *Task) {
+			task.Details = strings.ReplaceAll(ours, "\n", "\r\n") + "\r\n"
+		}, &reason},
+		"one word edited":           {func(task *Task) { task.Details = strings.Replace(ours, "folders", "songs", 1) }, &edited},
+		"a line added at the end":   {func(task *Task) { task.Details = ours + "\n\nAsk Sam first." }, &edited},
+		"a line added at the start": {func(task *Task) { task.Details = "Ask Sam first.\n\n" + ours }, &edited},
+		"the agent line removed":    {func(task *Task) { task.Details = strings.Replace(ours, " · **Effort:** small", "", 1) }, &edited},
+		"rewritten":                 {func(task *Task) { task.Details = "My own words" }, &edited},
+		"emptied":                   {func(task *Task) { task.Details = "" }, &edited},
+		"the date is not one":       {func(task *Task) { task.Details = strings.Replace(ours, "2026-12-20", "last week", 1) }, &edited},
+		"no stored reason":          {func(task *Task) { task.Context = nil }, nil},
+		"another source":            {func(task *Task) { task.SourceType = "manual" }, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			task := fresh()
+			tc.change(&task)
+			before := task.Details
+			got := NewTicket(&task, "ws", "Songs").Suggestion
+			if (got == nil) != (tc.want == nil) || (got != nil && *got != *tc.want) {
+				t.Fatalf("Suggestion = %+v, want %+v", got, tc.want)
+			}
+			if task.Details != before {
+				t.Fatal("reading a ticket rewrote its details")
+			}
+		})
+	}
+}
+
+// The parts a run left empty stay empty, through the real store and in a parent
+// workspace's list of its children's tickets.
+func TestTicketSuggestion_SurvivesTheStoreAndARollUp(t *testing.T) {
+	store, err := NewFileStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	parent := NewWorkspace(CreateWorkspaceParams{Name: "Songs"})
+	child := NewWorkspace(CreateWorkspaceParams{Name: "One song"})
+	child.ParentID = parent.ID
+	for _, ws := range []*Workspace{parent, child} {
+		if err := store.Save(ws); err != nil {
+			t.Fatal(err)
+		}
+	}
+	created := createSuggestedTicket(t, NewBacklogService(store), child.ID, "Back up the folder")
+	page, err := NewTicketService(store).Search(TicketQuery{WorkspaceID: parent.ID, IncludeDescendants: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Tickets) != 1 || page.Tickets[0].ID != created.ID {
+		t.Fatalf("tickets = %+v", page.Tickets)
+	}
+	want := TicketSuggestion{Why: "Because the goal needs it", Evidence: "notes/plan.md"}
+	if got := page.Tickets[0].Suggestion; got == nil || *got != want {
+		t.Fatalf("Suggestion = %+v, want %+v", got, want)
+	}
+	if page.Tickets[0].Description != created.Details {
+		t.Fatal("the description must stay the stored details")
+	}
+}
+
 func TestTicketState_Valid(t *testing.T) {
 	for _, state := range AllTicketStates {
 		if !state.Valid() {

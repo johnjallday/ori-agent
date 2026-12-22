@@ -648,6 +648,25 @@ test('start carries the refusal beside the saved ticket', async () => {
   assert.equal(ticket.start.started, false);
 });
 
+test('a suggested ticket reads as its parts until a person edits the details', () => {
+  const { api } = loadTickets();
+  const reasons = suggestion =>
+    JSON.parse(
+      JSON.stringify(
+        api.suggestionReasons(
+          api.normalizeTicket(serverTicket({ source: 'goal_suggestion', suggestion }))
+        )
+      )
+    );
+  assert.deepEqual(reasons({ why: 'It <b>matters</b>', first_step: 'Look' }), [
+    ['Why', 'It <b>matters</b>'],
+    ['First step', 'Look']
+  ]);
+  assert.deepEqual(reasons({}), [], 'a run that gave no reason shows no line, and no Markdown');
+  assert.equal(reasons({ why: 'It matters', details_edited: true }), null);
+  assert.equal(reasons(undefined), null);
+});
+
 test('a ticket keeps the note about the line it came from', () => {
   const { api } = loadTickets();
   const ticket = api.normalizeTicket(

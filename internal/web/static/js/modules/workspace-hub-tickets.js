@@ -105,6 +105,15 @@
       source: raw.source || '',
       sourceId: raw.source_id || '',
       sourceNote: raw.source_note || '',
+      // Why a goal run suggested this ticket, from the ticket's record.
+      suggestion: raw.suggestion
+        ? {
+            why: raw.suggestion.why || '',
+            evidence: raw.suggestion.evidence || '',
+            firstStep: raw.suggestion.first_step || '',
+            detailsEdited: Boolean(raw.suggestion.details_edited)
+          }
+        : null,
       linkedNoteIds: Array.isArray(raw.linked_note_ids) ? raw.linked_note_ids.slice() : [],
       assignee: raw.assignee || '',
       parentTicketId: raw.parent_ticket_id || '',
@@ -236,15 +245,16 @@
     }
   }
 
-  // Hands fresh counts from a list response to whoever shows them.
-  function announceCounts(studioId, counts) {
-    if (!counts || typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') {
-      return;
-    }
+  // Hands fresh counts from a list response to whoever shows them. A list that
+  // could not be read hands on nulls: a listener decides what unknown means.
+  function announceCounts(studioId, { counts = null, waitingSuggestions = null } = {}) {
+    if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
     if (typeof CustomEvent !== 'function') return;
     try {
       window.dispatchEvent(
-        new CustomEvent('ori:ticket-counts', { detail: { studioId: String(studioId), counts } })
+        new CustomEvent('ori:ticket-counts', {
+          detail: { studioId: String(studioId), counts, waitingSuggestions }
+        })
       );
     } catch (_error) {
       // A listener's failure must never break the board.
@@ -306,6 +316,11 @@
         // size (PRD 760 FR-6). Null when the server did not send one.
         counts:
           payload && payload.counts && typeof payload.counts === 'object' ? payload.counts : null,
+        // The workspace's own Backlog tickets a goal run suggested, whatever the
+        // filters. Null when the server did not send it.
+        waitingSuggestions: Number.isInteger(payload?.waiting_suggestions)
+          ? payload.waiting_suggestions
+          : null,
         truncated: Boolean(payload && payload.truncated),
         partialOwners: (payload && payload.partial_owners) || [],
         includeDescendants: Boolean(payload && payload.include_descendants)
@@ -1201,7 +1216,7 @@
       if (!current()) return;
       view.tickets = result.tickets;
       view.lastPage = result;
-      announceCounts(studioId, result.counts);
+      announceCounts(studioId, result);
       render();
       if (!holdOutcome) setStatus('');
       void followSelectedTicket(result.tickets);
@@ -1209,6 +1224,7 @@
       if (!current()) return;
       view.tickets = [];
       view.lastPage = null;
+      announceCounts(studioId);
       render();
       setStatus(`Could not load tickets: ${error.message}`, 'error');
     }
@@ -1284,6 +1300,21 @@
     if (!ticket || ticket.source !== 'assistant') return '';
     if (!String(ticket.sourceId || '').startsWith('assistant-draft:')) return '';
     return '/?assistant_draft=' + encodeURIComponent(ticket.id);
+  }
+
+  /**
+   * The lines that stand in for a suggested ticket's details while those are
+   * still the text Ori wrote; none at all when the run gave no reason. null for
+   * every other ticket, and once a person edits the details: those show then.
+   */
+  function suggestionReasons(ticket) {
+    const { suggestion } = ticket;
+    if (!suggestion || suggestion.detailsEdited) return null;
+    return [
+      ['Why', suggestion.why],
+      ['Evidence', suggestion.evidence],
+      ['First step', suggestion.firstStep]
+    ].filter(([, value]) => value);
   }
 
   function appendDetailRow(parent, label, value) {
@@ -1467,7 +1498,11 @@
       ticket.dueDate ? `${formatDate(ticket.dueDate)}${isOverdue(ticket) ? ' — overdue' : ''}` : ''
     );
     appendDetailRow(summary, 'Reference', ticket.referenceUrl);
-    appendDetailRow(summary, 'Source', ticketSourceLabel(ticket.source));
+    appendDetailRow(
+      summary,
+      'Source',
+      ticket.suggestion ? 'Goal run' : ticketSourceLabel(ticket.source)
+    );
     body.appendChild(summary);
 
     // Where it came from. A link, not ownership: closing the follow-up or ticking
@@ -1497,7 +1532,13 @@
       body.appendChild(resume);
     }
 
-    if (ticket.description) {
+    const reasons = suggestionReasons(ticket);
+    if (reasons) {
+      const list = document.createElement('dl');
+      list.className = 'ticket-detail-summary ticket-detail-suggestion';
+      reasons.forEach(([label, value]) => appendDetailRow(list, label, value));
+      if (reasons.length) body.appendChild(list);
+    } else if (ticket.description) {
       const description = document.createElement('pre');
       description.className = 'ticket-detail-description';
       // Rendered as plain text in V1. Markdown is stored raw and escaped at
@@ -2419,6 +2460,19 @@
   }
 
   /**
+   * Drops the search, Archive only and Include sub-workspaces, so a state filter
+   * set next lists this workspace's own tickets of that state and nothing else.
+   */
+  function clearOtherFilters() {
+    init();
+    const { search, archive, rollUp } = view.elements;
+    Object.assign(view.filters, { search: '', archive: '', includeDescendants: false });
+    if (search) search.value = '';
+    if (archive) archive.checked = false;
+    if (rollUp) rollUp.checked = false;
+  }
+
+  /**
    * Opens Give work: where an "Add to Backlog" affordance from another surface
    * lands. The user asked to capture something, so they arrive typing (FR-80).
    */
@@ -2459,6 +2513,7 @@
     followUpStandingLabel,
     localDay,
     ticketSourceLabel,
+    suggestionReasons,
     assistantDraftResumeHref,
     canTransitionTo,
     formatQualifiedNumber,
@@ -2470,6 +2525,7 @@
     transitionOptions,
     BOARD_COLUMNS,
     setFilterState,
+    clearOtherFilters,
     focusCreate,
     // View surface, exported so the page's view toggle and realtime refresh
     // can drive it without reaching into module internals.

@@ -1686,6 +1686,10 @@ filters, `limit` and roll-up: `{ "backlog", "ready", "in_progress", "review", "d
 `GET /api/orchestration/workspace?id={id}` and the workspace lists carry the same object as
 `ticket_counts`. The product's count line reads Review, In Progress and Ready from it.
 
+The tickets response and `GET /api/workspaces/{id}/mission` also carry `waiting_suggestions`: how many
+of the workspace's own Backlog tickets a goal run suggested (`source` is `goal_suggestion`). Filters do
+not change it either. The Goal card shows it.
+
 ### Start this
 
 `POST /api/workspaces/{id}/tickets/{ticketID}/start` with `{ "assignee": "<agent>" }`.
@@ -1706,6 +1710,12 @@ The ticket carries `source` and `source_id`. Two sources link to other records:
 - `note_item`: made from an open line in a project's notes; `source_id` is the line's ID. When that
   line is later ticked, marked DONE or removed, the ticket keeps its state and carries
   `source_note` saying so. Ori never edits the note.
+
+A ticket a goal run suggested (`source` is `goal_suggestion`) carries the run's reason as
+`suggestion: { "why", "evidence", "first_step", "details_edited" }`; a part the run left empty is
+absent. `description` still holds the same reason as Markdown. `details_edited` is true once a person
+has changed that text: show `description` then, not the parts. A suggested ticket stored without a
+reason has no `suggestion`.
 
 ### Follow-ups and tickets
 

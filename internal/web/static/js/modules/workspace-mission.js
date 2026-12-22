@@ -150,8 +150,34 @@
     return (
       (line ? `<p class="ws-cmd-mission-charter">${escapeHtml(line)}</p>` : '') +
       suggestedCharterHTML(state) +
-      latestAssessmentHTML(state)
+      latestAssessmentHTML(state) +
+      waitingSuggestionsHTML(state)
     );
+  }
+
+  // How many suggested tickets still wait in Backlog, as the server counted
+  // them, with the way to them. A count nobody could read is no line, never 0.
+  function waitingSuggestionsHTML(state) {
+    const waiting = state && state.waiting_suggestions;
+    if (!Number.isInteger(waiting) || waiting < 1) return '';
+    return (
+      '<div class="ws-cmd-goal-waiting">' +
+      `<span>${plural(waiting, 'suggestion', 'suggestions')} waiting in Backlog</span>` +
+      '<button type="button" class="ws-cmd-goal-link" data-cmd-mission-action="show-suggestions">View in Tickets</button>' +
+      '</div>'
+    );
+  }
+
+  // Every ticket list carries the count, so a ticket that moves updates the
+  // card without another goal read. null means the count could not be read.
+  let waitingUpdates = 0;
+  let lastWaiting = null;
+  function setWaitingSuggestions(waiting) {
+    waitingUpdates += 1;
+    lastWaiting = Number.isInteger(waiting) ? waiting : null;
+    if (!latestState || latestState.waiting_suggestions === lastWaiting) return;
+    latestState = { ...latestState, waiting_suggestions: lastWaiting };
+    if (!lastReadError) renderCommandPanel(latestState);
   }
 
   // The run whose suggested charter the card offers (FR19): the newest
@@ -350,6 +376,7 @@
     if (action === 'show-run-history') return openGoalSettings();
     if (action === 'use-suggested-charter') return useSuggestedCharter();
     if (action === 'edit-suggested-charter') return editSuggestedCharter();
+    if (action === 'show-suggestions') return window.workspaceCommand?.openWaitingSuggestions?.();
     return undefined;
   }
 
@@ -835,8 +862,17 @@
     }
     const extrasEl = $(SELECTORS.commandExtras);
     if (extrasEl) {
+      // A poll rewrites these blocks every two seconds while a run is going:
+      // the button the person is on must still be there after it.
+      const focused = extrasEl.contains?.(document.activeElement)
+        ? document.activeElement.getAttribute('data-cmd-mission-action')
+        : null;
       extrasEl.innerHTML = summary.extrasHTML;
       extrasEl.hidden = !summary.extrasHTML;
+      if (focused)
+        extrasEl
+          .querySelector(`[data-cmd-mission-action="${focused}"]`)
+          ?.focus({ preventScroll: true });
     }
     if (cadenceEl) cadenceEl.textContent = summary.cadenceLabel;
     if (nextEl) {
@@ -968,6 +1004,7 @@
     if (nextEl) nextEl.textContent = 'Next: —';
     if (lastEl) lastEl.textContent = 'Last: —';
     if (runBtn) runBtn.disabled = true;
+    $(SELECTORS.commandExtras)?.querySelector?.('.ws-cmd-goal-waiting')?.remove();
     setCommandActionStatus(message || 'Could not load workspace goal.', 'error');
   }
 
@@ -1135,9 +1172,14 @@
   async function fetchMissionState() {
     const wsId = getWorkspaceId();
     if (!wsId) throw new Error('workspace id unavailable');
+    const updatesBefore = waitingUpdates;
     const resp = await fetch(`/api/workspaces/${encodeURIComponent(wsId)}/mission`);
     if (!resp.ok) throw new Error(`status ${resp.status}`);
-    return resp.json();
+    const state = await resp.json();
+    // A ticket list that answered, or failed, while this read was out is the
+    // later word on the count.
+    if (updatesBefore !== waitingUpdates) state.waiting_suggestions = lastWaiting;
+    return state;
   }
 
   async function saveMission(payload) {
@@ -1186,6 +1228,7 @@
       afterStateLoaded(state);
     } catch (e) {
       lastReadError = `Failed to load goal: ${e.message}`;
+      if (latestState) latestState = { ...latestState, waiting_suggestions: null };
       renderGoalCardError(lastReadError);
       setStatusText(`Failed to load goal settings: ${e.message}`, 'error');
       if (typeof CustomEvent === 'function')
@@ -1704,6 +1747,7 @@
       },
       openGoalModal,
       cardAction,
+      setWaitingSuggestions,
       runNow: runNowFromCommand,
       reload
     });

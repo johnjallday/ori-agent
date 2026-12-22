@@ -3570,6 +3570,17 @@ button.ws-cmd-rpg-class-card:focus-visible {
 .ws-cmd-goal-link:focus-visible {
   color: var(--ws-ink);
 }
+.ws-cmd-goal-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  color: var(--ws-ink);
+  font-size: 13px;
+}
+.ws-cmd-goal-waiting .ws-cmd-goal-link {
+  align-self: center;
+}
 .ws-cmd-mission-meta {
   display: flex;
   align-items: center;
