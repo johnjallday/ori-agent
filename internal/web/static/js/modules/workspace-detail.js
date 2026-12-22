@@ -1271,7 +1271,7 @@ export class WorkspaceDetailPage {
     const handledByDropZone = event =>
       Boolean(
         event.target?.closest?.(
-          '.modal, #hubFileDropZone, [data-cmd-file-drop], .is-vault-drop-target'
+          '.modal, #hubFileDropZone, [data-cmd-file-drop], .is-vault-drop-target, #chatContainer, #inputContainer'
         )
       );
     const hideOverlay = () => {
@@ -1292,6 +1292,9 @@ export class WorkspaceDetailPage {
       if (event.dataTransfer) {
         event.dataTransfer.dropEffect = 'copy';
       }
+      // Over the chat the file goes to the message, not to the workspace.
+      const overChat = Boolean(event.target?.closest?.('#chatContainer, #inputContainer'));
+      overlay.classList.toggle('is-active', !overChat);
     });
 
     this.listenToPage(document, 'dragleave', event => {
@@ -1307,7 +1310,7 @@ export class WorkspaceDetailPage {
       // Never let the browser navigate to a dropped file.
       event.preventDefault();
       hideOverlay();
-      // Dedicated drop zones (add-file modal, vault panels) own their drops.
+      // Dedicated drop zones (add-file modal, vault panels, the chat) own their drops.
       if (handledByDropZone(event) || modalOpen()) {
         return;
       }

@@ -127,18 +127,24 @@ const MaxJSONBodySize = 1 << 20 // 1 MB
 //	}
 //	// Use req...
 func ParseJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	return ParseJSONBodyUpTo(w, r, v, MaxJSONBodySize, func() { BadRequest(w, "Request body too large") })
+}
+
+// ParseJSONBodyUpTo is ParseJSONBody for a route with a limit of its own.
+// tooLarge writes the response for a body over the limit.
+func ParseJSONBodyUpTo(w http.ResponseWriter, r *http.Request, v any, limit int64, tooLarge func()) bool {
 	if r.Body == nil {
 		BadRequest(w, "Request body is required")
 		return false
 	}
 
 	// Limit request body size to prevent memory exhaustion attacks
-	r.Body = http.MaxBytesReader(w, r.Body, MaxJSONBodySize)
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		if strings.Contains(err.Error(), "request body too large") {
-			BadRequest(w, "Request body too large")
+			tooLarge()
 			return false
 		}
 		BadRequest(w, "Failed to read request body")

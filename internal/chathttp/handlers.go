@@ -1027,7 +1027,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req chatRequest
-	if !orihttp.ParseJSONBody(w, r, &req) {
+	if !parseChatRequest(w, r, &req) {
 		return
 	}
 	// Every path below stores its reply through storeMessageInSession, which
@@ -1094,6 +1094,11 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	executionAgent := h.resolveExecutionAgentName(r.Context(), sessionID, req.AgentName, normalizedRouteContext.WorkspaceID)
 	if workspace.CatalogOnlyRuntime(h.workspaceStore, guardWorkspace, executionAgent.Name, h.store) {
 		orihttp.Conflict(w, workspace.ErrCatalogOnlyRuntime.Error())
+		return
+	}
+	// Nothing above keeps or passes on anything of the message, and everything
+	// below may: a message whose pictures cannot be sent stops here.
+	if !h.admitPictures(w, r, &req, executionAgent.Name, normalizedRouteContext) {
 		return
 	}
 	h.dismissWaitingWrites(r.Context(), sessionID)
@@ -1206,6 +1211,13 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	if normalizedRouteContext.WorkspaceID != "" && containsWholeWord(strings.ToLower(originalQuery), "install") && (routeDecision.ToolName == "web_fetch" || routeDecision.ToolName == "browser") {
 		routeDecision = UtilityRouteDecision{}
 	}
+	// A message with a picture is for the model that can see it. The shortcuts
+	// that answer from the words alone (a utility tool, the planning form, the
+	// planner's other agents, saving a note) would drop the picture.
+	withPictures := len(imageFiles) > 0
+	if withPictures {
+		routeDecision = UtilityRouteDecision{}
+	}
 
 	if invokedSkill == nil && routeNeedsWorkspace(routeDecision.Mode) {
 		hadWorkspaceContext := strings.TrimSpace(normalizedRouteContext.WorkspaceID) != ""
@@ -1264,7 +1276,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	// full context across page reloads and server restarts.
 	h.rehydrateSessionHistory(r.Context(), sessionID, ag)
 
-	if h.maybeHandleWorkspacePlanningForm(w, base, ag, current, originalQuery, sessionID, normalizedRouteContext) {
+	if !withPictures && h.maybeHandleWorkspacePlanningForm(w, base, ag, current, originalQuery, sessionID, normalizedRouteContext) {
 		return
 	}
 
@@ -1357,10 +1369,12 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	var plannerDecision *types.PlannerDecision
 	var tools []llm.Tool
 	if !adviceOnly {
-		var handled bool
-		plannerDecision, handled = h.maybeRunPlannerOrchestration(ctx, w, q, current, req.MultiAgentMode, req.MultiAgentThreshold)
-		if handled {
-			return
+		if !withPictures {
+			var handled bool
+			plannerDecision, handled = h.maybeRunPlannerOrchestration(ctx, w, q, current, req.MultiAgentMode, req.MultiAgentThreshold)
+			if handled {
+				return
+			}
 		}
 		// Only a foreground owner conversation gets the optional read, never
 		// the shared workspace-tool factory, planner, task runner or direct tool.
@@ -1381,7 +1395,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	// Store user message in session if session ID is provided
 	h.storeMessageInSession(r.Context(), sessionID, "user", sessionQuery)
 
-	if h.maybeHandleWorkspaceSaveNoteWithoutModel(w, ag, current, originalQuery, base, sessionID, plannerDecision) {
+	if !withPictures && h.maybeHandleWorkspaceSaveNoteWithoutModel(w, ag, current, originalQuery, base, sessionID, plannerDecision) {
 		return
 	}
 

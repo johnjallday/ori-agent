@@ -1233,7 +1233,7 @@ async function executeSpecialistHandoff(payload, fallbackMessage, isSlashCommand
   });
 
   if (!response.ok) {
-    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    throw await window.OriChatNotSent.responseError(response);
   }
 
   const data = await response.json();
@@ -1348,6 +1348,32 @@ function appendMessageToUI(message, isUser = false, isError = false, routeMeta =
     // Fallback to simple scroll if module not loaded
     chatArea.scrollTop = chatArea.scrollHeight;
   }
+  return messageDiv;
+}
+
+// Why the message in the box was not sent; '' once it no longer applies.
+function showChatNotSent(line) {
+  const element = document.getElementById('chatNotSent');
+  if (element) element.textContent = line;
+}
+
+// Take back a message the server refused before keeping any of it: its row and
+// its place in the browser's copy of the conversation go, the text returns to
+// the box, and the attachments were never cleared.
+function takeBackUnsentMessage(sent, rawMessage, line) {
+  sent.row?.remove();
+  if (sent.entry && chatMessages.includes(sent.entry)) {
+    chatMessages = chatMessages.filter(message => message !== sent.entry);
+    saveChatToLocalStorage();
+  }
+  if (promptHistory[0] === rawMessage) promptHistory.shift();
+  const input = document.getElementById('input');
+  if (input) {
+    input.value = window.OriChatNotSent.restoredText(rawMessage, input.value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus();
+  }
+  showChatNotSent(line);
 }
 
 // Public function: Add message and optionally persist to localStorage
@@ -1360,24 +1386,26 @@ function addMessageToChat(
   routeMeta = null
 ) {
   // Add to UI
-  appendMessageToUI(message, isUser, isError, routeMeta);
+  const row = appendMessageToUI(message, isUser, isError, routeMeta);
 
   // Skip storing system notifications or intentionally non-persisted messages (e.g., slash commands)
   // Only store actual user queries and assistant responses that should be remembered
   if (isSystemNotification || skipHistory) {
-    return;
+    return { row };
   }
 
   // Store message in memory
-  chatMessages.push({
+  const entry = {
     content: message,
     isUser: isUser,
     timestamp: new Date().toISOString(),
     routeMeta: routeMeta || undefined
-  });
+  };
+  chatMessages.push(entry);
 
   // Persist to localStorage
   saveChatToLocalStorage();
+  return { row, entry };
 }
 
 function formatToolCallsForChat(toolCalls) {
@@ -1981,7 +2009,7 @@ async function retryDependencyResolutionRequest(payload, originalMessage, isSlas
       signal: chatStateMachine ? chatStateMachine.getSignal() : undefined
     });
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      throw await window.OriChatNotSent.responseError(response);
     }
 
     const data = await response.json();
@@ -2100,7 +2128,7 @@ async function executeApprovedActionPlan(planId) {
     });
 
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      throw await window.OriChatNotSent.responseError(response);
     }
 
     const data = await response.json();
@@ -2673,9 +2701,15 @@ async function sendMessage(message, fromComposer = false) {
     requestMessage = await expandAttachedChatNotes(requestMessage, attachedNotes);
   }
 
-  if (activeSessionId && filesToPersist.length > 0) {
-    persistUploadedFilesToSession(activeSessionId, filesToPersist, activeWorkspaceId);
-  }
+  showChatNotSent('');
+  const persistAttachments = () => {
+    if (activeSessionId && filesToPersist.length > 0) {
+      persistUploadedFilesToSession(activeSessionId, filesToPersist, activeWorkspaceId);
+    }
+  };
+  // The server may refuse a message with a picture, and a refused message
+  // leaves nothing behind, so its attachments are saved only once it answers.
+  const persistAfterAnswer = filesToPersist.some(window.OriChatNotSent.isPicture);
 
   // Add user message to chat (including file info if any)
   let displayMessage = rawMessage;
@@ -2688,7 +2722,8 @@ async function sendMessage(message, fromComposer = false) {
     displayMessage += `\n\n📎 Attached: ${fileNames}`;
   }
   const isSlashCommand = rawMessage.startsWith('/');
-  addMessageToChat(displayMessage, true, false, false, isSlashCommand);
+  const sent = addMessageToChat(displayMessage, true, false, false, isSlashCommand);
+  let accepted = false;
 
   // Clear input
   const input = document.getElementById('input');
@@ -2746,6 +2781,9 @@ async function sendMessage(message, fromComposer = false) {
       headers: chatHeaders,
       body: JSON.stringify(requestBody)
     };
+    const tooLarge = window.OriChatNotSent.tooLargeToSend(fetchOptions.body);
+    if (tooLarge) throw tooLarge;
+    if (!persistAfterAnswer) persistAttachments();
 
     // Add abort signal for cancel functionality
     if (chatStateMachine && chatStateMachine.getSignal()) {
@@ -2753,6 +2791,9 @@ async function sendMessage(message, fromComposer = false) {
     }
 
     const response = await fetch('/api/chat', fetchOptions);
+    const refusal = response.ok ? null : await window.OriChatNotSent.responseError(response);
+    accepted = !refusal?.notSent;
+    if (accepted && persistAfterAnswer) persistAttachments();
 
     // Transition to thinking state while processing response
     // Check isActive() to avoid race condition if user cancelled during fetch
@@ -2760,9 +2801,7 @@ async function sendMessage(message, fromComposer = false) {
       chatStateMachine.think();
     }
 
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-    }
+    if (refusal) throw refusal;
 
     const data = await response.json();
 
@@ -2791,6 +2830,11 @@ async function sendMessage(message, fromComposer = false) {
     // Handle user cancellation gracefully
     if (error.name === 'AbortError') {
       appLog.debug('Request cancelled by user');
+      return;
+    }
+
+    if (error.notSent && !accepted) {
+      takeBackUnsentMessage(sent, rawMessage, error.message);
       return;
     }
 
