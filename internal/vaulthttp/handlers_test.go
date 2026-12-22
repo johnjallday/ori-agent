@@ -796,17 +796,18 @@ func TestHandlerExportRequiresConfirmationAndPassword(t *testing.T) {
 		t.Fatalf("expected 201 from create, got %d: %s", createRec.Code, createRec.Body.String())
 	}
 
-	noConfirm := performJSONRequest(t, handler, http.MethodPost, "/api/vault/export", map[string]any{
-		"vault_id":       primaryVault.ID,
-		"workspace_id":   "ws-1",
-		"vault_password": "export-pass",
-		"confirm":        false,
+	browser := unlockedBrowser(t, handler, primaryVault.ID)
+	noConfirm := performJSONRequest(t, browser, http.MethodPost, "/api/vault/export", map[string]any{
+		"vault_id":        primaryVault.ID,
+		"workspace_id":    "ws-1",
+		"bundle_password": "export-pass", "current_vault_password": testVaultPassword,
+		"confirm": false,
 	})
 	if noConfirm.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 without confirm, got %d: %s", noConfirm.Code, noConfirm.Body.String())
 	}
 
-	noPassword := performJSONRequest(t, handler, http.MethodPost, "/api/vault/export", map[string]any{
+	noPassword := performJSONRequest(t, browser, http.MethodPost, "/api/vault/export", map[string]any{
 		"vault_id":     primaryVault.ID,
 		"workspace_id": "ws-1",
 		"confirm":      true,
@@ -815,11 +816,11 @@ func TestHandlerExportRequiresConfirmationAndPassword(t *testing.T) {
 		t.Fatalf("expected 400 without password, got %d: %s", noPassword.Code, noPassword.Body.String())
 	}
 
-	exportRec := performJSONRequest(t, handler, http.MethodPost, "/api/vault/export", map[string]any{
-		"vault_id":       primaryVault.ID,
-		"workspace_id":   "ws-1",
-		"vault_password": "export-pass",
-		"confirm":        true,
+	exportRec := performJSONRequest(t, browser, http.MethodPost, "/api/vault/export", map[string]any{
+		"vault_id":        primaryVault.ID,
+		"workspace_id":    "ws-1",
+		"bundle_password": "export-pass", "current_vault_password": testVaultPassword,
+		"confirm": true,
 	})
 	if exportRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 from export, got %d: %s", exportRec.Code, exportRec.Body.String())
@@ -937,8 +938,9 @@ func TestHandlerImportCreatesVaultAndRestoresBundle(t *testing.T) {
 	}
 
 	bundle, err := store.Export(context.Background(), vault.ExportRequest{
-		VaultID:  sourceVault.ID,
-		Password: "bundle-pass",
+		VaultID:       sourceVault.ID,
+		Password:      "bundle-pass",
+		VaultPassword: testVaultPassword,
 	})
 	if err != nil {
 		t.Fatalf("export bundle: %v", err)
@@ -1008,8 +1010,9 @@ func TestHandlerImportAcceptsMultipartBundleUpload(t *testing.T) {
 	}
 
 	bundle, err := store.Export(context.Background(), vault.ExportRequest{
-		VaultID:  sourceVault.ID,
-		Password: "bundle-pass",
+		VaultID:       sourceVault.ID,
+		Password:      "bundle-pass",
+		VaultPassword: testVaultPassword,
 	})
 	if err != nil {
 		t.Fatalf("export bundle: %v", err)

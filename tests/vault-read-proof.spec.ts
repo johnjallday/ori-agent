@@ -81,6 +81,9 @@ async function fakeVault(page: Page, vault: Vault) {
         return route.fulfill({
           json: { ...(path.endsWith('one') ? row : other), payload: { note: code } }
         });
+      case 'POST export':
+        if (!vault.proof) return refuse(403, 'vault_password_needed', 'Password needed.');
+        return route.fulfill({ json: { version: 2, ciphertext: 'made-up' } });
       default:
         return route.fulfill({ status: 503, json: { error: 'Not available' } });
     }
@@ -188,6 +191,59 @@ for (const view of views) {
       await expect(preview.locator('[data-action=delete-record]')).toBeVisible();
       expect(reads()).toBe(0);
     });
+  });
+}
+
+const exportForms = [
+  { view: views[0], id: '#vaultExport', open: '#vaultOpenExportDialogBtn', tab: '#backup-tab' },
+  { view: views[1], id: '#vaultModalExport', open: '#vaultModalOpenExportBtn', tab: '' }
+];
+for (const form of exportForms) {
+  test(`${form.view.name} exports with the vault's password and one for the file`, async ({
+    page
+  }) => {
+    const { requests } = await fakeVault(page, { locked: false, proof: false, automatic: false });
+    await form.view.open(page);
+    if (form.tab) await page.locator(form.tab).click();
+    await page.locator(form.open).click();
+    const own = page.locator(`${form.id}VaultPassword`);
+    await expect(own).toBeVisible();
+    await expect(page.locator(`label[for="${form.id.slice(1)}Password"]`)).toHaveText(
+      'New password for the exported file'
+    );
+    await page.locator(`${form.id}Password`).fill('for-the-file');
+    await page.locator(`${form.id}Confirm`).check();
+    let downloads = 0;
+    page.on('download', () => downloads++);
+    await own.fill('wrong');
+    await page.locator(`${form.id}Btn`).click();
+    await expect(page.getByText('Nothing was exported').first()).toBeVisible();
+    expect(downloads).toBe(0);
+    await own.fill(password);
+    const download = page.waitForEvent('download');
+    await page.locator(`${form.id}Btn`).click();
+    await download;
+    const sent = requests.filter(r => r.key === 'POST export').at(-1)?.body;
+    expect(sent).toEqual({
+      vault_id: 'v',
+      workspace_id: '',
+      current_vault_password: password,
+      bundle_password: 'for-the-file',
+      confirm: true
+    });
+    await expect(own).toHaveValue('');
+  });
+
+  test(`${form.view.name} says the vault Ori opens by itself cannot be exported`, async ({
+    page
+  }) => {
+    const { requests } = await fakeVault(page, { locked: false, proof: false, automatic: true });
+    await form.view.open(page);
+    if (form.tab) await page.locator(form.tab).click();
+    await page.locator(form.open).click();
+    await expect(page.getByText('This vault cannot be exported.').first()).toBeVisible();
+    await expect(page.locator(`${form.id}VaultPassword`)).toBeHidden();
+    expect(requests.filter(r => r.key === 'POST export')).toEqual([]);
   });
 }
 

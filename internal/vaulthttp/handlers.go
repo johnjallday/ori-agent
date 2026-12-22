@@ -619,31 +619,65 @@ func (h *Handler) handleExport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		VaultID       string `json:"vault_id,omitempty"`
-		WorkspaceID   string `json:"workspace_id,omitempty"`
-		VaultPassword string `json:"vault_password"`
-		Confirm       bool   `json:"confirm"`
+		VaultID              string `json:"vault_id,omitempty"`
+		WorkspaceID          string `json:"workspace_id,omitempty"`
+		CurrentVaultPassword string `json:"current_vault_password"`
+		BundlePassword       string `json:"bundle_password"`
+		Confirm              bool   `json:"confirm"`
+		// The bundle's password used to be called this. A request that still
+		// says it means something else than it reads, so it is refused.
+		OldPassword json.RawMessage `json:"vault_password"`
 	}
 	if !orihttp.ParseJSONBody(w, r, &req) {
 		return
 	}
+	vaultID, err := h.store.ResolveVault(r.Context(), vaultIDFromRequest(r, req.VaultID))
+	if err != nil {
+		respondVaultError(w, err)
+		return
+	}
+	refuse := func(reason string) {
+		h.store.AuditRefusal(r.Context(), vaultID, "export", vault.RecordListItem{}, reason)
+	}
+	if access := h.contentsAccess(r, vaultID); access != contentsGranted {
+		refuse(refusalReason(access))
+		// A lock ends every proof, so say locked when that is the reason.
+		if status, err := h.store.Status(r.Context(), vaultID); err == nil && status.Locked && access != contentsNever {
+			respondVaultError(w, vault.ErrVaultLocked)
+			return
+		}
+		respondContentsRefused(w, access, nil)
+		return
+	}
+	if len(req.OldPassword) > 0 {
+		refuse("old_request")
+		_ = orihttp.RespondBadRequest(w, "an export takes current_vault_password (this vault's password) and bundle_password (the password for the exported file)")
+		return
+	}
 	if !req.Confirm {
+		refuse("not_confirmed")
 		_ = orihttp.RespondBadRequest(w, "confirm must be true before exporting vault data")
 		return
 	}
 
-	w.Header().Set("Cache-Control", "no-store")
 	var catalog *vault.RecoveryCatalog
 	if h.Recovery != nil {
 		catalog = h.Recovery(r)
 	}
 	bundle, err := h.store.Export(r.Context(), vault.ExportRequest{
-		Recovery:    catalog,
-		VaultID:     vaultIDFromRequest(r, req.VaultID),
-		WorkspaceID: req.WorkspaceID,
-		Password:    req.VaultPassword,
+		Recovery:      catalog,
+		VaultID:       vaultID,
+		WorkspaceID:   req.WorkspaceID,
+		Password:      req.BundlePassword,
+		VaultPassword: req.CurrentVaultPassword,
 	})
 	if err != nil {
+		switch {
+		case errors.Is(err, vault.ErrVaultPasswordInvalid):
+			refuse("wrong_vault_password")
+		case errors.Is(err, vault.ErrVaultPasswordRequired), errors.Is(err, vault.ErrExportPasswordEmpty):
+			refuse("password_missing")
+		}
 		respondVaultError(w, err)
 		return
 	}

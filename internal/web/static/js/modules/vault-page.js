@@ -182,6 +182,7 @@ import { icon } from './personal-vault.js';
   const exportDialogDescription = document.getElementById('vaultExportDialogDescription');
   const exportWorkspaceInput = document.getElementById('vaultExportWorkspaceId');
   const exportConfirmInput = document.getElementById('vaultExportConfirm');
+  const exportVaultPasswordInput = document.getElementById('vaultExportVaultPassword');
   const exportPasswordInput = document.getElementById('vaultExportPassword');
   const exportBtn = document.getElementById('vaultExportBtn');
   const exportCancelBtn = document.getElementById('vaultExportCancelBtn');
@@ -1481,6 +1482,7 @@ import { icon } from './personal-vault.js';
   function resetExportForm() {
     if (exportWorkspaceInput) exportWorkspaceInput.value = '';
     if (exportPasswordInput) exportPasswordInput.value = '';
+    if (exportVaultPasswordInput) exportVaultPasswordInput.value = '';
     if (exportConfirmInput) exportConfirmInput.checked = false;
   }
 
@@ -1513,6 +1515,7 @@ import { icon } from './personal-vault.js';
   function closeExportDialog(options = {}) {
     exportDialogOpen = false;
     syncExportDialog();
+    resetExportForm();
 
     if (options.restoreFocus !== false) {
       window.requestAnimationFrame(() => {
@@ -1524,6 +1527,11 @@ import { icon } from './personal-vault.js';
   function openExportDialog() {
     if (!currentVaultID()) {
       showInlineAlert('Create or select a vault before exporting.', 'warning');
+      return;
+    }
+
+    if (window.OriVaultRecovery.opensItself(currentVault(), vaultStatus)) {
+      showInlineAlert(window.OriVaultRecovery.notExported, 'info');
       return;
     }
 
@@ -1539,7 +1547,7 @@ import { icon } from './personal-vault.js';
     exportDialogOpen = true;
     syncExportDialog();
     window.requestAnimationFrame(() => {
-      exportPasswordInput?.focus();
+      exportVaultPasswordInput?.focus();
     });
   }
 
@@ -1908,7 +1916,7 @@ import { icon } from './personal-vault.js';
     if (
       selectedVault.auto_unlock &&
       !window.confirm(
-        'Removing the automatic Email Vault also deletes its generated password from Keychain. Even if you keep the folder, Ori cannot reopen it without that password. Export and verify a separate backup first. Continue removing it?'
+        'Removing the automatic Email Vault also deletes its generated password from Keychain. Even if you keep the folder, Ori cannot reopen it without that password. This vault cannot be exported first, so you will have to connect its accounts again. Continue removing it?'
       )
     )
       return;
@@ -4398,22 +4406,24 @@ import { icon } from './personal-vault.js';
       return;
     }
 
-    const exportPassword = String(exportPasswordInput?.value || '').trim();
-    if (!exportPassword) {
-      showInlineAlert('Enter an export password before exporting.', 'warning');
+    const vaultPassword = String(exportVaultPasswordInput?.value || '');
+    if (!vaultPassword.trim()) {
+      showInlineAlert('Enter this vault’s password before exporting.', 'warning');
+      return;
+    }
+    const bundlePassword = String(exportPasswordInput?.value || '').trim();
+    if (!bundlePassword) {
+      showInlineAlert('Choose a password for the exported file.', 'warning');
       return;
     }
 
     try {
       setButtonLoading(exportBtn, true, 'Exporting');
-      const bundle = await apiRequest('/api/vault/export', {
-        method: 'POST',
-        body: {
-          vault_id: currentVaultID(),
-          workspace_id: exportWorkspaceInput.value.trim(),
-          vault_password: exportPassword,
-          confirm: true
-        }
+      const bundle = await window.OriVaultRecovery.exportBundle(apiRequest, {
+        id: currentVaultID(),
+        workspace: exportWorkspaceInput.value.trim(),
+        vaultPassword,
+        bundlePassword
       });
 
       const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
@@ -4425,7 +4435,6 @@ import { icon } from './personal-vault.js';
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-      resetExportForm();
       closeExportDialog();
       const warning = window.OriVaultRecovery.exportNotice(blob);
       if (warning) showInlineAlert(warning, 'warning');

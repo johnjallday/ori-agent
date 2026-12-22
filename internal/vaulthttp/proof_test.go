@@ -341,9 +341,85 @@ func TestAPasswordCheckedBeforeALockGivesNoProofAfterIt(t *testing.T) {
 	}
 }
 
+func export(t *testing.T, handler http.Handler, vaultID string, fields map[string]any) *httptest.ResponseRecorder {
+	t.Helper()
+	body := map[string]any{"vault_id": vaultID, "confirm": true}
+	for name, value := range fields {
+		body[name] = value
+	}
+	return performJSONRequest(t, handler, http.MethodPost, "/api/vault/export", body)
+}
+
+func TestExportNeedsTheProofAndTheVaultsOwnPassword(t *testing.T) {
+	handler, store, item, vaultFile, _, _ := newContentsFixture(t)
+	both := map[string]any{"current_vault_password": testVaultPassword, "bundle_password": "bundle-pass"}
+
+	// A program that knows the password still has no proof.
+	if code := refusalCode(t, export(t, handler, item.ID, both)); code != codeProofRequired {
+		t.Fatalf("no proof: code %q", code)
+	}
+	browser := unlockedBrowser(t, handler, item.ID)
+	refused := []struct {
+		name   string
+		fields map[string]any
+		status int
+	}{
+		{"wrong vault password", map[string]any{"current_vault_password": "wrong", "bundle_password": "bundle-pass"}, http.StatusUnauthorized},
+		{"passwords swapped", map[string]any{"current_vault_password": "bundle-pass", "bundle_password": testVaultPassword}, http.StatusUnauthorized},
+		{"no vault password", map[string]any{"bundle_password": "bundle-pass"}, http.StatusBadRequest},
+		{"no bundle password", map[string]any{"current_vault_password": testVaultPassword}, http.StatusBadRequest},
+		{"old shape", map[string]any{"vault_password": testVaultPassword}, http.StatusBadRequest},
+		{"old and new", map[string]any{"vault_password": "bundle-pass", "current_vault_password": testVaultPassword, "bundle_password": "bundle-pass"}, http.StatusBadRequest},
+	}
+	for _, tc := range refused {
+		rec := export(t, browser, item.ID, tc.fields)
+		if rec.Code != tc.status || strings.Contains(rec.Body.String(), "ciphertext") {
+			t.Fatalf("%s: got %d: %s", tc.name, rec.Code, rec.Body.String())
+		}
+	}
+	if err := store.Lock(t.Context(), item.ID); err != nil {
+		t.Fatal(err)
+	}
+	if rec := export(t, browser, item.ID, both); rec.Code != http.StatusLocked {
+		t.Fatalf("locked: got %d: %s", rec.Code, rec.Body.String())
+	}
+	want := []string{
+		`export {"reason":"no_password_proof"}`,
+		`export {"reason":"wrong_vault_password"}`, `export {"reason":"wrong_vault_password"}`,
+		`export {"reason":"password_missing"}`, `export {"reason":"password_missing"}`,
+		`export {"reason":"old_request"}`, `export {"reason":"old_request"}`,
+		`export {"reason":"no_password_proof"}`,
+	}
+	if got := deniedReads(t, vaultFile); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("audit:\n%s", strings.Join(got, "\n"))
+	}
+	if summary, err := store.Privacy(t.Context(), item.ID); err != nil || summary.LastExport != nil {
+		t.Fatalf("a refused export counts as a backup: %v", err)
+	}
+
+	// The two passwords do what they are called: the bundle opens with its own.
+	browser = unlockedBrowser(t, handler, item.ID)
+	rec := export(t, browser, item.ID, both)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("export: got %d: %s", rec.Code, rec.Body.String())
+	}
+	var bundle vault.ExportBundle
+	decodeJSONBody(t, rec, &bundle)
+	if _, err := vault.DecryptExportBundle(bundle, testVaultPassword); err == nil {
+		t.Fatal("the vault's own password opens the bundle")
+	}
+	result, err := store.Import(t.Context(), vault.ImportRequest{Password: "bundle-pass", Bundle: bundle, NewVaultName: "Again", NewVaultPassword: "another"})
+	if err != nil || result.RecordCount != 1 {
+		t.Fatalf("import: %+v, %v", result, err)
+	}
+	if summary, err := store.Privacy(t.Context(), item.ID); err != nil || summary.LastExport == nil {
+		t.Fatalf("the allowed export is not the last backup: %v", err)
+	}
+}
+
 func TestMakingAVaultGivesTheProof(t *testing.T) {
 	handler, store, item, _, _, _ := newContentsFixture(t)
-	bundle, err := store.Export(t.Context(), vault.ExportRequest{VaultID: item.ID, Password: "bundle-pass"})
+	bundle, err := store.Export(t.Context(), vault.ExportRequest{VaultID: item.ID, Password: "bundle-pass", VaultPassword: testVaultPassword})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,6 +502,9 @@ func TestTheVaultOriOpensByItselfAnswersItsContentsToNobody(t *testing.T) {
 	}
 	if got := contentsAccessOf(t, browser, id); got != contentsNever {
 		t.Fatalf("contents_access = %q", got)
+	}
+	if code := refusalCode(t, export(t, browser, id, map[string]any{"current_vault_password": remembered.Password, "bundle_password": "bundle-pass"})); code != codeContentsWithheld {
+		t.Fatalf("export: code %q", code)
 	}
 	if rec := performJSONRequest(t, browser, http.MethodDelete, recordURL, nil); rec.Code != http.StatusOK {
 		t.Fatalf("its entries can still be removed: got %d", rec.Code)

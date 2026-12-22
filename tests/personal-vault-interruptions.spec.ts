@@ -182,7 +182,7 @@ test('automatic storage warns before forgetting its generated password', async (
   await page.locator('.pv-setting summary').filter({ hasText: 'Current vault' }).click();
   await page.locator('#vaultDeleteVaultBtn').click();
   expect(warnings).toHaveLength(1);
-  expect(warnings[0]).toMatch(/Keychain.*keep the folder.*cannot reopen/);
+  expect(warnings[0]).toMatch(/Keychain.*keep the folder.*cannot reopen.*cannot be exported/);
   expect(writes).toEqual([]);
 });
 

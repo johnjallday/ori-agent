@@ -202,6 +202,7 @@ test('personal storage, private workspace, saved item and cross-tab lock', async
   await evidence('recovery');
   await press('Export encrypted backup');
   const exportPassword = randomUUID();
+  await page.locator('#vaultExportVaultPassword').fill(password);
   await page.locator('#vaultExportPassword').fill(exportPassword);
   await page.locator('#vaultExportConfirm').check();
   const download = page.waitForEvent('download');

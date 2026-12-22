@@ -23,6 +23,9 @@ func (s *Store) Export(ctx context.Context, req ExportRequest) (*ExportBundle, e
 	if req.Password == "" {
 		return nil, ErrExportPasswordEmpty
 	}
+	if _, err := s.checkVaultPassword(ctx, req.VaultID, req.VaultPassword); err != nil {
+		return nil, err
+	}
 	selectedVault, err := s.getVault(ctx, req.VaultID)
 	if err != nil {
 		return nil, err

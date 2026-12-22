@@ -333,7 +333,47 @@
       record: id => about(id)?.record || null
     };
   }
+  const notExported =
+    'This vault cannot be exported. Ori opens it itself with a password nobody has. On another Mac, connect its accounts again.';
+  // current_vault_password opens the vault; bundle_password locks the file.
+  async function exportBundle(request, { id, workspace, vaultPassword, bundlePassword }) {
+    const send = () =>
+      request('/api/vault/export', {
+        method: 'POST',
+        body: {
+          vault_id: id,
+          workspace_id: workspace,
+          current_vault_password: vaultPassword,
+          bundle_password: bundlePassword,
+          confirm: true
+        }
+      });
+    try {
+      try {
+        return await send();
+      } catch (error) {
+        if (error.code !== 'vault_password_needed') throw error;
+        // Opened from another browser: the password just typed answers for this one.
+        await request('/api/vault/unlock', {
+          method: 'POST',
+          body: { vault_id: id, vault_password: vaultPassword }
+        });
+        return await send();
+      }
+    } catch (error) {
+      if (error.code === 'vault_contents_withheld') throw new Error(notExported);
+      if (error.status === 401)
+        throw new Error('That is not this vault’s password. Nothing was exported.');
+      if (error.status === 423) {
+        locked(id);
+        throw new Error('This vault is locked. Unlock it, then export again.');
+      }
+      throw error;
+    }
+  }
   window.OriVaultRecovery = {
+    exportBundle,
+    notExported,
     refusal,
     contents,
     opensItself,

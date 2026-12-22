@@ -177,6 +177,7 @@
       exportDialogDescription: document.getElementById('vaultModalExportDialogDescription'),
       exportVaultName: document.getElementById('vaultModalExportVaultName'),
       exportWorkspaceInput: document.getElementById('vaultModalExportWorkspaceId'),
+      exportVaultPasswordInput: document.getElementById('vaultModalExportVaultPassword'),
       exportPasswordInput: document.getElementById('vaultModalExportPassword'),
       exportConfirmInput: document.getElementById('vaultModalExportConfirm'),
       exportBtn: document.getElementById('vaultModalExportBtn'),
@@ -1396,6 +1397,9 @@
     if (elements.exportWorkspaceInput) {
       elements.exportWorkspaceInput.value = '';
     }
+    if (elements.exportVaultPasswordInput) {
+      elements.exportVaultPasswordInput.value = '';
+    }
     if (elements.exportPasswordInput) {
       elements.exportPasswordInput.value = '';
     }
@@ -1914,6 +1918,7 @@
   function closeExportDialog(options) {
     state.exportDialogOpen = false;
     syncExportDialog();
+    if (elements) resetExportForm();
     const restoreFocus = options?.restoreFocus !== false;
     if (restoreFocus && elements?.modal?.classList.contains('show')) {
       window.requestAnimationFrame(function () {
@@ -1925,6 +1930,11 @@
   function openExportDialog() {
     if (!activeVaultID()) {
       showAlert('Create or select a vault before exporting.', 'warning');
+      return;
+    }
+
+    if (window.OriVaultRecovery.opensItself(activeVault(), state.status)) {
+      showAlert(window.OriVaultRecovery.notExported, 'info');
       return;
     }
 
@@ -1944,7 +1954,7 @@
     state.exportDialogOpen = true;
     syncExportDialog();
     window.requestAnimationFrame(function () {
-      elements?.exportPasswordInput?.focus();
+      elements?.exportVaultPasswordInput?.focus();
     });
   }
 
@@ -2125,7 +2135,7 @@
     const confirmed = window.confirm(
       `Remove "${selectedVault.name}" from Ori and keep its storage on disk?` +
         (selectedVault.auto_unlock
-          ? ' Removing the automatic Email Vault deletes its generated Keychain password. The retained package may be inaccessible. Verify a separate backup first.'
+          ? ' Removing the automatic Email Vault deletes its generated Keychain password. Ori cannot reopen the retained package without it. This vault cannot be exported first, so connect its accounts again afterwards.'
           : '')
     );
     if (!confirmed) {
@@ -3601,7 +3611,7 @@
     }
 
     if (state.exportDialogOpen && !elements.exportOverlay?.hidden) {
-      elements.exportPasswordInput?.focus();
+      elements.exportVaultPasswordInput?.focus();
       return;
     }
 
@@ -4040,9 +4050,14 @@
       return;
     }
 
-    const exportPassword = String(elements.exportPasswordInput?.value || '').trim();
-    if (!exportPassword) {
-      showAlert('Enter an export password before exporting.', 'warning');
+    const vaultPassword = String(elements.exportVaultPasswordInput?.value || '');
+    if (!vaultPassword.trim()) {
+      showAlert('Enter this vault’s password before exporting.', 'warning');
+      return;
+    }
+    const bundlePassword = String(elements.exportPasswordInput?.value || '').trim();
+    if (!bundlePassword) {
+      showAlert('Choose a password for the exported file.', 'warning');
       return;
     }
 
@@ -4057,14 +4072,11 @@
 
     try {
       setButtonLoading(elements.exportBtn, true, 'Exporting');
-      const bundle = await apiRequest('/api/vault/export', {
-        method: 'POST',
-        body: {
-          vault_id: activeVaultID(),
-          workspace_id: String(elements.exportWorkspaceInput?.value || '').trim(),
-          vault_password: exportPassword,
-          confirm: true
-        }
+      const bundle = await window.OriVaultRecovery.exportBundle(apiRequest, {
+        id: activeVaultID(),
+        workspace: String(elements.exportWorkspaceInput?.value || '').trim(),
+        vaultPassword,
+        bundlePassword
       });
 
       const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
