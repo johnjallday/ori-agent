@@ -218,6 +218,45 @@ All 18 commands passed without timeouts. Overlapping ranges and different
 winners give insufficient evidence to adjust the default based on load.
 These samples cannot predict full-suite duration.
 
+### SQLite and the race detector
+
+`modernc.org/sqlite/lib` is SQLite's C source translated to Go, with its C
+runtime (`modernc.org/libc`) and allocator (`modernc.org/memory`) beside it. To
+`-race` it is ordinary Go, so every memory access SQLite makes is followed. A
+cgo build of SQLite is never instrumented.
+
+The local gate (`ci_local_race_skip` in `../ci-local.sh`) compiles those three
+without race instrumentation, by giving each its own `-gcflags=<pattern>=-race=false`
+after `-race`. Ori's packages, the standard library, `database/sql` and the Go
+driver `modernc.org/sqlite` keep it. Not reported any more: a race between two
+accesses that are both inside the library, and one between Ori's code and the
+library on memory they share directly, such as a byte slice changed while a
+statement reads it. Hosted runs are unchanged: every push, and every pull
+request that takes the Linux matrix, instruments the library as before.
+`ORI_UNIT_RACE_SQLITE=1` does so locally. `run-unit-tests.sh` refuses the
+underlying `ORI_UNIT_RACE_SKIP` for a shard or the macOS platform leg.
+
+Compiled packages and cached test results differ between the two settings, so
+the first gate after switching compiles every package that depends on SQLite
+again, and a hand-run `go test -race` shares the gate's results only when it
+passes the same three flags.
+
+Measured 2026-12-22 on Apple M5, 10 CPUs, Darwin arm64, Go 1.27.5, with other
+worktrees' gates running throughout. `BenchmarkOpenFresh` and
+`BenchmarkOpenClone` in `internal/testutil/testdb`, `-short -race -benchtime=3x
+-count=2 -p 2` at low priority, the two settings minutes apart; seconds per
+database, both samples:
+
+| | Library instrumented | Not instrumented |
+| --- | --- | --- |
+| Fresh, in memory (123 migrations) | 4.67, 5.88 | 0.53, 0.56 |
+| Fresh, file | 5.18, 5.39 | 0.62, 1.04 |
+| Clone of the migrated image | 0.19, 0.22 | 0.029, 0.035 |
+| Whole benchmark command | 70.5 | 10.5 |
+
+One recorded full local suite (230 packages, 2,098 s on five workers) logged
+`Running database migrations` 1,196 times in 65 packages.
+
 ### Adaptive local unit queue
 
 **Keep serialization for ordinary runs.** When expecting contention, set
@@ -246,6 +285,16 @@ or coverage flags, or the checks required to push.
   `unit queue` and `execution` seconds. Separate checkouts never share a result.
   The same checkout cannot overlap itself. Duplicate or superseded requests,
   cancellation and lock errors fail the caller.
+- A failed unit command leaves its checkout a pass (`rerun-<hash>` in the queue
+  directory). The next request from that checkout within
+  `ORI_CI_LOCAL_RERUN_WINDOW` seconds (3600 by default, `0` for off) is chosen
+  ahead of every waiting request, in both modes, and prints `keeps its place`.
+  It still waits for the running suite and for capacity. The pass is spent when
+  the rerun starts. A rerun that fails earns none, so a checkout that keeps
+  failing goes to the front at most every other run. Cancellation, a lost
+  launcher and a refused request earn none either. A gate started from a
+  checkout that predates this rule does not know the pass, so the request at
+  the head of the arrival order may still take its turn before the rerun.
 - Keep the same `$TMPDIR` and system time zone across gates. Older exclusive
   locks and ad hoc `ci_local_with_unit_lock` commands exclude overlap. A
   short-lived process waits on the suite lock to keep the old symlink PID

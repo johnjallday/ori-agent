@@ -156,6 +156,13 @@ of 1 or 2 to surface. Run the same loop once with the newest patch of the same
 Go minor (e.g. `golang:1.27` for a `go 1.27.1` line) to tell toolchain-patch
 behaviour from a code bug. Record pass and fail counts; they go in the PR.
 
+A race that a hosted run reports with a frame in `modernc.org/sqlite/lib` or
+`modernc.org/libc` can be green in `wt pr`: the local gate leaves SQLite's own
+code out of race instrumentation
+([why](../scripts/testtiming/README.md#sqlite-and-the-race-detector)). The
+commands above instrument it, and `ORI_UNIT_RACE_SQLITE=1 make ci-local` runs
+the whole gate that way.
+
 ## 4. Fix at the root
 
 The fix addresses the cause, not the symptom: no `t.Skip`, no retries around a
