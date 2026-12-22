@@ -74,7 +74,7 @@ commands are development feedback only.
 `wt pr` stops before push on failure, cancellation or a changed checkout.
 `--skip-checks` is an explicit exceptional bypass, never an automatic fallback.
 The full gate covers changed-package gofmt/vet, Wails modes, ratcheted lint,
-`go test -short -race` over `scripts/list-unit-packages.sh`, JS tests/lint/format,
+`make build`, `go test -short -race` over `scripts/list-unit-packages.sh`, JS tests/lint/format,
 character assets, fake-only devtools adapters, pinned scoped gosec, and local README
 validation when photographed paths changed (Node tests, `make readme-check`,
 disposable capture and the tracked-files check). On GitHub, Frontend Lint always
@@ -108,6 +108,11 @@ overrides), starts the heaviest packages first on full runs, and lets packages w
 did not change come back from Go's test cache (`ORI_UNIT_TEST_CACHE=0` reruns
 every package, as CI does; use it when chasing a flake). CI keeps Go's default
 parallelism and always reruns.
+On a Mac, a gate that passed in `wt pr` stands in for GitHub's macOS job on that
+pull request. `wt pr` records it on the pushed commit as the `ci-local/macos`
+status, and CI asks for no hosted Mac for that commit. Deliver every later
+commit through `wt pr` too: a commit pushed any other way carries no status and
+runs the hosted Mac. See [reading the native checks](docs/CI_TRIAGE.md#reading-the-native-checks-and-queues).
 
 **Both static checks have large pre-existing baselines; scope them to the change.**
 `make lint-new` uses `--new-from-merge-base=origin/dev`, as CI does. Do not use

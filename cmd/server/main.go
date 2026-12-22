@@ -23,6 +23,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/environ"
 	"github.com/johnjallday/ori-agent/internal/fileparser"
 	"github.com/johnjallday/ori-agent/internal/gateway/channels/console"
+	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/onboarding"
 	portutil "github.com/johnjallday/ori-agent/internal/port"
@@ -237,7 +238,11 @@ func main() {
 	// Graceful HTTP shutdown with timeout
 	ctx, cancel := context.WithTimeout(context.Background(), *shutdownTimeout)
 	defer cancel()
-	if err := httpServer.Shutdown(ctx); err != nil {
+	err = httpServer.Shutdown(ctx)
+	// A chat run that has not ended by now ends with this process, and cannot
+	// remove its own pictures.
+	llm.RemoveCLIPictures()
+	if err != nil {
 		// Context deadline exceeded is expected when SSE/streaming connections are active
 		// The server still stops, connections are just closed forcefully
 		if restartID != "" {

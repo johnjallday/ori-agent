@@ -1032,7 +1032,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req chatRequest
-	if !orihttp.ParseJSONBody(w, r, &req) {
+	if !parseChatRequest(w, r, &req) {
 		return
 	}
 	// Every path below stores its reply through storeMessageInSession, which
@@ -1101,6 +1101,11 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		orihttp.Conflict(w, workspace.ErrCatalogOnlyRuntime.Error())
 		return
 	}
+	// Nothing above keeps or passes on anything of the message, and everything
+	// below may: a message whose pictures cannot be sent stops here.
+	if !h.admitPictures(w, r, &req, executionAgent.Name, normalizedRouteContext) {
+		return
+	}
 	h.dismissWaitingWrites(r.Context(), sessionID)
 	if h.maybeHandleBackupAdvisor(w, r, executionAgent.Name, normalizedRouteContext.WorkspaceID, q, len(req.Files) > 0) {
 		return
@@ -1161,7 +1166,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if h.maybeHandleAssistantSpecialistHandoff(w, r, originalQuery, sessionID, normalizedRouteContext, executionAgent) {
+	if h.maybeHandleAssistantSpecialistHandoff(w, r, originalQuery, sessionID, normalizedRouteContext, executionAgent, hasPictureFiles(req.Files)) {
 		return
 	}
 
@@ -1209,6 +1214,13 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	// An install request with a URL is not a request to browse the URL.
 	// Leave the proposal to the workspace tool and its provenance gate.
 	if normalizedRouteContext.WorkspaceID != "" && containsWholeWord(strings.ToLower(originalQuery), "install") && (routeDecision.ToolName == "web_fetch" || routeDecision.ToolName == "browser") {
+		routeDecision = UtilityRouteDecision{}
+	}
+	// A message with a picture is for the model that can see it. The shortcuts
+	// that answer from the words alone (a utility tool, the planning form, the
+	// planner's other agents, saving a note, a missing capability) would drop the picture.
+	withPictures := len(imageFiles) > 0
+	if withPictures {
 		routeDecision = UtilityRouteDecision{}
 	}
 
@@ -1286,7 +1298,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	// full context across page reloads and server restarts.
 	h.rehydrateSessionHistory(r.Context(), sessionID, ag)
 
-	if h.maybeHandleWorkspacePlanningForm(w, base, ag, current, originalQuery, sessionID, normalizedRouteContext) {
+	if !withPictures && h.maybeHandleWorkspacePlanningForm(w, base, ag, current, originalQuery, sessionID, normalizedRouteContext) {
 		return
 	}
 
@@ -1379,10 +1391,12 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	var plannerDecision *types.PlannerDecision
 	var tools []llm.Tool
 	if !adviceOnly {
-		var handled bool
-		plannerDecision, handled = h.maybeRunPlannerOrchestration(ctx, w, q, current, req.MultiAgentMode, req.MultiAgentThreshold)
-		if handled {
-			return
+		if !withPictures {
+			var handled bool
+			plannerDecision, handled = h.maybeRunPlannerOrchestration(ctx, w, q, current, req.MultiAgentMode, req.MultiAgentThreshold)
+			if handled {
+				return
+			}
 		}
 		// Only a foreground owner conversation gets the optional read, never
 		// the shared workspace-tool factory, planner, task runner or direct tool.
@@ -1397,7 +1411,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		tools = h.buildChatToolList(ag, current, invokedSkill)
 	}
 
-	if !adviceOnly && invokedSkill == nil {
+	if !adviceOnly && !withPictures && invokedSkill == nil {
 		if h.maybeHandleCapabilityRecovery(w, base, ag, current, originalQuery, sessionID, tools, plannerDecision) {
 			return
 		}
@@ -1406,7 +1420,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	// Store user message in session if session ID is provided
 	h.storeMessageInSession(r.Context(), sessionID, "user", sessionQuery)
 
-	if h.maybeHandleWorkspaceSaveNoteWithoutModel(w, ag, current, originalQuery, base, sessionID, plannerDecision) {
+	if !withPictures && h.maybeHandleWorkspaceSaveNoteWithoutModel(w, ag, current, originalQuery, base, sessionID, plannerDecision) {
 		return
 	}
 

@@ -69,7 +69,6 @@ func CloudProviderCapabilities(maxContextWindow int) ProviderCapabilities {
 		RequiresAPIKey:         true,
 		SupportsCustomEndpoint: false,
 		MaxContextWindow:       maxContextWindow,
-		SupportedFormats:       []string{"text"},
 	}
 }
 
@@ -84,6 +83,5 @@ func LocalProviderCapabilities(maxContextWindow int) ProviderCapabilities {
 		RequiresAPIKey:           false,
 		SupportsCustomEndpoint:   true,
 		MaxContextWindow:         maxContextWindow,
-		SupportedFormats:         []string{"text"},
 	}
 }

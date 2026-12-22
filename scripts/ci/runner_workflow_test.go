@@ -2,6 +2,7 @@ package ci
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -103,8 +104,8 @@ func TestNativeExecutionRequiresIndependentOutcomes(t *testing.T) {
 		}
 	}
 	native := jobs["macos-run"]
-	if native.RunsOn != "macos-latest" || native.Needs != "unit-scope" || native.If != "${{ !cancelled() }}" || native.Strategy.FailFast != nil || !reflect.DeepEqual(native.Strategy.Matrix, unitMatrix{}) {
-		t.Fatal("the single Mac must run for every scope, even after a scope failure")
+	if native.RunsOn != "macos-latest" || native.Needs != "unit-scope" || native.If != "${{ !cancelled() && needs.unit-scope.outputs.macos_local != 'true' }}" || native.Strategy.FailFast != nil || !reflect.DeepEqual(native.Strategy.Matrix, unitMatrix{}) {
+		t.Fatal("the single Mac must run for every scope, even after a scope failure, unless the local gate passed on the head commit")
 	}
 	if native.Env["ORI_UNIT_RACE"] != "${{ github.event_name == 'pull_request' && '0' || '1' }}" || native.Env["ORI_UNIT_SHARD"] != "" || native.Env["ORI_UNIT_SHARD_COUNT"] != "" || native.Env["ORI_SKIP_CACHE_PRUNE"] != "1" {
 		t.Fatal("native scope, race mode or cache ownership changed")
@@ -136,7 +137,7 @@ func TestNativeExecutionRequiresIndependentOutcomes(t *testing.T) {
 			t.Fatalf("%s must let siblings report", s.Name)
 		}
 	}
-	if jobs["build-macos"].If != "${{ always() }}" || jobs["build-macos"].Needs != "macos-run" {
+	if jobs["build-macos"].If != "${{ always() }}" || !reflect.DeepEqual(jobs["build-macos"].Needs, []any{"unit-scope", "macos-run"}) {
 		t.Fatal("always report the required build, even if the Mac never started")
 	}
 	for gate, output := range map[string]string{"build-macos": "build", "devtools-contract-macos": "adapter"} {
@@ -145,14 +146,109 @@ func TestNativeExecutionRequiresIndependentOutcomes(t *testing.T) {
 			t.Fatalf("unexpected steps in %s", gate)
 		}
 		step := job.Steps[0]
-		if step.If != "" || step.ContinueOnError != nil || step.Env["EXECUTOR"] != "${{ needs.macos-run.result }}" || step.Env["OUTCOME"] != "${{ needs.macos-run.outputs."+output+" }}" {
+		if step.If != "" || step.ContinueOnError != nil || step.Env["EXECUTOR"] != "${{ needs.macos-run.result }}" || step.Env["OUTCOME"] != "${{ needs.macos-run.outputs."+output+" }}" ||
+			step.Env["LOCAL"] != "${{ needs.unit-scope.outputs.macos_local }}" {
 			t.Fatalf("%s is not checking its own native result", gate)
 		}
+		// A Mac that did not run counts only when it was skipped for the local
+		// gate; one that ran is judged on its own outcome whatever the gate said.
 		results := []string{"success", "failure", "cancelled", "skipped", ""}
-		for _, executor := range results {
-			for _, outcome := range results {
-				checkGate(t, step, map[string]string{"EXECUTOR": executor, "OUTCOME": outcome}, executor == "success" && outcome == "success")
+		for _, local := range []string{"", "true", "false", "success"} {
+			for _, executor := range results {
+				for _, outcome := range results {
+					want := (executor == "success" && outcome == "success") || (local == "true" && executor == "skipped")
+					checkGate(t, step, map[string]string{"EXECUTOR": executor, "OUTCOME": outcome, "LOCAL": local}, want)
+				}
 			}
 		}
+	}
+}
+
+// The local gate's result is a commit status that `wt pr` posts on the pushed
+// head. The newest ci-local/macos status decides, and only the repository
+// owner's success leaves the hosted Mac out.
+func TestHostedMacIsLeftOutOnlyForTheOwnersLocalGate(t *testing.T) {
+	scope := loadCIJobs(t)["unit-scope"]
+	if !reflect.DeepEqual(scope.Permissions, map[string]string{"contents": "read", "statuses": "read"}) {
+		t.Fatalf("scope permissions = %#v; reading the status needs statuses: read and nothing may write", scope.Permissions)
+	}
+	if scope.Outputs["macos_local"] != "${{ steps.local.outputs.verified }}" {
+		t.Fatal("the scope job must publish the local gate's result")
+	}
+	step := scope.Steps[0]
+	wantEnv := map[string]string{
+		"GH_TOKEN": "${{ github.token }}", "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+		"ATTESTOR": "${{ github.repository_owner }}",
+	}
+	// Pushes and release pull requests keep the hosted Mac whatever the commit
+	// carries. A failed lookup must not fail the scope: the hosted Mac then runs.
+	if step.ID != "local" || step.If != "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'release-')" ||
+		step.Shell != "bash" || step.ContinueOnError != true || !reflect.DeepEqual(step.Env, wantEnv) {
+		t.Fatalf("local gate lookup changed: %#v", step)
+	}
+	adapter, err := os.ReadFile("../lib/devtools-project.zsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(adapter), "\nORI_LOCAL_GATE_CONTEXT=ci-local/macos\n") || !strings.Contains(step.Run, `.context == "ci-local/macos"`) {
+		t.Fatal("the adapter posts one status name and CI reads another")
+	}
+	// The step's own jq reads what this gh prints for the one expected request.
+	fake := t.TempDir()
+	const stub = `#!/bin/sh
+[ "$1 $2" = "api repos/owner/ori/commits/abc123/statuses?per_page=100" ] || exit 64
+[ -z "$GH_FAIL" ] || exit 1
+printf '%s' "$STATUSES"
+`
+	if err := os.WriteFile(filepath.Join(fake, "gh"), []byte(stub), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// #nosec G302 -- the stub must be executable; it lives in this test's private temp directory.
+	if err := os.Chmod(filepath.Join(fake, "gh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	status := func(context, state, login string) string {
+		return `{"context":"` + context + `","state":"` + state + `","creator":{"login":"` + login + `"},"description":"passed on a Mac"}`
+	}
+	local := func(state, login string) string { return status("ci-local/macos", state, login) }
+	for _, test := range []struct {
+		name     string
+		statuses string // newest first, as GitHub lists them
+		ghFails  bool
+		want     string
+	}{
+		{name: "the owner's success", statuses: local("success", "owner"), want: "verified=true\n"},
+		{name: "no description", statuses: `{"context":"ci-local/macos","state":"success","creator":{"login":"owner"},"description":null}`, want: "verified=true\n"},
+		{name: "behind another check's newer status", statuses: status("codecov/patch", "failure", "bot") + "," + local("success", "owner"), want: "verified=true\n"},
+		{name: "no status"},
+		{name: "another check's success", statuses: status("ci-local/linux", "success", "owner")},
+		{name: "someone else's success", statuses: local("success", "contributor")},
+		{name: "still pending", statuses: local("pending", "owner")},
+		{name: "a newer failure", statuses: local("failure", "owner") + "," + local("success", "owner")},
+		{name: "someone else's newer success", statuses: local("success", "contributor") + "," + local("success", "owner")},
+		{name: "GitHub does not answer", statuses: local("success", "owner"), ghFails: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			output, summary := filepath.Join(t.TempDir(), "output"), filepath.Join(t.TempDir(), "summary")
+			cmd := exec.CommandContext(t.Context(), "bash", "-eo", "pipefail", "-c", step.Run)
+			cmd.Env = []string{
+				"PATH=" + fake + string(os.PathListSeparator) + os.Getenv("PATH"),
+				"GITHUB_REPOSITORY=owner/ori", "HEAD_SHA=abc123", "ATTESTOR=owner",
+				"GITHUB_OUTPUT=" + output, "GITHUB_STEP_SUMMARY=" + summary, "STATUSES=[" + test.statuses + "]",
+			}
+			if test.ghFails {
+				cmd.Env = append(cmd.Env, "GH_FAIL=1")
+			}
+			if err := cmd.Run(); (err != nil) != test.ghFails {
+				t.Fatalf("lookup exit: %v", err)
+			}
+			got, err := os.ReadFile(output)
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			if string(got) != test.want {
+				t.Fatalf("outputs = %q, want %q", got, test.want)
+			}
+		})
 	}
 }

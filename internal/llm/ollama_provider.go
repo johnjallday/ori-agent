@@ -465,6 +465,9 @@ func looksLikeFormatUnsupported(status int, body string) bool {
 
 // Chat sends a chat request to Ollama
 func (p *OllamaProvider) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
+	if err := p.checkRequestPictures(ctx, req); err != nil {
+		return nil, err
+	}
 	if err := CheckIsolatedRequest(req); err != nil {
 		return nil, err
 	}
@@ -617,6 +620,9 @@ func (r *ollamaStreamReader) Close() error {
 
 // StreamChat sends a streaming chat request to Ollama
 func (p *OllamaProvider) StreamChat(ctx context.Context, req ChatRequest) (StreamReader, error) {
+	if err := p.checkRequestPictures(ctx, req); err != nil {
+		return nil, err
+	}
 	ollamaReq := p.buildRequest(req, true)
 
 	// Marshal request

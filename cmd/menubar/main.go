@@ -25,6 +25,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/environ"
 	"github.com/johnjallday/ori-agent/internal/fileparser"
+	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/menubar"
 	"github.com/johnjallday/ori-agent/internal/onboarding"
@@ -190,6 +191,9 @@ func main() {
 			log.Println("Stopping server before exit...")
 			_ = controller.StopServer(ctx) // Best effort stop on exit
 		}
+		// Only here, not in StopServer: the server can be started again in this
+		// process, and after this no run can write a picture.
+		llm.RemoveCLIPictures()
 		// AppKit terminates after applicationWillTerminate: systray.Run does
 		// not return on that path. Release the armed helper here, and it still
 		// waits for the exact kernel-reported exit before opening anything.
