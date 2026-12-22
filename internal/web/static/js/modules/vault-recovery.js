@@ -214,7 +214,130 @@
       locked(id);
     }
   }
+  // A refused answer as an error that still says which refusal it was.
+  function refusal(response, data) {
+    const error = new Error(
+      data?.error?.message ||
+        data?.error ||
+        data?.message ||
+        response.statusText ||
+        'Request failed'
+    );
+    error.status = response.status;
+    error.code = String(data?.code || '');
+    return error;
+  }
+  const escape = text =>
+    String(text || '').replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`);
+  const withheld = 'Ori uses these itself and does not show them.';
+  // Nobody can type the password of the vault Ori opens by itself.
+  function opensItself(item, status) {
+    return Boolean(item?.auto_unlock || status?.contents_access === 'never');
+  }
+  // One record's contents, held from Reveal to Hide and nowhere else. The
+  // server answers them only to a browser where the vault's password was
+  // typed; any other browser is asked for it here.
+  function contents({ request, url, vault, changed }) {
+    let revision = 0;
+    let current = null;
+    const about = id => (id && current?.id === id ? current : null);
+    function clear() {
+      revision++;
+      current = null;
+    }
+    async function show(id) {
+      const vaultID = vault();
+      const started = ++revision;
+      current = { id, vaultID, state: 'loading' };
+      changed();
+      let next;
+      try {
+        const record = await request(url('/api/vault/records/' + encodeURIComponent(id)));
+        if (record?.id !== id || record.vault_id !== vaultID || record.payload === undefined)
+          throw new Error('Could not read this item. Refresh to try again.');
+        next = { state: 'shown', record };
+      } catch (error) {
+        if (error.name === 'AbortError') return;
+        if (started === revision && error.status === 423) {
+          // Locked somewhere else, or Ori restarted, since this page looked.
+          clear();
+          locked(vaultID);
+          return;
+        }
+        next =
+          error.code === 'vault_password_needed'
+            ? { state: 'password' }
+            : error.code === 'vault_contents_withheld'
+              ? { state: 'failed', message: withheld }
+              : { state: 'failed', message: error.message || 'Could not read this item.' };
+      }
+      if (started !== revision) return;
+      current = { id, vaultID, ...next };
+      changed();
+    }
+    async function unlock(password) {
+      if (current?.state !== 'password' || current.busy) return;
+      const { id, vaultID } = current;
+      if (!String(password || '').trim()) {
+        current.message = 'Type the vault’s password first.';
+        changed();
+        return;
+      }
+      const started = ++revision;
+      current = { id, vaultID, state: 'password', busy: true };
+      changed();
+      try {
+        await request(url('/api/vault/unlock'), {
+          method: 'POST',
+          body: { vault_id: vaultID, vault_password: password }
+        });
+      } catch (error) {
+        if (started !== revision || error.name === 'AbortError') return;
+        const message = error.status === 401 ? 'That is not this vault’s password.' : error.message;
+        current = { id, vaultID, state: 'password', message };
+        changed();
+        return;
+      }
+      if (started === revision) await show(id);
+    }
+    // The line, and when it helps the password box, that stand in for contents.
+    function notice(id) {
+      const entry = about(id);
+      if (entry?.state === 'failed') return `<p role="alert">${escape(entry.message)}</p>`;
+      if (entry?.state !== 'password') return '';
+      const off = entry.busy ? ' disabled' : '';
+      return `<form class="vault-contents-ask" data-vault-contents-ask>
+        <label>This browser has not typed this vault’s password yet. Type it to see what is saved here.
+          <input type="password" class="form-control vault-modal-input" autocomplete="current-password"${off}></label>
+        <button type="submit" class="modern-btn modern-btn-primary"${off}>${entry.busy ? 'Checking…' : 'Show contents'}</button>
+        <p role="alert">${escape(entry.message)}</p>
+      </form>`;
+    }
+    function submit(event) {
+      const form = event.target.closest?.('[data-vault-contents-ask]');
+      if (!form) return;
+      event.preventDefault();
+      const input = form.querySelector('input');
+      const password = input.value;
+      input.value = '';
+      void unlock(password);
+    }
+    return {
+      show,
+      unlock,
+      clear,
+      notice,
+      submit,
+      // Loading, asking or shown: the button beside it says Hide.
+      open: id => Boolean(about(id) && current.state !== 'failed'),
+      record: id => about(id)?.record || null
+    };
+  }
   window.OriVaultRecovery = {
+    refusal,
+    contents,
+    opensItself,
+    withheld,
     locations,
     inventory,
     restore,

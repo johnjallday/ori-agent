@@ -52,6 +52,96 @@ test('lock and switch invalidate pending reads without disabling the next view',
   assert.doesNotThrow(view.guard());
 });
 
+function reader(answer) {
+  const events = [];
+  const window = { addEventListener() {}, dispatchEvent: event => events.push(event.detail) };
+  const { contents, refusal } = recovery({
+    window,
+    localStorage: { setItem() {}, removeItem() {} },
+    CustomEvent: class {
+      constructor(_, { detail }) {
+        this.detail = detail;
+      }
+    }
+  });
+  const calls = [];
+  const view = contents({
+    request: async (url, options) => {
+      calls.push(url);
+      return answer(url, options, (status, code) => {
+        throw refusal({ status }, { code, message: '<b>no</b>' });
+      });
+    },
+    url: path => path,
+    vault: () => 'v',
+    changed() {}
+  });
+  return { view, calls, events };
+}
+
+test('contents are held from Reveal to Hide and a late answer is dropped', async () => {
+  let answer;
+  const { view, calls } = reader(() => new Promise(resolve => (answer = resolve)));
+  const record = { id: 'a', vault_id: 'v', payload: { note: 'made up' } };
+  assert.deepEqual(calls, []);
+  let reading = view.show('a');
+  answer(record);
+  await reading;
+  assert.equal(view.record('a'), record);
+  assert.equal(view.record('b'), null);
+  view.clear();
+  assert.equal(view.record('a'), null);
+  reading = view.show('a');
+  view.clear();
+  answer(record);
+  await reading;
+  assert.equal(view.record('a'), null);
+  assert.equal(view.open('a'), false);
+});
+
+test('an answer without contents is never taken for an empty record', async () => {
+  const { view } = reader(() => ({ id: 'a', vault_id: 'v' }));
+  await view.show('a');
+  assert.equal(view.record('a'), null);
+  assert.match(view.notice('a'), /Could not read/);
+});
+
+test('contents ask for the password only when it would help', async () => {
+  let proof = false;
+  const { view, calls } = reader((url, options, refuse) => {
+    if (url.endsWith('/unlock')) {
+      if (options.body.vault_password !== 'right') refuse(401);
+      proof = true;
+      return {};
+    }
+    return proof ? { id: 'a', vault_id: 'v', payload: {} } : refuse(403, 'vault_password_needed');
+  });
+  await view.show('a');
+  assert.match(view.notice('a'), /type="password"/);
+  await view.unlock('  ');
+  await view.unlock('wrong');
+  assert.match(view.notice('a'), /not this vault/);
+  assert.equal(view.record('a'), null);
+  await view.unlock('right');
+  assert.ok(view.record('a'));
+  assert.equal(calls.filter(url => url.endsWith('/unlock')).length, 2);
+
+  const automatic = reader((_, __, refuse) => refuse(403, 'vault_contents_withheld')).view;
+  await automatic.show('a');
+  assert.match(automatic.notice('a'), /Ori uses these itself/);
+  assert.doesNotMatch(automatic.notice('a'), /password/);
+  const failed = reader((_, __, refuse) => refuse(500)).view;
+  await failed.show('a');
+  assert.doesNotMatch(failed.notice('a'), /<b>/);
+});
+
+test('a vault found locked on Reveal closes the view in every tab', async () => {
+  const { view, events } = reader((_, __, refuse) => refuse(423));
+  await view.show('a');
+  assert.deepEqual(events, ['v']);
+  assert.equal(view.open('a'), false);
+});
+
 test('private index handles drafts and discards a late response after locking', async () => {
   const { locations } = recovery();
   const host = {

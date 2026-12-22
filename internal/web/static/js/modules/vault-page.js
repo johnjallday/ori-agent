@@ -249,7 +249,18 @@ import { icon } from './personal-vault.js';
   let emailOAuthPopup = null;
   let emailOAuthPopupPollID = 0;
   let emailOAuthPending = false;
-  let payloadRevealed = false;
+  // The contents the editor was opened from, while it is open.
+  let editorRecord = null;
+  // selectedRecord is what the list says; contents are held here until Hide.
+  const contents = window.OriVaultRecovery.contents({
+    request: apiRequest,
+    url: vaultURL,
+    vault: currentVaultID,
+    changed() {
+      renderExplorerPreview();
+      focusReveal();
+    }
+  });
   let recordIndex = new Map();
   let folderIndex = new Map();
   let expandedFolderPaths = new Set(DEFAULT_EXPANDED_FOLDERS);
@@ -515,9 +526,7 @@ import { icon } from './personal-vault.js';
 
     check();
     if (!response.ok) {
-      throw new Error(
-        data?.error?.message || data?.error || response.statusText || 'Request failed'
-      );
+      throw window.OriVaultRecovery.refusal(response, data);
     }
 
     return data;
@@ -2172,7 +2181,8 @@ import { icon } from './personal-vault.js';
     const hide = Boolean(options.hide);
 
     selectedRecord = null;
-    payloadRevealed = false;
+    editorRecord = null;
+    contents.clear();
 
     if (hide) {
       hideVaultEditor(true);
@@ -2222,8 +2232,10 @@ import { icon } from './personal-vault.js';
       return;
     }
     selectionRevision++;
-    selectedRecord = record;
-    payloadRevealed = false;
+    // The form takes over the contents just read; the page behind it lets go.
+    editorRecord = record;
+    selectedRecord = recordByID(record.id) || selectedRecord;
+    contents.clear();
     showVaultEditor();
     const normalizedType = normalizeRecordType(record.type);
     const payload = record.payload ?? {};
@@ -2273,9 +2285,23 @@ import { icon } from './personal-vault.js';
       return;
     }
 
-    payloadRevealed = !payloadRevealed;
+    if (!contents.open(selectedRecord.id)) {
+      void contents.show(selectedRecord.id);
+      return;
+    }
+    contents.clear();
     renderExplorerPreview();
-    explorerPreviewEl.querySelector('[data-action="toggle-payload"]')?.focus();
+    focusReveal();
+  }
+
+  function focusReveal() {
+    const active = document.activeElement;
+    // Contents can arrive late; never pull the cursor out of another field.
+    if (active && active !== document.body && !explorerPreviewEl.contains(active)) return;
+    (
+      explorerPreviewEl.querySelector('[data-vault-contents-ask] input') ||
+      explorerPreviewEl.querySelector('[data-action="toggle-payload"]')
+    )?.focus();
   }
 
   function vaultLockIcon(locked) {
@@ -2727,7 +2753,7 @@ import { icon } from './personal-vault.js';
       );
       selectedFolderPath = folderNodePath(nextFolderPath);
       selectedRecord = record;
-      payloadRevealed = false;
+      contents.clear();
       notify('Item moved.', 'success');
       await refreshVault();
     } catch (error) {
@@ -2906,19 +2932,23 @@ import { icon } from './personal-vault.js';
     if (!selectedRecord) return '';
 
     const record = selectedRecord;
-    const attachments = entryAttachmentsFromPayload(record.payload);
+    const revealed = contents.record(record.id);
+    const opensItself = window.OriVaultRecovery.opensItself(currentVault(), vaultStatus);
+    const attachments = revealed ? entryAttachmentsFromPayload(revealed.payload) : [];
     const tags =
       Array.isArray(record.tags) && record.tags.length > 0
         ? record.tags
             .map(tag => `<span class="vault-modal-chip">${escapeHTML(tag)}</span>`)
             .join('')
         : '';
-    const revealLabel = payloadRevealed ? 'Hide' : 'Reveal';
-    const payload = payloadRevealed
-      ? canUseSimpleEntryComposer(record.type, record.payload)
-        ? entryContentFromPayload(record.type, record.payload)
-        : prettyPayload(payloadForPreview(record.payload))
-      : 'Hidden until you choose Reveal.';
+    const revealLabel = contents.open(record.id) ? 'Hide' : 'Reveal';
+    let payload = 'Hidden until you choose Reveal.';
+    if (opensItself) payload = window.OriVaultRecovery.withheld;
+    else if (revealed)
+      payload = canUseSimpleEntryComposer(revealed.type, revealed.payload)
+        ? entryContentFromPayload(revealed.type, revealed.payload)
+        : prettyPayload(payloadForPreview(revealed.payload));
+    else if (contents.open(record.id)) payload = 'Opening…';
     const details = [
       ['Type', recordTypeLabel(record.type)],
       ['Folder', record.folder_path || 'Vault root'],
@@ -2936,10 +2966,10 @@ import { icon } from './personal-vault.js';
         <div class="pv-mask">
           <div class="pv-bar">
             <strong>Private content</strong>
-            <button type="button" class="pv-btn" data-action="toggle-payload">${revealLabel}</button>
+            ${opensItself ? '' : `<button type="button" class="pv-btn" data-action="toggle-payload">${revealLabel}</button>`}
           </div>
-          <pre aria-live="polite">${escapeHTML(payload)}</pre>
-          ${payloadRevealed && attachments.length ? `<div class="vault-modal-attachment-grid">${attachments.map(renderRecordAttachmentCard).join('')}</div>` : ''}
+          ${contents.notice(record.id) || `<pre aria-live="polite">${escapeHTML(payload)}</pre>`}
+          ${attachments.length ? `<div class="vault-modal-attachment-grid">${attachments.map(renderRecordAttachmentCard).join('')}</div>` : ''}
         </div>
         <dl>${details
           .filter(([, value]) => value)
@@ -2950,7 +2980,7 @@ import { icon } from './personal-vault.js';
           .join('')}</dl>
         ${tags ? `<div class="vault-modal-chip-row">${tags}</div>` : ''}
         <div class="pv-bar">
-          ${payloadRevealed ? '<button type="button" class="pv-btn" data-action="focus-editor">Edit Item</button>' : ''}
+          ${revealed ? '<button type="button" class="pv-btn" data-action="focus-editor">Edit Item</button>' : ''}
           <button type="button" class="pv-quiet" data-action="delete-record" data-record-id="${escapeHTML(record.id)}">Delete Item</button>
         </div>
       </section>
@@ -3959,11 +3989,9 @@ import { icon } from './personal-vault.js';
     const revision = ++refreshRevision;
     const selection = selectionRevision;
     const selectedRecordID = savedID || selectedRecord?.id;
-    // Never offer Reveal on the pre-save copy while waiting for the new payload.
-    if (!editorDialogOpen) {
-      selectedRecord = null;
-      payloadRevealed = false;
-    }
+    // Never keep what was read before a save or a refresh.
+    contents.clear();
+    if (!editorDialogOpen) selectedRecord = null;
     const selectedEmailAccountID = selectedEmailAccount?.id || '';
     recordsReady = recordsFailed = false;
     renderExplorer();
@@ -3989,7 +4017,7 @@ import { icon } from './personal-vault.js';
       if (revision !== refreshRevision || selection !== selectionRevision || editorDialogOpen)
         return;
       if (selectedRecordID && recordIndex.has(selectedRecordID)) {
-        await selectRecord(selectedRecordID, { keepFolder: true });
+        selectRecord(selectedRecordID);
       }
     } catch (error) {
       if (revision !== refreshRevision || error.name === 'AbortError') return;
@@ -3999,52 +4027,18 @@ import { icon } from './personal-vault.js';
     }
   }
 
-  async function selectRecord(recordID, options = {}) {
-    if (!recordID) {
-      clearRecordForm({ preserveStatus: true });
-      return;
-    }
-
-    try {
-      const revision = ++selectionRevision;
-      payloadRevealed = false;
-      renderExplorerPreview();
-      const record = await apiRequest(
-        vaultURL(`/api/vault/records/${encodeURIComponent(recordID)}`)
-      );
-      if (
-        revision !== selectionRevision ||
-        record.vault_id !== currentVaultID() ||
-        record.id !== recordID
-      )
-        return;
-      const keepFolder = Boolean(options.keepFolder);
-      const openEditor = options.openEditor === true;
-      if (!keepFolder) {
-        const activeFolder = selectedFolder();
-        const folderHasRecord =
-          activeFolder &&
-          Array.isArray(activeFolder.recordIDs) &&
-          activeFolder.recordIDs.includes(record.id);
-        if (!folderHasRecord) {
-          selectedFolderPath = folderNodePath(record.folder_path || '');
-        }
-      }
-      if (openEditor) {
-        applyRecordToForm(record);
-      } else {
-        selectedRecord = record;
-        payloadRevealed = false;
-      }
-      renderExplorer();
-    } catch (error) {
-      console.error('Failed to load vault record:', error);
-      showInlineAlert(error.message || 'Failed to load vault record.', 'error');
-    }
+  // Shows what the list says about a record. Reveal is what reads its contents.
+  function selectRecord(recordID) {
+    selectionRevision++;
+    contents.clear();
+    selectedRecord = recordByID(recordID);
+    renderExplorer();
   }
 
+  // Saving sends the whole contents back, so edit only what was just read.
   function focusEditor() {
-    if (selectedRecord && payloadRevealed) applyRecordToForm(selectedRecord);
+    const record = contents.record(selectedRecord?.id);
+    if (record) applyRecordToForm(record);
   }
 
   async function toggleVaultAccessFromExplorer(vaultID) {
@@ -4664,8 +4658,8 @@ import { icon } from './personal-vault.js';
   });
 
   resetEntryBtn?.addEventListener('click', () => {
-    if (selectedRecord) {
-      applyRecordToForm(selectedRecord);
+    if (editorRecord) {
+      applyRecordToForm(editorRecord);
       return;
     }
     clearRecordForm();
@@ -4918,9 +4912,10 @@ import { icon } from './personal-vault.js';
 
     const actionName = action.getAttribute('data-action');
     if (actionName === 'select-record') {
-      void selectRecord(action.getAttribute('data-record-id'), { keepFolder: true }).then(() =>
-        explorerPreviewEl.querySelector('[data-action="toggle-payload"]')?.focus()
-      );
+      selectRecord(action.getAttribute('data-record-id'));
+      explorerPreviewEl
+        .querySelector('[data-action="toggle-payload"], [data-action="close-item"]')
+        ?.focus();
       return;
     }
 
@@ -4949,7 +4944,7 @@ import { icon } from './personal-vault.js';
     }
 
     if (actionName === 'download-attachment') {
-      const attachments = entryAttachmentsFromPayload(selectedRecord?.payload);
+      const attachments = entryAttachmentsFromPayload(contents.record(selectedRecord?.id)?.payload);
       const attachment = attachments.find(
         item => item.id === action.getAttribute('data-attachment-id')
       );
@@ -4959,6 +4954,7 @@ import { icon } from './personal-vault.js';
     }
   });
 
+  explorerPreviewEl?.addEventListener('submit', contents.submit);
   explorerPreviewEl?.addEventListener('dragstart', event => {
     const button = dragRecordButtonFromTarget(event.target);
     if (!button) {
@@ -5212,7 +5208,7 @@ import { icon } from './personal-vault.js';
       arrival.set('tab', name);
       if (alertsEl.querySelector('.alert-success')) alertsEl.replaceChildren();
       history.replaceState(null, '', '#' + arrival);
-      payloadRevealed = false;
+      contents.clear();
       renderExplorerPreview();
     });
   }

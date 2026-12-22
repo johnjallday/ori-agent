@@ -29,9 +29,8 @@
     folders: [],
     recordIndex: new Map(),
     recordsReady: false,
-    selectionRevision: 0,
+    // From the list: name, type, tags and folder. Its contents are in `contents`.
     selectedRecord: null,
-    payloadRevealed: false,
     folderIndex: new Map(),
     expandedFolderPaths: new Set(DEFAULT_EXPANDED_FOLDERS),
     selectedFolderPath: ROOT_FOLDER_PATH,
@@ -54,6 +53,15 @@
   let draggedRecordID = '';
   let draggedRecordElement = null;
   let activeDropFolderButton = null;
+  const contents = window.OriVaultRecovery?.contents({
+    request: apiRequest,
+    url: vaultURL,
+    vault: activeVaultID,
+    changed() {
+      renderExplorerPreview();
+      focusReveal();
+    }
+  });
 
   function escapeHTML(value) {
     return String(value || '')
@@ -326,13 +334,7 @@
 
     check?.();
     if (!response.ok) {
-      throw new Error(
-        data?.error?.message ||
-          data?.error ||
-          data?.message ||
-          response.statusText ||
-          'Request failed'
-      );
+      throw window.OriVaultRecovery.refusal(response, data);
     }
 
     return data;
@@ -1797,7 +1799,9 @@
 
   function closeEntryDialog(options) {
     if (elements.entryOverlay.inert && options?.restoreFocus !== false) return;
+    // The form held the contents it was opened from; leave none in the page.
     resetEntryDialogState();
+    resetCreateForm();
     state.entryDialogOpen = false;
     syncEntryDialog();
     const restoreFocus = options?.restoreFocus !== false;
@@ -1841,7 +1845,7 @@
     });
   }
 
-  async function openEditEntryDialog(recordID) {
+  function openEditEntryDialog(recordID) {
     if (!recordID) {
       showAlert('Select an entry before editing it.', 'warning');
       return;
@@ -1857,17 +1861,11 @@
       return;
     }
 
-    let record =
-      state.selectedRecord && state.selectedRecord.id === recordID ? state.selectedRecord : null;
-
+    // Saving sends the whole contents back, so edit only what was just read.
+    const record = contents.record(recordID);
     if (!record) {
-      try {
-        record = await apiRequest(vaultURL('/api/vault/records/' + encodeURIComponent(recordID)));
-      } catch (error) {
-        console.error('Failed to load entry for editing:', error);
-        showAlert(error.message || 'Failed to load entry for editing.', 'error');
-        return;
-      }
+      showAlert('Reveal this entry before editing it.', 'warning');
+      return;
     }
 
     if (
@@ -2298,24 +2296,43 @@
   }
 
   function clearSelection() {
-    state.selectionRevision++;
+    hideContents();
     state.selectedRecord = null;
-    state.payloadRevealed = false;
   }
 
-  function _renderSelection(record) {
-    state.selectedRecord = record || null;
-    state.payloadRevealed = false;
-    renderExplorerPreview();
+  // Also drops what a dragged entry or file still carries.
+  function hideContents() {
+    contents?.clear();
+    clearRecordDrag();
+    clearAttachmentDrag();
+  }
+
+  function focusReveal() {
+    const preview = elements?.preview;
+    const active = document.activeElement;
+    if (!preview || (active && active !== document.body && !elements.modal.contains(active))) {
+      return;
+    }
+    if (active && active.matches('input, textarea, select') && !preview.contains(active)) return;
+    (
+      preview.querySelector('[data-vault-contents-ask] input') ||
+      preview.querySelector('[data-action="toggle-payload"]')
+    )?.focus();
   }
 
   function togglePayloadReveal() {
-    if (!state.selectedRecord) {
+    const id = state.selectedRecord?.id;
+    if (!id) {
       return;
     }
 
-    state.payloadRevealed = !state.payloadRevealed;
+    if (!contents.open(id)) {
+      void contents.show(id);
+      return;
+    }
+    hideContents();
     renderExplorerPreview();
+    focusReveal();
   }
 
   function createFolderNode(path, name, parentPath, recordIDs, options) {
@@ -2797,17 +2814,14 @@
 
     const record = recordByID(recordID);
     if (record) {
-      const selectedRecordMatches = state.selectedRecord && state.selectedRecord.id === record.id;
-      const sourceRecord = selectedRecordMatches ? state.selectedRecord : record;
-      const payloadRevealed = Boolean(state.payloadRevealed && selectedRecordMatches);
-      const attachments = payloadRevealed
-        ? entryAttachmentsFromPayload(sourceRecord.payload).filter(function (item) {
+      const revealed = contents.record(record.id);
+      const payloadRevealed = Boolean(revealed);
+      const attachments = revealed
+        ? entryAttachmentsFromPayload(revealed.payload).filter(function (item) {
             return item && String(item.content_base64 || '').trim();
           })
         : [];
-      const decodedPayload = payloadRevealed
-        ? payloadWithoutAttachments(sourceRecord.payload)
-        : null;
+      const decodedPayload = revealed ? payloadWithoutAttachments(revealed.payload) : null;
       window.__oriVaultDragRecord = {
         recordId: String(record.id || ''),
         recordLabel: String(record.label || ''),
@@ -2870,8 +2884,8 @@
           state.expandedFolderPaths.add(path);
         });
       state.selectedFolderPath = folderNodePath(nextFolderPath);
+      hideContents();
       state.selectedRecord = record;
-      state.payloadRevealed = false;
       notify('Item moved.', 'success');
       await refreshVault();
     } catch (error) {
@@ -3169,7 +3183,10 @@
     }
 
     const record = state.selectedRecord;
-    const attachments = entryAttachmentsFromPayload(record.payload);
+    const revealed = contents.record(record.id);
+    const opensItself = window.OriVaultRecovery.opensItself(activeVault(), state.status);
+    const notice = contents.notice(record.id);
+    const attachments = revealed ? entryAttachmentsFromPayload(revealed.payload) : [];
     const tags =
       Array.isArray(record.tags) && record.tags.length > 0
         ? record.tags
@@ -3179,29 +3196,27 @@
             .join('')
         : '<span class="vault-modal-chip is-muted">No tags</span>';
 
-    const revealLabel = state.payloadRevealed ? 'Hide Payload' : 'Reveal Payload';
-    const payloadClass =
-      'vault-modal-payload-preview' + (state.payloadRevealed ? '' : ' is-concealed');
-    const payloadToggleButton =
-      '<button type="button" class="modern-btn modern-btn-secondary" data-action="toggle-payload">' +
-      escapeHTML(revealLabel) +
-      '</button>';
+    const revealLabel = contents.open(record.id) ? 'Hide Payload' : 'Reveal Payload';
+    const payloadClass = 'vault-modal-payload-preview' + (revealed ? '' : ' is-concealed');
+    const payloadToggleButton = opensItself
+      ? ''
+      : '<button type="button" class="modern-btn modern-btn-secondary" data-action="toggle-payload">' +
+        escapeHTML(revealLabel) +
+        '</button>';
+    let concealed = 'Hidden until revealed';
+    if (opensItself) concealed = window.OriVaultRecovery.withheld;
+    else if (contents.open(record.id)) concealed = 'Opening…';
     const attachmentsHTML = attachments.length
       ? '<div class="vault-modal-attachments-wrap">' +
         '<div class="vault-modal-inline-head">' +
         '<div class="vault-modal-inline-head-copy">' +
         '<div class="vault-modal-payload-label">Encrypted attachments</div>' +
-        (state.payloadRevealed
-          ? ''
-          : '<div class="vault-modal-preview-empty-inline">Reveal the payload to inspect or download attached files.</div>') +
         '</div>' +
         payloadToggleButton +
         '</div>' +
-        (state.payloadRevealed
-          ? '<div class="vault-modal-attachment-grid">' +
-            attachments.map(renderRecordAttachmentCard).join('') +
-            '</div>'
-          : '') +
+        '<div class="vault-modal-attachment-grid">' +
+        attachments.map(renderRecordAttachmentCard).join('') +
+        '</div>' +
         '</div>'
       : '';
 
@@ -3220,7 +3235,7 @@
       '</div>' +
       '</div>' +
       '<div class="vault-modal-detail-actions">' +
-      (state.payloadRevealed
+      (revealed
         ? '<button type="button" class="modern-btn modern-btn-secondary" data-action="edit-record" data-record-id="' +
           escapeHTML(record.id) +
           '">Edit Entry</button>'
@@ -3246,9 +3261,11 @@
       '<div class="vault-modal-detail-item"><span>Retention</span><strong>' +
       escapeHTML(record.retention_policy || 'Not set') +
       '</strong></div>' +
-      '<div class="vault-modal-detail-item"><span>Attachments</span><strong>' +
-      String(attachments.length) +
-      '</strong></div>' +
+      (revealed
+        ? '<div class="vault-modal-detail-item"><span>Attachments</span><strong>' +
+          String(attachments.length) +
+          '</strong></div>'
+        : '') +
       '<div class="vault-modal-detail-item vault-modal-detail-item-wide"><span>Updated</span><strong>' +
       escapeHTML(prettyDate(record.updated_at || record.created_at)) +
       '</strong></div>' +
@@ -3263,13 +3280,12 @@
           '</div>' +
           payloadToggleButton +
           '</div>') +
-      '<pre class="' +
-      payloadClass +
-      '">' +
-      (state.payloadRevealed
-        ? escapeHTML(prettyPayload(payloadForPreview(record.payload)))
-        : 'Hidden until revealed') +
-      '</pre>' +
+      (notice ||
+        '<pre class="' +
+          payloadClass +
+          '">' +
+          escapeHTML(revealed ? prettyPayload(payloadForPreview(revealed.payload)) : concealed) +
+          '</pre>') +
       '</div>' +
       '</div>'
     );
@@ -3495,39 +3511,25 @@
     return status;
   }
 
-  async function selectRecord(recordID) {
-    if (!recordID) {
-      clearSelection();
+  // Shows what the list says about a record. Reveal is what reads its contents.
+  function selectRecord(recordID) {
+    clearSelection();
+    const record = recordByID(recordID);
+    if (!record) {
       renderExplorerPreview();
       return;
     }
 
-    try {
-      const revision = ++state.selectionRevision;
-      const record = await apiRequest(
-        vaultURL('/api/vault/records/' + encodeURIComponent(recordID))
-      );
-      if (
-        revision !== state.selectionRevision ||
-        record.id !== recordID ||
-        record.vault_id !== activeVaultID()
-      )
-        return;
-      const activeFolder = selectedFolder();
-      const folderHasRecord =
-        activeFolder &&
-        Array.isArray(activeFolder.recordIDs) &&
-        activeFolder.recordIDs.includes(record.id);
-      if (!folderHasRecord) {
-        state.selectedFolderPath = folderNodePath(record.folder_path || '');
-      }
-      state.selectedRecord = record;
-      state.payloadRevealed = false;
-      renderExplorer();
-    } catch (error) {
-      console.error('Failed to load vault record:', error);
-      showAlert(error.message || 'Failed to load vault record.', 'error');
+    const activeFolder = selectedFolder();
+    const folderHasRecord =
+      activeFolder &&
+      Array.isArray(activeFolder.recordIDs) &&
+      activeFolder.recordIDs.includes(record.id);
+    if (!folderHasRecord) {
+      state.selectedFolderPath = folderNodePath(record.folder_path || '');
     }
+    state.selectedRecord = record;
+    renderExplorer();
   }
 
   async function refreshVault(preserveSelection) {
@@ -3556,7 +3558,7 @@
         rebuildFolderTree();
         renderExplorer();
         if (selectedID && state.recordIndex.has(selectedID)) {
-          await selectRecord(selectedID);
+          selectRecord(selectedID);
         } else {
           clearSelection();
           renderExplorerPreview();
@@ -3858,7 +3860,7 @@
 
         const createdRecordID = response?.record?.id;
         if (createdRecordID) {
-          await selectRecord(createdRecordID);
+          selectRecord(createdRecordID);
         }
       }
     } catch (error) {
@@ -3876,7 +3878,7 @@
         } else {
           await refreshVault(false);
           if (persistedRecordID) {
-            await selectRecord(persistedRecordID);
+            selectRecord(persistedRecordID);
           }
         }
         showAlert(error.message || 'The entry was saved, but attachments failed to sync.', 'error');
@@ -4251,9 +4253,7 @@
       if (action === 'edit-record') {
         const recordID = target.getAttribute('data-record-id');
         if (recordID) {
-          openEditEntryDialog(recordID).catch(function (error) {
-            console.error('Failed to open edit entry dialog:', error);
-          });
+          openEditEntryDialog(recordID);
         }
         return;
       }
@@ -4276,17 +4276,18 @@
 
       if (action === 'download-attachment') {
         const attachmentID = target.getAttribute('data-attachment-id');
-        const attachment = entryAttachmentsFromPayload(state.selectedRecord?.payload).find(
-          function (item) {
-            return item.id === attachmentID;
-          }
-        );
+        const attachment = entryAttachmentsFromPayload(
+          contents.record(state.selectedRecord?.id)?.payload
+        ).find(function (item) {
+          return item.id === attachmentID;
+        });
         if (attachment) {
           downloadAttachment(attachment);
         }
       }
     });
 
+    elements.preview?.addEventListener('submit', contents.submit);
     elements.preview?.addEventListener('dragstart', function (event) {
       const attachmentCard =
         event.target instanceof HTMLElement
@@ -4317,7 +4318,7 @@
       return;
     }
 
-    const record = state.selectedRecord;
+    const record = contents.record(state.selectedRecord?.id);
     const attachment = entryAttachmentsFromPayload(record?.payload).find(function (item) {
       return item.id === attachmentID;
     });

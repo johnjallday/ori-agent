@@ -91,6 +91,7 @@ test('a late selection and panel refresh cannot retarget a new note or lose its 
   records.release();
   const load = page.waitForRequest('**/api/vault/records/existing?*');
   await page.locator('#vaultPageExplorerPreview [data-action=select-record]').click();
+  await page.getByRole('button', { name: 'Reveal', exact: true }).click();
   await load;
   await page.locator('#vaultExplorerAddBtn').click();
   await page.locator('#vaultEntryLabel').fill('New');
@@ -138,11 +139,11 @@ test('an updated note cannot reveal the previous value while its new copy loads'
     req => req.url().includes('/api/vault/records/existing?') && req.method() === 'GET'
   );
   await page.getByRole('button', { name: 'Update Entry' }).click();
+  await reveal.click();
   await reading;
-  await expect(reveal).toHaveCount(0);
+  await expect(preview).toContainText('Opening');
   await expect(preview).not.toContainText('fiction');
   reload.release();
-  await reveal.click();
   await expect(preview).toContainText('new value');
 });
 

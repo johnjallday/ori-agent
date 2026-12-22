@@ -1486,6 +1486,36 @@ body[data-vault-record-dragging="true"] #vaultModal .vault-modal-folder-tree * {
   padding: 0;
 }
 
+/* Asks for the vault's password where its contents would be. */
+.vault-contents-ask {
+  display: grid;
+  justify-items: start;
+  gap: 0.6rem;
+  margin-top: 0.6rem;
+}
+
+.vault-contents-ask label {
+  width: 100%;
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.vault-contents-ask input {
+  margin-top: 0.5rem;
+  max-width: 22rem;
+}
+
+.vault-contents-ask p {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 0.85rem;
+}
+
+.vault-contents-ask p:empty {
+  display: none;
+}
+
 .vault-modal-detail-title {
   font-family: var(--font-display);
   font-size: 1.28rem;
