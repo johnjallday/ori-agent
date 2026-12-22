@@ -622,6 +622,11 @@ func registerOnboardingRoutes(mux *http.ServeMux, s *Server) {
 		s.Handlers.LearningMissions.Register(mux)
 	}
 
+	// Save to Ori: links the owner kept, in Ori's own records
+	if s.Handlers.SavedLinks != nil {
+		s.Handlers.SavedLinks.Register(mux)
+	}
+
 	// Onboarding progression (quest log)
 	if s.Handlers.Progression != nil {
 		mux.HandleFunc("/api/progression", s.Handlers.Progression.GetStatus)

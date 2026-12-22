@@ -37,6 +37,7 @@ http://localhost:8765/api
 - [Workspace Map Activity API](#workspace-map-activity-api)
 - [Custom Workflows API](#custom-workflows-api)
 - [Blueprint Intake API](#blueprint-intake-api)
+- [Saved Links API](#saved-links-api)
 - [Examples](#examples)
 
 ## Authentication
@@ -1330,6 +1331,30 @@ Proposals may contain `ticket`, `memory`, `note`, and `calendar_event` items. In
 | `GET` | `/workspaces/{workspaceID}/blueprint-intakes/{intakeKey}/proposal` | Read the current pending, applied, or skipped proposal. |
 | `POST` | `/workspaces/{workspaceID}/blueprint-intakes/{intakeKey}/proposal/apply` | Apply selected reviewed items. Requires `proposal_hash` and an `items` array. |
 | `POST` | `/workspaces/{workspaceID}/blueprint-intakes/{intakeKey}/proposal/skip` | Explicitly skip the reviewed proposal. Requires `proposal_hash`. |
+
+## Saved Links API
+
+Save to Ori and Saved on Home. Links are owner-scoped rows in Ori's own
+database. Ori never requests a saved address: not to save, list or search it.
+The owner comes from the server on every request (`401 owner_unavailable` when
+it cannot be resolved); an item of another owner is `404 not_found`. Changes
+need Ori's own `Origin` and `Content-Type: application/json`. Search is done by
+the page, so no query reaches the server.
+
+An item is `{ "id", "url", "host", "openable", "title", "note", "revision",
+"created_at", "collections": [{ "id", "name" }] }`. `host` is the ASCII host a
+browser would contact. `openable` is false, and `host` empty, when the stored
+address no longer passes the address check.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/saved-links` | `{ "items": [...] }`, newest first. |
+| `POST` | `/api/saved-links` | Body `{ "url", "title"?, "note"?, "collection"? }`. `201` with `created: true`; or `200` with `created: false` and the existing item, unchanged, when the identical address is already saved. An unsafe or credential-bearing address is `422 unsafe_address`. |
+| `PATCH` | `/api/saved-links/{id}` | Body `{ "title", "note", "revision" }`. `409 changed` with the current `item` when the revision is stale. |
+| `DELETE` | `/api/saved-links/{id}` | `204`. Removes only that item. |
+| `POST` | `/api/saved-links/{id}/collections` | Body `{ "name" }`. Reuses a collection of that name, ignoring letter case. Harmless twice. |
+| `DELETE` | `/api/saved-links/{id}/collections/{collectionID}` | Takes the item out of one collection. A collection goes with its last item. |
+| `GET` | `/api/saved-links/{id}/open` | Checks the stored address again, then `303` to exactly that address with no referrer; `422` and no redirect when it is unsafe. |
 
 ## Examples
 

@@ -45,6 +45,11 @@ func ContainsCredentialMaterial(text string) bool {
 	return sensitive.ContainsSecretLikeText(text) || credentialAssignment.MatchString(text) || telegramCredential.MatchString(text)
 }
 
+// IsCredentialKey reports whether a query-style parameter name carries a
+// credential, such as access_token. ValidateURL applies it to the query; a
+// caller that keeps an address applies it to the fragment too.
+func IsCredentialKey(key string) bool { return credentialKey.MatchString(key) }
+
 // ValidateURL is lexical only. The transport also validates all resolved IPs
 // and dials exactly those addresses so DNS rebinding cannot broaden the read.
 func ValidateURL(raw string) (string, error) {
