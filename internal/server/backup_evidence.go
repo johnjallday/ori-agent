@@ -28,9 +28,12 @@ func backupEvidenceFromFact(fact *dailybrief.ProtectionFact) workspace.BackupEvi
 	if fact == nil {
 		return workspace.BackupEvidence{}
 	}
+	// Covered, yet neither fresh nor overdue: the fact names a folder Ori did not
+	// read, so whether that one has a backup is not known.
+	unread := fact.State == backuprecovery.CoverageCovered && !fact.Fresh && !fact.Overdue
 	return workspace.BackupEvidence{
 		OwnFolder: true, Folder: fact.FolderName, Fresh: fact.Fresh,
-		Overdue: fact.Overdue, Unknown: fact.State == backuprecovery.CoverageUnknown,
+		Overdue: fact.Overdue, Unknown: fact.State == backuprecovery.CoverageUnknown || unread,
 		ProviderLabel: fact.ProviderLabel, CompletedAt: fact.LastCompletedAt, ObservedAt: fact.ObservedAt,
 	}
 }

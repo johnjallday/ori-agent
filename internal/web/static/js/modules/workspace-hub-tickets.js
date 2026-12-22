@@ -2174,7 +2174,11 @@
     } else if (ticket.backupCheckSettled) {
       note.append(strong(`${ticket.stateLabel}.`), ` ${ticket.backupCheckSettled}`);
     } else {
-      note.hidden = true;
+      // Closed another way: moved along the board, or cancelled by an agent.
+      note.append(
+        strong(`${ticket.stateLabel}.`),
+        ' Nobody said here whether this folder has a backup. Reopen it to settle that.'
+      );
     }
     return note;
   }

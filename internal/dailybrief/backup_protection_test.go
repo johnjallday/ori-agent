@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/backuprecovery"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 // protectionTestSource answers each folder from a per-workspace table and
@@ -126,6 +127,28 @@ func TestWorkspaceProtectionKeepsTheViewedWorkspaceInsideTheCap(t *testing.T) {
 	fact, ok := WorkspaceProtection(context.Background(), source, "local", scope, viewed.Workspace, "/chooser", time.Now())
 	if !ok || fact.State != backuprecovery.CoverageNotCovered || len(source.asked) != MaxAdoptedFolders || source.asked[0] != "z-viewed" {
 		t.Fatal("the viewed workspace fell outside the folder cap", fact, len(source.asked))
+	}
+}
+
+// Every folder Ori read is covered, but one past the cap was not read: that is
+// no fresh backup, and the folder named is the unread one.
+func TestWorkspaceProtectionNamesTheFolderPastTheCap(t *testing.T) {
+	roots := make([]map[string]any, MaxAdoptedFolders+1)
+	for i := range roots {
+		roots[i] = map[string]any{"id": fmt.Sprintf("r-%02d", i), "path": fmt.Sprintf("/Invented/Songs %02d", i)}
+	}
+	library, err := json.Marshal(map[string]any{"roots": roots})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := coverageScopedWorkspace("base", "Music Base", "")
+	base.Workspace.SetAssistantProgramState(&workspace.AssistantProgramState{SchemaVersion: 1, ProjectLibrary: library})
+	backup := coverageScopedWorkspace("backup", "My Backups", "")
+	now := time.Now()
+	source := &protectionTestSource{rows: map[string]backuprecovery.FolderCoverage{"base": {State: backuprecovery.CoverageCovered, Reason: "completed_backup_observed", Provider: "restic", CoveringWorkspaceID: "backup", LastCompletedAt: &now, ObservedAt: &now}}}
+	fact, ok := WorkspaceProtection(context.Background(), source, "local", WorkspaceScopeResult{Complete: true, Workspaces: []ScopedWorkspace{backup}}, base.Workspace, "/chooser", now)
+	if want := fmt.Sprintf("Songs %02d", MaxAdoptedFolders); !ok || fact.State != backuprecovery.CoverageCovered || fact.Fresh || fact.Overdue || fact.FolderName != want {
+		t.Fatalf("fact = %+v, want an unread %q", fact, want)
 	}
 }
 

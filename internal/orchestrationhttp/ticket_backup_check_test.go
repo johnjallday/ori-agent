@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/agentcomm"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -44,6 +46,8 @@ func TestTicketHandler_BackupCheck(t *testing.T) {
 	}
 	press(mine.ID, `{"how":"own_word"}`, http.StatusConflict, "not_backup_check")
 	press("missing", `{"how":"own_word"}`, http.StatusNotFound, "")
+	press(check.ID, `{"how":"own_word","actor":"agent"}`, http.StatusForbidden, "person_only")
+	press(check.ID, `{"how":"own_word","actor":"user","run_id":"run-9"}`, http.StatusForbidden, "person_only")
 	press(check.ID, `{"how":"without"}`, http.StatusBadRequest, "how")
 	press(check.ID, `{"how":"observed"}`, http.StatusConflict, "no_fresh_backup")
 
@@ -53,6 +57,38 @@ func TestTicketHandler_BackupCheck(t *testing.T) {
 	press(check.ID, `{"how":"observed"}`, http.StatusConflict, "no_fresh_backup")
 	readErr = nil
 	press(check.ID, `{"how":"observed"}`, http.StatusOK, `"how":"observed"`)
+}
+
+// The older task update can neither take Ori's mark off the check nor put it on
+// another ticket.
+func TestTaskUpdate_CannotForgeOrRemoveTheBackupCheckMark(t *testing.T) {
+	_, store := newTicketTestMux(t)
+	ws := newTicketHandlerWorkspace(t, store, "Alpha")
+	check := addBackupCheck(t, store, ws.ID)
+	other, err := workspace.NewTicketService(store).Create(workspace.TicketCreateInput{WorkspaceID: ws.ID, State: workspace.TicketStateBacklog,
+		Title: "Mine", Source: workspace.TicketSourceGoalSuggestion})
+	if err != nil {
+		t.Fatal(err)
+	}
+	th := NewTaskHandler(store, agentcomm.NewCommunicator(store), nil, nil)
+	for id, mark := range map[string]string{check.ID: `null`, other.ID: `{"precondition":"backup_protection","source":"host"}`} {
+		body := `{"task_id":"` + id + `","context":{"note":"kept","goal_suggestion":` + mark + `}}`
+		rec := httptest.NewRecorder()
+		th.handleUpdateTask(rec, httptest.NewRequest(http.MethodPut, "/api/orchestration/tasks", strings.NewReader(body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("update = %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	fresh, err := store.Get(ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range fresh.Tasks {
+		task := &fresh.Tasks[i]
+		if task.Context["note"] != "kept" || workspace.IsBackupCheck(task) != (task.ID == check.ID) {
+			t.Fatalf("%s: context = %+v", task.Description, task.Context)
+		}
+	}
 }
 
 // A person's Cancel over HTTP goes on without a backup. A caller that says it is

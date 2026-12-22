@@ -563,26 +563,30 @@ func (b *MissionBridge) createSuggestedTicket(workspaceID, runID string, now tim
 
 // placeBacklogFirst moves Ori's check, when this run made one, to the top of this
 // workspace's Backlog order, keeping the rest in their order. Order is a rank,
-// not priority, and Reorder takes the whole list. A failure leaves the order as
-// Create made it; the ticket still has the first priority.
+// not priority, and Reorder takes the whole list, so it refuses when a ticket
+// left Backlog since the list was read: then the list is read again. A failure
+// leaves the order as Create made it; the ticket still has the first priority.
 func (b *MissionBridge) placeBacklogFirst(workspaceID, runID, first string) {
 	if first == "" {
 		return
 	}
-	items, err := b.backlog.List(workspaceID, false)
-	if err != nil {
-		logger.Warn("mission bridge: list Backlog to place precondition first", logger.Fields{"workspace_id": workspaceID, "run_id": runID, "error": err})
-		return
-	}
-	order := []string{first}
-	for _, item := range items {
-		if item.OwningWorkspaceID == workspaceID && item.Task.ID != first {
-			order = append(order, item.Task.ID)
+	var err error
+	for range 3 {
+		var items []workspace.BacklogItemView
+		if items, err = b.backlog.List(workspaceID, false); err != nil {
+			continue
+		}
+		order := []string{first}
+		for _, item := range items {
+			if item.OwningWorkspaceID == workspaceID && item.Task.ID != first {
+				order = append(order, item.Task.ID)
+			}
+		}
+		if _, err = b.backlog.Reorder(workspaceID, order); err == nil {
+			return
 		}
 	}
-	if _, err := b.backlog.Reorder(workspaceID, order); err != nil {
-		logger.Warn("mission bridge: place precondition first in Backlog", logger.Fields{"workspace_id": workspaceID, "run_id": runID, "error": err})
-	}
+	logger.Warn("mission bridge: place precondition first in Backlog", logger.Fields{"workspace_id": workspaceID, "run_id": runID, "error": err})
 }
 
 // unreadableAnswerFindingTitle is stable so repeated failures merge into one

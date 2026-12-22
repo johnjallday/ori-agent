@@ -61,9 +61,16 @@ async function ok(response: APIResponse) {
   return text ? JSON.parse(text) : {};
 }
 
-async function makeDesk(request: APIRequestContext, name: string, folder: string): Promise<Desk> {
+async function makeDesk(
+  request: APIRequestContext,
+  name: string,
+  folder: string,
+  extra = {}
+): Promise<Desk> {
   const body = await ok(
-    await request.post('/api/workspaces', { data: { name, entry_agent_name: LEAD_AGENT } })
+    await request.post('/api/workspaces', {
+      data: { name, entry_agent_name: LEAD_AGENT, ...extra }
+    })
   );
   const desk = { id: body.folder.id, slug: body.folder.folder_slug, folder };
   if (folder) {
@@ -285,6 +292,58 @@ test.describe('before: Ori sees no backup', () => {
 
     expect(await goalRun(request, desk)).toHaveLength(2);
     expect(await checks(request, desk)).toHaveLength(1);
+  });
+
+  test("a sub-workspace's check is settled there; the board's Done settles nothing", async ({
+    page,
+    request
+  }) => {
+    const plan = await ok(
+      await request.post('/api/workspaces/template-agent-plan', {
+        data: { group_roster: true, group_name: 'Parent Group' }
+      })
+    );
+    const [manager] = plan.agents;
+    const parent = await makeDesk(request, 'Parent Group', '', {
+      kind: 'group',
+      entry_agent_name: undefined,
+      group_roster: true,
+      create_template_agents: true,
+      template_agent_review: {
+        version: 1,
+        plan_revision: plan.revision,
+        expectations: [{ index: 0, name: manager.name, action: manager.action }]
+      }
+    });
+    const folder = join(realpathSync(sandbox), 'invented', 'Child Songs');
+    const child = await makeDesk(request, 'Child Desk', folder, { parent_id: parent.id });
+    await goalRun(request, child);
+    const [check] = await checks(request, child);
+
+    // The steps the board offers, one after another, up to Done.
+    for (const to of ['ready', 'in_progress', 'review', 'done'])
+      await ok(
+        await request.post(`/api/workspaces/${child.id}/tickets/${check.id}/transition`, {
+          data: { to }
+        })
+      );
+    const detail = await openTicket(page, child, check.id);
+    await expect(detail.locator('.ticket-detail-backup-note')).toHaveText(
+      'Done. Nobody said here whether this folder has a backup. Reopen it to settle that.'
+    );
+    await shoot(page, 'moved-to-done');
+    await detail.getByRole('button', { name: 'Reopen', exact: true }).click();
+    await expect(buttons(detail)).toHaveText(OPEN);
+
+    await page.goto(`/workspaces/${parent.slug}`);
+    await page.locator('[data-cmd-view-mode="tickets"]').click();
+    await page.locator('#hubTicketsRollUp').check();
+    await page.locator(`[data-ticket-id="${check.id}"] .ticket-card-open`).first().click();
+    await expect(buttons(detail)).toHaveText(OPEN);
+    await detail.getByRole('button', { name: 'I back it up myself', exact: true }).click();
+    await expect(detail).toContainText('Done. You said you back Child Songs up yourself.');
+    expect((await checks(request, child))[0].state).toBe('done');
+    expect(await checks(request, parent)).toHaveLength(0);
   });
 
   test('the page claims only what the server reads, and the server decides', async ({

@@ -3,6 +3,7 @@ package dailybrief
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/backuprecovery"
@@ -86,8 +87,12 @@ func WorkspaceProtection(ctx context.Context, source BackupCoverageSource, owner
 			if row.State == backuprecovery.CoverageCovered {
 				fact.Provider, fact.ProviderLabel, fact.LastCompletedAt = row.Provider, ProviderLabel(row.Provider), row.LastCompletedAt
 				fact.ObservedAt, fact.Overdue = row.ObservedAt, row.Overdue
-				// A folder past the cap was not read, so the rest cannot speak for it.
+				// A folder past the cap was not read, so the rest cannot speak for
+				// it: the open question is about that folder, not a covered one.
 				fact.Fresh = !row.Overdue && !truncated
+				if truncated && !row.Overdue {
+					fact.FolderName = unreadFolderName(ordered[0], folders, scope.managedFolders[ws.ID])
+				}
 			}
 		}
 	}
@@ -112,6 +117,23 @@ func WorkspaceProtection(ctx context.Context, source BackupCoverageSource, owner
 		}
 	}
 	return fact, true
+}
+
+// unreadFolderName names the first adopted folder the cap left out of read.
+func unreadFolderName(candidate ScopedWorkspace, read []backuprecovery.AdoptedFolder, managed string) string {
+	known := map[string]bool{}
+	for _, folder := range read {
+		known[folder.Path] = true
+	}
+	for _, folder := range candidate.Workspace.AdoptedFolders() {
+		if managed != "" && (folder.Path == managed || strings.HasPrefix(folder.Path, managed+"/")) {
+			continue
+		}
+		if !known[folder.Path] {
+			return folder.Name
+		}
+	}
+	return ""
 }
 
 // ProtectionPromptLine is the compiled, host-owned fact line for the workspace

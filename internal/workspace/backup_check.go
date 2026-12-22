@@ -268,7 +268,12 @@ func (w *Workspace) settleBackupCheckLocked(task *Task, how string, evidence Bac
 				evidence.CompletedAt.Local().Format("Jan 2, 2006") + "."
 		}
 	}
-	w.BackupCheck = settled
+	// An older check settled by a seen backup does not undo a person's word, or
+	// their going on without, given on another ticket.
+	standing := w.backupCheckSettlementLocked()
+	if settled.final() || !standing.final() || standing.TicketID == task.ID {
+		w.BackupCheck = settled
+	}
 	setBackupCheckContext(task, settled)
 	return settled
 }
@@ -314,13 +319,17 @@ func ticketBackupSettlement(task *Task) *BackupCheckSettlement {
 // noteBackupCheckTransitionLocked keeps the workspace's memory in step with an
 // ordinary state change of its check. A person's cancel is going on without a
 // backup; a cancel by an agent, a run or the scheduler settles nothing. Any
-// reopening clears the settlement. It returns the sentence for the history.
+// reopening clears the settlement that ticket made. It returns the sentence for
+// the history.
 func (w *Workspace) noteBackupCheckTransitionLocked(task *Task, previous, next TicketState, person bool, at time.Time) string {
 	if !IsBackupCheck(task) {
 		return ""
 	}
 	if previous.Terminal() && !next.Terminal() {
-		w.BackupCheck = nil
+		// Only its own: reopening an older check leaves what was settled since.
+		if w.BackupCheck != nil && w.BackupCheck.TicketID == task.ID {
+			w.BackupCheck = nil
+		}
 		setBackupCheckContext(task, nil)
 		return ""
 	}

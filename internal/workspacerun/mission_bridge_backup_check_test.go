@@ -116,6 +116,42 @@ func TestMissionBridge_AddsTheBackupCheckFirstWhateverTheAnswer(t *testing.T) {
 	}
 }
 
+// busyStore refuses the next writes, as when a ticket left Backlog in between.
+type busyStore struct {
+	workspace.Store
+	refuse int
+}
+
+func (s *busyStore) Update(id string, change func(*workspace.Workspace) error) error {
+	if s.refuse > 0 {
+		s.refuse--
+		return errors.New("the Backlog changed")
+	}
+	return s.Store.Update(id, change)
+}
+
+func TestMissionBridge_PlacesTheCheckFirstOnAnotherTry(t *testing.T) {
+	store := &busyStore{Store: workspace.NewInMemoryStore()}
+	ws := makeMissionWorkspace(t, store)
+	evidence := noBackup
+	bridge, _ := bridgeWithRunner(t, store, answerWithTasks("One", "Two"), &evidence)
+	if _, err := bridge.TriggerMissionRun(context.Background(), ws.ID, 2); err != nil {
+		t.Fatal(err)
+	}
+	fresh, _ := store.Get(ws.ID)
+	var last string
+	for _, task := range fresh.Tasks {
+		if task.Description == "Two" {
+			last = task.ID
+		}
+	}
+	store.refuse = 2
+	bridge.placeBacklogFirst(ws.ID, "run", last)
+	if titles := backlogTitles(t, store, ws.ID); store.refuse != 0 || titles[0] != "Two" {
+		t.Fatalf("Backlog = %q", titles)
+	}
+}
+
 func TestMissionBridge_BackupCheckNeedsAFolderAndNoFreshBackup(t *testing.T) {
 	for name, c := range map[string]struct {
 		evidence workspace.BackupEvidence

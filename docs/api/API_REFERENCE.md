@@ -3077,6 +3077,9 @@ as Done, from any open state, on a person's press. `how` is `own_word`, or
 Returns the ticket, with `backup_check_settled` saying how. Going on without a
 backup is the ordinary transition to `cancelled`.
 
+`403` `person_only` when the body says it is not a person's press: an `actor`
+other than `user`, an `actor_id` or a `run_id`.
+
 `409` codes: `not_backup_check` for any other ticket, `no_fresh_backup` when Ori
 sees no fresh backup now, and the usual version conflict with `current`.
 

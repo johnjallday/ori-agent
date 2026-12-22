@@ -3,6 +3,7 @@ package workspace
 import (
 	"encoding/json"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 )
@@ -253,6 +254,78 @@ func TestBackupCheck_NoAgentRunsIt(t *testing.T) {
 	ws := f.workspace()
 	if err := RequireTaskNotBacklog(&ws.Tasks[0], "execute"); !errors.Is(err, ErrBacklogTaskNotRunnable) {
 		t.Fatalf("a Ready check may run: %v", err)
+	}
+}
+
+// Even an old record left assigned to an agent is not picked up by the poll.
+func TestBackupCheck_TheExecutorLeavesItAlone(t *testing.T) {
+	f := newCheckFixture(t)
+	check := f.add()
+	if err := f.store.Update(f.id, func(ws *Workspace) error {
+		ws.Status = StatusActive
+		mine := ws.Tasks[ws.findTaskIdxLocked(check.ID)]
+		mine.TicketState, mine.Status, mine.To, mine.AwaitingExecutionIntent = TicketStateReady, TaskStatusAssigned, "agent-a", false
+		ordinary := mine
+		ordinary.ID, ordinary.Context = "ordinary", nil
+		ws.Tasks = []Task{mine, ordinary}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	te := NewTaskExecutor(f.store, &fakeTaskHandler{block: release}, ExecutorConfig{PollInterval: time.Hour, MaxConcurrent: 4})
+	te.cycle = len(bootAdmissionRamp)
+	t.Cleanup(func() { close(release); te.Stop() })
+	te.checkAndExecuteTasks()
+	if running := te.GetRunningTasks(); len(running) != 1 || running[0] != "ordinary" {
+		t.Fatalf("running = %v, want only the ordinary ticket", running)
+	}
+}
+
+// An older check reopened, and settled again by a seen backup, does not undo a
+// person's word given on a later one.
+func TestBackupCheck_AnOlderCheckLeavesALaterWord(t *testing.T) {
+	f := newCheckFixture(t)
+	settle := func(id, how string) {
+		t.Helper()
+		if _, err := f.tickets.SettleBackupCheck(f.id, id, BackupCheckSettleInput{How: how, Evidence: songsCovered()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	older := f.add()
+	settle(older.ID, BackupSettledObserved)
+	later := f.add()
+	settle(later.ID, BackupSettledOwnWord)
+	f.move(older.ID, TicketStateReady, true)
+	if f.workspace().BackupCheckNeeded(songsNotCovered) {
+		t.Fatal("reopening the older check forgot the later word")
+	}
+	settle(older.ID, BackupSettledObserved)
+	if ws := f.workspace(); ws.BackupCheckNeeded(songsNotCovered) || ws.BackupCheck.TicketID != later.ID {
+		t.Fatalf("a seen backup replaced the word: %+v", ws.BackupCheck)
+	}
+	f.move(later.ID, TicketStateReady, true)
+	if !f.workspace().BackupCheckNeeded(songsNotCovered) {
+		t.Fatal("reopening the later check kept its word")
+	}
+}
+
+// Two runs that end together leave one check.
+func TestBackupCheck_TwoRunsAddOne(t *testing.T) {
+	f := newCheckFixture(t)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := NewBacklogService(f.store).AddBackupCheck(f.id, "run", songsNotCovered, time.Now()); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := len(f.workspace().Tasks); got != 1 {
+		t.Fatalf("checks = %d", got)
 	}
 }
 

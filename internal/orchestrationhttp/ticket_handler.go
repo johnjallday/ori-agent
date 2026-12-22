@@ -686,10 +686,7 @@ func (th *TicketHandler) TicketTransitionHandler(w http.ResponseWriter, r *http.
 	// The body's actor is a claim, so it can only take a person's press away: a
 	// caller that names an agent, a run or a review speaks for itself. Agents,
 	// runs and the scheduler inside Ori call the service and never get here.
-	switch strings.ToLower(strings.TrimSpace(req.Actor)) {
-	case "", workspace.TicketActorUser:
-		input.Person = strings.TrimSpace(req.ActorID) == "" && strings.TrimSpace(req.RunID) == "" && req.NoteReviewRunID == ""
-	}
+	input.Person = declaresPerson(req.Actor, req.ActorID, req.RunID, req.NoteReviewRunID)
 	if strings.TrimSpace(input.Actor) == "" {
 		// A transition arriving on this route is a user action by
 		// construction; background callers use the service directly.
@@ -712,6 +709,16 @@ func (th *TicketHandler) TicketTransitionHandler(w http.ResponseWriter, r *http.
 		return
 	}
 	_ = orihttp.RespondJSON(w, http.StatusOK, ticket)
+}
+
+// declaresPerson reports a request that names no agent, run or review as its
+// author. A caller that says nothing cannot be told from a person.
+func declaresPerson(actor string, ids ...string) bool {
+	actor = strings.ToLower(strings.TrimSpace(actor))
+	if actor != "" && actor != workspace.TicketActorUser {
+		return false
+	}
+	return strings.TrimSpace(strings.Join(ids, "")) == ""
 }
 
 // SetBackupEvidenceReader wires the stored evidence a press on Ori's backup check
@@ -742,8 +749,15 @@ func (th *TicketHandler) TicketBackupCheckHandler(w http.ResponseWriter, r *http
 	var req struct {
 		How     string `json:"how"`
 		Version int64  `json:"version"`
+		Actor   string `json:"actor"`
+		ActorID string `json:"actor_id"`
+		RunID   string `json:"run_id"`
 	}
 	if !orihttp.ParseJSONBody(w, r, &req) {
+		return
+	}
+	if !declaresPerson(req.Actor, req.ActorID, req.RunID) {
+		_ = orihttp.RespondAPIError(w, http.StatusForbidden, orihttp.NewAPIError("person_only", "Only you can settle Ori's backup check."))
 		return
 	}
 	input := workspace.BackupCheckSettleInput{How: req.How, IfVersion: req.Version}
