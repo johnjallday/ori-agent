@@ -129,7 +129,7 @@ class PRScope(unittest.TestCase):
 
             run('git', 'init', '-q', '-b', 'feature/example')
             env.update(ORI_CI_LOCAL_LOCK_DIR=str(root / '.git'), ORI_CI_LOCAL_LOCK='1',
-                       ORI_UNIT_TEST_PARALLEL='2', ORI_UNIT_TEST_CACHE='0')
+                       ORI_UNIT_TEST_PARALLEL='2', ORI_UNIT_TEST_CACHE='0', ORI_UNIT_RACE_SQLITE='0')
 
             def local_gate(status=0):
                 result = run('bash', '-c', 'source "$1"; ci_local_run_gate pr-unit-tests origin/dev',
@@ -166,7 +166,14 @@ class PRScope(unittest.TestCase):
                     self.assertIn('macos_adapter=false', output.read_text().splitlines())
             log = local_gate()
             self.assertIn('unit scope affected', log)
-            self.assertIn('SCOPED go test -short -race -timeout 30m -p 2 -count=1 example.org/prscope/internal/example', log)
+            # SQLite's own code is left out of race instrumentation, after
+            # -race. On request the affected run uses CI's flags exactly.
+            scoped = 'SCOPED go test -short -race -timeout 30m -p 2 -count=1 '
+            self.assertIn(scoped + '-gcflags=modernc.org/sqlite/lib=-race=false -gcflags=modernc.org/libc/...=-race=false'
+                          ' -gcflags=modernc.org/memory=-race=false example.org/prscope/internal/example', log)
+            env['ORI_UNIT_RACE_SQLITE'] = '1'
+            self.assertIn(scoped + 'example.org/prscope/internal/example', local_gate())
+            env['ORI_UNIT_RACE_SQLITE'] = '0'
             self.assertNotIn('FULL', log)
             test.write_text(test.read_text().replace('{}', '{ t.Fatal("must fail") }'))
             commit()

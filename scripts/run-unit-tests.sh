@@ -3,7 +3,7 @@
 # this wrapper owns a separate, newly allocated evidence directory.
 set -euo pipefail
 if [[ $# -ne 0 ]]; then
-  printf 'Usage: ./scripts/run-unit-tests.sh (RUNNER_OS=macOS selects platform scope; ORI_UNIT_SHARD + ORI_UNIT_SHARD_COUNT partition Linux; ORI_UNIT_TEST_PARALLEL caps packages run at once; ORI_UNIT_TEST_CACHE=1 lets unchanged packages come back from Go'"'"'s test cache; ORI_UNIT_RACE=0 drops the race detector, macOS platform scope only)\n' >&2
+  printf 'Usage: ./scripts/run-unit-tests.sh (RUNNER_OS=macOS selects platform scope; ORI_UNIT_SHARD + ORI_UNIT_SHARD_COUNT partition Linux; ORI_UNIT_TEST_PARALLEL caps packages run at once; ORI_UNIT_TEST_CACHE=1 lets unchanged packages come back from Go'"'"'s test cache; ORI_UNIT_RACE=0 drops the race detector, macOS platform scope only; ORI_UNIT_RACE_SKIP names packages compiled without race instrumentation, local full scope only)\n' >&2
   exit 2
 fi
 if [[ -n "${ORI_UNIT_SHARD:-}${ORI_UNIT_SHARD_COUNT:-}" ]]; then
@@ -41,6 +41,24 @@ fi
 if [[ "${ORI_UNIT_RACE:-1}" == 0 && "${RUNNER_OS:-}" != macOS ]]; then
   printf 'ORI_UNIT_RACE=0 is only for the macOS platform leg (RUNNER_OS=macOS); the full and sharded scopes are the race gate\n' >&2
   exit 2
+fi
+# Space-separated package patterns compiled without race instrumentation;
+# every other package keeps it. Only the local full scope may ask (ci-local
+# names the patterns and says why): the hosted legs instrument every package,
+# and the Ubuntu coverage merge checks their exact flags.
+race_skip=()
+if [[ -n "${ORI_UNIT_RACE_SKIP:-}" ]]; then
+  if [[ -n "${ORI_UNIT_SHARD:-}" || "${RUNNER_OS:-}" == macOS ]]; then
+    printf 'ORI_UNIT_RACE_SKIP is only for the local full scope; the hosted legs instrument every package\n' >&2
+    exit 2
+  fi
+  IFS=' ' read -r -a race_skip <<< "$ORI_UNIT_RACE_SKIP"
+  for pattern in ${race_skip[@]+"${race_skip[@]}"}; do
+    if [[ ! "$pattern" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
+      printf 'ORI_UNIT_RACE_SKIP must be space-separated package patterns\n' >&2
+      exit 2
+    fi
+  done
 fi
 script_dir="$(cd "$(dirname "$0")" && pwd -P)"
 cd "$script_dir/.."
@@ -197,6 +215,11 @@ fi
 flags=(-json -short)
 if [[ "${ORI_UNIT_RACE:-1}" == 1 ]]; then
   flags+=(-race)
+  # go test hands a package its own -gcflags after -race, and the compiler
+  # keeps the last value it is given.
+  for pattern in ${race_skip[@]+"${race_skip[@]}"}; do
+    flags+=("-gcflags=$pattern=-race=false")
+  done
 fi
 flags+=(-timeout 30m)
 if [[ "${ORI_UNIT_TEST_CACHE:-0}" != 1 ]]; then

@@ -31,7 +31,11 @@
 #               fixes the per-run worker count. The heaviest packages
 #               start first, and packages whose inputs did not change come
 #               back from Go's test cache (ORI_UNIT_TEST_CACHE=0 reruns every
-#               package, as CI does; use it when chasing a flake)
+#               package, as CI does; use it when chasing a flake). SQLite's
+#               own code runs without race instrumentation here and with it in
+#               CI (ORI_UNIT_RACE_SQLITE=1 instruments it here too). A unit run
+#               that fails earns its checkout one rerun at the front of the
+#               line within the hour (ORI_CI_LOCAL_RERUN_WINDOW=seconds, 0 off)
 #   devtools    make test-devtools (fake-tool wrappers and Ori-owned adapters)
 #   test-js     make test-js (npm run test:modules), as CI's Frontend Lint
 #   lint-js     npm run lint, as CI's Frontend Lint
@@ -70,7 +74,7 @@ CI_LOCAL_README_PATHS=(
 )
 
 ci_local_usage() {
-  sed -n '2,51p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,55p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 # ci_local_readme_needed reports (exit 0) whether any of the given changed
@@ -155,6 +159,26 @@ ci_local_unit_parallel() {
   else
     printf '2\n'
   fi
+}
+
+# ci_local_race_skip prints the packages the local race run compiles without
+# race instrumentation: SQLite itself. modernc.org/sqlite/lib is the C library
+# translated to Go, with its C runtime and allocator beside it, so -race follows
+# every memory access SQLite makes. Under it a fresh database took 5.2 s here
+# against 0.6 s without, and one full suite opened about 1,200 of them. A cgo
+# build of SQLite is never instrumented either. Ori's packages, the standard
+# library and the Go driver between them (modernc.org/sqlite) stay
+# instrumented, so a race in how Ori shares a database is still reported.
+# CI instruments everything; ORI_UNIT_RACE_SQLITE=1 does the same here.
+ci_local_race_skip() {
+  case "${ORI_UNIT_RACE_SQLITE:-0}" in
+    0) printf '%s\n' 'modernc.org/sqlite/lib modernc.org/libc/... modernc.org/memory' ;;
+    1) ;;
+    *)
+      echo 'ci-local: ORI_UNIT_RACE_SQLITE must be 0 or 1' >&2
+      return 2
+      ;;
+  esac
 }
 
 ci_local_main() {
@@ -438,6 +462,12 @@ ci_local_run_gate() {
       local queue_workers
       queue_workers="$(ci_local_unit_parallel)" || return 2
       local cache="${ORI_UNIT_TEST_CACHE:-1}"
+      local race_skip pattern
+      race_skip="$(ci_local_race_skip)" || return 2
+      local race_note="ci-local: SQLite's own code is race-instrumented too (ORI_UNIT_RACE_SQLITE=1)"
+      if [[ -n "$race_skip" ]]; then
+        race_note="ci-local: SQLite's own code runs without race instrumentation (ORI_UNIT_RACE_SQLITE=1 instruments it, as CI does)"
+      fi
       if [[ "$gate" == pr-unit-tests ]]; then
         # Use the fetched base's policy, not a classifier edited by this PR.
         # A failed planner is uncertainty; a failed *test* must stop the gate.
@@ -453,6 +483,10 @@ ci_local_run_gate() {
               fi
               local -a args=()
               [[ "$cache" == 1 ]] || args+=(-count=1)
+              echo "$race_note"
+              for pattern in $race_skip; do
+                args+=("-gcflags=$pattern=-race=false")
+              done
               while IFS= read -r package; do
                 args+=("$package")
                 echo "  $package"
@@ -474,8 +508,9 @@ ci_local_run_gate() {
       else
         echo "ci-local: every package reruns (ORI_UNIT_TEST_CACHE=$cache)"
       fi
+      echo "$race_note"
       ci_local_with_unit_lock env ORI_CI_LOCAL_UNIT_SANDBOX=1 RUNNER_OS= ORI_UNIT_SHARD= ORI_UNIT_SHARD_COUNT= \
-        ORI_UNIT_TEST_CACHE="$cache" ./scripts/run-unit-tests.sh
+        ORI_UNIT_TEST_CACHE="$cache" ORI_UNIT_RACE_SKIP="$race_skip" ./scripts/run-unit-tests.sh
       ;;
     test-unit)
       case "$quick_scope" in
