@@ -76,6 +76,23 @@ func TestCollectionPrivateAndExplicit(t *testing.T) {
 	}
 }
 
+func TestCollectionMetadataClueIsNotAPassage(t *testing.T) {
+	s, scope, d := singleSaved(t)
+	if err := os.WriteFile(filepath.Join(scope.Root.Path, "Invoice tax year 2025.txt"), []byte("Not supporting text."), 0600); err != nil {
+		t.Fatal(err)
+	}
+	id := makeCollection(t, s, d)
+	finishSaved(t, s, savedRequest(t, s, d, false))
+	items := scanDo(t, s, collectionRequest(CollectionRequest{ID: id})).Matches.Items
+	if len(items) != 1 || items[0].Text || len(items[0].Filename) == 0 || items[0].Status != "metadata" {
+		t.Fatal(items)
+	}
+	detail := scanDo(t, s, collectionRequest(CollectionRequest{ID: id, File: &items[0].Ref}))
+	if len(detail.Matches.Items[0].Quotes) != 0 {
+		t.Fatal(detail.Matches)
+	}
+}
+
 func TestCollectionRejectsInvalidEvidence(t *testing.T) {
 	s, scope, d := singleSaved(t)
 	finishSaved(t, s, savedRequest(t, s, d, true))

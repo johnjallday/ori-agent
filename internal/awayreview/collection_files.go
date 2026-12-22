@@ -80,6 +80,9 @@ func collectionRows(ctx context.Context, db collectionDB, owner string, c *Colle
 func (s *Service) collectionItem(ctx context.Context, owner string, c *CollectionView, x collectionRow, inspect bool) (ScanMatch, error) {
 	// SQL already required a published, non-revoked folder in this visit.
 	folders := []Folder{{Selection: Selection{Key: x.key, Proof: x.scope, Contents: x.contents}, Progress: &Progress{}}}
+	if x.review != c.review && c.listingGap[x.scope] {
+		x.gap = c.review
+	}
 	var item ScanMatch
 	var err error
 	if x.row != 0 {

@@ -12,10 +12,12 @@ export function collectionStatus({ collection, folders, matches }) {
       : 'Not run yet. Confirm this version in Scan files to see results.';
   if (folders.length && folders.every(f => f.problem))
     return 'Folder access unavailable. Files are hidden.';
-  if (matches.limited || folders.some(f => f.problem))
-    return 'Some files are unavailable. Only current files are shown.';
+  const unavailable = matches.limited || folders.some(f => f.problem);
   if (collection.outcome === 'interrupted')
-    return 'Refresh interrupted. Unchecked files have not been ruled out.';
+    return unavailable
+      ? 'Refresh interrupted. Unavailable files are hidden; unchecked files are marked.'
+      : 'Refresh interrupted. Unchecked files have not been ruled out.';
+  if (unavailable) return 'Some files are unavailable. Only current files are shown.';
   if (collection.missing?.length || collection.incomplete)
     return 'Incomplete coverage. Check the folders below.';
   if (!matches.items?.length && !matches.offset && !matches.next)

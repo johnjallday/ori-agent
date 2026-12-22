@@ -148,7 +148,6 @@ elif [[ $mode == --chat-scan ]]; then
   exit 0
 elif [[ $mode == --collections ]]; then
   phase collections
-  exit 0
 elif [[ $mode == --saved ]]; then
   phase saved
 elif [[ $mode == --question ]]; then
@@ -171,7 +170,9 @@ stop
 unset ORI_AWAY_INTERRUPT
 ./scripts/demo-server.sh "$port" "$home" >"$run/restart.log" 2>&1 &
 server=$!
-if [[ $mode == --saved ]]; then
+if [[ $mode == --collections ]]; then
+  phase collections-restart
+elif [[ $mode == --saved ]]; then
   phase saved-restart
 elif [[ -n $mode ]]; then
   if [[ $mode == --question ]]; then phase question-restart; else phase restart; fi

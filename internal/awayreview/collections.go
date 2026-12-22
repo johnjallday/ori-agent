@@ -37,6 +37,7 @@ type CollectionView struct {
 	review, epoch string
 	Incomplete    bool `json:"incomplete,omitempty"`
 	comparable    bool
+	listingGap    map[string]bool
 }
 
 func (s *Service) collection(ctx context.Context, owner string, live session, req Request) (View, error) {
@@ -158,6 +159,12 @@ func (s *Service) openCollection(ctx context.Context, owner string, live session
 		}
 		if _, ok := s.current(ctx, owner, f.Selection); !ok || err != nil || last.ID == "" || f.Problem != "" || f.Contents != display.Contents {
 			display.Problem = revoked
+		}
+		if p := display.Progress; display.Problem == "" && p != nil && (p.Warning != "" || p.Unavailable > 0) {
+			if c.listingGap == nil {
+				c.listingGap = make(map[string]bool)
+			}
+			c.listingGap[f.Proof] = true
 		}
 		var lost bool
 		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_seen WHERE owner=? AND run=? AND scope=? AND path IS NULL)`, owner, c.review, f.Proof).Scan(&lost); err != nil {

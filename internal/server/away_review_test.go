@@ -12,6 +12,7 @@ func TestAwayReviewLocalOwnerAndStrictChoices(t *testing.T) {
 	h := newRoutesTestHandler(t)
 	const endpoint = "http://localhost/api/heading-out/review"
 	const view = `{"action":"view"}`
+	const collections = `{"action":"collection","collection":{}}`
 	post := func(url, peer, origin, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, url, strings.NewReader(body))
 		r.RemoteAddr = peer
@@ -27,8 +28,10 @@ func TestAwayReviewLocalOwnerAndStrictChoices(t *testing.T) {
 		t.Fatalf("skip: %d", w.Code)
 	}
 	for _, r := range []struct{ url, peer, origin string }{{endpoint, "192.0.2.1:1234", same}, {endpoint, local, "http://localhost:7777"}, {endpoint, local, ""}, {endpoint + "?owner=local", local, same}} {
-		if w := post(r.url, r.peer, r.origin, view); w.Code != http.StatusForbidden {
-			t.Fatalf("%+v: %d", r, w.Code)
+		for _, body := range []string{view, collections} {
+			if w := post(r.url, r.peer, r.origin, body); w.Code != http.StatusForbidden {
+				t.Fatalf("%+v: %d", r, w.Code)
+			}
 		}
 	}
 	const chat = same + chatScanPath
@@ -53,6 +56,7 @@ func TestAwayReviewLocalOwnerAndStrictChoices(t *testing.T) {
 	}
 	for _, body := range []string{
 		list + list,
+		collections,
 		`{"action":"start","saved_scan":{"id":"private"}}`,
 		`{"action":"start","choice":{"token":"picked"}}`,
 		`{"action":"start","workspace_id":"w"}`,
@@ -65,6 +69,9 @@ func TestAwayReviewLocalOwnerAndStrictChoices(t *testing.T) {
 	}
 	for _, body := range []string{
 		view + view,
+		`{"action":"collection","collection":{"path":"/"}}`,
+		`{"action":"collection","collection":{"workspace_id":"other"}}`,
+		`{"action":"collection","collection":{"source":{"proof":"grant"}}}`,
 		`{"action":"scan-save","definition":{"proof":"grant"}}`,
 		`{"action":"scan-save","definition":{"contents":true}}`,
 		`{"action":"scan-save","definition":{"token":"old"}}`,

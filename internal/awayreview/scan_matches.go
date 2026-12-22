@@ -46,6 +46,9 @@ type ScanMatch struct {
 }
 
 type savedHit struct {
+	// Only a collection can show an earlier observation as unchecked when a
+	// later authorized listing itself was partial. Never an edit authority.
+	gap                                      string
 	row                                      int64
 	scope, latest, version, evidence, change string
 	contents                                 bool
@@ -101,10 +104,19 @@ func (s *Service) currentScanFile(ctx context.Context, owner, review string, fol
 		}
 	} else {
 		last, err := s.latest(ctx, owner, live, &f)
-		if err != nil || last.ID != h.latest || f.Contents != h.contents || f.Proof != h.scope {
+		if err != nil || f.Contents != h.contents || f.Proof != h.scope {
 			return ScanMatch{}, ErrChanged
 		}
-		if h.contents && h.latest != review {
+		if last.ID != h.latest {
+			if h.gap == "" || last.ID != h.gap {
+				return ScanMatch{}, ErrChanged
+			}
+			// The file wasn't reached in the incomplete listing. Its original
+			// proof, depth and exact version must still hold without interruption.
+			if after, err := lastRestriction(ctx, s.db, owner, review, f.Selection); err != nil || after != 0 {
+				return ScanMatch{}, ErrChanged
+			}
+		} else if h.contents && h.latest != review {
 			after, err := lastRestriction(ctx, s.db, owner, review, f.Selection)
 			if err != nil {
 				return ScanMatch{}, err

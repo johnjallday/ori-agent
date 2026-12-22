@@ -109,6 +109,41 @@ func TestCollectionInterruptedKeepsOnlyCurrentEarlierFiles(t *testing.T) {
 	}
 }
 
+func TestCollectionPartialListingDoesNotEraseOrReauthorize(t *testing.T) {
+	s, scope, d := singleSaved(t)
+	id := makeCollection(t, s, d)
+	open := collectionRequest(CollectionRequest{ID: id})
+	finishSaved(t, s, savedRequest(t, s, d, true))
+	// Model the folder limit: a new, published list with no entry for the
+	// old file. Only its existing, still-current version may be shown.
+	partial := func() {
+		t.Helper()
+		ack := scanDo(t, s, savedRequest(t, s, d, true))
+		s.worker.stop()
+		if _, err := s.db.Exec(`UPDATE away_coverage SET run=?,problem='Partial coverage' WHERE owner='me'`, ack.Review); err != nil {
+			t.Fatal(err)
+		}
+		scanDo(t, s, Request{Action: "scan-stop", Review: ack.Review, Revision: ack.Revision})
+	}
+	partial()
+	v := scanDo(t, s, open)
+	if len(v.Matches.Items) != 1 || !v.Matches.Items[0].Unchecked {
+		t.Fatal(v.Matches)
+	}
+	inspect := collectionRequest(CollectionRequest{ID: id, File: &v.Matches.Items[0].Ref})
+	if len(scanDo(t, s, inspect).Matches.Items[0].Quotes) == 0 {
+		t.Fatal("no earlier citation")
+	}
+	scope.Instance = "revoked"
+	rejectScan(t, s, inspect)
+	scope.Instance = "seat"
+	finishSaved(t, s, savedRequest(t, s, d, false))
+	partial()
+	if items := scanDo(t, s, open).Matches.Items; len(items) != 0 {
+		t.Fatal("earlier depth restored", items)
+	}
+}
+
 func TestCollectionOneTimeGrantDoesNotFollowNextPick(t *testing.T) {
 	s, _ := chosenFixture(t)
 	d := taxScan()

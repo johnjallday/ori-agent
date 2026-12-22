@@ -10,6 +10,8 @@ test('collection distinguishes absent, empty, interrupted and hidden results', (
   assert.match(collectionStatus(view), /No matches/);
   collection.outcome = 'interrupted';
   assert.match(collectionStatus(view), /interrupted/);
+  view.matches.limited = true;
+  assert.match(collectionStatus(view), /interrupted.*hidden/);
   view.folders[0].problem = 'lost';
   assert.match(collectionStatus(view), /unavailable/);
 });

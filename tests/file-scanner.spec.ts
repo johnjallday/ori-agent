@@ -45,6 +45,7 @@ test(`Scan files · ${step}`, async ({ page, request, baseURL }) => {
   await installLocalCdn(page);
   if (step === 'question-restart') return customDiscovery(page, home, true);
   if (step === 'saved-restart') return savedScans(page, home, true);
+  if (step === 'collections-restart') return smartCollections(page, home, true);
   if (['scan', 'question', 'chat-scan', 'saved', 'collections'].includes(step || '')) {
     await freshGuidedHQ(request);
     for (const folder of ['Documents', 'Downloads']) await mkdir(join(home, folder));
