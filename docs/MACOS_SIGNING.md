@@ -30,6 +30,31 @@ self-signed certificate, with no dialog. It held when the certificate was not
 installed on the Mac at all. The certificate does not need to be trusted or
 installed anywhere; it only has to be in the signature.
 
+This holds for privacy permissions. It does not hold for the Keychain.
+
+## The Keychain is not protected by signing
+
+Ori keeps its keys in the login keychain through macOS's `security` tool, in
+every build, signed or not. Any program the user runs can therefore print one
+with `security find-generic-password -s <service> -a <account> -w`, and macOS
+does not ask. The start log says so.
+
+Tying the entries to Ori's certificate was tried and does not work. Measured on
+2026-12-22:
+
+- Besides the programs an entry trusts, a login keychain keeps a second list
+  for it. For a certificate Apple did not issue, that list names the hash of
+  the code, not the certificate.
+- So an entry that a signed build made itself was refused to `security`, but
+  also to a second build with different code and the same certificate. Every
+  update would lock Ori out of its own keys.
+- Adding the next build's hash takes the login password or a dialog.
+
+A keychain file made outside `~/Library/Keychains` has no such list, so a check
+that uses one there passes falsely. An Apple Developer ID is expected to change
+the result, because macOS then knows the program by its team; that has not been
+measured.
+
 ## Where it lives
 
 | What | Where | Secret? |
@@ -197,10 +222,14 @@ the search list; `./build/macos/signing.sh cleanup` removes it.
 ## Tests
 
 ```bash
-make test-macos-signing    # bash build/macos/signing.test.sh; macOS only
+make test-macos-signing    # signing.test.sh, then keychain.test.sh; macOS only
 ```
 
-It makes a throwaway certificate and signs a tiny app in every state: a
+`keychain.test.sh` repeats the Keychain measurements above with made-up values.
+It makes a keychain file of its own in `~/Library/Keychains` and deletes it, and
+`security` may show a dialog for up to two seconds.
+
+`signing.test.sh` makes a throwaway certificate and signs a tiny app in every state: a
 `.p12`, an identity by SHA-1 or name, a name that does not exist, a wrong
 password, a damaged `.p12`, ad hoc, a key that waits for a dialog, and a rerun
 over a killed run's keychain. After each it checks that the keychain search

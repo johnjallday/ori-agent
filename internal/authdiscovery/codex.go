@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/johnjallday/ori-agent/internal/mackeychain"
 )
 
 const (
@@ -133,10 +135,12 @@ func DiscoverCodexToken() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if refreshed, err := creds.RefreshIfNeeded(); err != nil {
-		return "", err
-	} else if refreshed {
-		_ = PersistCodexCredentials(source, creds)
+	if CodexRefreshCanBeSaved(source, creds) {
+		if refreshed, err := creds.RefreshIfNeeded(); err != nil {
+			return "", err
+		} else if refreshed {
+			_ = PersistCodexCredentials(source, creds)
+		}
 	}
 	if creds.AccessToken == "" {
 		return "", fmt.Errorf("codex: no access token available")
@@ -246,14 +250,42 @@ func readCodexCredsFromFile(codexHome string) (*CodexTokens, error) {
 	return &authFile.Tokens, nil
 }
 
+// codexRefreshSpare is how many characters longer a refreshed sign-in may be
+// than the one it replaces before it no longer fits.
+const codexRefreshSpare = 256
+
+// CodexRefreshCanBeSaved reports whether refreshed credentials could be written
+// back where these came from. Do not refresh when it is false: a refresh uses
+// up the stored refresh token, so one that cannot be saved signs the Codex CLI
+// out. The CLI refreshes its own sign-in when it runs.
+//
+// It is false for a Keychain sign-in too long for mackeychain, which most
+// ChatGPT sign-ins are.
+func CodexRefreshCanBeSaved(source CodexCredentialsSource, creds *CodexTokens) bool {
+	if source != CodexSourceKeychain {
+		return true
+	}
+	larger := *creds
+	larger.AccessToken += strings.Repeat("x", codexRefreshSpare)
+	payload, err := codexAuthPayload(&larger)
+	if err != nil {
+		return false
+	}
+	_, err = mackeychain.AddCommand(CodexCliKeychainService, computeCodexKeychainAccount(getCodexHome()), string(payload))
+	return err == nil
+}
+
+func codexAuthPayload(creds *CodexTokens) ([]byte, error) {
+	return json.Marshal(CodexAuthFile{
+		Tokens:      *creds,
+		LastRefresh: time.Now().Format(time.RFC3339),
+	})
+}
+
 // PersistCodexCredentials writes the refreshed credentials back to the original store.
 func PersistCodexCredentials(source CodexCredentialsSource, creds *CodexTokens) error {
 	codexHome := getCodexHome()
-	authFile := CodexAuthFile{
-		Tokens:      *creds,
-		LastRefresh: time.Now().Format(time.RFC3339),
-	}
-	payload, err := json.Marshal(authFile)
+	payload, err := codexAuthPayload(creds)
 	if err != nil {
 		return err
 	}
@@ -272,21 +304,15 @@ func writeCodexCredsToFile(codexHome string, payload []byte) error {
 }
 
 func writeCodexCredsToKeychain(codexHome string, payload []byte) error {
-	account := computeCodexKeychainAccount(codexHome)
-	cmd := exec.Command(
-		"security",
-		"add-generic-password",
-		"-U",
-		"-s",
-		CodexCliKeychainService,
-		"-a",
-		account,
-		"-w",
-		string(payload),
-	)
+	line, err := mackeychain.AddCommand(CodexCliKeychainService, computeCodexKeychainAccount(codexHome), string(payload))
+	if err != nil {
+		return fmt.Errorf("codex keychain write failed: %w", err)
+	}
+	cmd := exec.Command("security", "-i")
+	cmd.Stdin = strings.NewReader(line)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("codex keychain write failed: %w: %s", err, strings.TrimSpace(string(output)))
+		return fmt.Errorf("codex keychain write failed: %w: %s", err, mackeychain.SafeOutput(string(output), string(payload)))
 	}
 	return nil
 }

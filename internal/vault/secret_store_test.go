@@ -1,11 +1,15 @@
 package vault
 
 import (
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/mackeychain"
 )
 
 func TestDefaultSecretStoreCanExplicitlyAvoidNativeCredentialCommands(t *testing.T) {
@@ -171,6 +175,53 @@ func TestDarwinKeychainStoreUsesExpectedCommands(t *testing.T) {
 	}
 	if runner.calls[1].name != "security" || runner.calls[2].name != "security" {
 		t.Fatalf("unexpected command sequence: %+v", runner.calls)
+	}
+}
+
+func TestDarwinKeychainStoreKeepsTheValueOffTheCommandLine(t *testing.T) {
+	const value = `{"vault_id":"v","password":"made-up-password"}`
+	runner := &fakeRunner{}
+	if err := newDarwinKeychainStore(runner, "default").Set(SecretKeyRememberedVault, value); err != nil {
+		t.Fatal(err)
+	}
+	encoded := hex.EncodeToString([]byte(value))
+	if len(runner.calls) != 1 || runner.calls[0].name != "security" || !slices.Equal(runner.calls[0].args, []string{"-i"}) {
+		t.Fatalf("calls = %+v, want one security -i", runner.calls)
+	}
+	want := `add-generic-password -U -s "ori-agent" -a "default:remembered_vault" -X ` + encoded + "\n"
+	if runner.calls[0].stdin != want {
+		t.Fatalf("stdin = %q, want %q", runner.calls[0].stdin, want)
+	}
+}
+
+func TestDarwinKeychainStoreWriteErrors(t *testing.T) {
+	const value = "made-up-key-0123456789"
+	refusal := errors.New("exit status 36: User interaction is not allowed.")
+	runner := &fakeRunner{resp: map[string]fakeResponse{"security -i": {err: refusal}}}
+	store := newDarwinKeychainStore(runner, "default")
+	if err := store.Set(SecretKeyOpenAIAPIKey, value); !errors.Is(err, refusal) {
+		t.Fatalf("Set() error = %v, want %v", err, refusal)
+	}
+
+	encoded := hex.EncodeToString([]byte(value))
+	runner.resp["security -i"] = fakeResponse{err: errors.New("unknown command " + encoded[7:])}
+	if err := store.Set(SecretKeyOpenAIAPIKey, value); !errors.Is(err, errDarwinKeychainWrite) {
+		t.Fatalf("Set() error = %v, want one without the value", err)
+	}
+
+	calls := len(runner.calls)
+	if err := store.Set(SecretKeyOpenAIAPIKey, strings.Repeat("x", 5000)); !errors.Is(err, mackeychain.ErrValueTooLong) {
+		t.Fatalf("Set() long value error = %v, want ErrValueTooLong", err)
+	}
+	if len(runner.calls) != calls {
+		t.Fatal("a value that is too long still reached security")
+	}
+}
+
+func TestDarwinKeychainStatusSaysWhoElseCanRead(t *testing.T) {
+	message := newDarwinKeychainStore(&fakeRunner{}, "default").Status().Message
+	if !strings.Contains(message, "Other programs run by this Mac user can read these entries") {
+		t.Fatalf("message = %q", message)
 	}
 }
 

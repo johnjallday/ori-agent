@@ -28,6 +28,7 @@ on:
       - cmd/server/**
       - cmd/calendar-helper/**
       - internal/maccalendar/**
+      - internal/mackeychain/**
 
 permissions:
   contents: read
@@ -55,6 +56,10 @@ jobs:
 
       - name: Signing script tests
         run: make test-macos-signing
+
+      # Skipped by the Linux unit job: it needs the real security tool.
+      - name: Keychain write test
+        run: go test ./internal/mackeychain
 
       - name: Build folder picker app
         run: WAILS_PLATFORM=darwin/arm64 ./scripts/build-folder-picker.sh

@@ -1,10 +1,24 @@
 package vault
 
 import (
+	"errors"
 	"strings"
+
+	"github.com/johnjallday/ori-agent/internal/mackeychain"
 )
 
-const darwinKeychainService = "ori-agent"
+const (
+	darwinKeychainService = "ori-agent"
+
+	// The entries stay with security(1), as writer and reader, in every build.
+	// An entry Ori made by calling the Keychain itself would answer only that
+	// one build: docs/MACOS_SIGNING.md, "The Keychain is not protected by
+	// signing".
+	darwinKeychainMessage = "Kept in the macOS Keychain through the security tool. Other programs run by this Mac user can read these entries, and macOS does not ask."
+)
+
+// errDarwinKeychainWrite replaces an error whose text repeats the value.
+var errDarwinKeychainWrite = errors.New("vault: macOS Keychain refused the write")
 
 type darwinKeychainStore struct {
 	runner    commandRunner
@@ -31,8 +45,17 @@ func (s *darwinKeychainStore) Set(key SecretKey, value string) error {
 	if value == "" {
 		return s.Delete(key)
 	}
-	_, err := s.runner.Run("", "security", "add-generic-password", "-U", "-s", darwinKeychainService, "-a", s.account(key), "-w", value)
-	return err
+	line, err := mackeychain.AddCommand(darwinKeychainService, s.account(key), value)
+	if err != nil {
+		return err
+	}
+	if _, err := s.runner.Run(line, "security", "-i"); err != nil {
+		if mackeychain.SafeOutput(err.Error(), value) == "" {
+			return errDarwinKeychainWrite
+		}
+		return err
+	}
+	return nil
 }
 
 func (s *darwinKeychainStore) Delete(key SecretKey) error {
@@ -57,7 +80,7 @@ func (s *darwinKeychainStore) Status() StoreStatus {
 		Available: true,
 		Writable:  true,
 		Locked:    false,
-		Message:   "using macOS Keychain",
+		Message:   darwinKeychainMessage,
 	}
 }
 
