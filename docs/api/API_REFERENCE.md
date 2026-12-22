@@ -1207,6 +1207,26 @@ Send a message to the Assistant or a session-pinned specialist and get a respons
 }
 ```
 
+**Attachments:** `files` is a list of `{"name", "type", "size", "content"}`, with
+`content` in base64 for a binary file and as plain text for a text file. The whole
+body may be up to 56 MB; every other JSON endpoint reads up to 1 MB.
+
+A picture (JPEG, PNG, GIF, WebP, and on a Mac HEIC or HEIF) of up to 10 MB and
+50 megapixels reaches the model as an upright JPEG copy without metadata, at most
+1,568 px on its long edge. The file itself is never sent.
+
+**Not sent:** when the agent's model cannot take pictures, or a picture cannot be
+read, nothing is stored and no model is asked. The answer is `422` (`413` for a body
+over the limit) with a line to show:
+
+```json
+{
+  "code": "validation_error",
+  "message": "Not sent. This model cannot take pictures.",
+  "details": { "not_sent": true }
+}
+```
+
 **Special Commands:**
 
 Send special commands for system information:

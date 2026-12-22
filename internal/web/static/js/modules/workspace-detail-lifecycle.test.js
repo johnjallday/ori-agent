@@ -1160,6 +1160,47 @@ for (const phase of ['loadAgentCatalog', 'loadWorkspaceAgentSnapshots', 'loadTas
   });
 }
 
+test('a file dropped on the chat goes to the message, not into the workspace', t => {
+  const { page } = makePage(t);
+  const previous = globalThis.document;
+  t.after(() => (globalThis.document = previous));
+  const active = new Set();
+  const overlay = {
+    setAttribute() {},
+    classList: {
+      add: name => active.add(name),
+      remove: name => active.delete(name),
+      toggle: (name, on) => (on ? active.add(name) : active.delete(name))
+    }
+  };
+  globalThis.document = {
+    body: { dataset: {}, appendChild() {} },
+    createElement: () => overlay,
+    querySelector: () => null
+  };
+  const listeners = {};
+  page.listenToPage = (_target, type, listener) => (listeners[type] = listener);
+  const uploaded = [];
+  page.uploadDroppedFiles = files => uploaded.push(...files);
+  page.setupPageDragAndDrop();
+
+  const event = inside => ({
+    preventDefault() {},
+    dataTransfer: { types: ['Files'], files: ['photo'] },
+    target: { closest: selectors => (selectors.split(', ').includes(inside) ? {} : null) }
+  });
+  for (const chat of ['#chatContainer', '#inputContainer']) {
+    listeners.dragover(event(chat));
+    assert.equal(active.has('is-active'), false);
+    listeners.drop(event(chat));
+  }
+  assert.deepEqual(uploaded, []);
+  listeners.dragover(event('#elsewhere'));
+  assert.equal(active.has('is-active'), true);
+  listeners.drop(event('#elsewhere'));
+  assert.deepEqual(uploaded, ['photo']);
+});
+
 test('owned global listeners and delayed callbacks are removed and ignore late dispatch', t => {
   const { page } = makePage(t);
   const listeners = new Map();

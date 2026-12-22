@@ -142,9 +142,6 @@ type ProviderCapabilities struct {
 	// MaxContextWindow is the maximum context window size in tokens
 	MaxContextWindow int
 
-	// SupportedFormats lists supported content formats (text, image, audio, etc.)
-	SupportedFormats []string
-
 	// SupportsIsolatedChat says the provider can run a ChatRequest with Isolated
 	// set and guarantee what that field asks for. A plain API or local model
 	// call qualifies when the provider adds nothing of its own to the request: with

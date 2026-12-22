@@ -17,6 +17,7 @@ func (h *Handler) maybeHandleAssistantSpecialistHandoff(
 	sessionID string,
 	routeCtx normalizedChatRouteContext,
 	executionAgent executionAgentResolution,
+	withPictures bool,
 ) bool {
 	if h == nil || h.store == nil || w == nil || r == nil {
 		return false
@@ -50,6 +51,11 @@ func (h *Handler) maybeHandleAssistantSpecialistHandoff(
 		return false
 	}
 	if routeResp == nil || strings.TrimSpace(routeResp.RoutingPolicy) != assistantRoutingPolicySpecialistRequired {
+		return false
+	}
+	// A picture goes on only to a specialist that can see it. Otherwise the
+	// assistant, whose model can, answers itself.
+	if withPictures && (routeResp.RequiresCreation || !h.agentTakesPictures(r.Context(), routeResp.MatchedAgent, routeCtx)) {
 		return false
 	}
 

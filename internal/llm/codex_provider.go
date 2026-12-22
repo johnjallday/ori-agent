@@ -66,7 +66,6 @@ func (p *CodexProvider) Capabilities() ProviderCapabilities {
 		SupportsCustomEndpoint:   false,
 		SupportsStructuredOutput: true,
 		MaxContextWindow:         128000,
-		SupportedFormats:         []string{"text"},
 		// True only while the installed CLI can take the isolated posture.
 		SupportsIsolatedChat: p.IsolatedChatAvailable(),
 	}
@@ -91,6 +90,9 @@ func (p *CodexProvider) DefaultModels() []string {
 
 // Chat sends a chat request via the Codex CLI.
 func (p *CodexProvider) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
+	if err := checkPictures(p.Name(), req.Messages); err != nil {
+		return nil, err
+	}
 	if err := CheckIsolatedRequest(req); err != nil {
 		return nil, err
 	}
@@ -141,6 +143,9 @@ func (p *CodexProvider) StreamChat(ctx context.Context, req ChatRequest) (Stream
 
 // ChatWithStructuredOutput sends a chat request with a JSON schema using Codex CLI.
 func (p *CodexProvider) ChatWithStructuredOutput(ctx context.Context, req StructuredOutputRequest) (*ChatResponse, error) {
+	if err := checkPictures(p.Name(), req.Messages); err != nil {
+		return nil, err
+	}
 	prompt := buildCodexPrompt(req.SystemPrompt, req.Messages)
 	nat, err := p.prepareNativeMCP(req.MCPServers, req.WorkspaceID, req.WorkspaceDir, req.ExecutionScope)
 	if err != nil {

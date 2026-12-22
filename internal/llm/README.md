@@ -208,6 +208,15 @@ if caps.RequiresAPIKey {
 fmt.Printf("Max context window: %d tokens\n", caps.MaxContextWindow)
 ```
 
+### Pictures
+
+`takesPictures` in `pictures.go` is the one list of which providers take pictures.
+A provider that is not on it refuses a request carrying one with
+`ErrPicturesUnsupported` and sends nothing, so a picture is never dropped silently.
+A new provider that takes pictures is added there, and calls `checkPictures` before
+it sends. Ollama also asks whether the model itself has vision. A caller that wants
+to know beforehand uses `CheckModelTakesPictures`.
+
 ### CLI providers: brokered tools
 
 The two CLI providers, `codex` (Codex CLI) and `claude_code` (Claude Code CLI),

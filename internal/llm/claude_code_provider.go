@@ -48,7 +48,6 @@ func (p *ClaudeCodeProvider) Capabilities() ProviderCapabilities {
 		RequiresAPIKey:         false,
 		SupportsCustomEndpoint: false,
 		MaxContextWindow:       200000,
-		SupportedFormats:       []string{"text"},
 	}
 }
 
@@ -67,6 +66,9 @@ func (p *ClaudeCodeProvider) DefaultModels() []string {
 
 // Chat sends a chat request via the Claude CLI.
 func (p *ClaudeCodeProvider) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
+	if err := checkPictures(p.Name(), req.Messages); err != nil {
+		return nil, err
+	}
 	// This CLI is a full agent, and Ori has no posture for it that has been
 	// shown to remove every built-in tool and every use of the user's local
 	// configuration. An isolated call is therefore refused, not run text-only:
@@ -114,6 +116,9 @@ func (p *ClaudeCodeProvider) StreamChat(ctx context.Context, req ChatRequest) (S
 
 // ChatWithStructuredOutput sends a chat request with a JSON schema using the Claude CLI.
 func (p *ClaudeCodeProvider) ChatWithStructuredOutput(ctx context.Context, req StructuredOutputRequest) (*ChatResponse, error) {
+	if err := checkPictures(p.Name(), req.Messages); err != nil {
+		return nil, err
+	}
 	prompt := buildClaudeCodePrompt(req.SystemPrompt, req.Messages)
 	nat, err := p.prepareNativeMCP(req.MCPServers, req.WorkspaceID, req.WorkspaceDir, req.ExecutionScope)
 	if err != nil {
