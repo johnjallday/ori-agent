@@ -560,7 +560,8 @@ func TestPRMapRulesSayHowAMapLandsOnItsOwnBranch(t *testing.T) {
 		"When a required check fails, it reruns the failed jobs once. If they fail again on the same commit, it asks the builder once (_Map checks failed_). " +
 			"Then the map waits at that PR for a person.",
 		// The one PR into `dev` stays a person's merge.
-		"Once every PR has merged into the epic, it opens one PR from the epic into `dev`, which names each PR of the map. " +
+		"Once every PR has merged into the epic, it opens one PR from the epic into `dev`, " +
+			"which names each PR of the map and quotes what the map said it was for (above). " +
 			"Nothing arms it: a person reviews the whole map there and merges it with a merge commit, never a squash, " +
 			"so each PR of the map stays one commit on `dev`.",
 		// No timer and no background job: the map moves only in a person's terminal.
@@ -568,6 +569,80 @@ func TestPRMapRulesSayHowAMapLandsOnItsOwnBranch(t *testing.T) {
 	} {
 		if !strings.Contains(rules, required) {
 			t.Errorf("the PR map rules are missing %q", required)
+		}
+	}
+}
+
+// The final PR of a marked map quotes the map, so the person who reviews it
+// reads what was wanted in the map's own words, not in a report written from
+// what was built. The companion copies three things: everything above the
+// first PR section without the mark, and each PR's **You get** and **Check**
+// bullet. Nothing is refused over them, so the rules and both examples are
+// what keeps a map saying them.
+func TestPRMapSaysWhyAndWhatTheFinalPRQuotes(t *testing.T) {
+	rules, _ := prMapPart(t)
+	for _, required := range []string{
+		"Say why above the first PR section. " +
+			"After the line that says when the map was agreed and where its PRs merge, write one paragraph that begins `Why:`.",
+		"the problem the work answers and what is true once the whole map has landed, in the person's own words where the workshop has them",
+		"`tasks/` is not in Git, so months later it is the only record of what was wanted",
+		// A reason written from a guess would be quoted as what was agreed.
+		"If you do not know why, ask before you save; never make a reason up.",
+		"Its final PR quotes the map as it stood when that PR opened: everything above the first PR section without the mark, " +
+			"and each PR's **You get** and **Check** beside its pull request.",
+		// Nothing keeps the map as it was agreed, so the rule does not claim it.
+		"A map edited during the run is quoted as edited.",
+		"So write each of the two as one bullet, `- **You get:** ` and `- **Check:** `",
+		// `tasks/` never left the Mac; these words now do.
+		"The final PR is on GitHub, as public as the repository: " +
+			"put nothing above the first PR section or in those two bullets that must stay on this Mac.",
+		// A map saved before this rule has no such paragraph and still runs.
+		"`wt map` refuses nothing over these words: a map without them has a final PR that says less.",
+	} {
+		if !strings.Contains(rules, required) {
+			t.Errorf("the PR map rules are missing %q", required)
+		}
+	}
+
+	for name, fixture := range map[string]string{
+		"testdata/devtools-pr-map.md":      prMapFixture(t),
+		"testdata/devtools-pr-map-epic.md": epicPRMapFixture(t),
+	} {
+		opening, sections, found := strings.Cut(fixture, "\n## PR ")
+		if !found {
+			t.Errorf("%s has no PR section", name)
+			continue
+		}
+		// One paragraph, on one line, between blank lines: what the companion
+		// quotes is then the paragraph a person wrote, whole.
+		var why []string
+		lines := strings.Split(opening, "\n")
+		for i, line := range lines {
+			if !strings.HasPrefix(line, "Why: ") {
+				continue
+			}
+			why = append(why, line)
+			if i == 0 || lines[i-1] != "" || (i+1 < len(lines) && lines[i+1] != "") {
+				t.Errorf("%s: the `Why:` paragraph is not set off by blank lines", name)
+			}
+		}
+		if len(why) != 1 || !strings.Contains(why[0], "Once the map has landed") {
+			t.Errorf("%s: want one `Why:` paragraph above the first PR section that says what is true once the map has landed, got %q", name, why)
+		}
+		if strings.Contains(sections, "\nWhy: ") {
+			t.Errorf("%s: a `Why:` paragraph inside a PR section is not quoted as the map's", name)
+		}
+		// Each bullet the companion quotes is there once in every PR section,
+		// on one line.
+		for _, section := range strings.Split(sections, "\n## ") {
+			if !strings.Contains(section, "\nFeature: `") {
+				continue
+			}
+			for _, label := range []string{"- **You get:** ", "- **Check:** "} {
+				if strings.Count(section, "\n"+label) != 1 {
+					t.Errorf("%s: PR %s: want one %q bullet", name, strings.SplitN(section, "\n", 2)[0], strings.TrimSpace(label))
+				}
+			}
 		}
 	}
 }
@@ -771,6 +846,9 @@ func TestWorkshopProposesAMapWithoutSavingIt(t *testing.T) {
 	workshop := strings.Join(strings.Fields(string(data)), " ")
 	for _, required := range []string{
 		"Stop at the proposed map. This is a read-only workshop: don't write notes or prototypes to disk",
+		// The reason is known in the workshop and nowhere else, so the proposal
+		// carries it to the map.
+		"Open the proposed map with why: the problem it answers and what is true once all of it has landed, in the user's own words where you have them",
 		"the PRs it needs, and any file it and another PR in the map both do real work in",
 		"include the [delivery recommendation](../task-planning/SKILL.md#part-3-pr-map) in the proposal",
 		"an agreed map of two or more PRs kept",

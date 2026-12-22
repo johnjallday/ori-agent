@@ -17,7 +17,7 @@ Keep a lightweight list **in the conversation**: topic, explicit picks, and what
 
 ## Only map PRs on cue
 
-On “plan the workspace change,” map only that topic. On “plan the PRs,” use the user's selected outcomes; if selection is unclear, ask which to include rather than promoting every idea. For each proposed PR, give a title, user-visible outcome, included and deferred scope, a concrete demo or acceptance check, the PRs it needs, and any file it and another PR in the map both do real work in. Recommend a first PR and identify what can proceed independently. Split by outcomes someone can use and verify, not by screen, mockup, or code layer.
+On “plan the workspace change,” map only that topic. On “plan the PRs,” use the user's selected outcomes; if selection is unclear, ask which to include rather than promoting every idea. Open the proposed map with why: the problem it answers and what is true once all of it has landed, in the user's own words where you have them. For each proposed PR, give a title, user-visible outcome, included and deferred scope, a concrete demo or acceptance check, the PRs it needs, and any file it and another PR in the map both do real work in. Recommend a first PR and identify what can proceed independently. Split by outcomes someone can use and verify, not by screen, mockup, or code layer.
 
 For two or more PRs, include the [delivery recommendation](../task-planning/SKILL.md#part-3-pr-map) in the proposal.
 
