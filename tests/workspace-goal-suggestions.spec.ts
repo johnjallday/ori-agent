@@ -952,7 +952,16 @@ test('the Goal card says how many suggestions wait and opens them in Tickets', a
     .locator('.ticket-card-open', { hasText: 'Group the Lantern mixes' })
     .click();
   await expect(reasons).toHaveCount(3);
+  await detail.getByRole('button', { name: 'Start this', exact: true }).click();
+  await detail.locator('[data-start-assignee]').selectOption(LEAD_AGENT);
+  await detail.locator('[data-start-confirm]').click();
+  await expect(detail.locator('.ticket-detail-outcome')).toContainText('has started');
   await page.locator('#hubTicketsViewList').click();
+  await page.locator('[data-cmd-view-mode="details"]').click();
+  await expect(line).toHaveText('3 suggestions waiting in Backlog');
+  await page.locator('[data-cmd-view-mode="files"]').click();
+  await expect(page.locator('#workspaceCommandView')).toHaveClass(/is-files/);
+  await page.screenshot({ path: testInfo.outputPath('files.png'), fullPage: true });
 
   // The Map's goal window has the same line and the same way out. No button on
   // the Map opens that window today, so it is opened from code.
@@ -963,7 +972,7 @@ test('the Goal card says how many suggestions wait and opens them in Tickets', a
     view.render();
   });
   const goalWindow = page.locator('.ws-cmd-map-window');
-  await expect(goalWindow.locator('.ws-cmd-goal-waiting')).toContainText('4 suggestions');
+  await expect(goalWindow.locator('.ws-cmd-goal-waiting')).toContainText('3 suggestions');
   await captureWidthsAndThemes(page, 'map-goal', file => testInfo.outputPath(file));
   await goalWindow.getByRole('button', { name: 'View in Tickets' }).click();
   await expect(backlogFilter).toBeFocused();
@@ -972,7 +981,7 @@ test('the Goal card says how many suggestions wait and opens them in Tickets', a
   await page.locator('[data-cmd-view-mode="details"]').click();
 
   // Only one left reads in the singular; none left is no line.
-  for (const ticket of suggested.slice(1, 4)) await move(ticket.id, 'cancelled');
+  for (const at of [1, 3]) await move(suggested[at].id, 'cancelled');
   await expect(line).toHaveText('1 suggestion waiting in Backlog');
   await ok(await request.delete(`${tickets}/${suggested[4].id}`));
   await expect(waiting).toHaveCount(0);
