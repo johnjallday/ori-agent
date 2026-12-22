@@ -55,6 +55,41 @@ func TestPickerReviewIsNotAccess(t *testing.T) {
 	}
 }
 
+func TestOneTimeChoiceCannotStartAwayOrChat(t *testing.T) {
+	s, scope := fixture(t)
+	s.host.PickFolder = func(context.Context) (string, bool, error) { return "host-path", true, nil }
+	s.host.ChosenRoot = func(context.Context, string, string) (filesearch.AwayRoot, error) {
+		return filesearch.AwayRoot{Path: "host-path", Witness: "pin", Label: "Volume/Notes"}, nil
+	}
+	r := proposeScan(t, s, managerChat(t, s, scope))
+	picked := scanDo(t, s, Request{Action: "scan-pick", Revision: s.revision})
+	final := scanDo(t, s, Request{Action: "scan-review", Revision: s.revision, Choice: &picked.Choice.FolderChoice})
+	choice := &final.Choice.FolderChoice
+	rejectScan(t, s, Request{Action: "activate", Revision: s.revision, Choice: choice})
+	managed := s.offer(t.Context(), "me", "documents").Selection
+	rejectScan(t, s, Request{Action: "scan", Revision: s.revision, Choice: choice, Selected: []Selection{managed}})
+	rejectScan(t, s, Request{Action: "scan", Revision: s.revision, Choice: choice, AI: &AIConsent{}})
+	for _, key := range []string{chosenKey, "documents"} {
+		forged := []Selection{{Key: key, Proof: choice.Token, Contents: true}}
+		for _, action := range []string{"scan", "activate"} {
+			rejectScan(t, s, Request{Action: action, Revision: s.revision, Selected: forged})
+		}
+		chat := chatStart(t, s, r)
+		chat.Selected = forged
+		rejectChat(t, s, chat)
+	}
+	if s.worker != nil {
+		t.Fatal("a forged start reached the worker")
+	}
+	v := scanDo(t, s, Request{Action: "scan", Revision: s.revision, Choice: choice})
+	scanDo(t, s, Request{Action: "scan-stop", Revision: v.Revision, Review: v.Review})
+	rejectScan(t, s, Request{Action: "scan", Revision: s.revision, Choice: choice})
+	rejectScan(t, s, Request{Action: "activate", Revision: s.revision, Selected: []Selection{v.Folders[0].Selection}})
+	chat := chatStart(t, s, r)
+	chat.Selected = []Selection{v.Folders[0].Selection}
+	rejectChat(t, s, chat)
+}
+
 func TestPendingDialogDoesNotBlockForgetOrSurviveIt(t *testing.T) {
 	s, _ := fixture(t)
 	started, release := make(chan struct{}), make(chan struct{})
