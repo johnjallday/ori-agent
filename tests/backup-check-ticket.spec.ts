@@ -379,9 +379,14 @@ test.describe('covered: Ori sees a fresh backup', () => {
     expect(await goalRun(request, fresh)).toHaveLength(2);
     expect(await checks(request, fresh)).toHaveLength(0);
 
-    await page.goto(`/workspaces/${seen.slug}?mode=details`);
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.screenshot({ path: shot('workspace.png'), fullPage: true });
+    // Files still opens, with the same Protection line as before.
+    await page.goto(`/workspaces/${seen.slug}`);
+    await page.locator('[data-cmd-view-mode="files"]').click();
+    await expect(page.locator('.ws-cmd-protection-fact').first()).toContainText(
+      'Protected by restic in Backups, last completed backup'
+    );
+    await expect(page.locator('.ws-cmd-protection-link').first()).toBeVisible();
+    await page.screenshot({ path: shot('files.png'), fullPage: true });
   });
 });
 
