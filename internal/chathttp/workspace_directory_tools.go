@@ -12,6 +12,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/fileparser"
 	"github.com/johnjallday/ori-agent/internal/logger"
+	"github.com/johnjallday/ori-agent/internal/picture"
 	"github.com/johnjallday/ori-agent/internal/toolapi"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -33,7 +34,7 @@ const (
 )
 
 // linkedDirectoriesEnabled reports whether the workspace has at least one
-// user-visible linked directory, which is when the two tools appear (FR58).
+// user-visible linked directory, which is when the directory tools appear (FR58).
 func (p *WorkspaceToolProvider) linkedDirectoriesEnabled() bool {
 	if p == nil || p.workspaceStore == nil {
 		return false
@@ -59,7 +60,7 @@ func (p *WorkspaceToolProvider) directoryListTool() toolapi.Tool {
 			Description: "List the files and folders inside one of this workspace's linked directories, read-only. " +
 				"Call workspace_directories first to learn the directory ids. " +
 				"Returns up to 500 entries, at most 3 levels deep, skipping hidden entries; symbolic links are listed but never followed. " +
-				"Each file says whether workspace_directory_read can read it.",
+				"Each file says whether workspace_directory_read can read it; one marked picture can be looked at with workspace_directory_look_at_pictures.",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -105,7 +106,11 @@ func (p *WorkspaceToolProvider) directoryListTool() toolapi.Tool {
 				}
 				if entry.Kind == "file" {
 					item["size"] = entry.Size
-					item["readable"] = directoryFileReadable(ws, req.DirectoryID, entry.RelativePath)
+					readable, isPicture := directoryFileKind(ws, req.DirectoryID, entry.RelativePath)
+					item["readable"] = readable
+					if isPicture {
+						item["picture"] = true
+					}
 				}
 				entries = append(entries, item)
 			}
@@ -238,31 +243,33 @@ func readDirectoryFileText(fullPath string, size int64) (text, kind string, err 
 // looksLikeText reports whether the first 8 KB of data carry no NUL byte.
 func looksLikeText(data []byte) bool { return fileparser.LooksLikeText(data) }
 
-// directoryFileReadable is the listing's readable flag: parser-supported
-// extensions, or a text sniff of the file's first 8 KB.
-func directoryFileReadable(ws *workspace.Workspace, dirID, relativePath string) bool {
+// directoryFileKind gives the listing's two flags. readable is about text:
+// parser-supported extensions, or a text sniff of the file's first 8 KB.
+// isPicture is about the file's kind, read from the same bytes, never about
+// whether the agent's model takes pictures.
+func directoryFileKind(ws *workspace.Workspace, dirID, relativePath string) (readable, isPicture bool) {
 	ext := strings.ToLower(filepath.Ext(relativePath))
 	if ext == ".epub" {
-		return false
+		return false, false
 	}
 	if fileparser.SupportsExtension(ext) {
-		return true
+		return true, false
 	}
 	_, fullPath, info, err := ws.OpenDirectoryFile(dirID, relativePath)
 	if err != nil || info.Size() == 0 {
-		return err == nil
+		return err == nil, false
 	}
 	file, err := os.Open(fullPath) // #nosec G304 -- resolved and contained by OpenDirectoryFile
 	if err != nil {
-		return false
+		return false, false
 	}
 	defer func() { _ = file.Close() }()
 	head := make([]byte, directoryTextSniffBytes)
 	n, err := io.ReadFull(file, head)
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-		return false
+		return false, false
 	}
-	return looksLikeText(head[:n])
+	return looksLikeText(head[:n]), picture.IsReadableKind(head[:n])
 }
 
 func supportedDirectoryKinds() string {

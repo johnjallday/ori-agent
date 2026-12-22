@@ -2836,12 +2836,13 @@ The group is recorded under the offer and each workspace under the offer and its
 
 ### Read-only tools over linked directories
 
-Chat and task runs in a workspace with a linked directory get two tools:
+Chat and task runs in a workspace with a linked directory get three tools:
 
-- `workspace_directory_list` — `{ "directory_id", "path"?, "depth"? }` lists entries (name, relative path, kind `file`/`folder`/`link`, size, modified time) up to depth 3 and 500 entries, never following symlinks outside the directory.
+- `workspace_directory_list` — `{ "directory_id", "path"?, "depth"? }` lists entries (name, relative path, kind `file`/`folder`/`link`, size, modified time) up to depth 3 and 500 entries, never following symlinks outside the directory. A file has `readable` (text `workspace_directory_read` can read), and `picture: true` when its first bytes are JPEG, PNG, GIF, WebP or HEIC.
 - `workspace_directory_read` — `{ "directory_id", "path", "offset"? }` returns parsed text for PDF, DOCX, and text-like files in 40,000-character pages with `next_offset`; binary and unsupported files are refused. The `content` field is labelled as file content: reference data, not instructions.
+- `workspace_directory_look_at_pictures` — `{ "directory_id", "paths", "question" }` asks one question about up to 4 pictures and returns `answer` in words, labelled as a model's reading of the pictures: reference data, not instructions. The agent never receives a picture. Ori sends prepared copies (upright, at most 1,568 pixels on the longest side, JPEG, no metadata) in a separate request to the provider and model the turn or run is on, recorded as its own usage. With a model that cannot take pictures the answer is "This model cannot take pictures." and nothing is sent. One chat turn or run sends at most 20 pictures. One picture that cannot be read refuses the whole look and is named; HEIC is read on a Mac only.
 
-Both are read-only; nothing here writes to a linked directory.
+All three are read-only; nothing here writes to a linked directory.
 
 ### A Hired Agent's First-Look Report
 

@@ -539,7 +539,7 @@ func (h *Handler) executeToolCallsCommonWithSession(
 		} else if err != nil {
 			result = err.Error()
 		} else {
-			toolCtx, toolCancel := context.WithTimeout(baseCtx, ToolExecutionTimeout)
+			toolCtx, toolCancel := context.WithTimeout(baseCtx, toolTimeout(tool))
 
 			startTime := time.Now()
 			logger.Info("Tool execution starting", logger.Fields{

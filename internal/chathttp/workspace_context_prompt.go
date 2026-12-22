@@ -587,6 +587,7 @@ func buildWorkspaceSnapshotPromptForToolCapability(
 			"- workspace_files: list attached files",
 			"- workspace_directories: list linked directories and their ids",
 			"- workspace_directory_list / workspace_directory_read: browse and read files inside a linked directory as text (PDF, Word, PowerPoint, Excel, and plain text), read-only; present only when the workspace has a linked directory, and they need its id from workspace_directories first",
+			"- workspace_directory_look_at_pictures: ask a question about pictures or photos inside a linked directory and get the answer in words; workspace_directory_list marks which files are pictures. If it refuses, give the user its reason word for word",
 			"",
 			"Management tools:",
 			"- workspace_manage_agents: list/add/remove workspace agents",

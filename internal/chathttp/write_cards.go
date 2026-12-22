@@ -165,6 +165,9 @@ func (h *Handler) driveWriteAwareLoop(w http.ResponseWriter, base, ctx context.C
 			// Keep only turn-local context. Dispatch and persistence must not
 			// restore a tool grant or agent setting removed during the pause.
 			fresh.WorkspaceTools = ag.WorkspaceTools
+			if fresh.WorkspaceTools != nil && fresh.WorkspaceTools.pictureLook != nil {
+				fresh.WorkspaceTools.pictureLook.Until = pictureLooksUntil()
+			}
 			fresh.Messages = ag.Messages
 			fresh.turnSkill = ag.turnSkill
 			if batch.setupChanged {

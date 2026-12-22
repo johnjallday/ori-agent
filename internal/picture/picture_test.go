@@ -328,6 +328,23 @@ func TestStoppedRequestPreparesNothing(t *testing.T) {
 	}
 }
 
+func TestIsReadableKindGoesByTheBytesOfTheKindsPrepareReads(t *testing.T) {
+	for data, want := range map[string]bool{
+		string(encodeJPEG(t, quarters(8, 8), 0)):           true,
+		string(encodePNG(t, quarters(8, 8))):               true,
+		"GIF89a":                                           true,
+		"RIFF\x00\x00\x00\x00WEBPVP8 ":                     true,
+		"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic": true,
+		"II*\x00\x08\x00\x00\x00":                          false, // TIFF
+		"just text":                                        false,
+		"":                                                 false,
+	} {
+		if got := IsReadableKind([]byte(data)); got != want {
+			t.Errorf("%.12q: %v", data, got)
+		}
+	}
+}
+
 func TestLooksFindsAPictureByNameTypeOrBytes(t *testing.T) {
 	photo := encodeJPEG(t, quarters(8, 8), 0)
 	heic := []byte("\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic")
