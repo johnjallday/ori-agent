@@ -93,12 +93,26 @@ esac
 [ "${FAKE_OFFLINE:-0}" = 0 ] || { echo "ssh: Could not resolve hostname github.com" >&2; exit 255; }
 exec git-upload-pack "$FAKE_GITHUB/$repo"
 ''')
+        # The host the local gate believes it runs on: FAKE_UNAME names the
+        # system, on an arm64 machine. Without it the real answer stands.
+        self.executable(fake / "uname", '''#!/bin/sh
+if [ -n "${FAKE_UNAME:-}" ]; then
+  case "$1" in
+    -s) printf '%s\\n' "$FAKE_UNAME"; exit 0 ;;
+    -m) printf 'arm64\\n'; exit 0 ;;
+  esac
+fi
+exec /usr/bin/uname "$@"
+''')
         # Pull requests by repository, from FAKE_GH_PRS (JSON); FAKE_GH_FAIL fails.
+        # An api call is accepted and prints nothing.
         self.executable(fake / "gh", '''#!/usr/bin/env python3
 import json, os, sys
 args = sys.argv[1:]
 with open(os.environ["ADAPTER_EVENTS"], "a") as events:
     events.write("gh:" + " ".join(args) + "\\n")
+if args[:1] == ["api"] and not os.environ.get("FAKE_GH_FAIL"):
+    sys.exit(0)
 if os.environ.get("FAKE_GH_FAIL") or args[:2] != ["pr", "list"]:
     sys.exit("gh: could not resolve to a Repository")
 print(json.dumps(json.loads(os.environ.get("FAKE_GH_PRS", "{}")).get(args[args.index("--repo") + 1], [])))
@@ -117,7 +131,7 @@ raise SystemExit(int(os.environ.get('SERVER_EXIT', '0')))
         self.env.update(PATH=str(fake) + os.pathsep + self.env["PATH"], FAKE_SERVER=str(server),
                         GIT_SSH_COMMAND=shlex.quote(str(fake / "ssh")), FAKE_GITHUB=str(self.github))
         for key in ("GIT_SSH", "GIT_SSH_VARIANT", "FAKE_OFFLINE", "FAKE_GH_PRS", "FAKE_GH_FAIL",
-                    "FAKE_LSOF_CWD", "FAKE_LSOF_PID", "FAKE_LSOF_SILENT"):
+                    "FAKE_LSOF_CWD", "FAKE_LSOF_PID", "FAKE_LSOF_SILENT", "FAKE_UNAME"):
             self.env.pop(key, None)
 
     def executable(self, path, contents):
@@ -800,6 +814,58 @@ raise SystemExit(int(os.environ.get('SERVER_EXIT', '0')))
             self.assertIn("Stale pre-push", result.stderr)
         self.adapter("pre-pr", status=1)  # remains dirty, no new make
         self.assertEqual(len((self.root / "events").read_text().splitlines()), 4)
+
+    MAC = {"FAKE_UNAME": "Darwin"}
+
+    def gate_record(self):
+        git_dir = self.command(["git", "rev-parse", "--absolute-git-dir"], self.feature).stdout.strip()
+        return Path(git_dir) / "ori-local-gate"
+
+    def github_calls(self):
+        events = self.root / "events"
+        return [line for line in events.read_text().splitlines() if line.startswith("gh:")] if events.exists() else []
+
+    def test_a_gate_passed_on_a_mac_is_reported_once_after_the_push(self):
+        head = self.command(["git", "rev-parse", "HEAD"], self.feature).stdout.strip()
+        self.adapter("post-push", env=self.MAC)  # no gate ran here
+        self.assertEqual(self.github_calls(), [])
+        self.adapter("pre-pr", env=self.MAC)
+        self.assertEqual(self.gate_record().read_text(), f"v1 {head} darwin/arm64\n")
+        self.assertEqual(self.command(["git", "status", "--porcelain"], self.feature).stdout, "")
+        result = self.adapter("post-push", env=self.MAC)
+        self.assertIn(f"Recorded the local macOS gate on {head[:9]}", result.stdout)
+        self.assertFalse(self.gate_record().exists())
+        self.adapter("post-push", env=self.MAC)
+        self.assertEqual(self.github_calls(), [
+            f"gh:api --silent --method POST repos/{{owner}}/{{repo}}/statuses/{head} -f state=success "
+            "-f context=ci-local/macos -f description=make ci-local passed on this commit (darwin/arm64, wt pr)"])
+        self.adapter("post-push", "unexpected", env=self.MAC, status=1)
+
+    def test_only_a_mac_and_only_a_gate_that_passed_on_this_commit_is_reported(self):
+        self.adapter("pre-pr", env={"FAKE_UNAME": "Linux"})
+        self.assertFalse(self.gate_record().exists())
+        # A gate that fails, is interrupted or finds the checkout changed forgets the last pass.
+        for refused in ({"MAKE_EXIT": "17"}, {"MAKE_EXIT": "130"}, {"MAKE_CHANGE": "head"}):
+            self.adapter("pre-pr", env=self.MAC)
+            self.assertTrue(self.gate_record().exists())
+            status = int(refused.get("MAKE_EXIT", 1))
+            self.adapter("pre-pr", env=dict(self.MAC, **refused), status=status)
+            self.assertFalse(self.gate_record().exists(), refused)
+        # The record names the commit the gate read, not whatever is checked out later.
+        self.adapter("pre-pr", env=self.MAC)
+        self.command(["git", "commit", "--allow-empty", "-qm", "after the gate"], self.feature)
+        self.adapter("post-push", env=self.MAC)
+        self.assertFalse(self.gate_record().exists())
+        self.assertEqual(self.github_calls(), [])
+
+    def test_a_report_github_refuses_is_kept_for_another_try(self):
+        self.adapter("pre-pr", env=self.MAC)
+        result = self.adapter("post-push", env=dict(self.MAC, FAKE_GH_FAIL="1"), status=1)
+        self.assertIn("was not recorded on GitHub, so its own macOS job runs", result.stderr)
+        self.assertTrue(self.gate_record().exists())
+        self.adapter("post-push", env=self.MAC)
+        self.assertFalse(self.gate_record().exists())
+        self.assertEqual(len(self.github_calls()), 2)
 
 
 if __name__ == "__main__":
