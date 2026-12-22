@@ -849,6 +849,7 @@ test('the Goal card says how many suggestions wait and opens them in Tickets', a
   page,
   request
 }, testInfo) => {
+  page.setDefaultTimeout(15_000);
   answerGoalRunsWith(FIVE_SUGGESTIONS);
   const { folder } = await ok(
     await request.post('/api/workspaces', {
@@ -902,6 +903,56 @@ test('the Goal card says how many suggestions wait and opens them in Tickets', a
   await expect(backlogFilter).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#hubTicketsList .ticket-card')).toHaveCount(5);
   await expect(page.locator('#hubTicketsList')).toContainText('My own idea');
+
+  // A suggested ticket reads as three plain lines, not its stored Markdown.
+  await page.locator('.ticket-card-open', { hasText: 'Name the untitled takes' }).click();
+  const detail = page.locator('#hubTicketDetailBody');
+  const reasons = detail.locator('.ticket-detail-suggestion .ticket-detail-row');
+  await expect(reasons).toHaveText([
+    'WhyTakes are hard to tell apart.',
+    'EvidenceLantern/take 1.wav',
+    'First stepList what is there.'
+  ]);
+  await expect(detail).toContainText('Goal run');
+  await expect(detail).not.toContainText('goal_suggestion');
+  await expect(detail).not.toContainText('**');
+  await expect(detail).not.toContainText('Suggested by a goal run');
+  await expect(detail.locator('.ticket-detail-description')).toHaveCount(0);
+  await captureWidthsAndThemes(page, 'detail', file => testInfo.outputPath(file));
+
+  // Edit holds the whole text. Saving it as it was keeps the lines; changing
+  // it shows what the person wrote.
+  const editForm = detail.locator('.ticket-detail-edit');
+  const details = editForm.locator('textarea[name="description"]');
+  const save = async () => {
+    const saved = page.waitForResponse(response => response.request().method() === 'PATCH');
+    await editForm.getByRole('button', { name: 'Save', exact: true }).click();
+    expect((await saved).ok()).toBe(true);
+    await expect(editForm).not.toHaveAttribute('open');
+  };
+  await editForm.locator('summary').click();
+  await expect(details).toHaveValue(/\*\*Why:\*\* Takes are hard[^]*Suggested by a goal run on/);
+  await save();
+  await expect(reasons).toHaveCount(3);
+  await editForm.locator('summary').click();
+  await details.fill('**Mine:** ask Sam which take is best.');
+  await save();
+  await expect(detail.locator('.ticket-detail-description')).toHaveText(
+    '**Mine:** ask Sam which take is best.'
+  );
+  await expect(reasons).toHaveCount(0);
+
+  // A person's own ticket looks as it always has. The board opens the same detail.
+  await page.locator('.ticket-card-open', { hasText: 'My own idea' }).click();
+  await expect(page.locator('#hubTicketDetailTitle')).toContainText('My own idea');
+  await expect(reasons).toHaveCount(0);
+  await page.locator('#hubTicketsViewBoard').click();
+  await page
+    .locator('#hubTicketsBoard')
+    .locator('.ticket-card-open', { hasText: 'Group the Lantern mixes' })
+    .click();
+  await expect(reasons).toHaveCount(3);
+  await page.locator('#hubTicketsViewList').click();
 
   // The Map's goal window has the same line and the same way out. No button on
   // the Map opens that window today, so it is opened from code.

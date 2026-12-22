@@ -105,6 +105,15 @@
       source: raw.source || '',
       sourceId: raw.source_id || '',
       sourceNote: raw.source_note || '',
+      // Why a goal run suggested this ticket, from the ticket's record.
+      suggestion: raw.suggestion
+        ? {
+            why: raw.suggestion.why || '',
+            evidence: raw.suggestion.evidence || '',
+            firstStep: raw.suggestion.first_step || '',
+            detailsEdited: Boolean(raw.suggestion.details_edited)
+          }
+        : null,
       linkedNoteIds: Array.isArray(raw.linked_note_ids) ? raw.linked_note_ids.slice() : [],
       assignee: raw.assignee || '',
       parentTicketId: raw.parent_ticket_id || '',
@@ -1293,6 +1302,21 @@
     return '/?assistant_draft=' + encodeURIComponent(ticket.id);
   }
 
+  /**
+   * The lines that stand in for a suggested ticket's details while those are
+   * still the text Ori wrote. Empty for every other ticket, and once a person
+   * edits the details: what they wrote is shown then.
+   */
+  function suggestionReasons(ticket) {
+    const { suggestion } = ticket;
+    if (!suggestion || suggestion.detailsEdited) return [];
+    return [
+      ['Why', suggestion.why],
+      ['Evidence', suggestion.evidence],
+      ['First step', suggestion.firstStep]
+    ].filter(([, value]) => value);
+  }
+
   function appendDetailRow(parent, label, value) {
     if (!value) return;
     const row = document.createElement('div');
@@ -1474,7 +1498,11 @@
       ticket.dueDate ? `${formatDate(ticket.dueDate)}${isOverdue(ticket) ? ' — overdue' : ''}` : ''
     );
     appendDetailRow(summary, 'Reference', ticket.referenceUrl);
-    appendDetailRow(summary, 'Source', ticketSourceLabel(ticket.source));
+    appendDetailRow(
+      summary,
+      'Source',
+      ticket.suggestion ? 'Goal run' : ticketSourceLabel(ticket.source)
+    );
     body.appendChild(summary);
 
     // Where it came from. A link, not ownership: closing the follow-up or ticking
@@ -1504,7 +1532,13 @@
       body.appendChild(resume);
     }
 
-    if (ticket.description) {
+    const reasons = suggestionReasons(ticket);
+    if (reasons.length) {
+      const list = document.createElement('dl');
+      list.className = 'ticket-detail-summary ticket-detail-suggestion';
+      reasons.forEach(([label, value]) => appendDetailRow(list, label, value));
+      body.appendChild(list);
+    } else if (ticket.description) {
       const description = document.createElement('pre');
       description.className = 'ticket-detail-description';
       // Rendered as plain text in V1. Markdown is stored raw and escaped at
@@ -2475,6 +2509,7 @@
     followUpStandingLabel,
     localDay,
     ticketSourceLabel,
+    suggestionReasons,
     assistantDraftResumeHref,
     canTransitionTo,
     formatQualifiedNumber,

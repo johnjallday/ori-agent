@@ -1711,6 +1711,12 @@ The ticket carries `source` and `source_id`. Two sources link to other records:
   line is later ticked, marked DONE or removed, the ticket keeps its state and carries
   `source_note` saying so. Ori never edits the note.
 
+A ticket a goal run suggested (`source` is `goal_suggestion`) carries the run's reason as
+`suggestion: { "why", "evidence", "first_step", "details_edited" }`; a part the run left empty is
+absent. `description` still holds the same reason as Markdown. `details_edited` is true once a person
+has changed that text: show `description` then, not the parts. A suggested ticket stored without a
+reason has no `suggestion`.
+
 ### Follow-ups and tickets
 
 - `POST /api/personal-hq/followups/ticket` with `{ "id", "workspace_id" }` makes a `backlog` ticket
