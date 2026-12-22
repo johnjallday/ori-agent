@@ -82,7 +82,7 @@ test('an anchored Downloads pairs Chrome, shows the last download and disconnect
   const { home, src, browser, room, section, button, whenToHelp, code } = await setUp(page, true);
   // The whole section, at rest: scrolled into view, with no pointer over it.
   const shot = async (name: string) => {
-    await section.locator('button').last().scrollIntoViewIfNeeded();
+    await section.locator('button:visible').last().scrollIntoViewIfNeeded();
     await page.mouse.move(0, 0);
     await page.screenshot({ path: join(evidence, `${name}.png`) });
   };
@@ -99,7 +99,7 @@ test('an anchored Downloads pairs Chrome, shows the last download and disconnect
   await expect(room).toContainText('Saved: Only when I ask.');
   await whenToHelp();
   await expect(section).toContainText('Chrome isn’t connected.');
-  await expect(section).toContainText('load the unpacked Downloads for Ori folder');
+  await expect(button('Get Downloads for Ori')).toBeVisible();
   await shot('1-disconnected');
 
   await test.step('a fresh code pairs once; the Mailroom shows Chrome before any report', async () => {

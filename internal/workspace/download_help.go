@@ -236,6 +236,7 @@ func (s *downloadHelpService) linksChanged() {
 
 func (s *downloadHelpService) run(ctx context.Context, done chan struct{}) {
 	defer close(done)
+	s.h.updateChromeFolder()
 	tick := time.NewTicker(s.every)
 	defer tick.Stop()
 	for full := true; ; {

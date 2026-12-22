@@ -11,9 +11,11 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/johnjallday/ori-agent/extensions/downloads"
 	"github.com/johnjallday/ori-agent/internal/actioncenterhttp"
 	"github.com/johnjallday/ori-agent/internal/agentcomm"
 	"github.com/johnjallday/ori-agent/internal/chathttp"
+	"github.com/johnjallday/ori-agent/internal/chromefolder"
 	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/dailybrief"
 	"github.com/johnjallday/ori-agent/internal/folderagent"
@@ -1046,6 +1048,12 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 	// linked folder for its Undo (home-songs-move). A song's row and a group's
 	// row get the listing's own selections from the same handler.
 	b.workspaceHandler.SetLinkedMoveStore(workspace.NewLinkedMoveStore(config.DefaultDataDir()))
+	// Downloads for Ori, carried in this program, for the person to load in Chrome.
+	if folder, err := chromefolder.New(config.DefaultDataDir(), downloads.Files); err != nil {
+		logger.Error("Downloads for Ori is unavailable", logger.Fields{"error": err.Error()})
+	} else {
+		b.workspaceHandler.SetChromeFolder(folder)
+	}
 	b.workspaceHandler.SetFolderSuggester(b.suggestDownloadFolders)
 	b.workspaceHandler.SetInboxModel(b.inboxModel)
 	if b.downloadEmail != nil {
