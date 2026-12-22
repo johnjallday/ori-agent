@@ -12,6 +12,7 @@ import (
 // The report gets counts only. Rows are a local-owner projection, never
 // connection sources or inputs to a manager, and contain no excerpt or path.
 type ReferenceIndex struct {
+	Chosen     bool              `json:"chosen,omitempty"`
 	Approved   bool              `json:"approved"`
 	Incomplete bool              `json:"incomplete"`
 	Count      int               `json:"count"`
@@ -50,6 +51,7 @@ func (s *Service) privateReferences(ctx context.Context, owner string, v View, v
 		return err
 	}
 	idx := v.References
+	idx.Chosen = slices.ContainsFunc(v.Folders, func(f Folder) bool { return f.Key == chosenKey })
 	// Keep only metadata witnesses until the final cross-folder check, not
 	// observations, passages or a second list of display rows.
 	versions := make(map[string][]filesearch.AwayFile)
@@ -61,7 +63,7 @@ func (s *Service) privateReferences(ctx context.Context, owner string, v View, v
 	}
 	for _, p := range visits {
 		f := p.folder
-		if q != nil {
+		if q != nil && f.Key != chosenKey {
 			idx.Workspaces[f.Key] = f.WorkspaceName
 		}
 		err := s.eachReference(ctx, owner, v.Review, p, func(_ filesearch.AwayRoot, r record, code string) error {
@@ -100,20 +102,30 @@ func (s *Service) privateReferences(ctx context.Context, owner string, v View, v
 		return err
 	}
 	for _, p := range visits {
-		f := s.offer(ctx, owner, p.folder.Key)
-		last, err := s.latest(ctx, owner, live, &f)
-		if err != nil || last.ID != p.latest || f.Proof != p.folder.Proof || !f.Contents || f.Problem != "" {
-			return ErrChanged
+		f := p.folder
+		if f.Key != chosenKey {
+			f = s.offer(ctx, owner, p.folder.Key)
+			last, err := s.latest(ctx, owner, live, &f)
+			if err != nil || last.ID != p.latest || f.Proof != p.folder.Proof || !f.Contents || f.Problem != "" {
+				return ErrChanged
+			}
 		}
 		root, ok := s.current(ctx, owner, f.Selection)
 		if !ok || f.WorkspaceName != p.folder.WorkspaceName {
 			return ErrChanged
 		}
 		for _, version := range versions[f.Key] {
-			if !root.Current(ctx, version) {
+			if !s.evidenceCurrent(ctx, root, f.Selection, version) {
 				return ErrChanged
 			}
 		}
+	}
+	if idx.Chosen {
+		s.chosen.mu.Lock()
+		if g := s.chosen.byRun[v.Review]; g == nil || len(g.stale) > 0 {
+			idx.Incomplete = true
+		}
+		s.chosen.mu.Unlock()
 	}
 	after, err := s.epoch(ctx, owner)
 	if err != nil {

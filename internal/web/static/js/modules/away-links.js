@@ -3,7 +3,7 @@
 export const rooms = { documents: 'Library', downloads: 'Mailroom', desktop: 'Workbench' };
 const slugPattern = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const stampPattern = /^[a-f0-9]{64}$/;
-const reviewPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+const reviewPattern = /^(?:scan-)?[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 
 function valid(ref) {
   return Number.isSafeInteger(ref?.row) && ref.row > 0 && stampPattern.test(ref.stamp);

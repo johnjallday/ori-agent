@@ -65,7 +65,7 @@ func NewOpenAIProvider(config ProviderConfig) *OpenAIProvider {
 		client:            client,
 		apiKey:            config.APIKey,
 		httpClient:        httpClient,
-		textConfiguration: openAITextConfiguration(),
+		textConfiguration: openAITextConfiguration(config.APIKey),
 	}
 }
 
@@ -463,7 +463,7 @@ func (p *OpenAIProvider) UpdateClient(apiKey string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.apiKey = apiKey
-	p.textConfiguration = openAITextConfiguration()
+	p.textConfiguration = openAITextConfiguration(apiKey)
 	p.client = openai.NewClient(
 		option.WithAPIKey(apiKey),
 		option.WithHTTPClient(p.httpClient),

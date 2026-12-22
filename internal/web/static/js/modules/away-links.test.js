@@ -29,4 +29,8 @@ test('a connection link carries only the report and opaque source hint to its ro
   assert.equal(findingTarget(hash, 'downloads'), null);
   assert.equal(findingURL(room, { ref, peer: ref }), '');
   assert.equal(findingURL(room, { ref: { ...ref, review: '../' } }), '');
+  const scan = { ...ref, review: `scan-${ref.review}` };
+  const link = new URL(findingURL(room, { ref: scan }), 'http://localhost');
+  assert.deepEqual(findingTarget(link.hash, room.key), { ref: scan, peer: undefined });
+  assert.equal(findingTarget(link.hash.replace('scan-', 'scan-scan-'), room.key), null);
 });

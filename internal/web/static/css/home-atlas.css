@@ -296,33 +296,6 @@ body.home-command-page .home-command-main {
   text-underline-offset: 0.2em;
   white-space: normal;
 }
-dialog.away-explorer {
-  --hairline: color-mix(in srgb, var(--atlas-edge) 52%, transparent);
-  --tint: color-mix(in srgb, var(--atlas-accent) 7%, transparent);
-  width: min(60rem, 94vw);
-  height: min(46rem, 86dvh);
-  max-height: none;
-  padding: clamp(1rem, 3vw, 2rem);
-  color: var(--hc-ink);
-  background: var(--hc-panel-raised);
-  border: 1px solid var(--atlas-edge);
-  border-radius: 1rem;
-  overflow-wrap: anywhere;
-}
-.away-explorer::backdrop {
-  background: #10211ebd;
-}
-.away-explorer header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.away-explorer header > div {
-  margin-right: auto;
-}
-.away-explorer header button {
-  padding-inline: 0.5rem;
-}
 .reference-privacy:not([hidden]) {
   display: flex;
   align-items: baseline;
@@ -336,20 +309,6 @@ dialog.away-explorer {
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
-.away-explorer[open] {
-  display: flex;
-  flex-direction: column;
-  overscroll-behavior: contain;
-}
-.away-explorer h2 {
-  font:
-    clamp(1.55rem, 4vw, 2.3rem)/1.25 Georgia,
-    serif;
-  letter-spacing: -0.035em;
-  margin: 0.2rem 0 0.65rem;
-  color: inherit;
-}
-.away-explorer header small,
 .reference-columns {
   font:
     600 0.73rem/1.4 ui-monospace,
@@ -357,15 +316,6 @@ dialog.away-explorer {
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--atlas-accent);
-}
-.away-explorer button {
-  color: var(--atlas-accent);
-  min-height: 2.65rem;
-  white-space: normal;
-}
-.away-explorer :focus-visible {
-  outline: 2px solid var(--atlas-accent);
-  outline-offset: -2px;
 }
 .away-explorer [role="tablist"] {
   display: flex;
@@ -487,9 +437,13 @@ dialog.away-explorer {
     width: 100vw;
     max-width: none;
     height: 100dvh;
+    max-height: 100dvh;
     border: 0;
     border-radius: 0;
     padding-block: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-bottom));
+  }
+  .away-explorer header > div {
+    flex-basis: 100%;
   }
   .reference-filters:not([hidden]) {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -558,10 +512,6 @@ dialog.away-explorer {
 .away-explorer .sharing-choices button {
   grid-column: 1 / -1;
   justify-self: start;
-}
-.away-explorer button.modern-btn-primary {
-  background: var(--atlas-accent);
-  color: var(--atlas-on-accent);
 }
 :is(.heading-out-panel, .away-explorer) .away-section h3 {
   margin: 0.4rem 0;

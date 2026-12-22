@@ -1,0 +1,286 @@
+/* Files and the chat drawer share a scanner, including on workspace pages
+   that don't load Home's atlas or cockpit variables. */
+body:not(.home-command-page) :is(.chat-scan-card, dialog.file-scanner) {
+  --hc-ink: var(--text-primary);
+  --hc-ink-dim: var(--text-secondary);
+  --hc-panel-raised: var(--surface-solid);
+  --atlas-edge: var(--border-color);
+  --atlas-accent: #30593e;
+  --atlas-on-accent: #fff;
+}
+[data-bs-theme="dark"] body:not(.home-command-page) :is(.chat-scan-card, dialog.file-scanner) {
+  --atlas-accent: #d6e3b7;
+  --atlas-on-accent: #17231a;
+}
+.chat-scan-card {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  margin-block: 0.5rem;
+  border-inline-start: 3px solid var(--atlas-accent);
+  background: color-mix(in srgb, var(--atlas-accent) 7%, transparent);
+}
+.chat-scan-card strong {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.chat-scan-choice {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  align-items: center;
+}
+.chat-scan-choice input {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--atlas-accent);
+}
+dialog.away-explorer {
+  --hairline: color-mix(in srgb, var(--atlas-edge) 52%, transparent);
+  --tint: color-mix(in srgb, var(--atlas-accent) 7%, transparent);
+  width: min(60rem, 94vw);
+  height: min(46rem, 86dvh);
+  max-height: none;
+  padding: clamp(1rem, 3vw, 2rem);
+  color: var(--hc-ink);
+  background: var(--hc-panel-raised);
+  border: 1px solid var(--atlas-edge);
+  border-radius: 1rem;
+  overflow-wrap: anywhere;
+}
+dialog.file-scanner {
+  width: min(39rem, 94vw);
+  height: auto;
+  max-height: 94dvh;
+  padding-block: 1rem;
+  overflow-y: auto;
+}
+.file-scanner header {
+  border-bottom: 1px solid var(--hairline);
+  margin-bottom: 0.75rem;
+}
+.scan-question {
+  margin-bottom: 1.25rem;
+  padding: 0.9rem;
+  background: var(--tint);
+  border-left: 3px solid var(--atlas-accent);
+}
+.scan-question label {
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 600;
+  min-width: 0;
+}
+.scan-question input,
+.scan-question select {
+  background: var(--hc-panel-raised);
+  color: inherit;
+  border: 1px solid var(--atlas-edge);
+  border-radius: 0.4rem;
+  padding: 0.45rem 0.6rem;
+  min-width: 0;
+  width: 100%;
+  font-weight: 400;
+}
+.scan-terms {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: 0.65rem;
+}
+.scan-question p {
+  margin: 0.6rem 0;
+  font-size: 0.9rem;
+}
+.scan-question [role="alert"]:empty {
+  display: none;
+}
+.scan-help {
+  border-top: 1px solid var(--hairline);
+  padding: 0.75rem 0;
+  margin-block: 0.5rem;
+}
+.scan-help pre {
+  padding: 0.75rem;
+  background: var(--tint);
+  color: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.scan-help small {
+  display: block;
+  margin-inline: 0.75rem;
+}
+.scan-matches {
+  margin-block: 0.75rem 1rem;
+  overflow-wrap: anywhere;
+}
+.scan-matches .scan-hit {
+  display: grid;
+  gap: 0.15rem;
+  justify-items: start;
+  justify-content: stretch;
+  text-align: left;
+  background: var(--tint);
+  border-left: 3px solid var(--atlas-accent);
+  width: 100%;
+  padding: 0.7rem 1rem;
+  margin-block: 0.5rem;
+}
+.scan-hit bdi {
+  font-size: 1rem;
+  font-weight: 650;
+}
+.scan-matches small,
+.scan-hit span {
+  display: block;
+  color: var(--hc-ink);
+  font-weight: 400;
+}
+.scan-matches blockquote {
+  padding: 0.85rem 1rem;
+  color: var(--hc-ink);
+  background: var(--tint);
+  font:
+    1.1rem/1.45 Georgia,
+    serif;
+  border-inline-start: 3px solid var(--atlas-accent);
+}
+.file-scanner .scan-folder {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: 0.25rem 1rem;
+  padding-block: 0.9rem;
+  border-top: 1px solid var(--hairline);
+}
+.scan-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.65rem;
+  padding-block: 0.5rem;
+  border-top: 1px solid var(--hairline);
+}
+.scan-location {
+  display: grid;
+  gap: 0.45rem;
+  padding: 1rem;
+  background: var(--tint);
+  border-inline-start: 3px solid var(--atlas-accent);
+}
+.scan-location > bdi {
+  font:
+    600 1rem/1.5 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+}
+.scan-location ul {
+  margin: 0;
+  max-height: 8rem;
+  overflow: auto;
+}
+label.scan-folder,
+.scan-folder label {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  margin: 0;
+  min-height: 2.2rem;
+  cursor: pointer;
+}
+.scan-folder label:first-child {
+  font-weight: 600;
+}
+.scan-folder input {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--atlas-accent);
+}
+.scan-folder label:has(:disabled) {
+  color: var(--hc-ink-dim);
+  cursor: default;
+}
+.file-scanner .scan-folder:last-of-type {
+  border-bottom: 1px solid var(--hairline);
+  margin-bottom: 1rem;
+}
+.away-explorer::backdrop {
+  background: #10211ebd;
+}
+.file-scanner .away-history {
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  margin-block: 0.65rem;
+}
+.file-scanner .away-history select {
+  min-width: 0;
+  min-height: 2.6rem;
+  padding-inline: 0.6rem;
+  border: 1px solid var(--atlas-edge);
+  border-radius: 0.4rem;
+  background: var(--hc-panel-raised);
+  color: inherit;
+}
+.file-scanner .away-coverage > div {
+  display: grid;
+  gap: 0.25rem;
+  padding-block: 0.6rem;
+  border-top: 1px solid var(--hairline);
+  font-variant-numeric: tabular-nums;
+}
+.file-scanner .away-coverage p {
+  margin: 0;
+}
+.file-scanner progress {
+  width: 100%;
+  height: 0.6rem;
+  accent-color: var(--atlas-accent);
+}
+.away-explorer header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+}
+.away-explorer header > div {
+  margin-right: auto;
+}
+.away-explorer header button {
+  padding-inline: 0.5rem;
+}
+.away-explorer[open] {
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior: contain;
+}
+.away-explorer h2 {
+  font:
+    clamp(1.55rem, 4vw, 2.3rem)/1.25 Georgia,
+    serif;
+  letter-spacing: -0.035em;
+  margin: 0.2rem 0 0.65rem;
+  color: inherit;
+}
+.away-explorer header small {
+  font:
+    600 0.73rem/1.4 ui-monospace,
+    monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--atlas-accent);
+}
+.away-explorer button {
+  color: var(--atlas-accent);
+  min-height: 2.65rem;
+  white-space: normal;
+}
+.away-explorer :focus-visible {
+  outline: 2px solid var(--atlas-accent);
+  outline-offset: -2px;
+}
+.away-explorer button.modern-btn-primary {
+  background: var(--atlas-accent);
+  color: var(--atlas-on-accent);
+}

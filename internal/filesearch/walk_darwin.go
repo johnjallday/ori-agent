@@ -65,6 +65,30 @@ func rootWitness(path string) (string, error) {
 	return pinnedRoot(f, &st)
 }
 
+// A direct pick must not bypass a denial that would prune an ancestor
+// during traversal. Check only directory attributes and the workspace marker.
+func eligibleSelection(path, home, identity string) bool {
+	if strings.HasPrefix(path, "/Volumes/") && !strings.HasPrefix(identity, "vol-") {
+		return false // not a fallback directory on the boot disk
+	}
+	for p := path; p != home && p != "/Volumes" && p != "/Users/Shared"; p = filepath.Dir(p) {
+		if p == "/" || workspace.ContainedEntryExcluded(filepath.Base(p)) {
+			return false
+		}
+		dir, _, err := openDirectory(p)
+		if err != nil {
+			return false
+		}
+		ok := libraryDirectory(dir)
+		_ = dir.Close()
+		if !ok {
+			return false
+		}
+	}
+	w, err := rootWitness(path)
+	return err == nil && w == identity
+}
+
 func pinnedRoot(f *os.File, st *unix.Stat_t) (string, error) {
 	var fs unix.Statfs_t
 	if unix.Fstatfs(int(f.Fd()), &fs) != nil || fs.Flags&unix.MNT_LOCAL == 0 || strings.TrimRight(string(fs.Fstypename[:]), "\x00") != "apfs" {
@@ -131,7 +155,35 @@ func libraryDirectory(dir *os.File) bool {
 	var record unix.Stat_t
 	return errors.Is(unix.Fstatat(int(dir.Fd()), workspace.WorkspaceConfigFile, &record, unix.AT_SYMLINK_NOFOLLOW), unix.ENOENT)
 }
+
+// BlockedAncestor identifies the first invalid directory after a failed
+// file check. Check only the stored relative chain, never list its siblings.
+func (a AwayRoot) BlockedAncestor(file AwayFile) string {
+	if !filepath.IsLocal(file.Path) || filepath.Clean(file.Path) != file.Path {
+		return ""
+	}
+	parts := strings.Split(file.Path, "/")
+	chain := strings.Split(file.Chain, "/")
+	if len(parts) != len(chain) || len(parts) > 33 || chain[0] != a.Witness {
+		return ""
+	}
+	for i := 1; i < len(parts); i++ {
+		d := directory{rel: strings.Join(parts[:i], "/"), chain: strings.Join(chain[:i+1], "/"), depth: i}
+		if !verifyDirectory(a.source(), d, true) {
+			return d.rel
+		}
+	}
+	return ""
+}
+
 func verifyDirectory(v Source, d directory, library bool) bool {
+	return verifyPinnedDirectory(v, d, library, nil)
+}
+
+// External object witnesses use a volume UUID instead of a reusable device
+// number. Also compare the open descriptor's device with the verified root
+// so an intervening mount cannot borrow that UUID.
+func verifyPinnedDirectory(v Source, d directory, library bool, pin *unix.Stat_t) bool {
 	parts := strings.Split(d.chain, "/")
 	names := strings.Split(d.rel, "/")
 	p := v.root
@@ -154,7 +206,7 @@ func verifyDirectory(v Source, d directory, library bool) bool {
 		}
 		allowed := !library || libraryDirectory(f)
 		_ = f.Close()
-		if e != nil || dev != st.Dev || got != w || !allowed {
+		if e != nil || dev != st.Dev || (pin != nil && pin.Dev != dev) || got != w || !allowed {
 			return false
 		}
 	}
@@ -237,8 +289,13 @@ func walkFrom(ctx context.Context, v Source, excluded []string, library bool, pu
 				if err := ctx.Err(); err != nil {
 					return err
 				}
-				if away != nil && !away.current() {
-					return ErrLink
+				if away != nil {
+					if !away.current() {
+						return ErrLink
+					}
+					if !verifyPinnedDirectory(v, d, true, &st) {
+						return ErrMissing
+					}
 				}
 				names, readErr := dir.Readdirnames(64)
 				for _, name := range names {

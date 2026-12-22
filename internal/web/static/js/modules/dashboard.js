@@ -14168,6 +14168,7 @@
         // now, without reading the session again.
         row.dataset.leadMessageId = storedReplyId;
         row.dataset.leadSessionId = String(session.id);
+        if (data.scan_request) window.OriChatScan?.attach(row, data.scan_request);
         window.OriChatDelegation?.offerWork(row, data.delegation, {
           conversation: session.id,
           message: storedReplyId,

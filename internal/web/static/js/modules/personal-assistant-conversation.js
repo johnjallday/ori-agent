@@ -566,6 +566,7 @@ async function resume(id, options = {}) {
     }
     closeList();
     setCurrent(conversation.id, conversation.title);
+    window.OriChatScan?.restore(conversation.id);
     window.PersonalAssistantFolderContext?.hydrate?.(
       conversation.id,
       result.body.folder_context || {}
@@ -732,6 +733,7 @@ function applyReply(data, rows = {}) {
     attachMessage(rows.userRow, nextId, reply.user_message_id);
     renderFolderFocus(rows.userRow, reply.folder_focus);
     attachMessage(rows.assistantRow, nextId, reply.assistant_message_id);
+    if (data.scan_request) window.OriChatScan?.attach(rows.assistantRow, data.scan_request);
     for (const old of document.querySelectorAll(
       '#homeAssistantConversation .pa-project:not([data-result]):not([aria-busy="true"])'
     ))

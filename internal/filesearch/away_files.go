@@ -65,9 +65,16 @@ type Observation struct {
 }
 
 func (a AwayRoot) Observe(ctx context.Context, f AwayFile, contents bool) Observation {
+	o, _ := a.ObserveWithPassages(ctx, f, contents)
+	return o
+}
+
+// ObserveWithPassages allows a confirmed question to examine the same
+// bounded read before it is discarded. Never return text from a stale pin.
+func (a AwayRoot) ObserveWithPassages(ctx context.Context, f AwayFile, contents bool) (Observation, []fileparser.Passage) {
 	skipped := Observation{Status: "skipped"}
 	if !a.Current(ctx, f) {
-		return skipped
+		return skipped, nil
 	}
 	d := f.document()
 	o := Observation{Status: "metadata"}
@@ -79,12 +86,12 @@ func (a AwayRoot) Observe(ctx context.Context, f AwayFile, contents bool) Observ
 			o.Status = read.Status
 		}
 		if !a.Current(ctx, f) {
-			return skipped
+			return skipped, nil
 		}
 	} else if contents {
 		o.Status = "unsupported"
 	}
 	_, o.Edition, _ = describeLibraryFile(d, "")
 	o.understand(f.Path, read)
-	return o
+	return o, read.Passages
 }
