@@ -123,13 +123,69 @@ def affected(paths, packages, root):
     return sorted(names) if 0 < len(names) <= MAX_PACKAGES else None
 
 
+# A head commit that carries the local gate's result (ci-local/macos) has had
+# its whole scope run on a Mac, with the race detector. Linux then has one
+# question left: does the code this pull request changes behave differently
+# there (file identity, time zone, case, a platform constant)? Product code,
+# its fixtures and prose are the only inputs that question covers. The
+# runner's own scripts, workflows and go.mod change how Linux builds and
+# tests, so they keep the full matrix.
+GATED_PREFIXES = ('.agents/', 'assets/', 'cmd/', 'docs/', 'examples/', 'internal/', 'test/', 'tests/',
+                  'workspace_templates/')
+
+
+def sandbox_script(path):
+    # A demo or end-to-end sandbox that a person or an agent starts by hand. No
+    # Go unit test runs one; the fixture tests only name the demo they feed.
+    return bool(re.fullmatch(r'scripts/(?:[\w-]+-demo|e2e-[\w-]+)\.sh', path))
+
+
+def changed(paths, packages, root):
+    """Unit packages holding a changed file. None: the full matrix is still owed."""
+    by_dir = {Path(p['Dir']).relative_to(root).as_posix(): p['ImportPath'] for p in packages}
+    selected = set()
+    for path in paths:
+        if path.startswith('docs/') or frontend_only(path) or sandbox_script(path):
+            continue
+        if path.endswith('.md') and path.startswith('scripts/'):
+            continue  # Prose beside the scripts; the scripts themselves follow.
+        if '/' not in path:
+            if not path.endswith('.md'):
+                return None  # Makefile, go.mod, package.json, dotfiles.
+            continue
+        if not path.startswith(GATED_PREFIXES):
+            return None  # scripts/ (the runner and its pins), .github/, a new top-level input.
+        embedded = path.startswith(('internal/web/static/', 'internal/web/templates/'))
+        directory = 'internal/web' if embedded else path.rsplit('/', 1)[0]
+        # A fixture, or a file of a removed directory, belongs to the nearest
+        # package above it.
+        while directory and directory not in by_dir:
+            directory = directory.rpartition('/')[0]
+        if directory:
+            selected.add(by_dir[directory])
+            selected.update(by_dir[d] for d in source_readers(path) if d in by_dir)
+        elif path.endswith('.go'):
+            return None  # Go source outside every Linux unit package.
+    return sorted(selected) if paths and len(selected) <= MAX_PACKAGES else None
+
+
+def changed_packages(paths):
+    # Only Linux runs these, so only its graph is asked.
+    try:
+        _, packages = package_graph('linux', 'amd64')
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+        print(f'Cannot determine the changed packages: {error}', file=sys.stderr)
+        return None
+    return changed(paths, packages, Path.cwd())
+
+
 def changed_paths(base):
     # Include deletions and both sides of renames in the exact tested tree.
     raw = subprocess.check_output(['git', 'diff', '--no-renames', '--name-only', '-z', base, 'HEAD', '--'])
     return list(map(os.fsdecode, raw.rstrip(b'\0').split(b'\0'))) if raw else []
 
 
-def target_packages(paths, goos, arch):
+def package_graph(goos, arch):
     fields = 'Dir,ImportPath,Imports,TestImports,XTestImports,GoFiles,TestGoFiles,XTestGoFiles,IgnoredGoFiles,CgoFiles'
     env = dict(os.environ, GOOS=goos, GOARCH=arch, CGO_ENABLED='1')
     units = subprocess.check_output(['./scripts/list-unit-packages.sh'], text=True, env=env).splitlines()
@@ -146,7 +202,12 @@ def target_packages(paths, goos, arch):
         packages.append(p)
     if sorted(p['ImportPath'] for p in packages) != sorted(units):
         raise ValueError('incomplete package graph')
-    return set(units), affected(paths, packages, Path.cwd())
+    return set(units), packages
+
+
+def target_packages(paths, goos, arch):
+    units, packages = package_graph(goos, arch)
+    return units, affected(paths, packages, Path.cwd())
 
 
 def affected_packages(paths):
@@ -197,9 +258,23 @@ def main():
         print(f'ci-local: unit scope {plan[0]} — {reason}', file=sys.stderr)
         print(*plan, sep='\n')
         return
-    if stage not in ('paths', 'test'):
-        sys.exit('expected paths, test or local-plan')
+    if stage not in ('paths', 'test', 'changed'):
+        sys.exit('expected paths, test, changed or local-plan')
     paths = changed_paths(base)
+    if stage == 'changed':
+        # Asked only for a head commit with the local gate's result, and only
+        # when the scope would otherwise be the full matrix. This selects; the
+        # workflow runs the packages in a step of its own, so that a selection
+        # that fails falls back to the matrix and a test that fails is red.
+        names = changed_packages(paths)
+        if names is None:
+            print('Unit scope: full')
+            return
+        print('Unit scope: affected, the packages this pull request changes:', *names or ['(none)'], sep='\n')
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+            print('packages=' + ' '.join(names), file=out)
+            print('mode=affected', file=out)
+        return
     mode = path_mode(paths)
     if stage == 'test':
         if mode != 'candidate':
