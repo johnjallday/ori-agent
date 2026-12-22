@@ -3042,6 +3042,8 @@ query.
     "provider_label": "Time Machine",
     "covering": { "id": "…", "slug": "backup-recovery", "name": "Backup & Recovery" },
     "last_completed_at": "2026-10-18T19:00:00Z",
+    "observed_at": "2026-10-19T08:00:00Z",
+    "fresh": true,
     "sentence": "Protected by Time Machine in Backup & Recovery, last completed backup 14 h ago",
     "route": "/workspaces/backup-recovery?panel=backup-recovery&tab=overview&section=coverage",
     "route_label": "Open Backup & Recovery",
@@ -3056,7 +3058,30 @@ query.
 `evidence_unavailable`, `configuration_unavailable`, `permission_required`).
 `protection` is `null` for a workspace with no adopted folder. Computed over
 the saved Daily Brief scope plus this workspace. `404` for another owner's or
-an unknown workspace; `Cache-Control: no-store`.
+an unknown workspace; `Cache-Control: no-store`. `observed_at` is when the stored
+evidence was read, `as_of` when this answer was made. `overdue` is true for a
+covered folder whose last backup is older than its policy allows; `fresh` is
+covered and not overdue.
+
+### Settle Ori's Backup Check
+
+**Endpoint:** `POST /api/workspaces/{workspaceID}/tickets/{ticketID}/backup-check`
+
+```json
+{ "how": "own_word", "version": 3 }
+```
+
+Closes the ticket a goal run added as Ori's backup check (`"backup_check": true`)
+as Done, from any open state, on a person's press. `how` is `own_word`, or
+`observed` for a backup Ori saw: the server then reads the stored evidence itself.
+Returns the ticket, with `backup_check_settled` saying how. Going on without a
+backup is the ordinary transition to `cancelled`.
+
+`403` `person_only` when the body says it is not a person's press: an `actor`
+other than `user`, an `actor_id` or a `run_id`.
+
+`409` codes: `not_backup_check` for any other ticket, `no_fresh_backup` when Ori
+sees no fresh backup now, and the usual version conflict with `current`.
 
 ### Backup & Recovery provider selection
 

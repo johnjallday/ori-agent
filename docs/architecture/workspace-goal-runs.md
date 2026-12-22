@@ -121,6 +121,33 @@ time.
   lines (`Ticket.Suggestion`) in place of the stored Markdown, until a person
   edits the details. `SuggestionDetailsUnchanged` decides by rendering the text
   again, so a change to `MissionSuggestionDetails` must keep reading the old form.
+- **Ori's backup check** comes first in the Backlog, on top of those five, in a
+  workspace with a work folder of its own (it has a Protection fact) while Ori
+  sees no fresh backup of it: covered and not overdue by Backup & Recovery's own
+  policy. `Workspace.BackupCheckNeeded` is the one rule, and `BackupCheckDue`
+  adds that no check is open; `storeBackupCheck` asks it when the run ends, whatever the answer said, and after a run that failed. The
+  evidence is stored evidence only: a run starts no provider read and no look at
+  the disk. The prompt's Preconditions section tells the manager that Ori adds
+  the ticket; an item with the same title is skipped as a duplicate. A check is
+  open by its own mark (`IsBackupCheck`), never by its title, and the dismissed
+  ledger has no say. A hire's first look never adds one.
+- **A person settles that check**; no agent runs it, and every start path refuses
+  it. `Workspace.BackupCheck` remembers how and outlives the ticket:
+  - *your own word* (`own_word`, Done) and *going on without a backup* (`without`,
+    a person's Cancel or Not useful) stop the check for good;
+  - *a backup Ori saw* (`observed`, Done) speaks while that backup is fresh. The
+    first goal run after it is not adds a new ticket, "Check that <folder> still
+    has a backup". Nothing looks between runs.
+
+  `TicketService.SettleBackupCheck` closes it as Done from any open state without
+  loosening `legalTicketTransitions`, refuses every other ticket, and for
+  `observed` needs evidence the server read itself at the press. A person's
+  Cancel is known only where the HTTP route sets `TicketTransitionInput.Person`:
+  a cancel by an agent, a run or the scheduler settles nothing, and neither does
+  an ordinary Done from Review. Another program on this Mac that calls the route
+  as the user cannot be told apart. Reopening the ticket clears the settlement.
+  `./scripts/e2e-goal-suggestions.sh --backup-check` runs the whole journey on
+  invented evidence.
 - Storing is an application-side effect of parsing the answer, not a model tool
   call, so it happens under Watch and Propose alike. Autonomy only decides what
   the agent may do **while it looks**: Watch reads only; Propose may also write
@@ -129,7 +156,8 @@ time.
   unreadable answer) shown in Goal Settings run history.
 - **Not useful** on a suggested ticket, or deleting one any other way, adds its
   normalized title to `Workspace.DismissedSuggestions`, which later runs are told
-  never to suggest again.
+  never to suggest again. Ori's backup check is the exception: deleting it writes
+  nothing there, and the next run adds it again.
 
 ## Discussing an assessment with the lead agent
 

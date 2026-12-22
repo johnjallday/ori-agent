@@ -1380,6 +1380,9 @@ func registerTicketRoutes(mux *http.ServeMux, s *Server) {
 	// The only route that changes lifecycle state — never a generic context
 	// patch (FR-88).
 	mux.HandleFunc("POST /api/workspaces/{studioID}/tickets/{ticketID}/transition", s.Handlers.Orchestration.TicketTransitionHandler)
+	// The one exception, for Ori's own backup check only: it closes from any open
+	// state on a person's press, and refuses every other ticket.
+	mux.HandleFunc("POST /api/workspaces/{studioID}/tickets/{ticketID}/backup-check", s.Handlers.Orchestration.TicketBackupCheckHandler)
 
 	// Ticket ↔ Note links (FR-77). Both directions are idempotent.
 	mux.HandleFunc("GET /api/workspaces/{studioID}/tickets/{ticketID}/notes", s.Handlers.Orchestration.TicketNoteLinkHandler)

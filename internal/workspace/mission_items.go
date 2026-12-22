@@ -656,35 +656,22 @@ func MissionSuggestionContext(s MissionTaskSuggestion, runID string) map[string]
 	}
 }
 
-// Precondition kinds, ticket actions and who wrote a precondition's ticket
-// (backup-first FR10, FR11). The shelf maps an action id to its button.
+// Precondition kinds, ticket actions and who wrote a precondition's ticket.
 const (
 	MissionPreconditionBackup    = "backup_protection"
 	MissionActionCheckProtection = "check_protection"
-	MissionSuggestionSourceModel = "model"
 	MissionSuggestionSourceHost  = "host"
 )
 
 // HostPreconditionSuggestion is the ticket the host stores for an unmet
-// precondition the run's answer left out (backup-first FR11): its own title,
-// reason and first step, the fact as evidence, high priority.
+// precondition, whatever the run's answer said: its own title, reason and first
+// step, the fact as evidence, first priority. It names no agent, effort or
+// confidence, because no agent does it.
 func HostPreconditionSuggestion(p MissionPrecondition) MissionTaskSuggestion {
 	return MissionTaskSuggestion{
 		Title: p.SuggestedTitle, Why: p.Why, Evidence: p.Statement,
-		Priority: "high", Confidence: "high", Effort: "small", FirstStep: p.SuggestedFirstStep,
+		Priority: "critical", FirstStep: p.SuggestedFirstStep,
 	}
-}
-
-// MatchMissionPrecondition is the precondition a suggestion's title meets,
-// compared after NormalizeSuggestionTitle.
-func MatchMissionPrecondition(title string, preconditions []MissionPrecondition) (MissionPrecondition, bool) {
-	key := NormalizeSuggestionTitle(title)
-	for _, p := range preconditions {
-		if key != "" && NormalizeSuggestionTitle(p.SuggestedTitle) == key {
-			return p, true
-		}
-	}
-	return MissionPrecondition{}, false
 }
 
 // TagMissionPrecondition marks a suggested ticket's context as meeting a

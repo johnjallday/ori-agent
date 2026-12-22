@@ -82,8 +82,13 @@ func TestWorkspaceStoreAdapter_MissionRunHistoryRoundTrips(t *testing.T) {
 
 	input.GoalFirstRunPending = true
 	input.DismissedSuggestions = []workspace.DismissedSuggestion{{NormalizedTitle: "audit old posts", Title: "Audit old posts", Reason: "no", DismissedAt: now}}
+	input.BackupCheck = &workspace.BackupCheckSettlement{How: workspace.BackupSettledOwnWord, SettledAt: now, Sentence: "said"}
 
 	got := adapter.toAgentWorkspace(adapter.toSessionWorkspace(input))
+
+	if got.BackupCheck == nil || *got.BackupCheck != *input.BackupCheck {
+		t.Fatalf("backup check = %+v", got.BackupCheck)
+	}
 
 	if len(got.MissionRuns) != 2 || got.MissionRuns[0].OutputTail != "prose" || got.MissionRuns[1].TasksCreated != 3 ||
 		got.MissionRuns[1].DuplicatesSkipped != 1 || !got.MissionRuns[1].Succeeded {
