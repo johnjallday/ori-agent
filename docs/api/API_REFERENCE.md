@@ -1348,13 +1348,44 @@ address no longer passes the address check.
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/saved-links` | `{ "items": [...] }`, newest first. |
+| `GET` | `/api/saved-links` | `{ "items": [...], "places": [...] }`, each newest first and read at one moment. |
 | `POST` | `/api/saved-links` | Body `{ "url", "title"?, "note"?, "collection"? }`. `201` with `created: true`; or `200` with `created: false` and the existing item, unchanged, when the identical address is already saved. An unsafe or credential-bearing address is `422 unsafe_address`. Text over a limit is `400 invalid`, never shortened: address 8,000 bytes, title 200 characters, note 4,000, collection 60. |
 | `PATCH` | `/api/saved-links/{id}` | Body `{ "title", "note", "revision" }`. `409 changed` with the current `item` when the revision is stale. |
-| `DELETE` | `/api/saved-links/{id}` | `204`. Removes only that item. |
+| `DELETE` | `/api/saved-links/{id}` | `204`. Removes only that item. A place it was on stays, without it. |
 | `POST` | `/api/saved-links/{id}/collections` | Body `{ "name" }`. Reuses a collection of that name, ignoring letter case. Harmless twice. |
-| `DELETE` | `/api/saved-links/{id}/collections/{collectionID}` | Takes the item out of one collection. A collection goes with its last item. |
+| `DELETE` | `/api/saved-links/{id}/collections/{collectionID}` | Takes the item out of one collection. A collection goes with its last link or place. |
 | `GET` | `/api/saved-links/{id}/open` | Checks the stored address again, then `303` to exactly that address with no referrer; `422` and no redirect when it is unsafe. |
+
+### Saved places
+
+My Places, inside Saved. A place is something the owner named, joined to their
+own saved links. The owner, origin and reset rules above apply. A missing place
+is `404 place_not_found`. No route reads a link or looks anything up.
+
+A place is `{ "id", "name", "area", "note", "want_to_go", "visited",
+"favorite", "revision", "created_at", "destination", "posts", "collections" }`.
+`destination` is the id of the saved link that leads there, or `""`; `posts` are
+the ids of its other links. A link is the destination of at most one place, and
+is then on no other place; a post can be on several. A link is given as
+`{ "url" }`, reusing an item already in Saved unchanged, or as `{ "link_id" }`.
+
+When a change would put a destination on a second place, the answer is `409
+taken` with the `place` that has it, and nothing is written. Changes answer
+`{ "place", "links"? }`.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/saved-places` | Body `{ "id", "name", "area"?, "note"?, "collection"?, "destination"?, "post"? }`. The page makes `id`, a UUID, because two places may share a name and area. `201` with `created: true`, or `200` with the unchanged place when that `id` was already used. |
+| `PATCH` | `/api/saved-places/{id}` | Body `{ "name", "area", "note", "revision" }`. `409 changed` with the current `place` when the revision is stale. |
+| `DELETE` | `/api/saved-places/{id}` | `204`. Its links stay in Saved. |
+| `PUT` | `/api/saved-places/{id}/marks/{mark}` | Body `{ "on" }`. `mark` is `want_to_go`, `visited` or `favorite`. Sets that mark only and leaves the revision. |
+| `PUT` | `/api/saved-places/{id}/destination` | Body is a link and `expected`, the destination id the person saw. `409 changed` when it is another one now. The replaced link stays in Saved. |
+| `POST` | `/api/saved-places/{id}/links` | Body is a link. Adds it as a post. Harmless twice. |
+| `DELETE` | `/api/saved-places/{id}/links/{linkID}` | Takes a link off the place, whichever it is. It stays in Saved. Harmless twice. |
+| `POST` | `/api/saved-places/{id}/collections` | Body `{ "name" }`, as for a link. |
+| `DELETE` | `/api/saved-places/{id}/collections/{collectionID}` | Takes the place out of one collection. |
+| `POST` | `/api/saved-places/{id}/join` | Body `{ "name", "area", "note", "revision", "other", "other_revision", "destination" }`. Makes `other` part of this place, with the text as confirmed and the links, collections and marks of both. `409 changed` when either text, or the destination, is not what was shown. |
+| `GET` | `/api/saved-places/{id}/search` | `303` to a Google Maps search for the name and area only, with no referrer. Stores nothing. |
 
 ## Examples
 

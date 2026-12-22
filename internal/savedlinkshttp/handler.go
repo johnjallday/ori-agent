@@ -15,8 +15,8 @@ import (
 	"github.com/johnjallday/ori-agent/internal/userprofile"
 )
 
-// The largest valid save is a 2,000 byte address and a 4,000 character note,
-// which JSON can escape to six bytes a character or twelve for an emoji.
+// The largest valid body is a new place: an 8,000 byte address and some 4,400
+// characters of text, which JSON can escape to twelve bytes for an emoji.
 const maxBody = 64 << 10
 
 type Handler struct {
@@ -37,6 +37,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/saved-links/{id}/collections", h.addCollection)
 	mux.HandleFunc("DELETE /api/saved-links/{id}/collections/{collection}", h.removeCollection)
 	mux.HandleFunc("GET /api/saved-links/{id}/open", h.open)
+	h.registerPlaces(mux)
 }
 
 // owner resolves who is asking on every request, from the server and never the
@@ -87,12 +88,12 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	items, err := h.store.List(r.Context(), owner)
+	items, places, err := h.store.Library(r.Context(), owner)
 	if err != nil {
 		fail(w, err, nil)
 		return
 	}
-	_ = orihttp.RespondJSON(w, http.StatusOK, map[string]any{"items": items})
+	_ = orihttp.RespondJSON(w, http.StatusOK, map[string]any{"items": items, "places": places})
 }
 
 func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +151,13 @@ func (h *Handler) remove(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// open is the one place a saved address leaves Ori: the person's own click
+func handOver(w http.ResponseWriter, address string) {
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Location", address)
+	w.WriteHeader(http.StatusSeeOther)
+}
+
+// open is the only way a saved address leaves Ori: the person's own click
 // follows this link in a new tab. The stored address is checked again, and the
 // site is not told which page the click came from.
 func (h *Handler) open(w http.ResponseWriter, r *http.Request) {
@@ -160,9 +167,7 @@ func (h *Handler) open(w http.ResponseWriter, r *http.Request) {
 	}
 	address, err := h.store.Destination(r.Context(), owner, r.PathValue("id"))
 	if err == nil {
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Location", address)
-		w.WriteHeader(http.StatusSeeOther)
+		handOver(w, address)
 		return
 	}
 	status, message := http.StatusServiceUnavailable, "Ori could not open this save. Nothing was opened. Close this tab and try again."
@@ -192,6 +197,8 @@ func fail(w http.ResponseWriter, err error, current *savedlinks.Item) {
 		status, code = http.StatusBadRequest, "invalid"
 	case errors.Is(err, savedlinks.ErrNotFound):
 		status, code = http.StatusNotFound, "not_found"
+	case errors.Is(err, savedlinks.ErrPlaceNotFound):
+		status, code = http.StatusNotFound, "place_not_found"
 	case errors.Is(err, savedlinks.ErrChanged):
 		status, code = http.StatusConflict, "changed"
 	case errors.Is(err, savedlinks.ErrLimit):
