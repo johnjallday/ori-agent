@@ -82,11 +82,11 @@ func TestRepeatedSaveKeepsTheItemAndItsEdits(t *testing.T) {
 	s := newStore(t)
 	original := Save{URL: reel, Title: "First", Note: "why", Collection: "Food"}
 	item := mustSave(t, s, "local", original)
-	edited, err := s.Edit(t.Context(), "local", item.ID, Edit{Title: "Mine", Note: "edited", Revision: item.Revision})
-	if err != nil {
+	if _, err := s.Edit(t.Context(), "local", item.ID, Edit{Title: "Mine", Note: "edited", Revision: item.Revision}); err != nil {
 		t.Fatal(err)
 	}
-	if edited, err = s.AddCollection(t.Context(), "local", item.ID, "Tokyo"); err != nil {
+	edited, err := s.AddCollection(t.Context(), "local", item.ID, "Tokyo")
+	if err != nil {
 		t.Fatal(err)
 	}
 	again, created, err := s.Save(t.Context(), "local", Save{URL: reel, Title: "First", Note: "why", Collection: "Another"})
@@ -249,6 +249,9 @@ func TestOwnersCannotReachEachOther(t *testing.T) {
 	}
 	if got := list(t, s, "local"); !reflect.DeepEqual(got, []Item{mine}) {
 		t.Fatalf("mine = %+v", got)
+	}
+	if got := list(t, s, "other"); !reflect.DeepEqual(got, []Item{theirs}) {
+		t.Fatalf("theirs = %+v", got)
 	}
 	if _, err := s.List(ctx, ""); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("no owner = %v", err)
