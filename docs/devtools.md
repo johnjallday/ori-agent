@@ -235,6 +235,12 @@ its hosted macOS job out of the pull request
 | 1 | GitHub did not take the status (one line on stderr); the line stays, and running the action again by hand retries | Continues: the hosted macOS job runs as before |
 | 2 | An adapter without the action | Continues silently |
 
+The status is posted as whoever `gh` is signed in as, and CI counts it only
+from the repository owner. A fine-grained token needs the repository permission
+_Commit statuses: Read and write_; a classic one needs the `repo` or
+`repo:status` scope. Without it GitHub answers
+`403 Resource not accessible by personal access token` and the action exits 1.
+
 The push and the pull request stay the companion's. A companion without this
 call leaves the line unread, and nothing else changes.
 
