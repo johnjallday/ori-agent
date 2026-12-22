@@ -1,0 +1,209 @@
+// Package savedlinkshttp exposes the owner's saved links to Ori's own pages.
+// Nothing here is a tool, and no response or log line repeats a rejected value.
+package savedlinkshttp
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/learningmissionshttp"
+	"github.com/johnjallday/ori-agent/internal/resetstate"
+	"github.com/johnjallday/ori-agent/internal/savedlinks"
+	"github.com/johnjallday/ori-agent/internal/userprofile"
+)
+
+// The largest valid save is a 2,000 byte address and a 4,000 character note,
+// which JSON can escape to six bytes a character or twelve for an emoji.
+const maxBody = 64 << 10
+
+type Handler struct {
+	store *savedlinks.Store
+	users userprofile.UserProvider
+	gate  *resetstate.WorkGate
+}
+
+func NewHandler(store *savedlinks.Store, users userprofile.UserProvider, gate *resetstate.WorkGate) *Handler {
+	return &Handler{store: store, users: users, gate: gate}
+}
+
+func (h *Handler) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/saved-links", h.list)
+	mux.HandleFunc("POST /api/saved-links", h.save)
+	mux.HandleFunc("PATCH /api/saved-links/{id}", h.edit)
+	mux.HandleFunc("DELETE /api/saved-links/{id}", h.remove)
+	mux.HandleFunc("POST /api/saved-links/{id}/collections", h.addCollection)
+	mux.HandleFunc("DELETE /api/saved-links/{id}/collections/{collection}", h.removeCollection)
+	mux.HandleFunc("GET /api/saved-links/{id}/open", h.open)
+}
+
+// owner resolves who is asking on every request, from the server and never the
+// request body, and refuses when that is unavailable.
+func (h *Handler) owner(w http.ResponseWriter, r *http.Request, mutation bool) (string, bool) {
+	w.Header().Set("Cache-Control", "no-store")
+	owner, err := learningmissionshttp.LocalOwner(r, h.users, mutation)
+	switch {
+	case err == nil:
+		return owner, true
+	case errors.Is(err, learningmissionshttp.ErrOwnerUnavailable):
+		reply(w, http.StatusUnauthorized, "owner_unavailable", nil)
+	case errors.Is(err, learningmissionshttp.ErrJSONRequired):
+		reply(w, http.StatusUnsupportedMediaType, "json_required", nil)
+	default:
+		reply(w, http.StatusForbidden, "origin_unavailable", nil)
+	}
+	return "", false
+}
+
+// change admits one write: the owner, then the app reset fence, then the body.
+func (h *Handler) change(w http.ResponseWriter, r *http.Request, into any, fn func(owner string) error) {
+	owner, ok := h.owner(w, r, true)
+	if !ok {
+		return
+	}
+	release, err := h.gate.Enter()
+	if err != nil {
+		fail(w, savedlinks.ErrUnavailable, nil)
+		return
+	}
+	defer release()
+	if into != nil {
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(into) != nil || !errors.Is(decoder.Decode(&struct{}{}), io.EOF) {
+			fail(w, savedlinks.ErrInvalid, nil)
+			return
+		}
+	}
+	if err := fn(owner); err != nil {
+		fail(w, err, nil)
+	}
+}
+
+func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
+	owner, ok := h.owner(w, r, false)
+	if !ok {
+		return
+	}
+	items, err := h.store.List(r.Context(), owner)
+	if err != nil {
+		fail(w, err, nil)
+		return
+	}
+	_ = orihttp.RespondJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
+	var in savedlinks.Save
+	h.change(w, r, &in, func(owner string) error {
+		item, created, err := h.store.Save(r.Context(), owner, in)
+		if err != nil {
+			return err
+		}
+		status := http.StatusOK
+		if created {
+			status = http.StatusCreated
+		}
+		_ = orihttp.RespondJSON(w, status, map[string]any{"item": item, "created": created})
+		return nil
+	})
+}
+
+func (h *Handler) edit(w http.ResponseWriter, r *http.Request) {
+	var in savedlinks.Edit
+	h.change(w, r, &in, func(owner string) error {
+		item, err := h.store.Edit(r.Context(), owner, r.PathValue("id"), in)
+		if errors.Is(err, savedlinks.ErrChanged) {
+			fail(w, err, &item)
+			return nil
+		}
+		return respondItem(w, item, err)
+	})
+}
+
+func (h *Handler) addCollection(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	h.change(w, r, &in, func(owner string) error {
+		item, err := h.store.AddCollection(r.Context(), owner, r.PathValue("id"), in.Name)
+		return respondItem(w, item, err)
+	})
+}
+
+func (h *Handler) removeCollection(w http.ResponseWriter, r *http.Request) {
+	h.change(w, r, nil, func(owner string) error {
+		item, err := h.store.RemoveCollection(r.Context(), owner, r.PathValue("id"), r.PathValue("collection"))
+		return respondItem(w, item, err)
+	})
+}
+
+func (h *Handler) remove(w http.ResponseWriter, r *http.Request) {
+	h.change(w, r, nil, func(owner string) error {
+		if err := h.store.Remove(r.Context(), owner, r.PathValue("id")); err != nil {
+			return err
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	})
+}
+
+// open is the one place a saved address leaves Ori: the person's own click
+// follows this link in a new tab. The stored address is checked again, and the
+// site is not told which page the click came from.
+func (h *Handler) open(w http.ResponseWriter, r *http.Request) {
+	owner, ok := h.owner(w, r, false)
+	if !ok {
+		return
+	}
+	address, err := h.store.Destination(r.Context(), owner, r.PathValue("id"))
+	if err == nil {
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Location", address)
+		w.WriteHeader(http.StatusSeeOther)
+		return
+	}
+	status, message := http.StatusServiceUnavailable, "Ori could not open this save. Nothing was opened. Close this tab and try again."
+	switch {
+	case errors.Is(err, savedlinks.ErrUnsafeAddress):
+		status, message = http.StatusUnprocessableEntity, "Ori did not open this save because its address is not safe to open. Close this tab to go back to Saved."
+	case errors.Is(err, savedlinks.ErrNotFound):
+		status, message = http.StatusNotFound, "This link is no longer in Saved. Close this tab to go back."
+	}
+	http.Error(w, message, status)
+}
+
+func respondItem(w http.ResponseWriter, item savedlinks.Item, err error) error {
+	if err != nil {
+		return err
+	}
+	_ = orihttp.RespondJSON(w, http.StatusOK, map[string]any{"item": item})
+	return nil
+}
+
+func fail(w http.ResponseWriter, err error, current *savedlinks.Item) {
+	status, code := http.StatusServiceUnavailable, "unavailable"
+	switch {
+	case errors.Is(err, savedlinks.ErrUnsafeAddress):
+		status, code = http.StatusUnprocessableEntity, "unsafe_address"
+	case errors.Is(err, savedlinks.ErrInvalid):
+		status, code = http.StatusBadRequest, "invalid"
+	case errors.Is(err, savedlinks.ErrNotFound):
+		status, code = http.StatusNotFound, "not_found"
+	case errors.Is(err, savedlinks.ErrChanged):
+		status, code = http.StatusConflict, "changed"
+	case errors.Is(err, savedlinks.ErrLimit):
+		status, code = http.StatusConflict, "limit"
+	}
+	reply(w, status, code, current)
+}
+
+func reply(w http.ResponseWriter, status int, code string, current *savedlinks.Item) {
+	body := map[string]any{"error": code}
+	if current != nil {
+		body["item"] = current
+	}
+	_ = orihttp.RespondJSON(w, status, body)
+}

@@ -136,6 +136,10 @@
           <div class="cockpit-area-actions__secondary">
             <a href="/my-notes" class="modern-btn modern-btn-quiet modern-btn-sm">My Notes</a>
             <button type="button" id="cockpitCaptureBtn" class="modern-btn modern-btn-quiet modern-btn-sm" aria-haspopup="dialog" aria-expanded="false" aria-controls="cockpitCaptureModal">Quick note</button>
+            <span class="saved-links-control" role="group" aria-label="Links kept in Ori">
+              <button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-saved-links="save" aria-haspopup="dialog" aria-controls="savedLinksModal">Save to Ori</button>
+              <button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-saved-links="library" aria-haspopup="dialog" aria-controls="savedLinksModal">Saved</button>
+            </span>
             {{template "heading-out.tmpl" .}}
             <button type="button" id="cockpitSummaryBtn" class="modern-btn modern-btn-quiet modern-btn-sm" aria-pressed="false" aria-expanded="false" aria-controls="cockpitContextModal"{{if not (index .Extra "HomeViewTree")}} hidden{{end}}>Summary</button>
           </div>
@@ -643,6 +647,8 @@
       </div>
     </div>
   </div>
+
+  {{template "saved-links.tmpl" .}}
 
   <!--
     Quick Capture (home-workspace-map-ui-refresh group 4). A focused dialog

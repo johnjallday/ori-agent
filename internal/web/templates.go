@@ -98,6 +98,7 @@ func (tr *TemplateRenderer) LoadTemplates() error {
 		"templates/components/daily-brief-settings-modal.tmpl",
 		"templates/components/dashboard.tmpl",
 		"templates/components/heading-out.tmpl",
+		"templates/components/saved-links.tmpl",
 		"templates/components/my-notes.tmpl",
 		"templates/components/session-modals.tmpl",
 		"templates/components/search-palette.tmpl",
