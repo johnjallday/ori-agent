@@ -14,7 +14,9 @@ func (db *DB) migration127CollectionChoices(ctx context.Context) error {
 	 DELETE FROM away_collection_choices WHERE owner=OLD.owner AND collection=OLD.id;
 	 END;
 	 CREATE TRIGGER IF NOT EXISTS away_collection_forget AFTER DELETE ON away_files WHEN json_valid(OLD.version) BEGIN
-	 DELETE FROM away_collection_choices WHERE owner=OLD.owner AND scope=OLD.scope
+	 -- A managed file can have older proofs under different exclusions.
+	 -- Retiring a picker grant, however, affects only that one-time grant.
+	 DELETE FROM away_collection_choices WHERE owner=OLD.owner AND (scope=OLD.scope OR OLD.scope<>OLD.run)
 	 AND substr(json_extract(OLD.version,'$.Witness'),1,length(object)+1)=object||':';
 	 END;`)
 	return err

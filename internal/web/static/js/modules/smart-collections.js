@@ -230,13 +230,23 @@ export function openCollections(source, revision) {
           node('strong', item.manual === 'include' ? 'Included by you' : 'Excluded by you')
         );
       row.append(
-        node('bdi', item.name),
+        node('bdi', item.path || item.name),
         node('small', folderName(item.key)),
-        node('span', item.non_match ? 'Not a scan match' : matchReason(item))
+        node(
+          'span',
+          item.non_match
+            ? item.unchecked
+              ? 'Match unknown'
+              : 'Not a scan match'
+            : matchReason(item)
+        )
       );
       const label = item.manual ? 'Undo choice' : item.non_match ? 'Include' : 'Exclude';
       const action = button(label, () => change(view, next, item));
-      action.setAttribute('aria-label', `${label} ${item.name}`);
+      action.setAttribute(
+        'aria-label',
+        `${label} ${folderName(item.key)}/${item.path || item.name}`
+      );
       entry.append(row);
       if (!item.unchecked) entry.append(action);
       results.append(entry);

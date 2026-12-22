@@ -37,6 +37,11 @@ func TestCollectionChoicesFollowOnlyTheApprovedObject(t *testing.T) {
 	rejectScan(t, s, chooseFile(s, id, miss, "exclude", true))
 	scanDo(t, s, chooseFile(s, id, miss, "include", true))
 	rejectScan(t, s, chooseFile(s, id, miss, "include", true))
+	for _, item := range scanDo(t, s, inside).Matches.Items {
+		if !item.NonMatch {
+			hit = item
+		}
+	}
 	scanDo(t, s, chooseFile(s, id, hit, "exclude", false))
 	if items := scanDo(t, s, collectionRequest(CollectionRequest{ID: independent})).Matches.Items; len(items) != 1 || items[0].Name != "Paper.txt" || items[0].Manual != "" {
 		t.Fatal(items)

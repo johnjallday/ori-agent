@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+
+	"github.com/johnjallday/ori-agent/internal/filesearch"
 )
 
 // One immutable visit within the ordinary session. Basis is per folder: a
@@ -146,6 +148,47 @@ func lastRestriction(ctx context.Context, db queryRower, owner, review string, s
 	return after, err
 }
 
+// A new path is not necessarily a new file. Compare physical identities
+// while archiving, so later inventories cannot rewrite the highlight. Only
+// retain IDs for this visit's candidates, never another inventory or path.
+func classifyRenames(ctx context.Context, tx *sql.Tx, owner, scope, previous, current string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT l.rowid,json_extract(f.version,'$.Witness') FROM away_saved_links l JOIN away_files f USING(owner,scope,path,contents)
+	 WHERE l.owner=? AND l.scope=? AND l.run=? AND l.change='new'
+	 UNION ALL SELECT 0,json_extract(f.version,'$.Witness') FROM away_seen p JOIN away_files f USING(owner,scope,path,contents)
+	 WHERE p.owner=? AND p.scope=? AND p.run=? AND EXISTS(SELECT 1 FROM away_saved_links WHERE owner=? AND run=? AND scope=? AND change='new') ORDER BY 1 DESC`, owner, scope, current, owner, scope, previous, owner, current, scope)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	candidates := make(map[string]int64)
+	var renamed []int64
+	for rows.Next() {
+		var id int64
+		var file filesearch.AwayFile
+		if err := rows.Scan(&id, &file.Witness); err != nil {
+			return err
+		}
+		key := file.ObjectID()
+		if key == "" {
+			continue
+		}
+		if id != 0 {
+			candidates[key] = id
+		} else if match := candidates[key]; match != 0 {
+			renamed = append(renamed, match)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range renamed {
+		if _, err := tx.ExecContext(ctx, `UPDATE away_saved_links SET change='changed' WHERE rowid=?`, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Called after publishing the pinned inventory, in the same transaction.
 // The version trigger has already removed every changed citation. Only
 // reuse a complete hit and complete observation at this exact depth; mere
@@ -223,6 +266,11 @@ func (run session) archiveSaved(ctx context.Context, tx *sql.Tx, owner string, f
 		 WHERE h.owner=? AND h.run=? AND h.scope=?`, basis.Complete, basis.Listed, previous, previous, owner, run.ID, f.Proof)
 		if err != nil {
 			return nil, err
+		}
+		if previous != "" {
+			if err := classifyRenames(ctx, tx, owner, f.Proof, previous, run.ID); err != nil {
+				return nil, err
+			}
 		}
 		if previous != "" && !v.Incomplete {
 			// Do not infer deletion from a missing match or a file that was

@@ -37,7 +37,6 @@ type CollectionView struct {
 	review, epoch string
 	Incomplete    bool `json:"incomplete,omitempty"`
 	comparable    bool
-	listingGap    map[string]bool
 }
 
 func (s *Service) collection(ctx context.Context, owner string, live session, req Request) (View, error) {
@@ -78,7 +77,24 @@ func (s *Service) collection(ctx context.Context, owner string, live session, re
 		}
 		return v, rows.Err()
 	}
-	return s.openCollection(ctx, owner, live, r)
+	if r.Choice != "" {
+		return s.openCollection(ctx, owner, live, r, s.revision)
+	}
+	return s.readCollection(ctx, owner, live, r)
+}
+
+// Like history, a collection poll must never hold the command lock through
+// ranking and filesystem checks while a worker can be reading independently.
+func (s *Service) readCollection(ctx context.Context, owner string, live session, r CollectionRequest) (v View, err error) {
+	revision := s.revision
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if s.closed || revision != s.revision {
+			v, err = View{}, ErrChanged
+		}
+	}()
+	return s.openCollection(ctx, owner, live, r, revision)
 }
 
 // Only a visit of the current edit can populate the view. An old question
@@ -86,7 +102,7 @@ func (s *Service) collection(ctx context.Context, owner string, live session, re
 func (s *Service) collectionSource(ctx context.Context, db queryRower, owner, id string, expected *CollectionView) (CollectionView, []Folder, error) {
 	c := CollectionView{Collection: Collection{ID: id}}
 	var raw, version string
-	err := db.QueryRowContext(ctx, `SELECT c.name,c.scan,d.definition,d.version,coalesce((SELECT stamp FROM away_epochs WHERE owner=c.owner),'') FROM away_collections c
+	err := db.QueryRowContext(ctx, `SELECT c.name,c.scan,d.definition,d.version,coalesce((SELECT stamp FROM away_epochs WHERE owner=c.owner),'')||':'||c.revision FROM away_collections c
 	 JOIN away_saved_scans d ON d.owner=c.owner AND d.id=c.scan WHERE c.owner=? AND c.id=?`, owner, id).Scan(&c.Name, &c.Scan, &raw, &version, &c.epoch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, nil, ErrChanged
@@ -130,12 +146,12 @@ func (s *Service) collectionSource(ctx context.Context, db queryRower, owner, id
 	return c, folders, nil
 }
 
-func (s *Service) openCollection(ctx context.Context, owner string, live session, r CollectionRequest) (View, error) {
+func (s *Service) openCollection(ctx context.Context, owner string, live session, r CollectionRequest, revision string) (View, error) {
 	c, folders, err := s.collectionSource(ctx, s.db, owner, r.ID, nil)
 	if err != nil {
 		return View{}, err
 	}
-	v := View{Revision: s.revision, Collection: &c}
+	v := View{Revision: revision, Collection: &c}
 	if c.review == "" {
 		if r.File != nil {
 			return View{}, ErrChanged
@@ -159,12 +175,6 @@ func (s *Service) openCollection(ctx context.Context, owner string, live session
 		}
 		if _, ok := s.current(ctx, owner, f.Selection); !ok || err != nil || last.ID == "" || f.Problem != "" || f.Contents != display.Contents {
 			display.Problem = revoked
-		}
-		if p := display.Progress; display.Problem == "" && p != nil && (p.Warning != "" || p.Unavailable > 0) {
-			if c.listingGap == nil {
-				c.listingGap = make(map[string]bool)
-			}
-			c.listingGap[f.Proof] = true
 		}
 		var lost bool
 		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_seen WHERE owner=? AND run=? AND scope=? AND path IS NULL)`, owner, c.review, f.Proof).Scan(&lost); err != nil {

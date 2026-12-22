@@ -75,7 +75,7 @@ func TestAwayUpgradeCreatesNoGrantAndResetClearsEveryRecord(t *testing.T) {
 	 INSERT INTO away_ai VALUES('local','run','stamp',1,21,'Finance');
 	 INSERT INTO away_saved_links VALUES('local','run','scope','example.txt',0,'');
 	 INSERT INTO away_saved_scans VALUES('local','scan','revision','{}');
-	 INSERT INTO away_collections VALUES('local','view','scan','Receipts');
+	 INSERT INTO away_collections(owner,id,scan,name) VALUES('local','view','scan','Receipts');
 	 INSERT INTO away_collection_choices VALUES('local','view','scope','object','include');
 	 INSERT INTO away_scan_hits VALUES('local','scope','run','example.txt',0,'{}');
 	 INSERT INTO away_sharing VALUES('local','run','documents','scope','recipient',0,0,'grant');

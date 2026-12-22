@@ -48,7 +48,7 @@ type ScanMatch struct {
 type savedHit struct {
 	// Only a collection can show an earlier observation as unchecked when a
 	// later authorized listing itself was partial. Never an edit authority.
-	gap                                      string
+	gap                                      bool
 	row                                      int64
 	scope, latest, version, evidence, change string
 	contents                                 bool
@@ -108,7 +108,14 @@ func (s *Service) currentScanFile(ctx context.Context, owner, review string, fol
 			return ScanMatch{}, ErrChanged
 		}
 		if last.ID != h.latest {
-			if h.gap == "" || last.ID != h.gap {
+			if !h.gap {
+				return ScanMatch{}, ErrChanged
+			}
+			// A later interrupted visit might not have published a list at
+			// all. Check the actual latest published inventory for gaps.
+			var partial bool
+			err := s.db.QueryRowContext(ctx, `SELECT problem<>? AND (problem<>'' OR unavailable>0) FROM away_coverage WHERE owner=? AND scope=? AND run=?`, revoked, owner, h.scope, last.ID).Scan(&partial)
+			if err != nil || !partial {
 				return ScanMatch{}, ErrChanged
 			}
 			// The file wasn't reached in the incomplete listing. Its original

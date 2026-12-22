@@ -53,9 +53,17 @@ func TestCollectionHighlightsOnlyProvenNewInThisScan(t *testing.T) {
 		t.Fatal("wrong refresh time")
 	}
 	next.Close()
+	put("Manual.txt", "Invoice for tax year 2025. Manual addition.")
+	if err := os.Rename(filepath.Join(scope.Root.Path, "Fresh.txt"), filepath.Join(scope.Root.Path, "Renamed.txt")); err != nil {
+		t.Fatal(err)
+	}
 	finishSaved(t, s, savedRequest(t, s, d, true))
-	for _, item := range scanDo(t, s, open).Matches.Items {
-		if item.Change != "" {
+	items := scanDo(t, s, open).Matches.Items
+	if len(items) != 4 || items[0].Name != "Manual.txt" || items[0].Change != "new" {
+		t.Fatal(items)
+	}
+	for _, item := range items[1:] {
+		if item.Change != "" || item.Unchecked {
 			t.Fatal(item)
 		}
 	}
@@ -126,6 +134,11 @@ func TestCollectionPartialListingDoesNotEraseOrReauthorize(t *testing.T) {
 		scanDo(t, s, Request{Action: "scan-stop", Review: ack.Review, Revision: ack.Revision})
 	}
 	partial()
+	if items := scanDo(t, s, open).Matches.Items; len(items) != 1 || !items[0].Unchecked {
+		t.Fatal(items)
+	}
+	ack := scanDo(t, s, savedRequest(t, s, d, true))
+	scanDo(t, s, Request{Action: "scan-stop", Review: ack.Review, Revision: ack.Revision})
 	v := scanDo(t, s, open)
 	if len(v.Matches.Items) != 1 || !v.Matches.Items[0].Unchecked {
 		t.Fatal(v.Matches)

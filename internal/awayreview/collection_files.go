@@ -7,12 +7,14 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/filesearch"
 )
 
 type collectionRow struct {
 	savedHit
-	seen                        int64
+	fileRow                     int64
+	uncertain                   bool
 	review, key, status, choice string
 }
 
@@ -42,26 +44,28 @@ func collectionRows(ctx context.Context, db collectionDB, owner string, c *Colle
 	 UNION ALL SELECT rowid,owner,run,folders FROM away_history WHERE ? AND owner=?
 	 AND json_extract(nullif(saved_scan,''),'$.definition.id')=? AND json_extract(nullif(saved_scan,''),'$.definition.version')=?
 	 AND rowid < (SELECT rowid FROM away_history WHERE owner=? AND run=?)),
-	 checked AS (
-	 SELECT p.rowid AS seen, h.rowid AS hit, json_extract(j.value,'$.key') AS folder,
-	 row_number() OVER(PARTITION BY p.scope,p.path ORDER BY v.seq DESC) AS rank
+	 observations AS (
+	 SELECT v.seq,v.run AS review,f.rowid AS file,h.rowid AS hit,p.status,p.change,json_extract(j.value,'$.key') AS folder,
+	 h.rowid IS NULL AND NOT (p.priority=? AND p.status=CASE f.contents WHEN 1 THEN 'readable' ELSE 'metadata' END) AS uncertain
 	 FROM visits v JOIN json_each(v.folders) j
-	 JOIN away_seen p ON p.owner=v.owner AND p.run=v.run AND p.scope=json_extract(j.value,'$.proof') AND p.contents=json_extract(j.value,'$.contents')
-	 LEFT JOIN away_scan_hits h ON h.owner=p.owner AND h.scope=p.scope AND h.run=p.run AND h.path=p.path AND h.contents=p.contents
-	 WHERE p.path IS NOT NULL AND json_extract(j.value,'$.key') IN (SELECT value FROM json_each(?))
-	 AND json_extract(j.value,'$.progress') IS NOT NULL AND json_extract(j.value,'$.problem') IS NULL
-	 AND (h.rowid IS NOT NULL OR (p.priority=? AND p.status=CASE p.contents WHEN 1 THEN 'readable' ELSE 'metadata' END)))
-	 SELECT p.rowid,p.run,p.scope,p.contents,p.status,a.folder,f.run,f.version,coalesce(h.rowid,0),coalesce(h.evidence,''),coalesce(m.choice,''),
-	 CASE WHEN ? AND p.run=? AND l.change='new' AND p.change<>'changed' THEN 'new' ELSE '' END AS highlight
-	 FROM checked a JOIN away_seen p ON p.rowid=a.seen JOIN away_files f USING(owner,scope,path,contents)
+	 JOIN away_files f ON f.owner=v.owner AND f.scope=json_extract(j.value,'$.proof') AND f.contents=json_extract(j.value,'$.contents')
+	 LEFT JOIN away_seen p ON p.owner=f.owner AND p.run=v.run AND p.scope=f.scope AND p.path=f.path AND p.contents=f.contents
+	 LEFT JOIN away_scan_hits h ON h.owner=f.owner AND h.run=v.run AND h.scope=f.scope AND h.path=f.path AND h.contents=f.contents
+	 WHERE (p.rowid IS NOT NULL OR h.rowid IS NOT NULL) AND (?=0 OR f.rowid=?)
+	 AND json_extract(j.value,'$.key') IN (SELECT value FROM json_each(?))
+	 AND json_extract(j.value,'$.progress') IS NOT NULL AND json_extract(j.value,'$.problem') IS NULL),
+	 checked AS (SELECT *, row_number() OVER(PARTITION BY file ORDER BY uncertain,seq DESC) AS rank FROM observations)
+	 SELECT a.file,a.review,f.scope,f.contents,coalesce(a.status,''),a.folder,f.run,f.version,coalesce(a.hit,0),coalesce(h.evidence,''),coalesce(m.choice,''),a.uncertain,
+	 CASE WHEN ? AND a.review=? AND l.change='new' AND a.change<>'changed' THEN 'new' ELSE '' END AS highlight
+	 FROM checked a JOIN away_files f ON f.rowid=a.file
 	 LEFT JOIN away_scan_hits h ON h.rowid=a.hit
-	 LEFT JOIN away_saved_links l ON l.owner=p.owner AND l.scope=p.scope AND l.run=p.run AND l.path=p.path AND l.contents=p.contents
-	 LEFT JOIN away_collection_choices m ON m.owner=p.owner AND m.collection=? AND m.scope=p.scope
+	 LEFT JOIN away_saved_links l ON l.owner=f.owner AND l.scope=f.scope AND l.run=a.review AND l.path=f.path AND l.contents=f.contents
+	 LEFT JOIN away_collection_choices m ON m.owner=f.owner AND m.collection=? AND m.scope=f.scope
 	  AND substr(json_extract(f.version,'$.Witness'),1,length(m.object)+1)=m.object||':'
-	 WHERE a.rank=1 AND (?=0 OR p.rowid=?) AND (p.run=? OR a.hit IS NOT NULL OR m.choice IS NOT NULL)
+	 WHERE a.rank=1 AND (a.hit IS NOT NULL OR m.choice IS NOT NULL OR (a.review=? AND NOT a.uncertain))
 	 AND (coalesce(m.choice,CASE WHEN h.rowid IS NULL THEN 'exclude' ELSE 'include' END)='exclude')=?
-	 ORDER BY highlight DESC,p.rowid DESC LIMIT ? OFFSET ?`, owner, c.review, carry, owner, c.Scan, c.Source.Version, owner, c.review, string(keys), finished,
-		c.comparable, c.review, c.ID, row, row, c.review, r.Others, matchPage+1, r.Offset)
+	 ORDER BY highlight DESC,a.file DESC LIMIT ? OFFSET ?`, owner, c.review, carry, owner, c.Scan, c.Source.Version, owner, c.review, finished, row, row, string(keys),
+		c.comparable, c.review, c.ID, c.review, r.Others, matchPage+1, r.Offset)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +73,7 @@ func collectionRows(ctx context.Context, db collectionDB, owner string, c *Colle
 	var result []collectionRow
 	for rows.Next() {
 		var x collectionRow
-		if err := rows.Scan(&x.seen, &x.review, &x.scope, &x.contents, &x.status, &x.key, &x.latest, &x.version, &x.row, &x.evidence, &x.choice, &x.change); err != nil {
+		if err := rows.Scan(&x.fileRow, &x.review, &x.scope, &x.contents, &x.status, &x.key, &x.latest, &x.version, &x.row, &x.evidence, &x.choice, &x.uncertain, &x.change); err != nil {
 			return nil, err
 		}
 		result = append(result, x)
@@ -80,25 +84,23 @@ func collectionRows(ctx context.Context, db collectionDB, owner string, c *Colle
 func (s *Service) collectionItem(ctx context.Context, owner string, c *CollectionView, x collectionRow, inspect bool) (ScanMatch, error) {
 	// SQL already required a published, non-revoked folder in this visit.
 	folders := []Folder{{Selection: Selection{Key: x.key, Proof: x.scope, Contents: x.contents}, Progress: &Progress{}}}
-	if x.review != c.review && c.listingGap[x.scope] {
-		x.gap = c.review
-	}
+	x.gap = x.review != c.review
 	var item ScanMatch
 	var err error
 	if x.row != 0 {
 		item, err = s.currentHit(ctx, owner, x.review, folders, c.Source.Criteria, x.savedHit, inspect)
 	} else {
-		item, err = s.currentScanFile(ctx, owner, x.review, folders, c.Source.Criteria, x.savedHit, false)
+		item, err = s.currentScanFile(ctx, owner, x.review, folders, c.Source.Criteria, x.savedHit, true)
 		item.NonMatch, item.Status = true, x.status
 	}
 	if err != nil {
 		return ScanMatch{}, err
 	}
 	item.Manual = x.choice
-	item.Unchecked = x.review != c.review
+	item.Unchecked = x.review != c.review || x.uncertain
 	// A report citation does not authorize a choice, nor does a choice
 	// authorize a later inventory or a different collection of this scan.
-	item.Ref = FileRef{Row: x.seen, Stamp: digest(c.ID, c.Source.ScanRef, c.review, c.epoch, x.choice, item.Ref)}
+	item.Ref = FileRef{Row: x.fileRow, Stamp: digest(c.ID, c.Source.ScanRef, c.review, c.epoch, x.choice, item.Ref)}
 	return item, nil
 }
 
@@ -155,13 +157,17 @@ func (s *Service) collectionPage(ctx context.Context, owner string, r Collection
 		return View{}, ErrChanged
 	}
 	if r.Choice != "" {
-		if rows[0].review != c.review {
+		if m.Items[0].Unchecked {
 			return View{}, ErrChanged
 		}
 		if err := applyChoice(ctx, tx, owner, r, rows[0]); err != nil {
 			return View{}, err
 		}
-		return View{Revision: s.revision}, tx.Commit()
+		// A delayed replay must fail even after Undo restores the old choice.
+		if err := changedOne(tx.ExecContext(ctx, `UPDATE away_collections SET revision=? WHERE owner=? AND id=?`, uuid.NewString(), owner, r.ID)); err != nil {
+			return View{}, err
+		}
+		return View{Revision: v.Revision}, tx.Commit()
 	}
 	v.Matches = m
 	return v, nil
