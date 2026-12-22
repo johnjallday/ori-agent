@@ -18,6 +18,14 @@ func TestSavedLinksProductionRoutesKeepAndOpenALink(t *testing.T) {
 	if len(all.Items) != 1 || all.Items[0].URL != address {
 		t.Fatalf("items = %+v", all.Items)
 	}
+	learningRoute(t, h, http.MethodPost, "/api/saved-places", map[string]any{
+		"id": "0b9c1f8e-1f0a-4a53-9d0e-2f6f5f0f7a11", "name": "Place", "destination": map[string]any{"link_id": saved.Item.ID},
+	}, 201, nil)
+	var library struct{ Places []savedlinks.Place }
+	learningRoute(t, h, http.MethodGet, "/api/saved-links", nil, 200, &library)
+	if len(library.Places) != 1 || library.Places[0].Destination != saved.Item.ID {
+		t.Fatalf("places = %+v", library.Places)
+	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8765/api/saved-links/"+saved.Item.ID+"/open", nil))
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != address {

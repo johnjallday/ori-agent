@@ -37,7 +37,7 @@ func mustSave(t *testing.T, s *Store, owner string, in Save) Item {
 
 func list(t *testing.T, s *Store, owner string) []Item {
 	t.Helper()
-	items, err := s.List(t.Context(), owner)
+	items, _, err := s.Library(t.Context(), owner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestOwnersCannotReachEachOther(t *testing.T) {
 	if got := list(t, s, "other"); !reflect.DeepEqual(got, []Item{theirs}) {
 		t.Fatalf("theirs = %+v", got)
 	}
-	if _, err := s.List(ctx, ""); !errors.Is(err, ErrUnavailable) {
+	if _, _, err := s.Library(ctx, ""); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("no owner = %v", err)
 	}
 	if _, _, err := s.Save(ctx, "", Save{URL: reel}); !errors.Is(err, ErrUnavailable) {
