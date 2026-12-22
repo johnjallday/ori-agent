@@ -225,8 +225,10 @@ the search list; `./build/macos/signing.sh cleanup` removes it.
 make test-macos-signing    # signing.test.sh, then keychain.test.sh; macOS only
 ```
 
-`keychain.test.sh` repeats the Keychain measurements above with made-up values.
-It makes a keychain file of its own in `~/Library/Keychains` and deletes it, and
+`keychain.test.sh` repeats, with made-up values, who can read an entry and that
+the second list names the code hash. It does not repeat the two other Keychain
+statements above: what adding a hash takes, and how a keychain file made
+elsewhere behaves. It makes a keychain file of its own in `~/Library/Keychains` and deletes it, and
 `security` may show a dialog for up to two seconds.
 
 `signing.test.sh` makes a throwaway certificate and signs a tiny app in every state: a

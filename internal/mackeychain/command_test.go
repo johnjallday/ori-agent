@@ -101,6 +101,23 @@ func TestAddCommandWithTheRealTool(t *testing.T) {
 			t.Fatalf("%s: read back %d bytes, want %d", name, len(got), len(value))
 		}
 	}
+	// Callers judge a write by the exit status of `security -i`, so a command
+	// that fails inside it has to show there. Without -U the entry above is a
+	// duplicate. (Never test this with a missing keychain file: security then
+	// writes to the default one and reports success.)
+	line, err := addCommand("Codex Auth", "cli|0123456789abcdef", "refused", keychain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/usr/bin/security", "-i")
+	cmd.Stdin = strings.NewReader(strings.Replace(line, " -U", "", 1))
+	output, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "already exists") {
+		t.Fatalf("a failed write: error %v, output %q; want a non-zero exit for a duplicate", err, output)
+	}
+
 	if _, err := addCommand("Codex Auth", "cli|0123456789abcdef", longest+"v", keychain); !errors.Is(err, ErrValueTooLong) {
 		t.Fatalf("one byte more: %v, want ErrValueTooLong", err)
 	}

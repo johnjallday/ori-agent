@@ -39,12 +39,13 @@ func loadDefaultSettings() types.Settings {
 var keychainNoticeOnce sync.Once
 
 // keychainReadersNotice is what the start log says about who else can read
-// Ori's stored keys, or "" when they are not in the macOS Keychain.
+// Ori's stored keys, and why, or "" when it does not store them in the macOS
+// Keychain.
 func keychainReadersNotice(status vault.StoreStatus) string {
 	if status.Backend != vault.BackendDarwinKeychain || !status.Available {
 		return ""
 	}
-	return "Ori's keys are in the macOS Keychain. Other programs run by this Mac user can read them, and macOS does not ask (docs/MACOS_SIGNING.md)."
+	return "Ori stores keys in the macOS Keychain. Other programs run by this Mac user can read them, and macOS does not ask: an entry only Ori could read would stop answering Ori after every update."
 }
 
 // createConfigManager initializes and loads the configuration manager.

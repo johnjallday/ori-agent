@@ -14,7 +14,7 @@ const (
 	// An entry Ori made by calling the Keychain itself would answer only that
 	// one build: docs/MACOS_SIGNING.md, "The Keychain is not protected by
 	// signing".
-	darwinKeychainMessage = "Kept in the macOS Keychain through the security tool. Other programs run by this Mac user can read these entries, and macOS does not ask."
+	darwinKeychainMessage = "Kept in the macOS Keychain through the security tool. Other programs run by this Mac user can read these entries, and macOS does not ask: an entry only Ori could read would stop answering Ori after every update."
 )
 
 // errDarwinKeychainWrite replaces an error whose text repeats the value.

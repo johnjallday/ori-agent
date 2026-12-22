@@ -119,25 +119,42 @@ expect "has the format with a partition list, as a login keychain does" \
 
 security_reads() { bounded security find-generic-password -s "$service" -a "$1" -w "$keychain" 2>/dev/null; }
 build_reads() { bounded "$(server "$1")" read "$keychain" "$2" 2>/dev/null; }
-refused() { # refused <value> <command...>: it fails and prints no value
-    local value="$1" output status
-    shift
-    output="$("$@")"
+# The build ran, and macOS refused it this entry: -25293 (not authorized) or
+# -25308 (a dialog was needed). Any other failure is not a refusal.
+build_refused() { # build_refused <build> <account>
+    local output
+    output="$(bounded "$(server "$1")" read "$keychain" "$2" 2>&1)"
+    [[ "$output" == "build $1: status -25293" || "$output" == "build $1: status -25308" ]]
+}
+security_refused() { # security_refused <account> <value>
+    local output status
+    output="$(security_reads "$1")"
     status=$?
-    [ "$status" -ne 0 ] && [[ "$output" != *"$value"* ]]
+    [ "$status" -ne 0 ] && [[ "$output" != *"$2"* ]]
+}
+own_entry() { # own_entry <build>: it can make an entry and read it back
+    bounded "$(server "$1")" create "$keychain" "own-$1" "made-up-$1" 2>/dev/null &&
+        [ "$(build_reads "$1" "own-$1")" = "made-up-$1" ]
+}
+names_code_hash() { # names_code_hash <build>: some entry's partition list does
+    local lists
+    lists="$(bounded security dump-keychain -a "$keychain" 2>/dev/null)"
+    [[ "$lists" == *"cdhash:$(code_hash "$1")"* ]]
 }
 
 echo "an entry made the way Ori makes them"
 bounded security -i <<<"add-generic-password -U -s \"$service\" -a \"today\" -X $(printf made-up-today | xxd -p) \"$keychain\""
 expect "security prints it with no dialog" test "$(security_reads today)" = made-up-today
-expect "a program that calls the Keychain itself is refused, signed or not" refused made-up-today build_reads one today
+expect "a signed build that calls the Keychain itself is refused" build_refused one today
 
 echo "an entry made by a certificate-signed build itself"
 expect "is made" bounded "$(server one)" create "$keychain" tied made-up-tied 2>/dev/null
 expect "that build reads it with no dialog" test "$(build_reads one tied)" = made-up-tied
-expect "an ad hoc build is refused" refused made-up-tied build_reads adhoc tied
-expect "security is refused, or waits for a dialog" refused made-up-tied security_reads tied
-expect "a second build with the same certificate is refused: why Ori's entries are not tied" refused made-up-tied build_reads two tied
+expect "its second list names that build's code hash" names_code_hash one
+expect "the other builds work: each reads an entry of its own" eval 'own_entry two && own_entry adhoc'
+expect "an ad hoc build is refused" build_refused adhoc tied
+expect "security is refused, or waits for a dialog" security_refused tied made-up-tied
+expect "a second build with the same certificate is refused: why Ori's entries are not tied" build_refused two tied
 expect "while the first build still reads it" test "$(build_reads one tied)" = made-up-tied
 
 remove_check_keychain "$keychain"
