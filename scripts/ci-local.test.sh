@@ -35,7 +35,7 @@ fi
 # A dry run prints the plan in CI's order and executes nothing.
 unset ORI_CI_LOCAL_PR_UNITS BASE_BRANCH
 full="$(cd "$repo_root" && bash scripts/ci-local.sh --dry-run --no-fetch --readme)"
-grep -q 'ci-local: gates: gofmt vet wails-modes lint-new unit-tests devtools test-js lint-js format-js character-assets gosec-new readme$' <<<"$full" || {
+grep -q 'ci-local: gates: gofmt vet wails-modes lint-new build unit-tests devtools test-js lint-js format-js character-assets gosec-new readme$' <<<"$full" || {
   echo "unexpected full plan:" >&2
   printf '%s\n' "$full" >&2
   exit 1
@@ -52,7 +52,7 @@ grep -q 'readme gate skipped (--quick)' <<<"$quick"
 
 skipped="$(cd "$repo_root" && bash scripts/ci-local.sh --dry-run --no-fetch --no-readme)"
 grep -q 'readme gate skipped (--no-readme)' <<<"$skipped"
-grep -q 'ci-local: gates: gofmt vet wails-modes lint-new unit-tests devtools test-js lint-js format-js character-assets gosec-new$' <<<"$skipped"
+grep -q 'ci-local: gates: gofmt vet wails-modes lint-new build unit-tests devtools test-js lint-js format-js character-assets gosec-new$' <<<"$skipped"
 
 if (cd "$repo_root" && bash scripts/ci-local.sh --dry-run --bogus >/dev/null 2>&1); then
   echo "an unknown flag was accepted" >&2
@@ -61,11 +61,11 @@ fi
 
 # PR mode only replaces the unit entry, and never when the dev base is unknown.
 pr_plan() { (cd "$repo_root" && ORI_CI_LOCAL_PR_UNITS=1 bash scripts/ci-local.sh --dry-run --readme "$@"); }
-grep -q "ci-local: gates: gofmt vet wails-modes lint-new pr-unit-tests devtools test-js lint-js format-js character-assets gosec-new readme$" <<<"$(pr_plan)"
+grep -q "ci-local: gates: gofmt vet wails-modes lint-new build pr-unit-tests devtools test-js lint-js format-js character-assets gosec-new readme$" <<<"$(pr_plan)"
 for opts in '--no-fetch' '--base=origin/main'; do
-  grep -q 'lint-new unit-tests devtools' <<<"$(pr_plan "$opts")"
+  grep -q 'lint-new build unit-tests devtools' <<<"$(pr_plan "$opts")"
 done
-grep -q 'lint-new unit-tests devtools' <<<"$(BASE_BRANCH=main pr_plan)"
+grep -q 'lint-new build unit-tests devtools' <<<"$(BASE_BRANCH=main pr_plan)"
 grep -q 'lint-new test-unit devtools' <<<"$(pr_plan --quick)"
 
 # The full gate delegates to CI's canonical coverage-enabled runner, rather
@@ -142,6 +142,25 @@ for failing in ci readme:test readme-check; do
     if ci_local_run_gate readme origin/dev; then fail "ignored failed $failing"; fi
   )
 done
+
+# The build gate runs CI's target into a directory of its own, so the
+# checkout's bin/ is untouched, and removes it whether or not the build passed.
+(
+  cd "$pr_repo"
+  make() {
+    [[ $# == 2 && "$1" == build && "$2" == BUILD_DIR=* ]] || return 9
+    printf '%s\n' "${2#BUILD_DIR=}" > "$unit_sandbox/build-dir"
+    touch "${2#BUILD_DIR=}/ori-agent"
+    return "${BUILD_STATUS:-0}"
+  }
+  ci_local_run_gate build origin/dev || fail 'the build gate failed a successful build'
+  built="$(cat "$unit_sandbox/build-dir")"
+  [[ "$built" != "$pr_repo"/* && ! -e "$built" ]] || fail 'the build gate built into the checkout or left its directory' "$built"
+  status=0
+  BUILD_STATUS=4 ci_local_run_gate build origin/dev || status=$?
+  [[ "$status" == 4 ]] || fail "a failed build returned $status, not 4"
+  [[ ! -e "$(cat "$unit_sandbox/build-dir")" ]] || fail 'a failed build left its directory'
+)
 
 unit_result="$(
   export RUNNER_OS=macOS ORI_UNIT_SHARD=2 ORI_UNIT_SHARD_COUNT=4

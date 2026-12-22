@@ -15,8 +15,8 @@ var takesPictures = map[string]bool{
 	"gemini":      true,
 	"openai":      true,
 	"ollama":      true, // the model itself may not: see OllamaProvider.checkModelTakesPictures
-	"codex":       false,
-	"claude_code": false,
+	"codex":       true, // the model itself may not: see CodexProvider.checkModelTakesPictures
+	"claude_code": true,
 	"lmstudio":    false,
 	"mlx_lm":      false,
 }

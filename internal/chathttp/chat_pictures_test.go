@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -161,7 +162,7 @@ func TestAttachedPhotosReachTheModelAsPreparedCopies(t *testing.T) {
 func TestPictureIsNotSentToAProviderThatCannotTakeIt(t *testing.T) {
 	photo := UploadedFile{Name: "photo.jpg", Type: "image/jpeg", Content: sidewaysJPEG(t, 40, 20, 0)}
 	for provider, model := range map[string]string{
-		"codex": "gpt-5.3-codex", "claude_code": "sonnet", "lmstudio": "local", "mlx_lm": "local",
+		"lmstudio": "local", "mlx_lm": "local",
 	} {
 		for _, question := range []string{"What does it say?", `/tool record_fact {"fact":"x"}`, "what is the weather in Paris"} {
 			t.Run(provider+" "+question, func(t *testing.T) {
@@ -170,6 +171,85 @@ func TestPictureIsNotSentToAProviderThatCannotTakeIt(t *testing.T) {
 				c.checkNotSent(t, code, payload, "This model cannot take pictures.")
 			})
 		}
+	}
+}
+
+// chatOnFakeCodex is a chat on the real Codex provider with a stand-in for the
+// CLI. Its first run asks for a tool and its second answers; each adds a line
+// to the returned file for every picture it could read.
+func chatOnFakeCodex(t *testing.T, modalities string) (*pictureChat, string) {
+	t.Helper()
+	dir := t.TempDir()
+	script := `#!/bin/sh
+dir="` + dir + `"
+if [ "$1" = debug ]; then echo '{"models":[{"slug":"gpt-5.3-codex","input_modalities":` + modalities + `}]}'; exit; fi
+[ "$1" = exec ] || exit 1
+echo run >> "$dir/runs"
+run=$(wc -l < "$dir/runs" | tr -d ' ')
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --output-last-message) out="$2"; shift ;;
+    --image) [ -s "$2" ] && echo "$run $2" >> "$dir/pictures"; shift ;;
+  esac
+  shift
+done
+cat > "$dir/stdin-$run"
+if [ "$run" = 1 ]; then
+  echo '{"kind":"tool_call","content":"","tool_name":"record_fact","arguments_json":"{\"fact\":\"x\"}"}' > "$out"
+else
+  echo '{"kind":"final","content":"I see it.","tool_name":"","arguments_json":"{}"}' > "$out"
+fi
+`
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	c := newPictureChat(t, "codex", "gpt-5.3-codex")
+	provider, err := llm.NewCodexProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.h.llmFactory.Register("codex", provider)
+	return c, dir
+}
+
+func TestEveryRoundOfACLITurnHasThePicture(t *testing.T) {
+	c, dir := chatOnFakeCodex(t, `["text","image"]`)
+	code, payload := c.post(t, "What does it say?", UploadedFile{Name: "holiday.heic.jpg", Content: sidewaysJPEG(t, 40, 20, 0)})
+	if code != http.StatusOK || payload["response"] != "I see it." || len(*c.tools) != 1 {
+		t.Fatalf("%d %v after %d tool calls", code, payload, len(*c.tools))
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "pictures"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
+	first, firstRun := strings.CutPrefix(first, "1 ")
+	second, secondRun := strings.CutPrefix(second, "2 ")
+	if !firstRun || !secondRun || first == second || strings.Contains(string(data), "holiday") {
+		t.Fatalf("the runs had: %s", data)
+	}
+	for _, path := range []string{first, second} {
+		if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
+			t.Errorf("%s was left behind: %v", path, err)
+		}
+	}
+	prompt, err := os.ReadFile(filepath.Join(dir, "stdin-2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	question := strings.Index(string(prompt), "What does it say?\nPictures attached to this message: [Image #1]")
+	if question < 0 || question > strings.Index(string(prompt), "Brokered tool request:") {
+		t.Errorf("the second round does not say which message the picture came with:\n%s", prompt)
+	}
+}
+
+func TestCodexModelWithoutVisionGetsTheSameLine(t *testing.T) {
+	c, dir := chatOnFakeCodex(t, `["text"]`)
+	code, payload := c.post(t, "What does it say?", UploadedFile{Name: "photo.jpg", Content: sidewaysJPEG(t, 40, 20, 0)})
+	c.checkNotSent(t, code, payload, "This model cannot take pictures.")
+	if _, err := os.Stat(filepath.Join(dir, "runs")); !os.IsNotExist(err) {
+		t.Errorf("the CLI was run: %v", err)
 	}
 }
 
@@ -231,17 +311,17 @@ func TestWordsThatAskForAMissingCapabilityStillReachTheModelWithAPicture(t *test
 
 // The assistant can see the picture; the specialist its words match may not.
 func TestPictureIsHandedOnOnlyToASpecialistThatCanSeeIt(t *testing.T) {
-	for provider, handedOn := range map[string]bool{"claude": true, "codex": false} {
+	for provider, handedOn := range map[string]bool{"claude": true, "lmstudio": false} {
 		t.Run(provider, func(t *testing.T) {
 			h := newChatHandlerForOpenAppTests(t)
 			model := &scriptedChatProvider{name: "claude", responses: []llm.ChatResponse{{Content: "I see it."}}}
 			factory := llm.NewFactory()
 			factory.Register("claude", model)
-			factory.Register("codex", &scriptedChatProvider{name: "codex"})
+			factory.Register("lmstudio", &scriptedChatProvider{name: "lmstudio"})
 			h.SetLLMFactory(factory)
 			for name, on := range map[string]string{"Atlas": "claude", "Desktop Launcher": provider} {
 				ag, _ := h.store.GetAgent(name)
-				ag.Settings.Provider, ag.Settings.Model = on, map[string]string{"claude": "claude-sonnet-4-5", "codex": "gpt-5.3-codex"}[on]
+				ag.Settings.Provider, ag.Settings.Model = on, map[string]string{"claude": "claude-sonnet-4-5", "lmstudio": "local"}[on]
 				if err := h.store.SetAgent(name, ag); err != nil {
 					t.Fatal(err)
 				}

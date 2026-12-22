@@ -78,6 +78,19 @@ the original step outcomes. The executor can finish green while a required
 check is red. A cancelled or missing executor cannot pass a required native
 check. The separately triggered installer build keeps its own runner.
 
+A pull request can show **macOS execution** as skipped with all three native
+checks green. `wt pr` runs `make ci-local` on a Mac before it pushes, then
+records the pass on the pushed commit as the `ci-local/macos` status. The
+`Look for the local macOS gate on the head commit` step of the scope job reads
+the head commit's statuses, and the job summary says which way it went. Only
+the newest `ci-local/macos` status counts, and only as a success posted by the
+repository owner. A commit pushed any other way has none, so the hosted Mac
+runs for it: a later hand push, Dependabot, a release PR, `wt pr --skip-checks`.
+The local gate reads the branch head, not its merge into the base; the push to
+`dev` that follows the merge always runs the hosted Mac, with the race detector.
+A Mac failure on that push with a green pull request is therefore a real
+finding about the merge, not a lost runner: read the executor's steps.
+
 For a runner that never started, confirm the missing runner assignment and
 empty execution steps, then inspect every other failure before applying the
 one infrastructure rerun below. A failed test step is evidence to investigate,

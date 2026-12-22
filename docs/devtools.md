@@ -187,6 +187,8 @@ skill read-only; the retained Ori skill delegates without a harness-wide install
 - **Pre-PR:** execute target `make ci-local` before push; failure pushes nothing;
   keep explicit `--skip-checks` visible. The old implementation skips a missing
   `ci-local.sh`; new tools must not apply that shortcut to a migrated checkout.
+  After a successful push, run the target's `post-push` (_Local macOS gate_
+  below); its failure never fails the delivery.
 - **Cleanup:** never treat missing selected helper/config/adapter as proof of
   no agents or schedules. Preserve active-occupancy refusal, interactive
   unknown-state acknowledgement, trusted Issue membership and task archiving.
@@ -198,7 +200,7 @@ skill read-only; the retained Ori skill delegates without a harness-wide install
 
 The companion invokes the target's `scripts/devtools-project.sh` with zsh and
 separate argv: `v1 provision <dev-path> <permission-mode>`, `v1 demo [port]`,
-`v1 pre-pr`, `v1 demo-sandboxes list|remove`, `v1 plugin-permissions`,
+`v1 pre-pr`, `v1 post-push`, `v1 demo-sandboxes list|remove`, `v1 plugin-permissions`,
 `v1 plugin-worktrees plan|prepare <plan-root> <feature>`,
 `v1 plugin-worktrees list|remove` and `v1 builder-scope <plan-root> <feature>`
 (below). Ori validates the target and
@@ -207,9 +209,40 @@ picker/npm, demo environment/cleanup, paired plugin worktrees, and target
 `make ci-local`. No configuration/model defaults move to the companion.
 
 An action the adapter does not know exits 2 (`Unknown project adapter action`).
-For the optional actions (`demo-sandboxes`, `plugin-worktrees`, `builder-scope`)
-the companion reads status 2 as an older checkout and behaves as it did before
-the action existed, so `plugin-worktrees` and `builder-scope` never exit 2 themselves.
+For the optional actions (`post-push`, `demo-sandboxes`, `plugin-worktrees`,
+`builder-scope`) the companion reads status 2 as an older checkout and behaves
+as it did before the action existed, so `post-push`, `plugin-worktrees` and
+`builder-scope` never exit 2 themselves.
+
+### Local macOS gate
+
+`pre-pr` on a Mac leaves one line in the worktree's own Git directory
+(`ori-local-gate`: the commit the gate passed on and the platform). Nothing is
+written to the working tree. A gate that starts again removes the line first,
+so a failed, interrupted or stale run leaves none.
+
+`post-push` takes no argument. `wt pr` runs it in the target after its push
+succeeds and before it opens the pull request, so the status is there when the
+pull request's checks start. If the line names the checked-out commit, the
+adapter posts the commit status `ci-local/macos` (state `success`) on it through
+GitHub's REST API and removes the line. Ori's CI reads that status and leaves
+its hosted macOS job out of the pull request
+([CI triage](CI_TRIAGE.md#reading-the-native-checks-and-queues)).
+
+| Status | Meaning | Companion |
+| --- | --- | --- |
+| 0 | Reported (one line on stdout), or nothing to report: no gate ran here, it ran on another commit, or not on a Mac | Continues |
+| 1 | GitHub did not take the status (one line on stderr); the line stays, and running the action again by hand retries | Continues: the hosted macOS job runs as before |
+| 2 | An adapter without the action | Continues silently |
+
+The status is posted as whoever `gh` is signed in as, and CI counts it only
+from the repository owner. A fine-grained token needs the repository permission
+_Commit statuses: Read and write_; a classic one needs the `repo` or
+`repo:status` scope. Without it GitHub answers
+`403 Resource not accessible by personal access token` and the action exits 1.
+
+The push and the pull request stay the companion's. A companion without this
+call leaves the line unread, and nothing else changes.
 
 ### Permission mode
 

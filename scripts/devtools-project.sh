@@ -6,7 +6,7 @@ source "${0:A:h}/lib/devtools-selector.sh" || exit 2
 source "${0:A:h}/lib/devtools-project.zsh" || exit 2
 root="$(ori_devtools_anchor "${0:A:h:h}")" || exit 2
 if [[ "${1:-}" != v1 ]]; then
-  print -u2 -- 'Usage: devtools-project.sh v1 provision|plugin-permissions|plugin-worktrees|builder-scope|demo|pre-pr|demo-sandboxes [arguments]'
+  print -u2 -- 'Usage: devtools-project.sh v1 provision|plugin-permissions|plugin-worktrees|builder-scope|demo|pre-pr|post-push|demo-sandboxes [arguments]'
   exit 2
 fi
 action="${2:-}"
@@ -79,6 +79,7 @@ case "$action" in
       git symbolic-ref -q HEAD && git rev-parse --verify HEAD
     }
     tip="$(delivery_tip)" || exit 1
+    ori_devtools_local_gate_forget "$root"
     # Override persistent or inherited -run, -skip, -exec and similar Go
     # filters. A shortened test run cannot certify this checkout.
     GOFLAGS=-mod=readonly CI_LOCAL_ARGS="${extra[*]}" ORI_CI_LOCAL_DELIVERY=1 \
@@ -87,6 +88,12 @@ case "$action" in
       print -u2 -- 'Stale pre-push checks: the branch, commit or worktree changed. Run wt pr again.'
       exit 1
     }
+    # The tip is "<ref>\n<commit>". post-push reports this once it is pushed.
+    ori_devtools_local_gate_passed "$root" "${tip##*$'\n'}"
+    ;;
+  post-push)
+    (( $# == 0 )) || exit 1
+    ori_devtools_post_push "$root"
     ;;
   *) print -u2 -- "Unknown project adapter action: $action"; exit 2 ;;
 esac

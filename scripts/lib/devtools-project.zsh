@@ -56,6 +56,59 @@ function ori_devtools_plugin_worktrees {
   esac
 }
 
+# The local gate on a Mac (docs/devtools.md, Local macOS gate). pre-pr leaves a
+# one-line record of the commit it passed on, in the worktree's own Git
+# directory so the checkout stays clean. Once wt pr has pushed that commit,
+# post-push reports it to GitHub as a commit status, and CI's unit-scope job
+# reads the status to leave the hosted macOS job out of that pull request.
+# scripts/ci keeps this name equal to the one .github/workflows/ci.yml reads.
+ORI_LOCAL_GATE_CONTEXT=ci-local/macos
+
+function ori_devtools_local_gate_record {
+  local git_dir
+  git_dir="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)" || return 1
+  print -r -- "$git_dir/ori-local-gate"
+}
+
+# A gate that starts again says nothing about the commit until it has passed.
+function ori_devtools_local_gate_forget {
+  local record
+  record="$(ori_devtools_local_gate_record "$1")" || return 0
+  rm -f -- "$record"
+}
+
+# Only a Mac can stand in for the hosted macOS job.
+function ori_devtools_local_gate_passed {
+  local root="$1" commit="$2" record
+  [[ "$(uname -s)" == Darwin ]] || return 0
+  record="$(ori_devtools_local_gate_record "$root")" || return 0
+  print -r -- "v1 $commit darwin/$(uname -m)" > "$record" 2>/dev/null || true
+}
+
+# Status 0: reported, or nothing to report (no gate ran here, it ran on another
+# commit, or not on a Mac). Status 1: GitHub did not take it, the record stays
+# for another try, and the hosted macOS job runs as it always did. Never 2,
+# which the companion reads as an adapter without this action.
+function ori_devtools_post_push {
+  local root="$1" record version="" commit="" platform="" head
+  record="$(ori_devtools_local_gate_record "$root")" || return 0
+  [[ -f "$record" ]] || return 0
+  read -r version commit platform < "$record"
+  head="$(git -C "$root" rev-parse --verify HEAD 2>/dev/null)"
+  if [[ "$version" != v1 || -z "$head" || "$commit" != "$head" || "$platform" != darwin/* ]]; then
+    rm -f -- "$record"
+    return 0
+  fi
+  if ! (cd "$root" && gh api --silent --method POST "repos/{owner}/{repo}/statuses/$commit" \
+      -f state=success -f context="$ORI_LOCAL_GATE_CONTEXT" \
+      -f description="make ci-local passed on this commit ($platform, wt pr)"); then
+    print -u2 -- "The local macOS gate was not recorded on GitHub, so its own macOS job runs for ${commit[1,9]}."
+    return 1
+  fi
+  rm -f -- "$record"
+  print -r -- "Recorded the local macOS gate on ${commit[1,9]}: GitHub leaves its own macOS job out for this commit."
+}
+
 # The legacy function name is retained only here for the product-owned tests.
 function wt_demo_codex_env {
   typeset -ga WT_DEMO_CODEX_ENV=()
