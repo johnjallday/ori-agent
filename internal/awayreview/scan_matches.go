@@ -30,6 +30,8 @@ type ScanMatch struct {
 	// even when an unchanged file is inventoried again. UI decisions still
 	// require the short-lived stamp of the latest inventory.
 	evidenceID string
+	Manual     string               `json:"manual,omitempty"`
+	NonMatch   bool                 `json:"non_match,omitempty"`
 	Change     string               `json:"change,omitempty"`
 	Ref        FileRef              `json:"ref"`
 	Key        string               `json:"key"`
@@ -76,7 +78,7 @@ func (s *Service) hitPage(ctx context.Context, owner string, r Request) ([]saved
 	return hits, rows.Err()
 }
 
-func (s *Service) currentHit(ctx context.Context, owner, review string, folders []Folder, q Criteria, h savedHit, inspect bool) (ScanMatch, error) {
+func (s *Service) currentScanFile(ctx context.Context, owner, review string, folders []Folder, q Criteria, h savedHit, inspect bool) (ScanMatch, error) {
 	index := slices.IndexFunc(folders, func(f Folder) bool {
 		return f.Proof == h.scope && f.Contents == h.contents && f.Progress != nil && f.Problem == ""
 	})
@@ -84,8 +86,7 @@ func (s *Service) currentHit(ctx context.Context, owner, review string, folders 
 		return ScanMatch{}, ErrChanged
 	}
 	var file filesearch.AwayFile
-	var evidence scanEvidence
-	if json.Unmarshal([]byte(h.version), &file) != nil || json.Unmarshal([]byte(h.evidence), &evidence) != nil || (!h.contents && len(evidence.Quotes) > 0) {
+	if json.Unmarshal([]byte(h.version), &file) != nil {
 		return ScanMatch{}, ErrChanged
 	}
 	live, err := s.load(ctx, owner)
@@ -124,6 +125,24 @@ func (s *Service) currentHit(ctx context.Context, owner, review string, folders 
 	if !ok || !s.evidenceCurrent(ctx, root, f.Selection, file) {
 		return ScanMatch{}, ErrChanged
 	}
+	item := ScanMatch{Change: h.change, Key: f.Key, Name: filepath.Base(file.Path),
+		Ref: FileRef{Row: h.row, Stamp: digest(owner, review, q, f.Selection, h.latest, h.version, h.evidence)}}
+	if inspect {
+		item.evidenceID = digest(owner, review, q, f.Selection, h.version, h.evidence)
+		item.Path = file.Path
+	}
+	return item, nil
+}
+
+func (s *Service) currentHit(ctx context.Context, owner, review string, folders []Folder, q Criteria, h savedHit, inspect bool) (ScanMatch, error) {
+	item, err := s.currentScanFile(ctx, owner, review, folders, q, h, inspect)
+	if err != nil {
+		return ScanMatch{}, err
+	}
+	var evidence scanEvidence
+	if json.Unmarshal([]byte(h.evidence), &evidence) != nil || (!h.contents && len(evidence.Quotes) > 0) {
+		return ScanMatch{}, ErrChanged
+	}
 	// A forget or inventory change during lookup can revoke the link even
 	// when the bytes on disk are unchanged (also for metadata-only hits).
 	var linked bool
@@ -134,12 +153,8 @@ func (s *Service) currentHit(ctx context.Context, owner, review string, folders 
 	if !linked {
 		return ScanMatch{}, ErrChanged
 	}
-	item := ScanMatch{Change: h.change, Key: f.Key, Name: filepath.Base(file.Path), Status: evidence.Status,
-		Filename: evidence.Filename, Modified: evidence.Modified, Text: len(evidence.Quotes) > 0,
-		Ref: FileRef{Row: h.row, Stamp: digest(owner, review, q, f.Selection, h.latest, h.version, h.evidence)}}
+	item.Status, item.Filename, item.Modified, item.Text = evidence.Status, evidence.Filename, evidence.Modified, len(evidence.Quotes) > 0
 	if inspect {
-		item.evidenceID = digest(owner, review, q, f.Selection, h.version, h.evidence)
-		item.Path = file.Path
 		item.Quotes = evidence.Quotes
 	}
 	return item, nil

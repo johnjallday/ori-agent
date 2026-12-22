@@ -61,5 +61,21 @@ export async function smartCollections(page: Page, home: string) {
   await shot('passage');
   await choose('Back to matches');
   await expect(collection.locator('.scan-hit')).toHaveCount(3);
+  await choose('Other checked files');
+  await expect(collection.locator('.scan-hit')).toHaveCount(2);
+  await shot('checked');
+  await choose('Include Receipt.txt');
+  await expect(collection.locator('.scan-hit').filter({hasText:'Receipt.txt'})).toContainText('Included by you');
+  await choose('Exclude Coffee.txt');
+  await expect(collection).not.toContainText('Coffee.txt');
+  await expect(collection.locator('.scan-hit')).toHaveCount(3);
+  await shot('choices');
+  await choose('Other checked files');
+  await expect(collection.locator('.scan-hit').filter({hasText:'Coffee.txt'})).toContainText('Excluded by you');
+  await shot('excluded');
+  await choose('Close');
+  await open();
+  await expect(collection).toContainText('Receipt.txt');
+  await expect(collection).not.toContainText('Coffee.txt');
   expect(await trace()).toBe(baseline);
 }

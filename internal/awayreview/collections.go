@@ -24,21 +24,27 @@ type CollectionRequest struct {
 	Source *ScanRef `json:"source,omitempty"`
 	Offset int      `json:"offset,omitempty"`
 	File   *FileRef `json:"file,omitempty"`
+	Others bool     `json:"others,omitempty"`
+	Choice string   `json:"choice,omitempty"`
 }
 
 type CollectionView struct {
 	Collection
-	Source  Definition `json:"source"`
-	Ended   string     `json:"ended,omitempty"`
-	Outcome string     `json:"outcome,omitempty"`
-	Missing []string   `json:"missing,omitempty"`
-	review  string
+	Source        Definition `json:"source"`
+	Ended         string     `json:"ended,omitempty"`
+	Outcome       string     `json:"outcome,omitempty"`
+	Missing       []string   `json:"missing,omitempty"`
+	review, epoch string
+	Incomplete    bool `json:"incomplete,omitempty"`
 }
 
 func (s *Service) collection(ctx context.Context, owner string, live session, req Request) (View, error) {
 	r := *req.Collection
+	if r.Choice != "" && (req.Revision != s.revision || r.File == nil || (live.ID != "" && live.State != "complete")) {
+		return View{}, ErrChanged
+	}
 	if r.Source != nil {
-		if req.Revision != s.revision || !validLabel(r.Name, 80) || r.ID != "" || r.Offset != 0 || r.File != nil {
+		if req.Revision != s.revision || !validLabel(r.Name, 80) || r.ID != "" || r.Offset != 0 || r.File != nil || r.Others {
 			return View{}, ErrChanged
 		}
 		id := uuid.NewString()
@@ -52,7 +58,7 @@ func (s *Service) collection(ctx context.Context, owner string, live session, re
 		return View{}, ErrChanged
 	}
 	if r.ID == "" {
-		if r.File != nil || r.Offset != 0 {
+		if r.File != nil || r.Offset != 0 || r.Others {
 			return View{}, ErrChanged
 		}
 		v := View{Revision: s.revision}
@@ -75,11 +81,11 @@ func (s *Service) collection(ctx context.Context, owner string, live session, re
 
 // Only a visit of the current edit can populate the view. An old question
 // remains in history but is never a fallback for the new one.
-func (s *Service) collectionSource(ctx context.Context, owner, id string) (CollectionView, []Folder, error) {
+func (s *Service) collectionSource(ctx context.Context, db queryRower, owner, id string) (CollectionView, []Folder, error) {
 	c := CollectionView{Collection: Collection{ID: id}}
 	var raw, version string
-	err := s.db.QueryRowContext(ctx, `SELECT c.name,c.scan,d.definition,d.version FROM away_collections c
-	 JOIN away_saved_scans d ON d.owner=c.owner AND d.id=c.scan WHERE c.owner=? AND c.id=?`, owner, id).Scan(&c.Name, &c.Scan, &raw, &version)
+	err := db.QueryRowContext(ctx, `SELECT c.name,c.scan,d.definition,d.version,coalesce((SELECT stamp FROM away_epochs WHERE owner=c.owner),'') FROM away_collections c
+	 JOIN away_saved_scans d ON d.owner=c.owner AND d.id=c.scan WHERE c.owner=? AND c.id=?`, owner, id).Scan(&c.Name, &c.Scan, &raw, &version, &c.epoch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, nil, ErrChanged
 	}
@@ -89,7 +95,7 @@ func (s *Service) collectionSource(ctx context.Context, owner, id string) (Colle
 	if json.Unmarshal([]byte(raw), &c.Source) != nil || !c.Source.valid() || c.Source.ID != c.Scan || c.Source.Version != version {
 		return c, nil, ErrChanged
 	}
-	err = s.db.QueryRowContext(ctx, `SELECT run,ended,outcome,folders FROM away_history WHERE owner=?
+	err = db.QueryRowContext(ctx, `SELECT run,ended,outcome,folders FROM away_history WHERE owner=?
 	 AND json_extract(nullif(saved_scan,''),'$.definition.id')=? AND json_extract(nullif(saved_scan,''),'$.definition.version')=?
 	 ORDER BY rowid DESC LIMIT 1`, owner, c.Scan, version).Scan(&c.review, &c.Ended, &c.Outcome, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -106,7 +112,7 @@ func (s *Service) collectionSource(ctx context.Context, owner, id string) (Colle
 }
 
 func (s *Service) openCollection(ctx context.Context, owner string, live session, r CollectionRequest) (View, error) {
-	c, folders, err := s.collectionSource(ctx, owner, r.ID)
+	c, folders, err := s.collectionSource(ctx, s.db, owner, r.ID)
 	if err != nil {
 		return View{}, err
 	}
@@ -132,23 +138,12 @@ func (s *Service) openCollection(ctx context.Context, owner string, live session
 		if _, ok := s.current(ctx, owner, f.Selection); !ok || err != nil || last.ID == "" || f.Problem != "" || f.Contents != display.Contents {
 			display.Problem = revoked
 		}
+		var lost bool
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_seen WHERE owner=? AND run=? AND scope=? AND path IS NULL)`, owner, c.review, f.Proof).Scan(&lost); err != nil {
+			return View{}, err
+		}
+		c.Incomplete = c.Incomplete || !fullyChecked(display) || lost
 		v.Folders = append(v.Folders, display)
 	}
-	v.Matches, err = s.scanMatches(ctx, owner, Request{Review: c.review, MatchOffset: r.Offset, Citation: r.File})
-	if err != nil || v.Matches == nil {
-		return View{}, ErrChanged
-	}
-	// Collection citations are not interchangeable with report or AI actions.
-	for i := range v.Matches.Items {
-		ref := &v.Matches.Items[i].Ref
-		ref.Stamp = digest(c.ID, c.Source.ScanRef, c.review, ref.Stamp)
-	}
-	if r.File != nil && (len(v.Matches.Items) != 1 || v.Matches.Items[0].Ref != *r.File) {
-		return View{}, ErrChanged
-	}
-	latest, _, err := s.collectionSource(ctx, owner, r.ID)
-	if err != nil || latest.Source.ScanRef != c.Source.ScanRef || latest.review != c.review {
-		return View{}, ErrChanged
-	}
-	return v, nil
+	return s.collectionPage(ctx, owner, r, v)
 }

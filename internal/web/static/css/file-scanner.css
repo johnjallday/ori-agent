@@ -88,6 +88,18 @@ dialog.file-scanner {
   border-top: 1px solid var(--hairline);
   overflow-wrap: anywhere;
 }
+.collection-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.35rem;
+}
+.collection-entry .scan-hit {
+  overflow-wrap: anywhere;
+}
+.collection-entry div.scan-hit {
+  border-color: var(--atlas-edge);
+}
 .collection-source {
   display: grid;
   gap: 0.25rem;

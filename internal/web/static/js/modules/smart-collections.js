@@ -16,7 +16,7 @@ export function collectionStatus({ collection, folders, matches }) {
     return 'Some files are unavailable. Only current files are shown.';
   if (collection.outcome === 'interrupted')
     return 'Refresh interrupted. Unchecked files have not been ruled out.';
-  if (collection.missing?.length || matches.comparison?.incomplete)
+  if (collection.missing?.length || collection.incomplete)
     return 'Incomplete coverage. Check the folders below.';
   if (!matches.items?.length && !matches.offset && !matches.next)
     return 'No matches in the files checked.';
@@ -42,12 +42,34 @@ export function openCollections(source, revision) {
   let timer;
   let route;
   let last;
-  let backOffset;
+  let back;
+  async function change(view, next, item) {
+    clearTimeout(timer);
+    route = null;
+    const ticket = ++generation;
+    body.replaceChildren(node('p', 'Saving choice…'));
+    const choice = item.manual ? 'clear' : item.non_match ? 'include' : 'exclude';
+    try {
+      await post({
+        action: 'collection',
+        revision: view.revision,
+        collection: { id: next.id, others: next.others, file: item.ref, choice }
+      });
+      if (dialog.open && generation === ticket) show({ id: next.id });
+    } catch {
+      if (dialog.open && generation === ticket)
+        body.replaceChildren(
+          node('p', 'Couldn’t save this choice. Check the latest files after the review ends.'),
+          button('Reopen collection', () => show({ id: next.id }))
+        );
+    }
+  }
   const list = () => show({});
   const invalidate = () => {
     if (!route || !dialog.open) return;
     clearTimeout(timer);
     generation++;
+    last = null;
     body.replaceChildren();
     if (!document.hidden) show(route);
   };
@@ -147,9 +169,9 @@ export function openCollections(source, revision) {
       }
       return;
     }
-    const page = (offset = 0) => show({ id: c.id, offset });
-    if (next.file) return matchDetail(body, view, () => page(backOffset));
-    backOffset = next.offset;
+    const page = offset => show({ ...next, offset });
+    if (next.file) return matchDetail(body, view, () => show(back));
+    back = next;
     const from = node('div');
     from.className = 'collection-source';
     from.append(
@@ -161,19 +183,45 @@ export function openCollections(source, revision) {
     if (c.ended) from.append(node('time', `Last refresh · ${new Date(c.ended).toLocaleString()}`));
     body.append(button('All collections', list), node('h2', c.name), from);
     const status = collectionStatus(view);
-    if (status) body.append(node('p', status));
+    if (status && !next.others) body.append(node('p', status));
     if (!matches) return;
+    body.append(
+      button(next.others ? 'Back to collection' : 'Other checked files', () =>
+        show({ id: c.id, others: !next.others })
+      )
+    );
+    if (next.others)
+      body.append(
+        node(
+          'p',
+          matches.items?.length
+            ? 'Checked non-matches and files you excluded from this collection.'
+            : 'No other eligible files on this page.'
+        )
+      );
     const results = node('section');
     results.className = 'scan-matches';
     for (const item of matches.items || []) {
-      const row = button('', () => show({ id: c.id, file: item.ref }));
+      const entry = node('div');
+      entry.className = 'collection-entry';
+      const row = item.non_match
+        ? node('div')
+        : button('', () => show({ id: c.id, others: next.others, file: item.ref }));
       row.classList.add('scan-hit');
+      if (item.manual)
+        row.append(
+          node('strong', item.manual === 'include' ? 'Included by you' : 'Excluded by you')
+        );
       row.append(
         node('bdi', item.name),
         node('small', folderName(item.key)),
-        node('span', matchReason(item))
+        node('span', item.non_match ? 'Not a scan match' : matchReason(item))
       );
-      results.append(row);
+      const label = item.manual ? 'Undo choice' : item.non_match ? 'Include' : 'Exclude';
+      const action = button(label, () => change(view, next, item));
+      action.setAttribute('aria-label', `${label} ${item.name}`);
+      entry.append(row, action);
+      results.append(entry);
     }
     if (matches.offset) results.append(button('Previous files', () => page(matches.offset - 12)));
     if (matches.next) results.append(button('More files', () => page(matches.next)));
