@@ -211,6 +211,32 @@ For the optional actions (`demo-sandboxes`, `plugin-worktrees`, `builder-scope`)
 the companion reads status 2 as an older checkout and behaves as it did before
 the action existed, so `plugin-worktrees` and `builder-scope` never exit 2 themselves.
 
+### Permission mode
+
+`provision` takes one of three modes. Any other word is refused with status 2
+before anything is written, and is never interpolated into JSON.
+
+| Mode | `defaultMode` in a new profile | Paired plugin grant |
+| --- | --- | --- |
+| `inherit` | none: the builder starts in the person's own Claude Code default | yes |
+| `acceptEdits` | `acceptEdits` | yes |
+| `bypassPermissions` | `bypassPermissions` | no |
+
+A feature's local profile can lower Claude Code's mode but not raise it. Claude
+Code 2.1.354 reads `acceptEdits` from `.claude/settings.local.json` ahead of the
+person's own settings, and ignores `auto` and `bypassPermissions` there. So
+`acceptEdits` holds a builder in accept edits, where it stops at each command
+outside the allow list, even when the person's own sessions run in `auto`. And
+`bypassPermissions` skips nothing: the builder starts in the person's default,
+without a plugin grant. `inherit` is the mode for a builder that should run as
+the person's own sessions do, and the one an unattended run needs.
+
+Every mode writes the deny floor. An existing profile keeps the mode it has;
+only the paired directories in it are managed. `plugin-permissions` creates a
+missing profile as `inherit` does. An adapter cut before `inherit` refuses it
+with status 2; the companion then provisions that checkout with `acceptEdits`
+and says so.
+
 ### Paired plugin worktrees
 
 When the **same builder** (Claude, Codex or Pi) is assigned required plugin work, name only those
@@ -238,7 +264,7 @@ from the plugin's freshly fetched `origin/main` with no upstream. One already
 made by hand per the plugin's `AGENTS.md` is verified and kept. Planning and
 the builder never create one.
 
-The normal `acceptEdits` provision step adds only verified directories to
+An `inherit` or `acceptEdits` provision step adds only verified directories to
 `permissions.additionalDirectories` in the **Ori feature** `.claude/settings.local.json`.
 It checks the expected source origin, Git registration, branch and canonical
 path, not just folder names, and runs the pairing check before adding a grant
@@ -413,8 +439,6 @@ tell), or `unmarked` (no record, idle). Another worktree's sandboxes are never
 listed. `demo-sandboxes remove` deletes only the `owned` ones, checking each
 again, and prints `removed`/`failed` lines. `wt done` lists them, asks, and then
 removes them before it removes the worktree; it never removes an `unmarked` one.
-Provisioning supports the documented `acceptEdits`/`bypassPermissions` modes and
-refuses malformed modes rather than interpolating them into JSON.
 
 Creating work against a base without the adapter refuses before Git creation.
 A migrated checkout missing its adapter also refuses pre-PR checks. An older
