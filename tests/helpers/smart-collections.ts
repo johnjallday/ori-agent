@@ -78,4 +78,24 @@ export async function smartCollections(page: Page, home: string) {
   await expect(collection).toContainText('Receipt.txt');
   await expect(collection).not.toContainText('Coffee.txt');
   expect(await trace()).toBe(baseline);
+  await choose('Close');
+  await invoice('Downloads', 'Lunch');
+  const panel = page.locator('#homeHeadingOut');
+  await panel.getByRole('switch', {name:'Away Mode'}).click();
+  await panel.getByRole('combobox', {name:'Include a saved scan'}).selectOption({label:title});
+  for (const folder of ['Documents','Downloads']) {
+    await panel.getByRole('checkbox', { name: new RegExp(`^${folder} ·`) }).check();
+    await panel.getByLabel(`Read contents locally for ${folder}`).check();
+  }
+  await panel.getByRole('button',{name:'Activate Away Mode'}).click();
+  await panel.getByRole('button',{name:'Confirm this review'}).click();
+  await expect(panel.getByRole('button',{name:'Open private scan comparison'})).toBeVisible({timeout:30000});
+  await panel.getByRole('button', { name: 'Close departure check' }).click();
+  await open();
+  await expect(collection.locator('.collection-new')).toHaveCount(1);
+  await expect(collection.locator('.scan-hit').filter({hasText:'Lunch.txt'})).toContainText('New match');
+  await expect(collection).toContainText('Receipt.txt');
+  await expect(collection).not.toContainText('Coffee.txt');
+  await shot('away-refresh');
+  await writeFile(join(home,'collection-refresh.json'),JSON.stringify({trace:await trace(),when:await collection.locator('time').innerText()}),{flag:'wx'});
 }

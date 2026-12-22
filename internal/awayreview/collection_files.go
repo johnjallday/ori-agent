@@ -33,19 +33,35 @@ func collectionRows(ctx context.Context, db collectionDB, owner string, c *Colle
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT p.rowid,p.run,p.scope,p.contents,p.status,json_extract(j.value,'$.key'),
-	 f.run,f.version,coalesce(h.rowid,0),coalesce(h.evidence,''),coalesce(m.choice,'')
-	 FROM away_history v JOIN json_each(v.folders) j
+	// A gap cannot retire a positive or manual inclusion. Rank before
+	// filtering membership so a later checked negative wins, even if the
+	// older positive is the only row the client asked to inspect.
+	carry := c.Source.Folders[0] != chosenKey && (c.Incomplete || len(c.Missing) > 0 || c.Outcome != "complete")
+	rows, err := db.QueryContext(ctx, `WITH visits AS (
+	 SELECT rowid AS seq,owner,run,folders FROM away_history WHERE owner=? AND run=?
+	 UNION ALL SELECT rowid,owner,run,folders FROM away_history WHERE ? AND owner=?
+	 AND json_extract(nullif(saved_scan,''),'$.definition.id')=? AND json_extract(nullif(saved_scan,''),'$.definition.version')=?
+	 AND rowid < (SELECT rowid FROM away_history WHERE owner=? AND run=?)),
+	 checked AS (
+	 SELECT p.rowid AS seen, h.rowid AS hit, json_extract(j.value,'$.key') AS folder,
+	 row_number() OVER(PARTITION BY p.scope,p.path ORDER BY v.seq DESC) AS rank
+	 FROM visits v JOIN json_each(v.folders) j
 	 JOIN away_seen p ON p.owner=v.owner AND p.run=v.run AND p.scope=json_extract(j.value,'$.proof') AND p.contents=json_extract(j.value,'$.contents')
-	 JOIN away_files f ON f.owner=p.owner AND f.scope=p.scope AND f.path=p.path AND f.contents=p.contents
 	 LEFT JOIN away_scan_hits h ON h.owner=p.owner AND h.scope=p.scope AND h.run=p.run AND h.path=p.path AND h.contents=p.contents
+	 WHERE p.path IS NOT NULL AND json_extract(j.value,'$.key') IN (SELECT value FROM json_each(?))
+	 AND json_extract(j.value,'$.progress') IS NOT NULL AND json_extract(j.value,'$.problem') IS NULL
+	 AND (h.rowid IS NOT NULL OR (p.priority=? AND p.status=CASE p.contents WHEN 1 THEN 'readable' ELSE 'metadata' END)))
+	 SELECT p.rowid,p.run,p.scope,p.contents,p.status,a.folder,f.run,f.version,coalesce(h.rowid,0),coalesce(h.evidence,''),coalesce(m.choice,''),
+	 CASE WHEN ? AND p.run=? AND l.change='new' AND p.change<>'changed' THEN 'new' ELSE '' END AS highlight
+	 FROM checked a JOIN away_seen p ON p.rowid=a.seen JOIN away_files f USING(owner,scope,path,contents)
+	 LEFT JOIN away_scan_hits h ON h.rowid=a.hit
+	 LEFT JOIN away_saved_links l ON l.owner=p.owner AND l.scope=p.scope AND l.run=p.run AND l.path=p.path AND l.contents=p.contents
 	 LEFT JOIN away_collection_choices m ON m.owner=p.owner AND m.collection=? AND m.scope=p.scope
 	  AND substr(json_extract(f.version,'$.Witness'),1,length(m.object)+1)=m.object||':'
-	 WHERE v.owner=? AND v.run=? AND json_extract(j.value,'$.key') IN (SELECT value FROM json_each(?))
-	 AND json_extract(j.value,'$.progress') IS NOT NULL AND json_extract(j.value,'$.problem') IS NULL
-	 AND (h.rowid IS NOT NULL OR (p.priority=? AND p.status=CASE p.contents WHEN 1 THEN 'readable' ELSE 'metadata' END))
-	 AND (?=0 OR p.rowid=?) AND (coalesce(m.choice,CASE WHEN h.rowid IS NULL THEN 'exclude' ELSE 'include' END)='exclude')=?
-	 ORDER BY p.rowid LIMIT ? OFFSET ?`, c.ID, owner, c.review, string(keys), finished, row, row, r.Others, matchPage+1, r.Offset)
+	 WHERE a.rank=1 AND (?=0 OR p.rowid=?) AND (p.run=? OR a.hit IS NOT NULL OR m.choice IS NOT NULL)
+	 AND (coalesce(m.choice,CASE WHEN h.rowid IS NULL THEN 'exclude' ELSE 'include' END)='exclude')=?
+	 ORDER BY highlight DESC,p.rowid DESC LIMIT ? OFFSET ?`, owner, c.review, carry, owner, c.Scan, c.Source.Version, owner, c.review, string(keys), finished,
+		c.comparable, c.review, c.ID, row, row, c.review, r.Others, matchPage+1, r.Offset)
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +69,7 @@ func collectionRows(ctx context.Context, db collectionDB, owner string, c *Colle
 	var result []collectionRow
 	for rows.Next() {
 		var x collectionRow
-		if err := rows.Scan(&x.seen, &x.review, &x.scope, &x.contents, &x.status, &x.key, &x.latest, &x.version, &x.row, &x.evidence, &x.choice); err != nil {
+		if err := rows.Scan(&x.seen, &x.review, &x.scope, &x.contents, &x.status, &x.key, &x.latest, &x.version, &x.row, &x.evidence, &x.choice, &x.change); err != nil {
 			return nil, err
 		}
 		result = append(result, x)
@@ -76,6 +92,7 @@ func (s *Service) collectionItem(ctx context.Context, owner string, c *Collectio
 		return ScanMatch{}, err
 	}
 	item.Manual = x.choice
+	item.Unchecked = x.review != c.review
 	// A report citation does not authorize a choice, nor does a choice
 	// authorize a later inventory or a different collection of this scan.
 	item.Ref = FileRef{Row: x.seen, Stamp: digest(c.ID, c.Source.ScanRef, c.review, c.epoch, x.choice, item.Ref)}
@@ -118,13 +135,16 @@ func (s *Service) collectionPage(ctx context.Context, owner string, r Collection
 	// Recheck both the authorization epoch and the exact page after the
 	// filesystem checks, atomically with any write. Never hold SQLite open
 	// across manager lookups or APFS checks.
+	if c.Source.Folders[0] == chosenKey && s.chosenVisit(owner, c.Source.ScanRef) != c.review {
+		return View{}, ErrChanged
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return View{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	latest, _, err := s.collectionSource(ctx, tx, owner, r.ID)
-	if err != nil || latest.Source.ScanRef != c.Source.ScanRef || latest.review != c.review || latest.epoch != c.epoch {
+	latest, _, err := s.collectionSource(ctx, tx, owner, r.ID, c)
+	if err != nil || latest.review != c.review {
 		return View{}, ErrChanged
 	}
 	current, err := collectionRows(ctx, tx, owner, c, r)
@@ -132,6 +152,9 @@ func (s *Service) collectionPage(ctx context.Context, owner string, r Collection
 		return View{}, ErrChanged
 	}
 	if r.Choice != "" {
+		if rows[0].review != c.review {
+			return View{}, ErrChanged
+		}
 		if err := applyChoice(ctx, tx, owner, r, rows[0]); err != nil {
 			return View{}, err
 		}

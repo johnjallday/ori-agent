@@ -332,7 +332,7 @@ export function awayPanel(host, control) {
             host.replaceChildren(
               node(
                 'p',
-                'End this review and remove saved scans, all Away findings, learning settings, preferences and progress? Your files stay where they are.'
+                'End this review and remove saved scans, smart collections, all Away findings, learning settings, preferences and progress? Your files stay where they are.'
               ),
               forget,
               button('Cancel', () => request())

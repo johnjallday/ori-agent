@@ -142,12 +142,16 @@ export function openCollections(source, revision) {
         last = snapshot;
         body.replaceChildren();
         render(view, next);
-        if (!poll) body.focus();
+        if (!poll) {
+          body.focus({ preventScroll: true });
+          dialog.scrollTop = 0;
+        }
       }
       timer = setTimeout(() => show(next, true), 3000);
     } catch {
       if (!dialog.open || generation !== ticket) return;
       route = null;
+      last = null;
       body.replaceChildren(
         node('p', 'No current evidence. Check the saved scan, file and folder access.'),
         button('View collections', list)
@@ -170,7 +174,12 @@ export function openCollections(source, revision) {
       return;
     }
     const page = offset => show({ ...next, offset });
-    if (next.file) return matchDetail(body, view, () => show(back));
+    if (next.file) {
+      matchDetail(body, view, () => show(back));
+      if (matches.items[0].unchecked)
+        body.prepend(node('p', 'Earlier evidence · not checked this refresh.'));
+      return;
+    }
     back = next;
     const from = node('div');
     from.className = 'collection-source';
@@ -208,6 +217,12 @@ export function openCollections(source, revision) {
         ? node('div')
         : button('', () => show({ id: c.id, others: next.others, file: item.ref }));
       row.classList.add('scan-hit');
+      if (item.unchecked) row.append(node('strong', 'Not checked this refresh'));
+      if (item.change === 'new') {
+        const badge = node('strong', 'New match');
+        badge.className = 'collection-new';
+        row.append(badge);
+      }
       if (item.manual)
         row.append(
           node('strong', item.manual === 'include' ? 'Included by you' : 'Excluded by you')
@@ -220,7 +235,8 @@ export function openCollections(source, revision) {
       const label = item.manual ? 'Undo choice' : item.non_match ? 'Include' : 'Exclude';
       const action = button(label, () => change(view, next, item));
       action.setAttribute('aria-label', `${label} ${item.name}`);
-      entry.append(row, action);
+      entry.append(row);
+      if (!item.unchecked) entry.append(action);
       results.append(entry);
     }
     if (matches.offset) results.append(button('Previous files', () => page(matches.offset - 12)));

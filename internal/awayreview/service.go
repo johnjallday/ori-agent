@@ -458,7 +458,7 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		}
 		if chosenStart {
 			s.retireChosen(func(old *chosenScan) bool {
-				return old.owner == owner && old.root.Overlaps(picked.root)
+				return old.owner == owner && (old.root.Overlaps(picked.root) || (run.Saved != nil && old.saved.ID == run.Saved.Definition.ID))
 			})
 			s.bindChosen(run, picked)
 		}

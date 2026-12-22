@@ -36,6 +36,7 @@ type CollectionView struct {
 	Missing       []string   `json:"missing,omitempty"`
 	review, epoch string
 	Incomplete    bool `json:"incomplete,omitempty"`
+	comparable    bool
 }
 
 func (s *Service) collection(ctx context.Context, owner string, live session, req Request) (View, error) {
@@ -81,7 +82,7 @@ func (s *Service) collection(ctx context.Context, owner string, live session, re
 
 // Only a visit of the current edit can populate the view. An old question
 // remains in history but is never a fallback for the new one.
-func (s *Service) collectionSource(ctx context.Context, db queryRower, owner, id string) (CollectionView, []Folder, error) {
+func (s *Service) collectionSource(ctx context.Context, db queryRower, owner, id string, expected *CollectionView) (CollectionView, []Folder, error) {
 	c := CollectionView{Collection: Collection{ID: id}}
 	var raw, version string
 	err := db.QueryRowContext(ctx, `SELECT c.name,c.scan,d.definition,d.version,coalesce((SELECT stamp FROM away_epochs WHERE owner=c.owner),'') FROM away_collections c
@@ -95,9 +96,26 @@ func (s *Service) collectionSource(ctx context.Context, db queryRower, owner, id
 	if json.Unmarshal([]byte(raw), &c.Source) != nil || !c.Source.valid() || c.Source.ID != c.Scan || c.Source.Version != version {
 		return c, nil, ErrChanged
 	}
-	err = db.QueryRowContext(ctx, `SELECT run,ended,outcome,folders FROM away_history WHERE owner=?
-	 AND json_extract(nullif(saved_scan,''),'$.definition.id')=? AND json_extract(nullif(saved_scan,''),'$.definition.version')=?
-	 ORDER BY rowid DESC LIMIT 1`, owner, c.Scan, version).Scan(&c.review, &c.Ended, &c.Outcome, &raw)
+	if expected != nil && (expected.Source.ScanRef != c.Source.ScanRef || expected.epoch != c.epoch) {
+		return c, nil, ErrChanged
+	}
+	if c.Source.Folders[0] == chosenKey {
+		// The grant, including which saved edit it answered, never goes to disk.
+		// The caller supplies its in-memory ID on transactional revalidation.
+		var grant string
+		if expected == nil {
+			grant = s.chosenVisit(owner, c.Source.ScanRef)
+		} else {
+			grant = expected.review
+		}
+		err = db.QueryRowContext(ctx, `SELECT run,ended,outcome,folders FROM away_history WHERE owner=? AND run=?`, owner, grant).Scan(&c.review, &c.Ended, &c.Outcome, &raw)
+	} else {
+		err = db.QueryRowContext(ctx, `SELECT run,ended,outcome,folders,EXISTS(SELECT 1 FROM away_history prev
+		 WHERE prev.owner=v.owner AND prev.run=json_extract(v.saved_scan,'$.previous')
+		 AND json_extract(nullif(prev.saved_scan,''),'$.definition.version')=?) FROM away_history v WHERE owner=?
+		 AND json_extract(nullif(saved_scan,''),'$.definition.id')=? AND json_extract(nullif(saved_scan,''),'$.definition.version')=?
+		 ORDER BY rowid DESC LIMIT 1`, version, owner, c.Scan, version).Scan(&c.review, &c.Ended, &c.Outcome, &raw, &c.comparable)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, nil, nil
 	}
@@ -112,7 +130,7 @@ func (s *Service) collectionSource(ctx context.Context, db queryRower, owner, id
 }
 
 func (s *Service) openCollection(ctx context.Context, owner string, live session, r CollectionRequest) (View, error) {
-	c, folders, err := s.collectionSource(ctx, s.db, owner, r.ID)
+	c, folders, err := s.collectionSource(ctx, s.db, owner, r.ID, nil)
 	if err != nil {
 		return View{}, err
 	}
@@ -131,9 +149,12 @@ func (s *Service) openCollection(ctx context.Context, owner string, live session
 		}
 		f := folders[i]
 		display := Folder{Selection: Selection{Key: key, Contents: f.Contents}, Progress: f.Progress}
-		last, err := s.latest(ctx, owner, live, &f)
-		if err != nil && !errors.Is(err, ErrChanged) {
-			return View{}, err
+		last := session{ID: c.review}
+		if key != chosenKey {
+			last, err = s.latest(ctx, owner, live, &f)
+			if err != nil && !errors.Is(err, ErrChanged) {
+				return View{}, err
+			}
 		}
 		if _, ok := s.current(ctx, owner, f.Selection); !ok || err != nil || last.ID == "" || f.Problem != "" || f.Contents != display.Contents {
 			display.Problem = revoked

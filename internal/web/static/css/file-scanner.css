@@ -97,6 +97,13 @@ dialog.file-scanner {
 .collection-entry .scan-hit {
   overflow-wrap: anywhere;
 }
+.collection-new {
+  padding: 0.18rem 0.45rem;
+  background: var(--atlas-accent);
+  color: var(--atlas-on-accent);
+  font-size: 0.8rem;
+  border-radius: 0.25rem;
+}
 .collection-entry div.scan-hit {
   border-color: var(--atlas-edge);
 }

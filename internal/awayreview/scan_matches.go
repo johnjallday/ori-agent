@@ -32,6 +32,7 @@ type ScanMatch struct {
 	evidenceID string
 	Manual     string               `json:"manual,omitempty"`
 	NonMatch   bool                 `json:"non_match,omitempty"`
+	Unchecked  bool                 `json:"unchecked,omitempty"`
 	Change     string               `json:"change,omitempty"`
 	Ref        FileRef              `json:"ref"`
 	Key        string               `json:"key"`
