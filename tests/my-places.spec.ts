@@ -421,6 +421,122 @@ test.describe('before restart', () => {
     expect(outside).toEqual([]);
     expect(visits).toHaveLength(0);
   });
+
+  test('a destination given in another window is shown, never silently replaced', async () => {
+    const hand = card('Hand typed & co');
+    const { id } = (await stored()).places.find(p => p.area === 'Ueno')!;
+    const elsewhereLink = maps('Ueno');
+    await elsewhere('PUT', `/api/saved-places/${id}/destination`, {
+      url: elsewhereLink,
+      expected: ''
+    });
+    await press(hand, 'Want to go');
+    await expect(hand.getByText(elsewhereLink)).toBeVisible();
+    // Joining is refused when a destination appeared after the two were shown.
+    const drop = async () => {
+      const link = (await stored()).items.find(item => item.url === elsewhereLink)!;
+      await elsewhere('DELETE', `/api/saved-links/${link.id}`);
+      await tab('library').click();
+      await tab('places').click();
+      await expect(hand.getByText('None yet.')).toBeVisible();
+    };
+    await drop();
+    await press(hand, 'Add destination');
+    const row = cards().filter({ has: page.locator('form') });
+    await field(row, 'Google Maps link').fill(KITSUNE);
+    await press(row, 'Save destination');
+    await expect(row.getByText('Joining can’t be undone')).toBeVisible();
+    await elsewhere('PUT', `/api/saved-places/${id}/destination`, {
+      url: elsewhereLink,
+      expected: ''
+    });
+    for (let i = 0; i < 2; i++) {
+      await press(row, 'Make them one place');
+      await expect(row.getByText('Nothing was joined')).toBeVisible();
+    }
+    expect((await stored()).places).toHaveLength(2);
+    await press(row, 'Cancel');
+    await expect(hand.getByText(elsewhereLink)).toBeVisible();
+    await drop();
+    await press(hand, 'Want to go');
+    await expect(hand.getByRole('button', { name: 'Want to go' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+  });
+
+  test('from a link in Saved, one destination on two places is offered as one place', async () => {
+    const short = (await stored()).items.find(item => item.url === SHORT)!;
+    const held = crypto.randomUUID();
+    await elsewhere('POST', '/api/saved-places', {
+      id: held,
+      name: 'Held',
+      post: { link_id: short.id }
+    });
+    await tab('library').click();
+    const row = save('maps.app.goo.gl');
+    await expect(row.getByText('On the place')).toBeVisible();
+    const before = JSON.stringify(await stored());
+    await press(row, 'Add to a place');
+    await expect(row.getByRole('button', { name: 'Add to “Held”' })).toBeVisible();
+    await field(row, 'Place name').fill('hand');
+    await row.getByRole('button', { name: 'Add to “Hand typed & co” · Ueno' }).click();
+    const join = cards().filter({ has: page.locator('form') });
+    await expect(join.getByRole('heading', { name: 'Make them one place?' })).toBeVisible();
+    await expect(join.getByText('“Held” already has this link')).toBeVisible();
+    await expect(field(join, 'Name')).toBeFocused();
+    await press(join, 'Cancel');
+    expect(JSON.stringify(await stored())).toBe(before);
+    await elsewhere('DELETE', `/api/saved-places/${held}`);
+  });
+
+  test('a lost reply keeps later corrections, and a failed load keeps the form working', async () => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await tab('places').click();
+    await press(dialog(), 'Add a place');
+    await field(adding(), 'Place name').fill('Lost reply');
+    await page.route('**/api/saved-places', async route => {
+      await route.fetch();
+      await route.abort();
+    });
+    await press(adding(), 'Save place');
+    await expect(adding().getByText('couldn’t confirm the save')).toBeVisible();
+    await page.unroute('**/api/saved-places');
+    await field(adding(), 'Area').fill('Corrected');
+    await press(adding(), 'Save place');
+    await expect(adding().getByText('What you changed after that isn’t saved')).toBeVisible();
+    await expect(field(adding(), 'Area')).toHaveValue('Corrected');
+    await expect(card('Lost reply')).toHaveCount(1);
+    // Sent again as it was first, it is simply the place already saved.
+    await field(adding(), 'Area').fill('');
+    await press(adding(), 'Save place');
+    await expect(dialog().getByText('This place was already saved')).toBeVisible();
+    await press(card('Lost reply'), 'Remove');
+    await press(card('Lost reply'), 'Remove');
+    await expect(cards()).toHaveCount(2);
+
+    // Nothing loaded: the form still works, and offers come with the load.
+    await page.route('**/api/saved-links', route => route.abort());
+    await page.reload();
+    await open('Saved');
+    await tab('places').click();
+    await expect(dialog().getByText('My Places couldn’t be loaded')).toBeVisible();
+    await press(dialog(), 'Add a place');
+    await field(adding(), 'Place name').fill('Hand typed & co');
+    await field(adding(), 'Google Maps link').fill(KITSUNE);
+    await press(adding(), 'Save place');
+    await expect(adding().getByText('Nothing was saved')).toBeVisible();
+    await expect(field(adding(), 'Place name')).toBeEnabled();
+    await page.unroute('**/api/saved-links');
+    await dialog().locator('[data-pane="places"] [data-retry]').click();
+    await expect(adding().getByText('Has this same link')).toBeVisible();
+    await expect(adding().getByText('Has the same name')).toBeVisible();
+    await press(adding(), 'Cancel');
+    expect(errors).toEqual([]);
+    const now = await stored();
+    expect([now.places.length, now.items.length]).toEqual([2, 3]);
+  });
 });
 
 const text = ({ name, area, note, revision }: Place) => ({ name, area, note, revision });

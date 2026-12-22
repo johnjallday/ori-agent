@@ -41,8 +41,8 @@ func (h *Handler) createPlace(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) editPlace(w http.ResponseWriter, r *http.Request) {
 	var in savedlinks.PlaceEdit
 	h.change(w, r, &in, func(owner string) error {
-		place, err := h.store.EditPlace(r.Context(), owner, r.PathValue("id"), in)
-		return respondPlace(w, place, nil, err)
+		place, links, err := h.store.EditPlace(r.Context(), owner, r.PathValue("id"), in)
+		return respondPlace(w, place, links, err)
 	})
 }
 
@@ -65,8 +65,8 @@ func (h *Handler) setMark(w http.ResponseWriter, r *http.Request) {
 		if in.On == nil {
 			return savedlinks.ErrInvalid
 		}
-		place, err := h.store.SetMark(r.Context(), owner, r.PathValue("id"), r.PathValue("mark"), *in.On)
-		return respondPlace(w, place, nil, err)
+		place, links, err := h.store.SetMark(r.Context(), owner, r.PathValue("id"), r.PathValue("mark"), *in.On)
+		return respondPlace(w, place, links, err)
 	})
 }
 
@@ -101,15 +101,15 @@ func (h *Handler) addPlaceCollection(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 	}
 	h.change(w, r, &in, func(owner string) error {
-		place, err := h.store.AddPlaceCollection(r.Context(), owner, r.PathValue("id"), in.Name)
-		return respondPlace(w, place, nil, err)
+		place, links, err := h.store.AddPlaceCollection(r.Context(), owner, r.PathValue("id"), in.Name)
+		return respondPlace(w, place, links, err)
 	})
 }
 
 func (h *Handler) removePlaceCollection(w http.ResponseWriter, r *http.Request) {
 	h.change(w, r, nil, func(owner string) error {
-		place, err := h.store.RemovePlaceCollection(r.Context(), owner, r.PathValue("id"), r.PathValue("collection"))
-		return respondPlace(w, place, nil, err)
+		place, links, err := h.store.RemovePlaceCollection(r.Context(), owner, r.PathValue("id"), r.PathValue("collection"))
+		return respondPlace(w, place, links, err)
 	})
 }
 

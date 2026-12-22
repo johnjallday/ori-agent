@@ -229,7 +229,14 @@ export function rowForm(row, { heading, controls, submit, label, focus, cancel }
       input => !input.disabled
     );
     inputs.forEach(input => (input.disabled = true));
-    const problem = await work();
+    let problem;
+    try {
+      problem = await work();
+    } catch (error) {
+      // Whatever went wrong, the form and what was typed must stay usable.
+      console.error('Saved form failed', error);
+      problem = 'Something went wrong here. What you typed is still here. Try again.';
+    }
     if (!problem) return;
     inputs.forEach(input => (input.disabled = false));
     say(message, problem, true);

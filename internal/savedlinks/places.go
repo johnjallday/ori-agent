@@ -94,11 +94,15 @@ type PlaceEdit struct {
 
 // PlaceJoin makes two places one. The text is what the person confirmed after
 // seeing both. Destination is the link they saw becoming the destination.
+// KeepDestination and OtherDestination are the ones they saw on each place: a
+// new destination does not raise a revision.
 type PlaceJoin struct {
 	PlaceEdit
-	Other         string `json:"other"`
-	OtherRevision int64  `json:"other_revision"`
-	Destination   string `json:"destination"`
+	KeepDestination  string `json:"keep_destination"`
+	Other            string `json:"other"`
+	OtherRevision    int64  `json:"other_revision"`
+	OtherDestination string `json:"other_destination"`
+	Destination      string `json:"destination"`
 }
 
 // Library returns the owner's links and places as they stood at one moment.
@@ -186,13 +190,13 @@ func (s *Store) insertPlace(ctx context.Context, tx *sql.Tx, owner, id, name, ar
 
 // EditPlace replaces the text if the place is still at the revision the person
 // was looking at, as Edit does for a link.
-func (s *Store) EditPlace(ctx context.Context, owner, id string, in PlaceEdit) (Place, error) {
+func (s *Store) EditPlace(ctx context.Context, owner, id string, in PlaceEdit) (Place, []Item, error) {
 	name, area, note, err := cleanPlace(in.Name, in.Area, in.Note)
 	if err != nil {
-		return Place{}, err
+		return Place{}, nil, err
 	}
 	var current Place
-	place, _, err := s.withPlace(ctx, owner, id, func(tx *sql.Tx) error {
+	place, links, err := s.withPlace(ctx, owner, id, func(tx *sql.Tx) error {
 		var err error
 		if current, err = loadPlace(ctx, tx, owner, id); err != nil {
 			return err
@@ -206,27 +210,27 @@ func (s *Store) EditPlace(ctx context.Context, owner, id string, in PlaceEdit) (
 		return setText(ctx, tx, owner, id, name, area, note)
 	})
 	if errors.Is(err, ErrChanged) {
-		return current, err
+		return current, nil, err
 	}
-	return place, err
+	return place, links, err
 }
 
 // SetMark sets one mark to a value and touches nothing else. It never flips, so
 // a retry or a second window cannot undo it.
-func (s *Store) SetMark(ctx context.Context, owner, id, mark string, on bool) (Place, error) {
+func (s *Store) SetMark(ctx context.Context, owner, id, mark string, on bool) (Place, []Item, error) {
 	statement, ok := map[string]string{
 		"want_to_go": `UPDATE saved_places SET want_to_go=?, updated_at_ms=? WHERE owner_id=? AND id=?`,
 		"visited":    `UPDATE saved_places SET visited=?, updated_at_ms=? WHERE owner_id=? AND id=?`,
 		"favorite":   `UPDATE saved_places SET favorite=?, updated_at_ms=? WHERE owner_id=? AND id=?`,
 	}[mark]
 	if !ok {
-		return Place{}, ErrInvalid
+		return Place{}, nil, ErrInvalid
 	}
-	place, _, err := s.withPlace(ctx, owner, id, func(tx *sql.Tx) error {
+	place, links, err := s.withPlace(ctx, owner, id, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, statement, on, time.Now().UnixMilli(), owner, id)
 		return err
 	})
-	return place, err
+	return place, links, err
 }
 
 // SetDestination makes a link the place's destination. Expected is the
@@ -284,30 +288,30 @@ func (s *Store) Unlink(ctx context.Context, owner, id, link string) (Place, []It
 
 // AddPlaceCollection puts the place in one of the owner's collections, the same
 // ones their links use.
-func (s *Store) AddPlaceCollection(ctx context.Context, owner, id, name string) (Place, error) {
+func (s *Store) AddPlaceCollection(ctx context.Context, owner, id, name string) (Place, []Item, error) {
 	name, err := cleanLine(name, MaxCollectionName)
 	if err != nil {
-		return Place{}, err
+		return Place{}, nil, err
 	}
-	place, _, err := s.withPlace(ctx, owner, id, func(tx *sql.Tx) error {
+	place, links, err := s.withPlace(ctx, owner, id, func(tx *sql.Tx) error {
 		if _, err := loadPlace(ctx, tx, owner, id); err != nil {
 			return err
 		}
 		return joinPlace(ctx, tx, owner, id, name)
 	})
-	return place, err
+	return place, links, err
 }
 
 // RemovePlaceCollection takes the place out of one collection.
-func (s *Store) RemovePlaceCollection(ctx context.Context, owner, id, collectionID string) (Place, error) {
-	place, _, err := s.withPlace(ctx, owner, id, func(tx *sql.Tx) error {
+func (s *Store) RemovePlaceCollection(ctx context.Context, owner, id, collectionID string) (Place, []Item, error) {
+	place, links, err := s.withPlace(ctx, owner, id, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM saved_place_members WHERE owner_id=? AND place_id=? AND collection_id=?`,
 			owner, id, collectionID); err != nil {
 			return err
 		}
 		return dropEmptyCollections(ctx, tx, owner)
 	})
-	return place, err
+	return place, links, err
 }
 
 // RemovePlace deletes the place. Its links stay in Saved.
@@ -349,6 +353,7 @@ func (s *Store) JoinPlaces(ctx context.Context, owner, id string, in PlaceJoin) 
 		}
 		held := append(keep.links(), other.links()...)
 		if keep.Revision != in.Revision || other.Revision != in.OtherRevision ||
+			keep.Destination != in.KeepDestination || other.Destination != in.OtherDestination ||
 			in.Destination == "" && keep.Destination+other.Destination != "" ||
 			in.Destination != "" && !slices.Contains(held, in.Destination) {
 			return ErrChanged

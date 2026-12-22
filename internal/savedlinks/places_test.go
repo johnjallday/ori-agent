@@ -79,7 +79,7 @@ func TestARetryIsOnePlaceAndTheSameNameIsTwo(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	place, err := s.EditPlace(t.Context(), "local", in.ID, PlaceEdit{Name: "Mine", Revision: 1})
+	place, _, err := s.EditPlace(t.Context(), "local", in.ID, PlaceEdit{Name: "Mine", Revision: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,12 +233,12 @@ func TestACollectionStaysWhileALinkOrAPlaceIsInIt(t *testing.T) {
 		t.Fatal("the list went with its last link although a place is in it")
 	}
 	for range 2 {
-		if got, err := s.AddPlaceCollection(ctx, "local", place.ID, "Food"); err != nil || placeNames(got) != "Food,Tokyo" {
+		if got, _, err := s.AddPlaceCollection(ctx, "local", place.ID, "Food"); err != nil || placeNames(got) != "Food,Tokyo" {
 			t.Fatalf("AddPlaceCollection = %+v, %v", got, err)
 		}
 	}
 	for _, c := range place.Collections {
-		if got, err := s.RemovePlaceCollection(ctx, "local", place.ID, c.ID); err != nil || placeNames(got) != "Food" {
+		if got, _, err := s.RemovePlaceCollection(ctx, "local", place.ID, c.ID); err != nil || placeNames(got) != "Food" {
 			t.Fatalf("RemovePlaceCollection = %+v, %v", got, err)
 		}
 	}
@@ -246,11 +246,11 @@ func TestACollectionStaysWhileALinkOrAPlaceIsInIt(t *testing.T) {
 		t.Fatalf("rows = %v", got)
 	}
 	for i := 1; i < MaxCollectionsPerLink; i++ {
-		if _, err := s.AddPlaceCollection(ctx, "local", place.ID, fmt.Sprint("c", i)); err != nil {
+		if _, _, err := s.AddPlaceCollection(ctx, "local", place.ID, fmt.Sprint("c", i)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.AddPlaceCollection(ctx, "local", place.ID, "one more"); !errors.Is(err, ErrLimit) {
+	if _, _, err := s.AddPlaceCollection(ctx, "local", place.ID, "one more"); !errors.Is(err, ErrLimit) {
 		t.Fatalf("too many = %v", err)
 	}
 }
@@ -260,30 +260,38 @@ func TestMarksAreSetOneAtATime(t *testing.T) {
 	ctx := t.Context()
 	place, _ := mustPlace(t, s, PlaceSave{Name: "A"})
 	other, _ := mustPlace(t, s, PlaceSave{Name: "A"})
-	if _, err := s.SetMark(ctx, "local", place.ID, "favorite", true); err != nil {
+	if _, _, err := s.SetMark(ctx, "local", place.ID, "favorite", true); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
-		got, err := s.SetMark(ctx, "local", place.ID, "visited", true)
+		got, _, err := s.SetMark(ctx, "local", place.ID, "visited", true)
 		if err != nil || !got.Visited || !got.Favorite || got.WantToGo {
 			t.Fatalf("SetMark = %+v, %v", got, err)
 		}
 	}
 	// An edit begun before the marks still lands, and leaves them.
-	got, err := s.EditPlace(ctx, "local", place.ID, PlaceEdit{Name: "B", Area: "x", Note: "y", Revision: place.Revision})
+	got, _, err := s.EditPlace(ctx, "local", place.ID, PlaceEdit{Name: "B", Area: "x", Note: "y", Revision: place.Revision})
 	if err != nil || !got.Visited || !got.Favorite || got.Name != "B" || got.Area != "x" || got.Note != "y" {
 		t.Fatalf("EditPlace = %+v, %v", got, err)
 	}
-	if current, err := s.EditPlace(ctx, "local", place.ID, PlaceEdit{Name: "C", Revision: place.Revision}); !errors.Is(err, ErrChanged) || current.Name != "B" {
+	if current, _, err := s.EditPlace(ctx, "local", place.ID, PlaceEdit{Name: "C", Revision: place.Revision}); !errors.Is(err, ErrChanged) || current.Name != "B" {
 		t.Fatalf("stale edit = %+v, %v", current, err)
 	}
-	if again, err := s.EditPlace(ctx, "local", place.ID, PlaceEdit{Name: "B", Area: "x", Note: "y", Revision: place.Revision}); err != nil || again.Revision != 2 {
+	if again, _, err := s.EditPlace(ctx, "local", place.ID, PlaceEdit{Name: "B", Area: "x", Note: "y", Revision: place.Revision}); err != nil || again.Revision != 2 {
 		t.Fatalf("repeated edit = %+v, %v", again, err)
 	}
-	if _, err := s.SetMark(ctx, "local", place.ID, "revision", true); !errors.Is(err, ErrInvalid) {
+	// The answer brings the links too: the page may not have seen them yet.
+	linked, _, err := s.SetDestination(ctx, "local", place.ID, LinkRef{URL: maps}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, links, err := s.SetMark(ctx, "local", place.ID, "visited", true); err != nil || len(links) != 1 || links[0].ID != linked.Destination {
+		t.Fatalf("links after a mark = %+v, %v", links, err)
+	}
+	if _, _, err := s.SetMark(ctx, "local", place.ID, "revision", true); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("unknown mark = %v", err)
 	}
-	if _, err := s.SetMark(ctx, "local", uuid.NewString(), "visited", true); !errors.Is(err, ErrPlaceNotFound) {
+	if _, _, err := s.SetMark(ctx, "local", uuid.NewString(), "visited", true); !errors.Is(err, ErrPlaceNotFound) {
 		t.Fatalf("mark on a missing place = %v", err)
 	}
 	_, places, _ := s.Library(ctx, "local")
@@ -298,17 +306,20 @@ func TestJoiningKeepsWhatBothHeld(t *testing.T) {
 	keep, keepLinks := mustPlace(t, s, PlaceSave{Name: "Mine", Note: "why", Collection: "Tokyo", Destination: LinkRef{URL: "https://maps.app.goo.gl/x"}, Post: LinkRef{URL: reel}})
 	other, otherLinks := mustPlace(t, s, PlaceSave{Name: "Theirs", Collection: "Food", Destination: LinkRef{URL: maps}, Post: LinkRef{URL: reel}})
 	for id, mark := range map[string]string{keep.ID: "want_to_go", other.ID: "visited"} {
-		if _, err := s.SetMark(ctx, "local", id, mark, true); err != nil {
+		if _, _, err := s.SetMark(ctx, "local", id, mark, true); err != nil {
 			t.Fatal(err)
 		}
 	}
-	good := PlaceJoin{PlaceEdit: PlaceEdit{Name: "Both", Area: "Aoyama", Note: "why", Revision: 1}, Other: other.ID, OtherRevision: 1, Destination: other.Destination}
+	good := PlaceJoin{PlaceEdit: PlaceEdit{Name: "Both", Area: "Aoyama", Note: "why", Revision: 1}, KeepDestination: keep.Destination, Other: other.ID, OtherRevision: 1, OtherDestination: other.Destination, Destination: other.Destination}
 	before := dump(t, s, "local")
 	for name, spoil := range map[string]func(*PlaceJoin){
 		"stale place":               func(in *PlaceJoin) { in.Revision = 9 },
 		"stale other":               func(in *PlaceJoin) { in.OtherRevision = 9 },
 		"a destination nobody has":  func(in *PlaceJoin) { in.Destination = uuid.NewString() },
 		"a destination left unsaid": func(in *PlaceJoin) { in.Destination = "" },
+		// Another window gave a place a destination the person was not shown.
+		"a new destination on the place": func(in *PlaceJoin) { in.KeepDestination = "" },
+		"a new destination on the other": func(in *PlaceJoin) { in.OtherDestination, in.Destination = "", in.KeepDestination },
 	} {
 		in := good
 		spoil(&in)
@@ -348,7 +359,7 @@ func TestJoiningStopsAtALimitAndChangesNothing(t *testing.T) {
 	keep, _ := mustPlace(t, s, PlaceSave{Name: "A"})
 	other, _ := mustPlace(t, s, PlaceSave{Name: "B", Collection: "last"})
 	for i := range MaxCollectionsPerLink {
-		if _, err := s.AddPlaceCollection(t.Context(), "local", keep.ID, fmt.Sprint("c", i)); err != nil {
+		if _, _, err := s.AddPlaceCollection(t.Context(), "local", keep.ID, fmt.Sprint("c", i)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -435,13 +446,13 @@ func TestPlacesOfOneOwnerAreOutOfReachOfAnother(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := dump(t, s, "local")
-	_, edit := s.EditPlace(ctx, "other", mine.ID, PlaceEdit{Name: "x", Revision: 1})
-	_, mark := s.SetMark(ctx, "other", mine.ID, "visited", true)
+	_, _, edit := s.EditPlace(ctx, "other", mine.ID, PlaceEdit{Name: "x", Revision: 1})
+	_, _, mark := s.SetMark(ctx, "other", mine.ID, "visited", true)
 	_, _, set := s.SetDestination(ctx, "other", mine.ID, LinkRef{URL: reel}, "")
 	_, _, add := s.AddPost(ctx, "other", mine.ID, LinkRef{URL: reel})
 	_, _, unlink := s.Unlink(ctx, "other", mine.ID, links[0].ID)
-	_, collect := s.AddPlaceCollection(ctx, "other", mine.ID, "x")
-	_, drop := s.RemovePlaceCollection(ctx, "other", mine.ID, mine.Collections[0].ID)
+	_, _, collect := s.AddPlaceCollection(ctx, "other", mine.ID, "x")
+	_, _, drop := s.RemovePlaceCollection(ctx, "other", mine.ID, mine.Collections[0].ID)
 	_, search := s.SearchAddress(ctx, "other", mine.ID)
 	_, _, join := s.JoinPlaces(ctx, "other", apart.ID, PlaceJoin{PlaceEdit: PlaceEdit{Name: "x", Revision: 1}, Other: mine.ID, OtherRevision: 1, Destination: mine.Destination})
 	for name, err := range map[string]error{"edit": edit, "mark": mark, "set": set, "add": add, "unlink": unlink, "collect": collect,

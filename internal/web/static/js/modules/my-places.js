@@ -18,6 +18,7 @@ import {
   handoff,
   hasWords,
   hintLine,
+  inCollection,
   linkName,
   literal,
   matchesSaved,
@@ -121,6 +122,28 @@ export const SUGGESTED = 'Taken from the link. Change it if it isn’t right.';
 // ---- places ----
 
 const linksOf = place => [place.destinationLink, ...place.postLinks].filter(Boolean);
+const has = (place, link) => linksOf(place).some(other => other.id === link.id);
+
+/**
+ * Whether a saved place says what the draft just sent says. A retry returns the
+ * place as first saved, without anything typed since.
+ */
+export function holdsDraft({ place, links = [] }, draft) {
+  const to = draft.destination || {};
+  const end = links.find(link => link.id === place.destination);
+  return (
+    draft.name.trim() === place.name &&
+    draft.area.trim() === place.area &&
+    draft.note.trim() === place.note.trim() &&
+    (!draft.collection.trim() || inCollection(place, draft.collection)) &&
+    (to.link_id ? to.link_id === place.destination : (to.url || '') === (end?.url || '')) &&
+    (!draft.post?.link_id || place.posts.includes(draft.post.link_id))
+  );
+}
+
+/** What to say when it does not. The draft is still there. */
+export const savedEarlier = place =>
+  `Ori had already saved this place, as ${quoted(place)}. What you changed after that isn’t saved. It is still here: add it to the card in My Places, then press Cancel.`;
 
 export function matchesPlace(place, query, collectionId = '') {
   if (collectionId && !place.collections.some(c => c.id === collectionId)) return false;
@@ -143,20 +166,23 @@ export function matchesPlace(place, query, collectionId = '') {
 export function offersFor(places, { name, url = '', link = null, own = false }) {
   const typed = fold(name.trim());
   const rank = { link: 0, name: 1, part: 2 };
-  return places
-    .filter(place => !link || !linksOf(place).some(other => other.id === link.id))
-    .filter(place => !own || !place.destination)
-    .map(place => {
-      const title = fold(place.name);
-      let why = '';
-      if (url && linksOf(place).some(other => other.url === url)) why = 'link';
-      else if (typed && title === typed) why = 'name';
-      else if (link && typed && title.includes(typed)) why = 'part';
-      return { place, why };
-    })
-    .filter(offer => offer.why)
-    .sort((a, b) => rank[a.why] - rank[b.why])
-    .slice(0, OFFERS);
+  return (
+    places
+      // A place's own link can still become its destination.
+      .filter(place => (own ? !place.destination : !link || !has(place, link)))
+      .map(place => {
+        const title = fold(place.name);
+        let why = '';
+        if (url && linksOf(place).some(other => other.url === url)) why = 'link';
+        else if (link && has(place, link)) why = 'link';
+        else if (typed && title === typed) why = 'name';
+        else if (link && typed && title.includes(typed)) why = 'part';
+        return { place, why };
+      })
+      .filter(offer => offer.why)
+      .sort((a, b) => rank[a.why] - rank[b.why])
+      .slice(0, OFFERS)
+  );
 }
 
 /** What one place would keep of two. Nothing either held is left out. */
@@ -176,7 +202,7 @@ export function joinedPlace(keep, other, destinationId) {
 
 const quoted = place => `“${place.name}”${place.area ? ` · ${place.area}` : ''}`;
 
-function placeFailure(code, unconfirmed) {
+export function placeFailure(code, unconfirmed) {
   if (code === 'limit') {
     return 'My Places or Saved is full. Nothing was saved. Remove something you no longer need first.';
   }
@@ -189,9 +215,9 @@ function linkProblem(url) {
 }
 
 /**
- * The My Places pane. `library` is what is loaded: links() and places(), put()
- * and dropPlace() for a confirmed change, reload(), and showPlace() to go to a
- * card.
+ * The My Places pane. `library` is what is loaded: links() and places(), which
+ * is null before the first load, put() and dropPlace() for a confirmed change,
+ * reload(), which says whether it could, and showPlace() to go to a card.
  */
 export function createMyPlaces(pane, library, title) {
   const shelf = createShelf(pane, {
@@ -203,6 +229,15 @@ export function createMyPlaces(pane, library, title) {
     title
   });
   const path = (place, rest = '') => `${PLACES}/${encodeURIComponent(place.id)}${rest}`;
+  const placeNow = id => library.places()?.find(place => place.id === id);
+  // The offers of each open form, drawn again when what is loaded changes.
+  const offering = new Map();
+  function refresh() {
+    offering.forEach((draw, node) => {
+      if (!node.isConnected) offering.delete(node);
+      else if (!node.contains(document.activeElement)) draw();
+    });
+  }
 
   // A confirmed change: the card shows it, with focus where the person was.
   function done(row, reply, focus, text = '') {
@@ -380,6 +415,7 @@ export function createMyPlaces(pane, library, title) {
         if (reply.code === 'changed') {
           ({ revision } = reply.place);
           library.put(reply);
+          await library.reload(); // it may name links this window has not seen
           return `This was changed in another window. It is now ${quoted(reply.place)} with the reason “${reply.place.note}”. Save changes again to replace them, or Cancel to keep them.`;
         }
         return failureText(
@@ -425,7 +461,8 @@ export function createMyPlaces(pane, library, title) {
     url.inputMode = 'url';
     url.autocomplete = 'off';
     url.spellcheck = false;
-    let expected = row.item.destination;
+    // What the card shows, so replacing anything else is refused.
+    let expected = row.item.destinationLink?.id || '';
     rowForm(row, {
       heading: row.item.name,
       controls: [
@@ -453,9 +490,11 @@ export function createMyPlaces(pane, library, title) {
         }
         if (reply.code === 'taken') return offerJoin(row, reply.place, typed, true);
         if (reply.code === 'changed') {
-          expected = reply.place.destination;
-          await library.reload();
-          const now = library.places().find(place => place.id === row.item.id)?.destinationLink;
+          if (!(await library.reload())) {
+            return 'The destination was changed in another window, and Ori couldn’t load it. Nothing was saved. Try again.';
+          }
+          const now = placeNow(row.item.id)?.destinationLink;
+          expected = now?.id || '';
           return `The destination was changed in another window. ${now ? `It is now ${now.url}` : 'There is none now'}. Save destination again to replace it, or Cancel to keep it.`;
         }
         return placeFailure(
@@ -527,14 +566,18 @@ export function createMyPlaces(pane, library, title) {
 
   // The link is on another place. One destination is one place, so Ori offers
   // to make the two one, showing both and what the one will keep.
-  async function offerJoin(row, taken, url, asDestination) {
-    await library.reload();
+  // `toCard` goes to the place's card first when the press was somewhere else.
+  async function offerJoin(row, taken, url, asDestination, toCard) {
+    if (!(await library.reload())) {
+      return `${quoted(taken)} already has this link. Nothing was saved. Try again.`;
+    }
     const link = library.links().find(item => item.url === url);
-    const keep = library.places().find(place => place.id === row.item.id);
-    const other = library.places().find(place => place.id === taken.id);
+    const keep = placeNow(row.item.id);
+    const other = placeNow(taken.id);
     if (!link || !keep || !other) {
       return 'This changed in another window. Nothing was saved. Try again.';
     }
+    if (toCard) row = toCard();
     showJoin(row, keep, other, asDestination ? link.id : keep.destination || other.destination);
     return '';
   }
@@ -572,7 +615,7 @@ export function createMyPlaces(pane, library, title) {
         literal(
           'p',
           'saved-links-hint',
-          `${quoted(other)} already has this link, and one destination is one place. Nothing has changed yet. Cancel keeps both as they are.`
+          `${quoted(other)} already has this link, and one destination is one place. Nothing has changed yet. Joining can’t be undone. Cancel keeps both as they are.`
         ),
         facts,
         field('Name', name, draft.name),
@@ -591,8 +634,10 @@ export function createMyPlaces(pane, library, title) {
           area: area.value,
           note: reason.value,
           revision: keep.revision,
+          keep_destination: keep.destination,
           other: other.id,
           other_revision: other.revision,
+          other_destination: other.destination,
           destination: destinationId
         });
         if (reply.ok) {
@@ -606,19 +651,25 @@ export function createMyPlaces(pane, library, title) {
         if (reply.code === 'limit') {
           return 'Together they have more collections or links than one place can have. Nothing was changed.';
         }
-        if (reply.code !== 'invalid' && reply.code !== 'owner_unavailable') {
-          await library.reload();
-          const now = id => library.places().find(place => place.id === id);
-          if (!now(keep.id) || !now(other.id)) {
+        const refused = reply.code === 'invalid' || reply.code === 'owner_unavailable';
+        if (!refused && (await library.reload())) {
+          const [mine, theirs] = [placeNow(keep.id), placeNow(other.id)];
+          if (!mine || !theirs) {
             return 'One of these places is no longer in My Places. Cancel to see what is there now.';
           }
-          keep = now(keep.id);
-          other = now(other.id);
-          drawFacts();
-          const held = [...linksOf(keep), ...linksOf(other)].some(l => l.id === destinationId);
-          if (destinationId ? !held : keep.destination || other.destination) {
-            return 'The destination was changed in another window. Nothing was joined. Cancel to see it.';
+          // The two shown here stay, so pressing again is refused again.
+          if (
+            mine.destination !== keep.destination ||
+            theirs.destination !== other.destination ||
+            (destinationId &&
+              !has(mine, { id: destinationId }) &&
+              !has(theirs, { id: destinationId }))
+          ) {
+            return 'A destination was changed in another window. Nothing was joined. Cancel to see it.';
           }
+          keep = mine;
+          other = theirs;
+          drawFacts();
           if (reply.code === 'changed') {
             return 'One of them was changed in another window. Both are shown above as they are now. Check what you typed, then press again.';
           }
@@ -723,7 +774,7 @@ export function createMyPlaces(pane, library, title) {
           (typed && linkProblem(typed));
         if (problem) return problem;
         const leadsThere = link && own();
-        const reply = await send('POST', PLACES, {
+        const draft = {
           id,
           name: name.value,
           area: area.value,
@@ -731,7 +782,12 @@ export function createMyPlaces(pane, library, title) {
           collection: collection.value,
           destination: leadsThere ? { link_id: link.id } : { url: typed },
           post: link && !leadsThere ? { link_id: link.id } : {}
-        });
+        };
+        const reply = await send('POST', PLACES, draft);
+        if (reply.ok && !reply.created && !holdsDraft(reply, draft)) {
+          library.put(reply);
+          return savedEarlier(reply.place);
+        }
         if (reply.ok) {
           back();
           library.put(reply);
@@ -766,7 +822,16 @@ export function createMyPlaces(pane, library, title) {
         library.showPlace(place.id, 'Added. Nothing else on this place changed.');
         return '';
       }
-      if (reply.code === 'taken') return `${quoted(reply.place)} already has this link.`;
+      if (reply.code === 'taken') {
+        if (shelf.rows.get(place.id)?.busy) {
+          return `${quoted(reply.place)} already has this link. Nothing was added. To make them one place, first finish what you are typing on ${quoted(place)} in My Places.`;
+        }
+        return offerJoin({ item: place }, reply.place, link.url, own(), () => {
+          back();
+          library.showPlace(place.id, '');
+          return shelf.rows.get(place.id);
+        });
+      }
       if (reply.code === 'changed' || reply.code === 'place_not_found') {
         await library.reload();
         drawOffers();
@@ -781,7 +846,7 @@ export function createMyPlaces(pane, library, title) {
 
     const WHY = { link: 'Has this same link', name: 'Has the same name', part: '' };
     function drawOffers() {
-      const near = offersFor(library.places(), {
+      const near = offersFor(library.places() || [], {
         name: name.value,
         url: own() ? '' : url.value.trim(),
         link,
@@ -817,6 +882,7 @@ export function createMyPlaces(pane, library, title) {
     // A name the person already gave their own Maps link is theirs.
     if (own() && link.title) name.value = link.title;
     follow();
+    offering.set(offers, drawOffers);
   }
 
   const adding = { node: pane.querySelector('[data-add-place]'), busy: false, item: null };
@@ -837,5 +903,5 @@ export function createMyPlaces(pane, library, title) {
   }
   addButton.addEventListener('click', startPlace);
 
-  return { shelf, placeForm };
+  return { shelf, placeForm, refresh };
 }

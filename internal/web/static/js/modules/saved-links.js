@@ -29,7 +29,13 @@ import {
   statusLine,
   tooLong
 } from './saved-links-parts.js';
-import { createMyPlaces, nameSuggestion } from './my-places.js';
+import {
+  createMyPlaces,
+  holdsDraft,
+  nameSuggestion,
+  placeFailure,
+  savedEarlier
+} from './my-places.js';
 
 const TITLES = { save: 'Save to Ori', library: 'Saved', places: 'My Places' };
 
@@ -105,8 +111,10 @@ function bindSavedLinks(modal) {
       ? 'Add one by its name, or choose Add to a place on a link in Saved.'
       : 'Add one by its name. A Google Maps link is optional.';
     shelves.forEach(shelf => shelf.render(failed));
+    mine.refresh();
   }
 
+  // Says whether what is shown is now what Ori has.
   async function load() {
     const turn = ++loads;
     const loading = 'Loading…';
@@ -115,9 +123,10 @@ function bindSavedLinks(modal) {
     shelves.forEach(shelf => {
       if (shelf.status.textContent === loading) say(shelf.status, '');
     });
-    if (turn !== loads) return;
+    if (turn !== loads) return false;
     if (reply.ok) ({ items, places } = reply);
     render(!reply.ok);
+    return reply.ok;
   }
 
   // A confirmed change replaces what it names and outdates any load under way.
@@ -455,16 +464,17 @@ function bindSavedLinks(modal) {
     }
     setSaving(true);
     say(status, 'Saving…');
-    const reply = place
-      ? await send('POST', PLACES, {
-          id: placeId,
-          name: texts.title,
-          area: fields.area.value,
-          note: texts.note,
-          collection: texts.collection,
-          destination: { url }
-        })
-      : await send('POST', LINKS, { url, ...texts });
+    const draft = {
+      id: placeId,
+      name: texts.title,
+      area: fields.area.value,
+      note: texts.note,
+      collection: texts.collection,
+      destination: { url }
+    };
+    const reply = await (place
+      ? send('POST', PLACES, draft)
+      : send('POST', LINKS, { url, ...texts }));
     setSaving(false);
     if (reply.code === 'taken') {
       say(status, 'A place you have already has this link. Nothing was saved or changed.');
@@ -475,13 +485,20 @@ function bindSavedLinks(modal) {
     if (!reply.ok) {
       say(
         status,
-        failureText(
+        (place ? placeFailure : failureText)(
           reply.code,
           'Ori couldn’t confirm the save. What you typed is still here. Try again: the same link is only kept once.'
         ),
         true
       );
       fields.url.focus();
+      return;
+    }
+    if (place && !reply.created && !holdsDraft(reply, draft)) {
+      put(reply);
+      say(status, savedEarlier(reply.place), true);
+      setExisting({ place: reply.place });
+      find('[data-existing-show]').focus();
       return;
     }
     if (place) {

@@ -1371,7 +1371,7 @@ is then on no other place; a post can be on several. A link is given as
 
 When a change would put a destination on a second place, the answer is `409
 taken` with the `place` that has it, and nothing is written. Changes answer
-`{ "place", "links"? }`.
+`{ "place", "links" }`, with every link the place names.
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
@@ -1384,7 +1384,7 @@ taken` with the `place` that has it, and nothing is written. Changes answer
 | `DELETE` | `/api/saved-places/{id}/links/{linkID}` | Takes a link off the place, whichever it is. It stays in Saved. Harmless twice. |
 | `POST` | `/api/saved-places/{id}/collections` | Body `{ "name" }`, as for a link. |
 | `DELETE` | `/api/saved-places/{id}/collections/{collectionID}` | Takes the place out of one collection. |
-| `POST` | `/api/saved-places/{id}/join` | Body `{ "name", "area", "note", "revision", "other", "other_revision", "destination" }`. Makes `other` part of this place, with the text as confirmed and the links, collections and marks of both. `409 changed` when either text, or the destination, is not what was shown. |
+| `POST` | `/api/saved-places/{id}/join` | Body `{ "name", "area", "note", "revision", "keep_destination", "other", "other_revision", "other_destination", "destination" }`. The `keep_` and `other_` destinations are the ones shown on each place, and `destination` is the one to keep. Makes `other` part of this place, with the text as confirmed and the links, collections and marks of both. `409 changed` when either text or either destination is not what was shown. |
 | `GET` | `/api/saved-places/{id}/search` | `303` to a Google Maps search for the name and area only, with no referrer. Stores nothing. |
 
 ## Examples

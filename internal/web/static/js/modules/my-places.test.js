@@ -6,7 +6,8 @@ import {
   mapsPlaceName,
   matchesPlace,
   nameSuggestion,
-  offersFor
+  offersFor,
+  holdsDraft
 } from './my-places.js';
 
 const long = (name, host = 'www.google.com') =>
@@ -218,7 +219,10 @@ test('an existing place is offered for the same link first, then for its name', 
   assert.deepEqual(ids({ name: 'Blue Bottle' }), ['name:name', 'has:name']);
   assert.deepEqual(ids({ name: '' }), []);
   // A link that would be the destination is not offered to a place with one.
-  assert.deepEqual(ids({ name: 'else', link: reel, own: true }), []);
+  assert.deepEqual(ids({ name: 'else', link: reel, own: true }), ['has:link']);
+  // A post there can become its destination, but is not added a second time.
+  assert.deepEqual(ids({ name: '', link: reel, own: true }), ['has:link']);
+  assert.deepEqual(ids({ name: '', link: reel }), []);
   assert.equal(
     offersFor(
       Array.from({ length: 9 }, (_, i) => place(`${i}`)),
@@ -226,6 +230,45 @@ test('an existing place is offered for the same link first, then for its name', 
     ).length,
     5
   );
+});
+
+test('a retry is told apart from a draft changed since the first save', () => {
+  const reply = {
+    place: {
+      name: 'Café',
+      area: '',
+      note: 'why',
+      destination: 'm',
+      posts: ['reel'],
+      collections: [{ id: 'c1', name: 'Tokyo' }]
+    },
+    links: [link('m'), link('reel')]
+  };
+  const draft = {
+    name: ' Café ',
+    area: '',
+    note: 'why',
+    collection: 'tokyo',
+    destination: { url: 'https://example.com/m' },
+    post: { link_id: 'reel' }
+  };
+  assert.equal(holdsDraft(reply, draft), true);
+  assert.equal(holdsDraft(reply, { ...draft, destination: { link_id: 'm' } }), true);
+  for (const change of [
+    { name: 'Café K' },
+    { area: 'Aoyama' },
+    { note: 'because' },
+    { collection: 'Food' },
+    { destination: { url: 'https://example.com/other' } },
+    { destination: { url: '' } },
+    { destination: { link_id: 'reel' } },
+    { post: { link_id: 'blog' } }
+  ]) {
+    assert.equal(holdsDraft(reply, { ...draft, ...change }), false, JSON.stringify(change));
+  }
+  const bare = { place: { ...reply.place, destination: '' }, links: [] };
+  assert.equal(holdsDraft(bare, { ...draft, destination: { url: '' } }), true);
+  assert.equal(holdsDraft(bare, draft), false);
 });
 
 test('joining keeps everything both held, once', () => {

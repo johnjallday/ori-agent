@@ -79,7 +79,7 @@ func TestAPlaceFromAPostToAJoinedCard(t *testing.T) {
 	if stale := f.place("PUT", path+"/destination", `{"url":"https://example.com/other","expected":""}`, 409); stale.Error != "changed" || stale.Place.Destination != first.Place.Destination {
 		t.Fatalf("stale destination = %+v", stale)
 	}
-	joined := f.place("POST", secondPath+"/join", `{"name":"Café","area":"","note":"","revision":1,"other":"`+first.Place.ID+`","other_revision":2,"destination":"`+first.Place.Destination+`"}`, 200)
+	joined := f.place("POST", secondPath+"/join", `{"name":"Café","area":"","note":"","revision":1,"other":"`+first.Place.ID+`","other_revision":2,"keep_destination":"","other_destination":"`+first.Place.Destination+`","destination":"`+first.Place.Destination+`"}`, 200)
 	if joined.Place.Destination != first.Place.Destination || !joined.Place.Visited || len(joined.Links) != 2 {
 		t.Fatalf("joined = %+v", joined)
 	}
