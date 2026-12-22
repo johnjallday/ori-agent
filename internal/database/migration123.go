@@ -8,7 +8,7 @@ import (
 // A question belongs to one private visit. Keep its citations off ordinary
 // findings. Follow the physical version, not changes to ordinary parser
 // output: a later OCR failure must not destroy a valid earlier citation.
-func (db *DB) migration122ScanQuestions(ctx context.Context) error {
+func (db *DB) migration123ScanQuestions(ctx context.Context) error {
 	return db.InTransaction(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `ALTER TABLE away_history ADD COLUMN criteria TEXT NOT NULL DEFAULT ''`); err != nil && !isDuplicateColumnError(err) {
 			return err
