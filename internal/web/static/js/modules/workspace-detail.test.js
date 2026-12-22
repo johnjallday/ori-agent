@@ -64,6 +64,58 @@ test('anchored directory rendering labels the anchor and offers relink, never un
   assert.match(html, /Reference/);
 });
 
+test('a linked note is synced only from contents this browser may read', async t => {
+  const page = new WorkspaceDetailPage('workspace-1');
+  page.notes = [{ id: 'n' }];
+  page.loadNotes = async () => {};
+  const said = [];
+  const previousToast = window.Toast;
+  window.Toast = { success: text => said.push(text), error: text => said.push(text) };
+  t.after(() => (window.Toast = previousToast));
+  t.mock.method(console, 'error', () => {});
+  let answer;
+  const writes = [];
+  const previousFetch = global.fetch;
+  global.fetch = async (url, options = {}) => {
+    if (options.method === 'PATCH') {
+      writes.push([url, JSON.parse(options.body)]);
+      return Response.json({});
+    }
+    if (url.includes('/notes/')) {
+      return Response.json({ content: 'new text', vault_reference: { record_id: 'r' } });
+    }
+    return answer();
+  };
+  t.after(() => (global.fetch = previousFetch));
+
+  for (const [refusal, line] of [
+    [
+      () => Response.json({ code: 'vault_password_needed' }, { status: 403 }),
+      /Unlock this vault in the Vaults page/
+    ],
+    [
+      () => Response.json({ error: 'vault: vault locked' }, { status: 423 }),
+      /Unlock this vault in the Vaults page/
+    ],
+    [() => Response.json({ code: 'vault_contents_withheld' }, { status: 403 }), /Ori uses/],
+    [() => Response.json({ id: 'r', label: 'Names only' }), /Could not read/]
+  ]) {
+    answer = refusal;
+    said.length = 0;
+    await page.syncVaultNote('n');
+    assert.match(said.join(), line);
+    assert.deepEqual(writes, []);
+  }
+
+  answer = () =>
+    Response.json({ id: 'r', payload: { note: 'old', pin: 'kept', attachments: [1] } });
+  await page.syncVaultNote('n');
+  assert.deepEqual(writes[0], [
+    '/api/vault/records/r',
+    { payload: { note: 'new text', pin: 'kept' } }
+  ]);
+});
+
 function makeTabButton() {
   return {
     clickCount: 0,
