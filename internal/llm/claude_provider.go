@@ -412,26 +412,26 @@ func (p *ClaudeProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 
 	// A refusal is a successful HTTP response whose content stopped partway:
 	// its text is no answer and its tool calls must not run.
-	if message.StopReason == anthropic.StopReasonRefusal {
-		return nil, claudeRefusal(message)
-	}
-
-	// Convert response
 	response := p.convertResponse(message)
+	if message.StopReason == anthropic.StopReasonRefusal {
+		return nil, claudeRefusal(message, response.Usage)
+	}
 	response.claude = newClaudeTurn(message, response, prefix)
 	return response, nil
 }
 
 // claudeRefusal is the typed error for a response that Claude's safety checks
 // stopped. It names the published category, never the explanation or content.
-func claudeRefusal(message *anthropic.Message) error {
+func claudeRefusal(message *anthropic.Message, usage Usage) error {
 	cause := errors.New("the response was stopped by a safety check")
 	if category := string(message.StopDetails.Category); category != "" {
 		cause = fmt.Errorf("the response was stopped by a safety check (%s)", category)
 	}
 	typed := NewProviderError("anthropic", CategoryPolicyRejection, cause).
 		WithHTTP(http.StatusOK, string(message.StopReason))
-	typed.Message = "Claude's safety checks stopped this reply. Asking again in the same words will probably get the same result."
+	// A conversation that keeps the refused request can be refused again.
+	typed.Message = "Claude's safety checks stopped this reply. Asking again in the same words will probably get the same result. If your next messages are stopped too, start a new conversation."
+	typed.Usage = usage
 	return typed
 }
 

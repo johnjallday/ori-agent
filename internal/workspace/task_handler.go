@@ -767,6 +767,7 @@ func (h *LLMTaskHandler) executeTaskConversation(
 			return "", h.buildOfflineBlockedError(task, providerName, err)
 		}
 		if err != nil {
+			h.recordTaskUsage(providerName, modelName, agentName, llm.FailedUsage(err))
 			// Surface the raw provider error (CLI stderr/stdout) before it is
 			// replaced by a friendly message, so MCP connection / permission /
 			// timeout failures stay diagnosable.

@@ -55,6 +55,7 @@ func (h *Handler) handleClaudeChat(w http.ResponseWriter, r *http.Request, ag *r
 		MaxTokens:    defaultChatMaxTokens,
 	})
 	if declined := declinedReply(err); declined != "" {
+		h.trackUsageCommon("claude", ag.Settings.Model, agentName, llm.FailedUsage(err), ag.Agent, userMessage)
 		writeErrorResponse(w, declined)
 		return
 	}

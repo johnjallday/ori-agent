@@ -11442,6 +11442,7 @@
           'The hire proposal could not be used. Nothing was hired; try again or hire from the Agents page.',
         model_timeout: 'The model timed out. Your draft is kept.',
         provider_overloaded: 'The model is at capacity. Your draft is kept.',
+        request_refused: "The model's safety checks stopped the reply. Your draft is kept.",
         request_cancelled: 'Request cancelled. Your draft is kept.',
         model_not_configured:
           'No Default model is configured. Manual workspace setup is available.',

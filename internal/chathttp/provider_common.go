@@ -319,6 +319,16 @@ func (h *Handler) runProviderToolLoop(w http.ResponseWriter, ctx, baseCtx contex
 	// The response whose tool calls the loop runs next. It outlives a pause for
 	// an approval, as messages does.
 	latest := run.InitialResponse
+	// refused is set when the reply is the host's sentence about a refusal.
+	refused := false
+	declined := func(err error) string {
+		sentence := declinedReply(err)
+		if sentence != "" {
+			refused = true
+			h.trackUsageCommon(run.ProviderLabel, ag.Settings.Model, run.AgentName, llm.FailedUsage(err), ag.Agent, run.UserMessage)
+		}
+		return sentence
+	}
 
 	h.driveWriteAwareLoop(w, baseCtx, ctx, ag, run.AgentName, run.SessionID, run.InitialResponse.Content, run.InitialResponse.ToolCalls,
 		func(ctx, baseCtx context.Context) boundedToolLoopCallbacks {
@@ -353,8 +363,8 @@ func (h *Handler) runProviderToolLoop(w http.ResponseWriter, ctx, baseCtx contex
 						MaxTokens:       defaultChatMaxTokens,
 						ReasoningEffort: run.ReasoningEffort,
 					})
-					if declined := declinedReply(err); declined != "" {
-						return declined, nil, nil
+					if sentence := declined(err); sentence != "" {
+						return sentence, nil, nil
 					}
 					if err != nil {
 						return "", nil, err
@@ -375,8 +385,8 @@ func (h *Handler) runProviderToolLoop(w http.ResponseWriter, ctx, baseCtx contex
 						MaxTokens:       defaultChatMaxTokens,
 						ReasoningEffort: run.ReasoningEffort,
 					})
-					if declined := declinedReply(err); declined != "" {
-						return declined, nil
+					if sentence := declined(err); sentence != "" {
+						return sentence, nil
 					}
 					if err != nil {
 						return "", err
@@ -396,7 +406,7 @@ func (h *Handler) runProviderToolLoop(w http.ResponseWriter, ctx, baseCtx contex
 				"duration": time.Since(start),
 			})
 			_ = h.persistAgent(run.AgentName, ag)
-			if !modelWroteReply(loopResult) {
+			if refused || !modelWroteReply(loopResult) {
 				chatTurnOf(baseCtx).dropOffer()
 			}
 			h.storeMessageInSession(baseCtx, run.SessionID, "assistant", finalText)

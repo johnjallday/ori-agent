@@ -520,7 +520,8 @@ func TestHireProposalProviderFailuresAreDistinctAndUseExistingDeadline(t *testin
 	for _, test := range []struct {
 		err  error
 		code string
-	}{{context.DeadlineExceeded, "model_timeout"}, {context.Canceled, "request_cancelled"}, {errors.New("private-provider-error"), "provider_unavailable"}} {
+	}{{context.DeadlineExceeded, "model_timeout"}, {context.Canceled, "request_cancelled"}, {errors.New("private-provider-error"), "provider_unavailable"},
+		{llm.NewProviderError("anthropic", llm.CategoryPolicyRejection, errors.New("private-provider-error")), "request_refused"}} {
 		f, store, _, _ := newHireProposalFixture(t)
 		before := store.messageCount()
 		f.handler.LLMFactory.Register("fake", &hireProposalMutationProvider{Provider: f.provider, err: test.err, after: func(ctx context.Context, _ llm.ChatRequest) {

@@ -3,10 +3,13 @@ package chathttp
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/llm"
+	"github.com/johnjallday/ori-agent/internal/session"
 )
 
 // refusingProvider declines every request after its first few replies.
@@ -19,6 +22,7 @@ func (p *refusingProvider) Chat(ctx context.Context, req llm.ChatRequest) (*llm.
 	if p.allowed == 0 {
 		typed := llm.NewProviderError("anthropic", llm.CategoryPolicyRejection, errors.New("INTERNAL-CAUSE"))
 		typed.Message = "The safety checks stopped this reply."
+		typed.Usage = llm.Usage{PromptTokens: 700, CompletionTokens: 7, TotalTokens: 707}
 		return nil, typed
 	}
 	p.allowed--
@@ -56,6 +60,9 @@ func TestChatHandler_ClaudeRefusalSaysSo(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			provider := &refusingProvider{scriptedChatProvider: claudeToolThenAnswer(), allowed: allowed}
 			h, recorded := newCLIChatTestHandler(t, "claude", "claude-opus-5-6", provider)
+			tracker := llm.NewCostTracker(t.TempDir())
+			defer tracker.Close()
+			h.SetCostTracker(tracker)
 			payload := postCLIChat(t, h, "Remember for this workspace: the song is in D minor", "")
 			reply, _ := payload["response"].(string)
 			if !strings.Contains(reply, "The safety checks stopped this reply.") || strings.Contains(reply, "INTERNAL-CAUSE") {
@@ -63,6 +70,35 @@ func TestChatHandler_ClaudeRefusalSaysSo(t *testing.T) {
 			}
 			if len(*recorded) != allowed {
 				t.Fatalf("tool ran %d times, want %d", len(*recorded), allowed)
+			}
+			if got := tracker.GetStats(time.Now().Add(-time.Hour), time.Now().Add(time.Hour)).TotalTokens; got != 707 {
+				t.Fatalf("tracked %d tokens, want the refusal's 707", got)
+			}
+		})
+	}
+}
+
+// The button belongs to a reply the agent wrote, not to the host's sentence
+// about a refusal.
+func TestProviderToolLoop_ARefusalDropsThePendingOffer(t *testing.T) {
+	for name, allowed := range map[string]int{"refused": 0, "answered": 1} {
+		t.Run(name, func(t *testing.T) {
+			script := &scriptedChatProvider{name: "claude", supportsTools: true, responses: []llm.ChatResponse{{Content: "Noted."}}}
+			provider := &refusingProvider{scriptedChatProvider: script, allowed: allowed}
+			h, _ := newCLIChatTestHandler(t, "claude", "claude-opus-5-6", provider)
+			ag, err := h.resolveEffectiveAgent("cli-agent", normalizedChatRouteContext{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			turn := &chatTurnRecord{}
+			turn.acceptOffer(session.ReplyOffer{})
+			ctx := context.WithValue(t.Context(), chatTurnKey{}, turn)
+			first := claudeToolThenAnswer().responses[0]
+			h.runProviderToolLoop(httptest.NewRecorder(), ctx, ctx, providerToolLoopRun{
+				Agent: ag, AgentName: "cli-agent", InitialResponse: &first, Provider: provider, ProviderLabel: "claude",
+			})
+			if _, pending := turn.pendingOffer(); pending != (allowed == 1) {
+				t.Fatalf("offer still pending = %v", pending)
 			}
 		})
 	}

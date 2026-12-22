@@ -891,6 +891,9 @@ func (h *HomeAssistantAskHandler) conversationModelUnavailable(ctx context.Conte
 	case providerOverloaded(err):
 		reason = "provider_overloaded"
 		msg = fmt.Sprintf("%s could not get an answer: the model is at capacity right now. Your draft is kept; try again in a moment.", name)
+	case providerRefused(err):
+		reason = "request_refused"
+		msg = fmt.Sprintf("%s could not answer: the model's safety checks stopped the reply. Your draft is kept and no answer was saved. Try different words, or start a new conversation if it keeps happening.", name)
 	}
 	if errors.Is(err, assistantdiscovery.ErrReviewRefused) || errors.Is(err, errAssistantWorkspaceScopeChanged) {
 		reason = "context_changed"
@@ -900,14 +903,24 @@ func (h *HomeAssistantAskHandler) conversationModelUnavailable(ctx context.Conte
 		}
 	}
 	logger.Info("Home assistant answer unavailable", logger.Fields{"reason": reason})
-	h.emitTrace(ctx, HomeAskTrace{Prompt: prompt, Intent: intent, Outcome: "model_unavailable", ActionCount: 1})
+	actions := []HomeAction{{ID: "nav-settings", Type: HomeActionNavigate, Label: "Go to Settings", Href: "/settings"}}
+	if reason == "request_refused" {
+		actions = nil // no setting changes a refusal
+	}
+	h.emitTrace(ctx, HomeAskTrace{Prompt: prompt, Intent: intent, Outcome: "model_unavailable", ActionCount: len(actions)})
 	return HomeAssistantAskResponse{
 		Response: msg, Intent: intent, Identity: homeAssistantIdentity(workContext),
-		Actions:          []HomeAction{{ID: "nav-settings", Type: HomeActionNavigate, Label: "Go to Settings", Href: "/settings"}},
+		Actions:          actions,
 		Conversation:     state,
 		ModelUnavailable: true,
 		FailureReason:    reason,
 	}
+}
+
+// providerRefused reports a reply the provider's safety checks stopped.
+func providerRefused(err error) bool {
+	typed, ok := llm.AsProviderError(err)
+	return ok && typed.Category == llm.CategoryPolicyRejection
 }
 
 // providerOverloaded reports a model with no capacity: a provider that typed it,

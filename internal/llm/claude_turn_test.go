@@ -178,6 +178,9 @@ func TestClaudeProvider_RefusalIsATypedErrorWithoutItsContent(t *testing.T) {
 	if !ok || typed.Category != CategoryPolicyRejection || typed.Retryable {
 		t.Fatalf("err = %#v", err)
 	}
+	if FailedUsage(err).TotalTokens != 2 {
+		t.Fatalf("a billed refusal lost its usage: %+v", FailedUsage(err))
+	}
 	if !strings.Contains(err.Error(), "cyber") || strings.Contains(err.Error(), "PARTIAL") || strings.Contains(err.Error(), "EXPLANATION") {
 		t.Fatalf("error text: %v", err)
 	}

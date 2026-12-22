@@ -125,10 +125,11 @@ func (e *ModelError) Unwrap() error { return e.Err }
 
 // shownClasses are the error classes a cause names (PRD FR21).
 var shownClasses = map[llm.ErrorCategory]string{
-	llm.CategoryRateLimited:    "rate limited",
-	llm.CategoryAuthentication: "the key was refused",
-	llm.CategoryInvalidModel:   "model not found",
-	llm.CategoryNetwork:        "network error",
+	llm.CategoryRateLimited:     "rate limited",
+	llm.CategoryAuthentication:  "the key was refused",
+	llm.CategoryInvalidModel:    "model not found",
+	llm.CategoryNetwork:         "network error",
+	llm.CategoryPolicyRejection: "stopped by its safety checks",
 }
 
 // callCause classifies a failed chat call. A Claude 404 that names a
