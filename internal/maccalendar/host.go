@@ -26,6 +26,10 @@ import (
 // the real calendars.
 const EnvHelper = "ORI_MAC_CALENDAR_HELPER"
 
+// EnvStandInPrefix begins the names of a stand-in's own settings. They are
+// handed to a stand-in the operator named, and to no other program.
+const EnvStandInPrefix = "FAKE_MAC_CALENDARS_"
+
 // ReasonHelperMissing: no helper was found beside the server, or the named
 // stand-in does not exist.
 const ReasonHelperMissing = "helper_missing"
@@ -49,6 +53,9 @@ type Location struct {
 	Path string
 	// StandIn is true when EnvHelper named the program.
 	StandIn bool
+	// EnvNames are the variables of Ori's environment a stand-in takes its
+	// settings from (EnvStandInPrefix). Always empty for the real helper.
+	EnvNames []string
 	// Reason is why Path is empty: ReasonNotMac, ReasonSandboxed or
 	// ReasonHelperMissing.
 	Reason string
@@ -80,6 +87,7 @@ func (e *UnavailableError) Unwrap() error { return e.Err }
 // RequestAccess does, and only the setup page's Allow access button calls it.
 type Host struct {
 	getenv         func(string) string
+	environ        func() []string
 	goos           string
 	executable     func() (string, error)
 	sandboxed      func() bool
@@ -114,6 +122,7 @@ type accessRequest struct {
 func NewHost() *Host {
 	return &Host{
 		getenv:         os.Getenv,
+		environ:        os.Environ,
 		goos:           runtime.GOOS,
 		executable:     os.Executable,
 		sandboxed:      platform.DesktopOpenDisabled,
@@ -132,7 +141,7 @@ func (h *Host) Locate() Location {
 			named = abs
 		}
 		if h.isProgram(named) {
-			return Location{Path: named, StandIn: true}
+			return Location{Path: named, StandIn: true, EnvNames: standInEnvNames(h.environ())}
 		}
 		return Location{StandIn: true, Reason: ReasonHelperMissing}
 	}
@@ -174,14 +183,30 @@ func (h *Host) candidates() []string {
 	return out
 }
 
-// ResolveCommand is the MCP registry's resolver for BuiltinCommand: the path
-// to start the helper's mcp subcommand from, found now.
-func (h *Host) ResolveCommand() (string, error) {
-	loc := h.Locate()
-	if loc.Path == "" {
-		return "", &UnavailableError{Reason: loc.Reason}
+func standInEnvNames(environ []string) []string {
+	var names []string
+	for _, entry := range environ {
+		if name, _, ok := strings.Cut(entry, "="); ok && strings.HasPrefix(name, EnvStandInPrefix) {
+			names = append(names, name)
+		}
 	}
-	return loc.Path, nil
+	return names
+}
+
+// ResolveCommand is the MCP registry's resolver for BuiltinCommand: the path
+// to start the helper's mcp subcommand from, found now, and the variables of
+// Ori's environment it reads.
+func (h *Host) ResolveCommand() (path string, envNames []string, err error) {
+	return h.Locate().Command()
+}
+
+// Command is what to start for BuiltinCommand from this location, or why
+// nothing can be.
+func (l Location) Command() (path string, envNames []string, err error) {
+	if l.Path == "" {
+		return "", nil, &UnavailableError{Reason: l.Reason}
+	}
+	return l.Path, l.EnvNames, nil
 }
 
 // Status reports the permission state. It never causes a dialog. A helper

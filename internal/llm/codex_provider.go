@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/childenv"
 	"github.com/johnjallday/ori-agent/internal/modelinfo"
 )
 
@@ -451,6 +452,12 @@ func (p *CodexProvider) execCodex(ctx context.Context, prompt, dir string, args 
 	if dir != "" {
 		cmd.Dir = dir
 	}
+	// Codex hands an MCP server it starts a list of its own plus what its
+	// configuration file sets, never the rest of this environment (codex-cli
+	// 0.179.0), so a server's required names are not added here: they would
+	// reach the model's shell and not the server.
+	cmd.Env = childenv.Build(childenv.CodexSignIn, nil)
+	childenv.LogStart("Starting CLI model run", p.Name(), cmd.Env)
 	cmd.Stdin = strings.NewReader(prompt)
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/childenv"
 	"github.com/johnjallday/ori-agent/internal/resetstate"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -169,10 +170,12 @@ type Server struct {
 	mu             sync.RWMutex
 	status         ServerStatus
 	authorizeURL   string // set while status == StatusAuthRequired; browser URL to open
-	// resolveBuiltin finds the path for a built-in command (see
+	// resolveBuiltin finds the program for a built-in command (see
 	// IsBuiltinCommand). The registry sets it; a server made outside a
 	// registry cannot start one.
-	resolveBuiltin func(command string) (string, error)
+	resolveBuiltin func(command string) (path string, envNames []string, err error)
+	// inheritEnvironment: see InheritEnvironment.
+	inheritEnvironment bool
 }
 
 // BuiltinCommandPrefix marks a stored stdio command that names a program Ori
@@ -216,6 +219,12 @@ func NewServer(config ServerConfig) *Server {
 		status: StatusStopped,
 	}
 }
+
+// InheritEnvironment makes this server start with Ori's whole environment
+// instead of the short list. Call it before Start. Only the services behind
+// plugin dashboards use it. It is a call and not a ServerConfig field, so no
+// saved or imported configuration can ask for it.
+func (s *Server) InheritEnvironment() { s.inheritEnvironment = true }
 
 // SetAdmissionGate configures reset admission before Start or tool calls.
 func (s *Server) SetAdmissionGate(gate *resetstate.WorkGate) { s.admissionGate = gate }
@@ -277,14 +286,39 @@ func (s *Server) start(ctx context.Context, interactive bool) error {
 	return nil
 }
 
-// startStdio launches the configured command and connects over stdio. This
-// is the pre-existing behavior, unchanged, for local subprocess MCP servers.
+// stdioEnvironment is what the server's process is given: the short list every
+// program Ori starts gets, what the configuration sets, and what it declares as
+// required. A required name the configuration leaves blank counts as not set, as
+// it does in the missing-variable check, so its value comes from Ori too.
+func (s *Server) stdioEnvironment(programNames []string) []string {
+	if s.inheritEnvironment {
+		env := os.Environ()
+		for name, value := range s.config.Env {
+			env = append(env, name+"="+value)
+		}
+		return env
+	}
+	names := append([]string(nil), programNames...)
+	for name := range s.config.EnvRequired {
+		names = append(names, name)
+	}
+	set := make(map[string]string, len(s.config.Env))
+	for name, value := range s.config.Env {
+		if _, required := childenv.Lookup(s.config.EnvRequired, name); required && strings.TrimSpace(value) == "" {
+			continue
+		}
+		set[name] = value
+	}
+	return childenv.Build(names, set)
+}
+
+// startStdio launches the configured command and connects over stdio.
 func (s *Server) startStdio(ctx context.Context) error {
 	// Validate required environment variables
 	if len(s.config.EnvRequired) > 0 {
 		var missing []string
 		for k, desc := range s.config.EnvRequired {
-			val, ok := s.config.Env[k]
+			val, ok := childenv.Lookup(s.config.Env, k)
 			// Check if provided in config OR already in OS env
 			if (!ok || strings.TrimSpace(val) == "") && os.Getenv(k) == "" {
 				missing = append(missing, fmt.Sprintf("%s (%s)", k, desc))
@@ -296,24 +330,19 @@ func (s *Server) startStdio(ctx context.Context) error {
 		}
 	}
 
-	// Build environment variables
-	env := os.Environ()
-	for k, v := range s.config.Env {
-		env = append(env, fmt.Sprintf("%s=%s", k, v))
-	}
-
 	command := s.config.Command
+	var programNames []string
 	if IsBuiltinCommand(command) {
 		if s.resolveBuiltin == nil {
 			s.setStatus(StatusError)
 			return fmt.Errorf("built-in command %q can only be started through the MCP registry", command)
 		}
-		resolved, err := s.resolveBuiltin(strings.TrimSpace(command))
+		resolved, envNames, err := s.resolveBuiltin(strings.TrimSpace(command))
 		if err != nil {
 			s.setStatus(StatusError)
 			return fmt.Errorf("built-in command %q is not available here: %w", command, err)
 		}
-		command = resolved
+		command, programNames = resolved, envNames
 	}
 
 	// Check if command exists in PATH
@@ -326,8 +355,9 @@ func (s *Server) startStdio(ctx context.Context) error {
 	// installed) configured, or the path the registry resolved for a program
 	// Ori ships; launching it is this function's whole purpose.
 	cmd := exec.CommandContext(s.ctx, command, s.config.Args...)
-	cmd.Env = env
+	cmd.Env = s.stdioEnvironment(programNames)
 	cmd.Stderr = os.Stderr
+	childenv.LogStart("Starting MCP server", s.config.Name, cmd.Env)
 
 	client := sdkmcp.NewClient(&sdkmcp.Implementation{
 		Name:    "ori-agent",

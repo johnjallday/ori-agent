@@ -130,7 +130,6 @@ func TestCodexIsolatedCallWireBoundary_Live(t *testing.T) {
 	// the person running the probe are read or written.
 	home := t.TempDir()
 	t.Setenv("CODEX_HOME", home)
-	t.Setenv("CODEX_PROBE_KEY", "synthetic-probe-key")
 	// Anything that is not loopback goes to a closed proxy port and fails.
 	for _, name := range []string{"HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"} {
 		t.Setenv(name, "http://127.0.0.1:9")
@@ -180,11 +179,11 @@ func TestCodexIsolatedCallWireBoundary_Live(t *testing.T) {
 	}
 	// Ori's isolated arguments, unchanged, with only the destination moved to
 	// the stand-in. The redirect goes first so it cannot override the posture.
+	// The stand-in checks no key, and Ori would not pass one to the CLI.
 	redirect := []string{
 		"-c", `model_provider="probe"`,
 		"-c", `model_providers.probe.name="probe"`,
 		"-c", `model_providers.probe.base_url="` + srv.URL + `/v1"`,
-		"-c", `model_providers.probe.env_key="CODEX_PROBE_KEY"`,
 		"-c", `model_providers.probe.wire_api="responses"`,
 	}
 	content, err := provider.execCodex(ctx, buildCodexPrompt("", []Message{NewUserMessage(boundaryMetadata)}), run.dir, func(outPath string) []string {

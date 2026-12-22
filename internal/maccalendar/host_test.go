@@ -19,7 +19,14 @@ func testHost(goos string, env map[string]string, programs ...string) *Host {
 		files[p] = true
 	}
 	return &Host{
-		getenv:         func(k string) string { return env[k] },
+		getenv: func(k string) string { return env[k] },
+		environ: func() []string {
+			var out []string
+			for k, v := range env {
+				out = append(out, k+"="+v)
+			}
+			return out
+		},
 		goos:           goos,
 		executable:     func() (string, error) { return "/Applications/OriAgent.app/Contents/Resources/ori-agent", nil },
 		sandboxed:      func() bool { return env["ORI_NO_DESKTOP_OPEN"] == "1" },
@@ -81,20 +88,34 @@ func TestHost_Locate_FindsTheHelperBesideAServerInMacOSOrBin(t *testing.T) {
 func TestHost_ResolveCommandIsFoundWhenNeeded(t *testing.T) {
 	env := map[string]string{}
 	h := testHost("darwin", env, bundled)
-	if path, err := h.ResolveCommand(); err != nil || path != bundled {
+	if path, _, err := h.ResolveCommand(); err != nil || path != bundled {
 		t.Fatalf("ResolveCommand = %q, %v", path, err)
 	}
 	// The app moved: the next start finds it where it is now.
 	moved := "/Users/someone/Applications/OriAgent.app/Contents/Resources/ori-agent"
 	h.executable = func() (string, error) { return moved, nil }
 	h.isProgram = func(p string) bool { return p == filepath.Join(filepath.Dir(moved), HelperBinaryName) }
-	if path, _ := h.ResolveCommand(); path != filepath.Join(filepath.Dir(moved), HelperBinaryName) {
+	if path, _, _ := h.ResolveCommand(); path != filepath.Join(filepath.Dir(moved), HelperBinaryName) {
 		t.Fatalf("after the app moved: %q", path)
 	}
 	env["ORI_NO_DESKTOP_OPEN"] = "1"
 	var unavailable *UnavailableError
-	if _, err := h.ResolveCommand(); !errors.As(err, &unavailable) || unavailable.Reason != ReasonSandboxed {
+	if _, _, err := h.ResolveCommand(); !errors.As(err, &unavailable) || unavailable.Reason != ReasonSandboxed {
 		t.Fatalf("sandboxed ResolveCommand err=%v", err)
+	}
+}
+
+// A stand-in the operator named is handed its own settings and nothing else of
+// Ori's; the real helper is handed none, whatever Ori's environment holds.
+func TestHost_ResolveCommandNamesOnlyAStandInsOwnSettings(t *testing.T) {
+	standIn, _ := filepath.Abs("fake-mac-calendars")
+	env := map[string]string{"FAKE_MAC_CALENDARS_SET": "none", "ANTHROPIC_API_KEY": "k", "ORI_DATA_DIR": "/d"}
+	if _, names, err := testHost("darwin", env, bundled).ResolveCommand(); err != nil || len(names) != 0 {
+		t.Fatalf("real helper: names=%v err=%v", names, err)
+	}
+	env[EnvHelper] = standIn
+	if path, names, err := testHost("darwin", env, standIn).ResolveCommand(); err != nil || path != standIn || len(names) != 1 || names[0] != "FAKE_MAC_CALENDARS_SET" {
+		t.Fatalf("stand-in: path=%q names=%v err=%v", path, names, err)
 	}
 }
 

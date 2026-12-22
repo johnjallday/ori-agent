@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/johnjallday/ori-agent/internal/childenv"
 )
 
 // OutputFormat identifies how CLI output should be parsed.
@@ -29,6 +31,21 @@ type CLIInvocation struct {
 	Timeout    time.Duration
 	Format     OutputFormat
 	OutputFile string // Optional file where CLI writes output (Codex --output-last-message)
+}
+
+// cli names the CLI an invocation runs, which its output format says, and the
+// variables that CLI finds its saved login by.
+func (i CLIInvocation) cli() (name string, signIn []string) {
+	switch i.Format {
+	case FormatClaudeStreamJSON:
+		return BackendClaude, childenv.ClaudeSignIn
+	case FormatCodexJSONL:
+		return BackendCodex, childenv.CodexSignIn
+	case FormatGeminiStreamJSON:
+		return BackendGemini, childenv.GeminiSignIn
+	default:
+		return "cli", nil
+	}
 }
 
 // RawCLIOutput holds the parsed output from a CLI invocation.
@@ -61,6 +78,9 @@ func (inv *CLIInvoker) Invoke(ctx context.Context, invocation CLIInvocation) (*R
 	if invocation.WorkingDir != "" {
 		cmd.Dir = invocation.WorkingDir
 	}
+	cli, signIn := invocation.cli()
+	cmd.Env = childenv.Build(signIn, nil)
+	childenv.LogStart("Starting CLI model run", cli, cmd.Env)
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
