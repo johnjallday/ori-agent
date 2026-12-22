@@ -1304,12 +1304,12 @@
 
   /**
    * The lines that stand in for a suggested ticket's details while those are
-   * still the text Ori wrote. Empty for every other ticket, and once a person
-   * edits the details: what they wrote is shown then.
+   * still the text Ori wrote; none at all when the run gave no reason. null for
+   * every other ticket, and once a person edits the details: those show then.
    */
   function suggestionReasons(ticket) {
     const { suggestion } = ticket;
-    if (!suggestion || suggestion.detailsEdited) return [];
+    if (!suggestion || suggestion.detailsEdited) return null;
     return [
       ['Why', suggestion.why],
       ['Evidence', suggestion.evidence],
@@ -1533,11 +1533,11 @@
     }
 
     const reasons = suggestionReasons(ticket);
-    if (reasons.length) {
+    if (reasons) {
       const list = document.createElement('dl');
       list.className = 'ticket-detail-summary ticket-detail-suggestion';
       reasons.forEach(([label, value]) => appendDetailRow(list, label, value));
-      body.appendChild(list);
+      if (reasons.length) body.appendChild(list);
     } else if (ticket.description) {
       const description = document.createElement('pre');
       description.className = 'ticket-detail-description';
@@ -2459,13 +2459,17 @@
     return load();
   }
 
-  /** Drops the search and Archive only, which would hide tickets of a state. */
-  function clearNarrowing() {
+  /**
+   * Drops the search, Archive only and Include sub-workspaces, so a state filter
+   * set next lists this workspace's own tickets of that state and nothing else.
+   */
+  function clearOtherFilters() {
     init();
-    view.filters.search = '';
-    view.filters.archive = '';
-    if (view.elements.search) view.elements.search.value = '';
-    if (view.elements.archive) view.elements.archive.checked = false;
+    const { search, archive, rollUp } = view.elements;
+    Object.assign(view.filters, { search: '', archive: '', includeDescendants: false });
+    if (search) search.value = '';
+    if (archive) archive.checked = false;
+    if (rollUp) rollUp.checked = false;
   }
 
   /**
@@ -2521,7 +2525,7 @@
     transitionOptions,
     BOARD_COLUMNS,
     setFilterState,
-    clearNarrowing,
+    clearOtherFilters,
     focusCreate,
     // View surface, exported so the page's view toggle and realtime refresh
     // can drive it without reaching into module internals.

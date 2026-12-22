@@ -85,6 +85,7 @@ function harness(responder) {
   const nodes = {
     'workspace-detail-tickets-surface': {},
     hubTicketsArchive: control({ checked: false }),
+    hubTicketsRollUp: control({ checked: false }),
     hubTicketsSearch: control({ value: '' }),
     hubTicketDetail: { hidden: true },
     hubTicketDetailTitle: { textContent: '' },
@@ -209,17 +210,23 @@ test('a board load hands on the waiting suggestions beside the counts', async ()
   assert.equal(detail.counts.backlog, 5);
 });
 
-test('clearNarrowing drops what would hide tickets of the chosen state', async () => {
+test('clearOtherFilters leaves the state filter alone in charge', async () => {
   const h = harness(() => list({}));
-  const { hubTicketsArchive: archive, hubTicketsSearch: search } = h.nodes;
+  const {
+    hubTicketsArchive: archive,
+    hubTicketsRollUp: rollUp,
+    hubTicketsSearch: search
+  } = h.nodes;
   archive.checked = true;
   archive.changed();
+  rollUp.checked = true;
+  rollUp.changed();
   search.value = 'left over';
   assert.match(h.requests.at(-1).url, /archive=archived/);
-  h.api.clearNarrowing();
+  h.api.clearOtherFilters();
   await h.api.setFilterState('backlog');
   assert.match(h.requests.at(-1).url, /\?state=backlog$/);
-  assert.deepEqual([archive.checked, search.value], [false, '']);
+  assert.deepEqual([archive.checked, rollUp.checked, search.value], [false, false, '']);
 });
 
 test('an unreadable list is unknown, not a zero-ticket empty state', async () => {

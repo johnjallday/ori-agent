@@ -1502,13 +1502,13 @@ export class WorkspaceCommandView {
 
   /**
    * The Goal card's "View in Tickets". The list must hold every ticket the card
-   * counted, so a search or Archive only left from an earlier visit goes. The
-   * link leaves the page with the card, so focus moves to the Backlog filter.
+   * counted, and only this workspace's, so the other filters left from an
+   * earlier visit go. The link leaves the page with the card, so focus moves to the Backlog filter.
    */
   openWaitingSuggestions() {
     // Opened from the Map, the goal window must not be waiting there after.
     this.activeMapWindow = '';
-    window.WorkspaceHubTickets?.clearNarrowing?.();
+    window.WorkspaceHubTickets?.clearOtherFilters?.();
     this.openTicketsFiltered('backlog');
     document
       .querySelector('#hubTicketsFilters [data-ticket-state-filter="backlog"]')
@@ -2463,9 +2463,9 @@ export class WorkspaceCommandView {
     } catch (_error) {
       // The Goal card says nothing rather than a number that may have moved.
       window.workspaceMission?.setWaitingSuggestions?.(null);
-      // A failed refresh leaves the last known count rather than showing a
-      // wrong one; the board surfaces the real error when it is opened.
-      return;
+      // The tile keeps the last known count rather than showing a wrong one;
+      // the board surfaces the real error when it is opened. A change that
+      // landed meanwhile still gets its own pass below.
     } finally {
       // Always clear, including on the failure path: a stuck flag would
       // silently retire the count for the rest of the session.

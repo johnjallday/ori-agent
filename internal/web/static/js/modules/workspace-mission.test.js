@@ -276,6 +276,18 @@ test('a goal read that began before a ticket moved does not bring the old number
   release();
   await slow;
   assert.match(mission.getSummary().extrasHTML, /4 suggestions/);
+  const failed = mission.reload();
+  mission.setWaitingSuggestions(null);
+  await failed;
+  assert.equal(mission.getSummary().extrasHTML, '', 'nor after a count that failed');
+});
+
+test('a count that arrives before the first goal read is kept', async () => {
+  const f = lifecycleFixture({ mission: 'Ship', waiting_suggestions: 5 });
+  const first = f.mission.reload();
+  f.mission.setWaitingSuggestions(4);
+  await first;
+  assert.match(f.mission.getSummary().extrasHTML, /4 suggestions/);
 });
 
 test('blocked pending reloads never recursively POST and explicit Run now retries after repair', async () => {

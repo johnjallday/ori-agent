@@ -2174,7 +2174,7 @@ test('View in Tickets opens the whole Backlog and takes focus there', () => {
   try {
     withPageWindow(win => {
       win.WorkspaceHubTickets = {
-        clearNarrowing: () => calls.push('clear'),
+        clearOtherFilters: () => calls.push('clear'),
         setFilterState: state => calls.push(state)
       };
       const view = workTileView({});
@@ -2192,6 +2192,32 @@ test('View in Tickets opens the whole Backlog and takes focus there', () => {
     'tickets',
     ['focus', '#hubTicketsFilters [data-ticket-state-filter="backlog"]']
   ]);
+});
+
+test('a change that lands during a failing refresh still gets its own pass', async () => {
+  await withPageWindowAsync(async win => {
+    const heard = [];
+    let fail;
+    let calls = 0;
+    win.workspaceMission = { setWaitingSuggestions: value => heard.push(value) };
+    win.WorkspaceHubTickets = {
+      api: {
+        list: () =>
+          ++calls === 1
+            ? new Promise((_resolve, reject) => {
+                fail = () => reject(new Error('offline'));
+              })
+            : Promise.resolve({ counts: { ready: 2 }, waitingSuggestions: 3 })
+      }
+    };
+    const view = workTileView({ ready: 1 });
+    view.container = { querySelector: () => null };
+    const first = view.refreshTicketCounts();
+    await view.refreshTicketCounts();
+    fail();
+    await first;
+    assert.deepEqual([calls, heard], [2, [null, 3]]);
+  });
 });
 
 test('a board load hands its counts to the tile without another request', () => {

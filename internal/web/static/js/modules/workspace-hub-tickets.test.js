@@ -662,8 +662,9 @@ test('a suggested ticket reads as its parts until a person edits the details', (
     ['Why', 'It <b>matters</b>'],
     ['First step', 'Look']
   ]);
-  assert.deepEqual(reasons({ why: 'It matters', details_edited: true }), []);
-  assert.deepEqual(reasons(undefined), []);
+  assert.deepEqual(reasons({}), [], 'a run that gave no reason shows no line, and no Markdown');
+  assert.equal(reasons({ why: 'It matters', details_edited: true }), null);
+  assert.equal(reasons(undefined), null);
 });
 
 test('a ticket keeps the note about the line it came from', () => {

@@ -171,12 +171,12 @@
   // Every ticket list carries the count, so a ticket that moves updates the
   // card without another goal read. null means the count could not be read.
   let waitingUpdates = 0;
+  let lastWaiting = null;
   function setWaitingSuggestions(waiting) {
     waitingUpdates += 1;
-    if (!latestState) return;
-    const known = Number.isInteger(waiting) ? waiting : null;
-    if (latestState.waiting_suggestions === known) return;
-    latestState = { ...latestState, waiting_suggestions: known };
+    lastWaiting = Number.isInteger(waiting) ? waiting : null;
+    if (!latestState || latestState.waiting_suggestions === lastWaiting) return;
+    latestState = { ...latestState, waiting_suggestions: lastWaiting };
     if (!lastReadError) renderCommandPanel(latestState);
   }
 
@@ -1176,9 +1176,9 @@
     const resp = await fetch(`/api/workspaces/${encodeURIComponent(wsId)}/mission`);
     if (!resp.ok) throw new Error(`status ${resp.status}`);
     const state = await resp.json();
-    // A ticket list that answered while this read was out counted later.
-    if (updatesBefore !== waitingUpdates && Number.isInteger(latestState?.waiting_suggestions))
-      state.waiting_suggestions = latestState.waiting_suggestions;
+    // A ticket list that answered, or failed, while this read was out is the
+    // later word on the count.
+    if (updatesBefore !== waitingUpdates) state.waiting_suggestions = lastWaiting;
     return state;
   }
 
