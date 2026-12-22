@@ -12,7 +12,8 @@ func TestSavedLinksUpgradeAndReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, `DROP TABLE saved_link_members; DROP TABLE saved_link_collections; DROP TABLE saved_links;
+	if _, err := db.ExecContext(ctx, `DROP TABLE saved_place_members; DROP TABLE saved_place_links; DROP TABLE saved_places;
+		DROP TABLE saved_link_members; DROP TABLE saved_link_collections; DROP TABLE saved_links;
 		DELETE FROM schema_migrations WHERE version>=122`); err != nil {
 		t.Fatal(err)
 	}

@@ -107,7 +107,9 @@ capacity controls and their verification limits.
 
 `saved_links`, `saved_link_collections` and `saved_link_members` (migration 122)
 are explicit conversation/app-record reset domains: resetting app records
-empties Saved. They are device-local, owner-scoped plaintext rows, not workspace
+empties Saved. So are `saved_places`, `saved_place_links` and
+`saved_place_members` (migration 123): the same reset clears My Places and what
+ties a place to its links and collections. They are all device-local, owner-scoped plaintext rows, not workspace
 files, vault records or browser storage. Writes hold the reset work gate, so a
 save cannot land behind an accepted reset.
 
