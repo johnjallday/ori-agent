@@ -181,7 +181,11 @@ func applyChoice(ctx context.Context, tx *sql.Tx, owner string, r CollectionRequ
 	if r.Choice == "clear" && x.choice != "" {
 		return changedOne(tx.ExecContext(ctx, `DELETE FROM away_collection_choices WHERE owner=? AND collection=? AND scope=? AND object=?`, owner, r.ID, x.scope, f.ObjectID()))
 	}
-	if x.choice != "" || !((r.Choice == "include" && x.row == 0) || (r.Choice == "exclude" && x.row != 0)) {
+	allowed := "include"
+	if x.row != 0 {
+		allowed = "exclude"
+	}
+	if x.choice != "" || r.Choice != allowed {
 		return ErrChanged
 	}
 	return changedOne(tx.ExecContext(ctx, `INSERT INTO away_collection_choices(owner,collection,scope,object,choice) VALUES(?,?,?,?,?)`, owner, r.ID, x.scope, f.ObjectID(), r.Choice))
