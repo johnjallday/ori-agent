@@ -364,8 +364,10 @@ func (h *Handler) handleUnlock(w http.ResponseWriter, r *http.Request) {
 		respondVaultError(w, err)
 		return
 	}
-	mark := h.proofs.mark()
-	if err := h.store.Unlock(r.Context(), vaultID, req.VaultPassword); err != nil {
+	access, err := h.proveAfter(w, r, vaultID, func() error {
+		return h.store.Unlock(r.Context(), vaultID, req.VaultPassword)
+	})
+	if err != nil {
 		respondVaultError(w, err)
 		return
 	}
@@ -375,7 +377,6 @@ func (h *Handler) handleUnlock(w http.ResponseWriter, r *http.Request) {
 		respondVaultError(w, err)
 		return
 	}
-	access := h.giveProof(w, r, vaultID, mark)
 	orihttp.Success(w, statusAnswer{VaultStatus: status, ContentsAccess: access})
 }
 
@@ -724,19 +725,31 @@ func requestAccess(r *http.Request) vault.AccessContext {
 	return vault.AccessContext{WorkspaceID: strings.TrimSpace(r.URL.Query().Get("workspace_id"))}
 }
 
-// allowTypeChange keeps a change of type from becoming a read. The mail account
-// routes answer part of a mail account's contents (its address, user name and
-// servers) without a proof, so turning another record into a mail account would
-// show those fields of it.
+// allowTypeChange keeps a change of type from becoming a read. Ori acts on the
+// contents of a few types by itself: the mail account routes answer an address,
+// a user name and servers without a proof, and a sign-in's token is sent to the
+// server it names. These types share field names, so turning a record into or
+// out of one of them could show its contents or send them elsewhere.
 func (h *Handler) allowTypeChange(w http.ResponseWriter, r *http.Request, id string, to *string) bool {
-	if to == nil || !strings.EqualFold(strings.TrimSpace(*to), vault.RecordTypeEmailAccount) {
+	if to == nil {
 		return true
 	}
-	if record, _ := h.store.RecordName(r.Context(), id); record.Type == vault.RecordTypeEmailAccount {
+	record, _ := h.store.RecordName(r.Context(), id)
+	next := strings.ToLower(strings.TrimSpace(*to))
+	if next == record.Type || !usedByOri(next) && !usedByOri(record.Type) {
 		return true
 	}
 	_, ok := h.allowContents(w, r, id, "update")
 	return ok
+}
+
+func usedByOri(recordType string) bool {
+	switch recordType {
+	case vault.RecordTypeEmailAccount, vault.RecordTypeMCPOAuth, vault.RecordTypePluginKey:
+		return true
+	default:
+		return false
+	}
 }
 
 func firstNonEmpty(values ...string) string {

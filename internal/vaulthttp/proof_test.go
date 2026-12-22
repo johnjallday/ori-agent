@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -341,6 +343,61 @@ func TestAPasswordCheckedBeforeALockGivesNoProofAfterIt(t *testing.T) {
 	}
 }
 
+func TestAnUnlockThatALockOvertakesGivesNoProof(t *testing.T) {
+	handler, store, item, _, _, _ := newContentsFixture(t)
+	for _, overtaken := range []bool{true, false} {
+		rec := httptest.NewRecorder()
+		access, err := handler.proveAfter(rec, httptest.NewRequest(http.MethodPost, "/api/vault/unlock", nil), item.ID, func() error {
+			if err := store.Unlock(t.Context(), item.ID, testVaultPassword); err != nil || !overtaken {
+				return err
+			}
+			return store.Lock(t.Context(), item.ID)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gave := len(rec.Result().Cookies()) == 1; gave == overtaken || (access == contentsGranted) == overtaken {
+			t.Fatalf("overtaken by a lock: %v, but access is %q and a cookie was set: %v", overtaken, access, gave)
+		}
+	}
+}
+
+func TestAProofEndsWhenTheVaultIsMovedOrRemoved(t *testing.T) {
+	for name, change := range map[string]func(*testing.T, http.Handler, string, string){
+		"removed, then added again": func(t *testing.T, h http.Handler, id, dir string) {
+			if rec := performJSONRequest(t, h, http.MethodDelete, "/api/vault/vaults/"+id, nil); rec.Code != http.StatusOK {
+				t.Fatalf("remove: got %d: %s", rec.Code, rec.Body.String())
+			}
+			if rec := performJSONRequest(t, h, http.MethodPost, "/api/vault/vaults/attach", map[string]any{"package_directory": dir}); rec.Code >= 300 {
+				t.Fatalf("add again: got %d: %s", rec.Code, rec.Body.String())
+			}
+		},
+		"relinked": func(t *testing.T, h http.Handler, id, dir string) {
+			moved := filepath.Join(t.TempDir(), filepath.Base(dir))
+			if err := os.Rename(dir, moved); err != nil {
+				t.Fatal(err)
+			}
+			rec := performJSONRequest(t, h, http.MethodPost, "/api/vault/vaults/"+id+"/relink", map[string]any{
+				"storage": map[string]any{"mode": "custom_dir", "directory": moved},
+			})
+			if rec.Code != http.StatusOK {
+				t.Fatalf("relink: got %d: %s", rec.Code, rec.Body.String())
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			handler, _, item, vaultFile, recordURL, _ := newContentsFixture(t)
+			browser := unlockedBrowser(t, handler, item.ID)
+			if rec := get(t, browser, recordURL); rec.Code != http.StatusOK {
+				t.Fatalf("before: got %d", rec.Code)
+			}
+			change(t, browser, item.ID, filepath.Dir(vaultFile))
+			unlockedBrowser(t, handler, item.ID)
+			refusalCode(t, get(t, browser, recordURL))
+		})
+	}
+}
+
 func export(t *testing.T, handler http.Handler, vaultID string, fields map[string]any) *httptest.ResponseRecorder {
 	t.Helper()
 	body := map[string]any{"vault_id": vaultID, "confirm": true}
@@ -546,6 +603,30 @@ func TestARecordCannotBeTurnedIntoAMailAccountToReadIt(t *testing.T) {
 	browser := unlockedBrowser(t, handler, item.ID)
 	if rec := performJSONRequest(t, browser, http.MethodPatch, recordURL, map[string]any{"type": vault.RecordTypeEmailAccount}); rec.Code != http.StatusOK {
 		t.Fatalf("with the proof: got %d", rec.Code)
+	}
+}
+
+// A mail account, an MCP sign-in and a plugin key share field names, and Ori
+// sends what they hold to the server they name.
+func TestARecordOriUsesKeepsItsTypeWithoutTheProof(t *testing.T) {
+	handler, store, item, _, _, _ := newContentsFixture(t)
+	types := []string{vault.RecordTypeEmailAccount, vault.RecordTypeMCPOAuth, vault.RecordTypePluginKey}
+	for _, from := range types {
+		record := &vault.Record{VaultID: item.ID, Type: from, Label: from, Payload: json.RawMessage(`{"access_token":"` + madeUpCode + `"}`)}
+		if err := store.CreateRecord(t.Context(), record, vault.AccessContext{}); err != nil {
+			t.Fatal(err)
+		}
+		url := "/api/vault/records/" + record.ID
+		for _, to := range append([]string{"secret", " MCP_OAuth "}, types...) {
+			rec := performJSONRequest(t, handler, http.MethodPatch, url, map[string]any{"type": to, "label": "x"})
+			if strings.ToLower(strings.TrimSpace(to)) == from {
+				if rec.Code != http.StatusOK {
+					t.Errorf("%s kept as it is: got %d", from, rec.Code)
+				}
+				continue
+			}
+			refusalCode(t, rec)
+		}
 	}
 }
 

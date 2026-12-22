@@ -1131,7 +1131,8 @@ any other type is a download.
 
 Update encrypted record metadata and, optionally, the payload body. A payload
 replaces the whole stored one. The answer describes the record without its
-contents. Changing `type` to `email_account` needs the proof.
+contents. Changing `type` to or from `email_account`, `mcp_oauth` or
+`plugin_key`, which Ori uses itself, needs the proof.
 
 **Endpoint:** `PATCH /api/vault/records/{id}`
 

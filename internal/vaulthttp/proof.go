@@ -169,6 +169,16 @@ func (h *Handler) contentsAccess(r *http.Request, vaultID string) string {
 	}
 }
 
+// proveAfter gives the proof once unlock has accepted the password. A lock that
+// lands while the password is checked, or right after, leaves no proof behind.
+func (h *Handler) proveAfter(w http.ResponseWriter, r *http.Request, vaultID string, unlock func() error) (string, error) {
+	mark := h.proofs.mark()
+	if err := unlock(); err != nil {
+		return "", err
+	}
+	return h.giveProof(w, r, vaultID, mark), nil
+}
+
 // giveProof answers a correct password. mark was read before the password was
 // checked. A browser that already held a proof has it replaced.
 func (h *Handler) giveProof(w http.ResponseWriter, r *http.Request, vaultID string, mark uint64) string {

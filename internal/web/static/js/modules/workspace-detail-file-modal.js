@@ -956,8 +956,10 @@ export class WorkspaceFileModalManager {
       cache: 'no-store',
       redirect: 'error'
     });
-    if (response.status === 403 || response.status === 423)
-      throw new Error('Unlock this vault in the Vaults page, then add the file again.');
+    if (response.status === 403 || response.status === 423) {
+      await this.loadFileModalVaultAttachments(); // shows the password box
+      throw new Error('Type this vault’s password again, then add the file.');
+    }
     if (!response.ok) throw new Error('Could not read the selected vault attachment.');
     return new File([await response.blob()], item.name, { type: item.mimeType });
   }

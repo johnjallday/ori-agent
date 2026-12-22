@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/mailboxvault"
 	"github.com/johnjallday/ori-agent/internal/mcp"
 	"github.com/johnjallday/ori-agent/internal/outsidefetch"
@@ -172,16 +173,31 @@ func TestVaultProof_OrisOwnReadersNeedNone(t *testing.T) {
 		t.Fatalf("MCP sign-in: %v %v", ok, err)
 	}
 
+	workspaceID := uuid.NewString()
+	kept := vault.Record{VaultID: item.ID, WorkspaceID: workspaceID, Type: "secret", Label: "Backup", Payload: json.RawMessage(`{"value":"` + proofTestCode + `"}`)}
+	if err := b.vaultStore.CreateRecord(ctx, &kept, vault.AccessContext{}); err != nil {
+		t.Fatal(err)
+	}
+	allow := func(context.Context) error { return nil }
+	ref, err := b.vaultStore.DescribeBackupSecret(ctx, vault.BackupSecretReference{VaultID: item.ID, RecordID: kept.ID, WorkspaceID: workspaceID}, allow)
+	if err != nil {
+		t.Fatalf("describe the backup secret: %v", err)
+	}
+	used := ""
+	if err := b.vaultStore.UseBackupSecret(ctx, ref, allow, func(value []byte) error { used = string(value); return nil }); err != nil || used != proofTestCode {
+		t.Fatalf("backup secret: %v", err)
+	}
+
 	// The routes the setup pages use still list the account, never its login,
-	// and a program that asks for the records by id gets none of the three.
+	// and a program that asks for the records by id gets none of the four.
 	program := &http.Client{}
 	status, body := proofTestCall(t, program, http.MethodGet, base+"/api/vault/email-accounts?vault_id="+item.ID, nil, nil)
 	if status != http.StatusOK || !strings.Contains(body, "me@example.test") || strings.Contains(body, proofTestCode) {
 		t.Fatalf("listed accounts: %d %s", status, body)
 	}
 	records, err := b.vaultStore.ListRecords(ctx, vault.RecordFilter{VaultID: item.ID}, vault.AccessContext{})
-	if err != nil || len(records) != 3 {
-		t.Fatalf("want 3 records, got %d: %v", len(records), err)
+	if err != nil || len(records) != 4 {
+		t.Fatalf("want 4 records, got %d: %v", len(records), err)
 	}
 	for _, record := range records {
 		if status, body := proofTestCall(t, program, http.MethodGet, base+"/api/vault/records/"+record.ID, nil, nil); status != http.StatusForbidden || strings.Contains(body, proofTestCode) {

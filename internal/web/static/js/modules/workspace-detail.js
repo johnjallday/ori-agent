@@ -16185,7 +16185,10 @@ export class WorkspaceDetailPage {
     if (payload.code === 'vault_contents_withheld') {
       return 'Ori uses what is in that vault itself. Nothing was synced.';
     }
-    if (response.status === 423 || payload.code === 'vault_password_needed') {
+    if (payload.code === 'vault_password_needed') {
+      return 'This browser has not typed that vault’s password. In the Vaults page, choose an item and press Reveal, then sync again. Nothing was synced.';
+    }
+    if (response.status === 423) {
       return 'Unlock this vault in the Vaults page, then sync again. Nothing was synced.';
     }
     return payload.error || payload.message || fallback;

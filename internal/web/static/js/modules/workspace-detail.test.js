@@ -91,7 +91,7 @@ test('a linked note is synced only from contents this browser may read', async t
   for (const [refusal, line] of [
     [
       () => Response.json({ code: 'vault_password_needed' }, { status: 403 }),
-      /Unlock this vault in the Vaults page/
+      /choose an item and press Reveal/
     ],
     [
       () => Response.json({ error: 'vault: vault locked' }, { status: 423 }),
