@@ -14,9 +14,12 @@ import (
 )
 
 // chromeStatus is what the Mailroom shows about Chrome. It names the last
-// accepted file only, never a path, and the code only to the page that asked
-// for it.
+// accepted file only, never where it is, and the code only to the page that
+// asked for it.
 type chromeStatus struct {
+	// Folder is where Ori put Downloads for Ori on this Mac, once it did and
+	// while Chrome can load it from there.
+	Folder string `json:"folder,omitempty"`
 	// Available: a linked Downloads on a running Mac can be paired now.
 	Available bool `json:"available"`
 	Connected bool `json:"connected"`
@@ -109,16 +112,17 @@ func (h *HTTPHandler) GetDownloadsBrowser(w http.ResponseWriter, r *http.Request
 		orihttp.ServiceUnavailable(w, "Couldn’t read the Chrome connection. Try again.")
 		return
 	}
+	status.Folder = h.chromeFolder.Path()
 	writeJSON(w, http.StatusOK, status)
 }
 
-// browserRequest checks one of the Mailroom's own Chrome actions and answers
-// with the new status.
-func (h *HTTPHandler) browserRequest(w http.ResponseWriter, r *http.Request, act func(*downloadHelpService) (string, error)) {
+// browserAction says whether r is one of the page's own Chrome actions, and
+// refuses it otherwise.
+func (h *HTTPHandler) browserAction(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	if !ExactLocalOrigin(r) || !h.linkedDesktop {
 		orihttp.Forbidden(w, "Use Downloads on this Mac.")
-		return
+		return false
 	}
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
@@ -126,6 +130,15 @@ func (h *HTTPHandler) browserRequest(w http.ResponseWriter, r *http.Request, act
 	var body struct{}
 	if err != nil || kind != "application/json" || r.URL.RawQuery != "" || d.Decode(&body) != nil || d.Decode(new(any)) != io.EOF {
 		orihttp.BadRequest(w, "Choose an action for Chrome.")
+		return false
+	}
+	return true
+}
+
+// browserRequest does one action on the connection and answers with the new
+// status.
+func (h *HTTPHandler) browserRequest(w http.ResponseWriter, r *http.Request, act func(*downloadHelpService) (string, error)) {
+	if !h.browserAction(w, r) {
 		return
 	}
 	s := h.downloadHelp
@@ -152,7 +165,7 @@ func (h *HTTPHandler) browserRequest(w http.ResponseWriter, r *http.Request, act
 		orihttp.ServiceUnavailable(w, "Couldn’t read the Chrome connection. Try again.")
 		return
 	}
-	status.Code = code
+	status.Code, status.Folder = code, h.chromeFolder.Path()
 	writeJSON(w, http.StatusOK, status)
 }
 

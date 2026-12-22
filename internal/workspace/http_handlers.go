@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/chromefolder"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/platform"
@@ -96,6 +97,9 @@ type HTTPHandler struct {
 	linkedMoves *LinkedMoveStore
 	// downloadHelp raises the notice for finished downloads once started.
 	downloadHelp *downloadHelpService
+	// chromeFolder is where Downloads for Ori goes on this Mac. Optional:
+	// without it Ori has no extension to hand out.
+	chromeFolder *chromefolder.Folder
 }
 
 // NewHTTPHandler creates a new HTTP handler
