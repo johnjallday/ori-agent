@@ -23,7 +23,7 @@ export function scanRequest(revision, folders, criteria) {
 const active = state => ['waiting', 'running', 'paused'].includes(state);
 const titles = { waiting: 'Waiting to scan', running: 'Scanning files', paused: 'Scan paused' };
 
-export function openScanner() {
+export function openScanner(initialReview) {
   const dialog = node('dialog');
   dialog.className = 'away-explorer file-scanner';
   dialog.setAttribute('aria-label', 'Scan files');
@@ -65,7 +65,8 @@ export function openScanner() {
     dialog.remove();
   };
   dialog.showModal();
-  request();
+  if (typeof initialReview === 'string') report(initialReview);
+  else request();
 
   function progress(view) {
     const paused = view.state === 'paused';

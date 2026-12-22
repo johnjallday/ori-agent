@@ -10,10 +10,11 @@ import (
 )
 
 type Review struct {
-	ID      string `json:"id"`
-	Started string `json:"started,omitempty"`
-	Ended   string `json:"ended,omitempty"`
-	Outcome string `json:"outcome"`
+	ID        string `json:"id"`
+	Started   string `json:"started,omitempty"`
+	Ended     string `json:"ended,omitempty"`
+	Outcome   string `json:"outcome"`
+	SavedScan bool   `json:"saved_scan,omitempty"`
 }
 
 func timestamp() string { return time.Now().UTC().Format(time.RFC3339Nano) }
@@ -172,16 +173,16 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	}()
 	v = View{Revision: revision, State: live.State, Reason: live.Reason, KeepRunning: live.KeepRunning, Review: req.Review, Scan: isScan(live.ID)}
 	if live.ID != "" {
-		v.History = append(v.History, Review{live.ID, live.Started, live.Ended, live.State})
+		v.History = append(v.History, Review{live.ID, live.Started, live.Ended, live.State, live.Saved != nil})
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT run,started,ended,outcome FROM away_history WHERE owner=? AND run<>? ORDER BY rowid DESC`, owner, live.ID)
+	rows, err := s.db.QueryContext(ctx, `SELECT run,started,ended,outcome,saved_scan<>'' FROM away_history WHERE owner=? AND run<>? ORDER BY rowid DESC`, owner, live.ID)
 	if err != nil {
 		return View{}, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var h Review
-		if err = rows.Scan(&h.ID, &h.Started, &h.Ended, &h.Outcome); err != nil {
+		if err = rows.Scan(&h.ID, &h.Started, &h.Ended, &h.Outcome, &h.SavedScan); err != nil {
 			return View{}, err
 		}
 		v.History = append(v.History, h)
@@ -192,7 +193,7 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	scanReport := req.Action == "scan-report"
 	if scanReport {
 		v.History = slices.DeleteFunc(v.History, func(h Review) bool {
-			return !isScan(h.ID) || (h.Outcome != "complete" && h.Outcome != "interrupted")
+			return (!isScan(h.ID) && !h.SavedScan) || (h.Outcome != "complete" && h.Outcome != "interrupted")
 		})
 	}
 	if len(v.History) == 0 {
@@ -214,8 +215,8 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	}
 	v.References = &ReferenceIndex{Incomplete: v.History[selected].Outcome != "complete"}
 	v.Saved = true
-	var raw string
-	err = s.db.QueryRowContext(ctx, `SELECT folders FROM away_history WHERE owner=? AND run=?`, owner, v.Review).Scan(&raw)
+	var raw, savedScan string
+	err = s.db.QueryRowContext(ctx, `SELECT folders,saved_scan FROM away_history WHERE owner=? AND run=?`, owner, v.Review).Scan(&raw, &savedScan)
 	if errors.Is(err, sql.ErrNoRows) && v.Review == live.ID {
 		v.Folders, err = snapshot(ctx, s.db, owner, live)
 	} else if err == nil {
@@ -223,6 +224,13 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	}
 	if err != nil {
 		return View{}, err
+	}
+	if scanReport && savedScan != "" {
+		var visit savedVisit
+		if json.Unmarshal([]byte(savedScan), &visit) != nil {
+			return View{}, ErrChanged
+		}
+		v.Folders = visit.scope(v.Folders)
 	}
 	if v.Review == live.ID && req.References == nil && !scanReport {
 		v.AI, err = s.aiView(ctx, owner, live)
@@ -342,7 +350,7 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 		}
 	}
 	// Generic reference groups are not matches for a saved question.
-	if !scanReport {
+	if !scanReport || savedScan == "" {
 		if err := s.privateReferences(ctx, owner, v, visits, req.References); err != nil {
 			return View{}, err
 		}
@@ -353,9 +361,6 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			return v, nil // no saved criteria, matches or file names after loss
 		}
 		v.Matches, err = s.scanMatches(ctx, owner, req)
-		if err == nil && (v.Matches == nil || v.Matches.Comparison == nil) {
-			err = s.privateReferences(ctx, owner, v, visits, req.References)
-		}
 		// Metadata deletions need not advance the sharing epoch. Recheck the
 		// entire visit after projecting matches, including an empty page.
 		if chosen.Key != "" {

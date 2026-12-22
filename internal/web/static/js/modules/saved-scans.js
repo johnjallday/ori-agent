@@ -13,6 +13,59 @@ export function scanRef({ id, version }) {
   return { id, version };
 }
 
+// A saved scan never checks a folder or changes the Away reading choice.
+export function savedOverlap(scan, selected) {
+  return selected.filter(f => scan.folders.includes(f.key) && f.key !== 'chosen' && !f.problem);
+}
+
+export function savedSummary(scan, selected) {
+  const box = node('div');
+  const overlap = savedOverlap(scan, selected);
+  box.append(node('strong', scan.name), node('p', scan.question), node('p', terms(scan.criteria)));
+  for (const key of scan.folders) {
+    const f = overlap.find(folder => folder.key === key);
+    const detail = f
+      ? f.contents
+        ? 'Local reading + metadata'
+        : 'Metadata only'
+      : key === 'chosen'
+        ? 'Skipped · use Scan files to choose again'
+        : 'Skipped · unavailable or not selected';
+    box.append(node('p', `${names[key]} · ${detail}`));
+  }
+  box.append(
+    node(
+      'small',
+      overlap.length
+        ? 'Only for this review. The question and comparison stay private, even with AI categories on.'
+        : 'No folders in common. Select an eligible folder or remove this scan.'
+    )
+  );
+  return box;
+}
+
+export function savedChoice(scans, selected, activate) {
+  const select = node('select');
+  const preview = node('div');
+  const current = () => scans?.find(scan => scan.id === select.value);
+  const update = () => {
+    const scan = current();
+    const scope = [...selected.values()];
+    activate.disabled = !scope.length || Boolean(scan && !savedOverlap(scan, scope).length);
+    preview.replaceChildren(...(scan ? [savedSummary(scan, scope)] : []));
+  };
+  if (!scans?.length) return { current, update };
+  const row = node('fieldset');
+  const label = node('label', 'Include a saved scan');
+  label.className = 'away-history';
+  select.add(new Option('None', ''));
+  for (const scan of scans) select.add(new Option(scan.name, scan.id));
+  select.onchange = update;
+  label.append(select);
+  row.append(label, preview);
+  return { row, current, update };
+}
+
 export function editScan(host, view, request, draft) {
   const cancel = button('Cancel', () => request());
   const label = node('label', 'Scan name');

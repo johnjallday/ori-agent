@@ -3,6 +3,7 @@ import { historyPicker, reportLead, coverage, decisionSection, roomLink } from '
 import { rooms } from './away-links.js';
 import { referenceEntry } from './away-references.js';
 import { openScanner } from './file-scanner.js';
+import { savedChoice, savedSummary, scanRef } from './saved-scans.js';
 import { connectionCards, sharingOptions } from './away-discoveries.js';
 
 const folders = {
@@ -263,7 +264,7 @@ export function awayPanel(host, control) {
   async function request(
     action = 'report',
     revision,
-    { selected, offsets, keepRunning, ai, review: target, update } = {}
+    { selected, offsets, keepRunning, ai, savedScan, review: target, update } = {}
   ) {
     clearTimeout(timer);
     const run = ++generation;
@@ -288,6 +289,7 @@ export function awayPanel(host, control) {
         revision,
         selected,
         ai,
+        saved_scan: savedScan,
         offsets,
         keep_running: action === 'activate' || action === 'resume' ? keepRunning : undefined
       });
@@ -362,9 +364,10 @@ export function awayPanel(host, control) {
     const selected = new Map();
     const activate = button(
       'Activate Away Mode',
-      () => confirmScope(view, [...selected.values()], keepRunning),
+      () => confirmScope(view, [...selected.values()], keepRunning, saved.current()),
       true
     );
+    const saved = savedChoice(view.saved_scans, selected, activate);
     activate.disabled = true;
     for (const folder of view.folders) {
       const { key, manager, problem, exclusions } = folder;
@@ -387,9 +390,10 @@ export function awayPanel(host, control) {
           read.checked = false;
           selected.delete(key);
         }
-        activate.disabled = !selected.size;
+        saved.update();
       };
     }
+    if (saved.row) host.append(saved.row);
     host.append(
       node('p', 'Connected discoveries starts off. Choose what to share in the finished report.'),
       activate
@@ -400,7 +404,7 @@ export function awayPanel(host, control) {
         button('Inspect saved records', () => request('records', view.revision))
       );
   }
-  function confirmScope(view, selected, keepRunning) {
+  function confirmScope(view, selected, keepRunning, savedScan) {
     const policy = inputPolicy(keepRunning);
     const start = button(
       'Confirm this review',
@@ -413,14 +417,17 @@ export function awayPanel(host, control) {
             share
           })),
           ai: analysis.consent(),
+          savedScan: savedScan && scanRef(savedScan),
           keepRunning: policy.input.checked
         }),
       true
     );
     const analysis = analysisOptions(view.ai, selected, start);
+    const comparison = savedScan && savedSummary(savedScan, selected);
     host.replaceChildren(
       node('strong', 'Just this time'),
       ...selected.map(f => node('p', describe(f))),
+      ...(comparison ? [comparison] : []),
       node(
         'p',
         'Includes subfolders, except protected and excluded items. Ori saves local findings, short excerpts from approved text and progress until you forget them.'
@@ -434,7 +441,11 @@ export function awayPanel(host, control) {
       start,
       button('Cancel', () => configure(view, keepRunning))
     );
-    start.focus();
+    if (comparison) {
+      comparison.tabIndex = -1;
+      comparison.focus();
+      comparison.scrollIntoView({ block: 'center' });
+    } else start.focus();
   }
   function report(view, records) {
     const reason = node(
@@ -465,6 +476,9 @@ export function awayPanel(host, control) {
         actions.push(node('p', 'Not enough budget for another request.'));
       actions.push(button('Turn off AI', () => request('disable-ai', view.revision)));
     }
+    const visit = view.history?.find(h => h.id === view.review);
+    if (visit?.saved_scan && ['complete', 'interrupted'].includes(visit.outcome))
+      actions.push(button('Open private scan comparison', () => openScanner(visit.id)));
     if (!review && view.scan) {
       actions.push(button('Scan files', () => openScanner()));
     } else if (!review && view.state === 'paused') {

@@ -129,9 +129,6 @@ func (s *Service) currentHit(ctx context.Context, owner, review string, folders 
 }
 
 func (s *Service) scanMatches(ctx context.Context, owner string, r Request) (*ScanMatches, error) {
-	if !isScan(r.Review) {
-		return nil, ErrChanged
-	}
 	before, err := s.epoch(ctx, owner)
 	if err != nil {
 		return nil, err
@@ -141,6 +138,9 @@ func (s *Service) scanMatches(ctx context.Context, owner string, r Request) (*Sc
 	err = s.db.QueryRowContext(ctx, `SELECT folders,criteria,saved_scan,EXISTS(SELECT 1 FROM away_seen WHERE owner=? AND run=? AND path IS NULL)
 	 FROM away_history WHERE owner=? AND run=? AND outcome IN ('complete','interrupted')`, owner, r.Review, owner, r.Review).Scan(&raw, &criteria, &saved, &result.Limited)
 	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrChanged
+	}
+	if err == nil && !isScan(r.Review) && saved == "" {
 		return nil, ErrChanged
 	}
 	if err == nil && criteria == "" {

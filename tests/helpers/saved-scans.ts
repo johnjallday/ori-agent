@@ -63,16 +63,53 @@ export async function savedScans(page: Page, home: string, restart: boolean) {
   }
   await expect(page.getByRole('switch', { name: 'Away Mode' })).not.toBeChecked();
   await click(title);
+  await expect(scan).toContainText('Tax year label: 2025');
+  await click('Close');
   await invoice('Downloads', 'Lunch');
-  for (const folder of ['Documents', 'Downloads']) await checkRead(folder);
-  await click('Review scan');
-  await click('Start scan');
+  const panel = page.locator('#homeHeadingOut');
+  const toggle = panel.getByRole('switch', { name: 'Away Mode' });
+  await toggle.click();
+  const saved = panel.getByRole('combobox', { name: 'Include a saved scan' });
+  await expect(saved).toHaveValue('');
+  await saved.selectOption({ label: title });
+  const activate = panel.getByRole('button', { name: 'Activate Away Mode' });
+  await expect(activate).toBeDisabled();
+  await expect(panel).toContainText('No folders in common');
+  for (const folder of ['Documents', 'Downloads']) {
+    await panel.getByRole('checkbox', { name: new RegExp(`^${folder} ·`) }).check();
+    const read = panel.getByLabel(`Read contents locally for ${folder}`);
+    await expect(read).not.toBeChecked();
+    await read.check();
+    if (folder === 'Documents') {
+      await expect(panel).toContainText('Downloads · Skipped');
+      await saved.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: 'tasks/evidence-saved-file-scans/away-scope.png' });
+    }
+  }
+  await activate.click();
+  await expect(panel).toContainText('Find my 2025 tax invoices');
+  await expect(panel).toContainText('Tax year label: 2025');
+  await expect(panel.getByLabel('AI category suggestions for this review')).not.toBeChecked();
+  await page.screenshot({ path: 'tasks/evidence-saved-file-scans/away-confirm.png' });
+  await panel.getByRole('button', { name: 'Confirm this review' }).click();
+  const comparison = panel.getByRole('button', { name: 'Open private scan comparison' });
+  await expect(comparison).toBeVisible({ timeout: 30000 });
+  await page.screenshot({ path: 'tasks/evidence-saved-file-scans/away-report.png' });
+  await comparison.click();
   await expect(scan.locator('.scan-hit')).toHaveCount(3, { timeout: 30000 });
   await expect(scan.locator('.scan-hit').filter({ hasText: 'Lunch.txt' })).toContainText(
     'New match'
   );
   await expect(scan.locator('.scan-hit').filter({ hasText: 'Unchanged match' })).toHaveCount(2);
-  await shot('manual-comparison');
+  await shot('away-comparison');
+  await scan.locator('.scan-hit').filter({ hasText: 'Lunch.txt' }).click();
+  await expect(scan.locator('blockquote').first()).toContainText('Lunch expenses');
+  await shot('away-citation');
+  await click('Back to matches');
+  await expect(scan.getByRole('combobox', { name: /Scan history/ }).locator('option')).toHaveCount(
+    2
+  );
+  await expect(readFile(join(home, 'requests.jsonl'))).rejects.toMatchObject({ code: 'ENOENT' });
   await click('Scan again');
   await click(title);
   await click('Edit');

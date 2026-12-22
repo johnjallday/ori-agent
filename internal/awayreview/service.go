@@ -266,7 +266,7 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 	if err := s.cleanChosen(ctx); err != nil {
 		return v, err
 	}
-	savedStart := r.Action == "scan" && r.SavedScan != nil
+	savedStart := (r.Action == "scan" || r.Action == "activate") && r.SavedScan != nil
 	if (r.Definition != nil) != (r.Action == "scan-save") || (r.SavedScan != nil) != (r.Action == "scan-delete" || savedStart) || (savedStart && r.Criteria != nil) {
 		return v, ErrChanged
 	}
@@ -576,6 +576,12 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		return View{}, err
 	}
 	if run.ID == "" {
+		if !v.Records && r.Action != "records" {
+			v.SavedScans, err = s.savedScans(ctx, owner)
+			if err != nil {
+				return View{}, err
+			}
+		}
 		for _, key := range keys {
 			run.Selected = append(run.Selected, Selection{Key: key})
 		}
