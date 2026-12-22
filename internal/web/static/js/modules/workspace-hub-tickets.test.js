@@ -654,6 +654,36 @@ test("Ori's open backup check offers no start and no move but Cancel", () => {
   assert.equal(api.canStartThis({ state: 'backlog', backupCheck: true }), false);
 });
 
+test('a ticket that came with a move offers no start, and what it does by its record', () => {
+  const { api } = loadTickets();
+  const read = overrides => api.normalizeTicket(serverTicket({ kind: 'move', ...overrides }));
+  const moves = overrides => plain(api.detailTransitionOptions(read(overrides)).map(o => o.label));
+  assert.deepEqual(moves({ move: {} }), ['Cancel']);
+  assert.deepEqual(moves({ move: { note: 'Nothing was moved.' } }), ['Cancel']);
+  const review = { state: 'review', legal_transitions: ['in_progress', 'done', 'cancelled'] };
+  assert.deepEqual(moves({ ...review, move: { moved: '1 folder to Done.' } }), [
+    'Mark done',
+    'Cancel'
+  ]);
+  assert.deepEqual(
+    moves({ state: 'done', legal_transitions: ['ready'], move: { moved: '1 folder to Done.' } }),
+    ['Reopen']
+  );
+  assert.equal(api.canStartThis(read({})), false);
+  assert.equal(api.canStartThis(read({ kind: 'list' })), true);
+
+  assert.equal(api.ticketKindSentence(read({})), 'Moves things on disk, in Files, with Undo.');
+  assert.equal(
+    api.ticketKindSentence(read({ kind: 'list', title: 'Move every song' })),
+    'Changes lists only. Nothing on disk moves.'
+  );
+  assert.equal(
+    api.ticketKindSentence(read({ kind: 'backup_check' })),
+    'No agent runs this. Ori checks it itself.'
+  );
+  assert.equal(api.ticketKindSentence(read({ kind: undefined })), '');
+});
+
 test('Covered is said only for a fresh backup, with the evidence’s own day', () => {
   const { api } = loadTickets();
   const observed_at = '2026-12-21T12:00:00Z';

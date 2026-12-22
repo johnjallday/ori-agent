@@ -248,6 +248,24 @@
   color: var(--text-secondary);
   font-size: 0.74rem;
 }
+/* An item a ticket's review would move, tagged where it is now. */
+.wf-will-move {
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--primary-color);
+  border-radius: 999px;
+  color: var(--text-primary);
+}
+.wf-ticket-move-lines {
+  margin: 0 0 1rem;
+  padding-inline-start: 1.1rem;
+  line-height: 1.7;
+}
+.wf-ticket-move-lines span {
+  color: var(--text-secondary);
+}
+.workspace-files.wf-ticket-moving :is(.wf-back, .wf-close, .wf-search-tools) {
+  display: none;
+}
 .wf-spacer {
   width: 12px;
   flex: none;
@@ -808,6 +826,11 @@
   gap: 0.5rem;
   margin-bottom: 0.75rem;
 }
+.wf-action-primary {
+  color: var(--on-primary);
+  background: var(--primary-color);
+  border-color: var(--primary-color);
+}
 .wf-action:disabled {
   color: var(--text-secondary);
 }
@@ -892,6 +915,14 @@
   }
   .wf-preview {
     min-height: 55dvh;
+  }
+  /* A ticket's review comes first here, with the tagged rows below it. */
+  .workspace-files.wf-ticket-moving .wf-index {
+    display: block;
+    order: 2;
+  }
+  .workspace-files.wf-ticket-moving .wf-preview {
+    min-height: 0;
   }
   .wf-back {
     display: inline-flex;

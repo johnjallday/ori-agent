@@ -3083,6 +3083,39 @@ other than `user`, an `actor_id` or a `run_id`.
 `409` codes: `not_backup_check` for any other ticket, `no_fresh_backup` when Ori
 sees no fresh backup now, and the usual version conflict with `current`.
 
+### A Ticket's Own Move
+
+Every ticket has a `kind`, read from its record: `backup_check`, `move` for a goal
+run's suggestion that came with a move inside the work folder, or `list`. A `move`
+ticket also has `move`: `folder`, `cannot` when the suggestion could never run,
+`moved` saying what went where once it ran, and `note` when a press moved nothing.
+No agent starts a `move` ticket; each start path refuses it.
+
+**Endpoint:** `GET /api/workspaces/{workspaceID}/tickets/{ticketID}/move`
+
+Checks the move against the disk now, as Files checks one by hand, and moves nothing.
+`runnable` is false with one `reason` when anything is in the way. Otherwise it gives
+`folder` (`workspace_id`, `dir_id`, `name`), `total`, `lines` (`into`, `what`, `new`),
+`items` (`path`, `into`; names inside the folder) and `songs`. With `?review=1` it
+also gives `review`, which names what this answer showed.
+
+**Endpoint:** `POST /api/workspaces/{workspaceID}/tickets/{ticketID}/move`
+
+```json
+{ "review": "…" }
+```
+
+A person's press on Move: local Mac and exact origin only. The server moves what that
+review showed and nothing else; the body never carries items or destinations. An item
+or a folder that changed since stays and is named. The answer is a move's answer in
+Files (`move_id`, `moved`, `total`, `message`, `outcomes`, `undo`) with `ticket` and
+`in_review`. The ticket goes to Review only when something moved. A second press gets
+the first answer. Undo is Files' `undo-move`, which also returns the ticket.
+
+`403` `person_only` for an `actor` other than `user`, an `actor_id` or a `run_id`.
+`409` codes: `not_move_ticket`, and `review_again` when the review is not known any
+more, for one after a restart.
+
 ### Backup & Recovery provider selection
 
 `GET /api/workspaces/{workspaceID}/backup-recovery/settings` adds `provider`

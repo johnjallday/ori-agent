@@ -714,11 +714,7 @@ func (th *TicketHandler) TicketTransitionHandler(w http.ResponseWriter, r *http.
 // declaresPerson reports a request that names no agent, run or review as its
 // author. A caller that says nothing cannot be told from a person.
 func declaresPerson(actor string, ids ...string) bool {
-	actor = strings.ToLower(strings.TrimSpace(actor))
-	if actor != "" && actor != workspace.TicketActorUser {
-		return false
-	}
-	return strings.TrimSpace(strings.Join(ids, "")) == ""
+	return workspace.DeclaresPerson(actor, ids...)
 }
 
 // SetBackupEvidenceReader wires the stored evidence a press on Ori's backup check

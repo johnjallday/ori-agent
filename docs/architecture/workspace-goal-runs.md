@@ -148,6 +148,27 @@ time.
   as the user cannot be told apart. Reopening the ticket clears the settlement.
   `./scripts/e2e-goal-suggestions.sh --backup-check` runs the whole journey on
   invented evidence.
+- **A suggestion may carry a move** of folders and files inside the workspace's own
+  work folder (`WorkFolders`; for a Base, its station's). The run moves nothing: the
+  names stay on the ticket (`TicketMove`, by the record and never the title), and a
+  move Ori can never run is kept as the manager's words with the reason. No agent
+  starts such a ticket.
+- **A person reviews and presses it in Files** (`http_handlers_ticket_move.go`). The
+  review checks the disk under Files' own rules and is kept in memory; the press
+  names it, and the move runs in Files' engine (`runPlannedMove`) under the linked
+  folder's lock. `RunTicketMove` is the one door for a ticket's move; moves by hand
+  have their own routes.
+- **The ticket follows the files.** The move's record names its ticket and is written
+  before the first rename. The ticket is told afterwards, through
+  `TicketService.settleMove` and `returnMove`, which leave `legalTicketTransitions`
+  as it is. `settleTicketMoveLocked` finishes the telling after a stop, at the next
+  start, the next look at the ticket or the next move or Undo there: it reads where
+  each entry is and moves nothing. The next move in the folder replaces the record,
+  and the ticket stays in Review.
+- **Undo** puts everything back and returns the ticket to the state it had. A ticket
+  marked done or cancelled since keeps that state and says the move was undone; a
+  deleted one is ignored; with something not back, it stays in Review and says what.
+  `./scripts/e2e-goal-suggestions.sh --ticket-move` runs the journey.
 - Storing is an application-side effect of parsing the answer, not a model tool
   call, so it happens under Watch and Propose alike. Autonomy only decides what
   the agent may do **while it looks**: Watch reads only; Propose may also write

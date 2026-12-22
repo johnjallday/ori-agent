@@ -200,11 +200,15 @@ type TicketMove struct {
 	// back. Together they make settling a move and returning it safe to repeat.
 	Done   *TicketMoveDone `json:"done,omitempty"`
 	Undone string          `json:"undone,omitempty"`
+	// Note is why the last press moved nothing, or that Undo came after the
+	// ticket was closed. The next move clears it.
+	Note string `json:"note,omitempty"`
 }
 
 // TicketMoveDone is what a press on Move did, and the ticket as it was before.
 type TicketMoveDone struct {
 	MoveID   string      `json:"move_id"`
+	Count    int         `json:"count"`
 	Text     string      `json:"text"`
 	At       time.Time   `json:"at"`
 	From     TicketState `json:"from,omitempty"`
@@ -272,6 +276,174 @@ func ticketMoveOf(task *Task) *TicketMove {
 func setTicketMove(task *Task, move *TicketMove) {
 	task.Context = maps.Clone(task.Context)
 	task.Context[TicketMoveContextKey] = move.Context()
+}
+
+// What a ticket does, for its Kind line. The server says it from the ticket's own
+// record; no title decides it.
+const (
+	TicketKindBackupCheck = "backup_check" // Ori checks it itself
+	TicketKindMove        = "move"         // moves things on disk, in Files, with Undo
+	TicketKindList        = "list"         // changes lists only
+)
+
+func ticketKind(task *Task) string {
+	switch {
+	case IsBackupCheck(task):
+		return TicketKindBackupCheck
+	case IsMoveTicket(task):
+		return TicketKindMove
+	}
+	return TicketKindList
+}
+
+// TicketMoveSummary is a move ticket's move as every ticket answer carries it. The
+// names it is about come only with its review (GetTicketMove).
+type TicketMoveSummary struct {
+	Folder string `json:"folder,omitempty"`
+	Cannot string `json:"cannot,omitempty"`
+	// Moved says what went where, while a move stands.
+	Moved string `json:"moved,omitempty"`
+	Note  string `json:"note,omitempty"`
+}
+
+func ticketMoveSummary(task *Task) *TicketMoveSummary {
+	move := ticketMoveOf(task)
+	if move == nil {
+		return nil
+	}
+	summary := &TicketMoveSummary{Folder: move.Folder.Name, Cannot: move.Cannot, Note: move.Note}
+	if move.Done != nil {
+		summary.Moved = move.Done.Text
+	}
+	return summary
+}
+
+var errNotMoveTicket = errors.New("this ticket has no move")
+
+// changeTicketMove is the one write the two doors below and the note go through.
+// change edits the ticket and its move, and returns the reason for the history
+// when it changed the state.
+func (s *TicketService) changeTicketMove(workspaceID, ticketID string, change func(ws *Workspace, task *Task, move *TicketMove) (changed bool)) (*Ticket, error) {
+	var (
+		updated  Task
+		previous TicketState
+		changed  bool
+	)
+	err := s.store.Update(workspaceID, func(ws *Workspace) error {
+		return mutateTicket(ws, ticketID, func(task *Task) error {
+			move := ticketMoveOf(task)
+			if move == nil {
+				return errNotMoveTicket
+			}
+			previous = task.CanonicalState()
+			if changed = change(ws, task, move); changed {
+				setTicketMove(task, move)
+				touchTicket(task)
+			}
+			updated = *task
+			return nil
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	ticket := NewTicket(&updated, updated.WorkspaceID, s.WorkspaceName(updated.WorkspaceID), s.WorkspaceSlug(updated.WorkspaceID))
+	switch {
+	case !changed:
+	case previous == ticket.State:
+		s.publishTicket(EventTicketUpdated, ticket, nil)
+	default:
+		s.publishTicket(EventTicketStateChanged, ticket, map[string]any{
+			"previous_state": string(previous), "next_state": string(ticket.State), "actor": TicketActorUser,
+			"reason": ticket.StateHistory[len(ticket.StateHistory)-1].Reason,
+		})
+	}
+	return &ticket, nil
+}
+
+// moveTicketState changes the state outside the workflow table, on a person's own
+// press in Files, and says so in the history.
+func (s *TicketService) moveTicketState(ws *Workspace, task *Task, next TicketState, reason string) {
+	at := s.clock().UTC()
+	task.StateHistory = append(task.StateHistory, TicketStateChange{
+		From: task.CanonicalState(), To: next, Actor: TicketActorUser, Reason: reason, Timestamp: at,
+	})
+	task.applyTicketState(next)
+	task.stampTerminalTimestamps(next, at)
+	task.StateRank = nextTicketRankLocked(ws, next)
+}
+
+// settleMove is the door out of the workflow table for a move that ran: the
+// ticket goes to Review from any open state. Only the server's own record of the
+// move opens it (settleTicketMoveLocked), so Backlog to Review stays illegal on
+// every other path. A ticket closed meanwhile keeps its state and still says what
+// moved. Told twice, it changes nothing.
+func (s *TicketService) settleMove(workspaceID, ticketID string, done TicketMoveDone, reason string) (*Ticket, error) {
+	return s.changeTicketMove(workspaceID, ticketID, func(ws *Workspace, task *Task, move *TicketMove) bool {
+		if move.Undone == done.MoveID || move.Done != nil && move.Done.MoveID == done.MoveID {
+			return false
+		}
+		state := task.CanonicalState()
+		done.From, done.Rank, done.Awaiting = state, task.StateRank, task.AwaitingExecutionIntent
+		move.Done, move.Note = &done, ""
+		if !state.Terminal() && state != TicketStateReview {
+			s.moveTicketState(ws, task, TicketStateReview, reason)
+			task.BacklogRank = 0
+			task.AwaitingExecutionIntent = false
+			disableTicketSchedule(task)
+		}
+		return true
+	})
+}
+
+// returnMove is the door back, after that move's Undo. With everything back the
+// ticket is as it was before the press; with something left it stays in Review and
+// says so. A ticket done, cancelled or moved on since keeps its state.
+func (s *TicketService) returnMove(workspaceID, ticketID, moveID string, all bool, message string) (*Ticket, error) {
+	return s.changeTicketMove(workspaceID, ticketID, func(ws *Workspace, task *Task, move *TicketMove) bool {
+		done := move.Done
+		if done == nil || done.MoveID != moveID {
+			return false
+		}
+		if !all {
+			if strings.HasSuffix(done.Text, message) {
+				return false
+			}
+			next := *done
+			next.Text = strings.TrimSpace(done.Text + " " + message)
+			move.Done = &next
+			return true
+		}
+		move.Done, move.Undone = nil, moveID
+		if task.CanonicalState() != TicketStateReview {
+			move.Note = "This move was undone in Files after the ticket left Review."
+			return true
+		}
+		if done.From == TicketStateReview || !done.From.Valid() || done.From.Terminal() {
+			return true
+		}
+		s.moveTicketState(ws, task, done.From, "Undo in Files put everything back.")
+		task.StateRank, task.AwaitingExecutionIntent = done.Rank, done.Awaiting
+		if ValidateBacklogTaskInvariants(task) != nil {
+			// Someone gave the ticket an owner while it was in Review; Backlog
+			// holds no such ticket.
+			task.applyTicketState(TicketStateReady)
+			task.StateHistory[len(task.StateHistory)-1].To = TicketStateReady
+			task.StateRank, task.AwaitingExecutionIntent = nextTicketRankLocked(ws, TicketStateReady), true
+		}
+		return true
+	})
+}
+
+// noteMove keeps why a press moved nothing. The ticket's state stays.
+func (s *TicketService) noteMove(workspaceID, ticketID, note string) {
+	_, _ = s.changeTicketMove(workspaceID, ticketID, func(_ *Workspace, _ *Task, move *TicketMove) bool {
+		if move.Done != nil || move.Note == note {
+			return false
+		}
+		move.Note = note
+		return true
+	})
 }
 
 // noAgentRuns is why no agent is ever started on this ticket, or nil. A person

@@ -1074,6 +1074,8 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 		// The Songs list's picture moves folders through the same mover.
 		b.sessionHandler.SetLinkedFolderMover(b.workspaceHandler)
 	}
+	// A ticket whose move Ori was stopped in hears what became of it.
+	go b.workspaceHandler.SettleTicketMoves()
 	// The Workshop editor's read sources: the agent's learned collection, Ori's
 	// global capability library, and stage capacity (PRD FR-43, FR-55).
 	//
