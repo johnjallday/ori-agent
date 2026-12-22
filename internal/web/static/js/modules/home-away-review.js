@@ -3,6 +3,7 @@ import { historyPicker, reportLead, coverage, decisionSection, roomLink } from '
 import { rooms } from './away-links.js';
 import { referenceEntry } from './away-references.js';
 import { openScanner } from './file-scanner.js';
+import { openCollections } from './smart-collections.js';
 import { savedChoice, savedSummary, scanRef } from './saved-scans.js';
 import { connectionCards, sharingOptions } from './away-discoveries.js';
 
@@ -168,6 +169,8 @@ export function awayPanel(host, control) {
   let invalidations = 0;
   const scanButton = document.getElementById('cockpitScanFiles');
   if (scanButton) scanButton.onclick = () => openScanner();
+  const collectionsButton = document.getElementById('cockpitSmartCollections');
+  if (collectionsButton) collectionsButton.onclick = () => openCollections();
   function invalidate() {
     invalidations++;
     if (reportOpen) refresh();
@@ -190,6 +193,7 @@ export function awayPanel(host, control) {
   }
   function display({ state, revision, reason, saved, scan }, delay = 3000) {
     if (scanButton) scanButton.hidden = false;
+    if (collectionsButton) collectionsButton.hidden = false;
     const scanning = Boolean(scan && state !== 'complete');
     const poll = enabled(state);
     current = { state, revision, scan };
@@ -328,7 +332,7 @@ export function awayPanel(host, control) {
             host.replaceChildren(
               node(
                 'p',
-                'End this review and remove saved scans, all Away findings, learning settings, preferences and progress? Your files stay where they are.'
+                'End this review and remove saved scans, smart collections, all Away findings, learning settings, preferences and progress? Your files stay where they are.'
               ),
               forget,
               button('Cancel', () => request())

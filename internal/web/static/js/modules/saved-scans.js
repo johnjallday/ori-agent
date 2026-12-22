@@ -1,6 +1,7 @@
 import { button, node, post } from './away-file.js';
 import { questionEditor } from './scan-question.js';
 import { terms } from './scan-matches.js';
+import { openCollections } from './smart-collections.js';
 
 const names = {
   documents: 'Documents',
@@ -170,7 +171,10 @@ export function savedShelf(host, view, request, review) {
         const remove = () =>
           host.replaceChildren(
             node('h2', `Delete “${scan.name}”?`),
-            node('p', 'Past reports stay in local history until you forget Away records.'),
+            node(
+              'p',
+              'This also deletes its smart collections. Past reports stay in local history until you forget Away records.'
+            ),
             button(
               'Delete scan',
               () =>
@@ -188,6 +192,7 @@ export function savedShelf(host, view, request, review) {
           node('strong', scan.question),
           node('p', terms(scan.criteria)),
           node('p', scan.folders.map(k => names[k]).join(' · ')),
+          button('New smart collection', () => openCollections(scan, view.revision)),
           button('Edit', () => editScan(host, view, request, scan)),
           button('Delete…', remove),
           cancel

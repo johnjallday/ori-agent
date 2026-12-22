@@ -23,6 +23,7 @@ type chosenScan struct {
 	root       filesearch.AwayRoot
 	criteria   string // never serialize a one-time question into a session or archive
 	comparison *Comparison
+	saved      ScanRef // only in memory: a new grant can never reuse this one's rows
 	cancel     context.CancelFunc
 	stale      map[string]bool
 	denied     map[string]bool
@@ -50,8 +51,20 @@ func (s *Service) bindChosen(run session, p pendingFolder) {
 	if run.Saved != nil {
 		comparison := run.Saved.Comparison
 		g.comparison = &comparison
+		g.saved = run.Saved.Definition.ScanRef
 	}
 	c.byRun[run.ID] = g
+}
+
+func (s *Service) chosenVisit(owner string, ref ScanRef) string {
+	s.chosen.mu.Lock()
+	defer s.chosen.mu.Unlock()
+	for id, grant := range s.chosen.byRun {
+		if grant.owner == owner && grant.saved == ref {
+			return id
+		}
+	}
+	return ""
 }
 
 func (s *Service) chosenComparison(owner, review string) *Comparison {

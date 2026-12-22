@@ -6,6 +6,7 @@ import { installLocalCdn } from './helpers/offline-cdn';
 import { customDiscovery } from './helpers/custom-discovery';
 import { chatScan } from './helpers/chat-scan';
 import { savedScans } from './helpers/saved-scans';
+import { smartCollections } from './helpers/smart-collections';
 
 const sandbox = process.env.ORI_AWAY_DEMO;
 const step = process.env.ORI_AWAY_STEP;
@@ -44,7 +45,8 @@ test(`Scan files · ${step}`, async ({ page, request, baseURL }) => {
   await installLocalCdn(page);
   if (step === 'question-restart') return customDiscovery(page, home, true);
   if (step === 'saved-restart') return savedScans(page, home, true);
-  if (step === 'scan' || step === 'question' || step === 'chat-scan' || step === 'saved') {
+  if (step === 'collections-restart') return smartCollections(page, home, true);
+  if (['scan', 'question', 'chat-scan', 'saved', 'collections'].includes(step || '')) {
     await freshGuidedHQ(request);
     for (const folder of ['Documents', 'Downloads']) await mkdir(join(home, folder));
     await writeFile(join(home, 'Documents', 'Plan.txt'), 'Project: MAP-113.', { flag: 'wx' });
@@ -72,6 +74,7 @@ test(`Scan files · ${step}`, async ({ page, request, baseURL }) => {
           ])
       )
     });
+    if (step === 'collections') return smartCollections(page, home);
     if (step === 'saved') return savedScans(page, home, false);
     if (step === 'chat-scan') return chatScan(page, home, summary);
     if (step === 'question') return customDiscovery(page, home, false);

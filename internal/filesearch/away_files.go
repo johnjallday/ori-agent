@@ -13,6 +13,10 @@ type AwayFile struct {
 	Modified, Changed, Downloaded int64
 }
 
+// ObjectID identifies the physical file across edits. It is never sufficient
+// for access or inspection: Current still requires the full version.
+func (f AwayFile) ObjectID() string { return fileIdentity(f.Witness) }
+
 func (a AwayRoot) source() Source { return Source{root: a.Path, witness: a.Witness} }
 
 type awayWalk struct {
