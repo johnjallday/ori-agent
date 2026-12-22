@@ -251,6 +251,9 @@ func (p *OpenAICompatibleLocalProvider) fetchAvailableModelsUncached() ([]string
 }
 
 func (p *OpenAICompatibleLocalProvider) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
+	if err := checkPictures(p.Name(), req.Messages); err != nil {
+		return nil, err
+	}
 	if err := CheckIsolatedRequest(req); err != nil {
 		return nil, err
 	}

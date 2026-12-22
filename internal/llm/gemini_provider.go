@@ -99,6 +99,9 @@ func (p *GeminiProvider) DefaultModels() []string {
 
 // Chat sends a chat request to Gemini.
 func (p *GeminiProvider) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
+	if err := checkPictures(p.Name(), req.Messages); err != nil {
+		return nil, err
+	}
 	if err := CheckIsolatedRequest(req); err != nil {
 		return nil, err
 	}
@@ -126,6 +129,9 @@ func (p *GeminiProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 
 // StreamChat streams a chat response from Gemini.
 func (p *GeminiProvider) StreamChat(ctx context.Context, req ChatRequest) (StreamReader, error) {
+	if err := checkPictures(p.Name(), req.Messages); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(p.apiKey) == "" {
 		return nil, fmt.Errorf("gemini API key is required (set GEMINI_API_KEY or configure it in settings)")
 	}
