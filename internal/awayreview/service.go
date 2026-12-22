@@ -41,25 +41,26 @@ type Selection struct {
 }
 
 type Request struct {
-	Definition  *Definition      `json:"definition,omitempty"`
-	SavedScan   *ScanRef         `json:"saved_scan,omitempty"`
-	Choice      *FolderChoice    `json:"choice,omitempty"`
-	Criteria    *Criteria        `json:"criteria,omitempty"`
-	Citation    *FileRef         `json:"citation,omitempty"`
-	Approval    string           `json:"approval,omitempty"`
-	MatchOffset int              `json:"match_offset,omitempty"`
-	References  *ReferenceFilter `json:"references,omitempty"`
-	Connection  *ConnectionEdit  `json:"connection,omitempty"`
-	Sharing     *Sharing         `json:"sharing,omitempty"`
-	Withdraw    string           `json:"withdraw,omitempty"`
-	AI          *AIConsent       `json:"ai,omitempty"`
-	Action      string           `json:"action"`
-	KeepRunning bool             `json:"keep_running,omitempty"`
-	Revision    string           `json:"revision,omitempty"`
-	Selected    []Selection      `json:"selected,omitempty"`
-	Offsets     map[string]int   `json:"offsets,omitempty"`
-	File        *FileRequest     `json:"file,omitempty"`
-	Review      string           `json:"review,omitempty"`
+	Collection  *CollectionRequest `json:"collection,omitempty"`
+	Definition  *Definition        `json:"definition,omitempty"`
+	SavedScan   *ScanRef           `json:"saved_scan,omitempty"`
+	Choice      *FolderChoice      `json:"choice,omitempty"`
+	Criteria    *Criteria          `json:"criteria,omitempty"`
+	Citation    *FileRef           `json:"citation,omitempty"`
+	Approval    string             `json:"approval,omitempty"`
+	MatchOffset int                `json:"match_offset,omitempty"`
+	References  *ReferenceFilter   `json:"references,omitempty"`
+	Connection  *ConnectionEdit    `json:"connection,omitempty"`
+	Sharing     *Sharing           `json:"sharing,omitempty"`
+	Withdraw    string             `json:"withdraw,omitempty"`
+	AI          *AIConsent         `json:"ai,omitempty"`
+	Action      string             `json:"action"`
+	KeepRunning bool               `json:"keep_running,omitempty"`
+	Revision    string             `json:"revision,omitempty"`
+	Selected    []Selection        `json:"selected,omitempty"`
+	Offsets     map[string]int     `json:"offsets,omitempty"`
+	File        *FileRequest       `json:"file,omitempty"`
+	Review      string             `json:"review,omitempty"`
 }
 
 type Folder struct {
@@ -81,6 +82,8 @@ type Folder struct {
 }
 
 type View struct {
+	Collections []Collection    `json:"collections,omitempty"`
+	Collection  *CollectionView `json:"collection,omitempty"`
 	SavedScans  []Definition    `json:"saved_scans,omitempty"`
 	Choice      *FolderPreview  `json:"choice,omitempty"`
 	Matches     *ScanMatches    `json:"matches,omitempty"`
@@ -301,7 +304,10 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 	if (r.Connection != nil) != (r.Action == "connection") || (r.Review != "" && !scanCommand && r.Action != "history" && !explorer && r.Action != "share" && r.Action != "connection") {
 		return v, ErrChanged
 	}
-	if r.Action != "scan-library" && r.Action != "scan-options" && r.Action != "view" && r.Action != "summary" && r.Action != "report" && r.Action != "history" && !explorer && r.Action != "file" && r.Revision != s.revision {
+	if (r.Collection != nil) != (r.Action == "collection") {
+		return v, ErrChanged
+	}
+	if r.Action != "collection" && r.Action != "scan-library" && r.Action != "scan-options" && r.Action != "view" && r.Action != "summary" && r.Action != "report" && r.Action != "history" && !explorer && r.Action != "file" && r.Revision != s.revision {
 		return v, ErrChanged
 	}
 	if r.KeepRunning && r.Action != "activate" && r.Action != "resume" {
@@ -328,6 +334,8 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		return View{}, ErrChanged
 	}
 	switch r.Action {
+	case "collection":
+		return s.collection(ctx, owner, run, r)
 	case "scan-library":
 		definitions, err := s.savedScans(ctx, owner)
 		return View{Revision: s.revision, SavedScans: definitions}, err

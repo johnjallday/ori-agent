@@ -27,11 +27,12 @@ type Definition struct {
 	Folders  []string `json:"folders"`
 }
 
+func validLabel(text string, limit int) bool {
+	return text != "" && strings.TrimSpace(text) == text && utf8.RuneCountInString(text) <= limit && strings.IndexFunc(text, unicode.IsControl) < 0
+}
+
 func (d Definition) valid() bool {
-	label := func(text string, limit int) bool {
-		return text != "" && strings.TrimSpace(text) == text && utf8.RuneCountInString(text) <= limit && strings.IndexFunc(text, unicode.IsControl) < 0
-	}
-	if !label(d.Name, 80) || !label(d.Question, 300) || !d.Criteria.valid() || len(d.Folders) == 0 || len(d.Folders) > len(keys) {
+	if !validLabel(d.Name, 80) || !validLabel(d.Question, 300) || !d.Criteria.valid() || len(d.Folders) == 0 || len(d.Folders) > len(keys) {
 		return false
 	}
 	for i, key := range d.Folders {

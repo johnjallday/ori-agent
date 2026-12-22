@@ -1,0 +1,65 @@
+import { expect, type Page } from '@playwright/test';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+// file-scanner.spec has checked the demo identity and disposable HOME.
+export async function smartCollections(page: Page, home: string) {
+  const title = 'Tax invoices';
+  const name = 'For my accountant';
+  const files = page.getByRole('region', { name: 'Files', exact: true });
+  const scanner = page.getByRole('dialog', { name: 'Scan files' });
+  const collection = page.getByRole('dialog', { name: 'Smart collections' });
+  const click = (name: string) => scanner.getByRole('button', { name, exact: true }).click();
+  const choose = (name: string) => collection.getByRole('button', { name, exact: true }).click();
+  const shot = async (state: string) => {
+    expect(await collection.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.screenshot({ path: `tasks/evidence-smart-collections/${state}.png` });
+  };
+  const trace = () => readFile(join(home, 'scan-reads'), 'utf8');
+  const open = async () => {
+    await files.getByRole('button', { name: 'Smart collections' }).click();
+    await choose(name);
+    await expect(collection).toContainText('Last refresh');
+  };
+  const invoice = (folder: string, item: string) => writeFile(join(home, folder, `${item}.txt`), `Invoice for tax year 2025. ${item} expenses.`, {flag:'wx'});
+  await page.goto('/?view=tree');
+  await invoice('Documents', 'Books');
+  await invoice('Documents', 'Coffee');
+  await invoice('Downloads', 'Train');
+  await files.getByRole('button', { name: 'Scan files' }).click();
+  await scanner.getByLabel(/What should Ori find/).fill('Find my 2025 tax invoices');
+  await scanner.getByLabel('How to check dates').selectOption('tax');
+  await scanner.getByLabel('Keywords').fill('');
+  for (const folder of ['Documents', 'Downloads'])
+    await scanner.getByRole('checkbox', { name: new RegExp(`^${folder} ·`) }).check();
+  await click('Save scan…');
+  await scanner.getByLabel('Scan name').fill(title);
+  await click('Save scan');
+  await click(title);
+  await click('New smart collection');
+  await collection.getByLabel('Collection name').fill(name);
+  await shot('create');
+  await choose('Create collection');
+  await expect(collection).toContainText('Not run yet');
+  await shot('not-run');
+  await choose('Close');
+  await expect(trace()).rejects.toMatchObject({code:'ENOENT'});
+  for (const folder of ['Documents', 'Downloads']) {
+    await scanner.getByRole('checkbox', { name: new RegExp(`^${folder} ·`) }).check();
+    await scanner.getByLabel(`Read contents locally for ${folder}`).check();
+  }
+  await click('Review scan');
+  await click('Start scan');
+  await expect(scanner.locator('.scan-hit')).toHaveCount(3, {timeout:30000});
+  await click('Close');
+  const baseline = await trace();
+  await open();
+  await expect(collection.locator('.scan-hit')).toHaveCount(3);
+  await shot('baseline');
+  await collection.locator('.scan-hit').filter({hasText:'Books.txt'}).click();
+  await expect(collection.locator('blockquote').first()).toContainText('Books expenses');
+  await shot('passage');
+  await choose('Back to matches');
+  await expect(collection.locator('.scan-hit')).toHaveCount(3);
+  expect(await trace()).toBe(baseline);
+}

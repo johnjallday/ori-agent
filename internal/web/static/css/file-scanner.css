@@ -81,6 +81,32 @@ dialog.file-scanner {
 .scan-name {
   margin-bottom: 0.75rem;
 }
+.smart-collections .collection-link {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border-top: 1px solid var(--hairline);
+  overflow-wrap: anywhere;
+}
+.collection-source {
+  display: grid;
+  gap: 0.25rem;
+  padding-block: 0.6rem;
+  border-block: 1px solid var(--hairline);
+  margin-block: 0.75rem;
+}
+.collection-source time {
+  font-variant-numeric: tabular-nums;
+  color: var(--atlas-accent);
+}
+@media (max-width: 620px) {
+  .cockpit-files-search:has(#cockpitSmartCollections:not([hidden])) {
+    flex-wrap: wrap;
+  }
+  .cockpit-files-search:has(#cockpitSmartCollections:not([hidden])) .cockpit-files-search-field {
+    flex-basis: 75%;
+  }
+}
 .scan-name,
 .scan-question label {
   display: grid;
