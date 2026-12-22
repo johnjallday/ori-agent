@@ -130,7 +130,9 @@ export function openScanner(initialReview) {
     const choose = () => request();
     const status = view.references.incomplete
       ? 'Incomplete coverage · Findings reflect only the files checked.'
-      : 'Coverage complete · Only current references are shown.';
+      : view.matches?.comparison
+        ? 'Coverage complete · Only current matches are shown.'
+        : 'Coverage complete · Only current references are shown.';
     body.replaceChildren(
       node('h2', 'Discovery Report'),
       node('p', status),

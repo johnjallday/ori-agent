@@ -38,6 +38,20 @@ export function emptyMatches({ matches, folders }) {
   return 'No matches in the material checked.';
 }
 
+export function comparisonText({ comparison, items, next, offset, limited }) {
+  if (comparison.first) return 'First run · baseline for this saved scan.';
+  if (comparison.revised) return 'Question or criteria changed · new baseline.';
+  if (
+    !comparison.incomplete &&
+    !limited &&
+    !next &&
+    !offset &&
+    (items || []).every(item => item.change === 'unchanged')
+  )
+    return 'No changes to matches since the previous run.';
+  return 'Compared with the previous run of this saved scan.';
+}
+
 export function matchList(view, inspect, page, choose, select) {
   const box = node('section');
   box.className = 'scan-matches';
@@ -45,10 +59,7 @@ export function matchList(view, inspect, page, choose, select) {
   const comparison = view.matches.comparison;
   if (comparison) {
     box.append(node('strong', comparison.name), node('p', comparison.question));
-    if (comparison.first) box.append(node('p', 'First run · baseline for this saved scan.'));
-    else if (comparison.revised)
-      box.append(node('p', 'Question or criteria changed · new baseline.'));
-    else box.append(node('p', 'Compared with the previous run of this saved scan.'));
+    box.append(node('p', comparisonText(view.matches)));
     if (comparison.incomplete)
       box.append(
         node('p', 'Incomplete comparison · missing matches do not mean files were removed.')

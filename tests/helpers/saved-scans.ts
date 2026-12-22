@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 // file-scanner.spec verifies the isolated demo owner and HOME first.
@@ -24,6 +24,18 @@ export async function savedScans(page: Page, home: string, restart: boolean) {
     writeFile(join(home, folder, `${name}.txt`), `Invoice for tax year 2025. ${name} expenses.`, {
       flag: 'wx'
     });
+  const trace = () => readFile(join(home, 'scan-reads'), 'utf8');
+  const beforeRestart = restart ? await trace() : '';
+  const starts: string[] = [];
+  page.on('request', req => {
+    if (!req.url().endsWith('/api/heading-out/review')) return;
+    const body = req.postDataJSON();
+    if (['scan', 'activate'].includes(body.action)) {
+      starts.push(body.action);
+      expect(Object.keys(body.saved_scan).sort()).toEqual(['id', 'version']);
+      expect(body.criteria).toBeUndefined();
+    }
+  });
   await page.goto('/?view=tree');
   await open.click();
   if (!restart) {
@@ -65,6 +77,8 @@ export async function savedScans(page: Page, home: string, restart: boolean) {
   await click(title);
   await expect(scan).toContainText('Tax year label: 2025');
   await click('Close');
+  expect(await trace()).toEqual(beforeRestart);
+  expect(starts).toEqual([]);
   await invoice('Downloads', 'Lunch');
   const panel = page.locator('#homeHeadingOut');
   const toggle = panel.getByRole('switch', { name: 'Away Mode' });
@@ -110,6 +124,52 @@ export async function savedScans(page: Page, home: string, restart: boolean) {
     2
   );
   await expect(readFile(join(home, 'requests.jsonl'))).rejects.toMatchObject({ code: 'ENOENT' });
+  const afterAway = await trace();
+  expect(afterAway.slice(beforeRestart.length)).not.toMatch(/Books\.txt|Train\.txt/);
+  expect(afterAway.slice(beforeRestart.length)).toContain('Lunch.txt');
+  // Replace a managed root at the same spelling. Neither the new directory
+  // nor the displaced one is an approved continuation of that seat.
+  await rename(join(home, 'Documents'), join(home, 'Displaced'));
+  await mkdir(join(home, 'Documents'));
+  await invoice('Documents', 'Replacement');
+  await click('Scan again');
+  await click(title);
+  await expect(scan.getByLabel('Read contents locally for Documents')).toHaveCount(0);
+  await checkRead('Downloads');
+  await click('Review scan');
+  await expect(scan).toContainText('Documents skipped');
+  await shot('revoke-confirm');
+  await click('Start scan');
+  await expect(scan).toContainText('Incomplete comparison', { timeout: 30000 });
+  await expect(scan).toContainText('Documents skipped');
+  await expect(scan.locator('.scan-hit')).toHaveCount(2);
+  await expect(scan).not.toContainText(/Books|Replacement/);
+  await shot('incomplete');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+  const history = scan.getByRole('combobox', { name: /Scan history/ });
+  for (const index of [1, 2]) {
+    await history.selectOption({ index });
+    await expect(scan).toContainText('folder or manager access changed');
+    await expect(scan).not.toContainText(/Books|Replacement/);
+    await expect(scan.locator('.scan-hit')).toHaveCount(index === 1 ? 2 : 1);
+    await shot(`revoked-history-${index}-dark`);
+  }
+  const afterRevoke = await trace();
+  expect(afterRevoke.slice(afterAway.length)).not.toMatch(/Documents|Displaced/);
+  expect(afterRevoke.slice(afterAway.length)).toContain('Downloads');
+  await click('Scan again');
+  await click(title);
+  await checkRead('Downloads');
+  await click('Review scan');
+  await click('Cancel');
+  await expect(scan).not.toBeVisible();
+  await panel.getByRole('button', { name: 'Close departure check' }).click();
+  await open.click();
+  await click('Discovery Report');
+  await expect(history.locator('option')).toHaveCount(3);
+  expect(starts).toEqual(['activate', 'scan']);
+  expect(await trace()).toEqual(afterRevoke);
   await click('Scan again');
   await click(title);
   await click('Edit');
