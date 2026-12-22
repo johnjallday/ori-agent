@@ -610,7 +610,9 @@ async function processFiles(files) {
     'jpg',
     'jpeg',
     'gif',
-    'webp'
+    'webp',
+    'heic',
+    'heif'
   ];
 
   let successCount = 0;
@@ -656,7 +658,9 @@ async function processFiles(files) {
           jpg: 'image/jpeg',
           jpeg: 'image/jpeg',
           gif: 'image/gif',
-          webp: 'image/webp'
+          webp: 'image/webp',
+          heic: 'image/heic',
+          heif: 'image/heif'
         };
         mimeType = mimeMap[ext] || 'application/octet-stream';
       }
@@ -711,7 +715,9 @@ function isBinaryFile(filename) {
     'jpg',
     'jpeg',
     'gif',
-    'webp'
+    'webp',
+    'heic',
+    'heif'
   ].includes(ext);
 }
 
@@ -866,7 +872,9 @@ function getFileIcon(filename) {
     jpg: '🖼️',
     jpeg: '🖼️',
     gif: '🖼️',
-    webp: '🖼️'
+    webp: '🖼️',
+    heic: '🖼️',
+    heif: '🖼️'
   };
   return iconMap[ext] || '📎';
 }

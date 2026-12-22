@@ -335,6 +335,9 @@ func claudeAcceptsTemperature(model string) bool {
 
 // Chat sends a chat completion request to Claude
 func (p *ClaudeProvider) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
+	if err := checkPictures(p.Name(), req.Messages); err != nil {
+		return nil, err
+	}
 	if err := CheckIsolatedRequest(req); err != nil {
 		return nil, err
 	}

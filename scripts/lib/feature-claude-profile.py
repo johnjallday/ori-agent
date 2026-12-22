@@ -20,6 +20,12 @@ PLUGINS = {
 }
 DENY = ["Bash(rm -rf:*)", "Bash(git push --force:*)", "Bash(git push -f:*)",
         "Bash(./scripts/release.sh:*)", "Read(**/.env)", "Read(**/*secret*)"]
+# A local profile can lower Claude Code's mode but not raise it: acceptEdits is
+# read from this file and outranks the person's own settings, while auto and
+# bypassPermissions are ignored here (checked on Claude Code 2.1.354). "inherit"
+# therefore names no mode, so the builder starts in the person's own default.
+INHERIT = "inherit"
+GRANTING = ("acceptEdits", INHERIT)
 
 
 def git(root, *args):
@@ -250,7 +256,7 @@ def provision(target, dev, mode):
         existing = perms.get("additionalDirectories", [])
         if not isinstance(existing, list) or not all(isinstance(p, str) for p in existing):
             raise ValueError("invalid permissions.additionalDirectories in existing local profile")
-    dirs = paired_dirs(target, dev, existing) if mode == "acceptEdits" else []
+    dirs = paired_dirs(target, dev, existing) if mode in GRANTING else []
     if settings is not None:
         if dirs and perms.get("defaultMode") == "bypassPermissions":
             raise ValueError("refusing to add plugin worktrees in bypassPermissions mode")
@@ -261,7 +267,8 @@ def provision(target, dev, mode):
             return
         perms["additionalDirectories"] = updated
     else:
-        settings = {"permissions": {"defaultMode": mode, "deny": DENY}}
+        named = {} if mode == INHERIT else {"defaultMode": mode}
+        settings = {"permissions": {**named, "deny": DENY}}
         if dirs:
             settings["permissions"]["additionalDirectories"] = dirs
     profile.parent.mkdir(mode=0o750, exist_ok=True)

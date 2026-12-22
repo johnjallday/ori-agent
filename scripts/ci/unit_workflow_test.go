@@ -246,10 +246,44 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 		"MODE": "${{ needs.unit-scope.outputs.mode }}", "SCOPE_RESULT": "${{ needs.unit-scope.result }}",
 		"TARGET": "${{ matrix.os }}", "LINUX": "${{ needs.test-unit-run.result }}",
 		"MACOS": "${{ needs.macos-run.result }}", "PLATFORM": "${{ needs.macos-run.outputs.platform }}",
-		"BUILD": "${{ needs.macos-run.outputs.build }}",
+		"BUILD": "${{ needs.macos-run.outputs.build }}", "LOCAL": "${{ needs.unit-scope.outputs.macos_local }}",
 	}
 	if gateOrder[guard.Name] != 0 || guard.If != "" || !reflect.DeepEqual(guard.Env, wantEnv) {
 		t.Fatal("required gates must read the executor results and raw outcomes first")
+	}
+	// A pull request whose head carries the local gate's result skips the Mac,
+	// which then publishes no outcomes. Only that skip is accepted in its place;
+	// without it, or with a Mac that was lost, the gates judge as before.
+	for _, target := range wantMatrix.OS {
+		for _, mode := range []string{"full", "affected", "docs", "frontend", "devtools", "candidate", ""} {
+			linux := "skipped"
+			if mode == "full" {
+				linux = "success"
+			}
+			valid := mode != "candidate" && mode != ""
+			withoutMac := mode == "full" && target == "ubuntu-latest"
+			env := map[string]string{"MODE": mode, "SCOPE_RESULT": "success", "TARGET": target, "LINUX": linux, "MACOS": "skipped", "PLATFORM": "", "BUILD": "", "LOCAL": "true"}
+			checkGate(t, guard, env, valid)
+			for _, local := range []string{"", "false", "success"} {
+				env["LOCAL"] = local
+				checkGate(t, guard, env, withoutMac)
+			}
+			env["LOCAL"] = "true"
+			for _, mac := range []string{"failure", "cancelled", ""} {
+				env["MACOS"] = mac
+				checkGate(t, guard, env, withoutMac)
+			}
+			env["MACOS"] = "skipped"
+			for _, lost := range []string{"failure", "cancelled", "skipped", ""} {
+				if lost == linux {
+					continue
+				}
+				env["LINUX"] = lost
+				checkGate(t, guard, env, mode == "full" && target == "macos-latest")
+			}
+			env["LINUX"], env["SCOPE_RESULT"] = linux, "failure"
+			checkGate(t, guard, env, false)
+		}
 	}
 	for _, target := range wantMatrix.OS {
 		for _, mode := range []string{"full", "affected", "docs", "frontend", "devtools", "candidate", ""} {

@@ -63,6 +63,7 @@ func (b *ServerBuilder) initializeLLMFactory() error {
 		return nil
 	}
 	factory := createLLMFactory()
+	llm.RemoveAbandonedCLIPictures()
 	if err := registerLLMProviders(factory, b.configManager); err != nil {
 		return err
 	}

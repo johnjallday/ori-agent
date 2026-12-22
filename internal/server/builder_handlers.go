@@ -145,6 +145,7 @@ func (b *ServerBuilder) initializeHandlers() {
 	b.chatHandler.SetShutdownFunc(func() {
 		logger.Info("Shutting down ori-agent server", logger.Fields{})
 		b.server.Shutdown()
+		llm.RemoveCLIPictures()
 		logger.Info("Server shut down complete, exiting", logger.Fields{})
 		os.Exit(0)
 	})

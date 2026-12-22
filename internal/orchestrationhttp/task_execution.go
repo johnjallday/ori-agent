@@ -205,6 +205,18 @@ func (th *TaskHandler) startTaskAsync(workspaceID, taskID string, automatic bool
 	})
 }
 
+// respondTaskSaveError answers a refused save of a task about to be run. A
+// version conflict means another start or edit got there between this
+// request's read and its save: the caller's to reload, not a server fault.
+func respondTaskSaveError(w http.ResponseWriter, err error) {
+	if errors.Is(err, workspace.ErrTicketVersionConflict) {
+		_ = orihttp.RespondConflict(w, "This ticket changed while it was starting. Check the ticket.")
+		return
+	}
+	logger.Error("Failed to save workspace", logger.Fields{"error": err})
+	orihttp.InternalError(w, "Failed to save workspace")
+}
+
 // ExecuteTaskHandler handles manual task execution
 func (th *TaskHandler) ExecuteTaskHandler(w http.ResponseWriter, r *http.Request) {
 	release, ok := th.enterTaskRequest(w)
@@ -332,8 +344,7 @@ func (th *TaskHandler) ExecuteTaskHandler(w http.ResponseWriter, r *http.Request
 			return
 		}
 		if err := th.persistTasks(foundWorkspace.ID, *foundTask); err != nil {
-			logger.Error("Failed to save workspace", logger.Fields{"error": err})
-			orihttp.InternalError(w, "Failed to save workspace")
+			respondTaskSaveError(w, err)
 			return
 		}
 	}
@@ -359,8 +370,7 @@ func (th *TaskHandler) ExecuteTaskHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err := th.persistTasks(foundWorkspace.ID, *foundTask); err != nil {
-		logger.Error("Failed to save workspace", logger.Fields{"error": err})
-		orihttp.InternalError(w, "Failed to save workspace")
+		respondTaskSaveError(w, err)
 		return
 	}
 

@@ -968,6 +968,22 @@ h3,
   transform: none;
 }
 
+/* Why the message above it was not sent. */
+.chat-not-sent {
+  margin-top: 6px;
+  font-size: 13px;
+  color: #b91c1c;
+  overflow-wrap: anywhere;
+}
+
+.chat-not-sent:empty {
+  display: none;
+}
+
+[data-bs-theme="dark"] .chat-not-sent {
+  color: #fca5a5;
+}
+
 .voice-status {
   min-height: 16px;
   margin-top: 6px;
