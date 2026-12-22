@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -160,12 +161,18 @@ func (f *pictureFolder) remove() {
 	}
 }
 
+// discard deletes the pictures ahead of the lock, so that being cut short
+// never leaves one without it. The lock is closed before it is deleted:
+// Windows cannot delete an open file.
 func (f *pictureFolder) discard() {
-	if err := os.RemoveAll(f.dir); err != nil {
-		logger.Warn("Could not remove a temporary picture folder", logger.Fields{"folder": f.dir, "error": err})
+	for _, path := range f.paths {
+		_ = os.Remove(path) // RemoveAll tries again and reports it
 	}
 	if f.lock != nil {
 		_ = f.lock.Close()
+	}
+	if err := os.RemoveAll(f.dir); err != nil {
+		logger.Warn("Could not remove a temporary picture folder", logger.Fields{"folder": f.dir, "error": err})
 	}
 }
 
@@ -223,24 +230,33 @@ func removeAbandonedPictureFolder(dir string) error {
 		}
 	}
 	lock, err := openAbandonedLock(filepath.Join(dir, pictureFolderLock))
-	if errors.Is(err, fs.ErrNotExist) {
-		// Ori died before the first file, or is about to write it.
-		if len(files) == 0 && time.Since(info.ModTime()) > time.Minute {
-			return os.Remove(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// Ori writes the lock first and deletes it last, so pictures without
+		// one are nobody's. An empty folder may be about to get its lock.
+		if len(files) == 0 && time.Since(info.ModTime()) <= time.Minute {
+			return nil
 		}
-		return nil
-	}
-	if err != nil {
+	case err != nil:
 		return err
+	default:
+		defer func() { _ = lock.Close() }()
+		if holdPictureFolder(lock) != nil {
+			return nil // in use
+		}
 	}
-	defer func() { _ = lock.Close() }()
-	if holdPictureFolder(lock) != nil {
-		return nil // in use
-	}
+	// The lock goes last, as in discard. The Ori that made the folder may be
+	// deleting it at the same moment, so a file already gone is no error.
+	slices.SortFunc(files, func(a, b fs.DirEntry) int {
+		return strings.Compare(b.Name(), a.Name())
+	})
 	for _, file := range files {
-		if err := os.Remove(filepath.Join(dir, file.Name())); err != nil {
+		if err := os.Remove(filepath.Join(dir, file.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 	}
-	return os.Remove(dir)
+	if err := os.Remove(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }

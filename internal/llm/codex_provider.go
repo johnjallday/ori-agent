@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/modelinfo"
@@ -181,25 +182,40 @@ func (p *CodexProvider) pictures(ctx context.Context, model string, messages []M
 
 // checkModelTakesPictures reads the CLI's own list of models. The CLI leaves a
 // picture out of a request to a text-only model and answers all the same. It
-// does send one to a model it does not list. With no model named, the CLI
+// does send one to a model it knows nothing about. With no model named, the CLI
 // picks one, so all of them have to take pictures.
 func (p *CodexProvider) checkModelTakesPictures(ctx context.Context, model string) error {
 	raw, err := p.modelCatalog(ctx)
 	if err != nil {
 		return fmt.Errorf("could not ask the Codex CLI whether this model takes pictures: %w", err)
 	}
+	type entry struct {
+		Slug            string   `json:"slug"`
+		InputModalities []string `json:"input_modalities"`
+	}
 	var catalog struct {
-		Models []struct {
-			Slug            string   `json:"slug"`
-			InputModalities []string `json:"input_modalities"`
-		} `json:"models"`
+		Models []entry `json:"models"`
 	}
 	if err := json.Unmarshal(raw, &catalog); err != nil || len(catalog.Models) == 0 {
 		return errors.New("could not ask the Codex CLI whether this model takes pictures: it lists no models")
 	}
-	for _, entry := range catalog.Models {
-		if (model == "" || entry.Slug == model) && entry.InputModalities != nil && !slices.Contains(entry.InputModalities, "image") {
-			return fmt.Errorf("codex, model %s: %w", entry.Slug, ErrPicturesUnsupported)
+	asked := catalog.Models
+	if model != "" {
+		// The CLI treats a name it does not list as the listed model with the
+		// longest name that it starts with, also behind a "provider/"
+		// (seen with 0.179.0).
+		name := model[strings.LastIndex(model, "/")+1:]
+		asked = nil
+		for _, listed := range catalog.Models {
+			if listed.Slug != "" && (strings.HasPrefix(model, listed.Slug) || strings.HasPrefix(name, listed.Slug)) &&
+				(asked == nil || len(listed.Slug) > len(asked[0].Slug)) {
+				asked = []entry{listed}
+			}
+		}
+	}
+	for _, listed := range asked {
+		if listed.InputModalities != nil && !slices.Contains(listed.InputModalities, "image") {
+			return fmt.Errorf("codex, model %s: %w", listed.Slug, ErrPicturesUnsupported)
 		}
 	}
 	return nil
@@ -378,7 +394,9 @@ func (p *CodexProvider) runCodexExec(ctx context.Context, model, prompt, reasoni
 		dir = nat.WorkspaceDir
 	}
 	var paths []string
+	var stop []func(*exec.Cmd)
 	if len(pictures) > 0 {
+		stop = append(stop, stopWithChildren)
 		folder, err := newPictureFolder(pictures)
 		if err != nil {
 			return "", err
@@ -392,13 +410,32 @@ func (p *CodexProvider) runCodexExec(ctx context.Context, model, prompt, reasoni
 			args = withCodexPictures(args, paths)
 		}
 		return args
-	})
+	}, stop...)
+}
+
+// cliStopGrace is how long a stopped CLI has to end before it is killed and
+// its output is no longer waited for.
+const cliStopGrace = 3 * time.Second
+
+// stopWithChildren asks the CLI to end before killing it. An installed CLI can
+// be a launcher that passes SIGTERM on to the program that does the work, and
+// cannot pass on a kill. Without the limit, a child left running would hold the
+// output open, and the pictures would stay until it was done.
+func stopWithChildren(cmd *exec.Cmd) {
+	cmd.WaitDelay = cliStopGrace
+	cmd.Cancel = func() error {
+		if err := cmd.Process.Signal(syscall.SIGTERM); err == nil || errors.Is(err, os.ErrProcessDone) {
+			return err
+		}
+		return cmd.Process.Kill() // Windows has no SIGTERM
+	}
 }
 
 // execCodex runs the CLI once with the prompt on stdin and returns its last
 // message. dir, when set, is the working folder; args is given the file the
-// CLI is told to write that message to.
-func (p *CodexProvider) execCodex(ctx context.Context, prompt, dir string, args func(outPath string) []string) (string, error) {
+// CLI is told to write that message to. prepare may change how the command is
+// stopped.
+func (p *CodexProvider) execCodex(ctx context.Context, prompt, dir string, args func(outPath string) []string, prepare ...func(*exec.Cmd)) (string, error) {
 	tmpOut, err := os.CreateTemp("", "codex-output-*.txt")
 	if err != nil {
 		return "", fmt.Errorf("codex output temp file: %w", err)
@@ -419,8 +456,15 @@ func (p *CodexProvider) execCodex(ctx context.Context, prompt, dir string, args 
 	var stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+	for _, change := range prepare {
+		change(cmd)
+	}
 
-	if err := cmd.Run(); err != nil {
+	err = cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil {
+		err = nil // it succeeded; something it started still holds the output
+	}
+	if err != nil {
 		msg := codexFailureDetail(stderr.String(), prompt)
 		if msg == "" {
 			msg = codexFailureDetail(stdout.String(), prompt)

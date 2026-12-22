@@ -198,6 +198,11 @@ func TestCodexPicturesAreGoneHoweverTheRunEnds(t *testing.T) {
 		}},
 		{name: "deadline", script: `touch "$record/ready"; exec sleep 20`, timeout: time.Second, want: func(err error) bool { return errors.Is(err, context.DeadlineExceeded) }},
 		{name: "stopped", script: `touch "$record/ready"; exec sleep 20`, stop: true, want: func(err error) bool { return errors.Is(err, context.Canceled) }},
+		// An installed CLI can be a launcher; its child holds the output open.
+		{name: "stopped launcher", script: `sleep 20 & child=$!; echo $child > "$record/child"; trap 'kill $child' TERM; touch "$record/ready"; wait $child; wait $child`,
+			stop: true, want: func(err error) bool { return errors.Is(err, context.Canceled) }},
+		{name: "stopped launcher that tells its child nothing", script: `sleep 20 & touch "$record/ready"; wait`,
+			stop: true, want: func(err error) bool { return errors.Is(err, context.Canceled) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			temp := pictureTemp(t)
@@ -219,9 +224,19 @@ func TestCodexPicturesAreGoneHoweverTheRunEnds(t *testing.T) {
 					cancel()
 				}()
 			}
+			started := time.Now()
 			_, err := provider.Chat(ctx, ChatRequest{Model: "gpt-test", Messages: []Message{NewUserMessageWithImages("?", attached(testJPEG(t, 10)))}})
 			if err == nil || !tc.want(err) {
 				t.Fatalf("error: %v", err)
+			}
+			if took := time.Since(started); took > 15*time.Second {
+				t.Errorf("the run was waited for: %s", took)
+			}
+			if child, err := os.ReadFile(filepath.Join(record, "child")); err == nil {
+				// #nosec G204 -- a process id the stand-in wrote.
+				if exec.Command("kill", "-0", strings.TrimSpace(string(child))).Run() == nil {
+					t.Error("the launcher's child is still running")
+				}
 			}
 			if recorded(t, record, "picture-1") == "" {
 				t.Fatal("the run never had the picture")
@@ -296,6 +311,22 @@ func TestCLIsAreNotStartedWithAPictureTheyWouldDrop(t *testing.T) {
 func TestCodexModelThatIsNotListedOrSaysNothingTakesPictures(t *testing.T) {
 	for _, model := range []string{"gpt-test", "gpt-unlisted"} {
 		if err := CheckModelTakesPictures(t.Context(), "codex", &CodexProvider{listModels: codexModels("")}, model); err != nil {
+			t.Errorf("%s: %v", model, err)
+		}
+	}
+}
+
+// Codex CLI 0.179.0 gives a name it does not list the settings of the listed
+// model it starts with, and then drops the picture.
+func TestCodexModelNamedAfterATextOnlyOneIsRefused(t *testing.T) {
+	provider := &CodexProvider{listModels: func(context.Context, string) ([]byte, error) {
+		return []byte(`{"models":[{"slug":"gpt-t","input_modalities":["text"]},{"slug":"gpt-t-eyes","input_modalities":["text","image"]}]}`), nil
+	}}
+	for model, refused := range map[string]bool{
+		"gpt-t": true, "gpt-t-2026": true, "openai/gpt-t": true, "openai/gpt-t-2026": true,
+		"gpt-t-eyes": false, "gpt-t-eyes-2026": false, "openai/gpt-t-eyes": false, "other": false,
+	} {
+		if err := CheckModelTakesPictures(t.Context(), "codex", provider, model); errors.Is(err, ErrPicturesUnsupported) != refused {
 			t.Errorf("%s: %v", model, err)
 		}
 	}
@@ -518,6 +549,7 @@ func TestAbandonedPicturesAreRemovedAtTheNextStart(t *testing.T) {
 	if err := os.Chtimes(empty, old, old); err != nil {
 		t.Fatal(err)
 	}
+	unlocked := filepath.Dir(write(filepath.Join(temp, pictureFolderPrefix+"unlocked", "picture-1.jpg")))
 	keep := []string{
 		filepath.Join(inUse, "picture-1.jpg"), target, link, starting,
 		write(filepath.Join(temp, pictureFolderPrefix+"mixed", "holiday.jpg")),
@@ -527,7 +559,7 @@ func TestAbandonedPicturesAreRemovedAtTheNextStart(t *testing.T) {
 
 	RemoveAbandonedCLIPictures()
 
-	for _, gone := range []string{abandoned, empty} {
+	for _, gone := range []string{abandoned, empty, unlocked} {
 		if _, err := os.Lstat(gone); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s is still there: %v", gone, err)
 		}
