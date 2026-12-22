@@ -236,15 +236,16 @@
     }
   }
 
-  // Hands fresh counts from a list response to whoever shows them.
-  function announceCounts(studioId, counts) {
-    if (!counts || typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') {
-      return;
-    }
+  // Hands fresh counts from a list response to whoever shows them. A list that
+  // could not be read hands on nulls: a listener decides what unknown means.
+  function announceCounts(studioId, { counts = null, waitingSuggestions = null } = {}) {
+    if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
     if (typeof CustomEvent !== 'function') return;
     try {
       window.dispatchEvent(
-        new CustomEvent('ori:ticket-counts', { detail: { studioId: String(studioId), counts } })
+        new CustomEvent('ori:ticket-counts', {
+          detail: { studioId: String(studioId), counts, waitingSuggestions }
+        })
       );
     } catch (_error) {
       // A listener's failure must never break the board.
@@ -306,6 +307,11 @@
         // size (PRD 760 FR-6). Null when the server did not send one.
         counts:
           payload && payload.counts && typeof payload.counts === 'object' ? payload.counts : null,
+        // The workspace's own Backlog tickets a goal run suggested, whatever the
+        // filters. Null when the server did not send it.
+        waitingSuggestions: Number.isInteger(payload?.waiting_suggestions)
+          ? payload.waiting_suggestions
+          : null,
         truncated: Boolean(payload && payload.truncated),
         partialOwners: (payload && payload.partial_owners) || [],
         includeDescendants: Boolean(payload && payload.include_descendants)
@@ -1201,7 +1207,7 @@
       if (!current()) return;
       view.tickets = result.tickets;
       view.lastPage = result;
-      announceCounts(studioId, result.counts);
+      announceCounts(studioId, result);
       render();
       if (!holdOutcome) setStatus('');
       void followSelectedTicket(result.tickets);
@@ -1209,6 +1215,7 @@
       if (!current()) return;
       view.tickets = [];
       view.lastPage = null;
+      announceCounts(studioId);
       render();
       setStatus(`Could not load tickets: ${error.message}`, 'error');
     }
@@ -2418,6 +2425,15 @@
     return load();
   }
 
+  /** Drops the search and Archive only, which would hide tickets of a state. */
+  function clearNarrowing() {
+    init();
+    view.filters.search = '';
+    view.filters.archive = '';
+    if (view.elements.search) view.elements.search.value = '';
+    if (view.elements.archive) view.elements.archive.checked = false;
+  }
+
   /**
    * Opens Give work: where an "Add to Backlog" affordance from another surface
    * lands. The user asked to capture something, so they arrive typing (FR-80).
@@ -2470,6 +2486,7 @@
     transitionOptions,
     BOARD_COLUMNS,
     setFilterState,
+    clearNarrowing,
     focusCreate,
     // View surface, exported so the page's view toggle and realtime refresh
     // can drive it without reaching into module internals.

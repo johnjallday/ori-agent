@@ -2137,6 +2137,63 @@ test('a failed refresh keeps the last known counts and clears its in-flight flag
   });
 });
 
+test('every count refresh hands the waiting suggestions to the Goal card', async () => {
+  await withPageWindowAsync(async win => {
+    const listeners = {};
+    const heard = [];
+    let answer = async () => ({ counts: { ready: 1 }, waitingSuggestions: 4 });
+    win.addEventListener = (name, handler) => {
+      listeners[name] = handler;
+    };
+    win.workspaceMission = { setWaitingSuggestions: value => heard.push(value) };
+    win.WorkspaceHubTickets = { api: { list: () => answer() } };
+    const view = workTileView({ ready: 1 });
+    view.container = { querySelector: () => null };
+    view.bindTicketChangeEvents();
+
+    await view.refreshTicketCounts();
+    answer = async () => {
+      throw new Error('offline');
+    };
+    await view.refreshTicketCounts();
+    const loaded = detail => listeners['ori:ticket-counts']({ detail });
+    loaded({ studioId: 'other', counts: {}, waitingSuggestions: 9 });
+    loaded({ studioId: 'workspace-1', counts: { ready: 2 }, waitingSuggestions: 3 });
+    loaded({ studioId: 'workspace-1', counts: null, waitingSuggestions: null });
+    assert.deepEqual(heard, [4, null, 3, null]);
+    assert.equal(view.page.workspace.ticket_counts.ready, 2, 'the tile keeps its last counts');
+  });
+});
+
+test('View in Tickets opens the whole Backlog and takes focus there', () => {
+  const originalDocument = globalThis.document;
+  const calls = [];
+  globalThis.document = {
+    querySelector: selector => ({ focus: () => calls.push(['focus', selector]) })
+  };
+  try {
+    withPageWindow(win => {
+      win.WorkspaceHubTickets = {
+        clearNarrowing: () => calls.push('clear'),
+        setFilterState: state => calls.push(state)
+      };
+      const view = workTileView({});
+      view.activeMapWindow = 'objective';
+      view.setCommandViewMode = mode => calls.push(mode);
+      view.openWaitingSuggestions();
+      assert.equal(view.activeMapWindow, '', 'the goal window is not left open on the Map');
+    });
+  } finally {
+    globalThis.document = originalDocument;
+  }
+  assert.deepEqual(calls, [
+    'clear',
+    'backlog',
+    'tickets',
+    ['focus', '#hubTicketsFilters [data-ticket-state-filter="backlog"]']
+  ]);
+});
+
 test('a board load hands its counts to the tile without another request', () => {
   const listeners = {};
   withPageWindow(win => {

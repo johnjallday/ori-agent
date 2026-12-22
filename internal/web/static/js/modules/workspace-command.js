@@ -1501,6 +1501,21 @@ export class WorkspaceCommandView {
   }
 
   /**
+   * The Goal card's "View in Tickets". The list must hold every ticket the card
+   * counted, so a search or Archive only left from an earlier visit goes. The
+   * link leaves the page with the card, so focus moves to the Backlog filter.
+   */
+  openWaitingSuggestions() {
+    // Opened from the Map, the goal window must not be waiting there after.
+    this.activeMapWindow = '';
+    window.WorkspaceHubTickets?.clearNarrowing?.();
+    this.openTicketsFiltered('backlog');
+    document
+      .querySelector('#hubTicketsFilters [data-ticket-state-filter="backlog"]')
+      ?.focus({ preventScroll: true });
+  }
+
+  /**
    * Opens a station's panel when the URL carries `?station=<key>`, then takes
    * the parameter off the address bar so a reload does not reopen it.
    *
@@ -2444,7 +2459,10 @@ export class WorkspaceCommandView {
       const result = await tickets.api.list(studioId, { limit: 1 });
       const ws = this.page && this.page.workspace;
       if (ws && result && result.counts) ws.ticket_counts = result.counts;
+      window.workspaceMission?.setWaitingSuggestions?.(result?.waitingSuggestions);
     } catch (_error) {
+      // The Goal card says nothing rather than a number that may have moved.
+      window.workspaceMission?.setWaitingSuggestions?.(null);
       // A failed refresh leaves the last known count rather than showing a
       // wrong one; the board surfaces the real error when it is opened.
       return;
@@ -2482,7 +2500,9 @@ export class WorkspaceCommandView {
     // Refresh updates the tile without another request.
     window.addEventListener('ori:ticket-counts', event => {
       const detail = (event && event.detail) || {};
-      if (String(detail.studioId || '') !== this.workspaceId() || !detail.counts) return;
+      if (String(detail.studioId || '') !== this.workspaceId()) return;
+      window.workspaceMission?.setWaitingSuggestions?.(detail.waitingSuggestions);
+      if (!detail.counts) return;
       const ws = this.page && this.page.workspace;
       if (ws) ws.ticket_counts = detail.counts;
       this.paintWorkTile();
@@ -3749,6 +3769,12 @@ export class WorkspaceCommandView {
         mission.cardAction(action, btn);
       }
     });
+    // A render replaced the card: keep the person on the button they were on.
+    const { attribute, value } = this.overviewFocus || {};
+    if (attribute === 'data-cmd-mission-action')
+      root
+        .querySelector('[data-cmd-mission-action="' + value + '"]')
+        ?.focus({ preventScroll: true });
   }
 
   syncMissionPanel() {

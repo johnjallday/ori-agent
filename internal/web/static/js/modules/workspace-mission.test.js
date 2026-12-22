@@ -222,6 +222,62 @@ test('goal read failure remains unavailable through summary redraw until a succe
   assert.equal(f.mission.getSummary().unavailable, undefined);
 });
 
+test('the card says how many suggestions wait, and nothing for zero or unknown', () => {
+  const mission = loadWorkspaceMission();
+  const extras = state => mission.summarize({ mission: 'Ship', ...state }).extrasHTML;
+  assert.match(extras({ waiting_suggestions: 5 }), />5 suggestions waiting in Backlog</);
+  assert.match(extras({ waiting_suggestions: 1 }), />1 suggestion waiting in Backlog</);
+  assert.match(
+    extras({ waiting_suggestions: 1 }),
+    /data-cmd-mission-action="show-suggestions">View in Tickets</
+  );
+  for (const waiting_suggestions of [0, null, undefined, '5'])
+    assert.equal(extras({ waiting_suggestions }), '');
+  const after = extras({
+    waiting_suggestions: 2,
+    mission_runs: [{ succeeded: true, assessment: 'All fine.' }]
+  });
+  assert.ok(after.indexOf('Latest assessment') < after.indexOf('2 suggestions waiting'));
+});
+
+test('a ticket list moves the number, and an unread count takes the line away', async () => {
+  const f = lifecycleFixture({ mission: 'Ship', waiting_suggestions: 5 });
+  const line = () => f.mission.getSummary().extrasHTML;
+  f.mission.setWaitingSuggestions(9);
+  await f.mission.reload();
+  assert.match(line(), /5 suggestions/);
+  f.mission.setWaitingSuggestions(4);
+  assert.match(line(), /4 suggestions/);
+  f.mission.setWaitingSuggestions(null);
+  assert.equal(line(), '');
+  await f.mission.reload();
+  assert.match(line(), /5 suggestions/, 'the next goal read knows again');
+  f.setState(new Error('offline'));
+  await f.mission.reload();
+  assert.equal(line(), '', 'a failed goal read is not an old number');
+});
+
+test('a goal read that began before a ticket moved does not bring the old number back', async () => {
+  let release;
+  const held = new Promise(resolve => {
+    release = resolve;
+  });
+  let reads = 0;
+  const mission = loadWorkspaceMission({
+    elements: { '#workspace-detail-mission-text': {}, '#workspace-detail-mission-enabled': {} },
+    fetch: async () => {
+      if (++reads > 1) await held;
+      return { ok: true, json: async () => ({ mission: 'Ship', waiting_suggestions: 5 }) };
+    }
+  });
+  await mission.reload();
+  const slow = mission.reload();
+  mission.setWaitingSuggestions(4);
+  release();
+  await slow;
+  assert.match(mission.getSummary().extrasHTML, /4 suggestions/);
+});
+
 test('blocked pending reloads never recursively POST and explicit Run now retries after repair', async () => {
   const f = lifecycleFixture({ mission: 'Draft chapters', first_run_pending: true });
   await f.mission.reload();

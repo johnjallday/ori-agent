@@ -26,6 +26,11 @@ func TestGetMission_OpenFindingsCount(t *testing.T) {
 			{ID: "o3", WorkspaceID: "ws-find", Status: OpportunityResolved},
 			{ID: "o4", WorkspaceID: "ws-find", Status: OpportunityDismissed},
 		},
+		Tasks: []Task{
+			{ID: "t1", TicketState: TicketStateBacklog, SourceType: TicketSourceGoalSuggestion},
+			{ID: "t2", TicketState: TicketStateReady, SourceType: TicketSourceGoalSuggestion},
+			{ID: "t3", TicketState: TicketStateBacklog, SourceType: "manual"},
+		},
 	}
 	if err := store.Save(ws); err != nil {
 		t.Fatalf("save: %v", err)
@@ -40,10 +45,14 @@ func TestGetMission_OpenFindingsCount(t *testing.T) {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var resp struct {
-		OpenFindingsCount int `json:"open_findings_count"`
+		OpenFindingsCount  int  `json:"open_findings_count"`
+		WaitingSuggestions *int `json:"waiting_suggestions"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode: %v", err)
+	}
+	if resp.WaitingSuggestions == nil || *resp.WaitingSuggestions != 1 {
+		t.Fatalf("waiting_suggestions=%v; want 1", resp.WaitingSuggestions)
 	}
 	// Only new + snoozed are open; resolved + dismissed are archived.
 	if resp.OpenFindingsCount != 2 {

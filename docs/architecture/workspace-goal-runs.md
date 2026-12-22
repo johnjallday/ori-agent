@@ -114,6 +114,9 @@ time.
   ticket context key `goal_suggestion`. Findings go to the Action Center. One run
   stores at most five of each; anything already open, recently finished or
   dismissed is skipped (`SelectMissionSuggestions`).
+- The Goal card says how many of those tickets still wait in Backlog, whichever
+  run wrote them (`Workspace.WaitingSuggestions`, sent as `waiting_suggestions`
+  with the mission and with every ticket list), and links to them in Tickets.
 - Storing is an application-side effect of parsing the answer, not a model tool
   call, so it happens under Watch and Propose alike. Autonomy only decides what
   the agent may do **while it looks**: Watch reads only; Propose may also write

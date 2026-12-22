@@ -1686,6 +1686,10 @@ filters, `limit` and roll-up: `{ "backlog", "ready", "in_progress", "review", "d
 `GET /api/orchestration/workspace?id={id}` and the workspace lists carry the same object as
 `ticket_counts`. The product's count line reads Review, In Progress and Ready from it.
 
+The tickets response and `GET /api/workspaces/{id}/mission` also carry `waiting_suggestions`: how many
+of the workspace's own Backlog tickets a goal run suggested (`source` is `goal_suggestion`). Filters do
+not change it either. The Goal card shows it.
+
 ### Start this
 
 `POST /api/workspaces/{id}/tickets/{ticketID}/start` with `{ "assignee": "<agent>" }`.

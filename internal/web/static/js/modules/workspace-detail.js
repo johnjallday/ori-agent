@@ -71,7 +71,12 @@ const TICKET_MOVING_EVENTS = new Set([
   'task.resumed',
   'task.deleted',
   'task.backlog.captured',
-  'task.backlog.promoted'
+  'task.backlog.promoted',
+  // Cancelled, or back to Backlog: moves no task.* event reports.
+  'ticket.state_changed',
+  // The stream opens after the page has read its lists, and again after it
+  // drops: what moved in between sent this page no event.
+  'connection.opened'
 ]);
 import {
   getStatusClass,

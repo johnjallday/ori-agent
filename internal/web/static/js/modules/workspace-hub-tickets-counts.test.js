@@ -62,6 +62,18 @@ test('list reports null counts when the server sent none', async () => {
   assert.equal((await garbled.api.list('ws-1')).counts, null, 'a non-object is not counts');
 });
 
+test('list returns how many suggestions wait, and null when the server did not say', async () => {
+  for (const [body, want] of [
+    [{ tickets: [], waiting_suggestions: 5 }, 5],
+    [{ tickets: [], waiting_suggestions: 0 }, 0],
+    [{ tickets: [] }, null],
+    [{ tickets: [], waiting_suggestions: '5' }, null]
+  ]) {
+    const { api } = loadTickets(() => ({ body }));
+    assert.equal((await api.api.list('ws-1')).waitingSuggestions, want);
+  }
+});
+
 test('creating a ticket announces the change for its workspace', async () => {
   const { api, announced } = loadTickets(() => ({ body: ticket }));
   await api.api.create('ws-1', { state: 'ready', title: 'A thing' });
