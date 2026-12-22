@@ -41,6 +41,8 @@ type Selection struct {
 }
 
 type Request struct {
+	Definition  *Definition      `json:"definition,omitempty"`
+	SavedScan   *ScanRef         `json:"saved_scan,omitempty"`
 	Choice      *FolderChoice    `json:"choice,omitempty"`
 	Criteria    *Criteria        `json:"criteria,omitempty"`
 	Citation    *FileRef         `json:"citation,omitempty"`
@@ -79,6 +81,7 @@ type Folder struct {
 }
 
 type View struct {
+	SavedScans  []Definition    `json:"saved_scans,omitempty"`
 	Choice      *FolderPreview  `json:"choice,omitempty"`
 	Matches     *ScanMatches    `json:"matches,omitempty"`
 	Help        *ScanHelp       `json:"help,omitempty"`
@@ -257,6 +260,9 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 	if err := s.cleanChosen(ctx); err != nil {
 		return v, err
 	}
+	if (r.Definition != nil) != (r.Action == "scan-save") || (r.SavedScan != nil) != (r.Action == "scan-delete") {
+		return v, ErrChanged
+	}
 	chosenStart := r.Action == "scan" && r.Choice != nil
 	if (r.Choice != nil) != (r.Action == "scan-review" || r.Action == "scan-discard" || chosenStart) || (chosenStart && r.Selected != nil) {
 		return v, ErrChanged
@@ -314,6 +320,12 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		return View{}, ErrChanged
 	}
 	switch r.Action {
+	case "scan-save", "scan-delete":
+		if err := s.changeDefinition(ctx, owner, r); err != nil {
+			return View{}, err
+		}
+		s.revision = uuid.NewString()
+		return View{Revision: s.revision}, nil
 	case "scan-pick", "scan-review", "scan-discard":
 		if run.ID != "" && run.State != "complete" {
 			return View{}, ErrChanged

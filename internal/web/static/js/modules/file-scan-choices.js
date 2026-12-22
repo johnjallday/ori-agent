@@ -16,7 +16,7 @@ function scope(folder) {
   return `${names[folder.key]} · ${folder.manager}${excluded}`;
 }
 
-export function scanChoices(host, view, confirm, cancel, pick) {
+export function scanChoices(host, view, confirm, cancel, pick, save) {
   const selected = new Map();
   const next = button('Review scan', preview, true);
   next.disabled = true;
@@ -64,7 +64,9 @@ export function scanChoices(host, view, confirm, cancel, pick) {
       if (choose) choose.disabled = selected.size > 0;
     };
   }
-  host.append(next, button('Cancel', cancel));
+  host.append(next);
+  if (save) host.append(button('Save scan…', () => save([...selected.keys()])));
+  host.append(button('Cancel', cancel));
 
   function preview() {
     const folders = [...selected.values()];

@@ -9,7 +9,7 @@ export function matchReason(item) {
   return item.text ? 'Supported by text · Inspect passages' : 'Modification date only';
 }
 
-function terms(criteria) {
+export function terms(criteria) {
   const { types, identifiers, keywords, dates, date_mode } = criteria;
   return [
     types?.length && `Type: ${types.join(' or ')}`,

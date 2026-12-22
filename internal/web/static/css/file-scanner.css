@@ -66,12 +66,29 @@ dialog.file-scanner {
   background: var(--tint);
   border-left: 3px solid var(--atlas-accent);
 }
+.saved-scans {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.65rem;
+  margin-bottom: 0.75rem;
+}
+.saved-scans button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.scan-name {
+  margin-bottom: 0.75rem;
+}
+.scan-name,
 .scan-question label {
   display: grid;
   gap: 0.25rem;
   font-weight: 600;
   min-width: 0;
 }
+.scan-name input,
 .scan-question input,
 .scan-question select {
   background: var(--hc-panel-raised);

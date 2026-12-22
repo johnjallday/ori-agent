@@ -41,5 +41,7 @@ func (s *Service) scanOptions(ctx context.Context, owner string, run session) (V
 	for _, key := range keys {
 		v.Folders = append(v.Folders, s.offer(ctx, owner, key))
 	}
-	return v, nil
+	definitions, err := s.savedScans(ctx, owner)
+	v.SavedScans = definitions
+	return v, err
 }

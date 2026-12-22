@@ -4,6 +4,7 @@ import { referenceEntry } from './away-references.js';
 import { scanChoices } from './file-scan-choices.js';
 import { folderPicker } from './scan-folder.js';
 import { questionEditor } from './scan-question.js';
+import { editScan, savedShelf } from './saved-scans.js';
 import { matchDetail, matchList } from './scan-matches.js';
 
 export function scanRequest(revision, folders, criteria) {
@@ -157,6 +158,11 @@ export function openScanner() {
       body.focus(); // Inert while an Explorer is open above us.
     }
     try {
+      if (data.action === 'scan-save' || data.action === 'scan-delete') {
+        await post(data);
+        if (dialog.open && current === sequence) return request();
+        return;
+      }
       const view = await post(data);
       if (!reading && data.action !== 'scan-options')
         document.dispatchEvent(new Event('file-scan-changed'));
@@ -206,6 +212,7 @@ export function openScanner() {
         return;
       }
       body.replaceChildren();
+      savedShelf(body, view, request);
       const confirmQuestion = questionEditor(body);
       const choices = node('div');
       body.append(choices);
@@ -215,7 +222,11 @@ export function openScanner() {
         folders =>
           confirmQuestion(criteria => request(scanRequest(view.revision, folders, criteria))),
         close,
-        folderPicker(dialog, choices, view, confirmQuestion, request, close)
+        folderPicker(dialog, choices, view, confirmQuestion, request, close),
+        folders =>
+          confirmQuestion((criteria, question = '') =>
+            editScan(body, view, request, { folders, question, criteria })
+          )
       );
       if (view.last_scan) choices.append(button('Discovery Report', () => report(view.last_scan)));
     } catch (error) {
