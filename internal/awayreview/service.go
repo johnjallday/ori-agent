@@ -41,6 +41,7 @@ type Selection struct {
 }
 
 type Request struct {
+	Choice      *FolderChoice    `json:"choice,omitempty"`
 	Criteria    *Criteria        `json:"criteria,omitempty"`
 	Citation    *FileRef         `json:"citation,omitempty"`
 	Approval    string           `json:"approval,omitempty"`
@@ -62,6 +63,7 @@ type Request struct {
 type Folder struct {
 	Selection
 	visit         string
+	Location      string     `json:"location,omitempty"`
 	Slug          string     `json:"slug,omitempty"`
 	Workspace     string     `json:"workspace,omitempty"`
 	WorkspaceName string     `json:"workspace_name,omitempty"`
@@ -77,6 +79,7 @@ type Folder struct {
 }
 
 type View struct {
+	Choice      *FolderPreview  `json:"choice,omitempty"`
 	Matches     *ScanMatches    `json:"matches,omitempty"`
 	Help        *ScanHelp       `json:"help,omitempty"`
 	Scan        bool            `json:"scan,omitempty"`
@@ -114,6 +117,9 @@ type Service struct {
 	host      Host
 	worker    *worker
 	approval  scanApproval
+	choice    pendingFolder
+	chosen    chosenScans
+	picking   bool
 	chats     []*chatScan // live drawer requests; never restored from scan or conversation history
 	closed    bool
 	idle      func() time.Duration
@@ -124,6 +130,11 @@ type Service struct {
 func New(db *sql.DB, resolve Resolve, host Host) *Service {
 	s := &Service{db: db, resolve: resolve, revision: uuid.NewString(), host: host, idle: idleTime, resources: resources}
 	s.review = s.reviewFiles
+	if db != nil && host.ChosenRoot != nil {
+		s.chosen.recover = true
+		// Fail closed and retry on the first command if storage is busy.
+		_ = s.cleanChosen(context.Background())
+	}
 	return s
 }
 
@@ -138,6 +149,12 @@ func (s *Service) load(ctx context.Context, owner string) (session, error) {
 		return run, err
 	}
 	err = json.Unmarshal([]byte(raw), &run)
+	if err == nil && run.chosen() {
+		run.Criteria = nil
+		if q := s.chosenCriteria(owner, run.ID); q != "" {
+			err = json.Unmarshal([]byte(q), &run.Criteria)
+		}
+	}
 	run.persisted = raw
 	return run, err
 }
@@ -160,7 +177,11 @@ func (s *Service) persist(ctx context.Context, owner string, run *session, compl
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	data, err := json.Marshal(run)
+	durable := *run
+	if durable.chosen() {
+		durable.Criteria = nil
+	}
+	data, err := json.Marshal(durable)
 	if err != nil {
 		return err
 	}
@@ -233,6 +254,13 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 	if s.closed || owner == "" || (r.Action != "activate" && r.Action != "scan" && r.Selected != nil) || (r.Action != "activate" && r.AI != nil) || (r.File != nil) != (r.Action == "file") {
 		return v, ErrChanged
 	}
+	if err := s.cleanChosen(ctx); err != nil {
+		return v, err
+	}
+	chosenStart := r.Action == "scan" && r.Choice != nil
+	if (r.Choice != nil) != (r.Action == "scan-review" || r.Action == "scan-discard" || chosenStart) || (chosenStart && r.Selected != nil) {
+		return v, ErrChanged
+	}
 	if r.Criteria != nil && (r.Action != "scan" || !r.Criteria.valid()) {
 		return v, ErrChanged
 	}
@@ -248,7 +276,7 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 	if (r.Approval != "") != decision || (help && r.Revision != s.revision) {
 		return v, ErrChanged
 	}
-	inspection := r.Action == "scan-inspect" || help
+	inspection := r.Action == "scan-inspect" || r.Action == "scan-reference" || help
 	if (r.Citation != nil) != inspection || (inspection && (r.Citation.Row <= 0 || r.Citation.Stamp == "" || r.Citation.Review != "")) {
 		return v, ErrChanged
 	}
@@ -286,10 +314,17 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		return View{}, ErrChanged
 	}
 	switch r.Action {
+	case "scan-pick", "scan-review", "scan-discard":
+		if run.ID != "" && run.State != "complete" {
+			return View{}, ErrChanged
+		}
+		return s.previewFolder(ctx, owner, r)
 	case "scan-options":
 		return s.scanOptions(ctx, owner, run)
 	case "scan-preview", "scan-send", "scan-decline":
 		return s.scanHelp(ctx, owner, r)
+	case "scan-reference":
+		return s.chosenReference(ctx, owner, r)
 	case "scan-inspect":
 		matches, err := s.inspectMatch(ctx, owner, r)
 		return View{Revision: s.revision, Matches: matches}, err
@@ -351,7 +386,7 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		if run.ID != "" && (run.State != "complete" || (!scan && !v.Scan)) {
 			return v, ErrChanged
 		}
-		if (s.worker != nil && s.worker.id != run.ID) || len(r.Selected) == 0 || len(r.Selected) > len(keys) {
+		if (s.worker != nil && s.worker.id != run.ID) || (!chosenStart && len(r.Selected) == 0) || len(r.Selected) > len(keys) {
 			return v, ErrChanged
 		}
 		seen := map[string]bool{}
@@ -360,6 +395,13 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 				return v, ErrChanged
 			}
 			seen[sel.Key] = true
+		}
+		var picked pendingFolder
+		if chosenStart {
+			picked, err = s.takeChoice(ctx, owner, r, true)
+			if err != nil {
+				return v, err
+			}
 		}
 		ai, err := s.consent(r.Selected, r.AI)
 		if err != nil {
@@ -374,8 +416,17 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 			run.ID = scanPrefix + run.ID
 			run.Criteria = r.Criteria
 		}
+		if chosenStart {
+			run.Selected = []Selection{{Key: chosenKey, Proof: run.ID, Contents: picked.Contents}}
+		}
 		if err = s.persist(ctx, owner, &run, previous); err != nil {
 			return v, err
+		}
+		if chosenStart {
+			s.retireChosen(func(old *chosenScan) bool {
+				return old.owner == owner && old.root.Overlaps(picked.root)
+			})
+			s.bindChosen(run, picked)
 		}
 		s.start(owner, run, confirmed)
 		s.revision = uuid.NewString()
@@ -445,6 +496,9 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		// even if a drive reconnects during the quiet period.
 		for _, sel := range run.Selected {
 			if _, ok := s.current(ctx, owner, sel); !ok {
+				if run.chosen() {
+					return View{}, ErrChanged
+				}
 				if err = s.skip(ctx, owner, run, sel); err != nil {
 					return v, err
 				}
@@ -461,6 +515,8 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 			s.worker.stop()
 			s.worker = nil
 		}
+		s.choice = pendingFolder{}
+		s.retireChosen(func(old *chosenScan) bool { return old.owner == owner })
 		if err = s.forget(ctx, owner); err != nil {
 			return v, err
 		}

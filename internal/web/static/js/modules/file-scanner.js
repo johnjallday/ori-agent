@@ -2,6 +2,7 @@ import { button, node, onAwayChange, post } from './away-file.js';
 import { coverage, historyPicker } from './away-report.js';
 import { referenceEntry } from './away-references.js';
 import { scanChoices } from './file-scan-choices.js';
+import { folderPicker } from './scan-folder.js';
 import { questionEditor } from './scan-question.js';
 import { matchDetail, matchList } from './scan-matches.js';
 
@@ -67,10 +68,15 @@ export function openScanner() {
 
   function progress(view) {
     const paused = view.state === 'paused';
+    const lost = view.folders?.some(f => f.key === 'chosen' && f.problem);
     const command = action => request({ action, review: view.review, revision: view.revision });
     // Leave the actual controls in place while polling: a mouse-down or
     // keyboard focus on Stop must survive a new count or resource sample.
-    if (watching?.revision !== view.revision || watching?.paused !== paused) {
+    if (
+      watching?.revision !== view.revision ||
+      watching?.paused !== paused ||
+      watching?.lost !== lost
+    ) {
       const status = node('p');
       status.setAttribute('role', 'status');
       const title = node('h2');
@@ -79,20 +85,32 @@ export function openScanner() {
         title,
         status,
         counts,
-        button(
-          paused ? 'Resume' : 'Pause',
-          () => command(paused ? 'scan-resume' : 'scan-pause'),
-          true
-        ),
+        ...(lost
+          ? []
+          : [
+              button(
+                paused ? 'Resume' : 'Pause',
+                () => command(paused ? 'scan-resume' : 'scan-pause'),
+                true
+              )
+            ]),
         button('Stop', () => command('scan-stop')),
         node(
           'p',
           'Close to keep this scan. Stopping saves partial coverage in history and can’t be resumed.'
         )
       );
-      watching = { revision: view.revision, paused, title, status, counts, review: view.review };
+      watching = {
+        revision: view.revision,
+        paused,
+        lost,
+        title,
+        status,
+        counts,
+        review: view.review
+      };
     }
-    watching.title.textContent = titles[view.state];
+    watching.title.textContent = lost ? 'Folder unavailable' : titles[view.state];
     if (watching.status.textContent !== view.reason) watching.status.textContent = view.reason;
     watching.counts.replaceChildren(coverage(view.folders, true));
     if (!paused) timer = setTimeout(() => request(undefined, true), 900);
@@ -196,9 +214,10 @@ export function openScanner() {
         view,
         folders =>
           confirmQuestion(criteria => request(scanRequest(view.revision, folders, criteria))),
-        close
+        close,
+        folderPicker(dialog, choices, view, confirmQuestion, request, close)
       );
-      if (view.last_scan) body.append(button('Discovery Report', () => report(view.last_scan)));
+      if (view.last_scan) choices.append(button('Discovery Report', () => report(view.last_scan)));
     } catch (error) {
       if (!dialog.open || current !== sequence) return;
       sending = false;

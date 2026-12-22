@@ -21,6 +21,15 @@ func (s *Service) scanOptions(ctx context.Context, owner string, run session) (V
 			if err != nil {
 				return View{}, err
 			}
+			if run.chosen() {
+				root, ok := s.current(ctx, owner, run.Selected[0])
+				if !ok || run.Selected[0].Proof != run.ID || folders[0].Problem != "" {
+					folders[0].Problem = accessLost
+					v.Reason = "Stop this scan to keep its counts and choose again."
+				} else {
+					folders[0].Location = root.Label
+				}
+			}
 			v.Folders = folders
 		}
 		return v, nil

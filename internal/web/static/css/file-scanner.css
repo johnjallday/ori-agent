@@ -153,6 +153,33 @@ dialog.file-scanner {
   padding-block: 0.9rem;
   border-top: 1px solid var(--hairline);
 }
+.scan-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.65rem;
+  padding-block: 0.5rem;
+  border-top: 1px solid var(--hairline);
+}
+.scan-location {
+  display: grid;
+  gap: 0.45rem;
+  padding: 1rem;
+  background: var(--tint);
+  border-inline-start: 3px solid var(--atlas-accent);
+}
+.scan-location > bdi {
+  font:
+    600 1rem/1.5 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+}
+.scan-location ul {
+  margin: 0;
+  max-height: 8rem;
+  overflow: auto;
+}
+label.scan-folder,
 .scan-folder label {
   display: flex;
   gap: 0.6rem;

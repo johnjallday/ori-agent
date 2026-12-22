@@ -181,10 +181,13 @@ func (q *question) match(f filesearch.AwayFile, passages []fileparser.Passage, p
 	return e
 }
 
-// In another process Stop cannot cancel this worker's context. Verify the
-// durable grant before reads and again in the checkpoint transaction.
-func (run session) checkQuestion(ctx context.Context, db queryRower, owner string) error {
-	if run.Criteria == nil {
+// In another process Stop cannot cancel this worker's context. Question and
+// one-time scans require the exact session before reads and at checkpoint.
+func (run session) checkSession(ctx context.Context, db queryRower, owner string) error {
+	if run.chosen() && (!isScan(run.ID) || run.Selected[0].Proof != run.ID) {
+		return ErrChanged
+	}
+	if run.Criteria == nil && !run.chosen() {
 		return nil
 	}
 	var active bool
@@ -202,7 +205,7 @@ func (s *Service) checkpoint(ctx context.Context, owner string, run session, sel
 	id := run.ID
 	const update = `UPDATE away_files SET priority=?,result=? WHERE owner=? AND scope=? AND run=? AND path=? AND contents=?`
 	args := []any{status, data, owner, sel.Proof, id, path, sel.Contents}
-	if run.Criteria == nil {
+	if run.Criteria == nil && !run.chosen() {
 		_, err := s.db.ExecContext(ctx, update, args...)
 		return err
 	}
@@ -211,7 +214,7 @@ func (s *Service) checkpoint(ctx context.Context, owner string, run session, sel
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := run.checkQuestion(ctx, tx, owner); err != nil {
+	if err := run.checkSession(ctx, tx, owner); err != nil {
 		return err
 	}
 	if err = changedOne(tx.ExecContext(ctx, update+` AND priority<?`, append(args, finished)...)); err != nil {

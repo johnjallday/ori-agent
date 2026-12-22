@@ -162,6 +162,12 @@ func (s *Service) describe(ctx context.Context, owner string, sel Selection, roo
 
 func (s *Service) folder(ctx context.Context, owner string, run session, sel Selection, records bool, offset int) (Folder, error) {
 	id := run.ID
+	if sel.Key == chosenKey {
+		f := Folder{Selection: sel}
+		err := coverage(ctx, s.db, owner, id, &f)
+		f.Proof = ""
+		return f, err
+	}
 	f := s.offer(ctx, owner, sel.Key)
 	if id != "" {
 		if f.Proof != sel.Proof {

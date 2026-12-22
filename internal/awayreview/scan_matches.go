@@ -90,12 +90,18 @@ func (s *Service) currentHit(ctx context.Context, owner, review string, folders 
 		return ScanMatch{}, err
 	}
 	f := folders[index]
-	last, err := s.latest(ctx, owner, live, &f)
-	if err != nil || last.ID != h.latest || f.Contents != h.contents || f.Proof != h.scope {
-		return ScanMatch{}, ErrChanged
+	if f.Key == chosenKey {
+		if f.Proof != review || h.latest != review {
+			return ScanMatch{}, ErrChanged
+		}
+	} else {
+		last, err := s.latest(ctx, owner, live, &f)
+		if err != nil || last.ID != h.latest || f.Contents != h.contents || f.Proof != h.scope {
+			return ScanMatch{}, ErrChanged
+		}
 	}
 	root, ok := s.current(ctx, owner, f.Selection)
-	if !ok || !root.Current(ctx, file) {
+	if !ok || !s.evidenceCurrent(ctx, root, f.Selection, file) {
 		return ScanMatch{}, ErrChanged
 	}
 	// A forget or inventory change during lookup can revoke the link even
@@ -133,6 +139,9 @@ func (s *Service) scanMatches(ctx context.Context, owner string, r Request) (*Sc
 	 FROM away_history WHERE owner=? AND run=? AND outcome IN ('complete','interrupted')`, owner, r.Review, owner, r.Review).Scan(&raw, &criteria, &result.Limited)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrChanged
+	}
+	if err == nil && criteria == "" {
+		criteria = s.chosenCriteria(owner, r.Review)
 	}
 	if err != nil || criteria == "" {
 		return nil, err // ordinary scan

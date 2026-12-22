@@ -90,6 +90,14 @@ func (b *ServerBuilder) initializeFileSearch() {
 				}
 				return b.sessionHandler.AwayManager(ctx, owner, key)
 			}, awayreview.Host{
+				PickFolder: pickSearchFolder,
+				ChosenRoot: func(ctx context.Context, owner, path string) (filesearch.AwayRoot, error) {
+					current, err := b.userProvider.CurrentUserID(ctx)
+					if err != nil || current != owner || !b.server.folderSearchReady() {
+						return filesearch.AwayRoot{}, filesearch.ErrUnavailable
+					}
+					return b.sessionHandler.ChosenScanRoot(ctx, owner, path)
+				},
 				Assistant: b.awayAssistant,
 				ScanManager: func(actor awayreview.Requester) bool {
 					_, ok := b.scanManagerSettings(actor)

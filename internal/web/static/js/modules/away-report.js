@@ -63,11 +63,13 @@ export function coverage(folders, scan = false) {
     const line = node('div');
     const p = f.progress;
     const depth = f.contents ? 'Local reading' : 'Metadata only';
-    line.append(node('strong', scan ? `${names[f.key]} · ${depth}` : names[f.key]));
+    const label = f.key === 'chosen' ? 'Chosen folder' : names[f.key];
+    line.append(node('strong', scan ? `${label} · ${depth}` : label));
+    if (f.location) line.append(node('bdi', f.location));
     if (p) {
       if (scan && p.total) {
         const bar = node('progress');
-        bar.setAttribute('aria-label', names[f.key]);
+        bar.setAttribute('aria-label', label);
         bar.max = p.total;
         bar.value = p.total - p.remaining;
         line.append(bar);

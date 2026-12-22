@@ -51,12 +51,12 @@ func TestAwayReviewLocalOwnerAndStrictChoices(t *testing.T) {
 	if w := post(chat, local, same, list); w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || strings.TrimSpace(w.Body.String()) != "{}" {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	for _, body := range []string{list + list, `{"action":"start","workspace_id":"w"}`, `{"action":"report","review":"scan-1"}`, `{"action":"share","recipient":"other"}`} {
+	for _, body := range []string{list + list, `{"action":"start","choice":{"token":"picked"}}`, `{"action":"start","workspace_id":"w"}`, `{"action":"report","review":"scan-1"}`, `{"action":"share","recipient":"other"}`} {
 		if w := post(chat, local, same, body); w.Code != http.StatusBadRequest {
 			t.Fatal(w.Code, body)
 		}
 	}
-	for _, body := range []string{view + view, `{"action":"activate","path":"/"}`, `{"action":"scan","selected":[{"key":"documents","path":"/"}]}`, `{"action":"view","owner":"local"}`} {
+	for _, body := range []string{view + view, `{"action":"scan-pick","path":"/"}`, `{"action":"scan","choice":{"token":"picked","location":"/"}}`, `{"action":"activate","path":"/"}`, `{"action":"scan","selected":[{"key":"documents","path":"/"}]}`, `{"action":"view","owner":"local"}`} {
 		if w := post(endpoint, local, same, body); w.Code != http.StatusBadRequest {
 			t.Fatal(w.Code, body)
 		}
