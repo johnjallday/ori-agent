@@ -379,7 +379,7 @@ func (h *LLMTaskHandler) ExecuteTask(ctx context.Context, agentName string, task
 		}
 	}
 	primaryProviderName := h.getProviderForAgent(ag.Settings.Provider, ag.Settings.Model)
-	pictures := &PictureBudget{} // one count for the whole run, a fallback included
+	pictures := taskPictureBudgetFrom(ctx, task.ID) // one count for the whole run, a fallback included
 	result, err := h.runTaskOnProvider(ctx, primaryProviderName, ag.Settings.Model, ag, agentName, task, pictures)
 	if err == nil || !isLocalProviderOfflineError(err) {
 		return result, err

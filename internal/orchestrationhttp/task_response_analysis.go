@@ -349,7 +349,7 @@ func classifyFilesystemListingVerificationFailure(task workspace.Task, result st
 	if !workspace.IsReadOnlyFilesystemListingIntent(task.Description) {
 		return nil
 	}
-	if len(evidence.SuccessfulFilesystemReadToolNames) > 0 {
+	if len(evidence.SuccessfulFilesystemReadToolNames) > 0 || evidence.askedAboutPictures() {
 		return nil
 	}
 
@@ -367,11 +367,11 @@ func classifyFilesystemListingVerificationFailure(task workspace.Task, result st
 	}
 }
 
-func classifyFilesystemListingIncompleteResponse(task workspace.Task, result string) *workspace.TaskBlockedError {
+func classifyFilesystemListingIncompleteResponse(task workspace.Task, result string, evidence taskExecutionEvidence) *workspace.TaskBlockedError {
 	if !workspace.IsReadOnlyFilesystemListingIntent(task.Description) {
 		return nil
 	}
-	if filesystemListingAnswerLooksComplete(result) {
+	if evidence.askedAboutPictures() || filesystemListingAnswerLooksComplete(result) {
 		return nil
 	}
 

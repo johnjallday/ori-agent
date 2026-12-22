@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/logger"
@@ -66,11 +68,15 @@ type PictureLook struct {
 	ReasoningEffort     string
 	ContextWindowTokens int
 	Budget              *PictureBudget
+	// Until, when set, is when looking must stop so that the reply still has
+	// time to be written.
+	Until time.Time
 	// Record books the look's usage under the agent. It may be nil.
 	Record func(llm.Usage)
 }
 
-// NamedPicture is a prepared copy of a picture and the file name it goes by.
+// NamedPicture is a prepared copy of a picture and the file name it goes by,
+// which must be one line.
 type NamedPicture struct {
 	Name  string
 	Image llm.ImageAttachment
@@ -100,7 +106,7 @@ func (l *PictureLook) Ask(ctx context.Context, question string, pictures []Named
 	text.WriteString("The pictures, in order:\n")
 	message := llm.Message{Role: llm.RoleUser}
 	for i, p := range pictures {
-		fmt.Fprintf(&text, "%d. %q\n", i+1, p.Name)
+		fmt.Fprintf(&text, "%d. \"%s\"\n", i+1, p.Name)
 		message.Images = append(message.Images, p.Image)
 	}
 	text.WriteString("\nQuestion: " + question)
@@ -119,6 +125,12 @@ func (l *PictureLook) Ask(ctx context.Context, question string, pictures []Named
 		return "", ErrModelTakesNoPictures
 	}
 	if err != nil {
+		// Without a connection nothing was sent. After any other failure the
+		// pictures may have gone out, so they stay counted.
+		var opErr *net.OpError
+		if errors.As(err, &opErr) && opErr.Op == "dial" {
+			l.Budget.giveBack(len(pictures))
+		}
 		return "", fmt.Errorf("the model could not look at the pictures: %w", err)
 	}
 	if resp == nil {
@@ -132,6 +144,27 @@ func (l *PictureLook) Ask(ctx context.Context, question string, pictures []Named
 		return "", errors.New("the model gave no answer about the pictures")
 	}
 	return answer, nil
+}
+
+type pictureBudgetKey struct{}
+
+type taskPictureBudget struct {
+	taskID string
+	budget *PictureBudget
+}
+
+// WithTaskPictureBudget gives all automatic attempts of one ticket run the same
+// picture count. A ticket delegated from it is a run of its own.
+func WithTaskPictureBudget(ctx context.Context, taskID string) context.Context {
+	return context.WithValue(ctx, pictureBudgetKey{}, taskPictureBudget{taskID, &PictureBudget{}})
+}
+
+// taskPictureBudgetFrom returns the run's count, or a new one.
+func taskPictureBudgetFrom(ctx context.Context, taskID string) *PictureBudget {
+	if shared, ok := ctx.Value(pictureBudgetKey{}).(taskPictureBudget); ok && shared.taskID == taskID {
+		return shared.budget
+	}
+	return &PictureBudget{}
 }
 
 type pictureLookKey struct{}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/session"
@@ -33,8 +35,13 @@ func newPictureFolder(t *testing.T) *directoryToolFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Small ones, for the looks that are repeated up to the limit.
+	small, err := base64.StdEncoding.DecodeString(sidewaysJPEG(t, 40, 20, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, data := range map[string][]byte{
-		"a.jpg": photo, "b.jpg": photo, "c.jpg": photo, "d.jpg": photo, "e.jpg": photo, "notes/no-extension": photo,
+		"a.jpg": photo, "b.jpg": photo, "c.jpg": small, "d.jpg": small, "e.jpg": small, "notes/no-extension": small,
 		"list.heic":  []byte("Milk and eggs"),
 		"photo.heic": []byte("\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic"),
 		"scan.tiff":  []byte("II*\x00\x08\x00\x00\x00"),
@@ -186,7 +193,7 @@ func TestPictureLookRefusalsNameTheFileAndSendNothing(t *testing.T) {
 		{"kind Ori does not read", "What?", []string{"scan.tiff"}, "“scan.tiff” is not a picture Ori can read"},
 		{"heic", "What?", []string{"a.jpg", "photo.heic"}, heicLine},
 		{"too large", "What?", []string{"a.jpg", "large.jpg"}, "“large.jpg” is too large"},
-		{"fifth", "What?", []string{"a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"}, "“e.jpg” is one picture too many: a look takes up to 4"},
+		{"fifth", "What?", []string{"c.jpg", "d.jpg", "c.jpg", "d.jpg", "e.jpg"}, "“e.jpg” is one picture too many: a look takes up to 4"},
 		{"no question", " ", []string{"a.jpg"}, "Ask a question about “a.jpg”"},
 		{"outside", "What?", []string{"a.jpg", "../outside/private.jpg"}, "“../outside/private.jpg”: only relative paths"},
 		{"through a link", "What?", []string{"escape-dir/private.jpg"}, "outside the linked directory"},
@@ -207,7 +214,7 @@ func TestPictureLookRefusalsNameTheFileAndSendNothing(t *testing.T) {
 			// The refusal left the count alone: the whole allowance is still there.
 			for range workspace.MaxPicturesPerRun / 4 {
 				model.responses = append(model.responses, llm.ChatResponse{Content: "Grey."})
-				if _, err := f.provider.directoryPicturesTool().Call(t.Context(), f.lookArgs("What?", "a.jpg", "b.jpg", "c.jpg", "d.jpg")); err != nil {
+				if _, err := f.provider.directoryPicturesTool().Call(t.Context(), f.lookArgs("What?", "c.jpg", "d.jpg", "c.jpg", "d.jpg")); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -236,7 +243,7 @@ func TestARefusalByTheProviderItselfIsTheSameLineAndCountsNothing(t *testing.T) 
 	seeing := look.Provider.(*scriptedChatProvider)
 	look.Provider = unsureProvider{seeing}
 	f.provider.pictureLook = look
-	args := f.lookArgs("What?", "a.jpg", "b.jpg", "c.jpg", "d.jpg")
+	args := f.lookArgs("What?", "c.jpg", "d.jpg", "c.jpg", "d.jpg")
 	for range 6 {
 		if _, err := f.provider.directoryPicturesTool().Call(t.Context(), args); !errors.Is(err, workspace.ErrModelTakesNoPictures) {
 			t.Fatalf("err = %v", err)
@@ -246,6 +253,73 @@ func TestARefusalByTheProviderItselfIsTheSameLineAndCountsNothing(t *testing.T) 
 	seeing.responses = []llm.ChatResponse{{Content: "Grey."}}
 	if _, err := f.provider.directoryPicturesTool().Call(t.Context(), args); err != nil {
 		t.Fatalf("the refused looks were counted: %v", err)
+	}
+}
+
+type failingProvider struct {
+	*scriptedChatProvider
+	err error
+}
+
+func (p failingProvider) Chat(context.Context, llm.ChatRequest) (*llm.ChatResponse, error) {
+	return nil, fmt.Errorf("failed to send request: %w", p.err)
+}
+
+func TestOnlyPicturesThatMayHaveBeenSentAreCounted(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err     error
+		counted bool
+	}{
+		"no connection": {&net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}, false},
+		"lost reply":    {&net.OpError{Op: "read", Net: "tcp", Err: errors.New("connection reset by peer")}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newPictureFolder(t)
+			look := testLook(&scriptedChatProvider{name: "claude"})
+			look.Provider = failingProvider{look.Provider.(*scriptedChatProvider), tc.err}
+			f.provider.pictureLook = look
+			var err error
+			for range workspace.MaxPicturesPerRun/4 + 1 {
+				_, err = f.provider.directoryPicturesTool().Call(t.Context(), f.lookArgs("What?", "c.jpg", "d.jpg", "c.jpg", "d.jpg"))
+			}
+			if limited := strings.Contains(err.Error(), "at most 20"); limited != tc.counted {
+				t.Errorf("after five failed looks: %v", err)
+			}
+		})
+	}
+}
+
+func TestLooksLeaveTimeForTheReply(t *testing.T) {
+	f := newPictureFolder(t)
+	model := &scriptedChatProvider{name: "claude"}
+	f.provider.pictureLook = testLook(model)
+	f.provider.pictureLook.Until = time.Now().Add(-time.Second)
+	_, err := f.provider.directoryPicturesTool().Call(t.Context(), f.lookArgs("What?", "a.jpg"))
+	if err == nil || !strings.Contains(err.Error(), "no time left") || len(model.requests) != 0 {
+		t.Errorf("%v after %d requests", err, len(model.requests))
+	}
+	if left := time.Until(pictureLooksUntil()); left >= ChatRequestTimeout || left < directoryPicturesTimeout {
+		t.Errorf("a chat request gives its looks %s", left)
+	}
+}
+
+func TestPictureNamesReachTheModelAsTheyAre(t *testing.T) {
+	f := newPictureFolder(t)
+	name := "Screenshot 9.41\u202fAM “été”.jpg"
+	data, err := os.ReadFile(filepath.Join(f.root, "a.jpg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.root, name), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	model := &scriptedChatProvider{name: "claude", responses: []llm.ChatResponse{{Content: "Grey."}}}
+	f.provider.pictureLook = testLook(model)
+	if _, err := f.provider.directoryPicturesTool().Call(t.Context(), f.lookArgs("What?", name)); err != nil {
+		t.Fatal(err)
+	}
+	if got := model.requests[0].Messages[0].Content; !strings.Contains(got, `"`+name+`"`) {
+		t.Errorf("the model was told %q", got)
 	}
 }
 
@@ -356,7 +430,7 @@ func TestChatOnAModelThatTakesNoPicturesSaysSoAndSendsNone(t *testing.T) {
 func TestChatTurnHasALimitOnPicturesAndTheNextTurnStartsAgain(t *testing.T) {
 	c := newFolderChat(t, "claude", "claude-sonnet-4-5")
 	// A question of its own each time: the loop stops the same call made thrice.
-	four := func(question string) string { return c.lookArgs(question, "a.jpg", "b.jpg", "c.jpg", "d.jpg") }
+	four := func(question string) string { return c.lookArgs(question, "c.jpg", "d.jpg", "c.jpg", "d.jpg") }
 	one, grey := c.lookArgs("What?", "e.jpg"), llm.ChatResponse{Content: "Grey."}
 	c.model.responses = []llm.ChatResponse{
 		{ToolCalls: toolCalls(four("1"), four("2"), four("3"))}, grey, grey, grey,

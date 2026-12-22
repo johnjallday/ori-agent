@@ -1579,6 +1579,7 @@ func (th *TaskHandler) executeTaskIteratively(ctx context.Context, ws *workspace
 	retryPolicy := llm.DefaultRetryPolicy()
 	baseContext := cloneTaskContext(taskForExecution.Context)
 	attemptHistory := make([]map[string]any, 0, maxAttempts)
+	ctx = workspace.WithTaskPictureBudget(ctx, taskForExecution.ID)
 
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		if errors.Is(ctx.Err(), context.Canceled) {
@@ -1730,7 +1731,7 @@ func (th *TaskHandler) executeTaskIteratively(ctx context.Context, ws *workspace
 			recordIterationHistory(persistedTask, maxAttempts, attemptHistory, "blocked")
 			return "", blockedErr
 		}
-		if blockedErr := classifyFilesystemListingIncompleteResponse(currentTask, result); blockedErr != nil {
+		if blockedErr := classifyFilesystemListingIncompleteResponse(currentTask, result, evidence); blockedErr != nil {
 			attemptHistory = append(attemptHistory, map[string]any{
 				"attempt":    attempt,
 				"outcome":    "incomplete",
@@ -1996,6 +1997,18 @@ type taskExecutionEvidence struct {
 	// which answer "did the agent verify its claim?", this answers "is it safe to
 	// simply run this again?" (FR 55).
 	Attempts []workspace.ToolAttempt
+}
+
+// askedAboutPictures reports whether the attempt asked to look at pictures in a
+// linked folder, refused or not. "What is in the photo" reads like a request
+// for a folder listing, but its answer is not one.
+func (e taskExecutionEvidence) askedAboutPictures() bool {
+	for _, attempt := range e.Attempts {
+		if attempt.Name == "workspace_directory_look_at_pictures" {
+			return true
+		}
+	}
+	return false
 }
 
 // replaySafety is the verdict on whether this attempt may be repeated.

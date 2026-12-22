@@ -4,10 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/llm"
+	"github.com/johnjallday/ori-agent/internal/orchestrationhttp"
 	"github.com/johnjallday/ori-agent/internal/toolapi"
 	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -122,7 +126,7 @@ func TestRunOnAModelThatTakesNoPicturesFinishesAndSendsNone(t *testing.T) {
 func TestRunHasALimitOnPicturesAndTheNextRunStartsAgain(t *testing.T) {
 	model := &scriptedChatProvider{name: "claude", supportsTools: true}
 	r := newFolderRun(t, types.Settings{Provider: "claude", Model: "claude-sonnet-4-5"}, model)
-	four, grey := r.lookArgs("What?", "a.jpg", "b.jpg", "c.jpg", "d.jpg"), llm.ChatResponse{Content: "Grey."}
+	four, grey := r.lookArgs("What?", "c.jpg", "d.jpg", "c.jpg", "d.jpg"), llm.ChatResponse{Content: "Grey."}
 	run := []llm.ChatResponse{{ToolCalls: toolCalls(four, four, four, four, four, r.lookArgs("What?", "e.jpg"))}, grey, grey, grey, grey, grey, {Content: "e.jpg was not looked at."}}
 	model.responses = append(append(model.responses, run...), run...)
 	for n := 1; n <= 2; n++ {
@@ -169,5 +173,83 @@ func TestRunWithoutToolsHasNoLook(t *testing.T) {
 	_, _ = r.handler.ExecuteTask(t.Context(), "cli-agent", workspace.Task{ID: "t", WorkspaceID: r.ws.ID, To: "cli-agent", Description: "Sum up.", DisableTools: true})
 	if sentPictures(model.requests) != 0 {
 		t.Error("a run without tools sent a picture")
+	}
+}
+
+// giveWork starts a ticket on the route the Start button uses, which repeats an
+// attempt by itself, and waits for the ticket to end.
+func (r *folderRun) giveWork(t *testing.T, description string) workspace.Task {
+	t.Helper()
+	events := workspace.DefaultEventBus()
+	r.handler.SetEventBus(events)
+	r.ws.AgentInstances = []workspace.AgentInstance{{ID: "manager", Name: "cli-agent", EntryPoint: true}}
+	if err := r.ws.AddTask(workspace.Task{ID: "ticket-1", WorkspaceID: r.ws.ID, From: "user", To: "cli-agent", Description: description, Status: workspace.TaskStatusPending}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.store.Save(r.ws); err != nil {
+		t.Fatal(err)
+	}
+	tasks := orchestrationhttp.NewTaskHandler(r.store, nil, r.handler, events)
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/orchestration/tasks/execute", strings.NewReader(`{"task_id":"ticket-1"}`))
+	req.Header.Set("Content-Type", "application/json")
+	tasks.ExecuteTaskHandler(w, req)
+	if w.Code >= 300 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	for end := time.Now().Add(60 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		ws, err := r.store.Get(r.ws.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		task, err := ws.GetTask("ticket-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if task.Status != workspace.TaskStatusPending && task.Status != workspace.TaskStatusInProgress && task.Status != workspace.TaskStatusAssigned {
+			return *task
+		}
+	}
+	t.Fatal("the ticket did not end")
+	return workspace.Task{}
+}
+
+func TestATicketThatReadsLikeAFolderListingEndsWithItsFirstLook(t *testing.T) {
+	for name, provider := range map[string]string{"looked": "claude", "refused": "lmstudio"} {
+		t.Run(name, func(t *testing.T) {
+			model := &scriptedChatProvider{name: provider, supportsTools: true}
+			r := newFolderRun(t, types.Settings{Provider: provider, Model: "claude-sonnet-4-5"}, model)
+			model.responses = []llm.ChatResponse{{ToolCalls: toolCalls(r.lookArgs("What is it?", "a.jpg"))}}
+			if name == "looked" {
+				model.responses = append(model.responses, llm.ChatResponse{Content: "A dog."})
+			}
+			model.responses = append(model.responses, llm.ChatResponse{Content: "The photo: see above."})
+			task := r.giveWork(t, "What is in the photo of the garden?")
+			if task.Status != workspace.TaskStatusCompleted || task.Result != "The photo: see above." {
+				t.Errorf("the ticket ended %s with %q, %s", task.Status, task.Result, task.Error)
+			}
+			if len(model.requests) != len(model.responses) {
+				t.Errorf("%d requests, want one attempt of %d", len(model.requests), len(model.responses))
+			}
+		})
+	}
+}
+
+func TestAutomaticAttemptsOfOneTicketShareTheLimit(t *testing.T) {
+	model := &scriptedChatProvider{name: "claude", supportsTools: true}
+	r := newFolderRun(t, types.Settings{Provider: "claude", Model: "claude-sonnet-4-5"}, model)
+	four, grey := r.lookArgs("What?", "c.jpg", "d.jpg", "c.jpg", "d.jpg"), llm.ChatResponse{Content: "Grey."}
+	model.responses = []llm.ChatResponse{
+		{ToolCalls: toolCalls(four, four, four, four, four)}, grey, grey, grey, grey, grey,
+		{Content: "Tell me how you'd like to proceed."}, // the loop tries again by itself
+		{ToolCalls: toolCalls(four)},
+		{Content: "Five looks are described."},
+	}
+	task := r.giveWork(t, "Describe my photos.")
+	if task.Status != workspace.TaskStatusCompleted || len(model.requests) != 9 {
+		t.Fatalf("the ticket ended %s after %d requests: %s", task.Status, len(model.requests), task.Error)
+	}
+	if sent := sentPictures(model.requests); sent != 20 || !strings.Contains(toolAnswer(model.requests[8]), "at most 20 pictures") {
+		t.Errorf("%d pictures were sent, then %q", sent, toolAnswer(model.requests[8]))
 	}
 }
