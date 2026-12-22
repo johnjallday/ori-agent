@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/awayreview"
 	"github.com/johnjallday/ori-agent/internal/session"
 )
 
@@ -17,6 +18,8 @@ import (
 // attachReplyRecord. So the drawer learns a new reply's stored id without
 // reading the session again (FR16), whichever provider answered.
 type chatTurnRecord struct {
+	scan        *awayreview.ScanTool
+	scanCard    *awayreview.ScanCard
 	mu          sync.Mutex
 	pastedLinks map[string]string // immutable after parsing the person's raw input
 	// replyID is the id of the assistant message this turn stored, once stored.
@@ -248,6 +251,9 @@ func attachReplyRecord(ctx context.Context, payload map[string]any) map[string]a
 		return payload
 	}
 	payload["message_id"] = id
+	if turn.scanCard != nil && turn.scanCard.Message == id {
+		payload["scan_request"] = turn.scanCard
+	}
 	if offer := turn.storedOfferView(); offer != nil && offer.MessageID == id {
 		payload["reply_offer"] = offer
 	}

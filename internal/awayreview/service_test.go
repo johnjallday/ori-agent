@@ -46,7 +46,7 @@ func TestAwayDismissAfterInterruptedInventory(t *testing.T) {
 	if err := s.save(t.Context(), "me", session{ID: "run", State: "waiting"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.stage(t.Context(), "me", "documents", []filesearch.AwayFile{{Path: "draft.txt"}}); err != nil {
+	if err := s.stage(t.Context(), "me", "documents", session{}, []filesearch.AwayFile{{Path: "draft.txt"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Do(t.Context(), "me", Request{Action: "dismiss", Revision: s.revision}); err != nil {

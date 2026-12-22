@@ -28,6 +28,7 @@ import (
 // and management operations (agents, MCPs, skills).
 // These tools are only registered when the chat is on a workspace surface.
 type WorkspaceToolProvider struct {
+	scan           toolapi.Tool
 	sessionStore   session.HybridStore
 	workspaceStore workspace.Store
 	fileStore      *workspace.FileStore // Optional: for syncing notes to disk
@@ -338,6 +339,9 @@ func (p *WorkspaceToolProvider) Tools() []toolapi.Tool {
 
 	// One offer button on the reply, only in the owner's own drawer turn
 	// with the entry agent; the call checks the conversation again.
+	if p.scan != nil && p.ownerHomeChat && p.taskID == "" && p.runTaskID == "" {
+		tools = append(tools, p.scan)
+	}
 	if p.replyOfferEnabled() {
 		tools = append(tools, p.replyOfferTool())
 	}

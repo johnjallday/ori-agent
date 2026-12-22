@@ -39,18 +39,24 @@ func (s *Service) current(ctx context.Context, owner string, sel Selection) (fil
 	if ctx.Err() != nil {
 		return filesearch.AwayRoot{}, false
 	}
+	if sel.Key == chosenKey {
+		return s.chosenRoot(ctx, owner, sel)
+	}
 	scope, err := s.resolve(ctx, owner, sel.Key)
 	return scope.Root, err == nil && scope.proof(owner, sel.Key) == sel.Proof
 }
 
 // Each batch uses its own short transaction. Never hold the app's single
 // SQLite connection across access checks, filesystem I/O or parsing.
-func (s *Service) stage(ctx context.Context, owner, key string, files []filesearch.AwayFile) error {
+func (s *Service) stage(ctx context.Context, owner, key string, run session, files []filesearch.AwayFile) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := run.checkSession(ctx, tx, owner); err != nil {
+		return err
+	}
 	put, err := tx.PrepareContext(ctx, `INSERT INTO away_inventory(owner,path,version,modified,family) VALUES(?,?,?,?,?)`)
 	if err != nil {
 		return err
@@ -71,7 +77,11 @@ func (s *Service) stage(ctx context.Context, owner, key string, files []filesear
 // Publish one immutable work list for this session and folder. A crash
 // before commit has not begun any content reads; a crash afterwards never
 // substitutes a later listing (or another version at the same path).
-func (s *Service) inventory(ctx context.Context, owner, id string, sel Selection) (bool, error) {
+func (s *Service) inventory(ctx context.Context, owner string, run session, sel Selection) (bool, error) {
+	id := run.ID
+	if err := run.checkSession(ctx, s.db, owner); err != nil {
+		return false, err
+	}
 	var problem string
 	err := s.db.QueryRowContext(ctx, `SELECT problem FROM away_coverage WHERE owner=? AND scope=? AND run=?`, owner, sel.Proof, id).Scan(&problem)
 	if err == nil {
@@ -82,22 +92,28 @@ func (s *Service) inventory(ctx context.Context, owner, id string, sel Selection
 	}
 	root, ok := s.current(ctx, owner, sel)
 	if !ok {
-		return false, s.skip(ctx, owner, id, sel)
+		return false, s.skip(ctx, owner, run, sel)
 	}
-	current := func() bool { _, ok := s.current(ctx, owner, sel); return ok }
+	current := func() bool {
+		_, ok := s.current(ctx, owner, sel)
+		return ok && run.checkSession(ctx, s.db, owner) == nil
+	}
 	// One worker per profile. Discard any uncommitted staging from a crash.
-	const clearStage = `DELETE FROM away_inventory WHERE owner=?`
-	if _, err = s.db.ExecContext(ctx, clearStage, owner); err != nil {
+	clearStage := func(ctx context.Context) error {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM away_inventory WHERE owner=? AND (? OR EXISTS(SELECT 1 FROM away_sessions WHERE owner=? AND session=?))`, owner, run.Criteria == nil && !run.chosen(), owner, run.persisted)
+		return err
+	}
+	if err = clearStage(ctx); err != nil {
 		return false, err
 	}
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		_, _ = s.db.ExecContext(cleanup, clearStage, owner)
+		_ = clearStage(cleanup)
 	}()
 	var stageErr error
 	unavailable, err := root.Inventory(ctx, current, func(files []filesearch.AwayFile) error {
-		stageErr = s.stage(ctx, owner, sel.Key, files)
+		stageErr = s.stage(ctx, owner, sel.Key, run, files)
 		return stageErr
 	})
 	if stageErr != nil {
@@ -107,7 +123,7 @@ func (s *Service) inventory(ctx context.Context, owner, id string, sel Selection
 		return false, ctx.Err()
 	}
 	if errors.Is(err, filesearch.ErrLink) || !current() {
-		return false, s.skip(ctx, owner, id, sel)
+		return false, s.skip(ctx, owner, run, sel)
 	}
 	if err != nil {
 		problem = "Partial coverage · some items were unavailable or exceeded the folder limit."
@@ -117,12 +133,20 @@ func (s *Service) inventory(ctx context.Context, owner, id string, sel Selection
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := run.checkSession(ctx, tx, owner); err != nil {
+		return false, err
+	}
 	// Only a successful observation at this exact depth, including ctime,
 	// can be reused. A previous content grant cannot enrich a metadata run.
 	// Preserve partial evidence for inspection until a retry replaces it.
 	// Upgrade pre-citation results and ambiguous legacy reference prefixes
 	// only during a newly approved content review.
-	if sel.Contents {
+	reusable := finished
+	if run.criteriaFor(sel.Key) != nil {
+		// A finished ordinary observation is not a search index. Recheck
+		// even unchanged files within this new, one-time reading grant.
+		reusable = -1
+	} else if sel.Contents {
 		if _, err = tx.ExecContext(ctx, `UPDATE away_files SET priority=? WHERE owner=? AND scope=? AND contents=1 AND priority=?
 			AND json_extract(result,'$.status')='readable' AND (json_type(result,'$.understanding') IS NULL
 			 OR (json_extract(result,'$.understanding.reference') IS NOT NULL AND json_extract(result,'$.understanding.reference_checked') IS NOT 1))`, unfinished, owner, sel.Proof, finished); err != nil {
@@ -135,9 +159,14 @@ func (s *Service) inventory(ctx context.Context, owner, id string, sel Selection
 	 run=excluded.run,version=excluded.version,modified=excluded.modified,family=excluded.family,
 	 priority=CASE WHEN version<>excluded.version THEN ? WHEN priority=? THEN ? ELSE ? END,
 	 result=CASE WHEN version=excluded.version THEN result ELSE '' END,
-	 reused=(version=excluded.version AND priority=?)`, sel.Proof, sel.Contents, id, newFile, owner, newFile, finished, finished, unfinished, finished)
+	 reused=(version=excluded.version AND priority=?)`, sel.Proof, sel.Contents, id, newFile, owner, newFile, reusable, finished, unfinished, reusable)
 	if err != nil {
 		return false, err
+	}
+	if run.Saved != nil {
+		if err := run.reuseMatches(ctx, tx, owner, sel); err != nil {
+			return false, err
+		}
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO away_coverage(owner,scope,run,problem,unavailable) VALUES(?,?,?,?,?)`, owner, sel.Proof, id, problem, unavailable); err != nil {
 		return false, err
@@ -145,9 +174,11 @@ func (s *Service) inventory(ctx context.Context, owner, id string, sel Selection
 	return true, tx.Commit()
 }
 
-func (s *Service) skip(ctx context.Context, owner, id string, sel Selection) error {
-	_, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO away_coverage(owner,scope,run,problem) VALUES(?,?,?,?)`, owner, sel.Proof, id, revoked)
-	return err
+func (s *Service) skip(ctx context.Context, owner string, run session, sel Selection) error {
+	return changedOne(s.db.ExecContext(ctx, `INSERT INTO away_coverage(owner,scope,run,problem) SELECT ?,?,?,?
+		WHERE ? OR EXISTS(SELECT 1 FROM away_sessions WHERE owner=? AND session=?)
+		ON CONFLICT(owner,scope) DO UPDATE SET run=excluded.run,problem=excluded.problem,
+		unavailable=CASE WHEN run=excluded.run THEN unavailable ELSE 0 END`, owner, sel.Proof, run.ID, revoked, run.Criteria == nil && !run.chosen(), owner, run.persisted))
 }
 
 func (s *Service) pending(ctx context.Context, owner, id, proof string) ([]filesearch.AwayFile, error) {
@@ -178,8 +209,11 @@ func (s *Service) reviewFiles(ctx context.Context, owner string, run session) er
 	if run.KeepRunning && !backgroundReader() {
 		return errPriority
 	}
+	if run.chosen() {
+		return s.reviewChosen(ctx, owner, run)
+	}
 	for _, sel := range run.Selected {
-		if err := s.reviewFolder(ctx, owner, run.ID, sel); err != nil {
+		if err := s.reviewFolder(ctx, owner, run, sel); err != nil {
 			return err
 		}
 	}
@@ -189,8 +223,10 @@ func (s *Service) reviewFiles(ctx context.Context, owner string, run session) er
 	return ctx.Err()
 }
 
-func (s *Service) reviewFolder(ctx context.Context, owner, id string, sel Selection) error {
-	ok, err := s.inventory(ctx, owner, id, sel)
+func (s *Service) reviewFolder(ctx context.Context, owner string, run session, sel Selection) error {
+	id := run.ID
+	question := compileQuestion(run.criteriaFor(sel.Key))
+	ok, err := s.inventory(ctx, owner, run, sel)
 	if err != nil || !ok {
 		return err
 	}
@@ -202,14 +238,24 @@ func (s *Service) reviewFolder(ctx context.Context, owner, id string, sel Select
 		for _, f := range batch {
 			root, ok := s.current(ctx, owner, sel)
 			if !ok {
-				return s.skip(ctx, owner, id, sel)
+				return s.skip(ctx, owner, run, sel)
 			}
-			result := root.Observe(ctx, f, sel.Contents)
+			if err := run.checkSession(ctx, s.db, owner); err != nil {
+				return err
+			}
+			result, passages := root.ObserveWithPassages(ctx, f, sel.Contents)
+			var hit *scanEvidence
+			if result.Status != "skipped" {
+				hit = question.match(f, passages, result.Status == "partial")
+				if hit != nil {
+					hit.Status = result.Status
+				}
+			}
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			if _, ok := s.current(ctx, owner, sel); !ok {
-				return s.skip(ctx, owner, id, sel)
+				return s.skip(ctx, owner, run, sel)
 			}
 			status := finished
 			switch result.Status {
@@ -221,7 +267,7 @@ func (s *Service) reviewFolder(ctx context.Context, owner, id string, sel Select
 			if err != nil {
 				return err
 			}
-			if _, err = s.db.ExecContext(ctx, `UPDATE away_files SET priority=?,result=? WHERE owner=? AND scope=? AND run=? AND path=? AND contents=?`, status, string(data), owner, sel.Proof, id, f.Path, sel.Contents); err != nil {
+			if err = s.checkpoint(ctx, owner, run, sel, f.Path, status, string(data), hit); err != nil {
 				return err
 			}
 		}
@@ -234,7 +280,7 @@ func (s *Service) forget(ctx context.Context, owner string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, q := range []string{`DELETE FROM away_connections WHERE owner=?`, `DELETE FROM away_sharing WHERE owner=?`, `DELETE FROM away_inventory WHERE owner=?`, `DELETE FROM away_learning WHERE owner=?`, `DELETE FROM away_files WHERE owner=?`, `DELETE FROM away_seen WHERE owner=?`, `DELETE FROM away_history WHERE owner=?`, `DELETE FROM away_coverage WHERE owner=?`, `DELETE FROM away_sessions WHERE owner=?`, `DELETE FROM away_epochs WHERE owner=?`} {
+	for _, q := range []string{`DELETE FROM away_saved_links WHERE owner=?`, `DELETE FROM away_saved_scans WHERE owner=?`, `DELETE FROM away_connections WHERE owner=?`, `DELETE FROM away_sharing WHERE owner=?`, `DELETE FROM away_inventory WHERE owner=?`, `DELETE FROM away_learning WHERE owner=?`, `DELETE FROM away_files WHERE owner=?`, `DELETE FROM away_seen WHERE owner=?`, `DELETE FROM away_history WHERE owner=?`, `DELETE FROM away_coverage WHERE owner=?`, `DELETE FROM away_sessions WHERE owner=?`, `DELETE FROM away_epochs WHERE owner=?`} {
 		if _, err = tx.ExecContext(ctx, q, owner); err != nil {
 			return err
 		}

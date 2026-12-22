@@ -50,7 +50,7 @@ func libraryReadContext(ctx context.Context, v Source, f libraryFile, contents b
 			fmt.Sprintf("%s:%d:%d", objectWitness(v.witness, &st), st.Mode, st.Size) == f.Witness && st.Mtim.Nano() == f.Modified &&
 			(f.Changed == 0 || st.Ctim.Nano() == f.Changed)
 	}
-	if !matches() {
+	if !matches() || (strings.HasPrefix(v.witness, "vol-") && !verifyPinnedDirectory(v, d, true, &st)) {
 		return nil, 0, ErrMissing
 	}
 	changed := st.Ctim.Nano()

@@ -77,7 +77,7 @@ func (s *Service) eachReference(ctx context.Context, owner, review string, p par
 			after = r.row
 			d := r.finding
 			code := d.Understanding.CitedReference()
-			if code == "" || (d.Status != "readable" && d.Status != "partial") || !root.Current(ctx, r.file) {
+			if code == "" || (d.Status != "readable" && d.Status != "partial") || !s.evidenceCurrent(ctx, root, f.Selection, r.file) {
 				continue
 			}
 			if err := visit(root, r, code); err != nil {

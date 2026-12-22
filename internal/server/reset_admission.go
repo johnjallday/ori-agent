@@ -104,7 +104,7 @@ func (s *Server) resetAdmissionMiddleware(next http.Handler) http.Handler {
 			}
 		}
 		enter := s.resetWork.Enter
-		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.URL.Path == "/api/heading-out/review" {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.URL.Path == "/api/heading-out/review" || r.URL.Path == chatScanPath {
 			enter = s.resetWork.EnterReadRequest
 		}
 		release, err := enter()

@@ -2,12 +2,15 @@
 # Real demo, APFS, owner, parser, ticket events, timer and restart. Simulate
 # Mac sensors and hold one synthetic read open until cancellation. Pass
 # --files for file understanding, --managers for preferences and recorded AI,
-# --history for the report, --connections for sharing, or --references for the explorer.
+# --history for the report, --connections for sharing, --references for the explorer,
+# --scan for ordinary scans, --question for custom Discovery Reports, or
+# --chat-scan for private requests in both drawer conversations, or --chosen
+# for one-time scans with a simulated native picker, --saved for saved scans, or --collections for private smart collections.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 port="${1:-19831}"
 mode="${2:-}"
-[[ -z $mode || $mode == --files || $mode == --managers || $mode == --history || $mode == --connections || $mode == --references ]] || exit 2
+[[ -z $mode || $mode == --files || $mode == --managers || $mode == --history || $mode == --connections || $mode == --references || $mode == --scan || $mode == --question || $mode == --chat-scan || $mode == --chosen || $mode == --saved || $mode == --collections ]] || exit 2
 [[ $(uname -s) == Darwin && $port =~ ^[0-9]+$ ]] || exit 2
 if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null; then
   echo "Port $port is busy." >&2
@@ -47,8 +50,48 @@ replace = {
     str(reader): str(barrier),
     str(root / 'internal/awayreview/mac_darwin.go'): str(root / 'internal/awayreview/testdata/sensors.go.fixture')
 }
-if sys.argv[2] in ('--managers', '--history', '--connections', '--references'):
+if sys.argv[2] in ('--chosen', '--saved', '--collections'):
+    replace[str(root / 'internal/server/search_folder_picker.go')] = str(root / 'internal/server/testdata/scan_picker.go.fixture')
+    # Record actual directory listings and content reads, not just the
+    # survivors in the report. Only synthetic files in the disposable HOME.
+    walker = root / 'internal/filesearch/walk_darwin.go'
+    listing = run / 'listing.go.fixture'
+    mark = 'names, readErr := dir.Readdirnames(64)'
+    assert walker.read_text().count(mark) == 1
+    listing.write_text(walker.read_text().replace(mark, 'if away != nil { traceAccess("list", dir.Name()) }; ' + mark) + '''
+func traceAccess(kind, path string) {
+    home, _ := os.UserHomeDir()
+    root := os.Getenv("ORI_AWAY_TEST_ROOT")
+    if !filepath.IsAbs(root) || filepath.Dir(filepath.Dir(home)) != root { panic("not isolated") }
+    log, err := os.OpenFile(filepath.Join(home, "scan-reads"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+    if err != nil { panic(err) }
+    defer log.Close()
+    fmt.Fprintln(log, kind, path)
+}
+''')
+    replace[str(walker)] = str(listing)
+    mark = 'n, err := r.file.Read('
+    assert barrier.read_text().count(mark) == 1
+    barrier.write_text(barrier.read_text().replace(mark, '''
+    traceAccess("read", r.file.Name())
+    if filepath.Base(r.file.Name()) == "Hold.txt" {
+        <-r.ctx.Done()
+        traceAccess("cancelled", r.file.Name())
+        return 0, r.ctx.Err()
+    }
+    ''' + mark))
+if sys.argv[2] in ('--managers', '--history', '--connections', '--references', '--scan', '--question', '--chat-scan', '--chosen', '--saved', '--collections'):
     replace[str(root / 'internal/server/away_analyzer.go')] = str(root / 'internal/server/testdata/away_analyzer.go.fixture')
+if sys.argv[2] == '--chat-scan':
+    # Exercise the chat path too: fail the test on any unapproved send,
+    # then verify one explicit disclosure without contacting a live model.
+    wiring = root / 'internal/server/file_search.go'
+    original = wiring.read_text()
+    line = 'ScanProcessor: b.chatScanProcessor,'
+    assert original.count(line) == 1
+    recording = run / 'chat-processor.go.fixture'
+    recording.write_text(original.replace(line, 'ScanProcessor: func(awayreview.Requester) awayreview.Processor { return b.awayAnalyzer() },'))
+    replace[str(wiring)] = str(recording)
 (run / 'overlay.json').write_text(json.dumps({'Replace': replace}))
 PY
 # wt demo owns the normal build path. Protect it even if startup fails
@@ -92,9 +135,26 @@ phase() {
   if [[ $mode == --history ]]; then spec=tests/while-you-were-away.spec.ts; fi
   if [[ $mode == --connections ]]; then spec=tests/connected-discoveries.spec.ts; fi
   if [[ $mode == --references ]]; then spec=tests/discovered-references.spec.ts; fi
+  if [[ $mode == --scan || $mode == --question || $mode == --chat-scan || $mode == --saved || $mode == --collections ]]; then spec=tests/file-scanner.spec.ts; fi
+  if [[ $mode == --chosen ]]; then spec=tests/chosen-folder.spec.ts; fi
   ./scripts/e2e.sh --wait 180 --port "$port" --env "ORI_AWAY_DEMO=$home" --env "ORI_AWAY_STEP=$1" "$spec" -- --retries=0 --reporter=line
 }
-if [[ $mode == --managers ]]; then
+if [[ $mode == --chosen ]]; then
+  phase pick
+  phase volume
+  exit 0
+elif [[ $mode == --chat-scan ]]; then
+  phase chat-scan
+  exit 0
+elif [[ $mode == --collections ]]; then
+  phase collections
+elif [[ $mode == --saved ]]; then
+  phase saved
+elif [[ $mode == --question ]]; then
+  phase question
+elif [[ $mode == --scan ]]; then
+  phase scan
+elif [[ $mode == --managers ]]; then
   phase learn
   phase interrupt-ai
 elif [[ $mode == --history || $mode == --connections || $mode == --references ]]; then
@@ -110,8 +170,12 @@ stop
 unset ORI_AWAY_INTERRUPT
 ./scripts/demo-server.sh "$port" "$home" >"$run/restart.log" 2>&1 &
 server=$!
-if [[ -n $mode ]]; then
-  phase restart
+if [[ $mode == --collections ]]; then
+  phase collections-restart
+elif [[ $mode == --saved ]]; then
+  phase saved-restart
+elif [[ -n $mode ]]; then
+  if [[ $mode == --question ]]; then phase question-restart; else phase restart; fi
   [[ -f $home/home/inspection-only && ! -e $home/home/unexpected-read ]] || { echo 'Unexpected content read during inspection.' >&2; exit 1; }
 else
   phase resume
