@@ -15,6 +15,10 @@ import {
   rowChanged,
   rowHint,
   saveLabel,
+  savingSteps,
+  savingSummary,
+  savingTally,
+  savingTitle,
   staffingLine,
   staffingPlan,
   workspacePlan,
@@ -297,4 +301,62 @@ test('the review and its button say exactly what saving does', () => {
     '1 song made active · 1 song put on hold'
   );
   assert.equal(outcomeMessage({ active: null, activated: 0 }, words), 'nothing yet');
+});
+
+test('a running save shows the review’s own lines, then the workspace and its assistant', () => {
+  const lines = { fields: 'done', workspace: 'working', assistant: 'pending' };
+  assert.deepEqual(
+    savingSteps(
+      { fields: ['Make active', 'Stage: Mixing'], creating: true, assistant: 'REAPER Assistant' },
+      lines
+    ),
+    [
+      { kind: 'fields', label: 'Make active', state: 'done' },
+      { kind: 'fields', label: 'Stage: Mixing', state: 'done' },
+      { kind: 'workspace', label: 'Create workspace', state: 'working' },
+      { kind: 'assistant', label: 'Add REAPER Assistant', state: 'pending' }
+    ]
+  );
+  // No assistant included: the workspace is the song's last line.
+  assert.deepEqual(
+    savingSteps({ fields: [], creating: true }, lines).map(step => step.label),
+    ['Create workspace']
+  );
+  // A song put on hold keeps its workspace: nothing is done to it, so that
+  // line is true from the start, and no assistant line is shown.
+  const held = { fields: ['Put on hold'], keep: true, assistant: 'REAPER Assistant' };
+  assert.deepEqual(
+    savingSteps(held, { fields: 'working', workspace: 'pending', assistant: 'pending' }),
+    [
+      { kind: 'fields', label: 'Put on hold', state: 'working' },
+      { kind: 'kept', label: 'Keep workspace', state: 'done' }
+    ]
+  );
+  // Changed somewhere else: nothing of it was sent, and no line claims a tick.
+  assert.deepEqual(
+    savingSteps(held, { fields: 'skipped', workspace: 'skipped', assistant: 'skipped' }).map(
+      step => step.state
+    ),
+    ['skipped', 'skipped']
+  );
+});
+
+test('the count says how many workspaces are ready, never one still getting its assistant', () => {
+  const step = (kind, state) => ({ kind, label: kind, state });
+  const songs = [
+    [step('fields', 'done'), step('workspace', 'done'), step('assistant', 'done')],
+    [step('fields', 'done'), step('workspace', 'done'), step('assistant', 'working')],
+    [step('workspace', 'pending'), step('assistant', 'pending')],
+    // Put on hold, keeping its workspace: none is made, so it is not counted.
+    [step('fields', 'done'), step('kept', 'done')]
+  ];
+  const tally = savingTally(songs);
+  assert.deepEqual(tally, { ready: 1, total: 3, done: 3, steps: 6 });
+  assert.equal(savingSummary(tally), '1 of 3 workspaces ready');
+  assert.equal(savingSummary({ ready: 3, total: 3 }), '3 workspaces ready');
+  assert.equal(savingSummary({ ready: 0, total: 1 }), '0 of 1 workspace ready');
+  assert.equal(savingSummary(savingTally([[step('fields', 'working')]])), 'Saving your changes…');
+  assert.equal(savingTitle(8), 'Creating workspaces');
+  assert.equal(savingTitle(1), 'Creating workspace');
+  assert.equal(savingTitle(0), 'Saving changes');
 });
