@@ -27,9 +27,9 @@ func mustPlace(t *testing.T, s *Store, in PlaceSave) (Place, []Item) {
 }
 
 // dump is everything stored, to show that a refusal changed nothing.
-func dump(t *testing.T, s *Store, owner string) string {
+func dump(t *testing.T, s *Store) string {
 	t.Helper()
-	items, places, err := s.Library(t.Context(), owner)
+	items, places, err := s.Library(t.Context(), "local")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestOneDestinationIsOnePlace(t *testing.T) {
 	post := mustSave(t, s, "local", Save{URL: reel})
 	second, _ := mustPlace(t, s, PlaceSave{Name: "Second", Post: LinkRef{LinkID: post.ID}})
 	third, _ := mustPlace(t, s, PlaceSave{Name: "Third", Post: LinkRef{LinkID: post.ID}}) // one Reel, two venues
-	before := dump(t, s, "local")
+	before := dump(t, s)
 
 	_, _, _, create := s.CreatePlace(ctx, "local", PlaceSave{ID: uuid.NewString(), Name: "New", Collection: "New list",
 		Destination: LinkRef{URL: maps}, Post: LinkRef{URL: "https://example.com/new"}})
@@ -118,7 +118,7 @@ func TestOneDestinationIsOnePlace(t *testing.T) {
 	if _, _, err := s.SetDestination(ctx, "local", third.ID, LinkRef{LinkID: post.ID}, ""); !errors.As(err, &taken) || taken.Place.ID != second.ID {
 		t.Errorf("another place's post as a destination = %v", err)
 	}
-	if after := dump(t, s, "local"); after != before {
+	if after := dump(t, s); after != before {
 		t.Fatalf("a refusal wrote something:\n%s\n%s", before, after)
 	}
 	// A different address is a different destination, however similar.
@@ -139,11 +139,11 @@ func TestChangingADestinationNeedsTheOneThatWasSeen(t *testing.T) {
 		}
 	}
 	const other = "https://maps.app.goo.gl/AbCdEf"
-	before := dump(t, s, "local")
+	before := dump(t, s)
 	if current, _, err := s.SetDestination(ctx, "local", place.ID, LinkRef{URL: other}, ""); !errors.Is(err, ErrChanged) || current.Destination != item.ID {
 		t.Fatalf("stale change = %+v, %v", current, err)
 	}
-	if dump(t, s, "local") != before {
+	if dump(t, s) != before {
 		t.Fatal("a stale change wrote something")
 	}
 	got, _, err := s.SetDestination(ctx, "local", place.ID, LinkRef{URL: other}, item.ID)
@@ -311,7 +311,7 @@ func TestJoiningKeepsWhatBothHeld(t *testing.T) {
 		}
 	}
 	good := PlaceJoin{PlaceEdit: PlaceEdit{Name: "Both", Area: "Aoyama", Note: "why", Revision: 1}, KeepDestination: keep.Destination, Other: other.ID, OtherRevision: 1, OtherDestination: other.Destination, Destination: other.Destination}
-	before := dump(t, s, "local")
+	before := dump(t, s)
 	for name, spoil := range map[string]func(*PlaceJoin){
 		"stale place":               func(in *PlaceJoin) { in.Revision = 9 },
 		"stale other":               func(in *PlaceJoin) { in.OtherRevision = 9 },
@@ -332,7 +332,7 @@ func TestJoiningKeepsWhatBothHeld(t *testing.T) {
 	if _, _, err := s.JoinPlaces(ctx, "local", keep.ID, itself); !errors.Is(err, ErrInvalid) {
 		t.Errorf("joining a place to itself = %v", err)
 	}
-	if after := dump(t, s, "local"); after != before {
+	if after := dump(t, s); after != before {
 		t.Fatalf("a refused join wrote something:\n%s\n%s", before, after)
 	}
 	for range 2 { // the second is a retry of a join that landed
@@ -363,11 +363,11 @@ func TestJoiningStopsAtALimitAndChangesNothing(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	before := dump(t, s, "local")
+	before := dump(t, s)
 	if _, _, err := s.JoinPlaces(t.Context(), "local", keep.ID, PlaceJoin{PlaceEdit: PlaceEdit{Name: "A", Revision: 1}, Other: other.ID, OtherRevision: 1}); !errors.Is(err, ErrLimit) {
 		t.Fatalf("JoinPlaces = %v", err)
 	}
-	if dump(t, s, "local") != before {
+	if dump(t, s) != before {
 		t.Fatal("a join over the limit wrote something")
 	}
 }
@@ -397,7 +397,7 @@ func TestRefusedPlacesWriteNothing(t *testing.T) {
 			t.Errorf("%s = %v, %v; want %v", name, created, err, tc.want)
 		}
 	}
-	empty := dump(t, s, "local")
+	empty := dump(t, s)
 	if empty != "[]\n[]" || rows(t, s) != [3]int{} {
 		t.Fatalf("stored = %s", empty)
 	}
@@ -445,7 +445,7 @@ func TestPlacesOfOneOwnerAreOutOfReachOfAnother(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before := dump(t, s, "local")
+	before := dump(t, s)
 	_, _, edit := s.EditPlace(ctx, "other", mine.ID, PlaceEdit{Name: "x", Revision: 1})
 	_, _, mark := s.SetMark(ctx, "other", mine.ID, "visited", true)
 	_, _, set := s.SetDestination(ctx, "other", mine.ID, LinkRef{URL: reel}, "")
@@ -464,7 +464,7 @@ func TestPlacesOfOneOwnerAreOutOfReachOfAnother(t *testing.T) {
 	if _, _, err := s.AddPost(ctx, "other", apart.ID, LinkRef{LinkID: links[0].ID}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("another owner's link = %v", err)
 	}
-	if after := dump(t, s, "local"); after != before {
+	if after := dump(t, s); after != before {
 		t.Fatalf("another owner changed mine:\n%s\n%s", before, after)
 	}
 	if _, _, err := s.Library(ctx, ""); !errors.Is(err, ErrUnavailable) {
