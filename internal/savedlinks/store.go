@@ -1,0 +1,366 @@
+package savedlinks
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/johnjallday/ori-agent/internal/database"
+)
+
+const (
+	MaxTitle              = 200
+	MaxNote               = 4000
+	MaxCollectionName     = 60
+	MaxCollectionsPerLink = 20
+	// MaxLinks bounds one owner's library, which Home loads whole to search it
+	// on this device.
+	MaxLinks = 5000
+)
+
+var (
+	ErrUnsafeAddress = errors.New("address cannot be kept or opened")
+	ErrInvalid       = errors.New("invalid saved link")
+	ErrNotFound      = errors.New("saved link not found")
+	ErrChanged       = errors.New("saved link changed")
+	ErrLimit         = errors.New("saved link limit reached")
+	ErrUnavailable   = errors.New("saved links unavailable")
+)
+
+type Collection struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Item is one saved link. Host is empty and Openable false when the stored
+// address no longer passes CheckAddress: it is shown, but never handed over.
+type Item struct {
+	ID          string       `json:"id"`
+	URL         string       `json:"url"`
+	Host        string       `json:"host"`
+	Openable    bool         `json:"openable"`
+	Title       string       `json:"title"`
+	Note        string       `json:"note"`
+	Revision    int64        `json:"revision"`
+	CreatedAt   time.Time    `json:"created_at"`
+	Collections []Collection `json:"collections"`
+}
+
+type Save struct {
+	URL        string `json:"url"`
+	Title      string `json:"title"`
+	Note       string `json:"note"`
+	Collection string `json:"collection"`
+}
+
+type Edit struct {
+	Title    string `json:"title"`
+	Note     string `json:"note"`
+	Revision int64  `json:"revision"`
+}
+
+// Store is owner-scoped: every statement names the owner, and an id that
+// belongs to someone else reads as not found.
+type Store struct {
+	db    *database.DB
+	limit int
+}
+
+func NewStore(db *database.DB) *Store { return &Store{db: db, limit: MaxLinks} }
+
+// List returns the owner's links, newest first.
+func (s *Store) List(ctx context.Context, owner string) ([]Item, error) {
+	var items []Item
+	err := s.run(ctx, owner, func(tx *sql.Tx) (err error) {
+		items, err = load(ctx, tx, owner, "")
+		return err
+	})
+	return items, err
+}
+
+// Save keeps a link once. When the owner already has the identical address it
+// returns that item with created false and changes nothing, so a retry, a
+// double click or a replay can neither duplicate a save nor undo an edit.
+func (s *Store) Save(ctx context.Context, owner string, in Save) (item Item, created bool, err error) {
+	if _, err := CheckAddress(in.URL); err != nil {
+		return Item{}, false, err
+	}
+	title, note, err := cleanText(in.Title, in.Note)
+	if err != nil {
+		return Item{}, false, err
+	}
+	collection := ""
+	if strings.TrimSpace(in.Collection) != "" {
+		if collection, err = cleanLine(in.Collection, MaxCollectionName); err != nil {
+			return Item{}, false, err
+		}
+	}
+	err = s.run(ctx, owner, func(tx *sql.Tx) error {
+		var id string
+		err := tx.QueryRowContext(ctx, `SELECT id FROM saved_links WHERE owner_id=? AND url=?`, owner, in.URL).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			id, created = uuid.NewString(), true
+			err = s.insert(ctx, tx, owner, id, in.URL, title, note, collection)
+		}
+		if err != nil {
+			return err
+		}
+		item, err = loadOne(ctx, tx, owner, id)
+		return err
+	})
+	if err != nil {
+		return Item{}, false, err
+	}
+	return item, created, nil
+}
+
+func (s *Store) insert(ctx context.Context, tx *sql.Tx, owner, id, address, title, note, collection string) error {
+	var count int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM saved_links WHERE owner_id=?`, owner).Scan(&count); err != nil {
+		return err
+	}
+	if count >= s.limit {
+		return ErrLimit
+	}
+	now := time.Now().UnixMilli()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO saved_links(owner_id,id,url,title,note,revision,created_at_ms,updated_at_ms)
+		VALUES(?,?,?,?,?,1,?,?)`, owner, id, address, title, note, now, now); err != nil {
+		return err
+	}
+	if collection == "" {
+		return nil
+	}
+	return join(ctx, tx, owner, id, collection)
+}
+
+// Edit replaces the title and note if the item is still at the revision the
+// person was looking at. Otherwise it returns the current item with ErrChanged.
+// Repeating an edit that already landed succeeds.
+func (s *Store) Edit(ctx context.Context, owner, id string, in Edit) (Item, error) {
+	title, note, err := cleanText(in.Title, in.Note)
+	if err != nil {
+		return Item{}, err
+	}
+	var item Item
+	err = s.run(ctx, owner, func(tx *sql.Tx) error {
+		var err error
+		if item, err = loadOne(ctx, tx, owner, id); err != nil {
+			return err
+		}
+		if item.Title == title && item.Note == note {
+			return nil
+		}
+		if item.Revision != in.Revision {
+			return ErrChanged
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE saved_links SET title=?, note=?, revision=revision+1, updated_at_ms=?
+			WHERE owner_id=? AND id=?`, title, note, time.Now().UnixMilli(), owner, id); err != nil {
+			return err
+		}
+		item, err = loadOne(ctx, tx, owner, id)
+		return err
+	})
+	if err != nil && !errors.Is(err, ErrChanged) {
+		return Item{}, err
+	}
+	return item, err
+}
+
+// AddCollection puts the item in a named collection, reusing the owner's
+// collection of that name whatever its letter case. Repeating it is harmless.
+func (s *Store) AddCollection(ctx context.Context, owner, id, name string) (Item, error) {
+	name, err := cleanLine(name, MaxCollectionName)
+	if err != nil {
+		return Item{}, err
+	}
+	return s.change(ctx, owner, id, func(tx *sql.Tx) error { return join(ctx, tx, owner, id, name) })
+}
+
+// RemoveCollection takes the item out of one collection.
+func (s *Store) RemoveCollection(ctx context.Context, owner, id, collectionID string) (Item, error) {
+	return s.change(ctx, owner, id, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM saved_link_members WHERE owner_id=? AND link_id=? AND collection_id=?`,
+			owner, id, collectionID); err != nil {
+			return err
+		}
+		return dropEmptyCollections(ctx, tx, owner)
+	})
+}
+
+// Remove deletes one saved link and nothing else the person saved.
+func (s *Store) Remove(ctx context.Context, owner, id string) error {
+	return s.run(ctx, owner, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `DELETE FROM saved_links WHERE owner_id=? AND id=?`, owner, id)
+		if err != nil {
+			return err
+		}
+		removed, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if removed == 0 {
+			return ErrNotFound
+		}
+		return dropEmptyCollections(ctx, tx, owner)
+	})
+}
+
+// Destination returns the stored address for an explicit Open, checked again
+// now: the stored value may predate a rule or have been changed on disk.
+func (s *Store) Destination(ctx context.Context, owner, id string) (string, error) {
+	var address string
+	err := s.run(ctx, owner, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, `SELECT url FROM saved_links WHERE owner_id=? AND id=?`, owner, id).Scan(&address)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	if _, err := CheckAddress(address); err != nil {
+		return "", err
+	}
+	return address, nil
+}
+
+// run is one transaction: a failed change leaves nothing behind.
+func (s *Store) run(ctx context.Context, owner string, fn func(*sql.Tx) error) error {
+	if s == nil || s.db == nil || owner == "" {
+		return ErrUnavailable
+	}
+	return s.db.InTransaction(ctx, fn)
+}
+
+func (s *Store) change(ctx context.Context, owner, id string, fn func(*sql.Tx) error) (Item, error) {
+	var item Item
+	err := s.run(ctx, owner, func(tx *sql.Tx) error {
+		if _, err := loadOne(ctx, tx, owner, id); err != nil {
+			return err
+		}
+		if err := fn(tx); err != nil {
+			return err
+		}
+		var err error
+		item, err = loadOne(ctx, tx, owner, id)
+		return err
+	})
+	if err != nil {
+		return Item{}, err
+	}
+	return item, nil
+}
+
+func join(ctx context.Context, tx *sql.Tx, owner, id, name string) error {
+	key := cases.Fold().String(norm.NFKC.String(name))
+	if _, err := tx.ExecContext(ctx, `INSERT INTO saved_link_collections(owner_id,id,name,name_key) VALUES(?,?,?,?)
+		ON CONFLICT(owner_id,name_key) DO NOTHING`, owner, uuid.NewString(), name, key); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO saved_link_members(owner_id,link_id,collection_id)
+		SELECT owner_id,?,id FROM saved_link_collections WHERE owner_id=? AND name_key=?`, id, owner, key); err != nil {
+		return err
+	}
+	var count int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM saved_link_members WHERE owner_id=? AND link_id=?`, owner, id).Scan(&count); err != nil {
+		return err
+	}
+	if count > MaxCollectionsPerLink {
+		return ErrLimit
+	}
+	return nil
+}
+
+// A collection is only the name its links share, so it goes with its last one.
+func dropEmptyCollections(ctx context.Context, tx *sql.Tx, owner string) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM saved_link_collections WHERE owner_id=? AND id NOT IN
+		(SELECT collection_id FROM saved_link_members WHERE owner_id=?)`, owner, owner)
+	return err
+}
+
+func loadOne(ctx context.Context, tx *sql.Tx, owner, id string) (Item, error) {
+	if id == "" {
+		return Item{}, ErrNotFound
+	}
+	items, err := load(ctx, tx, owner, id)
+	if err != nil {
+		return Item{}, err
+	}
+	if len(items) == 0 {
+		return Item{}, ErrNotFound
+	}
+	return items[0], nil
+}
+
+// load reads the owner's items, or only the one with the given id.
+func load(ctx context.Context, tx *sql.Tx, owner, id string) ([]Item, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT l.id,l.url,l.title,l.note,l.revision,l.created_at_ms,
+		COALESCE(c.id,''),COALESCE(c.name,'')
+		FROM saved_links l
+		LEFT JOIN saved_link_members m ON m.owner_id=l.owner_id AND m.link_id=l.id
+		LEFT JOIN saved_link_collections c ON c.owner_id=m.owner_id AND c.id=m.collection_id
+		WHERE l.owner_id=? AND (?='' OR l.id=?)
+		ORDER BY l.created_at_ms DESC, l.rowid DESC, c.name_key`, owner, id, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	items := []Item{}
+	for rows.Next() {
+		var item Item
+		var collection Collection
+		var created int64
+		if err := rows.Scan(&item.ID, &item.URL, &item.Title, &item.Note, &item.Revision, &created, &collection.ID, &collection.Name); err != nil {
+			return nil, err
+		}
+		if n := len(items); n == 0 || items[n-1].ID != item.ID {
+			host, err := CheckAddress(item.URL)
+			item.Host, item.Openable = host, err == nil
+			item.CreatedAt = time.UnixMilli(created).UTC()
+			item.Collections = []Collection{}
+			items = append(items, item)
+		}
+		if collection.ID != "" {
+			last := &items[len(items)-1]
+			last.Collections = append(last.Collections, collection)
+		}
+	}
+	return items, rows.Err()
+}
+
+func cleanText(title, note string) (string, string, error) {
+	if strings.TrimSpace(title) == "" {
+		title = ""
+	} else {
+		var err error
+		if title, err = cleanLine(title, MaxTitle); err != nil {
+			return "", "", err
+		}
+	}
+	note = strings.ReplaceAll(note, "\r\n", "\n")
+	if strings.TrimSpace(note) == "" {
+		note = ""
+	}
+	if !utf8.ValidString(note) || utf8.RuneCountInString(note) > MaxNote ||
+		strings.ContainsFunc(note, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) {
+		return "", "", ErrInvalid
+	}
+	return title, note, nil
+}
+
+func cleanLine(text string, limit int) (string, error) {
+	text = strings.TrimSpace(text)
+	if text == "" || !utf8.ValidString(text) || utf8.RuneCountInString(text) > limit || strings.ContainsFunc(text, unicode.IsControl) {
+		return "", ErrInvalid
+	}
+	return text, nil
+}

@@ -91,6 +91,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/runtimecapabilityhttp"
 	"github.com/johnjallday/ori-agent/internal/samplelibrary"
 	"github.com/johnjallday/ori-agent/internal/samplelibraryhttp"
+	"github.com/johnjallday/ori-agent/internal/savedlinkshttp"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/sessionfiles"
 	"github.com/johnjallday/ori-agent/internal/sessionhttp"
@@ -317,6 +318,7 @@ type ServerBuilder struct {
 	milestonesArmed         atomic.Bool
 	learningMissions        *learningmissions.Service
 	learningMissionsHandler *learningMissionHandler
+	savedLinksHandler       *savedlinkshttp.Handler
 
 	// Session files management
 	sessionFilesStore   *sessionfiles.Store
@@ -690,6 +692,7 @@ func (b *ServerBuilder) Build() (*Server, error) {
 		return nil, fmt.Errorf("orchestration phase failed: %w", err)
 	}
 	b.initializeLearningMissions()      // Recipe, reviewed Ticket start and local learning owner
+	b.initializeSavedLinks()            // Save to Ori: the owner's local link library
 	b.initializeWorkspaceOrchestrator() // Phase 22
 	b.wireCalendarOpsPrepTaskExecutor() // Phase 22.1 — Calendar Ops meeting-prep needs the orchestrator
 	b.initializeMissionBridge()         // Phase 22.5 — wire mission cadence → run lifecycle
@@ -834,6 +837,7 @@ func (b *ServerBuilder) createDomainFacades() {
 		Note:                  b.noteHandler,
 		Progression:           b.progressionHandler,
 		LearningMissions:      b.learningMissionsHandler,
+		SavedLinks:            b.savedLinksHandler,
 		SessionFiles:          b.sessionFilesHandler,
 		Review:                b.reviewHandler,
 		Evolution:             b.evolutionHandler,

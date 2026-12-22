@@ -103,6 +103,14 @@ retired without rewriting future private fields. See
 [adaptive learning missions](adaptive-learning-missions.md) for retention and
 capacity controls and their verification limits.
 
+## Saved links amendment
+
+`saved_links`, `saved_link_collections` and `saved_link_members` (migration 122)
+are explicit conversation/app-record reset domains: resetting app records
+empties Saved. They are device-local, owner-scoped plaintext rows, not workspace
+files, vault records or browser storage. Writes hold the reset work gate, so a
+save cannot land behind an accepted reset.
+
 ## Evidence and isolation
 
 The approved contract is four distinct intents: Replay Setup, Reset Getting
