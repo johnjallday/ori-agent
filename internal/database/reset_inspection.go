@@ -89,9 +89,11 @@ func ResetRecordTables() []string {
 		"filename_sources", "filename_entries", "filename_workspace_links", "library_sources", "library_views",
 		// Reset deletes in reverse order. Count decisions before file cleanup triggers run.
 		"away_sessions", "away_coverage", "away_files", "away_inventory", "away_decisions", "away_learning", "away_preferences", "away_ai", "away_history", "away_seen", "away_sharing", "away_connections", "away_epochs", "away_scan_hits", "away_saved_scans", "away_saved_links", "away_collections", "away_collection_choices",
-		// Links a person kept with Save to Ori and the collections they sorted
-		// them into. Reverse deletion clears memberships before either parent.
+		// Links a person kept with Save to Ori, the collections they sorted
+		// them into and the places they named. Reverse deletion clears what
+		// ties them together before either parent.
 		"saved_links", "saved_link_collections", "saved_link_members",
+		"saved_places", "saved_place_links", "saved_place_members",
 		"vaults", "observe_selection", // revoke local Chrome pairing on reset
 	}
 }
@@ -176,9 +178,9 @@ func InspectReset(ctx context.Context, db *sql.DB) (ResetInspection, error) {
 }
 
 func resetSchema(ctx context.Context, tx *sql.Tx) (map[string]bool, string, error) {
-	// The schema now exceeds 512 objects including implicit indexes. Keep
+	// The schema now exceeds 576 objects including implicit indexes. Keep
 	// the byte ceilings and fetch one extra object to detect truncation.
-	const maxObjects = 576
+	const maxObjects = 640
 	rows, err := tx.QueryContext(ctx, `SELECT type, substr(name, 1, 257), substr(COALESCE(sql, ''), 1, 65537) FROM sqlite_master ORDER BY type, name LIMIT ?`, maxObjects+1)
 	if err != nil {
 		return nil, "", errors.New("database schema unavailable")

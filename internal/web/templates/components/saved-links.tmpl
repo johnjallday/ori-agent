@@ -1,6 +1,6 @@
 <!--
-  Save to Ori: one dialog with two panes, Save a link and Saved. It keeps links
-  in Ori's own records, so it needs no notebook, assistant or model. This is
+  Save to Ori: one dialog with three panes, Save a link, Saved and My Places. It
+  keeps links and places in Ori's own records, so it needs no notebook, assistant or model. This is
   neither Quick note (which writes to a notebook) nor the assistant's Add link
   (which reads a page for one conversation). saved-links.js owns the behaviour
   and moves this host to <body> once, so a draft survives every Map/Files
@@ -16,6 +16,7 @@
           <div class="saved-links-panes" role="group" aria-label="Save to Ori">
             <button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-pane-button="save" aria-pressed="true">Save a link</button>
             <button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-pane-button="library" aria-pressed="false">Saved</button>
+            <button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-pane-button="places" aria-pressed="false">My Places</button>
           </div>
         </div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -27,8 +28,18 @@
           <input id="savedLinksUrl" class="modern-input" type="text" inputmode="url" autocomplete="off"
                  autocapitalize="none" spellcheck="false" placeholder="https://…" aria-required="true" aria-describedby="savedLinksHost savedLinksStatus">
           <p id="savedLinksHost" class="saved-links-hint" data-form-host hidden></p>
-          <label class="cockpit-capture-label" for="savedLinksName">Name <span class="cockpit-capture-optional">(optional)</span></label>
-          <input id="savedLinksName" class="modern-input" type="text" autocomplete="off">
+          <label class="cockpit-capture-label" for="savedLinksName">Name <span class="cockpit-capture-optional" data-name-optional>(optional)</span></label>
+          <input id="savedLinksName" class="modern-input" type="text" autocomplete="off" aria-describedby="savedLinksSuggested">
+          <p id="savedLinksSuggested" class="saved-links-hint" role="status" data-suggested hidden>Taken from the link. Change it if it isn’t right.</p>
+          <label class="saved-links-check" for="savedLinksPlace">
+            <input id="savedLinksPlace" type="checkbox" aria-describedby="savedLinksPlaceHint">
+            <span>This is a place</span>
+            <span id="savedLinksPlaceHint" class="saved-links-hint">Keeps it in My Places too.</span>
+          </label>
+          <div class="saved-links-field" data-place-area hidden>
+            <label class="cockpit-capture-label" for="savedLinksArea">Area <span class="cockpit-capture-optional">(optional)</span></label>
+            <input id="savedLinksArea" class="modern-input" type="text" autocomplete="off">
+          </div>
           <label class="cockpit-capture-label" for="savedLinksNote">Note <span class="cockpit-capture-optional">(optional)</span></label>
           <textarea id="savedLinksNote" class="modern-input cockpit-capture-details" rows="3" placeholder="Why it’s worth keeping…"></textarea>
           <label class="cockpit-capture-label" for="savedLinksCollection">Collection <span class="cockpit-capture-optional">(optional)</span></label>
@@ -72,6 +83,36 @@
           <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-retry>Try again</button>
         </div>
         <ul class="saved-links-list" data-list aria-label="Saved links"></ul>
+        <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-more hidden>Show more</button>
+      </div>
+
+      <!-- My Places: the places a person named, joined to their links above.
+           my-places.js owns this pane. -->
+      <div class="modal-body cockpit-capture-modal__body" data-pane="places" hidden>
+        <p class="cockpit-capture-status" role="status" aria-live="polite" data-library-status></p>
+        <div class="saved-links-actions">
+          <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-add-place-button>Add a place</button>
+        </div>
+        <div class="my-places-new" data-add-place></div>
+        <div class="saved-links-filters" data-filters hidden>
+          <input class="modern-input" type="search" data-search aria-label="Search My Places" placeholder="Search My Places" autocomplete="off" spellcheck="false">
+          <select class="modern-input" data-filter aria-label="Collection"></select>
+        </div>
+        <div class="saved-links-empty" data-empty hidden>
+          <p class="saved-links-title">No places yet</p>
+          <p class="saved-links-hint" data-places-empty-hint></p>
+        </div>
+        <div class="saved-links-empty" data-no-match hidden>
+          <p class="saved-links-title">No places match</p>
+          <p class="saved-links-hint">Every place you saved is still here.</p>
+          <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-clear>Clear search</button>
+        </div>
+        <div class="saved-links-empty" data-failed hidden>
+          <p class="saved-links-title">My Places couldn’t be loaded</p>
+          <p class="saved-links-hint">Your places were not changed.</p>
+          <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-retry>Try again</button>
+        </div>
+        <ul class="saved-links-list" data-list aria-label="My Places"></ul>
         <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-more hidden>Show more</button>
       </div>
       <datalist id="savedLinksCollections"></datalist>

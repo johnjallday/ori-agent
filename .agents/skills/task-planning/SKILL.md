@@ -449,8 +449,23 @@ an accidental prerequisite for otherwise independent host work.
 Save a PR map only when a person has agreed a plan of two or more PRs and asks
 to keep it or to have it planned formally. The plan usually comes from a
 workshop, which stays read-only: it proposes the map in the conversation, and
-saving it is this skill's step. Present a map nobody has agreed yet and wait for
-`Go` before saving it.
+saving it is this skill's step.
+
+For every proposed map, include **Recommended delivery: Standard** or
+**Recommended delivery: Epic**. Explain the choice in one sentence: what would
+still be useful or what would be incomplete if work stopped after an intermediate
+PR? State who reviews and merges the work:
+
+- **Standard** if every PR is useful, verifiable and safe to ship even if the
+  rest never land. A person reviews and merges each PR into `dev`.
+- **Epic** if the changes must ship together or the person wants one combined
+  review. GitHub merges each PR into `epic/<name>` after required checks pass;
+  a person reviews and merges the whole feature into `dev`.
+
+Present the map and its delivery strategy together and wait for one `Go`
+before saving. If the person already approved both, for example in a workshop,
+don't ask again. Save their choice even if it differs from your recommendation.
+Omit the mark for Standard. Use the `Lands on:` line below only for an approved Epic.
 
 Save it as `tasks/map-<name>.md` in the `ori-agent-dev` worktree and nowhere
 else. It is not copied into feature worktrees, so there is one copy to read and

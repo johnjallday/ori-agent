@@ -9,11 +9,11 @@ func TestSavedScanUpgradeFromScanQuestions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	// Recreate the epic's version 123 with both a saved link and a scan hit.
+	// Recreate version 124 (scan questions) with both a saved link and a scan hit.
 	if _, err := db.ExecContext(ctx, `DROP TRIGGER away_saved_forget; DROP INDEX away_saved_visits;
 		DROP TABLE away_saved_links; DROP TABLE away_saved_scans;
 		ALTER TABLE away_history DROP COLUMN saved_scan;
-		DELETE FROM schema_migrations WHERE version>=124;
+		DELETE FROM schema_migrations WHERE version>=125;
 		INSERT INTO saved_links VALUES('local','l','https://example.com/','t','n',1,1,1);
 		INSERT INTO away_scan_hits VALUES('local','scope','run','invoice.txt',0,'{}')`); err != nil {
 		t.Fatal(err)

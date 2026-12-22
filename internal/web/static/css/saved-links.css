@@ -158,7 +158,95 @@
   overflow-wrap: anywhere;
 }
 
+.saved-links-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--hc-ink);
+  font-size: 14px;
+}
+
+.saved-links-check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+/* My Places: one card holds the place, its destination and its saved links. */
+.my-places-new:empty {
+  display: none;
+}
+
+.my-places-new {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--hc-line);
+}
+
+.my-places-link {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--hc-line);
+}
+
+.my-places-link p {
+  margin: 0;
+}
+
+.my-places-offers,
+.my-places-on {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.my-places-offers:empty {
+  display: none;
+}
+
+.my-places-offers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.my-places-offers .modern-btn,
+.my-places-on .modern-btn {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: start;
+  white-space: normal;
+}
+
+/* The three panes stay on one row beside the close button. */
+@media (max-width: 420px) {
+  .saved-links-modal .cockpit-capture-modal__header {
+    gap: 4px;
+  }
+
+  .saved-links-panes {
+    gap: 2px;
+  }
+
+  .saved-links-panes .modern-btn {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+}
+
 @media (pointer: coarse) {
+  .saved-links-check {
+    min-height: 44px;
+  }
+
   .saved-links-control .modern-btn,
   .saved-links-modal .modern-btn,
   .saved-links-modal .modern-input {

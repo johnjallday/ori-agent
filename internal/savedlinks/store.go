@@ -30,6 +30,7 @@ var (
 	ErrUnsafeAddress = errors.New("address cannot be kept or opened")
 	ErrInvalid       = errors.New("invalid saved link")
 	ErrNotFound      = errors.New("saved link not found")
+	ErrPlaceNotFound = errors.New("saved place not found")
 	ErrChanged       = errors.New("saved link changed")
 	ErrLimit         = errors.New("saved link limit reached")
 	ErrUnavailable   = errors.New("saved links unavailable")
@@ -70,20 +71,13 @@ type Edit struct {
 // Store is owner-scoped: every statement names the owner, and an id that
 // belongs to someone else reads as not found.
 type Store struct {
-	db    *database.DB
-	limit int
+	db         *database.DB
+	limit      int
+	placeLimit int
 }
 
-func NewStore(db *database.DB) *Store { return &Store{db: db, limit: MaxLinks} }
-
-// List returns the owner's links, newest first.
-func (s *Store) List(ctx context.Context, owner string) ([]Item, error) {
-	var items []Item
-	err := s.run(ctx, owner, func(tx *sql.Tx) (err error) {
-		items, err = load(ctx, tx, owner, "")
-		return err
-	})
-	return items, err
+func NewStore(db *database.DB) *Store {
+	return &Store{db: db, limit: MaxLinks, placeLimit: MaxPlaces}
 }
 
 // Save keeps a link once. When the owner already has the identical address it
@@ -195,7 +189,8 @@ func (s *Store) RemoveCollection(ctx context.Context, owner, id, collectionID st
 	})
 }
 
-// Remove deletes one saved link and nothing else the person saved.
+// Remove deletes one saved link and nothing else the person saved. A place it
+// was on stays, without it.
 func (s *Store) Remove(ctx context.Context, owner, id string) error {
 	return s.run(ctx, owner, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, `DELETE FROM saved_links WHERE owner_id=? AND id=?`, owner, id)
@@ -261,13 +256,11 @@ func (s *Store) change(ctx context.Context, owner, id string, fn func(*sql.Tx) e
 }
 
 func join(ctx context.Context, tx *sql.Tx, owner, id, name string) error {
-	key := cases.Fold().String(norm.NFKC.String(name))
-	if _, err := tx.ExecContext(ctx, `INSERT INTO saved_link_collections(owner_id,id,name,name_key) VALUES(?,?,?,?)
-		ON CONFLICT(owner_id,name_key) DO NOTHING`, owner, uuid.NewString(), name, key); err != nil {
+	collection, err := collectionNamed(ctx, tx, owner, name)
+	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO saved_link_members(owner_id,link_id,collection_id)
-		SELECT owner_id,?,id FROM saved_link_collections WHERE owner_id=? AND name_key=?`, id, owner, key); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO saved_link_members(owner_id,link_id,collection_id) VALUES(?,?,?)`, owner, id, collection); err != nil {
 		return err
 	}
 	var count int
@@ -280,10 +273,24 @@ func join(ctx context.Context, tx *sql.Tx, owner, id, name string) error {
 	return nil
 }
 
-// A collection is only the name its links share, so it goes with its last one.
+// collectionNamed returns the id of the owner's collection of that name, making
+// it when there is none.
+func collectionNamed(ctx context.Context, tx *sql.Tx, owner, name string) (id string, err error) {
+	key := cases.Fold().String(norm.NFKC.String(name))
+	if _, err := tx.ExecContext(ctx, `INSERT INTO saved_link_collections(owner_id,id,name,name_key) VALUES(?,?,?,?)
+		ON CONFLICT(owner_id,name_key) DO NOTHING`, owner, uuid.NewString(), name, key); err != nil {
+		return "", err
+	}
+	err = tx.QueryRowContext(ctx, `SELECT id FROM saved_link_collections WHERE owner_id=? AND name_key=?`, owner, key).Scan(&id)
+	return id, err
+}
+
+// A collection is only a name that links and places share, so it goes with the
+// last of either.
 func dropEmptyCollections(ctx context.Context, tx *sql.Tx, owner string) error {
-	_, err := tx.ExecContext(ctx, `DELETE FROM saved_link_collections WHERE owner_id=? AND id NOT IN
-		(SELECT collection_id FROM saved_link_members WHERE owner_id=?)`, owner, owner)
+	_, err := tx.ExecContext(ctx, `DELETE FROM saved_link_collections WHERE owner_id=?
+		AND id NOT IN (SELECT collection_id FROM saved_link_members WHERE owner_id=?)
+		AND id NOT IN (SELECT collection_id FROM saved_place_members WHERE owner_id=?)`, owner, owner, owner)
 	return err
 }
 
