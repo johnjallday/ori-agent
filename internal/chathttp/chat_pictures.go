@@ -64,6 +64,24 @@ func hasPictureFiles(files []UploadedFile) bool {
 	return false
 }
 
+// pictureRefusalLine is the line for a picture that picture.Prepare refused, or
+// "" when the error is no refusal. useJPEG says what to do with the JPEG that a
+// HEIC photo must be exported as.
+func pictureRefusalLine(name string, err error, useJPEG string) string {
+	switch {
+	case errors.Is(err, picture.ErrTooLarge):
+		return fmt.Sprintf("Not sent. “%s” is too large: a picture can be up to %d MB and %d megapixels.",
+			name, picture.MaxFileBytes>>20, picture.MaxPixels/1_000_000)
+	case errors.Is(err, picture.ErrHEICUnavailable):
+		return fmt.Sprintf("Not sent. “%s” is a HEIC photo, which Ori can only read on a Mac. Export it as JPEG and %s.", name, useJPEG)
+	case errors.Is(err, picture.ErrUnreadable):
+		return fmt.Sprintf("Not sent. “%s” is not a picture Ori can read.", name)
+	case errors.Is(err, picture.ErrUnfinished):
+		return fmt.Sprintf("Not sent. Ori could not finish reading “%s”. Try sending it again.", name)
+	}
+	return ""
+}
+
 // preparePictures replaces every attached picture with the copy that may be
 // sent, so nothing after it can reach the file itself. It returns the line to
 // refuse the message with when one of them cannot be prepared.
@@ -75,18 +93,10 @@ func preparePictures(ctx context.Context, files []UploadedFile) ([]UploadedFile,
 			continue
 		}
 		copied, err := picture.Prepare(ctx, fileBytes(f.Content))
-		switch {
-		case err == nil:
-		case errors.Is(err, picture.ErrTooLarge):
-			return nil, fmt.Sprintf("Not sent. “%s” is too large: a picture can be up to %d MB and %d megapixels.",
-				f.Name, picture.MaxFileBytes>>20, picture.MaxPixels/1_000_000), nil
-		case errors.Is(err, picture.ErrHEICUnavailable):
-			return nil, fmt.Sprintf("Not sent. “%s” is a HEIC photo, which Ori can only read on a Mac. Export it as JPEG and attach that.", f.Name), nil
-		case errors.Is(err, picture.ErrUnreadable):
-			return nil, fmt.Sprintf("Not sent. “%s” is not a picture Ori can read.", f.Name), nil
-		case errors.Is(err, picture.ErrUnfinished):
-			return nil, fmt.Sprintf("Not sent. Ori could not finish reading “%s”. Try sending it again.", f.Name), nil
-		default:
+		if err != nil {
+			if line := pictureRefusalLine(f.Name, err, "attach that"); line != "" {
+				return nil, line, nil
+			}
 			return nil, "", err
 		}
 		out[i] = UploadedFile{

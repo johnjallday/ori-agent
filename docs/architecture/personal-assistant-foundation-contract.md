@@ -958,6 +958,8 @@ assistant makes one explained offer.
   `chathttp`) list and read files under a workspace's linked directories,
   symlink-safe, read-only, parsing PDF/DOCX/text through `internal/fileparser`
   in 40,000-character pages; content is labelled as data, not instructions.
+  `workspace_directory_look_at_pictures` answers a question about up to four
+  pictures there in words, with the model the turn or run is on.
 - **Learning.** A resolved project offer proposes a reviewed `projects` fact
   ("You are working on a project in the folder X.") and tool suggestions from
   the marker and dominant extension under the `folder_scan` source; the

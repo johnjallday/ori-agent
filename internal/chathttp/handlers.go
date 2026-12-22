@@ -1478,6 +1478,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		}))
 		return
 	}
+	h.setPictureLook(ag, current, providerName)
 
 	// The CLI providers (Codex, Claude Code) broker Ori's tools through the
 	// shared tool loop.
@@ -1626,6 +1627,9 @@ func (h *Handler) handleDirectToolCommand(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if providerName, err := resolveChatProviderName(current, ag, h.llmFactory); err == nil {
+		h.setPictureLook(ag, current, providerName)
+	}
 	result := h.executeDirectTool(r.Context(), ag, cmd)
 
 	// Add to conversation history for context

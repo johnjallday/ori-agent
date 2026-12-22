@@ -131,6 +131,13 @@ func Looks(name, declaredType string, data []byte) bool {
 	if strings.HasPrefix(declaredType, "image/") && !strings.HasPrefix(declaredType, "image/svg") {
 		return true
 	}
+	return IsReadableKind(data)
+}
+
+// IsReadableKind reports whether a file starts like one of the kinds Prepare
+// reads. The file may still be refused: damaged, too large, or a HEIC on a
+// system that cannot decode it.
+func IsReadableKind(data []byte) bool {
 	return isHEIC(data) || isWebP(data) ||
 		bytes.HasPrefix(data, []byte("\xff\xd8\xff")) ||
 		bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")) ||

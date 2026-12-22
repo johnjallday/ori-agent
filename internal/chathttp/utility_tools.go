@@ -166,6 +166,16 @@ type BrowserAdapter interface {
 type nativeUtilityTool struct {
 	definition toolapi.ToolDefinition
 	call       func(ctx context.Context, args string) (string, error)
+	// timeout replaces ToolExecutionTimeout in chat for a tool that needs longer.
+	timeout time.Duration
+}
+
+// toolTimeout is how long one call of tool may take in chat.
+func toolTimeout(tool toolapi.Tool) time.Duration {
+	if native, ok := tool.(*nativeUtilityTool); ok && native.timeout > 0 {
+		return native.timeout
+	}
+	return ToolExecutionTimeout
 }
 
 func (t *nativeUtilityTool) Definition() toolapi.ToolDefinition {

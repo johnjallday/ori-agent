@@ -141,7 +141,7 @@ func (h *Handler) executeDirectTool(ctx context.Context, ag *resolvedChatAgent, 
 	}
 
 	// Execute the tool with timeout
-	toolCtx, toolCancel := context.WithTimeout(ctx, 30*time.Second)
+	toolCtx, toolCancel := context.WithTimeout(ctx, toolTimeout(tool))
 	defer toolCancel()
 
 	logger.Debug("Direct tool execution: with args", logger.Fields{"tool": cmd.ToolName, "args": cmd.Args})

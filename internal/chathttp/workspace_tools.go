@@ -64,6 +64,11 @@ type WorkspaceToolProvider struct {
 	// own drawer turn with the workspace's entry agent (reply_offer_tool.go).
 	replyOffer *replyOfferSlot
 
+	// pictureLook is request-local: the provider and model this chat turn runs
+	// on, for looking at pictures in a linked folder. A ticket or goal run
+	// carries its own in the tool call's context (workspace.WithPictureLook).
+	pictureLook *workspace.PictureLook
+
 	// Optional dependencies for management tools (Phase 2)
 	agentStore    store.Store
 	mcpRegistry   mcpServerLister
@@ -236,7 +241,7 @@ func (p *WorkspaceToolProvider) Tools() []toolapi.Tool {
 	// Read-only parsed access to linked directories, only when the workspace
 	// has one (FR58). No write, move, rename, or delete counterpart exists.
 	if p.linkedDirectoriesEnabled() {
-		tools = append(tools, p.directoryListTool(), p.directoryReadTool())
+		tools = append(tools, p.directoryListTool(), p.directoryReadTool(), p.directoryPicturesTool())
 	}
 
 	// Workspace memory tools (need folder storage for MEMORY.md)
@@ -1151,7 +1156,7 @@ func (p *WorkspaceToolProvider) readDirectoriesTool() toolapi.Tool {
 			Name: "workspace_directories",
 			Description: "List directories linked to the current workspace. Returns directory ids, names, and filesystem paths; " +
 				"the project folder the workspace was set up for is marked primary. " +
-				"Use the id with workspace_directory_list and workspace_directory_read to browse and read files inside one.",
+				"Use the id with workspace_directory_list and workspace_directory_read to browse and read files inside one, and with workspace_directory_look_at_pictures to ask about its pictures.",
 			Parameters: map[string]any{
 				"type":       "object",
 				"properties": map[string]any{},
