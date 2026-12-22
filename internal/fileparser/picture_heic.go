@@ -22,14 +22,20 @@ const (
 	// PictureQuality is the JPEG quality of a prepared copy.
 	PictureQuality = 88
 
-	heicMode     = "--ori-private-heic"
-	heicWall     = 4 * time.Second
-	heicTooLarge = "too large"
+	heicMode       = "--ori-private-heic"
+	heicTooLarge   = "too large"
+	heicUnreadable = "unreadable"
 )
+
+// heicWall is how long the worker may take. A test shortens it.
+var heicWall = 4 * time.Second
 
 var (
 	// ErrPictureTooLarge is a picture with more pixels than PictureMaxPixels.
 	ErrPictureTooLarge = errors.New("picture is too large")
+	// ErrPictureUnfinished is a worker that ran out of time or was stopped. It
+	// says nothing about the picture.
+	ErrPictureUnfinished = errors.New("picture could not be read to the end")
 	// ErrHEICUnavailable is a system, or a build, with no HEIC decoder.
 	ErrHEICUnavailable = errors.New("HEIC cannot be decoded on this system")
 )
@@ -49,10 +55,13 @@ func DecodeHEIC(ctx context.Context, data []byte) ([]byte, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		return nil, ErrParseFailed
+		return nil, ErrPictureUnfinished
 	}
-	if string(raw) == heicTooLarge {
+	switch string(raw) {
+	case heicTooLarge:
 		return nil, ErrPictureTooLarge
+	case heicUnreadable:
+		return nil, ErrParseFailed
 	}
 	c, err := jpeg.DecodeConfig(bytes.NewReader(raw))
 	if err != nil || max(c.Width, c.Height) > PictureEdge {
@@ -66,14 +75,17 @@ func DecodeHEIC(ctx context.Context, data []byte) ([]byte, error) {
 func writeHEIC(data []byte, out io.Writer) int {
 	pix := image.NewRGBA(image.Rect(0, 0, PictureEdge, PictureEdge))
 	w, h, err := drawHEIC(data, pix)
+	refusal := ""
 	if errors.Is(err, ErrPictureTooLarge) {
-		if _, err := io.WriteString(out, heicTooLarge); err != nil {
+		refusal = heicTooLarge
+	} else if err != nil || w < 1 || h < 1 || w > PictureEdge || h > PictureEdge {
+		refusal = heicUnreadable
+	}
+	if refusal != "" {
+		if _, err := io.WriteString(out, refusal); err != nil {
 			return 2
 		}
 		return 0
-	}
-	if err != nil || w < 1 || h < 1 || w > PictureEdge || h > PictureEdge {
-		return 2
 	}
 	if jpeg.Encode(out, pix.SubImage(image.Rect(0, 0, w, h)), &jpeg.Options{Quality: PictureQuality}) != nil {
 		return 2

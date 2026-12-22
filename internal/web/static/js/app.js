@@ -2724,6 +2724,7 @@ async function sendMessage(message, fromComposer = false) {
   const isSlashCommand = rawMessage.startsWith('/');
   const sent = addMessageToChat(displayMessage, true, false, false, isSlashCommand);
   let accepted = false;
+  let asked = false;
 
   // Clear input
   const input = document.getElementById('input');
@@ -2790,6 +2791,7 @@ async function sendMessage(message, fromComposer = false) {
       fetchOptions.signal = chatStateMachine.getSignal();
     }
 
+    asked = true;
     const response = await fetch('/api/chat', fetchOptions);
     const refusal = response.ok ? null : await window.OriChatNotSent.responseError(response);
     accepted = !refusal?.notSent;
@@ -2827,6 +2829,10 @@ async function sendMessage(message, fromComposer = false) {
     }
     await handleChatResponsePayload(data, rawMessage, isSlashCommand);
   } catch (error) {
+    // Stopped, or the connection was lost, before the answer. A refusal comes at
+    // once, so the server has the message by now and its attachments belong with it.
+    if (asked && !accepted && !error.notSent && persistAfterAnswer) persistAttachments();
+
     // Handle user cancellation gracefully
     if (error.name === 'AbortError') {
       appLog.debug('Request cancelled by user');

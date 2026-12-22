@@ -84,6 +84,8 @@ func preparePictures(ctx context.Context, files []UploadedFile) ([]UploadedFile,
 			return nil, fmt.Sprintf("Not sent. “%s” is a HEIC photo, which Ori can only read on a Mac. Export it as JPEG and attach that.", f.Name), nil
 		case errors.Is(err, picture.ErrUnreadable):
 			return nil, fmt.Sprintf("Not sent. “%s” is not a picture Ori can read.", f.Name), nil
+		case errors.Is(err, picture.ErrUnfinished):
+			return nil, fmt.Sprintf("Not sent. Ori could not finish reading “%s”. Try sending it again.", f.Name), nil
 		default:
 			return nil, "", err
 		}
@@ -122,6 +124,12 @@ func (h *Handler) admitPictures(w http.ResponseWriter, r *http.Request, req *cha
 	}
 	req.Files = files
 	return true
+}
+
+// agentTakesPictures reports whether a picture can be handed on to an agent.
+func (h *Handler) agentTakesPictures(ctx context.Context, agentName string, routeCtx normalizedChatRouteContext) bool {
+	ag, err := h.resolveEffectiveAgent(agentName, routeCtx)
+	return err == nil && h.modelTakesPictures(ctx, agentName, ag)
 }
 
 func (h *Handler) modelTakesPictures(ctx context.Context, agentName string, ag *resolvedChatAgent) bool {

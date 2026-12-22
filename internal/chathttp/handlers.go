@@ -1161,7 +1161,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if h.maybeHandleAssistantSpecialistHandoff(w, r, originalQuery, sessionID, normalizedRouteContext, executionAgent) {
+	if h.maybeHandleAssistantSpecialistHandoff(w, r, originalQuery, sessionID, normalizedRouteContext, executionAgent, hasPictureFiles(req.Files)) {
 		return
 	}
 
@@ -1213,7 +1213,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	// A message with a picture is for the model that can see it. The shortcuts
 	// that answer from the words alone (a utility tool, the planning form, the
-	// planner's other agents, saving a note) would drop the picture.
+	// planner's other agents, saving a note, a missing capability) would drop the picture.
 	withPictures := len(imageFiles) > 0
 	if withPictures {
 		routeDecision = UtilityRouteDecision{}
@@ -1386,7 +1386,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		tools = h.buildChatToolList(ag, current, invokedSkill)
 	}
 
-	if !adviceOnly && invokedSkill == nil {
+	if !adviceOnly && !withPictures && invokedSkill == nil {
 		if h.maybeHandleCapabilityRecovery(w, base, ag, current, originalQuery, sessionID, tools, plannerDecision) {
 			return
 		}

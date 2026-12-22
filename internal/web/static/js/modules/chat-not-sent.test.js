@@ -56,6 +56,10 @@ test('a picture is known by its name or its type', () => {
   assert.ok(!isPicture({ name: 'logo.svg', type: 'image/svg+xml' }));
   assert.ok(!isPicture({ name: 'notes.txt', type: 'text/plain' }));
   assert.ok(!isPicture(null));
+  // The server also knows a picture by its bytes, whatever its name.
+  assert.ok(isPicture({ name: 'scan.pdf', content: '/9j/4AAQSkZJRgABAQ==' }));
+  assert.ok(isPicture({ name: 'a.txt', content: '\0\0\0\x18ftypheic\0\0' }));
+  assert.ok(!isPicture({ name: 'a.pdf', content: btoa('%PDF-1.7 and more') }));
 });
 
 test('text typed while the message was on its way is kept', () => {

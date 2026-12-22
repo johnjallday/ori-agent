@@ -13,14 +13,24 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/fileparser"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
+
+// A HEIC is decoded in a worker, which is this binary started again.
+func TestMain(m *testing.M) {
+	if handled, code := fileparser.RunReviewPDFWorker(os.Args[1:]); handled {
+		os.Exit(code)
+	}
+	os.Exit(m.Run())
+}
 
 // sidewaysJPEG is a w x h photo stored on its side: upright, it is h x w. pad
 // makes the file larger without changing the picture.
@@ -203,6 +213,45 @@ func TestPictureThatCannotBePreparedIsRefusedByName(t *testing.T) {
 			code, payload := c.post(t, "What does it say?", good, tc.file)
 			c.checkNotSent(t, code, payload, "“"+tc.file.Name+"”")
 			c.checkNotSent(t, code, payload, tc.want)
+		})
+	}
+}
+
+func TestWordsThatAskForAMissingCapabilityStillReachTheModelWithAPicture(t *testing.T) {
+	const question = "Send me the code in this photo"
+	if !isSendCommunicationRequest(strings.ToLower(question)) {
+		t.Fatal("the sentence no longer takes the capability-recovery path")
+	}
+	c := newPictureChat(t, "claude", "claude-sonnet-4-5")
+	_, payload := c.post(t, question, UploadedFile{Name: "photo.jpg", Content: sidewaysJPEG(t, 40, 20, 0)})
+	if len(c.provider.requests) != 1 || payload["response"] != "I see it." {
+		t.Fatalf("%d requests, %v", len(c.provider.requests), payload)
+	}
+}
+
+// The assistant can see the picture; the specialist its words match may not.
+func TestPictureIsHandedOnOnlyToASpecialistThatCanSeeIt(t *testing.T) {
+	for provider, handedOn := range map[string]bool{"claude": true, "codex": false} {
+		t.Run(provider, func(t *testing.T) {
+			h := newChatHandlerForOpenAppTests(t)
+			model := &scriptedChatProvider{name: "claude", responses: []llm.ChatResponse{{Content: "I see it."}}}
+			factory := llm.NewFactory()
+			factory.Register("claude", model)
+			factory.Register("codex", &scriptedChatProvider{name: "codex"})
+			h.SetLLMFactory(factory)
+			for name, on := range map[string]string{"Atlas": "claude", "Desktop Launcher": provider} {
+				ag, _ := h.store.GetAgent(name)
+				ag.Settings.Provider, ag.Settings.Model = on, map[string]string{"claude": "claude-sonnet-4-5", "codex": "gpt-5.3-codex"}[on]
+				if err := h.store.SetAgent(name, ag); err != nil {
+					t.Fatal(err)
+				}
+			}
+			body, _ := json.Marshal(map[string]any{"question": "open safari", "files": []UploadedFile{{Name: "photo.jpg", Content: sidewaysJPEG(t, 40, 20, 0)}}})
+			w := httptest.NewRecorder()
+			h.ChatHandler(w, httptest.NewRequest(http.MethodPost, "/api/chat", bytes.NewReader(body)))
+			if got := strings.Contains(w.Body.String(), "specialist_handoff"); got != handedOn || (len(model.requests) == 0) != handedOn {
+				t.Fatalf("%d requests, %d %s", len(model.requests), w.Code, w.Body)
+			}
 		})
 	}
 }

@@ -37,6 +37,9 @@ const (
 var (
 	// ErrUnreadable is a file that is not a picture Ori can read.
 	ErrUnreadable = errors.New("not a picture Ori can read")
+	// ErrUnfinished is a decoder that was stopped before it had an answer. The
+	// same picture may well be read next time.
+	ErrUnfinished = errors.New("the picture could not be read to the end")
 	// ErrTooLarge is a picture over MaxPixels or MaxFileBytes.
 	ErrTooLarge = errors.New("picture is too large")
 	// ErrHEICUnavailable is a HEIC picture on a system that cannot decode it.
@@ -77,6 +80,8 @@ func prepareHEIC(ctx context.Context, data []byte) ([]byte, error) {
 		return nil, ErrTooLarge
 	case errors.Is(err, fileparser.ErrHEICUnavailable):
 		return nil, ErrHEICUnavailable
+	case errors.Is(err, fileparser.ErrPictureUnfinished):
+		return nil, ErrUnfinished
 	}
 	return nil, ErrUnreadable
 }
@@ -121,8 +126,6 @@ func Looks(name, declaredType string, data []byte) bool {
 	case ".heic", ".heif", ".jpg", ".jpeg", ".png", ".gif", ".webp",
 		".avif", ".bmp", ".tif", ".tiff": // pictures Prepare refuses
 		return true
-	case ".svg": // a text file
-		return false
 	}
 	declaredType = strings.ToLower(strings.TrimSpace(declaredType))
 	if strings.HasPrefix(declaredType, "image/") && !strings.HasPrefix(declaredType, "image/svg") {

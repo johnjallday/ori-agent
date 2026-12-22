@@ -18,7 +18,25 @@ function notSentError(line) {
   return error;
 }
 
-/** Whether an attachment may be a picture, by its name or type. */
+// The first bytes of the pictures the server knows by their content
+// (picture.Looks). A wrong yes only makes the composer save the file later.
+function startsAsPicture(content) {
+  let bytes = String(content || '').slice(0, 16);
+  try {
+    bytes = atob(bytes);
+  } catch (_error) {
+    // Read as text: the characters are the content.
+  }
+  return (
+    bytes.startsWith('\xff\xd8\xff') ||
+    bytes.startsWith('\x89PNG') ||
+    bytes.startsWith('GIF8') ||
+    bytes.slice(8, 12) === 'WEBP' ||
+    bytes.slice(4, 8) === 'ftyp'
+  );
+}
+
+/** Whether the server may take an attachment for a picture: by name, type or first bytes. */
 export function isPicture(file) {
   const type = String(file?.type || '').toLowerCase();
   const extension = String(file?.name || '')
@@ -27,7 +45,8 @@ export function isPicture(file) {
     .toLowerCase();
   return (
     PICTURE_EXTENSIONS.includes(extension) ||
-    (type.startsWith('image/') && !type.startsWith('image/svg'))
+    (type.startsWith('image/') && !type.startsWith('image/svg')) ||
+    startsAsPicture(file?.content)
   );
 }
 

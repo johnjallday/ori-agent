@@ -346,6 +346,8 @@ func TestLooksFindsAPictureByNameTypeOrBytes(t *testing.T) {
 		{"notes.txt", "text/plain", []byte("just text"), false},
 		{"report.pdf", "application/pdf", []byte("%PDF-1.4"), false},
 		{"logo.svg", "image/svg+xml", []byte("<svg/>"), false},
+		{"logo.svg", "image/jpeg", nil, true},
+		{"logo.svg", "image/svg+xml", []byte("\xff\xd8\xff\xe0"), true},
 	} {
 		if got := Looks(tc.name, tc.kind, tc.data); got != tc.want {
 			t.Errorf("%s (%s): %v", tc.name, tc.kind, got)
