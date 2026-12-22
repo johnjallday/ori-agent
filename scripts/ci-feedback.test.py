@@ -70,7 +70,7 @@ func TestInput(t *testing.T) {{
         self.put('Makefile', '''ci-local:
 	@echo validation >> "$$EFFECTS"
 ''' + recipe + '''
-check-wails-modes lint-new test-devtools test-js readme-check:
+check-wails-modes lint-new build test-devtools test-js readme-check:
 	@test "$@" != "$$FAIL_GATE"
 ''')
         self.put('scripts/run-unit-tests.sh', '#!/bin/sh\necho full >> "$EFFECTS"\n', True)
