@@ -44,7 +44,7 @@ func (p *WorkspaceToolProvider) directoryPicturesTool() toolapi.Tool {
 				"Call workspace_directories first for the directory id, then workspace_directory_list: files marked picture can be looked at. "+
 				"Name up to %d pictures and ask one question that says everything you want to know, because you never see the picture yourself. "+
 				"One reply or run can look at %d pictures in all. "+
-				"If it refuses, tell the user the reason it gives and which pictures were not looked at.",
+				"If it refuses, give the user its reason word for word, and say which pictures were not looked at.",
 				directoryPicturesPerLook, workspace.MaxPicturesPerRun),
 			Parameters: map[string]any{
 				"type": "object",
