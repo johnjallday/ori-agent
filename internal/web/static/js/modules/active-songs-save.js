@@ -8,12 +8,21 @@
 // sends only what is unfinished: a bulk key and a staffing request id are kept,
 // runSetup skips a song already on the Map, and a first approval that already
 // landed is not asked for again.
+//
+// While it runs, a save keeps where each song stands (state.steps) and tells
+// onProgress at every change, so the dialog can show each song being saved,
+// getting its workspace and getting its assistant as it happens (saveLines).
 import { writePlan } from './active-songs-plan.js';
 import { loadStaffingPlan, runSetup } from './library-setup.js';
 
 const RETRIES = 3;
 const defaultKey = action => `library-active-songs-${action}-${globalThis.crypto.randomUUID()}`;
 const entryPath = id => `/projects/${encodeURIComponent(id)}`;
+
+// Where a song stands, in the order a save does things: its choice is written
+// (saving, saved), its workspace is made (creating, made), then its assistant
+// joins (staffing, done). A song with less to do skips the steps it has not.
+const STEPS = ['waiting', 'saving', 'saved', 'creating', 'made', 'staffing', 'done'];
 
 /**
  * newSave is one press of Save: the reviewed changes, the songs that get a
@@ -53,11 +62,20 @@ export function newSave({ changes, work, teams, staff, dismissSetup = false }, k
     })),
     excluded: work.excluded,
     dismissSetup,
+    // Every song the save names, by id: { at, failed, skipped } (saveLines).
+    steps: new Map(
+      [
+        ...changes.patches.map(item => item.row.id),
+        ...teams.flatMap(team => team.items.map(item => item.row.id))
+      ].map(id => [id, { at: 'waiting' }])
+    ),
     error: ''
   };
 }
 
-async function writeBulk(client, group, key) {
+const SKIPPED = { skipped: true };
+
+async function writeBulk(client, group, key, mark) {
   const entries = group.entries.filter(
     e => !group.done.has(e.entry_id) && !group.skipped.has(e.entry_id)
   );
@@ -67,6 +85,7 @@ async function writeBulk(client, group, key) {
   const signature = JSON.stringify(entries);
   if (group.sent && group.sent !== signature) group.key = key('bulk');
   group.sent = signature;
+  for (const entry of entries) mark(entry.entry_id, 'saving');
   for (let attempt = 1; ; attempt++) {
     try {
       const answer = await client.post('/projects/fields/bulk', {
@@ -74,9 +93,14 @@ async function writeBulk(client, group, key) {
         patch: { status: group.status },
         idempotency_key: group.key
       });
-      for (const updated of answer?.updated || []) group.done.add(updated.entry_id);
-      for (const skipped of answer?.skipped || [])
+      for (const updated of answer?.updated || []) {
+        group.done.add(updated.entry_id);
+        mark(updated.entry_id, 'saved');
+      }
+      for (const skipped of answer?.skipped || []) {
         group.skipped.set(skipped.entry_id, skipped.reason);
+        mark(skipped.entry_id, 'waiting', SKIPPED);
+      }
       return;
     } catch (error) {
       // Another library write (a reading) raced this one; the library answers
@@ -89,10 +113,11 @@ async function writeBulk(client, group, key) {
   }
 }
 
-async function writeRow(client, item, key) {
+async function writeRow(client, item, key, mark) {
   if (item.done || item.error) return;
   const path = entryPath(item.row.id) + '/fields';
   const body = { if_fields_revision: item.row.fields_revision, patch: item.patch };
+  mark(item.row.id, 'saving');
   for (let attempt = 1; ; attempt++) {
     try {
       const reviewed = await client.post(`${path}/review`, body);
@@ -104,6 +129,7 @@ async function writeRow(client, item, key) {
         idempotency_key: item.key
       });
       item.done = true;
+      mark(item.row.id, 'saved');
       return;
     } catch (error) {
       // A reading moved the library between the review and the commit. The
@@ -112,6 +138,7 @@ async function writeRow(client, item, key) {
       const detail = await client.request(entryPath(item.row.id));
       if (Number(detail?.row?.fields_revision) !== Number(item.row.fields_revision)) {
         item.error = 'changed';
+        mark(item.row.id, 'waiting', SKIPPED);
         return;
       }
       item.key = '';
@@ -140,7 +167,7 @@ async function approve(client, team, loadPlan) {
   team.approved = true;
 }
 
-async function runTeam(client, state, team, { key, shouldContinue, setup, loadPlan }) {
+async function runTeam(client, state, team, { key, shouldContinue, setup, loadPlan, mark }) {
   const queue = team.started ? [team.failed, ...team.remaining].filter(Boolean) : team.items;
   if (!queue.length) return;
   let digest = '';
@@ -148,6 +175,8 @@ async function runTeam(client, state, team, { key, shouldContinue, setup, loadPl
     if (!team.approved) await approve(client, team, loadPlan);
     digest = team.plan.teamDigest;
   }
+  // A song is at its workspace until the run says its assistant is next.
+  const stepOf = stage => (stage === 'staffing' ? 'staffing' : 'creating');
   let left = queue;
   for (let attempt = 1; left.length && attempt <= RETRIES; attempt++) {
     team.started = true;
@@ -156,11 +185,23 @@ async function runTeam(client, state, team, { key, shouldContinue, setup, loadPl
       items: left,
       staffing: digest ? { teamDigest: digest } : null,
       shouldContinue,
-      operationKey: key
+      operationKey: key,
+      onProgress: (item, status, detail) => {
+        const at = stepOf(detail?.stage);
+        const now = state.steps.get(item.id);
+        if (status === 'done') mark(item.id, 'done');
+        else if (status === 'failed') mark(item.id, at, { failed: true });
+        // Each song starts as "working" before it is read: one whose workspace
+        // is already made is never shown making it again.
+        else if (now?.failed || STEPS.indexOf(at) > STEPS.indexOf(now?.at)) mark(item.id, at);
+      }
     });
     team.done.push(...run.done);
     team.failed = run.failed;
     team.remaining = run.remaining;
+    // Whatever was told meanwhile, the run's own result is what stands.
+    for (const item of run.done) mark(item.id, 'done');
+    if (run.failed) mark(run.failed.id, stepOf(run.failed.stage), { failed: true });
     for (const item of [...run.done, run.failed]) if (item?.created) team.created.add(item.id);
     // A reading between an activation's review and its commit: read again and,
     // still not on the Map, tried again. Anything else stops.
@@ -180,7 +221,7 @@ async function readNow(client, id) {
   }
 }
 
-async function reconcile(client, state) {
+async function reconcile(client, state, mark) {
   for (const group of state.bulk) {
     for (const row of group.rows) {
       if (group.done.has(row.id) || group.skipped.has(row.id)) continue;
@@ -190,6 +231,8 @@ async function reconcile(client, state) {
       else if (!now) group.skipped.set(row.id, 'not_found');
       else if (Number(now.fields_revision) !== Number(row.fields_revision))
         group.skipped.set(row.id, 'revision_changed');
+      if (group.done.has(row.id)) mark(row.id, 'saved');
+      else if (group.skipped.has(row.id)) mark(row.id, 'waiting', SKIPPED);
     }
   }
   for (const item of state.rows) {
@@ -198,12 +241,50 @@ async function reconcile(client, state) {
     if (now === undefined) continue;
     if (!now) {
       item.error = 'not_found';
+      mark(item.row.id, 'waiting', SKIPPED);
       continue;
     }
     if (Number(now.fields_revision) === Number(item.row.fields_revision)) continue;
     item.done = holds(now, item.patch);
     if (!item.done) item.error = 'changed';
+    mark(item.row.id, item.done ? 'saved' : 'waiting', item.done ? {} : SKIPPED);
   }
+}
+
+// A new run starts each unfinished song from what is confirmed about it: a
+// write that never answered is waiting again, a workspace that failed is still
+// to make, and a song whose assistant failed keeps the workspace it has.
+function rewind(state) {
+  const back = { saving: 'waiting', creating: 'saved', staffing: 'made' };
+  let moved = false;
+  for (const [id, step] of state.steps) {
+    if (!back[step.at] || step.skipped) continue;
+    state.steps.set(id, { at: back[step.at] });
+    moved = true;
+  }
+  return moved;
+}
+
+/**
+ * saveLines is where one song of a save stands, line by line: `fields` (its
+ * choice and details), `workspace` and `assistant`, each 'pending', 'working',
+ * 'done', 'failed' or 'skipped' (it changed somewhere else, so nothing of it
+ * was sent). Whoever shows the save draws only the lines a song has.
+ */
+export function saveLines(state, id) {
+  const step = state?.steps?.get(id) || { at: 'waiting' };
+  if (step.skipped) return { fields: 'skipped', workspace: 'skipped', assistant: 'skipped' };
+  const rank = STEPS.indexOf(step.at);
+  const line = (from, to) => {
+    if (rank < STEPS.indexOf(from)) return 'pending';
+    if (rank >= STEPS.indexOf(to)) return 'done';
+    return step.failed ? 'failed' : 'working';
+  };
+  return {
+    fields: line('saving', 'saved'),
+    workspace: line('creating', 'made'),
+    assistant: line('staffing', 'done')
+  };
 }
 
 /** holds says a song now carries every value a patch was reviewed with. */
@@ -221,6 +302,8 @@ export function holds(row, patch) {
 /**
  * runSave sends what state still needs. retry first reconciles lost replies.
  * Workspaces are only made for songs whose choice is saved (or needed none).
+ * onProgress(id) is told each time a song moves on; saveLines(state, id) says
+ * where it stands then. With no id, every song may have moved (a retry starts).
  */
 export async function runSave(
   state,
@@ -230,21 +313,33 @@ export async function runSave(
     shouldContinue = () => true,
     key = defaultKey,
     setup = runSetup,
-    loadPlan = loadStaffingPlan
+    loadPlan = loadStaffingPlan,
+    onProgress = () => {}
   }
 ) {
   state.error = '';
+  const mark = (id, at, flags = {}) => {
+    const now = state.steps.get(id);
+    const same =
+      now?.at === at &&
+      Boolean(now.failed) === Boolean(flags.failed) &&
+      Boolean(now.skipped) === Boolean(flags.skipped);
+    if (same) return;
+    state.steps.set(id, { at, ...flags });
+    onProgress(id);
+  };
   try {
-    if (retry) await reconcile(client, state);
-    for (const group of state.bulk) await writeBulk(client, group, key);
-    for (const item of state.rows) await writeRow(client, item, key);
+    if (rewind(state)) onProgress();
+    if (retry) await reconcile(client, state, mark);
+    for (const group of state.bulk) await writeBulk(client, group, key, mark);
+    for (const item of state.rows) await writeRow(client, item, key, mark);
     const unsaved = new Set([
       ...state.bulk.flatMap(g => g.rows.filter(r => !g.done.has(r.id)).map(r => r.id)),
       ...state.rows.filter(i => !i.done).map(i => i.row.id)
     ]);
     for (const team of state.teams) {
       if (!team.started) team.items = team.items.filter(item => !unsaved.has(item.id));
-      await runTeam(client, state, team, { key, shouldContinue, setup, loadPlan });
+      await runTeam(client, state, team, { key, shouldContinue, setup, loadPlan, mark });
     }
     if (state.dismissSetup) {
       // The set-up's Map card has done its part once songs are chosen.

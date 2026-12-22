@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { draftChanges, staffingPlan, workspacePlan } from './active-songs-plan.js';
-import { holds, newSave, runSave } from './active-songs-save.js';
+import { holds, newSave, runSave, saveLines } from './active-songs-save.js';
 
 const song = (id, extra = {}) => ({
   id,
@@ -70,39 +70,50 @@ function library(rows, { bulk = () => null, sharing = () => null } = {}) {
   return client;
 }
 
-// runSetup as the library runs it: each song once, connected afterwards.
+// runSetup as the library runs it: each song once, connected afterwards, and
+// told as it goes (working, working again at its assistant, then done or failed).
 function setupRecorder(client, { fail = () => null } = {}) {
   const runs = [];
-  const setup = async ({ items, staffing }) => {
+  const setup = async ({ items, staffing, onProgress = () => {} }) => {
     runs.push({ ids: items.map(i => i.id), digest: staffing?.teamDigest || '' });
     const done = [];
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       const row = client.now.get(item.id);
       const failure = fail(item, runs.length);
+      onProgress(item, 'working');
       // As the library does it: an assistant fails after its song is connected.
       if (failure?.stage === 'staffing') {
         const made = row.connection !== 'connected';
         row.connection = 'connected';
-        return {
-          done,
-          failed: { ...item, ...failure, created: made },
-          remaining: items.slice(i + 1)
-        };
+        const failed = { ...item, ...failure, created: made };
+        onProgress(item, 'working', { stage: 'staffing' });
+        onProgress(item, 'failed', failed);
+        return { done, failed, remaining: items.slice(i + 1) };
       }
-      if (failure) return { done, failed: { ...item, ...failure }, remaining: items.slice(i + 1) };
+      if (failure) {
+        const failed = { ...item, ...failure };
+        onProgress(item, 'failed', failed);
+        return { done, failed, remaining: items.slice(i + 1) };
+      }
       const created = row.connection !== 'connected';
       row.connection = 'connected';
-      done.push({
+      if (staffing) onProgress(item, 'working', { stage: 'staffing' });
+      const result = {
         ...item,
         created,
         staffing: staffing ? { state: 'joined' } : { state: 'not_requested' }
-      });
+      };
+      done.push(result);
+      onProgress(item, 'done', result);
     }
     return { done, failed: null, remaining: [] };
   };
   return { runs, setup };
 }
+
+// One song's lines of a save, as "fields/workspace/assistant".
+const lines = (state, id) => Object.values(saveLines(state, id)).join('/');
 
 function plan(rows, selected, { create = true, setupRows, staffing, staff = true } = {}) {
   const changes = draftChanges(rows, { selected: new Set(selected), edits: new Map(), create });
@@ -408,6 +419,121 @@ test('a partial result counts only what this save confirmed', async () => {
   assert.equal(outcome.complete, false);
   assert.deepEqual([outcome.active, outcome.activated, outcome.held], [null, 0, 1]);
   assert.deepEqual(outcome.skipped, ['A']);
+});
+
+test('a save tells where each song stands as it happens', async () => {
+  const rows = [song('a'), song('b'), song('c', { status: 'active', connection: 'connected' })];
+  const client = library(rows);
+  const { setup } = setupRecorder(client);
+  const state = plan(rows, ['a', 'b']);
+  assert.equal(lines(state, 'a'), 'pending/pending/pending');
+  const told = [];
+  const outcome = await runSave(state, {
+    client,
+    key,
+    setup,
+    onProgress: id => told.push(`${id} ${lines(state, id)}`)
+  });
+  assert.equal(outcome.complete, true);
+  assert.deepEqual(told, [
+    // The choices first, in the library's own writes.
+    'a working/pending/pending',
+    'b working/pending/pending',
+    'a done/pending/pending',
+    'b done/pending/pending',
+    'c working/pending/pending',
+    'c done/pending/pending',
+    // Then one song at a time: its workspace, then its assistant.
+    'a done/working/pending',
+    'a done/done/working',
+    'a done/done/done',
+    'b done/working/pending',
+    'b done/done/working',
+    'b done/done/done'
+  ]);
+});
+
+test('with no assistant included, a song is through once its workspace is made', async () => {
+  const rows = [song('a')];
+  const client = library(rows);
+  const { setup } = setupRecorder(client);
+  const state = plan(rows, ['a'], { staff: false });
+  const told = [];
+  await runSave(state, {
+    client,
+    key,
+    setup,
+    onProgress: id => told.push(saveLines(state, id).workspace)
+  });
+  assert.deepEqual(told, ['pending', 'pending', 'working', 'done']);
+});
+
+test('a retry starts each unfinished song from what is confirmed about it', async () => {
+  const rows = [song('a'), song('b'), song('c'), song('d')];
+  const client = library(rows);
+  client.now.get('d').fields_revision = 4; // changed elsewhere
+  const { setup } = setupRecorder(client, {
+    fail: (item, run) =>
+      run === 1 && item.id === 'b'
+        ? { stage: 'staffing', reason: 'needs_model', message: 'no model' }
+        : null
+  });
+  const state = plan(rows, ['a', 'b', 'c', 'd']);
+  const first = await runSave(state, { client, key, setup });
+  assert.equal(first.complete, false);
+  assert.deepEqual(
+    ['a', 'b', 'c', 'd'].map(id => lines(state, id)),
+    [
+      'done/done/done',
+      // Its workspace is on the Map; only its assistant stopped.
+      'done/done/failed',
+      'done/pending/pending',
+      'skipped/skipped/skipped'
+    ]
+  );
+  const told = [];
+  await runSave(state, {
+    client,
+    key,
+    setup,
+    retry: true,
+    onProgress: id => told.push(id ? `${id} ${lines(state, id)}` : 'every song')
+  });
+  assert.deepEqual(told, [
+    'every song',
+    // b's workspace is never shown being made a second time.
+    'b done/done/working',
+    'b done/done/done',
+    'c done/working/pending',
+    'c done/done/working',
+    'c done/done/done'
+  ]);
+  assert.equal(lines(state, 'd'), 'skipped/skipped/skipped');
+});
+
+test('a workspace that fails is shown stopped, then working again when it is rerun', async () => {
+  const rows = [song('a')];
+  const client = library(rows);
+  const { setup } = setupRecorder(client, {
+    fail: (item, run) =>
+      run === 1 ? { stage: 'connection', reason: 'stale_review', message: 'stale' } : null
+  });
+  const state = plan(rows, ['a']);
+  const told = [];
+  const outcome = await runSave(state, {
+    client,
+    key,
+    setup,
+    onProgress: id => told.push(lines(state, id))
+  });
+  assert.equal(outcome.complete, true);
+  assert.deepEqual(told.slice(2), [
+    'done/working/pending',
+    'done/failed/pending',
+    'done/working/pending',
+    'done/done/working',
+    'done/done/done'
+  ]);
 });
 
 test('holds compares every reviewed value, clears included', () => {

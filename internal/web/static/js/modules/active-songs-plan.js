@@ -296,6 +296,75 @@ export function saveLabel(create) {
   return create.length ? `Save & create ${many(create.length, 'workspace')}` : 'Save changes';
 }
 
+/** The heading over a save while it runs. workspaces is how many it makes. */
+export function savingTitle(workspaces) {
+  if (!count(workspaces)) return 'Saving changes';
+  return workspaces === 1 ? 'Creating workspace' : 'Creating workspaces';
+}
+
+/**
+ * savingSteps is one song's lines while a save runs: the review's own lines
+ * (`fields`, as worded there), then its workspace and the assistant that joins
+ * it, each with where it stands (active-songs-save.js saveLines). A song that
+ * gets no workspace has only its own lines; one that keeps the workspace it
+ * has (`keep`) says so as done from the start, since nothing is done to it.
+ */
+export function savingSteps(
+  { fields = [], keep = false, creating = false, assistant = '' },
+  lines
+) {
+  const steps = fields.map(label => ({ kind: 'fields', label, state: lines.fields }));
+  if (creating)
+    steps.push({ kind: 'workspace', label: 'Create workspace', state: lines.workspace });
+  else if (keep)
+    steps.push({
+      kind: 'kept',
+      label: 'Keep workspace',
+      state: lines.fields === 'skipped' ? 'skipped' : 'done'
+    });
+  if (creating && assistant)
+    steps.push({ kind: 'assistant', label: `Add ${assistant}`, state: lines.assistant });
+  return steps;
+}
+
+/** A step that makes something: a workspace, or the assistant joining it. */
+export const makingStep = step => step.kind === 'workspace' || step.kind === 'assistant';
+
+/**
+ * savingTally counts a running save from every song's steps: `total`
+ * workspaces to make, `ready` of them with nothing left to do, and the steps
+ * `done` out of `steps` (workspaces and assistants) for a bar.
+ */
+export function savingTally(songs) {
+  const tally = { ready: 0, total: 0, done: 0, steps: 0 };
+  for (const all of songs) {
+    const steps = all.filter(makingStep);
+    if (!steps.length) continue;
+    const done = steps.filter(step => step.state === 'done').length;
+    tally.total++;
+    tally.steps += steps.length;
+    tally.done += done;
+    if (done === steps.length) tally.ready++;
+  }
+  return tally;
+}
+
+/** The line that counts a running save: workspaces ready of those it makes. */
+export function savingSummary({ ready, total }) {
+  if (!count(total)) return 'Saving your changes…';
+  if (ready >= total) return `${many(total, 'workspace')} ready`;
+  return `${count(ready)} of ${many(total, 'workspace')} ready`;
+}
+
+/** A step's state in words, for someone who cannot see its mark. */
+export const STEP_WORDS = Object.freeze({
+  pending: 'waiting',
+  working: 'in progress',
+  done: 'done',
+  failed: 'stopped',
+  skipped: 'not changed'
+});
+
 /**
  * outcomeMessage is the one line after a save: what was confirmed, and what was
  * not, never more than happened.
