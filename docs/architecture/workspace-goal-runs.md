@@ -121,6 +121,16 @@ time.
   lines (`Ticket.Suggestion`) in place of the stored Markdown, until a person
   edits the details. `SuggestionDetailsUnchanged` decides by rendering the text
   again, so a change to `MissionSuggestionDetails` must keep reading the old form.
+- **Ori's backup check** comes first in the Backlog, on top of those five, in a
+  workspace with a work folder of its own (it has a Protection fact) while Ori
+  sees no fresh backup of it: covered and not overdue by Backup & Recovery's own
+  policy. `Workspace.BackupCheckDue` is the one rule; `storeBackupCheck` asks it
+  when the run ends, whatever the answer said, and after a run that failed. The
+  evidence is stored evidence only: a run starts no provider read and no look at
+  the disk. The prompt's Preconditions section tells the manager that Ori adds
+  the ticket; an item with the same title is skipped as a duplicate. A check is
+  open by its own mark (`IsBackupCheck`), never by its title, and the dismissed
+  ledger has no say. A hire's first look never adds one.
 - Storing is an application-side effect of parsing the answer, not a model tool
   call, so it happens under Watch and Propose alike. Autonomy only decides what
   the agent may do **while it looks**: Watch reads only; Propose may also write
@@ -129,7 +139,8 @@ time.
   unreadable answer) shown in Goal Settings run history.
 - **Not useful** on a suggested ticket, or deleting one any other way, adds its
   normalized title to `Workspace.DismissedSuggestions`, which later runs are told
-  never to suggest again.
+  never to suggest again. Ori's backup check is the exception: deleting it writes
+  nothing there, and the next run adds it again.
 
 ## Discussing an assessment with the lead agent
 

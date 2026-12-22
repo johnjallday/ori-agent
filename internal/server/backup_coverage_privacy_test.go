@@ -134,6 +134,17 @@ func TestBackupCoverageProjectionsCarryNoPathOrStorageIdentity(t *testing.T) {
 		}
 		payloads["fact "+id] = fact
 		payloads["prompt "+id] = dailybrief.ProtectionPromptLine(*fact)
+		evidence, err := backupEvidence(today)(t.Context(), id)
+		if err != nil || !evidence.OwnFolder || evidence.Folder == "" || evidence.Fresh != fact.Fresh {
+			t.Fatal(id, evidence, err)
+		}
+		payloads["check "+id] = evidence
+	}
+	if evidence, err := backupEvidence(today)(t.Context(), "hq"); err != nil || evidence.OwnFolder {
+		t.Fatal("a workspace without a work folder of its own has one", evidence, err)
+	}
+	if _, err := backupEvidence(today)(t.Context(), "gone"); err == nil {
+		t.Fatal("an unreadable workspace read as one without a folder")
 	}
 	for name, payload := range payloads {
 		encoded, _ := json.Marshal(payload)

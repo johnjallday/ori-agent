@@ -667,6 +667,16 @@ test('a suggested ticket reads as its parts until a person edits the details', (
   assert.equal(reasons(undefined), null);
 });
 
+test('Ori is the source of its own backup check, by its mark and not its title', () => {
+  const { api } = loadTickets();
+  const label = overrides =>
+    api.ticketAuthorLabel(
+      api.normalizeTicket(serverTicket({ source: 'goal_suggestion', suggestion: {}, ...overrides }))
+    );
+  assert.equal(label({ backup_check: true, title: 'Renamed' }), 'Ori');
+  assert.equal(label({ title: 'Check that Songs has a backup' }), 'Goal run');
+});
+
 test('a ticket keeps the note about the line it came from', () => {
   const { api } = loadTickets();
   const ticket = api.normalizeTicket(

@@ -114,6 +114,8 @@
             detailsEdited: Boolean(raw.suggestion.details_edited)
           }
         : null,
+      // Ori's own backup check, by the ticket's mark and never by its title.
+      backupCheck: Boolean(raw.backup_check),
       linkedNoteIds: Array.isArray(raw.linked_note_ids) ? raw.linked_note_ids.slice() : [],
       assignee: raw.assignee || '',
       parentTicketId: raw.parent_ticket_id || '',
@@ -664,6 +666,12 @@
     if (source === 'followup') return 'A follow-up';
     if (source === 'note_item') return 'Your notes';
     return source || '';
+  }
+
+  /** The detail's Source: Ori for its own check, the goal run for a manager's idea. */
+  function ticketAuthorLabel(ticket) {
+    if (ticket.backupCheck) return 'Ori';
+    return ticket.suggestion ? 'Goal run' : ticketSourceLabel(ticket.source);
   }
 
   /** A follow-up's standing, beside the ticket it led to. */
@@ -1498,11 +1506,7 @@
       ticket.dueDate ? `${formatDate(ticket.dueDate)}${isOverdue(ticket) ? ' — overdue' : ''}` : ''
     );
     appendDetailRow(summary, 'Reference', ticket.referenceUrl);
-    appendDetailRow(
-      summary,
-      'Source',
-      ticket.suggestion ? 'Goal run' : ticketSourceLabel(ticket.source)
-    );
+    appendDetailRow(summary, 'Source', ticketAuthorLabel(ticket));
     body.appendChild(summary);
 
     // Where it came from. A link, not ownership: closing the follow-up or ticking
@@ -2513,6 +2517,7 @@
     followUpStandingLabel,
     localDay,
     ticketSourceLabel,
+    ticketAuthorLabel,
     suggestionReasons,
     assistantDraftResumeHref,
     canTransitionTo,

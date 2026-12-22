@@ -43,7 +43,9 @@ type DismissedSuggestion struct {
 // suggested it. A title already in the ledger is refreshed in place. Callers
 // hold w.mu.
 func (w *Workspace) recordDismissedSuggestionLocked(task Task, reason string, at time.Time) {
-	if task.SourceType != TicketSourceGoalSuggestion {
+	// Ori's backup check is no idea to turn down: only settling it stops it, and a
+	// check that was merely deleted is added again by the next goal run.
+	if task.SourceType != TicketSourceGoalSuggestion || IsBackupCheck(&task) {
 		return
 	}
 	key := NormalizeSuggestionTitle(task.Description)

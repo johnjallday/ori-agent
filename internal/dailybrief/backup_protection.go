@@ -19,10 +19,22 @@ type ProtectionFact struct {
 	ProviderLabel   string             `json:"provider_label,omitempty"`
 	Covering        *CoverageWorkspace `json:"covering,omitempty"`
 	LastCompletedAt *time.Time         `json:"last_completed_at,omitempty"`
-	Sentence        string             `json:"sentence"`
-	Route           string             `json:"route,omitempty"`
-	RouteLabel      string             `json:"route_label,omitempty"`
-	AsOf            time.Time          `json:"as_of"`
+	// ObservedAt is when the evidence itself was read from the provider, not when
+	// this fact was compiled (AsOf). Only a covered fact has one.
+	ObservedAt *time.Time `json:"observed_at,omitempty"`
+	// Overdue is Backup & Recovery's own policy calling the covering backup too
+	// old. State stays covered: the folder is in a backup.
+	Overdue bool `json:"overdue,omitempty"`
+	// Fresh is the one answer to "does Ori see a fresh backup": covered and not
+	// overdue. Anything else, a failed read included, is no.
+	Fresh      bool      `json:"fresh"`
+	Sentence   string    `json:"sentence"`
+	Route      string    `json:"route,omitempty"`
+	RouteLabel string    `json:"route_label,omitempty"`
+	AsOf       time.Time `json:"as_of"`
+	// FolderName is the folder the fact is about, the weakest of several, as
+	// Files names it. Host-side only: the fact's own sentence names no folder.
+	FolderName string `json:"-"`
 }
 
 // ProviderLabel names a fixed provider id; an unknown id never echoes itself.
@@ -58,17 +70,24 @@ func WorkspaceProtection(ctx context.Context, source BackupCoverageSource, owner
 		}
 	}
 	scope.Workspaces = ordered
-	if folders, _ := ScopedAdoptedFolders(WorkspaceScopeResult{Workspaces: ordered[:1], managedFolders: scope.managedFolders}); len(folders) == 0 {
+	folders, truncated := ScopedAdoptedFolders(WorkspaceScopeResult{Workspaces: ordered[:1], managedFolders: scope.managedFolders})
+	if len(folders) == 0 {
 		return ProtectionFact{}, false
 	}
 	coverage := ReadCoverage(ctx, source, owner, scope)
 
-	fact = ProtectionFact{State: backuprecovery.CoverageUnknown, Reason: "evidence_unavailable", AsOf: now.UTC()}
+	fact = ProtectionFact{State: backuprecovery.CoverageUnknown, Reason: "evidence_unavailable", AsOf: now.UTC(), FolderName: folders[0].Name}
 	for _, row := range coverage.Workspaces {
 		if row.Workspace.ID == ws.ID {
 			fact.State, fact.Reason, fact.Covering = row.State, row.Reason, row.Covering
+			if row.FolderName != "" {
+				fact.FolderName = row.FolderName
+			}
 			if row.State == backuprecovery.CoverageCovered {
 				fact.Provider, fact.ProviderLabel, fact.LastCompletedAt = row.Provider, ProviderLabel(row.Provider), row.LastCompletedAt
+				fact.ObservedAt, fact.Overdue = row.ObservedAt, row.Overdue
+				// A folder past the cap was not read, so the rest cannot speak for it.
+				fact.Fresh = !row.Overdue && !truncated
 			}
 		}
 	}
@@ -76,6 +95,9 @@ func WorkspaceProtection(ctx context.Context, source BackupCoverageSource, owner
 	switch fact.State {
 	case backuprecovery.CoverageCovered:
 		fact.Sentence = fmt.Sprintf("Protected by %s in %s, last completed backup %s", fact.ProviderLabel, fact.Covering.Name, relativeAge(*fact.LastCompletedAt, now))
+		if fact.Overdue {
+			fact.Sentence = fmt.Sprintf("The %s backup in %s is overdue, last completed %s", fact.ProviderLabel, fact.Covering.Name, relativeAge(*fact.LastCompletedAt, now))
+		}
 		fact.Route, fact.RouteLabel = CoverageConsoleRoute(fact.Covering), "Open Backup & Recovery"
 	case backuprecovery.CoverageNotCovered:
 		fact.Sentence = "Not in any backup Ori observes"

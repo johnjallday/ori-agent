@@ -42,7 +42,7 @@ func TestScopedAdoptedFoldersCapIsExplicit(t *testing.T) {
 		scope.Workspaces = append(scope.Workspaces, coverageScopedWorkspace(id, id, "/Invented/"+id))
 	}
 	folders, truncated := ScopedAdoptedFolders(scope)
-	if !truncated || len(folders) != MaxAdoptedFolders || folders[0] != (backuprecovery.AdoptedFolder{WorkspaceID: "song-00", Path: "/Invented/song-00"}) {
+	if !truncated || len(folders) != MaxAdoptedFolders || folders[0] != (backuprecovery.AdoptedFolder{WorkspaceID: "song-00", Name: "song-00", Path: "/Invented/song-00"}) {
 		t.Fatal(truncated, len(folders), folders[0])
 	}
 	source := &coverageTestSource{read: backuprecovery.CoverageRead{Complete: true}}
@@ -138,7 +138,7 @@ func TestScopedAdoptedFoldersSkipAWorkspacesOwnManagedFolder(t *testing.T) {
 	}
 	scope := ResolveWorkspaceScope(store, Config{Scope: ScopeAll, IncludeFutureWorkspaces: true}, "")
 	folders, truncated := ScopedAdoptedFolders(scope)
-	if truncated || len(folders) != 1 || folders[0] != (backuprecovery.AdoptedFolder{WorkspaceID: "song", Path: "/Invented/Documents/Night Drive"}) {
+	if truncated || len(folders) != 1 || folders[0] != (backuprecovery.AdoptedFolder{WorkspaceID: "song", Name: "Night Drive", Path: "/Invented/Documents/Night Drive"}) {
 		t.Fatal("a managed folder was counted as adopted", folders)
 	}
 	if _, ok := WorkspaceProtection(context.Background(), &coverageTestSource{}, "local", WorkspaceScopeResult{}.Including(store, hq.Workspace), hq.Workspace, "/chooser", time.Now()); ok {

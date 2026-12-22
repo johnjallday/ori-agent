@@ -454,20 +454,20 @@ func writeMissionAssessmentContract(b *strings.Builder, charter GoalCharter, lea
 	b.WriteString("- \"items\": they come from the assessment; what the assessment finds in good order yields no item.\n")
 }
 
-// writeMissionPreconditions is the "## Preconditions" section (backup-first
-// FR8): each fact as the host states it with the task that meets it, and the
-// rule that those tasks come before any other work. Nothing when there are none.
+// writeMissionPreconditions is the "## Preconditions" section: each fact as the
+// host states it with the ticket the host itself adds for it, so the run spends
+// none of its own suggestions on it. Nothing when there are none.
 func writeMissionPreconditions(b *strings.Builder, preconditions []MissionPrecondition) {
 	if len(preconditions) == 0 {
 		return
 	}
 	b.WriteString("## Preconditions\n")
-	b.WriteString("The host observed these facts about this workspace. Each is unmet and has a task that should come before any other work.\n")
+	b.WriteString("The host observed these facts about this workspace. Each is unmet, and its ticket comes before any other work.\n")
 	for _, p := range preconditions {
 		fmt.Fprintf(b, "- %s\n", missionPromptLine(p.Statement))
-		fmt.Fprintf(b, "  Suggested task: %q. First step: %s\n", missionPromptLine(p.SuggestedTitle), missionPromptLine(p.SuggestedFirstStep))
+		fmt.Fprintf(b, "  Ori's own ticket: %q.\n", missionPromptLine(p.SuggestedTitle))
 	}
-	b.WriteString("Suggest each precondition's task before any other work, using its suggested title exactly and its first step: list them first among your items, and if your answer names a \"next\" task, name the first of them. Skip one only if it is listed above as dismissed.\n\n")
+	b.WriteString("After you answer, Ori adds these tickets itself, first in the Backlog. Do not suggest them yourself: they do not count toward your items, and the user alone settles them.\n\n")
 }
 
 // writeHireFirstLookOutput is a first look's output contract: a short summary,

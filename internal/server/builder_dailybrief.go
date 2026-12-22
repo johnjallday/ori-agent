@@ -448,6 +448,8 @@ func (b *ServerBuilder) initializeDailyBrief() {
 		if b.chatHandler != nil {
 			b.chatHandler.SetWorkspaceProtectionReader(todayService)
 		}
+		// And asked by goal runs, which put Ori's backup check first in Backlog.
+		b.missionBridge.SetBackupEvidenceReader(backupEvidence(todayService))
 	}
 	// A workspace the assistant is still building asks to be finished.
 	if b.workspaceBuildStore != nil {

@@ -701,6 +701,9 @@ type Ticket struct {
 	// Suggestion is a goal run's reason for suggesting this ticket; nil for any
 	// other ticket, and for a suggested one stored without a reason.
 	Suggestion *TicketSuggestion `json:"suggestion,omitempty"`
+	// BackupCheck marks Ori's own backup check (IsBackupCheck): Ori wrote it, not
+	// the manager, and no agent does it.
+	BackupCheck bool `json:"backup_check,omitempty"`
 
 	// Archived reports that this terminal Ticket has aged past the 14-day
 	// recent window (FR-143). It is a presentation flag derived at read time,
@@ -841,6 +844,7 @@ func NewTicket(task *Task, owningWorkspaceID, owningWorkspaceName string, owning
 		CurrentRunID:            task.CurrentRunID,
 		SourceNote:              ticketSourceNote(task),
 		Suggestion:              ticketSuggestion(task),
+		BackupCheck:             IsBackupCheck(task),
 		NeedsAttention:          task.NeedsAttention(),
 		StartedAt:               task.StartedAt,
 		CompletedAt:             task.CompletedAt,

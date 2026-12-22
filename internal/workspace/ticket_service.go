@@ -85,6 +85,8 @@ type TicketCreateInput struct {
 	chat        *ChatAssignment
 	chatID      string
 	projectNote bool
+	// guard is asked inside the store update, before the ticket is added.
+	guard func(*Workspace) error
 	// Only the source-bound Inbox bridge can mint this provenance.
 	inboxOwner    string
 	WorkspaceID   string
@@ -629,6 +631,11 @@ func (s *TicketService) createRecord(input TicketCreateInput) (Task, error) {
 
 	var created Task
 	err = s.store.Update(workspaceID, func(ws *Workspace) error {
+		if input.guard != nil {
+			if err := input.guard(ws); err != nil {
+				return err
+			}
+		}
 		task.TicketNumber = allocateTicketNumber(ws)
 		task.StateRank = nextTicketRank(ws, state)
 		if state == TicketStateBacklog {

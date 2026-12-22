@@ -86,6 +86,35 @@ func TestWorkspaceProtectionIsAbsentWithoutAnAdoptedFolder(t *testing.T) {
 	}
 }
 
+// Overdue is still covered, so nothing that counts states moves, but it is no
+// fresh backup; and of two covered folders the overdue one speaks.
+func TestWorkspaceProtectionOverdueIsCoveredButNotFresh(t *testing.T) {
+	now := time.Date(2026, 10, 19, 9, 0, 0, 0, time.UTC)
+	completed, observed := now.Add(-14*24*time.Hour), now.Add(-2*time.Hour)
+	song := coverageScopedWorkspace("song", "Night Drive", "/Invented/Songs/Night Drive")
+	backup := coverageScopedWorkspace("backup", "My Backups", "")
+	scope := WorkspaceScopeResult{Complete: true, Workspaces: []ScopedWorkspace{backup}}
+	row := backuprecovery.FolderCoverage{State: backuprecovery.CoverageCovered, Reason: "completed_backup_observed", Provider: "time_machine", CoveringWorkspaceID: "backup", LastCompletedAt: &completed, ObservedAt: &observed}
+	source := &protectionTestSource{rows: map[string]backuprecovery.FolderCoverage{"song": row}}
+	fact, _ := WorkspaceProtection(context.Background(), source, "local", scope, song.Workspace, "/chooser", now)
+	if !fact.Fresh || fact.Overdue || fact.ObservedAt == nil || !fact.ObservedAt.Equal(observed) || fact.FolderName != "Night Drive" {
+		t.Fatalf("fresh: %+v", fact)
+	}
+	row.Overdue = true
+	source.rows["song"] = row
+	fact, _ = WorkspaceProtection(context.Background(), source, "local", scope, song.Workspace, "/chooser", now)
+	if fact.State != backuprecovery.CoverageCovered || fact.Fresh || !fact.Overdue || fact.Sentence != "The Time Machine backup in My Backups is overdue, last completed 14 d ago" {
+		t.Fatalf("overdue: %+v", fact)
+	}
+	fine, late := WorkspaceCoverage{State: "covered"}, WorkspaceCoverage{State: "covered", Overdue: true}
+	unknown, none := WorkspaceCoverage{State: "unknown"}, WorkspaceCoverage{State: "not_covered"}
+	for i, order := range [][2]WorkspaceCoverage{{late, fine}, {unknown, late}, {none, unknown}} {
+		if !weakerCoverage(order[0], order[1]) || weakerCoverage(order[1], order[0]) {
+			t.Fatal("order", i)
+		}
+	}
+}
+
 func TestWorkspaceProtectionKeepsTheViewedWorkspaceInsideTheCap(t *testing.T) {
 	scope := WorkspaceScopeResult{Complete: true}
 	for i := 0; i < MaxAdoptedFolders; i++ {
