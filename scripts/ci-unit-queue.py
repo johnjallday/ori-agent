@@ -143,8 +143,58 @@ def tickets(directory, prefix):
 
 
 def next_job(entries, last):
+    # A rerun of a failed turn has already waited through the line once.
+    for job in entries:
+        if job.get('front'):
+            return job
     # FIFO within each class. With both classes waiting, alternate grants.
     return next((job for job in entries if job['kind'] != last), entries[0])
+
+
+def rerun_window():
+    raw = os.environ.get('ORI_CI_LOCAL_RERUN_WINDOW', '3600')
+    if not raw.isdigit():
+        raise ValueError('ORI_CI_LOCAL_RERUN_WINDOW must be a whole number of seconds')
+    return int(raw)
+
+
+def rerun_pass(directory, tree):
+    # Not a ticket: the name must never start with job- or run-.
+    return directory / ('rerun-' + hashlib.sha256(os.fsencode(tree)).hexdigest())
+
+
+def spend_rerun(directory, tree):
+    try:
+        rerun_pass(directory, tree).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+# The pass is a courtesy. Reading, writing or removing it never refuses a
+# request or changes a result: a pass that cannot be used is no pass.
+def earned_rerun(directory, tree, window):
+    """Seconds since this checkout's failed turn, or None without a usable pass."""
+    try:
+        record = json.loads(rerun_pass(directory, tree).read_text())
+        age = time.time() - record['failed']
+        if record['tree'] == tree and 0 <= age <= window:
+            return age
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # Unreadable is the same as expired.
+    spend_rerun(directory, tree)
+    return None
+
+
+def earn_rerun(directory, tree):
+    try:
+        # Rename, so a reader never sees half a record.
+        with tempfile.NamedTemporaryFile(mode='w', dir=directory, prefix='pass-', delete=False) as record:
+            json.dump(dict(tree=tree, failed=time.time()), record)
+        os.replace(record.name, rerun_pass(directory, tree))
+    except OSError:
+        pass
 
 
 def allocation(job, running):
@@ -292,6 +342,7 @@ def run(kind, expected, command):
         budget = int(os.environ.get('ORI_CI_LOCAL_BUDGET', '6'))
         if budget not in (5, 6):
             raise ValueError('ORI_CI_LOCAL_BUDGET must be 5 or 6')
+    window = rerun_window()
     link = root / (LOCK + '.lock')
     last = directory / 'last'
     pid = os.getpid()
@@ -302,12 +353,21 @@ def run(kind, expected, command):
     ticket = None
     began = None
     previous = None
+    failed_turn = False
     with (directory / 'suite').open('a') as suite:
         try:
             with admission(directory):
                 for other in tickets(directory, 'job-') + tickets(directory, 'run-'):
                     if other['key'] == key:
                         raise ValueError(f'duplicate request for this checkout (pid {other["pid"]}), no result reused')
+                # The run that failed here took its turn in order. Its rerun
+                # does not wait behind everyone who arrived meanwhile.
+                age = earned_rerun(directory, job['tree'], window)
+                if age is not None:
+                    job['front'] = True
+                    when = f'{round(age/60)} min ago' if age >= 60 else 'just now'
+                    print(f'ci-local: this checkout\'s unit tests failed {when}; '
+                          'the rerun keeps its place and goes next')
                 ticket = tempfile.NamedTemporaryFile(mode='w', dir=directory, prefix='job-', delete=False)
                 fcntl.flock(ticket, fcntl.LOCK_EX)
                 json.dump(job, ticket)
@@ -321,6 +381,8 @@ def run(kind, expected, command):
                     entries = tickets(directory, 'job-')
                     first = next_job(entries, last.read_text() if last.exists() else 'full')
                     owner = f'earlier {first["kind"]} request (pid {first["pid"]})'
+                    if first.get('front'):
+                        owner = f'the rerun of a failed {first["kind"]} run (pid {first["pid"]})'
                     if first['pid'] == pid:
                         running = tickets(directory, 'run-')
                         # Pressure/fallback is a decision for this attempt only.
@@ -342,6 +404,10 @@ def run(kind, expected, command):
                             path = Path(ticket.name)
                             path.rename(directory / ('run-' + path.name))
                             last.write_text(kind)
+                            # Spent only now: a rerun cancelled while it
+                            # waited can still be asked for again.
+                            if job.get('front'):
+                                spend_rerun(directory, job['tree'])
                             break
                 if owner != previous:
                     print(f'ci-local: unit tests queued behind {owner}')
@@ -364,6 +430,10 @@ def run(kind, expected, command):
                 return 143
             if not status:
                 verify_guard(link, job['record'])
+            # The command itself failed: not a cancellation, a lost launcher or
+            # a refused request. One rerun per turn taken in order, so a
+            # checkout that keeps failing cannot hold the front of the line.
+            failed_turn = bool(status) and not cancelled and not job.get('front') and window > 0
             return cancelled or status
         finally:
             with admission(directory):
@@ -373,6 +443,8 @@ def run(kind, expected, command):
                 if ('record' in job and not tickets(directory, 'run-')
                         and link.is_symlink() and os.readlink(link) == job['record']):
                     link.unlink()
+                if failed_turn and not cancelled:
+                    earn_rerun(directory, job['tree'])
             end = time.monotonic()
             print(f'ci-local: unit queue {(began or end)-start:.2f}s · execution {end-(began or end):.2f}s · total {end-start:.2f}s')
 
