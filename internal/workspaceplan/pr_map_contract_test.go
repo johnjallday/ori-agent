@@ -97,6 +97,12 @@ func TestPRMapRulesStateTheLinesDevtoolsRead(t *testing.T) {
 		"only when a person has agreed a plan of two or more PRs",
 		"which stays read-only",
 		"saving it is this skill's step",
+		// The recommendation belongs to the proposal, not a new approval or file format.
+		"For every proposed map, include **Recommended delivery: Standard** or **Recommended delivery: Epic**. Explain the choice in one sentence",
+		"**Standard** if every PR is useful, verifiable and safe to ship even if the rest never land.",
+		"**Epic** if the changes must ship together or the person wants one combined review.",
+		"Present the map and its delivery strategy together and wait for one `Go` before saving.",
+		"Omit the mark for Standard. Use the `Lands on:` line below only for an approved Epic.",
 		"`tasks/map-<name>.md` in the `ori-agent-dev` worktree",
 		"not copied into feature worktrees",
 		"Saving a map starts nothing",
@@ -766,6 +772,7 @@ func TestWorkshopProposesAMapWithoutSavingIt(t *testing.T) {
 	for _, required := range []string{
 		"Stop at the proposed map. This is a read-only workshop: don't write notes or prototypes to disk",
 		"the PRs it needs, and any file it and another PR in the map both do real work in",
+		"include the [delivery recommendation](../task-planning/SKILL.md#part-3-pr-map) in the proposal",
 		"an agreed map of two or more PRs kept",
 		"[task-planning skill](../task-planning/SKILL.md) as a separate step; it decides which artifact that calls for, and only it saves a map",
 	} {
