@@ -9,7 +9,7 @@ const EXTENSIONS_PAGE = 'chrome://extensions';
 export function folderWords({ shown }) {
   return shown
     ? 'Finder shows the folder, selected.'
-    : 'The folder is ready, but Finder didn’t show it. Copy its path, then in Finder press ⌘⇧G and paste it.';
+    : 'The folder is ready, but Finder didn’t show it. Copy its path, then in Finder press ⌘⇧G and paste it. That opens the folder; ⌘↑ goes back to where you can drag it.';
 }
 
 /**
@@ -55,6 +55,8 @@ export function chromeFolder({ node, button }, request) {
 
   let turn = 0;
   let busy = false;
+  // Why the last press failed stays until the next one, whatever a status says.
+  let failed = false;
 
   function say(words) {
     status.textContent = words;
@@ -73,12 +75,16 @@ export function chromeFolder({ node, button }, request) {
     turn++;
     // Not `disabled`, which would drop the keyboard's place.
     press.setAttribute('aria-disabled', 'true');
+    failed = false;
     say('');
     try {
       const answer = await request('/folder');
       show(answer.folder);
       say(folderWords(answer));
     } catch (error) {
+      failed = true;
+      // Ori refused: the next status shows the path again if the folder is whole.
+      if (error.status) show('');
       say(error.status ? error.message : 'Couldn’t reach Ori. Check that it is running.');
     } finally {
       busy = false;
@@ -95,7 +101,7 @@ export function chromeFolder({ node, button }, request) {
     set(folder, asked = turn) {
       if (asked !== turn || busy) return;
       // What was said is about a folder that is no longer the one there.
-      if ((folder || '') !== path.textContent) say('');
+      if (!failed && (folder || '') !== path.textContent) say('');
       show(folder || '');
     }
   };

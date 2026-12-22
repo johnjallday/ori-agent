@@ -125,10 +125,6 @@ func TestAskingMakesADamagedFolderWhole(t *testing.T) {
 		"another extension": func(t *testing.T, path string) {
 			put(t, filepath.Join(path, manifestName), []byte(`{"version":"9.0","background":{"service_worker":"worker.js"},"options_page":"options.html"}`))
 		},
-		"newer without its files": func(t *testing.T, path string) {
-			put(t, filepath.Join(path, manifestName), manifestAt(t, "2.0"))
-			_ = os.Remove(filepath.Join(path, "worker.js"))
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -268,6 +264,77 @@ func TestAskingAnOlderOriKeepsTheNewerCopy(t *testing.T) {
 		t.Fatalf("%q, %v", got, err)
 	}
 	wantExactly(t, path, newer)
+}
+
+func TestAskingAnOlderOriNeverTakesANewerCopyBack(t *testing.T) {
+	key := newFolder(t, t.TempDir(), downloads.Files).manifest.Key
+	for name, c := range map[string]struct {
+		manifest string
+		whole    bool
+	}{
+		"options in a dialog": {`"options_ui":{"page":"options.html"},"background":{"service_worker":"worker.js"}`, true},
+		"no options":          {`"background":{"service_worker":"worker.js"}`, true},
+		"a file missing":      {`"options_page":"gone.html","background":{"service_worker":"worker.js"}`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFolder(t, t.TempDir(), downloads.Files)
+			path, err := f.Ensure()
+			if err != nil {
+				t.Fatal(err)
+			}
+			newer := `{"version":"2.0","key":"` + key + `",` + c.manifest + `}`
+			put(t, filepath.Join(path, manifestName), []byte(newer))
+			if _, err := f.Ensure(); c.whole != (err == nil) || (!c.whole && !errors.Is(err, ErrNewer)) {
+				t.Fatalf("press: %v", err)
+			}
+			if (f.Path() != "") != c.whole {
+				t.Fatalf("path %q", f.Path())
+			}
+			if got := contents(t, path)[manifestName]; got != newer {
+				t.Fatal("the newer copy was taken back")
+			}
+		})
+	}
+}
+
+// The path must never be without a folder, so the exchange keeps both.
+func TestTheExchangeSwapsBothFolders(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	for _, path := range []string{a, b} {
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		put(t, filepath.Join(path, "was"), []byte(path))
+	}
+	if err := exchange(a, b); err != nil {
+		t.Fatal(err)
+	}
+	if contents(t, a)["was"] != b || contents(t, b)["was"] != a {
+		t.Fatal("one of the two was removed on the way")
+	}
+}
+
+func TestAStopAtTheExchangeKeepsTheOldCopy(t *testing.T) {
+	dir := t.TempDir()
+	old, later := carrying(t, "1.0.0"), carrying(t, "1.1.0")
+	path, err := newFolder(t, dir, old).Ensure()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFolder(t, dir, later)
+	stop, reached := errors.New("stopped"), false
+	f.exchange = func(staging, target string) error {
+		reached = true
+		wantExactly(t, target, old)
+		wantExactly(t, staging, later) // the new copy is whole before it is used
+		return stop
+	}
+	if _, err := f.Update(); !reached || !errors.Is(err, stop) {
+		t.Fatalf("reached %v, %v", reached, err)
+	}
+	wantExactly(t, path, old)
+	alone(t, dir)
 }
 
 func TestReplacingLeavesNoFileOfTheOldCopy(t *testing.T) {

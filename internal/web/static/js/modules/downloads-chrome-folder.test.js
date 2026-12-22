@@ -40,7 +40,7 @@ test('Finder is named as showing the folder only when it did', () => {
   assert.match(folderWords({ shown: true }), /Finder shows the folder/);
   const quiet = folderWords({ shown: false });
   assert.match(quiet, /Finder didn’t show it/);
-  assert.match(quiet, /⌘⇧G/);
+  assert.match(quiet, /⌘⇧G.*⌘↑/, 'pasting a path opens the folder; dragging needs the one above');
 });
 
 test('the path shows once the folder is there, on this visit and later ones', async () => {
@@ -81,6 +81,21 @@ test('a refusal is said and shows no path', async () => {
     assert.equal(room.where.hidden, true);
     assert.equal(room.press.getAttribute('aria-disabled'), undefined, 'it can be pressed again');
   }
+});
+
+test('a refusal takes away a path shown before it, and outlasts the next status', async () => {
+  const room = piece(async () => {
+    throw Object.assign(new Error('Something is in the way.'), { status: 409 });
+  });
+  room.set(FOLDER);
+  room.press.action();
+  await settled();
+  assert.equal(room.where.hidden, true);
+  for (const folder of ['', FOLDER]) {
+    room.set(folder);
+    assert.match(room.status.textContent, /in the way/);
+  }
+  assert.equal(room.where.hidden, false, 'a folder that is whole after all is shown');
 });
 
 test('an answer from before the press does not undo it', async () => {

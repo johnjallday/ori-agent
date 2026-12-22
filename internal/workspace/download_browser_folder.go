@@ -34,6 +34,9 @@ func (h *HTTPHandler) PutDownloadsExtension(w http.ResponseWriter, r *http.Reque
 	case errors.Is(err, chromefolder.ErrOccupied):
 		orihttp.Conflict(w, "Something that isn’t Ori’s folder is at "+path+". Move it away, then try again.")
 		return
+	case errors.Is(err, chromefolder.ErrNewer):
+		orihttp.Conflict(w, "The extension at "+path+" is from a newer Ori and is missing files. Press this in that Ori to repair it.")
+		return
 	case err != nil:
 		logger.Error("Could not write Downloads for Ori", logger.Fields{"error": err.Error()})
 		orihttp.ServiceUnavailable(w, "Ori couldn’t save Downloads for Ori on this Mac, so check that the disk has space and Ori can write to its data, then try again.")

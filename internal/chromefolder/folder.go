@@ -36,18 +36,26 @@ const (
 // replaces it and never writes through it.
 var ErrOccupied = errors.New("something else is at the extension's folder")
 
+// ErrNewer: a newer Ori's copy is there with a file missing. Only an Ori that
+// carries that version can make it whole; this one never takes it back.
+var ErrNewer = errors.New("a newer copy of the extension is missing files")
+
 // Folder is the extension's place on this Mac.
 type Folder struct {
 	path     string
 	files    map[string][]byte
 	manifest manifest
+	exchange func(a, b string) error
 	mu       sync.Mutex // one write at a time
 }
 
 type manifest struct {
-	Version    string `json:"version"`
-	Key        string `json:"key"` // fixes the extension's ID
-	Options    string `json:"options_page"`
+	Version   string `json:"version"`
+	Key       string `json:"key"` // fixes the extension's ID
+	Options   string `json:"options_page"`
+	OptionsUI struct {
+		Page string `json:"page"`
+	} `json:"options_ui"`
 	Background struct {
 		Worker string `json:"service_worker"`
 	} `json:"background"`
@@ -65,7 +73,7 @@ func New(dataDir string, carried fs.FS) (*Folder, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := &Folder{path: filepath.Join(dataDir, Name), files: map[string][]byte{}}
+	f := &Folder{path: filepath.Join(dataDir, Name), files: map[string][]byte{}, exchange: exchange}
 	for _, entry := range entries {
 		if f.files[entry.Name()], err = fs.ReadFile(carried, entry.Name()); err != nil {
 			return nil, err
@@ -91,7 +99,7 @@ func (f *Folder) Path() string {
 
 // Ensure makes the folder whole and returns its path: the person asked for it.
 // A copy newer than Ori's own is left as it is, so an older Ori never takes the
-// folder back. The path comes with ErrOccupied too.
+// folder back. The path comes with ErrOccupied and ErrNewer too.
 func (f *Folder) Ensure() (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -102,9 +110,12 @@ func (f *Folder) Ensure() (string, error) {
 	case !plainFolder(f.path):
 		return f.path, ErrOccupied
 	default:
-		if on, err := f.onDisk(); err == nil && f.complete(on) {
+		if on, err := f.onDisk(); err == nil {
 			switch compare(on.version, f.manifest.version) {
 			case 1:
+				if !f.complete(on) {
+					return f.path, ErrNewer
+				}
 				return f.path, nil
 			case 0:
 				if f.same() {
@@ -170,7 +181,7 @@ func (f *Folder) write() error {
 		}
 	} else if err != nil {
 		return err
-	} else if err := exchange(staging, f.path); err != nil {
+	} else if err := f.exchange(staging, f.path); err != nil {
 		return err
 	}
 	return syncDir(parent)
@@ -209,7 +220,12 @@ func (f *Folder) onDisk() (manifest, error) {
 // complete says every file the copy needs is there. Of Ori's own version that
 // is each file Ori carries; of another, the ones its manifest names.
 func (f *Folder) complete(on manifest) bool {
-	needs := []string{on.Background.Worker, on.Options}
+	var needs []string
+	for _, name := range []string{on.Background.Worker, on.Options, on.OptionsUI.Page} {
+		if name != "" {
+			needs = append(needs, name)
+		}
+	}
 	if compare(on.version, f.manifest.version) == 0 {
 		needs = needs[:0]
 		for name := range f.files {
