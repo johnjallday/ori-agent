@@ -8,7 +8,8 @@ import {
   inCollection,
   matchesSaved,
   tooLong
-} from './saved-links.js';
+} from './saved-links-parts.js';
+import { joinRecords, upsert } from './saved-links.js';
 
 const tokyo = { id: 'c1', name: 'Tokyo' };
 const item = (over = {}) => ({
@@ -67,6 +68,36 @@ test('a value over a limit is named, counted as the server counts it', () => {
   assert.match(tooLong({ url: 'é'.repeat(4001) }), /link is too long: 8002 .* 8000/);
   assert.match(tooLong({ url: 'x', note: 'n'.repeat(4001) }), /note is too long: 4001 .* 4000/);
   assert.match(tooLong({ collection: 'c'.repeat(61) }), /collection name is too long/);
+});
+
+test('links and places are shown with each other, and a missing link is left out', () => {
+  const place = (id, over) => ({ id, name: id, area: '', destination: '', posts: [], ...over });
+  const { links, places } = joinRecords(
+    [item(), item({ id: 'b' })],
+    [place('p', { destination: 'b', posts: ['a', 'gone'] }), place('q', { posts: ['a'] })]
+  );
+  assert.deepEqual(
+    links.map(link => link.places.map(on => [on.id, on.destination])),
+    [
+      [
+        ['p', false],
+        ['q', false]
+      ],
+      [['p', true]]
+    ]
+  );
+  assert.equal(places[0].destinationLink.id, 'b');
+  assert.deepEqual(
+    places[0].postLinks.map(link => link.id),
+    ['a']
+  );
+  assert.equal(places[1].destinationLink, null);
+});
+
+test('a changed record keeps its position and a new one comes first', () => {
+  const list = [{ id: 'a' }, { id: 'b' }];
+  assert.deepEqual(upsert(list, { id: 'b', n: 1 }), [{ id: 'a' }, { id: 'b', n: 1 }]);
+  assert.deepEqual(upsert(list, { id: 'c' }), [{ id: 'c' }, { id: 'a' }, { id: 'b' }]);
 });
 
 test('a refusal says nothing was saved, and an unknown failure does not claim to know', () => {
