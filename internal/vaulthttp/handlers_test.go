@@ -182,7 +182,7 @@ func TestHandlerRecordLifecycle(t *testing.T) {
 		t.Fatalf("expected 200 from list, got %d: %s", listRec.Code, listRec.Body.String())
 	}
 
-	getRec := performJSONRequest(t, handler, http.MethodGet, "/api/vault/records/"+created.Record.ID, nil)
+	getRec := performJSONRequest(t, unlockedBrowser(t, handler, primaryVault.ID), http.MethodGet, "/api/vault/records/"+created.Record.ID, nil)
 	if getRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 from get, got %d: %s", getRec.Code, getRec.Body.String())
 	}
@@ -362,7 +362,8 @@ func TestHandlerRecordAttachmentLifecycle(t *testing.T) {
 		t.Fatalf("expected attachment download URL, got %+v", uploaded.Attachment)
 	}
 
-	getRec := performJSONRequest(t, handler, http.MethodGet, "/api/vault/records/"+created.Record.ID, nil)
+	browser := unlockedBrowser(t, handler, primaryVault.ID)
+	getRec := performJSONRequest(t, browser, http.MethodGet, "/api/vault/records/"+created.Record.ID, nil)
 	if getRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 from record get, got %d: %s", getRec.Code, getRec.Body.String())
 	}
@@ -384,7 +385,7 @@ func TestHandlerRecordAttachmentLifecycle(t *testing.T) {
 
 	downloadReq := httptest.NewRequest(http.MethodGet, uploaded.Attachment.DownloadURL, nil)
 	downloadRec := httptest.NewRecorder()
-	handler.ServeHTTP(downloadRec, downloadReq)
+	browser.ServeHTTP(downloadRec, downloadReq)
 	if downloadRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 downloading attachment, got %d: %s", downloadRec.Code, downloadRec.Body.String())
 	}
@@ -401,7 +402,7 @@ func TestHandlerRecordAttachmentLifecycle(t *testing.T) {
 
 	missingReq := httptest.NewRequest(http.MethodGet, uploaded.Attachment.DownloadURL, nil)
 	missingRec := httptest.NewRecorder()
-	handler.ServeHTTP(missingRec, missingReq)
+	browser.ServeHTTP(missingRec, missingReq)
 	if missingRec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 after attachment delete, got %d: %s", missingRec.Code, missingRec.Body.String())
 	}
@@ -723,7 +724,10 @@ func TestHandlerEmailOAuthReconnectReplacesPasswordAuth(t *testing.T) {
 	}
 }
 
-func TestHandlerDeniesActorWithoutGrant(t *testing.T) {
+// A grant names an actor, and an actor in a request is only a claim: neither
+// lets a request without the proof read anything, and a claim takes nothing
+// from the browser that has it.
+func TestHandlerIgnoresTheActorARequestClaims(t *testing.T) {
 	handler, store, db := newTestHandler(t, vault.NewMemorySecretStore())
 	defer func() { _ = db.Close() }()
 	primaryVault := createHandlerVault(t, store, "Primary Vault")
@@ -763,9 +767,14 @@ func TestHandlerDeniesActorWithoutGrant(t *testing.T) {
 		t.Fatalf("expected 201 creating grant, got %d: %s", grantRec.Code, grantRec.Body.String())
 	}
 
-	allowed := performJSONRequest(t, handler, http.MethodGet, "/api/vault/records/"+created.Record.ID+"?workspace_id=ws-finance&actor_type=agent&actor_id=finance-agent", nil)
+	claimed := "/api/vault/records/" + created.Record.ID + "?workspace_id=ws-finance&actor_type=agent&actor_id=finance-agent"
+	stillDenied := performJSONRequest(t, handler, http.MethodGet, claimed, nil)
+	if stillDenied.Code != http.StatusForbidden || strings.Contains(stillDenied.Body.String(), "1099") {
+		t.Fatalf("expected 403 with a grant and no proof, got %d: %s", stillDenied.Code, stillDenied.Body.String())
+	}
+	allowed := performJSONRequest(t, unlockedBrowser(t, handler, primaryVault.ID), http.MethodGet, claimed, nil)
 	if allowed.Code != http.StatusOK {
-		t.Fatalf("expected 200 with grant, got %d: %s", allowed.Code, allowed.Body.String())
+		t.Fatalf("expected 200 with the proof, got %d: %s", allowed.Code, allowed.Body.String())
 	}
 }
 
@@ -1011,7 +1020,8 @@ func TestHandlerImportAcceptsMultipartBundleUpload(t *testing.T) {
 		t.Fatalf("marshal bundle: %v", err)
 	}
 
-	importRec := performMultipartRequest(t, handler, http.MethodPost, "/api/vault/import", map[string]string{
+	browser := newTestBrowser(handler)
+	importRec := performMultipartRequest(t, browser, http.MethodPost, "/api/vault/import", map[string]string{
 		"import_password":       "bundle-pass",
 		"restore_grants":        "false",
 		"create_vault_name":     "Imported Travel Vault",
@@ -1042,7 +1052,7 @@ func TestHandlerImportAcceptsMultipartBundleUpload(t *testing.T) {
 		t.Fatalf("unexpected imported record count: %#v", listed.Records)
 	}
 
-	getRec := performJSONRequest(t, handler, http.MethodGet, "/api/vault/records/"+listed.Records[0].ID, nil)
+	getRec := performJSONRequest(t, browser, http.MethodGet, "/api/vault/records/"+listed.Records[0].ID, nil)
 	if getRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 loading imported record, got %d: %s", getRec.Code, getRec.Body.String())
 	}
