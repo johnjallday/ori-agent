@@ -108,9 +108,11 @@ func TestSavedScanInterruptedShallowerAndForget(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "Paper.txt"), []byte("Invoice for tax year 2025."), 0600); err != nil {
 		t.Fatal(err)
 	}
-	d := saveDefinition(t, s, taxScan())
+	d := taxScan()
+	d.Folders = []string{"documents"}
+	d = saveDefinition(t, s, d)
 	first := finishSaved(t, s, savedRequest(t, s, d, true))
-	if len(first.Matches.Comparison.Omitted) != 1 || !first.Matches.Comparison.Incomplete {
+	if len(first.Matches.Comparison.Omitted) != 0 || first.Matches.Comparison.Incomplete {
 		t.Fatal(first.Matches)
 	}
 	inspect := Request{Action: "scan-inspect", Review: first.Review, Citation: &first.Matches.Items[0].Ref}
@@ -128,6 +130,9 @@ func TestSavedScanInterruptedShallowerAndForget(t *testing.T) {
 	older := scanDo(t, s, Request{Action: "scan-report", Review: first.Review})
 	if len(older.Matches.Items) != 0 {
 		t.Fatal(older.Matches)
+	}
+	if _, err := s.db.Exec(`PRAGMA foreign_keys=OFF`); err != nil {
+		t.Fatal(err)
 	}
 	q := FileRequest{Key: "documents", Workspace: scope.Workspace}
 	q.Ref = fileNamed(t, s, q, "Paper.txt").Ref
@@ -172,6 +177,11 @@ func TestSavedOneTimeNeedsFreshPickerAndExpires(t *testing.T) {
 	s.Close()
 	next := New(s.db, s.resolve, s.host)
 	defer next.Close()
+	scanDo(t, next, Request{Action: "scan-delete", Revision: next.revision, SavedScan: &d.ScanRef})
+	var retained bool
+	if err := next.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM away_history WHERE criteria<>'' OR saved_scan<>'') OR EXISTS(SELECT 1 FROM away_sessions WHERE session LIKE '%PINE-422%')`).Scan(&retained); err != nil || retained {
+		t.Fatal(retained, err)
+	}
 	old = scanDo(t, next, Request{Action: "scan-report", Review: second.Review})
 	if old.Matches != nil || old.Folders[0].Problem == "" {
 		t.Fatal(old)

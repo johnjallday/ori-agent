@@ -102,6 +102,23 @@ func (s *Service) currentHit(ctx context.Context, owner, review string, folders 
 		if err != nil || last.ID != h.latest || f.Contents != h.contents || f.Proof != h.scope {
 			return ScanMatch{}, ErrChanged
 		}
+		if h.contents && h.latest != review {
+			after, err := lastRestriction(ctx, s.db, owner, review, f.Selection)
+			if err != nil {
+				return ScanMatch{}, err
+			}
+			if after != 0 {
+				// Publishing a new inventory reassigns f.run before reading
+				// anything. Only an actual read can lift a depth restriction.
+				var read bool
+				err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_seen p JOIN away_history h USING(owner,run)
+				 WHERE p.owner=? AND p.scope=? AND p.path=? AND p.contents=1 AND p.priority=? AND p.status='readable'
+				 AND NOT p.reused AND h.rowid>?)`, owner, h.scope, file.Path, finished, after).Scan(&read)
+				if err != nil || !read {
+					return ScanMatch{}, ErrChanged
+				}
+			}
+		}
 	}
 	root, ok := s.current(ctx, owner, f.Selection)
 	if !ok || !s.evidenceCurrent(ctx, root, f.Selection, file) {
@@ -135,8 +152,8 @@ func (s *Service) scanMatches(ctx context.Context, owner string, r Request) (*Sc
 	}
 	var raw, criteria, saved string
 	var result ScanMatches
-	err = s.db.QueryRowContext(ctx, `SELECT folders,criteria,saved_scan,EXISTS(SELECT 1 FROM away_seen WHERE owner=? AND run=? AND path IS NULL)
-	 FROM away_history WHERE owner=? AND run=? AND outcome IN ('complete','interrupted')`, owner, r.Review, owner, r.Review).Scan(&raw, &criteria, &saved, &result.Limited)
+	err = s.db.QueryRowContext(ctx, `SELECT folders,criteria,saved_scan
+	 FROM away_history WHERE owner=? AND run=? AND outcome IN ('complete','interrupted')`, owner, r.Review).Scan(&raw, &criteria, &saved)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrChanged
 	}
@@ -145,6 +162,7 @@ func (s *Service) scanMatches(ctx context.Context, owner string, r Request) (*Sc
 	}
 	if err == nil && criteria == "" {
 		criteria = s.chosenCriteria(owner, r.Review)
+		result.Comparison = s.chosenComparison(owner, r.Review)
 	}
 	if err != nil || criteria == "" {
 		return nil, err // ordinary scan
@@ -160,6 +178,16 @@ func (s *Service) scanMatches(ctx context.Context, owner string, r Request) (*Sc
 		}
 		folders = visit.scope(folders)
 		result.Comparison = &visit.Comparison
+	}
+	// Anonymous rows from other folders in the same Away review say
+	// nothing about the coverage of this question.
+	for _, f := range folders {
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_seen WHERE owner=? AND run=? AND scope=? AND path IS NULL)`, owner, r.Review, f.Proof).Scan(&result.Limited); err != nil {
+			return nil, err
+		}
+		if result.Limited {
+			break
+		}
 	}
 	hits, err := s.hitPage(ctx, owner, r)
 	if err != nil {

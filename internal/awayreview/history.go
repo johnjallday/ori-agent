@@ -26,7 +26,8 @@ func snapshot(ctx context.Context, db queryRower, owner string, run session) ([]
 	for _, sel := range run.Selected {
 		sel.Share = ""
 		f := Folder{Selection: sel}
-		if err := coverage(ctx, db, owner, run.ID, &f); err != nil {
+		keepCounts := isScan(run.ID) || (run.Saved != nil && run.criteriaFor(sel.Key) != nil)
+		if err := visitCoverage(ctx, db, owner, run.ID, &f, keepCounts); err != nil {
 			return nil, err
 		}
 		folders = append(folders, f)
@@ -51,7 +52,7 @@ func archive(ctx context.Context, tx *sql.Tx, owner string, run session) error {
 		}
 	}
 	var saved []byte
-	if run.Saved != nil {
+	if run.Saved != nil && !run.chosen() {
 		saved, err = run.archiveSaved(ctx, tx, owner, folders)
 		if err != nil {
 			return err
@@ -350,7 +351,7 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 		}
 	}
 	// Generic reference groups are not matches for a saved question.
-	if !scanReport || savedScan == "" {
+	if !scanReport || (savedScan == "" && s.chosenComparison(owner, v.Review) == nil) {
 		if err := s.privateReferences(ctx, owner, v, visits, req.References); err != nil {
 			return View{}, err
 		}

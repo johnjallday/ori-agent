@@ -71,6 +71,13 @@ func TestSavedAwayOnlyMatchesInConfirmedOverlap(t *testing.T) {
 	if len(scanDo(t, s, inspect).Matches.Items[0].Quotes) == 0 {
 		t.Fatal("no saved visit citation")
 	}
+	if _, err := s.db.Exec(`DELETE FROM away_files WHERE path='Downloads.txt'`); err != nil {
+		t.Fatal(err)
+	}
+	report = scanDo(t, s, Request{Action: "scan-report", Review: report.Review})
+	if report.Matches.Limited || len(report.Matches.Items) != 1 {
+		t.Fatal("unrelated Away deletion affected private results", report.Matches)
+	}
 	docs.Instance = "replaced"
 	rejectScan(t, s, inspect)
 	report = scanDo(t, s, Request{Action: "scan-report", Review: report.Review})

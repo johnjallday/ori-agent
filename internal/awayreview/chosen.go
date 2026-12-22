@@ -18,13 +18,14 @@ const accessLost = "Folder access lost. Choose the folder again for a new scan."
 // a reusable path hash. The DB retains counts but cannot reconstruct this
 // binding. Workers and unlocked projections must not take the command lock.
 type chosenScan struct {
-	owner    string
-	contents bool
-	root     filesearch.AwayRoot
-	criteria string // never serialize a one-time question into a session or archive
-	cancel   context.CancelFunc
-	stale    map[string]bool
-	denied   map[string]bool
+	owner      string
+	contents   bool
+	root       filesearch.AwayRoot
+	criteria   string // never serialize a one-time question into a session or archive
+	comparison *Comparison
+	cancel     context.CancelFunc
+	stale      map[string]bool
+	denied     map[string]bool
 }
 
 type chosenScans struct {
@@ -46,7 +47,21 @@ func (s *Service) bindChosen(run session, p pendingFolder) {
 		data, _ := json.Marshal(run.Criteria)
 		g.criteria = string(data)
 	}
+	if run.Saved != nil {
+		comparison := run.Saved.Comparison
+		g.comparison = &comparison
+	}
 	c.byRun[run.ID] = g
+}
+
+func (s *Service) chosenComparison(owner, review string) *Comparison {
+	s.chosen.mu.Lock()
+	defer s.chosen.mu.Unlock()
+	if g := s.chosen.byRun[review]; g != nil && g.owner == owner && g.comparison != nil {
+		c := *g.comparison
+		return &c
+	}
+	return nil
 }
 
 func (s *Service) chosenCriteria(owner, review string) string {

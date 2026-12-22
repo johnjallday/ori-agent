@@ -27,6 +27,10 @@ type queryRower interface {
 }
 
 func coverage(ctx context.Context, db queryRower, owner, id string, f *Folder) error {
+	return visitCoverage(ctx, db, owner, id, f, isScan(id))
+}
+
+func visitCoverage(ctx context.Context, db queryRower, owner, id string, f *Folder, keepCounts bool) error {
 	var p Progress
 	err := db.QueryRowContext(ctx, `SELECT problem,unavailable FROM away_coverage WHERE owner=? AND scope=? AND run=?`, owner, f.Proof, id).Scan(&p.Warning, &p.Unavailable)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -37,7 +41,7 @@ func coverage(ctx context.Context, db queryRower, owner, id string, f *Folder) e
 	}
 	if p.Warning == revoked {
 		f.Problem = revoked
-		if !isScan(id) {
+		if !keepCounts {
 			return nil
 		}
 		// The folder may have been revoked after publishing its inventory.

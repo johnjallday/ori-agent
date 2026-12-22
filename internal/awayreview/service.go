@@ -105,6 +105,7 @@ type View struct {
 type session struct {
 	persisted         string      // last durable snapshot for compare-and-swap across workers
 	Saved             *savedVisit `json:",omitempty"`
+	Claim             string      `json:",omitempty"` // rotates on resume even when every setting stays the same
 	Criteria          *Criteria   `json:",omitempty"`
 	AI                *AIView     `json:",omitempty"`
 	ID, State, Reason string
@@ -188,7 +189,7 @@ func (s *Service) persist(ctx context.Context, owner string, run *session, compl
 	}
 	durable := *run
 	if durable.chosen() {
-		durable.Criteria = nil
+		durable.Criteria, durable.Saved = nil, nil
 	}
 	data, err := json.Marshal(durable)
 	if err != nil {
@@ -300,7 +301,7 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 	if (r.Connection != nil) != (r.Action == "connection") || (r.Review != "" && !scanCommand && r.Action != "history" && !explorer && r.Action != "share" && r.Action != "connection") {
 		return v, ErrChanged
 	}
-	if r.Action != "scan-options" && r.Action != "view" && r.Action != "summary" && r.Action != "report" && r.Action != "history" && !explorer && r.Action != "file" && r.Revision != s.revision {
+	if r.Action != "scan-library" && r.Action != "scan-options" && r.Action != "view" && r.Action != "summary" && r.Action != "report" && r.Action != "history" && !explorer && r.Action != "file" && r.Revision != s.revision {
 		return v, ErrChanged
 	}
 	if r.KeepRunning && r.Action != "activate" && r.Action != "resume" {
@@ -316,7 +317,7 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		return v, err
 	}
 	if run.ID != "" && run.State != "complete" {
-		if s.worker != nil && s.worker.id == run.ID {
+		if s.worker != nil && s.worker.id == run.ID && s.worker.claim == run.Claim {
 			run.State, run.Reason = s.worker.status()
 		} else {
 			run.State, run.Reason = "paused", "Ori restarted. Resume this review when you’re ready."
@@ -327,6 +328,9 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		return View{}, ErrChanged
 	}
 	switch r.Action {
+	case "scan-library":
+		definitions, err := s.savedScans(ctx, owner)
+		return View{Revision: s.revision, SavedScans: definitions}, err
 	case "scan-save", "scan-delete":
 		if err := s.changeDefinition(ctx, owner, r); err != nil {
 			return View{}, err
@@ -525,6 +529,11 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 					return v, err
 				}
 			}
+		}
+		// A second process cannot see our in-memory worker. A unique claim
+		// makes identical resumes invalidate the previous worker's CAS too.
+		if run.Criteria != nil || run.chosen() {
+			run.Claim = uuid.NewString()
 		}
 		run.State, run.Reason, run.KeepRunning = "waiting", "Checking this Mac.", scanCommand || r.KeepRunning
 		if err = s.transition(ctx, owner, &run); err != nil {

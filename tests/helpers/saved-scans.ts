@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 // file-scanner.spec verifies the isolated demo owner and HOME first.
@@ -25,7 +25,8 @@ export async function savedScans(page: Page, home: string, restart: boolean) {
       flag: 'wx'
     });
   const trace = () => readFile(join(home, 'scan-reads'), 'utf8');
-  const beforeRestart = restart ? await trace() : '';
+  const traceFile = join(home, 'before-restart.txt');
+  const beforeRestart = restart ? await readFile(traceFile, 'utf8') : '';
   const starts: string[] = [];
   page.on('request', req => {
     if (!req.url().endsWith('/api/heading-out/review')) return;
@@ -58,7 +59,21 @@ export async function savedScans(page: Page, home: string, restart: boolean) {
     for (const folder of ['Documents', 'Downloads']) await checkRead(folder);
     await click('Review scan');
     await shot('manual-confirm');
+    const pressure = join(home, 'simulate-pressure');
+    await writeFile(pressure, 'high', { flag: 'wx' });
     await click('Start scan');
+    await click('Pause');
+    await expect(scan).toContainText('Scan paused');
+    await click('Manage saved scans');
+    await click(title);
+    await expect(scan).toContainText('Find my 2025 tax invoices');
+    await expect(scan.getByRole('button', { name: 'Review scan' })).toHaveCount(0);
+    await shot('paused-library');
+    await click('Edit');
+    await click('Cancel');
+    await expect(scan).toContainText('Scan paused');
+    await unlink(pressure);
+    await click('Resume');
     await expect(scan.locator('.scan-hit')).toHaveCount(2, { timeout: 30000 });
     await expect(scan).toContainText('First run');
     await shot('baseline');
@@ -71,6 +86,7 @@ export async function savedScans(page: Page, home: string, restart: boolean) {
       await shot(`baseline-${name}`);
       await click('Back to matches');
     }
+    await writeFile(traceFile, await trace(), { flag: 'wx' });
     return;
   }
   await expect(page.getByRole('switch', { name: 'Away Mode' })).not.toBeChecked();
@@ -177,6 +193,16 @@ export async function savedScans(page: Page, home: string, restart: boolean) {
   await expect(scan.getByLabel('How to check dates')).toHaveValue('tax');
   await scan.getByLabel('Scan name').fill('Tax papers');
   await shot('edit-restart');
+  await page.route('**/api/heading-out/review', async route => {
+    if (route.request().postDataJSON().action !== 'scan-save') return route.continue();
+    await route.fulfill({ status: 503, body: 'Unavailable' });
+    await page.unroute('**/api/heading-out/review');
+  });
+  await click('Save scan');
+  await expect(scan).toContainText('Your edits are still here');
+  await expect(scan.getByLabel('Scan name')).toHaveValue('Tax papers');
+  await expect(scan.getByLabel('How to check dates')).toHaveValue('tax');
+  await shot('retry-edit');
   await click('Save scan');
   await click('Tax papers');
   await click('Delete…');

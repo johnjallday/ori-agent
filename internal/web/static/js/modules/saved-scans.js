@@ -1,4 +1,4 @@
-import { button, node } from './away-file.js';
+import { button, node, post } from './away-file.js';
 import { questionEditor } from './scan-question.js';
 import { terms } from './scan-matches.js';
 
@@ -97,19 +97,54 @@ export function editScan(host, view, request, draft) {
   }
   const warning = node('p');
   warning.setAttribute('role', 'alert');
-  const save = () =>
-    confirm((criteria, question) => {
-      const folders = [...picks].filter(([, control]) => control.checked).map(([key]) => key);
-      if (!name.value.trim() || !question || !folders.length) {
-        warning.textContent = 'Enter a name and a question, then choose at least one folder.';
-        return;
-      }
-      request({
-        action: 'scan-save',
-        revision: view.revision,
-        definition: { ...scanRef(draft), name: name.value.trim(), question, criteria, folders }
-      });
-    });
+  let identity = scanRef(draft);
+  let revision = view.revision;
+  const save = button(
+    'Save scan',
+    () =>
+      confirm(async (criteria, question) => {
+        const folders = [...picks].filter(([, control]) => control.checked).map(([key]) => key);
+        if (!name.value.trim() || !question || !folders.length) {
+          warning.textContent = 'Enter a name and a question, then choose at least one folder.';
+          return;
+        }
+        save.disabled = true;
+        warning.textContent = '';
+        try {
+          await post({
+            action: 'scan-save',
+            revision,
+            definition: { ...identity, name: name.value.trim(), question, criteria, folders }
+          });
+          if (save.isConnected) request();
+        } catch (error) {
+          warning.textContent =
+            'Couldn’t save. Your edits are still here. Check local access and try again.';
+          if (error.message === '409') {
+            // Refresh only the form revision, never silently adopt an edit
+            // or overwrite a definition changed in a different window.
+            const fresh = await post({ action: 'scan-library' }).catch(() => null);
+            if (fresh) {
+              revision = fresh.revision;
+              warning.textContent = 'The review changed. Check your choices and save again.';
+              if (
+                identity.id &&
+                !fresh.saved_scans?.some(
+                  d => d.id === identity.id && d.version === identity.version
+                )
+              ) {
+                identity = {};
+                save.textContent = 'Save as new scan';
+                warning.textContent =
+                  'This scan changed or was deleted. Your edits can be saved as a separate scan.';
+              }
+            }
+          }
+          save.disabled = false;
+        }
+      }),
+    true
+  );
   host.append(
     group,
     node(
@@ -117,7 +152,7 @@ export function editScan(host, view, request, draft) {
       'Save the original question, edited terms and folder choices on this Mac. No access or reading permissions are saved. Nothing runs until you confirm.'
     ),
     warning,
-    button('Save scan', save, true),
+    save,
     cancel
   );
   name.focus();
@@ -157,7 +192,7 @@ export function savedShelf(host, view, request, review) {
           button('Delete…', remove),
           cancel
         );
-        review(scan);
+        review?.(scan);
         host.focus();
       })
     );

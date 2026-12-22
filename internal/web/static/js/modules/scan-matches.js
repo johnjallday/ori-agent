@@ -39,6 +39,7 @@ export function emptyMatches({ matches, folders }) {
 }
 
 export function comparisonText({ comparison, items, next, offset, limited }) {
+  if (comparison.one_time) return 'One-time folder · no comparison across separate folder choices.';
   if (comparison.first) return 'First run · baseline for this saved scan.';
   if (comparison.revised) return 'Question or criteria changed · new baseline.';
   if (

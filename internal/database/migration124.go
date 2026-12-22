@@ -19,7 +19,11 @@ func (db *DB) migration124SavedVisits(ctx context.Context) error {
 		 contents INTEGER NOT NULL, change TEXT NOT NULL,
 		 PRIMARY KEY(owner,run,scope,path,contents),
 		 FOREIGN KEY(owner,scope,path,contents) REFERENCES away_files(owner,scope,path,contents) ON DELETE CASCADE);
-		 CREATE INDEX IF NOT EXISTS away_saved_file ON away_saved_links(owner,scope,path,contents);`)
+		 CREATE INDEX IF NOT EXISTS away_saved_file ON away_saved_links(owner,scope,path,contents);
+		 -- A replacement connection may not have foreign_keys enabled.
+		 CREATE TRIGGER IF NOT EXISTS away_saved_forget AFTER DELETE ON away_files BEGIN
+		 DELETE FROM away_saved_links WHERE owner=OLD.owner AND scope=OLD.scope AND path=OLD.path AND contents=OLD.contents;
+		 END;`)
 		return err
 	})
 }

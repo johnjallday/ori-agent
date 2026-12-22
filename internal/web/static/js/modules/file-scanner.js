@@ -68,6 +68,8 @@ export function openScanner(initialReview) {
   if (typeof initialReview === 'string') report(initialReview);
   else request();
 
+  const manage = () => button('Manage saved scans', () => request({ action: 'scan-library' }));
+
   function progress(view) {
     const paused = view.state === 'paused';
     const lost = view.folders?.some(f => f.key === 'chosen' && f.problem);
@@ -97,6 +99,7 @@ export function openScanner(initialReview) {
               )
             ]),
         button('Stop', () => command('scan-stop')),
+        manage(),
         node(
           'p',
           'Close to keep this scan. Stopping saves partial coverage in history and can’t be resumed.'
@@ -161,13 +164,13 @@ export function openScanner(initialReview) {
       body.focus(); // Inert while an Explorer is open above us.
     }
     try {
-      if (data.action === 'scan-save' || data.action === 'scan-delete') {
+      if (data.action === 'scan-delete') {
         await post(data);
         if (dialog.open && current === sequence) return request();
         return;
       }
       const view = await post(data);
-      if (!reading && data.action !== 'scan-options')
+      if (!reading && data.action !== 'scan-options' && data.action !== 'scan-library')
         document.dispatchEvent(new Event('file-scan-changed'));
       if (!dialog.open || current !== sequence) return;
       sending = false;
@@ -197,6 +200,19 @@ export function openScanner(initialReview) {
         return matchDetail(body, view, back, help);
       }
       if (reading) return showReport(view);
+      if (data.action === 'scan-library') {
+        body.replaceChildren(
+          node(
+            'p',
+            view.saved_scans?.length
+              ? 'Manage definitions without changing the current review.'
+              : 'No saved scans yet.'
+          )
+        );
+        savedShelf(body, view, request);
+        body.append(button('Back to review', () => request()));
+        return;
+      }
       // Another tab may already own a newer session. Follow the visit we
       // were watching, never the most recent report or pending decisions.
       if (previous && (view.review !== previous || !active(view.state))) return report(previous);
@@ -210,6 +226,7 @@ export function openScanner(initialReview) {
             'p',
             `${view.reason} Finish or end that review in Heading out before starting a scan.`
           ),
+          manage(),
           button('Check again', () => request())
         );
         return;
