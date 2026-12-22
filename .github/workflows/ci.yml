@@ -167,7 +167,7 @@ jobs:
       contents: read
       statuses: read
     outputs:
-      mode: ${{ steps.affected.outputs.mode || steps.paths.outputs.mode || 'full' }}
+      mode: ${{ steps.changed.outputs.mode || steps.affected.outputs.mode || steps.paths.outputs.mode || 'full' }}
       macos_adapter: ${{ steps.paths.outputs.macos_adapter }}
       macos_local: ${{ steps.local.outputs.verified }}
     env: *pr_scope_env
@@ -207,12 +207,12 @@ jobs:
       # The tested merge's first parent is its exact base, even if the PR event's
       # base SHA is older and not fetched.
       - uses: actions/checkout@v5
-        if: env.FAST_PR == 'true'
+        if: env.FAST_PR == 'true' || steps.local.outputs.verified == 'true'
         with:
           fetch-depth: 2
       - *classify_pr_paths
       - uses: actions/setup-go@v6
-        if: steps.paths.outputs.mode == 'candidate'
+        if: steps.paths.outputs.mode == 'candidate' || (steps.local.outputs.verified == 'true' && (steps.paths.outputs.mode || 'full') == 'full')
         with:
           go-version-file: go.mod
       - name: Run affected packages or request the full matrix
@@ -220,10 +220,43 @@ jobs:
         if: steps.paths.outputs.mode == 'candidate'
         shell: bash
         run: git show "$MERGE_BASE_PARENT:scripts/pr-unit-scope.py" | python3 - test "$MERGE_BASE_PARENT"
-      - name: Report selected unit scope
+
+      # A head commit with the local gate's result has had its whole unit scope
+      # run on a Mac with the race detector, so the four Linux shards would
+      # repeat it. What a Mac cannot answer is whether the changed code behaves
+      # differently on Linux; in the two weeks measured every Linux-only failure
+      # was in a package its own pull request changed. So where the scope would
+      # be the full matrix, Linux runs the packages this pull request changes,
+      # here, and the matrix runs once, on the push. Changes to the runner's own
+      # scripts, the workflows or go.mod keep the matrix (scripts/pr-unit-scope.py).
+      # Selecting may fail, and then the matrix runs: an older base's selector
+      # has no such stage. The tests are a step of their own, so they may not.
+      - name: Select the packages this pull request changes
+        id: changed
+        if: steps.local.outputs.verified == 'true' && (steps.affected.outputs.mode || steps.paths.outputs.mode || 'full') == 'full'
+        shell: bash
+        run: git show "$MERGE_BASE_PARENT:scripts/pr-unit-scope.py" | python3 - changed "$MERGE_BASE_PARENT"
+        continue-on-error: true
+      - name: Run the changed packages on Linux
+        if: steps.changed.outputs.packages != ''
+        shell: bash
         env:
-          MODE: ${{ steps.affected.outputs.mode || steps.paths.outputs.mode || 'full' }}
-        run: echo "Unit test scope — $MODE" >> "$GITHUB_STEP_SUMMARY"
+          PACKAGES: ${{ steps.changed.outputs.packages }}
+        run: |
+          read -r -a packages <<< "$PACKAGES"
+          go test -short -race -count=1 -timeout 30m "${packages[@]}"
+
+      - name: Report selected unit scope
+        shell: bash
+        env:
+          MODE: ${{ steps.changed.outputs.mode || steps.affected.outputs.mode || steps.paths.outputs.mode || 'full' }}
+          CHANGED: ${{ steps.changed.outputs.mode }}
+          PACKAGES: ${{ steps.changed.outputs.packages }}
+        run: |
+          echo "Unit test scope — $MODE" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$CHANGED" == affected ]]; then
+            echo "Linux — the local gate passed on this commit, so only what this pull request changes ran here: ${PACKAGES:-no unit package}. The full Linux suite runs on the push." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   test-unit-run:
     needs: unit-scope

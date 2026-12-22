@@ -91,6 +91,24 @@ The local gate reads the branch head, not its merge into the base; the push to
 A Mac failure on that push with a green pull request is therefore a real
 finding about the merge, not a lost runner: read the executor's steps.
 
+The same status narrows Linux, on a pull request into `dev` or into an epic.
+Where the unit scope would be `full`, the scope job reports `affected` and its
+summary has a second line naming what ran. The steps `Select the packages this
+pull request changes` and `Run the changed packages on Linux` run, with the
+race detector, only the unit packages that hold a changed file (a fixture counts
+for the nearest package above it) and the source audits. Importers are not run
+there: the Mac ran the whole scope. What Linux adds is whether the changed code
+behaves differently on it, such as file identity, time zone or letter case.
+The four shards stay for a change outside product code and prose (the runner's
+own scripts, the workflows, `go.mod`, any other top-level file), for more than
+12 changed packages and for a selection that fails. A demo or end-to-end
+sandbox script (`scripts/*-demo.sh`, `scripts/e2e-*.sh`) and a README beside
+the scripts do not count as such a change: no unit test runs one. A narrowed
+pull request publishes no unit coverage. The full Linux suite runs on the push to `dev`, so
+a Linux unit failure there after a green pull request is either a Linux-only
+failure in a package the pull request did not change or a failure of the merge.
+Reproduce it as step 5 says before calling it a flake.
+
 For a runner that never started, confirm the missing runner assignment and
 empty execution steps, then inspect every other failure before applying the
 one infrastructure rerun below. A failed test step is evidence to investigate,

@@ -110,9 +110,14 @@ every package, as CI does; use it when chasing a flake). CI keeps Go's default
 parallelism and always reruns.
 On a Mac, a gate that passed in `wt pr` stands in for GitHub's macOS job on that
 pull request. `wt pr` records it on the pushed commit as the `ci-local/macos`
-status, and CI asks for no hosted Mac for that commit. Deliver every later
-commit through `wt pr` too: a commit pushed any other way carries no status and
-runs the hosted Mac. See [reading the native checks](docs/CI_TRIAGE.md#reading-the-native-checks-and-queues).
+status, and CI asks for no hosted Mac for that commit. On Linux it then runs
+only the unit packages the pull request changes, not the four shards; the full
+Linux suite runs on the push to `dev`. So a test that depends on the platform
+(file identity, time zone, letter case) is still checked on Linux before the
+merge when its package is in the diff, and only after it otherwise. Deliver
+every later commit through `wt pr` too: a commit pushed any other way carries no
+status and runs the hosted Mac and all four shards. See
+[reading the native checks](docs/CI_TRIAGE.md#reading-the-native-checks-and-queues).
 
 **Both static checks have large pre-existing baselines; scope them to the change.**
 `make lint-new` uses `--new-from-merge-base=origin/dev`, as CI does. Do not use
