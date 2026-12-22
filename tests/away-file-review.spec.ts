@@ -284,7 +284,9 @@ test(`Heading out · ${step}`, async ({ page, request, baseURL }) => {
   for (const mobile of [false, true]) {
     await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1440, height: 960 });
     await page.goto(mobile ? '/?view=tree' : '/?view=map');
-    await expect(page.locator('#cockpitCaptureBtn + #homeHeadingOut')).toBeVisible();
+    await expect(
+      page.locator('#cockpitCaptureBtn + .saved-links-control + #homeHeadingOut')
+    ).toBeVisible();
     await expect(toggle).toHaveText(/Off/);
     if (mobile) await toggle.click();
     else await button('Heading out').click();

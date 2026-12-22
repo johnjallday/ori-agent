@@ -5,12 +5,12 @@
 # --history for the report, --connections for sharing, --references for the explorer,
 # --scan for ordinary scans, --question for custom Discovery Reports, or
 # --chat-scan for private requests in both drawer conversations, or --chosen
-# for one-time scans with a simulated native picker.
+# for one-time scans with a simulated native picker, or --saved for saved scans.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 port="${1:-19831}"
 mode="${2:-}"
-[[ -z $mode || $mode == --files || $mode == --managers || $mode == --history || $mode == --connections || $mode == --references || $mode == --scan || $mode == --question || $mode == --chat-scan || $mode == --chosen ]] || exit 2
+[[ -z $mode || $mode == --files || $mode == --managers || $mode == --history || $mode == --connections || $mode == --references || $mode == --scan || $mode == --question || $mode == --chat-scan || $mode == --chosen || $mode == --saved ]] || exit 2
 [[ $(uname -s) == Darwin && $port =~ ^[0-9]+$ ]] || exit 2
 if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null; then
   echo "Port $port is busy." >&2
@@ -50,7 +50,7 @@ replace = {
     str(reader): str(barrier),
     str(root / 'internal/awayreview/mac_darwin.go'): str(root / 'internal/awayreview/testdata/sensors.go.fixture')
 }
-if sys.argv[2] == '--chosen':
+if sys.argv[2] in ('--chosen', '--saved'):
     replace[str(root / 'internal/server/search_folder_picker.go')] = str(root / 'internal/server/testdata/scan_picker.go.fixture')
     # Record actual directory listings and content reads, not just the
     # survivors in the report. Only synthetic files in the disposable HOME.
@@ -80,7 +80,7 @@ func traceAccess(kind, path string) {
         return 0, r.ctx.Err()
     }
     ''' + mark))
-if sys.argv[2] in ('--managers', '--history', '--connections', '--references', '--scan', '--question', '--chat-scan', '--chosen'):
+if sys.argv[2] in ('--managers', '--history', '--connections', '--references', '--scan', '--question', '--chat-scan', '--chosen', '--saved'):
     replace[str(root / 'internal/server/away_analyzer.go')] = str(root / 'internal/server/testdata/away_analyzer.go.fixture')
 if sys.argv[2] == '--chat-scan':
     # Exercise the chat path too: fail the test on any unapproved send,
@@ -135,7 +135,7 @@ phase() {
   if [[ $mode == --history ]]; then spec=tests/while-you-were-away.spec.ts; fi
   if [[ $mode == --connections ]]; then spec=tests/connected-discoveries.spec.ts; fi
   if [[ $mode == --references ]]; then spec=tests/discovered-references.spec.ts; fi
-  if [[ $mode == --scan || $mode == --question || $mode == --chat-scan ]]; then spec=tests/file-scanner.spec.ts; fi
+  if [[ $mode == --scan || $mode == --question || $mode == --chat-scan || $mode == --saved ]]; then spec=tests/file-scanner.spec.ts; fi
   if [[ $mode == --chosen ]]; then spec=tests/chosen-folder.spec.ts; fi
   ./scripts/e2e.sh --wait 180 --port "$port" --env "ORI_AWAY_DEMO=$home" --env "ORI_AWAY_STEP=$1" "$spec" -- --retries=0 --reporter=line
 }
@@ -146,6 +146,8 @@ if [[ $mode == --chosen ]]; then
 elif [[ $mode == --chat-scan ]]; then
   phase chat-scan
   exit 0
+elif [[ $mode == --saved ]]; then
+  phase saved
 elif [[ $mode == --question ]]; then
   phase question
 elif [[ $mode == --scan ]]; then
@@ -166,7 +168,9 @@ stop
 unset ORI_AWAY_INTERRUPT
 ./scripts/demo-server.sh "$port" "$home" >"$run/restart.log" 2>&1 &
 server=$!
-if [[ -n $mode ]]; then
+if [[ $mode == --saved ]]; then
+  phase saved-restart
+elif [[ -n $mode ]]; then
   if [[ $mode == --question ]]; then phase question-restart; else phase restart; fi
   [[ -f $home/home/inspection-only && ! -e $home/home/unexpected-read ]] || { echo 'Unexpected content read during inspection.' >&2; exit 1; }
 else

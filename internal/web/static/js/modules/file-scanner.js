@@ -4,6 +4,7 @@ import { referenceEntry } from './away-references.js';
 import { scanChoices } from './file-scan-choices.js';
 import { folderPicker } from './scan-folder.js';
 import { questionEditor } from './scan-question.js';
+import { editScan, savedShelf, scanRef } from './saved-scans.js';
 import { matchDetail, matchList } from './scan-matches.js';
 
 export function scanRequest(revision, folders, criteria) {
@@ -22,7 +23,7 @@ export function scanRequest(revision, folders, criteria) {
 const active = state => ['waiting', 'running', 'paused'].includes(state);
 const titles = { waiting: 'Waiting to scan', running: 'Scanning files', paused: 'Scan paused' };
 
-export function openScanner() {
+export function openScanner(initialReview) {
   const dialog = node('dialog');
   dialog.className = 'away-explorer file-scanner';
   dialog.setAttribute('aria-label', 'Scan files');
@@ -64,7 +65,10 @@ export function openScanner() {
     dialog.remove();
   };
   dialog.showModal();
-  request();
+  if (typeof initialReview === 'string') report(initialReview);
+  else request();
+
+  const manage = () => button('Manage saved scans', () => request({ action: 'scan-library' }));
 
   function progress(view) {
     const paused = view.state === 'paused';
@@ -95,6 +99,7 @@ export function openScanner() {
               )
             ]),
         button('Stop', () => command('scan-stop')),
+        manage(),
         node(
           'p',
           'Close to keep this scan. Stopping saves partial coverage in history and can’t be resumed.'
@@ -128,12 +133,14 @@ export function openScanner() {
     const choose = () => request();
     const status = view.references.incomplete
       ? 'Incomplete coverage · Findings reflect only the files checked.'
-      : 'Coverage complete · Only current references are shown.';
+      : view.matches?.comparison
+        ? 'Coverage complete · Only current matches are shown.'
+        : 'Coverage complete · Only current references are shown.';
     body.replaceChildren(
       node('h2', 'Discovery Report'),
       node('p', status),
       ...(view.matches ? [matchList(view, inspect, page, choose)] : []),
-      referenceEntry(view, body, refresh, choose, true),
+      ...(view.matches?.comparison ? [] : [referenceEntry(view, body, refresh, choose, true)]),
       historyPicker(view, view.review, report, true),
       coverage(view.folders, true),
       button('Scan again', choose, true),
@@ -157,8 +164,13 @@ export function openScanner() {
       body.focus(); // Inert while an Explorer is open above us.
     }
     try {
+      if (data.action === 'scan-delete') {
+        await post(data);
+        if (dialog.open && current === sequence) return request();
+        return;
+      }
       const view = await post(data);
-      if (!reading && data.action !== 'scan-options')
+      if (!reading && data.action !== 'scan-options' && data.action !== 'scan-library')
         document.dispatchEvent(new Event('file-scan-changed'));
       if (!dialog.open || current !== sequence) return;
       sending = false;
@@ -188,6 +200,19 @@ export function openScanner() {
         return matchDetail(body, view, back, help);
       }
       if (reading) return showReport(view);
+      if (data.action === 'scan-library') {
+        body.replaceChildren(
+          node(
+            'p',
+            view.saved_scans?.length
+              ? 'Manage definitions without changing the current review.'
+              : 'No saved scans yet.'
+          )
+        );
+        savedShelf(body, view, request);
+        body.append(button('Back to review', () => request()));
+        return;
+      }
       // Another tab may already own a newer session. Follow the visit we
       // were watching, never the most recent report or pending decisions.
       if (previous && (view.review !== previous || !active(view.state))) return report(previous);
@@ -201,11 +226,32 @@ export function openScanner() {
             'p',
             `${view.reason} Finish or end that review in Heading out before starting a scan.`
           ),
+          manage(),
           button('Check again', () => request())
         );
         return;
       }
       body.replaceChildren();
+      savedShelf(body, view, request, scan => {
+        const choices = node('div');
+        body.append(choices);
+        const scope = {
+          ...view,
+          savedScan: scan,
+          folders: view.folders.filter(f => scan.folders.includes(f.key))
+        };
+        const start = data => request(data ? { ...data, saved_scan: scanRef(scan) } : undefined);
+        const pick = scan.folders.includes('chosen')
+          ? folderPicker(dialog, choices, view, confirm => confirm(), start, close)
+          : undefined;
+        scanChoices(
+          choices,
+          scope,
+          folders => start(scanRequest(view.revision, folders)),
+          close,
+          pick
+        );
+      });
       const confirmQuestion = questionEditor(body);
       const choices = node('div');
       body.append(choices);
@@ -215,7 +261,11 @@ export function openScanner() {
         folders =>
           confirmQuestion(criteria => request(scanRequest(view.revision, folders, criteria))),
         close,
-        folderPicker(dialog, choices, view, confirmQuestion, request, close)
+        folderPicker(dialog, choices, view, confirmQuestion, request, close),
+        folders =>
+          confirmQuestion((criteria, question = '') =>
+            editScan(body, view, request, { folders, question, criteria })
+          )
       );
       if (view.last_scan) choices.append(button('Discovery Report', () => report(view.last_scan)));
     } catch (error) {

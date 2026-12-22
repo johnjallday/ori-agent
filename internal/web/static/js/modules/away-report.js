@@ -81,7 +81,7 @@ export function coverage(folders, scan = false) {
         )
       );
       if (p.new || p.changed)
-        line.append(node('span', `${p.new || 0} new · ${p.changed || 0} changed`));
+        line.append(node('span', `Inventory · ${p.new || 0} new · ${p.changed || 0} changed`));
       if (p.partial) line.append(node('p', `${p.partial} partial reads.`));
       if (p.skipped) line.append(node('p', `${p.skipped} skipped during review.`));
       if (p.unreadable) line.append(node('p', `${p.unreadable} unreadable.`));

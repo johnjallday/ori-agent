@@ -18,8 +18,8 @@ const stop = new Set(
   )
 );
 
-// A deliberately literal, editable first pass. No prompt leaves the field;
-// the worker gets only the owner's final list, never this source sentence.
+// A deliberately literal, editable first pass. Only an explicit Save sends
+// the original sentence. Ordinary scans send just the final criteria.
 export function interpret(text) {
   const result = { types: [], identifiers: [], keywords: [], dates: [] };
   for (const token of text.toLowerCase().match(/[\p{L}\p{N}]+(?:[-_./][\p{L}\p{N}]+)*/gu) || []) {
@@ -64,12 +64,12 @@ export function chatTerms(question) {
   );
 }
 
-export function questionEditor(parent, question = '') {
+export function questionEditor(parent, question = '', saved) {
   const section = node('section');
   section.className = 'scan-question';
   const ask = question
     ? node('strong', question)
-    : input('What should Ori find? (optional)', section);
+    : input(saved ? 'What should Ori find?' : 'What should Ori find? (optional)', section);
   ask.maxLength = 300;
   ask.placeholder = 'Find invoices related to my 2025 taxes';
   const preview = node('div');
@@ -96,7 +96,9 @@ export function questionEditor(parent, question = '') {
     ),
     node(
       'small',
-      'Rechecks unchanged files too. Metadata only checks names and modification dates. Local reading searches supported text and keeps short citations in private history. No AI.'
+      saved
+        ? 'Each run needs your approval. Metadata checks names and dates; local reading can also check supported text.'
+        : 'Rechecks unchanged files too. Metadata only checks names and modification dates. Local reading searches supported text and keeps short citations in private history. No AI.'
     ),
     warning
   );
@@ -112,6 +114,13 @@ export function questionEditor(parent, question = '') {
     preview.hidden = false;
     const parsed = chatTerms(question);
     for (const key of Object.keys(fields)) controls[key].value = parsed[key].join(', ');
+  }
+  if (saved) {
+    ask.value = saved.question;
+    preview.hidden = !saved.question;
+    for (const key of Object.keys(fields))
+      controls[key].value = saved.criteria?.[key]?.join(', ') || '';
+    mode.value = saved.criteria?.date_mode || 'mentioned';
   }
   section.append(preview);
   parent.append(section);
@@ -135,6 +144,6 @@ export function questionEditor(parent, question = '') {
     } else if (!criteria.dates.every(validDate)) {
       warning.textContent = 'Use a four-digit tax year, or YYYY or YYYY-MM-DD for other dates.';
       controls.dates.focus();
-    } else confirm(criteria);
+    } else confirm(criteria, question || ask.value.trim());
   };
 }

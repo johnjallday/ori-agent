@@ -41,6 +41,8 @@ type Selection struct {
 }
 
 type Request struct {
+	Definition  *Definition      `json:"definition,omitempty"`
+	SavedScan   *ScanRef         `json:"saved_scan,omitempty"`
 	Choice      *FolderChoice    `json:"choice,omitempty"`
 	Criteria    *Criteria        `json:"criteria,omitempty"`
 	Citation    *FileRef         `json:"citation,omitempty"`
@@ -79,6 +81,7 @@ type Folder struct {
 }
 
 type View struct {
+	SavedScans  []Definition    `json:"saved_scans,omitempty"`
 	Choice      *FolderPreview  `json:"choice,omitempty"`
 	Matches     *ScanMatches    `json:"matches,omitempty"`
 	Help        *ScanHelp       `json:"help,omitempty"`
@@ -100,9 +103,11 @@ type View struct {
 }
 
 type session struct {
-	persisted         string    // last durable snapshot for compare-and-swap across workers
-	Criteria          *Criteria `json:",omitempty"`
-	AI                *AIView   `json:",omitempty"`
+	persisted         string      // last durable snapshot for compare-and-swap across workers
+	Saved             *savedVisit `json:",omitempty"`
+	Claim             string      `json:",omitempty"` // rotates on resume even when every setting stays the same
+	Criteria          *Criteria   `json:",omitempty"`
+	AI                *AIView     `json:",omitempty"`
 	ID, State, Reason string
 	Started, Ended    string
 	Selected          []Selection
@@ -177,9 +182,14 @@ func (s *Service) persist(ctx context.Context, owner string, run *session, compl
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if run.persisted == "" && run.Saved != nil {
+		if err := run.bindSaved(ctx, tx, owner); err != nil {
+			return err
+		}
+	}
 	durable := *run
 	if durable.chosen() {
-		durable.Criteria = nil
+		durable.Criteria, durable.Saved = nil, nil
 	}
 	data, err := json.Marshal(durable)
 	if err != nil {
@@ -257,6 +267,10 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 	if err := s.cleanChosen(ctx); err != nil {
 		return v, err
 	}
+	savedStart := (r.Action == "scan" || r.Action == "activate") && r.SavedScan != nil
+	if (r.Definition != nil) != (r.Action == "scan-save") || (r.SavedScan != nil) != (r.Action == "scan-delete" || savedStart) || (savedStart && r.Criteria != nil) {
+		return v, ErrChanged
+	}
 	chosenStart := r.Action == "scan" && r.Choice != nil
 	if (r.Choice != nil) != (r.Action == "scan-review" || r.Action == "scan-discard" || chosenStart) || (chosenStart && r.Selected != nil) {
 		return v, ErrChanged
@@ -287,7 +301,7 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 	if (r.Connection != nil) != (r.Action == "connection") || (r.Review != "" && !scanCommand && r.Action != "history" && !explorer && r.Action != "share" && r.Action != "connection") {
 		return v, ErrChanged
 	}
-	if r.Action != "scan-options" && r.Action != "view" && r.Action != "summary" && r.Action != "report" && r.Action != "history" && !explorer && r.Action != "file" && r.Revision != s.revision {
+	if r.Action != "scan-library" && r.Action != "scan-options" && r.Action != "view" && r.Action != "summary" && r.Action != "report" && r.Action != "history" && !explorer && r.Action != "file" && r.Revision != s.revision {
 		return v, ErrChanged
 	}
 	if r.KeepRunning && r.Action != "activate" && r.Action != "resume" {
@@ -303,7 +317,7 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		return v, err
 	}
 	if run.ID != "" && run.State != "complete" {
-		if s.worker != nil && s.worker.id == run.ID {
+		if s.worker != nil && s.worker.id == run.ID && s.worker.claim == run.Claim {
 			run.State, run.Reason = s.worker.status()
 		} else {
 			run.State, run.Reason = "paused", "Ori restarted. Resume this review when you’re ready."
@@ -314,6 +328,15 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		return View{}, ErrChanged
 	}
 	switch r.Action {
+	case "scan-library":
+		definitions, err := s.savedScans(ctx, owner)
+		return View{Revision: s.revision, SavedScans: definitions}, err
+	case "scan-save", "scan-delete":
+		if err := s.changeDefinition(ctx, owner, r); err != nil {
+			return View{}, err
+		}
+		s.revision = uuid.NewString()
+		return View{Revision: s.revision}, nil
 	case "scan-pick", "scan-review", "scan-discard":
 		if run.ID != "" && run.State != "complete" {
 			return View{}, ErrChanged
@@ -419,6 +442,9 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		if chosenStart {
 			run.Selected = []Selection{{Key: chosenKey, Proof: run.ID, Contents: picked.Contents}}
 		}
+		if savedStart {
+			run.Saved = &savedVisit{Definition: Definition{ScanRef: *r.SavedScan}}
+		}
 		if err = s.persist(ctx, owner, &run, previous); err != nil {
 			return v, err
 		}
@@ -504,6 +530,11 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 				}
 			}
 		}
+		// A second process cannot see our in-memory worker. A unique claim
+		// makes identical resumes invalidate the previous worker's CAS too.
+		if run.Criteria != nil || run.chosen() {
+			run.Claim = uuid.NewString()
+		}
 		run.State, run.Reason, run.KeepRunning = "waiting", "Checking this Mac.", scanCommand || r.KeepRunning
 		if err = s.transition(ctx, owner, &run); err != nil {
 			return v, err
@@ -554,6 +585,12 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		return View{}, err
 	}
 	if run.ID == "" {
+		if !v.Records && r.Action != "records" {
+			v.SavedScans, err = s.savedScans(ctx, owner)
+			if err != nil {
+				return View{}, err
+			}
+		}
 		for _, key := range keys {
 			run.Selected = append(run.Selected, Selection{Key: key})
 		}

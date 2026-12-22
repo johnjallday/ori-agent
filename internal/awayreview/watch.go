@@ -108,10 +108,10 @@ type Host struct {
 }
 
 type worker struct {
-	mu                sync.Mutex
-	id, state, reason string
-	cancel            context.CancelFunc
-	done              chan struct{}
+	mu                       sync.Mutex
+	id, claim, state, reason string
+	cancel                   context.CancelFunc
+	done                     chan struct{}
 }
 
 func (w *worker) status() (string, string) {
@@ -128,7 +128,7 @@ func (w *worker) stop() { w.cancel(); <-w.done }
 
 func (s *Service) start(owner string, run session, confirmed time.Time) {
 	ctx, cancel := context.WithCancel(context.Background())
-	w := &worker{id: run.ID, state: "waiting", reason: run.Reason, cancel: cancel, done: make(chan struct{})}
+	w := &worker{id: run.ID, claim: run.Claim, state: "waiting", reason: run.Reason, cancel: cancel, done: make(chan struct{})}
 	s.worker = w
 	go func() {
 		defer close(w.done)
@@ -217,6 +217,12 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 		case v := <-checks:
 			block = cpu.check(time.Now(), v)
 		case <-poll.C:
+		}
+		if run.Saved != nil && run.checkSession(ctx, s.db, owner) != nil {
+			// A resume in another process has taken over. Join and cancel
+			// even an in-flight read rather than waiting for its checkpoint.
+			w.set("paused", "Review changed. Check the current review.")
+			return
 		}
 		now := time.Now()
 		idle := s.idle()

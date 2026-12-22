@@ -88,7 +88,7 @@ func ResetRecordTables() []string {
 		// Search consent and derived names are local app records, not workspace data.
 		"filename_sources", "filename_entries", "filename_workspace_links", "library_sources", "library_views",
 		// Reset deletes in reverse order. Count decisions before file cleanup triggers run.
-		"away_sessions", "away_coverage", "away_files", "away_inventory", "away_decisions", "away_learning", "away_preferences", "away_ai", "away_history", "away_seen", "away_sharing", "away_connections", "away_epochs", "away_scan_hits",
+		"away_sessions", "away_coverage", "away_files", "away_inventory", "away_decisions", "away_learning", "away_preferences", "away_ai", "away_history", "away_seen", "away_sharing", "away_connections", "away_epochs", "away_scan_hits", "away_saved_scans", "away_saved_links",
 		// Links a person kept with Save to Ori and the collections they sorted
 		// them into. Reverse deletion clears memberships before either parent.
 		"saved_links", "saved_link_collections", "saved_link_members",

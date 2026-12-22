@@ -9,7 +9,7 @@ export function matchReason(item) {
   return item.text ? 'Supported by text · Inspect passages' : 'Modification date only';
 }
 
-function terms(criteria) {
+export function terms(criteria) {
   const { types, identifiers, keywords, dates, date_mode } = criteria;
   return [
     types?.length && `Type: ${types.join(' or ')}`,
@@ -38,10 +38,41 @@ export function emptyMatches({ matches, folders }) {
   return 'No matches in the material checked.';
 }
 
+export function comparisonText({ comparison, items, next, offset, limited }) {
+  if (comparison.one_time) return 'One-time folder · no comparison across separate folder choices.';
+  if (comparison.first) return 'First run · baseline for this saved scan.';
+  if (comparison.revised) return 'Question or criteria changed · new baseline.';
+  if (
+    !comparison.incomplete &&
+    !limited &&
+    !next &&
+    !offset &&
+    (items || []).every(item => item.change === 'unchanged')
+  )
+    return 'No changes to matches since the previous run.';
+  return 'Compared with the previous run of this saved scan.';
+}
+
 export function matchList(view, inspect, page, choose, select) {
   const box = node('section');
   box.className = 'scan-matches';
   const { criteria, items, limited, next, offset } = view.matches;
+  const comparison = view.matches.comparison;
+  if (comparison) {
+    box.append(node('strong', comparison.name), node('p', comparison.question));
+    box.append(node('p', comparisonText(view.matches)));
+    if (comparison.incomplete)
+      box.append(
+        node('p', 'Incomplete comparison · missing matches do not mean files were removed.')
+      );
+    for (const key of comparison.omitted || [])
+      box.append(
+        node(
+          'p',
+          `${key[0].toUpperCase() + key.slice(1)} skipped · unavailable or not selected for this review.`
+        )
+      );
+  }
   box.append(node('strong', 'Your criteria'), node('p', terms(criteria)));
   if (limited)
     box.append(node('p', 'Some evidence is no longer available. Only current matches appear.'));
@@ -49,6 +80,12 @@ export function matchList(view, inspect, page, choose, select) {
   for (const item of items || []) {
     const row = button('', () => inspect(item.ref));
     row.className += ' scan-hit';
+    if (comparison) {
+      const change = { new: 'New match', changed: 'Changed match', unchanged: 'Unchanged match' }[
+        item.change
+      ];
+      if (change) row.append(node('strong', change));
+    }
     row.append(node('bdi', item.name), node('span', matchReason(item)), node('small', label(item)));
     box.append(select ? select(item, row) : row);
   }

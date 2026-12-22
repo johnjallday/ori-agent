@@ -10,10 +10,11 @@ import (
 )
 
 type Review struct {
-	ID      string `json:"id"`
-	Started string `json:"started,omitempty"`
-	Ended   string `json:"ended,omitempty"`
-	Outcome string `json:"outcome"`
+	ID        string `json:"id"`
+	Started   string `json:"started,omitempty"`
+	Ended     string `json:"ended,omitempty"`
+	Outcome   string `json:"outcome"`
+	SavedScan bool   `json:"saved_scan,omitempty"`
 }
 
 func timestamp() string { return time.Now().UTC().Format(time.RFC3339Nano) }
@@ -25,7 +26,8 @@ func snapshot(ctx context.Context, db queryRower, owner string, run session) ([]
 	for _, sel := range run.Selected {
 		sel.Share = ""
 		f := Folder{Selection: sel}
-		if err := coverage(ctx, db, owner, run.ID, &f); err != nil {
+		keepCounts := isScan(run.ID) || (run.Saved != nil && run.criteriaFor(sel.Key) != nil)
+		if err := visitCoverage(ctx, db, owner, run.ID, &f, keepCounts); err != nil {
 			return nil, err
 		}
 		folders = append(folders, f)
@@ -49,7 +51,14 @@ func archive(ctx context.Context, tx *sql.Tx, owner string, run session) error {
 			return err
 		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_history(owner,run,started,ended,outcome,folders,criteria) VALUES(?,?,?,?,?,?,?)`, owner, run.ID, run.Started, run.Ended, run.State, string(data), string(criteria))
+	var saved []byte
+	if run.Saved != nil && !run.chosen() {
+		saved, err = run.archiveSaved(ctx, tx, owner, folders)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_history(owner,run,started,ended,outcome,folders,criteria,saved_scan) VALUES(?,?,?,?,?,?,?,?)`, owner, run.ID, run.Started, run.Ended, run.State, string(data), string(criteria), string(saved))
 	return err
 }
 
@@ -165,16 +174,16 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	}()
 	v = View{Revision: revision, State: live.State, Reason: live.Reason, KeepRunning: live.KeepRunning, Review: req.Review, Scan: isScan(live.ID)}
 	if live.ID != "" {
-		v.History = append(v.History, Review{live.ID, live.Started, live.Ended, live.State})
+		v.History = append(v.History, Review{live.ID, live.Started, live.Ended, live.State, live.Saved != nil})
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT run,started,ended,outcome FROM away_history WHERE owner=? AND run<>? ORDER BY rowid DESC`, owner, live.ID)
+	rows, err := s.db.QueryContext(ctx, `SELECT run,started,ended,outcome,saved_scan<>'' FROM away_history WHERE owner=? AND run<>? ORDER BY rowid DESC`, owner, live.ID)
 	if err != nil {
 		return View{}, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var h Review
-		if err = rows.Scan(&h.ID, &h.Started, &h.Ended, &h.Outcome); err != nil {
+		if err = rows.Scan(&h.ID, &h.Started, &h.Ended, &h.Outcome, &h.SavedScan); err != nil {
 			return View{}, err
 		}
 		v.History = append(v.History, h)
@@ -185,7 +194,7 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	scanReport := req.Action == "scan-report"
 	if scanReport {
 		v.History = slices.DeleteFunc(v.History, func(h Review) bool {
-			return !isScan(h.ID) || (h.Outcome != "complete" && h.Outcome != "interrupted")
+			return (!isScan(h.ID) && !h.SavedScan) || (h.Outcome != "complete" && h.Outcome != "interrupted")
 		})
 	}
 	if len(v.History) == 0 {
@@ -207,8 +216,8 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	}
 	v.References = &ReferenceIndex{Incomplete: v.History[selected].Outcome != "complete"}
 	v.Saved = true
-	var raw string
-	err = s.db.QueryRowContext(ctx, `SELECT folders FROM away_history WHERE owner=? AND run=?`, owner, v.Review).Scan(&raw)
+	var raw, savedScan string
+	err = s.db.QueryRowContext(ctx, `SELECT folders,saved_scan FROM away_history WHERE owner=? AND run=?`, owner, v.Review).Scan(&raw, &savedScan)
 	if errors.Is(err, sql.ErrNoRows) && v.Review == live.ID {
 		v.Folders, err = snapshot(ctx, s.db, owner, live)
 	} else if err == nil {
@@ -216,6 +225,13 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	}
 	if err != nil {
 		return View{}, err
+	}
+	if scanReport && savedScan != "" {
+		var visit savedVisit
+		if json.Unmarshal([]byte(savedScan), &visit) != nil {
+			return View{}, ErrChanged
+		}
+		v.Folders = visit.scope(v.Folders)
 	}
 	if v.Review == live.ID && req.References == nil && !scanReport {
 		v.AI, err = s.aiView(ctx, owner, live)
@@ -254,6 +270,7 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			}
 		}
 		if saved.Key == chosenKey {
+			v.References.Chosen = true
 			chosen = saved.Selection
 			// Only the scan and private Explorer project chosen evidence. Never
 			// dispatch a managed finding, decision or sharing offer for it.
@@ -333,8 +350,11 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			v.References.Incomplete = true
 		}
 	}
-	if err := s.privateReferences(ctx, owner, v, visits, req.References); err != nil {
-		return View{}, err
+	// Generic reference groups are not matches for a saved question.
+	if !scanReport || (savedScan == "" && s.chosenComparison(owner, v.Review) == nil) {
+		if err := s.privateReferences(ctx, owner, v, visits, req.References); err != nil {
+			return View{}, err
+		}
 	}
 	if scanReport {
 		v.Scan, v.State, v.Reason, v.KeepRunning = true, v.History[selected].Outcome, "", false
@@ -354,6 +374,11 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 		}
 		if err != nil {
 			return View{}, err
+		}
+		if v.Matches != nil && v.Matches.Comparison != nil {
+			c := v.Matches.Comparison
+			c.Incomplete = c.Incomplete || v.Matches.Limited || v.References.Incomplete
+			v.References.Incomplete = c.Incomplete
 		}
 		if v.Matches != nil && (v.Matches.Limited || slices.ContainsFunc(v.Folders, func(f Folder) bool { return !f.Contents })) {
 			v.References.Incomplete = true
