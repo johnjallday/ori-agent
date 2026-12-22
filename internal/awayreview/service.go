@@ -103,9 +103,10 @@ type View struct {
 }
 
 type session struct {
-	persisted         string    // last durable snapshot for compare-and-swap across workers
-	Criteria          *Criteria `json:",omitempty"`
-	AI                *AIView   `json:",omitempty"`
+	persisted         string      // last durable snapshot for compare-and-swap across workers
+	Saved             *savedVisit `json:",omitempty"`
+	Criteria          *Criteria   `json:",omitempty"`
+	AI                *AIView     `json:",omitempty"`
 	ID, State, Reason string
 	Started, Ended    string
 	Selected          []Selection
@@ -180,6 +181,11 @@ func (s *Service) persist(ctx context.Context, owner string, run *session, compl
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if run.persisted == "" && run.Saved != nil {
+		if err := run.bindSaved(ctx, tx, owner); err != nil {
+			return err
+		}
+	}
 	durable := *run
 	if durable.chosen() {
 		durable.Criteria = nil
@@ -260,7 +266,8 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 	if err := s.cleanChosen(ctx); err != nil {
 		return v, err
 	}
-	if (r.Definition != nil) != (r.Action == "scan-save") || (r.SavedScan != nil) != (r.Action == "scan-delete") {
+	savedStart := r.Action == "scan" && r.SavedScan != nil
+	if (r.Definition != nil) != (r.Action == "scan-save") || (r.SavedScan != nil) != (r.Action == "scan-delete" || savedStart) || (savedStart && r.Criteria != nil) {
 		return v, ErrChanged
 	}
 	chosenStart := r.Action == "scan" && r.Choice != nil
@@ -430,6 +437,9 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		}
 		if chosenStart {
 			run.Selected = []Selection{{Key: chosenKey, Proof: run.ID, Contents: picked.Contents}}
+		}
+		if savedStart {
+			run.Saved = &savedVisit{Definition: Definition{ScanRef: *r.SavedScan}}
 		}
 		if err = s.persist(ctx, owner, &run, previous); err != nil {
 			return v, err

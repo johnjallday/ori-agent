@@ -142,7 +142,7 @@ func (s *Service) inventory(ctx context.Context, owner string, run session, sel 
 	// Upgrade pre-citation results and ambiguous legacy reference prefixes
 	// only during a newly approved content review.
 	reusable := finished
-	if run.Criteria != nil {
+	if run.criteriaFor(sel.Key) != nil {
 		// A finished ordinary observation is not a search index. Recheck
 		// even unchanged files within this new, one-time reading grant.
 		reusable = -1
@@ -162,6 +162,11 @@ func (s *Service) inventory(ctx context.Context, owner string, run session, sel 
 	 reused=(version=excluded.version AND priority=?)`, sel.Proof, sel.Contents, id, newFile, owner, newFile, reusable, finished, unfinished, reusable)
 	if err != nil {
 		return false, err
+	}
+	if run.Saved != nil && run.Saved.Basis[sel.Key] != "" {
+		if err := run.reuseMatches(ctx, tx, owner, sel); err != nil {
+			return false, err
+		}
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO away_coverage(owner,scope,run,problem,unavailable) VALUES(?,?,?,?,?)`, owner, sel.Proof, id, problem, unavailable); err != nil {
 		return false, err
@@ -220,7 +225,7 @@ func (s *Service) reviewFiles(ctx context.Context, owner string, run session) er
 
 func (s *Service) reviewFolder(ctx context.Context, owner string, run session, sel Selection) error {
 	id := run.ID
-	question := compileQuestion(run.Criteria)
+	question := compileQuestion(run.criteriaFor(sel.Key))
 	ok, err := s.inventory(ctx, owner, run, sel)
 	if err != nil || !ok {
 		return err

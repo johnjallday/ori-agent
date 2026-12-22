@@ -42,6 +42,25 @@ export function matchList(view, inspect, page, choose, select) {
   const box = node('section');
   box.className = 'scan-matches';
   const { criteria, items, limited, next, offset } = view.matches;
+  const comparison = view.matches.comparison;
+  if (comparison) {
+    box.append(node('strong', comparison.name), node('p', comparison.question));
+    if (comparison.first) box.append(node('p', 'First run · baseline for this saved scan.'));
+    else if (comparison.revised)
+      box.append(node('p', 'Question or criteria changed · new baseline.'));
+    else box.append(node('p', 'Compared with the previous run of this saved scan.'));
+    if (comparison.incomplete)
+      box.append(
+        node('p', 'Incomplete comparison · missing matches do not mean files were removed.')
+      );
+    for (const key of comparison.omitted || [])
+      box.append(
+        node(
+          'p',
+          `${key[0].toUpperCase() + key.slice(1)} skipped · unavailable or not selected for this review.`
+        )
+      );
+  }
   box.append(node('strong', 'Your criteria'), node('p', terms(criteria)));
   if (limited)
     box.append(node('p', 'Some evidence is no longer available. Only current matches appear.'));
@@ -49,6 +68,12 @@ export function matchList(view, inspect, page, choose, select) {
   for (const item of items || []) {
     const row = button('', () => inspect(item.ref));
     row.className += ' scan-hit';
+    if (comparison) {
+      const change = { new: 'New match', changed: 'Changed match', unchanged: 'Unchanged match' }[
+        item.change
+      ];
+      if (change) row.append(node('strong', change));
+    }
     row.append(node('bdi', item.name), node('span', matchReason(item)), node('small', label(item)));
     box.append(select ? select(item, row) : row);
   }

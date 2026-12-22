@@ -4,7 +4,7 @@ import { referenceEntry } from './away-references.js';
 import { scanChoices } from './file-scan-choices.js';
 import { folderPicker } from './scan-folder.js';
 import { questionEditor } from './scan-question.js';
-import { editScan, savedShelf } from './saved-scans.js';
+import { editScan, savedShelf, scanRef } from './saved-scans.js';
 import { matchDetail, matchList } from './scan-matches.js';
 
 export function scanRequest(revision, folders, criteria) {
@@ -134,7 +134,7 @@ export function openScanner() {
       node('h2', 'Discovery Report'),
       node('p', status),
       ...(view.matches ? [matchList(view, inspect, page, choose)] : []),
-      referenceEntry(view, body, refresh, choose, true),
+      ...(view.matches?.comparison ? [] : [referenceEntry(view, body, refresh, choose, true)]),
       historyPicker(view, view.review, report, true),
       coverage(view.folders, true),
       button('Scan again', choose, true),
@@ -212,7 +212,26 @@ export function openScanner() {
         return;
       }
       body.replaceChildren();
-      savedShelf(body, view, request);
+      savedShelf(body, view, request, scan => {
+        const choices = node('div');
+        body.append(choices);
+        const scope = {
+          ...view,
+          savedScan: scan,
+          folders: view.folders.filter(f => scan.folders.includes(f.key))
+        };
+        const start = data => request(data ? { ...data, saved_scan: scanRef(scan) } : undefined);
+        const pick = scan.folders.includes('chosen')
+          ? folderPicker(dialog, choices, view, confirm => confirm(), start, close)
+          : undefined;
+        scanChoices(
+          choices,
+          scope,
+          folders => start(scanRequest(view.revision, folders)),
+          close,
+          pick
+        );
+      });
       const confirmQuestion = questionEditor(body);
       const choices = node('div');
       body.append(choices);

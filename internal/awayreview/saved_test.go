@@ -65,6 +65,30 @@ func TestSavedScanIsPrivateAndStartsNothingAcrossRestart(t *testing.T) {
 	}
 }
 
+func TestSavedStartRejectsStaleVersionAndUnintendedScope(t *testing.T) {
+	s, _ := fixture(t)
+	d := taxScan()
+	d.Folders = []string{"desktop"}
+	d = saveDefinition(t, s, d)
+	sel := s.offer(t.Context(), "me", "documents").Selection
+	r := Request{Action: "scan", Revision: s.revision, SavedScan: &d.ScanRef, Selected: []Selection{sel}}
+	rejectScan(t, s, r)
+	d.Folders = []string{"documents"}
+	next := saveDefinition(t, s, d)
+	r.Revision = s.revision
+	rejectScan(t, s, r)
+	r.SavedScan = &next.ScanRef
+	r.Criteria = &next.Criteria
+	rejectScan(t, s, r)
+	r.Criteria = nil
+	scanDo(t, s, Request{Action: "scan-delete", Revision: s.revision, SavedScan: &next.ScanRef})
+	r.Revision = s.revision
+	rejectScan(t, s, r)
+	if s.worker != nil {
+		t.Fatal("invalid confirmation started work")
+	}
+}
+
 func TestSavedScanRefusesGrantsAndInvalidIntent(t *testing.T) {
 	s, _ := fixture(t)
 	for _, folders := range [][]string{nil, {"/tmp"}, {"documents", "documents"}, {chosenKey, "desktop"}} {

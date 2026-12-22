@@ -70,7 +70,7 @@ export function editScan(host, view, request, draft) {
   name.focus();
 }
 
-export function savedShelf(host, view, request) {
+export function savedShelf(host, view, request, review) {
   if (!view.saved_scans?.length) return;
   const shelf = node('section');
   shelf.className = 'saved-scans';
@@ -104,6 +104,7 @@ export function savedShelf(host, view, request) {
           button('Delete…', remove),
           cancel
         );
+        review(scan);
         host.focus();
       })
     );

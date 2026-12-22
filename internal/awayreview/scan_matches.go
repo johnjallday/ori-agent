@@ -17,11 +17,12 @@ const matchPage = 12
 // This is a private scan projection, not a Finding or a connection. Only
 // inspection of one exact, current hit can populate Quotes.
 type ScanMatches struct {
-	Criteria Criteria    `json:"criteria"`
-	Items    []ScanMatch `json:"items,omitempty"`
-	Limited  bool        `json:"limited,omitempty"`
-	Offset   int         `json:"offset,omitempty"`
-	Next     int         `json:"next,omitempty"`
+	Comparison *Comparison `json:"comparison,omitempty"`
+	Criteria   Criteria    `json:"criteria"`
+	Items      []ScanMatch `json:"items,omitempty"`
+	Limited    bool        `json:"limited,omitempty"`
+	Offset     int         `json:"offset,omitempty"`
+	Next       int         `json:"next,omitempty"`
 }
 
 type ScanMatch struct {
@@ -29,6 +30,7 @@ type ScanMatch struct {
 	// even when an unchanged file is inventoried again. UI decisions still
 	// require the short-lived stamp of the latest inventory.
 	evidenceID string
+	Change     string               `json:"change,omitempty"`
 	Ref        FileRef              `json:"ref"`
 	Key        string               `json:"key"`
 	Name       string               `json:"name"`
@@ -41,9 +43,9 @@ type ScanMatch struct {
 }
 
 type savedHit struct {
-	row                              int64
-	scope, latest, version, evidence string
-	contents                         bool
+	row                                      int64
+	scope, latest, version, evidence, change string
+	contents                                 bool
 }
 
 // Version changes and forget erase the hit in the same transaction. Join
@@ -56,7 +58,8 @@ func (s *Service) hitPage(ctx context.Context, owner string, r Request) ([]saved
 	if r.Citation != nil {
 		row = r.Citation.Row
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT h.rowid,h.scope,h.contents,f.run,f.version,h.evidence`+linkedHit+`
+	rows, err := s.db.QueryContext(ctx, `SELECT h.rowid,h.scope,h.contents,f.run,f.version,h.evidence,
+	 coalesce((SELECT change FROM away_saved_links l WHERE l.owner=h.owner AND l.run=h.run AND l.scope=h.scope AND l.path=h.path AND l.contents=h.contents),'')`+linkedHit+`
 	 AND (?=0 OR h.rowid=?) ORDER BY h.rowid LIMIT ? OFFSET ?`, owner, r.Review, row, row, matchPage+1, r.MatchOffset)
 	if err != nil {
 		return nil, err
@@ -65,7 +68,7 @@ func (s *Service) hitPage(ctx context.Context, owner string, r Request) ([]saved
 	var hits []savedHit
 	for rows.Next() {
 		var h savedHit
-		if err := rows.Scan(&h.row, &h.scope, &h.contents, &h.latest, &h.version, &h.evidence); err != nil {
+		if err := rows.Scan(&h.row, &h.scope, &h.contents, &h.latest, &h.version, &h.evidence, &h.change); err != nil {
 			return nil, err
 		}
 		hits = append(hits, h)
@@ -114,7 +117,7 @@ func (s *Service) currentHit(ctx context.Context, owner, review string, folders 
 	if !linked {
 		return ScanMatch{}, ErrChanged
 	}
-	item := ScanMatch{Key: f.Key, Name: filepath.Base(file.Path), Status: evidence.Status,
+	item := ScanMatch{Change: h.change, Key: f.Key, Name: filepath.Base(file.Path), Status: evidence.Status,
 		Filename: evidence.Filename, Modified: evidence.Modified, Text: len(evidence.Quotes) > 0,
 		Ref: FileRef{Row: h.row, Stamp: digest(owner, review, q, f.Selection, h.latest, h.version, h.evidence)}}
 	if inspect {
@@ -133,10 +136,10 @@ func (s *Service) scanMatches(ctx context.Context, owner string, r Request) (*Sc
 	if err != nil {
 		return nil, err
 	}
-	var raw, criteria string
+	var raw, criteria, saved string
 	var result ScanMatches
-	err = s.db.QueryRowContext(ctx, `SELECT folders,criteria,EXISTS(SELECT 1 FROM away_seen WHERE owner=? AND run=? AND path IS NULL)
-	 FROM away_history WHERE owner=? AND run=? AND outcome IN ('complete','interrupted')`, owner, r.Review, owner, r.Review).Scan(&raw, &criteria, &result.Limited)
+	err = s.db.QueryRowContext(ctx, `SELECT folders,criteria,saved_scan,EXISTS(SELECT 1 FROM away_seen WHERE owner=? AND run=? AND path IS NULL)
+	 FROM away_history WHERE owner=? AND run=? AND outcome IN ('complete','interrupted')`, owner, r.Review, owner, r.Review).Scan(&raw, &criteria, &saved, &result.Limited)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrChanged
 	}
@@ -149,6 +152,14 @@ func (s *Service) scanMatches(ctx context.Context, owner string, r Request) (*Sc
 	var folders []Folder
 	if json.Unmarshal([]byte(raw), &folders) != nil || json.Unmarshal([]byte(criteria), &result.Criteria) != nil || !result.Criteria.valid() {
 		return nil, ErrChanged
+	}
+	if saved != "" {
+		var visit savedVisit
+		if json.Unmarshal([]byte(saved), &visit) != nil || digest(visit.Definition.Criteria) != digest(result.Criteria) {
+			return nil, ErrChanged
+		}
+		folders = visit.scope(folders)
+		result.Comparison = &visit.Comparison
 	}
 	hits, err := s.hitPage(ctx, owner, r)
 	if err != nil {

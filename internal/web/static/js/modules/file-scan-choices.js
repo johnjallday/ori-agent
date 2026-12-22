@@ -100,6 +100,12 @@ export function scanChoices(host, view, confirm, cancel, pick, save) {
           'Starting ends the completed Away review. Its history stays, but session-only AI suggestions expire.'
         )
       );
+    if (view.savedScan) {
+      for (const key of view.savedScan.folders) {
+        if (!selected.has(key))
+          host.append(node('p', `${names[key]} skipped · unavailable or not selected.`));
+      }
+    }
     host.append(start, button('Cancel', cancel));
     start.focus();
   }

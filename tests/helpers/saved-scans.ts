@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 // file-scanner.spec verifies the isolated demo owner and HOME first.
@@ -14,6 +14,16 @@ export async function savedScans(page: Page, home: string, restart: boolean) {
     expect(await scan.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await page.screenshot({ path: `tasks/evidence-saved-file-scans/${name}.png` });
   };
+  const checkRead = async (folder: string) => {
+    await scan.getByRole('checkbox', { name: new RegExp(`^${folder} ·`) }).check();
+    const read = scan.getByLabel(`Read contents locally for ${folder}`);
+    await expect(read).not.toBeChecked();
+    await read.check();
+  };
+  const invoice = async (folder: string, name: string) =>
+    writeFile(join(home, folder, `${name}.txt`), `Invoice for tax year 2025. ${name} expenses.`, {
+      flag: 'wx'
+    });
   await page.goto('/?view=tree');
   await open.click();
   if (!restart) {
@@ -31,9 +41,39 @@ export async function savedScans(page: Page, home: string, restart: boolean) {
     await expect(scan).not.toContainText('Keywords:');
     await shot('definition');
     await expect(readFile(join(home, 'scan-reads'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await invoice('Downloads', 'Train');
+    await invoice('Documents', 'Books');
+    for (const folder of ['Documents', 'Downloads']) await checkRead(folder);
+    await click('Review scan');
+    await shot('manual-confirm');
+    await click('Start scan');
+    await expect(scan.locator('.scan-hit')).toHaveCount(2, { timeout: 30000 });
+    await expect(scan).toContainText('First run');
+    await shot('baseline');
+    for (const name of ['Books', 'Train']) {
+      await scan
+        .locator('.scan-hit')
+        .filter({ hasText: `${name}.txt` })
+        .click();
+      await expect(scan.locator('blockquote').first()).toContainText(`${name} expenses`);
+      await shot(`baseline-${name}`);
+      await click('Back to matches');
+    }
     return;
   }
   await expect(page.getByRole('switch', { name: 'Away Mode' })).not.toBeChecked();
+  await click(title);
+  await invoice('Downloads', 'Lunch');
+  for (const folder of ['Documents', 'Downloads']) await checkRead(folder);
+  await click('Review scan');
+  await click('Start scan');
+  await expect(scan.locator('.scan-hit')).toHaveCount(3, { timeout: 30000 });
+  await expect(scan.locator('.scan-hit').filter({ hasText: 'Lunch.txt' })).toContainText(
+    'New match'
+  );
+  await expect(scan.locator('.scan-hit').filter({ hasText: 'Unchanged match' })).toHaveCount(2);
+  await shot('manual-comparison');
+  await click('Scan again');
   await click(title);
   await click('Edit');
   await expect(scan.getByLabel('Keywords')).toHaveValue('');

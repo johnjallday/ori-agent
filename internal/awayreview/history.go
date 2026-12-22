@@ -49,7 +49,14 @@ func archive(ctx context.Context, tx *sql.Tx, owner string, run session) error {
 			return err
 		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_history(owner,run,started,ended,outcome,folders,criteria) VALUES(?,?,?,?,?,?,?)`, owner, run.ID, run.Started, run.Ended, run.State, string(data), string(criteria))
+	var saved []byte
+	if run.Saved != nil {
+		saved, err = run.archiveSaved(ctx, tx, owner, folders)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_history(owner,run,started,ended,outcome,folders,criteria,saved_scan) VALUES(?,?,?,?,?,?,?,?)`, owner, run.ID, run.Started, run.Ended, run.State, string(data), string(criteria), string(saved))
 	return err
 }
 
@@ -254,6 +261,7 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			}
 		}
 		if saved.Key == chosenKey {
+			v.References.Chosen = true
 			chosen = saved.Selection
 			// Only the scan and private Explorer project chosen evidence. Never
 			// dispatch a managed finding, decision or sharing offer for it.
@@ -333,8 +341,11 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			v.References.Incomplete = true
 		}
 	}
-	if err := s.privateReferences(ctx, owner, v, visits, req.References); err != nil {
-		return View{}, err
+	// Generic reference groups are not matches for a saved question.
+	if !scanReport {
+		if err := s.privateReferences(ctx, owner, v, visits, req.References); err != nil {
+			return View{}, err
+		}
 	}
 	if scanReport {
 		v.Scan, v.State, v.Reason, v.KeepRunning = true, v.History[selected].Outcome, "", false
@@ -342,6 +353,9 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			return v, nil // no saved criteria, matches or file names after loss
 		}
 		v.Matches, err = s.scanMatches(ctx, owner, req)
+		if err == nil && (v.Matches == nil || v.Matches.Comparison == nil) {
+			err = s.privateReferences(ctx, owner, v, visits, req.References)
+		}
 		// Metadata deletions need not advance the sharing epoch. Recheck the
 		// entire visit after projecting matches, including an empty page.
 		if chosen.Key != "" {
@@ -354,6 +368,11 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 		}
 		if err != nil {
 			return View{}, err
+		}
+		if v.Matches != nil && v.Matches.Comparison != nil {
+			c := v.Matches.Comparison
+			c.Incomplete = c.Incomplete || v.Matches.Limited || v.References.Incomplete
+			v.References.Incomplete = c.Incomplete
 		}
 		if v.Matches != nil && (v.Matches.Limited || slices.ContainsFunc(v.Folders, func(f Folder) bool { return !f.Contents })) {
 			v.References.Incomplete = true
