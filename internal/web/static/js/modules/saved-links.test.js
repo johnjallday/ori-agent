@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  browserHost,
+  canOpen,
+  collectionsIn,
+  failureText,
+  inCollection,
+  matchesSaved
+} from './saved-links.js';
+
+const tokyo = { id: 'c1', name: 'Tokyo' };
+const item = (over = {}) => ({
+  id: 'a',
+  url: 'https://www.instagram.com/reel/C8abc/',
+  host: 'www.instagram.com',
+  openable: true,
+  title: 'Café by the river',
+  note: 'Try the ANMITSU',
+  collections: [tokyo],
+  ...over
+});
+
+test('Open needs Ori and the browser to agree on the host', () => {
+  assert.equal(canOpen(item()), true);
+  assert.equal(canOpen(item({ openable: false, host: '' })), false);
+  assert.equal(canOpen(item({ url: 'javascript:alert(1)', host: 'www.instagram.com' })), false);
+  // The browser reads a backslash as a slash, so this really goes to evil.example.
+  const disguised = 'https://evil.example\\.www.instagram.com/';
+  assert.equal(browserHost(disguised), 'evil.example');
+  assert.equal(canOpen(item({ url: disguised })), false);
+  // Lookalike names are compared, and shown, in ASCII.
+  assert.equal(browserHost('https://\u0430pple.com/'), 'xn--pple-43d.com');
+  assert.equal(browserHost('not a link'), '');
+  assert.equal(browserHost('ftp://example.com/'), '');
+});
+
+test('search covers name, note, link and collection, in any order and case', () => {
+  for (const query of [
+    '',
+    '  ',
+    'café',
+    'anmitsu river',
+    'REEL',
+    'instagram tokyo',
+    'ＴＯＫＹＯ'
+  ]) {
+    assert.equal(matchesSaved(item(), query), true, query);
+  }
+  assert.equal(matchesSaved(item(), 'river kyoto'), false);
+  assert.equal(matchesSaved(item(), 'river', 'c1'), true);
+  assert.equal(matchesSaved(item(), 'river', 'c2'), false);
+});
+
+test('collections are listed once, by name', () => {
+  const food = { id: 'c2', name: 'Food' };
+  const items = [item(), item({ id: 'b', collections: [tokyo, food] })];
+  assert.deepEqual(collectionsIn(items), [food, tokyo]);
+  assert.equal(inCollection(items[0], ' tokyo '), true);
+  assert.equal(inCollection(items[0], 'Food'), false);
+});
+
+test('a refusal says nothing was saved, and an unknown failure does not claim to know', () => {
+  assert.match(failureText('unsafe_address', 'x'), /Nothing was saved/);
+  assert.equal(failureText('unconfirmed', 'Try again.'), 'Try again.');
+  assert.equal(failureText('unavailable', 'Try again.'), 'Try again.');
+});
