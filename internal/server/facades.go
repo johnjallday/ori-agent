@@ -54,6 +54,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/reviewhttp"
 	"github.com/johnjallday/ori-agent/internal/runtimecapabilityhttp"
 	"github.com/johnjallday/ori-agent/internal/samplelibraryhttp"
+	"github.com/johnjallday/ori-agent/internal/savedlinkshttp"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/sessionhttp"
 	"github.com/johnjallday/ori-agent/internal/settingshttp"
@@ -191,6 +192,7 @@ type HandlerFacade struct {
 	SmartInput       *sessionhttp.SmartInputHandler
 	Note             *notehttp.Handler
 	LearningMissions *learningMissionHandler
+	SavedLinks       *savedlinkshttp.Handler
 	Progression      *progressionhttp.Handler
 	SessionFiles     *fileshttp.Handler
 	Review           *reviewhttp.Handler
