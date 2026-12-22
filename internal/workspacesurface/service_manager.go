@@ -510,7 +510,7 @@ func newMCPServiceProcess(spec ServiceSpec) ServiceProcess {
 	})
 	// A dashboard's service has no configuration a person could name a variable
 	// in, and some take their settings from Ori's environment by design (the
-	// REAPER plugin's REAPER_PLUGIN_HOME), so it keeps all of it.
+	// plugin's own home folder), so it keeps all of it.
 	server.InheritEnvironment()
 	return &mcpServiceProcess{server: server}
 }
