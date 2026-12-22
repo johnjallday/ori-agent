@@ -23,10 +23,7 @@ func TestProvidersOffTheListRefuseAPictureAndSendNothing(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls++ }))
 	defer server.Close()
-	// Neither CLI is started: a zero provider would fail with another error.
 	for _, p := range []Provider{
-		&CodexProvider{},
-		&ClaudeCodeProvider{},
 		NewLMStudioProvider(ProviderConfig{BaseURL: server.URL}),
 		NewMLXLMProvider(ProviderConfig{BaseURL: server.URL}),
 	} {
@@ -55,7 +52,7 @@ func TestProvidersOffTheListRefuseAPictureAndSendNothing(t *testing.T) {
 func TestPictureListNamesEveryProvider(t *testing.T) {
 	want := map[string]bool{
 		"claude": true, "gemini": true, "openai": true, "ollama": true,
-		"codex": false, "claude_code": false, "lmstudio": false, "mlx_lm": false,
+		"codex": true, "claude_code": true, "lmstudio": false, "mlx_lm": false,
 	}
 	if len(takesPictures) != len(want) {
 		t.Fatalf("the list names %d providers", len(takesPictures))

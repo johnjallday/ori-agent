@@ -65,6 +65,9 @@ func (p *CodexProvider) SendIsolatedReview(ctx context.Context, binding string, 
 		len(req.Messages) != 1 || req.Messages[0].Role != RoleUser || maxBytes <= 0 {
 		return "", ErrIsolationUnsupported
 	}
+	if _, err := cliPictures(p.Name(), req.Messages, false); err != nil {
+		return "", err
+	}
 	if err := CheckIsolatedRequest(req); err != nil {
 		return "", err
 	}
