@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/authdiscovery"
+	"github.com/johnjallday/ori-agent/internal/childenv"
 )
 
 var ErrCodexReviewLogin = errors.New("isolated Codex review requires a subscription sign-in")
@@ -87,6 +88,7 @@ func (p *CodexProvider) SendIsolatedReview(ctx context.Context, binding string, 
 	if actual, err := p.IsolatedReviewBinding(); err != nil || actual != binding {
 		return "", ErrProviderConfigurationChanged
 	}
+	childenv.LogStart("Starting CLI model run", "codex review", cmd.Env)
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()

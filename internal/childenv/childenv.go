@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+
+	"github.com/johnjallday/ori-agent/internal/logger"
 )
 
 // sharedNames is what a program needs to run at all: where programs and the home
@@ -56,8 +58,7 @@ func Build(names []string, set map[string]string) []string {
 	return build(runtime.GOOS, os.Environ(), names, set)
 }
 
-// Names lists the variable names in env, sorted. Logs use it: a value is never
-// written there.
+// Names lists the variable names in env, sorted, without their values.
 func Names(env []string) []string {
 	names := make([]string, 0, len(env))
 	for _, entry := range env {
@@ -67,6 +68,12 @@ func Names(env []string) []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+// LogStart writes the one line each start logs: what is started, its name, and
+// the names of the variables it is given.
+func LogStart(message, name string, env []string) {
+	logger.Info(message, logger.Fields{"name": name, "env_names": strings.Join(Names(env), " ")})
 }
 
 // Lookup finds name in set the way the system compares variable names: without

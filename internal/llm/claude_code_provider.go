@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+
+	"github.com/johnjallday/ori-agent/internal/childenv"
 )
 
 // ClaudeCodeProvider implements the Provider interface using the Claude CLI.
@@ -142,7 +144,8 @@ type claudeNativeMCP struct {
 	AdditionalWritableRoots []string
 	AllowedMCPServers       []string
 	NetworkPosture          CLINetworkPosture
-	Scoped                  bool // capability scope, distinct from broad native-MCP
+	Scoped                  bool     // capability scope, distinct from broad native-MCP
+	RequiredEnv             []string // names the run's MCP servers declare as required
 }
 
 // prepareNativeMCP resolves the elevated execution context. A non-empty
@@ -175,6 +178,9 @@ func (p *ClaudeCodeProvider) prepareNativeMCP(specs []MCPServerSpec, workspaceID
 			return nil, fmt.Errorf("prepare claude mcp config: %w", err)
 		}
 		nat.ConfigPath = configPath
+		for _, spec := range specs {
+			nat.RequiredEnv = append(nat.RequiredEnv, spec.RequiredEnv...)
+		}
 	}
 	return nat, nil
 }
@@ -320,6 +326,15 @@ func (p *ClaudeCodeProvider) runClaudeExec(ctx context.Context, model, reasoning
 	if nat != nil && nat.WorkspaceDir != "" {
 		cmd.Dir = nat.WorkspaceDir
 	}
+	// Claude Code hands an MCP server it starts its whole environment (2.1.355),
+	// so a variable one of this run's servers declares as required reaches it
+	// through the CLI's.
+	names := append([]string(nil), childenv.ClaudeSignIn...)
+	if nat != nil {
+		names = append(names, nat.RequiredEnv...)
+	}
+	cmd.Env = childenv.Build(names, nil)
+	childenv.LogStart("Starting CLI model run", p.Name(), cmd.Env)
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	cmd.Stdout = &stdout

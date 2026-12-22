@@ -139,6 +139,11 @@ type MCPServerSpec struct {
 
 	// Env are environment variables passed to the server process.
 	Env map[string]string
+
+	// RequiredEnv names variables the server declares as required and its
+	// configuration does not set, for the CLI to find in Ori's environment. Names
+	// only: a value from there is never written into a file Ori makes for a CLI.
+	RequiredEnv []string
 }
 
 // ChatResponse represents a unified response format from all providers

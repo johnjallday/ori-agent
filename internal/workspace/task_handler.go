@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
+	"github.com/johnjallday/ori-agent/internal/childenv"
 	"github.com/johnjallday/ori-agent/internal/githubscope"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/logger"
@@ -1730,11 +1731,19 @@ func (h *LLMTaskHandler) resolveNativeMCPSpecs(ag *resolvedTaskAgent) []llm.MCPS
 				continue
 			}
 		}
+		var requiredEnv []string
+		for variable := range cfg.EnvRequired {
+			if _, set := childenv.Lookup(cfg.Env, variable); !set {
+				requiredEnv = append(requiredEnv, variable)
+			}
+		}
+		sort.Strings(requiredEnv)
 		specs = append(specs, llm.MCPServerSpec{
-			Name:    nativeMCPAlias(name),
-			Command: cfg.Command,
-			Args:    append([]string(nil), cfg.Args...),
-			Env:     cfg.Env,
+			Name:        nativeMCPAlias(name),
+			Command:     cfg.Command,
+			Args:        append([]string(nil), cfg.Args...),
+			Env:         cfg.Env,
+			RequiredEnv: requiredEnv,
 		})
 	}
 	if len(specs) == 0 {

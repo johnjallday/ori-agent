@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/childenv"
-	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/resetstate"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -358,9 +357,7 @@ func (s *Server) startStdio(ctx context.Context) error {
 	cmd := exec.CommandContext(s.ctx, command, s.config.Args...)
 	cmd.Env = s.stdioEnvironment(programNames)
 	cmd.Stderr = os.Stderr
-	logger.Info("Starting MCP server", logger.Fields{
-		"server": s.config.Name, "env_names": strings.Join(childenv.Names(cmd.Env), " "),
-	})
+	childenv.LogStart("Starting MCP server", s.config.Name, cmd.Env)
 
 	client := sdkmcp.NewClient(&sdkmcp.Implementation{
 		Name:    "ori-agent",
