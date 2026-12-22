@@ -15,7 +15,9 @@ case "$action" in
   provision)
     [[ $# == 2 ]] || exit 2
     dev="$1" mode="$2"
-    case "$mode" in acceptEdits|bypassPermissions) ;; *) print -u2 -- 'Invalid feature permission mode'; exit 2 ;; esac
+    # A companion that sends a mode this adapter does not know reads status 2
+    # as an older checkout, so the refusal comes before anything is written.
+    case "$mode" in inherit|acceptEdits|bypassPermissions) ;; *) print -u2 -- 'Invalid feature permission mode'; exit 2 ;; esac
     if [[ -n "$dev" ]]; then
       dev="$(ori_devtools_directory "$dev")" || exit 2
       common="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)" || exit 2
@@ -32,7 +34,8 @@ case "$action" in
     # even when another named plugin could not be prepared.
     prepared=0
     python3 "$root/scripts/lib/plugin-worktrees.py" prepare "$root" "${root:t}" --readable || prepared=1
-    python3 "$root/scripts/lib/feature-claude-profile.py" "$root" "$root" acceptEdits || exit $?
+    # An existing profile keeps its mode; a missing one is created without one.
+    python3 "$root/scripts/lib/feature-claude-profile.py" "$root" "$root" inherit || exit $?
     exit "$prepared"
     ;;
   plugin-worktrees)

@@ -146,8 +146,7 @@ raise SystemExit(int(os.environ.get('SERVER_EXIT', '0')))
         profile = self.feature / ".claude/settings.local.json"
         settings = json.loads(profile.read_text())["permissions"]
         self.assertEqual(settings["defaultMode"], "acceptEdits")
-        self.assertEqual(settings["deny"], ["Bash(rm -rf:*)", "Bash(git push --force:*)",
-                         "Bash(git push -f:*)", "Bash(./scripts/release.sh:*)", "Read(**/.env)", "Read(**/*secret*)"])
+        self.assertEqual(settings["deny"], self.DENY_FLOOR)
         original_profile = profile.read_bytes()
         target_secret.write_text("keep-existing\n")
         self.adapter("provision", self.dev, "bypassPermissions")
@@ -158,6 +157,27 @@ raise SystemExit(int(os.environ.get('SERVER_EXIT', '0')))
         self.assertIn("npm:" + str(self.feature) + ":install", events)
         # Both helpers failed; legacy provisioning is still best-effort.
         self.assertNotIn("go:", events)
+
+    DENY_FLOOR = ["Bash(rm -rf:*)", "Bash(git push --force:*)", "Bash(git push -f:*)",
+                  "Bash(./scripts/release.sh:*)", "Read(**/.env)", "Read(**/*secret*)"]
+
+    def test_inherit_names_no_mode_and_keeps_the_deny_floor_and_the_grant(self):
+        # A local profile can only lower Claude Code's mode, so the mode that
+        # follows the person's own default is the one that writes none.
+        self.paired_fixture(self.MUSIC)
+        _, tree = self.plugin_fixture(self.MUSIC)
+        self.adapter("provision", self.dev, "inherit")
+        profile = self.feature / ".claude/settings.local.json"
+        self.assertEqual(json.loads(profile.read_text()),
+                         {"permissions": {"deny": self.DENY_FLOOR, "additionalDirectories": [str(tree)]}})
+        # An existing profile keeps what it says, in either direction.
+        unnamed = profile.read_bytes()
+        self.adapter("provision", self.dev, "acceptEdits")
+        self.assertEqual(profile.read_bytes(), unnamed)
+        profile.write_text(json.dumps({"permissions": {"defaultMode": "acceptEdits"}}))
+        self.adapter("provision", self.dev, "inherit")
+        self.assertEqual(json.loads(profile.read_text())["permissions"],
+                         {"defaultMode": "acceptEdits", "additionalDirectories": [str(tree)]})
 
     def paired_fixture(self, names):
         self.command(["git", "worktree", "move", self.feature, self.root / "demo"], self.dev)
@@ -427,8 +447,10 @@ raise SystemExit(int(os.environ.get('SERVER_EXIT', '0')))
         profile = self.feature / ".claude/settings.local.json"
         result = self.adapter("plugin-permissions")
         self.assertIn(f"Plugin {self.MUSIC} created: {self.tree(self.MUSIC)}", result.stdout)
-        self.assertEqual(json.loads(profile.read_text())["permissions"]["additionalDirectories"],
-                         [str(self.tree(self.MUSIC))])
+        # The profile it had to create names no mode, so it cannot lower the builder's.
+        self.assertEqual(json.loads(profile.read_text()),
+                         {"permissions": {"deny": self.DENY_FLOOR,
+                                          "additionalDirectories": [str(self.tree(self.MUSIC))]}})
         # A plugin that cannot be prepared creates nothing, keeps the verified grant, and exits 1.
         plan.write_text(f"# Demo\n\nPaired plugins: `{self.MUSIC}, {self.REAPER}`\n")
         result = self.adapter("plugin-permissions", status=1)
