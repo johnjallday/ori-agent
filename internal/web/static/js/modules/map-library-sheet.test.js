@@ -178,6 +178,10 @@ test('confirmStaffing discloses the assistant and keeps a placement-only choice'
 test('progressLine keeps the connection and the assistant apart', () => {
   assert.equal(progressLine({ status: 'working' }), 'Putting on the map…');
   assert.equal(
+    progressLine({ status: 'working', stage: 'staffing' }),
+    'On the map · adding the assistant…'
+  );
+  assert.equal(
     progressLine({ status: 'done', staffing: { state: 'added' } }),
     'On the map · assistant added'
   );

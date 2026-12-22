@@ -320,7 +320,8 @@ test('runSetup with staffing connects, then adds the shared assistant to each, i
       { id: 'e2', name: 'Album-2', file: 'Album-2.rpp' }
     ],
     staffing: { teamDigest: DIGEST },
-    onProgress: (item, status) => progress.push(`${item.id}:${status}`),
+    onProgress: (item, status, detail) =>
+      progress.push(`${item.id}:${status}${detail?.stage ? ':' + detail.stage : ''}`),
     operationKey: action => `key-${action}`
   });
   assert.equal(result.failed, null);
@@ -345,7 +346,15 @@ test('runSetup with staffing connects, then adds the shared assistant to each, i
   );
   const finish = client.calls.find(call => call[1] === '/projects/e1/staffing');
   assert.deepEqual(finish[2], { request_id: 'key-staffing', team_digest: DIGEST });
-  assert.deepEqual(progress, ['e1:working', 'e1:done', 'e2:working', 'e2:done']);
+  // Each project says when it is on the map and its assistant is being added.
+  assert.deepEqual(progress, [
+    'e1:working',
+    'e1:working:staffing',
+    'e1:done',
+    'e2:working',
+    'e2:working:staffing',
+    'e2:done'
+  ]);
 });
 
 test('runSetup stops at a staffing failure, keeps the connected project and leaves the rest', async () => {

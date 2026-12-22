@@ -216,7 +216,10 @@ function assistantFailure(message) {
 
 export function progressLine(progress) {
   if (!progress) return '';
-  if (progress.status === 'working') return 'Putting on the map…';
+  if (progress.status === 'working')
+    return progress.stage === 'staffing'
+      ? 'On the map · adding the assistant…'
+      : 'Putting on the map…';
   if (progress.status === 'done') {
     const assistant = staffingResultLabel(progress.staffing);
     return assistant ? `On the map · ${assistant}` : 'On the map';
