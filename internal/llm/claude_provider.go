@@ -317,9 +317,9 @@ func ClaudeAPIModelForAlias(alias string) string {
 	case "haiku":
 		return "claude-haiku-5-5"
 	case "sonnet":
-		return "claude-sonnet-5-5"
+		return "claude-sonnet-5-6"
 	case "opus":
-		return "claude-opus-5-5"
+		return "claude-opus-5-6"
 	}
 	return ""
 }

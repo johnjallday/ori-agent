@@ -3287,7 +3287,7 @@ const sessionManager = {
             { value: 'gpt-5-nano', label: 'gpt-5-nano' },
             { value: 'gpt-4o', label: 'gpt-4o' },
             { value: 'gpt-4o-mini', label: 'gpt-4o-mini' },
-            { value: 'claude-sonnet-5-5', label: 'claude-sonnet-5-5' },
+            { value: 'claude-sonnet-5-6', label: 'claude-sonnet-5-6' },
             { value: 'claude-haiku-5-5', label: 'claude-haiku-5-5' },
             { value: 'gemini-2.5-flash', label: 'gemini-2.5-flash' },
             { value: 'gemini-2.5-pro', label: 'gemini-2.5-pro' },
