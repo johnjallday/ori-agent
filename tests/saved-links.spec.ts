@@ -9,7 +9,12 @@
 // SAVED_LINKS_EVIDENCE names a folder for screenshots.
 //
 // The browser resolves no name except localhost and the one controlled site,
-// which is served here, so nothing reaches the internet even if Ori tried.
+// which is served here. That says nothing about the Ori server, a separate
+// process. On a Mac, start it with every outside connection refused:
+//
+//   sandbox-exec -p '(version 1)(allow default)(deny network-outbound
+//     (remote ip))(allow network-outbound (remote ip "localhost:*"))' \
+//     ./scripts/demo-server.sh 8937 "$SANDBOX"
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { readFileSync, realpathSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
@@ -159,6 +164,12 @@ test.describe('before restart', () => {
       await expect(dialog().getByLabel('Link', { exact: true })).toHaveValue(url);
     }
     await shot('03-refused');
+    // A long link is refused whole, never cut to fit and saved as another one.
+    const long = `https://example.com/?q=${'a'.repeat(8000)}`;
+    await fill({ url: long });
+    await save().click();
+    await expect(status()).toContainText('This link is too long');
+    await expect(dialog().getByLabel('Link', { exact: true })).toHaveValue(long);
     await page.route('**/api/saved-links', route =>
       route.request().method() === 'POST' ? route.abort() : route.continue()
     );
@@ -291,6 +302,8 @@ test.describe('after restart', () => {
     expect(pages[0].headers.referer).toBeUndefined();
     expect(await tab.evaluate(() => window.opener)).toBeNull();
     await tab.close();
+    // A page left in the background stops drawing, and so never looks settled.
+    await page.bringToFront();
     expect(outside.every(url => new URL(url).hostname === 'news.controlled.example')).toBe(true);
   });
 
@@ -375,6 +388,50 @@ test.describe('after restart', () => {
     await expect(page.locator('#cockpitCaptureSetup')).toBeVisible();
     await shot('11-quick-note');
     await page.keyboard.press('Escape');
+    await expect(page.locator('#cockpitCaptureModal')).toBeHidden();
     expect(await stored()).toHaveLength(1);
+  });
+
+  // Last: it fills Saved past the first page of 50.
+  test('a long Saved still shows the oldest item and keeps a draft', async ({ baseURL }) => {
+    const headers = { Origin: new URL(baseURL!).origin };
+    for (let i = 0; i < 55; i++) {
+      const reply = await page.request.post('/api/saved-links', {
+        headers,
+        data: { url: `https://example.com/${i}`, title: `Filler ${i}` }
+      });
+      expect(reply.ok()).toBeTruthy();
+    }
+    // The Reel is now the oldest. Point it out before Saved was ever loaded.
+    await home();
+    await open('Save to Ori');
+    await expect(dialog().locator('#savedLinksCollections option')).toHaveCount(2);
+    await fill({ url: REEL });
+    await save().click();
+    await dialog().getByRole('button', { name: 'Show in Saved' }).click();
+    const reel = row('River café reel');
+    await expect(reel.getByRole('heading')).toBeFocused();
+    await expect(rows()).toHaveCount(56);
+
+    // A search that matches a full page of newer items leaves the draft in view.
+    await reel.getByRole('button', { name: 'Edit' }).click();
+    await reel.getByLabel('Note').fill('My unsaved words');
+    await dialog().getByRole('searchbox').fill('example.com');
+    await expect(rows()).toHaveCount(51);
+    await expect(dialog().getByLabel('Note').last()).toHaveValue('My unsaved words');
+    // So does removing the item in another window.
+    const { id } = (await stored()).find(i => i.url === REEL)! as unknown as { id: string };
+    const gone = await page.request.delete(`/api/saved-links/${id}`, {
+      headers: { ...headers, 'Content-Type': 'application/json' }
+    });
+    expect(gone.ok(), await gone.text()).toBeTruthy();
+    await dialog().getByRole('button', { name: 'Save a link' }).first().click();
+    await dialog().locator('[data-pane-button="library"]').click();
+    const draft = rows().filter({ has: page.locator('textarea') });
+    await expect(draft.getByLabel('Note')).toHaveValue('My unsaved words');
+    await draft.getByRole('button', { name: 'Save changes' }).click();
+    await expect(draft).toContainText('no longer in Saved');
+    await draft.getByRole('button', { name: 'Cancel' }).click();
+    await expect(draft).toHaveCount(0);
   });
 });

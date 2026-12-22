@@ -740,6 +740,10 @@ dialog.away-explorer {
   bottom: calc(100% + 6px);
   margin-top: 0;
 }
+/* In a short window the panel stops below the toolbar instead of covering it. */
+.map-desk-shell .cockpit-flyout {
+  max-height: clamp(240px, 100dvh - 300px, 560px);
+}
 .atlas-resources summary {
   min-height: 32px;
   cursor: pointer;
@@ -786,6 +790,13 @@ dialog.away-explorer {
   .atlas-toolbar select {
     min-height: 44px;
     border: 1px solid var(--atlas-edge);
+  }
+  /* The actions share the picker's row instead of starting one of their own. */
+  .atlas-toolbar {
+    justify-content: flex-start;
+  }
+  .atlas-toolbar .cockpit-area-actions__secondary {
+    display: contents;
   }
   .map-desk-shell .cockpit-area-controls {
     flex-wrap: wrap;

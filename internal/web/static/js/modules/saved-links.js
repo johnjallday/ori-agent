@@ -23,6 +23,23 @@ export function failureText(code, unconfirmed) {
   return FAILURES[code] || unconfirmed;
 }
 
+const LIMITS = { url: 8000, title: 200, note: 4000, collection: 60 };
+const LABELS = { url: 'link', title: 'name', note: 'note', collection: 'collection name' };
+
+/**
+ * Says which value is over Ori's limit, or ''. A field never cuts what is
+ * pasted: a shortened link would be saved as a different, broken address.
+ */
+export function tooLong(values) {
+  for (const [key, value] of Object.entries(values)) {
+    const size = key === 'url' ? new TextEncoder().encode(value).length : [...value.trim()].length;
+    if (size > LIMITS[key]) {
+      return `This ${LABELS[key]} is too long: ${size} characters, and Ori keeps up to ${LIMITS[key]}. Nothing was saved.`;
+    }
+  }
+  return '';
+}
+
 /** The host this browser would contact, or '' if it would not use the address. */
 export function browserHost(address) {
   try {
@@ -120,6 +137,7 @@ function bindSavedLinks(modal) {
   let failed = false;
   let loads = 0;
   let shown = PAGE;
+  let pinned = ''; // an item being pointed out, drawn however far down it is
   let saving = false;
   let existing = null;
   let opener = null;
@@ -135,7 +153,8 @@ function bindSavedLinks(modal) {
       .querySelectorAll('[data-pane-button]')
       .forEach(node => node.setAttribute('aria-pressed', String(node.dataset.paneButton === name)));
     find('#savedLinksTitle').textContent = name === 'save' ? 'Save to Ori' : 'Saved';
-    if (name === 'library') void load();
+    // Saving needs the list too, to suggest the collections already in use.
+    return load();
   }
 
   function focusPane() {
@@ -163,13 +182,14 @@ function bindSavedLinks(modal) {
   // A confirmed change replaces the one item and outdates any load under way.
   function put(item) {
     loads++;
-    items = (items || []).map(old => (old.id === item.id ? item : old));
+    items = items && items.map(old => (old.id === item.id ? item : old));
     render();
   }
 
   function drop(id) {
     loads++;
-    items = (items || []).filter(item => item.id !== id);
+    items = items && items.filter(item => item.id !== id);
+    if (rows.has(id)) rows.get(id).busy = false;
     render();
   }
 
@@ -186,11 +206,18 @@ function bindSavedLinks(modal) {
     find('#savedLinksCollections').replaceChildren(...collections.map(c => new Option(c.name)));
 
     const matching = all.filter(item => matchesSaved(item, search.value, chosen));
-    // A row someone is typing in stays, whatever the search now says.
-    const visible = all
-      .filter(item => rows.get(item.id)?.busy || matching.includes(item))
-      .slice(0, shown);
-    for (const id of rows.keys()) if (!all.some(item => item.id === id)) rows.delete(id);
+    shown = Math.max(shown, matching.findIndex(item => item.id === pinned) + 1);
+    // A row someone is typing in stays, whatever the search now says, and even
+    // when the item was removed in another window.
+    const ids = new Set(all.map(item => item.id));
+    const orphans = [];
+    for (const [id, row] of rows) {
+      if (ids.has(id)) continue;
+      if (row.busy) orphans.push(row.item);
+      else rows.delete(id);
+    }
+    const page = new Set(matching.slice(0, shown));
+    const visible = [...orphans, ...all.filter(item => rows.get(item.id)?.busy || page.has(item))];
     const nodes = visible.map(item => rowFor(item).node);
     if (nodes.length !== list.children.length || nodes.some((n, i) => n !== list.children[i])) {
       const focused = document.activeElement;
@@ -307,6 +334,7 @@ function bindSavedLinks(modal) {
       if (latest) row.item = latest;
       showItem(row, back);
       render();
+      if (!latest) find('#savedLinksTitle').focus({ preventScroll: true });
     });
     const actions = el('div', 'saved-links-actions');
     actions.append(go, cancel);
@@ -331,10 +359,9 @@ function bindSavedLinks(modal) {
     (focus || go).focus({ preventScroll: true });
   }
 
-  function field(label, input, value, limit) {
+  function field(label, input, value) {
     const wrap = el('label', 'saved-links-field');
     input.className = 'modern-input';
-    input.maxLength = limit;
     input.value = value;
     wrap.append(el('span', 'cockpit-capture-label', label), input);
     return wrap;
@@ -352,14 +379,13 @@ function bindSavedLinks(modal) {
     note.rows = 3;
     let { revision } = row.item;
     rowForm(row, {
-      controls: [
-        field('Name', name, row.item.title, 200),
-        field('Note', note, row.item.note, 4000)
-      ],
+      controls: [field('Name', name, row.item.title), field('Note', note, row.item.note)],
       label: 'Save changes',
       focus: name,
       back: 'edit',
       async submit() {
+        const problem = tooLong({ title: name.value, note: note.value });
+        if (problem) return problem;
         const reply = await send('PATCH', `/${encodeURIComponent(row.item.id)}`, {
           title: name.value,
           note: note.value,
@@ -387,12 +413,14 @@ function bindSavedLinks(modal) {
     name.setAttribute('list', 'savedLinksCollections');
     name.autocomplete = 'off';
     rowForm(row, {
-      controls: [field('Collection', name, '', 60)],
+      controls: [field('Collection', name, '')],
       label: 'Add',
       focus: name,
       back: 'add',
       async submit() {
         if (!name.value.trim()) return 'Type a collection name first.';
+        const problem = tooLong({ collection: name.value });
+        if (problem) return problem;
         const reply = await addTo(row.item.id, name.value);
         if (!reply.ok) return addFailure(reply.code);
         finish(row, reply.item, 'add');
@@ -484,25 +512,35 @@ function bindSavedLinks(modal) {
     line.textContent = host ? `This link goes to ${host}` : '';
   }
 
-  function reveal(item, text) {
+  async function reveal(item, text) {
     search.value = '';
     filter.value = '';
     shown = PAGE;
-    const index = (items || []).findIndex(other => other.id === item.id);
-    if (index < 0) items = [item, ...(items || [])];
-    else shown = Math.max(PAGE, index + 1);
-    showPane('library');
+    pinned = item.id;
+    if (items && !items.some(other => other.id === item.id)) items = [item, ...items];
+    const loading = showPane('library');
     render();
     say(libraryStatus, text);
-    rows.get(item.id)?.node.querySelector('h3')?.focus();
+    const title = find('#savedLinksTitle');
+    const heading = () => rows.get(item.id)?.node.querySelector('h3');
+    (heading() || title).focus();
+    await loading;
+    // The first load brought the item in. Go to it unless focus has moved on.
+    if (document.activeElement === title) heading()?.focus();
   }
 
   async function save() {
     if (saving) return;
     const address = fields.url.value.trim();
     setExisting(null);
-    if (!address || !browserHost(address)) {
-      say(status, address ? REFUSED : 'Paste a link first.', true);
+    const long = tooLong({
+      url: address,
+      title: fields.title.value,
+      note: fields.note.value,
+      collection: fields.collection.value
+    });
+    if (!address || long || !browserHost(address)) {
+      say(status, address ? long || REFUSED : 'Paste a link first.', true);
       fields.url.focus();
       return;
     }
@@ -554,6 +592,11 @@ function bindSavedLinks(modal) {
   find('[data-existing-show]').addEventListener('click', () => reveal(existing, ''));
   find('[data-existing-add]').addEventListener('click', async () => {
     if (saving) return;
+    const long = tooLong({ collection: fields.collection.value });
+    if (long) {
+      say(status, long, true);
+      return;
+    }
     const { id } = existing;
     setSaving(true);
     const reply = await addTo(id, fields.collection.value);
@@ -633,6 +676,7 @@ function bindSavedLinks(modal) {
   });
   const refilter = () => {
     shown = PAGE;
+    pinned = '';
     say(libraryStatus, '');
     render();
     const count = (items || []).filter(item =>

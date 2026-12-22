@@ -12,7 +12,7 @@ func (db *DB) migration122SavedLinks(ctx context.Context) error {
 CREATE TABLE IF NOT EXISTS saved_links (
  owner_id TEXT NOT NULL CHECK(length(owner_id) BETWEEN 1 AND 128),
  id TEXT NOT NULL CHECK(length(id) BETWEEN 1 AND 64),
- url TEXT NOT NULL CHECK(length(CAST(url AS BLOB)) BETWEEN 1 AND 2000),
+ url TEXT NOT NULL CHECK(length(CAST(url AS BLOB)) BETWEEN 1 AND 8000),
  title TEXT NOT NULL CHECK(length(title) <= 200),
  note TEXT NOT NULL CHECK(length(note) <= 4000),
  revision INTEGER NOT NULL CHECK(revision > 0),

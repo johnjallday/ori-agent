@@ -1349,7 +1349,7 @@ address no longer passes the address check.
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/saved-links` | `{ "items": [...] }`, newest first. |
-| `POST` | `/api/saved-links` | Body `{ "url", "title"?, "note"?, "collection"? }`. `201` with `created: true`; or `200` with `created: false` and the existing item, unchanged, when the identical address is already saved. An unsafe or credential-bearing address is `422 unsafe_address`. |
+| `POST` | `/api/saved-links` | Body `{ "url", "title"?, "note"?, "collection"? }`. `201` with `created: true`; or `200` with `created: false` and the existing item, unchanged, when the identical address is already saved. An unsafe or credential-bearing address is `422 unsafe_address`. Text over a limit is `400 invalid`, never shortened: address 8,000 bytes, title 200 characters, note 4,000, collection 60. |
 | `PATCH` | `/api/saved-links/{id}` | Body `{ "title", "note", "revision" }`. `409 changed` with the current `item` when the revision is stale. |
 | `DELETE` | `/api/saved-links/{id}` | `204`. Removes only that item. |
 | `POST` | `/api/saved-links/{id}/collections` | Body `{ "name" }`. Reuses a collection of that name, ignoring letter case. Harmless twice. |

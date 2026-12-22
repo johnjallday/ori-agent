@@ -6,7 +6,8 @@ import {
   collectionsIn,
   failureText,
   inCollection,
-  matchesSaved
+  matchesSaved,
+  tooLong
 } from './saved-links.js';
 
 const tokyo = { id: 'c1', name: 'Tokyo' };
@@ -58,6 +59,14 @@ test('collections are listed once, by name', () => {
   assert.deepEqual(collectionsIn(items), [food, tokyo]);
   assert.equal(inCollection(items[0], ' tokyo '), true);
   assert.equal(inCollection(items[0], 'Food'), false);
+});
+
+test('a value over a limit is named, counted as the server counts it', () => {
+  assert.equal(tooLong({ url: 'a'.repeat(8000), title: ` ${'é'.repeat(200)} `, note: '' }), '');
+  assert.equal(tooLong({ title: '😀'.repeat(200) }), '');
+  assert.match(tooLong({ url: 'é'.repeat(4001) }), /link is too long: 8002 .* 8000/);
+  assert.match(tooLong({ url: 'x', note: 'n'.repeat(4001) }), /note is too long: 4001 .* 4000/);
+  assert.match(tooLong({ collection: 'c'.repeat(61) }), /collection name is too long/);
 });
 
 test('a refusal says nothing was saved, and an unknown failure does not claim to know', () => {

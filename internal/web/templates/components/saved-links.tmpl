@@ -24,15 +24,15 @@
       <div class="modal-body cockpit-capture-modal__body" data-pane="save">
         <form id="savedLinksForm" class="saved-links-form" novalidate>
           <label class="cockpit-capture-label" for="savedLinksUrl">Link</label>
-          <input id="savedLinksUrl" class="modern-input" type="text" inputmode="url" maxlength="2000" autocomplete="off"
+          <input id="savedLinksUrl" class="modern-input" type="text" inputmode="url" autocomplete="off"
                  autocapitalize="none" spellcheck="false" placeholder="https://…" aria-required="true" aria-describedby="savedLinksHost savedLinksStatus">
           <p id="savedLinksHost" class="saved-links-hint" data-form-host hidden></p>
           <label class="cockpit-capture-label" for="savedLinksName">Name <span class="cockpit-capture-optional">(optional)</span></label>
-          <input id="savedLinksName" class="modern-input" type="text" maxlength="200" autocomplete="off">
+          <input id="savedLinksName" class="modern-input" type="text" autocomplete="off">
           <label class="cockpit-capture-label" for="savedLinksNote">Note <span class="cockpit-capture-optional">(optional)</span></label>
-          <textarea id="savedLinksNote" class="modern-input cockpit-capture-details" rows="3" maxlength="4000" placeholder="Why it’s worth keeping…"></textarea>
+          <textarea id="savedLinksNote" class="modern-input cockpit-capture-details" rows="3" placeholder="Why it’s worth keeping…"></textarea>
           <label class="cockpit-capture-label" for="savedLinksCollection">Collection <span class="cockpit-capture-optional">(optional)</span></label>
-          <input id="savedLinksCollection" class="modern-input" type="text" maxlength="60" autocomplete="off" list="savedLinksCollections">
+          <input id="savedLinksCollection" class="modern-input" type="text" autocomplete="off" list="savedLinksCollections">
           <p class="saved-links-hint">Kept in Ori on this device. Saving doesn’t open or read the page.</p>
           <p id="savedLinksStatus" class="cockpit-capture-status" role="status" aria-live="polite"></p>
           <div class="saved-links-existing" data-existing hidden>
