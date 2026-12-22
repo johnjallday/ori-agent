@@ -169,7 +169,9 @@ dialog.file-scanner {
   border-inline-start: 3px solid var(--atlas-accent);
 }
 .scan-location > bdi {
-  font: 600 1rem/1.5 ui-monospace, monospace;
+  font:
+    600 1rem/1.5 ui-monospace,
+    monospace;
   white-space: pre-wrap;
 }
 .scan-location ul {
