@@ -130,6 +130,11 @@ type Service struct {
 func New(db *sql.DB, resolve Resolve, host Host) *Service {
 	s := &Service{db: db, resolve: resolve, revision: uuid.NewString(), host: host, idle: idleTime, resources: resources}
 	s.review = s.reviewFiles
+	if db != nil && host.ChosenRoot != nil {
+		s.chosen.recover = true
+		// Fail closed and retry on the first command if storage is busy.
+		_ = s.cleanChosen(context.Background())
+	}
 	return s
 }
 
@@ -144,6 +149,12 @@ func (s *Service) load(ctx context.Context, owner string) (session, error) {
 		return run, err
 	}
 	err = json.Unmarshal([]byte(raw), &run)
+	if err == nil && run.chosen() {
+		run.Criteria = nil
+		if q := s.chosenCriteria(owner, run.ID); q != "" {
+			err = json.Unmarshal([]byte(q), &run.Criteria)
+		}
+	}
 	run.persisted = raw
 	return run, err
 }
@@ -166,7 +177,11 @@ func (s *Service) persist(ctx context.Context, owner string, run *session, compl
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	data, err := json.Marshal(run)
+	durable := *run
+	if durable.chosen() {
+		durable.Criteria = nil
+	}
+	data, err := json.Marshal(durable)
 	if err != nil {
 		return err
 	}
@@ -238,6 +253,9 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 	var v View
 	if s.closed || owner == "" || (r.Action != "activate" && r.Action != "scan" && r.Selected != nil) || (r.Action != "activate" && r.AI != nil) || (r.File != nil) != (r.Action == "file") {
 		return v, ErrChanged
+	}
+	if err := s.cleanChosen(ctx); err != nil {
+		return v, err
 	}
 	chosenStart := r.Action == "scan" && r.Choice != nil
 	if (r.Choice != nil) != (r.Action == "scan-review" || r.Action == "scan-discard" || chosenStart) || (chosenStart && r.Selected != nil) {
@@ -408,7 +426,7 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 			s.retireChosen(func(old *chosenScan) bool {
 				return old.owner == owner && old.root.Overlaps(picked.root)
 			})
-			s.bindChosen(run.ID, picked)
+			s.bindChosen(run, picked)
 		}
 		s.start(owner, run, confirmed)
 		s.revision = uuid.NewString()

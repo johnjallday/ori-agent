@@ -35,10 +35,14 @@ export function folderPicker(dialog, host, view, confirmQuestion, request, cance
       if (pending) return display(pending, reviewing);
       message.textContent = result.reason || 'No folder chosen. Nothing scanned.';
     } catch (error) {
-      message.textContent =
-        error.message === '409'
-          ? 'The folder or review changed. Choose again.'
-          : 'The folder picker is unavailable. Check desktop access on this Mac.';
+      if (error.message === '409') {
+        message.textContent = 'The folder or review changed. Check your choices again.';
+        const refresh = button('Check again', () => request());
+        host.append(refresh, button('Cancel', cancel));
+        refresh.focus();
+        return;
+      }
+      message.textContent = 'The folder picker is unavailable. Check desktop access on this Mac.';
     }
     const retry = button('Choose again', () => choose());
     host.append(retry, button('Cancel', cancel));

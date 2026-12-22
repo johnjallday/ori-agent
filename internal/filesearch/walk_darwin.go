@@ -155,6 +155,27 @@ func libraryDirectory(dir *os.File) bool {
 	var record unix.Stat_t
 	return errors.Is(unix.Fstatat(int(dir.Fd()), workspace.WorkspaceConfigFile, &record, unix.AT_SYMLINK_NOFOLLOW), unix.ENOENT)
 }
+
+// BlockedAncestor identifies the first invalid directory after a failed
+// file check. Check only the stored relative chain, never list its siblings.
+func (a AwayRoot) BlockedAncestor(file AwayFile) string {
+	if !filepath.IsLocal(file.Path) || filepath.Clean(file.Path) != file.Path {
+		return ""
+	}
+	parts := strings.Split(file.Path, "/")
+	chain := strings.Split(file.Chain, "/")
+	if len(parts) != len(chain) || len(parts) > 33 || chain[0] != a.Witness {
+		return ""
+	}
+	for i := 1; i < len(parts); i++ {
+		d := directory{rel: strings.Join(parts[:i], "/"), chain: strings.Join(chain[:i+1], "/"), depth: i}
+		if !verifyDirectory(a.source(), d, true) {
+			return d.rel
+		}
+	}
+	return ""
+}
+
 func verifyDirectory(v Source, d directory, library bool) bool {
 	return verifyPinnedDirectory(v, d, library, nil)
 }

@@ -43,7 +43,7 @@ func archive(ctx context.Context, tx *sql.Tx, owner string, run session) error {
 		return err
 	}
 	var criteria []byte
-	if run.Criteria != nil {
+	if run.Criteria != nil && !run.chosen() {
 		criteria, err = json.Marshal(run.Criteria)
 		if err != nil {
 			return err
@@ -243,6 +243,7 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			}
 		}
 	}
+	var chosen Selection
 	var visits []participant
 	for i, saved := range v.Folders {
 		if !saved.Earlier && (saved.Contents || isScan(v.Review)) {
@@ -253,6 +254,7 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			}
 		}
 		if saved.Key == chosenKey {
+			chosen = saved.Selection
 			// Only the scan and private Explorer project chosen evidence. Never
 			// dispatch a managed finding, decision or sharing offer for it.
 			f := Folder{Selection: Selection{Key: chosenKey, Contents: saved.Contents}, Progress: saved.Progress}
@@ -340,6 +342,16 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			return v, nil // no saved criteria, matches or file names after loss
 		}
 		v.Matches, err = s.scanMatches(ctx, owner, req)
+		// Metadata deletions need not advance the sharing epoch. Recheck the
+		// entire visit after projecting matches, including an empty page.
+		if chosen.Key != "" {
+			if _, ok := s.current(ctx, owner, chosen); !ok {
+				v.Matches = nil
+				v.Folders[0].Location, v.Folders[0].Problem = "", accessLost
+				v.References = &ReferenceIndex{Chosen: true, Approved: chosen.Contents, Incomplete: true}
+				return v, nil
+			}
+		}
 		if err != nil {
 			return View{}, err
 		}

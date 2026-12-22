@@ -35,7 +35,8 @@ func (s *Service) stillChosen(ctx context.Context, owner string, root filesearch
 		return false
 	}
 	now, err := s.host.ChosenRoot(ctx, owner, root.Path)
-	return err == nil && now.Path == root.Path && now.Witness == root.Witness && slices.Equal(now.Exclude, root.Exclude)
+	return err == nil && now.Path == root.Path && now.Witness == root.Witness &&
+		slices.Equal(now.Exclude, root.Exclude) && slices.Equal(now.LibraryEpochs, root.LibraryEpochs)
 }
 
 // Consume even on a failed recheck. A changed scope must not become valid

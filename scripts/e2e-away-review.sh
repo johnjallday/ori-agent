@@ -72,7 +72,14 @@ func traceAccess(kind, path string) {
     replace[str(walker)] = str(listing)
     mark = 'n, err := r.file.Read('
     assert barrier.read_text().count(mark) == 1
-    barrier.write_text(barrier.read_text().replace(mark, 'traceAccess("read", r.file.Name()); ' + mark))
+    barrier.write_text(barrier.read_text().replace(mark, '''
+    traceAccess("read", r.file.Name())
+    if filepath.Base(r.file.Name()) == "Hold.txt" {
+        <-r.ctx.Done()
+        traceAccess("cancelled", r.file.Name())
+        return 0, r.ctx.Err()
+    }
+    ''' + mark))
 if sys.argv[2] in ('--managers', '--history', '--connections', '--references', '--scan', '--question', '--chat-scan', '--chosen'):
     replace[str(root / 'internal/server/away_analyzer.go')] = str(root / 'internal/server/testdata/away_analyzer.go.fixture')
 if sys.argv[2] == '--chat-scan':

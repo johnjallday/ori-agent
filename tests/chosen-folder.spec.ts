@@ -66,6 +66,17 @@ test(`One-time folder · ${step}`, async ({ page, request, baseURL }) => {
     await click('Cancel');
     expect((await discarded).status()).toBe(200);
     expect(await post({ action: 'summary' })).toEqual(before);
+    await open.press('Enter');
+    await click('Choose a folder…');
+    await expect(scan).toContainText('~/Fieldwork/Project');
+    await post({ action: 'forget', revision: before.revision });
+    await click('Review scan');
+    await expect(scan).toContainText('Check your choices again');
+    await shot('stale-choice');
+    await click('Check again');
+    await click('Choose a folder…');
+    await expect(scan).toContainText('~/Fieldwork/Project');
+    await click('Cancel');
     await rmdir(project);
   } else if (step === 'volume') {
     test.setTimeout(120000);
@@ -210,6 +221,22 @@ test(`One-time folder · ${step}`, async ({ page, request, baseURL }) => {
       await expect(scan).toContainText('1 of 1 checked');
       expect((await readFile(trace, 'utf8')).split('read ').length).toBe(readsBefore);
       await shot('metadata-mobile-dark');
+      // Freeze a real bounded reader, revoke from outside the worker, and
+      // require the poll to interrupt that read, not only hide its result.
+      const hold = join(project, 'Hold.txt');
+      await writeFile(hold, 'Reference: HOLD-333.', { flag: 'wx' });
+      await click('Scan again');
+      await click('Choose a folder…');
+      await scan.getByRole('checkbox', { name: 'Read contents locally' }).check();
+      await click('Review scan');
+      await click('Start scan');
+      await expect
+        .poll(() => readFile(trace, 'utf8'), { timeout: 20000 })
+        .toContain(`read ${hold}`);
+      await writeFile(join(project, 'workspace.json'), '{}', { flag: 'wx' });
+      await expect.poll(() => readFile(trace, 'utf8')).toContain(`cancelled ${hold}`);
+      await expect(scan).toContainText('Folder access lost');
+      await shot('revoked-in-flight');
     } finally {
       detach();
     }

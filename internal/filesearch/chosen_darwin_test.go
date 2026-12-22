@@ -1,6 +1,7 @@
 package filesearch
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -39,6 +40,16 @@ func TestChosenSubfolderHonorsAncestorDenialsWithoutGrantingAccess(t *testing.T)
 	must(t, err)
 	if root.Witness == "" || root.Label != "~/Documents/Project" || !slices.Equal(root.Exclude, []string{"Linked", "Private"}) {
 		t.Fatal(root)
+	}
+	alias := filepath.Join(f.home, "Shortcut to workspace")
+	must(t, os.Symlink(linked, alias))
+	root, err = f.ChosenRoot(ctx, "local", project, []string{alias})
+	must(t, err)
+	if !slices.Contains(root.Exclude, "Linked") {
+		t.Fatal("workspace link did not deny its physical target", root)
+	}
+	if _, err := f.ChosenRoot(ctx, "local", filepath.Join(linked, "deeper"), []string{alias}); !errors.Is(err, ErrOverlap) {
+		t.Fatal(err)
 	}
 	var count int
 	must(t, f.DB.QueryRow(`SELECT count(*) FROM filename_sources`).Scan(&count))

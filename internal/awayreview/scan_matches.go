@@ -140,6 +140,9 @@ func (s *Service) scanMatches(ctx context.Context, owner string, r Request) (*Sc
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrChanged
 	}
+	if err == nil && criteria == "" {
+		criteria = s.chosenCriteria(owner, r.Review)
+	}
 	if err != nil || criteria == "" {
 		return nil, err // ordinary scan
 	}

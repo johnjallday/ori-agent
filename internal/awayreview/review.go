@@ -204,6 +204,9 @@ func (s *Service) reviewFiles(ctx context.Context, owner string, run session) er
 	if run.KeepRunning && !backgroundReader() {
 		return errPriority
 	}
+	if run.chosen() {
+		return s.reviewChosen(ctx, owner, run)
+	}
 	for _, sel := range run.Selected {
 		if err := s.reviewFolder(ctx, owner, run, sel); err != nil {
 			return err

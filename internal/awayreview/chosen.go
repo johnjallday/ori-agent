@@ -2,6 +2,8 @@ package awayreview
 
 import (
 	"context"
+	"encoding/json"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -19,22 +21,62 @@ type chosenScan struct {
 	owner    string
 	contents bool
 	root     filesearch.AwayRoot
-	stale    map[string]bool // file versions observed to have lost access; never revive on reconnect
+	criteria string // never serialize a one-time question into a session or archive
+	cancel   context.CancelFunc
+	stale    map[string]bool
+	denied   map[string]bool
 }
 
 type chosenScans struct {
-	mu    sync.Mutex
-	byRun map[string]*chosenScan
+	mu      sync.Mutex
+	byRun   map[string]*chosenScan
+	pending map[string]string // failed cleanup: run -> owner
+	recover bool
 }
 
-func (s *Service) bindChosen(id string, p pendingFolder) {
+func (s *Service) bindChosen(run session, p pendingFolder) {
 	c := &s.chosen
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.byRun == nil {
 		c.byRun = make(map[string]*chosenScan)
 	}
-	c.byRun[id] = &chosenScan{owner: p.owner, contents: p.Contents, root: p.root, stale: make(map[string]bool)}
+	g := &chosenScan{owner: p.owner, contents: p.Contents, root: p.root, stale: make(map[string]bool), denied: make(map[string]bool)}
+	if run.Criteria != nil {
+		data, _ := json.Marshal(run.Criteria)
+		g.criteria = string(data)
+	}
+	c.byRun[run.ID] = g
+}
+
+func (s *Service) chosenCriteria(owner, review string) string {
+	s.chosen.mu.Lock()
+	defer s.chosen.mu.Unlock()
+	if g := s.chosen.byRun[review]; g != nil && g.owner == owner {
+		return g.criteria
+	}
+	return ""
+}
+
+// A poll can detect revocation in the middle of a read. Cancel the same
+// context used by the bounded disk reader and parser, not just publication.
+func (s *Service) reviewChosen(ctx context.Context, owner string, run session) error {
+	work, cancel := context.WithCancel(ctx)
+	defer cancel()
+	s.chosen.mu.Lock()
+	g := s.chosen.byRun[run.ID]
+	if g != nil && g.owner == owner {
+		g.cancel = cancel
+	}
+	s.chosen.mu.Unlock()
+	if g == nil || g.owner != owner || g.contents != run.Selected[0].Contents {
+		return s.skip(ctx, owner, run, run.Selected[0])
+	}
+	err := s.reviewFolder(work, owner, run, run.Selected[0])
+	if work.Err() != nil && ctx.Err() == nil {
+		return s.skip(ctx, owner, run, run.Selected[0])
+	}
+	return err
 }
 
 // Retire in memory first. A cancelled poll or a busy database must never
@@ -43,23 +85,49 @@ func (s *Service) bindChosen(id string, p pendingFolder) {
 func (s *Service) retireChosen(remove func(*chosenScan) bool) {
 	c := &s.chosen
 	c.mu.Lock()
-	ids := make(map[string]string)
 	for id, scan := range c.byRun {
 		if remove(scan) {
+			if scan.cancel != nil {
+				scan.cancel()
+			}
 			delete(c.byRun, id)
-			ids[id] = scan.owner
+			if c.pending == nil {
+				c.pending = make(map[string]string)
+			}
+			c.pending[id] = scan.owner
 		}
 	}
 	c.mu.Unlock()
-	if len(ids) == 0 {
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	for id, owner := range ids {
-		_, _ = s.db.ExecContext(ctx, `DELETE FROM away_files WHERE owner=? AND scope=? AND run=?`, owner, id, id)
-		_, _ = s.db.ExecContext(ctx, `UPDATE away_history SET criteria='' WHERE owner=? AND run=?`, owner, id)
+	// A failed delete remains queued for the next command and startup.
+	_ = s.cleanChosen(ctx)
+}
+
+// No picker binding survives a process restart. Only a one-time visit uses
+// its scan ID as scope; managed scopes are hashes. Also remove unpublished
+// staging left by a crash without touching another owner's managed review.
+func (s *Service) cleanChosen(ctx context.Context) error {
+	c := &s.chosen
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.recover {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM away_inventory WHERE owner IN
+		 (SELECT owner FROM away_sessions WHERE json_extract(session,'$.Selected[0].key')='chosen')`); err != nil {
+			return err
+		}
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM away_files WHERE scope=run AND run GLOB 'scan-*'`); err != nil {
+			return err
+		}
+		c.recover = false
 	}
+	for id, owner := range c.pending {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM away_files WHERE owner=? AND scope=? AND run=?`, owner, id, id); err != nil {
+			return err
+		}
+		delete(c.pending, id)
+	}
+	return nil
 }
 
 func (s *Service) chosenRoot(ctx context.Context, owner string, sel Selection) (filesearch.AwayRoot, bool) {
@@ -88,6 +156,10 @@ func (s *Service) evidenceCurrent(ctx context.Context, root filesearch.AwayRoot,
 	if sel.Key != chosenKey || ctx.Err() != nil {
 		return ok && ctx.Err() == nil
 	}
+	var blocked string
+	if !ok {
+		blocked = root.BlockedAncestor(file)
+	}
 	c := &s.chosen
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -97,6 +169,14 @@ func (s *Service) evidenceCurrent(ctx context.Context, root filesearch.AwayRoot,
 	}
 	if !ok {
 		g.stale[file.Witness] = true
+		if blocked != "" {
+			g.denied[blocked] = true
+		}
+	}
+	for dir := filepath.Dir(file.Path); dir != "." && dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if g.denied[dir] {
+			return false
+		}
 	}
 	return !g.stale[file.Witness]
 }
@@ -110,7 +190,8 @@ func (run session) chosen() bool {
 func (s *Service) chosenReference(ctx context.Context, owner string, req Request) (View, error) {
 	var r record
 	const query = `SELECT ` + recordColumns + ` FROM away_files f WHERE owner=? AND scope=? AND run=? AND contents=1
-	 AND rowid=? AND priority>=? AND EXISTS(SELECT 1 FROM away_history WHERE owner=f.owner AND run=f.run)`
+	 AND rowid=? AND priority>=? AND (EXISTS(SELECT 1 FROM away_history WHERE owner=f.owner AND run=f.run)
+	 OR EXISTS(SELECT 1 FROM away_sessions WHERE owner=f.owner AND json_extract(session,'$.ID')=f.run))`
 	load := func(dst *record) bool {
 		return dst.scan(s.db.QueryRowContext(ctx, query, owner, req.Review, req.Review, req.Citation.Row, finished)) == nil && dst.ref(req.Review) == *req.Citation
 	}

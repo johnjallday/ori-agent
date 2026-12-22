@@ -15,7 +15,8 @@ import (
 type AwayRoot struct {
 	Path, Witness string
 	Exclude       []string
-	Label         string `json:",omitempty"` // chosen folders only; never part of a managed proof
+	Label         string   `json:",omitempty"` // chosen folders only; never part of a managed proof
+	LibraryEpochs []string `json:",omitempty"`
 }
 
 // Overlaps also catches another spelling of the same APFS directory.
@@ -35,7 +36,7 @@ func (s *Service) AwayRoot(ctx context.Context, owner, key string, otherRoots []
 	if err != nil || !g.allows(root) {
 		return AwayRoot{}, ErrRoot
 	}
-	return s.reviewRoot(ctx, owner, root, otherRoots)
+	return s.reviewRoot(ctx, owner, root, otherRoots, false)
 }
 
 // ChosenRoot is a picker witness, not a search source. Apply denials before
@@ -49,7 +50,19 @@ func (s *Service) ChosenRoot(ctx context.Context, owner, path string, boundaries
 	if err != nil {
 		return AwayRoot{}, ErrRoot
 	}
-	root, err := s.reviewRoot(ctx, owner, path, boundaries)
+	// A registered read-only workspace link may itself be a symlink.
+	// Deny both its spelling and its physical target, including ancestors.
+	guards := slices.Clone(boundaries)
+	for _, boundary := range boundaries {
+		physical, err := physicalGuard(boundary)
+		if err != nil {
+			return AwayRoot{}, ErrUnavailable
+		}
+		if physical != boundary {
+			guards = append(guards, physical)
+		}
+	}
+	root, err := s.reviewRoot(ctx, owner, path, guards, true)
 	if err != nil {
 		return AwayRoot{}, err
 	}
@@ -63,7 +76,7 @@ func (s *Service) ChosenRoot(ctx context.Context, owner, path string, boundaries
 	return root, nil
 }
 
-func (s *Service) reviewRoot(ctx context.Context, owner, root string, otherRoots []string) (AwayRoot, error) {
+func (s *Service) reviewRoot(ctx context.Context, owner, root string, otherRoots []string, chosen bool) (AwayRoot, error) {
 	a := AwayRoot{Path: root}
 	// Nested workspaces and Library exclusions can only narrow the scope.
 	// In particular, removing an exclusion invalidates the confirmed scope.
@@ -83,16 +96,21 @@ func (s *Service) reviewRoot(ctx context.Context, owner, root string, otherRoots
 			a.Exclude = append(a.Exclude, rel)
 		}
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT f.root,l.exclusions FROM filename_sources f JOIN library_sources l ON f.id=l.source WHERE f.owner=?`, owner)
+	rows, err := s.DB.QueryContext(ctx, `SELECT f.root,l.exclusions,l.epoch FROM filename_sources f JOIN library_sources l ON f.id=l.source WHERE f.owner=? ORDER BY f.id`, owner)
 	if err != nil {
 		return AwayRoot{}, ErrUnavailable
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var base, raw string
+		var base, raw, epoch string
 		var paths []string
-		if rows.Scan(&base, &raw) != nil || json.Unmarshal([]byte(raw), &paths) != nil || !validExclusions(paths) {
+		if rows.Scan(&base, &raw, &epoch) != nil || json.Unmarshal([]byte(raw), &paths) != nil || !validExclusions(paths) {
 			return AwayRoot{}, ErrUnavailable
+		}
+		if chosen && overlap(root, base) {
+			// Library rotates its consent epoch even when exclusions are
+			// restored to the exact spelling observed by an earlier preview.
+			a.LibraryEpochs = append(a.LibraryEpochs, epoch)
 		}
 		for _, p := range paths {
 			path := filepath.Join(base, p)
