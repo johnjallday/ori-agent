@@ -77,6 +77,8 @@ type MissionTaskSuggestion struct {
 	Effort         string
 	SuggestedAgent string
 	FirstStep      string
+	// Move is the move this task is, or nil.
+	Move *MissionMove
 }
 
 // MissionRunOutput is a parsed goal-run answer. Rejected counts items that
@@ -349,6 +351,8 @@ type missionItem struct {
 	SuggestedAgent    string `json:"suggested_agent"`
 	FirstStep         string `json:"first_step"`
 	RecommendedAction string `json:"recommended_action"`
+	// Move stays raw here, so one Ori cannot read never fails the answer.
+	Move json.RawMessage `json:"move"`
 }
 
 // Goal offers separate working conventions from charter boundaries. Drop obvious
@@ -467,6 +471,7 @@ func ParseMissionRunOutput(workspaceID, sourceRunID, raw string) (MissionRunOutp
 				Title: title, Why: why, Evidence: strings.TrimSpace(item.Evidence),
 				Priority: priority, Confidence: confidence, Effort: effort,
 				SuggestedAgent: strings.TrimSpace(item.SuggestedAgent), FirstStep: strings.TrimSpace(item.FirstStep),
+				Move: parseMissionMove(item.Move),
 			})
 		case MissionItemFinding:
 			out.Findings = append(out.Findings, Opportunity{
