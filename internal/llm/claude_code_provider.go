@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 )
 
@@ -66,7 +67,8 @@ func (p *ClaudeCodeProvider) DefaultModels() []string {
 
 // Chat sends a chat request via the Claude CLI.
 func (p *ClaudeCodeProvider) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
-	if err := checkPictures(p.Name(), req.Messages); err != nil {
+	pictures, err := cliPictures(p.Name(), req.Messages, !req.Isolated && req.WorkspaceID == "" && req.ExecutionScope == nil)
+	if err != nil {
 		return nil, err
 	}
 	// This CLI is a full agent, and Ori has no posture for it that has been
@@ -93,7 +95,7 @@ func (p *ClaudeCodeProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRe
 	if err != nil {
 		return nil, err
 	}
-	content, err := p.runClaudeExec(ctx, req.Model, req.ReasoningEffort, prompt, schema, nat)
+	content, err := p.runClaudeExec(ctx, req.Model, req.ReasoningEffort, prompt, schema, nat, pictures...)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +118,8 @@ func (p *ClaudeCodeProvider) StreamChat(ctx context.Context, req ChatRequest) (S
 
 // ChatWithStructuredOutput sends a chat request with a JSON schema using the Claude CLI.
 func (p *ClaudeCodeProvider) ChatWithStructuredOutput(ctx context.Context, req StructuredOutputRequest) (*ChatResponse, error) {
-	if err := checkPictures(p.Name(), req.Messages); err != nil {
+	pictures, err := cliPictures(p.Name(), req.Messages, req.WorkspaceID == "" && req.ExecutionScope == nil)
+	if err != nil {
 		return nil, err
 	}
 	prompt := buildClaudeCodePrompt(req.SystemPrompt, req.Messages)
@@ -124,7 +127,7 @@ func (p *ClaudeCodeProvider) ChatWithStructuredOutput(ctx context.Context, req S
 	if err != nil {
 		return nil, err
 	}
-	content, err := p.runClaudeExec(ctx, req.Model, req.ReasoningEffort, prompt, req.Schema, nat)
+	content, err := p.runClaudeExec(ctx, req.Model, req.ReasoningEffort, prompt, req.Schema, nat, pictures...)
 	if err != nil {
 		return nil, err
 	}
@@ -188,6 +191,7 @@ func buildClaudeCodePrompt(systemPrompt string, messages []Message) string {
 		b.WriteString("\n\n")
 	}
 
+	pictures := 0
 	for _, msg := range messages {
 		var role string
 		switch strings.ToLower(msg.Role) {
@@ -207,6 +211,7 @@ func buildClaudeCodePrompt(systemPrompt string, messages []Message) string {
 		b.WriteString(role)
 		b.WriteString(":\n")
 		b.WriteString(msg.Content)
+		pictures = writePictureNote(&b, msg, pictures)
 		writeBrokeredToolTurn(&b, msg)
 		b.WriteString("\n\n")
 	}
@@ -307,10 +312,58 @@ func normalizeClaudeCodeReasoningEffort(effort string) string {
 	}
 }
 
-func (p *ClaudeCodeProvider) runClaudeExec(ctx context.Context, model, reasoningEffort, prompt string, schema any, nat *claudeNativeMCP) (string, error) {
+// withClaudePictures turns a run's arguments into the same run with its input
+// as JSON on stdin, the CLI's one way to take a picture without a tool that
+// reads files. The prompt, which is the last argument, moves into that input.
+// JSON input requires stream-json output, and that requires --verbose; the
+// result is then one of several lines. --no-session-persistence only keeps the
+// CLI from storing the session, which would hold a copy of each picture.
+func withClaudePictures(args []string, prompt string, pictures [][]byte) ([]string, []byte, error) {
+	out := append([]string(nil), args[:len(args)-1]...)
+	out[slices.Index(out, "--output-format")+1] = "stream-json"
+	out = append(out, "--input-format", "stream-json", "--verbose", "--no-session-persistence")
+
+	content := make([]map[string]any, 0, 2*len(pictures)+1)
+	for i, data := range pictures {
+		content = append(content,
+			map[string]any{"type": "text", "text": pictureLabel(i + 1)},
+			// A byte slice is base64 in JSON.
+			map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/jpeg", "data": data}})
+	}
+	content = append(content, map[string]any{"type": "text", "text": prompt})
+	input, err := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": RoleUser, "content": content}})
+	if err != nil {
+		return nil, nil, fmt.Errorf("claude input marshal: %w", err)
+	}
+	return out, append(input, '\n'), nil
+}
+
+// claudeResultLine returns the result out of stream-json output, or nothing
+// when the run ended without one. Every other line is the CLI's running
+// account of the turn, never something to show a person.
+func claudeResultLine(output []byte) []byte {
+	var result []byte
+	for line := range bytes.Lines(output) {
+		var event struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(line, &event) == nil && event.Type == "result" {
+			result = line
+		}
+	}
+	return result
+}
+
+func (p *ClaudeCodeProvider) runClaudeExec(ctx context.Context, model, reasoningEffort, prompt string, schema any, nat *claudeNativeMCP, pictures ...[]byte) (string, error) {
 	args, err := buildClaudeArgs(model, reasoningEffort, prompt, schema, nat)
 	if err != nil {
 		return "", err
+	}
+	var input []byte
+	if len(pictures) > 0 {
+		if args, input, err = withClaudePictures(args, prompt, pictures); err != nil {
+			return "", err
+		}
 	}
 
 	// #nosec G204 -- cliPath comes from exec.LookPath("claude") and every scoped
@@ -324,28 +377,35 @@ func (p *ClaudeCodeProvider) runClaudeExec(ctx context.Context, model, reasoning
 	var stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
+	}
 
-	if err := cmd.Run(); err != nil {
+	err = cmd.Run()
+	out := stdout.Bytes()
+	if input != nil {
+		out = claudeResultLine(out)
+	}
+	if err != nil {
 		msg := strings.TrimSpace(stderr.String())
-		if parsedMsg := parseClaudeCLIError(stdout.Bytes()); parsedMsg != "" {
+		if parsedMsg := parseClaudeCLIError(out); parsedMsg != "" {
 			msg = parsedMsg
 		}
 		if msg == "" {
-			msg = strings.TrimSpace(stdout.String())
+			msg = strings.TrimSpace(string(out))
 		}
 		if msg == "" {
 			msg = "claude CLI failed"
 		}
 		runErr := fmt.Errorf("%s: %w", msg, err)
 		var failed claudeCLIResponse
-		_ = json.Unmarshal(stdout.Bytes(), &failed)
+		_ = json.Unmarshal(out, &failed)
 		if cliStoppedBySignal(err) || claudeRunAborted(failed) {
 			return "", NewProviderError(p.Name(), CategoryInterrupted, runErr)
 		}
 		return "", runErr
 	}
 
-	out := stdout.Bytes()
 	var resp claudeCLIResponse
 	if err := json.Unmarshal(out, &resp); err != nil {
 		content := strings.TrimSpace(string(out))

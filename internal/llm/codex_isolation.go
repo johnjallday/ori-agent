@@ -244,11 +244,7 @@ func (p *CodexProvider) isolatedCatalog(ctx context.Context, model, rules string
 	if model == "" {
 		return nil, fmt.Errorf("%w: an isolated Codex call names its model", ErrIsolationUnsupported)
 	}
-	read := p.listModels
-	if read == nil {
-		read = runCodexDebugModels
-	}
-	raw, err := read(ctx, p.cliPath)
+	raw, err := p.modelCatalog(ctx)
 	var catalog struct {
 		Models []map[string]any `json:"models"`
 	}
@@ -288,6 +284,13 @@ func isolatedModelEntry(entry map[string]any, rules string) map[string]any {
 	}
 	out["base_instructions"] = rules
 	return out
+}
+
+func (p *CodexProvider) modelCatalog(ctx context.Context) ([]byte, error) {
+	if p.listModels != nil {
+		return p.listModels(ctx, p.cliPath)
+	}
+	return runCodexDebugModels(ctx, p.cliPath)
 }
 
 // runCodexDebugModels runs `codex debug models`, the CLI's own view of its

@@ -1213,7 +1213,9 @@ body may be up to 56 MB; every other JSON endpoint reads up to 1 MB.
 
 A picture (JPEG, PNG, GIF, WebP, and on a Mac HEIC or HEIF) of up to 10 MB and
 50 megapixels reaches the model as an upright JPEG copy without metadata, at most
-1,568 px on its long edge. The file itself is never sent.
+1,568 px on its long edge. The file itself is never sent. Agents on Claude, Gemini,
+OpenAI, the Codex CLI and the Claude Code CLI take pictures, and so does Ollama with a
+model that has vision. LM Studio and MLX do not.
 
 **Not sent:** when the agent's model cannot take pictures, or a picture cannot be
 read, nothing is stored and no model is asked. The answer is `422` (`413` for a body

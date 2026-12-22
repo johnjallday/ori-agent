@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -90,7 +92,8 @@ func (p *CodexProvider) DefaultModels() []string {
 
 // Chat sends a chat request via the Codex CLI.
 func (p *CodexProvider) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
-	if err := checkPictures(p.Name(), req.Messages); err != nil {
+	pictures, err := p.pictures(ctx, req.Model, req.Messages, !req.Isolated && req.WorkspaceID == "" && req.ExecutionScope == nil)
+	if err != nil {
 		return nil, err
 	}
 	if err := CheckIsolatedRequest(req); err != nil {
@@ -125,7 +128,7 @@ func (p *CodexProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespons
 	if err != nil {
 		return nil, err
 	}
-	content, err := p.runCodexExec(ctx, req.Model, prompt, req.ReasoningEffort, schema, nat)
+	content, err := p.runCodexExec(ctx, req.Model, prompt, req.ReasoningEffort, schema, nat, pictures...)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +146,8 @@ func (p *CodexProvider) StreamChat(ctx context.Context, req ChatRequest) (Stream
 
 // ChatWithStructuredOutput sends a chat request with a JSON schema using Codex CLI.
 func (p *CodexProvider) ChatWithStructuredOutput(ctx context.Context, req StructuredOutputRequest) (*ChatResponse, error) {
-	if err := checkPictures(p.Name(), req.Messages); err != nil {
+	pictures, err := p.pictures(ctx, req.Model, req.Messages, req.WorkspaceID == "" && req.ExecutionScope == nil)
+	if err != nil {
 		return nil, err
 	}
 	prompt := buildCodexPrompt(req.SystemPrompt, req.Messages)
@@ -151,7 +155,7 @@ func (p *CodexProvider) ChatWithStructuredOutput(ctx context.Context, req Struct
 	if err != nil {
 		return nil, err
 	}
-	content, err := p.runCodexExec(ctx, req.Model, prompt, req.ReasoningEffort, req.Schema, nat)
+	content, err := p.runCodexExec(ctx, req.Model, prompt, req.ReasoningEffort, req.Schema, nat, pictures...)
 	if err != nil {
 		return nil, err
 	}
@@ -160,6 +164,45 @@ func (p *CodexProvider) ChatWithStructuredOutput(ctx context.Context, req Struct
 		Model:    req.Model,
 		Provider: p.Name(),
 	}, nil
+}
+
+// pictures returns the pictures to hand to the CLI, once everything that would
+// make it drop one has been ruled out.
+func (p *CodexProvider) pictures(ctx context.Context, model string, messages []Message, textOnly bool) ([][]byte, error) {
+	pictures, err := cliPictures(p.Name(), messages, textOnly)
+	if err != nil || len(pictures) == 0 {
+		return nil, err
+	}
+	if err := p.checkModelTakesPictures(ctx, model); err != nil {
+		return nil, err
+	}
+	return pictures, nil
+}
+
+// checkModelTakesPictures reads the CLI's own list of models. The CLI leaves a
+// picture out of a request to a text-only model and answers all the same. It
+// does send one to a model it does not list. With no model named, the CLI
+// picks one, so all of them have to take pictures.
+func (p *CodexProvider) checkModelTakesPictures(ctx context.Context, model string) error {
+	raw, err := p.modelCatalog(ctx)
+	if err != nil {
+		return fmt.Errorf("could not ask the Codex CLI whether this model takes pictures: %w", err)
+	}
+	var catalog struct {
+		Models []struct {
+			Slug            string   `json:"slug"`
+			InputModalities []string `json:"input_modalities"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(raw, &catalog); err != nil || len(catalog.Models) == 0 {
+		return errors.New("could not ask the Codex CLI whether this model takes pictures: it lists no models")
+	}
+	for _, entry := range catalog.Models {
+		if (model == "" || entry.Slug == model) && entry.InputModalities != nil && !slices.Contains(entry.InputModalities, "image") {
+			return fmt.Errorf("codex, model %s: %w", entry.Slug, ErrPicturesUnsupported)
+		}
+	}
+	return nil
 }
 
 // codexNativeMCP holds the resolved elevated-posture execution context for a run.
@@ -214,6 +257,7 @@ func buildCodexPrompt(systemPrompt string, messages []Message) string {
 		b.WriteString("\n\n")
 	}
 
+	pictures := 0
 	for _, msg := range messages {
 		var role string
 		switch strings.ToLower(msg.Role) {
@@ -233,6 +277,7 @@ func buildCodexPrompt(systemPrompt string, messages []Message) string {
 		b.WriteString(role)
 		b.WriteString(":\n")
 		b.WriteString(msg.Content)
+		pictures = writePictureNote(&b, msg, pictures)
 		writeBrokeredToolTurn(&b, msg)
 		b.WriteString("\n\n")
 	}
@@ -292,7 +337,19 @@ func buildCodexArgs(model, reasoningEffort, schemaPath, outPath string, nat *cod
 	return args
 }
 
-func (p *CodexProvider) runCodexExec(ctx context.Context, model, prompt, reasoningEffort string, schema any, nat *codexNativeMCP) (string, error) {
+// withCodexPictures adds pictures to a run's arguments and changes none of
+// them. --image takes every argument up to the next option, so it goes ahead
+// of the options. --ephemeral only keeps the CLI from storing the session,
+// which would hold a copy of each picture.
+func withCodexPictures(args, paths []string) []string {
+	out := []string{args[0], "--ephemeral"}
+	for _, path := range paths {
+		out = append(out, "--image", path)
+	}
+	return append(out, args[1:]...)
+}
+
+func (p *CodexProvider) runCodexExec(ctx context.Context, model, prompt, reasoningEffort string, schema any, nat *codexNativeMCP, pictures ...[]byte) (string, error) {
 	var schemaPath string
 	if schema != nil {
 		tmpSchema, err := os.CreateTemp("", "codex-schema-*.json")
@@ -320,8 +377,21 @@ func (p *CodexProvider) runCodexExec(ctx context.Context, model, prompt, reasoni
 	if nat != nil {
 		dir = nat.WorkspaceDir
 	}
+	var paths []string
+	if len(pictures) > 0 {
+		folder, err := newPictureFolder(pictures)
+		if err != nil {
+			return "", err
+		}
+		defer folder.remove()
+		paths = folder.paths
+	}
 	return p.execCodex(ctx, prompt, dir, func(outPath string) []string {
-		return buildCodexArgs(model, reasoningEffort, schemaPath, outPath, nat)
+		args := buildCodexArgs(model, reasoningEffort, schemaPath, outPath, nat)
+		if len(paths) > 0 {
+			args = withCodexPictures(args, paths)
+		}
+		return args
 	})
 }
 
