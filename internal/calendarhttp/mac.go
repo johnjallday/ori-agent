@@ -216,15 +216,11 @@ func (h *Handler) stationMacProcess() macProcess {
 	h.station.once.Do(func() {
 		reg := mcp.NewRegistry()
 		reg.SetAdmissionGate(h.admissionGate)
-		reg.SetBuiltinCommand(maccalendar.BuiltinCommand, func() (string, error) {
+		reg.SetBuiltinCommand(maccalendar.BuiltinCommand, func() (string, []string, error) {
 			if h.mac == nil {
-				return "", &maccalendar.UnavailableError{Reason: maccalendar.ReasonHelperMissing}
+				return "", nil, &maccalendar.UnavailableError{Reason: maccalendar.ReasonHelperMissing}
 			}
-			loc := h.mac.Locate()
-			if loc.Path == "" {
-				return "", &maccalendar.UnavailableError{Reason: loc.Reason}
-			}
-			return loc.Path, nil
+			return h.mac.Locate().Command()
 		})
 		h.station.registry = reg
 	})

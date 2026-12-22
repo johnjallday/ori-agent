@@ -24,6 +24,7 @@ import (
 type fakeMacHost struct {
 	mu        sync.Mutex
 	path      string
+	envNames  []string
 	status    maccalendar.Status
 	statusErr error
 	answer    maccalendar.Access
@@ -36,7 +37,7 @@ func (f *fakeMacHost) Locate() maccalendar.Location {
 	if f.path == "" {
 		return maccalendar.Location{Reason: maccalendar.ReasonSandboxed}
 	}
-	return maccalendar.Location{Path: f.path}
+	return maccalendar.Location{Path: f.path, EnvNames: f.envNames}
 }
 
 func (f *fakeMacHost) Status(context.Context) (maccalendar.Status, error) {
@@ -555,8 +556,8 @@ func TestPortalSummary_EveryCalendarFailingIsDegradedNotAnEmptyDay(t *testing.T)
 func TestMacToolCaller_AHelperThatCannotStartIsUnavailable(t *testing.T) {
 	host := newMacHost(maccalendar.AccessAllowed)
 	h, ws, _ := newMacSetupHandler(t, host)
-	h.registry.SetBuiltinCommand(maccalendar.BuiltinCommand, func() (string, error) {
-		return "", &maccalendar.UnavailableError{Reason: maccalendar.ReasonHelperMissing}
+	h.registry.SetBuiltinCommand(maccalendar.BuiltinCommand, func() (string, []string, error) {
+		return "", nil, &maccalendar.UnavailableError{Reason: maccalendar.ReasonHelperMissing}
 	})
 	doJSONRequest(t, h.Connector, http.MethodPost, "/api/calendar-ops/setup/connector",
 		map[string]any{"workspace_id": ws.ID, "preset_id": calendar.MacCalendarsPresetID})

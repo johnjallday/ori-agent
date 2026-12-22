@@ -19,14 +19,19 @@ type Registry struct {
 	// builtinMu guards builtinCommands, which resolve an "ori:" command (a
 	// program Ori ships, named rather than located) to the path to start.
 	builtinMu       sync.RWMutex
-	builtinCommands map[string]func() (string, error)
+	builtinCommands map[string]BuiltinResolver
 }
+
+// BuiltinResolver finds a program Ori ships: its path, and the names of the
+// variables of Ori's own environment it reads. The shipped programs read none;
+// a stand-in for one takes its settings there.
+type BuiltinResolver func() (path string, envNames []string, err error)
 
 // NewRegistry creates a new MCP server registry
 func NewRegistry() *Registry {
 	return &Registry{
 		servers:         make(map[string]*Server),
-		builtinCommands: make(map[string]func() (string, error)),
+		builtinCommands: make(map[string]BuiltinResolver),
 	}
 }
 
@@ -35,7 +40,7 @@ func NewRegistry() *Registry {
 // than a path. resolve runs each time such a server starts, so the path is
 // found when it is needed and is never stored where a moved or updated app
 // would leave it stale. It applies to servers added before and after it.
-func (r *Registry) SetBuiltinCommand(command string, resolve func() (string, error)) {
+func (r *Registry) SetBuiltinCommand(command string, resolve BuiltinResolver) {
 	r.builtinMu.Lock()
 	defer r.builtinMu.Unlock()
 	if resolve == nil {
@@ -45,13 +50,13 @@ func (r *Registry) SetBuiltinCommand(command string, resolve func() (string, err
 	r.builtinCommands[command] = resolve
 }
 
-// resolveBuiltinCommand finds the path for a built-in command name.
-func (r *Registry) resolveBuiltinCommand(command string) (string, error) {
+// resolveBuiltinCommand finds the program for a built-in command name.
+func (r *Registry) resolveBuiltinCommand(command string) (string, []string, error) {
 	r.builtinMu.RLock()
 	resolve, ok := r.builtinCommands[command]
 	r.builtinMu.RUnlock()
 	if !ok {
-		return "", fmt.Errorf("this build does not provide %q", command)
+		return "", nil, fmt.Errorf("this build does not provide %q", command)
 	}
 	return resolve()
 }

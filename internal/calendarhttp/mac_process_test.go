@@ -25,6 +25,10 @@ const (
 	macHelperMarkerEnv  = "CALENDARHTTP_TEST_MAC_HELPER_MARKER"
 )
 
+// macHelperEnvNames are the variables this stand-in reads from Ori's
+// environment, declared as a real stand-in's are (Location.EnvNames).
+var macHelperEnvNames = []string{macHelperProcessEnv, macHelperMarkerEnv}
+
 func TestMain(m *testing.M) {
 	if mode := os.Getenv(macHelperProcessEnv); mode != "" {
 		os.Exit(runTestMacHelper(mode))
@@ -75,7 +79,7 @@ func newMacProcessHandler(t *testing.T, mode string) (*Handler, string) {
 	t.Setenv(macHelperMarkerEnv, filepath.Join(t.TempDir(), "crashed"))
 
 	h, ws, _ := newMacSetupHandler(t, newMacHost(maccalendar.AccessAllowed))
-	h.registry.SetBuiltinCommand(maccalendar.BuiltinCommand, func() (string, error) { return exe, nil })
+	h.registry.SetBuiltinCommand(maccalendar.BuiltinCommand, func() (string, []string, error) { return exe, macHelperEnvNames, nil })
 	t.Cleanup(func() { _ = h.registry.StopAll() })
 	doJSONRequest(t, h.Connector, http.MethodPost, "/api/calendar-ops/setup/connector",
 		map[string]any{"workspace_id": ws.ID, "preset_id": calendar.MacCalendarsPresetID})
@@ -103,7 +107,7 @@ func newStationProcessHandler(t *testing.T, mode string) *Handler {
 	t.Cleanup(func() { nowUTC = restore })
 
 	host := newMacHost(maccalendar.AccessAllowed)
-	host.path = exe
+	host.path, host.envNames = exe, macHelperEnvNames
 	h, _, _ := newMacSetupHandler(t, host)
 	h.lister = &fakeWorkspaceLister{}
 	h.localZone = func() string { return "UTC" }
