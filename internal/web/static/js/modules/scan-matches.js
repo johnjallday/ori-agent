@@ -22,7 +22,8 @@ function terms(criteria) {
 }
 
 function label(item) {
-  const key = item.key[0].toUpperCase() + item.key.slice(1);
+  const key =
+    item.key === 'chosen' ? 'Chosen folder' : item.key[0].toUpperCase() + item.key.slice(1);
   const date = item.modified ? ` · Modified ${item.modified} UTC` : '';
   return `${key} · ${depth[item.status]}${date}`;
 }

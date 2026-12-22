@@ -252,6 +252,24 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 				v.References.Incomplete = true
 			}
 		}
+		if saved.Key == chosenKey {
+			// Only the scan and private Explorer project chosen evidence. Never
+			// dispatch a managed finding, decision or sharing offer for it.
+			f := Folder{Selection: Selection{Key: chosenKey, Contents: saved.Contents}, Progress: saved.Progress}
+			root, ok := s.current(ctx, owner, saved.Selection)
+			if !ok || saved.Proof != v.Review || saved.Problem != "" {
+				f.Problem = accessLost
+			} else {
+				if scanReport {
+					f.Location = root.Label
+				}
+				if saved.Contents && saved.Progress != nil {
+					visits = append(visits, participant{folder: saved, latest: v.Review})
+				}
+			}
+			v.Folders[i] = f
+			continue
+		}
 		f := s.offer(ctx, owner, saved.Key)
 		last, err := s.latest(ctx, owner, live, &f)
 		if err != nil && !errors.Is(err, ErrChanged) {
@@ -317,6 +335,10 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 		return View{}, err
 	}
 	if scanReport {
+		v.Scan, v.State, v.Reason, v.KeepRunning = true, v.History[selected].Outcome, "", false
+		if slices.ContainsFunc(v.Folders, func(f Folder) bool { return f.Key == chosenKey && f.Problem != "" }) {
+			return v, nil // no saved criteria, matches or file names after loss
+		}
 		v.Matches, err = s.scanMatches(ctx, owner, req)
 		if err != nil {
 			return View{}, err
@@ -324,7 +346,6 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 		if v.Matches != nil && (v.Matches.Limited || slices.ContainsFunc(v.Folders, func(f Folder) bool { return !f.Contents })) {
 			v.References.Incomplete = true
 		}
-		v.Scan, v.State, v.Reason, v.KeepRunning = true, v.History[selected].Outcome, "", false
 		return v, nil
 	}
 	if req.References != nil {

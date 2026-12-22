@@ -11,15 +11,15 @@ export function folderRequest(action, revision, { token, contents }, criteria) {
   };
 }
 
-export function folderPicker(dialog, host, view, confirm, cancel) {
+export function folderPicker(dialog, host, view, confirmQuestion, request, cancel) {
   let pending;
   const { revision } = view;
   const discard = () => {
     if (pending) post(folderRequest('scan-discard', revision, pending)).catch(() => {});
     pending = null;
   };
-  dialog.addEventListener('close', discard, { once: true });
   async function choose(choice) {
+    dialog.addEventListener('close', discard, { once: true });
     const reviewing = Boolean(choice);
     const message = node('p', reviewing ? 'Checking access…' : 'Choose a folder on this Mac…');
     message.setAttribute('role', 'status');
@@ -64,7 +64,15 @@ export function folderPicker(dialog, host, view, confirm, cancel) {
     label.className = 'scan-folder';
     label.append(read, node('span', 'Read contents locally'));
     const next = reviewed
-      ? button('Start scan', () => confirm(choice), true)
+      ? button(
+          'Start scan',
+          () =>
+            confirmQuestion(criteria => {
+              dialog.removeEventListener('close', discard);
+              request(folderRequest('scan', revision, choice, criteria));
+            }),
+          true
+        )
       : button('Review scan', () => choose({ ...choice, contents: read.checked }), true);
     host.replaceChildren(
       node('h2', reviewed ? 'Confirm this scan' : 'Review folder'),
@@ -79,7 +87,7 @@ export function folderPicker(dialog, host, view, confirm, cancel) {
       ),
       node(
         'p',
-        'Evidence stays private. Losing access or restarting Ori leaves only counts in scan history. A new scan needs a new choice.'
+        'Private evidence expires if access changes, you scan an overlapping folder or Ori restarts. Only counts remain in history. Choose again for each new scan.'
       )
     );
     if (view.state === 'complete' && !view.scan)

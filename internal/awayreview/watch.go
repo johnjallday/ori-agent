@@ -144,6 +144,8 @@ func (s *Service) Close() {
 	if s.worker != nil {
 		s.worker.stop()
 	}
+	s.choice = pendingFolder{}
+	s.retireChosen(func(*chosenScan) bool { return true })
 }
 
 func (s *Service) beginRead(ctx context.Context, owner string, run session) (chan error, context.CancelFunc) {

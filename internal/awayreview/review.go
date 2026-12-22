@@ -39,6 +39,9 @@ func (s *Service) current(ctx context.Context, owner string, sel Selection) (fil
 	if ctx.Err() != nil {
 		return filesearch.AwayRoot{}, false
 	}
+	if sel.Key == chosenKey {
+		return s.chosenRoot(ctx, owner, sel)
+	}
 	scope, err := s.resolve(ctx, owner, sel.Key)
 	return scope.Root, err == nil && scope.proof(owner, sel.Key) == sel.Proof
 }
@@ -51,7 +54,7 @@ func (s *Service) stage(ctx context.Context, owner, key string, run session, fil
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := run.checkQuestion(ctx, tx, owner); err != nil {
+	if err := run.checkSession(ctx, tx, owner); err != nil {
 		return err
 	}
 	put, err := tx.PrepareContext(ctx, `INSERT INTO away_inventory(owner,path,version,modified,family) VALUES(?,?,?,?,?)`)
@@ -76,7 +79,7 @@ func (s *Service) stage(ctx context.Context, owner, key string, run session, fil
 // substitutes a later listing (or another version at the same path).
 func (s *Service) inventory(ctx context.Context, owner string, run session, sel Selection) (bool, error) {
 	id := run.ID
-	if err := run.checkQuestion(ctx, s.db, owner); err != nil {
+	if err := run.checkSession(ctx, s.db, owner); err != nil {
 		return false, err
 	}
 	var problem string
@@ -93,11 +96,11 @@ func (s *Service) inventory(ctx context.Context, owner string, run session, sel 
 	}
 	current := func() bool {
 		_, ok := s.current(ctx, owner, sel)
-		return ok && run.checkQuestion(ctx, s.db, owner) == nil
+		return ok && run.checkSession(ctx, s.db, owner) == nil
 	}
 	// One worker per profile. Discard any uncommitted staging from a crash.
 	clearStage := func(ctx context.Context) error {
-		_, err := s.db.ExecContext(ctx, `DELETE FROM away_inventory WHERE owner=? AND (? OR EXISTS(SELECT 1 FROM away_sessions WHERE owner=? AND session=?))`, owner, run.Criteria == nil, owner, run.persisted)
+		_, err := s.db.ExecContext(ctx, `DELETE FROM away_inventory WHERE owner=? AND (? OR EXISTS(SELECT 1 FROM away_sessions WHERE owner=? AND session=?))`, owner, run.Criteria == nil && !run.chosen(), owner, run.persisted)
 		return err
 	}
 	if err = clearStage(ctx); err != nil {
@@ -130,7 +133,7 @@ func (s *Service) inventory(ctx context.Context, owner string, run session, sel 
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := run.checkQuestion(ctx, tx, owner); err != nil {
+	if err := run.checkSession(ctx, tx, owner); err != nil {
 		return false, err
 	}
 	// Only a successful observation at this exact depth, including ctime,
@@ -170,7 +173,7 @@ func (s *Service) skip(ctx context.Context, owner string, run session, sel Selec
 	return changedOne(s.db.ExecContext(ctx, `INSERT INTO away_coverage(owner,scope,run,problem) SELECT ?,?,?,?
 		WHERE ? OR EXISTS(SELECT 1 FROM away_sessions WHERE owner=? AND session=?)
 		ON CONFLICT(owner,scope) DO UPDATE SET run=excluded.run,problem=excluded.problem,
-		unavailable=CASE WHEN run=excluded.run THEN unavailable ELSE 0 END`, owner, sel.Proof, run.ID, revoked, run.Criteria == nil, owner, run.persisted))
+		unavailable=CASE WHEN run=excluded.run THEN unavailable ELSE 0 END`, owner, sel.Proof, run.ID, revoked, run.Criteria == nil && !run.chosen(), owner, run.persisted))
 }
 
 func (s *Service) pending(ctx context.Context, owner, id, proof string) ([]filesearch.AwayFile, error) {
@@ -229,7 +232,7 @@ func (s *Service) reviewFolder(ctx context.Context, owner string, run session, s
 			if !ok {
 				return s.skip(ctx, owner, run, sel)
 			}
-			if err := run.checkQuestion(ctx, s.db, owner); err != nil {
+			if err := run.checkSession(ctx, s.db, owner); err != nil {
 				return err
 			}
 			result, passages := root.ObserveWithPassages(ctx, f, sel.Contents)

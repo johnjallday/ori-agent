@@ -18,6 +18,11 @@ type AwayRoot struct {
 	Label         string `json:",omitempty"` // chosen folders only; never part of a managed proof
 }
 
+// Overlaps also catches another spelling of the same APFS directory.
+func (a AwayRoot) Overlaps(b AwayRoot) bool {
+	return a.Witness == b.Witness || overlap(a.Path, b.Path)
+}
+
 // AllowsFolder narrows a remembered relative destination to this review.
 // The caller still verifies the live directory under its linked root.
 func (a AwayRoot) AllowsFolder(path string) bool {

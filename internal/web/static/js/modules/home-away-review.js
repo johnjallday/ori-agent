@@ -494,7 +494,7 @@ export function awayPanel(host, control) {
       observations.append(node('h3', 'Discovered'));
     }
     for (const f of view.folders) {
-      if (f.earlier || (!records && f.problem)) continue;
+      if (f.key === 'chosen' || f.earlier || (!records && f.problem)) continue;
       const row = node('fieldset');
       const title = `${folders[f.key][0]} · ${f.manager}`;
       row.append(
@@ -554,8 +554,9 @@ export function awayPanel(host, control) {
       ...actions,
       historyPicker(view, review, select),
       referenceEntry(view, host, refresh, openScanner),
-      sharingOptions(view, submit),
-      ...connectionCards(view, submit),
+      ...(view.references.chosen
+        ? []
+        : [sharingOptions(view, submit), ...connectionCards(view, submit)]),
       coverage(view.folders),
       decisionSection(view.folders, true, refresh),
       observations,

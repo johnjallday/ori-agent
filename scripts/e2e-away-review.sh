@@ -52,6 +52,27 @@ replace = {
 }
 if sys.argv[2] == '--chosen':
     replace[str(root / 'internal/server/search_folder_picker.go')] = str(root / 'internal/server/testdata/scan_picker.go.fixture')
+    # Record actual directory listings and content reads, not just the
+    # survivors in the report. Only synthetic files in the disposable HOME.
+    walker = root / 'internal/filesearch/walk_darwin.go'
+    listing = run / 'listing.go.fixture'
+    mark = 'names, readErr := dir.Readdirnames(64)'
+    assert walker.read_text().count(mark) == 1
+    listing.write_text(walker.read_text().replace(mark, 'if away != nil { traceAccess("list", dir.Name()) }; ' + mark) + '''
+func traceAccess(kind, path string) {
+    home, _ := os.UserHomeDir()
+    root := os.Getenv("ORI_AWAY_TEST_ROOT")
+    if !filepath.IsAbs(root) || filepath.Dir(filepath.Dir(home)) != root { panic("not isolated") }
+    log, err := os.OpenFile(filepath.Join(home, "scan-reads"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+    if err != nil { panic(err) }
+    defer log.Close()
+    fmt.Fprintln(log, kind, path)
+}
+''')
+    replace[str(walker)] = str(listing)
+    mark = 'n, err := r.file.Read('
+    assert barrier.read_text().count(mark) == 1
+    barrier.write_text(barrier.read_text().replace(mark, 'traceAccess("read", r.file.Name()); ' + mark))
 if sys.argv[2] in ('--managers', '--history', '--connections', '--references', '--scan', '--question', '--chat-scan', '--chosen'):
     replace[str(root / 'internal/server/away_analyzer.go')] = str(root / 'internal/server/testdata/away_analyzer.go.fixture')
 if sys.argv[2] == '--chat-scan':
@@ -113,6 +134,7 @@ phase() {
 }
 if [[ $mode == --chosen ]]; then
   phase pick
+  phase volume
   exit 0
 elif [[ $mode == --chat-scan ]]; then
   phase chat-scan

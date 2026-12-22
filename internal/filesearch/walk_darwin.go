@@ -156,6 +156,13 @@ func libraryDirectory(dir *os.File) bool {
 	return errors.Is(unix.Fstatat(int(dir.Fd()), workspace.WorkspaceConfigFile, &record, unix.AT_SYMLINK_NOFOLLOW), unix.ENOENT)
 }
 func verifyDirectory(v Source, d directory, library bool) bool {
+	return verifyPinnedDirectory(v, d, library, nil)
+}
+
+// External object witnesses use a volume UUID instead of a reusable device
+// number. Also compare the open descriptor's device with the verified root
+// so an intervening mount cannot borrow that UUID.
+func verifyPinnedDirectory(v Source, d directory, library bool, pin *unix.Stat_t) bool {
 	parts := strings.Split(d.chain, "/")
 	names := strings.Split(d.rel, "/")
 	p := v.root
@@ -178,7 +185,7 @@ func verifyDirectory(v Source, d directory, library bool) bool {
 		}
 		allowed := !library || libraryDirectory(f)
 		_ = f.Close()
-		if e != nil || dev != st.Dev || got != w || !allowed {
+		if e != nil || dev != st.Dev || (pin != nil && pin.Dev != dev) || got != w || !allowed {
 			return false
 		}
 	}
@@ -261,8 +268,13 @@ func walkFrom(ctx context.Context, v Source, excluded []string, library bool, pu
 				if err := ctx.Err(); err != nil {
 					return err
 				}
-				if away != nil && !away.current() {
-					return ErrLink
+				if away != nil {
+					if !away.current() {
+						return ErrLink
+					}
+					if !verifyPinnedDirectory(v, d, true, &st) {
+						return ErrMissing
+					}
 				}
 				names, readErr := dir.Readdirnames(64)
 				for _, name := range names {
