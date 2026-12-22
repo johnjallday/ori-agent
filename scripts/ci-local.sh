@@ -14,6 +14,10 @@
 #   vet         go vet on the packages this branch changed
 #   wails-modes make check-wails-modes, as CI's Lint
 #   lint-new    make lint-new: golangci-lint ratcheted against the base, as CI's Lint
+#   build       make build into a throwaway directory, as CI's macOS job. On a
+#               Mac this, the unit gate and devtools are what that job runs on a
+#               pull request, so wt pr reports the pass to GitHub and the hosted
+#               job is not asked for (skipped by --quick)
 #   pr-unit-tests  wt pr requests CI's dev-PR scope (ORI_CI_LOCAL_PR_UNITS=1):
 #               skip units for reviewed docs/frontend/devtools paths, race-test affected
 #               packages, or fall back to unit-tests. Set 0 to force full units.
@@ -66,7 +70,7 @@ CI_LOCAL_README_PATHS=(
 )
 
 ci_local_usage() {
-  sed -n '2,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,51p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 # ci_local_readme_needed reports (exit 0) whether any of the given changed
@@ -302,7 +306,7 @@ ci_local_main() {
   # The plan: one line per gate, in order.
   local -a plan
   plan=("gofmt" "vet" "wails-modes" "lint-new")
-  if (( quick )); then plan+=("test-unit"); else plan+=("$unit_gate"); fi
+  if (( quick )); then plan+=("test-unit"); else plan+=("build" "$unit_gate"); fi
   plan+=("devtools" "test-js" "lint-js" "format-js" "character-assets")
   if (( ! quick )); then plan+=("gosec-new"); fi
   if (( run_readme )); then plan+=("readme"); fi
@@ -418,6 +422,15 @@ ci_local_run_gate() {
         return 1
       }
       make lint-new LINT_BASE="$base"
+      ;;
+    build)
+      # CI's target and flags. The binary goes to a throwaway directory, so a
+      # demo server running from this checkout's bin/ keeps its own.
+      local build_dir build_status=0
+      build_dir="$(mktemp -d "${TMPDIR:-/tmp}/ori-ci-local-build.XXXXXX")" || return 1
+      make build BUILD_DIR="$build_dir" || build_status=$?
+      rm -rf "$build_dir"
+      return "$build_status"
       ;;
     pr-unit-tests | unit-tests)
       # Full runs keep CI's canonical coverage flags and reporting.

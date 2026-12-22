@@ -165,11 +165,45 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      statuses: read
     outputs:
       mode: ${{ steps.affected.outputs.mode || steps.paths.outputs.mode || 'full' }}
       macos_adapter: ${{ steps.paths.outputs.macos_adapter }}
+      macos_local: ${{ steps.local.outputs.verified }}
     env: *pr_scope_env
     steps:
+      # `wt pr` runs make ci-local on a Mac before it pushes: the server build,
+      # the unit scope with -race and the adapter contract, which is everything
+      # the hosted Mac runs on a pull request. It then records that on the
+      # pushed commit as the ci-local/macos status, and such a commit asks for
+      # no hosted Mac: about one request in seven never got one, and each loss
+      # turned three required checks red with nothing wrong in the diff.
+      # GitHub lists a commit's statuses newest first. The newest ci-local/macos
+      # one decides, and only a success posted by the repository owner counts.
+      # A commit pushed any other way has none and runs the hosted Mac, as does
+      # a failed lookup. Release pull requests are not asked, and pushes always
+      # run it, with the race detector.
+      - name: Look for the local macOS gate on the head commit
+        id: local
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'release-')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ATTESTOR: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/statuses?per_page=100" |
+            jq -r --arg who "$ATTESTOR" '[.[] | select(.context == "ci-local/macos")][0]
+              | select(.state == "success" and .creator.login == $who) | "passed " + (.description // "")')"
+          if [[ "$passed" == passed\ * ]]; then
+            echo "verified=true" >> "$GITHUB_OUTPUT"
+            echo "macOS — local gate on $HEAD_SHA: ${passed#passed }. No hosted macOS job." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "macOS — no local gate result on $HEAD_SHA; the hosted macOS job runs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+        continue-on-error: true
+
       # The tested merge's first parent is its exact base, even if the PR event's
       # base SHA is older and not fetched.
       - uses: actions/checkout@v5
@@ -357,10 +391,12 @@ jobs:
   # This job alone produces native outcomes. Continue after individual checks
   # so the other checks still run. Each required gate reads the raw outcome
   # (before continue-on-error) AND requires the executor to have finished.
+  # The one accepted skip is a pull request whose head commit carries the local
+  # gate's result (unit-scope, above): the gates below then read that instead.
   macos-run:
     name: macOS execution
     needs: unit-scope
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.unit-scope.outputs.macos_local != 'true' }}
     runs-on: macos-latest
     permissions:
       contents: read
@@ -410,7 +446,7 @@ jobs:
 
   build-macos:
     name: Build (macos-latest, go.mod)
-    needs: macos-run
+    needs: [unit-scope, macos-run]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     permissions:
@@ -421,7 +457,12 @@ jobs:
         env:
           EXECUTOR: ${{ needs.macos-run.result }}
           OUTCOME: ${{ needs.macos-run.outputs.build }}
+          LOCAL: ${{ needs.unit-scope.outputs.macos_local }}
         run: &require_native |
+          if [[ "$LOCAL:$EXECUTOR" == true:skipped ]]; then
+            echo "The local gate passed on this pull request's head commit (ci-local/macos), so no hosted macOS job ran."
+            exit 0
+          fi
           if [[ "$EXECUTOR:$OUTCOME" != success:success ]]; then
             echo "::error::macOS execution=$EXECUTOR, check=$OUTCOME. See macOS execution for logs."
             exit 1
@@ -441,6 +482,7 @@ jobs:
         env:
           EXECUTOR: ${{ needs.macos-run.result }}
           OUTCOME: ${{ needs.macos-run.outputs.adapter }}
+          LOCAL: ${{ needs.unit-scope.outputs.macos_local }}
         run: *require_native
 
   # Unit build keys are unique per run, so every successful push adds an
@@ -480,7 +522,8 @@ jobs:
 
   # Retain both required names and downstream needs: test-unit. The Linux
   # label owns shard verification. The Mac label requires a live executor and
-  # the platform outcome, or a successful build on an explicit fast path.
+  # the platform outcome, or a successful build on an explicit fast path. A Mac
+  # that was skipped counts only with the local gate's result on the head commit.
   test-unit:
     name: Unit Tests
     needs: [unit-scope, test-unit-run, macos-run]
@@ -505,18 +548,21 @@ jobs:
           MACOS: ${{ needs.macos-run.result }}
           PLATFORM: ${{ needs.macos-run.outputs.platform }}
           BUILD: ${{ needs.macos-run.outputs.build }}
+          LOCAL: ${{ needs.unit-scope.outputs.macos_local }}
         run: |
-          echo "scope=$SCOPE_RESULT/$MODE linux=$LINUX macOS=$MACOS platform=$PLATFORM build=$BUILD"
+          echo "scope=$SCOPE_RESULT/$MODE linux=$LINUX macOS=$MACOS platform=$PLATFORM build=$BUILD local=$LOCAL"
           [[ "$SCOPE_RESULT" == success ]] || exit 1
+          mac_local=false
+          if [[ "$LOCAL:$MACOS" == true:skipped ]]; then mac_local=true; fi
           case "$MODE" in
             full)
               case "$TARGET" in
                 ubuntu-latest) [[ "$LINUX" == success ]] ;;
-                macos-latest) [[ "$MACOS:$PLATFORM" == success:success ]] ;;
+                macos-latest) [[ "$mac_local" == true || "$MACOS:$PLATFORM" == success:success ]] ;;
                 *) exit 1 ;;
               esac ;;
             affected|docs|frontend|devtools)
-              [[ "$LINUX:$MACOS:$PLATFORM:$BUILD" == skipped:success:skipped:success ]] ;;
+              [[ "$LINUX" == skipped && ( "$mac_local" == true || "$MACOS:$PLATFORM:$BUILD" == success:skipped:success ) ]] ;;
             *) exit 1 ;;
           esac
 
