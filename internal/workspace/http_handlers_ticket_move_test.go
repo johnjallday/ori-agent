@@ -402,6 +402,111 @@ func TestTicketMove_PressesTogetherMoveOnce(t *testing.T) {
 	}
 }
 
+func (f *ticketMove) backlogRank(t *testing.T) int64 {
+	t.Helper()
+	ws, err := f.store.Get(f.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := ws.GetTask(f.ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return task.BacklogRank
+}
+
+// Undo returns the ticket to its place in the older Backlog list too.
+func TestTicketMove_UndoReturnsTheBacklogPlace(t *testing.T) {
+	requireMacMove(t)
+	f := newTicketMoveFixture(t)
+	f.folders(t, "A")
+	f.ticket = f.addTicket(t, &MissionMove{Groups: []MoveGroup{{"New", []string{"A"}}}})
+	before := f.backlogRank(t)
+	token, _ := f.review(t)
+	_, answer := f.press(t, token)
+	if before == 0 || f.backlogRank(t) != 0 {
+		t.Fatalf("rank before %d, in Review %d", before, f.backlogRank(t))
+	}
+	f.undo(t, answer["move_id"])
+	if after := f.backlogRank(t); after != before {
+		t.Fatalf("rank = %d, was %d", after, before)
+	}
+}
+
+// A ticket's words go out with every list, so many things that stayed are counted.
+func TestTicketMove_NamesAFewThingsThatStayed(t *testing.T) {
+	requireMacMove(t)
+	names := []string{"A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8"}
+	f := newTicketMoveFixture(t, MoveGroup{"Albums", names})
+	f.folders(t, names...)
+	token, _ := f.review(t)
+	if err := os.Rename(filepath.Join(f.root, "Albums"), filepath.Join(f.root, "Albums old")); err != nil {
+		t.Fatal(err)
+	}
+	f.folders(t, "Albums")
+	f.press(t, token)
+	if note := f.read(t).Move.Note; strings.Count(note, "stayed") != 5 || !strings.HasSuffix(note, " And 3 more.") {
+		t.Fatalf("note = %q", note)
+	}
+	token, _ = f.review(t)
+	_, answer := f.press(t, token)
+	f.folders(t, names...) // every old place is taken
+	f.undo(t, answer["move_id"])
+	if text := f.read(t).Move.Moved; strings.Count(text, "stayed") != 5 || !strings.HasSuffix(text, " And 3 more.") {
+		t.Fatalf("moved = %q", text)
+	}
+}
+
+// A new folder Ori cannot write down is not left behind, and nothing goes into it.
+func TestTicketMove_AFolderThatCannotBeRecordedIsNotKept(t *testing.T) {
+	requireMacMove(t)
+	f := newTicketMoveFixture(t)
+	root, _, err := openLinkedRoot(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	f.h.linkedMoves = nil
+	into, record := &plannedInto{exact: true, made: true}, &LinkedMoveRecord{Ticket: &LinkedMoveTicket{}}
+	if message := f.h.openPlannedDestination(root, "New", into, record); message == "" || into.dir != nil || len(record.CreatedFolders) != 0 {
+		t.Fatalf("message = %q, into = %+v", message, into)
+	}
+	f.wants(t, nil, "New")
+}
+
+// A move from the Desktop board replaces the folder's record as well, so a ticket
+// that has not heard of its own move hears first.
+func TestTicketMove_ADesktopMoveTellsTheTicketFirst(t *testing.T) {
+	requireMacMove(t)
+	f := &ticketMove{linkedOpenFixture: desktopFixture(t)}
+	f.link(t, "docs", "Documents", t.TempDir())
+	f.folders(t, "A")
+	f.ticket = f.addTicket(t, &MissionMove{Folder: "Work surface", Groups: []MoveGroup{{"New", []string{"A"}}}})
+	token, view := f.review(t)
+	if token == "" {
+		t.Fatalf("view = %v", view)
+	}
+	f.press(t, token)
+	f.rewrite(t, func(r *LinkedMoveRecord) { r.Ticket.Settled = false })
+	f.unheard(t)
+	desktopFile(t, f.root, "Loose.pdf", "loose")
+	desk := desktopRead(t, f.linkedOpenFixture, 200)
+	req := desktopRequest{Action: "move", Place: &desk.Places[0]}
+	for _, row := range desk.Rows {
+		if row.Name == "Loose.pdf" {
+			req.Items = append(req.Items, linkedMoveBodyItem{row.Name, row.Selection})
+		}
+	}
+	_, preview := f.send(t, f.h.DesktopAction, req)
+	req.Approval, _ = preview["approval"].(string)
+	if out, answer := f.send(t, f.h.DesktopAction, req); out.Code != http.StatusOK || answer["moved"] != float64(1) {
+		t.Fatalf("desktop move: %d %s", out.Code, out.Body.String())
+	}
+	if ticket := f.read(t); ticket.State != TicketStateReview || ticket.Move.Moved != "1 folder to New." {
+		t.Fatalf("ticket = %s %+v", ticket.State, ticket.Move)
+	}
+}
+
 // A Base's ticket moves things in the folder its station links, and Undo there
 // returns the Base's own ticket.
 func TestTicketMove_BaseMovesInItsStationsFolder(t *testing.T) {

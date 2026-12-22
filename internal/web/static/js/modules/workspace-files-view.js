@@ -2951,6 +2951,7 @@ export class WorkspaceFilesView {
           ticketId: move.ticket.id,
           number: move.ticket.number,
           stage: 'back',
+          back: answer.back,
           message: answer.message || ''
         };
       }

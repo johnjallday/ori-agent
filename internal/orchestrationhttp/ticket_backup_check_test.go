@@ -91,6 +91,44 @@ func TestTaskUpdate_CannotForgeOrRemoveTheBackupCheckMark(t *testing.T) {
 	}
 }
 
+// Nor can it take a ticket's move off, which is what keeps agents away from it, or
+// write another one.
+func TestTaskUpdate_CannotChangeATicketsMove(t *testing.T) {
+	_, store := newTicketTestMux(t)
+	ws := newTicketHandlerWorkspace(t, store, "Alpha")
+	create := func(context map[string]any) string {
+		t.Helper()
+		ticket, err := workspace.NewTicketService(store).Create(workspace.TicketCreateInput{WorkspaceID: ws.ID, State: workspace.TicketStateBacklog,
+			Title: "Sort", Source: workspace.TicketSourceGoalSuggestion, Context: context})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ticket.ID
+	}
+	stored := (&workspace.TicketMove{Cannot: "stored reason"}).Context()
+	move, plain := create(map[string]any{workspace.TicketMoveContextKey: stored}), create(nil)
+	th := NewTaskHandler(store, agentcomm.NewCommunicator(store), nil, nil)
+	forged := `{"moves":[{"into":"X","items":["Other song"]}]}`
+	for _, sent := range []struct{ id, value string }{{move, "null"}, {move, forged}, {plain, forged}} {
+		rec := httptest.NewRecorder()
+		th.handleUpdateTask(rec, httptest.NewRequest(http.MethodPut, "/api/orchestration/tasks",
+			strings.NewReader(`{"task_id":"`+sent.id+`","context":{"goal_move":`+sent.value+`}}`)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("update = %d %s", rec.Code, rec.Body.String())
+		}
+		fresh, err := store.Get(ws.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range fresh.Tasks {
+			ticket := workspace.NewTicket(&fresh.Tasks[i], ws.ID, "")
+			if (ticket.Kind == workspace.TicketKindMove) != (ticket.ID == move) || ticket.ID == move && ticket.Move.Cannot != "stored reason" {
+				t.Fatalf("after %s: %s %+v", sent.value, ticket.Kind, ticket.Move)
+			}
+		}
+	}
+}
+
 // A person's Cancel over HTTP goes on without a backup. A caller that says it is
 // an agent or a run does not.
 func TestTicketHandler_CancelSettlesTheBackupCheckOnlyForAPerson(t *testing.T) {

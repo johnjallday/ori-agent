@@ -74,6 +74,6 @@ export function ticketMoveHTML(state) {
 
 export function ticketMoveTitle(state) {
   if (state.stage === 'moved') return 'Moved';
-  if (state.stage === 'back') return 'Put back';
+  if (state.stage === 'back') return state.back ? 'Put back' : 'Nothing was put back';
   return 'Review this move';
 }

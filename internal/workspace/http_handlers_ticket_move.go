@@ -549,7 +549,10 @@ func (h *HTTPHandler) runTicketMove(w http.ResponseWriter, r *http.Request) (*ti
 	}
 	answer.LinkedMoveAnswer = result
 	if result.Moved == 0 {
-		h.ticketService().noteMove(ws.ID, task.ID, result.Message)
+		short := result
+		more := ""
+		short.Outcomes, more = fewOutcomes(result.Outcomes)
+		h.ticketService().noteMove(ws.ID, task.ID, moveMessage(short)+more)
 		return answer, nil
 	}
 	h.moveReviews.forget(ws.ID, task.ID)
@@ -701,7 +704,9 @@ func (h *HTTPHandler) settleTicketMoveLocked(ref DirectoryReference) string {
 	}
 	if record.UndoClaimedAt != nil && record.Undo != nil {
 		all := record.Undo.NotBack == 0
-		back, err := service.returnMove(ticket.WorkspaceID, ticket.ID, record.ID, all, "Undo: "+record.Undo.Message)
+		undo, more := *record.Undo, ""
+		undo.Outcomes, more = fewOutcomes(undo.Outcomes)
+		back, err := service.returnMove(ticket.WorkspaceID, ticket.ID, record.ID, all, "Undo: "+undoMessage(undo)+more)
 		if err != nil && !ticketGone(err) {
 			return ""
 		}
@@ -718,6 +723,29 @@ func (h *HTTPHandler) settleTicketMoveLocked(ref DirectoryReference) string {
 // ticketGone says there is no such move ticket to tell.
 func ticketGone(err error) bool {
 	return errors.Is(err, ErrTicketNotFound) || errors.Is(err, errNotMoveTicket)
+}
+
+// maxNamedOutcomes is how many things that stayed a ticket names: its words go out
+// with every ticket list.
+const maxNamedOutcomes = 5
+
+// fewOutcomes keeps the first few outcomes that have something to say, and counts
+// the rest.
+func fewOutcomes(outcomes []LinkedMoveOutcome) (few []LinkedMoveOutcome, more string) {
+	left := 0
+	for _, outcome := range outcomes {
+		switch {
+		case outcome.Result == "moved" && outcome.Message == "":
+		case len(few) == maxNamedOutcomes:
+			left++
+		default:
+			few = append(few, outcome)
+		}
+	}
+	if left > 0 {
+		more = fmt.Sprintf(" And %d more.", left)
+	}
+	return few, more
 }
 
 // ticketMoveWords says what a move did, for its ticket: what went where, and what
@@ -748,22 +776,15 @@ func ticketMoveWords(record LinkedMoveRecord) (what, stayed string) {
 	}
 	what = strings.Join(parts, ", ") + "."
 	var left []string
-	more := 0
-	for _, outcome := range record.Answer.Outcomes {
-		switch {
-		case outcome.Result == "moved" && outcome.Message == "":
-		case len(left) == 5:
-			more++
-		case outcome.Result == "moved":
+	few, more := fewOutcomes(record.Answer.Outcomes)
+	for _, outcome := range few {
+		if outcome.Result == "moved" {
 			left = append(left, quoteMoveName(outcome.Name)+": "+outcome.Message)
-		default:
-			left = append(left, quoteMoveName(outcome.Name)+" stayed where it was: "+outcome.Message)
+			continue
 		}
+		left = append(left, quoteMoveName(outcome.Name)+" stayed where it was: "+outcome.Message)
 	}
-	if more > 0 {
-		left = append(left, fmt.Sprintf("Files names %d more.", more))
-	}
-	return what, strings.Join(left, " ")
+	return what, strings.Join(left, " ") + more
 }
 
 // entryIs says the very entry, by identity and kind, is at rel now.

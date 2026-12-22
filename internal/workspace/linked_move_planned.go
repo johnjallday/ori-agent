@@ -301,11 +301,17 @@ func (h *HTTPHandler) openPlannedDestination(root *os.Root, name string, into *p
 		made, witness, err := makeMoveFolder(root, name)
 		switch {
 		case err == nil:
-			into.dir, into.witness = made, witness
+			before := record.CreatedFolders
 			record.CreatedFolders = append(record.CreatedFolders, LinkedMovedEntry{Name: name, To: name, Folder: true, Witness: witness})
-			if record.Ticket != nil {
-				_ = h.saveMoveRecord(*record)
+			if record.Ticket != nil && h.saveMoveRecord(*record) != nil {
+				// A folder Ori could not write down is one its Undo would leave behind.
+				_ = made.Close()
+				_ = removeEmptyFolder(root, name, witness)
+				record.CreatedFolders = before
+				into.blocked = "Ori could not save what it needs to undo this."
+				return into.blocked
 			}
+			into.dir, into.witness = made, witness
 			return ""
 		case !errors.Is(err, os.ErrExist):
 			into.blocked = "Ori could not make “" + name + "”. Check folder permissions."

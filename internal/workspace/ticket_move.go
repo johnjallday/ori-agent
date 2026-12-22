@@ -213,6 +213,7 @@ type TicketMoveDone struct {
 	At       time.Time   `json:"at"`
 	From     TicketState `json:"from,omitempty"`
 	Rank     int64       `json:"rank,omitempty"`
+	Backlog  int64       `json:"backlog_rank,omitempty"` // its place in the older Backlog list
 	Awaiting bool        `json:"awaiting,omitempty"`
 }
 
@@ -384,7 +385,7 @@ func (s *TicketService) settleMove(workspaceID, ticketID string, done TicketMove
 			return false
 		}
 		state := task.CanonicalState()
-		done.From, done.Rank, done.Awaiting = state, task.StateRank, task.AwaitingExecutionIntent
+		done.From, done.Rank, done.Backlog, done.Awaiting = state, task.StateRank, task.BacklogRank, task.AwaitingExecutionIntent
 		move.Done, move.Note = &done, ""
 		if !state.Terminal() && state != TicketStateReview {
 			s.moveTicketState(ws, task, TicketStateReview, reason)
@@ -423,13 +424,13 @@ func (s *TicketService) returnMove(workspaceID, ticketID, moveID string, all boo
 			return true
 		}
 		s.moveTicketState(ws, task, done.From, "Undo in Files put everything back.")
-		task.StateRank, task.AwaitingExecutionIntent = done.Rank, done.Awaiting
+		task.StateRank, task.BacklogRank, task.AwaitingExecutionIntent = done.Rank, done.Backlog, done.Awaiting
 		if ValidateBacklogTaskInvariants(task) != nil {
 			// Someone gave the ticket an owner while it was in Review; Backlog
 			// holds no such ticket.
 			task.applyTicketState(TicketStateReady)
 			task.StateHistory[len(task.StateHistory)-1].To = TicketStateReady
-			task.StateRank, task.AwaitingExecutionIntent = nextTicketRankLocked(ws, TicketStateReady), true
+			task.StateRank, task.BacklogRank, task.AwaitingExecutionIntent = nextTicketRankLocked(ws, TicketStateReady), 0, true
 		}
 		return true
 	})

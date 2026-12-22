@@ -77,6 +77,8 @@ test('the pane says what goes where, as text', () => {
   );
   assert.doesNotMatch(ticketMoveHTML(moved), /waiting/);
   assert.equal(ticketMoveTitle(moved), 'Moved');
+  assert.equal(ticketMoveTitle({ stage: 'back', back: 3 }), 'Put back');
+  assert.equal(ticketMoveTitle({ stage: 'back', back: 0 }), 'Nothing was put back');
   assert.equal(movedText({ message: 'Moved 3 items to Albums' }), 'Moved 3 items to Albums.');
 });
 
