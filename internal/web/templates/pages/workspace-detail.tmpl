@@ -2656,6 +2656,30 @@
       background: rgb(255, 190, 142);
     }
 
+    /* The panel above is drawn for dark; its text follows the theme. */
+    html:not([data-bs-theme="dark"]) .hub-file-source-switch,
+    html:not([data-bs-theme="dark"]) .hub-file-vault-shell,
+    html:not([data-bs-theme="dark"]) .hub-file-vault-empty {
+      background: var(--bg-secondary);
+      border-color: var(--border-color);
+    }
+
+    html:not([data-bs-theme="dark"]) .hub-file-vault-search-wrap input,
+    html:not([data-bs-theme="dark"]) .hub-file-vault-field select,
+    html:not([data-bs-theme="dark"]) .hub-file-vault-unlock-row input,
+    html:not([data-bs-theme="dark"]) .hub-file-vault-item:not(.is-selected) {
+      background: var(--bg-primary);
+      border-color: var(--border-color);
+    }
+
+    html:not([data-bs-theme="dark"]) .hub-file-vault-item-icon {
+      color: rgb(154, 74, 20);
+    }
+
+    html:not([data-bs-theme="dark"]) .hub-file-vault-item-check {
+      border-color: var(--text-secondary);
+    }
+
     .hub-selected-files-source {
       display: inline-flex;
       align-items: center;
