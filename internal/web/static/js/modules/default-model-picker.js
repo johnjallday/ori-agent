@@ -34,20 +34,41 @@ const REASONING_VALUES = new Set(REASONING_LEVELS.map(level => level.value));
 export const LOADING_PROVIDERS_TEXT = 'Loading providers…';
 export const LOADING_MODELS_TEXT = 'Loading models…';
 export const NO_PROVIDER_TEXT = 'No AI provider is connected to Ori yet.';
-export const CONNECT_LEAD_TEXT =
-  'I need an AI connection to work. Add an API key below, or run Ollama, LM Studio, or MLX-LM for local AI.';
 export const CONNECT_NOTE_TEXT =
-  'Saving a key stores it in Ori’s settings now. Nothing else happens until you press Hire assistant.';
-// The cloud providers a key can connect, with the field POST /api/api-key
-// expects for each.
+  'Saving a key stores it in Ori’s settings now. Nothing else happens until you press the button below.';
+export const CONNECT_LOCAL_TEXT =
+  'Or run Ollama, LM Studio, or MLX-LM on this computer for local AI.';
+export const KEY_SAVED_TEXT = 'Key saved.';
+// The cloud providers a key can connect: the field POST /api/api-key expects,
+// the name GET /api/providers gives it, and the company's own pages for keys
+// and prices. The addresses are fixed here and never built from input.
 export const API_KEY_TABS = Object.freeze([
-  { name: 'openai', label: 'OpenAI', field: 'openai_api_key', placeholder: 'sk-…' },
-  { name: 'anthropic', label: 'Anthropic', field: 'anthropic_api_key', placeholder: 'sk-ant-…' },
+  {
+    name: 'openai',
+    provider: 'openai',
+    label: 'OpenAI',
+    field: 'openai_api_key',
+    placeholder: 'sk-…',
+    keysURL: 'https://platform.openai.com/api-keys',
+    pricingURL: 'https://openai.com/api/pricing/'
+  },
+  {
+    name: 'anthropic',
+    provider: 'claude',
+    label: 'Anthropic',
+    field: 'anthropic_api_key',
+    placeholder: 'sk-ant-…',
+    keysURL: 'https://platform.claude.com/settings/keys',
+    pricingURL: 'https://platform.claude.com/docs/en/about-claude/pricing'
+  },
   {
     name: 'gemini',
+    provider: 'gemini',
     label: 'Gemini',
     field: 'gemini_api_key',
-    placeholder: 'Google AI Studio API key…'
+    placeholder: 'Google AI Studio API key…',
+    keysURL: 'https://aistudio.google.com/apikey',
+    pricingURL: 'https://ai.google.dev/gemini-api/docs/pricing'
   }
 ]);
 const PROVIDERS_ERROR_TEXT = 'Ori could not load the AI providers. Reload the page to try again.';
@@ -122,9 +143,10 @@ async function getJSON(fetchImpl, url) {
 //   host        the element the picker fills (its children are replaced)
 //   idPrefix    ids: <prefix>-provider, <prefix>, <prefix>-reasoning
 //   initial     { provider, model, reasoning_effort } already in place, or null
+//   assistantName  who the connection text is about; "Your assistant" if none
 //   onChange    called with selection() after every change, loads included
 //
-// It returns { ready, selection, status, reload }. ready settles after the
+// It returns { ready, selection, status, setName, reload }. ready settles after the
 // first load; selection() is { provider, model, reasoning_effort } or null
 // while loading or when nothing usable is chosen. status() says which of those
 // it is: a caller must not read "still loading" or "could not load" as "no AI".
@@ -139,6 +161,7 @@ export function createDefaultModelPicker({
   idPrefix = 'default-model',
   fetchImpl = globalThis.fetch,
   initial = null,
+  assistantName = '',
   onChange = () => {},
   documentImpl = globalThis.document
 } = {}) {
@@ -153,8 +176,14 @@ export function createDefaultModelPicker({
     message: '',
     failed: false,
     modelsFailed: false,
+    // A key is being saved: until that ends, nobody knows if there is an AI.
+    savingKey: false,
+    // What a saved key left to say, until another provider is chosen.
+    notice: '',
     defaultModel: initial?.provider && initial?.model ? { ...initial } : null
   };
+  let who = String(assistantName || '').trim() || 'Your assistant';
+  const named = [];
   let initialProvider = String(initial?.provider || '').trim();
   let initialModel = String(initial?.model || '').trim();
   let generation = 0;
@@ -200,25 +229,113 @@ export function createDefaultModelPicker({
   root.appendChild(status);
   if (host) host.replaceChildren(root);
 
+  // Text that names the assistant. setName fills it in again as the name is
+  // typed, so nothing is rebuilt and nobody loses their place.
+  function namedText(tag, className, write) {
+    const node = el(tag, className);
+    const fill = () => {
+      node.textContent = write(who);
+    };
+    named.push(fill);
+    fill();
+    return node;
+  }
+
   // The no-provider state: nothing is connected, so the selects have nothing
-  // to offer. The user adds an API key here (POST /api/api-key stores it in
-  // Ori's settings and nothing else), then the providers reload in place.
+  // to offer. It asks one question with a choice for each way to connect, and
+  // chooses none of them. Another way to connect is another entry in choices.
   function buildConnectionPanel() {
     const panel = el('div', 'default-model-picker__connect');
     panel.id = `${idPrefix}-connect`;
     panel.hidden = true;
-    const lead = el('p', 'form-helper');
-    lead.textContent = CONNECT_LEAD_TEXT;
+    const lead = namedText('p', 'form-helper', name => `${name} needs an AI to think with.`);
+    lead.id = `${idPrefix}-connect-lead`;
+    const group = el('div', 'default-model-picker__choices');
+    group.id = `${idPrefix}-choices`;
+    group.setAttribute('role', 'radiogroup');
+    group.setAttribute('aria-labelledby', lead.id);
+    // Says what a choice opened: the part itself is long, and only seen to appear.
+    const opened = el('p', 'visually-hidden');
+    opened.id = `${idPrefix}-choice-status`;
+    opened.setAttribute('role', 'status');
+
+    const choices = [
+      {
+        id: 'have-key',
+        title: 'I have a key',
+        detail: name => `Paste it, and ${name} can think straight away.`,
+        opened: 'A place to paste your key is shown below.',
+        body: buildKeyEntry()
+      },
+      {
+        id: 'no-key',
+        title: 'I don’t have one yet',
+        detail: () => 'See how to get one. You can also connect later.',
+        opened: 'What a key is and how to get one is shown below.',
+        body: buildKeyHelp()
+      }
+    ];
+    const show = chosen => {
+      choices.forEach(choice => {
+        const on = choice === chosen;
+        choice.radio.checked = on;
+        choice.wrap.className = `default-model-picker__choice${on ? ' is-chosen' : ''}`;
+        choice.body.hidden = !on;
+      });
+      opened.textContent = chosen ? chosen.opened : '';
+    };
+    choices.forEach(choice => {
+      choice.wrap = el('div', 'default-model-picker__choice');
+      const label = el('label', 'default-model-picker__choice-label');
+      choice.radio = el('input', 'form-check-input');
+      choice.radio.type = 'radio';
+      choice.radio.name = `${idPrefix}-connect-choice`;
+      choice.radio.id = `${idPrefix}-choice-${choice.id}`;
+      choice.radio.value = choice.id;
+      choice.radio.addEventListener('change', () => show(choice));
+      label.setAttribute('for', choice.radio.id);
+      const text = el('span', 'default-model-picker__choice-text');
+      const title = el('strong');
+      title.textContent = choice.title;
+      text.appendChild(title);
+      text.appendChild(namedText('small', '', choice.detail));
+      label.appendChild(choice.radio);
+      label.appendChild(text);
+      choice.body.id = `${idPrefix}-choice-${choice.id}-body`;
+      choice.wrap.appendChild(label);
+      choice.wrap.appendChild(choice.body);
+      group.appendChild(choice.wrap);
+    });
+    show(null);
+
+    const local = el('p', 'form-helper');
+    local.textContent = CONNECT_LOCAL_TEXT;
+    [lead, group, opened, local].forEach(node => panel.appendChild(node));
+    return { panel };
+  }
+
+  // "I have a key": a tab for each company, one field, and Save key. Saving
+  // stores the key in Ori's settings and nothing else; Ori asks the company
+  // about it first, and a key it refuses is not stored.
+  function buildKeyEntry() {
+    const body = el('div', 'default-model-picker__choice-body');
     const tabs = el('div', 'nav nav-tabs api-key-tabs mb-3');
     tabs.setAttribute('role', 'tablist');
+    const alert = el('div', 'alert alert-danger py-2 mb-2');
+    alert.id = `${idPrefix}-key-error`;
+    alert.setAttribute('role', 'alert');
+    alert.hidden = true;
     const inputs = {};
     const tabButtons = {};
-    const select = name => {
-      Object.keys(inputs).forEach(key => {
-        const active = key === name;
-        inputs[key].wrap.hidden = !active;
-        tabButtons[key].className = active ? 'nav-link active' : 'nav-link';
-        tabButtons[key].setAttribute('aria-selected', active ? 'true' : 'false');
+    let current = API_KEY_TABS[0];
+    const select = tab => {
+      current = tab;
+      alert.hidden = true;
+      API_KEY_TABS.forEach(({ name }) => {
+        const active = name === tab.name;
+        inputs[name].wrap.hidden = !active;
+        tabButtons[name].className = active ? 'nav-link active' : 'nav-link';
+        tabButtons[name].setAttribute('aria-selected', active ? 'true' : 'false');
       });
     };
     API_KEY_TABS.forEach(tab => {
@@ -227,7 +344,7 @@ export function createDefaultModelPicker({
       button.id = `${idPrefix}-tab-${tab.name}`;
       button.setAttribute('role', 'tab');
       button.textContent = tab.label;
-      button.addEventListener('click', () => select(tab.name));
+      button.addEventListener('click', () => select(tab));
       tabs.appendChild(button);
       tabButtons[tab.name] = button;
       const wrap = el('div', 'mb-2');
@@ -239,6 +356,13 @@ export function createDefaultModelPicker({
       input.setAttribute('spellcheck', 'false');
       input.setAttribute('placeholder', tab.placeholder);
       input.setAttribute('aria-label', `${tab.label} API key`);
+      input.setAttribute('aria-describedby', alert.id);
+      // Enter saves the key. It must not submit the form around the picker.
+      input.addEventListener('keydown', event => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        void saveKey();
+      });
       wrap.appendChild(input);
       inputs[tab.name] = { wrap, input };
     });
@@ -246,56 +370,120 @@ export function createDefaultModelPicker({
     save.type = 'button';
     save.id = `${idPrefix}-save-key`;
     save.textContent = 'Save key';
-    const local = el('p', 'form-helper');
-    local.textContent = 'Or run Ollama, LM Studio, or MLX-LM on this computer for local AI.';
     const note = el('p', 'form-helper');
     note.textContent = CONNECT_NOTE_TEXT;
-    const alert = el('div', 'alert alert-danger mt-2');
-    alert.id = `${idPrefix}-key-error`;
-    alert.setAttribute('role', 'alert');
-    alert.hidden = true;
 
-    save.addEventListener('click', async () => {
-      const body = {};
-      API_KEY_TABS.forEach(tab => {
-        const value = String(inputs[tab.name].input.value || '').trim();
-        if (value) body[tab.field] = value;
-      });
+    const refuse = (tab, text) => {
+      alert.textContent = text;
+      alert.hidden = false;
+      inputs[tab.name].input.focus?.();
+      alert.scrollIntoView?.({ block: 'nearest' });
+    };
+    async function saveKey() {
+      if (state.savingKey) return;
+      const tab = current;
+      const key = String(inputs[tab.name].input.value || '').trim();
       alert.hidden = true;
-      if (!Object.keys(body).length) {
-        alert.textContent = 'Enter an API key first.';
-        alert.hidden = false;
+      if (!key) {
+        refuse(tab, 'Enter an API key first.');
         return;
       }
+      state.savingKey = true;
       save.disabled = true;
+      save.textContent = 'Checking…';
+      changed();
+      let failure = '';
+      let unchecked = false;
       try {
         const response = await fetchImpl('/api/api-key', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body)
+          body: JSON.stringify({ [tab.field]: key })
         });
-        if (!response.ok) throw new Error(`api-key answered ${response.status}`);
-        API_KEY_TABS.forEach(tab => {
-          inputs[tab.name].input.value = '';
-        });
-        await reloadProviders();
+        const answer = await response.json().catch(() => ({}));
+        if (response.ok) unchecked = answer?.unchecked?.includes?.(tab.provider) === true;
+        else if (answer?.code === 'key_refused')
+          failure = `${tab.label} did not accept that key, so nothing was saved. Check it and try again.`;
+        else failure = 'Ori could not save that key. Check it and try again.';
       } catch (_) {
-        alert.textContent = 'Ori could not save that key. Check it and try again.';
-        alert.hidden = false;
-      } finally {
-        save.disabled = false;
+        failure = 'Ori could not save that key. Try again.';
       }
-    });
+      // Whatever the answer, no key stays in the page.
+      API_KEY_TABS.forEach(({ name }) => {
+        inputs[name].input.value = '';
+      });
+      state.savingKey = false;
+      save.disabled = false;
+      save.textContent = 'Save key';
+      if (failure) {
+        changed();
+        refuse(tab, failure);
+        return;
+      }
+      state.notice = unchecked
+        ? `${KEY_SAVED_TEXT} Ori could not check it with ${tab.label} right now.`
+        : KEY_SAVED_TEXT;
+      await reloadProviders();
+      // The panel that held the focus is gone; the model is what comes next.
+      if (selection()) modelField.select.focus?.();
+    }
+    save.addEventListener('click', () => void saveKey());
 
-    panel.appendChild(lead);
-    panel.appendChild(tabs);
-    API_KEY_TABS.forEach(tab => panel.appendChild(inputs[tab.name].wrap));
-    panel.appendChild(save);
-    panel.appendChild(local);
-    panel.appendChild(note);
-    panel.appendChild(alert);
-    select(API_KEY_TABS[0].name);
-    return { panel };
+    body.appendChild(tabs);
+    API_KEY_TABS.forEach(tab => body.appendChild(inputs[tab.name].wrap));
+    [alert, save, note].forEach(node => body.appendChild(node));
+    select(current);
+    return body;
+  }
+
+  // "I don't have one yet": what a key is, how to get one and who bills for
+  // it. No minutes and no amounts: both are the company's to change.
+  function buildKeyHelp() {
+    const body = el('div', 'default-model-picker__choice-body');
+    body.appendChild(
+      namedText(
+        'p',
+        '',
+        name =>
+          `A key is a password from an AI company. It lets ${name} use their AI from this computer.`
+      )
+    );
+    const steps = el('ol');
+    [
+      'Choose a company below.',
+      'Make an account there and create a key.',
+      'Come back and paste it under “I have a key”.'
+    ].forEach(text => {
+      const step = el('li');
+      step.textContent = text;
+      steps.appendChild(step);
+    });
+    body.appendChild(steps);
+    body.appendChild(
+      namedText(
+        'p',
+        '',
+        name =>
+          `What it costs: the company bills you for what ${name} uses, at its own prices. Ori adds no fee.`
+      )
+    );
+    const links = el('ul', 'default-model-picker__companies');
+    const link = (href, text) => {
+      const node = el('a');
+      node.href = href;
+      node.target = '_blank';
+      node.rel = 'noopener noreferrer';
+      node.textContent = text;
+      return node;
+    };
+    API_KEY_TABS.forEach(tab => {
+      const item = el('li');
+      item.appendChild(link(tab.keysURL, `Get a key from ${tab.label}`));
+      item.appendChild(link(tab.pricingURL, `${tab.label} prices`));
+      links.appendChild(item);
+    });
+    body.appendChild(links);
+    return body;
   }
 
   // Reload from the providers list, keeping what was chosen while it is still
@@ -317,7 +505,7 @@ export function createDefaultModelPicker({
 
   function pickerStatus() {
     let name = 'no-models';
-    if (state.loading) name = 'loading';
+    if (state.loading || state.savingKey) name = 'loading';
     else if (selection()) name = 'ready';
     else if (state.failed || state.modelsFailed) name = 'failed';
     else if (!state.providers.length) name = 'none';
@@ -374,15 +562,16 @@ export function createDefaultModelPicker({
     reasoningField.select.disabled = !codex;
     reasoningField.wrap.hidden = !codex;
 
-    // Nothing connected (and not just a failed load): offer the API-key entry
+    // Nothing connected (and not just a failed load): offer the ways to connect
     // instead of selects with nothing in them.
     const needsConnection = !state.loading && !state.providers.length && !state.failed;
     connection.panel.hidden = !needsConnection;
     providerField.wrap.hidden = needsConnection;
     modelField.wrap.hidden = needsConnection;
 
-    status.textContent = state.message;
-    status.hidden = !state.message;
+    const message = [state.loading ? '' : state.notice, state.message].filter(Boolean).join(' ');
+    status.textContent = message;
+    status.hidden = !message;
     root.setAttribute('data-state', state.loading ? 'loading' : selection() ? 'ready' : 'empty');
   }
 
@@ -476,6 +665,7 @@ export function createDefaultModelPicker({
     const provider = String(providerField.select.value || '');
     if (!provider || provider === state.provider) return;
     state.provider = provider;
+    state.notice = '';
     loadModels(provider);
   });
   modelField.select.addEventListener('change', () => {
@@ -512,6 +702,11 @@ export function createDefaultModelPicker({
     ready,
     selection,
     status: pickerStatus,
+    // setName follows the name field without redrawing anything.
+    setName(name) {
+      who = String(name || '').trim() || 'Your assistant';
+      named.forEach(fill => fill());
+    },
     // reload starts over from GET /api/providers, keeping what was chosen
     // when it is still available.
     reload: reloadProviders,

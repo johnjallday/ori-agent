@@ -54,6 +54,7 @@ export function openChooseModelDialog({
   emit = model => globalThis.EventBus?.emit?.('systemModel:changed', model)
 } = {}) {
   const doc = documentImpl;
+  const opener = doc.activeElement || null;
   const el = (tag, className = '') => {
     const node = doc.createElement(tag);
     if (className) node.className = className;
@@ -111,6 +112,8 @@ export function openChooseModelDialog({
       closed = true;
       doc.removeEventListener('keydown', onKey);
       overlay.remove();
+      // Back to the button that opened it, when it is still there.
+      if (opener?.isConnected) opener.focus?.();
       resolve(result);
     }
 
@@ -132,10 +135,13 @@ export function openChooseModelDialog({
         close({ saved: true, model: result.model });
       }
     });
-    // Focus lands on the first control once the picker has loaded, or on Cancel
-    // when it cannot (no provider), so the keyboard is never left on the page.
+    // Focus lands on the first control once the picker has loaded: the provider,
+    // or the first way to connect one (focused, not chosen). When it could not
+    // load it lands on Cancel, so the keyboard is never left on the page.
     Promise.resolve(picker.ready).then(() => {
-      const first = pickerHost.querySelector?.('select');
+      const first = pickerHost.querySelector?.(
+        picker.status?.().state === 'none' ? 'input[type="radio"]' : 'select'
+      );
       (first && !first.disabled ? first : cancel).focus?.();
     });
   });

@@ -3381,6 +3381,7 @@
       var typed = nameInput.value.trim() || api.DEFAULT_ASSISTANT_NAME;
       document.getElementById('cr-model-heading').textContent = assistantModelHeading(typed);
       document.getElementById('cr-model-scope').textContent = assistantModelScope(typed);
+      if (assistantModelPicker) assistantModelPicker.setName(nameInput.value);
       setHireButtonLabel(api.hireButtonLabel(nameInput.value));
       syncSubmit();
     };
@@ -3420,6 +3421,7 @@
     assistantModelPicker = pickerApi.createDefaultModelPicker({
       host: host,
       idPrefix: 'cr-model',
+      assistantName: val('cr-name'),
       onChange: onChange
     });
   }

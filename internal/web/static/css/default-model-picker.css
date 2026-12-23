@@ -22,6 +22,90 @@
   display: none !important;
 }
 
+/* With no AI connected: the ways to connect one, each opening under itself. */
+.default-model-picker__choices {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.default-model-picker__choice {
+  min-width: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+}
+
+.default-model-picker__choice.is-chosen {
+  border-color: var(--primary-color);
+}
+
+.default-model-picker__choice:has(input[type="radio"]:focus-visible) {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+.default-model-picker__choice-label {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+
+.default-model-picker__choice-label .form-check-input {
+  flex: none;
+  /* The whole label is the target, so the circle stays on the title's line
+     where touch sizes make inputs tall. */
+  align-self: flex-start;
+  height: 1em;
+  min-height: 0;
+  margin-top: 0.25em;
+}
+
+.default-model-picker__choice-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.default-model-picker__choice-text small {
+  display: block;
+  color: var(--text-secondary);
+}
+
+.default-model-picker__choice-body {
+  padding: 0 12px 12px;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.default-model-picker__choice-body p {
+  margin: 0 0 8px;
+}
+
+.default-model-picker__choice-body ol {
+  margin: 0 0 8px;
+  padding-left: 1.4em;
+}
+
+.default-model-picker__companies {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.default-model-picker__companies li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+
+.default-model-picker__companies a {
+  padding: 4px 0;
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
 /* The Choose a model dialog on Home: above Bootstrap modals (10100). */
 .choose-model-dialog {
   position: fixed;
