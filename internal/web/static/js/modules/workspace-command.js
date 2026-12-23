@@ -9081,7 +9081,10 @@ export class WorkspaceCommandView {
           if (this.active) this.render();
           else if (this.statModalSection === CONTACTS_STATION) this.renderStatModalBody();
         },
-        panel: () => this.statModalEl
+        panel: () => this.statModalEl,
+        leave: () => {
+          if (this.statModalSection === CONTACTS_STATION) this.closeStatModal();
+        }
       });
       this._contacts = { hq, station };
     }

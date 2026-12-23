@@ -2999,7 +2999,12 @@ not work is a `409` whose `message` is written for the person.
 | `GET /api/contacts/callback` | Where Beeper sends the browser. Takes one answer, matched by its `state`. |
 | `PUT /api/contacts/accounts` | Saves the choice: `{ "accounts": ["<key>"] }`, at least one. |
 | `POST /api/contacts/unlock` | Opens the vault that holds the connection. |
-| `DELETE /api/contacts/connection` | Revokes the token at Beeper and forgets it and the choice. |
+| `DELETE /api/contacts/connection` | Revokes the token at Beeper and forgets it, the choice, the list and the picks. |
+| `GET /api/contacts/people` | The list as last read. Asks Beeper nothing. |
+| `POST /api/contacts/people/read` | Reads Beeper's chat list and answers with the list. |
+| `POST /api/contacts/people/suggest` | Makes the one suggestion for Keep close, if none was made and nobody was picked. |
+| `PUT /api/contacts/people/{key}` | One pick: `{ "close": true }` or `false`. Answers with the list; `404` when the person is not on it. |
+| `POST /api/contacts/people/{key}/say-hi` | Puts a message card for that person in the personal assistant's conversation and answers `{ "conversation_id": "…" }`. Sends nothing and runs no model. |
 
 ```json
 {
@@ -3015,7 +3020,29 @@ not work is a `409` whose `message` is written for the person.
 last request did not connect (`refused`, `timed_out`, `too_much`, `not_kept`,
 `incomplete`), `dropped` names chosen accounts that were gone after a
 reconnect, and `unrevoked` is true when Beeper did not confirm the end of a
-token that Ori let go of.
+token that Ori let go of. Once a list has been read, `list` holds how many people
+are in Keep close, how many of them have gone quiet, and the list's `revision`.
+The status never reads Beeper's chat list.
+
+Every answer with the list has this shape:
+
+```json
+{
+  "read_at": "2026-12-23T09:00:00Z",
+  "close": [{ "key": "5b0e…", "name": "Jun Park", "app": "WhatsApp", "last_talked": "2026-11-08T18:42:10Z", "quiet": true }],
+  "others": [],
+  "picks": "suggested",
+  "revision": 4,
+  "say_hi": { "ready": true }
+}
+```
+
+Both parts are quietest first. A `key` is Ori's own and means nothing to Beeper.
+`picks` is `suggested`, `own`, or absent before there are any. `partial` is true
+when Beeper has more chats than Ori looks at. When Beeper could not be read,
+`problem` holds the state that explains it and the list is the one last read.
+When `say_hi.ready` is false, its `line` says why, with a `label` and `href` if
+something helps.
 
 ### Message Card
 

@@ -24,6 +24,7 @@ func main() {
 	port := flag.String("port", "18373", "port on 127.0.0.1")
 	life := flag.Duration("life", 30*24*time.Hour, "how long a token lasts")
 	state := flag.String("state", "", "file to keep its tokens and messages in, so that it can be stopped and started")
+	crowd := flag.Int("crowd", 0, "how many more made-up people to talk to")
 	flag.Parse()
 
 	listener, err := standin.Listen(*port)
@@ -32,6 +33,7 @@ func main() {
 	}
 	beeper := standin.New()
 	beeper.Life = *life
+	beeper.Crowd(*crowd)
 	if *state != "" {
 		if err := beeper.Load(*state); err != nil {
 			log.Fatal(err)

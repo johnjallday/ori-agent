@@ -2217,6 +2217,174 @@ body:has(#personalAssistantPanel:not([hidden])) .map-team-dock {
   justify-content: space-between;
   gap: 8px;
 }
+/* The list (contacts-people.js): a row is a tick, who, when, and Say hi. */
+.ws-cmd-contacts-people,
+.ws-cmd-contacts-part {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.ws-cmd-contacts-people {
+  gap: 16px;
+}
+.ws-cmd-contacts-part h4 {
+  margin: 0;
+  color: var(--ws-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.ws-cmd-contacts-part h4 em {
+  margin-left: 6px;
+  color: var(--ws-ink-dim);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 400;
+}
+.ws-cmd-contacts-refresh {
+  justify-content: flex-end;
+  margin-bottom: -38px;
+  z-index: 1;
+}
+.ws-cmd-contacts-list,
+.ws-cmd-contacts-accounts ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ws-cmd-contacts-list {
+  border: 1px solid var(--ws-line);
+}
+.ws-cmd-contacts-list.is-everyone {
+  max-height: min(46vh, 380px);
+  overflow-y: auto;
+}
+.ws-cmd-contacts-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  padding: 6px 12px;
+}
+.ws-cmd-contacts-person + .ws-cmd-contacts-person {
+  border-top: 1px solid var(--ws-line);
+}
+.ws-cmd-contacts-pick {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.ws-cmd-contacts-pick input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--ws-faction);
+}
+.ws-cmd-contacts-pick input:focus-visible,
+.ws-cmd-contacts-fold:focus-visible {
+  outline: 2px solid var(--ws-faction);
+  outline-offset: 2px;
+}
+.ws-cmd-contacts-who {
+  display: grid;
+  min-width: 0;
+}
+.ws-cmd-contacts-who strong {
+  color: var(--ws-ink);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ws-cmd-contacts-who span,
+.ws-cmd-contacts-last,
+.ws-cmd-contacts-line {
+  color: var(--ws-ink-dim);
+  font-size: 11px;
+}
+.ws-cmd-contacts-last {
+  flex: none;
+  max-width: 45%;
+  text-align: right;
+}
+.ws-cmd-contacts-person.is-quiet .ws-cmd-contacts-last {
+  color: var(--ws-keeper);
+}
+.ws-cmd-contacts-line {
+  margin: 0;
+  line-height: 1.5;
+}
+.ws-cmd-contacts-line a {
+  color: var(--ws-faction);
+}
+.ws-cmd-contacts-fold {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--ws-line);
+  background: none;
+  color: var(--ws-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+.ws-cmd-contacts-fold:hover {
+  border-color: var(--ws-line-bright);
+}
+.ws-cmd-contacts-fold > span + span {
+  color: var(--ws-ink-dim);
+  font-size: 12px;
+}
+.ws-cmd-contacts-fold > span + span > span {
+  margin-left: 10px;
+}
+.ws-cmd-contacts-stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--ws-keeper-deep);
+  color: var(--ws-ink-dim);
+  font-size: 12px;
+}
+.ws-cmd-contacts-stale strong {
+  color: var(--ws-ink);
+}
+.ws-cmd-contacts-accounts {
+  display: grid;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ws-line);
+}
+.ws-cmd-contacts-accounts p {
+  margin: 0;
+  color: var(--ws-ink-dim);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.ws-cmd-contacts-accounts ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+@media (max-width: 480px) {
+  .ws-cmd-contacts-person.is-quiet {
+    flex-wrap: wrap;
+  }
+  .ws-cmd-contacts-person.is-quiet .ws-cmd-contacts-pick {
+    flex-basis: 100%;
+  }
+  .ws-cmd-contacts-person.is-quiet .ws-cmd-contacts-last {
+    flex: 1;
+    max-width: none;
+    padding-left: 23px;
+    text-align: left;
+  }
+}
 .ws-cmd-calendar-tag {
   color: var(--ws-ink-faint);
   font-family: var(--ws-font-mono);

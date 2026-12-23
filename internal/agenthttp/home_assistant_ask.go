@@ -249,6 +249,7 @@ type HomeAssistantAskHandler struct {
 	// Contacts finds the people the user talks to in Beeper; nil offers no
 	// message tools.
 	Contacts                 ContactsSource
+	sayingHi                 sync.Mutex // held while a Say hi makes its card
 	Sources                  HomeSnapshotSources
 	LLMFactory               *llm.Factory
 	SystemModel              homeAskSystemModelReader

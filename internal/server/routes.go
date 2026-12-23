@@ -448,6 +448,7 @@ func registerAgentRoutes(mux *http.ServeMux, s *Server) {
 	homeAssistantRouteHandler.FolderPathNamed = homeAssistantAskHandler.FolderPathNamed
 	if s.Handlers.Contacts != nil {
 		homeAssistantAskHandler.Contacts = s.Handlers.Contacts.Service()
+		s.Handlers.Contacts.SetMessageCards(homeAssistantAskHandler)
 		homeAssistantRouteHandler.MessageRequest = homeAssistantAskHandler.MessageRequestOwned
 	}
 	mux.HandleFunc("/api/home-assistant/ask", homeAssistantAskHandler.AskHandler)
@@ -851,6 +852,11 @@ func registerMCPRoutes(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("PUT /api/contacts/accounts", s.Handlers.Contacts.Choose)
 	mux.HandleFunc("POST /api/contacts/unlock", s.Handlers.Contacts.Unlock)
 	mux.HandleFunc("DELETE /api/contacts/connection", s.Handlers.Contacts.Disconnect)
+	mux.HandleFunc("GET /api/contacts/people", s.Handlers.Contacts.People)
+	mux.HandleFunc("POST /api/contacts/people/read", s.Handlers.Contacts.ReadPeople)
+	mux.HandleFunc("POST /api/contacts/people/suggest", s.Handlers.Contacts.SuggestClose)
+	mux.HandleFunc("PUT /api/contacts/people/{key}", s.Handlers.Contacts.KeepClose)
+	mux.HandleFunc("POST /api/contacts/people/{key}/say-hi", s.Handlers.Contacts.SayHi)
 
 	mux.HandleFunc("POST /api/mcp/import", s.Handlers.MCP.ImportServersHandler)
 	mux.HandleFunc("GET /api/mcp/marketplace", s.Handlers.MCP.GetMarketplaceServersHandler)
