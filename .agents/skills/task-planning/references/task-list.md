@@ -74,7 +74,7 @@ committed; record decisions, real test counts, and evidence paths in
   The journeys, layouts, and regressions this feature needs beyond the
   standing delivery steps. Ends when the PR is open: verify the gate, then
   open the PR with `wt pr`.
-- [ ] 4.0 Merge: a person reviews the open PR and squash-merges it to `dev`
+- [ ] 4.0 Merge: open PR → a person reviews it and merges it to `dev` with a merge commit
   Then `wt done <feature>`. Not an agent step.
 
 ## Acceptance demo

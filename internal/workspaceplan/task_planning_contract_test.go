@@ -424,8 +424,10 @@ func TestTaskPlanningTemplateKeepsTheLinesDevtoolsRead(t *testing.T) {
 	}
 
 	// A checkbox line with no sub-tasks is the unit the devtools classify. The
-	// last agent group must read as opening a PR and the merge line as a
-	// squash-merge, or an unattended agent would be told they are safe work.
+	// last agent group must read as opening a PR, and the merge line must hold
+	// `open PR →`, or an unattended agent would be told they are safe work. The
+	// companion knows a person's merge by that phrase or by "squash-merge", and
+	// a PR into `dev` is not squashed.
 	var agentGroups []string
 	var merge string
 	for _, line := range lines {
@@ -447,8 +449,11 @@ func TestTaskPlanningTemplateKeepsTheLinesDevtoolsRead(t *testing.T) {
 			t.Errorf("an implementation group's checkbox line reads as opening a PR: %q", implementation)
 		}
 	}
-	if !strings.Contains(merge, "squash-merges") || !strings.Contains(strings.ToLower(merge), "open pr") {
+	if !strings.Contains(merge, "open PR →") {
 		t.Errorf("the merge checkbox line lost the wording that marks it a person's step: %q", merge)
+	}
+	if !strings.Contains(merge, "with a merge commit") || strings.Contains(merge, "squash") {
+		t.Errorf("the merge checkbox line does not say that a PR lands on `dev` as a merge commit: %q", merge)
 	}
 
 	protocol := taskPlanningProtocol(t)
@@ -489,7 +494,7 @@ func TestTaskPlanningTemplateSeparatesOpeningThePRFromTheMerge(t *testing.T) {
 		"- [ ] 1.0 First vertical outcome",
 		"Verify the journey and open a PR",
 		"verify the gate, then open the PR with `wt pr`",
-		"- [ ] 4.0 Merge: a person reviews the open PR and squash-merges it to `dev`",
+		"- [ ] 4.0 Merge: open PR → a person reviews it and merges it to `dev` with a merge commit",
 		"`wt done <feature>`",
 		"Not an agent step",
 	} {

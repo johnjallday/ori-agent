@@ -650,7 +650,7 @@ func TestPRMapSaysWhyAndWhatTheFinalPRQuotes(t *testing.T) {
 func TestAutoMergeIsArmedOnlyOnPRsIntoAMarkedEpic(t *testing.T) {
 	commits := protocolSection(t, "Commits, PRs, and epics")
 	for _, required := range []string{
-		"Never enable auto-merge, run `gh pr merge`, run `devops.sh merge`, or push to `dev`.",
+		"Never enable auto-merge, run `gh pr merge`, or push to `dev`.",
 		"The one exception is a map marked to land on its own epic (_Part 3: PR map_): " +
 			"`wt pr` itself arms auto-merge on a PR into that epic, `wt map go` arms it on the PR that takes `dev` into the epic, " +
 			"and GitHub merges each once its required checks pass. " +

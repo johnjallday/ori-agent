@@ -319,12 +319,11 @@ The default is one feature, one branch, and one PR targeting `dev`.
   writes each conventional message from what the group delivered.
 - Once the PR readiness gate below passes, open the PR with `wt pr` without
   asking. CI then runs while a person reviews the open PR.
-- The merge is the human gate. Never enable auto-merge, run `gh pr merge`, run
-  `devops.sh merge`, or push to `dev`. A person reviews the PR and merges it with
-  `./scripts/devops.sh merge <N>` (picker key `m`): it squash-merges a feature
-  head, refuses anything that is not fully green, and runs `wt done` for the
-  PR's worktree afterwards. The action refuses to run in an agent shell.
-  Changes requested on the PR are further commits on the same branch.
+- The merge is the human gate. Never enable auto-merge, run `gh pr merge`, or
+  push to `dev`. A person reviews the PR, merges it on GitHub with a merge
+  commit once its checks are green, and then runs `wt done`. Every commit on the
+  branch stays in `dev`'s history, so write each one to be kept. Changes
+  requested on the PR are further commits on the same branch.
 - The one exception is a map marked to land on its own epic (_Part 3: PR map_):
   `wt pr` itself arms auto-merge on a PR into that epic, `wt map go` arms it on
   the PR that takes `dev` into the epic, and GitHub merges each once its required
@@ -448,8 +447,8 @@ every `Closes #N`, `Fixes #N` or `Resolves #N` line the filled body had:
 readiness summary and PR URL; when the second read was NOT RUN, the summary
 says so.
 The merge and post-merge cleanup items stay unchecked: a
-person reviews the PR on GitHub and squash-merges it (`devops.sh merge` does so
-for a feature head), and `wt done` runs only after that. Opening the PR
+person reviews the PR on GitHub and merges it with a merge commit, and `wt done`
+runs only after that. Opening the PR
 authorizes nothing else: no auto-merge beyond what `wt pr` and `wt map go` arm
 themselves on PRs into a marked map's epic, no companion publication, installation,
 release/pin changes, or cleanup. Follow the separate approval and lifecycle
