@@ -4,7 +4,7 @@
 # real browser against an isolated demo server backed by the fixture model.
 #
 # Usage:
-#   ./scripts/e2e-goal-suggestions.sh [--upgrade|--lead-welcome|--backup-check|--move-hold|--ticket-move] [--port PORT] [--fixture-port PORT] [--tail N] [-- playwright args]
+#   ./scripts/e2e-goal-suggestions.sh [--upgrade|--lead-welcome|--backup-check|--move-hold|--ticket-move|--plan-next-run] [--port PORT] [--fixture-port PORT] [--tail N] [-- playwright args]
 # --lead-welcome runs the proactive lead conversation journey using the same
 # isolated host and fixture review; it never calls a live provider.
 # --upgrade runs the stock-template upgrade journey before/after a real server
@@ -19,6 +19,9 @@
 #
 # --ticket-move runs the review, Move and Undo of a ticket's move over made-up
 # folders, with a server restart between the move and its Undo.
+#
+# --plan-next-run runs the questions a goal run asks, their answers, and the line
+# that says the manager can plan the next step.
 #
 # This:
 #
@@ -48,6 +51,7 @@ lead_welcome=0
 backup_check=0
 backup_spec=tests/backup-check-ticket.spec.ts
 ticket_move=0
+plan_next_run=0
 mission_delay=10
 pw_args=()
 while [[ $# -gt 0 ]]; do
@@ -67,6 +71,11 @@ while [[ $# -gt 0 ]]; do
 	--ticket-move)
 		ticket_move=1
 		mission_delay=1
+		shift
+		;;
+	--plan-next-run)
+		plan_next_run=1
+		mission_delay=3
 		shift
 		;;
 	--lead-welcome)
@@ -95,7 +104,7 @@ while [[ $# -gt 0 ]]; do
 		break
 		;;
 	-h | --help)
-		echo "usage: $0 [--upgrade|--lead-welcome|--backup-check|--move-hold|--ticket-move] [--port PORT] [--fixture-port PORT] [--tail N] [-- playwright args]"
+		echo "usage: $0 [--upgrade|--lead-welcome|--backup-check|--move-hold|--ticket-move|--plan-next-run] [--port PORT] [--fixture-port PORT] [--tail N] [-- playwright args]"
 		echo "Runs tests/workspace-goal-suggestions.spec.ts against an isolated demo"
 		echo "server and the fixture model. See the header of this script."
 		exit 0
@@ -106,8 +115,8 @@ while [[ $# -gt 0 ]]; do
 		;;
 	esac
 done
-if ((upgrade + lead_welcome + backup_check + ticket_move > 1)); then
-	echo "choose one of --upgrade, --lead-welcome, --backup-check, --move-hold and --ticket-move" >&2
+if ((upgrade + lead_welcome + backup_check + ticket_move + plan_next_run > 1)); then
+	echo "choose one of --upgrade, --lead-welcome, --backup-check, --move-hold, --ticket-move and --plan-next-run" >&2
 	exit 2
 fi
 for value in "$port" "$fixture_port" "$tail_lines"; do
@@ -195,6 +204,8 @@ if [[ "$backup_check" == "1" ]]; then
 elif [[ "$ticket_move" == "1" ]]; then
 	spec=tests/ticket-move-review.spec.ts
 	run_phase move "$spec" && run_phase undo "$spec" || status=$?
+elif [[ "$plan_next_run" == "1" ]]; then
+	run_phase questions tests/plan-next-run.spec.ts || status=$?
 elif [[ "$lead_welcome" == "1" ]]; then
 	run_phase welcome tests/workspace-lead-welcome.spec.ts || status=$?
 elif [[ "$upgrade" == "1" ]]; then

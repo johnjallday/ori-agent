@@ -125,6 +125,13 @@
       move: raw.move
         ? { moved: raw.move.moved || '', note: raw.move.note || '', folder: raw.move.folder || '' }
         : null,
+      // A question a goal run asked: its choices, and the answer once there is one.
+      question: raw.question
+        ? {
+            choices: Array.isArray(raw.question.choices) ? raw.question.choices.slice() : [],
+            answer: raw.question.answer?.text || ''
+          }
+        : null,
       // Why Ori will not run this ticket's move now, as the server said it with
       // this answer; null while the move is free. The rule is the server's.
       hold: raw.hold?.held
@@ -275,13 +282,22 @@
 
   // Hands fresh counts from a list response to whoever shows them. A list that
   // could not be read hands on nulls: a listener decides what unknown means.
-  function announceCounts(studioId, { counts = null, waitingSuggestions = null } = {}) {
+  function announceCounts(
+    studioId,
+    { counts = null, waitingSuggestions = null, answersToPlan = null, goalRunInFlight = false } = {}
+  ) {
     if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
     if (typeof CustomEvent !== 'function') return;
     try {
       window.dispatchEvent(
         new CustomEvent('ori:ticket-counts', {
-          detail: { studioId: String(studioId), counts, waitingSuggestions }
+          detail: {
+            studioId: String(studioId),
+            counts,
+            waitingSuggestions,
+            answersToPlan,
+            goalRunInFlight
+          }
         })
       );
     } catch (_error) {
@@ -349,6 +365,10 @@
         waitingSuggestions: Number.isInteger(payload?.waiting_suggestions)
           ? payload.waiting_suggestions
           : null,
+        // The workspace's own answers that wait for a goal run, 0 while a question
+        // is open, and whether a run is looking now. Null when not sent.
+        answersToPlan: Number.isInteger(payload?.answers_to_plan) ? payload.answers_to_plan : null,
+        goalRunInFlight: payload?.goal_run_in_flight === true,
         truncated: Boolean(payload && payload.truncated),
         partialOwners: (payload && payload.partial_owners) || [],
         includeDescendants: Boolean(payload && payload.include_descendants)
@@ -478,6 +498,20 @@
         'POST',
         `${ticketsBasePath(studioId)}/${encodeURIComponent(ticketId)}/backup-check`,
         { how, version }
+      );
+      announceChange(studioId);
+      return normalizeTicket(payload);
+    },
+
+    /**
+     * Answers a goal run's question: `choice`, its place in the ticket's list, or
+     * `text`, the person's own words.
+     */
+    async answerQuestion(studioId, ticketId, answer, { version = 0 } = {}) {
+      const payload = await request(
+        'POST',
+        `${ticketsBasePath(studioId)}/${encodeURIComponent(ticketId)}/answer`,
+        { ...answer, version }
       );
       announceChange(studioId);
       return normalizeTicket(payload);
@@ -712,6 +746,7 @@
   /** Start this is offered on open work nobody has picked up (PRD 760 FR-27). */
   function canStartThis(ticket) {
     if (!ticket || ticket.archived || ticket.backupCheck || ticket.kind === 'move') return false;
+    if (ticket.question) return false;
     return ticket.state === 'backlog' || ticket.state === 'ready';
   }
 
@@ -784,14 +819,32 @@
     );
   }
 
+  // --- A question a goal run asked ------------------------------------------
+  //
+  // The person answers it, in one press or one line, and no agent runs it. While it
+  // is open the detail offers its answers and Cancel. On the board it is an
+  // ordinary card.
+
+  function isOpenQuestion(ticket) {
+    return Boolean(ticket?.question && !['done', 'cancelled'].includes(ticket.state));
+  }
+
+  /** What a closed question says where its answers were. */
+  function questionOutcomeText(ticket) {
+    if (!ticket?.question || isOpenQuestion(ticket)) return '';
+    return ticket.question.answer
+      ? `You answered “${ticket.question.answer}”.`
+      : 'No answer was given. Reopen it to answer.';
+  }
+
   /**
-   * The ordinary moves the detail offers. An open check and a move that has not
-   * run offer only Cancel. A move that ran has nothing to send back to an agent:
+   * The ordinary moves the detail offers. An open check, an open question and a
+   * move that has not run offer only Cancel. A move that ran has nothing to send back to an agent:
    * Undo in Files is what takes it back.
    */
   function detailTransitionOptions(ticket) {
     const options = transitionOptions(ticket);
-    if (isOpenBackupCheck(ticket) || isUnmovedMove(ticket))
+    if (isOpenBackupCheck(ticket) || isUnmovedMove(ticket) || isOpenQuestion(ticket))
       return options.filter(option => option.id === 'cancelled');
     if (ticket?.kind === 'move' && ticket.state === 'review')
       return options.filter(option => option.id !== 'in_progress');
@@ -1428,8 +1481,7 @@
       listed.state === shown.state &&
       sameHold(listed, shown);
     if (!listed || unchanged) return;
-    const body = view.elements.detailBody;
-    if (body?.querySelector('details[open], .ticket-start-chooser')) return;
+    if (detailHasDraft()) return;
     let fresh;
     try {
       fresh = await api.get(shown.owningWorkspaceId, shown.id);
@@ -1439,6 +1491,15 @@
     if (isUnmovedMove(fresh)) await readMoveCheck(fresh);
     if (view.selectedTicketId !== fresh.id) return;
     renderDetailKeepingFocus(fresh);
+  }
+
+  /** Whether the person is in the middle of something a redraw would throw away. */
+  function detailHasDraft() {
+    const body = view.elements.detailBody;
+    return Boolean(
+      body?.querySelector('details[open], .ticket-start-chooser') ||
+      body?.querySelector('[data-own-answer]')?.value
+    );
   }
 
   /** Redraws the detail; a person who was in it is left in it. */
@@ -1689,6 +1750,7 @@
     if (!body) return;
     body.replaceChildren();
 
+    if (ticket.question) body.appendChild(buildQuestion(ticket));
     body.appendChild(buildActionRow(ticket));
     if (ticket.backupCheck) body.appendChild(buildBackupCheckNote(ticket));
     if (ticket.kind === 'move') {
@@ -1806,7 +1868,9 @@
     appendDetailRow(
       execution,
       'Waiting for intent',
-      ticket.awaitingExecutionIntent ? 'Yes — no run starts until you start it' : ''
+      ticket.awaitingExecutionIntent && !ticket.question
+        ? 'Yes — no run starts until you start it'
+        : ''
     );
     appendDetailRow(execution, 'Latest run', ticket.currentRunId || '');
     appendDetailRow(execution, 'Started', ticket.startedAt ? formatDate(ticket.startedAt) : '');
@@ -2152,7 +2216,10 @@
   }
 
   function focusDetailActions() {
-    view.elements.detailBody?.querySelector('.ticket-detail-actions button')?.focus();
+    // An open question's answers come before its Cancel.
+    view.elements.detailBody
+      ?.querySelector('.ticket-detail-question button, .ticket-detail-actions button')
+      ?.focus();
   }
 
   /**
@@ -2410,6 +2477,103 @@
     announce(message);
   }
 
+  /** An open question's answers, or what was answered in their place. */
+  function buildQuestion(ticket) {
+    if (!isOpenQuestion(ticket)) {
+      const note = document.createElement('p');
+      note.className = 'ticket-detail-backup-note ticket-detail-answer';
+      const strong = document.createElement('strong');
+      strong.textContent = `${ticket.stateLabel}.`;
+      note.append(strong, ` ${questionOutcomeText(ticket)}`);
+      return note;
+    }
+    const block = document.createElement('div');
+    block.className = 'ticket-detail-question';
+    const choices = document.createElement('div');
+    choices.className = 'ticket-detail-choices';
+    choices.setAttribute('role', 'group');
+    choices.setAttribute('aria-label', 'Answers to choose from');
+    ticket.question.choices.forEach((choice, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'modern-btn modern-btn-secondary modern-btn-sm ticket-choice';
+      button.dataset.choice = String(index);
+      // A model wrote it: shown as plain text, in whichever direction it reads.
+      button.dir = 'auto';
+      button.textContent = choice;
+      button.addEventListener('click', () => void answerQuestion(ticket, { choice: index }, block));
+      choices.appendChild(button);
+    });
+
+    const form = document.createElement('form');
+    form.className = 'ticket-detail-own-answer';
+    const label = document.createElement('label');
+    const words = document.createElement('span');
+    words.textContent = 'Or answer in your own words';
+    const line = document.createElement('input');
+    line.type = 'text';
+    line.className = 'form-control form-control-sm';
+    line.dataset.ownAnswer = '';
+    line.maxLength = 300;
+    line.required = true;
+    line.autocomplete = 'off';
+    line.dir = 'auto';
+    // Saving an edit or linking a note redraws the detail: what was typed stays.
+    if (view.answerDraft?.ticketId === ticket.id) line.value = view.answerDraft.text;
+    line.addEventListener('input', () => {
+      view.answerDraft = { ticketId: ticket.id, text: line.value };
+    });
+    label.append(words, line);
+    const send = document.createElement('button');
+    send.type = 'submit';
+    send.className = 'modern-btn modern-btn-secondary modern-btn-sm';
+    send.textContent = 'Answer';
+    form.append(label, send);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      void answerQuestion(ticket, { text: line.value }, block);
+    });
+    block.append(choices, form);
+    return block;
+  }
+
+  /** One press answers and closes the question; a refusal leaves the line as typed. */
+  async function answerQuestion(ticket, answer, block) {
+    if (block.dataset.busy) return;
+    block.dataset.busy = 'true';
+    block.querySelectorAll('button').forEach(button => {
+      button.disabled = true;
+    });
+    view.detailOutcome = null;
+    let shown = null;
+    let message;
+    let tone = 'success';
+    try {
+      shown = await api.answerQuestion(ticket.owningWorkspaceId, ticket.id, answer, {
+        version: ticket.version
+      });
+      view.answerDraft = null;
+      message = `${shown.displayNumber} is now ${shown.stateLabel}. ${questionOutcomeText(shown)}`;
+    } catch (error) {
+      tone = 'error';
+      message = error.message;
+      if (error.isVersionConflict && error.currentTicket) {
+        shown = error.currentTicket;
+        message = 'Someone else changed this ticket. Showing the current version.';
+      }
+      view.detailOutcome = { ticketId: ticket.id, message, tone };
+    }
+    if (view.selectedTicketId === ticket.id) {
+      renderDetail(shown || view.selectedTicket);
+      const line = view.elements.detailBody?.querySelector('[data-own-answer]');
+      if (line && !('choice' in answer)) line.focus();
+      else focusDetailActions();
+    }
+    await load();
+    setStatus(message, tone);
+    announce(message);
+  }
+
   /**
    * Why a held ticket's move waits, and the way on: the open check, or Check
    * protection through the check's own door when none is open.
@@ -2492,7 +2656,7 @@
     if (!shown || shown.id !== view.selectedTicketId || view.elements.detail?.hidden) return;
     if (!isUnmovedMove(shown) && !isOpenBackupCheck(shown)) return;
     if (view.tickets.some(ticket => ticket.id === shown.id) || view.holdShownBusy) return;
-    if (view.elements.detailBody?.querySelector('details[open], .ticket-start-chooser')) return;
+    if (detailHasDraft()) return;
     view.holdShownBusy = true;
     try {
       const fresh = await api.get(shown.owningWorkspaceId, shown.id);
@@ -2757,7 +2921,7 @@
       const preserveDraft =
         view.selectedTicketId === ticketId &&
         view.selectedTicket?.id === ticketId &&
-        view.elements.detailBody?.querySelector('details[open], .ticket-start-chooser');
+        detailHasDraft();
       if (preserveDraft) view.elements.detail.hidden = false;
       else {
         const owner =
@@ -3049,6 +3213,7 @@
     canStartThis,
     detailTransitionOptions,
     ticketKindSentence,
+    questionOutcomeText,
     focusDetailActions,
     backupCoveredText,
     backupProtectionRoute,

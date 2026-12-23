@@ -1162,6 +1162,11 @@ func (b *ServerBuilder) initializeMissionBridge() {
 	if b.workspaceHandler != nil {
 		b.workspaceHandler.SetScheduler(b.taskScheduler)
 	}
+	// Every ticket list says whether a goal run is looking now.
+	b.orchestrationHandler.SetGoalRunReader(func(workspaceID string) bool {
+		_, running := b.taskScheduler.MissionRunning(workspaceID)
+		return running
+	})
 
 	// Wire the Action Center handler with the same OpportunityStore so list,
 	// dismiss, snooze, and resolve operations stay in lockstep with mission

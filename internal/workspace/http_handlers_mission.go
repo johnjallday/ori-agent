@@ -22,6 +22,9 @@ func (h *HTTPHandler) GetMission(w http.ResponseWriter, r *http.Request) {
 		orihttp.BadRequest(w, "workspace ID is required")
 		return
 	}
+	// Read before the workspace: a run that ends in between is then still in flight
+	// here, never ended with its outcome missing.
+	running, inFlight := h.scheduler.MissionRunning(workspaceID)
 	ws, err := h.store.Get(workspaceID)
 	if err != nil {
 		orihttp.NotFound(w, fmt.Sprintf("Workspace not found: %v", err))
@@ -38,7 +41,6 @@ func (h *HTTPHandler) GetMission(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	running, inFlight := h.scheduler.MissionRunning(workspaceID)
 	needsAttention := goalRunAttention(ws, inFlight)
 	consentRequired := GoalRequiresReadConsent(ws)
 	if h.scheduler != nil {
@@ -72,6 +74,7 @@ func (h *HTTPHandler) GetMission(w http.ResponseWriter, r *http.Request) {
 		"mission_runs":              missionRunsOrEmpty(ws.MissionRuns),
 		"open_findings_count":       openFindings,
 		"waiting_suggestions":       ws.WaitingSuggestions(),
+		"answers_to_plan":           ws.AnswersToPlan(),
 		"unclassified_mcp_ids":      mcpUnclassified,
 		"unclassified_skill_ids":    skillUnclassified,
 		"bindings_ready":            len(mcpUnclassified) == 0 && len(skillUnclassified) == 0,

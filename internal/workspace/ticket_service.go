@@ -332,7 +332,8 @@ func (s *TicketService) Search(query TicketQuery) (TicketPage, error) {
 		return TicketPage{}, err
 	}
 
-	page := TicketPage{Tickets: localTickets(ws, filter), Counts: ws.TicketCounts(), WaitingSuggestions: ws.WaitingSuggestions()}
+	page := TicketPage{Tickets: localTickets(ws, filter), Counts: ws.TicketCounts(),
+		WaitingSuggestions: ws.WaitingSuggestions(), AnswersToPlan: ws.AnswersToPlan()}
 	if query.IncludeDescendants {
 		descendantIDs, err := s.descendantWorkspaceIDs(query.WorkspaceID)
 		if err != nil {
@@ -968,6 +969,7 @@ func (s *TicketService) Transition(workspaceID, ticketID string, input TicketTra
 				reason = settled
 				task.StateHistory[len(task.StateHistory)-1].Reason = settled
 			}
+			noteQuestionTransitionLocked(task)
 			// Locked variant: MutateTask already holds ws.mu.
 			task.StateRank = nextTicketRankLocked(ws, input.To)
 			applyTransitionSideEffects(task, input.To)

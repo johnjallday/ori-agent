@@ -2479,7 +2479,11 @@ export class WorkspaceCommandView {
       const result = await tickets.api.list(studioId, { limit: 1 });
       const ws = this.page && this.page.workspace;
       if (ws && result && result.counts) ws.ticket_counts = result.counts;
-      window.workspaceMission?.setWaitingSuggestions?.(result?.waitingSuggestions);
+      window.workspaceMission?.setWaitingSuggestions?.(
+        result?.waitingSuggestions,
+        result?.answersToPlan,
+        result?.goalRunInFlight
+      );
     } catch (_error) {
       // The Goal card says nothing rather than a number that may have moved.
       window.workspaceMission?.setWaitingSuggestions?.(null);
@@ -2521,7 +2525,11 @@ export class WorkspaceCommandView {
     window.addEventListener('ori:ticket-counts', event => {
       const detail = (event && event.detail) || {};
       if (String(detail.studioId || '') !== this.workspaceId()) return;
-      window.workspaceMission?.setWaitingSuggestions?.(detail.waitingSuggestions);
+      window.workspaceMission?.setWaitingSuggestions?.(
+        detail.waitingSuggestions,
+        detail.answersToPlan,
+        detail.goalRunInFlight
+      );
       if (!detail.counts) return;
       const ws = this.page && this.page.workspace;
       if (ws) ws.ticket_counts = detail.counts;

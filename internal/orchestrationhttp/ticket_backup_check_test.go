@@ -129,6 +129,76 @@ func TestTaskUpdate_CannotChangeATicketsMove(t *testing.T) {
 	}
 }
 
+func addQuestion(t *testing.T, store workspace.Store, id string) *workspace.Ticket {
+	t.Helper()
+	ticket, err := workspace.NewTicketService(store).Create(workspace.TicketCreateInput{WorkspaceID: id, State: workspace.TicketStateBacklog,
+		Title: "How do you want it sorted?", Source: workspace.TicketSourceGoalSuggestion,
+		Context: map[string]any{workspace.TicketQuestionContextKey: workspace.NewTicketQuestion([]string{"By year", "By artist"}).Context()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ticket
+}
+
+// A press names a choice by its place, and the words come from the ticket.
+func TestTicketHandler_AnswerQuestion(t *testing.T) {
+	_, store := newTicketTestMux(t)
+	ws := newTicketHandlerWorkspace(t, store, "Alpha")
+	question, check := addQuestion(t, store, ws.ID), addBackupCheck(t, store, ws.ID)
+	th := NewTicketHandler(workspace.NewTicketService(store))
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/workspaces/{studioID}/tickets/{ticketID}/answer", th.TicketAnswerHandler)
+	press := func(id, body string, code int, says string) {
+		t.Helper()
+		rec := doTicketRequest(t, mux, http.MethodPost, "/api/workspaces/"+ws.ID+"/tickets/"+id+"/answer", body)
+		if rec.Code != code || !strings.Contains(rec.Body.String(), says) {
+			t.Fatalf("%s = %d %s, want %d %q", body, rec.Code, rec.Body.String(), code, says)
+		}
+	}
+	press(check.ID, `{"choice":0}`, http.StatusConflict, "not_question")
+	press("missing", `{"choice":0}`, http.StatusNotFound, "")
+	press(question.ID, `{"choice":0,"actor":"agent"}`, http.StatusForbidden, "person_only")
+	press(question.ID, `{"choice":0,"actor":"user","run_id":"run-9"}`, http.StatusForbidden, "person_only")
+	press(question.ID, `{}`, http.StatusBadRequest, "Write an answer first.")
+	press(question.ID, `{"choice":7}`, http.StatusBadRequest, "no such choice")
+	press(question.ID, `{"choice":1}`, http.StatusOK, `"text":"By artist"`)
+	press(question.ID, `{"choice":1}`, http.StatusOK, `"text":"By artist"`)
+	press(question.ID, `{"text":"By mood"}`, http.StatusConflict, `"current"`)
+}
+
+// The older task update cannot make a ticket a question, stop it being one, or
+// write its choices or answer.
+func TestTaskUpdate_CannotChangeATicketsQuestion(t *testing.T) {
+	_, store := newTicketTestMux(t)
+	ws := newTicketHandlerWorkspace(t, store, "Alpha")
+	question := addQuestion(t, store, ws.ID)
+	plain, err := workspace.NewTicketService(store).Create(workspace.TicketCreateInput{WorkspaceID: ws.ID, State: workspace.TicketStateBacklog,
+		Title: "Plain", Source: workspace.TicketSourceGoalSuggestion})
+	if err != nil {
+		t.Fatal(err)
+	}
+	th := NewTaskHandler(store, agentcomm.NewCommunicator(store), nil, nil)
+	forged := `{"choices":["X","Y"],"answer":{"text":"X"}}`
+	for _, sent := range []struct{ id, value string }{{question.ID, "null"}, {question.ID, forged}, {plain.ID, forged}} {
+		rec := httptest.NewRecorder()
+		th.handleUpdateTask(rec, httptest.NewRequest(http.MethodPut, "/api/orchestration/tasks",
+			strings.NewReader(`{"task_id":"`+sent.id+`","context":{"goal_question":`+sent.value+`}}`)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("update = %d %s", rec.Code, rec.Body.String())
+		}
+		fresh, err := store.Get(ws.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range fresh.Tasks {
+			ticket := workspace.NewTicket(&fresh.Tasks[i], ws.ID, "")
+			if (ticket.Question != nil) != (ticket.ID == question.ID) || ticket.Question != nil && (ticket.Question.Choices[0] != "By year" || ticket.Question.Answer != nil) {
+				t.Fatalf("after %s: %+v", sent.value, ticket.Question)
+			}
+		}
+	}
+}
+
 // A person's Cancel over HTTP goes on without a backup. A caller that says it is
 // an agent or a run does not.
 func TestTicketHandler_CancelSettlesTheBackupCheckOnlyForAPerson(t *testing.T) {

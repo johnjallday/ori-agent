@@ -219,6 +219,13 @@ func (b *MissionBridge) StartMissionRun(ctx context.Context, workspaceID string,
 		workFolders = append(workFolders, folder.Name)
 	}
 
+	// Fixed here, once: the prompt gives exactly these, the record keeps them, and
+	// only these are marked as given. A hire's first look is given none.
+	var answers []workspace.MissionAnswer
+	if origin != workspace.MissionOriginHireFirstLook {
+		answers = ws.AnswersToGive()
+	}
+
 	systemPrompt := workspace.BuildMissionSystemPrompt(workspace.MissionPromptInputs{
 		WorkspaceManagerPrompt: basePrompt,
 		Mission:                ws.Mission,
@@ -233,6 +240,7 @@ func (b *MissionBridge) StartMissionRun(ctx context.Context, workspaceID string,
 		Origin:                 origin,
 		Preconditions:          preconditions,
 		WorkFolders:            workFolders,
+		Answers:                answers,
 	})
 
 	// The optional part rides this same turn. Never ask a first look, baseline,
@@ -330,7 +338,7 @@ func (b *MissionBridge) StartMissionRun(ctx context.Context, workspaceID string,
 	goal := missionGoalSeen{draft: origin == workspace.MissionOriginHireFirstLook || cycleOrdinal <= 1, parts: workspace.ParseGoalCharter(ws.Mission).Present, digest: workspace.GoalDigest(ws.Mission)}
 	execute := func() error {
 		defer release()
-		return b.executeMissionRun(ctx, workspaceID, run.ID, opts, goal, review)
+		return b.executeMissionRun(ctx, workspaceID, run.ID, opts, goal, answers, review)
 	}
 	prepared = true
 	return run.ID, execute, nil
@@ -346,7 +354,7 @@ type missionGoalSeen struct {
 }
 
 // goal is the goal the run's prompt read.
-func (b *MissionBridge) executeMissionRun(ctx context.Context, workspaceID, runID string, opts workspace.MissionRunOptions, goal missionGoalSeen, review *workspace.RuleReview) error {
+func (b *MissionBridge) executeMissionRun(ctx context.Context, workspaceID, runID string, opts workspace.MissionRunOptions, goal missionGoalSeen, answers []workspace.MissionAnswer, review *workspace.RuleReview) error {
 	runCtx, cancel := context.WithTimeout(ctx, b.executionTimeout)
 	defer cancel()
 
@@ -363,7 +371,7 @@ func (b *MissionBridge) executeMissionRun(ctx context.Context, workspaceID, runI
 	}
 	result, _ := taskResultFromArtifacts(artifacts)
 
-	record := workspace.MissionRunRecord{RunID: runID, Origin: missionRunOrigin(opts), StartedAt: started}
+	record := workspace.MissionRunRecord{RunID: runID, Origin: missionRunOrigin(opts), StartedAt: started, Answers: answers}
 	// A run that failed before it answered has nothing to read; one that
 	// answered is read even when execution reported an error, because
 	// partial output is more useful than nothing.
@@ -412,6 +420,10 @@ func (b *MissionBridge) executeMissionRun(ctx context.Context, workspaceID, runI
 			HoldCadence: opts.HoldCadence,
 		})
 		workspace.RecordMissionRun(w, record)
+		// Together with the record, so a run that fails or never ends takes none.
+		if succeeded {
+			workspace.MarkAnswersGiven(w, runID, answers)
+		}
 		// A first look reports to the assistant instead; it changes nothing
 		// beyond the Backlog and its own record.
 		if record.TasksCreated > 0 && record.Origin != workspace.MissionOriginHireFirstLook {
@@ -487,7 +499,7 @@ func (b *MissionBridge) storeMissionOutput(workspaceID, runID, result string, re
 		}
 	}
 
-	known := b.knownSuggestionTitles(workspaceID)
+	known := b.knownSuggestionTitles(workspaceID, record.Answers)
 	for _, title := range reserved {
 		known[workspace.NormalizeSuggestionTitle(title)] = struct{}{}
 	}
@@ -532,14 +544,17 @@ func (b *MissionBridge) storeBackupCheck(ctx context.Context, workspaceID, runID
 }
 
 // knownSuggestionTitles are the titles a run must not suggest again: open
-// work and what the user dismissed (FR18).
-func (b *MissionBridge) knownSuggestionTitles(workspaceID string) map[string]struct{} {
+// work and what the user dismissed (FR18), and every question that has its answer.
+func (b *MissionBridge) knownSuggestionTitles(workspaceID string, given []workspace.MissionAnswer) map[string]struct{} {
 	ws, err := b.workspaceStore.Get(workspaceID)
 	if err != nil {
 		return map[string]struct{}{}
 	}
 	known := workspace.OpenWorkTitles(ws)
 	for key := range ws.DismissedSuggestionKeys() {
+		known[key] = struct{}{}
+	}
+	for key := range workspace.AnsweredQuestionTitles(ws, given) {
 		known[key] = struct{}{}
 	}
 	return known
@@ -558,6 +573,11 @@ func (b *MissionBridge) createSuggestedTicket(workspaceID, runID string, now tim
 			folders = workspace.WorkFolders(b.workspaceStore, ws)
 		}
 		stored[workspace.TicketMoveContextKey] = workspace.NewTicketMove(suggestion.Move, folders).Context()
+	}
+	// A first look is not offered choices, and its report offers to start what it
+	// suggests, which no agent may do with a question.
+	if len(suggestion.Choices) > 0 && record.Origin != workspace.MissionOriginHireFirstLook {
+		stored[workspace.TicketQuestionContextKey] = workspace.NewTicketQuestion(suggestion.Choices).Context()
 	}
 	_, err := b.backlog.Create(workspace.BacklogCreateInput{
 		WorkspaceID: workspaceID,

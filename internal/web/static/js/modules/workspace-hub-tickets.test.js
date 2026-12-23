@@ -684,6 +684,51 @@ test('a ticket that came with a move offers no start, and what it does by its re
   assert.equal(api.ticketKindSentence(read({ kind: undefined })), '');
 });
 
+test('a goal run’s question offers no start and no move but Cancel, and says its answer', () => {
+  const { api } = loadTickets();
+  const ask = overrides =>
+    api.normalizeTicket(
+      serverTicket({ kind: 'list', question: { choices: ['By year', 'By artist'] }, ...overrides })
+    );
+  const open = ask();
+  assert.deepEqual(plain(open.question), { choices: ['By year', 'By artist'], answer: '' });
+  assert.equal(api.canStartThis(open), false);
+  assert.deepEqual(plain(api.detailTransitionOptions(open).map(option => option.id)), [
+    'cancelled'
+  ]);
+  assert.equal(api.ticketKindSentence(open), 'Changes lists only. Nothing on disk moves.');
+  assert.equal(api.questionOutcomeText(open), '');
+
+  const answered = ask({
+    state: 'done',
+    legal_transitions: ['ready'],
+    question: { choices: ['By year', 'By artist'], answer: { text: 'By year' } }
+  });
+  assert.equal(api.questionOutcomeText(answered), 'You answered “By year”.');
+  assert.deepEqual(plain(api.detailTransitionOptions(answered).map(option => option.id)), [
+    'ready'
+  ]);
+  assert.equal(
+    api.questionOutcomeText(ask({ state: 'cancelled' })),
+    'No answer was given. Reopen it to answer.'
+  );
+  // An ordinary suggestion is untouched.
+  const plainTicket = api.normalizeTicket(serverTicket());
+  assert.equal(plainTicket.question, null);
+  assert.equal(api.canStartThis(plainTicket), true);
+  assert.equal(api.questionOutcomeText(plainTicket), '');
+});
+
+test('answering posts the choice’s place or the person’s words, with the version', async () => {
+  const { api, calls } = loadTickets(() => ({ body: serverTicket({ state: 'done' }) }));
+  await api.api.answerQuestion('ws-1', 'tkt-1', { choice: 0 }, { version: 4 });
+  await api.api.answerQuestion('ws-1', 'tkt-1', { text: 'By mood' }, { version: 4 });
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].url, '/api/workspaces/ws-1/tickets/tkt-1/answer');
+  assert.deepEqual(calls[0].body, { choice: 0, version: 4 });
+  assert.deepEqual(calls[1].body, { text: 'By mood', version: 4 });
+});
+
 test('Covered is said only for a fresh backup, with the evidence’s own day', () => {
   const { api } = loadTickets();
   const observed_at = '2026-12-21T12:00:00Z';

@@ -62,6 +62,9 @@ func (s *TicketService) PrepareStart(workspaceID, ticketID string, input TicketS
 			if IsBackupCheck(task) {
 				return &TicketValidationError{Field: "state", Message: "No agent runs Ori's backup check. You settle it here."}
 			}
+			if IsQuestionTicket(task) {
+				return &TicketValidationError{Field: "state", Message: "No agent answers a question. You answer it here."}
+			}
 			if IsMoveTicket(task) {
 				return &TicketValidationError{Field: "state", Message: "No agent runs a ticket that moves things. You review its move in Files."}
 			}
