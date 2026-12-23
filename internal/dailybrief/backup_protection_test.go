@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/backuprecovery"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 // protectionTestSource answers each folder from a per-workspace table and
@@ -86,6 +87,35 @@ func TestWorkspaceProtectionIsAbsentWithoutAnAdoptedFolder(t *testing.T) {
 	}
 }
 
+// Overdue is still covered, so nothing that counts states moves, but it is no
+// fresh backup; and of two covered folders the overdue one speaks.
+func TestWorkspaceProtectionOverdueIsCoveredButNotFresh(t *testing.T) {
+	now := time.Date(2026, 10, 19, 9, 0, 0, 0, time.UTC)
+	completed, observed := now.Add(-14*24*time.Hour), now.Add(-2*time.Hour)
+	song := coverageScopedWorkspace("song", "Night Drive", "/Invented/Songs/Night Drive")
+	backup := coverageScopedWorkspace("backup", "My Backups", "")
+	scope := WorkspaceScopeResult{Complete: true, Workspaces: []ScopedWorkspace{backup}}
+	row := backuprecovery.FolderCoverage{State: backuprecovery.CoverageCovered, Reason: "completed_backup_observed", Provider: "time_machine", CoveringWorkspaceID: "backup", LastCompletedAt: &completed, ObservedAt: &observed}
+	source := &protectionTestSource{rows: map[string]backuprecovery.FolderCoverage{"song": row}}
+	fact, _ := WorkspaceProtection(context.Background(), source, "local", scope, song.Workspace, "/chooser", now)
+	if !fact.Fresh || fact.Overdue || fact.ObservedAt == nil || !fact.ObservedAt.Equal(observed) || fact.FolderName != "Night Drive" {
+		t.Fatalf("fresh: %+v", fact)
+	}
+	row.Overdue = true
+	source.rows["song"] = row
+	fact, _ = WorkspaceProtection(context.Background(), source, "local", scope, song.Workspace, "/chooser", now)
+	if fact.State != backuprecovery.CoverageCovered || fact.Fresh || !fact.Overdue || fact.Sentence != "The Time Machine backup in My Backups is overdue, last completed 14 d ago" {
+		t.Fatalf("overdue: %+v", fact)
+	}
+	fine, late := WorkspaceCoverage{State: "covered"}, WorkspaceCoverage{State: "covered", Overdue: true}
+	unknown, none := WorkspaceCoverage{State: "unknown"}, WorkspaceCoverage{State: "not_covered"}
+	for i, order := range [][2]WorkspaceCoverage{{late, fine}, {unknown, late}, {none, unknown}} {
+		if !weakerCoverage(order[0], order[1]) || weakerCoverage(order[1], order[0]) {
+			t.Fatal("order", i)
+		}
+	}
+}
+
 func TestWorkspaceProtectionKeepsTheViewedWorkspaceInsideTheCap(t *testing.T) {
 	scope := WorkspaceScopeResult{Complete: true}
 	for i := 0; i < MaxAdoptedFolders; i++ {
@@ -97,6 +127,28 @@ func TestWorkspaceProtectionKeepsTheViewedWorkspaceInsideTheCap(t *testing.T) {
 	fact, ok := WorkspaceProtection(context.Background(), source, "local", scope, viewed.Workspace, "/chooser", time.Now())
 	if !ok || fact.State != backuprecovery.CoverageNotCovered || len(source.asked) != MaxAdoptedFolders || source.asked[0] != "z-viewed" {
 		t.Fatal("the viewed workspace fell outside the folder cap", fact, len(source.asked))
+	}
+}
+
+// Every folder Ori read is covered, but one past the cap was not read: that is
+// no fresh backup, and the folder named is the unread one.
+func TestWorkspaceProtectionNamesTheFolderPastTheCap(t *testing.T) {
+	roots := make([]map[string]any, MaxAdoptedFolders+1)
+	for i := range roots {
+		roots[i] = map[string]any{"id": fmt.Sprintf("r-%02d", i), "path": fmt.Sprintf("/Invented/Songs %02d", i)}
+	}
+	library, err := json.Marshal(map[string]any{"roots": roots})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := coverageScopedWorkspace("base", "Music Base", "")
+	base.Workspace.SetAssistantProgramState(&workspace.AssistantProgramState{SchemaVersion: 1, ProjectLibrary: library})
+	backup := coverageScopedWorkspace("backup", "My Backups", "")
+	now := time.Now()
+	source := &protectionTestSource{rows: map[string]backuprecovery.FolderCoverage{"base": {State: backuprecovery.CoverageCovered, Reason: "completed_backup_observed", Provider: "restic", CoveringWorkspaceID: "backup", LastCompletedAt: &now, ObservedAt: &now}}}
+	fact, ok := WorkspaceProtection(context.Background(), source, "local", WorkspaceScopeResult{Complete: true, Workspaces: []ScopedWorkspace{backup}}, base.Workspace, "/chooser", now)
+	if want := fmt.Sprintf("Songs %02d", MaxAdoptedFolders); !ok || fact.State != backuprecovery.CoverageCovered || fact.Fresh || fact.Overdue || fact.FolderName != want {
+		t.Fatalf("fact = %+v, want an unread %q", fact, want)
 	}
 }
 

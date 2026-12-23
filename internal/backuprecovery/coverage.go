@@ -20,9 +20,11 @@ const (
 
 // AdoptedFolder is host-owned input: the stored folder a workspace was created
 // from or connected to, or an active Home library root. Path is compared inside
-// this package and is never returned in any projection.
+// this package and is never returned in any projection. Name is the folder's
+// display name, handed back so the host knows which folder an answer is about.
 type AdoptedFolder struct {
 	WorkspaceID string
+	Name        string
 	Path        string
 }
 
@@ -37,6 +39,11 @@ type FolderCoverage struct {
 	CoveringWorkspaceID string     `json:"covering_workspace_id,omitempty"`
 	LastCompletedAt     *time.Time `json:"last_completed_at,omitempty"`
 	ObservedAt          *time.Time `json:"observed_at,omitempty"`
+	// Overdue is Backup & Recovery's own recency policy (Health.Recency) calling
+	// the covering backup's last completion too old. The folder is still covered.
+	Overdue bool `json:"overdue,omitempty"`
+	// FolderName is host-side only: the name the caller gave the folder.
+	FolderName string `json:"-"`
 }
 
 // CoverageConsole is one installed Backup & Recovery workspace in scope.
@@ -111,6 +118,7 @@ func (s *Service) ReadFolderCoverage(ctx context.Context, owner string, workspac
 		reason    string
 		completed *time.Time
 		observed  *time.Time
+		overdue   bool
 		// Time Machine only: each source's stored inclusion state and the
 		// preference exclusions, so a folder deeper than a source is excluded
 		// when listed. A deeper folder's own exclusion attribute is not read
@@ -132,7 +140,7 @@ func (s *Service) ReadFolderCoverage(ctx context.Context, owner string, workspac
 				cfg := row.record.state.Configuration
 				status := s.storedStatus(row.record)
 				state, reason, completed := configurationCoverage(status)
-				entry := configuration{workspace: row.id, provider: cfg.Provider, state: state, reason: reason, completed: completed}
+				entry := configuration{workspace: row.id, provider: cfg.Provider, state: state, reason: reason, completed: completed, overdue: status.Health.Recency == "overdue"}
 				// Observation time is not projection time or completion time. Do not
 				// attach an earlier configuration's or suspect clock's observation.
 				if status.EvidenceCurrent && status.Health.Observation != "clock_suspect" && !status.RemovalPending {
@@ -163,7 +171,7 @@ func (s *Service) ReadFolderCoverage(ctx context.Context, owner string, workspac
 
 	rank := map[string]int{CoverageNotCovered: 1, CoverageUnknown: 2, CoverageCovered: 3}
 	for _, folder := range candidates {
-		row := FolderCoverage{WorkspaceID: folder.WorkspaceID}
+		row := FolderCoverage{WorkspaceID: folder.WorkspaceID, FolderName: folder.Name}
 		if !localPath(folder.Path) {
 			row.State, row.Reason = CoverageUnknown, "folder_unavailable"
 			result.Folders = append(result.Folders, row)
@@ -181,11 +189,17 @@ func (s *Service) ReadFolderCoverage(ctx context.Context, owner string, workspac
 			better := rank[state] > rank[row.State]
 			if !better && state == row.State && state == CoverageCovered && cfg.completed != nil && row.LastCompletedAt != nil {
 				better = cfg.completed.After(*row.LastCompletedAt)
+				if cfg.overdue != row.Overdue {
+					// A backup inside its own schedule covers the folder, whatever
+					// another configuration's overdue one completed.
+					better = row.Overdue
+				}
 			}
 			if better {
 				row.State, row.Reason, row.Provider, row.CoveringWorkspaceID = state, reason, cfg.provider, cfg.workspace
 				row.LastCompletedAt = nil
 				row.ObservedAt = cfg.observed
+				row.Overdue = state == CoverageCovered && cfg.overdue
 				if state == CoverageCovered && cfg.completed != nil {
 					at := *cfg.completed
 					row.LastCompletedAt = &at

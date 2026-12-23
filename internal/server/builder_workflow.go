@@ -1082,6 +1082,8 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 		// The Songs list's picture moves folders through the same mover.
 		b.sessionHandler.SetLinkedFolderMover(b.workspaceHandler)
 	}
+	// A ticket whose move Ori was stopped in hears what became of it.
+	go b.workspaceHandler.SettleTicketMoves()
 	// The Workshop editor's read sources: the agent's learned collection, Ori's
 	// global capability library, and stage capacity (PRD FR-43, FR-55).
 	//
@@ -1160,6 +1162,11 @@ func (b *ServerBuilder) initializeMissionBridge() {
 	if b.workspaceHandler != nil {
 		b.workspaceHandler.SetScheduler(b.taskScheduler)
 	}
+	// Every ticket list says whether a goal run is looking now.
+	b.orchestrationHandler.SetGoalRunReader(func(workspaceID string) bool {
+		_, running := b.taskScheduler.MissionRunning(workspaceID)
+		return running
+	})
 
 	// Wire the Action Center handler with the same OpportunityStore so list,
 	// dismiss, snooze, and resolve operations stay in lockstep with mission

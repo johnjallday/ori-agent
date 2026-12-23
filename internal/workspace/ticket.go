@@ -698,6 +698,26 @@ type Ticket struct {
 	LatestResult string `json:"latest_result,omitempty"`
 	// SourceNote says what became of the line a note-made ticket came from.
 	SourceNote string `json:"source_note,omitempty"`
+	// Suggestion is a goal run's reason for suggesting this ticket; nil for any
+	// other ticket, and for a suggested one stored without a reason.
+	Suggestion *TicketSuggestion `json:"suggestion,omitempty"`
+	// BackupCheck marks Ori's own backup check (IsBackupCheck): Ori wrote it, not
+	// the manager, and no agent does it.
+	BackupCheck bool `json:"backup_check,omitempty"`
+	// BackupCheckSettled is how that check was settled, while it is closed.
+	BackupCheckSettled *BackupCheckSettlement `json:"backup_check_settled,omitempty"`
+	// Kind is what doing this ticket does (TicketKind*), and Move the move it came
+	// with, for a move ticket.
+	Kind string             `json:"kind"`
+	Move *TicketMoveSummary `json:"move,omitempty"`
+	// Question is a goal run's question: its choices, and the answer once a person
+	// gave one. Its Kind stays TicketKindList.
+	Question *TicketQuestion `json:"question,omitempty"`
+	// Hold is why Ori will not run this ticket's move now (MoveHold), on a held
+	// move ticket only. HoldsMoves marks the open backup check while it holds one.
+	// Both are read with the answer they come in and never stored.
+	Hold       *MoveHold `json:"hold,omitempty"`
+	HoldsMoves bool      `json:"holds_moves,omitempty"`
 
 	// Archived reports that this terminal Ticket has aged past the 14-day
 	// recent window (FR-143). It is a presentation flag derived at read time,
@@ -712,6 +732,37 @@ type Ticket struct {
 	UpdatedAt time.Time `json:"updated_at"`
 	// The legacy status projection stays internal: no reader of the Ticket wire
 	// form used it (PRD 760 FR-38).
+}
+
+// TicketSuggestion is the reason a goal run stored on a ticket it suggested
+// (MissionSuggestionContextKey), in parts a client can label. It is there
+// whatever happens to the details: DetailsEdited says a person rewrote those,
+// and that what they wrote is then the thing to show.
+type TicketSuggestion struct {
+	Why           string `json:"why,omitempty"`
+	Evidence      string `json:"evidence,omitempty"`
+	FirstStep     string `json:"first_step,omitempty"`
+	DetailsEdited bool   `json:"details_edited,omitempty"`
+}
+
+func ticketSuggestion(task *Task) *TicketSuggestion {
+	if task.SourceType != TicketSourceGoalSuggestion {
+		return nil
+	}
+	reason, _ := task.Context[MissionSuggestionContextKey].(map[string]any)
+	if len(reason) == 0 {
+		return nil
+	}
+	text := func(key string) string {
+		value, _ := reason[key].(string)
+		return strings.TrimSpace(value)
+	}
+	return &TicketSuggestion{
+		Why:           text("why"),
+		Evidence:      text("evidence"),
+		FirstStep:     text("first_step"),
+		DetailsEdited: !SuggestionDetailsUnchanged(task.Details, reason),
+	}
 }
 
 // TicketSummary is the compact reference used for parent/subticket links and
@@ -806,6 +857,12 @@ func NewTicket(task *Task, owningWorkspaceID, owningWorkspaceName string, owning
 		AwaitingExecutionIntent: task.AwaitingExecutionIntent,
 		CurrentRunID:            task.CurrentRunID,
 		SourceNote:              ticketSourceNote(task),
+		Suggestion:              ticketSuggestion(task),
+		BackupCheck:             IsBackupCheck(task),
+		BackupCheckSettled:      ticketBackupSettlement(task),
+		Kind:                    ticketKind(task),
+		Move:                    ticketMoveSummary(task),
+		Question:                ticketQuestionOf(task),
 		NeedsAttention:          task.NeedsAttention(),
 		StartedAt:               task.StartedAt,
 		CompletedAt:             task.CompletedAt,

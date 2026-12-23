@@ -93,6 +93,29 @@ type LinkedMoveLine struct {
 	// Blocked says why this move cannot be undone here: the folder it filed
 	// into is no longer linked. The page shows it in place of Undo.
 	Blocked string `json:"blocked,omitempty"`
+	// Ticket is the ticket this move came from, for the way back to it.
+	Ticket *LinkedMoveTicketRef `json:"ticket,omitempty"`
+}
+
+// LinkedMoveTicketRef names a ticket for the page.
+type LinkedMoveTicketRef struct {
+	WorkspaceID string `json:"workspace_id"`
+	ID          string `json:"id"`
+	Number      string `json:"number"` // "#12"
+}
+
+// LinkedMoveTicket ties a move to the ticket whose review a person pressed Move
+// in. It is the server's: a page never says which ticket a move or an Undo is
+// about. Settled and Returned say the ticket heard of the move, and of its Undo;
+// until then the next look at this folder tells it (settleTicketMoveLocked).
+type LinkedMoveTicket struct {
+	LinkedMoveTicketRef
+	Settled  bool `json:"settled,omitempty"`
+	Returned bool `json:"returned,omitempty"`
+	// Planned is what was on its way, and Previous the record this one replaces.
+	// Both are kept only until the move is finished.
+	Planned  []LinkedMovedEntry `json:"planned,omitempty"`
+	Previous *LinkedMoveRecord  `json:"previous,omitempty"`
 }
 
 // LinkedMoveRecord is the last move in one linked folder.
@@ -123,6 +146,8 @@ type LinkedMoveRecord struct {
 	learned         *learnedMove       // examples and outcomes of a review, for the same finish
 	UndoCompletedAt *time.Time         `json:"undo_completed_at,omitempty"`
 	Undo            *LinkedUndoAnswer  `json:"undo,omitempty"`
+	Ticket          *LinkedMoveTicket  `json:"ticket,omitempty"` // set for a move that came from a ticket
+	restored        bool               // put back after a move that moved nothing, so it is not news
 }
 
 // LinkedMoveInto is the second link of a move between two linked folders:
@@ -154,8 +179,13 @@ func (r LinkedMoveRecord) Line() *LinkedMoveLine {
 	if r.UndoClaimedAt != nil || (len(r.Items) == 0 && len(r.CreatedFolders) == 0) {
 		return nil
 	}
-	return &LinkedMoveLine{WorkspaceID: r.WorkspaceID, DirID: r.LinkID, MoveID: r.ID, Count: len(r.Items),
+	line := &LinkedMoveLine{WorkspaceID: r.WorkspaceID, DirID: r.LinkID, MoveID: r.ID, Count: len(r.Items),
 		Label: r.DestinationLabel, Text: movedText(len(r.Items), r.DestinationLabel), At: r.CreatedAt}
+	if r.Ticket != nil {
+		ticket := r.Ticket.LinkedMoveTicketRef
+		line.Ticket = &ticket
+	}
+	return line
 }
 
 func movedText(count int, label string) string {
@@ -330,7 +360,7 @@ func (s *LinkedMoveStore) Update(ref DirectoryReference, fn func(record LinkedMo
 		}
 		history := doc.Reviews[key]
 		switch {
-		case next.Review && next.Answer.MoveID != "" && (current.ID != next.ID || current.Answer.MoveID == ""):
+		case next.Review && !next.restored && next.Answer.MoveID != "" && (current.ID != next.ID || current.Answer.MoveID == ""):
 			history.remember(next)
 			if doc.Reviews == nil {
 				doc.Reviews = map[string]downloadHistory{}
@@ -420,6 +450,27 @@ func (s *LinkedMoveStore) Forget(workspaceID, linkID string) error {
 	delete(doc.Suggestions, key)
 	doc.dropLink(key)
 	return s.save(doc)
+}
+
+// ticketRecords are the records of moves that still have something to tell the
+// ticket they came from.
+func (s *LinkedMoveStore) ticketRecords() []LinkedMoveRecord {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	doc, err := s.load()
+	if err != nil {
+		return nil
+	}
+	var records []LinkedMoveRecord
+	for _, record := range doc.Records {
+		if record.ticketPending() {
+			records = append(records, record)
+		}
+	}
+	return records
 }
 
 // Lines returns the Undo lines of these links, newest first.

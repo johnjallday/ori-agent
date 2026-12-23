@@ -105,6 +105,50 @@
       source: raw.source || '',
       sourceId: raw.source_id || '',
       sourceNote: raw.source_note || '',
+      // Why a goal run suggested this ticket, from the ticket's record.
+      suggestion: raw.suggestion
+        ? {
+            why: raw.suggestion.why || '',
+            evidence: raw.suggestion.evidence || '',
+            firstStep: raw.suggestion.first_step || '',
+            detailsEdited: Boolean(raw.suggestion.details_edited)
+          }
+        : null,
+      // Ori's own backup check, by the ticket's mark and never by its title.
+      backupCheck: Boolean(raw.backup_check),
+      // How a person settled that check, in the server's sentence; closed only.
+      backupCheckSettled: raw.backup_check_settled?.sentence || '',
+      // What this ticket does, by its record and never by its title.
+      kind: raw.kind || '',
+      // A move the ticket came with: what went where once it ran, and why it did
+      // not if a press moved nothing.
+      move: raw.move
+        ? { moved: raw.move.moved || '', note: raw.move.note || '', folder: raw.move.folder || '' }
+        : null,
+      // A question a goal run asked: its choices, and the answer once there is one.
+      question: raw.question
+        ? {
+            choices: Array.isArray(raw.question.choices) ? raw.question.choices.slice() : [],
+            answer: raw.question.answer?.text || ''
+          }
+        : null,
+      // Why Ori will not run this ticket's move now, as the server said it with
+      // this answer; null while the move is free. The rule is the server's.
+      hold: raw.hold?.held
+        ? {
+            sentence: raw.hold.sentence || '',
+            unread: Boolean(raw.hold.unread),
+            check: raw.hold.check?.id
+              ? {
+                  workspaceId: raw.hold.check.workspace_id || raw.owning_workspace_id || '',
+                  id: raw.hold.check.id,
+                  number: raw.hold.check.number || ''
+                }
+              : null
+          }
+        : null,
+      // On Ori's open backup check: it is holding a ticket's move.
+      holdsMoves: Boolean(raw.holds_moves),
       linkedNoteIds: Array.isArray(raw.linked_note_ids) ? raw.linked_note_ids.slice() : [],
       assignee: raw.assignee || '',
       parentTicketId: raw.parent_ticket_id || '',
@@ -236,15 +280,25 @@
     }
   }
 
-  // Hands fresh counts from a list response to whoever shows them.
-  function announceCounts(studioId, counts) {
-    if (!counts || typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') {
-      return;
-    }
+  // Hands fresh counts from a list response to whoever shows them. A list that
+  // could not be read hands on nulls: a listener decides what unknown means.
+  function announceCounts(
+    studioId,
+    { counts = null, waitingSuggestions = null, answersToPlan = null, goalRunInFlight = false } = {}
+  ) {
+    if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
     if (typeof CustomEvent !== 'function') return;
     try {
       window.dispatchEvent(
-        new CustomEvent('ori:ticket-counts', { detail: { studioId: String(studioId), counts } })
+        new CustomEvent('ori:ticket-counts', {
+          detail: {
+            studioId: String(studioId),
+            counts,
+            waitingSuggestions,
+            answersToPlan,
+            goalRunInFlight
+          }
+        })
       );
     } catch (_error) {
       // A listener's failure must never break the board.
@@ -306,6 +360,15 @@
         // size (PRD 760 FR-6). Null when the server did not send one.
         counts:
           payload && payload.counts && typeof payload.counts === 'object' ? payload.counts : null,
+        // The workspace's own Backlog tickets a goal run suggested, whatever the
+        // filters. Null when the server did not send it.
+        waitingSuggestions: Number.isInteger(payload?.waiting_suggestions)
+          ? payload.waiting_suggestions
+          : null,
+        // The workspace's own answers that wait for a goal run, 0 while a question
+        // is open, and whether a run is looking now. Null when not sent.
+        answersToPlan: Number.isInteger(payload?.answers_to_plan) ? payload.answers_to_plan : null,
+        goalRunInFlight: payload?.goal_run_in_flight === true,
         truncated: Boolean(payload && payload.truncated),
         partialOwners: (payload && payload.partial_owners) || [],
         includeDescendants: Boolean(payload && payload.include_descendants)
@@ -424,6 +487,48 @@
         };
       }
       return ticket;
+    },
+
+    /**
+     * Closes Ori's backup check on a person's press: `own_word`, or `observed`,
+     * which the server refuses unless it sees a fresh backup itself.
+     */
+    async settleBackupCheck(studioId, ticketId, how, { version = 0 } = {}) {
+      const payload = await request(
+        'POST',
+        `${ticketsBasePath(studioId)}/${encodeURIComponent(ticketId)}/backup-check`,
+        { how, version }
+      );
+      announceChange(studioId);
+      return normalizeTicket(payload);
+    },
+
+    /**
+     * Answers a goal run's question: `choice`, its place in the ticket's list, or
+     * `text`, the person's own words.
+     */
+    async answerQuestion(studioId, ticketId, answer, { version = 0 } = {}) {
+      const payload = await request(
+        'POST',
+        `${ticketsBasePath(studioId)}/${encodeURIComponent(ticketId)}/answer`,
+        { ...answer, version }
+      );
+      announceChange(studioId);
+      return normalizeTicket(payload);
+    },
+
+    /** Whether the ticket's own move can run now, checked against the disk. */
+    ticketMove(studioId, ticketId) {
+      return request('GET', `${ticketsBasePath(studioId)}/${encodeURIComponent(ticketId)}/move`);
+    },
+
+    /** The workspace's Protection fact as it reads now, or null without one. */
+    async protection(studioId) {
+      const payload = await request(
+        'GET',
+        `/api/workspaces/${encodeURIComponent(studioId)}/protection`
+      );
+      return (payload && payload.protection) || null;
     },
 
     /** Who can be asked to do a ticket: the owning workspace's agents, by name. */
@@ -640,7 +745,8 @@
 
   /** Start this is offered on open work nobody has picked up (PRD 760 FR-27). */
   function canStartThis(ticket) {
-    if (!ticket || ticket.archived) return false;
+    if (!ticket || ticket.archived || ticket.backupCheck || ticket.kind === 'move') return false;
+    if (ticket.question) return false;
     return ticket.state === 'backlog' || ticket.state === 'ready';
   }
 
@@ -649,6 +755,12 @@
     if (source === 'followup') return 'A follow-up';
     if (source === 'note_item') return 'Your notes';
     return source || '';
+  }
+
+  /** The detail's Source: Ori for its own check, the goal run for a manager's idea. */
+  function ticketAuthorLabel(ticket) {
+    if (ticket.backupCheck) return 'Ori';
+    return ticket.suggestion ? 'Goal run' : ticketSourceLabel(ticket.source);
   }
 
   /** A follow-up's standing, beside the ticket it led to. */
@@ -672,6 +784,129 @@
     }));
   }
 
+  // --- Ori's backup check -------------------------------------------------
+  //
+  // A person settles this ticket; no agent runs it. So while it is open it
+  // detail offers its own buttons, and Cancel is the only ordinary move there.
+  // On the board it moves like any other card.
+
+  function isOpenBackupCheck(ticket) {
+    return Boolean(ticket && ticket.backupCheck && !['done', 'cancelled'].includes(ticket.state));
+  }
+
+  // --- A ticket that came with a move ---------------------------------------
+  //
+  // No agent runs it either. Its move is reviewed and pressed in Files, so until
+  // it has run the detail offers that and Cancel.
+
+  /** What each kind of ticket does, in the words a person reads. */
+  const KIND_SENTENCES = {
+    backup_check: 'No agent runs this. Ori checks it itself.',
+    move: 'Moves things on disk, in Files, with Undo.',
+    list: 'Changes lists only. Nothing on disk moves.'
+  };
+
+  function ticketKindSentence(ticket) {
+    return (ticket && KIND_SENTENCES[ticket.kind]) || '';
+  }
+
+  function isUnmovedMove(ticket) {
+    return Boolean(
+      ticket &&
+      ticket.kind === 'move' &&
+      !ticket.move?.moved &&
+      !['done', 'cancelled'].includes(ticket.state)
+    );
+  }
+
+  // --- A question a goal run asked ------------------------------------------
+  //
+  // The person answers it, in one press or one line, and no agent runs it. While it
+  // is open the detail offers its answers and Cancel. On the board it is an
+  // ordinary card.
+
+  function isOpenQuestion(ticket) {
+    return Boolean(ticket?.question && !['done', 'cancelled'].includes(ticket.state));
+  }
+
+  /** What a closed question says where its answers were. */
+  function questionOutcomeText(ticket) {
+    if (!ticket?.question || isOpenQuestion(ticket)) return '';
+    return ticket.question.answer
+      ? `You answered “${ticket.question.answer}”.`
+      : 'No answer was given. Reopen it to answer.';
+  }
+
+  /**
+   * The ordinary moves the detail offers. An open check, an open question and a
+   * move that has not run offer only Cancel. A move that ran has nothing to send back to an agent:
+   * Undo in Files is what takes it back.
+   */
+  function detailTransitionOptions(ticket) {
+    const options = transitionOptions(ticket);
+    if (isOpenBackupCheck(ticket) || isUnmovedMove(ticket) || isOpenQuestion(ticket))
+      return options.filter(option => option.id === 'cancelled');
+    if (ticket?.kind === 'move' && ticket.state === 'review')
+      return options.filter(option => option.id !== 'in_progress');
+    return options;
+  }
+
+  // --- A held move ----------------------------------------------------------
+  //
+  // While the backup check is not settled the server runs no ticket's move. It
+  // says so on each ticket it holds; the page only words what it said.
+
+  /**
+   * The open check a hold leads to, under the number the list shows for it.
+   * `listed` are the tickets on the page. '' when no check is open.
+   */
+  function holdCheckNumber(hold, listed = []) {
+    const check = hold?.check;
+    if (!check) return '';
+    const shown = listed.find(
+      ticket => ticket.id === check.id && ticket.owningWorkspaceId === check.workspaceId
+    );
+    return shown?.displayNumber || check.number || '';
+  }
+
+  /** The tag beside a held ticket's state; '' for a ticket that is not held. */
+  function holdTagText(ticket, listed = []) {
+    if (!ticket?.hold) return '';
+    const number = holdCheckNumber(ticket.hold, listed);
+    return number ? `Held until ${number} is settled` : 'Held until Ori sees a fresh backup';
+  }
+
+  /** What follows "Held." and the Protection sentence in a held ticket's detail. */
+  function holdNoteText(ticket, listed = []) {
+    const number = holdCheckNumber(ticket?.hold, listed);
+    if (number) return `Ori will not move anything until ${number} is settled.`;
+    const until = 'Ori will not move anything until it sees a fresh backup.';
+    // No goal run offers the check while Ori cannot read the folder's protection.
+    return ticket?.hold?.unread
+      ? until
+      : `${until} The next goal run offers the backup check again.`;
+  }
+
+  /** Whether two answers say the same about a ticket's hold. */
+  function sameHold(a, b) {
+    const says = ticket => JSON.stringify([ticket?.hold || null, Boolean(ticket?.holdsMoves)]);
+    return says(a) === says(b);
+  }
+
+  /** What a fresh backup reads as, by the evidence's own day; '' without one. */
+  function backupCoveredText(fact) {
+    if (!fact || fact.fresh !== true) return '';
+    const at = new Date(fact.observed_at || '');
+    if (Number.isNaN(at.getTime())) return '';
+    return `evidence observed ${at.toLocaleDateString(undefined, { dateStyle: 'medium' })}`;
+  }
+
+  /** The fact's own link, only when it stays inside Ori. */
+  function backupProtectionRoute(fact) {
+    const route = String((fact && fact.route) || '');
+    return /^\/(?![/\\])[^\\]*$/.test(route) ? route : '';
+  }
+
   // --- Tickets destination view ------------------------------------------
   //
   // The canonical Tickets surface. It renders only server-returned records:
@@ -685,6 +920,13 @@
   const view = {
     outcomeAt: 0,
     detailOutcome: null,
+    // The Protection fact last read for the backup check shown in the detail.
+    backupFact: null,
+    // What the server said of the selected ticket's move: { ticketId, check }.
+    moveCheck: null,
+    backupFactBusy: false,
+    holdsBusy: false,
+    holdShownBusy: false,
     elements: {},
     tickets: [],
     selectedTicketId: '',
@@ -764,9 +1006,10 @@
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'ticket-card-open ui-section ui-card-link';
+    const held = holdTagText(ticket, view.tickets);
     button.setAttribute(
       'aria-label',
-      `Open ticket ${ticket.displayNumber || ticket.id}: ${ticket.title} (${ticket.stateLabel})`
+      `Open ticket ${ticket.displayNumber || ticket.id}: ${ticket.title} (${ticket.stateLabel}${held ? `, ${held}` : ''})`
     );
 
     const header = document.createElement('span');
@@ -777,6 +1020,13 @@
     number.textContent = ticket.displayNumber || '';
     header.appendChild(number);
     header.appendChild(buildStateChip(ticket));
+    if (held) {
+      // Words, not a color: why this ticket's move waits, beside its state.
+      const tag = document.createElement('span');
+      tag.className = 'ticket-card-held';
+      tag.textContent = held;
+      header.appendChild(tag);
+    }
 
     // Owner badge: a rolled-up ticket must say who owns it, because that is
     // the workspace any mutation has to be addressed to (FR-11, FR-59).
@@ -1201,7 +1451,7 @@
       if (!current()) return;
       view.tickets = result.tickets;
       view.lastPage = result;
-      announceCounts(studioId, result.counts);
+      announceCounts(studioId, result);
       render();
       if (!holdOutcome) setStatus('');
       void followSelectedTicket(result.tickets);
@@ -1209,6 +1459,7 @@
       if (!current()) return;
       view.tickets = [];
       view.lastPage = null;
+      announceCounts(studioId);
       render();
       setStatus(`Could not load tickets: ${error.message}`, 'error');
     }
@@ -1223,18 +1474,39 @@
     const shown = view.selectedTicket;
     if (!shown || shown.id !== view.selectedTicketId) return;
     const listed = tickets.find(ticket => ticket.id === shown.id);
-    if (!listed || (listed.version === shown.version && listed.state === shown.state)) return;
-    const body = view.elements.detailBody;
-    if (body?.querySelector('details[open], .ticket-start-chooser')) return;
+    // A hold comes and goes with the check and the evidence, not with the ticket.
+    const unchanged =
+      listed &&
+      listed.version === shown.version &&
+      listed.state === shown.state &&
+      sameHold(listed, shown);
+    if (!listed || unchanged) return;
+    if (detailHasDraft()) return;
     let fresh;
     try {
       fresh = await api.get(shown.owningWorkspaceId, shown.id);
     } catch {
       return;
     }
+    if (isUnmovedMove(fresh)) await readMoveCheck(fresh);
     if (view.selectedTicketId !== fresh.id) return;
+    renderDetailKeepingFocus(fresh);
+  }
+
+  /** Whether the person is in the middle of something a redraw would throw away. */
+  function detailHasDraft() {
+    const body = view.elements.detailBody;
+    return Boolean(
+      body?.querySelector('details[open], .ticket-start-chooser') ||
+      body?.querySelector('[data-own-answer]')?.value
+    );
+  }
+
+  /** Redraws the detail; a person who was in it is left in it. */
+  function renderDetailKeepingFocus(ticket) {
+    const body = view.elements.detailBody;
     const hadFocus = Boolean(body && body.contains(document.activeElement));
-    renderDetail(fresh);
+    renderDetail(ticket);
     if (hadFocus) focusDetailActions();
   }
 
@@ -1265,6 +1537,23 @@
       // and current version, not a snapshot that may already be stale.
       const ticket = await api.get(owningWorkspaceId, ticketId);
       if (!current()) return;
+      // The check's buttons depend on what Ori sees now, so that is read before
+      // they are shown: they must not change under a person's finger.
+      if (isOpenBackupCheck(ticket)) {
+        view.backupFact = await readBackupFact(ticket);
+        if (!current()) return;
+      }
+      if (isUnmovedMove(ticket)) {
+        await readMoveCheck(ticket);
+        if (!current()) return;
+        // Reading it can finish a move Ori was stopped in: show what it says now.
+        if (!moveCheckFor(ticket)?.runnable && !moveCheckFor(ticket)?.reason) {
+          const settled = await api.get(owningWorkspaceId, ticketId);
+          if (!current()) return;
+          renderDetail(settled);
+          return;
+        }
+      }
       renderDetail(ticket);
     } catch (error) {
       if (!current()) return;
@@ -1284,6 +1573,25 @@
     if (!ticket || ticket.source !== 'assistant') return '';
     if (!String(ticket.sourceId || '').startsWith('assistant-draft:')) return '';
     return '/?assistant_draft=' + encodeURIComponent(ticket.id);
+  }
+
+  /**
+   * The lines that stand in for a suggested ticket's details while those are
+   * still the text Ori wrote; none at all when the run gave no reason. null for
+   * every other ticket, and once a person edits the details: those show then.
+   */
+  function suggestionReasons(ticket) {
+    const { suggestion } = ticket;
+    if (!suggestion || suggestion.detailsEdited) return null;
+    // While Ori sees a fresh backup, the open check quotes it, not the reason it
+    // was written for.
+    const fact = isOpenBackupCheck(ticket) ? backupFactFor(ticket) : null;
+    const now = backupCoveredText(fact) ? fact.sentence : '';
+    return [
+      ['Why', suggestion.why],
+      ['Evidence', now || suggestion.evidence],
+      ['First step', suggestion.firstStep]
+    ].filter(([, value]) => value);
   }
 
   function appendDetailRow(parent, label, value) {
@@ -1442,7 +1750,14 @@
     if (!body) return;
     body.replaceChildren();
 
+    if (ticket.question) body.appendChild(buildQuestion(ticket));
     body.appendChild(buildActionRow(ticket));
+    if (ticket.backupCheck) body.appendChild(buildBackupCheckNote(ticket));
+    if (ticket.kind === 'move') {
+      if (ticket.hold && isUnmovedMove(ticket)) body.appendChild(buildHoldNote(ticket));
+      const note = buildMoveNote(ticket);
+      if (note) body.appendChild(note);
+    }
 
     if (view.detailOutcome && view.detailOutcome.ticketId === ticket.id) {
       const outcome = document.createElement('p');
@@ -1457,6 +1772,7 @@
     const summary = document.createElement('dl');
     summary.className = 'ticket-detail-summary';
     appendDetailRow(summary, 'State', ticket.stateLabel + (ticket.archived ? ' (archived)' : ''));
+    appendDetailRow(summary, 'Kind', ticketKindSentence(ticket));
     appendDetailRow(summary, 'Ticket', ticket.qualifiedNumber || ticket.displayNumber);
     appendDetailRow(summary, 'Owner', ticket.owningWorkspaceName || ticket.owningWorkspaceId);
     appendDetailRow(summary, 'Priority', ticket.priority ? `P${ticket.priority}` : '');
@@ -1467,7 +1783,7 @@
       ticket.dueDate ? `${formatDate(ticket.dueDate)}${isOverdue(ticket) ? ' — overdue' : ''}` : ''
     );
     appendDetailRow(summary, 'Reference', ticket.referenceUrl);
-    appendDetailRow(summary, 'Source', ticketSourceLabel(ticket.source));
+    appendDetailRow(summary, 'Source', ticketAuthorLabel(ticket));
     body.appendChild(summary);
 
     // Where it came from. A link, not ownership: closing the follow-up or ticking
@@ -1497,7 +1813,13 @@
       body.appendChild(resume);
     }
 
-    if (ticket.description) {
+    const reasons = suggestionReasons(ticket);
+    if (reasons) {
+      const list = document.createElement('dl');
+      list.className = 'ticket-detail-summary ticket-detail-suggestion';
+      reasons.forEach(([label, value]) => appendDetailRow(list, label, value));
+      if (reasons.length) body.appendChild(list);
+    } else if (ticket.description) {
       const description = document.createElement('pre');
       description.className = 'ticket-detail-description';
       // Rendered as plain text in V1. Markdown is stored raw and escaped at
@@ -1546,7 +1868,9 @@
     appendDetailRow(
       execution,
       'Waiting for intent',
-      ticket.awaitingExecutionIntent ? 'Yes — no run starts until you start it' : ''
+      ticket.awaitingExecutionIntent && !ticket.question
+        ? 'Yes — no run starts until you start it'
+        : ''
     );
     appendDetailRow(execution, 'Latest run', ticket.currentRunId || '');
     appendDetailRow(execution, 'Started', ticket.startedAt ? formatDate(ticket.startedAt) : '');
@@ -1892,7 +2216,10 @@
   }
 
   function focusDetailActions() {
-    view.elements.detailBody?.querySelector('.ticket-detail-actions button')?.focus();
+    // An open question's answers come before its Cancel.
+    view.elements.detailBody
+      ?.querySelector('.ticket-detail-question button, .ticket-detail-actions button')
+      ?.focus();
   }
 
   /**
@@ -2000,9 +2327,408 @@
     }
   }
 
+  /** What the server says about this ticket's folder now; null when it cannot. */
+  async function readBackupFact(ticket) {
+    try {
+      return { ticketId: ticket.id, fact: await api.protection(ticket.owningWorkspaceId) };
+    } catch {
+      // Nothing is claimed: the three buttons stay.
+      return { ticketId: ticket.id, fact: null };
+    }
+  }
+
+  function backupFactFor(ticket) {
+    return view.backupFact?.ticketId === ticket.id ? view.backupFact.fact : null;
+  }
+
+  /**
+   * Reads the evidence again when the person comes back to the page, from Backup
+   * & Recovery for one. The detail is redrawn only when what it says changed, and
+   * never while they are typing in it.
+   */
+  async function refreshBackupFact() {
+    const ticket = view.selectedTicket;
+    if (!isOpenBackupCheck(ticket) || view.elements.detail?.hidden || view.backupFactBusy) return;
+    view.backupFactBusy = true;
+    const next = await readBackupFact(ticket);
+    view.backupFactBusy = false;
+    if (view.selectedTicket?.id !== ticket.id || !isOpenBackupCheck(view.selectedTicket)) return;
+    const says = fact => backupCoveredText(fact) && `${backupCoveredText(fact)}|${fact.sentence}`;
+    if (says(next.fact) === says(backupFactFor(ticket))) return;
+    if (view.elements.detailBody?.querySelector('details[open]')) return;
+    view.backupFact = next;
+    renderDetailKeepingFocus(view.selectedTicket);
+  }
+
+  /** What Cancel means while the check is open; how it was settled once closed. */
+  function buildBackupCheckNote(ticket) {
+    const note = document.createElement('p');
+    note.className = 'ticket-detail-backup-note';
+    const strong = text => {
+      const element = document.createElement('strong');
+      element.textContent = text;
+      return element;
+    };
+    if (isOpenBackupCheck(ticket)) {
+      note.append(
+        strong('This comes first.'),
+        // Said only while the server says this check holds a ticket's move.
+        ticket.holdsMoves
+          ? ' Until it is settled, Ori holds every ticket that moves things on disk. Tickets that only change lists go ahead. '
+          : ' ',
+        strong('Cancel'),
+        ' means: go on without a backup.'
+      );
+    } else if (ticket.backupCheckSettled) {
+      note.append(strong(`${ticket.stateLabel}.`), ` ${ticket.backupCheckSettled}`);
+    } else {
+      // Closed another way: moved along the board, or cancelled by an agent.
+      note.append(
+        strong(`${ticket.stateLabel}.`),
+        ' Nobody said here whether this folder has a backup. Reopen it to settle that.'
+      );
+    }
+    return note;
+  }
+
+  /** The check's own buttons, in place of Start this and Promote to Ready. */
+  function appendBackupCheckActions(row, ticket) {
+    const button = (label, action, primary, press) => {
+      const element = document.createElement('button');
+      element.type = 'button';
+      element.className = `modern-btn ${primary ? 'modern-btn-primary' : 'modern-btn-secondary'} modern-btn-sm ticket-action`;
+      element.dataset.backupCheck = action;
+      element.textContent = label;
+      element.addEventListener('click', () => {
+        element.disabled = true;
+        void press(element);
+      });
+      row.appendChild(element);
+    };
+    const covered = backupCoveredText(backupFactFor(ticket));
+    if (covered) {
+      const badge = document.createElement('span');
+      badge.className = 'ticket-detail-covered';
+      badge.setAttribute('role', 'status');
+      const word = document.createElement('strong');
+      word.textContent = 'Covered';
+      badge.append(word, ` · ${covered}`);
+      row.appendChild(badge);
+      button('Mark done', 'observed', true, () => settleBackupCheck(ticket, 'observed'));
+      return;
+    }
+    button('Check protection', 'check', true, trigger => openBackupProtection(ticket, trigger));
+    button('I back it up myself', 'own-word', false, () => settleBackupCheck(ticket, 'own_word'));
+  }
+
+  /**
+   * Opens Backup & Recovery where the Protection line's link leads. It changes
+   * nothing; when there is nowhere to go, the ticket says why.
+   */
+  async function openBackupProtection(ticket, trigger, refocus = '') {
+    let route = '';
+    let why = 'Ori has no place to open for this folder’s protection right now.';
+    try {
+      route = backupProtectionRoute(await api.protection(ticket.owningWorkspaceId));
+    } catch (error) {
+      why = `Ori could not read this folder’s protection: ${error.message}`;
+    }
+    if (route) {
+      trigger.disabled = false;
+      window.location.assign(route);
+      return;
+    }
+    if (view.selectedTicketId !== ticket.id) return;
+    noteStartOutcome(ticket.id, why, 'error');
+    renderDetail(view.selectedTicket);
+    const again = refocus && view.elements.detailBody?.querySelector(refocus);
+    if (again) again.focus();
+    else focusDetailActions();
+  }
+
+  async function settleBackupCheck(ticket, how) {
+    view.detailOutcome = null;
+    let shown = null;
+    let message;
+    let tone = 'success';
+    try {
+      shown = await api.settleBackupCheck(ticket.owningWorkspaceId, ticket.id, how, {
+        version: ticket.version
+      });
+      message = `${shown.displayNumber} is now ${shown.stateLabel}.`;
+    } catch (error) {
+      tone = 'error';
+      message = error.message;
+      if (error.isVersionConflict && error.currentTicket) {
+        shown = error.currentTicket;
+        message = 'Someone else changed this ticket. Showing the current version.';
+      }
+      view.detailOutcome = { ticketId: ticket.id, message, tone };
+      // Refused because the backup is not fresh any more: ask again, so the
+      // buttons that fit come back.
+      if (how === 'observed') view.backupFact = await readBackupFact(ticket);
+    }
+    if (view.selectedTicketId === ticket.id) {
+      renderDetail(shown || view.selectedTicket);
+      focusDetailActions();
+    }
+    await load();
+    setStatus(message, tone);
+    announce(message);
+  }
+
+  /** An open question's answers, or what was answered in their place. */
+  function buildQuestion(ticket) {
+    if (!isOpenQuestion(ticket)) {
+      const note = document.createElement('p');
+      note.className = 'ticket-detail-backup-note ticket-detail-answer';
+      const strong = document.createElement('strong');
+      strong.textContent = `${ticket.stateLabel}.`;
+      note.append(strong, ` ${questionOutcomeText(ticket)}`);
+      return note;
+    }
+    const block = document.createElement('div');
+    block.className = 'ticket-detail-question';
+    const choices = document.createElement('div');
+    choices.className = 'ticket-detail-choices';
+    choices.setAttribute('role', 'group');
+    choices.setAttribute('aria-label', 'Answers to choose from');
+    ticket.question.choices.forEach((choice, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'modern-btn modern-btn-secondary modern-btn-sm ticket-choice';
+      button.dataset.choice = String(index);
+      // A model wrote it: shown as plain text, in whichever direction it reads.
+      button.dir = 'auto';
+      button.textContent = choice;
+      button.addEventListener('click', () => void answerQuestion(ticket, { choice: index }, block));
+      choices.appendChild(button);
+    });
+
+    const form = document.createElement('form');
+    form.className = 'ticket-detail-own-answer';
+    const label = document.createElement('label');
+    const words = document.createElement('span');
+    words.textContent = 'Or answer in your own words';
+    const line = document.createElement('input');
+    line.type = 'text';
+    line.className = 'form-control form-control-sm';
+    line.dataset.ownAnswer = '';
+    line.maxLength = 300;
+    line.required = true;
+    line.autocomplete = 'off';
+    line.dir = 'auto';
+    // Saving an edit or linking a note redraws the detail: what was typed stays.
+    if (view.answerDraft?.ticketId === ticket.id) line.value = view.answerDraft.text;
+    line.addEventListener('input', () => {
+      view.answerDraft = { ticketId: ticket.id, text: line.value };
+    });
+    label.append(words, line);
+    const send = document.createElement('button');
+    send.type = 'submit';
+    send.className = 'modern-btn modern-btn-secondary modern-btn-sm';
+    send.textContent = 'Answer';
+    form.append(label, send);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      void answerQuestion(ticket, { text: line.value }, block);
+    });
+    block.append(choices, form);
+    return block;
+  }
+
+  /** One press answers and closes the question; a refusal leaves the line as typed. */
+  async function answerQuestion(ticket, answer, block) {
+    if (block.dataset.busy) return;
+    block.dataset.busy = 'true';
+    block.querySelectorAll('button').forEach(button => {
+      button.disabled = true;
+    });
+    view.detailOutcome = null;
+    let shown = null;
+    let message;
+    let tone = 'success';
+    try {
+      shown = await api.answerQuestion(ticket.owningWorkspaceId, ticket.id, answer, {
+        version: ticket.version
+      });
+      view.answerDraft = null;
+      message = `${shown.displayNumber} is now ${shown.stateLabel}. ${questionOutcomeText(shown)}`;
+    } catch (error) {
+      tone = 'error';
+      message = error.message;
+      if (error.isVersionConflict && error.currentTicket) {
+        shown = error.currentTicket;
+        message = 'Someone else changed this ticket. Showing the current version.';
+      }
+      view.detailOutcome = { ticketId: ticket.id, message, tone };
+    }
+    if (view.selectedTicketId === ticket.id) {
+      renderDetail(shown || view.selectedTicket);
+      const line = view.elements.detailBody?.querySelector('[data-own-answer]');
+      if (line && !('choice' in answer)) line.focus();
+      else focusDetailActions();
+    }
+    await load();
+    setStatus(message, tone);
+    announce(message);
+  }
+
+  /**
+   * Why a held ticket's move waits, and the way on: the open check, or Check
+   * protection through the check's own door when none is open.
+   */
+  function buildHoldNote(ticket) {
+    const note = document.createElement('p');
+    note.className = 'ticket-detail-backup-note ticket-detail-hold-note';
+    const strong = document.createElement('strong');
+    strong.textContent = 'Held.';
+    note.append(strong, ` ${ticket.hold.sentence} ${holdNoteText(ticket, view.tickets)} `);
+    const link = document.createElement('button');
+    link.type = 'button';
+    link.className = 'ticket-hold-link';
+    const check = ticket.hold.check;
+    if (check) {
+      link.dataset.openCheck = '';
+      link.textContent = `Open ${holdCheckNumber(ticket.hold, view.tickets)}`;
+      link.addEventListener('click', async () => {
+        await openDetail(check.workspaceId, check.id);
+        if (view.selectedTicketId === check.id) focusDetailActions();
+      });
+    } else {
+      link.dataset.holdProtection = '';
+      link.textContent = 'Check protection';
+      link.addEventListener('click', () => {
+        link.disabled = true;
+        void openBackupProtection(ticket, link, '[data-hold-protection]');
+      });
+    }
+    note.appendChild(link);
+    return note;
+  }
+
+  /**
+   * Reads the list again when the person comes back to the page, since a backup
+   * turns fresh or overdue with no ticket event. It redraws only when what the
+   * server says of a hold changed.
+   */
+  async function refreshHolds() {
+    const studioId = currentStudioId();
+    const waits = view.tickets.some(ticket => isUnmovedMove(ticket) || ticket.holdsMoves);
+    if (!studioId || !view.lastPage || !waits || view.holdsBusy || view.drag) return;
+    view.holdsBusy = true;
+    const generation = view.readGeneration;
+    try {
+      const result = await api.list(studioId, {
+        states: view.filters.states,
+        search: view.filters.search,
+        sort: view.filters.sort,
+        descending: view.filters.descending,
+        archive: view.filters.archive,
+        includeDescendants: view.filters.includeDescendants
+      });
+      if (generation !== view.readGeneration || studioId !== currentStudioId() || view.drag) return;
+      const byId = new Map(view.tickets.map(ticket => [ticket.id, ticket]));
+      const same =
+        result.tickets.length === view.tickets.length &&
+        result.tickets.every(ticket => {
+          const before = byId.get(ticket.id);
+          return before && before.version === ticket.version && sameHold(before, ticket);
+        });
+      if (same) return;
+      view.tickets = result.tickets;
+      view.lastPage = result;
+      render();
+      void followSelectedTicket(result.tickets);
+    } catch {
+      // The list stays as it was; the next look or ticket event reads again.
+    } finally {
+      view.holdsBusy = false;
+    }
+  }
+
+  /**
+   * The same look for a ticket open in the detail that the list's filters leave
+   * out: it is read by itself, and redrawn only when its hold changed.
+   */
+  async function refreshShownHold() {
+    const shown = view.selectedTicket;
+    if (!shown || shown.id !== view.selectedTicketId || view.elements.detail?.hidden) return;
+    if (!isUnmovedMove(shown) && !isOpenBackupCheck(shown)) return;
+    if (view.tickets.some(ticket => ticket.id === shown.id) || view.holdShownBusy) return;
+    if (detailHasDraft()) return;
+    view.holdShownBusy = true;
+    try {
+      const fresh = await api.get(shown.owningWorkspaceId, shown.id);
+      if (view.selectedTicketId !== fresh.id || view.selectedTicket !== shown) return;
+      if (fresh.version === shown.version && sameHold(fresh, shown)) return;
+      if (isUnmovedMove(fresh)) await readMoveCheck(fresh);
+      if (view.selectedTicketId === fresh.id) renderDetailKeepingFocus(fresh);
+    } catch {
+      // The detail stays as it was; the press asks the server whatever it shows.
+    } finally {
+      view.holdShownBusy = false;
+    }
+  }
+
+  /** Asks the server about the ticket's move, before its buttons are shown. */
+  async function readMoveCheck(ticket) {
+    let check;
+    try {
+      check = await api.ticketMove(ticket.owningWorkspaceId, ticket.id);
+    } catch (error) {
+      check = { runnable: false, reason: `Ori could not check this move: ${error.message}` };
+    }
+    view.moveCheck = { ticketId: ticket.id, check: check || {} };
+  }
+
+  function moveCheckFor(ticket) {
+    return view.moveCheck?.ticketId === ticket.id ? view.moveCheck.check : null;
+  }
+
+  /** What the move did, or the one thing that keeps it from running. */
+  function buildMoveNote(ticket) {
+    const note = document.createElement('p');
+    note.className = 'ticket-detail-backup-note ticket-detail-move-note';
+    if (ticket.move?.moved) {
+      const strong = document.createElement('strong');
+      strong.textContent = 'Moved.';
+      const next = ticket.state === 'review' ? ' Check it in Files, then mark this done.' : '';
+      note.append(strong, ` ${ticket.move.moved}${next}`);
+      return note;
+    }
+    const reason = isUnmovedMove(ticket) ? moveCheckFor(ticket)?.reason || '' : '';
+    note.textContent = [ticket.move?.note, reason].filter(Boolean).join(' ');
+    return note.textContent ? note : null;
+  }
+
+  /** The way to the review, offered only while the server says it can run. */
+  function appendMoveReviewAction(row, ticket) {
+    if (!moveCheckFor(ticket)?.runnable) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'modern-btn modern-btn-primary modern-btn-sm ticket-action';
+    button.dataset.reviewMove = '';
+    button.textContent = 'Review the move in Files';
+    button.addEventListener('click', () =>
+      window.dispatchEvent(
+        new CustomEvent('ori:review-ticket-move', {
+          detail: {
+            workspaceId: ticket.owningWorkspaceId,
+            ticketId: ticket.id,
+            number: ticket.displayNumber
+          }
+        })
+      )
+    );
+    row.appendChild(button);
+  }
+
   function buildActionRow(ticket) {
     const row = document.createElement('div');
     row.className = 'ticket-detail-actions';
+    if (isOpenBackupCheck(ticket)) appendBackupCheckActions(row, ticket);
+    if (isUnmovedMove(ticket)) appendMoveReviewAction(row, ticket);
 
     if (canStartThis(ticket)) {
       const start = document.createElement('button');
@@ -2020,7 +2746,7 @@
     // "Mark done" is the ONLY path to Done and it exists only from Review.
     // That is what makes acceptance an explicit human act rather than
     // something a successful Run can claim on the user's behalf (FR-29, FR-30).
-    transitionOptions(ticket).forEach(option => {
+    detailTransitionOptions(ticket).forEach(option => {
       const button = document.createElement('button');
       button.type = 'button';
       const primary = option.id === 'done';
@@ -2059,7 +2785,12 @@
       const updated = await api.transition(ticket.owningWorkspaceId, ticket.id, to, {
         version: ticket.version
       });
-      if (view.selectedTicketId === updated.id) renderDetail(updated);
+      if (view.selectedTicketId === updated.id) {
+        // A reopened check asks again what Ori sees before it shows its buttons.
+        if (isOpenBackupCheck(updated)) view.backupFact = await readBackupFact(updated);
+        if (isUnmovedMove(updated)) await readMoveCheck(updated);
+        renderDetailKeepingFocus(updated);
+      }
       await load();
       setStatus(`${updated.displayNumber} is now ${updated.stateLabel}.`, 'success');
       announce(`${updated.displayNumber} moved to ${updated.stateLabel}`);
@@ -2190,7 +2921,7 @@
       const preserveDraft =
         view.selectedTicketId === ticketId &&
         view.selectedTicket?.id === ticketId &&
-        view.elements.detailBody?.querySelector('details[open], .ticket-start-chooser');
+        detailHasDraft();
       if (preserveDraft) view.elements.detail.hidden = false;
       else {
         const owner =
@@ -2300,6 +3031,17 @@
     wireFilterControls();
     synchronizeWorkspace();
     view.initialized = true;
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      const lookAgain = () => {
+        void refreshBackupFact();
+        void refreshHolds();
+        void refreshShownHold();
+      };
+      ['focus', 'pageshow'].forEach(event => window.addEventListener(event, lookAgain));
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') lookAgain();
+      });
+    }
     void openDeepLinkedTicket();
   }
 
@@ -2419,6 +3161,19 @@
   }
 
   /**
+   * Drops the search, Archive only and Include sub-workspaces, so a state filter
+   * set next lists this workspace's own tickets of that state and nothing else.
+   */
+  function clearOtherFilters() {
+    init();
+    const { search, archive, rollUp } = view.elements;
+    Object.assign(view.filters, { search: '', archive: '', includeDescendants: false });
+    if (search) search.value = '';
+    if (archive) archive.checked = false;
+    if (rollUp) rollUp.checked = false;
+  }
+
+  /**
    * Opens Give work: where an "Add to Backlog" affordance from another surface
    * lands. The user asked to capture something, so they arrive typing (FR-80).
    */
@@ -2456,9 +3211,20 @@
     ticketEditChanges,
     api,
     canStartThis,
+    detailTransitionOptions,
+    ticketKindSentence,
+    questionOutcomeText,
+    focusDetailActions,
+    backupCoveredText,
+    backupProtectionRoute,
+    holdTagText,
+    holdNoteText,
+    sameHold,
     followUpStandingLabel,
     localDay,
     ticketSourceLabel,
+    ticketAuthorLabel,
+    suggestionReasons,
     assistantDraftResumeHref,
     canTransitionTo,
     formatQualifiedNumber,
@@ -2470,6 +3236,7 @@
     transitionOptions,
     BOARD_COLUMNS,
     setFilterState,
+    clearOtherFilters,
     focusCreate,
     // View surface, exported so the page's view toggle and realtime refresh
     // can drive it without reaching into module internals.

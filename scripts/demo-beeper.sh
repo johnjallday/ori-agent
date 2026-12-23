@@ -19,7 +19,8 @@
 # which were revoked, and can end them, give more than was asked, be slow or
 # answer nonsense. It also shows every message it was given to send, and can
 # answer a send late. With -state it can be stopped and started again without
-# forgetting either. Start it with -life 1m for a token that runs out by itself.
+# forgetting either. Start it with -life 1m for a token that runs out by itself,
+# and with -crowd 300 for that many more made-up people.
 #
 # ORI_BEEPER_STANDIN_PORT holds a port on this Mac and nothing else. A person's
 # own Ori ignores it.

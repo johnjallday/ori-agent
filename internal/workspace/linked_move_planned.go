@@ -104,6 +104,21 @@ type plannedInto struct {
 	made    bool   // the move made it
 	witness string // its identity once it is open
 	blocked string // why nothing can go into it: something else has its name
+	exact   bool   // only what a review showed: a name still free, or this witness
+
+	// For a ticket's move (http_handlers_ticket_move.go): its name, and the names
+	// already in it as the disk compares them.
+	name  string
+	taken map[string]bool
+}
+
+// plannedRules are how one kind of planned move checks a folder it fills and an
+// item it moves, and the ticket it belongs to, if any. The rest of a planned move
+// is the same for every kind.
+type plannedRules struct {
+	destination func(root *os.Root, name string) *plannedInto
+	item        func(root *os.Root, item LinkedFolderMoveItem) (linkedMovePlanItem, string)
+	ticket      *LinkedMoveTicket
 }
 
 // MoveLinkedFolders runs the move draw names in one linked folder, as one move
@@ -130,6 +145,7 @@ func (h *HTTPHandler) MoveLinkedFolders(r *http.Request, owner, dirID, rootIdent
 	if err != nil {
 		return LinkedMoveAnswer{}, refuse(http.StatusNotFound, "That linked folder is not available now. Nothing was moved.")
 	}
+	h.settleTicketMoveLocked(ref)
 	// A second press, a second tab or a retry: the first answer.
 	if record, ok, _ := h.linkedMoves.Get(ref); ok && record.RequestID == requestID {
 		if record.Answer.MoveID == "" {
@@ -145,6 +161,16 @@ func (h *HTTPHandler) MoveLinkedFolders(r *http.Request, owner, dirID, rootIdent
 	if err != nil {
 		return LinkedMoveAnswer{}, err
 	}
+	return h.runPlannedMove(ref, rootIdentity, requestID, move, plannedRules{
+		destination: func(root *os.Root, name string) *plannedInto { return h.plannedDestination(ref, root, name) },
+		item: func(root *os.Root, item LinkedFolderMoveItem) (linkedMovePlanItem, string) {
+			return h.checkPlannedItem(ref, root, item.From, item.Identity)
+		},
+	})
+}
+
+// runPlannedMove is the move itself. Callers hold the linked folder's lock.
+func (h *HTTPHandler) runPlannedMove(ref DirectoryReference, rootIdentity, requestID string, move LinkedFolderMove, rules plannedRules) (LinkedMoveAnswer, error) {
 	if len(move.Items) == 0 || len(move.Items) > maxPlannedMoveItems {
 		return LinkedMoveAnswer{}, refuse(http.StatusBadRequest, "A move takes from one to 500 folders")
 	}
@@ -188,14 +214,14 @@ func (h *HTTPHandler) MoveLinkedFolders(r *http.Request, owner, dirID, rootIdent
 		}
 		into := intos[item.Into]
 		if into == nil {
-			into = h.plannedDestination(ref, root, item.Into)
+			into = rules.destination(root, item.Into)
 			intos[item.Into] = into
 		}
 		if into.blocked != "" {
 			stay(rel, into.blocked)
 			continue
 		}
-		checked, message := h.checkPlannedItem(ref, root, rel, item.Identity)
+		checked, message := rules.item(root, item)
 		if message != "" {
 			stay(rel, message)
 			continue
@@ -213,6 +239,13 @@ func (h *HTTPHandler) MoveLinkedFolders(r *http.Request, owner, dirID, rootIdent
 	record := LinkedMoveRecord{ID: plan.request.MoveID, RequestID: requestID, WorkspaceID: ref.WorkspaceID,
 		LinkID: ref.ID, LinkPath: ref.Path, LinkCreated: ref.CreatedAt.UnixNano(), RootIdentity: rootID,
 		DestinationLabel: move.Label, CreatedAt: time.Now().UTC()}
+	if rules.ticket != nil {
+		// Written before anything moves: whatever stops Ori from here on, the
+		// record says which ticket this is for and what was on its way.
+		if err := h.beginTicketMove(plan, &record, *rules.ticket); err != nil {
+			return LinkedMoveAnswer{}, refuse(http.StatusInternalServerError, "Ori could not save what it needs to undo this move. Nothing was moved.")
+		}
+	}
 	answer.MoveID = record.ID
 	filled := map[string]bool{}
 	for i, item := range plan.items {
@@ -236,6 +269,9 @@ func (h *HTTPHandler) MoveLinkedFolders(r *http.Request, owner, dirID, rootIdent
 		kept = append(kept, made)
 	}
 	record.CreatedFolders = kept
+	if record.Ticket != nil {
+		return h.finishTicketMove(plan, record, answer), nil
+	}
 	return h.finishMove(plan, record, answer), nil
 }
 
@@ -265,11 +301,23 @@ func (h *HTTPHandler) openPlannedDestination(root *os.Root, name string, into *p
 		made, witness, err := makeMoveFolder(root, name)
 		switch {
 		case err == nil:
-			into.dir, into.witness = made, witness
+			before := record.CreatedFolders
 			record.CreatedFolders = append(record.CreatedFolders, LinkedMovedEntry{Name: name, To: name, Folder: true, Witness: witness})
+			if record.Ticket != nil && h.saveMoveRecord(*record) != nil {
+				// A folder Ori could not write down is one its Undo would leave behind.
+				_ = made.Close()
+				_ = removeEmptyFolder(root, name, witness)
+				record.CreatedFolders = before
+				into.blocked = "Ori could not save what it needs to undo this."
+				return into.blocked
+			}
+			into.dir, into.witness = made, witness
 			return ""
 		case !errors.Is(err, os.ErrExist):
 			into.blocked = "Ori could not make “" + name + "”. Check folder permissions."
+			return into.blocked
+		case into.exact:
+			into.blocked = "Something named “" + name + "” is there now, and the review showed a new folder."
 			return into.blocked
 		}
 		// Made by someone else since it was checked: used as it is.
@@ -286,7 +334,13 @@ func (h *HTTPHandler) openPlannedDestination(root *os.Root, name string, into *p
 		into.blocked = "“" + name + "” changed while Ori was moving folders into it, so it stayed where it is."
 		return into.blocked
 	}
-	into.dir, into.witness = dir, directoryid.Witness(info)
+	witness := directoryid.Witness(info)
+	if into.exact && witness != into.witness {
+		_ = dir.Close()
+		into.blocked = "“" + name + "” was replaced since the review."
+		return into.blocked
+	}
+	into.dir, into.witness = dir, witness
 	return ""
 }
 

@@ -114,6 +114,99 @@ time.
   ticket context key `goal_suggestion`. Findings go to the Action Center. One run
   stores at most five of each; anything already open, recently finished or
   dismissed is skipped (`SelectMissionSuggestions`).
+- The Goal card says how many of those tickets still wait in Backlog, whichever
+  run wrote them (`Workspace.WaitingSuggestions`, sent as `waiting_suggestions`
+  with the mission and with every ticket list), and links to them in Tickets.
+- Ticket detail shows the reason from the ticket's context as three labelled
+  lines (`Ticket.Suggestion`) in place of the stored Markdown, until a person
+  edits the details. `SuggestionDetailsUnchanged` decides by rendering the text
+  again, so a change to `MissionSuggestionDetails` must keep reading the old form.
+- **Ori's backup check** comes first in the Backlog, on top of those five, in a
+  workspace with a work folder of its own (it has a Protection fact) while Ori
+  sees no fresh backup of it: covered and not overdue by Backup & Recovery's own
+  policy. `Workspace.BackupCheckNeeded` is the one rule, and `BackupCheckDue`
+  adds that no check is open; `storeBackupCheck` asks it when the run ends, whatever the answer said, and after a run that failed. The
+  evidence is stored evidence only: a run starts no provider read and no look at
+  the disk. The prompt's Preconditions section tells the manager that Ori adds
+  the ticket; an item with the same title is skipped as a duplicate. A check is
+  open by its own mark (`IsBackupCheck`), never by its title, and the dismissed
+  ledger has no say. A hire's first look never adds one.
+- **A person settles that check**; no agent runs it, and every start path refuses
+  it. `Workspace.BackupCheck` remembers how and outlives the ticket:
+  - *your own word* (`own_word`, Done) and *going on without a backup* (`without`,
+    a person's Cancel or Not useful) stop the check for good;
+  - *a backup Ori saw* (`observed`, Done) speaks while that backup is fresh. The
+    first goal run after it is not adds a new ticket, "Check that <folder> still
+    has a backup". Nothing looks between runs.
+
+  `TicketService.SettleBackupCheck` closes it as Done from any open state without
+  loosening `legalTicketTransitions`, refuses every other ticket, and for
+  `observed` needs evidence the server read itself at the press. A person's
+  Cancel is known only where the HTTP route sets `TicketTransitionInput.Person`:
+  a cancel by an agent, a run or the scheduler settles nothing, and neither does
+  an ordinary Done from Review. Another program on this Mac that calls the route
+  as the user cannot be told apart. Reopening the ticket clears the settlement.
+  `./scripts/e2e-goal-suggestions.sh --backup-check` runs the whole journey on
+  invented evidence.
+- **A suggestion may be a question** (`ticket_question.go`): the manager cannot plan
+  a step without the person's own choice, so it asks now and leaves that step to a
+  later run. A task item with two to four short, different `choices` becomes one.
+  Any other shape is stored as an ordinary suggestion, and never fails the run. The
+  choices and the answer stay in the ticket's record (`goal_question`), not in its
+  details. A question carries no move. A hire's first look is not offered choices.
+- **A person answers it**; no agent runs it (`noAgentRuns`).
+  `TicketService.AnswerQuestion` closes it as Done from any open state without
+  loosening `legalTicketTransitions`, and refuses every other ticket. Any ordinary
+  transition clears the answer: a reopened question is asked again, and one closed
+  another way has none.
+- **The next run is given the answers** (`question_answers.go`). `AnswersToGive` is
+  read once, where the run's prompt is built: at most 20, oldest first, never for a
+  hire's first look. The prompt, the run's record and the mark on each answer
+  (`given_run_id`) all use that one list. The mark is written with the record, and
+  only when Ori could read the run's answer, so a failed run takes none and an
+  answer given or changed while a run looks goes to the run after it.
+- An answered question is not suggested again, by any later run, until the person
+  reopens it (`AnsweredQuestionTitles`).
+- **When the manager can plan** is the same rule: `AnswersToPlan` counts the answers
+  not yet given, and is 0 while any question is open. The Goal card and the Tickets
+  view show one line with Run now from it. Ori never starts that run itself. A run
+  started elsewhere hides the line through `goal.run_changed` and the ticket list's
+  `goal_run_in_flight`.
+- The prompt names the questions still open. It does not name one closed without an
+  answer, so the manager may ask that one again.
+- **A suggestion may carry a move** of folders and files inside the workspace's own
+  work folder (`WorkFolders`; for a Base, its station's). The run moves nothing: the
+  names stay on the ticket (`TicketMove`, by the record and never the title), and a
+  move Ori can never run is kept as the manager's words with the reason. No agent
+  starts such a ticket.
+- **A person reviews and presses it in Files** (`http_handlers_ticket_move.go`). The
+  review checks the disk under Files' own rules and is kept in memory; the press
+  names it, and the move runs in Files' engine (`runPlannedMove`) under the linked
+  folder's lock. `RunTicketMove` is the one door for a ticket's move; moves by hand
+  have their own routes.
+- **The press waits for the backup check** (`move_hold.go`). `ReadMoveHold` is the
+  one answer, beside `BackupCheckNeeded`: held while that rule says a check is
+  needed, whether or not one is open, and held when the evidence cannot be read. It
+  is asked for the workspace that holds the ticket, in `runTicketMove` after the
+  folder's lock and after the first answer of a move that already ran, so only the
+  press is held: Undo, the telling of a stopped move, moves by hand and
+  `runPlannedMove` never ask. A refusal (`move_held`) writes nothing. `MoveHolds`
+  marks the tickets of a list answer, reading the evidence once per workspace and
+  only where a ticket could be held. The pages show what the server says and decide
+  nothing. No setting turns the hold off; a server with no evidence reader wired
+  holds nothing, and `TestTicketMoveHold_BuiltServerHoldsThePress` proves the built
+  server has one. `./scripts/e2e-goal-suggestions.sh --move-hold` runs the journey.
+- **The ticket follows the files.** The move's record names its ticket and is written
+  before the first rename. The ticket is told afterwards, through
+  `TicketService.settleMove` and `returnMove`, which leave `legalTicketTransitions`
+  as it is. `settleTicketMoveLocked` finishes the telling after a stop, at the next
+  start, the next look at the ticket or the next move or Undo there: it reads where
+  each entry is and moves nothing. The next move in the folder replaces the record,
+  and the ticket stays in Review.
+- **Undo** puts everything back and returns the ticket to the state it had. A ticket
+  marked done or cancelled since keeps that state and says the move was undone; a
+  deleted one is ignored; with something not back, it stays in Review and says what.
+  `./scripts/e2e-goal-suggestions.sh --ticket-move` runs the journey.
 - Storing is an application-side effect of parsing the answer, not a model tool
   call, so it happens under Watch and Propose alike. Autonomy only decides what
   the agent may do **while it looks**: Watch reads only; Propose may also write
@@ -122,7 +215,8 @@ time.
   unreadable answer) shown in Goal Settings run history.
 - **Not useful** on a suggested ticket, or deleting one any other way, adds its
   normalized title to `Workspace.DismissedSuggestions`, which later runs are told
-  never to suggest again.
+  never to suggest again. Ori's backup check is the exception: deleting it writes
+  nothing there, and the next run adds it again.
 
 ## Discussing an assessment with the lead agent
 

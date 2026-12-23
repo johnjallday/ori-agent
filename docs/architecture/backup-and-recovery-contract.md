@@ -929,8 +929,10 @@ configuration's current observation has a completed backup; Time Machine
 additionally requires readable preferences and no exclusion. Stale, historical,
 clock-suspect, removal-pending or unreadable evidence is unknown, never a
 not-covered claim. The result returns workspace identities, fixed reasons,
-provider ids and completion times only; Today, the workspace fact and the
-entry agent's compiled fact line are rendered from it by the host.
+provider ids, folder names (never paths), completion and observation times, and
+whether the backup is overdue by the health policy; Today, the workspace fact,
+a goal run's backup check and the entry agent's compiled fact line are rendered
+from it by the host.
 
 ## Implementation and acceptance gates
 

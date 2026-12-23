@@ -7,7 +7,7 @@ import {
   type Page
 } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { installLocalCdn } from './helpers/offline-cdn';
 import { ensureLeadAgent, LEAD_AGENT } from './helpers/lead-agent';
 
@@ -803,6 +803,238 @@ async function captureGoalState(page: Page, path: string) {
   });
   await page.screenshot({ path, fullPage: true });
 }
+
+const FIVE_SUGGESTIONS = JSON.stringify({
+  assessment: 'Three song folders have no clear name and none has a backup.',
+  items: [
+    ['Back up the song folders', 'Nothing here exists twice.', '3 folders, no copy found.'],
+    ['Name the untitled takes', 'Takes are hard to tell apart.', 'Lantern/take 1.wav'],
+    ['Group the Lantern mixes', 'Mixes sit beside raw takes.', 'Lantern/mix-a.wav'],
+    ['Write a note for Tin Boat', 'Its state is written nowhere.', 'Tin Boat has no note.'],
+    ['Archive the empty Kite folder', 'It holds nothing.', 'Kite has 0 files.']
+  ].map(([title, why, evidence]) => ({
+    kind: 'task',
+    title,
+    why,
+    evidence,
+    first_step: 'List what is there.',
+    suggested_agent: LEAD_AGENT,
+    effort: 'small',
+    confidence: 'high'
+  }))
+});
+
+async function captureWidthsAndThemes(page: Page, name: string, shot: (file: string) => string) {
+  for (const [width, theme] of [
+    [1280, 'light'],
+    [1280, 'dark'],
+    [390, 'light'],
+    [390, 'dark']
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(
+      value => document.documentElement.setAttribute('data-bs-theme', value),
+      theme
+    );
+    await page.screenshot({
+      path: shot(`${name}-${width}-${theme}.png`),
+      fullPage: true,
+      animations: 'disabled'
+    });
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+}
+
+test('the Goal card says how many suggestions wait and opens them in Tickets', async ({
+  page,
+  request
+}, testInfo) => {
+  page.setDefaultTimeout(15_000);
+  answerGoalRunsWith(FIVE_SUGGESTIONS);
+  const { folder } = await ok(
+    await request.post('/api/workspaces', {
+      data: { name: 'Song Tidy Desk', mission: 'Tidy my songs', entry_agent_name: LEAD_AGENT }
+    })
+  );
+  const tickets = `/api/workspaces/${folder.id}/tickets`;
+  const listed = async () => (await ok(await request.get(`${tickets}?state=backlog`))).tickets;
+  // Every change below is made outside the page, as another tab would.
+  const move = async (id: string, to: string) =>
+    ok(await request.post(`${tickets}/${id}/transition`, { data: { to } }));
+
+  await page.goto(`/workspaces/${folder.folder_slug}`);
+  const waiting = page.locator('.ws-cmd-goal-waiting');
+  const line = waiting.locator('span');
+  const link = page.getByRole('button', { name: 'View in Tickets', exact: true });
+  await expect(page.locator('#workspace-command-mission-action-status')).toHaveText(IN_FLIGHT);
+  await expect(waiting).toHaveCount(0);
+  await expect(line).toHaveText('5 suggestions waiting in Backlog', { timeout: 60_000 });
+  await expect(page.locator('[data-cmd-ticket-count]')).toHaveText('0');
+  await captureWidthsAndThemes(page, 'goal-card', file => testInfo.outputPath(file));
+
+  await ok(await request.post(tickets, { data: { state: 'backlog', title: 'My own idea' } }));
+  await page.reload();
+  await expect(line).toHaveText('5 suggestions waiting in Backlog');
+
+  const suggested = (await listed()).filter(
+    (ticket: { source: string }) => ticket.source === 'goal_suggestion'
+  );
+  expect(suggested).toHaveLength(5);
+  await move(suggested[0].id, 'ready');
+  await expect(line).toHaveText('4 suggestions waiting in Backlog');
+  await move(suggested[0].id, 'backlog');
+  await expect(line).toHaveText('5 suggestions waiting in Backlog');
+  await move(suggested[0].id, 'cancelled');
+  await expect(line).toHaveText('4 suggestions waiting in Backlog');
+
+  // Filters left in Tickets must not hide what the card counted.
+  await page.locator('[data-cmd-view-mode="tickets"]').click();
+  await page.locator('#hubTicketsArchive').check();
+  await page.locator('#hubTicketsSearch').fill('nothing matches this');
+  await expect(page.locator('#hubTicketsList .ticket-card')).toHaveCount(0);
+  await page.locator('[data-cmd-view-mode="details"]').click();
+  await link.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(link).toBeFocused();
+  await page.keyboard.press('Enter');
+  const backlogFilter = page.locator('[data-ticket-state-filter="backlog"]');
+  await expect(backlogFilter).toBeFocused();
+  await expect(backlogFilter).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#hubTicketsList .ticket-card')).toHaveCount(5);
+  await expect(page.locator('#hubTicketsList')).toContainText('My own idea');
+
+  // A suggested ticket reads as three plain lines, not its stored Markdown.
+  await page.locator('.ticket-card-open', { hasText: 'Name the untitled takes' }).click();
+  const detail = page.locator('#hubTicketDetailBody');
+  const reasons = detail.locator('.ticket-detail-suggestion .ticket-detail-row');
+  await expect(reasons).toHaveText([
+    'WhyTakes are hard to tell apart.',
+    'EvidenceLantern/take 1.wav',
+    'First stepList what is there.'
+  ]);
+  await expect(detail).toContainText('Goal run');
+  await expect(detail).not.toContainText('goal_suggestion');
+  await expect(detail).not.toContainText('**');
+  await expect(detail).not.toContainText('Suggested by a goal run');
+  await expect(detail.locator('.ticket-detail-description')).toHaveCount(0);
+  await captureWidthsAndThemes(page, 'detail', file => testInfo.outputPath(file));
+
+  // Edit holds the whole text. Saving it as it was keeps the lines; changing
+  // it shows what the person wrote.
+  const editForm = detail.locator('.ticket-detail-edit');
+  const details = editForm.locator('textarea[name="description"]');
+  const save = async () => {
+    const saved = page.waitForResponse(response => response.request().method() === 'PATCH');
+    await editForm.getByRole('button', { name: 'Save', exact: true }).click();
+    expect((await saved).ok()).toBe(true);
+    await expect(editForm).not.toHaveAttribute('open');
+  };
+  await editForm.locator('summary').click();
+  await expect(details).toHaveValue(/\*\*Why:\*\* Takes are hard[^]*Suggested by a goal run on/);
+  await save();
+  await expect(reasons).toHaveCount(3);
+  await editForm.locator('summary').click();
+  await details.fill('**Mine:** ask Sam which take is best.');
+  await save();
+  await expect(detail.locator('.ticket-detail-description')).toHaveText(
+    '**Mine:** ask Sam which take is best.'
+  );
+  await expect(reasons).toHaveCount(0);
+
+  // A person's own ticket looks as it always has. The board opens the same detail.
+  await page.locator('.ticket-card-open', { hasText: 'My own idea' }).click();
+  await expect(page.locator('#hubTicketDetailTitle')).toContainText('My own idea');
+  await expect(reasons).toHaveCount(0);
+  await page.locator('#hubTicketsViewBoard').click();
+  await page
+    .locator('#hubTicketsBoard')
+    .locator('.ticket-card-open', { hasText: 'Group the Lantern mixes' })
+    .click();
+  await expect(reasons).toHaveCount(3);
+  await detail.getByRole('button', { name: 'Start this', exact: true }).click();
+  await detail.locator('[data-start-assignee]').selectOption(LEAD_AGENT);
+  await detail.locator('[data-start-confirm]').click();
+  await expect(detail.locator('.ticket-detail-outcome')).toContainText('has started');
+  await page.locator('#hubTicketsViewList').click();
+  await page.locator('[data-cmd-view-mode="details"]').click();
+  await expect(line).toHaveText('3 suggestions waiting in Backlog');
+  await page.locator('[data-cmd-view-mode="files"]').click();
+  await expect(page.locator('#workspaceCommandView')).toHaveClass(/is-files/);
+  await page.screenshot({ path: testInfo.outputPath('files.png'), fullPage: true });
+
+  // The Map's goal window has the same line and the same way out. No button on
+  // the Map opens that window today, so it is opened from code.
+  await page.locator('[data-cmd-view-mode="map"]').click();
+  await page.evaluate(() => {
+    const view = (window as any).workspaceCommand;
+    view.activeMapWindow = 'objective';
+    view.render();
+  });
+  const goalWindow = page.locator('.ws-cmd-map-window');
+  await expect(goalWindow.locator('.ws-cmd-goal-waiting')).toContainText('3 suggestions');
+  await captureWidthsAndThemes(page, 'map-goal', file => testInfo.outputPath(file));
+  await goalWindow.getByRole('button', { name: 'View in Tickets' }).click();
+  await expect(backlogFilter).toBeFocused();
+  await page.locator('[data-cmd-view-mode="map"]').click();
+  await expect(goalWindow).toHaveCount(0);
+  await page.locator('[data-cmd-view-mode="details"]').click();
+
+  // Only one left reads in the singular; none left is no line.
+  for (const at of [1, 3]) await move(suggested[at].id, 'cancelled');
+  await expect(line).toHaveText('1 suggestion waiting in Backlog');
+  await ok(await request.delete(`${tickets}/${suggested[4].id}`));
+  await expect(waiting).toHaveCount(0);
+  await expect(page.locator('.ws-cmd-goal-assessment')).toBeVisible();
+});
+
+test("a Base's page says how many suggestions wait", async ({ page, request }, testInfo) => {
+  const headers = { 'X-Requested-With': 'XMLHttpRequest' };
+  const post = async (url: string, data: object = {}) =>
+    ok(await request.post(url, { headers, data }));
+  await post('/api/plugins/install', {
+    source: resolve('internal/plugin/testdata/writing-base'),
+    confirm: true
+  });
+  await post('/api/plugins/writing-base/enable');
+  const templates = '/api/workspaces/group-templates';
+  const fixture = (await ok(await request.get(templates))).group_templates.find(
+    (item: { provider?: { plugin_id: string } }) => item.provider?.plugin_id === 'writing-base'
+  );
+  const input = {
+    group_template_id: fixture.id,
+    revision: fixture.revision,
+    name: fixture.proposed_group_name
+  };
+  const { group_template_review: review } = await post(`${templates}/review`, input);
+  const { group_template: home } = await post(`${templates}/commit`, {
+    ...input,
+    group_review_token: review.review_token,
+    idempotency_key: 'goal-suggestions-base'
+  });
+  const id = home.home_workspace_id;
+  answerGoalRunsWith('{"items": []}');
+  await ok(
+    await request.put(`/api/workspaces/${id}/mission`, { data: { mission: 'Tidy my drafts' } })
+  );
+  for (const title of ['Name the drafts', 'Back up the drafts'])
+    await post(`/api/workspaces/${id}/tickets`, {
+      state: 'backlog',
+      title,
+      source: 'goal_suggestion'
+    });
+  const { folders } = await ok(await request.get('/api/workspaces'));
+  const { folder_slug: slug } = folders.find((item: { id: string }) => item.id === id);
+  await page.goto(`/workspaces/${slug}?mode=details`);
+  const base = page.locator('.ws-cmd-overview.home-experience');
+  await expect(base.locator('.ws-cmd-goal-waiting')).toContainText(
+    '2 suggestions waiting in Backlog'
+  );
+  await captureWidthsAndThemes(page, 'base', file => testInfo.outputPath(file));
+  await base.getByRole('button', { name: 'View in Tickets', exact: true }).click();
+  await expect(page.locator('[data-ticket-state-filter="backlog"]')).toBeFocused();
+  await expect(page.locator('#hubTicketsList .ticket-card')).toHaveCount(2);
+});
 
 test('first-goal lifecycle: readiness blocks once, repair needs an explicit retry, and tabs do not replay', async ({
   page,

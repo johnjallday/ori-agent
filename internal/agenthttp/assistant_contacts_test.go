@@ -33,16 +33,33 @@ func (c *fakeContacts) FindPeople(_ context.Context, _, name string) (beeper.Fou
 	c.asked = append(c.asked, name)
 	return c.found, c.ready
 }
+func (c *fakeContacts) PersonToWrite(_ context.Context, _, key string) (beeper.Person, error) {
+	c.asked = append(c.asked, key)
+	if c.ready != nil {
+		return beeper.Person{}, c.ready
+	}
+	return c.found.People[0], nil
+}
 
 type messageBroker struct {
 	cardBrokerProbe
 	owner MessageCardOwner
 	draft *MessageDraft
 	hq    bool
+	saves int
+	fails error
+}
+
+func (b *messageBroker) WaitingSayHi(conversationID string, to beeper.ChatRef) bool {
+	return b.draft != nil && b.draft.SayHi && b.owner.SessionID == conversationID && b.draft.People[0].Chat == to
 }
 
 func (b *messageBroker) HasHQConnections(string, string) bool { return b.hq }
 func (b *messageBroker) SaveMessageCard(_ context.Context, owner MessageCardOwner, draft MessageDraft) (*session.WriteCard, error) {
+	b.saves++
+	if b.fails != nil {
+		return nil, b.fails
+	}
 	b.owner, b.draft = owner, &draft
 	return &session.WriteCard{ID: "card", SessionID: owner.SessionID, State: "Waiting", Calls: []session.WriteCardCall{{Message: &session.MessageCard{Text: draft.Text}}}}, nil
 }

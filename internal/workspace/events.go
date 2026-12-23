@@ -65,6 +65,10 @@ const (
 	EventTicketNoteLinked   EventType = "ticket.note_linked"
 	EventTicketNoteUnlinked EventType = "ticket.note_unlinked"
 
+	// EventGoalRunChanged says a goal run started or ended, whoever started it, so
+	// an open page asks again what Run now may do.
+	EventGoalRunChanged EventType = "goal.run_changed"
+
 	// Delegation loop events (adaptive delegation; see DelegationLoop)
 	EventDelegationStarted   EventType = "delegation.started"
 	EventDelegationCompleted EventType = "delegation.completed"

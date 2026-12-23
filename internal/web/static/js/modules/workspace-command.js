@@ -249,6 +249,7 @@ import {
 } from './hq-map-flow.js';
 import { MODEL_SETTINGS_URL } from './setup-journey-account-steps.js';
 import { FOLDER_PROPOSAL_REVIEW_EVENT, getProposal } from './folder-proposal-store.js';
+import { TICKET_MOVE_REVIEW_EVENT } from './workspace-ticket-move.js';
 
 // The feature mounts the HQ's Details page hides above its header, read for
 // the attention strip in its setup order (PRD 766 FR11.2, FR13). Each keeps
@@ -357,21 +358,6 @@ export function goalSuggestionOf(task) {
     confidence: text('confidence'),
     action: text('action')
   };
-}
-
-// The buttons a suggestion's action id offers, keyed by id so the next host
-// precondition adds one entry here and nothing in the card.
-const BACKLOG_SUGGESTION_ACTIONS = {};
-
-// coveredSentence is what a covered folder's ticket says in place of Check
-// protection: the stored evidence's time, in the viewer's local time.
-export function coveredSentence(observedAt) {
-  const at = new Date(observedAt || '');
-  if (Number.isNaN(at.getTime()) || at.getFullYear() < 2000) return 'Covered';
-  return (
-    'Covered · evidence observed ' +
-    at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-  );
 }
 
 // Clamp an HQ station's fractional map coordinate into [0,1]. Non-finite input
@@ -659,6 +645,8 @@ export class WorkspaceCommandView {
     this.boundFolderAgentChanged = () => this.handleFolderAgentChanged();
     // A folder proposal's card in the lead's chat: "Review in Files".
     this.boundProposalReview = event => this.openFilesAtProposal(event?.detail?.id);
+    // A ticket's "Review the move in Files".
+    this.boundTicketMoveReview = event => this.openFilesAtTicketMove(event?.detail);
     this.setup();
   }
 
@@ -669,6 +657,36 @@ export class WorkspaceCommandView {
     if (!this.active || !proposal || proposal.workspace_id !== this.workspaceId()) return;
     this.setCommandViewMode('files', { focus: false });
     this.filesView?.reviewProposal(proposal);
+  }
+
+  // Files, on the review of a ticket's own move. Opening it moves nothing.
+  openFilesAtTicketMove(ticket) {
+    if (!this.active || !ticket?.ticketId) return;
+    // Early in a page load Files is not up yet: the review opens once it is.
+    this.pendingTicketMove = ticket;
+    this.setCommandViewMode('files', { focus: false });
+    this.openPendingTicketMove();
+  }
+
+  openPendingTicketMove() {
+    const ticket = this.pendingTicketMove;
+    if (!ticket || !this.filesView?.controller) return;
+    this.pendingTicketMove = null;
+    void this.filesView.reviewTicketMove(ticket);
+  }
+
+  // Back from Files to the ticket, with focus on its first action.
+  openTicketFromFiles(owner, ticketId) {
+    const tickets = typeof window === 'undefined' ? null : window.WorkspaceHubTickets;
+    this.setCommandViewMode('tickets', { focus: false });
+    if (!tickets?.openDetail) return;
+    tickets.init?.();
+    Promise.resolve(tickets.openDetail(owner || this.workspaceId(), ticketId))
+      .then(() => {
+        document.getElementById('hubTicketDetail')?.scrollIntoView?.({ block: 'nearest' });
+        tickets.focusDetailActions?.();
+      })
+      .catch(() => {});
   }
 
   setup() {
@@ -855,6 +873,7 @@ export class WorkspaceCommandView {
       // (waiting-agents-on-parent-map): its mark is read again.
       window.addEventListener('ori:folder-agent-changed', this.boundFolderAgentChanged);
       window.addEventListener(FOLDER_PROPOSAL_REVIEW_EVENT, this.boundProposalReview);
+      window.addEventListener(TICKET_MOVE_REVIEW_EVENT, this.boundTicketMoveReview);
     }
     this.ensureCapabilityStations();
     this.ensureSurfaceStations();
@@ -1499,6 +1518,21 @@ export class WorkspaceCommandView {
     // Set the owning filter before the mode push: one user door, one entry.
     tickets?.setFilterState?.(state);
     this.setCommandViewMode('tickets', { focus: false });
+  }
+
+  /**
+   * The Goal card's "View in Tickets". The list must hold every ticket the card
+   * counted, and only this workspace's, so the other filters left from an
+   * earlier visit go. The link leaves the page with the card, so focus moves to the Backlog filter.
+   */
+  openWaitingSuggestions() {
+    // Opened from the Map, the goal window must not be waiting there after.
+    this.activeMapWindow = '';
+    window.WorkspaceHubTickets?.clearOtherFilters?.();
+    this.openTicketsFiltered('backlog');
+    document
+      .querySelector('#hubTicketsFilters [data-ticket-state-filter="backlog"]')
+      ?.focus({ preventScroll: true });
   }
 
   /**
@@ -2445,10 +2479,17 @@ export class WorkspaceCommandView {
       const result = await tickets.api.list(studioId, { limit: 1 });
       const ws = this.page && this.page.workspace;
       if (ws && result && result.counts) ws.ticket_counts = result.counts;
+      window.workspaceMission?.setWaitingSuggestions?.(
+        result?.waitingSuggestions,
+        result?.answersToPlan,
+        result?.goalRunInFlight
+      );
     } catch (_error) {
-      // A failed refresh leaves the last known count rather than showing a
-      // wrong one; the board surfaces the real error when it is opened.
-      return;
+      // The Goal card says nothing rather than a number that may have moved.
+      window.workspaceMission?.setWaitingSuggestions?.(null);
+      // The tile keeps the last known count rather than showing a wrong one;
+      // the board surfaces the real error when it is opened. A change that
+      // landed meanwhile still gets its own pass below.
     } finally {
       // Always clear, including on the failure path: a stuck flag would
       // silently retire the count for the rest of the session.
@@ -2483,7 +2524,13 @@ export class WorkspaceCommandView {
     // Refresh updates the tile without another request.
     window.addEventListener('ori:ticket-counts', event => {
       const detail = (event && event.detail) || {};
-      if (String(detail.studioId || '') !== this.workspaceId() || !detail.counts) return;
+      if (String(detail.studioId || '') !== this.workspaceId()) return;
+      window.workspaceMission?.setWaitingSuggestions?.(
+        detail.waitingSuggestions,
+        detail.answersToPlan,
+        detail.goalRunInFlight
+      );
+      if (!detail.counts) return;
       const ws = this.page && this.page.workspace;
       if (ws) ws.ticket_counts = detail.counts;
       this.paintWorkTile();
@@ -3750,6 +3797,12 @@ export class WorkspaceCommandView {
         mission.cardAction(action, btn);
       }
     });
+    // A render replaced the card: keep the person on the button they were on.
+    const { attribute, value } = this.overviewFocus || {};
+    if (attribute === 'data-cmd-mission-action')
+      root
+        .querySelector('[data-cmd-mission-action="' + value + '"]')
+        ?.focus({ preventScroll: true });
   }
 
   syncMissionPanel() {
@@ -4180,6 +4233,8 @@ export class WorkspaceCommandView {
       this.filesView = null;
     }
     if (this.viewMode !== 'files' || !root?.id) {
+      // A review asked for waits only while Files is still coming up.
+      if (this.viewMode !== 'files') this.pendingTicketMove = null;
       this.filesView?.leave();
       host.hidden = true;
       return;
@@ -4193,6 +4248,7 @@ export class WorkspaceCommandView {
     );
     const home = (this.groupTemplateStatus || root.group_template)?.kind === 'managed_home';
     this.filesView.enter(root, home);
+    this.openPendingTicketMove();
   }
 
   // The page's own flows, offered by the Files tab. Copying, linking and
@@ -4247,6 +4303,21 @@ export class WorkspaceCommandView {
       runProjectAction: (kind, key, trigger) => this.runProjectEntryAction(kind, key, trigger),
       moveChanged: (owner, link) => {
         if (page?.workspaceId === owner) void page.linkedLooks?.downloads?.refresh(link);
+      },
+      openTicket: (owner, id) => this.openTicketFromFiles(owner, id),
+      // Where Check protection leads for a workspace: the backup check's own door.
+      protectionRoute: async owner => {
+        const tickets = window.WorkspaceHubTickets;
+        try {
+          return { route: tickets.backupProtectionRoute(await tickets.api.protection(owner)) };
+        } catch (error) {
+          return { why: `Ori could not read this folder’s protection: ${error.message}` };
+        }
+      },
+      // The counts beside Tickets and on the Goal card follow a move and its Undo.
+      ticketChanged: owner => {
+        const name = window.WorkspaceHubTickets?.CHANGED_EVENT;
+        if (name) window.dispatchEvent(new CustomEvent(name, { detail: { studioId: owner } }));
       },
       isDownloads: (id, link) =>
         id === page?.workspaceId && page.directories?.some(dir => dir.id === link && dir.downloads),
@@ -8429,7 +8500,6 @@ export class WorkspaceCommandView {
           escapeHtml(id) +
           '">Not useful</button>'
       : '';
-    const actionControl = suggestion ? this.backlogSuggestionActionHTML(id, suggestion) : '';
     return (
       '<div class="ws-cmd-drawer-preview-head">' +
       '<span class="ws-cmd-drawer-preview-state tone-neutral">' +
@@ -8442,7 +8512,6 @@ export class WorkspaceCommandView {
       '</div>' +
       body +
       '<div class="ws-cmd-drawer-preview-actions">' +
-      actionControl +
       promoteControl +
       notUsefulControl +
       moveControls +
@@ -8486,37 +8555,6 @@ export class WorkspaceCommandView {
         ? '<details class="ws-cmd-suggestion-details"><summary>Evidence</summary>' +
           evidenceParts.join('') +
           '</details>'
-        : '')
-    );
-  }
-
-  // A suggestion that meets a host precondition leads its action row with that
-  // precondition's button, and says on the card why it could not open.
-  backlogSuggestionActionHTML(id, suggestion) {
-    const action = BACKLOG_SUGGESTION_ACTIONS[suggestion.action];
-    if (!action) return '';
-    const state = this.backlogSuggestionAction || {};
-    const mine = state.id === id;
-    // A folder found covered says so in place of the button; the ticket stays
-    // as it is (FR17: no automatic closing).
-    if (mine && state.covered)
-      return (
-        '<span class="ws-cmd-backlog-action-covered" role="status">' +
-        escapeHtml(coveredSentence(state.observedAt)) +
-        '</span>'
-      );
-    return (
-      '<button type="button" class="ws-cmd-drawer-action" ' +
-      action.attribute +
-      ' data-cmd-backlog-item="' +
-      escapeHtml(id) +
-      '"' +
-      (mine && state.busy ? ' disabled' : '') +
-      '>' +
-      escapeHtml(action.label) +
-      '</button>' +
-      (mine && state.error
-        ? '<p class="ws-cmd-backlog-action-error" role="alert">' + escapeHtml(state.error) + '</p>'
         : '')
     );
   }
@@ -9081,7 +9119,10 @@ export class WorkspaceCommandView {
           if (this.active) this.render();
           else if (this.statModalSection === CONTACTS_STATION) this.renderStatModalBody();
         },
-        panel: () => this.statModalEl
+        panel: () => this.statModalEl,
+        leave: () => {
+          if (this.statModalSection === CONTACTS_STATION) this.closeStatModal();
+        }
       });
       this._contacts = { hq, station };
     }
