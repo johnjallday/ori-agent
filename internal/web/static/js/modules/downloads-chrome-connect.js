@@ -67,6 +67,8 @@ export function connectChrome(
   // The code the options were opened with, while it is the one waiting.
   let link = null;
   let problem = '';
+  // Whether that was Ori not answering: the next answer ends it.
+  let unanswered = false;
   let busy = false;
   let looking = null;
 
@@ -117,7 +119,8 @@ export function connectChrome(
     try {
       await action();
     } catch (error) {
-      problem = error.status ? error.message : 'Couldn’t reach Ori. Check that it is running.';
+      unanswered = !error.status;
+      problem = unanswered ? 'Couldn’t reach Ori. Check that it is running.' : error.message;
     } finally {
       busy = false;
       for (const item of [connect, again, cancel]) item.removeAttribute('aria-disabled');
@@ -156,9 +159,12 @@ export function connectChrome(
     check,
     state: () => ({ here, opened: opened() }),
     set(next) {
-      if (busy) return;
       // Why the last press failed goes once something has changed since.
-      if (!next?.pairing !== !status?.pairing || !next?.connected !== !status?.connected)
+      if (
+        unanswered ||
+        !next?.pairing !== !status?.pairing ||
+        !next?.connected !== !status?.connected
+      )
         problem = '';
       status = next;
       if (link && (!next?.pairing || next.code_id !== link.id)) link = null;

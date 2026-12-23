@@ -78,7 +78,8 @@ async function room(page: Page, base: string, id: string) {
     r.fulfill({ json: { completed: true, skipped: true, needs_onboarding: false } })
   );
   await page.goto(`${base}/?view=map`);
-  await page.locator(`.ws-map-tile[data-ws-id="${id}"] [data-mailroom]`).click();
+  // Before the sign has its title it has no handler, and a press opens the card.
+  await page.locator(`.ws-map-tile[data-ws-id="${id}"] [data-mailroom][title]`).click();
   const dialog = page.getByRole('dialog', { name: 'Downloads mailroom' });
   await dialog.getByRole('button', { name: 'When to help' }).first().click();
   const section = dialog.locator('.dm-chrome');
@@ -177,7 +178,13 @@ test('Connect Chrome pairs with two presses and nothing copied', async ({ page, 
 
       // Connecting again keeps Disconnect; a used link pairs nothing.
       const second = chrome!.waitForEvent('page', { timeout: 10000 });
+      // While that request is under way Disconnect says that it waits.
+      await ori.route('**/api/downloads/browser/pair', async route => {
+        await new Promise(done => setTimeout(done, 700));
+        await route.continue();
+      });
       await button('Pair again').click();
+      await expect(button('Disconnect')).toHaveAttribute('aria-disabled', 'true');
       const replacing = await second;
       await expect(replacing.locator('#asked')).toContainText('replaces the connection');
       await expect(button('Disconnect')).toBeVisible();
@@ -281,10 +288,8 @@ test('1.0.0 in Chrome over 1.1.0 on disk still pairs by a pasted code, until a r
   await expect(button('Get pairing code')).toBeVisible();
   await extensions('reload');
   await ori.bringToFront();
-  // Coming back is enough; Chrome may still be loading the extension at first.
-  await expect(async () => {
-    await ori.evaluate(() => dispatchEvent(new Event('focus')));
-    await expect(button('Connect Chrome')).toBeVisible({ timeout: 1000 });
-  }).toPass({ timeout: 10000 });
+  // One return is enough, also while Chrome is still loading the extension.
+  await ori.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(button('Connect Chrome')).toBeVisible({ timeout: 10000 });
   await expect(section.locator('ol')).toHaveCount(0);
 });

@@ -145,6 +145,18 @@ test('with the extension gone at the press, no code is made and no tab opens', a
   assert.equal(later.state().opened, false);
 });
 
+test('a code that ended while Ori looks is not opened again', async () => {
+  const room = piece();
+  await room.check();
+  await room.press(room.connect);
+  room.log.length = 0;
+  room.again.action();
+  room.set({ available: true }); // cancelled in another window
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(!room.log.some(entry => entry.startsWith('chrome-extension:')));
+  assert.equal(room.connect.hidden, false);
+});
+
 test('the wait ends when Chrome paired, the code ran out or another replaced it', async () => {
   for (const next of [
     { available: true, connected: true },
@@ -174,6 +186,9 @@ test('a refused request says why, opens nothing and can be pressed again', async
   room.refuse = new TypeError('Failed to fetch');
   await room.press(room.connect);
   assert.match(room.said.textContent, /Couldn’t reach Ori/);
+  // Ori answers again: what was said about it goes, with no press.
+  room.set({ ...room.ori });
+  assert.equal(room.said.hidden, true);
   room.refuse = null;
   await room.press(room.connect);
   assert.equal(room.state().opened, true);

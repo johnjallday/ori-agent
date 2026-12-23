@@ -103,6 +103,13 @@ else {
     asked.hidden = true;
   };
   disconnect.onclick = forget;
+  // A link opened over this page is not taken: another page could swap the code
+  // between the reading and the press. It leaves the address all the same.
+  window.addEventListener('hashchange', () => {
+    if (!location.hash) return;
+    history.replaceState(null, '', location.pathname);
+    if (!attempt) void show('This tab didn’t take the new code. Start again in Ori.');
+  });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && 'pairing' in changes && !attempt) void show();
   });

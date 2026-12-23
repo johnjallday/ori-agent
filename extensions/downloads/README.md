@@ -22,7 +22,7 @@ Ori answers yes only while **When the browser finishes** is the choice in **When
 
 If Ori isn't running, refuses or the connection breaks, that download isn't reported: nothing is queued, retried or looked up later in Chrome's history.
 
-Since 1.1.0, a page served from this Mac (`localhost` or `127.0.0.1`, on any port) can tell that the extension is there and open its options, with a code of its own if it has one. That is why the options name the port that asks and wait for your press, and why they don't work inside a frame. Nothing else changed: no page can send the extension a message, and it reads and sends what it did before.
+Since 1.1.0, a page served from this Mac (`localhost` or `127.0.0.1`, on any port) can tell that the extension is there and open its options, with a code of its own if it has one. That is why the options name the port that asks and wait for your press, and why they don't work inside a frame. Chrome's own history keeps the address that was opened, with its code; the code is useless once used, cancelled or five minutes old. Nothing else changed: no page can send the extension a message, and it reads and sends what it did before.
 
 ## Disconnecting
 

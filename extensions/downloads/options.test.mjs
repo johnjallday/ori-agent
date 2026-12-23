@@ -57,7 +57,8 @@ async function open(t, { hash = '', pairing = null, framed = false } = {}) {
       close() {}
     }
   };
-  globals.window = {};
+  const heard = {};
+  globals.window = { addEventListener: (kind, listener) => (heard[kind] = listener) };
   globals.window.top = framed ? {} : globals.window;
   for (const [name, value] of Object.entries(globals)) {
     const before = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -72,7 +73,20 @@ async function open(t, { hash = '', pairing = null, framed = false } = {}) {
     await form.onsubmit?.({ preventDefault() {} });
     await wait(5);
   };
-  return { input, status, asked, disconnect, form, body, location, store, sockets, order, press };
+  return {
+    heard,
+    input,
+    status,
+    asked,
+    disconnect,
+    form,
+    body,
+    location,
+    store,
+    sockets,
+    order,
+    press
+  };
 }
 
 test('a link’s code leaves the address first, is shown, and pairs nothing by itself', async t => {
@@ -129,6 +143,17 @@ test('a connection Chrome has is named before the press and stays when pairing f
     assert.deepEqual(page.store, { pairing: { port, key: KEY } });
     assert.match(page.status.textContent, /^Couldn’t pair/);
   }
+});
+
+test('a link opened over the page leaves the address and changes no code', async t => {
+  const page = await open(t, { hash: `#8931.${CODE}` });
+  page.location.hash = `#6666.${CODE}`;
+  page.heard.hashchange();
+  await wait(5);
+  assert.equal(page.location.hash, '');
+  assert.equal(page.input.value, `8931.${CODE}`);
+  assert.match(page.asked.textContent, /port 8931/);
+  assert.match(page.status.textContent, /didn’t take the new code/);
 });
 
 test('typing over the link’s code takes its request away', async t => {

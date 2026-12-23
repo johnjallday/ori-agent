@@ -33,6 +33,11 @@ export function browserWords(status, code = '', { here, opened } = { here: false
       ? ' Chrome stays connected with its earlier pairing until it uses this code.'
       : '';
     const disconnect = status.connected ? ['disconnect'] : [];
+    if (opened && !status.available)
+      return {
+        text: `Link Downloads to a workspace and check access on your Mac before Chrome can use this pairing.${meanwhile}`,
+        actions: ['cancel', ...disconnect]
+      };
     if (opened)
       return {
         text: status.connected
@@ -41,15 +46,19 @@ export function browserWords(status, code = '', { here, opened } = { here: false
         actions: ['connect', ...disconnect]
       };
     const load = status.connected || here ? undefined : 'after';
+    // Pairing a connected Chrome again shows no steps, but may need the reload.
+    const unseen = !!status.connected && !here;
     if (code)
       return {
         load,
+        unseen,
         text: `Paste this code into Downloads for Ori’s options within ${minutes(status.expires_in)}. It works once. Keep it private.${meanwhile}`,
         code,
         actions: [...(pair === 'connect' ? [pair] : []), 'cancel', ...disconnect]
       };
     return {
       load,
+      unseen,
       text:
         pair === 'connect'
           ? `A pairing is waiting in another Ori window. You can start a new one here instead.${meanwhile}`
@@ -207,6 +216,7 @@ export function chromeSection({ node, button, current, onChange }, request = bro
       }
       parts.push(row);
     }
+    if (words.unseen) parts.push(node('p', UNSEEN, 'dm-note'));
     if (words.load === 'after')
       parts.push(
         node('p', 'If Downloads for Ori isn’t in Chrome yet:', 'dm-chrome-then'),
@@ -230,9 +240,10 @@ export function chromeSection({ node, button, current, onChange }, request = bro
 
   // Connect Chrome's own requests, with no other under way beside them.
   async function connecting(path) {
-    if (busy) return null;
+    while (busy) await new Promise(done => setTimeout(done, 50));
     busy = true;
     said = '';
+    draw();
     try {
       return (await ask(path)) ? answer : null;
     } finally {
@@ -259,9 +270,16 @@ export function chromeSection({ node, button, current, onChange }, request = bro
       document.removeEventListener('visibilitychange', back);
       globalThis.removeEventListener('focus', back);
     } else if (!document.hidden) {
-      void connect.check();
+      void look(3);
       void refresh();
     }
+  }
+
+  // Chrome may still be loading an extension the person just reloaded.
+  async function look(more) {
+    if ((await connect.check()) || !more) return;
+    await new Promise(done => setTimeout(done, 1500));
+    if (current() && !document.hidden) void look(more - 1);
   }
 
   async function ask(path) {

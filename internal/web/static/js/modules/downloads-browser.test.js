@@ -39,6 +39,16 @@ test('where Ori sees the extension, Connect Chrome comes first and no steps show
   const again = browserWords({ ...connected, pairing: true }, 'c0de', { here: true, opened: true });
   assert.deepEqual(again.actions, ['connect', 'disconnect']);
   assert.match(again.text, /stays connected with its earlier pairing/);
+  // Paired since 1.0.0: pairing again by code says the extension may need a reload.
+  assert.equal(browserWords({ ...connected, pairing: true }, 'c0de').unseen, true);
+  assert.equal(browserWords(connected).unseen, undefined);
+  // Downloads was unlinked while a code waits: Chrome cannot use it.
+  const unlinked = browserWords({ ...waiting, available: false }, 'c0de', {
+    here: true,
+    opened: true
+  });
+  assert.match(unlinked.text, /^Link Downloads to a workspace/);
+  assert.deepEqual(unlinked.actions, ['cancel']);
   // A paired folder that is no longer linked: nothing can be paired.
   assert.deepEqual(browserWords({ available: false, connected: true }, '', here).actions, [
     'disconnect',
