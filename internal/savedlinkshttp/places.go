@@ -1,6 +1,7 @@
 package savedlinkshttp
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -20,6 +21,7 @@ func (h *Handler) registerPlaces(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/saved-places/{id}/collections/{collection}", h.removePlaceCollection)
 	mux.HandleFunc("POST /api/saved-places/{id}/join", h.joinPlaces)
 	mux.HandleFunc("GET /api/saved-places/{id}/search", h.search)
+	mux.HandleFunc("GET /api/saved-places/{id}/directions", h.directions)
 	mux.HandleFunc("POST /api/saved-places/import/review", h.reviewImport)
 	mux.HandleFunc("POST /api/saved-places/import", h.importPlaces)
 }
@@ -156,18 +158,30 @@ func (h *Handler) joinPlaces(w http.ResponseWriter, r *http.Request) {
 // search is a handoff like open: the person's own press, a new tab and no
 // referrer. Google gets the name and area. Ori stores nothing about it.
 func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
+	h.toMaps(w, r, h.store.SearchAddress, "Ori could not open this search. Nothing was opened. Close this tab and try again.")
+}
+
+// directions is the same handoff, for a place that has a destination. Google
+// gets the name and area, never the saved link or where the route starts.
+func (h *Handler) directions(w http.ResponseWriter, r *http.Request) {
+	h.toMaps(w, r, h.store.DirectionsAddress, "Ori could not ask for directions. Nothing was opened. Close this tab and try again.")
+}
+
+func (h *Handler) toMaps(w http.ResponseWriter, r *http.Request, build func(ctx context.Context, owner, id string) (string, error), failed string) {
 	owner, ok := h.owner(w, r, false)
 	if !ok {
 		return
 	}
-	address, err := h.store.SearchAddress(r.Context(), owner, r.PathValue("id"))
+	address, err := build(r.Context(), owner, r.PathValue("id"))
 	switch {
 	case err == nil:
 		handOver(w, address)
 	case errors.Is(err, savedlinks.ErrPlaceNotFound):
 		http.Error(w, "This place is no longer in My Places. Close this tab to go back.", http.StatusNotFound)
+	case errors.Is(err, savedlinks.ErrNoDestination):
+		http.Error(w, "This place has no destination now, so Ori did not ask for directions. Nothing was opened. Close this tab to go back.", http.StatusConflict)
 	default:
-		http.Error(w, "Ori could not open this search. Nothing was opened. Close this tab and try again.", http.StatusServiceUnavailable)
+		http.Error(w, failed, http.StatusServiceUnavailable)
 	}
 }
 
