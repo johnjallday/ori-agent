@@ -27,7 +27,7 @@ that; `./scripts/release.sh status` shows where they stand.
    the report which capability was missing.
 3. Branch conventions the automation understands:
    - `release-fix/<slug>`, cut from `origin/dev`, with a PR to `dev`. Enable
-     auto-merge with squash; `dev`'s required checks make it wait for green.
+     auto-merge with a merge commit; `dev`'s required checks make it wait for green.
    - `release-sync/vX.Y.Z-<7-char dev sha>`, pinned at a `dev` commit, with a PR
      into `release/vX.Y.Z`. `auto-release.yml` merges it once dev CI is green
      for that exact commit, then re-cuts the RC when the release branch is green.
@@ -205,7 +205,7 @@ Branch and PR:
    changed, and who opened it. End with
    `🤖 Generated with [Claude Code](https://claude.com/claude-code)` when an
    agent opened it.
-4. `gh pr merge <number> --auto --squash`. If auto-merge cannot be enabled,
+4. `gh pr merge <number> --auto --merge`. If auto-merge cannot be enabled,
    say so in the report and leave the PR for the owner.
 
 If, after a serious attempt, the failure cannot be reproduced or its root cause
