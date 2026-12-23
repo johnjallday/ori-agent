@@ -43,6 +43,9 @@ type everydayPlace struct {
 	holds, note         string
 	// likely says the place may be recommended; ticked, that it is.
 	refused, likely, ticked bool
+	// The assistant's suggestion, in its words. It is never ticked.
+	suggested  bool
+	label, why string
 }
 
 // everydayScan is one scan's result. Token tells this result's ticks from an
@@ -56,13 +59,16 @@ type everydayScan struct {
 	Apps    []string `json:"apps,omitempty"`
 	// More counts found places that did not fit the list.
 	More int `json:"more,omitempty"`
+	// Suggestions is what came of the assistant's turn, "" when there was none.
+	Suggestions string `json:"suggestions,omitempty"`
 
 	places []everydayPlace
 	// everyday is what the scan saw of the three, by key.
 	everyday map[string]everydayPlace
-	// survey keeps the folder names of the home's top two levels, with their
-	// kinds and counts. It is never sent to the page.
-	survey folderdigest.Survey
+	// quiet are the places that were read and recognized as nothing. One is
+	// listed only when Quick setup already made a workspace of it, as it does
+	// for a suggestion.
+	quiet []everydayPlace
 }
 
 type everydayRun struct {
@@ -152,10 +158,15 @@ type everydayScanLine struct {
 	// Started comes first: from here on a stop reaches the scan.
 	Started  bool              `json:"started,omitempty"`
 	Progress *everydayProgress `json:"progress,omitempty"`
-	Failed   bool              `json:"failed,omitempty"`
-	Folders  []everydayFolder  `json:"folders,omitempty"`
-	Models   any               `json:"models,omitempty"`
-	Scan     *everydayScan     `json:"scan,omitempty"`
+	// Reading is the model that is reading the folder names now.
+	Reading string `json:"reading,omitempty"`
+	// Ask says the assistant's model is not the one the question named. Nothing
+	// was sent, and the question comes back.
+	Ask     bool             `json:"ask,omitempty"`
+	Failed  bool             `json:"failed,omitempty"`
+	Folders []everydayFolder `json:"folders,omitempty"`
+	Models  any              `json:"models,omitempty"`
+	Scan    *everydayScan    `json:"scan,omitempty"`
 }
 
 type everydayProgress struct {
@@ -166,9 +177,11 @@ type everydayProgress struct {
 }
 
 // scanEveryday looks across the home folder while the request is open, and
-// answers one JSON line at a time: progress, then the list. The page going away
-// ends it. It takes everydayMu only to read the result's owners at the end.
-func (h *Handler) scanEveryday(w http.ResponseWriter, r *http.Request, owner, hq string) {
+// answers one JSON line at a time: progress, then the list. With the review of
+// the model the question named, that model reads the folder names in between.
+// The page going away ends it. It takes everydayMu only to read the result's
+// owners at the end.
+func (h *Handler) scanEveryday(w http.ResponseWriter, r *http.Request, owner, hq, reader string) {
 	home, err := h.folderManager.EverydayHome()
 	if err != nil {
 		_ = orihttp.RespondError(w, http.StatusServiceUnavailable, "Couldn’t find your home folder.")
@@ -191,6 +204,12 @@ func (h *Handler) scanEveryday(w http.ResponseWriter, r *http.Request, owner, hq
 		_ = flush()
 	}
 	send(everydayScanLine{Started: true})
+	if reader != "" {
+		if _, ok := h.reviewedReader(ctx, owner, hq, reader); !ok {
+			send(everydayScanLine{Ask: true})
+			return
+		}
+	}
 	var roots []folderdigest.SurveyRoot
 	for _, root := range everydayKeys {
 		if path, err := h.folderManager.EverydayRoot(root); err == nil && filepath.IsAbs(path) {
@@ -221,6 +240,20 @@ func (h *Handler) scanEveryday(w http.ResponseWriter, r *http.Request, owner, hq
 		send(everydayScanLine{Failed: true})
 		return
 	}
+	var suggested []everydayPlace
+	var suggestions string
+	if reader != "" {
+		suggested, suggestions = h.askAboutNames(ctx, owner, hq, reader, survey, func(model string) {
+			send(everydayScanLine{Reading: model})
+		})
+		if r.Context().Err() != nil {
+			return
+		}
+		if suggestions == suggestionsAskAgain {
+			send(everydayScanLine{Ask: true})
+			return
+		}
+	}
 	h.everydayMu.Lock()
 	defer h.everydayMu.Unlock()
 	if h.folderManager.EverydayHQ(r.Context(), owner) != hq {
@@ -228,7 +261,7 @@ func (h *Handler) scanEveryday(w http.ResponseWriter, r *http.Request, owner, hq
 		return
 	}
 	scan := newEverydayScan(survey)
-	h.recommend(&scan, owner, hq)
+	scan.suggest(suggested, suggestions, h.recommend(&scan, owner, hq))
 	rows := h.everydayRows(owner, hq, &scan)
 	for i := range rows {
 		rows[i].offer(owner, hq)
@@ -262,7 +295,7 @@ func (h *Handler) everydayGuards() folderpath.RootGuards {
 func newEverydayScan(survey folderdigest.Survey) everydayScan {
 	scan := everydayScan{
 		Token: rand.Text(), End: string(survey.End), Nothing: survey.Nothing,
-		LeftOut: everydayLeftOut(survey), everyday: map[string]everydayPlace{}, survey: survey,
+		LeftOut: everydayLeftOut(survey), everyday: map[string]everydayPlace{},
 	}
 	for _, app := range survey.Apps {
 		scan.Apps = append(scan.Apps, app.Name)
@@ -278,6 +311,9 @@ func newEverydayScan(survey folderdigest.Survey) everydayScan {
 		case place.State == folderdigest.SurveyRefused:
 			refused = append(refused, place)
 		case len(place.Holds) == 0:
+			if place.State == folderdigest.SurveyRead || place.State == folderdigest.SurveyPartial {
+				scan.quiet = append(scan.quiet, newEverydayPlace(place))
+			}
 		case place.In == "":
 			groups[0] = append(groups[0], place)
 		case place.In != "downloads":
@@ -301,13 +337,13 @@ func newEverydayScan(survey folderdigest.Survey) everydayScan {
 
 // recommend ticks the first places that can be added, and cuts the list once
 // enough of those are on it. A refused or connected place takes neither a tick
-// nor a row from them, and is never cut.
-func (h *Handler) recommend(scan *everydayScan, owner, hq string) {
+// nor a row from them, and is never cut. It returns the room the list has left.
+func (h *Handler) recommend(scan *everydayScan, owner, hq string) int {
 	connected, guards := h.anchoredFolders(), h.everydayGuards()
 	var kept []everydayPlace
 	var free, ticked int
 	for _, place := range scan.places {
-		if !place.refused && !connected[place.identity] {
+		if _, taken := connected[place.identity]; !place.refused && !taken {
 			if free == everydayFound {
 				scan.More++
 				continue
@@ -322,11 +358,18 @@ func (h *Handler) recommend(scan *everydayScan, owner, hq string) {
 		}
 		kept = append(kept, place)
 	}
-	scan.places = kept
+	for _, place := range scan.quiet {
+		if connected[place.identity] && h.foundFolder(place, guards, owner, hq, "").WorkspaceID != "" {
+			kept = append(kept, place)
+		}
+	}
+	scan.places, scan.quiet = kept, nil
+	return everydayFound - free
 }
 
-// anchoredFolders are the work folders of every workspace, by identity. It only
-// orders the list; foundFolder decides whose a folder is.
+// anchoredFolders are the work folders of every workspace, by identity, with
+// whether Quick setup made it. It only orders the list; foundFolder decides
+// whose a folder is.
 func (h *Handler) anchoredFolders() map[string]bool {
 	found := map[string]bool{}
 	ids, _ := h.workspaceStore.List()
@@ -337,7 +380,7 @@ func (h *Handler) anchoredFolders() map[string]bool {
 		}
 		if ref, err := ws.GetDirectoryReference(ws.AnchorDirectoryReferenceID()); err == nil && ref != nil {
 			if identity := directoryid.At(ref.Path); identity != "" {
-				found[identity] = true
+				_, found[identity] = ws.SharedData[everydayRootKey]
 			}
 		}
 	}
@@ -435,6 +478,7 @@ func (h *Handler) everydayRows(owner, hq string, scan *everydayScan) []everydayF
 // seen adds what the scan saw. A folder that could not be listed says so.
 func (row *everydayFolder) seen(place everydayPlace) {
 	row.Holds, row.Note, row.Ticked = place.holds, place.note, place.ticked
+	row.Suggested, row.Label, row.Why = place.suggested, place.label, place.why
 	if place.refused && row.WorkspaceID == "" {
 		row.Problem = folderpath.PermissionGuidance(filepath.Base(place.path))
 	}

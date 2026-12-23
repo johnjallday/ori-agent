@@ -160,12 +160,6 @@ func TestEverydayScanListsWhatItFoundAndCreatesNothing(t *testing.T) {
 	if workspaceCount(t, h) != 0 || len(h.agentStore.ListAgents()) != before {
 		t.Fatal("a scan created something")
 	}
-	held, ok := h.everydayScans.result(everydayScanKey(userprofile.LocalUserID, "hq"), got.Scan.Token)
-	if !ok || !slices.ContainsFunc(held.survey.Places, func(p folderdigest.SurveyPlace) bool {
-		return p.Name == "Code" && len(p.Inside) == 1 && p.Inside[0].Name == "api"
-	}) {
-		t.Fatal("the held result lost its second level")
-	}
 	// The review is what it was: the three, and nothing a scan saw.
 	for _, row := range everydayReview(t, h) {
 		if row.Holds != "" || row.Note != "" || row.Name != "" {
