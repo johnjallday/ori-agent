@@ -101,9 +101,18 @@ there: the Mac ran the whole scope. What Linux adds is whether the changed code
 behaves differently on it, such as file identity, time zone or letter case.
 The four shards stay for a change outside product code and prose (the runner's
 own scripts, the workflows, `go.mod`, any other top-level file), for more than
-12 changed packages and for a selection that fails. A demo or end-to-end
-sandbox script (`scripts/*-demo.sh`, `scripts/e2e-*.sh`) and a README beside
-the scripts do not count as such a change: no unit test runs one. A narrowed
+12 selected packages and for a selection that fails. Product code includes the
+browser extensions (`extensions/`) and the agents' own files (`.agents/`,
+`.claude/`). A script the unit runner never starts does not count as such a
+change, and neither does a README beside the scripts: a demo or end-to-end
+sandbox (`scripts/*-demo.sh`, `scripts/demo-*.sh`, `scripts/e2e-*.sh`), a test
+of the scripts (`scripts/*.test.sh`, `.py`, `.mjs`) and the README tooling
+(`scripts/readme/*.mjs`). For such a script, and for Go under `tests/` or
+`test/`, the scope job searches the Go code for whoever names the file or its
+folder and runs those packages: `internal/beeper` reads three of the sandbox
+scripts, `scripts/ci` runs four of the script tests, and the tests of three
+packages import the Beeper stand-in. A comment does not count, and a test that
+lists a folder without naming anything in it is not found. A narrowed
 pull request publishes no unit coverage. The full Linux suite runs on the push to `dev`, so
 a Linux unit failure there after a green pull request is either a Linux-only
 failure in a package the pull request did not change or a failure of the merge.

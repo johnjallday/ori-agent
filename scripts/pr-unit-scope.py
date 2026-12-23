@@ -71,8 +71,10 @@ def needs_macos_adapter(paths):
 
 def source_readers(path):
     """Tests that read source directly. These edges do not propagate to importers."""
-    # The retired-type audit includes tests under internal/ and cmd/.
-    readers = {'internal/agent'}
+    # The retired-type audit walks internal/ and cmd/, tests included.
+    readers = {'internal/agent'} if path.startswith(('internal/', 'cmd/')) else set()
+    if path.startswith('extensions/downloads/'):
+        readers.add('internal/workspace')  # Reads the manifest and the bridge where they lie.
     if path == 'internal/web/static/js/modules/personal-hq-knowledge.js':
         readers.add('internal/personalassistant')
     if (path.startswith(('internal/web/static/js/modules/assistant-program',
@@ -130,22 +132,52 @@ def affected(paths, packages, root):
 # its fixtures and prose are the only inputs that question covers. The
 # runner's own scripts, workflows and go.mod change how Linux builds and
 # tests, so they keep the full matrix.
-GATED_PREFIXES = ('.agents/', 'assets/', 'cmd/', 'docs/', 'examples/', 'internal/', 'test/', 'tests/',
-                  'workspace_templates/')
+GATED_PREFIXES = ('.agents/', '.claude/', 'assets/', 'cmd/', 'docs/', 'examples/', 'extensions/', 'internal/',
+                  'test/', 'tests/', 'workspace_templates/')
 
 
-def sandbox_script(path):
-    # A demo or end-to-end sandbox that a person or an agent starts by hand. No
-    # Go unit test runs one; the fixture tests only name the demo they feed.
-    return bool(re.fullmatch(r'scripts/(?:[\w-]+-demo|e2e-[\w-]+)\.sh', path))
+def hand_run(path):
+    # A script the unit runner never starts: a demo or end-to-end sandbox, a
+    # test of the scripts, the README tooling. A person, an agent, a make
+    # target or npm starts it. It reaches a unit test only where Go code names
+    # it, which named_in_go answers.
+    return bool(re.fullmatch(r'scripts/(?:[\w-]+-demo|demo-[\w-]+|e2e-[\w-]+)\.sh|'
+                             r'scripts/[\w-]+\.test\.(?:sh|py|mjs)|scripts/readme/[\w.-]+\.mjs', path))
+
+
+def named_in_go(names, root):
+    """Folders of the Go files whose code, comments aside, names one of these."""
+    patterns = [arg for name in sorted(names) for arg in ('-e', name)]
+    found = subprocess.run(['git', 'grep', '-I', '-n', '--no-color', '-F', *patterns, '--', '*.go'],
+                           cwd=root, stdout=subprocess.PIPE, text=True)
+    if found.returncode not in (0, 1):  # 1: nothing names them.
+        raise subprocess.CalledProcessError(found.returncode, found.args)
+    folders = set()
+    for line in found.stdout.splitlines():
+        path, _, code = line.split(':', 2)
+        # A comment that says which demo a fixture feeds reads nothing.
+        if not code.lstrip().startswith('//'):
+            folders.add(path.rpartition('/')[0])
+    return folders
 
 
 def changed(paths, packages, root):
     """Unit packages holding a changed file. None: the full matrix is still owed."""
     by_dir = {Path(p['Dir']).relative_to(root).as_posix(): p['ImportPath'] for p in packages}
-    selected = set()
+
+    def package_above(directory):
+        # A fixture, or a file of a removed directory, belongs to the nearest
+        # package above it.
+        while directory and directory not in by_dir:
+            directory = directory.rpartition('/')[0]
+        return directory
+
+    selected, named = set(), set()
     for path in paths:
-        if path.startswith('docs/') or frontend_only(path) or sandbox_script(path):
+        if path.startswith('docs/') or frontend_only(path):
+            continue
+        if hand_run(path):
+            named.add(path.rsplit('/', 1)[1])
             continue
         if path.endswith('.md') and path.startswith('scripts/'):
             continue  # Prose beside the scripts; the scripts themselves follow.
@@ -156,16 +188,24 @@ def changed(paths, packages, root):
         if not path.startswith(GATED_PREFIXES):
             return None  # scripts/ (the runner and its pins), .github/, a new top-level input.
         embedded = path.startswith(('internal/web/static/', 'internal/web/templates/'))
-        directory = 'internal/web' if embedded else path.rsplit('/', 1)[0]
-        # A fixture, or a file of a removed directory, belongs to the nearest
-        # package above it.
-        while directory and directory not in by_dir:
-            directory = directory.rpartition('/')[0]
+        directory = package_above('internal/web' if embedded else path.rsplit('/', 1)[0])
         if directory:
             selected.add(by_dir[directory])
             selected.update(by_dir[d] for d in source_readers(path) if d in by_dir)
         elif path.endswith('.go'):
-            return None  # Go source outside every Linux unit package.
+            if not path.startswith(('tests/', 'test/')):
+                return None  # Go source outside every Linux unit package.
+            # The lister keeps these trees out of the unit list. Their Go
+            # reaches a unit test as a helper one imports or a stand-in one
+            # builds, and that test names the folder: as a path, or as the
+            # last of the quoted parts it joins.
+            folder = path.rsplit('/', 1)[0]
+            named.update((folder, '"' + folder.rsplit('/', 1)[-1] + '"'))
+    if named:
+        # A name that many packages use selects them all, and past the limit
+        # the matrix runs. A test that lists a folder and names nothing in it
+        # is not seen.
+        selected.update(by_dir[d] for d in map(package_above, named_in_go(named, root)) if d)
     return sorted(selected) if paths and len(selected) <= MAX_PACKAGES else None
 
 
@@ -173,10 +213,10 @@ def changed_packages(paths):
     # Only Linux runs these, so only its graph is asked.
     try:
         _, packages = package_graph('linux', 'amd64')
+        return changed(paths, packages, Path.cwd())
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         print(f'Cannot determine the changed packages: {error}', file=sys.stderr)
         return None
-    return changed(paths, packages, Path.cwd())
 
 
 def changed_paths(base):
