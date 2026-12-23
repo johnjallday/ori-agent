@@ -23,7 +23,12 @@ export function scanRequest(revision, folders, criteria) {
 const active = state => ['waiting', 'running', 'paused'].includes(state);
 const titles = { waiting: 'Waiting to scan', running: 'Scanning files', paused: 'Scan paused' };
 
-export function openScanner(initialReview) {
+// Opens on a report when given its ID, or on the choices. `question` and
+// `workspace` only prefill the form until a scan starts: neither starts or
+// approves one. `opener` finds the control to return to if it was redrawn.
+export function openScanner(initial) {
+  let prefill = typeof initial === 'string' ? undefined : initial;
+  const opener = prefill?.opener;
   const dialog = node('dialog');
   dialog.className = 'away-explorer file-scanner';
   dialog.setAttribute('aria-label', 'Scan files');
@@ -63,9 +68,12 @@ export function openScanner(initialReview) {
     window.removeEventListener('focus', invalidate);
     document.removeEventListener('visibilitychange', invalidate);
     dialog.remove();
+    // The browser returns focus itself, unless the control is gone.
+    const focused = document.activeElement;
+    if (!focused || focused === document.body) opener?.()?.focus();
   };
   dialog.showModal();
-  if (typeof initialReview === 'string') report(initialReview);
+  if (typeof initial === 'string') report(initial);
   else request();
 
   const manage = () => button('Manage saved scans', () => request({ action: 'scan-library' }));
@@ -126,6 +134,7 @@ export function openScanner(initialReview) {
   }
 
   function showReport(view) {
+    prefill = undefined; // "Scan again" is a new question.
     const page = offset => report(view.review, offset);
     const refresh = () => page(view.matches?.offset);
     const inspect = citation =>
@@ -217,7 +226,10 @@ export function openScanner(initialReview) {
       // were watching, never the most recent report or pending decisions.
       if (previous && (view.review !== previous || !active(view.state))) return report(previous);
       if (data.action === 'scan-stop') return report(data.review);
-      if (active(view.state) && view.scan) return progress(view);
+      if (active(view.state) && view.scan) {
+        prefill = undefined; // Following a scan that already has its question.
+        return progress(view);
+      }
       watching = null;
       if (active(view.state)) {
         body.replaceChildren(
@@ -252,7 +264,10 @@ export function openScanner(initialReview) {
           pick
         );
       });
-      const confirmQuestion = questionEditor(body);
+      // Kept for Back and for a refused start, which both return to this form.
+      if (data.action === 'scan-save') prefill = undefined;
+      const { question: draft, workspace } = prefill || {};
+      const confirmQuestion = questionEditor(body, '', undefined, draft);
       const choices = node('div');
       body.append(choices);
       scanChoices(
@@ -265,7 +280,8 @@ export function openScanner(initialReview) {
         folders =>
           confirmQuestion((criteria, question = '') =>
             editScan(body, view, request, { folders, question, criteria })
-          )
+          ),
+        workspace
       );
       if (view.last_scan) choices.append(button('Discovery Report', () => report(view.last_scan)));
     } catch (error) {
