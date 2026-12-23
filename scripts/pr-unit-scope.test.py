@@ -103,6 +103,49 @@ class PRScope(unittest.TestCase):
             self.assertIsNone(scope.affected(['internal/a/prod.go'], packages, ROOT))
         self.assertIsNone(scope.affected(['internal/a/deleted.go'], [pkg('a')], ROOT))
 
+    def test_after_the_local_gate_linux_runs_what_the_pull_request_changes(self):
+        # agent holds the source audit that reads every package's files.
+        packages = [pkg('a'), pkg('b', Imports=['a']), pkg('c', TestImports=['a']), pkg('web'),
+                    pkg('agent'), pkg('personalassistant')]
+        # Importers ran on the Mac; only the changed package's own Linux behaviour is asked.
+        for paths in [['internal/a/prod.go'], ['internal/a/unit_test.go', 'README.md', 'docs/architecture/contract.md'],
+                      ['internal/a/testdata/deep/input.json'], ['internal/a/removed/old.go'], ['internal/a/SKILL.md']]:
+            self.assertEqual(scope.changed(paths, packages, ROOT), ['a', 'agent'], paths)
+        self.assertEqual(scope.changed(['internal/web/static/js/modules/personal-hq-knowledge.js',
+                                        'internal/web/templates/page.tmpl'], packages, ROOT),
+                         ['agent', 'personalassistant', 'web'])
+        # Prose, browser specs, data and hand-run sandboxes: narrowed, with
+        # nothing for Linux to run.
+        self.assertEqual(scope.changed(['docs/architecture/contract.md', '.agents/skills/x/SKILL.md', 'AGENTS.md',
+                                        'tests/journey.spec.ts', 'playwright.config.ts',
+                                        'workspace_templates/music.json', 'scripts/README.md',
+                                        'scripts/testtiming/README.md', 'scripts/music-home-first-demo.sh',
+                                        'scripts/e2e-away-review.sh'], packages, ROOT), [])
+
+    def test_after_the_local_gate_the_matrix_stays_for_what_changes_how_linux_runs(self):
+        packages = [pkg('a'), pkg('agent')]
+        for path in ['go.mod', 'go.sum', 'Makefile', 'package.json', '.golangci-lint-version', '.gitattributes',
+                     'scripts/run-unit-tests.sh', 'scripts/pr-unit-scope.py', 'scripts/ci/unit_workflow_test.go',
+                     'scripts/testtiming/main.go', 'scripts/unit-shard-weights.json', 'scripts/lib/devtools-project.zsh',
+                     'scripts/demo-server.sh', 'scripts/e2e-fresh/run.sh', 'scripts/nested/a-demo.sh',
+                     '.github/workflows/ci.yml', 'new-top-level/input', 'internal/unlisted/prod.go',
+                     'cmd/unlisted/main.go', 'tests/helpers/model_helper.go', 'examples/plugin/main.go']:
+            self.assertIsNone(scope.changed(['internal/a/prod.go', path], packages, ROOT), path)
+        # An empty diff is not evidence, and one runner is not the matrix.
+        self.assertIsNone(scope.changed([], packages, ROOT))
+        wide = [pkg(str(i)) for i in range(scope.MAX_PACKAGES + 1)]
+        self.assertIsNone(scope.changed([f'internal/{i}/prod.go' for i in range(scope.MAX_PACKAGES + 1)], wide, ROOT))
+        self.assertEqual(len(scope.changed([f'internal/{i}/prod.go' for i in range(scope.MAX_PACKAGES)], wide, ROOT)),
+                         scope.MAX_PACKAGES)
+        for failure in [ValueError('incomplete package graph'), subprocess.CalledProcessError(2, 'go list'),
+                        OSError('no lister')]:
+            with patch.object(scope, 'package_graph', side_effect=failure):
+                self.assertIsNone(scope.changed_packages(['internal/a/prod.go']))
+        with patch.object(scope, 'package_graph', return_value=({'a', 'agent'}, packages)) as graph, \
+                patch.object(scope.Path, 'cwd', return_value=ROOT):
+            self.assertEqual(scope.changed_packages(['internal/a/prod.go']), ['a', 'agent'])
+            graph.assert_called_once_with('linux', 'amd64')
+
     def test_real_diff_and_scoped_execution(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -168,6 +211,13 @@ class PRScope(unittest.TestCase):
             self.assertIn('unit scope affected', log)
             self.assertIn('SCOPED go test -short -race -timeout 30m -p 2 -count=1 example.org/prscope/internal/example', log)
             self.assertNotIn('FULL', log)
+            # After the local gate: the changed package is named for the
+            # workflow to run, and this stage runs nothing itself.
+            output.unlink()
+            result = run(sys.executable, script, 'changed', base)
+            self.assertEqual(output.read_text().splitlines(),
+                             ['packages=example.org/prscope/internal/example', 'mode=affected'], result.stdout)
+            self.assertNotIn('ok ', result.stdout)
             test.write_text(test.read_text().replace('{}', '{ t.Fatal("must fail") }'))
             commit()
             output.unlink()
@@ -185,6 +235,8 @@ class PRScope(unittest.TestCase):
             self.assertIn('unit scope docs', log)
             self.assertNotIn('FULL', log)
             self.assertNotIn('SCOPED', log)
+            run(sys.executable, script, 'changed', previous)
+            self.assertEqual(output.read_text().splitlines()[-2:], ['packages=', 'mode=affected'])
             (root / 'new.go').touch()
             self.assertIn('FULL', local_gate())
             (root / 'new.go').unlink()
@@ -209,6 +261,11 @@ class PRScope(unittest.TestCase):
             (root / 'scripts/pr-unit-scope.py').write_text('print("docs")\n')
             commit()
             self.assertIn('FULL', local_gate())
+            # Nor, after the local gate, the narrowed Linux run: no mode is
+            # published, so the workflow keeps the matrix.
+            published = output.read_text()
+            self.assertIn('Unit scope: full', run(sys.executable, script, 'changed', 'HEAD^1').stdout)
+            self.assertEqual(output.read_text(), published)
 
             # Moving a script out of scope still changes an adapter input.
             run('git', 'mv', 'scripts/list-unit-packages.sh', 'internal/old-script.sh')

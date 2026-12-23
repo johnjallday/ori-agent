@@ -3,6 +3,7 @@ package ci
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -82,7 +83,7 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 	for _, step := range scope.Steps {
 		stages[step.ID] = step.Run
 	}
-	for _, id := range []string{"paths", "affected"} {
+	for _, id := range []string{"paths", "affected", "changed"} {
 		if !strings.Contains(stages[id], `"$MERGE_BASE_PARENT"`) || !strings.Contains(stages[id], `git show "$MERGE_BASE_PARENT:scripts/pr-unit-scope.py"`) {
 			t.Fatalf("%s must use the tested merge's base and its trusted selector", id)
 		}
@@ -352,6 +353,120 @@ func checkGate(t *testing.T, step unitStep, env map[string]string, want bool) {
 	}
 	if got := cmd.Run() == nil; got != want {
 		t.Fatalf("%s(%v) = %t; want %t", step.Name, env, got, want)
+	}
+}
+
+// A head commit with the local gate's result has had its whole unit scope run
+// on a Mac. Where the scope would be the full matrix, Linux then runs only the
+// packages the pull request changes, in the scope job. Without that result none
+// of these steps runs and the scope is what it was.
+func TestLinuxRunsOnlyWhatAPullRequestChangesAfterTheLocalGate(t *testing.T) {
+	scope := loadCIJobs(t)["unit-scope"]
+	const verified = "steps.local.outputs.verified == 'true'"
+	if got := scope.Outputs["mode"]; got != "${{ steps.changed.outputs.mode || steps.affected.outputs.mode || steps.paths.outputs.mode || 'full' }}" {
+		t.Fatalf("scope mode = %q; the narrowed scope must win, and no answer must stay the full matrix", got)
+	}
+	steps, order := map[string]unitStep{}, map[string]int{}
+	for i, step := range scope.Steps {
+		key := step.Name
+		if key == "" {
+			key = step.Uses
+		}
+		steps[key], order[key] = step, i
+	}
+	// A pull request into an epic is not classified by path, so it has no
+	// checkout or toolchain of its own until the local gate asks for them.
+	if got := steps["actions/checkout@v5"].If; got != "env.FAST_PR == 'true' || "+verified {
+		t.Fatalf("checkout runs when %q", got)
+	}
+	if got := steps["actions/setup-go@v6"].If; got != "steps.paths.outputs.mode == 'candidate' || ("+verified+" && (steps.paths.outputs.mode || 'full') == 'full')" {
+		t.Fatalf("Go is set up when %q", got)
+	}
+	choose := steps["Select the packages this pull request changes"]
+	// Only a scope that would be the full matrix is narrowed, and only by the
+	// base's selector. A selector without the stage (an older base) fails here,
+	// which must leave the matrix in place and not fail the job.
+	if choose.ID != "changed" || choose.If != verified+" && (steps.affected.outputs.mode || steps.paths.outputs.mode || 'full') == 'full'" ||
+		choose.Shell != "bash" || choose.ContinueOnError != true ||
+		choose.Run != `git show "$MERGE_BASE_PARENT:scripts/pr-unit-scope.py" | python3 - changed "$MERGE_BASE_PARENT"` {
+		t.Fatalf("selection changed: %#v", choose)
+	}
+	run := steps["Run the changed packages on Linux"]
+	if run.If != "steps.changed.outputs.packages != ''" || run.Shell != "bash" || run.ContinueOnError != nil ||
+		!reflect.DeepEqual(run.Env, map[string]string{"PACKAGES": "${{ steps.changed.outputs.packages }}"}) {
+		t.Fatalf("a failing changed package must fail the scope job: %#v", run)
+	}
+	report := steps["Report selected unit scope"]
+	if order["Run affected packages or request the full matrix"] >= order[choose.Name] || order[choose.Name] >= order[run.Name] || order[run.Name] >= order[report.Name] {
+		t.Fatal("select after the affected run has answered, run what was selected, then report")
+	}
+
+	// The run step gives go each package as one argument, with the flags of
+	// the affected run, and its status is the step's.
+	fake := t.TempDir()
+	const stub = `#!/bin/sh
+printf '%s\n' "$@" > "$GO_ARGS"
+exit "${GO_STATUS:-0}"
+`
+	if err := os.WriteFile(filepath.Join(fake, "go"), []byte(stub), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// #nosec G302 -- the stub must be executable; it lives in this test's private temp directory.
+	if err := os.Chmod(filepath.Join(fake, "go"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	args := filepath.Join(fake, "args")
+	step := func(step unitStep, env ...string) error {
+		cmd := exec.CommandContext(t.Context(), "bash", "-eo", "pipefail", "-c", step.Run)
+		cmd.Env = append([]string{"PATH=" + fake + string(os.PathListSeparator) + os.Getenv("PATH"), "GO_ARGS=" + args}, env...)
+		return cmd.Run()
+	}
+	if err := step(run, "PACKAGES=example.org/ori/internal/a example.org/ori/internal/b"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "test\n-short\n-race\n-count=1\n-timeout\n30m\nexample.org/ori/internal/a\nexample.org/ori/internal/b\n"; string(got) != want {
+		t.Fatalf("go ran with %q; want %q", got, want)
+	}
+	if step(run, "PACKAGES=example.org/ori/internal/a", "GO_STATUS=1") == nil {
+		t.Fatal("a failing package passed")
+	}
+
+	// The summary says why Linux ran so little, and only when it did.
+	summary := filepath.Join(fake, "summary")
+	for _, test := range []struct {
+		changed, packages string
+		want              []string
+	}{
+		{"", "", []string{"Unit test scope — full"}},
+		{"affected", "example.org/ori/internal/a", []string{"Unit test scope — affected", "only what this pull request changes ran here: example.org/ori/internal/a. The full Linux suite runs on the push."}},
+		{"affected", "", []string{"Unit test scope — affected", "ran here: no unit package. The full Linux suite runs on the push."}},
+	} {
+		if err := os.WriteFile(summary, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mode := "full"
+		if test.changed != "" {
+			mode = test.changed
+		}
+		if err := step(report, "MODE="+mode, "CHANGED="+test.changed, "PACKAGES="+test.packages, "GITHUB_STEP_SUMMARY="+summary); err != nil {
+			t.Fatal(err)
+		}
+		text, err := os.ReadFile(summary)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lines := strings.Count(string(text), "\n"); lines != len(test.want) {
+			t.Fatalf("summary for %+v has %d lines: %q", test, lines, text)
+		}
+		for _, want := range test.want {
+			if !strings.Contains(string(text), want) {
+				t.Fatalf("summary for %+v lacks %q: %q", test, want, text)
+			}
+		}
 	}
 }
 
