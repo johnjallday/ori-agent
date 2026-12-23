@@ -916,18 +916,28 @@ export class WorkspaceFileModalManager {
         '<span class="spinner-border spinner-border-sm me-1"></span> Unlocking';
     }
 
+    const send = () =>
+      fetch(`/api/vault/unlock?vault_id=${encodeURIComponent(selectedVaultId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          vault_id: selectedVaultId,
+          vault_password: password
+        })
+      });
+    const say = message => {
+      if (read !== this.vaultRead) return;
+      if (!message) return void this.renderFileModalVaultAttachments();
+      const note = document.createElement('div');
+      note.className = 'hub-file-vault-empty';
+      note.setAttribute('role', 'status');
+      note.textContent = message;
+      this.fileModalElements.vaultAttachmentList?.replaceChildren(note);
+    };
+
     try {
-      const response = await fetch(
-        `/api/vault/unlock?vault_id=${encodeURIComponent(selectedVaultId)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            vault_id: selectedVaultId,
-            vault_password: password
-          })
-        }
-      );
+      const whileWaiting = globalThis.OriVaultRecovery?.whileWaiting;
+      const response = await (whileWaiting ? whileWaiting(selectedVaultId, say, send) : send());
 
       const contentType = response.headers.get('content-type') || '';
       const data = contentType.includes('application/json') ? await response.json() : null;

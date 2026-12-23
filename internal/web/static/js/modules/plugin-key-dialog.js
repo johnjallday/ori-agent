@@ -116,12 +116,18 @@ export function keyDialogPlan(key, vaults, mode = '') {
   return { kind: 'enter', replacing: key?.state === 'set', vault };
 }
 
-/** Unlock one vault with its password. */
-export async function unlockVault(fetchImpl, vaultId, password) {
-  const result = await jsonRequest(fetchImpl, 'POST', '/api/vault/unlock', {
-    vault_id: vaultId,
-    vault_password: password
-  });
+/**
+ * Unlock one vault with its password. `say` is told when the password has to
+ * wait after too many wrong ones, and '' once the wait is over.
+ */
+export async function unlockVault(fetchImpl, vaultId, password, say = null) {
+  const send = () =>
+    jsonRequest(fetchImpl, 'POST', '/api/vault/unlock', {
+      vault_id: vaultId,
+      vault_password: password
+    });
+  const whileWaiting = say && globalThis.OriVaultRecovery?.whileWaiting;
+  const result = await (whileWaiting ? whileWaiting(vaultId, say, send) : send());
   if (result.ok) return { ok: true };
   return {
     ok: false,
@@ -133,9 +139,9 @@ export async function unlockVault(fetchImpl, vaultId, password) {
  * Store the key. `vault` is null (the key's own vault, or the only one), or
  * { create: { name, password } }, or { id, password } where password unlocks
  * a locked vault first. The answer is the key's state or the step still
- * needed, never the key.
+ * needed, never the key. `say` is as for unlockVault.
  */
-export async function submitKey(fetchImpl, pluginId, keyId, value, vault = null) {
+export async function submitKey(fetchImpl, pluginId, keyId, value, vault = null, say = null) {
   let vaultId = '';
   if (vault?.create) {
     const created = await jsonRequest(fetchImpl, 'POST', '/api/vault/vaults', {
@@ -154,7 +160,7 @@ export async function submitKey(fetchImpl, pluginId, keyId, value, vault = null)
   } else if (vault?.id) {
     vaultId = text(vault.id);
     if (text(vault.password)) {
-      const unlocked = await unlockVault(fetchImpl, vaultId, vault.password);
+      const unlocked = await unlockVault(fetchImpl, vaultId, vault.password, say);
       if (!unlocked.ok) return { ok: false, code: 'vault_locked', message: unlocked.message };
     }
   }
@@ -368,9 +374,10 @@ export async function openPluginKeyDialog({
       busy = true;
       primary.disabled = true;
       message.textContent = '';
+      const say = words => (message.textContent = words);
       try {
         if (plan.kind === 'unlock') {
-          const unlocked = await unlockVault(fetchImpl, plan.vault.id, inputs.password.value);
+          const unlocked = await unlockVault(fetchImpl, plan.vault.id, inputs.password.value, say);
           if (!unlocked.ok) {
             message.textContent = unlocked.message;
             return;
@@ -395,7 +402,7 @@ export async function openPluginKeyDialog({
             return;
           }
         }
-        const saved = await submitKey(fetchImpl, pluginId, keyId, inputs.value.value, vault);
+        const saved = await submitKey(fetchImpl, pluginId, keyId, inputs.value.value, vault, say);
         if (saved.ok) {
           inputs.value.value = '';
           finish(true);

@@ -689,6 +689,8 @@ func (h *Handler) handleExport(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, vault.ErrVaultPasswordInvalid):
 			refuse("wrong_vault_password")
+		case errors.Is(err, vault.ErrVaultPasswordWait):
+			refuse("too_many_wrong_passwords")
 		case errors.Is(err, vault.ErrVaultPasswordRequired), errors.Is(err, vault.ErrExportPasswordEmpty):
 			refuse("password_missing")
 		}
@@ -813,6 +815,8 @@ func vaultErrorStatus(err error) int {
 		return http.StatusForbidden
 	case errors.Is(err, vault.ErrVaultPasswordInvalid), errors.Is(err, vault.ErrImportPasswordInvalid):
 		return http.StatusUnauthorized
+	case errors.Is(err, vault.ErrVaultPasswordWait):
+		return http.StatusTooManyRequests
 	case errors.Is(err, vault.ErrVaultLocked):
 		return http.StatusLocked
 	case errors.Is(err, vault.ErrRecordAttachmentTooLarge):
@@ -830,5 +834,31 @@ func respondVaultError(w http.ResponseWriter, err error) {
 	if err == nil {
 		return
 	}
+	if wait, ok := errors.AsType[*vault.PasswordWaitError](err); ok {
+		respondPasswordWait(w, wait)
+		return
+	}
 	_ = orihttp.RespondError(w, vaultErrorStatus(err), err.Error())
+}
+
+// codePasswordWait marks an answer whose words say how long a password waited
+// or has to wait. A page shows those words instead of its own.
+const codePasswordWait = "vault_password_wait"
+
+// respondPasswordWait has the words under "error", where every page that
+// unlocks a vault looks for them.
+func respondPasswordWait(w http.ResponseWriter, err *vault.PasswordWaitError) {
+	seconds := vault.WholeSeconds(err.Wait)
+	if !err.Checked {
+		w.Header().Set("Retry-After", strconv.Itoa(max(seconds, 1)))
+	}
+	_ = orihttp.RespondJSON(w, vaultErrorStatus(err), map[string]any{
+		"error": err.Error(),
+		"code":  codePasswordWait,
+		"details": map[string]any{
+			"checked":        err.Checked,
+			"waited_seconds": vault.WholeSeconds(err.Waited),
+			"wait_seconds":   seconds,
+		},
+	})
 }

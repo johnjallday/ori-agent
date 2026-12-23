@@ -1070,6 +1070,25 @@ read contents. Sending the password for a vault that is already open does the sa
 }
 ```
 
+Five wrong passwords for a vault are answered at once. After that every try for
+that vault waits before it is checked: 2 seconds, then 4, 8, 16, 32 and at most
+60, whoever sends it. An export's `current_vault_password` counts as a try too.
+The right password ends the count, and so does a restart of Ori. From the fifth
+wrong password on, the answer says how long:
+
+```json
+{
+  "error": "That is not this vault’s password. Too many wrong passwords for this vault: this try waited 2 seconds, and the next one waits 4 seconds.",
+  "code": "vault_password_wait",
+  "details": { "checked": true, "waited_seconds": 2, "wait_seconds": 4 }
+}
+```
+
+Tries wait one after another. One that would have to wait more than a minute in
+all is not checked: the answer is `429` with `Retry-After`, the same `code` and
+`checked: false`. While a try waits, `password_wait_seconds` in the vault's
+status says how long the last one still has to.
+
 ### Lock Vault
 
 Clear the current in-memory vault unlock state.

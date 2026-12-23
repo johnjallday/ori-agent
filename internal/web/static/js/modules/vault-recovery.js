@@ -228,6 +228,38 @@
     error.details = data?.details || {};
     return error;
   }
+  // After too many wrong passwords the server makes a password wait before it
+  // checks it. task sends one; say is told about the wait while it lasts, and ''
+  // once it is over. A password that is only early must not look wrong, or the
+  // page frozen.
+  async function whileWaiting(vaultID, say, task) {
+    let over = false;
+    let said = false;
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch('/api/vault/status?vault_id=' + encodeURIComponent(vaultID), {
+          cache: 'no-store'
+        });
+        const seconds = Number((await response.json()).password_wait_seconds);
+        if (over || !(seconds > 0)) return;
+        said = true;
+        say(
+          `Too many wrong passwords for this vault. Ori waits ${seconds} second${seconds === 1 ? '' : 's'} before it checks this one.`
+        );
+      } catch {
+        // The answer to the password itself says what is wrong.
+      }
+    }, 700);
+    try {
+      return await task();
+    } finally {
+      over = true;
+      clearTimeout(timer);
+      if (said) say('');
+    }
+  }
+  // An answer that says how long a password waited or has to wait.
+  const aboutWaiting = error => error.code === 'vault_password_wait';
   const escape = text =>
     String(text || '').replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`);
   const withheld = 'Ori uses these itself and does not show them.';
@@ -302,14 +334,24 @@
       const started = ++revision;
       current = { id, vaultID, ended, state: 'password', busy: true };
       changed();
+      const say = message => {
+        if (started !== revision) return;
+        current.message = message;
+        changed();
+      };
       try {
-        await request(url('/api/vault/unlock'), {
-          method: 'POST',
-          body: { vault_id: vaultID, vault_password: password }
-        });
+        await whileWaiting(vaultID, say, () =>
+          request(url('/api/vault/unlock'), {
+            method: 'POST',
+            body: { vault_id: vaultID, vault_password: password }
+          })
+        );
       } catch (error) {
         if (started !== revision || error.name === 'AbortError') return;
-        const message = error.status === 401 ? 'That is not this vault’s password.' : error.message;
+        const message =
+          error.status === 401 && !aboutWaiting(error)
+            ? 'That is not this vault’s password.'
+            : error.message;
         current = { id, vaultID, ended, state: 'password', message };
         changed();
         return;
@@ -353,7 +395,8 @@
   const notExported =
     'This vault cannot be exported. Ori opens it itself with a password nobody has. On another Mac, connect its accounts again.';
   // current_vault_password opens the vault; bundle_password locks the file.
-  async function exportBundle(request, { id, workspace, vaultPassword, bundlePassword }) {
+  // say is told about a wait, as in whileWaiting.
+  async function exportBundle(request, { id, workspace, vaultPassword, bundlePassword, say }) {
     const send = () =>
       request('/api/vault/export', {
         method: 'POST',
@@ -365,7 +408,7 @@
           confirm: true
         }
       });
-    try {
+    const prove = async () => {
       try {
         return await send();
       } catch (error) {
@@ -378,8 +421,12 @@
         });
         return await send();
       }
+    };
+    try {
+      return await (say ? whileWaiting(id, say, prove) : prove());
     } catch (error) {
       if (error.code === 'vault_contents_withheld') throw new Error(notExported);
+      if (aboutWaiting(error)) throw new Error(error.message + ' Nothing was exported.');
       if (error.status === 401)
         throw new Error('That is not this vault’s password. Nothing was exported.');
       if (error.status === 423) {
@@ -394,6 +441,7 @@
     notExported,
     refusal,
     contents,
+    whileWaiting,
     whyAsked,
     opensItself,
     withheld,

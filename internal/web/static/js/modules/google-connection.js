@@ -390,10 +390,19 @@
 
       const unlock = this.vaultButton('Unlock and continue', 'modern-btn-primary', async () => {
         error.textContent = '';
-        const res = await this.postJSON('/api/vault/unlock', {
-          vault_id: data.vault_id,
-          vault_password: field.value
-        });
+        const send = () =>
+          this.postJSON('/api/vault/unlock', {
+            vault_id: data.vault_id,
+            vault_password: field.value
+          });
+        const whileWaiting = window.OriVaultRecovery?.whileWaiting;
+        // One password at a time: another press would only wait behind this one.
+        unlock.disabled = true;
+        const res = await (
+          whileWaiting
+            ? whileWaiting(data.vault_id, message => (error.textContent = message), send)
+            : send()
+        ).finally(() => (unlock.disabled = false));
         if (!res.ok) {
           error.textContent =
             res.message || "Couldn't unlock that vault. Check the password and try again.";

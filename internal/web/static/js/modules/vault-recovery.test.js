@@ -10,6 +10,8 @@ function recovery(overrides = {}) {
     document: { createElement: () => ({}) },
     DOMException,
     AbortSignal,
+    setTimeout,
+    clearTimeout,
     ...overrides
   });
   return window.OriVaultRecovery;
@@ -152,6 +154,76 @@ test('a vault not used for a while says so, and a wrong try keeps saying it', as
   await view.unlock('wrong');
   assert.match(view.notice('a'), /not been used here for a while/);
   assert.match(view.notice('a'), /not this vault’s password/);
+});
+
+test('a password that has to wait is said to wait, and only while it waits', async () => {
+  let seconds = 8;
+  let statusRead;
+  const asked = [];
+  const { whileWaiting } = recovery({
+    setTimeout: fn => setImmediate(fn),
+    clearTimeout: clearImmediate,
+    encodeURIComponent,
+    fetch: async url => {
+      asked.push(url);
+      setImmediate(() => statusRead());
+      return { json: async () => ({ password_wait_seconds: seconds }) };
+    }
+  });
+  const said = [];
+  const slow = () => new Promise(resolve => (statusRead = () => resolve('open')));
+  assert.equal(await whileWaiting('v&1', words => said.push(words), slow), 'open');
+  assert.deepEqual(asked, ['/api/vault/status?vault_id=v%261']);
+  assert.deepEqual(said, [
+    'Too many wrong passwords for this vault. Ori waits 8 seconds before it checks this one.',
+    ''
+  ]);
+  // A slow answer that waits for nothing, and a quick one, say nothing.
+  seconds = undefined;
+  await whileWaiting('v', words => said.push(words), slow);
+  await whileWaiting('v', words => said.push(words), async () => {});
+  await assert.rejects(
+    whileWaiting(
+      'v',
+      words => said.push(words),
+      async () => {
+        throw new Error('wrong');
+      }
+    ),
+    /wrong/
+  );
+  assert.equal(said.length, 2);
+});
+
+test('Reveal and export show how long a password waited in the server’s words', async () => {
+  const { contents, exportBundle, refusal } = recovery();
+  const words = 'That is not this vault’s password. This try waited 2 seconds.';
+  const wait = status => refusal({ status }, { error: words, code: 'vault_password_wait' });
+  let answer;
+  const view = contents({
+    request: async url => {
+      if (url.endsWith('/unlock')) throw answer;
+      throw refusal({ status: 403 }, { code: 'vault_password_needed' });
+    },
+    url: path => path,
+    vault: () => 'v',
+    changed() {}
+  });
+  await view.show('a');
+  for (const status of [401, 429]) {
+    answer = wait(status);
+    await view.unlock('typed');
+    assert.match(view.notice('a'), /waited 2 seconds/);
+    await assert.rejects(
+      exportBundle(
+        async () => {
+          throw answer;
+        },
+        { id: 'v' }
+      ),
+      error => error.message === words + ' Nothing was exported.'
+    );
+  }
 });
 
 test('contents on screen go when the page hears that the password is needed again', async () => {
