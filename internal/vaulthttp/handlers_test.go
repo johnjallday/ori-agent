@@ -800,7 +800,7 @@ func TestHandlerExportRequiresConfirmationAndPassword(t *testing.T) {
 	noConfirm := performJSONRequest(t, browser, http.MethodPost, "/api/vault/export", map[string]any{
 		"vault_id":        primaryVault.ID,
 		"workspace_id":    "ws-1",
-		"bundle_password": "export-pass", "current_vault_password": testVaultPassword,
+		"bundle_password": "export-password", "current_vault_password": testVaultPassword,
 		"confirm": false,
 	})
 	if noConfirm.Code != http.StatusBadRequest {
@@ -819,7 +819,7 @@ func TestHandlerExportRequiresConfirmationAndPassword(t *testing.T) {
 	exportRec := performJSONRequest(t, browser, http.MethodPost, "/api/vault/export", map[string]any{
 		"vault_id":        primaryVault.ID,
 		"workspace_id":    "ws-1",
-		"bundle_password": "export-pass", "current_vault_password": testVaultPassword,
+		"bundle_password": "export-password", "current_vault_password": testVaultPassword,
 		"confirm": true,
 	})
 	if exportRec.Code != http.StatusOK {
@@ -939,7 +939,7 @@ func TestHandlerImportCreatesVaultAndRestoresBundle(t *testing.T) {
 
 	bundle, err := store.Export(context.Background(), vault.ExportRequest{
 		VaultID:       sourceVault.ID,
-		Password:      "bundle-pass",
+		Password:      "bundle-password",
 		VaultPassword: testVaultPassword,
 	})
 	if err != nil {
@@ -947,7 +947,7 @@ func TestHandlerImportCreatesVaultAndRestoresBundle(t *testing.T) {
 	}
 
 	importRec := performJSONRequest(t, handler, http.MethodPost, "/api/vault/import", map[string]any{
-		"import_password": "bundle-pass",
+		"import_password": "bundle-password",
 		"bundle":          bundle,
 		"create_vault": map[string]any{
 			"name":           "Imported Finance Vault",
@@ -1011,7 +1011,7 @@ func TestHandlerImportAcceptsMultipartBundleUpload(t *testing.T) {
 
 	bundle, err := store.Export(context.Background(), vault.ExportRequest{
 		VaultID:       sourceVault.ID,
-		Password:      "bundle-pass",
+		Password:      "bundle-password",
 		VaultPassword: testVaultPassword,
 	})
 	if err != nil {
@@ -1025,7 +1025,7 @@ func TestHandlerImportAcceptsMultipartBundleUpload(t *testing.T) {
 
 	browser := newTestBrowser(handler)
 	importRec := performMultipartRequest(t, browser, http.MethodPost, "/api/vault/import", map[string]string{
-		"import_password":       "bundle-pass",
+		"import_password":       "bundle-password",
 		"restore_grants":        "false",
 		"create_vault_name":     "Imported Travel Vault",
 		"create_vault_password": "imported-vault-pass",

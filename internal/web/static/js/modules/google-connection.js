@@ -390,10 +390,19 @@
 
       const unlock = this.vaultButton('Unlock and continue', 'modern-btn-primary', async () => {
         error.textContent = '';
-        const res = await this.postJSON('/api/vault/unlock', {
-          vault_id: data.vault_id,
-          vault_password: field.value
-        });
+        const send = () =>
+          this.postJSON('/api/vault/unlock', {
+            vault_id: data.vault_id,
+            vault_password: field.value
+          });
+        const whileWaiting = window.OriVaultRecovery?.whileWaiting;
+        // One password at a time: another press would only wait behind this one.
+        unlock.disabled = true;
+        const res = await (
+          whileWaiting
+            ? whileWaiting(data.vault_id, message => (error.textContent = message), send)
+            : send()
+        ).finally(() => (unlock.disabled = false));
         if (!res.ok) {
           error.textContent =
             res.message || "Couldn't unlock that vault. Check the password and try again.";
@@ -421,6 +430,12 @@
       const name = this.vaultField(host, 'Vault name', 'text');
       name.value = 'Personal';
       const password = this.vaultField(host, 'Vault password', 'password');
+      const rule = document.createElement('p');
+      rule.className = 'gc-vault-note';
+      rule.id = 'gcVaultPasswordRule';
+      rule.textContent = 'At least 12 characters.';
+      password.setAttribute('aria-describedby', rule.id);
+      host.appendChild(rule);
       const error = this.vaultError(host);
       const actions = document.createElement('div');
       actions.className = 'gc-vault-actions';

@@ -249,6 +249,7 @@
 /api/settings/system-paths
 /api/settings/templates-root
 /api/settings/utility
+/api/settings/vault-idle
 /api/settings/vault-root
 /api/settings/workspace-root
 /api/setup-quests/x/x

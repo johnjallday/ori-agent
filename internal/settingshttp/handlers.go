@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/agenthttp"
@@ -38,6 +39,8 @@ type Handler struct {
 	llmFactory              *llm.Factory
 	utilitySettingsReloader func()
 	vaultRootUpdater        func(string) error
+	vaultIdleMu             sync.Mutex
+	vaultIdleUpdater        func(time.Duration)
 	workspaceRootUpdater    func(string) (WorkspaceRootRefresh, error)
 	stagedContentMover      func(staging, root string) []string
 	macWakeService          macWakeService

@@ -666,8 +666,9 @@ export class WorkspaceFileModalManager {
             );
             if (response.status === 423) status.locked = true;
             if (response.status === 403) {
-              const { code } = await response.json();
+              const { code, details } = await response.json();
               status.contents_access = code === 'vault_contents_withheld' ? 'never' : 'password';
+              status.contents_ended = details?.contents_ended;
             }
             if (!response.ok) {
               return null;
@@ -818,7 +819,9 @@ export class WorkspaceFileModalManager {
       vaultLockedState.hidden = !ask;
       vaultAttachmentList.innerHTML = `<div class="hub-file-vault-empty">${
         ask
-          ? 'This browser has not typed this vault’s password yet.'
+          ? state.vaultStatus.contents_ended === 'idle'
+            ? 'This vault has not been used here for a while, so Ori asks for its password again.'
+            : 'This browser has not typed this vault’s password yet.'
           : 'Ori uses what is in this vault itself and does not show it.'
       }</div>`;
       return;
@@ -913,18 +916,28 @@ export class WorkspaceFileModalManager {
         '<span class="spinner-border spinner-border-sm me-1"></span> Unlocking';
     }
 
+    const send = () =>
+      fetch(`/api/vault/unlock?vault_id=${encodeURIComponent(selectedVaultId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          vault_id: selectedVaultId,
+          vault_password: password
+        })
+      });
+    const say = message => {
+      if (read !== this.vaultRead) return;
+      if (!message) return void this.renderFileModalVaultAttachments();
+      const note = document.createElement('div');
+      note.className = 'hub-file-vault-empty';
+      note.setAttribute('role', 'status');
+      note.textContent = message;
+      this.fileModalElements.vaultAttachmentList?.replaceChildren(note);
+    };
+
     try {
-      const response = await fetch(
-        `/api/vault/unlock?vault_id=${encodeURIComponent(selectedVaultId)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            vault_id: selectedVaultId,
-            vault_password: password
-          })
-        }
-      );
+      const whileWaiting = globalThis.OriVaultRecovery?.whileWaiting;
+      const response = await (whileWaiting ? whileWaiting(selectedVaultId, say, send) : send());
 
       const contentType = response.headers.get('content-type') || '';
       const data = contentType.includes('application/json') ? await response.json() : null;

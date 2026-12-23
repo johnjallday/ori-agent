@@ -129,6 +129,7 @@ func (h *Handler) handleCreateRecordAttachment(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	h.used(r, attachment.VaultID)
 	decorateRecordAttachment(attachment, recordID, r)
 	orihttp.Created(w, map[string]any{
 		"success":    true,
@@ -149,6 +150,8 @@ func (h *Handler) handleDownloadRecordAttachment(w http.ResponseWriter, r *http.
 		respondVaultError(w, err)
 		return
 	}
+
+	h.used(r, vaultID)
 
 	filename := strings.TrimSpace(attachment.Name)
 	if filename == "" {
@@ -196,10 +199,12 @@ func attachmentPresentation(stored string) (contentType, disposition string) {
 }
 
 func (h *Handler) handleDeleteRecordAttachment(w http.ResponseWriter, r *http.Request, recordID string, attachmentID string) {
+	vaultID := h.vaultOf(r, recordID)
 	if err := h.store.DeleteRecordAttachment(r.Context(), recordID, attachmentID, requestAccess(r)); err != nil {
 		respondVaultError(w, err)
 		return
 	}
+	h.used(r, vaultID)
 
 	orihttp.Success(w, map[string]any{"success": true})
 }

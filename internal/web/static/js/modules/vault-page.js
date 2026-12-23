@@ -499,6 +499,7 @@ import { icon } from './personal-vault.js';
     const isFormData = options.body instanceof window.FormData;
     const config = {
       cache: 'no-store',
+      signal: options.signal,
       method: options.method || 'GET',
       headers: {
         ...(options.headers || {})
@@ -1302,7 +1303,7 @@ import { icon } from './personal-vault.js';
     }
   }
 
-  function showInlineAlert(message, type = 'info') {
+  function showInlineAlert(message, type = 'info', stays = false) {
     window.clearTimeout(showInlineAlert.timeoutId);
     if (!message) {
       if (alertsEl) alertsEl.innerHTML = '';
@@ -1345,7 +1346,7 @@ import { icon } from './personal-vault.js';
 
     if (dialog) {
       host.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-    } else {
+    } else if (!stays) {
       showInlineAlert.timeoutId = window.setTimeout(() => {
         host.innerHTML = '';
       }, 5000);
@@ -1417,7 +1418,11 @@ import { icon } from './personal-vault.js';
     syncDialogBodyState();
   }
 
+  // A password that waits is taken back when its panel closes.
+  let unlocking = null;
+
   function closeUnlockDialog() {
+    unlocking?.abort();
     unlockPasswordInput.value = '';
     unlockPasswordInput.type = 'password';
   }
@@ -4272,6 +4277,14 @@ import { icon } from './personal-vault.js';
     unlockFeedback.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   }
 
+  function unlockWait(message) {
+    const note = document.createElement('div');
+    note.className = 'alert alert-warning';
+    note.setAttribute('role', 'status');
+    note.textContent = message;
+    unlockFeedback.replaceChildren(...(message ? [note] : []));
+  }
+
   async function unlockVault() {
     if (!currentVaultID()) {
       showInlineAlert('Create or select a vault before unlocking storage access.', 'warning');
@@ -4286,13 +4299,17 @@ import { icon } from './personal-vault.js';
 
     try {
       setButtonLoading(unlockBtn, true, 'Unlocking');
-      await apiRequest(vaultURL('/api/vault/unlock'), {
-        method: 'POST',
-        body: {
-          vault_id: currentVaultID(),
-          vault_password: unlockPasswordInput.value
-        }
-      });
+      const { signal } = (unlocking = new AbortController());
+      const send = () =>
+        apiRequest(vaultURL('/api/vault/unlock'), {
+          method: 'POST',
+          signal,
+          body: {
+            vault_id: currentVaultID(),
+            vault_password: unlockPasswordInput.value
+          }
+        });
+      await window.OriVaultRecovery.whileWaiting(currentVaultID(), unlockWait, send);
       closeUnlockDialog({ restoreFocus: false });
       alertsEl.replaceChildren();
       await refreshVault();
@@ -4423,7 +4440,8 @@ import { icon } from './personal-vault.js';
         id: currentVaultID(),
         workspace: exportWorkspaceInput.value.trim(),
         vaultPassword,
-        bundlePassword
+        bundlePassword,
+        say: message => showInlineAlert(message, 'warning', true)
       });
 
       const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
@@ -5197,7 +5215,7 @@ import { icon } from './personal-vault.js';
         await apiRequest(vaultURL('/api/vault/status')),
         id
       );
-      if (status.available && !status.locked) return;
+      if (status.available && !status.locked) return contents.heard(status);
     } catch (error) {
       if (error.name === 'AbortError') return;
     }

@@ -145,7 +145,7 @@ func (k *Keyring) unlockRemembered(ctx context.Context) (string, error) {
 	if k.vaults.hasCachedDEK(remembered.VaultID) {
 		return remembered.VaultID, nil
 	}
-	if err := k.vaults.Unlock(ctx, remembered.VaultID, remembered.Password); err != nil {
+	if err := k.vaults.unlockRemembered(ctx, remembered.VaultID, remembered.Password); err != nil {
 		return "", err
 	}
 	return remembered.VaultID, nil

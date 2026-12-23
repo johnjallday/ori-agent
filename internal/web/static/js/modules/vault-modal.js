@@ -303,6 +303,7 @@
     const isFormData = options?.body instanceof window.FormData;
     const request = {
       cache: 'no-store',
+      signal: options?.signal,
       method: options?.method || 'GET',
       headers: {
         ...(options?.headers || {})
@@ -362,15 +363,33 @@
     button.disabled = false;
   }
 
-  function showAlert(message, type) {
+  function clearDialogAlerts() {
+    elements.modal.querySelectorAll('.vault-modal-dialog-alert').forEach(host => host.remove());
+  }
+
+  function showAlert(message, type, stays = false) {
     if (!elements || !elements.alert) {
       notify(message, type);
       return;
     }
 
+    window.clearTimeout(alertTimeoutId);
+    clearDialogAlerts();
     if (!message) {
       elements.alert.innerHTML = '';
       return;
+    }
+
+    // What a dialog has to say belongs in it: the window's own line is behind
+    // its backdrop. There it stays until the next message or the next opening.
+    const dialog = elements.modal.querySelector(
+      '.vault-modal-unlock-overlay:not([hidden]) [role="dialog"]'
+    );
+    let host = elements.alert;
+    if (dialog) {
+      host = document.createElement('div');
+      host.className = 'vault-modal-alert vault-modal-dialog-alert';
+      dialog.prepend(host);
     }
 
     const classMap = {
@@ -380,14 +399,15 @@
       info: 'alert-info'
     };
 
-    elements.alert.innerHTML =
+    host.innerHTML =
       '<div class="alert ' +
       (classMap[type] || classMap.info) +
       ' mb-0" role="alert">' +
       escapeHTML(message) +
       '</div>';
 
-    window.clearTimeout(alertTimeoutId);
+    if (dialog) host.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    if (dialog || stays) return;
     alertTimeoutId = window.setTimeout(function () {
       if (elements && elements.alert) {
         elements.alert.innerHTML = '';
@@ -1767,6 +1787,7 @@
     syncExportDialog();
     state.unlockDialogOpen = false;
     syncUnlockDialog();
+    clearDialogAlerts();
     state.createDialogOpen = true;
     syncCreateDialog();
     window.requestAnimationFrame(function () {
@@ -1794,6 +1815,7 @@
     syncExportDialog();
     state.unlockDialogOpen = false;
     syncUnlockDialog();
+    clearDialogAlerts();
     state.importDialogOpen = true;
     syncImportDialog();
     window.requestAnimationFrame(function () {
@@ -1842,6 +1864,7 @@
     syncExportDialog();
     state.unlockDialogOpen = false;
     syncUnlockDialog();
+    clearDialogAlerts();
     state.entryDialogOpen = true;
     syncEntryDialog();
     window.requestAnimationFrame(function () {
@@ -1891,6 +1914,7 @@
     syncExportDialog();
     state.unlockDialogOpen = false;
     syncUnlockDialog();
+    clearDialogAlerts();
     state.entryDialogOpen = true;
     syncEntryDialog();
     window.requestAnimationFrame(function () {
@@ -1899,7 +1923,11 @@
     });
   }
 
+  // A password that waits is taken back when its dialog closes.
+  let unlocking = null;
+
   function closeUnlockDialog(options) {
+    unlocking?.abort();
     state.unlockDialogOpen = false;
     syncUnlockDialog();
     const restoreFocus = options?.restoreFocus !== false;
@@ -1951,6 +1979,7 @@
     syncImportDialog();
     state.unlockDialogOpen = false;
     syncUnlockDialog();
+    clearDialogAlerts();
     state.exportDialogOpen = true;
     syncExportDialog();
     window.requestAnimationFrame(function () {
@@ -1981,6 +2010,7 @@
     syncImportDialog();
     state.exportDialogOpen = false;
     syncExportDialog();
+    clearDialogAlerts();
     state.unlockDialogOpen = true;
     syncUnlockDialog();
     window.requestAnimationFrame(function () {
@@ -3664,6 +3694,10 @@
     }
   }
 
+  function sayWait(message) {
+    showAlert(message, 'warning', true);
+  }
+
   async function unlockVault() {
     if (!activeVaultID()) {
       showAlert('Create or select a vault before unlocking storage access.', 'warning');
@@ -3677,13 +3711,17 @@
 
     try {
       setButtonLoading(elements.unlockBtn, true, 'Unlocking');
-      await apiRequest(vaultURL('/api/vault/unlock'), {
-        method: 'POST',
-        body: {
-          vault_id: activeVaultID(),
-          vault_password: String(elements.passwordInput?.value || '')
-        }
-      });
+      const { signal } = (unlocking = new AbortController());
+      const send = () =>
+        apiRequest(vaultURL('/api/vault/unlock'), {
+          method: 'POST',
+          signal,
+          body: {
+            vault_id: activeVaultID(),
+            vault_password: String(elements.passwordInput?.value || '')
+          }
+        });
+      await window.OriVaultRecovery.whileWaiting(activeVaultID(), sayWait, send);
       if (elements.passwordInput) {
         elements.passwordInput.value = '';
       }
@@ -3691,6 +3729,7 @@
       closeUnlockDialog({ restoreFocus: false });
       await refreshVault(false);
     } catch (error) {
+      if (error.name === 'AbortError') return;
       console.error('Failed to unlock vault:', error);
       showAlert(error.message || 'Failed to unlock vault.', 'error');
     } finally {
@@ -4076,7 +4115,8 @@
         id: activeVaultID(),
         workspace: String(elements.exportWorkspaceInput?.value || '').trim(),
         vaultPassword,
-        bundlePassword
+        bundlePassword,
+        say: sayWait
       });
 
       const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
@@ -4906,7 +4946,7 @@
           await apiRequest(vaultURL('/api/vault/status')),
           activeVaultID()
         );
-        if (status.available && !status.locked) return;
+        if (status.available && !status.locked) return contents.heard(status);
       } catch (error) {
         if (error.name === 'AbortError') return;
       }

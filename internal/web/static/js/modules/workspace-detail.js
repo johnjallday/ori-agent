@@ -16186,7 +16186,11 @@ export class WorkspaceDetailPage {
       return 'Ori uses what is in that vault itself. Nothing was synced.';
     }
     if (payload.code === 'vault_password_needed') {
-      return 'This browser has not typed that vault’s password. In the Vaults page, choose an item and press Reveal, then sync again. Nothing was synced.';
+      const why =
+        payload.details?.contents_ended === 'idle'
+          ? 'That vault has not been used here for a while, so Ori asks for its password again.'
+          : 'This browser has not typed that vault’s password.';
+      return `${why} In the Vaults page, choose an item and press Reveal, then sync again. Nothing was synced.`;
     }
     if (response.status === 423) {
       return 'Unlock this vault in the Vaults page, then sync again. Nothing was synced.';

@@ -1038,6 +1038,64 @@ document.getElementById('systemDiagnosticsBtn')?.addEventListener('click', async
   });
 })();
 
+// How long a browser may go without using a vault before its password is asked
+// for again. A choice is saved as soon as it is made.
+(function () {
+  const select = document.getElementById('vaultIdleSelect');
+  const status = document.getElementById('vaultIdleStatus');
+  if (!select) return;
+
+  let saved = select.value;
+
+  function show(answer) {
+    saved = answer.never ? 'never' : String(answer.minutes);
+    if (![...select.options].some(option => option.value === saved)) {
+      // Chosen somewhere else than in this list.
+      select.add(new Option(`After ${saved} minutes without use`, saved));
+    }
+    select.value = saved;
+  }
+
+  async function ask(options) {
+    const response = await fetch('/api/settings/vault-idle', options);
+    const answer = await response.json().catch(() => null);
+    if (!response.ok || !answer) throw new Error(answer?.error || 'Ori did not answer.');
+    return answer;
+  }
+
+  select.addEventListener('change', async () => {
+    const choice = select.value;
+    select.disabled = true;
+    status.textContent = 'Saving…';
+    try {
+      show(
+        await ask({
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(choice === 'never' ? { never: true } : { minutes: Number(choice) })
+        })
+      );
+      status.textContent = 'Saved. It holds from now on, in every browser.';
+    } catch (error) {
+      select.value = saved;
+      status.textContent = 'Not saved: ' + error.message;
+    } finally {
+      select.disabled = false;
+      select.focus();
+    }
+  });
+
+  ask()
+    .then(answer => {
+      show(answer);
+      select.disabled = false;
+    })
+    .catch(error => {
+      // The list would claim a time nobody read, so it stays off.
+      status.textContent = 'Could not read this setting: ' + error.message;
+    });
+})();
+
 // Session Management Settings
 (function () {
   const sessionCleanupEnabled = document.getElementById('sessionCleanupEnabled');

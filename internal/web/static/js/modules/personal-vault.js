@@ -235,9 +235,13 @@ export function setup(hq, onReady, preferred = '') {
     )
   );
   const password = field('Vault password', 'password');
+  // Only a new Vault's password is held to it.
+  const rule = node('p', 'At least 12 characters.', 'pv-note');
+  rule.id = 'pv-password-rule';
   const repeat = field('Repeat password', 'password');
   repeat.input.autocomplete = 'new-password';
   const notice = node('p', 'Checking available Vaults…', 'pv-note');
+  notice.setAttribute('role', 'status');
   const confirm = node('button', 'Confirm and create', 'pv-primary');
   confirm.type = 'submit';
   confirm.setAttribute('form', form.id);
@@ -254,7 +258,16 @@ export function setup(hq, onReady, preferred = '') {
     ),
     form
   );
-  form.append(destination, notice, name.wrap, location, path.wrap, password.wrap, repeat.wrap);
+  form.append(
+    destination,
+    notice,
+    name.wrap,
+    location,
+    path.wrap,
+    password.wrap,
+    rule,
+    repeat.wrap
+  );
   function visible(control, show) {
     control.wrap.hidden = !show;
     control.input.disabled = !show;
@@ -269,6 +282,9 @@ export function setup(hq, onReady, preferred = '') {
     visible(path, create && mode.value === 'custom_dir');
     password.input.value = repeat.input.value = '';
     visible(password, create);
+    rule.hidden = !create;
+    if (create) password.input.setAttribute('aria-describedby', rule.id);
+    else password.input.removeAttribute('aria-describedby');
     visible(repeat, create);
     password.input.autocomplete = create ? 'new-password' : 'current-password';
     notice.textContent = create
@@ -338,8 +354,14 @@ export function setup(hq, onReady, preferred = '') {
         const targets = personalChoices(await catalog());
         if (!targets.some(v => v.id === id && !v.file_missing))
           throw new Error('Check this Vault in Manage Vaults.');
-        if (!password.input.disabled)
-          await api('/api/vault/unlock', { vault_id: id, vault_password: pass });
+        if (!password.input.disabled) {
+          const before = notice.textContent;
+          await window.OriVaultRecovery.whileWaiting(
+            id,
+            message => (notice.textContent = message || before),
+            () => api('/api/vault/unlock', { vault_id: id, vault_password: pass })
+          );
+        }
       }
       const verified = await statusOf(id);
       if (!verified.available || verified.locked !== false || verified.vault_id !== id)

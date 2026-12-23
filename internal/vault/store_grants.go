@@ -149,19 +149,20 @@ func (s *Store) CreateGrant(ctx context.Context, grant *Grant) error {
 	return nil
 }
 
-func (s *Store) DeleteGrant(ctx context.Context, id string) error {
+// DeleteGrant removes a grant and returns the vault it was in.
+func (s *Store) DeleteGrant(ctx context.Context, id string) (string, error) {
 	if s.db == nil {
-		return ErrSecretStoreUnavailable
+		return "", ErrSecretStoreUnavailable
 	}
 
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return ErrGrantNotFound
+		return "", ErrGrantNotFound
 	}
 
 	vaults, err := s.listVaultCatalog(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	var grant Grant
@@ -172,7 +173,7 @@ func (s *Store) DeleteGrant(ctx context.Context, id string) error {
 			if errors.Is(err, ErrVaultFileMissing) || errors.Is(err, ErrVaultFileCorrupt) {
 				continue
 			}
-			return fmt.Errorf("open vault content database: %w", err)
+			return "", fmt.Errorf("open vault content database: %w", err)
 		}
 
 		err = vaultDB.QueryRowContext(ctx, `
@@ -198,19 +199,19 @@ func (s *Store) DeleteGrant(ctx context.Context, id string) error {
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
-		return fmt.Errorf("get vault grant: %w", err)
+		return "", fmt.Errorf("get vault grant: %w", err)
 	}
 	if vaultDB == nil {
-		return ErrGrantNotFound
+		return "", ErrGrantNotFound
 	}
 	defer func() { _ = vaultDB.Close() }()
 
 	result, err := vaultDB.ExecContext(ctx, `DELETE FROM vault_grants WHERE id = ?`, grant.ID)
 	if err != nil {
-		return fmt.Errorf("delete vault grant: %w", err)
+		return "", fmt.Errorf("delete vault grant: %w", err)
 	}
 	if err := database.CheckRowsAffectedWithError(result, "vault_grant", ErrGrantNotFound); err != nil {
-		return err
+		return "", err
 	}
 
 	s.writeAuditBestEffort(ctx, AuditEvent{
@@ -222,7 +223,7 @@ func (s *Store) DeleteGrant(ctx context.Context, id string) error {
 		Details:     fmt.Sprintf(`{"actor_type":%q,"actor_id":%q,"capability":%q}`, grant.ActorType, grant.ActorID, grant.Capability),
 	})
 
-	return nil
+	return grant.VaultID, nil
 }
 
 func (s *Store) authorizeList(ctx context.Context, access AccessContext, filter RecordFilter) error {
