@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/johnjallday/ori-agent/internal/beeperhttp"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/observe"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -30,6 +31,7 @@ const workspaceSurfaceFramePrefix = "/api/workspace-surfaces/frames/"
 // is refused with request_refused.
 var oauthCallbackPaths = []string{
 	"/api/connections/google/callback",
+	beeperhttp.CallbackPath,
 	"/api/mcp/oauth/callback",
 	"/api/vault/email-oauth/callback",
 }

@@ -5,13 +5,14 @@
 # A demo, test or branch server never talks to the real Beeper Desktop
 # (internal/beeper/target.go). Without a stand-in its Contacts station reads
 # "Beeper isn't open." This builds tests/fixtures/fake-beeper, which has
-# made-up accounts, and prints two lines: the program, and the one that points
-# a server at it.
+# made-up accounts, and prints the program and the variables that point a server
+# at it and keep the Mac's real Keychain out of it.
 #
 # Usage:
 #   ./scripts/demo-beeper.sh [port]                  # default 18373
 #   "$TMPDIR/ori-fake-beeper/fake-beeper" -port 18373     # in one shell
-#   ORI_BEEPER_STANDIN_PORT=18373 wt demo                 # in another
+#   ORI_DISABLE_NATIVE_SECRET_STORE=1 ORI_VAULT_PASSPHRASE=made-up \
+#     ORI_BEEPER_STANDIN_PORT=18373 wt demo                # in another
 #
 # Its own page, http://127.0.0.1:18373/standin, shows the tokens it gave and
 # which were revoked, and can end them, give more than was asked, be slow or
@@ -42,3 +43,5 @@ mkdir -p "$bin_dir"
 (cd "$repo_root" && go build -o "$bin_dir/fake-beeper" ./tests/fixtures/fake-beeper)
 echo "$bin_dir/fake-beeper -port $port"
 echo "ORI_BEEPER_STANDIN_PORT=$port"
+# A server under another HOME still uses this Mac's Keychain; these keep it out.
+echo "ORI_DISABLE_NATIVE_SECRET_STORE=1 ORI_VAULT_PASSPHRASE=made-up"

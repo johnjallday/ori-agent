@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   CONTACTS_STATION,
   ContactsStation,
+  cannotConnectFrom,
   contactsPanelHTML,
   contactsTile
 } from './contacts-station.js';
@@ -59,7 +60,7 @@ test('the building and the panel say the same thing about Beeper', () => {
     assert.equal(stationStateWord(tile), word, state);
     assert.doesNotMatch(
       JSON.stringify(tile) + contactsPanelHTML({ state }).replace(/<[^>]*>/g, ' '),
-      /people/i
+      /People/
     );
   }
   assert.equal(contactsTile({ state: 'connect' }).sign, 'Connect Beeper');
@@ -106,7 +107,7 @@ test('Beeper that cannot be opened says why, and closing the panel clears it', a
   await withServer(
     {
       'GET /api/contacts/status': { state: 'closed' },
-      'POST /api/contacts/open-beeper': { status: 409, error: 'Ori could not open Beeper.' }
+      'POST /api/contacts/open-beeper': { status: 409, message: 'Ori could not open Beeper.' }
     },
     async () => {
       const { station } = makeStation();
@@ -119,6 +120,144 @@ test('Beeper that cannot be opened says why, and closing the panel clears it', a
       assert.doesNotMatch(station.panelHTML(), /role="alert"/);
     }
   );
+});
+
+const FOUND = [
+  { key: 'a', name: 'WhatsApp', chosen: false },
+  { key: 'b', name: 'Telegram (Robin Vale)', chosen: false },
+  { key: 'c', name: 'Instagram', problem: 'Needs attention in Beeper', chosen: false }
+];
+const chosen = (...keys) => FOUND.map(item => ({ ...item, chosen: keys.includes(item.key) }));
+
+// withBrowser is a page whose window opens tabs that only remember addresses.
+async function withBrowser(address, run) {
+  const original = globalThis.window;
+  const tabs = [];
+  globalThis.window = {
+    location: new URL(address),
+    open: () => {
+      const tab = { opener: 'ori', at: '', closed: false, close: () => (tab.closed = true) };
+      tab.location = { replace: to => (tab.at = to) };
+      tabs.push(tab);
+      return tab;
+    }
+  };
+  try {
+    await run(tabs);
+  } finally {
+    globalThis.window = original;
+  }
+}
+
+test('Connect opens Beeper’s page once, and only a press does', async () => {
+  const page = 'http://127.0.0.1:18373/oauth/authorize?state=made-up';
+  await withServer(
+    {
+      'GET /api/contacts/status': { state: 'connect' },
+      'POST /api/contacts/connect': { approval_url: page },
+      'DELETE /api/contacts/connect': { state: 'connect' }
+    },
+    async calls => {
+      await withBrowser('http://localhost:8765/', async tabs => {
+        const { station } = makeStation();
+        await station.read();
+        assert.equal(tabs.length, 0);
+        await Promise.all([station.act('contacts-connect'), station.act('contacts-connect')]);
+        assert.equal(tabs.length, 1);
+        assert.deepEqual([tabs[0].at, tabs[0].opener], [page, null]);
+        assert.equal(calls.filter(call => call.startsWith('POST')).length, 1);
+        assert.match(station.panelHTML(), /Waiting for Beeper/);
+        assert.equal(station.tile().sign, 'Waiting…');
+        assert.ok(station.timer, 'moves on by itself');
+        await station.act('contacts-cancel');
+        assert.equal(station.tile().sign, 'Connect Beeper');
+        assert.equal(tabs.length, 1);
+      });
+    }
+  );
+});
+
+test('a Connect that fails closes the empty tab and says why', async () => {
+  await withServer(
+    { 'POST /api/contacts/connect': { status: 409, message: 'Beeper isn’t open.' } },
+    async () => {
+      await withBrowser('http://localhost:8765/', async tabs => {
+        const { station } = makeStation();
+        station.status = { state: 'connect' };
+        await station.act('contacts-connect');
+        assert.equal(tabs[0].closed, true);
+        assert.match(station.panelHTML(), /role="alert">Beeper isn’t open\./);
+      });
+    }
+  );
+});
+
+test('an Ori opened under another name says so before Beeper’s page opens', async () => {
+  for (const address of ['http://localhost:1/', 'http://127.0.0.1:1/', 'http://[::1]:1/']) {
+    assert.equal(cannotConnectFrom(new URL(address)), '', address);
+  }
+  await withServer({}, async calls => {
+    await withBrowser('http://studio.local:8765/', async tabs => {
+      const { station } = makeStation();
+      station.status = { state: 'connect' };
+      await station.act('contacts-connect');
+      assert.equal(tabs.length + calls.length, 0);
+      assert.match(station.panelHTML(), /Open http:\/\/localhost:8765 on this Mac/);
+    });
+  });
+});
+
+test('every way a request ended has its own words', () => {
+  const seen = new Set();
+  for (const notice of ['refused', 'timed_out', 'too_much', 'not_kept', 'incomplete']) {
+    const html = contactsPanelHTML({ state: 'connect', notice });
+    const words = html.match(/role="status">([^<]+)</)?.[1];
+    assert.ok(words, notice);
+    seen.add(words);
+    assert.match(html, /contacts-connect/);
+  }
+  assert.equal(seen.size, 5);
+});
+
+test('found accounts come ticked unless their link is broken; the choice is sent as keys', async () => {
+  const status = { state: 'choose', accounts: FOUND };
+  const html = contactsPanelHTML(status);
+  assert.match(html, /Ori found these accounts in Beeper\./);
+  assert.match(html, /cannot send/);
+  assert.equal(html.match(/ checked/g).length, 2);
+  assert.match(html, /Instagram<\/span><span[^>]*>Needs attention in Beeper/);
+  await withServer(
+    { 'PUT /api/contacts/accounts': { state: 'connected', accounts: chosen('b') } },
+    async calls => {
+      const { station } = makeStation();
+      station.status = status;
+      station.act('contacts-tick', 'a');
+      await station.act('contacts-use-these');
+      assert.deepEqual(calls, ['PUT /api/contacts/accounts {"accounts":["b"]}']);
+      assert.equal(station.tile().sign, 'Telegram (Robin Vale)');
+      assert.match(station.panelHTML(), /Telegram \(Robin Vale\)/);
+      assert.doesNotMatch(station.panelHTML(), /WhatsApp/);
+      station.act('contacts-change');
+      assert.equal(station.panelHTML().match(/ checked/g).length, 1);
+      station.act('contacts-tick', 'b');
+      assert.match(station.panelHTML(), /contacts-use-these" disabled/);
+      station.act('contacts-keep');
+      assert.doesNotMatch(station.panelHTML(), /type="checkbox"/);
+    }
+  );
+});
+
+test('no linked app is a line, not an empty list', () => {
+  const html = contactsPanelHTML({ state: 'choose', accounts: [] });
+  assert.match(html, /Link an app in Beeper/);
+  assert.doesNotMatch(html, /contacts-use-these/);
+});
+
+test('Beeper’s names are shown as text', () => {
+  const accounts = [{ key: 'a', name: '<img src=x>', chosen: true }];
+  for (const state of ['choose', 'connected', 'closed']) {
+    assert.doesNotMatch(contactsPanelHTML({ state, accounts }), /<img/, state);
+  }
 });
 
 test('an older HQ shows Contacts without being given it; a newer one once it is built', () => {

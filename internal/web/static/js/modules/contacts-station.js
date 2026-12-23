@@ -8,8 +8,10 @@
 export const CONTACTS_STATION = 'contacts';
 
 // While the panel is open and Beeper does not answer, the station looks again,
-// so opening Beeper is enough.
+// so opening Beeper is enough. While Beeper's page waits for the person's
+// press, it looks more often, whether or not the panel is open.
 const LOOK_AGAIN_MS = 4000;
+const WAITING_MS = 2000;
 
 const NOT_SET_UP = 'Contacts is not set up yet';
 
@@ -34,50 +36,70 @@ const AWAY_SIGN = Object.freeze({
   unexpected: 'Unavailable'
 });
 
+// Why the last request to connect did not connect.
+const NOTICES = Object.freeze({
+  refused: 'You said no in Beeper, so Ori has no access.',
+  timed_out: 'Nobody approved Ori in Beeper in time.',
+  too_much: 'Beeper gave Ori more than reading, so Ori did not keep it. Connect again.',
+  not_kept: 'Ori could not open the vault it keeps sign-ins in, so it kept nothing. Connect again.',
+  incomplete: 'Beeper did not finish connecting. Connect again.'
+});
+
+const accountsOf = status => (Array.isArray(status?.accounts) ? status.accounts : []);
+const chosenNames = status =>
+  accountsOf(status)
+    .filter(account => account.chosen)
+    .map(account => account.name)
+    .join(', ');
+
 // contactsTile is the building's state: the words under it, and what the
 // stations list and Flow make of it. "not set up" files it with the stations
 // that are not set up yet (hq-stations-grid.js).
 export function contactsTile(status) {
   const state = status?.state || '';
-  if (!state) return { value: 'Loading…', description: 'checking Beeper', tone: 'loading' };
+  const chosen = chosenNames(status);
+  const tile = (value, description, tone, sign = value) => ({ value, description, tone, sign });
+  if (!state) return tile('Loading…', 'checking Beeper', 'loading');
   if (AWAY[state]) {
-    return {
-      value: AWAY[state],
-      description: NOT_SET_UP,
-      tone: 'attention',
-      sign: AWAY_SIGN[state]
-    };
+    return chosen
+      ? tile(AWAY[state], `${chosen} stay chosen`, 'degraded', AWAY_SIGN[state])
+      : tile(AWAY[state], NOT_SET_UP, 'attention', AWAY_SIGN[state]);
   }
-  if (state === 'connect') {
-    return {
-      value: 'Connect Beeper',
-      description: NOT_SET_UP,
-      tone: 'attention',
-      sign: 'Connect Beeper'
-    };
+  switch (state) {
+    case 'connect':
+      return tile('Connect Beeper', NOT_SET_UP, 'attention');
+    case 'waiting':
+      return tile('Waiting for Beeper', 'approve Ori on Beeper’s page', 'loading', 'Waiting…');
+    case 'choose':
+      return tile('Choose accounts', 'pick the accounts Ori may read', 'attention');
+    case 'connected':
+      return tile(chosen, 'connected to Beeper', 'clear');
+    case 'reconnect':
+      return tile('Reconnect Beeper', 'Ori can no longer read from Beeper', 'attention');
+    default:
+      return tile('Unavailable', 'Ori could not check Beeper', 'degraded');
   }
-  return {
-    value: 'Unavailable',
-    description: 'Ori could not check Beeper',
-    tone: 'degraded',
-    sign: 'Unavailable'
-  };
 }
 
-function button(action, label, { quiet = false } = {}) {
+function button(action, label, { quiet = false, disabled = false } = {}) {
   return (
     '<button type="button" class="' +
     (quiet ? 'ws-cmd-calendar-quiet' : 'ws-cmd-calendar-primary') +
     '" data-cmd-modal-action="' +
     action +
-    '">' +
+    '"' +
+    (disabled ? ' disabled' : '') +
+    '>' +
     escapeHtml(label) +
     '</button>'
   );
 }
 
+const errorHTML = error =>
+  error ? '<p class="ws-cmd-calendar-error" role="alert">' + escapeHtml(error) + '</p>' : '';
+
 // The station's one-message layout: an icon, a heading, lines and buttons.
-function messageHTML({ icon, heading, lines = [], error = '', actions = [] }) {
+function messageHTML({ icon, heading, notice = '', lines = [], error = '', actions = [] }) {
   return (
     '<div class="ws-cmd-watchtower-all-clear ws-cmd-calendar-connect ws-cmd-contacts">' +
     '<i class="bi bi-' +
@@ -86,23 +108,133 @@ function messageHTML({ icon, heading, lines = [], error = '', actions = [] }) {
     '<strong>' +
     escapeHtml(heading) +
     '</strong>' +
-    lines.map(line => '<span>' + escapeHtml(line) + '</span>').join('') +
-    (error
-      ? '<span class="ws-cmd-calendar-error" role="alert">' + escapeHtml(error) + '</span>'
+    (notice
+      ? '<span class="ws-cmd-calendar-note" role="status">' + escapeHtml(notice) + '</span>'
       : '') +
+    lines.map(line => '<span>' + escapeHtml(line) + '</span>').join('') +
+    errorHTML(error) +
     actions.join('') +
     '</div>'
   );
 }
 
-// contactsPanelHTML is the body of the station's panel.
-export function contactsPanelHTML(status, { error = '' } = {}) {
+// isTicked: the person's own tick on the open card, else what is saved, else
+// (nothing saved yet) every account whose link works.
+function isTicked(account, state, ticks) {
+  if (ticks.has(account.key)) return ticks.get(account.key);
+  return state === 'choose' ? !account.problem : account.chosen;
+}
+
+const problemHTML = account =>
+  account.problem
+    ? '<span class="ws-cmd-calendar-tag">' + escapeHtml(account.problem) + '</span>'
+    : '';
+
+// The card of accounts Beeper lists, with a tick each.
+function chooseHTML(status, { ticks, error, busy }) {
+  const accounts = accountsOf(status);
+  const first = status.state === 'choose';
+  if (!accounts.length) {
+    return messageHTML({
+      icon: 'people',
+      heading: 'No apps are linked in Beeper yet.',
+      lines: ['Link an app in Beeper, then check again.'],
+      error,
+      actions: [button('contacts-refresh', 'Check again')]
+    });
+  }
+  const ticked = accounts.some(account => isTicked(account, status.state, ticks));
+  return (
+    '<section class="ws-cmd-calendar-card" aria-label="Accounts in Beeper">' +
+    '<p class="ws-cmd-calendar-card-lead">' +
+    (first ? 'Ori found these accounts in Beeper.' : 'Choose the accounts Ori may read.') +
+    '</p>' +
+    '<ul class="ws-cmd-calendar-list">' +
+    accounts
+      .map(
+        account =>
+          '<li class="ws-cmd-calendar-row"><label class="ws-cmd-calendar-choice ws-cmd-contacts-choice">' +
+          '<input type="checkbox" data-cmd-modal-action="contacts-tick" data-cmd-id="' +
+          escapeHtml(account.key) +
+          '"' +
+          (isTicked(account, status.state, ticks) ? ' checked' : '') +
+          '><span class="ws-cmd-calendar-name">' +
+          escapeHtml(account.name) +
+          '</span>' +
+          problemHTML(account) +
+          '</label></li>'
+      )
+      .join('') +
+    '</ul>' +
+    '<p class="ws-cmd-calendar-privacy">Ori can only read. It cannot send.</p>' +
+    errorHTML(error) +
+    '<p class="ws-cmd-calendar-hint' +
+    (ticked ? ' is-hidden" aria-hidden="true"' : '"') +
+    ' data-contacts-hint>Tick at least one account.</p>' +
+    '<div class="ws-cmd-calendar-actions">' +
+    button('contacts-use-these', busy ? 'Saving…' : 'Use these', { disabled: busy || !ticked }) +
+    (first ? '' : button('contacts-keep', 'Cancel', { quiet: true })) +
+    '</div></section>'
+  );
+}
+
+function connectedHTML(status, { error }) {
+  const ends = status.ends_at ? new Date(status.ends_at) : null;
+  return (
+    '<section class="ws-cmd-calendar-card" aria-label="Accounts Ori can read">' +
+    '<p class="ws-cmd-calendar-card-lead">Ori can read these accounts in Beeper.</p>' +
+    '<ul class="ws-cmd-calendar-list">' +
+    accountsOf(status)
+      .filter(account => account.chosen)
+      .map(
+        account =>
+          '<li class="ws-cmd-calendar-row ws-cmd-contacts-account"><span class="ws-cmd-calendar-name">' +
+          escapeHtml(account.name) +
+          '</span>' +
+          problemHTML(account) +
+          '</li>'
+      )
+      .join('') +
+    '</ul>' +
+    '<p class="ws-cmd-calendar-privacy">Ori can only read. It cannot send.' +
+    (ends && !Number.isNaN(ends.getTime())
+      ? ' Beeper’s approval runs until ' +
+        escapeHtml(
+          ends.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })
+        ) +
+        '.'
+      : '') +
+    '</p>' +
+    errorHTML(error) +
+    '<div class="ws-cmd-calendar-actions">' +
+    button('contacts-change', 'Change accounts') +
+    '</div></section>'
+  );
+}
+
+/**
+ * The body of the station's panel.
+ *
+ * @param {object|null} status the server's answer
+ * @param {object} [view] what only this page knows
+ * @param {Map<string, boolean>} [view.ticks] ticks changed on the open card
+ * @param {boolean} [view.changing] the card is open over saved accounts
+ * @param {boolean} [view.busy] a press is on its way
+ * @param {string} [view.error] why the last press did not work
+ * @param {string} [view.approvalURL] Beeper's page for the waiting request
+ */
+export function contactsPanelHTML(status, view = {}) {
+  const { ticks = new Map(), changing = false, busy = false, error = '', approvalURL = '' } = view;
   const state = status?.state || '';
+  const notice = NOTICES[status?.notice] || '';
+  const chosen = chosenNames(status);
   if (!state) return '<div class="ws-cmd-modal-empty">Checking Beeper…</div>';
   if (AWAY[state]) {
     return messageHTML({
       icon: 'chat-square-dots',
       heading: AWAY[state],
+      notice,
+      lines: chosen ? [`${chosen} stay chosen.`] : [],
       error,
       actions: [
         ...(state === 'closed' ? [button('contacts-open-beeper', 'Open Beeper')] : []),
@@ -110,20 +242,63 @@ export function contactsPanelHTML(status, { error = '' } = {}) {
       ]
     });
   }
-  if (state === 'connect') {
-    return messageHTML({
-      icon: 'people',
-      heading: 'Connect Beeper',
-      lines: ['Connect Beeper to see who you talk to and keep in touch.'],
-      error
-    });
+  switch (state) {
+    case 'connect':
+      return messageHTML({
+        icon: 'people',
+        heading: 'Keep in touch with the people you talk to.',
+        notice,
+        lines: ['Connect Beeper to name the apps you use there. Ori asks to read only.'],
+        error,
+        actions: [button('contacts-connect', 'Connect Beeper', { disabled: busy })]
+      });
+    case 'waiting':
+      return messageHTML({
+        icon: 'hourglass-split',
+        heading: 'Waiting for Beeper',
+        lines: ['Approve Ori on Beeper’s page. Ori moves on when Beeper answers.'],
+        error,
+        actions: [
+          approvalURL
+            ? '<a class="ws-cmd-calendar-settings is-quiet" target="_blank" rel="noopener noreferrer" href="' +
+              escapeHtml(approvalURL) +
+              '">Show Beeper’s page</a>'
+            : '',
+          button('contacts-cancel', 'Cancel', { quiet: true })
+        ]
+      });
+    case 'choose':
+      return chooseHTML(status, { ticks, error, busy });
+    case 'connected':
+      return changing
+        ? chooseHTML(status, { ticks, error, busy })
+        : connectedHTML(status, { error });
+    case 'reconnect':
+      return messageHTML({
+        icon: 'people',
+        heading: 'Reconnect Beeper',
+        notice,
+        lines: [
+          'Beeper’s approval ran out or was removed.' + (chosen ? ` ${chosen} stay chosen.` : '')
+        ],
+        error,
+        actions: [button('contacts-connect', 'Reconnect Beeper', { disabled: busy })]
+      });
+    default:
+      return messageHTML({
+        icon: 'exclamation-diamond',
+        heading: 'Ori could not check Beeper.',
+        error,
+        actions: [button('contacts-refresh', 'Check again')]
+      });
   }
-  return messageHTML({
-    icon: 'exclamation-diamond',
-    heading: 'Ori could not check Beeper.',
-    error,
-    actions: [button('contacts-refresh', 'Check again')]
-  });
+}
+
+// Beeper sends its answer to a loopback address only, so an Ori opened under
+// any other name cannot get it.
+export function cannotConnectFrom({ protocol, hostname, port }) {
+  if (protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(hostname)) return '';
+  return `Ori can’t connect to Beeper from here. Open http://localhost${port ? `:${port}` : ''} on this Mac and connect there.`;
 }
 
 /**
@@ -140,7 +315,7 @@ export class ContactsStation {
     this.redraw = redraw;
     this.panel = panel;
     this.status = null;
-    this.error = '';
+    this.view = { ticks: new Map(), changing: false, busy: false, error: '', approvalURL: '' };
     this.open = false;
     this.reads = 0;
     this.timer = null;
@@ -154,35 +329,56 @@ export class ContactsStation {
   }
 
   panelHTML() {
-    return contactsPanelHTML(this.status, { error: this.error });
+    return contactsPanelHTML(this.status, this.view);
   }
 
   opened() {
     this.open = true;
-    this.error = '';
+    this.leaveCard();
     void this.read();
   }
 
   closed() {
     this.open = false;
-    this.error = '';
+    this.leaveCard();
     this.schedule();
   }
 
-  act(action) {
+  leaveCard() {
+    this.view.ticks.clear();
+    this.view.changing = false;
+    this.view.error = '';
+  }
+
+  act(action, id) {
     switch (action) {
       case 'contacts-open-beeper':
-        return this.openBeeper();
+        return this.press('/api/contacts/open-beeper', 'POST');
       case 'contacts-refresh':
-        this.error = '';
+        this.view.error = '';
         return this.read();
+      case 'contacts-connect':
+        return this.connect();
+      case 'contacts-cancel':
+        return this.press('/api/contacts/connect', 'DELETE');
+      case 'contacts-tick':
+        return this.tick(id);
+      case 'contacts-use-these':
+        return this.press('/api/contacts/accounts', 'PUT', { accounts: this.ticked() });
+      case 'contacts-change':
+        this.leaveCard();
+        this.view.changing = true;
+        return this.draw();
+      case 'contacts-keep':
+        this.leaveCard();
+        return this.draw();
       default:
         return undefined;
     }
   }
 
   // Only the newest read counts, so a slow old answer never replaces a newer
-  // one.
+  // one, or the answer to a press.
   async read() {
     if (typeof fetch !== 'function') return;
     const read = ++this.reads;
@@ -200,6 +396,7 @@ export class ContactsStation {
   show(status) {
     const changed = JSON.stringify(status) !== JSON.stringify(this.status);
     this.status = status;
+    if (status.state !== 'waiting') this.view.approvalURL = '';
     if (changed) this.draw();
     this.schedule();
   }
@@ -207,23 +404,65 @@ export class ContactsStation {
   schedule() {
     clearTimeout(this.timer);
     this.timer = null;
-    if (!this.isShown() || !this.open || !AWAY[this.status?.state]) return;
+    const state = this.status?.state;
+    const delay = state === 'waiting' ? WAITING_MS : this.open && AWAY[state] ? LOOK_AGAIN_MS : 0;
+    if (!delay || !this.isShown()) return;
     this.timer = setTimeout(() => {
       if (this.isShown()) void this.read();
-    }, LOOK_AGAIN_MS);
+    }, delay);
     this.timer.unref?.();
   }
 
-  async openBeeper() {
-    this.error = '';
-    const error = await this.send('/api/contacts/open-beeper', 'POST');
-    this.error = error;
-    this.draw();
-    this.schedule();
+  // Connect opens Beeper's own page in a new tab. The tab opens with the press
+  // itself, or the browser would block it, and gets its address once Ori has
+  // one. Nothing else in Ori opens that page.
+  async connect() {
+    if (this.view.busy) return;
+    this.view.error = cannotConnectFrom(window.location);
+    if (this.view.error) return this.draw();
+    const tab = window.open('', '_blank');
+    if (tab) tab.opener = null;
+    const answer = await this.press('/api/contacts/connect', 'POST');
+    if (!answer?.approval_url) {
+      tab?.close();
+      return;
+    }
+    if (tab) tab.location.replace(answer.approval_url);
+    this.view.approvalURL = answer.approval_url;
+    this.reads++;
+    this.show({ state: 'waiting' });
   }
 
-  // send returns '' when the server did what was asked, else why not.
-  async send(path, method, body) {
+  ticked() {
+    return accountsOf(this.status)
+      .filter(account => isTicked(account, this.status.state, this.view.ticks))
+      .map(account => account.key);
+  }
+
+  // A tick changes the card in place: drawing it again would move it under the
+  // pointer.
+  tick(key) {
+    const account = accountsOf(this.status).find(item => item.key === key);
+    if (!account) return;
+    this.view.ticks.set(key, !isTicked(account, this.status.state, this.view.ticks));
+    const any = this.ticked().length > 0;
+    const panel = this.panel();
+    const use = panel?.querySelector('[data-cmd-modal-action="contacts-use-these"]');
+    if (use) use.disabled = !any;
+    const hint = panel?.querySelector('[data-contacts-hint]');
+    hint?.classList.toggle('is-hidden', any);
+    if (any) hint?.setAttribute('aria-hidden', 'true');
+    else hint?.removeAttribute('aria-hidden');
+  }
+
+  // press sends one request and shows how it went: the station's new state
+  // when the answer is one, or why it did not work. It returns the answer.
+  async press(path, method, body) {
+    if (this.view.busy) return null;
+    this.view.busy = true;
+    this.view.error = '';
+    this.draw();
+    let answer = null;
     try {
       const response = await fetch(path, {
         method,
@@ -231,11 +470,21 @@ export class ContactsStation {
           ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
           : {})
       });
-      const answer = await response.json().catch(() => ({}));
-      return response.ok ? '' : String(answer.error || 'Ori could not do that. Try again.');
+      const said = await response.json().catch(() => ({}));
+      if (response.ok) answer = said;
+      else this.view.error = String(said.message || 'Ori could not do that. Try again.');
     } catch {
-      return 'Ori did not answer. Try again.';
+      this.view.error = 'Ori did not answer. Try again.';
     }
+    this.view.busy = false;
+    if (answer?.state) {
+      this.leaveCard();
+      this.reads++; // a read from before the press is out of date
+      this.show(answer);
+    }
+    this.draw();
+    this.schedule();
+    return answer;
   }
 
   // Drawing replaces the panel's controls; keyboard focus goes back to the

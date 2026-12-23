@@ -2207,6 +2207,16 @@ body:has(#personalAssistantPanel:not([hidden])) .map-team-dock {
   color: var(--ws-ink-dim);
   font-style: italic;
 }
+/* Contacts: an account has no color, so its row is a tick, a name and a mark. */
+.ws-cmd-contacts-choice {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.ws-cmd-contacts-account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .ws-cmd-calendar-tag {
   color: var(--ws-ink-faint);
   font-family: var(--ws-font-mono);

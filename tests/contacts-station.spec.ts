@@ -7,7 +7,8 @@ import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 // ./scripts/demo-beeper.sh 18374
-// ORI_BEEPER_STANDIN_PORT=18374 ./scripts/e2e-fresh.sh tests/contacts-station.spec.ts
+// ORI_DISABLE_NATIVE_SECRET_STORE=1 ORI_VAULT_PASSPHRASE=made-up \
+//   ORI_BEEPER_STANDIN_PORT=18374 ./scripts/e2e-fresh.sh tests/contacts-station.spec.ts
 //
 // The spec starts and stops the stand-in Beeper itself. The server never talks
 // to the real one: see internal/beeper/target.go.
@@ -38,8 +39,8 @@ async function stopBeeper() {
 }
 test.afterEach(stopBeeper);
 
-test('a Contacts station says whether Beeper is open', async ({ request, page }) => {
-  test.setTimeout(60_000);
+test('a Contacts station connects to Beeper', async ({ request, page }) => {
+  test.setTimeout(90_000);
   page.setDefaultTimeout(10_000);
   mkdirSync(evidence, { recursive: true });
   await installLocalCdn(page);
@@ -66,9 +67,40 @@ test('a Contacts station says whether Beeper is open', async ({ request, page })
   await panel.getByRole('button', { name: 'Open Beeper' }).click();
   await page.screenshot({ path: `${evidence}/03-panel-not-open.png` });
   await startBeeper();
-  await expect(panel).toContainText('Connect Beeper to see who you talk to');
+  await expect(panel).toContainText('Ori asks to read only');
   await page.keyboard.press('Escape');
   await expect(contacts).toContainText('Connect Beeper');
   await expect(contacts).toBeFocused();
   await page.screenshot({ path: `${evidence}/04-connect.png` });
+
+  // Deny, then Approve, on Beeper's own page.
+  const answer = async (press: 'Approve' | 'Deny', says: string) => {
+    const [approval] = await Promise.all([
+      page.waitForEvent('popup'),
+      panel.getByRole('button', { name: 'Connect Beeper' }).click()
+    ]);
+    await expect(panel).toContainText('Waiting for Beeper');
+    await expect(approval.getByText('asks for access to Beeper: read')).toBeVisible();
+    if (press === 'Approve') await page.screenshot({ path: `${evidence}/05-waiting.png` });
+    await approval.getByRole('button', { name: press }).click();
+    await expect(approval.getByRole('heading', { name: says, exact: true })).toBeVisible();
+    await approval.close();
+  };
+  await contacts.click();
+  await answer('Deny', 'Not connected');
+  await expect(panel).toContainText('You said no in Beeper');
+  await page.screenshot({ path: `${evidence}/06-refused.png` });
+  await answer('Approve', 'Connected');
+  await expect(panel).toContainText('Ori found these accounts in Beeper.');
+  await expect(panel.getByRole('checkbox')).toHaveCount(5);
+  await expect(panel.getByRole('checkbox', { name: /Instagram/ })).not.toBeChecked();
+  await panel.getByRole('checkbox', { name: 'Telegram (Vale Studio)' }).uncheck();
+  await page.screenshot({ path: `${evidence}/07-choose.png` });
+  await panel.getByRole('button', { name: 'Use these' }).click();
+  await expect(panel).toContainText('Ori can read these accounts in Beeper.');
+  await expect(panel).not.toContainText('Vale Studio');
+  await page.screenshot({ path: `${evidence}/08-connected.png` });
+  await page.keyboard.press('Escape');
+  await expect(contacts).toContainText('WhatsApp, Signal, Telegram (Robin Vale)');
+  await page.screenshot({ path: `${evidence}/09-connected-map.png` });
 });
