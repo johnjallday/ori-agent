@@ -76,7 +76,12 @@ The supervisor won't stop an unrelated port owner or retry a failed launch.
 ## Testing & diagnostics
 
 - `ci-local.sh` / `make ci-local`: CI-equivalent gates with pinned scoped checks;
-  `make ci-local-quick` is the mid-work subset.
+  `make ci-local-quick` is the mid-work subset. Both run `make test-release`
+  before lint and build for workflow, packaging, installer and release inputs,
+  including deleted paths and either end of a rename. Known unrelated changes
+  skip it; empty or ambiguous scope and unfamiliar paths select it. A missing
+  diff stops the gate. `--dry-run` shows the decision. The hosted Release
+  lifecycle contract still runs independently, including actionlint.
 - `reaper-demo.sh`: build/verify the coordinated local REAPER plugin and launch
   isolated Ori. `test` runs coordinated browser specs; `artifact` refreshes only
   the root binary. This separate integration is not devflow tooling.

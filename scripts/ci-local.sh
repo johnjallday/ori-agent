@@ -13,6 +13,8 @@
 #   gofmt       gofmt -l on the Go files this branch changed
 #   vet         go vet on the packages this branch changed
 #   wails-modes make check-wails-modes, as CI's Lint
+#   test-release  offline workflow, release and installer contracts for release
+#               inputs or uncertain changes (make test-release)
 #   lint-new    make lint-new: golangci-lint ratcheted against the base, as CI's Lint
 #   build       make build into a throwaway directory, as CI's macOS job. On a
 #               Mac this, the unit gate and devtools are what that job runs on a
@@ -77,7 +79,7 @@ CI_LOCAL_README_PATHS=(
 )
 
 ci_local_usage() {
-  sed -n '2,58p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,/^set -/ { /^#/p; }' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 # ci_local_readme_needed reports (exit 0) whether any of the given changed
@@ -90,6 +92,28 @@ ci_local_readme_needed() {
         return 0
       fi
     done
+  done
+  return 1
+}
+
+# Only skip the release suite for known unrelated changes. In particular all
+# workflows (the signing contract scans them), build/, packaged commands, root
+# manifests and new tooling default to testing. The diff includes deleted paths
+# and both ends of renames; never require an input to still exist on disk.
+ci_local_release_needed() {
+  local path
+  (( $# )) || return 0
+  for path in "$@"; do
+    case "$path" in
+      docs/*RELEASE*|docs/RC_*|docs/*INSTALL*|docs/MACOS_SIGNING.md|\
+      internal/version/*|internal/updatehttp/*|internal/updatemanager/*|\
+      internal/menubar/*|internal/maccalendar/*|internal/mackeychain/*) return 0 ;;
+      internal/*|tests/*|test/*|examples/*|extensions/*|workspace_templates/*|\
+      .agents/*|.claude/*|docs/*.md|docs/images/*|README.md|AGENTS.md|CLAUDE.md|\
+      eslint.config.js|.prettier*|playwright*.config.ts|scripts/readme/*|\
+      scripts/demo-*|scripts/devtools-project.test.py|scripts/lib/feature-claude-profile.py) ;;
+      *) return 0 ;;
+    esac
   done
   return 1
 }
@@ -246,7 +270,7 @@ ci_local_main() {
     unit_snapshot="$(python3 "$CI_LOCAL_SCRIPT_DIR/ci-unit-queue.py" snapshot)" || return 1
   fi
 
-  local unit_gate=unit-tests
+  local unit_gate=unit-tests release_reason=""
   case "${ORI_CI_LOCAL_PR_UNITS:-0}" in
     0) ;;
     1)
@@ -261,6 +285,7 @@ ci_local_main() {
     if ! git fetch -q origin "${base#origin/}" 2>/dev/null; then
       echo "ci-local: could not fetch ${base}; using full unit scope and ratcheting against the local ref" >&2
       unit_gate=unit-tests
+      release_reason="base fetch failed"
       [[ "$delivery" != 1 ]] || return 1
     else
       # Pin every ratchet and the scope planner to this fetch. A fetch in
@@ -347,9 +372,22 @@ ci_local_main() {
     run_readme=1
   fi
 
+  # Git's three-dot diff can choose just one of several merge bases.
+  # A missing diff already stopped the gate above; ambiguity cannot narrow it.
+  local merge_bases
+  if [[ -z "$release_reason" ]]; then
+    if ci_local_release_needed "${changed[@]:-}"; then
+      release_reason="release inputs or unclassified changes"
+    elif ! merge_bases="$(git merge-base --all "$base" HEAD)" || [[ -z "$merge_bases" || "$merge_bases" == *$'\n'* ]]; then
+      release_reason="uncertain merge base"
+    fi
+  fi
+
   # The plan: one line per gate, in order.
   local -a plan
-  plan=("gofmt" "vet" "wails-modes" "lint-new")
+  plan=("gofmt" "vet" "wails-modes")
+  if [[ -n "$release_reason" ]]; then plan+=("test-release"); fi
+  plan+=("lint-new")
   if (( quick )); then plan+=("test-unit"); else plan+=("build" "$unit_gate"); fi
   plan+=("devtools" "test-js" "lint-js" "format-js" "character-assets")
   if (( ! quick )); then plan+=("gosec-new"); fi
@@ -363,6 +401,11 @@ ci_local_main() {
     echo "ci-local: note: $dirty uncommitted change(s) in the tree are not part of the branch these gates read"
   fi
   echo "ci-local: gates: ${plan[*]}"
+  if [[ -n "$release_reason" ]]; then
+    echo "ci-local: test-release gate runs ($release_reason)"
+  else
+    echo 'ci-local: test-release gate skipped (only unrelated paths changed)'
+  fi
   if (( run_readme )); then
     echo "ci-local: readme gate runs ($readme_reason)"
   else
@@ -455,6 +498,9 @@ ci_local_run_gate() {
       ;;
     wails-modes)
       make check-wails-modes
+      ;;
+    test-release)
+      make test-release
       ;;
     character-assets)
       [[ -d node_modules ]] || npm ci || return 1
