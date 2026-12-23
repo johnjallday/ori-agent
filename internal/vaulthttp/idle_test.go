@@ -212,7 +212,10 @@ func TestOnlyReadsOfContentsAndChangesAreUse(t *testing.T) {
 		"grants":         send(http.MethodGet, "/api/vault/grants?vault_id=VAULT", nil),
 		"mail accounts":  send(http.MethodGet, "/api/vault/email-accounts?vault_id=VAULT", nil),
 		"privacy":        send(http.MethodGet, "/api/vault/privacy?vault_id=VAULT", nil),
-		"private index":  send(http.MethodPost, "/api/vault/private-index", map[string]any{"vault_id": "x"}),
+		"private index": func(f *idleFixture, h http.Handler) *httptest.ResponseRecorder {
+			f.handler.Recovery = func(*http.Request) *vault.RecoveryCatalog { return &vault.RecoveryCatalog{Owner: "owner"} }
+			return performJSONRequest(t, h, http.MethodPost, "/api/vault/private-index", map[string]any{"vault_id": f.vaultID})
+		},
 		"an import preview": func(f *idleFixture, h http.Handler) *httptest.ResponseRecorder {
 			return performJSONRequest(t, h, http.MethodPost, "/api/vault/import?preview=true", map[string]any{"import_password": "bundle-password", "bundle": bundle(f), "target_vault_id": f.vaultID})
 		},
@@ -254,7 +257,12 @@ func TestOnlyReadsOfContentsAndChangesAreUse(t *testing.T) {
 			f := newIdleFixture(t)
 			browser := unlockedBrowser(t, f.handler, f.vaultID)
 			f.wait(10 * time.Minute)
-			ask(f, browser)
+			want, refused := map[string]int{
+				"a wrong password": http.StatusUnauthorized, "a refused change": http.StatusBadRequest, "a program's read": http.StatusForbidden,
+			}[name]
+			if rec := ask(f, browser); refused && rec.Code != want || !refused && rec.Code >= 300 {
+				t.Fatalf("got %d: %s", rec.Code, rec.Body.String())
+			}
 			f.wait(10 * time.Minute)
 			if got := f.ended(t, browser); got != ranOut {
 				t.Fatalf("it kept the proof alive: %q", got)

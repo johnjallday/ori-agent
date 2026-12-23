@@ -280,8 +280,12 @@
   function contents({ request, url, vault, changed }) {
     let revision = 0;
     let current = null;
+    // A password that still waits is taken back when nobody waits for its
+    // answer: it would keep the next one waiting, or open what was hidden.
+    let typed = null;
     const about = id => (id && current?.id === id ? current : null);
     function clear() {
+      typed?.abort();
       revision++;
       current = null;
     }
@@ -294,6 +298,7 @@
       changed();
     }
     async function show(id) {
+      typed?.abort();
       const vaultID = vault();
       const started = ++revision;
       current = { id, vaultID, state: 'loading' };
@@ -334,6 +339,7 @@
       const started = ++revision;
       current = { id, vaultID, ended, state: 'password', busy: true };
       changed();
+      const { signal } = (typed = new AbortController());
       const say = message => {
         if (started !== revision) return;
         current.message = message;
@@ -343,6 +349,7 @@
         await whileWaiting(vaultID, say, () =>
           request(url('/api/vault/unlock'), {
             method: 'POST',
+            signal,
             body: { vault_id: vaultID, vault_password: password }
           })
         );

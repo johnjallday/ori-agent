@@ -303,6 +303,7 @@
     const isFormData = options?.body instanceof window.FormData;
     const request = {
       cache: 'no-store',
+      signal: options?.signal,
       method: options?.method || 'GET',
       headers: {
         ...(options?.headers || {})
@@ -1922,7 +1923,11 @@
     });
   }
 
+  // A password that waits is taken back when its dialog closes.
+  let unlocking = null;
+
   function closeUnlockDialog(options) {
+    unlocking?.abort();
     state.unlockDialogOpen = false;
     syncUnlockDialog();
     const restoreFocus = options?.restoreFocus !== false;
@@ -3706,9 +3711,11 @@
 
     try {
       setButtonLoading(elements.unlockBtn, true, 'Unlocking');
+      const { signal } = (unlocking = new AbortController());
       const send = () =>
         apiRequest(vaultURL('/api/vault/unlock'), {
           method: 'POST',
+          signal,
           body: {
             vault_id: activeVaultID(),
             vault_password: String(elements.passwordInput?.value || '')
@@ -3722,6 +3729,7 @@
       closeUnlockDialog({ restoreFocus: false });
       await refreshVault(false);
     } catch (error) {
+      if (error.name === 'AbortError') return;
       console.error('Failed to unlock vault:', error);
       showAlert(error.message || 'Failed to unlock vault.', 'error');
     } finally {

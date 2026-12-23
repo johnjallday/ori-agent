@@ -499,6 +499,7 @@ import { icon } from './personal-vault.js';
     const isFormData = options.body instanceof window.FormData;
     const config = {
       cache: 'no-store',
+      signal: options.signal,
       method: options.method || 'GET',
       headers: {
         ...(options.headers || {})
@@ -1417,7 +1418,11 @@ import { icon } from './personal-vault.js';
     syncDialogBodyState();
   }
 
+  // A password that waits is taken back when its panel closes.
+  let unlocking = null;
+
   function closeUnlockDialog() {
+    unlocking?.abort();
     unlockPasswordInput.value = '';
     unlockPasswordInput.type = 'password';
   }
@@ -4294,9 +4299,11 @@ import { icon } from './personal-vault.js';
 
     try {
       setButtonLoading(unlockBtn, true, 'Unlocking');
+      const { signal } = (unlocking = new AbortController());
       const send = () =>
         apiRequest(vaultURL('/api/vault/unlock'), {
           method: 'POST',
+          signal,
           body: {
             vault_id: currentVaultID(),
             vault_password: unlockPasswordInput.value

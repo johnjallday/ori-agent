@@ -108,6 +108,46 @@ for (const view of views) {
       await expect(box).toBeEnabled();
     });
 
+    test('takes a waiting password back when it is hidden or closed', async ({ page }) => {
+      const taken = () =>
+        page.waitForEvent('requestfailed', {
+          predicate: request => request.url().includes('/api/vault/unlock'),
+          timeout: 5000
+        });
+      await fakeVault(page, false);
+      await view.open(page);
+      const preview = page.locator(view.preview);
+      await preview.locator('[data-record-id=one][data-action=select-record]').click();
+      const toggle = preview.locator('[data-action=toggle-payload]');
+      await toggle.click();
+      const box = preview.getByLabel(/has not typed this vault’s password/);
+      await box.fill('made-up');
+      await box.press('Enter');
+      await expect(preview.getByRole('alert')).toHaveText(waits);
+      let gone = taken();
+      await toggle.click();
+      await gone;
+      await expect(box).toHaveCount(0);
+      await toggle.click();
+      await expect(box).toBeEnabled();
+
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      if (!view.openUnlock) return;
+      await fakeVault(page, true);
+      await view.open(page);
+      await page.locator(view.openUnlock).click();
+      await page.locator(view.password).fill('made-up');
+      await page.locator(view.unlock).click();
+      await expect(page.getByText(waits).first()).toBeVisible();
+      gone = taken();
+      await page.locator('#vaultModalUnlockCancelBtn').click();
+      await gone;
+      await expect(page.getByText(waits)).toHaveCount(0);
+      await expect(page.getByText(/abort/i)).toHaveCount(0);
+      await page.locator(view.openUnlock).click();
+      await expect(page.locator(view.unlock)).toBeEnabled();
+    });
+
     test('says that an export’s password waits', async ({ page }) => {
       const answer = await fakeVault(page, false);
       await view.open(page);

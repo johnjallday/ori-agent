@@ -4,7 +4,7 @@ import (
 	"strings"
 	"unicode"
 
-	"golang.org/x/text/unicode/norm"
+	"github.com/rivo/uniseg"
 )
 
 // minPasswordLength is how many characters a password needs where it is chosen:
@@ -25,19 +25,21 @@ const (
 )
 
 // passwordTooShort counts characters as a person does: a letter with its accent
-// is one however it was typed, and marks that show nothing by themselves are
-// none. Space around the password does not count, because an export file's
+// is one however it was typed, so is an emoji made of several, and characters
+// that show nothing by themselves are none. Space around the password does not count, because an export file's
 // password is trimmed.
 func passwordTooShort(password string) bool {
 	return passwordLength(password) < minPasswordLength
 }
 
 func passwordLength(password string) int {
-	shown := strings.Map(func(r rune) rune {
-		if unicode.In(r, unicode.M, unicode.Cf) {
-			return -1
+	unseen := func(r rune) bool { return unicode.In(r, unicode.M, unicode.Cf) }
+	password = strings.TrimFunc(password, func(r rune) bool { return unicode.IsSpace(r) || unseen(r) })
+	length := 0
+	for seen := uniseg.NewGraphemes(password); seen.Next(); {
+		if strings.TrimLeftFunc(seen.Str(), unseen) != "" {
+			length++
 		}
-		return r
-	}, norm.NFC.String(password))
-	return len([]rune(strings.TrimSpace(shown)))
+	}
+	return length
 }

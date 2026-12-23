@@ -9,6 +9,7 @@ function recovery(overrides = {}) {
     window,
     document: { createElement: () => ({}) },
     DOMException,
+    AbortController,
     AbortSignal,
     setTimeout,
     clearTimeout,
@@ -135,6 +136,28 @@ test('contents ask for the password only when it would help', async () => {
   const failed = reader((_, __, refuse) => refuse(500)).view;
   await failed.show('a');
   assert.doesNotMatch(failed.notice('a'), /<b>/);
+});
+
+test('hiding takes a waiting password back, so that it opens nothing later', async () => {
+  let sent;
+  const { view, calls } = reader((url, options, refuse) => {
+    if (!url.endsWith('/unlock')) return refuse(403, 'vault_password_needed');
+    sent = options.signal;
+    return new Promise((_, reject) =>
+      sent.addEventListener('abort', () => reject(sent.reason), { once: true })
+    );
+  });
+  for (const leave of [() => view.clear(), () => view.show('b')]) {
+    await view.show('a');
+    const typed = view.unlock('made-up');
+    assert.equal(sent.aborted, false);
+    const before = calls.length;
+    await leave();
+    assert.equal(sent.aborted, true);
+    await typed;
+    assert.equal(view.open('a'), false);
+    assert.ok(!calls.slice(before).includes('/api/vault/records/a'));
+  }
 });
 
 test('a vault not used for a while says so, and a wrong try keeps saying it', async () => {

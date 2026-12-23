@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 )
@@ -82,10 +83,23 @@ type passwordTries struct {
 type vaultTries struct {
 	wrong int // wrong passwords since the last right one
 	open  int // tries that are waiting or being checked
-	// waiting counts the tries that wait, and lastDue is when the last of
-	// them is checked.
-	waiting int
-	lastDue time.Time
+	// due is when each try that waits is checked, in the order they came.
+	due []time.Time
+}
+
+// lastDue is when the last try that waits is checked.
+func (t *vaultTries) lastDue() time.Time {
+	if len(t.due) == 0 {
+		return time.Time{}
+	}
+	return t.due[len(t.due)-1]
+}
+
+// done takes a try that waits no more out of the queue.
+func (t *vaultTries) done(waits tryWait) {
+	if at := slices.IndexFunc(t.due, waits.due.Equal); at >= 0 {
+		t.due = slices.Delete(t.due, at, at+1)
+	}
 }
 
 func newPasswordTries(now func() time.Time, wait func(context.Context, time.Duration) error) *passwordTries {
@@ -133,7 +147,7 @@ func (p *passwordTries) try(ctx context.Context, vaultID string, check func() ([
 			return nil, err
 		}
 		p.mu.Lock()
-		tries.waiting--
+		tries.done(waits)
 		p.mu.Unlock()
 	}
 	// From here the answer is counted even when the caller has gone away.
@@ -147,8 +161,8 @@ func (p *passwordTries) try(ctx context.Context, vaultID string, check func() ([
 // tryWait is how long one try waits: next is until its turn and its own wait
 // are over, own is its own wait alone.
 type tryWait struct {
-	own, next     time.Duration
-	due, previous time.Time
+	own, next time.Duration
+	due       time.Time
 }
 
 // enter lets a try in, or refuses it when it would be checked too far ahead.
@@ -163,32 +177,25 @@ func (p *passwordTries) enter(vaultID string) (*vaultTries, tryWait, error) {
 	var waits tryWait
 	if waits.own = passwordWait(tries.wrong + tries.open); waits.own > 0 {
 		now := p.now()
-		queued := time.Duration(0)
-		if tries.waiting > 0 {
-			queued = max(tries.lastDue.Sub(now), 0)
-		}
+		queued := max(tries.lastDue().Sub(now), 0)
 		if queued+waits.own > maxPasswordWait {
 			return nil, waits, &PasswordWaitError{Wait: queued}
 		}
 		waits.next = queued + waits.own
-		waits.previous, waits.due = tries.lastDue, now.Add(waits.next)
-		tries.lastDue = waits.due
-		tries.waiting++
+		waits.due = now.Add(waits.next)
+		tries.due = append(tries.due, waits.due)
 	}
 	tries.open++
 	return tries, waits, nil
 }
 
 // leave takes back a try whose caller went away before it was checked. The
-// last one in the queue gives its place back, too.
+// queue ends with the last one that still waits.
 func (p *passwordTries) leave(tries *vaultTries, waits tryWait) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	tries.open--
-	tries.waiting--
-	if tries.lastDue.Equal(waits.due) {
-		tries.lastDue = waits.previous
-	}
+	tries.done(waits)
 }
 
 // count records an answer and returns how long the next try waits. Only a wrong
@@ -211,8 +218,8 @@ func (p *passwordTries) remaining(vaultID string) time.Duration {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	tries := p.vaults[vaultID]
-	if tries == nil || tries.waiting == 0 {
+	if tries == nil {
 		return 0
 	}
-	return max(tries.lastDue.Sub(p.now()), 0)
+	return max(tries.lastDue().Sub(p.now()), 0)
 }

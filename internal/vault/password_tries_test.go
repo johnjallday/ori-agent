@@ -66,6 +66,12 @@ func (c *handClock) Move(d time.Duration) {
 	}
 }
 
+func (c *handClock) stillWaiting() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.ends)
+}
+
 func wrongKey() ([]byte, error) { return nil, ErrVaultPasswordInvalid }
 func rightKey() ([]byte, error) { return []byte("key"), nil }
 
@@ -188,18 +194,21 @@ func TestTriesSentTogetherGainNothing(t *testing.T) {
 	for range 5 {
 		<-answers
 	}
-	for _, step := range seconds(2, 4, 8, 16) {
-		select {
-		case <-checking:
-			t.Fatal("a try was checked before its wait was over")
-		default:
-		}
+	for n, step := range seconds(2, 4, 8, 16) {
+		// One second early nobody's wait is over: the clock ends a wait itself,
+		// so there is nothing to sleep for.
 		clock.Move(step - time.Second)
+		if left := clock.stillWaiting(); left != 4-n {
+			t.Fatalf("step %d: %d still wait one second early, want %d", n+1, left, 4-n)
+		}
 		clock.Move(time.Second)
 		<-checking
 		<-answers
+		if left := clock.stillWaiting(); left != 3-n {
+			t.Fatalf("step %d: %d still wait, want %d", n+1, left, 3-n)
+		}
 	}
-	if tries.vaults["v"].wrong != 9 || tries.vaults["v"].open != 0 || tries.vaults["v"].waiting != 0 || tries.remaining("v") != 0 {
+	if tries.vaults["v"].wrong != 9 || tries.vaults["v"].open != 0 || len(tries.vaults["v"].due) != 0 || tries.remaining("v") != 0 {
 		t.Fatalf("left behind: %+v", tries.vaults["v"])
 	}
 }
@@ -227,11 +236,50 @@ func TestATryEndsWhenItsCallerGoesAway(t *testing.T) {
 		}
 	}
 	// None of the twenty counted or kept its place.
-	if got := *tries.vaults["v"]; got.wrong != 5 || got.open != 0 || got.waiting != 0 {
+	if got := *tries.vaults["v"]; got.wrong != 5 || got.open != 0 || len(got.due) != 0 {
 		t.Fatalf("left behind: %+v", got)
 	}
 	if last := clock.waits[len(clock.waits)-1]; last != 2*time.Second {
 		t.Fatalf("the last one was to wait %v", last)
+	}
+}
+
+func TestTheQueueEndsWithTheLastOneThatStillWaits(t *testing.T) {
+	for name, order := range map[string][]int{"the middle one first": {1, 2}, "the last one first": {2, 1}} {
+		t.Run(name, func(t *testing.T) {
+			clock := newHandClock(false)
+			tries := newPasswordTries(clock.Now, clock.Wait)
+			for range 5 {
+				_, _ = tries.try(t.Context(), "v", wrongKey)
+			}
+			var leave [3]context.CancelFunc
+			var gone [3]chan error
+			for n := range 3 {
+				var ctx context.Context
+				ctx, leave[n] = context.WithCancel(t.Context())
+				gone[n] = make(chan error, 1)
+				go func() {
+					_, err := tries.try(ctx, "v", rightKey)
+					gone[n] <- err
+				}()
+				<-clock.begun
+			}
+			if left := tries.remaining("v"); left != 14*time.Second {
+				t.Fatalf("three wait %v", left)
+			}
+			for _, n := range order {
+				leave[n]()
+				<-gone[n]
+			}
+			if left := tries.remaining("v"); left != 2*time.Second {
+				t.Fatalf("one waits %v", left)
+			}
+			leave[0]()
+			<-gone[0]
+			if left := tries.remaining("v"); left != 0 {
+				t.Fatalf("nobody waits %v", left)
+			}
+		})
 	}
 }
 
