@@ -2,6 +2,7 @@ package vaulthttp
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -92,7 +93,9 @@ func TestTooManyWrongPasswordsAreAnsweredInWords(t *testing.T) {
 		t.Fatalf("export: got %d: %s", rec.Code, rec.Body.String())
 	}
 	leave()
-	<-gone
+	if err := <-gone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v", err)
+	}
 	block = false
 
 	denied := strings.Join(deniedReads(t, absoluteVaultFilePath(dir, item)), "\n")

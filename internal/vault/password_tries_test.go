@@ -192,7 +192,9 @@ func TestTriesSentTogetherGainNothing(t *testing.T) {
 	}
 	close(hold)
 	for range 5 {
-		<-answers
+		if err := <-answers; !errors.Is(err, ErrVaultPasswordInvalid) {
+			t.Fatalf("got %v", err)
+		}
 	}
 	for n, step := range seconds(2, 4, 8, 16) {
 		// One second early nobody's wait is over: the clock ends a wait itself,
@@ -203,7 +205,9 @@ func TestTriesSentTogetherGainNothing(t *testing.T) {
 		}
 		clock.Move(time.Second)
 		<-checking
-		<-answers
+		if err := <-answers; !errors.Is(err, ErrVaultPasswordInvalid) {
+			t.Fatalf("got %v", err)
+		}
 		if left := clock.stillWaiting(); left != 3-n {
 			t.Fatalf("step %d: %d still wait, want %d", n+1, left, 3-n)
 		}
@@ -269,13 +273,17 @@ func TestTheQueueEndsWithTheLastOneThatStillWaits(t *testing.T) {
 			}
 			for _, n := range order {
 				leave[n]()
-				<-gone[n]
+				if err := <-gone[n]; !errors.Is(err, context.Canceled) {
+					t.Fatalf("got %v", err)
+				}
 			}
 			if left := tries.remaining("v"); left != 2*time.Second {
 				t.Fatalf("one waits %v", left)
 			}
 			leave[0]()
-			<-gone[0]
+			if err := <-gone[0]; !errors.Is(err, context.Canceled) {
+				t.Fatalf("got %v", err)
+			}
 			if left := tries.remaining("v"); left != 0 {
 				t.Fatalf("nobody waits %v", left)
 			}
