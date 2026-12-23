@@ -38,6 +38,8 @@ async function stopBeeper() {
   await gone;
 }
 test.afterEach(stopBeeper);
+// The second test looks at the HQ that the first one made.
+test.describe.configure({ mode: 'serial' });
 
 test('a Contacts station connects to Beeper', async ({ request, page }) => {
   test.setTimeout(120_000);
@@ -156,4 +158,78 @@ test('a Contacts station connects to Beeper', async ({ request, page }) => {
   await page.keyboard.press('Escape');
   await page.reload();
   await expect(contacts).toContainText('Connect Beeper');
+});
+
+test('Contacts in Overview, Flow, light, a narrow window and an older HQ', async ({
+  request,
+  page
+}) => {
+  test.setTimeout(90_000);
+  page.setDefaultTimeout(10_000);
+  await startBeeper();
+  await installLocalCdn(page);
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
+  const { status } = await (await request.get('/api/personal-hq/status')).json();
+  const path = '/workspaces/' + encodeURIComponent(status.workspace.folder_slug);
+  const grounds = page.getByRole('region', { name: 'HQ grounds' });
+  const contacts = grounds.locator('[data-cmd-hq-station="contacts"]');
+  const light = () =>
+    page.evaluate(() => {
+      for (const name of ['data-theme', 'data-bs-theme'])
+        document.documentElement.setAttribute(name, 'light');
+    });
+
+  await page.goto(path + '?mode=map');
+  await expect(contacts).toContainText('Connect Beeper');
+  await page.getByRole('button', { name: 'Flow', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Contacts/ }).first()).toBeVisible();
+  await page.screenshot({ path: `${evidence}/15-flow.png`, fullPage: true });
+  await page.goto(path);
+  await expect(page.getByText('Contacts', { exact: true }).first()).toBeVisible();
+  await page.screenshot({ path: `${evidence}/16-overview.png`, fullPage: true });
+
+  // An HQ from before the list of built stations shows every building.
+  let older = false;
+  await page.route(/\/api\/.*workspaces?\b/, async route => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const text = await response.text();
+    const without = text.replace(/"hq_built_stations":\s*\[[^\]]*\],?/g, '');
+    older ||= without !== text;
+    return route.fulfill({ response, body: without.replace(/,(\s*})/g, '$1') });
+  });
+  await page.setViewportSize({ width: 1280, height: 1300 });
+  await page.goto(path + '?mode=map');
+  await page.getByRole('button', { name: 'Grounds', exact: true }).click();
+  await expect(grounds.locator('[data-cmd-hq-station="calendar-ops"]')).toBeVisible();
+  expect(older).toBe(true);
+  await expect(contacts).toContainText('Connect Beeper');
+  await page.screenshot({ path: `${evidence}/17-older-hq.png` });
+  await light();
+  await page.screenshot({ path: `${evidence}/18-older-hq-light.png` });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(contacts).toContainText('Connect Beeper');
+  await page.screenshot({ path: `${evidence}/19-narrow-map.png`, fullPage: true });
+  await contacts.click();
+  const panel = page.getByRole('dialog', { name: 'Contacts' });
+  const [approval] = await Promise.all([
+    page.waitForEvent('popup'),
+    panel.getByRole('button', { name: 'Connect Beeper' }).click()
+  ]);
+  await approval.getByRole('button', { name: 'Approve' }).click();
+  await expect(approval.getByRole('heading', { name: 'Connected' })).toBeVisible();
+  await approval.close();
+  await expect(panel).toContainText('Ori found these accounts in Beeper.');
+  await light();
+  await page.screenshot({ path: `${evidence}/20-narrow-choose-light.png` });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+  ).toBeLessThanOrEqual(0);
+  await panel.getByRole('button', { name: 'Use these' }).click();
+  await expect(panel).toContainText('Ori can read these accounts in Beeper.');
+  await page.screenshot({ path: `${evidence}/21-narrow-connected-light.png` });
+  await panel.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(panel.getByRole('button', { name: 'Connect Beeper' })).toBeVisible();
 });
