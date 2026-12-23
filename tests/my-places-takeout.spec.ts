@@ -471,10 +471,16 @@ test.describe('before restart', () => {
     await saveButton().click();
     await expect(row('Twin').getByText('Your reason: Elsewhere')).toBeVisible();
     await expect(row('Twin').getByRole('radio', { name: 'Leave it out' })).toBeChecked();
+    await expect(
+      row('Twin').getByRole('group', { name: 'Is “Twin” a place you already have?' })
+    ).toBeVisible();
     await row('Twin').getByRole('radio', { name: 'No, it is another place' }).check();
     await saveButton().click();
     await expect(dialog().getByText('Saved: 2 new places.')).toBeVisible();
     expect((await stored()).places.filter(p => p.name === 'Twin')).toHaveLength(2);
+    // Each look at the library was an import of its own.
+    const ids = sent.filter(s => s.path.endsWith('/import')).slice(-3);
+    expect(new Set(ids.map(s => JSON.parse(s.body).id)).size).toBe(3);
     await choose(csv('Stale.csv', text));
     await expect(row('Twin').getByText('Already here')).toBeVisible();
     await press('Cancel');
@@ -651,6 +657,44 @@ test.describe('after restart', () => {
     await page.keyboard.press('Enter');
     await expect(dialog().getByText('Saved: 1 new place.')).toBeVisible();
     await expect(card('Key place')).toHaveCount(1);
+  });
+
+  test('what has the focus is never under the Save bar', async () => {
+    const text =
+      HEADER +
+      Array.from({ length: 30 }, (_, i) => `Tab ${i},,${maps(`Tab${i}`, `5f${i}`)},,\n`).join('');
+    for (const [width, height] of [
+      [1280, 860],
+      [320, 640]
+    ]) {
+      await page.setViewportSize({ width, height });
+      await choose(csv('Tabs.csv', text));
+      await press('Untick all places');
+      await saveButton().click(); // the bar is at its tallest with a message in it
+      await expect(panel().getByText('Nothing is ticked or answered.')).toBeVisible();
+      await panel().getByRole('button', { name: 'Tick all places' }).focus();
+      for (let i = 0; i < 30; i++) {
+        await page.keyboard.press('Tab');
+        const seen = await page.evaluate(() => {
+          const box = document.activeElement!.getBoundingClientRect();
+          const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+          return at === document.activeElement;
+        });
+        expect(seen, `row ${i} at ${width}`).toBe(true);
+      }
+      await press('Cancel');
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
+  });
+
+  test('a list without a name can’t be ticked, and the others can', async () => {
+    await choose(zip(lists([{ name: 'Takeout/Saved/ .csv', text: COFFEE }])));
+    await expect(panel().getByRole('checkbox')).toHaveCount(4);
+    await expect(panel().getByRole('checkbox').last()).toBeDisabled();
+    await press('Tick all');
+    await press('Read the ticked lists');
+    await expect(panel().getByRole('heading', { name: 'Check what comes over' })).toBeFocused();
+    await press('Cancel');
   });
 
   test('thousands of rows stay usable, and a full library refuses all of them', async () => {

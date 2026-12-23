@@ -87,6 +87,16 @@ test('a value over a limit leaves its row out and is never shortened', () => {
   assert.equal(list(`${HEADER}A,${'x'.repeat(20000)},U,,\n`).rows[0].note.length, 20000);
 });
 
+test('the lines of a note that is too long are never read as rows', () => {
+  const lines = 'Injected,,https://www.google.com/maps/place/Evil/,,\n""quoted""\n'.repeat(500);
+  const got = list(`${HEADER}Long,"${lines}",U,,\nGood,,U,,\n`);
+  assert.deepEqual(got.malformed, [2]);
+  assert.deepEqual(
+    got.rows.map(row => [row.line, row.title]),
+    [[1003, 'Good']]
+  );
+});
+
 test('names of lists, and of what is not one', () => {
   for (const [entry, name] of [
     ['Takeout/Saved/Want to go.csv', 'Want to go'],
@@ -118,11 +128,29 @@ test('an address in two lists, or twice in one, is one row that loses nothing', 
     { rows: [row(2, 'A again', 'two', 'u1'), row(3, 'Same', '', 'u3'), row(4, 'None', 'n', ' ')] }
   ]);
   assert.deepEqual(rows, [
-    { url: 'u1', line: 2, title: 'A', names: ['A again'], lists: [0, 1], note: 'one\n\ntwo' },
-    { url: 'u2', line: 4, title: 'Same', names: [], lists: [0], note: '' },
-    { url: 'u3', line: 3, title: 'Same', names: [], lists: [1], note: '' }
+    {
+      url: 'u1',
+      line: 2,
+      title: 'A',
+      names: ['A again'],
+      lists: [0, 1],
+      note: 'one\n\ntwo',
+      unkept: []
+    },
+    { url: 'u2', line: 4, title: 'Same', names: [], lists: [0], note: '', unkept: [] },
+    { url: 'u3', line: 3, title: 'Same', names: [], lists: [1], note: '', unkept: [] }
   ]);
   assert.deepEqual(bare, [{ list: 1, line: 4, title: 'None' }]);
+});
+
+test('two notes that don’t fit in one keep the first, and the other is told', () => {
+  const [a, b] = ['a', 'b'].map(letter => letter.repeat(2500));
+  const [row] = mergeLists(
+    [a, b, 'short'].map(note => ({ rows: [{ line: 2, title: 'A', note, url: 'u' }] }))
+  ).rows;
+  assert.equal(row.note, `${a}\n\nshort`);
+  assert.deepEqual(row.unkept, [b]);
+  assert.deepEqual(row.lists, [0, 1, 2]);
 });
 
 // ---- an archive ----
@@ -291,4 +319,24 @@ test('a second look keeps the ticks, but not an answer to another question', () 
   const edited = { do: 'ask', offers: [{ ...offer, revision: 2 }] };
   assert.equal(withOutcome(asRow(ask, { answer: 'p' }), edited).answer, '');
   assert.equal(isChosen(withOutcome(asRow(ask), { do: 'new' })), false);
+});
+
+test('a choice is kept only for what was chosen', () => {
+  const ask = { do: 'ask', offers: [offer] };
+  const at = place => ({ do: 'place', place });
+  for (const [before, answer, next, chosen] of [
+    [ask, 'p', { do: 'new' }, false], // "it is p", and p is gone
+    [ask, 'p', at('p'), true],
+    [ask, 'p', at('q'), false],
+    [ask, 'another', { do: 'new' }, true],
+    [ask, 'another', at('q'), false],
+    [{ do: 'new' }, '', at('p'), true],
+    [at('p'), '', { do: 'new' }, false],
+    [at('p'), '', at('q'), false],
+    [{ do: 'done' }, '', { do: 'new' }, true], // there was no choice to keep
+    [{ do: 'done' }, '', { do: 'link' }, false]
+  ]) {
+    const row = withOutcome(asRow(before, { answer }), next);
+    assert.equal(isChosen(row), chosen, JSON.stringify([before.do, answer, next]));
+  }
 });

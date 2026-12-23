@@ -304,6 +304,10 @@
   scroll-margin-top: 14px;
 }
 
+.my-places-import-ask legend {
+  overflow-wrap: anywhere;
+}
+
 /* What would be saved, and Save, stay in sight below a long list. */
 .my-places-import-bar {
   position: sticky;

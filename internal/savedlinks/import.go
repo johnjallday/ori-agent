@@ -313,6 +313,16 @@ func (l *shelf) outcome(row ImportRow, keys []string) Outcome {
 		text = whyNote
 	}
 
+	// A place may lead to any link the person gave it, not only to Google Maps.
+	if place := l.leads[row.URL]; place != nil {
+		switch {
+		case inAll(place.Collections, keys):
+			return Outcome{Do: doDone, Place: place.ID, Saved: true}
+		case !fits(place.Collections, keys):
+			return Outcome{Do: doOut, Why: whyFull, Place: place.ID, Saved: true}
+		}
+		return Outcome{Do: doPlace, Place: place.ID, Saved: true}
+	}
 	if !isMapsLink(row.URL, host) {
 		switch {
 		case saved != nil && inAll(saved.Collections, keys):
@@ -325,15 +335,6 @@ func (l *shelf) outcome(row ImportRow, keys []string) Outcome {
 		return Outcome{Do: doLink, Saved: saved != nil}
 	}
 
-	if place := l.leads[row.URL]; place != nil {
-		switch {
-		case inAll(place.Collections, keys):
-			return Outcome{Do: doDone, Place: place.ID, Saved: true}
-		case !fits(place.Collections, keys):
-			return Outcome{Do: doOut, Why: whyFull, Place: place.ID, Saved: true}
-		}
-		return Outcome{Do: doPlace, Place: place.ID, Saved: true}
-	}
 	if holders := l.holders[row.URL]; len(holders) > 0 {
 		for _, place := range holders {
 			if inAll(place.Collections, keys) {

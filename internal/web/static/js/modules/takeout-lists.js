@@ -11,6 +11,7 @@ export const LIST_LIMITS = {
   total: 8 * 1024 * 1024,
   rows: 5000,
   cell: 20000,
+  note: 4000, // what a place keeps
   malformed: 100
 };
 
@@ -38,16 +39,19 @@ export const csvListName = file => /^(.+)\.csv$/i.exec(file)?.[1].trim() || '';
 export const isLaterPart = file => Number(/-(\d{3})(?: ?\(\d+\))?\.zip$/i.exec(file)?.[1] || 1) > 1;
 
 /**
- * Reads one record at `at`. `end` is where the next one starts. A record that
- * breaks the rules of a CSV has `cells` null: where it ends is then unknown,
- * so `end` is the next line.
+ * Reads one record at `at`. `end` is where the next one starts. `cells` is null
+ * for a record that cannot be used. One that breaks the rules of a CSV ends
+ * nobody knows where, so `end` is the next line. One with a cell over the limit
+ * is passed over to its real end: the lines of a long note are not rows.
  */
 function record(text, at, limit) {
   const cells = [];
+  let long = false;
   const bad = () => {
     const line = text.indexOf('\n', at);
     return { cells: null, end: line < 0 ? text.length : line + 1 };
   };
+  const done = end => ({ cells: long ? null : cells, end });
   let i = at;
   for (;;) {
     let cell = '';
@@ -55,11 +59,12 @@ function record(text, at, limit) {
       i++;
       for (;;) {
         const quote = text.indexOf('"', i);
-        if (quote < 0 || cell.length + quote - i > limit) return bad();
-        cell += text.slice(i, quote);
+        if (quote < 0) return bad();
+        long ||= cell.length + quote - i > limit;
+        if (!long) cell += text.slice(i, quote);
         i = quote + 1;
         if (text[i] !== '"') break;
-        cell += '"';
+        if (!long) cell += '"';
         i++;
       }
     } else {
@@ -67,9 +72,9 @@ function record(text, at, limit) {
       while (i < text.length && !',\r\n'.includes(text[i])) {
         if (text[i] === '"') return bad();
         i++;
-        if (i - from > limit) return bad();
       }
-      cell = text.slice(from, i);
+      long ||= i - from > limit;
+      if (!long) cell = text.slice(from, i);
     }
     cells.push(cell);
     // A row with a few cells too many is passed over whole, not cut in two.
@@ -77,9 +82,9 @@ function record(text, at, limit) {
       i++;
       continue;
     }
-    if (i >= text.length) return { cells, end: i };
+    if (i >= text.length) return done(i);
     if (text[i] === '\r' && text[i + 1] === '\n') i++;
-    if (text[i] === '\n' || text[i] === '\r') return { cells, end: i + 1 };
+    if (text[i] === '\n' || text[i] === '\r') return done(i + 1);
     return bad();
   }
 }
@@ -173,8 +178,9 @@ function lines(text, from, to) {
  * The rows of the chosen lists with each address once, in the order they come.
  * An address in two lists, or twice in one, is one place: `lists` has every
  * list it is in. A second name is kept in `names` for the person to see, and
- * different notes are all kept, below each other. A row without a link is only
- * ever left out: it is in `bare`.
+ * different notes are all kept, below each other, while they fit in one: those
+ * that don't are in `unkept`, for the person to see. A row without a link is
+ * only ever left out: it is in `bare`.
  */
 export function mergeLists(lists) {
   const byLink = new Map();
@@ -195,9 +201,15 @@ export function mergeLists(lists) {
       if (reason.trim() && !row.notes.includes(reason)) row.notes.push(reason);
     }
   });
-  const rows = [...byLink.values()].map(({ notes, ...row }) => ({
-    ...row,
-    note: notes.join('\n\n')
-  }));
+  const rows = [...byLink.values()].map(({ notes, ...row }) => {
+    let [note = '', ...others] = notes;
+    const unkept = [];
+    for (const other of others) {
+      const both = `${note}\n\n${other}`;
+      if ([...both].length > LIST_LIMITS.note) unkept.push(other);
+      else note = both;
+    }
+    return { ...row, note, unkept };
+  });
   return { rows, bare };
 }

@@ -384,6 +384,22 @@ func TestALikenessIsAQuestionAndTheAnswerIsRemembered(t *testing.T) {
 	}
 }
 
+func TestAPlaceThatLeadsToAWebPageIsKnownByIt(t *testing.T) {
+	s := newStore(t)
+	cafe, _ := mustPlace(t, s, PlaceSave{Name: "Cafe", Destination: LinkRef{URL: webPage}})
+	in := Import{Lists: []string{"Food"}, Rows: []ImportRow{row(webPage, "Menu", "", 0)}}
+	if got := review(t, s, in)[0]; got.Do != doPlace || got.Place != cafe.ID {
+		t.Fatalf("outcome = %+v", got)
+	}
+	items, places := mustImport(t, s, expecting(t, s, in, nil))
+	if len(places) != 1 || placeNames(places[0]) != "Food" || places[0].Name != "Cafe" || len(items) != 1 || names(items[0]) != "" {
+		t.Fatalf("places = %+v, links = %+v", places, items)
+	}
+	if got := review(t, s, in)[0]; got.Do != doDone {
+		t.Fatalf("again = %+v", got)
+	}
+}
+
 func itemID(items []Item, url string) string {
 	return items[slices.IndexFunc(items, func(i Item) bool { return i.URL == url })].ID
 }

@@ -85,15 +85,24 @@ const canTick = row => ['new', 'place', 'link'].includes(row.outcome.do);
 
 /**
  * Gives a row its outcome. The first time, what is a place starts ticked and
- * a question has no answer. Later the person's own choice stays, but for the
- * answer to a question that is no longer the one they answered.
+ * a question has no answer. Later the person's own choice stays, as long as it
+ * is still a choice for what the row does now: "it is that place" does not
+ * become a new place because that place is gone.
  */
 export function withOutcome(row, outcome) {
-  if (!row.outcome) {
+  const before = row.outcome;
+  if (!before || !(canTick(row) || before.do === 'ask')) {
     return { ...row, outcome, ticked: ['new', 'place'].includes(outcome.do), answer: '' };
   }
-  const same = JSON.stringify(outcome) === JSON.stringify(row.outcome);
-  return { ...row, outcome, ticked: isChosen(row), answer: same ? row.answer : '' };
+  const same = JSON.stringify(outcome) === JSON.stringify(before);
+  const meant =
+    before.do !== 'ask'
+      ? (outcome.do === before.do && outcome.place === before.place) ||
+        (before.do === 'new' && outcome.do === 'place')
+      : row.answer === ANOTHER
+        ? outcome.do === 'new'
+        : outcome.do === 'place' && outcome.place === row.answer;
+  return { ...row, outcome, ticked: isChosen(row) && meant, answer: same ? row.answer : '' };
 }
 
 /** The save of the chosen rows. It names what the review showed for each. */
@@ -268,7 +277,8 @@ export function createImport(pane, library, finished) {
     return () => review([list], []);
   }
 
-  const badName = name => Boolean(tooLong({ collection: name })) || /\p{Cc}/u.test(name);
+  const badName = name =>
+    !name.trim() || Boolean(tooLong({ collection: name })) || /\p{Cc}/u.test(name);
 
   // ---- choosing lists ----
 
@@ -364,7 +374,7 @@ export function createImport(pane, library, finished) {
   async function review(lists, failed, again = start) {
     const { rows, bare } = mergeLists(lists);
     const draft = {
-      id: crypto.randomUUID(), // one review is one import, however often it is sent
+      id: '',
       lists: lists.map(({ name, malformed, described, more }) => ({
         name,
         malformed,
@@ -407,6 +417,8 @@ export function createImport(pane, library, finished) {
             'Ori couldn’t compare this with My Places. Nothing was saved. Try again.'
           );
     }
+    // One look at the library is one import, however often its save is sent.
+    draft.id = crypto.randomUUID();
     draft.room = { places: reply.places_left, links: reply.links_left };
     draft.rows = draft.rows.map((row, i) => withOutcome(row, reply.rows[i]));
     library.replace(reply);
@@ -438,6 +450,11 @@ export function createImport(pane, library, finished) {
     count();
     const bar = el('div', 'my-places-import-bar');
     bar.append(summary, message, actions(save, back));
+    // To the browser a row under the bar is in view, so it would stay there.
+    body.addEventListener('focusin', ({ target }) => {
+      const under = target.getBoundingClientRect().bottom + 8 - bar.getBoundingClientRect().top;
+      if (under > 0) pane.scrollTop += under;
+    });
     show(
       'Check what comes over',
       hint('Nothing is saved yet. Only what is ticked or answered is saved, all at once.'),
@@ -650,6 +667,15 @@ export function createImport(pane, library, finished) {
     }
     const place = places.get(outcome.place);
     if (row.note && !place) node.append(literal('p', 'saved-links-note', row.note));
+    for (const other of place ? [] : row.unkept) {
+      node.append(
+        literal(
+          'p',
+          'saved-links-hint',
+          `Another of the lists has a second note for it. The two are longer than one note can be, so this one isn’t brought over: “${other.trim()}”`
+        )
+      );
+    }
     about.textContent = effect(row, place, listed(names));
     about.dir = 'auto';
     node.append(about);
@@ -699,7 +725,9 @@ export function createImport(pane, library, finished) {
   function question(row, at, places, names, count) {
     const { offers, more = 0, why } = row.outcome;
     const node = el('fieldset', 'my-places-import-ask');
-    node.append(el('legend', 'cockpit-capture-label', 'Is it a place you already have?'));
+    // The legend is all that a screen reader says of the row at its answers.
+    const name = row.title ? `“${row.title}”` : `line ${row.line}`;
+    node.append(literal('legend', 'cockpit-capture-label', `Is ${name} a place you already have?`));
     const option = (value, text, ...details) => {
       const radio = el('input');
       radio.type = 'radio';
