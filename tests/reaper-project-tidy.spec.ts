@@ -62,26 +62,27 @@ async function createReviewedReaperWorkspace(
 const undoSentence =
   'All applied changes are a single undo step in REAPER (one Ctrl+Z reverts everything).';
 
-// The report of a pass over every row that skipped the first `renamed` tracks.
+const renamedTrack = 'The track was renamed since the proposal';
+
+// The report of a pass over every row. skipped holds the applier's reason for
+// each row that it left out, by item.
 function writeReport(
   projectRoot: string,
   proposalID: string,
   createdAt: string,
-  renamed: number,
+  skipped: Record<string, string>,
   order: { status: string; reason?: string }
 ) {
   const tidyRoot = path.join(projectRoot, 'tidy');
   const proposalStatePath = path.join(tidyRoot, `proposal-${proposalID}.state.json`);
   const proposalState = JSON.parse(readFileSync(proposalStatePath, 'utf8'));
   const plan = JSON.parse(readFileSync(path.join(tidyRoot, `plan-${proposalID}.json`), 'utf8'));
-  const items = plan.items.map((item: { id: string; verb: string }, index: number) => ({
+  const items = plan.items.map((item: { id: string; verb: string }) => ({
     id: item.id,
     verb: item.verb,
-    ...(index < renamed
-      ? { status: 'skipped', reason: 'The track was renamed since the proposal' }
-      : { status: 'applied' })
+    ...(skipped[item.id] ? { status: 'skipped', reason: skipped[item.id] } : { status: 'applied' })
   }));
-  const changed = renamed < items.length;
+  const changed = items.some((item: { status: string }) => item.status === 'applied');
   proposalState.status = changed ? 'applied' : 'apply_skipped';
   const result = {
     schema_version: 3,
@@ -127,14 +128,17 @@ type FixtureTrack = {
   reason: string;
   newName?: string;
   depth?: number;
+  color?: { red: number; green: number; blue: number };
   // The group row of its kind takes the track along.
   joins?: boolean;
   // And that is all there is to do on it: it has its color and its name.
   groupOnly?: boolean;
+  // It is left out of its kind's group, for the reason given.
+  stays?: boolean;
 };
 
-// A row for a new group of one kind.
-type FixtureGroup = { name: string; kindOrder: number };
+// The group row of one kind: a new group, or the track at an index.
+type FixtureGroup = { name: string; kindOrder: number; at?: number };
 
 const kinds = ['', 'drums', 'bass', 'guitars', 'keys', 'vocals'];
 // The plugin's default color of each kind.
@@ -161,32 +165,56 @@ const sampleTracks: FixtureTrack[] = [
   { name: 'Bass DI', kindOrder: 2, reason: 'Bass: the name says "bass".' }
 ];
 
+const leftAlone =
+  'Guitars: the name says "gtr". Left alone: would change the sound. The group "Guitars" has the effect "ReaComp".';
+
 const groupTracks: FixtureTrack[] = [
   { name: 'Kick', kindOrder: 1, joins: true, reason: 'Drums: the name says "kick".' },
   {
     name: 'Snare',
     kindOrder: 1,
+    color: kindColors[1],
     joins: true,
     groupOnly: true,
-    reason: 'Drums: the name says "snare". Joins the new group "Drums" if its row is ticked.'
+    reason: 'Drums: the name says "snare".'
   },
   { name: 'Guitars', kindOrder: 3, depth: 1, reason: 'Guitars: the name says "guitars".' },
   { name: 'Gtr L', kindOrder: 3, depth: -1, reason: 'Guitars: the name says "gtr".' },
-  { name: 'Vox', kindOrder: 5, reason: 'Vocals: the name says "vox".' },
+  { name: 'Vox', kindOrder: 5, joins: true, reason: 'Vocals: the name says "vox".' },
   {
-    name: 'Gtr R',
-    kindOrder: 3,
-    reason:
-      'Guitars: the name says "gtr". Left alone: would change the sound. The group "Guitars" has the effect "ReaComp".'
-  }
+    name: 'Vocals',
+    kindOrder: 5,
+    depth: 1,
+    color: { red: 90, green: 90, blue: 90 },
+    reason: 'Vocals: the name says "vocals".'
+  },
+  { name: 'Lead Vox', kindOrder: 5, depth: -1, reason: 'Vocals: the name says "vox".' },
+  { name: 'Gtr R', kindOrder: 3, stays: true, reason: leftAlone }
 ];
 
 function trackGUID(index: number) {
   return `{${String(index + 1).padStart(8, '0')}-0000-4000-8000-000000000000}`;
 }
 
+// The plugin's words on a group row. It names as many tracks as fit in 1024 bytes.
+function groupReason(group: FixtureGroup, names: string[]) {
+  let text = `${names.length} loose tracks go into a new, empty group:`;
+  if (group.at !== undefined) {
+    text =
+      names.length === 1 ? '1 track joins this group:' : `${names.length} tracks join this group:`;
+  }
+  for (const [position, name] of names.entries()) {
+    const quoted = ` "${name.length > 60 ? `${name.slice(0, 60)}…` : name}"`;
+    if (Buffer.byteLength(text + quoted) > 984) {
+      return `${text.replace(/,$/, '')} and ${names.length - position} more.`;
+    }
+    text += `${quoted},`;
+  }
+  return text.replace(/,$/, '.');
+}
+
 // order holds the current index of the track that belongs at each place while no
-// group row is ticked.
+// group row is ticked. Schema 2 is what version 0.16.0 wrote, before groups.
 function writeProposal(
   projectRoot: string,
   projectEntry: string,
@@ -194,23 +222,42 @@ function writeProposal(
   createdAt: string,
   tracks: FixtureTrack[],
   order: number[],
-  groups: FixtureGroup[] = []
+  groups: FixtureGroup[] = [],
+  schemaVersion = 3
 ) {
   const groupRows = groups.map(group => ({
     item_id: `group-${kinds[group.kindOrder]}`,
     type: 'group',
-    label: 'New group',
     name: group.name,
-    new_color: kindColors[group.kindOrder],
     kind: kinds[group.kindOrder],
     kind_order: group.kindOrder,
-    reason: 'Loose tracks go into a new, empty group.'
+    ...(group.at === undefined
+      ? { label: 'New group', new_color: kindColors[group.kindOrder] }
+      : {
+          label: 'Group',
+          track_guid: trackGUID(group.at),
+          color: tracks[group.at].color,
+          place: group.at + 1
+        }),
+    reason: groupReason(
+      group,
+      tracks
+        .filter(track => track.joins && track.kindOrder === group.kindOrder)
+        .map(track => track.name)
+    )
   }));
+  const joinWords = (track: FixtureTrack) => {
+    const group = groups.find(candidate => candidate.kindOrder === track.kindOrder);
+    if (!track.joins || !group) return '';
+    return ` Joins the ${group.at === undefined ? 'new ' : ''}group "${group.name}" if its row is ticked.`;
+  };
   const rows = tracks.map((track, index) => ({
     ...(track.kindOrder ? { item_id: `track-${index + 1}` } : {}),
     ...(track.kindOrder && !track.groupOnly ? { new_color: kindColors[track.kindOrder] } : {}),
+    color: track.color,
     joins: track.joins,
     group_only: track.groupOnly,
+    stays: track.stays,
     type: 'track',
     track_guid: trackGUID(index),
     name: track.name,
@@ -220,7 +267,7 @@ function writeProposal(
     kind_order: track.kindOrder,
     place: index + 1,
     new_place: order.indexOf(index) + 1,
-    reason: track.reason
+    reason: track.reason + joinWords(track)
   }));
   const marker = {
     item_id: 'rename-marker-4',
@@ -232,7 +279,7 @@ function writeProposal(
   };
   const placed = rows.filter(row => row.kind_order > 0);
   const plan = {
-    schema_version: 3,
+    schema_version: schemaVersion,
     plan_id: id,
     inspected_project: {
       name: path.basename(projectEntry),
@@ -246,15 +293,15 @@ function writeProposal(
       })),
       proposed: order.map(trackGUID),
       movable: placed.map(row => row.track_guid),
-      groups: []
+      groups: schemaVersion < 3 ? undefined : []
     },
     items: [
       ...groupRows.map(row => ({
         id: row.item_id,
         verb: 'group_tracks',
-        target: {},
+        target: row.track_guid ? { track_guid: row.track_guid, snapshot_name: row.name } : {},
         payload: {
-          new_name: row.name,
+          new_name: row.track_guid ? undefined : row.name,
           color: row.new_color,
           tracks: placed
             .filter(track => track.joins && track.kind === row.kind)
@@ -283,7 +330,7 @@ function writeProposal(
     ]
   };
   const record = {
-    schema_version: 3,
+    schema_version: schemaVersion,
     proposal_id: id,
     created_at: createdAt,
     status: 'open',
@@ -349,12 +396,13 @@ function writeAlreadyTidy(projectRoot: string, id: string, createdAt: string) {
         type: 'track',
         track_guid: trackGUID(2),
         name: 'Gtr R',
+        color: kindColors[3],
         kind: 'guitars',
         kind_order: 3,
         place: 3,
         new_place: 3,
         stays: true,
-        reason: 'the name says "gtr" The group "Guitars" has the effect "ReaComp".'
+        reason: leftAlone
       }
     ]
   });
@@ -454,6 +502,26 @@ test('project-entry tidy panel reviews, filters, dismisses, and supersedes fixtu
     });
     await expect(frame.locator('.proposal-item')).toHaveCount(0);
 
+    // So does the one that 0.16.0 left open, before Tidy knew groups.
+    const outdatedRead = page.waitForResponse(
+      async response =>
+        (response.request().postData() || '').includes('tidy.proposal.read') &&
+        (await response.text()).includes('proposal-016')
+    );
+    writeProposal(
+      projectRoot,
+      projectEntry,
+      'proposal-016',
+      '2026-08-28T12:00:30Z',
+      sampleTracks,
+      [1, 5, 2, 3, 4, 0],
+      [],
+      2
+    );
+    expect(await (await outdatedRead).text()).toContain('"outdated"');
+    await expect(frame.locator('[data-message]')).toContainText('made by an earlier version');
+    await expect(frame.locator('.proposal-item')).toHaveCount(0);
+
     // One row per track: the group moves as a block, and the track no word
     // places is listed without a checkbox.
     writeProposal(
@@ -514,36 +582,103 @@ test('project-entry tidy panel reviews, filters, dismisses, and supersedes fixtu
       'proposal-groups',
       '2026-08-28T12:01:30Z',
       groupTracks,
-      [0, 1, 2, 3, 5, 4],
-      [{ name: 'Drums', kindOrder: 1 }]
+      [0, 1, 2, 3, 7, 4, 5, 6],
+      [
+        { name: 'Drums', kindOrder: 1 },
+        { name: 'Vocals', kindOrder: 5, at: 5 }
+      ]
     );
-    await expect(rows).toHaveCount(8, { timeout: 15_000 });
+    // Drums, Vocals, then the tracks: Kick, Snare, Guitars, Gtr L, Vox, Vocals,
+    // Lead Vox, Gtr R; then the marker.
+    await expect(rows).toHaveCount(11, { timeout: 15_000 });
     await expect(rows.first()).toContainText('New group');
-    await expect(rows.first()).toContainText('Drums');
+    await expect(rows.first()).toContainText(
+      '2 loose tracks go into a new, empty group: "Kick", "Snare".'
+    );
+    await expect(rows.nth(1)).toContainText('1 track joins this group: "Vox".');
+    await expect(rows.nth(1)).not.toContainText('New group');
+    await expect(rows.nth(2)).toContainText('Joins the new group "Drums" if its row is ticked.');
+    await expect(rows.nth(6)).toContainText('Joins the group "Vocals" if its row is ticked.');
+    await expect(rows.nth(9)).toContainText('Left alone: would change the sound');
+    await expect(rows.nth(9)).toContainText('has the effect "ReaComp"');
     await expect(colors(0)).toHaveCount(1);
     await expect(colors(0)).toHaveCSS('background-color', 'rgb(220, 68, 64)');
+    await expect(colors(1)).toHaveCount(1);
+    await expect(colors(1)).toHaveCSS('background-color', 'rgb(90, 90, 90)');
+    await expect(colors(3)).toHaveCount(1);
+    await expect(colors(3)).toHaveCSS('background-color', 'rgb(220, 68, 64)');
     await expect(frame.locator('[data-message]')).toContainText('Groups start unticked');
-    await expect(rows.nth(6)).toContainText('Left alone: would change the sound');
     await expect(boxes.first()).not.toBeChecked();
-    await expect(boxes.nth(2)).toBeDisabled();
-    await expect(frame.locator('[data-count]')).toHaveText('6 of 7 selected');
-    await expect(places).toHaveText(['new', '1', '2', '3', '4', '5 → 6', '6 → 5', '']);
-    await boxes.first().check();
-    await expect(boxes.nth(2)).toBeEnabled();
-    await expect(frame.locator('[data-count]')).toHaveText('8 of 8 selected');
+    await expect(boxes.nth(1)).not.toBeChecked();
+    await expect(boxes.nth(3)).toBeDisabled();
+    await expect(frame.locator('[data-count]')).toHaveText('8 of 10 selected');
     await expect(places).toHaveText([
-      'new → 1',
-      '1 → 2',
-      '2 → 3',
-      '3 → 4',
-      '4 → 5',
-      '5 → 7',
-      '6',
+      'new',
+      '6 → 7',
+      '1',
+      '2',
+      '3',
+      '4',
+      '5 → 6',
+      '6 → 7',
+      '7 → 8',
+      '8 → 5',
       ''
+    ]);
+
+    // The new group comes first, and the loose vocal goes in behind the others.
+    await boxes.first().check();
+    await expect(boxes.nth(3)).toBeEnabled();
+    await expect(places).toHaveText([
+      ...['new → 1', '6 → 8', '1 → 2', '2 → 3', '3 → 4', '4 → 5'],
+      ...['5 → 7', '6 → 8', '7 → 9', '8 → 6', '']
+    ]);
+    await boxes.nth(1).check();
+    await expect(frame.locator('[data-count]')).toHaveText('11 of 11 selected');
+    await expect(places).toHaveText([
+      ...['new → 1', '6 → 7', '1 → 2', '2 → 3', '3 → 4', '4 → 5'],
+      ...['5 → 9', '6 → 7', '7 → 8', '8 → 6', '']
     ]);
     if (evidenceDir) {
       await page.screenshot({ path: path.join(evidenceDir, 'tidy-groups.png'), fullPage: true });
     }
+
+    // One track left is too few for a new group, so none is made.
+    await boxes.nth(2).uncheck();
+    await expect(places).toHaveText([
+      'new',
+      '6',
+      '1',
+      '2',
+      '3',
+      '4',
+      '5 → 8',
+      '6',
+      '7',
+      '8 → 5',
+      ''
+    ]);
+
+    // The group got an effect after the survey: nothing moves, and it says why.
+    const groupChanged = 'A group to make or join changed since the proposal';
+    writeReport(
+      projectRoot,
+      'proposal-groups',
+      '2026-08-28T12:01:45Z',
+      {
+        'group-drums': groupChanged,
+        'group-vocals': 'A group that a track would join or leave now changes the sound',
+        'track-2': groupChanged
+      },
+      { status: 'skipped', reason: groupChanged }
+    );
+    await expect(frame.locator('[data-report-summary]')).toContainText(
+      `8 applied, 3 skipped. No track was moved. ${groupChanged}.`,
+      { timeout: 10_000 }
+    );
+    await expect(
+      frame.locator('.report-item.is-skipped').filter({ hasText: 'Group Vocals' })
+    ).toContainText('now changes the sound');
 
     // A session of 300 tracks takes more than one message to the panel.
     const longSession = Array.from({ length: 300 }, (_, index) => {
@@ -569,6 +704,7 @@ test('project-entry tidy panel reviews, filters, dismisses, and supersedes fixtu
       ]
     );
     await expect(rows).toHaveCount(303, { timeout: 10_000 });
+    await expect(rows.first()).toContainText(/150 loose tracks .* and \d+ more\./);
     await expect(rows.nth(301)).toContainText('Kick 300');
     await expect(places.nth(301)).toHaveText('300 → 150');
     await expect(frame.locator('[data-count]')).toHaveText('301 of 303 selected');
@@ -625,11 +761,18 @@ test('project-entry tidy panel reviews, filters, dismisses, and supersedes fixtu
     await expect(frame.locator('[data-outcome]')).toContainText('Set up the required workspace');
 
     // A pass that changed something says that one undo takes it back.
-    writeReport(projectRoot, 'proposal-002', '2026-08-28T12:03:00Z', 120, { status: 'applied' });
+    writeReport(
+      projectRoot,
+      'proposal-002',
+      '2026-08-28T12:03:00Z',
+      Object.fromEntries(indexes.slice(0, 120).map(index => [`track-${index + 1}`, renamedTrack])),
+      { status: 'applied' }
+    );
     await expect(frame.locator('[data-report-summary]')).toContainText(
       '183 applied, 120 skipped. Tracks were put in order.',
       { timeout: 10_000 }
     );
+    await expect(frame.locator('.report-item.is-skipped').first()).toContainText('Vox 1');
     await expect(frame.locator('.report-item.is-skipped').first()).toContainText('was renamed');
     await expect(frame.locator('.report-more')).toContainText('more not listed');
     await expect(frame.locator('[data-undo-note]')).toBeVisible();
@@ -644,10 +787,16 @@ test('project-entry tidy panel reviews, filters, dismisses, and supersedes fixtu
       [1, 5, 2, 3, 4, 0]
     );
     await expect(rows).toHaveCount(7, { timeout: 10_000 });
-    writeReport(projectRoot, 'proposal-003', '2026-08-28T12:05:00Z', 6, {
-      status: 'skipped',
-      reason: 'The track order or a group changed since the proposal'
-    });
+    writeReport(
+      projectRoot,
+      'proposal-003',
+      '2026-08-28T12:05:00Z',
+      {
+        ...Object.fromEntries([1, 2, 3, 4, 6].map(number => [`track-${number}`, renamedTrack])),
+        'rename-marker-4': 'snapshot name changed'
+      },
+      { status: 'skipped', reason: 'The track order or a group changed since the proposal' }
+    );
     await expect(frame.getByRole('heading', { name: 'Fresh survey needed' })).toBeVisible({
       timeout: 10_000
     });
@@ -678,6 +827,7 @@ test('project-entry tidy panel reviews, filters, dismisses, and supersedes fixtu
     writeAlreadyTidy(projectRoot, 'proposal-004', '2026-08-28T12:06:00Z');
     const stays = frame.locator('[data-stay-items] .proposal-item');
     await expect(stays).toHaveCount(1, { timeout: 10_000 });
+    await expect(stays).toContainText('Left alone: would change the sound');
     await expect(stays).toContainText('has the effect "ReaComp"');
     await expect(stays.locator('input')).toHaveCount(0);
     await expect(frame.locator('[data-proposal]')).toBeHidden();
