@@ -9,6 +9,7 @@ cp "$script_dir/run-unit-tests.sh" "$script_dir/run-test-command.sh" "$script_di
 # Do not inherit the enclosing CI shard or the local gate's package cap and
 # cache setting.
 unset ORI_UNIT_SHARD ORI_UNIT_SHARD_COUNT ORI_UNIT_TEST_PARALLEL ORI_UNIT_TEST_CACHE ORI_UNIT_RACE ORI_UNIT_RACE_SKIP
+unset ORI_UNIT_TRIMPATH
 # The fixture weights make internal/two the heavier package, so the run order
 # (heaviest first) differs from the alphabetical selection.
 printf '{"github.com/johnjallday/ori-agent/internal/two": 50}\n' > "$root/repo/scripts/unit-shard-weights.json"
@@ -271,6 +272,33 @@ for settings in 'ORI_UNIT_RACE_SKIP=example.org/c ORI_UNIT_SHARD=1 ORI_UNIT_SHAR
     exit 1
   fi
   [[ ! -e "$TEST_ARGUMENTS" ]] || { printf 'Invalid ORI_UNIT_RACE_SKIP setting ran tests: %s\n' "$settings" >&2; exit 1; }
+done
+
+# A local full run may compile with -trimpath, so checkouts holding the same
+# code share Go's build cache. Every other flag stays, and the recorded flags
+# say what really ran.
+ORI_UNIT_TRIMPATH=1 check_case trimpath 0 0 0
+for flag in -json -short -race -timeout 30m -count=1 -covermode=atomic -trimpath; do
+  grep -qx -- "$flag" "$TEST_ARGUMENTS" || { printf 'ORI_UNIT_TRIMPATH=1 run is missing %s\n' "$flag" >&2; exit 1; }
+done
+grep -qx 'flags=-json -short -race -timeout 30m -count=1 -covermode=atomic -trimpath' "$root/artifacts"/ori-unit.*/metadata.txt
+# 0 is the default, stated explicitly: CI's flags.
+ORI_UNIT_TRIMPATH=0 check_case no-trimpath 0 0 0
+if grep -qx -- '-trimpath' "$TEST_ARGUMENTS"; then printf 'ORI_UNIT_TRIMPATH=0 still trimmed paths\n' >&2; exit 1; fi
+# The hosted legs keep their own flags, and anything but 0 or 1 is refused;
+# none of these runs a test.
+for settings in 'ORI_UNIT_TRIMPATH=1 ORI_UNIT_SHARD=1 ORI_UNIT_SHARD_COUNT=2' \
+  'RUNNER_OS=macOS ORI_UNIT_TRIMPATH=1' \
+  'ORI_UNIT_TRIMPATH=2' \
+  'ORI_UNIT_TRIMPATH=yes'; do
+  # Settings are fixed literals above, not a shell program or caller input.
+  read -r -a settings_args <<< "$settings"
+  rm -f "$TEST_ARGUMENTS"
+  if env "${settings_args[@]}" "$runner" > "$root/invalid-trimpath.log" 2>&1; then
+    printf 'Invalid ORI_UNIT_TRIMPATH setting accepted: %s\n' "$settings" >&2
+    exit 1
+  fi
+  [[ ! -e "$TEST_ARGUMENTS" ]] || { printf 'Invalid ORI_UNIT_TRIMPATH setting ran tests: %s\n' "$settings" >&2; exit 1; }
 done
 
 WAIT_FOR_SIGNAL=1 "$runner" > "$root/cancel.log" 2>&1 &

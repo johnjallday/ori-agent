@@ -124,6 +124,14 @@ packages, the standard library and the Go driver `modernc.org/sqlite` stay
 instrumented. CI instruments everything, and `ORI_UNIT_RACE_SQLITE=1 wt pr`
 does the same here. See
 [SQLite and the race detector](scripts/testtiming/README.md#sqlite-and-the-race-detector).
+The local unit run also compiles with `-trimpath`. Go's build cache keys each of
+Ori's packages on the directory it was compiled in, so every worktree compiled
+the whole tree again; with the flag, worktrees holding the same code share the
+compiled packages. File paths in stack traces and `runtime.Caller` are then
+module-relative (`github.com/johnjallday/ori-agent/internal/...`), so a test
+finds the repository from its working directory, never from its own source
+path. `ORI_UNIT_TRIMPATH=0 wt pr` keeps full paths, as CI does. See
+[sharing compiled packages between worktrees](scripts/testtiming/README.md#sharing-compiled-packages-between-worktrees).
 On a Mac, a gate that passed in `wt pr` stands in for GitHub's macOS job on that
 pull request. `wt pr` records it on the pushed commit as the `ci-local/macos`
 status, and CI asks for no hosted Mac for that commit. On Linux it then runs

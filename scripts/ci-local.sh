@@ -35,7 +35,10 @@
 #               own code runs without race instrumentation here and with it in
 #               CI (ORI_UNIT_RACE_SQLITE=1 instruments it here too). A unit run
 #               that fails earns its checkout one rerun at the front of the
-#               line within the hour (ORI_CI_LOCAL_RERUN_WINDOW=seconds, 0 off)
+#               line within the hour (ORI_CI_LOCAL_RERUN_WINDOW=seconds, 0 off).
+#               Packages compile with -trimpath, so worktrees holding the same
+#               code share Go's build cache (ORI_UNIT_TRIMPATH=0 keeps full
+#               source paths in stack traces, as CI does)
 #   devtools    make test-devtools (fake-tool wrappers and Ori-owned adapters)
 #   test-js     make test-js (npm run test:modules), as CI's Frontend Lint
 #   lint-js     npm run lint, as CI's Frontend Lint
@@ -74,7 +77,7 @@ CI_LOCAL_README_PATHS=(
 )
 
 ci_local_usage() {
-  sed -n '2,55p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,58p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 # ci_local_readme_needed reports (exit 0) whether any of the given changed
@@ -176,6 +179,23 @@ ci_local_race_skip() {
     1) ;;
     *)
       echo 'ci-local: ORI_UNIT_RACE_SQLITE must be 0 or 1' >&2
+      return 2
+      ;;
+  esac
+}
+
+# ci_local_trimpath prints 1 when the local unit run compiles with -trimpath.
+# Go's build cache keys each of Ori's packages on the directory it was compiled
+# in, so every worktree compiled the whole tree again: 304 s for a second
+# checkout of one commit here, against 105 s with the flag, and 2.1 GB less
+# added to the cache. The price is module-relative file paths in stack traces
+# and runtime.Caller, so a test must find the repository from its working
+# directory, never from its own source path. ORI_UNIT_TRIMPATH=0 turns it off.
+ci_local_trimpath() {
+  case "${ORI_UNIT_TRIMPATH:-1}" in
+    0 | 1) printf '%s\n' "${ORI_UNIT_TRIMPATH:-1}" ;;
+    *)
+      echo 'ci-local: ORI_UNIT_TRIMPATH must be 0 or 1' >&2
       return 2
       ;;
   esac
@@ -468,6 +488,12 @@ ci_local_run_gate() {
       if [[ -n "$race_skip" ]]; then
         race_note="ci-local: SQLite's own code runs without race instrumentation (ORI_UNIT_RACE_SQLITE=1 instruments it, as CI does)"
       fi
+      local trimpath
+      trimpath="$(ci_local_trimpath)" || return 2
+      local trimpath_note='ci-local: packages keep their full source paths (ORI_UNIT_TRIMPATH=0), so this checkout compiles its own copy'
+      if [[ "$trimpath" == 1 ]]; then
+        trimpath_note="ci-local: packages compile with -trimpath, so worktrees holding the same code share Go's build cache (ORI_UNIT_TRIMPATH=0 keeps full source paths)"
+      fi
       if [[ "$gate" == pr-unit-tests ]]; then
         # Use the fetched base's policy, not a classifier edited by this PR.
         # A failed planner is uncertainty; a failed *test* must stop the gate.
@@ -487,6 +513,8 @@ ci_local_run_gate() {
               for pattern in $race_skip; do
                 args+=("-gcflags=$pattern=-race=false")
               done
+              echo "$trimpath_note"
+              [[ "$trimpath" == 0 ]] || args+=(-trimpath)
               while IFS= read -r package; do
                 args+=("$package")
                 echo "  $package"
@@ -509,8 +537,10 @@ ci_local_run_gate() {
         echo "ci-local: every package reruns (ORI_UNIT_TEST_CACHE=$cache)"
       fi
       echo "$race_note"
+      echo "$trimpath_note"
       ci_local_with_unit_lock env ORI_CI_LOCAL_UNIT_SANDBOX=1 RUNNER_OS= ORI_UNIT_SHARD= ORI_UNIT_SHARD_COUNT= \
-        ORI_UNIT_TEST_CACHE="$cache" ORI_UNIT_RACE_SKIP="$race_skip" ./scripts/run-unit-tests.sh
+        ORI_UNIT_TEST_CACHE="$cache" ORI_UNIT_RACE_SKIP="$race_skip" ORI_UNIT_TRIMPATH="$trimpath" \
+        ./scripts/run-unit-tests.sh
       ;;
     test-unit)
       case "$quick_scope" in

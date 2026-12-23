@@ -82,6 +82,7 @@ printf 'canonical full unit runner invoked\n'
 printf 'parallel=%s\n' "${ORI_UNIT_TEST_PARALLEL:-}"
 printf 'cache=%s\n' "${ORI_UNIT_TEST_CACHE:-}"
 printf 'race_skip=%s\n' "${ORI_UNIT_RACE_SKIP-unset}"
+printf 'trimpath=%s\n' "${ORI_UNIT_TRIMPATH-unset}"
 printf 'lock=%s\n' "$(readlink "$ORI_CI_LOCAL_LOCK_DIR/ori-ci-local-unit-tests.lock" || true)"
 touch "$UNIT_RAN"
 exit "${UNIT_STATUS:-0}"
@@ -91,7 +92,7 @@ chmod 700 "$unit_sandbox/scripts/run-unit-tests.sh"
 # neither blocks them nor sees their locks, and a caller's queue or package
 # settings do not leak in.
 unset ORI_CI_LOCAL_LOCK ORI_UNIT_TEST_PARALLEL ORI_UNIT_TEST_CACHE ORI_CI_LOCAL_ADAPTIVE ORI_CI_LOCAL_BUDGET
-unset ORI_UNIT_RACE_SQLITE ORI_UNIT_RACE_SKIP ORI_CI_LOCAL_RERUN_WINDOW
+unset ORI_UNIT_RACE_SQLITE ORI_UNIT_RACE_SKIP ORI_CI_LOCAL_RERUN_WINDOW ORI_UNIT_TRIMPATH
 export ORI_CI_LOCAL_LOCK_DIR="$unit_sandbox/locks" ORI_CI_LOCAL_LOCK_POLL=0.1 UNIT_RAN="$unit_sandbox/ran"
 lock="$ORI_CI_LOCAL_LOCK_DIR/ori-ci-local-unit-tests.lock"
 run_unit_gate() {
@@ -211,6 +212,19 @@ if invalid_result="$(ORI_UNIT_RACE_SQLITE=yes run_unit_gate 2>&1)" || [[ -e "$UN
   fail 'an invalid ORI_UNIT_RACE_SQLITE ran the unit gate' "$invalid_result"
 fi
 [[ " $(ci_local_race_skip) " != *' modernc.org/sqlite '* ]] || fail 'the Go driver between Ori and SQLite must stay instrumented'
+
+# The local run compiles with -trimpath so worktrees share Go's build cache,
+# and says so. The caller can keep full source paths, as CI does, and anything
+# but 0 or 1 runs nothing.
+unit_result="$(run_unit_gate)"
+grep -qx 'trimpath=1' <<<"$unit_result" || fail 'the unit gate did not ask for -trimpath' "$unit_result"
+grep -q 'packages compile with -trimpath' <<<"$unit_result" || fail 'the unit gate did not say it trims paths' "$unit_result"
+unit_result="$(ORI_UNIT_TRIMPATH=0 run_unit_gate)"
+grep -qx 'trimpath=0' <<<"$unit_result" || fail 'ORI_UNIT_TRIMPATH=0 was not passed through' "$unit_result"
+grep -q 'packages keep their full source paths' <<<"$unit_result" || fail 'the unit gate did not say it keeps full paths' "$unit_result"
+if invalid_result="$(ORI_UNIT_TRIMPATH=yes run_unit_gate 2>&1)" || [[ -e "$UNIT_RAN" ]]; then
+  fail 'an invalid ORI_UNIT_TRIMPATH ran the unit gate' "$invalid_result"
+fi
 
 # The runner holds the lock, recorded by the queue supervisor, and leaves none behind.
 grep -Eq "^lock=[0-9]+[|]" <<<"$unit_result" || fail "the runner did not hold the unit-test lock" "$unit_result"
