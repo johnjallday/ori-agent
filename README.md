@@ -1,12 +1,13 @@
 # <img src="assets/logo-readme.svg" alt="Ori Agent logo" width="28" height="28" style="vertical-align: text-bottom;" /> Ori Agent
 
-> **Your AI headquarters — on your machine. Workspaces work the missions. You triage the findings.**
+> **Your AI headquarters — on your machine. Workspaces work toward their goals. You triage the findings.**
 
 A **local-first** base of autonomous AI workspaces, guardrailed by the autonomy policy you set.
 
 ![Version](https://img.shields.io/github/v/release/johnjallday/ori-agent?label=Version&color=blue)
 [![View license terms](https://img.shields.io/badge/License-View%20terms-blue)](LICENSE)
-![Platforms](https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)
+![Installer: macOS on Apple Silicon](https://img.shields.io/badge/Installer-macOS%20%28Apple%20Silicon%29-lightgrey)
+![Builds from source on macOS, Linux and Windows](https://img.shields.io/badge/From%20source-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)
 ![Go](https://img.shields.io/github/go-mod/go-version/johnjallday/ori-agent?label=Go&color=00add8)
 
 <p align="center">
@@ -38,7 +39,7 @@ Each MCP/skill binding is classified by side effect (read / write / external), a
 
 - **Personal assistant** — one assistant that owns your ongoing work: show it a folder and it proposes the right workspace, sets it up once you confirm, and keeps **Needs you**, **Working on**, and **Done** in one drawer.
 - **Personal HQ** — a home-base workspace that starts your day: daily brief, an email station that reads Gmail or IMAP mail and sends a reply only after you confirm it, a calendar, notes and a journal, follow-up tracking, and a Watchtower view over every other workspace.
-- **Missions & Action Center** — give a workspace a goal and let it work on a recurring cadence under an autonomy policy; its runs suggest Backlog tickets and send findings to one cross-workspace inbox for triage.
+- **Goals & Action Center** — give a workspace a goal and let it work on a recurring cadence under an autonomy policy; its runs suggest Backlog tickets and send findings to one cross-workspace inbox for triage.
 - **Workspaces** — group agents to collaborate under a manager, with shared notes, files, and tickets scoped to the workspace. The same agent can have different tool access in different workspaces.
 - **Everyday folders** — Quick setup puts Downloads, Documents, and Desktop on your map: a Mailroom for sorting new downloads, a Library for finding projects and records, and a Workbench for screenshots and loose files. On a Mac, **Away** runs one read-only review of them while you are out.
 - **Tickets & scheduling** — give agents work as tickets, break a ticket into steps, and repeat it on a cron-like schedule, with structured result storage (CSV/JSON output specs).
