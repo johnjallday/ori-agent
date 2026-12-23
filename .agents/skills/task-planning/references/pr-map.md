@@ -247,16 +247,27 @@ added to the map after the yes waits for a new run, with its own yes:
   the epic make it wait for the required checks. A PR of a marked map is never
   cut from `dev` or opened into it.
 - When a PR merges into the epic, the command finishes it as `wt done` would,
-  asks the PRs now behind it to catch up (_Map catch-up_), takes in `dev`, and
-  plans and starts what was freed. It takes in `dev` through a PR of its own
-  into the epic, and arms auto-merge on that PR as a merge commit, never a
-  squash, under the same rule. Nobody merges or pushes into the epic directly.
-- When a required check fails, it reruns the failed jobs once. If they fail
-  again on the same commit, it asks the builder once (_Map checks failed_). Then
-  the map waits at that PR for a person.
-- Once every PR has merged into the epic, it opens one PR from the epic into
-  `dev`, which names each PR of the map and quotes what the map said it was for
-  (above). Nothing arms it: a person reviews the whole map there and merges it
+  asks the PRs now behind it to catch up (_Map catch-up_), and plans and starts
+  what was freed. With the [batching companion](../../../../docs/devtools.md#marked-map-synchronization),
+  it defers `dev` until all children merge, except for a blocking dependency a
+  person identifies by child and commit or a confirmed integration conflict.
+  It takes in `dev` through a PR of its own into the epic, and arms auto-merge
+  on that PR as a merge commit, never a squash, under the same rule. Nobody
+  merges or pushes into the epic directly.
+  Keep an open sync; a conflict or a manually closed, still-needed sync needs a
+  person. Older controllers may sync after each child. Don't switch controllers
+  mid-map.
+- With [selective retries](../../../../docs/CI_TRIAGE.md#marked-map-retry-evidence),
+  the command retries failed jobs once per head only for confirmed transient
+  infrastructure failures and their dependent checks. Code failures go straight
+  to the builder. It asks at most once per head (_Map checks failed_). Uncertain
+  results or an unavailable builder need a person.
+- The first confirmed pass that sees all children merged records the `dev`
+  commit once. Resume with that same target even if `dev` advances. Skip the
+  sync if the epic already contains it. Only once the epic contains the target
+  does the command open one PR from the epic into `dev`, which names each PR of
+  the map and quotes what the map said it was for (above). Nothing arms it:
+  a person reviews the whole map there and merges it
   with a merge commit, never a squash, so each PR of the map stays one commit on
   `dev`.
 

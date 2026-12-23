@@ -461,7 +461,7 @@ func requireHeadingOnce(t *testing.T, words string) {
 // stash is shared by every worktree.
 var branchRewrites = []string{"rebase", "reset", "force", "+HEAD", "push -f", "git pull", "stash"}
 
-// A builder whose PR into the epic failed its checks twice gets one prompt,
+// A builder whose PR into the epic needs a fix gets at most one prompt,
 // with nobody watching and auto-merge armed: whatever it pushes can merge
 // without a person. So it fixes only its own change, never makes a check
 // easier to pass, and leaves reruns, auto-merge and the merge alone. Rules that
@@ -470,10 +470,9 @@ func TestMapChecksFailedFixesInsideThePRAndNeverWeakensACheck(t *testing.T) {
 	section := promptedSection(t, "Map checks failed")
 	for _, required := range []string{
 		"`wt map go <name>` sends a builder here with one prompt, only in a map that lands on its own branch.",
-		// A rerun GitHub refused is still the commit's one rerun, so the ask
-		// follows it, and the prompt must not claim a second failure.
-		"It does so when a required check failed on the builder's open PR into `epic/<name>`, " +
-			"and either the command reran the failed jobs once and they failed again on the same commit, or GitHub would not rerun them.",
+		// Neither withholding nor refusing a rerun means it failed twice.
+		"It does so when a required check failed on the builder's open PR into `epic/<name>`. " +
+			"A retry was withheld by policy (including code failures), refused by GitHub, or ran and failed on the same commit.",
 		// What the prompt carries: names and paths, and the checks by name.
 		"The prompt says which, and names this heading, your worktree, the map file, your feature, the pull request and the failed checks. " +
 			"It comes at most once for each commit at the head of your branch.",
@@ -547,16 +546,20 @@ func TestPRMapRulesSayHowAMapLandsOnItsOwnBranch(t *testing.T) {
 		"Each PR is planned against the epic, cut from it and opened into it. " +
 			"`wt pr` arms GitHub's auto-merge on it as a squash, and only when GitHub's rules for the epic make it wait for the required checks. " +
 			"A PR of a marked map is never cut from `dev` or opened into it.",
-		"When a PR merges into the epic, the command finishes it as `wt done` would, asks the PRs now behind it to catch up (_Map catch-up_), " +
-			"takes in `dev`, and plans and starts what was freed.",
+		"When a PR merges into the epic, the command finishes it as `wt done` would, asks the PRs now behind it to catch up (_Map catch-up_), and plans and starts what was freed.",
+		"it defers `dev` until all children merge, except for a blocking dependency a person identifies by child and commit or a confirmed integration conflict.",
+		"Keep an open sync; a conflict or a manually closed, still-needed sync needs a person.",
 		// The intake is the one PR the command itself arms, and `dev` reaches
 		// the epic only through it.
 		"It takes in `dev` through a PR of its own into the epic, and arms auto-merge on that PR as a merge commit, never a squash, under the same rule. " +
 			"Nobody merges or pushes into the epic directly.",
-		"When a required check fails, it reruns the failed jobs once. If they fail again on the same commit, it asks the builder once (_Map checks failed_). " +
-			"Then the map waits at that PR for a person.",
+		"the command retries failed jobs once per head only for confirmed transient infrastructure failures and their dependent checks. " +
+			"Code failures go straight to the builder. It asks at most once per head (_Map checks failed_). " +
+			"Uncertain results or an unavailable builder need a person.",
 		// The one PR into `dev` stays a person's merge.
-		"Once every PR has merged into the epic, it opens one PR from the epic into `dev`, " +
+		"The first confirmed pass that sees all children merged records the `dev` commit once. " +
+			"Resume with that same target even if `dev` advances. Skip the sync if the epic already contains it. " +
+			"Only once the epic contains the target does the command open one PR from the epic into `dev`, " +
 			"which names each PR of the map and quotes what the map said it was for (above). " +
 			"Nothing arms it: a person reviews the whole map there and merges it with a merge commit, never a squash, " +
 			"so each PR of the map stays one commit on `dev`.",

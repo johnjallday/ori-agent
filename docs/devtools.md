@@ -581,9 +581,10 @@ map without the line reads and runs as before. Ori owns three more things here:
 - the mark, and the marked map in the skill, byte for byte the same as
   `internal/workspaceplan/testdata/devtools-pr-map-epic.md`, the map
   `reading-list`;
-- the heading `Map checks failed`, which the prompt names when a PR's required
-  checks fail again after the one rerun. It is read from the builder's own
-  worktree, as `Map catch-up` is;
+- the heading `Map checks failed`, read from the builder's own worktree as
+  `Map catch-up` is. The [selective retry contract](CI_TRIAGE.md#marked-map-retry-evidence)
+  distinguishes a withheld retry, a refusal and a failed retry. If an older
+  checkout can't receive the handoff safely, name the PR for a person instead;
 - the rule that auto-merge is armed only on PRs into a marked map's epic, by
   `wt pr` and by `wt map go` on the PR that takes in `dev`.
   `TestAutoMergeIsArmedOnlyOnPRsIntoAMarkedEpic` counts every mention of
@@ -631,6 +632,56 @@ A `dev` that predates these rules sends a builder behind a merge to merge
 `origin/dev`, not the epic, and the epic is cut from that `dev`. So mark a real
 map only once `dev` holds these rules and the companion that reads the mark is
 selected: after this change merges and its companion is promoted.
+
+### Marked-map synchronization
+
+This is the contract for the batching companion, not evidence that it is selected.
+An older controller can still take in `dev` after every child. Use one controller
+version for the whole run. No change to `ori-devtools-v1`, map syntax, protection
+or unmarked maps. Preview reports the same decision as `wt map go` and the one
+confirmed pass after `wt done`, but writes nothing. Unknown remote state is not
+permission to act.
+
+- **Deferred.** Finish merged children, notify siblings behind on shared files
+  and start free work against the epic. A newer `dev`, overlapping paths, a red
+  check or a planner's prose alone never requests a sync.
+- **Needed early.** A person explicitly identifies a blocked child and the full
+  `dev` commit it needs to proceed. Verify the child belongs to this map and is
+  unfinished, and the commit is on fetched `dev` but not the epic. Show the
+  request in the confirmation; don't parse a **Needs** note as authorization.
+  Batch through the confirmed `dev` tip. The other trigger is a confirmed merge
+  conflict between the fetched epic and `dev` tips (a three-way merge check,
+  not a failed fetch or unknown mergeability). Show both tips and the conflict
+  to a person; keep one protected intake PR for resolution. Never resolve it
+  automatically. Hold dependent work, not unrelated child catch-up.
+- **Final target.** Under one map lock, on the first confirmed pass that sees
+  all approved children merged into this epic, save the freshly fetched `dev`
+  SHA atomically **before** cleanup or remote effects, even with a sync open.
+  Key it to the repository, marked map, epic and approved child identities in
+  durable shared state, not a child checkout. Another pass, including from an
+  older Ori checkout, must reuse it. An old record without a target captures
+  once at that first confirmed observation; don't reconstruct it from dates.
+  Preserve existing records. On unreadable state, changed membership, missing
+  history, rewritten `dev` or failed persistence, stop and explain rather than
+  silently choose a new target. Never mix in an older writer that ignores it.
+- **Open or blocked.** Before creating a branch or PR, reconcile same-repository
+  intake history for this exact base, head ref and full SHA. Keep a single open
+  intake, even an older one; wait for it and recheck ancestry. A merged sync is
+  not proof of containment. Never replace a manually closed, still-needed sync
+  by advancing the SHA: ask a person to reopen or resolve it. Report collisions,
+  multiple matches, failed checks and conflicts. After an interrupted write,
+  reconcile the pinned `epic-intake/<name>/<sha-prefix>` ref and PR before
+  continuing; if the outcome remains uncertain, wait. Do not duplicate a PR,
+  move its head or push to the epic. Only protected merge commits bring in `dev`.
+- **Ready.** If the target is missing, request that pinned commit, not the
+  latest `dev`. If the fetched epic contains the target, no further sync is
+  due. Recheck child merges, containment and any outstanding intake immediately
+  before opening the one epic → `dev` PR. Reconcile existing and interrupted
+  final PRs too; respect a person's closure or edits. Later `dev` commits don't
+  restart the cycle. Report new conflicts for human resolution on the final PR;
+  only a person merges it.
+
+### Compatibility matrix
 
 Optional paired validation compares fixture bytes/hashes between exact candidate
 paths, and requires each named producer and consumer test to have run. It fails
