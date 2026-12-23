@@ -608,6 +608,24 @@ a person opens by hand is theirs, and the companion writes nothing into it. A
 companion that predates this names each PR with its pull request and nothing
 more.
 
+The final PR also repeats, under each PR, what its builder wrote for the person
+who checks it: the words of the `## Start` and `## Try on this Mac` sections of
+that pull request's description, and its `## Second read` folded below them.
+Ori owns the three headings and their order. The companion finds each section
+by its heading and reads it to the next heading of that level or above, so the
+skill tells a builder to write the sections to stand alone and to begin what
+follows them with a `## ` heading. The companion does not pass the words on as
+Markdown. It sets them again as HTML it writes itself, with every character of
+theirs escaped, so a slip in one pull request cannot hide what follows it in
+the final PR: paragraphs, lists, code, bold and links come out as written, and
+anything else is shown as it was typed. `testdata/devtools-pr-body.md` is one
+description that follows the rules, the same bytes as the companion's own
+copy, and `TestFinalPRRepeatsHowEachPRSaysToTryIt` pins the rules and its
+shape. The companion reads each description once, when the final PR is about
+to open, and waits while one cannot be read. A description without the
+sections costs nothing: that PR is listed with what the map said. A companion
+that predates this quotes the map and nothing from the pull requests.
+
 A companion that predates the mark reads a marked map as a map into `dev`.
 A `dev` that predates these rules sends a builder behind a merge to merge
 `origin/dev`, not the epic, and the epic is cut from that `dev`. So mark a real

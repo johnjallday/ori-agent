@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -637,6 +638,133 @@ func TestPRMapSaysWhyAndWhatTheFinalPRQuotes(t *testing.T) {
 				if strings.Count(section, "\n"+label) != 1 {
 					t.Errorf("%s: PR %s: want one %q bullet", name, strings.SplitN(section, "\n", 2)[0], strings.TrimSpace(label))
 				}
+			}
+		}
+	}
+}
+
+// The final PR of a marked map also repeats, under each PR, what its builder
+// wrote for the person who checks it: the words of `## Start` and `## Try on
+// this Mac`, and `## Second read` folded below them. The companion finds each
+// section by its heading, reads it to the next heading of that level or above,
+// and sets the words again itself. Nothing is refused over a description, so
+// the rules and the example description are what keeps a builder writing
+// sections that can be repeated.
+func TestFinalPRRepeatsHowEachPRSaysToTryIt(t *testing.T) {
+	rules, _ := prMapPart(t)
+	for _, required := range []string{
+		"The final PR also repeats how to try each PR. " +
+			"Under each PR stand the words of the `## Start` and `## Try on this Mac` sections of that PR's description, " +
+			"with its `## Second read` folded below them.",
+		// Why the steps are repeated at all: the PRs of such a map merge unread.
+		"Nobody reads a PR that merges into the epic by itself, so the final PR is where a person follows those steps",
+	} {
+		if !strings.Contains(rules, required) {
+			t.Errorf("the PR map rules are missing %q", required)
+		}
+	}
+	body := protocolSection(t, "PR body and manual test guide")
+	for _, required := range []string{
+		"A PR of a map that lands on its own branch has its three sections read a second time: " +
+			"`wt map` repeats them in the map's final PR.",
+		// The steps are followed later, on another branch, beside other PRs'.
+		"A person follows them there on the epic's branch, later, with the other PRs' steps beside them. So write them to stand alone.",
+		"never \"this worktree\", a file that only the feature's worktree holds, or \"as above\"",
+		// How the companion finds where a section ends.
+		"Keep each heading at the start of its own line and outside a code block, " +
+			"and put no heading of that level or above inside a section: the section ends there.",
+		// Nothing else tells the companion where the steps stop.
+		"Begin what follows the three with a `## ` heading of its own, or the final PR repeats it as steps.",
+		"A section the description lacks is missing from the final PR, and nothing is refused.",
+		// The companion sets the words itself, and knows only so much.
+		"`wt map` does not pass those words on as Markdown: it sets them again itself, " +
+			"so that a slip in one PR's steps cannot hide the PRs after it.",
+		"Write the three with paragraphs, numbered or bulleted lists, bold, code and links, which come out as you wrote them.",
+		"A table, a picture or a tag is shown as it was typed.",
+		"Keep each section under 8000 characters: a longer one is pointed at, not repeated.",
+	} {
+		if !strings.Contains(body, required) {
+			t.Errorf("the PR body rules are missing %q", required)
+		}
+	}
+
+	// The example description follows the rules the companion reads by: the
+	// three headings once each, in order, at the start of the description, and
+	// every section ended by the next "## " heading.
+	const name = "testdata/devtools-pr-body.md"
+	fixture := readTestdata(t, "devtools-pr-body.md")
+	var headings []string
+	for _, line := range strings.Split(fixture, "\n") {
+		if strings.HasPrefix(line, "#") {
+			headings = append(headings, line)
+		}
+		// The example is written with what the companion sets again as it was
+		// written. A tag, a table, a quote or a picture would be shown as typed.
+		if marked := strings.TrimLeft(line, " \t"); strings.HasPrefix(marked, "<") || strings.HasPrefix(marked, "|") ||
+			strings.HasPrefix(marked, ">") || strings.Contains(marked, "![") {
+			t.Errorf("%s: %q is shown as it was typed in the final PR; keep the example to paragraphs, lists, bold, code and links", name, line)
+		}
+	}
+	want := []string{"## Second read", "## Start", "## Try on this Mac"}
+	if len(headings) <= len(want) || !slices.Equal(headings[:len(want)], want) {
+		t.Fatalf("%s: headings are %q, want it to open with %q and go on to a fourth", name, headings, want)
+	}
+	if !strings.HasPrefix(fixture, want[0]+"\n") {
+		t.Errorf("%s: the description does not open with %q", name, want[0])
+	}
+	for _, heading := range headings[len(want):] {
+		// A fourth heading is what shows that a section ends at the next one.
+		if !strings.HasPrefix(heading, "## ") || slices.Contains(want, heading) {
+			t.Errorf("%s: heading %q repeats one of the three or is not at their level", name, heading)
+		}
+	}
+	section := func(heading string) string {
+		_, rest, _ := strings.Cut(fixture, heading+"\n")
+		rest, _, _ = strings.Cut(rest, "\n## ")
+		return strings.TrimSpace(rest)
+	}
+
+	read := section("## Second read")
+	if !regexp.MustCompile(`(?m)^Real files: \S`).MatchString(read) {
+		t.Errorf("%s: the second read has no `Real files:` line", name)
+	}
+	// It says how the read ran and how many findings it had, and gives each an
+	// outcome: one fixed with its test, one left open with the reason.
+	if !regexp.MustCompile(`\b[0-9]+ findings?\.`).MatchString(read) ||
+		!strings.Contains(read, "**Fixed.**") || !strings.Contains(read, "**Open.**") {
+		t.Errorf("%s: the second read wants a count of findings, one fixed and one open:\n%s", name, read)
+	}
+
+	start := strings.Split(section("## Start"), "\n")
+	if start[0] != "Empty" && start[0] != "On Boarded" {
+		t.Errorf("%s: the first line of Start is %q, want exactly `Empty` or `On Boarded`", name, start[0])
+	}
+	if len(start) > 2 {
+		t.Errorf("%s: Start has %d lines, want the start and at most one sentence on why", name, len(start))
+	}
+
+	try := section("## Try on this Mac")
+	steps := regexp.MustCompile(`(?m)^([0-9]+)\. \S`).FindAllStringSubmatch(try, -1)
+	if len(steps) < 4 || len(steps) > 5 {
+		t.Errorf("%s: Try on this Mac has %d numbered steps, want four or five", name, len(steps))
+	}
+	for i, step := range steps {
+		if step[1] != strconv.Itoa(i+1) {
+			t.Errorf("%s: step %d is numbered %s", name, i+1, step[1])
+		}
+	}
+	// After the steps: what cannot be reached by hand, and the test for it.
+	if _, after, found := strings.Cut(try, "\n\n"); !found || !strings.Contains(after, "Not reachable by hand: ") || !strings.Contains(after, "`Test") {
+		t.Errorf("%s: Try on this Mac does not end with what cannot be reached by hand and the test that covers it", name)
+	}
+	// Written to stand alone: the final PR is read on another branch, later.
+	for _, section := range []string{read, strings.Join(start, "\n"), try} {
+		if len(section) > 8000 {
+			t.Errorf("%s: a section of %d characters is pointed at in the final PR, not repeated", name, len(section))
+		}
+		for _, banned := range []string{"this worktree", "as above", "tasks/"} {
+			if strings.Contains(strings.ToLower(section), banned) {
+				t.Errorf("%s: %q does not stand alone in the final PR", name, banned)
 			}
 		}
 	}
