@@ -305,6 +305,8 @@ type TicketMoveSummary struct {
 	// Moved says what went where, while a move stands.
 	Moved string `json:"moved,omitempty"`
 	Note  string `json:"note,omitempty"`
+	// ran is a move that ran and stands, whatever words it left.
+	ran bool
 }
 
 func ticketMoveSummary(task *Task) *TicketMoveSummary {
@@ -314,7 +316,7 @@ func ticketMoveSummary(task *Task) *TicketMoveSummary {
 	}
 	summary := &TicketMoveSummary{Folder: move.Folder.Name, Cannot: move.Cannot, Note: move.Note}
 	if move.Done != nil {
-		summary.Moved = move.Done.Text
+		summary.Moved, summary.ran = move.Done.Text, true
 	}
 	return summary
 }

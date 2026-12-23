@@ -36,6 +36,10 @@ type BackupEvidence struct {
 	ProviderLabel string
 	CompletedAt   *time.Time
 	ObservedAt    *time.Time
+	// Sentence is the Protection fact's own sentence, for a hold to quote. It is
+	// empty where that sentence would call a folder protected that Ori did not
+	// read.
+	Sentence string
 }
 
 // BackupEvidenceReader reads a workspace's stored evidence. It starts no provider

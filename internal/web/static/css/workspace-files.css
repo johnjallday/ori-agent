@@ -263,6 +263,26 @@
 .wf-ticket-move-lines span {
   color: var(--text-secondary);
 }
+/* A held move: the note comes before Move, which is off. */
+.wf-ticket-held {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--warning-color, #f9ab00);
+  border-radius: 6px;
+  line-height: 1.5;
+}
+.wf-ticket-hold-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent-color, var(--bs-link-color));
+  text-decoration: underline;
+  cursor: pointer;
+}
+.wf-ticket-hold-link:focus-visible {
+  outline: 2px solid var(--accent-color, var(--bs-link-color));
+  outline-offset: 2px;
+}
 .workspace-files.wf-ticket-moving :is(.wf-back, .wf-close, .wf-search-tools) {
   display: none;
 }

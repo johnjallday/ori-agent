@@ -31,7 +31,14 @@ func backupEvidenceFromFact(fact *dailybrief.ProtectionFact) workspace.BackupEvi
 	// Covered, yet neither fresh nor overdue: the fact names a folder Ori did not
 	// read, so whether that one has a backup is not known.
 	unread := fact.State == backuprecovery.CoverageCovered && !fact.Fresh && !fact.Overdue
+	// A hold quotes the fact's sentence, except the one that would call this
+	// folder protected.
+	sentence := fact.Sentence
+	if unread {
+		sentence = ""
+	}
 	return workspace.BackupEvidence{
+		Sentence:  sentence,
 		OwnFolder: true, Folder: fact.FolderName, Fresh: fact.Fresh,
 		Overdue: fact.Overdue, Unknown: fact.State == backuprecovery.CoverageUnknown || unread,
 		ProviderLabel: fact.ProviderLabel, CompletedAt: fact.LastCompletedAt, ObservedAt: fact.ObservedAt,

@@ -69,7 +69,29 @@ export function ticketMoveHTML(state) {
     .join('');
   const songs = (state.lines || []).map(line => `<p>${esc(line)}</p>`).join('');
   const off = state.busy ? ' disabled' : '';
-  return `<ul class="wf-ticket-move-lines">${lines}</ul><p>Nothing is renamed and no file is opened.</p>${songs}<div class="wf-actions"><button type="button" class="wf-action wf-action-primary" data-ticket-move${off}>Move ${esc(view.total)}</button><button type="button" class="wf-action" data-ticket-cancel${off}>Cancel</button></div>${status}`;
+  // Held: the note comes before Move, so Move being off is never the only sign.
+  const hold = ticketHoldHTML(view.hold);
+  const moveOff = hold ? ' disabled aria-describedby="wf-ticket-held"' : off;
+  return `<ul class="wf-ticket-move-lines">${lines}</ul><p>Nothing is renamed and no file is opened.</p>${songs}${hold}<div class="wf-actions"><button type="button" class="wf-action wf-action-primary" data-ticket-move${moveOff}>Move ${esc(view.total)}</button><button type="button" class="wf-action" data-ticket-cancel${off}>Cancel</button></div>${status}`;
+}
+
+/**
+ * The review's note while the server holds the move: why, and the way on. That
+ * is the open backup check, or Check protection when no check is open. '' while
+ * the move is free. The server decides; this only words its answer.
+ */
+export function ticketHoldHTML(hold) {
+  if (!hold?.held) return '';
+  const link = (attribute, label) =>
+    `<button type="button" class="wf-ticket-hold-link" ${attribute}>${esc(label)}</button>`;
+  let way = `Ori will not move anything until it sees a fresh backup. ${link('data-ticket-protection', 'Check protection')}`;
+  if (hold.check?.id) {
+    const number = hold.check.number || '';
+    way = number
+      ? `Settle ticket ${esc(number)} first. ${link('data-ticket-open-check', `Open ${number}`)}`
+      : `Settle the backup check first. ${link('data-ticket-open-check', 'Open the backup check')}`;
+  }
+  return `<p class="wf-ticket-held" id="wf-ticket-held"><b>Held.</b> ${esc(hold.sentence || '')} ${way}</p>`;
 }
 
 export function ticketMoveTitle(state) {

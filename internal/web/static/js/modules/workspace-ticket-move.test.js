@@ -5,6 +5,7 @@ import {
   moveTags,
   movedText,
   readTicketMoveReview,
+  ticketHoldHTML,
   ticketMoveHTML,
   ticketMoveTitle,
   ticketMoveURL
@@ -82,6 +83,33 @@ test('the pane says what goes where, as text', () => {
   assert.equal(movedText({ message: 'Moved 3 items to Albums' }), 'Moved 3 items to Albums.');
 });
 
+const check = { workspace_id: 'desk', id: 'check 1', number: '#3' };
+const heldBy = hold => ({
+  ...view,
+  hold: { held: true, sentence: 'Not in <any> backup.', ...hold }
+});
+
+test('a held review says why before Move, which is off, and leads to the check', () => {
+  const html = ticketMoveHTML({ ...ticket, stage: 'review', view: heldBy({ check }) });
+  assert.match(html, /<li>1 folder → <b>Albums<\/b><\/li>/);
+  assert.match(
+    html,
+    /<b>Held\.<\/b> Not in &lt;any&gt; backup\. Settle ticket #3 first\. <button [^>]*data-ticket-open-check>Open #3<\/button>/
+  );
+  assert.match(html, /data-ticket-move disabled aria-describedby="wf-ticket-held">Move 3 folders/);
+  assert.ok(html.indexOf('wf-ticket-held"') < html.indexOf('data-ticket-move'));
+  assert.doesNotMatch(html, /data-ticket-cancel disabled|data-ticket-protection/);
+
+  const alone = ticketMoveHTML({ ...ticket, stage: 'review', view: heldBy({}) });
+  assert.match(
+    alone,
+    /until it sees a fresh backup\. <button [^>]*data-ticket-protection>Check protection<\/button>/
+  );
+  assert.doesNotMatch(alone, /data-ticket-open-check|Settle ticket/);
+  assert.equal(ticketHoldHTML(null), '');
+  assert.equal(ticketHoldHTML({ held: false, sentence: 'x' }), '');
+});
+
 // A Files view with only what the review touches.
 function filesView(answers) {
   const calls = [];
@@ -89,7 +117,11 @@ function filesView(answers) {
   const files = new WorkspaceFilesView({}, { id: 'desk' }, null, {
     moveChanged: (...args) => doors.push(['moved', ...args]),
     ticketChanged: owner => doors.push(['ticket', owner]),
-    openTicket: (...args) => doors.push(['open', ...args])
+    openTicket: (...args) => doors.push(['open', ...args]),
+    protectionRoute: async owner => {
+      doors.push(['protection', owner]);
+      return { why: 'Nowhere to open.' };
+    }
   });
   files.controller = new AbortController();
   files.setTicketMove = state => (files.ticketMove = state);
@@ -152,6 +184,43 @@ test('a press that moved nothing, a stale review and a lost answer keep the revi
   assert.equal(calls.at(-1).url, '/api/workspaces/desk/tickets/t%201/move?review=1');
   assert.equal(files.ticketMove.view.review, 'SECOND');
   assert.match(files.ticketMove.message, /Review this move again/);
+});
+
+test('a press refused as held repaints the review as held, and coming back reads it again', async () => {
+  const { files, calls, doors } = filesView([
+    reply(view),
+    reply({ code: 'move_held', message: 'Held. Nothing was moved.' }, 409),
+    reply(heldBy({ check, review: 'SECOND' })),
+    reply(heldBy({})),
+    reply({ ...view, review: 'THIRD' })
+  ]);
+  await files.reviewTicketMove(ticket);
+  assert.equal(files.ticketMove.view.hold, undefined);
+  // Free while it was read: coming back asks nothing.
+  await files.refreshTicketHold();
+  assert.equal(calls.length, 1);
+
+  await files.runTicketMove();
+  assert.equal(files.ticketMove.stage, 'review');
+  assert.equal(files.ticketMove.view.hold.check.id, 'check 1');
+  assert.ok(!files.ticketMove.busy && !files.trashing);
+  assert.deepEqual(doors, []);
+
+  files.click({ target: { closest: selector => selector === '[data-ticket-open-check]' } });
+  assert.deepEqual(doors.at(-1), ['open', 'desk', 'check 1']);
+
+  // The check went (settled by an overdue backup, deleted): Check protection.
+  await files.refreshTicketHold();
+  assert.equal(files.ticketMove.view.hold.check, undefined);
+  await files.openTicketProtection();
+  assert.deepEqual(doors.at(-1), ['protection', 'desk']);
+  assert.equal(files.ticketMove.message, 'Nowhere to open.');
+
+  // The hold went: the review is free again, under a new name.
+  await files.refreshTicketHold();
+  assert.equal(files.ticketMove.view.hold, undefined);
+  assert.equal(files.ticketMove.view.review, 'THIRD');
+  assert.equal(calls.at(-1).url, '/api/workspaces/desk/tickets/t%201/move?review=1');
 });
 
 test('an open Split view is finished first, and a file click does not drop a review', async () => {
