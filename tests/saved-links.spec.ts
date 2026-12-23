@@ -198,7 +198,7 @@ test.describe('before restart', () => {
     await expect(reel).toBeVisible();
     await expect(reel.locator('img')).toHaveCount(0);
     await expect(reel.locator('strong')).toHaveText('www.instagram.com');
-    await expect(dialog().getByText('Saved. Ori didn’t open or read the page.')).toBeVisible();
+    await expect(dialog().getByText('Saved. Saving didn’t open or read the page.')).toBeVisible();
     await dialog().getByRole('button', { name: 'Save a link' }).first().click();
     await fill({ url: ARTICLE });
     await page.keyboard.press('Enter');

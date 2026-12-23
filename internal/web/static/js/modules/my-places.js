@@ -1,9 +1,11 @@
 // My Places, inside the Saved dialog: places the person named, each joined to
 // their own saved links and collections. It is a view of what saved-links.js
-// loaded. Ori guesses nothing: a name read from a pasted Maps link is only a
-// suggestion, and joining anything is its own press.
+// loaded. Ori guesses nothing: a name read from a Maps link is only a
+// suggestion, and joining anything is its own press. No link is contacted, but
+// for the one the person presses Fill in details on.
 
 import {
+  LINKS,
   PLACES,
   REFUSED,
   address,
@@ -30,6 +32,20 @@ import {
   statusLine,
   tooLong
 } from './saved-links-parts.js';
+import { isMapsLink } from './maps-links.js';
+import {
+  arrive,
+  contactHint,
+  draftDetails,
+  editLink,
+  fact,
+  findings,
+  linkPath,
+  nameSuggestion,
+  offerLinkName,
+  readButton,
+  reading
+} from './saved-links-details.js';
 
 const MARKS = [
   ['want_to_go', 'Want to go'],
@@ -38,86 +54,6 @@ const MARKS = [
 ];
 const OFFERS = 5;
 const LABELS = { title: 'place name', note: 'reason' };
-
-// ---- a name out of a pasted link ----
-
-const MAPS_HOST = /^(?:www\.|maps\.)?google\.(?:com|cat|[a-z]{2}|com?\.[a-z]{2})$/;
-const PLUS_CODE = /^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}(?:\s|,|$)/i;
-const DEGREES = /\p{Nd}\s*°.*\p{Nd}/u;
-const NUMBER_PAIR =
-  /^[^\p{L}\p{Nd}]*\p{Nd}{1,3}(?:[.,٫]\p{Nd}+)?[^\p{L}\p{Nd}]*[NSEW]?[^\p{L}\p{Nd}]+\p{Nd}{1,3}(?:[.,٫]\p{Nd}+)?[^\p{L}\p{Nd}]*[NSEW]?$/iu;
-
-// The address as this browser reads it, or null when there is any doubt.
-function webAddress(text) {
-  const address = text.trim();
-  if (/[\s\\\p{Cc}\p{Cf}]/u.test(address)) return null;
-  try {
-    const url = new URL(address);
-    const web = url.protocol === 'https:' || url.protocol === 'http:';
-    return web && !url.port && !url.username && !url.password ? url : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Whether a link leads to Google Maps, judged by its host. */
-export function isMapsLink(text) {
-  const url = webAddress(text);
-  if (!url) return false;
-  const host = url.hostname;
-  const google = MAPS_HOST.test(host);
-  if (host === 'maps.app.goo.gl' || (google && host.startsWith('maps.'))) return true;
-  return (google || host === 'goo.gl') && /^\/maps(?:\/|$)/.test(url.pathname);
-}
-
-/**
- * The place name a long Google Maps link carries in its own address, or ''.
- * Nothing is requested, and anything doubtful gives no name: a short link, a
- * search, directions, a dropped pin, a broken escape or a name over the limit.
- */
-export function mapsPlaceName(text) {
-  const url = webAddress(text);
-  if (!url || !MAPS_HOST.test(url.hostname)) return '';
-  const part = /^\/maps\/(?:u\/\d+\/)?place\/([^/]+)(?:\/|$)/.exec(url.pathname)?.[1];
-  if (!part || /^(?:@|data=)/.test(part)) return '';
-  let name;
-  try {
-    name = decodeURIComponent(part.replaceAll('+', ' ')).trim();
-  } catch {
-    return '';
-  }
-  if (!name || tooLong({ title: name }) || /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(name)) {
-    return '';
-  }
-  const pin =
-    PLUS_CODE.test(name) || DEGREES.test(name) || (/[.,٫]/.test(name) && NUMBER_PAIR.test(name));
-  return pin || name.startsWith('@') ? '' : name;
-}
-
-/**
- * Keeps a suggested name in an empty name field. It follows the link until the
- * person types in the field. From then on the name is theirs.
- */
-export function nameSuggestion(name, hint) {
-  let given = '';
-  const show = () => (hint.hidden = !given);
-  const reset = () => {
-    given = '';
-    show();
-  };
-  name.addEventListener('input', reset);
-  return {
-    reset,
-    follow(link) {
-      if (name.value.trim() && name.value !== given) return;
-      given = mapsPlaceName(link);
-      name.value = given;
-      show();
-    }
-  };
-}
-
-export const SUGGESTED = 'Taken from the link. Change it if it isn’t right.';
 
 // ---- places ----
 
@@ -218,8 +154,9 @@ function linkProblem(url) {
  * The My Places pane. `library` is what is loaded: links() and places(), which
  * is null before the first load, put() and dropPlace() for a confirmed change,
  * reload(), which says whether it could, and showPlace() to go to a card.
+ * `reader` makes the reads of Fill in details.
  */
-export function createMyPlaces(pane, library, title) {
+export function createMyPlaces(pane, library, title, reader) {
   const shelf = createShelf(pane, {
     itemClass: 'my-places-item',
     all: library.places,
@@ -289,7 +226,8 @@ export function createMyPlaces(pane, library, title) {
       targets.destination = button('Change', () => showDestination(row));
       end.append(
         address(place.destinationLink),
-        linkActions(row, place.destinationLink, hint, targets.destination)
+        linkActions(row, place.destinationLink, hint, targets.destination),
+        ...detailsOf(row, place.destinationLink, targets)
       );
     } else {
       const about = hintLine(
@@ -312,7 +250,7 @@ export function createMyPlaces(pane, library, title) {
       posts.append(el('p', 'cockpit-capture-label', 'Saved links'));
       place.postLinks.forEach(link => {
         if (link.title) posts.append(literal('p', 'saved-links-note', link.title));
-        posts.append(address(link), linkActions(row, link, hint));
+        posts.append(address(link), linkActions(row, link, hint), ...detailsOf(row, link, targets));
       });
       parts.push(posts);
     }
@@ -380,9 +318,156 @@ export function createMyPlaces(pane, library, title) {
     return actions;
   }
 
+  // ---- Fill in details ----
+
+  function detailsOf(row, link, targets) {
+    if (!link.openable) return [];
+    const press = readButton(node => fillIn(row, link, node));
+    press.setAttribute('aria-label', `Fill in details of ${linkName(link)}`);
+    const about = contactHint(link.host);
+    press.setAttribute('aria-describedby', about.id);
+    targets[`details ${link.id}`] = press;
+    const line = el('div', 'saved-links-actions');
+    line.append(press, about);
+    return [line];
+  }
+
+  // A Maps address names the place and can lead there. Any other page only names
+  // its own link: a post's title is not the name of the place it is about.
+  async function fillIn(row, link, node) {
+    say(row.message, reading(link.host));
+    const reply = await reader.read(linkPath(link, '/details'));
+    if (!node.isConnected) return; // the card was left, or changed meanwhile
+    say(row.message, '');
+    if (!reply) return;
+    const found = findings(reply, link.url);
+    const offer = offersOf(row.item, found);
+    if (offer.name || offer.address) {
+      arrive(node, () => showFound(row, link, found));
+    } else if (found.place) {
+      say(row.message, `${found.host} gives this place the name it already has.`);
+    } else if (!found.name) {
+      say(row.message, found.why, true);
+    } else if (found.name === link.title) {
+      say(row.message, `${found.host} gives this link the name it already has.`);
+    } else {
+      const back = cancel(row, `details ${link.id}`);
+      const change = { link, put: library.put, done, cancel: back };
+      arrive(node, () =>
+        offerLinkName(row, { ...change, found, edit: name => editLink(row, { ...change, name }) })
+      );
+    }
+  }
+
+  // What was found and the place does not have yet.
+  const offersOf = (place, found) => ({
+    name: found.place && found.place !== place.name ? found.place : '',
+    address: found.address && found.address !== place.destinationLink?.url ? found.address : ''
+  });
+
+  /**
+   * The name and the long link that a short Maps link led to, each beside what
+   * the place has now, and each its own press. `row.item` is what is shown, so
+   * a place changed in another window is refused, and shown again.
+   */
+  function showFound(row, link, found, text = '') {
+    const place = row.item;
+    const offer = offersOf(place, found);
+    const first = offer.name
+      ? fact(`${found.host} calls this place`, offer.name)
+      : fact('This link leads to', offer.address);
+    const controls = [first];
+    if (offer.name) controls.push(fact('Its name now', place.name));
+    const use = button('Make it the destination', () => form.run(setDestination), 'secondary');
+    if (offer.address) {
+      const end = el('div', 'my-places-link');
+      const now = place.destinationLink;
+      if (offer.name) end.append(fact('This link leads to', offer.address));
+      if (now) end.append(fact('Destination now', now.url));
+      end.append(
+        el(
+          'p',
+          'saved-links-hint',
+          now
+            ? 'As the destination, it is kept in Saved too. The destination now leaves this place and stays in Saved.'
+            : 'As the destination, it is kept in Saved too. The link it came from stays as it is.'
+        )
+      );
+      if (offer.name) {
+        const line = el('div', 'saved-links-actions');
+        line.append(use);
+        end.append(line);
+      }
+      controls.push(end);
+    }
+    const form = rowForm(row, {
+      heading: place.name,
+      controls,
+      label: offer.name ? 'Replace the name' : 'Make it the destination',
+      more: offer.name ? [button('Edit', () => showEdit(row, offer.name))] : [],
+      back: 'Dismiss',
+      focus: first,
+      cancel: cancel(row, `details ${link.id}`),
+      submit: offer.name ? setName : setDestination
+    });
+    say(form.message, text);
+
+    async function setName() {
+      const reply = await send('PATCH', path(place), {
+        name: offer.name,
+        area: place.area,
+        note: place.note,
+        revision: place.revision
+      });
+      return after(reply, 'The name is saved.');
+    }
+    async function setDestination() {
+      const reply = await send('PUT', path(place, '/destination'), {
+        url: offer.address,
+        expected: place.destinationLink?.id || ''
+      });
+      if (reply.code === 'taken') return offerJoin(row, reply.place, offer.address, true);
+      return after(reply, 'Destination saved.');
+    }
+    async function after(reply, saved) {
+      if (reply.ok) {
+        library.put(reply);
+        const now = placeNow(place.id);
+        const left = now && offersOf(now, found);
+        if (left?.name || left?.address) {
+          row.item = now;
+          showFound(row, link, found, saved);
+        } else {
+          shelf.settle(row, 'title');
+          say(row.message, saved);
+        }
+        return '';
+      }
+      if (reply.code === 'changed' && (await library.reload())) {
+        const now = placeNow(place.id);
+        if (!now) return failureText('place_not_found');
+        const left = offersOf(now, found);
+        if (!left.name && !left.address) {
+          shelf.settle(row, 'title');
+          say(row.message, 'This was changed in another window, and has all of this now.');
+          return '';
+        }
+        row.item = now;
+        showFound(
+          row,
+          link,
+          found,
+          'This was changed in another window, and nothing was saved. It is shown here as it is now. Press again to change it, or Dismiss to keep it.'
+        );
+        return '';
+      }
+      return placeFailure(reply.code, 'Ori couldn’t confirm the change. Try again.');
+    }
+  }
+
   // ---- changing a card ----
 
-  function showEdit(row) {
+  function showEdit(row, start = row.item.name) {
     const name = el('input');
     const area = el('input');
     const reason = el('textarea');
@@ -391,7 +476,7 @@ export function createMyPlaces(pane, library, title) {
     rowForm(row, {
       heading: row.item.name,
       controls: [
-        field('Name', name, row.item.name),
+        field('Name', name, start),
         field('Area', area, row.item.area, true),
         field('Reason', reason, row.item.note, true)
       ],
@@ -472,7 +557,7 @@ export function createMyPlaces(pane, library, title) {
           'saved-links-hint',
           expected
             ? 'Paste the link of this place. The one it has now stays in Saved.'
-            : 'Paste the link of this place. Ori doesn’t open or read it.'
+            : 'Paste the link of this place. Saving doesn’t open or read it.'
         )
       ],
       label: 'Save destination',
@@ -485,7 +570,7 @@ export function createMyPlaces(pane, library, title) {
         if (problem) return problem;
         const reply = await send('PUT', path(row.item, '/destination'), { url: typed, expected });
         if (reply.ok) {
-          done(row, reply, 'destination', 'Destination saved. Ori didn’t open it.');
+          done(row, reply, 'destination', 'Destination saved. Saving didn’t open it.');
           return '';
         }
         if (reply.code === 'taken') return offerJoin(row, reply.place, typed, true);
@@ -724,7 +809,7 @@ export function createMyPlaces(pane, library, title) {
     const reason = el('textarea');
     const collection = el('input');
     const offers = el('ul', 'my-places-offers');
-    const hint = el('p', 'saved-links-hint', SUGGESTED);
+    const hint = el('p', 'saved-links-hint');
     url.inputMode = 'url';
     url.spellcheck = false;
     reason.rows = 2;
@@ -740,6 +825,14 @@ export function createMyPlaces(pane, library, title) {
     const urlField = field('Google Maps link', url, '', true);
     const suggestion = nameSuggestion(name, hint);
     const own = () => role.value === 'destination';
+    const read = el('div', 'saved-links-field');
+    // The place's own link: the one in Saved, or the one typed here.
+    const source = () => {
+      if (own()) return { url: link.url, path: linkPath(link, '/details') };
+      const typed = url.value.trim();
+      const problem = typed ? linkProblem(typed) : 'Paste a link first.';
+      return problem ? { problem } : { url: typed, path: `${LINKS}/details`, body: { url: typed } };
+    };
 
     const form = rowForm(row, {
       heading,
@@ -748,6 +841,7 @@ export function createMyPlaces(pane, library, title) {
           ? [field('This link is', role, isMapsLink(link.url) ? 'destination' : 'post')]
           : []),
         urlField,
+        read,
         field('Place name', name),
         hint,
         offers,
@@ -759,6 +853,7 @@ export function createMyPlaces(pane, library, title) {
       focus: link ? name : url,
       cancel: back,
       async submit() {
+        details.stop();
         const typed = own() ? '' : url.value.trim();
         if (!name.value.trim()) return 'Type the place’s name first.';
         const problem =
@@ -794,7 +889,7 @@ export function createMyPlaces(pane, library, title) {
           library.showPlace(
             reply.place.id,
             reply.created
-              ? 'Saved. Ori didn’t open or read any link.'
+              ? 'Saved. Saving didn’t open or read any link.'
               : 'This place was already saved. Check that it says what you want.'
           );
           return '';
@@ -812,6 +907,7 @@ export function createMyPlaces(pane, library, title) {
     });
 
     async function addTo(place) {
+      details.stop();
       const [method, rest, body] = own()
         ? ['PUT', '/destination', { link_id: link.id, expected: '' }]
         : ['POST', '/links', { link_id: link.id }];
@@ -868,8 +964,18 @@ export function createMyPlaces(pane, library, title) {
         );
       }
     }
+    const details = draftDetails({
+      node: read,
+      reader,
+      name,
+      suggestion,
+      forPlace: () => true,
+      source,
+      given: drawOffers
+    });
     const follow = () => {
       suggestion.follow(own() ? link.url : url.value);
+      details.changed();
       drawOffers();
     };
     name.addEventListener('input', drawOffers);

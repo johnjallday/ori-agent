@@ -1,7 +1,8 @@
 // Save to Ori, Saved and My Places, on Home. Links and places live in Ori's own
 // records. This module never contacts a saved address, puts nothing in browser
 // storage or a query string, and writes every saved value as text. Search runs
-// over the loaded list, here in the page.
+// over the loaded list, here in the page. A press on Fill in details asks the
+// server to read one link: see saved-links-details.js.
 
 import {
   LINKS,
@@ -30,13 +31,21 @@ import {
   tooLong
 } from './saved-links-parts.js';
 import {
-  createMyPlaces,
-  holdsDraft,
+  arrive,
+  contactHint,
+  createReader,
+  draftDetails,
+  editLink,
+  findings,
+  linkPath,
   nameSuggestion,
-  placeFailure,
-  savedEarlier
-} from './my-places.js';
+  offerLinkName,
+  readButton,
+  reading
+} from './saved-links-details.js';
+import { createMyPlaces, holdsDraft, placeFailure, savedEarlier } from './my-places.js';
 
+const NO_LINK = 'Paste a link first.';
 const TITLES = { save: 'Save to Ori', library: 'Saved', places: 'My Places' };
 
 /** Puts a changed record in its place, or first when it is new. */
@@ -158,6 +167,7 @@ function bindSavedLinks(modal) {
     render();
   }
 
+  const reader = createReader();
   const saved = createShelf(pane('library'), {
     itemClass: 'saved-links-row',
     all: () => view()?.links,
@@ -176,13 +186,15 @@ function bindSavedLinks(modal) {
       reload: load,
       showPlace: (id, text) => mine.shelf.reveal(id, text, showPane('places'))
     },
-    title
+    title,
+    reader
   );
   const shelves = [saved, mine.shelf];
 
   // ---- panes ----
 
   function showPane(name) {
+    reader.stop();
     modal
       .querySelectorAll('[data-pane]')
       .forEach(node => (node.hidden = node.dataset.pane !== name));
@@ -208,8 +220,6 @@ function bindSavedLinks(modal) {
   }
 
   // ---- one saved link ----
-
-  const linkPath = (item, rest = '') => `${LINKS}/${encodeURIComponent(item.id)}${rest}`;
 
   function done(row, reply, focus) {
     put(reply);
@@ -245,6 +255,14 @@ function bindSavedLinks(modal) {
     const hint = openHint();
     actions.append(openLink(item, hint));
     if (canOpen(item)) actions.append(hint);
+    const details = readButton(node => fillIn(row, node));
+    if (item.openable) {
+      const about = contactHint(item.host);
+      details.setAttribute('aria-describedby', about.id);
+      const line = el('div', 'saved-links-actions');
+      line.append(details, about);
+      parts.push(line);
+    }
     const change = el('div', 'saved-links-actions');
     const edit = button('Edit', () => showEdit(row));
     const add = button('Add to collection', () => showAdd(row));
@@ -255,7 +273,7 @@ function bindSavedLinks(modal) {
     if (!item.places.some(place => place.destination)) change.append(connect);
     change.append(remove);
     row.node.replaceChildren(...parts, actions, change, row.message);
-    ({ title: heading, edit, add, connect, remove })[focus]?.focus({
+    ({ title: heading, details, edit, add, connect, remove })[focus]?.focus({
       preventScroll: focus !== 'title'
     });
   }
@@ -283,40 +301,36 @@ function bindSavedLinks(modal) {
     });
   }
 
-  function showEdit(row) {
-    const name = el('input');
-    const note = el('textarea');
-    note.rows = 3;
-    let { revision } = row.item;
-    rowForm(row, {
-      heading: linkName(row.item),
-      controls: [field('Name', name, row.item.title), field('Note', note, row.item.note)],
-      label: 'Save changes',
-      focus: name,
-      cancel: cancel(row, 'edit'),
-      async submit() {
-        const problem = tooLong({ title: name.value, note: note.value });
-        if (problem) return problem;
-        const reply = await send('PATCH', linkPath(row.item), {
-          title: name.value,
-          note: note.value,
-          revision
-        });
-        if (reply.ok) {
-          done(row, reply, 'edit');
-          return '';
-        }
-        if (reply.code === 'changed') {
-          ({ revision } = reply.item);
-          put(reply);
-          return `This was changed in another window. It now has the name “${reply.item.title}” and the note “${reply.item.note}”. Save changes again to replace them, or Cancel to keep them.`;
-        }
-        return failureText(
-          reply.code,
-          'Ori couldn’t confirm the change. What you typed is still here. Try again.'
-        );
-      }
-    });
+  function showEdit(row, name) {
+    editLink(row, { link: row.item, name, put, done, cancel: cancel(row, 'edit') });
+  }
+
+  // A row that was left, or drawn again because it changed, has no use for the
+  // answer: its button is gone.
+  async function fillIn(row, node) {
+    const { item } = row;
+    say(row.message, reading(item.host));
+    const reply = await reader.read(linkPath(item, '/details'));
+    if (!node.isConnected) return;
+    say(row.message, '');
+    if (!reply) return;
+    const found = findings(reply, item.url);
+    if (!found.name) {
+      say(row.message, found.why, true);
+    } else if (found.name === item.title) {
+      say(row.message, `${found.host} gives it the name it already has.`);
+    } else {
+      arrive(node, () =>
+        offerLinkName(row, {
+          link: item,
+          found,
+          put,
+          done,
+          cancel: cancel(row, 'details'),
+          edit: name => showEdit(row, name)
+        })
+      );
+    }
   }
 
   function showAdd(row) {
@@ -386,6 +400,18 @@ function bindSavedLinks(modal) {
 
   let placeId = crypto.randomUUID(); // one draft is one place, however often sent
   const suggestion = nameSuggestion(fields.title, find('[data-suggested]'));
+  const details = draftDetails({
+    node: find('[data-details]'),
+    reader,
+    name: fields.title,
+    suggestion,
+    forPlace: () => isPlace.checked,
+    source() {
+      const url = fields.url.value.trim();
+      const problem = url ? tooLong({ url }) || (browserHost(url) ? '' : REFUSED) : NO_LINK;
+      return problem ? { problem } : { url, path: `${LINKS}/details`, body: { url } };
+    }
+  });
 
   function setExisting(found) {
     existing = found;
@@ -414,7 +440,9 @@ function bindSavedLinks(modal) {
     [
       ...Object.values(fields),
       isPlace,
-      ...modal.querySelectorAll('[data-save], [data-cancel], [data-existing] button')
+      ...modal.querySelectorAll(
+        '[data-save], [data-cancel], [data-existing] button, [data-details] button'
+      )
     ].forEach(node => (node.disabled = on));
   }
 
@@ -428,6 +456,7 @@ function bindSavedLinks(modal) {
     form.reset();
     placeId = crypto.randomUUID();
     suggestion.reset();
+    details.changed();
     setExisting(null);
     say(status, '');
     showHost();
@@ -445,6 +474,7 @@ function bindSavedLinks(modal) {
     if (saving) return;
     const url = fields.url.value.trim();
     const place = isPlace.checked;
+    details.stop();
     setExisting(null);
     const texts = {
       title: fields.title.value,
@@ -453,7 +483,7 @@ function bindSavedLinks(modal) {
     };
     const long = tooLong({ url, ...texts, area: place ? fields.area.value : '' });
     if (!url || long || !browserHost(url)) {
-      say(status, url ? long || REFUSED : 'Paste a link first.', true);
+      say(status, url ? long || REFUSED : NO_LINK, true);
       fields.url.focus();
       return;
     }
@@ -507,7 +537,7 @@ function bindSavedLinks(modal) {
       mine.shelf.reveal(
         reply.place.id,
         reply.created
-          ? 'Saved. Ori didn’t open or read the page.'
+          ? 'Saved. Saving didn’t open or read the page.'
           : 'This place was already saved. Check that it says what you want.',
         showPane('places')
       );
@@ -515,7 +545,7 @@ function bindSavedLinks(modal) {
     }
     if (reply.created) {
       resetForm();
-      reveal(reply.item, 'Saved. Ori didn’t open or read the page.');
+      reveal(reply.item, 'Saved. Saving didn’t open or read the page.');
       return;
     }
     say(status, 'This link is already in Saved. Its name, note and collections were not changed.');
@@ -531,12 +561,16 @@ function bindSavedLinks(modal) {
   fields.url.addEventListener('input', () => {
     showHost();
     suggestion.follow(fields.url.value);
+    details.changed();
     if (existing) {
       setExisting(null);
       say(status, '');
     }
   });
-  isPlace.addEventListener('change', showPlaceFields);
+  isPlace.addEventListener('change', () => {
+    showPlaceFields();
+    details.refit();
+  });
   fields.collection.addEventListener('input', offerCollection);
   // Looking at the existing save keeps what was typed here until Cancel.
   find('[data-existing-show]').addEventListener('click', () => {
@@ -605,6 +639,7 @@ function bindSavedLinks(modal) {
     if (closeOnceShown) close();
     else focusPane();
   });
+  modal.addEventListener('hide.bs.modal', reader.stop);
   modal.addEventListener('hidden.bs.modal', () => opener?.focus({ preventScroll: true }));
   modal.querySelectorAll('[data-pane-button]').forEach(node =>
     node.addEventListener('click', () => {
