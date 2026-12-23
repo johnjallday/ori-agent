@@ -171,6 +171,11 @@ export function connectChrome(
     actions,
     check,
     state: () => ({ here, opened: opened() }),
+    // For a surface that is opened again: why an earlier press failed is over.
+    forget() {
+      problem = '';
+      draw();
+    },
     set(next) {
       // Why the last press failed goes once something has changed since.
       if (

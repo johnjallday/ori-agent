@@ -63,10 +63,12 @@ export function offerWords(status, { here, opened, ended = '', mode } = {}) {
       cancel: true
     };
   const why = CODE_FAILED[status.failure] || ended;
+  // Chrome may have used the code and been disconnected before Ori was asked,
+  // so what was chosen is read from the choice, not from how the code went.
+  const chosen =
+    mode === BROWSER ? `, so ${CHOICE} waits for it` : mode ? ', and nothing was chosen' : '';
   return {
-    text: why
-      ? `${why} Chrome isn’t connected, and nothing was chosen.`
-      : 'Chrome isn’t connected.',
+    text: why ? `${why} Chrome isn’t connected${chosen}.` : 'Chrome isn’t connected.',
     connect: here,
     load: !here
   };
@@ -76,6 +78,8 @@ function node(tag, text = '', className = '') {
   return Object.assign(document.createElement(tag), { textContent: text, className });
 }
 
+const trouble = error =>
+  error.status ? error.message : 'Couldn’t reach Ori. Check that it is running.';
 const shows = control => control.isConnected && !control.closest('[hidden]');
 
 /**
@@ -119,6 +123,7 @@ export function chromeOffer(surface, { request = browserRequest, help = download
 
   function open(back) {
     ended = problem = '';
+    connect.forget();
     leave = back;
     title.textContent = 'Connect Chrome to Downloads?';
     access.hidden = true;
@@ -137,7 +142,8 @@ export function chromeOffer(surface, { request = browserRequest, help = download
     const words = offerWords(answer, { ...connect.state(), ended, mode });
     const text = problem || words.text;
     if (line.textContent !== text) line.textContent = text;
-    if (words.done) title.textContent = 'Chrome and Downloads';
+    const heading = words.done ? 'Chrome and Downloads' : 'Connect Chrome to Downloads?';
+    if (title.textContent !== heading) title.textContent = heading;
     about.hidden = means.hidden = !!words.done;
     load.hidden = !words.load;
     connect.said.hidden = !words.connect || !connect.said.textContent;
@@ -163,8 +169,7 @@ export function chromeOffer(surface, { request = browserRequest, help = download
     folder.set(next.folder, turn);
     if (next.pairing || next.connected) ended = '';
     else if (answer?.pairing)
-      ended =
-        path === '/cancel' ? 'Pairing cancelled.' : 'The pairing ended before Chrome used it.';
+      ended = path === '/cancel' ? 'Pairing cancelled.' : 'The pairing ended.';
     answer = next;
     problem = '';
     connect.set(next);
@@ -207,9 +212,16 @@ export function chromeOffer(surface, { request = browserRequest, help = download
     try {
       await alone(() => ask('/cancel'));
     } catch (error) {
-      problem = error.status ? error.message : 'Couldn’t reach Ori. Check that it is running.';
+      problem = trouble(error);
     }
     draw();
+  }
+
+  // The card offers Chrome only while Ori's last answer says it can.
+  function show(offered) {
+    const held = document.activeElement === entry;
+    entry.hidden = !offered;
+    if (held && entry.hidden) title.focus({ preventScroll: true });
   }
 
   async function refresh() {
@@ -218,18 +230,19 @@ export function chromeOffer(surface, { request = browserRequest, help = download
     if (!busy) {
       try {
         await ask('');
-        // Which choice stands, and the notice's own questions follow it at once.
-        if (leave && (answer.connected || !link)) {
+        // Which choice stands and where the Mailroom is; either can change under
+        // the view. The notice's own questions follow the choice at once.
+        if (leave) {
           const now = await help.refresh();
           mode = now?.mode;
           link = now?.links?.find(row => row.quick_setup) || now?.links?.[0];
         }
-        const held = document.activeElement === entry;
-        entry.hidden = !offers(answer);
-        if (held && entry.hidden) title.focus({ preventScroll: true });
+        show(offers(answer));
       } catch (error) {
         // Only a page on this Mac is answered. Do not keep asking from another.
         refused = error.status === 403;
+        problem = trouble(error);
+        show(false);
       }
       draw();
     }

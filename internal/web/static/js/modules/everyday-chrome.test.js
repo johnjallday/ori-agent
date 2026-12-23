@@ -34,10 +34,15 @@ test('a code that ended says why, that nothing was chosen, and the offer stands'
     [{ ...off, failure: 'interrupted' }, '', /began pairing and didn’t finish/],
     [off, 'Pairing cancelled.', /^Pairing cancelled\./]
   ]) {
-    const words = offerWords(status, { here: true, ended });
+    const words = offerWords(status, { here: true, ended, mode: 'manual' });
     assert.match(words.text, why);
     assert.match(words.text, /isn’t connected, and nothing was chosen\.$/);
     assert.equal(words.connect, true);
+    // Used and disconnected between two questions: Ori did make the choice.
+    const chosen = offerWords(status, { here: true, ended, mode: 'browser' });
+    assert.match(chosen.text, /isn’t connected, so “When the browser finishes” waits for it\.$/);
+    const unknown = offerWords(status, { here: true, ended });
+    assert.match(unknown.text, /Chrome isn’t connected\.$/);
   }
 });
 

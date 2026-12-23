@@ -399,7 +399,7 @@ test('codes that end, codes from elsewhere, and a choice Ori did not make', asyn
   await expect(button('Cancel pairing')).toHaveCount(1);
   await shots(page, '9-another');
   await post('cancel');
-  await expect(card).toContainText('The pairing ended before Chrome used it.', live);
+  await expect(card).toContainText('The pairing ended. Chrome isn’t connected, and', live);
   await post('pair');
   await expect(card).toContainText('A pairing is already waiting for Chrome.', live);
   await button('Cancel pairing').click();
@@ -423,8 +423,47 @@ test('codes that end, codes from elsewhere, and a choice Ori did not make', asyn
   await expect(card).toContainText('The choice is still “Only when I ask”', live);
   await expect(button(CONNECT)).toBeHidden();
   await shots(page, '10-not-chosen');
+  await expect(card.locator('h3')).toHaveText('Chrome and Downloads');
   await post('disconnect');
   await expect(card).toContainText('Chrome isn’t connected.', live);
+  await expect(card.locator('h3')).toHaveText('Connect Chrome to Downloads?');
+
+  // A press Ori refused is not still explained when the view is opened again.
+  await page.route('**/browser/pair', route =>
+    route.fulfill({ status: 409, json: { message: 'Not now.' } })
+  );
+  await button(CONNECT).click();
+  await expect(card).toContainText('Not now.');
+  await button('Maybe later').click();
+  await button(OFFER).click();
+  await expect(button(CONNECT)).toBeVisible();
+  await expect(card).not.toContainText('Not now.');
+  await page.unroute('**/browser/pair');
+
+  // Chrome used the code and was disconnected before the page asked again.
+  await button(CONNECT).click();
+  await expect(button('Open it again')).toBeVisible();
+  let answers = false;
+  await page.route('**/api/downloads/browser', async route => {
+    while (!answers) await new Promise(done => setTimeout(done, 50));
+    await route.continue();
+  });
+  expect(await pair(baseURL!, await linked())).toBeTruthy();
+  await post('disconnect');
+  answers = true;
+  await expect(card).toContainText('so “When the browser finishes” waits for it', live);
+  await expect(card).not.toContainText('nothing was chosen');
+  await page.unroute('**/api/downloads/browser');
+
+  // Ori stops answering: the view says so, and the card withdraws its offer.
+  await button('Maybe later').click();
+  await expect(button(OFFER)).toBeVisible();
+  await page.route('**/api/downloads/browser', route =>
+    route.fulfill({ status: 503, json: { message: 'Ori can’t read this now.' } })
+  );
+  await expect(button(OFFER)).toBeHidden(live);
+  await page.unroute('**/api/downloads/browser');
+  await expect(button(OFFER)).toBeVisible(live);
 });
 
 test('a page Ori will not answer is offered nothing and asks once', async ({ page }) => {
