@@ -7,7 +7,7 @@ import {
   type Page
 } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { installLocalCdn } from './helpers/offline-cdn';
 import { ensureLeadAgent, LEAD_AGENT } from './helpers/lead-agent';
 
@@ -117,7 +117,8 @@ async function shoot(page: Page, name: string, target: Locator) {
       value => document.documentElement.setAttribute('data-bs-theme', value),
       theme
     );
-    await target.scrollIntoViewIfNeeded();
+    // A page still loading may redraw the card under the scroll.
+    await expect(() => target.scrollIntoViewIfNeeded({ timeout: 1000 })).toPass();
     expect(
       await target.evaluate(element => element.scrollWidth <= element.clientWidth + 1),
       `${name} ${width} ${theme} overflows`
@@ -348,6 +349,80 @@ test('Run now above the tickets gives one run both answers', async ({ page, cont
   await history.locator('summary').click();
   await expect(history).toContainText(OWN);
   await shoot(page, 'run-history', history);
+});
+
+test("the Map's goal window and a Base's page show the line and start the run", async ({
+  page,
+  request
+}) => {
+  const headers = { 'X-Requested-With': 'XMLHttpRequest' };
+  const post = async (url: string, data: object = {}) =>
+    ok(await request.post(url, { headers, data }));
+  await post('/api/plugins/install', {
+    source: resolve('internal/plugin/testdata/writing-base'),
+    confirm: true
+  });
+  await post('/api/plugins/writing-base/enable');
+  const templates = '/api/workspaces/group-templates';
+  const kind = (await ok(await request.get(templates))).group_templates.find(
+    (item: { provider?: { plugin_id: string } }) => item.provider?.plugin_id === 'writing-base'
+  );
+  const input = {
+    group_template_id: kind.id,
+    revision: kind.revision,
+    name: kind.proposed_group_name
+  };
+  const { group_template_review: review } = await post(`${templates}/review`, input);
+  const { group_template: made } = await post(`${templates}/commit`, {
+    ...input,
+    group_review_token: review.review_token,
+    idempotency_key: 'plan-next-run-base'
+  });
+  const base = `/api/workspaces/${made.home_workspace_id}`;
+  await post(`${base}/agents`, { agent_name: LEAD_AGENT });
+  const state = async () => ok(await request.get(`${base}/mission`));
+  const settled = (count: number) =>
+    expect
+      .poll(
+        async () => {
+          const now = await state();
+          return now.run_in_flight ? -1 : now.mission_runs.length;
+        },
+        { timeout: 60_000 }
+      )
+      .toBe(count);
+
+  answerGoalRunsWith([task(ORDER, ['By year', 'By artist'])]);
+  await ok(await request.put(`${base}/mission`, { data: { mission: 'Tidy my drafts' } }));
+  await settled(1);
+  answerGoalRunsWith([]);
+  const [asked] = (await ok(await request.get(`${base}/tickets`))).tickets;
+  await post(`${base}/tickets/${asked.id}/answer`, { choice: 0 });
+
+  const { folders } = await ok(await request.get('/api/workspaces'));
+  const { folder_slug: slug } = folders.find(
+    (item: { id: string }) => item.id === made.home_workspace_id
+  );
+  await page.goto(`/workspaces/${slug}?mode=details`);
+  const line = page.locator('.ws-cmd-overview.home-experience .goal-plan-next');
+  await expect(line).toContainText(`One question is answered. ${SAYS}`);
+  await shoot(page, 'line-base', line);
+
+  // No button on the Map opens its goal window today, so it is opened from code.
+  await page.locator('[data-cmd-view-mode="map"]').click();
+  await page.evaluate(() => {
+    const view = (window as any).workspaceCommand;
+    view.activeMapWindow = 'objective';
+    view.render();
+  });
+  const windowLine = page.locator('.ws-cmd-map-window .goal-plan-next');
+  await expect(windowLine).toContainText(SAYS);
+  await shoot(page, 'line-map', windowLine);
+  await windowLine.getByRole('button', { name: 'Run now' }).click();
+  await expect(windowLine).toHaveCount(0);
+  await settled(2);
+  expect((await state()).mission_runs[0].answers).toHaveLength(1);
+  await expect(windowLine).toHaveCount(0);
 });
 
 test('an answer given while a run looks waits for the run after it', async ({ page, request }) => {
