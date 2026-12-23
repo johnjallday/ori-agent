@@ -109,6 +109,25 @@ func TestSearchHandsOverTheNameAndArea(t *testing.T) {
 	}
 }
 
+func TestDirectionsHandOverTheNameAndAreaOfAPlaceWithADestination(t *testing.T) {
+	f := newFixture(t)
+	made := f.place("POST", placesPath, newPlace("A & B", `,"area":"Ueno","note":"private","destination":{"url":"`+mapsLink+`"}`), 201)
+	path := placesPath + "/" + made.Place.ID
+	w := f.send("GET", path+"/directions", "", nil)
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "https://www.google.com/maps/dir/?api=1&destination=A+%26+B+Ueno" ||
+		w.Header().Get("Referrer-Policy") != "no-referrer" || w.Header().Get("Cache-Control") != "no-store" || w.Body.Len() != 0 {
+		t.Fatalf("directions = %d %v %s", w.Code, w.Header(), w.Body)
+	}
+	if w = f.send("GET", placesPath+"/missing/directions", "", nil); w.Code != 404 || w.Header().Get("Location") != "" || !strings.Contains(w.Body.String(), "no longer in My Places") {
+		t.Fatalf("missing directions = %d %s", w.Code, w.Body)
+	}
+	// The destination was taken off in another window before the press.
+	f.place("DELETE", path+"/links/"+made.Place.Destination, "", 200)
+	if w = f.send("GET", path+"/directions", "", nil); w.Code != 409 || w.Header().Get("Location") != "" || !strings.Contains(w.Body.String(), "no destination") {
+		t.Fatalf("directions without a destination = %d %s", w.Code, w.Body)
+	}
+}
+
 func TestPlaceRefusalsRepeatNoValueAndNeedTheOwner(t *testing.T) {
 	f := newFixture(t)
 	for body, status := range map[string]int{
@@ -125,6 +144,7 @@ func TestPlaceRefusalsRepeatNoValueAndNeedTheOwner(t *testing.T) {
 	path := placesPath + "/" + made.Place.ID
 	routes := []struct{ method, path, body string }{
 		{"GET", path + "/search", ""},
+		{"GET", path + "/directions", ""},
 		{"PATCH", path, `{"name":"x","revision":1}`},
 		{"PUT", path + "/marks/visited", `{"on":true}`},
 		{"PUT", path + "/destination", `{"url":"https://example.com/"}`},
@@ -135,7 +155,7 @@ func TestPlaceRefusalsRepeatNoValueAndNeedTheOwner(t *testing.T) {
 		{"POST", path + "/join", `{"name":"x","other":"y"}`},
 		{"DELETE", path, ""},
 	}
-	for _, route := range routes[1:] {
+	for _, route := range routes[2:] {
 		if w := f.send(route.method, route.path, route.body, func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") }); w.Code != 403 {
 			t.Errorf("another site: %s %s = %d", route.method, route.path, w.Code)
 		}
@@ -156,7 +176,7 @@ func TestPlaceRefusalsRepeatNoValueAndNeedTheOwner(t *testing.T) {
 	if err := f.gate.TryFence(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for _, route := range routes[1:] {
+	for _, route := range routes[2:] {
 		if w := f.send(route.method, route.path, route.body, nil); w.Code != 503 {
 			t.Errorf("after the reset fence: %s %s = %d", route.method, route.path, w.Code)
 		}

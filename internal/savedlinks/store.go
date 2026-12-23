@@ -31,6 +31,7 @@ var (
 	ErrInvalid       = errors.New("invalid saved link")
 	ErrNotFound      = errors.New("saved link not found")
 	ErrPlaceNotFound = errors.New("saved place not found")
+	ErrNoDestination = errors.New("saved place has no destination")
 	ErrChanged       = errors.New("saved link changed")
 	ErrLimit         = errors.New("saved link limit reached")
 	ErrUnavailable   = errors.New("saved links unavailable")

@@ -320,6 +320,61 @@
   background: var(--hc-panel);
 }
 
+/* Pick a place: what to pick from, then the one place that came up. */
+.my-places-pick {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.my-places-pick-from {
+  display: flex;
+  flex: 1 1 220px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.my-places-pick-from > span {
+  flex: none;
+}
+
+.my-places-pick-card {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.my-places-pick-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.my-places-pick-top > p {
+  min-width: 0;
+}
+
+.my-places-pick-top > p:focus {
+  outline: none;
+}
+
+.my-places-pick-top .modern-btn {
+  flex: none;
+}
+
+.my-places-pick-card > p:empty,
+.my-places-pick-place:empty {
+  display: none;
+}
+
+.my-places-pick-place {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  min-width: 0;
+}
+
 /* The three panes stay on one row beside the close button. */
 @media (max-width: 420px) {
   .saved-links-modal .cockpit-capture-modal__header {
