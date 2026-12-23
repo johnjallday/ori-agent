@@ -81,8 +81,10 @@ func (s *downloadHelpService) chromeStatus() (chromeStatus, error) {
 }
 
 // pairChrome makes a new code for the Downloads that speaks first. A working
-// pairing keeps working until Chrome has paired again. Callers hold mu.
-func (s *downloadHelpService) pairChrome() (string, error) {
+// pairing keeps working until Chrome has paired again. choose also makes "When
+// the browser finishes" the choice once Chrome pairs with this very code.
+// Callers hold mu.
+func (s *downloadHelpService) pairChrome(choose bool) (string, error) {
 	s.verify()
 	if len(s.links) == 0 {
 		return "", errNoDownloads
@@ -92,7 +94,7 @@ func (s *downloadHelpService) pairChrome() (string, error) {
 		return "", errChromeUnreachable
 	}
 	code := chromeSecret()
-	s.chrome.invite = chromeInvite{code: code, rootID: rootID, until: s.now().Add(chromeCodeLifetime)}
+	s.chrome.invite = chromeInvite{code: code, rootID: rootID, until: s.now().Add(chromeCodeLifetime), choose: choose}
 	s.chrome.failure = ""
 	return code, nil
 }
@@ -117,8 +119,9 @@ func (h *HTTPHandler) GetDownloadsBrowser(w http.ResponseWriter, r *http.Request
 }
 
 // browserAction says whether r is one of the page's own Chrome actions, and
-// refuses it otherwise.
-func (h *HTTPHandler) browserAction(w http.ResponseWriter, r *http.Request) bool {
+// refuses it otherwise. body takes the fields this action has; any other field
+// is refused.
+func (h *HTTPHandler) browserAction(w http.ResponseWriter, r *http.Request, body any) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	if !ExactLocalOrigin(r) || !h.linkedDesktop {
 		orihttp.Forbidden(w, "Use Downloads on this Mac.")
@@ -127,8 +130,7 @@ func (h *HTTPHandler) browserAction(w http.ResponseWriter, r *http.Request) bool
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
 	d.DisallowUnknownFields()
-	var body struct{}
-	if err != nil || kind != "application/json" || r.URL.RawQuery != "" || d.Decode(&body) != nil || d.Decode(new(any)) != io.EOF {
+	if err != nil || kind != "application/json" || r.URL.RawQuery != "" || d.Decode(body) != nil || d.Decode(new(any)) != io.EOF {
 		orihttp.BadRequest(w, "Choose an action for Chrome.")
 		return false
 	}
@@ -137,8 +139,8 @@ func (h *HTTPHandler) browserAction(w http.ResponseWriter, r *http.Request) bool
 
 // browserRequest does one action on the connection and answers with the new
 // status.
-func (h *HTTPHandler) browserRequest(w http.ResponseWriter, r *http.Request, act func(*downloadHelpService) (string, error)) {
-	if !h.browserAction(w, r) {
+func (h *HTTPHandler) browserRequest(w http.ResponseWriter, r *http.Request, body any, act func(*downloadHelpService) (string, error)) {
+	if !h.browserAction(w, r, body) {
 		return
 	}
 	s := h.downloadHelp
@@ -170,15 +172,19 @@ func (h *HTTPHandler) browserRequest(w http.ResponseWriter, r *http.Request, act
 }
 
 // PairDownloadsBrowser handles POST /api/downloads/browser/pair: a new code,
-// shown once, that works once within five minutes.
+// shown once, that works once within five minutes. Only Quick setup's card sends
+// choose_browser: its button says what connecting with that code also chooses.
 func (h *HTTPHandler) PairDownloadsBrowser(w http.ResponseWriter, r *http.Request) {
-	h.browserRequest(w, r, func(s *downloadHelpService) (string, error) { return s.pairChrome() })
+	var body struct {
+		ChooseBrowser bool `json:"choose_browser"`
+	}
+	h.browserRequest(w, r, &body, func(s *downloadHelpService) (string, error) { return s.pairChrome(body.ChooseBrowser) })
 }
 
 // CancelDownloadsBrowser handles POST /api/downloads/browser/cancel: the code
 // stops working, and the pairing, if any, stays.
 func (h *HTTPHandler) CancelDownloadsBrowser(w http.ResponseWriter, r *http.Request) {
-	h.browserRequest(w, r, func(s *downloadHelpService) (string, error) {
+	h.browserRequest(w, r, &struct{}{}, func(s *downloadHelpService) (string, error) {
 		s.chrome.invite, s.chrome.failure = chromeInvite{}, ""
 		return "", nil
 	})
@@ -187,5 +193,5 @@ func (h *HTTPHandler) CancelDownloadsBrowser(w http.ResponseWriter, r *http.Requ
 // DisconnectDownloadsBrowser handles POST /api/downloads/browser/disconnect:
 // the key, the code and every open exchange end here, whatever Chrome keeps.
 func (h *HTTPHandler) DisconnectDownloadsBrowser(w http.ResponseWriter, r *http.Request) {
-	h.browserRequest(w, r, func(s *downloadHelpService) (string, error) { return "", s.forgetChrome() })
+	h.browserRequest(w, r, &struct{}{}, func(s *downloadHelpService) (string, error) { return "", s.forgetChrome() })
 }
