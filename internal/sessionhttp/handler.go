@@ -45,6 +45,8 @@ type Handler struct {
 	everydayMu              sync.Mutex // serialize quick setup, including manager reservation and replay
 	everydayScans           everydayScans
 	surveyHome              surveyFunc // nil is folderdigest.SurveyHome; tests hold it back
+	folderNamesReader       func(ctx context.Context, owner string) (FolderNamesReader, bool)
+	namesTurnLimit          time.Duration // 0 is everydayTurnLimit; tests shorten it
 	everydayAllowed         func(*http.Request, string) bool
 	desktopReturn           func(context.Context, string, string) string
 	folderManager           *folderagent.Service

@@ -120,9 +120,15 @@ type SurveyPlace struct {
 	In       string
 	Identity string
 	State    SurveyState
-	Holds    []Holding
-	// Inside are the folders directly inside a place in the home folder. A
-	// root's are places of their own.
+	// Unlisted says the folder itself was never listed, so that it holds
+	// nothing known was not found out.
+	Unlisted bool
+	// Elsewhere says a root does not lie directly in the home folder: it is on
+	// another disk or deeper down, or it is the home folder itself.
+	Elsewhere bool
+	Holds     []Holding
+	// Inside are the folders directly inside a place in the home folder, without
+	// those that could not be listed. A root's are places of their own.
 	Inside []SurveyFolder
 	// Empty says the folder was listed and holds nothing visible.
 	Empty bool
@@ -193,7 +199,7 @@ func SurveyHome(ctx context.Context, home string, opts SurveyOptions) (Survey, e
 	if opts.Progress == nil {
 		opts.Progress = func(SurveyProgress) {}
 	}
-	v := &surveyor{ctx: ctx, opts: opts, start: time.Now(), device: device(info), seen: map[string]bool{diridentity.Of(info): true}}
+	v := &surveyor{ctx: ctx, opts: opts, start: time.Now(), home: info, device: device(info), seen: map[string]bool{diridentity.Of(info): true}}
 	// The person's own Applications folder is where apps are looked for, below.
 	for _, path := range append(ApplicationDirectories(home), opts.Skip...) {
 		// The home folder itself cannot be passed over: a sandbox that keeps
@@ -234,6 +240,7 @@ type surveyor struct {
 	opts     SurveyOptions
 	start    time.Time
 	waited   time.Duration
+	home     os.FileInfo
 	device   string
 	skip     []os.FileInfo
 	seen     map[string]bool
@@ -393,6 +400,8 @@ func (v *surveyor) places(entries []os.DirEntry, dir string, home bool) []Survey
 func (v *surveyor) root(root SurveyRoot, info os.FileInfo) {
 	place := SurveyPlace{Key: root.Key, Name: filepath.Base(root.Path), Path: root.Path, State: SurveyMissing}
 	defer func() { v.progress.Done++ }()
+	parent, statErr := os.Stat(filepath.Dir(root.Path))
+	place.Elsewhere = statErr != nil || !os.SameFile(parent, v.home)
 	if info == nil {
 		v.out.Places = append(v.out.Places, place)
 		return
@@ -415,7 +424,7 @@ func (v *surveyor) root(root SurveyRoot, info os.FileInfo) {
 	t := &tally{survey: v}
 	if err != nil {
 		t.unread(err)
-		place.State = stateFor(err)
+		place.State, place.Unlisted = stateFor(err), true
 		if place.State != SurveyRefused {
 			v.out.LeftOut.Unfinished++
 		}
@@ -460,7 +469,7 @@ func (v *surveyor) place(place SurveyPlace, parent map[string]bool) SurveyPlace 
 	switch {
 	case err != nil:
 		t.unread(err)
-		place.State = stateFor(err)
+		place.State, place.Unlisted = stateFor(err), true
 	case s.partialReason != "" || t.missed:
 		place.State = SurveyPartial
 	default:
@@ -543,6 +552,11 @@ type tally struct {
 
 func (t *tally) unread(err error) {
 	t.missed = true
+	// Only the place is entered: the folder that was not listed is the one just
+	// admitted directly inside it.
+	if last := len(t.inside) - 1; t.names && len(t.frames) == 2 && last >= 0 {
+		t.inside, t.byChild = t.inside[:last], t.byChild[:last]
+	}
 	if errors.Is(err, fs.ErrPermission) {
 		t.survey.out.LeftOut.Refused++
 	} else {
@@ -650,7 +664,12 @@ func (t *tally) enter(name string, entries []os.DirEntry) bool {
 	t.add(folder.marker.Shape, "", folder.marker.Label, 1, folder.when)
 	if t.names && len(t.frames) == 2 {
 		for _, inside := range entries {
-			if inside.IsDir() && !strings.HasPrefix(inside.Name(), ".") && !IsSkippedFolder(inside.Name()) {
+			if !inside.IsDir() || strings.HasPrefix(inside.Name(), ".") || IsSkippedFolder(inside.Name()) || IsProjectBundle(inside.Name()) {
+				continue
+			}
+			// The same names as anywhere else: what a survey passes over is not
+			// named because it lies in a project.
+			if ok, _ := t.survey.admit(inside); ok {
 				t.inside = append(t.inside, inside.Name())
 				t.byChild = append(t.byChild, nil)
 			}

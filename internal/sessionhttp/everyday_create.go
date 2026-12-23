@@ -71,6 +71,7 @@ func (h *Handler) setupEveryday(ctx context.Context, owner, hq string, row *ever
 	}
 	result.Added = result.WorkspaceID == id
 	result.Holds, result.Note = row.Holds, row.Note
+	result.Suggested, result.Label, result.Why = row.Suggested, row.Label, row.Why
 	*row = result
 }
 

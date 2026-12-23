@@ -38,6 +38,13 @@ type ModelPresenceChecker interface {
 	HasModel(modelName string) bool
 }
 
+// IsolatedModelChecker is a provider that supports isolated chat but can refuse
+// it for one model, or for a reason on the user's machine. It says so without
+// running anything. Nil is no promise: the call can still be refused.
+type IsolatedModelChecker interface {
+	CheckIsolatedModel(model string) error
+}
+
 // StructuredOutputProvider supports structured output requests with a JSON schema.
 type StructuredOutputProvider interface {
 	ChatWithStructuredOutput(ctx context.Context, req StructuredOutputRequest) (*ChatResponse, error)

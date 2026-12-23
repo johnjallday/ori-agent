@@ -43,8 +43,13 @@ type everydayFolder struct {
 	Note     string `json:"note,omitempty"`
 	Ticked   bool   `json:"ticked,omitempty"`
 	OpenRole bool   `json:"open_role,omitempty"`
-	identity string
-	found    bool
+	// A suggested folder is one the scan recognized nothing in and the person's
+	// assistant pointed at. Label and Why are the model's words, as plain text.
+	Suggested bool   `json:"suggested,omitempty"`
+	Label     string `json:"label,omitempty"`
+	Why       string `json:"why,omitempty"`
+	identity  string
+	found     bool
 }
 
 type everydayRequest struct {
@@ -55,10 +60,14 @@ type everydayRequest struct {
 	// Scan is the token of the result the selection was made from. It names
 	// nothing: a found row is only ever confirmed against that held result.
 	Scan string `json:"scan,omitempty"`
+	// Reader is the review of the model the question named. Without it a scan
+	// sends nothing to any model.
+	Reader string `json:"reader,omitempty"`
 }
 
 func (r everydayRequest) valid() bool {
-	if r.HQ == "" || len(r.Scan) > 64 || (r.Scan != "" && r.Action != "setup") {
+	if r.HQ == "" || len(r.Scan) > 64 || (r.Scan != "" && r.Action != "setup") ||
+		(r.Reader != "" && (r.Action != "scan" || len(r.Reader) != 64)) {
 		return false
 	}
 	if r.Action == "hire" {
@@ -99,12 +108,19 @@ func (h *Handler) HandleEverydayFolders(w http.ResponseWriter, r *http.Request, 
 		if h.workspaceStore == nil || h.folderManager.EverydayHQ(r.Context(), owner) != req.HQ {
 			_ = orihttp.RespondForbidden(w, "Open Quick setup with your active Personal HQ.")
 		} else if req.Action == "scan" {
-			h.scanEveryday(w, r, owner, req.HQ)
+			h.scanEveryday(w, r, owner, req.HQ, req.Reader)
 		} else {
 			h.everydayScans.stop(everydayScanKey(owner, req.HQ))
 			w.WriteHeader(http.StatusNoContent)
 		}
 		return
+	}
+	// The question names the model its folder names would go to.
+	var reader *everydayReader
+	if req.Action == "review" {
+		if named, ok := h.namesReader(r.Context(), owner); ok {
+			reader = &everydayReader{Model: named.Model, Review: named.review(owner, req.HQ)}
+		}
 	}
 	h.everydayMu.Lock()
 	defer h.everydayMu.Unlock()
@@ -143,7 +159,11 @@ func (h *Handler) HandleEverydayFolders(w http.ResponseWriter, r *http.Request, 
 			}
 		}
 	}
-	orihttp.WriteJSON(w, map[string]any{"folders": rows, "models": models})
+	answer := map[string]any{"folders": rows, "models": models}
+	if reader != nil {
+		answer["reader"] = reader
+	}
+	orihttp.WriteJSON(w, answer)
 }
 
 // offer gives a row that can be added its review.
