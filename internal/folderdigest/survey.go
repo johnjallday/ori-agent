@@ -650,7 +650,12 @@ func (t *tally) enter(name string, entries []os.DirEntry) bool {
 	t.add(folder.marker.Shape, "", folder.marker.Label, 1, folder.when)
 	if t.names && len(t.frames) == 2 {
 		for _, inside := range entries {
-			if inside.IsDir() && !strings.HasPrefix(inside.Name(), ".") && !IsSkippedFolder(inside.Name()) {
+			if !inside.IsDir() || strings.HasPrefix(inside.Name(), ".") || IsSkippedFolder(inside.Name()) || IsProjectBundle(inside.Name()) {
+				continue
+			}
+			// The same names as anywhere else: what a survey passes over is not
+			// named because it lies in a project.
+			if ok, _ := t.survey.admit(inside); ok {
 				t.inside = append(t.inside, inside.Name())
 				t.byChild = append(t.byChild, nil)
 			}

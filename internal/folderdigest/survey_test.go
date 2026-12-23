@@ -126,6 +126,23 @@ func TestSurveyHome_FindsPlacesInTheTablesWords(t *testing.T) {
 	}
 }
 
+// The folders inside a folder that is one project are named by the same rules
+// as any other: what a survey passes over is not named there either.
+func TestSurveyHome_NamesInsideAProjectFolder(t *testing.T) {
+	home := surveyHome(t, "Repo/go.mod", "Repo/docs/x", "Repo/node_modules/x", "Repo/.git/x", "Repo/Tool.app/x", "Repo/Song.logicx/x", "Repo/Data/x", "Repo/Cloud/x")
+	got := survey(t, home, SurveyOptions{
+		Skip:     []string{filepath.Join(home, "Repo", "Data")},
+		dataless: func(info os.FileInfo) bool { return info.Name() == "Cloud" },
+	})
+	var names []string
+	for _, folder := range placeNamed(t, got, "Repo").Inside {
+		names = append(names, folder.Name)
+	}
+	if !reflect.DeepEqual(names, []string{"docs"}) || !got.LeftOut.Cloud {
+		t.Fatalf("named %v, left out %+v", names, got.LeftOut)
+	}
+}
+
 func TestSurveyHome_NeverOpensFiles(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root ignores file modes")
