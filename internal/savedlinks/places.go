@@ -182,7 +182,10 @@ func (s *Store) insertPlace(ctx context.Context, tx *sql.Tx, owner, id, name, ar
 	if count >= s.placeLimit {
 		return ErrLimit
 	}
-	now := time.Now().UnixMilli()
+	return putPlace(ctx, tx, owner, id, name, area, note, time.Now().UnixMilli())
+}
+
+func putPlace(ctx context.Context, tx *sql.Tx, owner, id, name, area, note string, now int64) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO saved_places(owner_id,id,name,area,note,revision,created_at_ms,updated_at_ms)
 		VALUES(?,?,?,?,?,1,?,?)`, owner, id, name, area, note, now, now)
 	return err

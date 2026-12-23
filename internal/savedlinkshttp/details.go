@@ -114,8 +114,9 @@ func found(asked *url.URL, page linkcontext.Page) details {
 	out := details{Host: host}
 	moved := final.String() != asked.String()
 	switch {
-	case moved && isMaps(host, final.Path):
-		// The page offers it only as an address that Ori would keep.
+	case moved && savedlinks.IsLongMapsAddress(host, final.Path):
+		// The page offers it only as an address that Ori would keep, and
+		// maps-links.js decides which name it carries.
 		if _, err := savedlinks.CheckAddress(final.String()); err == nil {
 			out.Address = final.String()
 		}
@@ -132,15 +133,6 @@ func found(asked *url.URL, page linkcontext.Page) details {
 		out.Title = page.Title
 	}
 	return out
-}
-
-// mapsHost is MAPS_HOST in maps-links.js. Here it only decides whether a long
-// address is passed on; which name it carries is decided there, once.
-var mapsHost = regexp.MustCompile(`^(?:www\.|maps\.)?google\.(?:com|cat|[a-z]{2}|com?\.[a-z]{2})$`)
-
-func isMaps(host, path string) bool {
-	return mapsHost.MatchString(host) &&
-		(strings.HasPrefix(host, "maps.") || path == "/maps" || strings.HasPrefix(path, "/maps/"))
 }
 
 var (
@@ -174,7 +166,7 @@ func garbled(title string) bool {
 // “Instagram” on www.instagram.com, or “Google Maps”.
 func onlyNamesSite(title, host, path string) bool {
 	name := lettersOf(title)
-	if isMaps(host, path) && strings.HasPrefix(name, "google") {
+	if savedlinks.IsLongMapsAddress(host, path) && strings.HasPrefix(name, "google") {
 		return true
 	}
 	host = strings.TrimPrefix(host, "www.")

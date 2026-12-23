@@ -4,7 +4,8 @@
 
 import { tooLong } from './saved-links-parts.js';
 
-// details.go has this pattern too, to pass a long address on.
+// maps.go in internal/savedlinks has this rule too. Its testdata/maps-links.json
+// holds both to the same answers.
 const MAPS_HOST = /^(?:www\.|maps\.)?google\.(?:com|cat|[a-z]{2}|com?\.[a-z]{2})$/;
 const PLUS_CODE = /^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}(?:\s|,|$)/i;
 const DEGREES = /\p{Nd}\s*°.*\p{Nd}/u;
