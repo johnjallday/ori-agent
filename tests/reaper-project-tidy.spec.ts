@@ -20,6 +20,25 @@ test.skip(
   'run ./scripts/reaper-demo.sh test --suite tidy --reaper-source DIR --music-source DIR'
 );
 
+// The tests share the studio's one file of rules, so they run one after the other.
+test.describe.configure({ mode: 'default' });
+
+// What the plugin keeps for the whole studio, in the script's sandbox. A run that
+// was cut off can have left it behind.
+const pluginState = path.join(
+  process.env.ORI_MUSIC_REAPER_SANDBOX || '',
+  'plugins/state/reaper-plugin'
+);
+function removeStudioRules() {
+  for (const name of ['tidy-rules.json', 'tidy-project-types.json']) {
+    rmSync(path.join(pluginState, name), { force: true });
+  }
+}
+test.beforeEach(() => {
+  expect(process.env.ORI_MUSIC_REAPER_SANDBOX, 'run it through reaper-demo.sh').toBeTruthy();
+  removeStudioRules();
+});
+
 async function createReviewedReaperWorkspace(
   request: import('@playwright/test').APIRequestContext,
   name: string
@@ -873,16 +892,17 @@ test('session rules are edited on a page once for every song, by type of project
   request
 }) => {
   test.setTimeout(120_000);
-  const state = path.join(process.env.ORI_MUSIC_REAPER_SANDBOX!, 'plugins/state/reaper-plugin');
-  const rulesFile = path.join(state, 'tidy-rules.json');
+  const rulesFile = path.join(pluginState, 'tidy-rules.json');
   const run = Date.now().toString(36);
   const mixing = await createReviewedReaperWorkspace(request, `Rules Mix ${run}`);
   const production = await createReviewedReaperWorkspace(request, `Rules Beat ${run}`);
-  const root = mixing.directory_references.find(
-    (item: { id: string }) => item.id === mixing.shared_data.primary_directory_id
-  ).path as string;
-  // Earlier versions read and rewrote this file.
-  const conventions = path.join(root, 'conventions.md');
+  const rootOf = (workspace: typeof mixing) =>
+    workspace.directory_references.find(
+      (item: { id: string }) => item.id === workspace.shared_data.primary_directory_id
+    ).path as string;
+  // The page and the type question leave this file alone. No survey runs here: the
+  // plugin's own tests hold that one does too.
+  const conventions = path.join(rootOf(mixing), 'conventions.md');
   const customised = `${readFileSync(conventions, 'utf8')}\ndrums = 1, 2, 3\n`;
   writeFileSync(conventions, customised);
   expect((await request.post('/api/onboarding/skip')).ok()).toBeTruthy();
@@ -926,8 +946,12 @@ test('session rules are edited on a page once for every song, by type of project
     await question.getByRole('button', { name: 'Mixing' }).click();
     await expect(frame.locator('[data-outcome]')).toContainText('Set up the required workspace');
     await expect(frame.locator('[data-type-name]')).toHaveText('Mixing');
+    // The next survey asks Ori for its ticket straight away.
+    const ticket = page.waitForRequest(
+      sent => sent.method() === 'POST' && (sent.postData() || '').includes('create_task')
+    );
     await survey.click();
-    await expect(frame.locator('[data-outcome]')).toContainText('Set up the required workspace');
+    await ticket;
     await expect(question).toBeHidden();
 
     // The page needs no REAPER and no proposal, and opening it writes nothing.
@@ -966,7 +990,18 @@ test('session rules are edited on a page once for every song, by type of project
     await frame.getByRole('button', { name: 'Stay' }).click();
 
     // The other song reads the rules before this save, so its own is refused.
+    // It has a proposal, and no type: only the saved color can outdate that.
+    const beatRoot = rootOf(production);
+    writeProposal(
+      beatRoot,
+      path.join(beatRoot, `${path.basename(beatRoot)}.rpp`),
+      'proposal-rules',
+      '2026-08-28T12:00:00Z',
+      sampleTracks,
+      [1, 5, 2, 3, 4, 0]
+    );
     const second = await open(other, production);
+    await expect(second.locator('.proposal-item')).toHaveCount(7);
     await second.getByRole('button', { name: 'Edit rules' }).click();
     await second.getByRole('button', { name: /^Color of Bass/ }).click();
     await second.getByRole('button', { name: 'pink', exact: true }).click();
@@ -976,7 +1011,14 @@ test('session rules are edited on a page once for every song, by type of project
     expect(JSON.parse(saved)).toMatchObject({
       schema_version: 1,
       kinds: [{ id: 'drums', color: { red: 76, green: 175, blue: 122 } }],
-      types: [{ id: 'mixing', name_style: 'upper', groups_on: ['drums'] }]
+      types: [
+        {
+          id: 'mixing',
+          order: ['vocals', 'drums', 'bass', 'guitars', 'keys', 'bus_fx', 'reference'],
+          name_style: 'upper',
+          groups_on: ['drums']
+        }
+      ]
     });
     await second.getByRole('button', { name: 'Save rules' }).click();
     await expect(second.locator('[data-rules-notice]')).toContainText('Nothing was saved');
@@ -990,6 +1032,12 @@ test('session rules are edited on a page once for every song, by type of project
       .click();
     await expect(second.getByRole('checkbox', { name: 'Group Drums' })).not.toBeChecked();
     await expect(second.locator('.order-name').first()).toHaveText('Drums');
+    await second.getByRole('button', { name: '← Project Tidy' }).click();
+    await expect(second.locator('[data-message]')).toContainText('out of date', {
+      timeout: 10_000
+    });
+    await expect(second.locator('.proposal-item')).toHaveCount(0);
+    await evidence(other, 'tidy-rules-proposal-out-of-date');
 
     // A kind needs a name, a word belongs to one kind, and a removal asks.
     await tab('Every session').click();
@@ -1011,21 +1059,8 @@ test('session rules are edited on a page once for every song, by type of project
     await discard.click();
     await expect(names).toHaveCount(7);
 
-    // A proposal made under other rules is out of date.
-    writeProposal(
-      root,
-      path.join(root, `${path.basename(root)}.rpp`),
-      'proposal-rules',
-      '2026-08-28T12:00:00Z',
-      sampleTracks,
-      [1, 5, 2, 3, 4, 0]
-    );
-    await back.click();
-    await expect(frame.locator('[data-message]')).toContainText('out of date', { timeout: 10_000 });
-    await expect(frame.locator('.proposal-item')).toHaveCount(0);
-    await evidence(page, 'tidy-rules-proposal-out-of-date');
-
     // Both screens fit a narrow pop-up.
+    await back.click();
     const fits = () =>
       expect
         .poll(() =>
@@ -1060,10 +1095,8 @@ test('session rules are edited on a page once for every song, by type of project
 
     expect(readFileSync(conventions, 'utf8')).toBe(customised);
   } finally {
+    removeStudioRules();
     await other.close();
-    for (const name of ['tidy-rules.json', 'tidy-project-types.json']) {
-      rmSync(path.join(state, name), { force: true });
-    }
     for (const workspace of [mixing, production]) {
       await request.delete(`/api/workspaces/${workspace.id}`).catch(() => {});
     }
