@@ -45,7 +45,23 @@ type Page struct {
 	Title       string
 	Description string
 	Readable    bool
+	// Stop says why there was nothing to read, when the reader knows.
+	Stop PageStop
+	// StoppedAt is the address that did not answer, when redirects had already
+	// led on from URL.
+	StoppedAt string
 }
+
+// PageStop is why a page gave nothing. An observer treats them all alike; a
+// person who asked for one page is told which it was.
+type PageStop string
+
+const (
+	PageRefused     PageStop = "refused"     // it answered, but not with the page
+	PageTimedOut    PageStop = "timeout"     // no complete answer in time
+	PageUnreachable PageStop = "unreachable" // no answer at all
+	PageBlocked     PageStop = "blocked"     // it leads to an address that is not public
+)
 
 // PageFetcher reads one public page's title and description. It reports a
 // page that could not be read as Readable == false, not as an error; an error

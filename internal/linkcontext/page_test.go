@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The fixture servers listen on loopback, which the production transport
@@ -152,6 +153,43 @@ func TestHTTPPages_ErrorsAndOtherTypesAttachByAddress(t *testing.T) {
 	page, err := pages.Fetch(context.Background(), mustURL(t, server.URL+"/paper.pdf"))
 	if err != nil || page.Readable || page.Kind != KindDocument {
 		t.Fatalf("unreachable document address: %+v %v", page, err)
+	}
+}
+
+func TestHTTPPages_SaysWhyThereWasNothingToRead(t *testing.T) {
+	stall := func(head string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte("<html><head>" + head))
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		}
+	}
+	for name, tc := range map[string]struct {
+		handler http.HandlerFunc
+		stop    PageStop
+	}{
+		"refused":              {func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }, PageRefused},
+		"no answer in time":    {func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }, PageTimedOut},
+		"stalls before titled": {stall(""), PageTimedOut},
+		"stalls once titled":   {stall("<title>Here</title>"), ""},
+		"says nothing":         {func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("Content-Type", "text/html") }, ""},
+	} {
+		pages, server := fixturePages(t, tc.handler)
+		pages.client.Timeout = 300 * time.Millisecond
+		page, err := pages.Fetch(context.Background(), mustURL(t, server.URL))
+		if err != nil || page.Stop != tc.stop || page.Readable != (name == "stalls once titled") {
+			t.Errorf("%s: %+v %v", name, page, err)
+		}
+	}
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	if page, err := NewHTTPPages(closed.Client()).Fetch(context.Background(), mustURL(t, closed.URL)); err != nil || page.Stop != PageUnreachable {
+		t.Errorf("closed: %+v %v", page, err)
+	}
+	// The production transport refuses to dial what is not public.
+	if page, err := NewHTTPPages(nil).Fetch(context.Background(), mustURL(t, closed.URL)); err != nil || page.Stop != PageBlocked {
+		t.Errorf("loopback: %+v %v", page, err)
 	}
 }
 

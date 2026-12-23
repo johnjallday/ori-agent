@@ -1,14 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  isMapsLink,
-  joinedPlace,
-  mapsPlaceName,
-  matchesPlace,
-  nameSuggestion,
-  offersFor,
-  holdsDraft
-} from './my-places.js';
+import { isMapsLink, mapsPlaceName } from './maps-links.js';
+import { joinedPlace, matchesPlace, offersFor, holdsDraft } from './my-places.js';
+import { findings, nameSuggestion } from './saved-links-details.js';
 
 const long = (name, host = 'www.google.com') =>
   `https://${host}/maps/place/${name}/@35.6654861,139.7123228,17z/data=!3m1!4b1!4m6!3m5!1s0x60188b5e:0x4c1!8m2!3d35.6!4d139.7?entry=ttu`;
@@ -97,6 +91,93 @@ test('anything doubtful gives no name', () => {
     assert.equal(mapsPlaceName(address), '', address);
   }
   assert.equal(mapsPlaceName(long('%E5%BA%97'.repeat(200))), '店'.repeat(200));
+});
+
+// The forms that real links shared from the phone app end on.
+const app = (q, more = '&ftid=0x54867a52f03be541:0x18dc599cdbf52a07') =>
+  `https://www.google.com/maps?q=${q}${more}&entry=gps&lucs=,94224825&g_ep=CAIS%3D&g_st=ic`;
+
+test('a link from the phone app gives its name and address, never cut', () => {
+  for (const [address, name] of [
+    [app('Corner+Beach,+Panorama+Dr,+BC'), 'Corner Beach, Panorama Dr, BC'],
+    // The name is not always first, so no part of this is taken for it.
+    [app('Shop+2B,+G/F,+Sip+the+moment'), 'Shop 2B, G/F, Sip the moment'],
+    [app('952%E5%8F%B0%E6%9D%B1Bais%E5%92%96%E5%95%A1%E9%A4%A8'), '952台東Bais咖啡館'],
+    [app('37+Beach+Rd,+%2301-01'), '37 Beach Rd, #01-01'],
+    ['https://maps.google.com/maps/?ftid=0x1:0x2&q=A%26B', 'A&B'],
+    // Without the id of one place it is a search, or a dropped pin.
+    [app('Corner+Beach', ''), ''],
+    [app('3.0943406,106.1475836', ''), ''],
+    [app('3.0943406,106.1475836'), ''],
+    [app('Corner+Beach', '&ftid=nonsense'), ''],
+    [app('One&q=Two'), ''],
+    [app(''), ''],
+    [app('Caf%E9'), ''],
+    [app('abc%E2%80%AEfed'), ''],
+    [app('a'.repeat(201)), ''],
+    ['https://www.google.com/search?q=A&ftid=0x1:0x2', ''],
+    ['https://evil.example/maps?q=A&ftid=0x1:0x2', '']
+  ]) {
+    assert.equal(mapsPlaceName(address), name, address);
+  }
+});
+
+test('what a read found is a place only from a Maps address', () => {
+  const short = 'https://maps.app.goo.gl/AbC';
+  const reel = 'https://www.instagram.com/reel/C8/';
+  const of = (reply, url) => {
+    const { place, name, why } = findings({ ok: true, host: 'h.example', ...reply }, url);
+    return [place, name, why !== ''];
+  };
+  assert.deepEqual(of({ address: long('One'), problem: 'no_title' }, short), ['One', 'One', false]);
+  assert.deepEqual(of({ address: long('One'), problem: 'refused' }, short), ['One', 'One', false]);
+  assert.deepEqual(of({ title: 'A reel' }, reel), ['', 'A reel', false]);
+  // The address the person has names the place too, once the site has answered.
+  assert.deepEqual(of({ problem: 'no_title' }, long('One')), ['One', 'One', false]);
+  assert.deepEqual(of({ problem: 'timeout' }, long('One')), ['', '', true]);
+  assert.deepEqual(of({ address: long('35.6,139.7'), problem: 'no_title' }, short), ['', '', true]);
+  for (const problem of [
+    'sign_in',
+    'refused',
+    'timeout',
+    'unreachable',
+    'blocked',
+    'too_far',
+    'no_title'
+  ]) {
+    const { why } = findings({ ok: true, host: 'h.example', problem }, reel);
+    assert.match(why, /h\.example.*Nothing was changed\.$/, problem);
+  }
+  for (const code of ['unsafe_address', 'unreadable_address', 'not_found', 'unconfirmed']) {
+    const { why, name } = findings({ ok: false, code }, long('One'));
+    assert.match(why, /Nothing was changed\.$/, code);
+    assert.equal(name, '');
+  }
+});
+
+test('a found name fills an untouched field, and a page title never names a place', () => {
+  const name = nameField();
+  const hint = { hidden: true };
+  const suggestion = nameSuggestion(name, hint);
+  suggestion.give('A page', 'From h.example.', true);
+  assert.deepEqual(
+    [name.value, hint.hidden, hint.textContent],
+    ['A page', false, 'From h.example.']
+  );
+  assert.equal(suggestion.typed(), false);
+  suggestion.dropTitle();
+  assert.deepEqual([name.value, hint.hidden], ['', true]);
+  suggestion.give('A place', 'From h.example.');
+  suggestion.dropTitle();
+  assert.equal(name.value, 'A place');
+  suggestion.follow('https://example.com/other'); // it belonged to the other link
+  assert.equal(name.value, '');
+  suggestion.give('A page', 'From h.example.', true);
+  name.type('Mine');
+  suggestion.dropTitle();
+  suggestion.follow('');
+  assert.equal(name.value, 'Mine');
+  assert.equal(suggestion.typed(), true);
 });
 
 test('a Maps link is told by its host', () => {

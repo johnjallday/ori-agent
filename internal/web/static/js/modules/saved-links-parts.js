@@ -94,14 +94,15 @@ export function inCollection(item, name) {
 
 export const linkName = item => item.title || item.host || 'Saved link';
 
-export async function send(method, path, body) {
+export async function send(method, path, body, stop) {
+  const limit = AbortSignal.timeout(TIMEOUT);
   try {
     const response = await fetch(path, {
       method,
       cache: 'no-store',
       headers: method === 'GET' ? {} : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT)
+      signal: stop ? AbortSignal.any([limit, stop]) : limit
     });
     const reply = response.status === 204 ? {} : await response.json();
     return { ok: response.ok, code: reply.error || '', ...reply };
@@ -210,17 +211,21 @@ export function chips(collections, takeOut) {
 /**
  * One small form inside a row. It stays, with what was typed, until the change
  * is confirmed or cancelled. `submit` returns the problem to show, or ''.
+ * `more` are buttons beside its own, and `back` is the word for leaving it.
  */
-export function rowForm(row, { heading, controls, submit, label, focus, cancel }) {
+export function rowForm(
+  row,
+  { heading, controls, submit, label, focus, cancel, more = [], back: leave = 'Cancel' }
+) {
   row.busy = true;
   const node = el('form', 'saved-links-form');
   node.noValidate = true;
   const message = statusLine();
   const go = el('button', 'modern-btn modern-btn-primary modern-btn-sm', label);
   go.type = 'submit';
-  const back = button('Cancel', cancel);
+  const back = button(leave, cancel);
   const actions = el('div', 'saved-links-actions');
-  actions.append(go, back);
+  actions.append(go, ...more, back);
   node.append(...controls, message, actions);
   // Any press in the form, not only its own Save, sends one request at a time.
   const run = async work => {

@@ -2,7 +2,8 @@
   Save to Ori: one dialog with three panes, Save a link, Saved and My Places. It
   keeps links and places in Ori's own records, so it needs no notebook, assistant or model. This is
   neither Quick note (which writes to a notebook) nor the assistant's Add link
-  (which reads a page for one conversation). saved-links.js owns the behaviour
+  (which reads a page for one conversation). No link here is contacted, except
+  one, once, when the person presses Fill in details. saved-links.js owns the behaviour
   and moves this host to <body> once, so a draft survives every Map/Files
   change.
 -->
@@ -28,9 +29,11 @@
           <input id="savedLinksUrl" class="modern-input" type="text" inputmode="url" autocomplete="off"
                  autocapitalize="none" spellcheck="false" placeholder="https://…" aria-required="true" aria-describedby="savedLinksHost savedLinksStatus">
           <p id="savedLinksHost" class="saved-links-hint" data-form-host hidden></p>
+          <!-- Fill in details: saved-links-details.js draws the button here. -->
+          <div class="saved-links-field" data-details></div>
           <label class="cockpit-capture-label" for="savedLinksName">Name <span class="cockpit-capture-optional" data-name-optional>(optional)</span></label>
           <input id="savedLinksName" class="modern-input" type="text" autocomplete="off" aria-describedby="savedLinksSuggested">
-          <p id="savedLinksSuggested" class="saved-links-hint" role="status" data-suggested hidden>Taken from the link. Change it if it isn’t right.</p>
+          <p id="savedLinksSuggested" class="saved-links-hint" role="status" data-suggested hidden></p>
           <label class="saved-links-check" for="savedLinksPlace">
             <input id="savedLinksPlace" type="checkbox" aria-describedby="savedLinksPlaceHint">
             <span>This is a place</span>
