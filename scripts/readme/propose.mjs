@@ -128,7 +128,7 @@ export function auditCandidate({ root, manifest, current, proposed }) {
     {
       id: 'feature_list',
       evidence_paths: ['internal/personalassistant/today_sections.go', 'internal/workspace/mission.go', 'internal/skills/manager.go', 'internal/mcp/registry.go'],
-      required_text: ['Personal assistant', 'Missions & Action Center', 'Workspaces', 'Multiple agents', 'MCP servers & Skills', 'Workspace memory'],
+      required_text: ['Personal assistant', 'Goals & Action Center', 'Workspaces', 'Multiple agents', 'MCP servers & Skills', 'Workspace memory'],
     },
     {
       id: 'screenshots',
