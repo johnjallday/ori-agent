@@ -135,6 +135,45 @@ test('contents ask for the password only when it would help', async () => {
   assert.doesNotMatch(failed.notice('a'), /<b>/);
 });
 
+test('a vault not used for a while says so, and a wrong try keeps saying it', async () => {
+  const { refusal, contents } = recovery();
+  let answer = { status: 403, code: 'vault_password_needed', ended: 'idle' };
+  const view = contents({
+    request: async () => {
+      throw refusal(answer, { code: answer.code, details: { contents_ended: answer.ended } });
+    },
+    url: path => path,
+    vault: () => 'v',
+    changed() {}
+  });
+  await view.show('a');
+  assert.match(view.notice('a'), /not been used here for a while.*asks for its password again/);
+  answer = { status: 401 };
+  await view.unlock('wrong');
+  assert.match(view.notice('a'), /not been used here for a while/);
+  assert.match(view.notice('a'), /not this vault’s password/);
+});
+
+test('contents on screen go when the page hears that the password is needed again', async () => {
+  let open = true;
+  const { view } = reader((_, __, refuse) =>
+    open ? { id: 'a', vault_id: 'v', payload: {} } : refuse(403, 'vault_password_needed')
+  );
+  await view.show('a');
+  view.heard({ vault_id: 'v', contents_access: 'granted' });
+  view.heard({ vault_id: 'another', contents_access: 'password' });
+  view.heard(undefined);
+  assert.notEqual(view.record('a'), null);
+  view.heard({ vault_id: 'v', contents_access: 'password' });
+  assert.equal(view.record('a'), null);
+  assert.equal(view.open('a'), false);
+  // A password being typed is not taken away.
+  open = false;
+  await view.show('a');
+  view.heard({ vault_id: 'v', contents_access: 'password' });
+  assert.match(view.notice('a'), /<form/);
+});
+
 test('a vault found locked on Reveal closes the view in every tab', async () => {
   const { view, events } = reader((_, __, refuse) => refuse(423));
   await view.show('a');

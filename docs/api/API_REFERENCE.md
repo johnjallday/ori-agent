@@ -998,6 +998,17 @@ vault, or by importing into a new one. That answer sets a session cookie for
 only and ends when the vault is locked or Ori restarts. It is ignored on a
 request that `Sec-Fetch-Site` says came from another site or another port.
 
+It also ends once it has not been used for the idle time, 15 minutes unless the
+person chose otherwise. Use is a read of contents or a change to that vault that
+carries the cookie; status, the vault list and lists of names are not. The vault
+itself stays open. `contents_ended: "idle"`, beside `contents_access` and in the
+`details` of a refusal, says that this is why the password is needed again.
+
+`GET`/`POST /api/settings/vault-idle` reads and saves the idle time for every
+vault. Send `{"minutes": 30}` (1 to 1440) or `{"never": true}`; the answer is
+`{"minutes": 30, "never": false, "default_minutes": 15}`. It holds at once, for
+browsers that already sent a password too.
+
 `contents_access` says what the calling browser may do. It is in the answers of
 `/api/vault/status`, unlock and lock, and on each vault in `/api/vault/vaults`:
 

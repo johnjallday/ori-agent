@@ -225,6 +225,7 @@
     );
     error.status = response.status;
     error.code = String(data?.code || '');
+    error.details = data?.details || {};
     return error;
   }
   const escape = text =>
@@ -233,6 +234,13 @@
   // Nobody can type the password of the vault Ori opens by itself.
   function opensItself(item, status) {
     return Boolean(item?.auto_unlock || status?.contents_access === 'never');
+  }
+  // Why an open vault asks for its password. ended is what the server says
+  // about a password this browser typed before.
+  function whyAsked(ended) {
+    return ended === 'idle'
+      ? 'This vault has not been used here for a while, so Ori asks for its password again.'
+      : 'This browser has not typed this vault’s password yet.';
   }
   // One record's contents, held from Reveal to Hide and nowhere else. The
   // server answers them only to a browser where the vault's password was
@@ -244,6 +252,14 @@
     function clear() {
       revision++;
       current = null;
+    }
+    // A status that says the password is needed again takes back what is still
+    // on screen. A password being typed stays.
+    function heard(status) {
+      if (current?.state !== 'shown' || status?.contents_access !== 'password') return;
+      if (status.vault_id !== current.vaultID) return;
+      clear();
+      changed();
     }
     async function show(id) {
       const vaultID = vault();
@@ -266,7 +282,7 @@
         }
         next =
           error.code === 'vault_password_needed'
-            ? { state: 'password' }
+            ? { state: 'password', ended: error.details?.contents_ended }
             : error.code === 'vault_contents_withheld'
               ? { state: 'failed', message: withheld }
               : { state: 'failed', message: error.message || 'Could not read this item.' };
@@ -277,14 +293,14 @@
     }
     async function unlock(password) {
       if (current?.state !== 'password' || current.busy) return;
-      const { id, vaultID } = current;
+      const { id, vaultID, ended } = current;
       if (!String(password || '').trim()) {
         current.message = 'Type the vault’s password first.';
         changed();
         return;
       }
       const started = ++revision;
-      current = { id, vaultID, state: 'password', busy: true };
+      current = { id, vaultID, ended, state: 'password', busy: true };
       changed();
       try {
         await request(url('/api/vault/unlock'), {
@@ -294,7 +310,7 @@
       } catch (error) {
         if (started !== revision || error.name === 'AbortError') return;
         const message = error.status === 401 ? 'That is not this vault’s password.' : error.message;
-        current = { id, vaultID, state: 'password', message };
+        current = { id, vaultID, ended, state: 'password', message };
         changed();
         return;
       }
@@ -307,7 +323,7 @@
       if (entry?.state !== 'password') return '';
       const off = entry.busy ? ' disabled' : '';
       return `<form class="vault-contents-ask" data-vault-contents-ask>
-        <label>This browser has not typed this vault’s password yet. Type it to see what is saved here.
+        <label>${whyAsked(entry.ended)} Type it to see what is saved here.
           <input type="password" class="form-control vault-modal-input" autocomplete="current-password"${off}></label>
         <button type="submit" class="modern-btn modern-btn-primary"${off}>${entry.busy ? 'Checking…' : 'Show contents'}</button>
         <p role="alert">${escape(entry.message)}</p>
@@ -326,6 +342,7 @@
       show,
       unlock,
       clear,
+      heard,
       notice,
       submit,
       // Loading, asking or shown: the button beside it says Hide.
@@ -353,7 +370,8 @@
         return await send();
       } catch (error) {
         if (error.code !== 'vault_password_needed') throw error;
-        // Opened from another browser: the password just typed answers for this one.
+        // Opened from another browser, or not used here for a while: the
+        // password just typed answers for this one.
         await request('/api/vault/unlock', {
           method: 'POST',
           body: { vault_id: id, vault_password: vaultPassword }
@@ -376,6 +394,7 @@
     notExported,
     refusal,
     contents,
+    whyAsked,
     opensItself,
     withheld,
     locations,

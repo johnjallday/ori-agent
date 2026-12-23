@@ -337,8 +337,12 @@ func TestAPasswordCheckedBeforeALockGivesNoProofAfterIt(t *testing.T) {
 		if token := proofs.issue("v", mark); token != "" {
 			t.Fatalf("lock of %q: a proof was issued", locked)
 		}
-		if token := proofs.issue("v", proofs.mark()); token == "" || !proofs.valid("v", token) || proofs.valid("w", token) {
+		token := proofs.issue("v", proofs.mark())
+		if good, _ := proofs.look("v", token); token == "" || !good {
 			t.Fatalf("lock of %q: no usable proof afterwards", locked)
+		}
+		if good, _ := proofs.look("w", token); good {
+			t.Fatalf("lock of %q: the proof is good for another vault", locked)
 		}
 	}
 }

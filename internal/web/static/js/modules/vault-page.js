@@ -5197,7 +5197,7 @@ import { icon } from './personal-vault.js';
         await apiRequest(vaultURL('/api/vault/status')),
         id
       );
-      if (status.available && !status.locked) return;
+      if (status.available && !status.locked) return contents.heard(status);
     } catch (error) {
       if (error.name === 'AbortError') return;
     }

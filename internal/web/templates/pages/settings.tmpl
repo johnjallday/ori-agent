@@ -1477,6 +1477,21 @@
                 Open vaults
               </a>
             </div>
+
+            <div class="settings-field mt-4">
+              <label class="settings-label" for="vaultIdleSelect">Ask for a vault’s password again</label>
+              <select id="vaultIdleSelect" class="form-select settings-input settings-select" disabled aria-describedby="vaultIdleHelp vaultIdleStatus">
+                <option value="1">After 1 minute without use</option>
+                <option value="5">After 5 minutes without use</option>
+                <option value="15" selected>After 15 minutes without use</option>
+                <option value="30">After 30 minutes without use</option>
+                <option value="60">After 1 hour without use</option>
+                <option value="240">After 4 hours without use</option>
+                <option value="never">Never</option>
+              </select>
+              <span id="vaultIdleHelp" class="settings-help">For every vault. When nobody has read or changed a vault in a browser for this long, that browser asks for the vault’s password before it shows what is inside. The vault itself stays open, so mail, plugins and Ori’s own work go on.</span>
+              <span id="vaultIdleStatus" class="settings-help" role="status"></span>
+            </div>
           </section>
 
           <!-- Project Templates Section -->

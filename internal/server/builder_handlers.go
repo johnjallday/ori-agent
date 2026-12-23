@@ -380,6 +380,8 @@ func (b *ServerBuilder) initializeHandlers() {
 		// ORI_GOOGLE_CONNECTION_CLIENT_ID/_SECRET (FR 61, 62). Nothing overrides
 		// the vault's per-provider OAuth client any more.
 		b.settingsHandler.SetVaultRootUpdater(vaultStore.SetManagedVaultRoot)
+		b.vaultHandler.SetIdleTime(b.configManager.GetVaultIdleTime())
+		b.settingsHandler.SetVaultIdleUpdater(b.vaultHandler.SetIdleTime)
 		if b.workspaceHandler != nil {
 			b.workspaceHandler.SetEmailAccountStore(vaultStore)
 		}
