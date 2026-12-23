@@ -100,6 +100,24 @@ counts (NOT RUN where so), the gate's scope and result, deviations from the
 task list, and limitations. The sandbox demo and its evidence are the builder's
 own check: report them in that part of the body, never in the Try list.
 
+A PR of a map that lands on its own branch has its three sections read a second
+time: `wt map` repeats them in the map's final PR. A person follows them there
+on the epic's branch, later, with the other PRs' steps beside them. So write
+them to stand alone. Name the screen, the command or the file in the
+repository, never "this worktree", a file that only the feature's worktree
+holds, or "as above". Keep each heading at the start of its own line and
+outside a code block, and put no heading of that level or above inside a
+section: the section ends there. Begin what follows the three with a `## `
+heading of its own, or the final PR repeats it as steps. A section the
+description lacks is missing from the final PR, and nothing is refused.
+
+`wt map` does not pass those words on as Markdown: it sets them again itself,
+so that a slip in one PR's steps cannot hide the PRs after it. Write the three
+with paragraphs, numbered or bulleted lists, bold, code and links, which come
+out as you wrote them. A table, a picture or a tag is shown as it was typed.
+Keep each section under 8000 characters: a longer one is pointed at, not
+repeated.
+
 The manual test guide keeps its name and place, `tasks/test-guide-<feature>.md`,
 and holds the `## Start` and `## Try on this Mac` sections, word for word as in
 the PR body.

@@ -172,6 +172,12 @@ PR is on GitHub, as public as the repository: put nothing above the first PR
 section or in those two bullets that must stay on this Mac. `wt map` refuses
 nothing over these words: a map without them has a final PR that says less.
 
+The final PR also repeats how to try each PR. Under each PR stand the words of
+the `## Start` and `## Try on this Mac` sections of that PR's description, with
+its `## Second read` folded below them. Nobody reads a PR that merges into the
+epic by itself, so the final PR is where a person follows those steps (_PR body
+and manual test guide_).
+
 A PR waits while one it needs has not merged. Otherwise it is held while a PR
 that touches the same file has a lower number and has not merged, or has any
 number and is already open or being built. Otherwise it is free to start.
