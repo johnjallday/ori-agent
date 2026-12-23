@@ -9,6 +9,10 @@ to keep it or to have it planned formally. The plan usually comes from a
 workshop, which stays read-only: it proposes the map in the conversation, and
 saving it is this skill's step.
 
+Before proposing a map, apply [the grouping rule](../SKILL.md#commits-prs-and-epics).
+If one reviewable PR suffices, explain why and propose its commit groups instead
+of a map. For multiple PRs, explain each split before recommending delivery.
+
 For every proposed map, include **Recommended delivery: Standard** or
 **Recommended delivery: Epic**. Explain the choice in one sentence: what would
 still be useful or what would be incomplete if work stopped after an intermediate

@@ -95,6 +95,8 @@ func TestPRMapRulesStateTheLinesDevtoolsRead(t *testing.T) {
 		"which stays read-only",
 		"saving it is this skill's step",
 		// The recommendation belongs to the proposal, not a new approval or file format.
+		"If one reviewable PR suffices, explain why and propose its commit groups instead of a map.",
+		"For multiple PRs, explain each split before recommending delivery.",
 		"For every proposed map, include **Recommended delivery: Standard** or **Recommended delivery: Epic**. Explain the choice in one sentence",
 		"**Standard** if every PR is useful, verifiable and safe to ship even if the rest never land.",
 		"**Epic** if the changes must ship together or the person wants one combined review.",
@@ -946,6 +948,11 @@ func TestTaskPlanningAllowsAChainOfPRsWithoutStacking(t *testing.T) {
 	section := protocolSection(t, "Commits, PRs, and epics")
 	for _, required := range []string{
 		"The default is one feature, one branch, and one PR targeting `dev`.",
+		"When proposing new work, explain the grouping before work starts",
+		"Keep one reviewable outcome in one PR with separate commits for its groups.",
+		"Split for independent review, rollout or rollback",
+		"not permission to change approved maps, Issue identities or existing branches.",
+		"Keep every member number in an approved Issue bundle.",
 		"that must land together, default to one long-lived `epic/<name>` branch",
 		"Split directly into serialized PRs to `dev` only when every slice is:",
 		"Independently shippable and verifiable",
@@ -976,6 +983,8 @@ func TestWorkshopProposesAMapWithoutSavingIt(t *testing.T) {
 		// carries it to the map.
 		"Open the proposed map with why: the problem it answers and what is true once all of it has landed, in the user's own words where you have them",
 		"the PRs it needs, and any file it and another PR in the map both do real work in",
+		"Apply [the grouping rule](../task-planning/SKILL.md#commits-prs-and-epics) before proposing a map.",
+		"If one PR suffices, show its commit groups instead of a map.",
 		"include the [delivery recommendation](../task-planning/references/pr-map.md#part-3-pr-map) in the proposal",
 		"an agreed map of two or more PRs kept",
 		"[task-planning skill](../task-planning/SKILL.md) as a separate step; it decides which artifact that calls for, and only it saves a map",
