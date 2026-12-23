@@ -164,6 +164,15 @@ func TestConnectChooseAndNothingSecretInAnyAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if code, answer := do(h.Unlock, http.MethodPost, "http://localhost:8765/", ""); code != http.StatusOK || answer["state"] != "connected" {
+		t.Fatalf("%d %v", code, answer)
+	}
+	if code, answer := do(h.Disconnect, http.MethodDelete, "http://localhost:8765/", ""); code != http.StatusOK || answer["state"] != "connect" || answer["connected"] != false {
+		t.Fatalf("%d %v", code, answer)
+	}
+	if tokens := stand.Tokens(); len(tokens) != 1 || tokens[0].State() != "revoked" {
+		t.Fatalf("%d tokens, the first is not revoked", len(tokens))
+	}
 	if strings.Contains(said.String(), login.Token) || strings.Contains(said.String(), "local-whatsapp") || strings.Contains(said.String(), "555") {
 		t.Fatal("an answer of Ori's holds the token, Beeper's ID or a phone number")
 	}

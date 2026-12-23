@@ -36,13 +36,16 @@ const AWAY_SIGN = Object.freeze({
   unexpected: 'Unavailable'
 });
 
-// Why the last request to connect did not connect.
+// How the person's last press ended, when the state does not say it all.
 const NOTICES = Object.freeze({
   refused: 'You said no in Beeper, so Ori has no access.',
   timed_out: 'Nobody approved Ori in Beeper in time.',
   too_much: 'Beeper gave Ori more than reading, so Ori did not keep it. Connect again.',
   not_kept: 'Ori could not open the vault it keeps sign-ins in, so it kept nothing. Connect again.',
-  incomplete: 'Beeper did not finish connecting. Connect again.'
+  incomplete: 'Beeper did not finish connecting. Connect again.',
+  // Not only about connecting: what Disconnect could not do.
+  still_listed:
+    'Ori forgot the connection. Beeper may still list Ori until you remove it there or its approval runs out.'
 });
 
 const accountsOf = status => (Array.isArray(status?.accounts) ? status.accounts : []);
@@ -58,11 +61,17 @@ const chosenNames = status =>
 export function contactsTile(status) {
   const state = status?.state || '';
   const chosen = chosenNames(status);
+  const held = status?.connected === true;
   const tile = (value, description, tone, sign = value) => ({ value, description, tone, sign });
   if (!state) return tile('Loading…', 'checking Beeper', 'loading');
   if (AWAY[state]) {
-    return chosen
-      ? tile(AWAY[state], `${chosen} stay chosen`, 'degraded', AWAY_SIGN[state])
+    return held
+      ? tile(
+          AWAY[state],
+          chosen ? `${chosen} stay chosen` : 'the connection is kept',
+          'degraded',
+          AWAY_SIGN[state]
+        )
       : tile(AWAY[state], NOT_SET_UP, 'attention', AWAY_SIGN[state]);
   }
   switch (state) {
@@ -76,6 +85,8 @@ export function contactsTile(status) {
       return tile(chosen, 'connected to Beeper', 'clear');
     case 'reconnect':
       return tile('Reconnect Beeper', 'Ori can no longer read from Beeper', 'attention');
+    case 'locked':
+      return tile('Vault locked', 'the vault with your Beeper connection is locked', 'attention');
     default:
       return tile('Unavailable', 'Ori could not check Beeper', 'degraded');
   }
@@ -97,6 +108,18 @@ function button(action, label, { quiet = false, disabled = false } = {}) {
 
 const errorHTML = error =>
   error ? '<p class="ws-cmd-calendar-error" role="alert">' + escapeHtml(error) + '</p>' : '';
+
+const disconnect = busy =>
+  button('contacts-disconnect', 'Disconnect', { quiet: true, disabled: busy });
+
+// After a reconnect: which chosen accounts were gone.
+function droppedNote(status) {
+  const names = Array.isArray(status?.dropped) ? status.dropped.join(', ') : '';
+  return names ? `No longer in Beeper, so no longer chosen: ${names}.` : '';
+}
+
+const noteHTML = note =>
+  note ? '<p class="ws-cmd-calendar-privacy" role="status">' + escapeHtml(note) + '</p>' : '';
 
 // The station's one-message layout: an icon, a heading, lines and buttons.
 function messageHTML({ icon, heading, notice = '', lines = [], error = '', actions = [] }) {
@@ -140,7 +163,7 @@ function chooseHTML(status, { ticks, error, busy }) {
       heading: 'No apps are linked in Beeper yet.',
       lines: ['Link an app in Beeper, then check again.'],
       error,
-      actions: [button('contacts-refresh', 'Check again')]
+      actions: [button('contacts-refresh', 'Check again'), disconnect(busy)]
     });
   }
   const ticked = accounts.some(account => isTicked(account, status.state, ticks));
@@ -149,6 +172,7 @@ function chooseHTML(status, { ticks, error, busy }) {
     '<p class="ws-cmd-calendar-card-lead">' +
     (first ? 'Ori found these accounts in Beeper.' : 'Choose the accounts Ori may read.') +
     '</p>' +
+    noteHTML(droppedNote(status)) +
     '<ul class="ws-cmd-calendar-list">' +
     accounts
       .map(
@@ -173,16 +197,17 @@ function chooseHTML(status, { ticks, error, busy }) {
     ' data-contacts-hint>Tick at least one account.</p>' +
     '<div class="ws-cmd-calendar-actions">' +
     button('contacts-use-these', busy ? 'Saving…' : 'Use these', { disabled: busy || !ticked }) +
-    (first ? '' : button('contacts-keep', 'Cancel', { quiet: true })) +
+    (first ? disconnect(busy) : button('contacts-keep', 'Cancel', { quiet: true })) +
     '</div></section>'
   );
 }
 
-function connectedHTML(status, { error }) {
+function connectedHTML(status, { error, busy }) {
   const ends = status.ends_at ? new Date(status.ends_at) : null;
   return (
     '<section class="ws-cmd-calendar-card" aria-label="Accounts Ori can read">' +
     '<p class="ws-cmd-calendar-card-lead">Ori can read these accounts in Beeper.</p>' +
+    noteHTML(droppedNote(status)) +
     '<ul class="ws-cmd-calendar-list">' +
     accountsOf(status)
       .filter(account => account.chosen)
@@ -208,6 +233,7 @@ function connectedHTML(status, { error }) {
     errorHTML(error) +
     '<div class="ws-cmd-calendar-actions">' +
     button('contacts-change', 'Change accounts') +
+    disconnect(busy) +
     '</div></section>'
   );
 }
@@ -228,6 +254,7 @@ export function contactsPanelHTML(status, view = {}) {
   const state = status?.state || '';
   const notice = NOTICES[status?.notice] || '';
   const chosen = chosenNames(status);
+  const held = status?.connected === true;
   if (!state) return '<div class="ws-cmd-modal-empty">Checking Beeper…</div>';
   if (AWAY[state]) {
     return messageHTML({
@@ -238,7 +265,8 @@ export function contactsPanelHTML(status, view = {}) {
       error,
       actions: [
         ...(state === 'closed' ? [button('contacts-open-beeper', 'Open Beeper')] : []),
-        button('contacts-refresh', 'Check again', { quiet: state === 'closed' })
+        button('contacts-refresh', 'Check again', { quiet: state === 'closed' }),
+        ...(held ? [disconnect(busy)] : [])
       ]
     });
   }
@@ -272,7 +300,7 @@ export function contactsPanelHTML(status, view = {}) {
     case 'connected':
       return changing
         ? chooseHTML(status, { ticks, error, busy })
-        : connectedHTML(status, { error });
+        : connectedHTML(status, { error, busy });
     case 'reconnect':
       return messageHTML({
         icon: 'people',
@@ -282,14 +310,25 @@ export function contactsPanelHTML(status, view = {}) {
           'Beeper’s approval ran out or was removed.' + (chosen ? ` ${chosen} stay chosen.` : '')
         ],
         error,
-        actions: [button('contacts-connect', 'Reconnect Beeper', { disabled: busy })]
+        actions: [
+          button('contacts-connect', 'Reconnect Beeper', { disabled: busy }),
+          disconnect(busy)
+        ]
+      });
+    case 'locked':
+      return messageHTML({
+        icon: 'lock',
+        heading: 'The vault with your Beeper connection is locked.',
+        lines: ['Your connection is kept. Ori opens this vault with your Mac’s keychain.'],
+        error,
+        actions: [button('contacts-unlock', 'Unlock', { disabled: busy }), disconnect(busy)]
       });
     default:
       return messageHTML({
         icon: 'exclamation-diamond',
         heading: 'Ori could not check Beeper.',
         error,
-        actions: [button('contacts-refresh', 'Check again')]
+        actions: [button('contacts-refresh', 'Check again'), ...(held ? [disconnect(busy)] : [])]
       });
   }
 }
@@ -365,6 +404,10 @@ export class ContactsStation {
         return this.tick(id);
       case 'contacts-use-these':
         return this.press('/api/contacts/accounts', 'PUT', { accounts: this.ticked() });
+      case 'contacts-unlock':
+        return this.press('/api/contacts/unlock', 'POST');
+      case 'contacts-disconnect':
+        return this.press('/api/contacts/connection', 'DELETE');
       case 'contacts-change':
         this.leaveCard();
         this.view.changing = true;

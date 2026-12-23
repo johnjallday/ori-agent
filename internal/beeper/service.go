@@ -39,7 +39,8 @@ const (
 	StateUnreadable State = "unreadable" // the connection could not be read
 )
 
-// Notice is how the last request to connect ended, when it did not connect.
+// Notice is how the person's last press ended, when there is more to say than
+// the state does.
 type Notice string
 
 // The ways a request ends without a connection.
@@ -49,6 +50,9 @@ const (
 	NoticeTooMuch  Notice = "too_much"   // Beeper gave more than reading
 	NoticeNotKept  Notice = "not_kept"   // the vault could not take the token
 	NoticeFailed   Notice = "incomplete" // Beeper did not finish the sign-in
+
+	// NoticeStillListed follows a Disconnect that Beeper did not confirm.
+	NoticeStillListed Notice = "still_listed"
 )
 
 // Account is one app as the station shows it. Key stands for Beeper's own ID,
@@ -63,11 +67,15 @@ type Account struct {
 // Status is everything the station's page is told.
 type Status struct {
 	State State `json:"state"`
+	// Connected is true while Ori holds a connection, whether or not it works.
+	Connected bool `json:"connected"`
 	// Accounts are the apps Beeper lists, or only the chosen ones when Beeper
 	// could not be asked.
 	Accounts []Account  `json:"accounts,omitempty"`
 	EndsAt   *time.Time `json:"ends_at,omitempty"`
 	Notice   Notice     `json:"notice,omitempty"`
+	// Dropped names the chosen accounts that were gone after a reconnect.
+	Dropped []string `json:"dropped,omitempty"`
 }
 
 // Refusals of a press, each with its own words on the page.
@@ -82,11 +90,13 @@ type Store interface {
 	ReadBeeperLogin(ctx context.Context, userID string) (vault.BeeperLogin, bool, error)
 	SaveBeeperLogin(ctx context.Context, vaultID, userID string, login vault.BeeperLogin) error
 	UpdateBeeperLogin(ctx context.Context, userID string, change func(login *vault.BeeperLogin) bool) error
+	DeleteBeeperLogin(ctx context.Context, userID string) error
 }
 
 // Keyring opens the vault Ori opens by itself.
 type Keyring interface {
 	EnsureVault(ctx context.Context, name string) (string, error)
+	UnlockRemembered(ctx context.Context) error
 }
 
 // Service is a person's connection to Beeper. The connection is in the vault;
@@ -111,6 +121,7 @@ type person struct {
 	waiting   *approvalRequest
 	finishing bool
 	notice    Notice
+	dropped   []string
 }
 
 type approvalRequest struct {
@@ -153,6 +164,9 @@ func (s *Service) Status(ctx context.Context, userID string) Status {
 	}
 	status := s.connection(ctx, userID)
 	status.Notice = notice
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	status.Dropped = slices.Clone(p.dropped)
 	return status
 }
 
@@ -167,16 +181,16 @@ func (s *Service) connection(ctx context.Context, userID string) Status {
 	login, found, err := s.read(ctx, userID)
 	switch {
 	case errors.Is(err, vault.ErrVaultLocked):
-		return Status{State: StateLocked}
+		return Status{State: StateLocked, Connected: true}
 	case err != nil:
-		return Status{State: StateUnreadable}
+		return Status{State: StateUnreadable, Connected: found}
 	case !found:
 		if err := s.client.Open(ctx); err != nil {
 			return Status{State: awayState(err)}
 		}
 		return Status{State: StateConnect}
 	}
-	status := Status{Accounts: storedAccounts(login)}
+	status := Status{Connected: true, Accounts: storedAccounts(login)}
 	if !login.EndsAt.IsZero() {
 		status.EndsAt = &login.EndsAt
 	}
@@ -193,6 +207,9 @@ func (s *Service) connection(ctx context.Context, userID string) Status {
 	if err != nil {
 		status.State = awayState(err)
 		return status
+	}
+	if login.Recheck && len(listed) > 0 {
+		login.Accounts = s.recheck(ctx, userID, login, listed)
 	}
 	status.Accounts = shownAccounts(login, listed)
 	status.State = StateConnected
@@ -223,8 +240,12 @@ func (s *Service) read(ctx context.Context, userID string) (vault.BeeperLogin, b
 // usable is false for a token that is not worth sending: it ended, Beeper
 // refused it before, or another address issued it.
 func (s *Service) usable(login vault.BeeperLogin) bool {
-	ended := !login.EndsAt.IsZero() && !s.now().Before(login.EndsAt)
-	return !ended && !login.Refused && login.Address == s.client.target.Address()
+	return !s.over(login) && login.Address == s.client.target.Address()
+}
+
+// over is true for a token that ended or that Beeper refused.
+func (s *Service) over(login vault.BeeperLogin) bool {
+	return login.Refused || (!login.EndsAt.IsZero() && !s.now().Before(login.EndsAt))
 }
 
 func credentialOf(login vault.BeeperLogin) Credential {
@@ -243,6 +264,37 @@ func (s *Service) markRefused(ctx context.Context, userID, token string) {
 		login.Refused = true
 		return true
 	})
+}
+
+// recheck drops the chosen accounts that Beeper no longer lists after a
+// reconnect, remembers their names for the station, and returns the rest.
+func (s *Service) recheck(ctx context.Context, userID string, login vault.BeeperLogin, listed []foundAccount) []vault.BeeperAccount {
+	var kept []vault.BeeperAccount
+	var dropped []string
+	for _, account := range login.Accounts {
+		if slices.ContainsFunc(listed, func(found foundAccount) bool { return found.id == account.ID }) {
+			kept = append(kept, account)
+		} else {
+			dropped = append(dropped, account.Name)
+		}
+	}
+	s.writing.Lock()
+	defer s.writing.Unlock()
+	done := false
+	err := s.store.UpdateBeeperLogin(ctx, userID, func(current *vault.BeeperLogin) bool {
+		if current.Token != login.Token || !current.Recheck {
+			return false // another read did this, or the person chose again
+		}
+		current.Accounts, current.Recheck, done = kept, false, true
+		return true
+	})
+	if err != nil || !done {
+		return login.Accounts
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.person(userID).dropped = dropped
+	return kept
 }
 
 func accountKey(id string) string {
@@ -310,7 +362,7 @@ func (s *Service) Connect(ctx context.Context, userID, redirectURI string) (stri
 // giveUp ends whatever was under way and returns the new round. s.mu is held.
 func giveUp(p *person) int {
 	p.round++
-	p.waiting, p.finishing, p.notice = nil, false, ""
+	p.waiting, p.finishing, p.notice, p.dropped = nil, false, "", nil
 	return p.round
 }
 
@@ -403,7 +455,8 @@ func (s *Service) keep(ctx context.Context, userID string, p *person, round int,
 	}
 	login := vault.BeeperLogin{
 		Address: credential.Address, Token: credential.Token, ClientID: asked.clientID,
-		Scope: facts.Scope, EndsAt: facts.EndsAt, Accounts: previous.Accounts,
+		Scope: facts.Scope, EndsAt: facts.EndsAt,
+		Accounts: previous.Accounts, Recheck: len(previous.Accounts) > 0,
 	}
 	if err := s.store.SaveBeeperLogin(ctx, vaultID, userID, login); err != nil {
 		return discard(NoticeNotKept)
@@ -451,11 +504,58 @@ func (s *Service) Choose(ctx context.Context, userID string, keys []string) erro
 	replaced := false
 	err = s.store.UpdateBeeperLogin(ctx, userID, func(current *vault.BeeperLogin) bool {
 		replaced = current.Token != login.Token
-		current.Accounts = chosen
+		current.Accounts, current.Recheck = chosen, false
 		return !replaced
 	})
 	if err == nil && replaced {
 		return ErrReplaced
 	}
+	if err == nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.person(userID).dropped = nil
+	}
 	return err
+}
+
+// Unlock opens the vault Ori opens by itself, on the person's press: macOS may
+// ask them about the Keychain.
+func (s *Service) Unlock(ctx context.Context, userID string) error {
+	if s.keyring != nil {
+		if err := s.keyring.UnlockRemembered(ctx); err != nil {
+			return err
+		}
+	}
+	_, _, err := s.read(ctx, userID)
+	return err
+}
+
+// Disconnect ends the token at Beeper and forgets it and the choice. It always
+// forgets; when Beeper did not confirm, the station's notice says so.
+func (s *Service) Disconnect(ctx context.Context, userID string) error {
+	s.mu.Lock()
+	p := s.person(userID)
+	round := giveUp(p)
+	s.mu.Unlock()
+	if s.store == nil {
+		return nil
+	}
+	ctx = context.WithoutCancel(ctx)
+
+	s.writing.Lock()
+	defer s.writing.Unlock()
+	login, found, err := s.store.ReadBeeperLogin(ctx, userID)
+	confirmed := err == nil && !found
+	if err == nil && found {
+		confirmed = s.client.revoke(ctx, login.ClientID, credentialOf(login)) == nil || s.over(login)
+	}
+	if err := s.store.DeleteBeeperLogin(ctx, userID); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !confirmed && p.round == round {
+		p.notice = NoticeStillListed
+	}
+	return nil
 }

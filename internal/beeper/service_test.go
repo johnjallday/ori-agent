@@ -306,6 +306,183 @@ func TestService_GivenUpWhileTheTokenArrives(t *testing.T) {
 	}
 }
 
+func (f *fixture) asked(request string) int {
+	count := 0
+	for _, got := range f.stand.Requests() {
+		if got == request {
+			count++
+		}
+	}
+	return count
+}
+
+func TestService_ReconnectBringsTheChoiceBack(t *testing.T) {
+	f := newFixture(t)
+	f.connect()
+	f.choose("WhatsApp", "Signal")
+
+	f.stand.EndTokens()
+	if status := f.state(StateReconnect); names(status.Accounts, true) != "WhatsApp, Signal" || !status.Connected {
+		t.Fatalf("%+v", status)
+	}
+	tried := f.asked("GET /v1/accounts")
+	f.state(StateReconnect)
+	if f.asked("GET /v1/accounts") != tried {
+		t.Fatal("a refused token was tried again")
+	}
+
+	// A refusal on Beeper's page leaves what was there.
+	if notice, err := f.deliver(f.press(false)); notice != NoticeRefused || err != nil {
+		t.Fatalf("%q %v", notice, err)
+	}
+	if status := f.state(StateReconnect); status.Notice != NoticeRefused || names(status.Accounts, true) != "WhatsApp, Signal" {
+		t.Fatalf("%+v", status)
+	}
+
+	f.stand.Link("local-signal_ba_robin", false)
+	f.connect()
+	for range 2 { // said until the person does something, not only once
+		status := f.state(StateConnected)
+		if names(status.Accounts, true) != "WhatsApp" || strings.Join(status.Dropped, " ") != "Signal" {
+			t.Fatalf("%+v", status)
+		}
+	}
+	f.stand.Link("local-signal_ba_robin", true)
+	if status := f.state(StateConnected); names(status.Accounts, true) != "WhatsApp" {
+		t.Fatalf("a dropped account came back: %+v", status)
+	}
+	f.choose("WhatsApp", "Signal")
+	if status := f.state(StateConnected); status.Dropped != nil || names(status.Accounts, true) != "WhatsApp, Signal" {
+		t.Fatalf("%+v", status)
+	}
+
+	// Without a reconnect, a chosen account that is gone is marked, not dropped.
+	f.stand.Link("local-signal_ba_robin", false)
+	status := f.state(StateConnected)
+	if last := status.Accounts[len(status.Accounts)-1]; last.Name != "Signal" || last.Problem != problemGone || !last.Chosen {
+		t.Fatalf("%+v", status)
+	}
+}
+
+func TestService_AnEndDateThatPassedNeedsNoRequest(t *testing.T) {
+	f := newFixture(t)
+	f.connect()
+	f.choose("WhatsApp")
+	before := len(f.stand.Requests())
+	f.now = func() time.Time { return time.Now().Add(31 * 24 * time.Hour) }
+	f.state(StateReconnect)
+	if len(f.stand.Requests()) != before {
+		t.Fatal("an ended token was sent")
+	}
+}
+
+func TestService_AReconnectRevokesTheOldToken(t *testing.T) {
+	f := newFixture(t)
+	f.connect()
+	f.connect()
+	if got := f.tokenStates(); got != "revoked works" {
+		t.Fatalf("tokens %q", got)
+	}
+}
+
+func TestService_ClosedAndNonsenseWhileConnected(t *testing.T) {
+	f := newFixture(t)
+	f.connect()
+	f.choose("WhatsApp")
+	f.stand.Set(func(b *standin.Beeper) { b.Nonsense = true })
+	f.state(StateUnexpected)
+	f.server.Close()
+	if status := f.state(StateClosed); !status.Connected || names(status.Accounts, true) != "WhatsApp" {
+		t.Fatalf("%+v", status)
+	}
+	if login, found, err := f.vaults.ReadBeeperLogin(context.Background(), robin); !found || err != nil || login.Refused {
+		t.Fatalf("found %v, refused %v, %v", found, login.Refused, err)
+	}
+}
+
+func TestService_VaultLocked(t *testing.T) {
+	f := newFixture(t)
+	f.connect()
+	f.choose("WhatsApp")
+	vaults, err := f.vaults.ListVaults(context.Background())
+	if err != nil || len(vaults) != 1 {
+		t.Fatalf("%v %v", vaults, err)
+	}
+	if err := f.vaults.Lock(context.Background(), vaults[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	before := len(f.stand.Requests())
+	f.state(StateLocked)
+	if _, err := f.Connect(context.Background(), robin, callback); !errors.Is(err, vault.ErrVaultLocked) {
+		t.Fatalf("connect while locked: %v", err)
+	}
+	if len(f.stand.Requests()) != before {
+		t.Fatal("asked Beeper although the vault is locked")
+	}
+	if err := f.Unlock(context.Background(), robin); err != nil {
+		t.Fatal(err)
+	}
+	f.state(StateConnected)
+
+	if err := f.vaults.Lock(context.Background(), vaults[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Disconnect(context.Background(), robin); err != nil {
+		t.Fatal(err)
+	}
+	if status := f.state(StateConnect); status.Notice != NoticeStillListed {
+		t.Fatalf("notice %q", status.Notice)
+	}
+}
+
+func TestService_Disconnect(t *testing.T) {
+	for name, tc := range map[string]struct {
+		setUp  func(f *fixture)
+		state  State
+		notice Notice
+		tokens string
+	}{
+		"revoked":            {setUp: func(*fixture) {}, state: StateConnect, tokens: "revoked"},
+		"Beeper closed":      {setUp: func(f *fixture) { f.server.Close() }, state: StateClosed, notice: NoticeStillListed, tokens: "works"},
+		"revocation refused": {setUp: func(f *fixture) { f.stand.NoRevoke = true }, state: StateConnect, notice: NoticeStillListed, tokens: "works"},
+		"already ran out": {setUp: func(f *fixture) {
+			f.stand.EndTokens()
+			f.state(StateReconnect)
+			f.stand.Set(func(b *standin.Beeper) { b.NoRevoke = true })
+		}, state: StateConnect, tokens: "ended"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.connect()
+			f.choose("WhatsApp")
+			tc.setUp(f)
+			if err := f.Disconnect(context.Background(), robin); err != nil {
+				t.Fatal(err)
+			}
+			f.holdsNothing()
+			if status := f.state(tc.state); status.Notice != tc.notice || status.Connected || len(status.Accounts) != 0 {
+				t.Fatalf("%+v", status)
+			}
+			if got := f.tokenStates(); got != tc.tokens {
+				t.Fatalf("tokens %q, want %q", got, tc.tokens)
+			}
+		})
+	}
+}
+
+func TestService_DisconnectGivesUpAWaitingRequest(t *testing.T) {
+	f := newFixture(t)
+	f.connect()
+	late := f.press(true)
+	if err := f.Disconnect(context.Background(), robin); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.deliver(late); !errors.Is(err, ErrNoRequest) {
+		t.Fatalf("got %v", err)
+	}
+	f.holdsNothing()
+}
+
 func TestService_NoAppsLinked(t *testing.T) {
 	f := newFixture(t)
 	f.connect()

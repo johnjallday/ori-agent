@@ -39,7 +39,10 @@ type BeeperLogin struct {
 	Scope  string    `json:"scope"`
 	EndsAt time.Time `json:"ends_at"`
 	// Refused is set once Beeper refuses the token, so it is not tried again.
-	Refused  bool            `json:"refused,omitempty"`
+	Refused bool `json:"refused,omitempty"`
+	// Recheck is set by a reconnect: the choice was made before it, so accounts
+	// Beeper no longer lists are to be dropped.
+	Recheck  bool            `json:"recheck,omitempty"`
 	Accounts []BeeperAccount `json:"accounts,omitempty"`
 }
 

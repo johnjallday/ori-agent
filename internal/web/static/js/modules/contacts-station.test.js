@@ -247,6 +247,60 @@ test('found accounts come ticked unless their link is broken; the choice is sent
   );
 });
 
+test('closed, run out and locked are told apart while connected', () => {
+  const accounts = chosen('a').filter(item => item.chosen);
+  const words = {};
+  for (const state of ['closed', 'reconnect', 'locked', 'connected']) {
+    const status = { state, connected: true, accounts };
+    words[state] = contactsTile(status).sign;
+    assert.match(contactsPanelHTML(status), /contacts-disconnect/, state);
+    assert.notEqual(stationStateWord(contactsTile(status)), 'Not set up', state);
+  }
+  assert.deepEqual(words, {
+    closed: 'Beeper isn’t open.',
+    reconnect: 'Reconnect Beeper',
+    locked: 'Vault locked',
+    connected: 'WhatsApp'
+  });
+  assert.match(
+    contactsPanelHTML({ state: 'closed', connected: true, accounts }),
+    /WhatsApp stay chosen/
+  );
+  assert.match(
+    contactsPanelHTML({ state: 'reconnect', connected: true, accounts }),
+    /WhatsApp stay chosen/
+  );
+  const locked = contactsPanelHTML({ state: 'locked', connected: true });
+  assert.doesNotMatch(locked, /contacts-connect/);
+  assert.match(locked, /contacts-unlock/);
+  for (const state of ['connect', 'closed']) {
+    assert.doesNotMatch(contactsPanelHTML({ state, connected: false }), /contacts-disconnect/);
+  }
+});
+
+test('Disconnect says what Beeper may still list, and a reconnect says what is gone', async () => {
+  await withServer(
+    {
+      'DELETE /api/contacts/connection': {
+        state: 'closed',
+        connected: false,
+        notice: 'still_listed'
+      }
+    },
+    async () => {
+      const { station } = makeStation();
+      station.status = { state: 'connected', connected: true, accounts: chosen('a') };
+      await station.act('contacts-disconnect');
+      assert.match(station.panelHTML(), /Beeper may still list Ori/);
+      assert.equal(stationStateWord(station.tile()), 'Not set up');
+    }
+  );
+  for (const state of ['connected', 'choose']) {
+    const status = { state, connected: true, accounts: chosen('a'), dropped: ['Signal'] };
+    assert.match(contactsPanelHTML(status), /no longer chosen: Signal\./, state);
+  }
+});
+
 test('no linked app is a line, not an empty list', () => {
   const html = contactsPanelHTML({ state: 'choose', accounts: [] });
   assert.match(html, /Link an app in Beeper/);

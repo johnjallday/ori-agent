@@ -155,6 +155,35 @@ func (h *Handler) Choose(w http.ResponseWriter, r *http.Request) {
 	orihttp.Success(w, h.service.Status(r.Context(), userID))
 }
 
+// Unlock opens the vault that holds the connection, on the person's press.
+// POST /api/contacts/unlock
+func (h *Handler) Unlock(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.forPerson(w, r)
+	if !ok {
+		return
+	}
+	if err := h.service.Unlock(r.Context(), userID); err != nil {
+		logger.Warn("Could not unlock the vault for the Contacts station", logger.Fields{"error": err.Error()})
+		orihttp.Conflict(w, "Ori could not unlock that vault. Try again, or disconnect and connect Beeper again.")
+		return
+	}
+	orihttp.Success(w, h.service.Status(r.Context(), userID))
+}
+
+// Disconnect ends the connection at Beeper and forgets it here.
+// DELETE /api/contacts/connection
+func (h *Handler) Disconnect(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.forPerson(w, r)
+	if !ok {
+		return
+	}
+	if err := h.service.Disconnect(r.Context(), userID); err != nil {
+		h.refuse(w, "disconnect", err)
+		return
+	}
+	orihttp.Success(w, h.service.Status(r.Context(), userID))
+}
+
 // refuse answers a press that did not work, in words for the person.
 func (h *Handler) refuse(w http.ResponseWriter, action string, err error) {
 	message := "Ori could not do that. Try again."

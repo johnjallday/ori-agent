@@ -844,6 +844,8 @@ func registerMCPRoutes(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("DELETE /api/contacts/connect", s.Handlers.Contacts.CancelConnect)
 	mux.HandleFunc("GET "+beeperhttp.CallbackPath, s.Handlers.Contacts.Callback)
 	mux.HandleFunc("PUT /api/contacts/accounts", s.Handlers.Contacts.Choose)
+	mux.HandleFunc("POST /api/contacts/unlock", s.Handlers.Contacts.Unlock)
+	mux.HandleFunc("DELETE /api/contacts/connection", s.Handlers.Contacts.Disconnect)
 
 	mux.HandleFunc("POST /api/mcp/import", s.Handlers.MCP.ImportServersHandler)
 	mux.HandleFunc("GET /api/mcp/marketplace", s.Handlers.MCP.GetMarketplaceServersHandler)

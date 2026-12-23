@@ -40,7 +40,7 @@ async function stopBeeper() {
 test.afterEach(stopBeeper);
 
 test('a Contacts station connects to Beeper', async ({ request, page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   page.setDefaultTimeout(10_000);
   mkdirSync(evidence, { recursive: true });
   await installLocalCdn(page);
@@ -74,10 +74,10 @@ test('a Contacts station connects to Beeper', async ({ request, page }) => {
   await page.screenshot({ path: `${evidence}/04-connect.png` });
 
   // Deny, then Approve, on Beeper's own page.
-  const answer = async (press: 'Approve' | 'Deny', says: string) => {
+  const answer = async (press: 'Approve' | 'Deny', says: string, start = 'Connect Beeper') => {
     const [approval] = await Promise.all([
       page.waitForEvent('popup'),
-      panel.getByRole('button', { name: 'Connect Beeper' }).click()
+      panel.getByRole('button', { name: start }).click()
     ]);
     await expect(panel).toContainText('Waiting for Beeper');
     await expect(approval.getByText('asks for access to Beeper: read')).toBeVisible();
@@ -103,4 +103,57 @@ test('a Contacts station connects to Beeper', async ({ request, page }) => {
   await page.keyboard.press('Escape');
   await expect(contacts).toContainText('WhatsApp, Signal, Telegram (Robin Vale)');
   await page.screenshot({ path: `${evidence}/09-connected-map.png` });
+
+  // Closed while connected: the names stay. A new stand-in knows no old token,
+  // so the connection has run out for it.
+  await stopBeeper();
+  await contacts.click();
+  await expect(panel).toContainText('Beeper isn’t open.');
+  await expect(panel).toContainText('WhatsApp, Signal, Telegram (Robin Vale) stay chosen.');
+  await page.screenshot({ path: `${evidence}/10-closed-while-connected.png` });
+  await startBeeper();
+  await expect(panel.getByRole('button', { name: 'Reconnect Beeper' })).toBeVisible();
+  await page.screenshot({ path: `${evidence}/11-reconnect.png` });
+  await page.keyboard.press('Escape');
+  await expect(contacts).toContainText('Reconnect Beeper');
+  await contacts.click();
+
+  const standin = (body: Record<string, string>) =>
+    request.post(`http://127.0.0.1:${port}/standin`, { form: body });
+  await standin({ do: 'unlink', id: 'local-signal_ba_robin' });
+  await answer('Approve', 'Connected', 'Reconnect Beeper');
+  await expect(panel).toContainText('No longer in Beeper, so no longer chosen: Signal.');
+  await page.screenshot({ path: `${evidence}/12-reconnected.png` });
+
+  const disconnect = panel.getByRole('button', { name: 'Disconnect' });
+  await disconnect.click();
+  await expect(panel.getByRole('button', { name: 'Connect Beeper' })).toBeVisible();
+  await expect(panel).not.toContainText('may still list');
+  const beeperPage = await page.context().newPage();
+  const tokenStates = async () => {
+    await beeperPage.goto(`http://127.0.0.1:${port}/standin`);
+    return beeperPage.locator('[data-token-state]').allTextContents();
+  };
+  expect(await tokenStates()).toEqual(['revoked']);
+  await beeperPage.screenshot({ path: `${evidence}/13-standin-revoked.png` });
+
+  // More than reading is not kept.
+  await standin({ do: 'write' });
+  await answer('Approve', 'Not connected');
+  await expect(panel).toContainText('Beeper gave Ori more than reading');
+  expect(await tokenStates()).toEqual(['revoked', 'revoked']);
+  await standin({ do: 'write' });
+
+  // Disconnect with Beeper closed forgets all the same.
+  await answer('Approve', 'Connected');
+  await panel.getByRole('button', { name: 'Use these' }).click();
+  await expect(panel).toContainText('Ori can read these accounts in Beeper.');
+  await stopBeeper();
+  await disconnect.click();
+  await expect(panel).toContainText('Beeper may still list Ori');
+  await page.screenshot({ path: `${evidence}/14-disconnected-while-closed.png` });
+  await startBeeper();
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await expect(contacts).toContainText('Connect Beeper');
 });
