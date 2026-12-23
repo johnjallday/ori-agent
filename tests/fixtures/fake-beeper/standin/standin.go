@@ -76,15 +76,18 @@ type Beeper struct {
 	mu sync.Mutex
 
 	GiveWrite bool          // give more than was asked
+	GiveOnly  string        // give exactly this, whatever was asked
 	Nonsense  bool          // answer with something that is not Beeper's
 	Slow      bool          // answer after a minute
 	NoRevoke  bool          // refuse to revoke
 	Life      time.Duration // how long a new token lasts
 
-	LateSend   bool   // take a message, then answer after a minute
-	BrokenSend bool   // take a message, then answer with an error page
-	RefuseSend bool   // refuse every message, as for a chat that is gone
-	SendStatus string // what became of a message: SUCCESS, PENDING, FAIL_PERMANENT, or not said
+	LateSend   bool                      // take a message, then answer after a minute
+	BrokenSend bool                      // take a message, then answer with an error page
+	AnswerSend func(http.ResponseWriter) // answer a send with this, for tests
+	SendsTo    string                    // say that a message went to this chat
+	RefuseSend bool                      // refuse every message, as for a chat that is gone
+	SendStatus string                    // what became of a message: SUCCESS, PENDING, FAIL_PERMANENT, or not said
 
 	accounts  []Account
 	chats     []Chat
@@ -344,7 +347,10 @@ func (b *Beeper) answer(id string, allow bool) (string, error) {
 		code := "code-" + random()
 		granted := asked.scope
 		if b.GiveWrite {
-			granted = "read write"
+			granted += " write admin"
+		}
+		if b.GiveOnly != "" {
+			granted = b.GiveOnly
 		}
 		b.grants[code] = grant{approval: asked, granted: granted}
 		query.Set("code", code)

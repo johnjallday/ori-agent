@@ -22,7 +22,8 @@ type Chat struct {
 	ID, Account, Title, Type string
 	With                     []string
 	Ago                      time.Duration
-	Archived, Gone           bool
+	Archived, Gone, ReadOnly bool
+	MaxText                  int // the longest message it takes; 0 names none
 }
 
 // Sent is one message the stand-in was given to send.
@@ -117,7 +118,12 @@ func (b *Beeper) view(chat Chat) map[string]any {
 		people = append(people, map[string]any{"id": fmt.Sprintf("@15550199%d:standin.test", i), "fullName": name, "phoneNumber": fmt.Sprintf("+1 555 0199%d", i), "isSelf": false})
 	}
 	at := time.Now().Add(-chat.Ago).UTC().Format(time.RFC3339)
+	capabilities := map[string]any{}
+	if chat.MaxText > 0 {
+		capabilities["maxTextLength"] = chat.MaxText
+	}
 	return map[string]any{
+		"capabilities": capabilities, "isReadOnly": chat.ReadOnly,
 		"id": chat.ID, "accountID": chat.Account, "network": app, "title": chat.Title, "type": chat.Type,
 		"participants": map[string]any{"items": people, "hasMore": false, "total": len(people)},
 		"lastActivity": at, "isArchived": chat.Archived, "isMuted": false, "isPinned": false, "unreadCount": 1,
@@ -203,9 +209,17 @@ func (b *Beeper) write(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusNotFound, "NOT_FOUND", "Chat not found")
 		return
 	}
+	if custom := b.AnswerSend; custom != nil {
+		b.mu.Unlock()
+		custom(w)
+		return
+	}
 	id := fmt.Sprintf("standin-pending-%d", len(b.sent)+1)
 	b.sent = append(b.sent, Sent{ID: id, Chat: chat.ID, Title: chat.Title, Text: asked.Text, Token: token.Number})
-	late, broken := b.LateSend, b.BrokenSend
+	late, broken, at := b.LateSend, b.BrokenSend, chat.ID
+	if b.SendsTo != "" {
+		at = b.SendsTo
+	}
 	b.mu.Unlock()
 	if late {
 		select {
@@ -218,7 +232,7 @@ func (b *Beeper) write(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "<h1>Something broke</h1>", http.StatusInternalServerError)
 		return
 	}
-	reply(w, http.StatusOK, map[string]string{"chatID": chat.ID, "pendingMessageID": id})
+	reply(w, http.StatusOK, map[string]string{"chatID": at, "pendingMessageID": id})
 }
 
 // oneMessage answers GET /v1/chats/{chat}/messages/{message}, by pending ID.

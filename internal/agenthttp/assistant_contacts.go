@@ -50,6 +50,7 @@ type MessageDraft struct {
 // MessageCardOwner is whose card it is. Valid is asked again on every press.
 type MessageCardOwner struct {
 	WorkspaceID, Agent, SessionID, UserID string
+	Station                               string // the address of the Contacts station
 	Valid                                 func(context.Context) error
 }
 
@@ -358,14 +359,22 @@ func (h *HomeAssistantAskHandler) messageRefusal(ctx context.Context, work *Pers
 	if errors.Is(err, beeper.ErrNotConnected) && h.hasOtherServers(work) {
 		return "", nil
 	}
-	if h.Sources.Workspaces != nil {
-		if hq, getErr := h.Sources.Workspaces.Get(work.HQWorkspaceID); getErr == nil && hq != nil {
-			if href := workspace.StationURL(hq.FolderSlug, "contacts"); href != "" {
-				actions = []HomeAction{{ID: "nav-contacts", Type: HomeActionNavigate, Label: "Open Contacts", Href: href}}
-			}
-		}
+	if href := h.contactsStation(work); href != "" {
+		actions = []HomeAction{{ID: "nav-contacts", Type: HomeActionNavigate, Label: "Open Contacts", Href: href}}
 	}
 	return contactsLine(err), actions
+}
+
+// contactsStation is the address of the HQ's Contacts station, or nothing.
+func (h *HomeAssistantAskHandler) contactsStation(work *PersonalAssistantWorkContext) string {
+	if h.Sources.Workspaces == nil {
+		return ""
+	}
+	hq, err := h.Sources.Workspaces.Get(work.HQWorkspaceID)
+	if err != nil || hq == nil {
+		return ""
+	}
+	return workspace.StationURL(hq.FolderSlug, "contacts")
 }
 
 // answerWithMessageCard stores what the person wrote and shows the card in
@@ -399,7 +408,7 @@ func (h *HomeAssistantAskHandler) answerWithMessageCard(ctx context.Context, pro
 		return nil
 	}
 	draft.Reads = conv.reads
-	card, err := cards.SaveMessageCard(ctx, MessageCardOwner{WorkspaceID: owner.workspaceID, Agent: owner.agentName, SessionID: sid, UserID: user, Valid: valid}, draft)
+	card, err := cards.SaveMessageCard(ctx, MessageCardOwner{WorkspaceID: owner.workspaceID, Agent: owner.agentName, SessionID: sid, UserID: user, Station: h.contactsStation(work), Valid: valid}, draft)
 	if err != nil {
 		return reply
 	}

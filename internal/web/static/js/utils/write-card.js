@@ -28,7 +28,8 @@
   function messageBody(section, card, draft) {
     const message = card.calls[0].message;
     const people = message.people || [];
-    const waiting = card.state === 'Waiting';
+    const waiting = card.state === 'Waiting' && !message.asking;
+    const controls = [];
     const about = person =>
       [person.app, lastTalked(person.last_talked)].filter(Boolean).join(' · ');
     const picked = () => people.find(person => person.key === (draft.person ?? message.person));
@@ -46,6 +47,7 @@
         radio.name = `message-to-${card.id}`;
         radio.value = person.key;
         radio.checked = person.key === (draft.person ?? message.person);
+        controls.push(radio);
         radio.addEventListener('change', () => {
           draft.person = person.key;
         });
@@ -67,7 +69,7 @@
       const words = add(section, 'p', message.text);
       words.style.whiteSpace = 'pre-wrap';
       words.style.overflowWrap = 'anywhere';
-      return;
+      return controls;
     }
     const box = add(section, 'textarea');
     box.className = 'form-control mb-1';
@@ -80,12 +82,19 @@
     });
     const limit = Number(message.max_text).toLocaleString();
     add(section, 'small', `Text only, up to ${limit} characters.`).className = 'd-block mb-2';
+    controls.push(box);
+    return controls;
   }
 
   // What a message card says under its words.
   function messageLine(card) {
-    const line = card.calls[0].message.line;
-    if (line || card.state === 'Waiting') return line || 'Nothing leaves until you press Send.';
+    const { line, asking, asks_beeper: asksBeeper } = card.calls[0].message;
+    if (asking) return 'Waiting for your yes on Beeper’s page. This message goes right after it.';
+    if (line) return line;
+    if (card.state === 'Waiting')
+      return asksBeeper
+        ? 'Nothing leaves until you press Send. Beeper then asks you once whether Ori may send.'
+        : 'Nothing leaves until you press Send.';
     if (card.state === 'Running') return 'Sending…';
     return ['Not sent.', card.notice].filter(Boolean).join(' ');
   }
@@ -99,21 +108,34 @@
     host.append(section);
     let pending = false;
     let timer;
-    const draft = {};
-    async function answer(choice) {
+    let statusLine;
+    let draft = {};
+    let approvalURL = ''; // Beeper's own page, while a pressed message waits for it
+    async function answer(choice, words) {
       const response = await fetch('/api/chat/write-card', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Session-ID': initial.session_id },
-        body: JSON.stringify({ id: initial.id, choice })
+        body: JSON.stringify({ id: initial.id, choice, ...words })
       });
-      if (!response.ok) throw new Error('Could not read this request. Reopen the conversation.');
-      return response.json();
+      if (!response.ok) {
+        const said = isMessage ? await response.json().catch(() => ({})) : {};
+        throw new Error(said.message || 'Could not read this request. Reopen the conversation.');
+      }
+      const data = await response.json();
+      approvalURL = data.approval_url || '';
+      return data;
     }
     function draw(card) {
       clearTimeout(timer);
+      // A card drawn again by its own polling must not interrupt typing.
+      const typing = isMessage && section.querySelector?.('textarea:focus');
+      const caret = typing ? [typing.selectionStart, typing.selectionEnd] : null;
       section.replaceChildren();
       if (isMessage) {
         drawMessage(card);
+        const box = caret && section.querySelector('textarea');
+        box?.focus({ preventScroll: true });
+        box?.setSelectionRange(...caret);
         watch(card);
         return;
       }
@@ -235,40 +257,139 @@
       watch(card);
     }
     function drawMessage(card) {
-      messageBody(section, card, draft);
+      const message = card.calls[0].message;
+      const waiting = card.state === 'Waiting';
+      const controls = messageBody(section, card, draft);
       const status = add(section, 'p', messageLine(card));
+      statusLine = status;
       status.className = 'mb-2';
       status.setAttribute('role', 'status');
-      if (card.state !== 'Waiting') return;
-      const cancel = add(section, 'button', 'Cancel');
-      cancel.type = 'button';
-      cancel.className = 'btn btn-outline-secondary btn-sm';
-      cancel.addEventListener('click', async () => {
+      if (!waiting) return;
+      const row = add(section, 'div');
+      row.className = 'd-flex flex-wrap gap-2 align-items-center';
+      const look = 'btn btn-outline-secondary btn-sm';
+      const button = (label, act, className = look) => {
+        const b = add(row, 'button', label);
+        b.type = 'button';
+        b.className = className;
+        b.addEventListener('click', act);
+        controls.push(b);
+        return b;
+      };
+      const link = (label, href, newTab) => {
+        const a = add(row, 'a', label);
+        a.className = look;
+        a.href = href;
+        if (newTab) {
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+        }
+      };
+      // One press at a time. After a request that failed on the way to Ori the
+      // card is read again: the press may have counted all the same.
+      const press = async (doing, act, after = '') => {
         if (pending) return;
         pending = true;
         clearTimeout(timer);
+        for (const control of controls) control.disabled = true;
+        status.textContent = doing;
+        let next = card;
+        let said = after;
         try {
-          const data = await answer('decline');
-          if (section.isConnected) draw(data.write_card);
+          next = (await act()) || card;
         } catch (error) {
-          status.textContent = error.message;
-        } finally {
-          pending = false;
+          said =
+            error instanceof TypeError
+              ? 'Ori did not answer. Open this conversation again to see how it went.'
+              : error.message;
+          next = await answer('status').then(
+            data => data.write_card || card,
+            () => card
+          );
         }
-      });
+        pending = false;
+        if (!section.isConnected) return;
+        draw(next);
+        if (said && next.state === 'Waiting' && !next.calls[0].message.asking)
+          statusLine.textContent = said;
+        focusCard();
+      };
+      const send = () => {
+        const person = draft.person ?? message.person ?? '';
+        const text = draft.text ?? message.text;
+        const problem = !person
+          ? 'Pick who it goes to first.'
+          : text.trim()
+            ? ''
+            : 'Write a message first.';
+        if (problem) {
+          status.textContent = problem;
+          return;
+        }
+        // The browser opens a tab only with the press itself, so it opens before
+        // Ori has the address of Beeper's page.
+        const tab = message.asks_beeper ? window.open('', '_blank') : null;
+        if (tab) tab.opener = null;
+        void press('Sending…', async () => {
+          let data = {};
+          try {
+            data = await answer('send', { person, text });
+          } finally {
+            if (!data.approval_url) tab?.close();
+          }
+          if (data.approval_url) tab?.location.replace(data.approval_url);
+          draft = {}; // the card holds the pressed words now
+          return data.write_card;
+        });
+      };
+      const ask = path => async () => {
+        const response = await fetch(path, { method: 'POST' });
+        if (response.ok) return null;
+        const said = await response.json().catch(() => ({}));
+        throw new Error(said.message || 'Ori could not do that. Try again.');
+      };
+      if (message.asking) {
+        if (approvalURL) link('Show Beeper’s page', approvalURL, true);
+      } else {
+        button('Send', send, 'btn btn-primary btn-sm');
+        if (message.fix === 'open')
+          button('Open Beeper', () =>
+            press(
+              'Opening Beeper…',
+              ask('/api/contacts/open-beeper'),
+              'Press Send once Beeper is open.'
+            )
+          );
+        if (message.fix === 'unlock')
+          button('Unlock', () =>
+            press('Unlocking…', ask('/api/contacts/unlock'), 'The vault is open. Press Send.')
+          );
+        if (message.fix === 'station' && message.station) link('Open Contacts', message.station);
+      }
+      button('Cancel', () =>
+        press('Cancelling…', async () => (await answer('decline')).write_card)
+      );
+    }
+    // Drawing replaces the controls; keyboard focus stays on the card.
+    function focusCard() {
+      section.tabIndex = -1;
+      section.focus?.({ preventScroll: true });
     }
     // Another tab, a new message or a restart can settle this card. Polling
     // is display-only and ends when the view is removed or the card settles.
     function watch(card) {
       if (card.state === 'Waiting' || card.state === 'Running') {
+        const asking = isMessage && card.calls[0].message.asking;
+        const every = asking ? 2000 : 4000;
         const refresh = async () => {
           if (!section.isConnected || pending) return;
+          const page = approvalURL;
           try {
             const data = await answer('status');
             if (
               !pending &&
               section.isConnected &&
-              JSON.stringify(card) !== JSON.stringify(data.write_card)
+              (page !== approvalURL || JSON.stringify(card) !== JSON.stringify(data.write_card))
             ) {
               draw(data.write_card);
               return;
@@ -276,9 +397,10 @@
           } catch (_) {
             /* A temporarily unavailable server never runs a call. */
           }
-          if (!pending && section.isConnected) timer = setTimeout(refresh, 4000);
+          if (!pending && section.isConnected) timer = setTimeout(refresh, every);
         };
-        timer = setTimeout(refresh, 4000);
+        // A card that was saved while it waited does not hold that page's address.
+        timer = setTimeout(refresh, asking && !approvalURL ? 0 : every);
       }
     }
     draw(initial);

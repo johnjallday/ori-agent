@@ -232,7 +232,7 @@ func TestService_WaysAConnectionIsNotKept(t *testing.T) {
 
 func TestTokenFacts_ReadOnly(t *testing.T) {
 	for scope, want := range map[string]bool{"read": true, " read ": true, "": false, "write": false, "read write": false, "read,write": false, "READ": false} {
-		if got := (tokenFacts{Scope: scope}).readOnly(); got != want {
+		if got := (tokenFacts{Scope: scope}).exactly(scopeRead); got != want {
 			t.Errorf("%q: %v", scope, got)
 		}
 	}

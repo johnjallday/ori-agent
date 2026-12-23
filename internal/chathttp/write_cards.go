@@ -275,6 +275,10 @@ func (h *Handler) closeWaitingLocked(ctx context.Context, p *pendingWriteCard, s
 	if p.view.State != "Waiting" {
 		return
 	}
+	p.message.letGo()
+	if message := p.view.Message(); message != nil {
+		message.Line, message.Fix, message.Asking = "", "", false
+	}
 	p.view.State = state
 	cleanupErr := p.batch.waiting.discard()
 	if state == "Expired" {
@@ -362,6 +366,14 @@ func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if (in.Text != nil || in.Person != nil) && (card.Message() == nil || in.Choice != "send") {
 		orihttp.BadRequest(w, "This request takes a decision only")
+		return
+	}
+	// A message card may have ended a wait since it was saved. One that sends
+	// just now is locked, and what is saved says so.
+	if p != nil && p.view.ID == in.ID && p.message != nil && in.Choice == "status" && p.mu.TryLock() {
+		h.refreshMessage(ctx, p)
+		showMessage(w, p)
+		p.mu.Unlock()
 		return
 	}
 	if p == nil || p.view.ID != in.ID || in.Choice == "status" {

@@ -48,6 +48,13 @@ const (
 	MessageUnknown = "Unknown"
 )
 
+// What a card offers beside Send after a press that did not send.
+const (
+	MessageFixOpen    = "open"
+	MessageFixUnlock  = "unlock"
+	MessageFixStation = "station"
+)
+
 // MessageUnclear is what a card says when Ori cannot know how a send ended.
 const MessageUnclear = "Ori could not tell whether it was sent. Look in Beeper."
 
@@ -64,6 +71,16 @@ type MessageCard struct {
 	Person  string `json:"person,omitempty"`
 	Text    string `json:"text"`
 	MaxText int    `json:"max_text"`
+	// AsksBeeper is true when the next Send opens Beeper's own page first. It
+	// tells the page to open a tab with the press; it decides nothing.
+	AsksBeeper bool `json:"asks_beeper,omitempty"`
+	// Asking is true while a pressed message waits for the yes on that page.
+	Asking bool `json:"asking,omitempty"`
+	// Fix names what helps after a press that did not send: MessageFixOpen,
+	// MessageFixUnlock or MessageFixStation.
+	Fix string `json:"fix,omitempty"`
+	// Station is the address of the Contacts station.
+	Station string `json:"station,omitempty"`
 	// Line is Ori's own words on how the last press ended.
 	Line string `json:"line,omitempty"`
 }
@@ -144,7 +161,7 @@ func decodeWriteCard(raw string) (*WriteCard, error) {
 			record.Calls[i].ReadChoice = ""
 		}
 		if message := record.Message(); message != nil {
-			message.Line = ""
+			message.Line, message.Fix, message.Asking = "", "", false
 			if inFlight {
 				record.State, record.Notice, message.Line = MessageUnknown, "", MessageUnclear
 			}

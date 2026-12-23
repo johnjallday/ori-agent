@@ -39,6 +39,7 @@ type Client struct {
 	http           *http.Client
 	infoTimeout    time.Duration
 	requestTimeout time.Duration
+	lookWindow     time.Duration
 }
 
 // NewClient returns a client for target.
@@ -80,6 +81,7 @@ func newClient(target Target, dial dialFunc) *Client {
 		},
 		infoTimeout:    infoTimeout,
 		requestTimeout: requestTimeout,
+		lookWindow:     lookWindow,
 	}
 }
 

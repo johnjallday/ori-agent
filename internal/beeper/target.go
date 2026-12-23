@@ -3,8 +3,9 @@
 //
 // Beeper Desktop answers at one address, http://127.0.0.1:23373, which is set
 // here in code. Nothing a person, a page, a route or a stored value can change
-// moves it (see Resolve). This package only reads, and it has no code for
-// Beeper's own approval step: only the person's press on Beeper's page grants.
+// moves it (see Resolve). This package reads, and it posts one message for one
+// press on a card (send.go). It has no code for Beeper's own approval step: only
+// the person's press on Beeper's page grants.
 package beeper
 
 import (

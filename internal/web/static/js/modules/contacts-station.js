@@ -51,6 +51,12 @@ const NOTICES = Object.freeze({
 const UNREVOKED =
   'Beeper did not confirm the end of an approval that Ori let go of. It may still list Ori until you remove it there or it runs out.';
 
+// What Ori may do in Beeper, said wherever the accounts are.
+const accessOf = status =>
+  status?.can_send
+    ? 'Ori can read, and it sends only a message you press Send on.'
+    : 'Ori can only read. It cannot send.';
+
 const accountsOf = status => (Array.isArray(status?.accounts) ? status.accounts : []);
 const chosenNames = status =>
   accountsOf(status)
@@ -201,7 +207,9 @@ function chooseHTML(status, { ticks, error, busy }) {
       )
       .join('') +
     '</ul>' +
-    '<p class="ws-cmd-calendar-privacy">Ori can only read. It cannot send.</p>' +
+    '<p class="ws-cmd-calendar-privacy">' +
+    accessOf(status) +
+    '</p>' +
     errorHTML(error) +
     '<p class="ws-cmd-calendar-hint' +
     (ticked ? ' is-hidden" aria-hidden="true"' : '"') +
@@ -232,7 +240,8 @@ function connectedHTML(status, { error, busy }) {
       )
       .join('') +
     '</ul>' +
-    '<p class="ws-cmd-calendar-privacy">Ori can only read. It cannot send.' +
+    '<p class="ws-cmd-calendar-privacy">' +
+    accessOf(status) +
     (ends && !Number.isNaN(ends.getTime())
       ? ' Beeper’s approval runs until ' +
         escapeHtml(
