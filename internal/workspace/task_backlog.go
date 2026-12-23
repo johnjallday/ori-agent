@@ -24,14 +24,19 @@ var ErrBacklogTaskNotRunnable = errors.New("task is in Backlog and must be promo
 // It reads CANONICAL Ticket state, not the legacy Status field, so the guard
 // holds identically whether the call arrived through a canonical Ticket route
 // or a legacy Task endpoint (FR-21, FR-103). Every existing call site inherits
-// that without changing.
+// that without changing. A person settles Ori's backup check, and reviews a ticket's
+// move: both are refused in every state, and no agent runs them.
 func RequireTaskNotBacklog(task *Task, action string) error {
-	if task == nil || task.CanonicalState() != TicketStateBacklog {
+	never := noAgentRuns(task)
+	if task == nil || never == nil && task.CanonicalState() != TicketStateBacklog {
 		return nil
 	}
 	action = strings.TrimSpace(action)
 	if action == "" {
 		action = "this action"
+	}
+	if never != nil {
+		return fmt.Errorf("%s: %w", action, never)
 	}
 	return fmt.Errorf("%s: %w", action, ErrBacklogTaskNotRunnable)
 }

@@ -406,6 +406,7 @@ export function captureOverview(c) {
     'data-cmd-home-feed',
     'data-cmd-setup-projects',
     'data-cmd-first-folder',
+    'data-cmd-mission-action',
     'data-interior-action',
     'data-look-note',
     'data-look-action',

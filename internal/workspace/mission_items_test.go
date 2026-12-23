@@ -6,21 +6,11 @@ import (
 	"testing"
 )
 
-// FR10: a suggestion matches a precondition after title normalization, and
-// tagging adds the precondition, its action and who wrote it to the context.
-func TestMissionPrecondition_MatchAndTag(t *testing.T) {
+// Tagging adds the precondition, its action and who wrote it to the context.
+func TestMissionPrecondition_Tag(t *testing.T) {
 	p := MissionPrecondition{Kind: "backup_protection", Action: "check_protection", SuggestedTitle: "Back up Downloads"}
-	if got, ok := MatchMissionPrecondition("  back up downloads  .", []MissionPrecondition{p}); !ok || got.Kind != p.Kind {
-		t.Fatalf("normalized title did not match: %+v %v", got, ok)
-	}
-	if _, ok := MatchMissionPrecondition("Back up Documents", []MissionPrecondition{p}); ok {
-		t.Fatal("another folder's title matched")
-	}
-	if _, ok := MatchMissionPrecondition("", []MissionPrecondition{p}); ok {
-		t.Fatal("an empty title matched")
-	}
-	context := TagMissionPrecondition(MissionSuggestionContext(MissionTaskSuggestion{Why: "why"}, "run-1"), p, MissionSuggestionSourceModel)
-	if context["precondition"] != "backup_protection" || context["action"] != "check_protection" || context["source"] != "model" ||
+	context := TagMissionPrecondition(MissionSuggestionContext(MissionTaskSuggestion{Why: "why"}, "run-1"), p, MissionSuggestionSourceHost)
+	if context["precondition"] != "backup_protection" || context["action"] != "check_protection" || context["source"] != "host" ||
 		context["why"] != "why" || context["run_id"] != "run-1" {
 		t.Fatalf("context = %+v", context)
 	}

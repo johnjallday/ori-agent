@@ -37,7 +37,7 @@ func ScopedAdoptedFolders(scope WorkspaceScopeResult) (folders []backuprecovery.
 			if len(folders) >= MaxAdoptedFolders {
 				return folders, true
 			}
-			folders = append(folders, backuprecovery.AdoptedFolder{WorkspaceID: candidate.ID, Path: folder.Path})
+			folders = append(folders, backuprecovery.AdoptedFolder{WorkspaceID: candidate.ID, Name: folder.Name, Path: folder.Path})
 		}
 	}
 	return folders, false
@@ -51,7 +51,8 @@ type CoverageWorkspace struct {
 }
 
 // WorkspaceCoverage is one adopted workspace's answer. A workspace with
-// several adopted folders reports its weakest state.
+// several adopted folders reports its weakest state; among covered folders the
+// weakest is one whose backup is overdue.
 type WorkspaceCoverage struct {
 	Workspace       CoverageWorkspace  `json:"workspace"`
 	State           string             `json:"state"`
@@ -59,6 +60,10 @@ type WorkspaceCoverage struct {
 	Provider        string             `json:"provider,omitempty"`
 	Covering        *CoverageWorkspace `json:"covering,omitempty"`
 	LastCompletedAt *time.Time         `json:"last_completed_at,omitempty"`
+	ObservedAt      *time.Time         `json:"observed_at,omitempty"`
+	Overdue         bool               `json:"overdue,omitempty"`
+	// FolderName is the folder this answer is about; host-side only.
+	FolderName string `json:"-"`
 }
 
 // CoverageResult carries no path. Console is the Backup & Recovery workspace a
@@ -75,6 +80,15 @@ type CoverageResult struct {
 func (r CoverageResult) Adopted() int { return len(r.Workspaces) }
 
 var coverageRank = map[string]int{backuprecovery.CoverageCovered: 1, backuprecovery.CoverageUnknown: 2, backuprecovery.CoverageNotCovered: 3}
+
+// weakerCoverage orders two folders of one workspace. Overdue only breaks a tie
+// between covered ones: it changes no state, so nothing that counts states moves.
+func weakerCoverage(a, b WorkspaceCoverage) bool {
+	if a.State != b.State {
+		return coverageRank[a.State] > coverageRank[b.State]
+	}
+	return a.Overdue && !b.Overdue
+}
 
 // ReadCoverage resolves the scope's adopted folders and their stored coverage.
 // Covering and console identities outside the scope are dropped.
@@ -118,7 +132,7 @@ func ReadCoverage(ctx context.Context, source BackupCoverageSource, owner string
 			out.Complete = false
 			continue
 		}
-		row := WorkspaceCoverage{Workspace: ws, State: folder.State, Reason: folder.Reason}
+		row := WorkspaceCoverage{Workspace: ws, State: folder.State, Reason: folder.Reason, FolderName: folder.FolderName}
 		if folder.State == backuprecovery.CoverageCovered {
 			covering, ok := identity[folder.CoveringWorkspaceID]
 			if !ok || covering.Slug == "" || folder.LastCompletedAt == nil {
@@ -127,6 +141,11 @@ func ReadCoverage(ctx context.Context, source BackupCoverageSource, owner string
 			} else {
 				at := folder.LastCompletedAt.UTC()
 				row.Provider, row.Covering, row.LastCompletedAt = folder.Provider, &covering, &at
+				row.Overdue = folder.Overdue
+				if folder.ObservedAt != nil {
+					observed := folder.ObservedAt.UTC()
+					row.ObservedAt = &observed
+				}
 			}
 		}
 		index, seen := byWorkspace[ws.ID]
@@ -135,7 +154,7 @@ func ReadCoverage(ctx context.Context, source BackupCoverageSource, owner string
 			out.Workspaces = append(out.Workspaces, row)
 			continue
 		}
-		if coverageRank[row.State] > coverageRank[out.Workspaces[index].State] {
+		if weakerCoverage(row, out.Workspaces[index]) {
 			out.Workspaces[index] = row
 		}
 	}

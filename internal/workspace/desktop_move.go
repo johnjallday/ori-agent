@@ -182,6 +182,8 @@ func (h *HTTPHandler) desktopChange(ctx context.Context, ref DirectoryReference,
 	if !hmac.Equal([]byte(req.Approval), []byte(approval)) {
 		return nil, errDesktopChanged
 	}
+	// This move replaces the folder's record: a ticket it still owes hears first.
+	h.settleTicketMoveLocked(ref)
 	answer := LinkedMoveAnswer{MoveID: plan.request.MoveID, DestinationLabel: plan.label, Total: len(rows)}
 	record := newLinkedMoveRecord(plan, approval)
 	record.Desktop = true

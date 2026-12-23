@@ -39,6 +39,31 @@ type MissionBridge struct {
 	maxOpenInContext int           // cap on how many opportunities we feed into the prompt
 	executionTimeout time.Duration // upper bound on a single mission run
 	beginRulesReview func(string) (*workspace.RuleReview, error)
+	backupEvidence   workspace.BackupEvidenceReader
+}
+
+// SetBackupEvidenceReader gives goal runs the workspace's stored Protection
+// fact. Composition only: the fact's service is built after the bridge. Without
+// it no run adds Ori's backup check.
+func (b *MissionBridge) SetBackupEvidenceReader(read workspace.BackupEvidenceReader) {
+	if b != nil {
+		b.backupEvidence = read
+	}
+}
+
+// readBackupEvidence is the workspace's stored evidence. A read that fails before
+// it can say whether the workspace has a folder of its own reads as none: a check
+// must never reach a workspace without one.
+func (b *MissionBridge) readBackupEvidence(ctx context.Context, workspaceID, origin string) workspace.BackupEvidence {
+	if b.backupEvidence == nil || origin == workspace.MissionOriginHireFirstLook {
+		return workspace.BackupEvidence{}
+	}
+	evidence, err := b.backupEvidence(ctx, workspaceID)
+	if err != nil {
+		logger.Warn("mission bridge: backup evidence unavailable; no backup check this run", logger.Fields{"workspace_id": workspaceID, "error": err})
+		return workspace.BackupEvidence{}
+	}
+	return evidence
 }
 
 // agentStoreReader is a small interface so MissionBridge depends only on what
@@ -182,8 +207,17 @@ func (b *MissionBridge) StartMissionRun(ctx context.Context, workspaceID string,
 		// allows later: the user agreed to a look, not to changes.
 		autonomy = workspace.AutonomyWatch
 	}
-	// The ordering rule applies to ordinary goal runs only (backup-first FR14).
+	// The prompt only says what Ori will add; the ticket itself is decided again
+	// when the run ends. Never on a hire's first look.
 	var preconditions []workspace.MissionPrecondition
+	if check, due := ws.BackupCheckDue(b.readBackupEvidence(ctx, workspaceID, origin)); due {
+		preconditions = append(preconditions, check)
+	}
+
+	var workFolders []string
+	for _, folder := range workspace.WorkFolders(b.workspaceStore, ws) {
+		workFolders = append(workFolders, folder.Name)
+	}
 
 	systemPrompt := workspace.BuildMissionSystemPrompt(workspace.MissionPromptInputs{
 		WorkspaceManagerPrompt: basePrompt,
@@ -198,6 +232,7 @@ func (b *MissionBridge) StartMissionRun(ctx context.Context, workspaceID string,
 		DismissedTitles:        ws.DismissedSuggestionTitles(),
 		Origin:                 origin,
 		Preconditions:          preconditions,
+		WorkFolders:            workFolders,
 	})
 
 	// The optional part rides this same turn. Never ask a first look, baseline,
@@ -295,7 +330,7 @@ func (b *MissionBridge) StartMissionRun(ctx context.Context, workspaceID string,
 	goal := missionGoalSeen{draft: origin == workspace.MissionOriginHireFirstLook || cycleOrdinal <= 1, parts: workspace.ParseGoalCharter(ws.Mission).Present, digest: workspace.GoalDigest(ws.Mission)}
 	execute := func() error {
 		defer release()
-		return b.executeMissionRun(ctx, workspaceID, run.ID, opts, preconditions, goal, review)
+		return b.executeMissionRun(ctx, workspaceID, run.ID, opts, goal, review)
 	}
 	prepared = true
 	return run.ID, execute, nil
@@ -310,8 +345,8 @@ type missionGoalSeen struct {
 	digest string
 }
 
-// preconditions are those its prompt carried; goal is the goal it read.
-func (b *MissionBridge) executeMissionRun(ctx context.Context, workspaceID, runID string, opts workspace.MissionRunOptions, preconditions []workspace.MissionPrecondition, goal missionGoalSeen, review *workspace.RuleReview) error {
+// goal is the goal the run's prompt read.
+func (b *MissionBridge) executeMissionRun(ctx context.Context, workspaceID, runID string, opts workspace.MissionRunOptions, goal missionGoalSeen, review *workspace.RuleReview) error {
 	runCtx, cancel := context.WithTimeout(ctx, b.executionTimeout)
 	defer cancel()
 
@@ -332,15 +367,18 @@ func (b *MissionBridge) executeMissionRun(ctx context.Context, workspaceID, runI
 	// A run that failed before it answered has nothing to read; one that
 	// answered is read even when execution reported an error, because
 	// partial output is more useful than nothing.
+	//
+	// Ori's own check comes before the answer is read, so it is there whatever
+	// the answer says and the manager's items are measured against it.
+	checkID, checkTitles := b.storeBackupCheck(ctx, workspaceID, runID, &record)
 	var parseErr error
-	stored := false
 	if execErr == nil || strings.TrimSpace(result) != "" {
 		if execErr != nil {
 			review = nil
 		} // a partial answer is never a rules review
-		parseErr = b.storeMissionOutput(workspaceID, runID, result, &record, preconditions, goal.draft && execErr == nil, review)
-		stored = parseErr == nil
+		parseErr = b.storeMissionOutput(workspaceID, runID, result, &record, checkTitles, goal.draft && execErr == nil, review)
 	}
+	b.placeBacklogFirst(workspaceID, runID, checkID)
 	if record.Assessment != "" {
 		record.AssessmentParts = goal.parts
 	}
@@ -348,9 +386,6 @@ func (b *MissionBridge) executeMissionRun(ctx context.Context, workspaceID, runI
 		// A later conversation must be able to tell that the assessment was
 		// written against an older goal, even without a suggested charter.
 		record.GoalDigest = goal.digest
-	}
-	if !stored {
-		b.storeUnansweredPreconditions(workspaceID, runID, &record, preconditions)
 	}
 	if parseErr != nil {
 		logger.Warn("mission bridge: goal run answer could not be read", logger.Fields{
@@ -398,9 +433,9 @@ func (b *MissionBridge) executeMissionRun(ctx context.Context, workspaceID, runI
 // items as Backlog tickets (deduped, capped, unassigned), finding items as
 // Action Center opportunities (capped; the store merges recurring titles).
 // It fills the record's counts and returns an error only when the answer
-// could not be read at all, after recording its tail for the user. A ticket
-// that meets one of the run's preconditions is tagged with it.
-func (b *MissionBridge) storeMissionOutput(workspaceID, runID, result string, record *workspace.MissionRunRecord, preconditions []workspace.MissionPrecondition, draft bool, review *workspace.RuleReview) error {
+// could not be read at all, after recording its tail for the user. reserved are
+// titles only Ori may use here, so an item with one of them is a duplicate.
+func (b *MissionBridge) storeMissionOutput(workspaceID, runID, result string, record *workspace.MissionRunRecord, reserved []string, draft bool, review *workspace.RuleReview) error {
 	output, err := workspace.ParseMissionRunOutput(workspaceID, runID, result)
 	if err != nil {
 		record.ParseStatus = workspace.MissionParseFailed
@@ -453,6 +488,9 @@ func (b *MissionBridge) storeMissionOutput(workspaceID, runID, result string, re
 	}
 
 	known := b.knownSuggestionTitles(workspaceID)
+	for _, title := range reserved {
+		known[workspace.NormalizeSuggestionTitle(title)] = struct{}{}
+	}
 	suggestions, duplicates, dropped := workspace.SelectMissionSuggestions(output.Tasks, known, taskLimit)
 	record.DuplicatesSkipped += duplicates
 	record.DroppedByCap += dropped
@@ -463,60 +501,34 @@ func (b *MissionBridge) storeMissionOutput(workspaceID, runID, result string, re
 		record.NextWhy = output.NextWhy
 	}
 	now := time.Now()
-	// met holds the preconditions a ticket of this run answers; first, those
-	// tickets, which lead the Backlog.
-	met := map[string]bool{}
-	var first []string
 	for _, suggestion := range suggestions {
-		reason := workspace.MissionSuggestionContext(suggestion, runID)
-		precondition, isPrecondition := workspace.MatchMissionPrecondition(suggestion.Title, preconditions)
-		if isPrecondition {
-			reason = workspace.TagMissionPrecondition(reason, precondition, workspace.MissionSuggestionSourceModel)
-		}
-		if created, ok := b.createSuggestedTicket(workspaceID, runID, now, record, suggestion, reason); ok && isPrecondition {
-			met[precondition.Kind] = true
-			first = append(first, created.ID)
-		}
+		b.createSuggestedTicket(workspaceID, runID, now, record, suggestion)
 	}
-	first = append(first, b.storeHostPreconditions(workspaceID, runID, now, record, preconditions, met, known)...)
-	b.placeBacklogFirst(workspaceID, runID, first)
 	return nil
 }
 
-// storeUnansweredPreconditions is a run with no answer to store, because it
-// failed or answered unreadably: its unmet preconditions are still suggested,
-// since they are the host's own facts and need no model.
-func (b *MissionBridge) storeUnansweredPreconditions(workspaceID, runID string, record *workspace.MissionRunRecord, preconditions []workspace.MissionPrecondition) {
-	if len(preconditions) == 0 {
-		return
+// storeBackupCheck adds Ori's backup check when it is due: compiled code storing
+// a ticket from Ori's own facts, which needs no model and which every autonomy
+// level allows. The evidence is read again here, because a run takes minutes and
+// a backup may have been seen, or the check settled, since its prompt was built.
+// It returns the ticket it made, if any, and the titles only Ori may use in a
+// workspace with a work folder of its own.
+func (b *MissionBridge) storeBackupCheck(ctx context.Context, workspaceID, runID string, record *workspace.MissionRunRecord) (id string, titles []string) {
+	// A run that timed out or was stopped still leaves the check.
+	evidence := b.readBackupEvidence(context.WithoutCancel(ctx), workspaceID, record.Origin)
+	if !evidence.OwnFolder {
+		return "", nil
 	}
-	first := b.storeHostPreconditions(workspaceID, runID, time.Now(), record, preconditions, nil, b.knownSuggestionTitles(workspaceID))
-	b.placeBacklogFirst(workspaceID, runID, first)
-}
-
-// storeHostPreconditions stores one ticket for each unmet precondition no
-// ticket of this run met: compiled code storing a suggestion, which every
-// autonomy level allows (FR11). Not when its task is open or dismissed
-// (known), whatever the answer said. It returns the tickets it made.
-func (b *MissionBridge) storeHostPreconditions(workspaceID, runID string, now time.Time, record *workspace.MissionRunRecord, preconditions []workspace.MissionPrecondition, met map[string]bool, known map[string]struct{}) []string {
-	var made []string
-	for _, precondition := range preconditions {
-		if met[precondition.Kind] {
-			continue
-		}
-		if _, skip := known[workspace.NormalizeSuggestionTitle(precondition.SuggestedTitle)]; skip {
-			continue
-		}
-		suggestion := workspace.HostPreconditionSuggestion(precondition)
-		reason := workspace.TagMissionPrecondition(workspace.MissionSuggestionContext(suggestion, runID), precondition, workspace.MissionSuggestionSourceHost)
-		if created, ok := b.createSuggestedTicket(workspaceID, runID, now, record, suggestion, reason); ok {
-			made = append(made, created.ID)
-			logger.Info("mission bridge: stored a precondition task the run did not answer", logger.Fields{
-				"workspace_id": workspaceID, "run_id": runID, "precondition": precondition.Kind,
-			})
-		}
+	titles = evidence.CheckTitles()
+	created, err := b.backlog.AddBackupCheck(workspaceID, runID, evidence, time.Now())
+	if err != nil {
+		logger.Warn("mission bridge: add the backup check", logger.Fields{"workspace_id": workspaceID, "run_id": runID, "error": err})
 	}
-	return made
+	if err != nil || created == nil {
+		return "", titles
+	}
+	record.TasksCreated++
+	return created.ID, titles
 }
 
 // knownSuggestionTitles are the titles a run must not suggest again: open
@@ -534,54 +546,63 @@ func (b *MissionBridge) knownSuggestionTitles(workspaceID string) map[string]str
 }
 
 // createSuggestedTicket stores one suggestion as a Backlog ticket and counts it.
-func (b *MissionBridge) createSuggestedTicket(workspaceID, runID string, now time.Time, record *workspace.MissionRunRecord, suggestion workspace.MissionTaskSuggestion, reason map[string]any) (*workspace.Task, bool) {
-	created, err := b.backlog.Create(workspace.BacklogCreateInput{
+func (b *MissionBridge) createSuggestedTicket(workspaceID, runID string, now time.Time, record *workspace.MissionRunRecord, suggestion workspace.MissionTaskSuggestion) {
+	stored := map[string]any{
+		workspace.MissionSuggestionContextKey: workspace.MissionSuggestionContext(suggestion, runID),
+	}
+	if suggestion.Move != nil {
+		// Kept beside the reason and not in the details, so a person who edits
+		// those keeps the move. Nothing moves here.
+		var folders []workspace.WorkFolder
+		if ws, err := b.workspaceStore.Get(workspaceID); err == nil {
+			folders = workspace.WorkFolders(b.workspaceStore, ws)
+		}
+		stored[workspace.TicketMoveContextKey] = workspace.NewTicketMove(suggestion.Move, folders).Context()
+	}
+	_, err := b.backlog.Create(workspace.BacklogCreateInput{
 		WorkspaceID: workspaceID,
 		Description: missionTicketTitle(suggestion.Title),
 		Details:     workspace.MissionSuggestionDetails(suggestion, runID, now),
 		Priority:    workspace.MissionSuggestionPriority(suggestion.Priority),
 		SourceType:  workspace.TicketSourceGoalSuggestion,
 		SourceID:    runID,
-		Context: map[string]any{
-			workspace.MissionSuggestionContextKey: reason,
-		},
+		Context:     stored,
 	})
 	if err != nil {
 		logger.Warn("mission bridge: create suggested ticket", logger.Fields{
 			"workspace_id": workspaceID, "run_id": runID, "title": suggestion.Title, "error": err,
 		})
-		return nil, false
+		return
 	}
 	record.TasksCreated++
-	return created, true
 }
 
-// placeBacklogFirst moves a run's precondition tickets to the top of this
-// workspace's Backlog order (FR12), keeping the rest in their order. Order is
-// a rank, not priority, and Reorder takes the whole list. A failure leaves
-// the order as Create made it; the tickets still carry high priority.
-func (b *MissionBridge) placeBacklogFirst(workspaceID, runID string, first []string) {
-	if len(first) == 0 {
+// placeBacklogFirst moves Ori's check, when this run made one, to the top of this
+// workspace's Backlog order, keeping the rest in their order. Order is a rank,
+// not priority, and Reorder takes the whole list, so it refuses when a ticket
+// left Backlog since the list was read: then the list is read again. A failure
+// leaves the order as Create made it; the ticket still has the first priority.
+func (b *MissionBridge) placeBacklogFirst(workspaceID, runID, first string) {
+	if first == "" {
 		return
 	}
-	items, err := b.backlog.List(workspaceID, false)
-	if err != nil {
-		logger.Warn("mission bridge: list Backlog to place precondition first", logger.Fields{"workspace_id": workspaceID, "run_id": runID, "error": err})
-		return
-	}
-	leading := map[string]bool{}
-	for _, id := range first {
-		leading[id] = true
-	}
-	order := append([]string{}, first...)
-	for _, item := range items {
-		if item.OwningWorkspaceID == workspaceID && !leading[item.Task.ID] {
-			order = append(order, item.Task.ID)
+	var err error
+	for range 3 {
+		var items []workspace.BacklogItemView
+		if items, err = b.backlog.List(workspaceID, false); err != nil {
+			continue
+		}
+		order := []string{first}
+		for _, item := range items {
+			if item.OwningWorkspaceID == workspaceID && item.Task.ID != first {
+				order = append(order, item.Task.ID)
+			}
+		}
+		if _, err = b.backlog.Reorder(workspaceID, order); err == nil {
+			return
 		}
 	}
-	if _, err := b.backlog.Reorder(workspaceID, order); err != nil {
-		logger.Warn("mission bridge: place precondition first in Backlog", logger.Fields{"workspace_id": workspaceID, "run_id": runID, "error": err})
-	}
+	logger.Warn("mission bridge: place precondition first in Backlog", logger.Fields{"workspace_id": workspaceID, "run_id": runID, "error": err})
 }
 
 // unreadableAnswerFindingTitle is stable so repeated failures merge into one

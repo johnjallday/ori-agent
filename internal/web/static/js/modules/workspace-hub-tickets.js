@@ -105,6 +105,26 @@
       source: raw.source || '',
       sourceId: raw.source_id || '',
       sourceNote: raw.source_note || '',
+      // Why a goal run suggested this ticket, from the ticket's record.
+      suggestion: raw.suggestion
+        ? {
+            why: raw.suggestion.why || '',
+            evidence: raw.suggestion.evidence || '',
+            firstStep: raw.suggestion.first_step || '',
+            detailsEdited: Boolean(raw.suggestion.details_edited)
+          }
+        : null,
+      // Ori's own backup check, by the ticket's mark and never by its title.
+      backupCheck: Boolean(raw.backup_check),
+      // How a person settled that check, in the server's sentence; closed only.
+      backupCheckSettled: raw.backup_check_settled?.sentence || '',
+      // What this ticket does, by its record and never by its title.
+      kind: raw.kind || '',
+      // A move the ticket came with: what went where once it ran, and why it did
+      // not if a press moved nothing.
+      move: raw.move
+        ? { moved: raw.move.moved || '', note: raw.move.note || '', folder: raw.move.folder || '' }
+        : null,
       linkedNoteIds: Array.isArray(raw.linked_note_ids) ? raw.linked_note_ids.slice() : [],
       assignee: raw.assignee || '',
       parentTicketId: raw.parent_ticket_id || '',
@@ -236,15 +256,16 @@
     }
   }
 
-  // Hands fresh counts from a list response to whoever shows them.
-  function announceCounts(studioId, counts) {
-    if (!counts || typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') {
-      return;
-    }
+  // Hands fresh counts from a list response to whoever shows them. A list that
+  // could not be read hands on nulls: a listener decides what unknown means.
+  function announceCounts(studioId, { counts = null, waitingSuggestions = null } = {}) {
+    if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
     if (typeof CustomEvent !== 'function') return;
     try {
       window.dispatchEvent(
-        new CustomEvent('ori:ticket-counts', { detail: { studioId: String(studioId), counts } })
+        new CustomEvent('ori:ticket-counts', {
+          detail: { studioId: String(studioId), counts, waitingSuggestions }
+        })
       );
     } catch (_error) {
       // A listener's failure must never break the board.
@@ -306,6 +327,11 @@
         // size (PRD 760 FR-6). Null when the server did not send one.
         counts:
           payload && payload.counts && typeof payload.counts === 'object' ? payload.counts : null,
+        // The workspace's own Backlog tickets a goal run suggested, whatever the
+        // filters. Null when the server did not send it.
+        waitingSuggestions: Number.isInteger(payload?.waiting_suggestions)
+          ? payload.waiting_suggestions
+          : null,
         truncated: Boolean(payload && payload.truncated),
         partialOwners: (payload && payload.partial_owners) || [],
         includeDescendants: Boolean(payload && payload.include_descendants)
@@ -424,6 +450,34 @@
         };
       }
       return ticket;
+    },
+
+    /**
+     * Closes Ori's backup check on a person's press: `own_word`, or `observed`,
+     * which the server refuses unless it sees a fresh backup itself.
+     */
+    async settleBackupCheck(studioId, ticketId, how, { version = 0 } = {}) {
+      const payload = await request(
+        'POST',
+        `${ticketsBasePath(studioId)}/${encodeURIComponent(ticketId)}/backup-check`,
+        { how, version }
+      );
+      announceChange(studioId);
+      return normalizeTicket(payload);
+    },
+
+    /** Whether the ticket's own move can run now, checked against the disk. */
+    ticketMove(studioId, ticketId) {
+      return request('GET', `${ticketsBasePath(studioId)}/${encodeURIComponent(ticketId)}/move`);
+    },
+
+    /** The workspace's Protection fact as it reads now, or null without one. */
+    async protection(studioId) {
+      const payload = await request(
+        'GET',
+        `/api/workspaces/${encodeURIComponent(studioId)}/protection`
+      );
+      return (payload && payload.protection) || null;
     },
 
     /** Who can be asked to do a ticket: the owning workspace's agents, by name. */
@@ -640,7 +694,7 @@
 
   /** Start this is offered on open work nobody has picked up (PRD 760 FR-27). */
   function canStartThis(ticket) {
-    if (!ticket || ticket.archived) return false;
+    if (!ticket || ticket.archived || ticket.backupCheck || ticket.kind === 'move') return false;
     return ticket.state === 'backlog' || ticket.state === 'ready';
   }
 
@@ -649,6 +703,12 @@
     if (source === 'followup') return 'A follow-up';
     if (source === 'note_item') return 'Your notes';
     return source || '';
+  }
+
+  /** The detail's Source: Ori for its own check, the goal run for a manager's idea. */
+  function ticketAuthorLabel(ticket) {
+    if (ticket.backupCheck) return 'Ori';
+    return ticket.suggestion ? 'Goal run' : ticketSourceLabel(ticket.source);
   }
 
   /** A follow-up's standing, beside the ticket it led to. */
@@ -672,6 +732,69 @@
     }));
   }
 
+  // --- Ori's backup check -------------------------------------------------
+  //
+  // A person settles this ticket; no agent runs it. So while it is open it
+  // detail offers its own buttons, and Cancel is the only ordinary move there.
+  // On the board it moves like any other card.
+
+  function isOpenBackupCheck(ticket) {
+    return Boolean(ticket && ticket.backupCheck && !['done', 'cancelled'].includes(ticket.state));
+  }
+
+  // --- A ticket that came with a move ---------------------------------------
+  //
+  // No agent runs it either. Its move is reviewed and pressed in Files, so until
+  // it has run the detail offers that and Cancel.
+
+  /** What each kind of ticket does, in the words a person reads. */
+  const KIND_SENTENCES = {
+    backup_check: 'No agent runs this. Ori checks it itself.',
+    move: 'Moves things on disk, in Files, with Undo.',
+    list: 'Changes lists only. Nothing on disk moves.'
+  };
+
+  function ticketKindSentence(ticket) {
+    return (ticket && KIND_SENTENCES[ticket.kind]) || '';
+  }
+
+  function isUnmovedMove(ticket) {
+    return Boolean(
+      ticket &&
+      ticket.kind === 'move' &&
+      !ticket.move?.moved &&
+      !['done', 'cancelled'].includes(ticket.state)
+    );
+  }
+
+  /**
+   * The ordinary moves the detail offers. An open check and a move that has not
+   * run offer only Cancel. A move that ran has nothing to send back to an agent:
+   * Undo in Files is what takes it back.
+   */
+  function detailTransitionOptions(ticket) {
+    const options = transitionOptions(ticket);
+    if (isOpenBackupCheck(ticket) || isUnmovedMove(ticket))
+      return options.filter(option => option.id === 'cancelled');
+    if (ticket?.kind === 'move' && ticket.state === 'review')
+      return options.filter(option => option.id !== 'in_progress');
+    return options;
+  }
+
+  /** What a fresh backup reads as, by the evidence's own day; '' without one. */
+  function backupCoveredText(fact) {
+    if (!fact || fact.fresh !== true) return '';
+    const at = new Date(fact.observed_at || '');
+    if (Number.isNaN(at.getTime())) return '';
+    return `evidence observed ${at.toLocaleDateString(undefined, { dateStyle: 'medium' })}`;
+  }
+
+  /** The fact's own link, only when it stays inside Ori. */
+  function backupProtectionRoute(fact) {
+    const route = String((fact && fact.route) || '');
+    return /^\/(?![/\\])[^\\]*$/.test(route) ? route : '';
+  }
+
   // --- Tickets destination view ------------------------------------------
   //
   // The canonical Tickets surface. It renders only server-returned records:
@@ -685,6 +808,11 @@
   const view = {
     outcomeAt: 0,
     detailOutcome: null,
+    // The Protection fact last read for the backup check shown in the detail.
+    backupFact: null,
+    // What the server said of the selected ticket's move: { ticketId, check }.
+    moveCheck: null,
+    backupFactBusy: false,
     elements: {},
     tickets: [],
     selectedTicketId: '',
@@ -1201,7 +1329,7 @@
       if (!current()) return;
       view.tickets = result.tickets;
       view.lastPage = result;
-      announceCounts(studioId, result.counts);
+      announceCounts(studioId, result);
       render();
       if (!holdOutcome) setStatus('');
       void followSelectedTicket(result.tickets);
@@ -1209,6 +1337,7 @@
       if (!current()) return;
       view.tickets = [];
       view.lastPage = null;
+      announceCounts(studioId);
       render();
       setStatus(`Could not load tickets: ${error.message}`, 'error');
     }
@@ -1232,9 +1361,16 @@
     } catch {
       return;
     }
+    if (isUnmovedMove(fresh)) await readMoveCheck(fresh);
     if (view.selectedTicketId !== fresh.id) return;
+    renderDetailKeepingFocus(fresh);
+  }
+
+  /** Redraws the detail; a person who was in it is left in it. */
+  function renderDetailKeepingFocus(ticket) {
+    const body = view.elements.detailBody;
     const hadFocus = Boolean(body && body.contains(document.activeElement));
-    renderDetail(fresh);
+    renderDetail(ticket);
     if (hadFocus) focusDetailActions();
   }
 
@@ -1265,6 +1401,23 @@
       // and current version, not a snapshot that may already be stale.
       const ticket = await api.get(owningWorkspaceId, ticketId);
       if (!current()) return;
+      // The check's buttons depend on what Ori sees now, so that is read before
+      // they are shown: they must not change under a person's finger.
+      if (isOpenBackupCheck(ticket)) {
+        view.backupFact = await readBackupFact(ticket);
+        if (!current()) return;
+      }
+      if (isUnmovedMove(ticket)) {
+        await readMoveCheck(ticket);
+        if (!current()) return;
+        // Reading it can finish a move Ori was stopped in: show what it says now.
+        if (!moveCheckFor(ticket)?.runnable && !moveCheckFor(ticket)?.reason) {
+          const settled = await api.get(owningWorkspaceId, ticketId);
+          if (!current()) return;
+          renderDetail(settled);
+          return;
+        }
+      }
       renderDetail(ticket);
     } catch (error) {
       if (!current()) return;
@@ -1284,6 +1437,25 @@
     if (!ticket || ticket.source !== 'assistant') return '';
     if (!String(ticket.sourceId || '').startsWith('assistant-draft:')) return '';
     return '/?assistant_draft=' + encodeURIComponent(ticket.id);
+  }
+
+  /**
+   * The lines that stand in for a suggested ticket's details while those are
+   * still the text Ori wrote; none at all when the run gave no reason. null for
+   * every other ticket, and once a person edits the details: those show then.
+   */
+  function suggestionReasons(ticket) {
+    const { suggestion } = ticket;
+    if (!suggestion || suggestion.detailsEdited) return null;
+    // While Ori sees a fresh backup, the open check quotes it, not the reason it
+    // was written for.
+    const fact = isOpenBackupCheck(ticket) ? backupFactFor(ticket) : null;
+    const now = backupCoveredText(fact) ? fact.sentence : '';
+    return [
+      ['Why', suggestion.why],
+      ['Evidence', now || suggestion.evidence],
+      ['First step', suggestion.firstStep]
+    ].filter(([, value]) => value);
   }
 
   function appendDetailRow(parent, label, value) {
@@ -1443,6 +1615,11 @@
     body.replaceChildren();
 
     body.appendChild(buildActionRow(ticket));
+    if (ticket.backupCheck) body.appendChild(buildBackupCheckNote(ticket));
+    if (ticket.kind === 'move') {
+      const note = buildMoveNote(ticket);
+      if (note) body.appendChild(note);
+    }
 
     if (view.detailOutcome && view.detailOutcome.ticketId === ticket.id) {
       const outcome = document.createElement('p');
@@ -1457,6 +1634,7 @@
     const summary = document.createElement('dl');
     summary.className = 'ticket-detail-summary';
     appendDetailRow(summary, 'State', ticket.stateLabel + (ticket.archived ? ' (archived)' : ''));
+    appendDetailRow(summary, 'Kind', ticketKindSentence(ticket));
     appendDetailRow(summary, 'Ticket', ticket.qualifiedNumber || ticket.displayNumber);
     appendDetailRow(summary, 'Owner', ticket.owningWorkspaceName || ticket.owningWorkspaceId);
     appendDetailRow(summary, 'Priority', ticket.priority ? `P${ticket.priority}` : '');
@@ -1467,7 +1645,7 @@
       ticket.dueDate ? `${formatDate(ticket.dueDate)}${isOverdue(ticket) ? ' — overdue' : ''}` : ''
     );
     appendDetailRow(summary, 'Reference', ticket.referenceUrl);
-    appendDetailRow(summary, 'Source', ticketSourceLabel(ticket.source));
+    appendDetailRow(summary, 'Source', ticketAuthorLabel(ticket));
     body.appendChild(summary);
 
     // Where it came from. A link, not ownership: closing the follow-up or ticking
@@ -1497,7 +1675,13 @@
       body.appendChild(resume);
     }
 
-    if (ticket.description) {
+    const reasons = suggestionReasons(ticket);
+    if (reasons) {
+      const list = document.createElement('dl');
+      list.className = 'ticket-detail-summary ticket-detail-suggestion';
+      reasons.forEach(([label, value]) => appendDetailRow(list, label, value));
+      if (reasons.length) body.appendChild(list);
+    } else if (ticket.description) {
       const description = document.createElement('pre');
       description.className = 'ticket-detail-description';
       // Rendered as plain text in V1. Markdown is stored raw and escaped at
@@ -2000,9 +2184,209 @@
     }
   }
 
+  /** What the server says about this ticket's folder now; null when it cannot. */
+  async function readBackupFact(ticket) {
+    try {
+      return { ticketId: ticket.id, fact: await api.protection(ticket.owningWorkspaceId) };
+    } catch {
+      // Nothing is claimed: the three buttons stay.
+      return { ticketId: ticket.id, fact: null };
+    }
+  }
+
+  function backupFactFor(ticket) {
+    return view.backupFact?.ticketId === ticket.id ? view.backupFact.fact : null;
+  }
+
+  /**
+   * Reads the evidence again when the person comes back to the page, from Backup
+   * & Recovery for one. The detail is redrawn only when what it says changed, and
+   * never while they are typing in it.
+   */
+  async function refreshBackupFact() {
+    const ticket = view.selectedTicket;
+    if (!isOpenBackupCheck(ticket) || view.elements.detail?.hidden || view.backupFactBusy) return;
+    view.backupFactBusy = true;
+    const next = await readBackupFact(ticket);
+    view.backupFactBusy = false;
+    if (view.selectedTicket?.id !== ticket.id || !isOpenBackupCheck(view.selectedTicket)) return;
+    const says = fact => backupCoveredText(fact) && `${backupCoveredText(fact)}|${fact.sentence}`;
+    if (says(next.fact) === says(backupFactFor(ticket))) return;
+    if (view.elements.detailBody?.querySelector('details[open]')) return;
+    view.backupFact = next;
+    renderDetailKeepingFocus(view.selectedTicket);
+  }
+
+  /** What Cancel means while the check is open; how it was settled once closed. */
+  function buildBackupCheckNote(ticket) {
+    const note = document.createElement('p');
+    note.className = 'ticket-detail-backup-note';
+    const strong = text => {
+      const element = document.createElement('strong');
+      element.textContent = text;
+      return element;
+    };
+    if (isOpenBackupCheck(ticket)) {
+      note.append(
+        strong('This comes first.'),
+        ' ',
+        strong('Cancel'),
+        ' means: go on without a backup.'
+      );
+    } else if (ticket.backupCheckSettled) {
+      note.append(strong(`${ticket.stateLabel}.`), ` ${ticket.backupCheckSettled}`);
+    } else {
+      // Closed another way: moved along the board, or cancelled by an agent.
+      note.append(
+        strong(`${ticket.stateLabel}.`),
+        ' Nobody said here whether this folder has a backup. Reopen it to settle that.'
+      );
+    }
+    return note;
+  }
+
+  /** The check's own buttons, in place of Start this and Promote to Ready. */
+  function appendBackupCheckActions(row, ticket) {
+    const button = (label, action, primary, press) => {
+      const element = document.createElement('button');
+      element.type = 'button';
+      element.className = `modern-btn ${primary ? 'modern-btn-primary' : 'modern-btn-secondary'} modern-btn-sm ticket-action`;
+      element.dataset.backupCheck = action;
+      element.textContent = label;
+      element.addEventListener('click', () => {
+        element.disabled = true;
+        void press(element);
+      });
+      row.appendChild(element);
+    };
+    const covered = backupCoveredText(backupFactFor(ticket));
+    if (covered) {
+      const badge = document.createElement('span');
+      badge.className = 'ticket-detail-covered';
+      badge.setAttribute('role', 'status');
+      const word = document.createElement('strong');
+      word.textContent = 'Covered';
+      badge.append(word, ` · ${covered}`);
+      row.appendChild(badge);
+      button('Mark done', 'observed', true, () => settleBackupCheck(ticket, 'observed'));
+      return;
+    }
+    button('Check protection', 'check', true, trigger => openBackupProtection(ticket, trigger));
+    button('I back it up myself', 'own-word', false, () => settleBackupCheck(ticket, 'own_word'));
+  }
+
+  /**
+   * Opens Backup & Recovery where the Protection line's link leads. It changes
+   * nothing; when there is nowhere to go, the ticket says why.
+   */
+  async function openBackupProtection(ticket, trigger) {
+    let route = '';
+    let why = 'Ori has no place to open for this folder’s protection right now.';
+    try {
+      route = backupProtectionRoute(await api.protection(ticket.owningWorkspaceId));
+    } catch (error) {
+      why = `Ori could not read this folder’s protection: ${error.message}`;
+    }
+    if (route) {
+      trigger.disabled = false;
+      window.location.assign(route);
+      return;
+    }
+    if (view.selectedTicketId !== ticket.id) return;
+    noteStartOutcome(ticket.id, why, 'error');
+    renderDetail(view.selectedTicket);
+    focusDetailActions();
+  }
+
+  async function settleBackupCheck(ticket, how) {
+    view.detailOutcome = null;
+    let shown = null;
+    let message;
+    let tone = 'success';
+    try {
+      shown = await api.settleBackupCheck(ticket.owningWorkspaceId, ticket.id, how, {
+        version: ticket.version
+      });
+      message = `${shown.displayNumber} is now ${shown.stateLabel}.`;
+    } catch (error) {
+      tone = 'error';
+      message = error.message;
+      if (error.isVersionConflict && error.currentTicket) {
+        shown = error.currentTicket;
+        message = 'Someone else changed this ticket. Showing the current version.';
+      }
+      view.detailOutcome = { ticketId: ticket.id, message, tone };
+      // Refused because the backup is not fresh any more: ask again, so the
+      // buttons that fit come back.
+      if (how === 'observed') view.backupFact = await readBackupFact(ticket);
+    }
+    if (view.selectedTicketId === ticket.id) {
+      renderDetail(shown || view.selectedTicket);
+      focusDetailActions();
+    }
+    await load();
+    setStatus(message, tone);
+    announce(message);
+  }
+
+  /** Asks the server about the ticket's move, before its buttons are shown. */
+  async function readMoveCheck(ticket) {
+    let check;
+    try {
+      check = await api.ticketMove(ticket.owningWorkspaceId, ticket.id);
+    } catch (error) {
+      check = { runnable: false, reason: `Ori could not check this move: ${error.message}` };
+    }
+    view.moveCheck = { ticketId: ticket.id, check: check || {} };
+  }
+
+  function moveCheckFor(ticket) {
+    return view.moveCheck?.ticketId === ticket.id ? view.moveCheck.check : null;
+  }
+
+  /** What the move did, or the one thing that keeps it from running. */
+  function buildMoveNote(ticket) {
+    const note = document.createElement('p');
+    note.className = 'ticket-detail-backup-note ticket-detail-move-note';
+    if (ticket.move?.moved) {
+      const strong = document.createElement('strong');
+      strong.textContent = 'Moved.';
+      const next = ticket.state === 'review' ? ' Check it in Files, then mark this done.' : '';
+      note.append(strong, ` ${ticket.move.moved}${next}`);
+      return note;
+    }
+    const reason = isUnmovedMove(ticket) ? moveCheckFor(ticket)?.reason || '' : '';
+    note.textContent = [ticket.move?.note, reason].filter(Boolean).join(' ');
+    return note.textContent ? note : null;
+  }
+
+  /** The way to the review, offered only while the server says it can run. */
+  function appendMoveReviewAction(row, ticket) {
+    if (!moveCheckFor(ticket)?.runnable) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'modern-btn modern-btn-primary modern-btn-sm ticket-action';
+    button.dataset.reviewMove = '';
+    button.textContent = 'Review the move in Files';
+    button.addEventListener('click', () =>
+      window.dispatchEvent(
+        new CustomEvent('ori:review-ticket-move', {
+          detail: {
+            workspaceId: ticket.owningWorkspaceId,
+            ticketId: ticket.id,
+            number: ticket.displayNumber
+          }
+        })
+      )
+    );
+    row.appendChild(button);
+  }
+
   function buildActionRow(ticket) {
     const row = document.createElement('div');
     row.className = 'ticket-detail-actions';
+    if (isOpenBackupCheck(ticket)) appendBackupCheckActions(row, ticket);
+    if (isUnmovedMove(ticket)) appendMoveReviewAction(row, ticket);
 
     if (canStartThis(ticket)) {
       const start = document.createElement('button');
@@ -2020,7 +2404,7 @@
     // "Mark done" is the ONLY path to Done and it exists only from Review.
     // That is what makes acceptance an explicit human act rather than
     // something a successful Run can claim on the user's behalf (FR-29, FR-30).
-    transitionOptions(ticket).forEach(option => {
+    detailTransitionOptions(ticket).forEach(option => {
       const button = document.createElement('button');
       button.type = 'button';
       const primary = option.id === 'done';
@@ -2059,7 +2443,12 @@
       const updated = await api.transition(ticket.owningWorkspaceId, ticket.id, to, {
         version: ticket.version
       });
-      if (view.selectedTicketId === updated.id) renderDetail(updated);
+      if (view.selectedTicketId === updated.id) {
+        // A reopened check asks again what Ori sees before it shows its buttons.
+        if (isOpenBackupCheck(updated)) view.backupFact = await readBackupFact(updated);
+        if (isUnmovedMove(updated)) await readMoveCheck(updated);
+        renderDetailKeepingFocus(updated);
+      }
       await load();
       setStatus(`${updated.displayNumber} is now ${updated.stateLabel}.`, 'success');
       announce(`${updated.displayNumber} moved to ${updated.stateLabel}`);
@@ -2300,6 +2689,14 @@
     wireFilterControls();
     synchronizeWorkspace();
     view.initialized = true;
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      ['focus', 'pageshow'].forEach(event =>
+        window.addEventListener(event, () => void refreshBackupFact())
+      );
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') void refreshBackupFact();
+      });
+    }
     void openDeepLinkedTicket();
   }
 
@@ -2419,6 +2816,19 @@
   }
 
   /**
+   * Drops the search, Archive only and Include sub-workspaces, so a state filter
+   * set next lists this workspace's own tickets of that state and nothing else.
+   */
+  function clearOtherFilters() {
+    init();
+    const { search, archive, rollUp } = view.elements;
+    Object.assign(view.filters, { search: '', archive: '', includeDescendants: false });
+    if (search) search.value = '';
+    if (archive) archive.checked = false;
+    if (rollUp) rollUp.checked = false;
+  }
+
+  /**
    * Opens Give work: where an "Add to Backlog" affordance from another surface
    * lands. The user asked to capture something, so they arrive typing (FR-80).
    */
@@ -2456,9 +2866,16 @@
     ticketEditChanges,
     api,
     canStartThis,
+    detailTransitionOptions,
+    ticketKindSentence,
+    focusDetailActions,
+    backupCoveredText,
+    backupProtectionRoute,
     followUpStandingLabel,
     localDay,
     ticketSourceLabel,
+    ticketAuthorLabel,
+    suggestionReasons,
     assistantDraftResumeHref,
     canTransitionTo,
     formatQualifiedNumber,
@@ -2470,6 +2887,7 @@
     transitionOptions,
     BOARD_COLUMNS,
     setFilterState,
+    clearOtherFilters,
     focusCreate,
     // View surface, exported so the page's view toggle and realtime refresh
     // can drive it without reaching into module internals.

@@ -48,6 +48,8 @@ type TicketHandler struct {
 	// a commit closure, called only by the winning start claim. Duplicate clicks
 	// must not refresh an already consumed execution approval.
 	reviewStart func(*http.Request, string, string, string, string) (func() error, error)
+	// backupEvidence reads stored backup evidence. Nil means Ori sees none.
+	backupEvidence workspace.BackupEvidenceReader
 }
 
 // SetStarter wires how a create request's start intent begins a run.
@@ -173,6 +175,9 @@ type ticketListResponse struct {
 	// Counts is the workspace's own tickets by state, whatever the filters, so a
 	// one-row request refreshes the count line (PRD 760 FR-11).
 	Counts workspace.TicketCounts `json:"counts"`
+	// WaitingSuggestions counts the workspace's own Backlog tickets a goal run
+	// suggested, whatever the filters, for the Goal card.
+	WaitingSuggestions int `json:"waiting_suggestions"`
 	// PartialOwners names descendant workspaces that could not be read during
 	// a roll-up, so the UI can say the list is incomplete rather than present
 	// it as whole (FR-133).
@@ -312,6 +317,7 @@ func (th *TicketHandler) handleList(w http.ResponseWriter, r *http.Request, stud
 		Total:              page.Total,
 		Truncated:          page.Truncated,
 		Counts:             page.Counts,
+		WaitingSuggestions: page.WaitingSuggestions,
 		PartialOwners:      page.PartialOwners,
 		StudioID:           studioID,
 		IncludeDescendants: query.IncludeDescendants,
@@ -677,6 +683,10 @@ func (th *TicketHandler) TicketTransitionHandler(w http.ResponseWriter, r *http.
 		ActorID: req.ActorID,
 		RunID:   req.RunID,
 	}
+	// The body's actor is a claim, so it can only take a person's press away: a
+	// caller that names an agent, a run or a review speaks for itself. Agents,
+	// runs and the scheduler inside Ori call the service and never get here.
+	input.Person = declaresPerson(req.Actor, req.ActorID, req.RunID, req.NoteReviewRunID)
 	if strings.TrimSpace(input.Actor) == "" {
 		// A transition arriving on this route is a user action by
 		// construction; background callers use the service directly.
@@ -699,6 +709,74 @@ func (th *TicketHandler) TicketTransitionHandler(w http.ResponseWriter, r *http.
 		return
 	}
 	_ = orihttp.RespondJSON(w, http.StatusOK, ticket)
+}
+
+// declaresPerson reports a request that names no agent, run or review as its
+// author. A caller that says nothing cannot be told from a person.
+func declaresPerson(actor string, ids ...string) bool {
+	return workspace.DeclaresPerson(actor, ids...)
+}
+
+// SetBackupEvidenceReader wires the stored evidence a press on Ori's backup check
+// is decided on.
+func (th *TicketHandler) SetBackupEvidenceReader(read workspace.BackupEvidenceReader) {
+	if th != nil {
+		th.backupEvidence = read
+	}
+}
+
+// TicketBackupCheckHandler serves POST
+// /api/workspaces/{studio_id}/tickets/{ticket_id}/backup-check: a person closes
+// Ori's backup check, by their own word ("own_word") or because Ori sees a fresh
+// backup ("observed"). For the second the server reads the evidence itself and
+// refuses when there is none; the page's word is never taken. Every other ticket
+// is refused.
+func (th *TicketHandler) TicketBackupCheckHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		orihttp.MethodNotAllowed(w)
+		return
+	}
+	studioID := strings.TrimSpace(r.PathValue("studioID"))
+	ticketID := strings.TrimSpace(r.PathValue("ticketID"))
+	if studioID == "" || ticketID == "" {
+		orihttp.BadRequest(w, "studio_id and ticket_id are required")
+		return
+	}
+	var req struct {
+		How     string `json:"how"`
+		Version int64  `json:"version"`
+		Actor   string `json:"actor"`
+		ActorID string `json:"actor_id"`
+		RunID   string `json:"run_id"`
+	}
+	if !orihttp.ParseJSONBody(w, r, &req) {
+		return
+	}
+	if !declaresPerson(req.Actor, req.ActorID, req.RunID) {
+		_ = orihttp.RespondAPIError(w, http.StatusForbidden, orihttp.NewAPIError("person_only", "Only you can settle Ori's backup check."))
+		return
+	}
+	input := workspace.BackupCheckSettleInput{How: req.How, IfVersion: req.Version}
+	if req.How == workspace.BackupSettledObserved && th.backupEvidence != nil {
+		// A failed read leaves no evidence, which is refused below like any other.
+		evidence, err := th.backupEvidence(r.Context(), studioID)
+		if err != nil {
+			logger.Warn("Backup evidence unavailable at a press", logger.Fields{"studio_id": studioID, "error": err})
+			evidence = workspace.BackupEvidence{}
+		}
+		input.Evidence = evidence
+	}
+	ticket, err := th.service.SettleBackupCheck(studioID, ticketID, input)
+	switch {
+	case errors.Is(err, workspace.ErrNotBackupCheck):
+		_ = orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError("not_backup_check", "Only Ori's backup check can be settled this way."))
+	case errors.Is(err, workspace.ErrNoFreshBackup):
+		_ = orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError("no_fresh_backup", "Ori sees no fresh backup of this folder now, so this ticket stays open."))
+	case err != nil:
+		th.respondTicketError(w, "settle backup check", studioID, ticketID, err)
+	default:
+		_ = orihttp.RespondJSON(w, http.StatusOK, ticket)
+	}
 }
 
 // --- Note links -----------------------------------------------------------

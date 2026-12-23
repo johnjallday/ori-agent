@@ -85,6 +85,8 @@ type TicketCreateInput struct {
 	chat        *ChatAssignment
 	chatID      string
 	projectNote bool
+	// guard is asked inside the store update, before the ticket is added.
+	guard func(*Workspace) error
 	// Only the source-bound Inbox bridge can mint this provenance.
 	inboxOwner    string
 	WorkspaceID   string
@@ -144,6 +146,10 @@ type TicketTransitionInput struct {
 	Reason     string
 	RunID      string
 	IfVersion  int64
+	// Person says a person pressed this, which only the HTTP route can know. It is
+	// never taken from Actor, which any caller may fill in. Cancelling Ori's backup
+	// check means going on without a backup only when it is set.
+	Person bool
 }
 
 // TicketQuery selects Tickets for a collection read. WorkspaceID is the
@@ -326,7 +332,7 @@ func (s *TicketService) Search(query TicketQuery) (TicketPage, error) {
 		return TicketPage{}, err
 	}
 
-	page := TicketPage{Tickets: localTickets(ws, filter), Counts: ws.TicketCounts()}
+	page := TicketPage{Tickets: localTickets(ws, filter), Counts: ws.TicketCounts(), WaitingSuggestions: ws.WaitingSuggestions()}
 	if query.IncludeDescendants {
 		descendantIDs, err := s.descendantWorkspaceIDs(query.WorkspaceID)
 		if err != nil {
@@ -629,6 +635,11 @@ func (s *TicketService) createRecord(input TicketCreateInput) (Task, error) {
 
 	var created Task
 	err = s.store.Update(workspaceID, func(ws *Workspace) error {
+		if input.guard != nil {
+			if err := input.guard(ws); err != nil {
+				return err
+			}
+		}
 		task.TicketNumber = allocateTicketNumber(ws)
 		task.StateRank = nextTicketRank(ws, state)
 		if state == TicketStateBacklog {
@@ -952,6 +963,10 @@ func (s *TicketService) Transition(workspaceID, ticketID string, input TicketTra
 			}
 			if err := task.TransitionTicket(input.To, change); err != nil {
 				return err
+			}
+			if settled := ws.noteBackupCheckTransitionLocked(task, previous, input.To, input.Person, change.Timestamp); settled != "" && reason == "" {
+				reason = settled
+				task.StateHistory[len(task.StateHistory)-1].Reason = settled
 			}
 			// Locked variant: MutateTask already holds ws.mu.
 			task.StateRank = nextTicketRankLocked(ws, input.To)

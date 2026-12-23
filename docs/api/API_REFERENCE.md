@@ -1781,6 +1781,10 @@ filters, `limit` and roll-up: `{ "backlog", "ready", "in_progress", "review", "d
 `GET /api/orchestration/workspace?id={id}` and the workspace lists carry the same object as
 `ticket_counts`. The product's count line reads Review, In Progress and Ready from it.
 
+The tickets response and `GET /api/workspaces/{id}/mission` also carry `waiting_suggestions`: how many
+of the workspace's own Backlog tickets a goal run suggested (`source` is `goal_suggestion`). Filters do
+not change it either. The Goal card shows it.
+
 ### Start this
 
 `POST /api/workspaces/{id}/tickets/{ticketID}/start` with `{ "assignee": "<agent>" }`.
@@ -1801,6 +1805,12 @@ The ticket carries `source` and `source_id`. Two sources link to other records:
 - `note_item`: made from an open line in a project's notes; `source_id` is the line's ID. When that
   line is later ticked, marked DONE or removed, the ticket keeps its state and carries
   `source_note` saying so. Ori never edits the note.
+
+A ticket a goal run suggested (`source` is `goal_suggestion`) carries the run's reason as
+`suggestion: { "why", "evidence", "first_step", "details_edited" }`; a part the run left empty is
+absent. `description` still holds the same reason as Markdown. `details_edited` is true once a person
+has changed that text: show `description` then, not the parts. A suggested ticket stored without a
+reason has no `suggestion`.
 
 ### Follow-ups and tickets
 
@@ -3097,6 +3107,8 @@ query.
     "provider_label": "Time Machine",
     "covering": { "id": "…", "slug": "backup-recovery", "name": "Backup & Recovery" },
     "last_completed_at": "2026-10-18T19:00:00Z",
+    "observed_at": "2026-10-19T08:00:00Z",
+    "fresh": true,
     "sentence": "Protected by Time Machine in Backup & Recovery, last completed backup 14 h ago",
     "route": "/workspaces/backup-recovery?panel=backup-recovery&tab=overview&section=coverage",
     "route_label": "Open Backup & Recovery",
@@ -3111,7 +3123,63 @@ query.
 `evidence_unavailable`, `configuration_unavailable`, `permission_required`).
 `protection` is `null` for a workspace with no adopted folder. Computed over
 the saved Daily Brief scope plus this workspace. `404` for another owner's or
-an unknown workspace; `Cache-Control: no-store`.
+an unknown workspace; `Cache-Control: no-store`. `observed_at` is when the stored
+evidence was read, `as_of` when this answer was made. `overdue` is true for a
+covered folder whose last backup is older than its policy allows; `fresh` is
+covered and not overdue.
+
+### Settle Ori's Backup Check
+
+**Endpoint:** `POST /api/workspaces/{workspaceID}/tickets/{ticketID}/backup-check`
+
+```json
+{ "how": "own_word", "version": 3 }
+```
+
+Closes the ticket a goal run added as Ori's backup check (`"backup_check": true`)
+as Done, from any open state, on a person's press. `how` is `own_word`, or
+`observed` for a backup Ori saw: the server then reads the stored evidence itself.
+Returns the ticket, with `backup_check_settled` saying how. Going on without a
+backup is the ordinary transition to `cancelled`.
+
+`403` `person_only` when the body says it is not a person's press: an `actor`
+other than `user`, an `actor_id` or a `run_id`.
+
+`409` codes: `not_backup_check` for any other ticket, `no_fresh_backup` when Ori
+sees no fresh backup now, and the usual version conflict with `current`.
+
+### A Ticket's Own Move
+
+Every ticket has a `kind`, read from its record: `backup_check`, `move` for a goal
+run's suggestion that came with a move inside the work folder, or `list`. A `move`
+ticket also has `move`: `folder`, `cannot` when the suggestion could never run,
+`moved` saying what went where once it ran, and `note` when a press moved nothing.
+No agent starts a `move` ticket; each start path refuses it.
+
+**Endpoint:** `GET /api/workspaces/{workspaceID}/tickets/{ticketID}/move`
+
+Checks the move against the disk now, as Files checks one by hand, and moves nothing.
+`runnable` is false with one `reason` when anything is in the way. Otherwise it gives
+`folder` (`workspace_id`, `dir_id`, `name`), `total`, `lines` (`into`, `what`, `new`),
+`items` (`path`, `into`; names inside the folder) and `songs`. With `?review=1` it
+also gives `review`, which names what this answer showed.
+
+**Endpoint:** `POST /api/workspaces/{workspaceID}/tickets/{ticketID}/move`
+
+```json
+{ "review": "…" }
+```
+
+A person's press on Move: local Mac and exact origin only. The server moves what that
+review showed and nothing else; the body never carries items or destinations. An item
+or a folder that changed since stays and is named. The answer is a move's answer in
+Files (`move_id`, `moved`, `total`, `message`, `outcomes`, `undo`) with `ticket` and
+`in_review`. The ticket goes to Review only when something moved. A second press gets
+the first answer. Undo is Files' `undo-move`, which also returns the ticket.
+
+`403` `person_only` for an `actor` other than `user`, an `actor_id` or a `run_id`.
+`409` codes: `not_move_ticket`, and `review_again` when the review is not known any
+more, for one after a restart.
 
 ### Backup & Recovery provider selection
 

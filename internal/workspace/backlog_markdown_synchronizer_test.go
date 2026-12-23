@@ -729,3 +729,37 @@ func TestBacklogService_ReorderSurvivesASecondReorder(t *testing.T) {
 		t.Fatalf("third reorder was reverted: got %+v, want [B, A]", afterThird)
 	}
 }
+
+// Reading a Backlog whose order is not the order it was stored in must change
+// nothing: every read imports BACKLOG.md, and an import that applied the
+// unchanged order again moved every ticket's version, so the next press on an
+// open ticket was refused as someone else's change.
+func TestBacklogService_ReadingAReorderedBacklogChangesNoVersion(t *testing.T) {
+	store, ws := newBacklogSyncTestStore(t)
+	svc := NewBacklogService(store)
+	svc.SetSynchronizer(NewFileBacklogSynchronizer(store))
+	var ids []string
+	for _, title := range []string{"Item B", "Item A"} {
+		item, err := svc.Create(BacklogCreateInput{WorkspaceID: ws.ID, Description: title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append([]string{item.ID}, ids...)
+	}
+	if _, err := svc.Reorder(ws.ID, ids); err != nil {
+		t.Fatal(err)
+	}
+	first, err := svc.List(ws.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := svc.List(ws.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range second {
+		if second[i].Task.ID != ids[i] || second[i].Task.TicketVersion != first[i].Task.TicketVersion {
+			t.Fatalf("a read moved %q from version %d to %d", second[i].Task.Description, first[i].Task.TicketVersion, second[i].Task.TicketVersion)
+		}
+	}
+}

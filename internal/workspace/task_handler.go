@@ -1413,7 +1413,7 @@ func (h *LLMTaskHandler) getWorkspaceTools(task Task) []toolapi.Tool {
 			tools = append(tools, h.runtimeToolsFn(task, agentName, agentInstanceID)...)
 		}
 	}
-	return tools
+	return append(tools, goalRunTools(h.workspaceStore, task)...)
 }
 
 func (h *LLMTaskHandler) getAgentUtilityTools(ag *resolvedTaskAgent) []toolapi.Tool {

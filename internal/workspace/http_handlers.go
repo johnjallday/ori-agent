@@ -95,6 +95,8 @@ type HTTPHandler struct {
 	// linkedMoves keeps the last move of each linked folder for its Undo.
 	// Optional: without it moves offer no Undo.
 	linkedMoves *LinkedMoveStore
+	// moveReviews are the open reviews of tickets' moves, in memory.
+	moveReviews ticketMoveReviews
 	// downloadHelp raises the notice for finished downloads once started.
 	downloadHelp *downloadHelpService
 	// chromeFolder is where Downloads for Ori goes on this Mac. Optional:

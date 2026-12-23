@@ -28,7 +28,7 @@ func TestAdoptedFoldersNamesOnlyTheProjectEntryReference(t *testing.T) {
 	if err := SetProjectEntryLocator(ws.SharedData, ProjectEntryLocator{SchemaVersion: ProjectEntryLocatorSchemaVersion, Kind: ProjectEntryDirectoryReference, DirectoryReferenceID: "entry", RelativePath: "Song.rpp"}); err != nil {
 		t.Fatal(err)
 	}
-	want := []AdoptedFolder{{Kind: AdoptedProjectFolder, Path: "/Invented/Songs/Song"}}
+	want := []AdoptedFolder{{Kind: AdoptedProjectFolder, Name: "Song", Path: "/Invented/Songs/Song"}}
 	if got := ws.AdoptedFolders(); !reflect.DeepEqual(got, want) {
 		t.Fatal(got)
 	}
@@ -38,7 +38,7 @@ func TestAdoptedFoldersIncludesThePrimaryLinkedDirectoryOnce(t *testing.T) {
 	ws := adoptedFoldersFixture()
 	ws.SharedData["primary_directory_id"] = "entry"
 	ws.SharedData["project_directory_id"] = "entry"
-	want := []AdoptedFolder{{Kind: AdoptedProjectFolder, Path: "/Invented/Songs/Song"}}
+	want := []AdoptedFolder{{Kind: AdoptedProjectFolder, Name: "Song", Path: "/Invented/Songs/Song"}}
 	if got := ws.AdoptedFolders(); !reflect.DeepEqual(got, want) {
 		t.Fatal(got)
 	}
@@ -94,7 +94,7 @@ func TestAdoptedFoldersListsOnlyActiveHomeLibraryRoots(t *testing.T) {
 		{"id": "gone", "path": "/Invented/Library/Gone", "revoked_at": revoked},
 		{"id": "frozen", "path": "/Invented/Library/Frozen"},
 	}, []string{"frozen"})
-	want := []AdoptedFolder{{Kind: AdoptedLibraryRoot, Path: "/Invented/Library/A"}, {Kind: AdoptedLibraryRoot, Path: "/Invented/Library/B"}}
+	want := []AdoptedFolder{{Kind: AdoptedLibraryRoot, Name: "A", Path: "/Invented/Library/A"}, {Kind: AdoptedLibraryRoot, Name: "B", Path: "/Invented/Library/B"}}
 	if got := ws.AdoptedFolders(); !reflect.DeepEqual(got, want) {
 		t.Fatal(got)
 	}
@@ -102,6 +102,16 @@ func TestAdoptedFoldersListsOnlyActiveHomeLibraryRoots(t *testing.T) {
 	ws.SetAssistantProjectLink(&AssistantProjectLink{SchemaVersion: 1, StationWorkspaceID: "station"})
 	if got := ws.AdoptedFolders(); len(got) != 0 {
 		t.Fatal("a linked project reported library roots", got)
+	}
+}
+
+// The name may reach a ticket and a prompt, so a reference named by its path
+// goes by the folder's own name.
+func TestAdoptedFolderNameIsNeverAPath(t *testing.T) {
+	for name, want := range map[string]string{"": "Songs", "  Live \n set ": "Live set", "/Invented/Songs": "Songs", `C:\Songs`: "Songs"} {
+		if got := adoptedFolderName(name, "/Invented/Songs"); got != want {
+			t.Fatalf("%q: got %q, want %q", name, got, want)
+		}
 	}
 }
 
