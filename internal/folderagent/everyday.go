@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/johnjallday/ori-agent/internal/directoryid"
+	"github.com/johnjallday/ori-agent/internal/folderlook"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -43,6 +44,36 @@ func (s *Service) EverydayModels(ctx context.Context) []HireModel {
 		return nil
 	}
 	return s.deps.Hiring.Models(ctx)
+}
+
+// EverydayAgents are the owner's own agents, as the folder card offers them.
+func (s *Service) EverydayAgents(ctx context.Context, owner string) []HireAgent {
+	if s == nil || s.deps.Hiring == nil {
+		return nil
+	}
+	return s.deps.Hiring.Agents(ctx, owner)
+}
+
+// EverydayCharacters suggests count faces for managers hired together: the
+// least worn first, and none twice while another is free. worn are the faces
+// the same card suggests for its other roles.
+func (s *Service) EverydayCharacters(ctx context.Context, count int, worn []string) []string {
+	var faces []string
+	if s != nil {
+		if several, ok := s.deps.Hiring.(interface {
+			Characters(ctx context.Context, count int, worn []string) []string
+		}); ok {
+			faces = several.Characters(ctx, count, worn)
+		}
+	}
+	if len(faces) == 0 {
+		faces = []string{PreferredCharacter(folderlook.RootOrdinary)}
+	}
+	out := make([]string, count)
+	for i := range out {
+		out[i] = faces[i%len(faces)]
+	}
+	return out
 }
 
 const EverydayRootKey = workspace.EverydayRootKey
@@ -104,5 +135,12 @@ func ReviewEverydayLook(ws *workspace.Workspace) (EverydayLook, bool) {
 }
 
 func (s *Service) StartEverydayLook(ctx context.Context, look EverydayLook) error {
-	return s.startCreatedAnchor(ctx, look.Owner, look.WorkspaceID, look.Agent, &look)
+	return s.startCreatedAnchor(ctx, look.Owner, look.WorkspaceID, look.Agent, &look, false)
+}
+
+// StartFoundLook starts the ordinary first look of a place Quick setup added
+// beside the three folders. The caller has proved it is one: from here, a
+// folder that is none of the three looks the same as one of them that moved.
+func (s *Service) StartFoundLook(ctx context.Context, look EverydayLook) error {
+	return s.startCreatedAnchor(ctx, look.Owner, look.WorkspaceID, look.Agent, &look, true)
 }

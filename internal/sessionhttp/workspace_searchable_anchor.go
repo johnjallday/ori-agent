@@ -98,9 +98,7 @@ func (h *Handler) handleFolderManagerDraft(w http.ResponseWriter, r *http.Reques
 				orihttp.WriteJSON(w, draft)
 				return
 			}
-			// The look starts only for one of the three folders, so a found place
-			// is not offered one it would be refused.
-			if look, ok := h.everydayLook(ws.OwnerUserID, id); ok && h.everydayStillOwned(look) {
+			if look, _, ok := h.startableLook(r.Context(), ws.OwnerUserID, id); ok {
 				orihttp.WriteJSON(w, map[string]string{"workspace_id": id, "name": look.Agent, "look_link": look.Review()})
 				return
 			}
@@ -128,6 +126,17 @@ func (h *Handler) handleFolderManagerDraft(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// startableLook is the look a manager may start now, and how: of one of the
+// three folders, or of a place Quick setup added. Neither stands in for the
+// other, so one of the three whose folder has moved gets none.
+func (h *Handler) startableLook(ctx context.Context, owner, id string) (folderagent.EverydayLook, func(context.Context, folderagent.EverydayLook) error, bool) {
+	if look, ok := h.everydayLook(owner, id); ok && h.everydayStillOwned(look) {
+		return look, h.folderManager.StartEverydayLook, true
+	}
+	look, ok := h.foundLook(owner, h.folderManager.EverydayHQ(ctx, owner), id)
+	return look, h.folderManager.StartFoundLook, ok
 }
 
 func (h *Handler) SetFolderManagerService(service *folderagent.Service) { h.folderManager = service }
@@ -197,8 +206,8 @@ func (h *Handler) handleFolderManagerLook(w http.ResponseWriter, r *http.Request
 		}
 		h.everydayMu.Lock()
 		defer h.everydayMu.Unlock()
-		look, ok := h.everydayLook(ws.OwnerUserID, id)
-		if !ok || look.Agent != choice.Agent || look.Review() != choice.Link || !h.everydayStillOwned(look) || h.folderManager.StartEverydayLook(r.Context(), look) != nil {
+		look, start, ok := h.startableLook(r.Context(), ws.OwnerUserID, id)
+		if !ok || look.Agent != choice.Agent || look.Review() != choice.Link || start(r.Context(), look) != nil {
 			_ = orihttp.RespondError(w, http.StatusConflict, "Check the folder and manager again before starting a look.")
 			return
 		}

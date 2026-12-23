@@ -269,6 +269,7 @@ func (h *Handler) projectHomeAnchor(out *session.Workspace, ws *agentworkspace.W
 		if ws.SharedData[agentworkspace.EverydayVacancyKey] == nil && ws.EntryAgentName() != "" {
 			ready = out.EverydayFolder
 		}
+		out.QuickSetupOpenRole = out.EverydayFolder == "" && h.openPlaceRole(ws, userprofile.LocalUserID)
 	} else {
 		// Already-connected folders have no role to fill in Quick setup.
 		switch h.folderManager.KnownRootPolicy(ref.Path) {

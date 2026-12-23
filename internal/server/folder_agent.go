@@ -518,6 +518,20 @@ func (h folderAgentHiring) Character(_ context.Context, _ string, policy folderl
 	return choices[0]
 }
 
+// Characters suggests faces for several agents hired together. worn counts as
+// already worn, so a face suggested elsewhere on the card is not picked first.
+func (h folderAgentHiring) Characters(_ context.Context, count int, worn []string) []string {
+	catalog, err := charactercatalog.Load()
+	if err != nil {
+		return nil
+	}
+	counts := h.characterCounts()
+	for _, id := range worn {
+		counts[id]++
+	}
+	return suggestFolderAgentCharacters(catalog, counts, count, folderagent.PreferredCharacter(folderlook.RootOrdinary))
+}
+
 func (h folderAgentHiring) characterCounts() map[string]int {
 	counts := map[string]int{}
 	// Count faces across the visible roster, not just agents offered for reuse.

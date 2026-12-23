@@ -11,8 +11,51 @@ import {
   setupLabel,
   setupResult,
   suggestionsLine,
+  hiredRows,
+  lookLine,
+  waitingLooks,
   welcomeAllowed
 } from './everyday-folders.js';
+
+test('a hire’s answer keeps what only the list knew, and drops a role that is gone', () => {
+  const rows = hiredRows(
+    [
+      { key: 'documents', manager: 'Arthur' },
+      { key: 'found-1', manager: 'Maestro', look_review: 'l', workspace_id: 'w' },
+      { key: 'found-2', hire_problem: 'Look again.' }
+    ],
+    [
+      { key: 'found-1', name: 'Music', holds: '2 projects', hire_review: 'old' },
+      { key: 'found-2', name: 'Code', hire_review: 'old' },
+      { key: 'found-3', name: 'Trashed', hire_review: 'old', workspace_id: 'gone' },
+      { key: 'found-4', name: 'Studio', manager: 'My producer', workspace_id: 's' }
+    ]
+  );
+  assert.deepEqual(
+    rows.map(row => row.name),
+    [undefined, 'Music', 'Code', 'Studio']
+  );
+  assert.equal(rows[1].holds, '2 projects');
+  assert.equal(rows[1].hire_review, undefined);
+  assert.equal(rows[2].hire_problem, 'Look again.');
+});
+
+test('each place waits for its own look; Downloads keeps its own button', () => {
+  const look = { workspace_id: 'w', look_review: 'r' };
+  const rows = [
+    { key: 'downloads', ...look },
+    { key: 'found-1', ...look },
+    { key: 'found-2', ...look, look_review: '', look_state: 'reported' }
+  ];
+  assert.deepEqual(
+    waitingLooks(rows).map(row => row.key),
+    ['found-1']
+  );
+  assert.equal(lookLine(undefined), '');
+  assert.match(lookLine('looking'), /in progress/);
+  assert.match(lookLine('failed'), /didn’t finish/);
+  assert.match(lookLine('set_up'), /report/);
+});
 
 test('a found place goes by its own name, and only its key and review are sent', () => {
   const rows = [

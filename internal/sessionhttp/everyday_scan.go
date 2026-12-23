@@ -3,7 +3,6 @@ package sessionhttp
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -166,6 +165,7 @@ type everydayScanLine struct {
 	Ask     bool             `json:"ask,omitempty"`
 	Failed  bool             `json:"failed,omitempty"`
 	Folders []everydayFolder `json:"folders,omitempty"`
+	Agents  []everydayAgent  `json:"agents,omitempty"`
 	Models  any              `json:"models,omitempty"`
 	Scan    *everydayScan    `json:"scan,omitempty"`
 }
@@ -272,7 +272,8 @@ func (h *Handler) scanEveryday(w http.ResponseWriter, r *http.Request, owner, hq
 		send(everydayScanLine{Failed: true})
 		return
 	}
-	send(everydayScanLine{Folders: rows, Models: h.folderManager.EverydayModels(r.Context()), Scan: &scan})
+	agents := h.offerTeam(r.Context(), owner, hq, rows)
+	send(everydayScanLine{Folders: rows, Agents: agents, Models: h.folderManager.EverydayModels(r.Context()), Scan: &scan})
 }
 
 // everydayOwnFolders is where the host keeps its own data and workspaces: the
@@ -394,7 +395,7 @@ func newEverydayPlace(place folderdigest.SurveyPlace) everydayPlace {
 		path: place.Path, identity: place.Identity,
 		holds: folderdigest.SurveyWords(place.Holds), refused: place.State == folderdigest.SurveyRefused,
 	}
-	found.key = "found-" + fmt.Sprintf("%x", sha256.Sum256([]byte("found\x00"+found.path+"\x00"+found.identity)))[:24]
+	found.key = everydayPlaceKey(found.path, found.identity)
 	switch place.State {
 	case folderdigest.SurveyPartial:
 		if found.holds != "" {
@@ -456,23 +457,31 @@ func everydayLeftOut(survey folderdigest.Survey) []string {
 	return out
 }
 
-// everydayRows are the three folders, then what a scan found. Without a scan
-// they are the three exactly as they always were.
+// everydayRows are the three folders, then what a scan found, then the places
+// Quick setup added that this scan does not list. The last need no scan: their
+// roles and first looks are read from the saved workspaces.
 func (h *Handler) everydayRows(owner, hq string, scan *everydayScan) []everydayFolder {
 	rows := h.everydayFolders(owner, hq, "")
-	if scan == nil {
-		return rows
-	}
 	guards := h.everydayGuards()
-	for i := range rows {
-		if seen, ok := scan.everyday[rows[i].Key]; ok && seen.path == rows[i].Path && seen.identity == rows[i].identity {
-			rows[i].seen(seen)
+	if scan != nil {
+		for i := range rows {
+			if seen, ok := scan.everyday[rows[i].Key]; ok && seen.path == rows[i].Path && seen.identity == rows[i].identity {
+				rows[i].seen(seen)
+			}
+		}
+		for _, place := range scan.places {
+			row := h.foundFolder(place, guards, owner, hq, "")
+			row.seen(place)
+			rows = append(rows, row)
 		}
 	}
-	for _, place := range scan.places {
-		row := h.foundFolder(place, guards, owner, hq, "")
-		row.seen(place)
-		rows = append(rows, row)
+	for _, place := range h.addedPlaces(owner, hq) {
+		if slices.ContainsFunc(rows, func(row everydayFolder) bool { return row.Key == place.key }) {
+			continue
+		}
+		if row := h.foundFolder(place, guards, owner, hq, ""); row.HireReview != "" || row.Manager != "" {
+			rows = append(rows, row)
+		}
 	}
 	return rows
 }
@@ -489,7 +498,8 @@ func (row *everydayFolder) seen(place everydayPlace) {
 // foundFolder checks a found place now, against what the scan saw: still that
 // directory, still allowed, and who has it. The ordinary chooser's rules hold.
 func (h *Handler) foundFolder(place everydayPlace, guards folderpath.RootGuards, owner, hq, ignoreID string) everydayFolder {
-	row := everydayFolder{Key: place.key, Name: filepath.Base(place.path), Path: place.path, identity: directoryid.At(place.path), found: true}
+	row := place.row()
+	row.identity = directoryid.At(place.path)
 	checked, err := folderpath.Check(place.path, guards)
 	switch {
 	case row.identity == "" || row.identity != place.identity:
@@ -505,8 +515,6 @@ func (h *Handler) foundFolder(place everydayPlace, guards folderpath.RootGuards,
 			row.Problem, row.WorkspaceID = "", id
 		}
 	}
-	// Quick setup hires only for the three. The role stays open.
-	row.OpenRole, row.HireReview, row.Character = row.HireReview != "", "", ""
 	return row
 }
 

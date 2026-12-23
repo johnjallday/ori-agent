@@ -1,8 +1,10 @@
 package sessionhttp
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -11,6 +13,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/agentappearance"
 	"github.com/johnjallday/ori-agent/internal/folderagent"
+	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/projectconnection"
 	"github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -23,30 +26,83 @@ type everydayHire struct {
 	Character   string `json:"character"`
 	Provider    string `json:"provider"`
 	Model       string `json:"model"`
+	// Only a found place's role takes these: a new manager's brief, or one of the
+	// person's own agents instead of a new one.
+	Brief    string `json:"brief,omitempty"`
+	Existing string `json:"existing,omitempty"`
 }
 
 const (
 	hireChanged     = "This role changed. Reopen Quick setup to check the workspace."
 	hireTaken       = "That name is already in use. Choose a different name."
 	hireUnavailable = "Couldn’t verify this hire. Retry to check the saved team."
+	hireAgentGone   = "That agent changed or can’t be chosen any more. Choose again."
+	hireBrief       = "Write a brief of up to 300 characters, without passwords or keys."
 )
 
+// fits says a choice has the shape its role takes. An agent the person already
+// has brings its own name, face, model and brief.
+func (c everydayHire) fits(key string) bool {
+	if slices.Contains(everydayKeys[:], key) {
+		return c.Brief == "" && c.Existing == ""
+	}
+	return everydayFoundKey.MatchString(key) && (c.Existing == "" || c.Name+c.Character+c.Provider+c.Model+c.Brief == "")
+}
+
+// brief is the brief a new manager is hired with, or "" when it cannot be.
+func (c everydayHire) brief() string {
+	brief, err := personalassistant.NormalizeFolderBrief(c.Brief)
+	if err != nil {
+		return ""
+	}
+	return brief
+}
+
+// requestedRoles adds a row for each hire whose place is no longer on the list:
+// its folder changed, or its workspace is gone. The place comes from the saved
+// workspaces, never from the request.
+func (h *Handler) requestedRoles(owner, hq string, hires map[string]everydayHire, rows []everydayFolder) []everydayFolder {
+	var added []everydayPlace
+	for _, key := range slices.Sorted(maps.Keys(hires)) {
+		if slices.ContainsFunc(rows, func(row everydayFolder) bool { return row.Key == key }) {
+			continue
+		}
+		if added == nil {
+			added = h.addedPlaces(owner, hq)
+		}
+		row := everydayFolder{Key: key, found: true}
+		if i := slices.IndexFunc(added, func(place everydayPlace) bool { return place.key == key }); i >= 0 {
+			row = h.foundFolder(added[i], h.everydayGuards(), owner, hq, "")
+		}
+		row.HireProblem = cmp.Or(row.Problem, hireChanged)
+		rows = append(rows, row)
+	}
+	return rows
+}
+
 // Check the whole requested team for name collisions before the first write.
-// A changed folder or a failed write is local to that role; the response
-// always carries the saved state of the other workspaces.
+// A changed folder or a failed write is local to that role, and so is a found
+// place's own bad choice; the response always carries the saved state of the
+// other workspaces.
 func (h *Handler) hireEveryday(ctx context.Context, owner string, req everydayRequest, rows []everydayFolder, models []folderagent.HireModel) {
 	profiles := store.ReadStaffingSnapshot(ctx, h.agentStore)
-	pending := make(map[string]store.StaffingSelection)
+	// Profiles that are there already: a hire that stopped halfway, or an agent
+	// the person chose.
+	chosen := make(map[string]store.StaffingSelection)
 	names := make(map[string]*everydayFolder)
 	var taken []string
 	if h.agentStore != nil {
 		taken = h.agentStore.ListAgents()
 	}
+	var agents []everydayAgent
+	if profiles.Complete {
+		agents = h.everydayAgents(ctx, owner, profiles)
+	}
 	invalid := false
 	for i := range rows {
 		row := &rows[i]
 		choice, selected := req.Hires[row.Key]
-		if !selected {
+		if !selected || row.HireProblem != "" {
 			continue
 		}
 		if row.WorkspaceID != choice.WorkspaceID || row.Problem != "" {
@@ -66,23 +122,37 @@ func (h *Handler) hireEveryday(ctx context.Context, owner string, req everydayRe
 			row.HireProblem = hireUnavailable
 			continue
 		}
+		if choice.Existing != "" {
+			// Seated, not adopted: the same agent may take several places.
+			index := slices.IndexFunc(agents, func(a everydayAgent) bool { return a.Name == choice.Existing })
+			if index < 0 {
+				row.HireProblem = hireAgentGone
+				continue
+			}
+			chosen[row.Key] = store.StaffingSelection{Name: agents[index].Name, Witness: agents[index].witness}
+			continue
+		}
 		source, ok := h.pendingEverydayProfile(*row, profiles)
 		if !ok {
 			row.HireProblem = hireUnavailable
 			continue
 		}
 		if source.Name != "" {
-			pending[row.Key] = source
+			chosen[row.Key] = source
 			continue
 		}
 		name := strings.ToLower(choice.Name)
 		if other := names[name]; other != nil {
 			other.HireProblem, row.HireProblem = hireTaken, hireTaken
+			invalid = invalid || !other.found
 		} else {
 			row.HireProblem = choice.validate(taken, models)
+			if row.found && row.HireProblem == "" && choice.brief() == "" {
+				row.HireProblem = hireBrief
+			}
 		}
 		names[name] = row
-		invalid = invalid || row.HireProblem != ""
+		invalid = invalid || (row.HireProblem != "" && !row.found)
 	}
 	if invalid {
 		return
@@ -97,7 +167,7 @@ func (h *Handler) hireEveryday(ctx context.Context, owner string, req everydayRe
 			row.HireProblem = hireUnavailable
 			continue
 		}
-		h.attachEveryday(context.WithoutCancel(ctx), owner, req.HQ, row, choice, pending[row.Key])
+		h.attachEveryday(context.WithoutCancel(ctx), owner, req.HQ, row, choice, chosen[row.Key])
 	}
 }
 
@@ -148,9 +218,12 @@ func (h *Handler) attachEveryday(ctx context.Context, owner, hq string, row *eve
 	if h.folderManager.EverydayHQ(ctx, owner) != hq {
 		return
 	}
-	index := slices.Index(everydayKeys[:], row.Key)
-	fresh := h.everydayFolders(owner, hq, "")[index]
-	if fresh.WorkspaceID != choice.WorkspaceID || fresh.HireReview != choice.Review {
+	fresh, ok := h.everydayRow(*row, owner, hq, "")
+	if row.found && fresh.Problem != "" {
+		row.HireProblem = fresh.Problem
+		return
+	}
+	if !ok || fresh.WorkspaceID != choice.WorkspaceID || fresh.HireReview != choice.Review {
 		return
 	}
 	row.HireProblem = hireUnavailable
@@ -164,8 +237,11 @@ func (h *Handler) attachEveryday(ctx context.Context, owner, hq string, row *eve
 			return
 		}
 		brief := folderagent.WorkspaceManagerBrief(row.Key)
+		if row.found {
+			brief = choice.brief()
+		}
 		config := folderAgentConfig(row.Key, FolderAgentWorkspaceRequest{Mandate: brief, Character: choice.Character, CharacterVersion: version, Provider: choice.Provider, Model: choice.Model})
-		config.SystemPrompt = blankWorkspaceManagerPrompt + " Your purpose: " + brief + ". No file access is implied. Never claim to have explored the folder without a reviewed look."
+		config.SystemPrompt = blankWorkspaceManagerPrompt + " Your purpose: " + strings.TrimSuffix(brief, ".") + ". No file access is implied. Never claim to have explored the folder without a reviewed look."
 		config.WorkspaceManager = &agent.WorkspaceManagerProvenance{WorkspaceID: row.WorkspaceID, EverydayReview: row.HireReview}
 		if err := h.createSeededProfile(ctx, &seed, choice.Name, config); err != nil || len(seed.OwnedSources) != 1 {
 			if errors.Is(err, store.ErrStaffingNameTaken) {
@@ -185,19 +261,25 @@ func (h *Handler) attachEveryday(ctx context.Context, owner, hq string, row *eve
 	err := h.updateOrdinaryRoleWithSources(ctx, row.WorkspaceID, []store.StaffingSelection{source}, func(ws *workspace.Workspace) error {
 		ref, err := ws.GetDirectoryReference(ws.AnchorDirectoryReferenceID())
 		if err != nil || ref == nil || ref.Path != row.Path || ws.ParentID != "" || !h.OrdinaryWorkspace(ws) ||
-			h.knownAnchorKind(ws, ref) != row.Key || row.vacancy(ws, owner, hq) != choice.Review {
+			!h.stillRowsFolder(ws, ref, row, owner, hq) || row.vacancy(ws, owner, hq) != choice.Review {
 			return errors.New("everyday vacancy changed")
 		}
 		ws.AgentInstances = workspace.AgentInstancesFromNames(source.Name)
 		lead := &ws.AgentInstances[0]
 		lead.Role, lead.RoleID, lead.RoleSource = blankManagerRoleLabel, blankManagerRoleID, workspace.RoleSourceCreated
+		if choice.Existing != "" {
+			lead.RoleSource = workspace.RoleSourceAssigned
+		}
 		return ws.SetEntryAgentName(source.Name)
 	})
-	saved := h.everydayFolders(owner, hq, "")[index]
+	saved, _ := h.everydayRow(*row, owner, hq, "")
 	if saved.WorkspaceID == choice.WorkspaceID && saved.Manager == source.Name {
 		saved.Hired = true
 		*row = saved
 	} else if err != nil {
 		h.rollbackSeededAgents(seed)
+		if choice.Existing != "" && errors.Is(err, store.ErrStaffingSourceChanged) {
+			row.HireProblem = hireAgentGone
+		}
 	}
 }
