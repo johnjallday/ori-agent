@@ -101,7 +101,7 @@
         <aside class="pv-panel">
           <span class="pv-badge amber"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#key"/></svg></span>
           <h3>Keep your passwords safe</h3>
-          <p>Ori can’t reset a vault or backup password. Store the export password separately from the file.</p>
+          <p>Ori can’t reset a vault or backup password. Store the exported file’s password separately from the file.</p>
           <hr>
           <p>Permissions, source connections, routines and workspaces themselves are excluded. Notes and files outside this vault are not backed up here.</p>
           <p class="pv-inset">Restore accepts files up to 100 MiB. Preview each download to check it before relying on it.</p>
@@ -491,8 +491,13 @@
       </div>
 
       <div class="vault-modal-field">
-        <label class="vault-modal-label" for="vaultExportPassword">Export password</label>
-        <input id="vaultExportPassword" type="password" class="form-control vault-modal-input" placeholder="Export password">
+        <label class="vault-modal-label" for="vaultExportVaultPassword">This vault’s password</label>
+        <input id="vaultExportVaultPassword" type="password" class="form-control vault-modal-input" autocomplete="current-password" placeholder="The one that unlocks it now">
+      </div>
+
+      <div class="vault-modal-field">
+        <label class="vault-modal-label" for="vaultExportPassword">New password for the exported file</label>
+        <input id="vaultExportPassword" type="password" class="form-control vault-modal-input" autocomplete="new-password" placeholder="You need it to restore the file">
       </div>
 
       <label class="vault-page-checkbox">

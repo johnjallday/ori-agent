@@ -123,7 +123,7 @@ func (h *Handler) handleCreateRecordAttachment(w http.ResponseWriter, r *http.Re
 		MimeType:  mimeType,
 		Kind:      strings.TrimSpace(r.FormValue("kind")),
 		SizeBytes: int64(len(content)),
-	}, content, accessFromQuery(r))
+	}, content, requestAccess(r))
 	if err != nil {
 		respondVaultError(w, err)
 		return
@@ -137,7 +137,14 @@ func (h *Handler) handleCreateRecordAttachment(w http.ResponseWriter, r *http.Re
 }
 
 func (h *Handler) handleDownloadRecordAttachment(w http.ResponseWriter, r *http.Request, recordID string, attachmentID string) {
-	attachment, content, err := h.store.GetRecordAttachmentContent(r.Context(), recordID, attachmentID, accessFromQuery(r))
+	vaultID, ok := h.allowContents(w, r, recordID, "attachment.read")
+	if !ok {
+		return
+	}
+	attachment, content, err := h.store.GetRecordAttachmentContent(r.Context(), recordID, attachmentID, requestAccess(r))
+	if err == nil && attachment.VaultID != vaultID {
+		err = vault.ErrRecordAttachmentNotFound
+	}
 	if err != nil {
 		respondVaultError(w, err)
 		return
@@ -147,21 +154,49 @@ func (h *Handler) handleDownloadRecordAttachment(w http.ResponseWriter, r *http.
 	if filename == "" {
 		filename = attachment.ID
 	}
-	contentType := strings.TrimSpace(attachment.MimeType)
-	if contentType == "" {
-		contentType = "application/octet-stream"
-	}
+	contentType, disposition := attachmentPresentation(attachment.MimeType)
 
-	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Length", strconv.Itoa(len(content)))
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": filename}))
+	w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": filename}))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if contentType != "application/pdf" {
+		// The browser's own PDF viewer does not start in a sandboxed document.
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(content)
 }
 
+// attachmentPresentation decides how an attached file is served. It comes from
+// Ori's own address and any program may have attached it, so a file the browser
+// would run as a page could use the proof of the person who opened it. Only
+// types a browser shows without running anything open in a tab, under a type
+// taken from this list and not from the file. Everything else is downloaded.
+// An SVG keeps its type, because an <img> needs it and runs no script in one.
+func attachmentPresentation(stored string) (contentType, disposition string) {
+	mediaType, _, err := mime.ParseMediaType(stored)
+	if err != nil {
+		return "application/octet-stream", "attachment"
+	}
+	switch mediaType {
+	case "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp",
+		"image/heic", "image/heif", "image/tiff", "image/x-icon", "image/vnd.microsoft.icon",
+		"application/pdf",
+		"audio/mpeg", "audio/mp4", "audio/aac", "audio/wav", "audio/x-wav", "audio/ogg", "audio/flac", "audio/webm",
+		"video/mp4", "video/webm", "video/quicktime", "video/ogg":
+		return mediaType, "inline"
+	case "text/plain":
+		return "text/plain; charset=utf-8", "inline"
+	case "image/svg+xml":
+		return mediaType, "attachment"
+	default:
+		return "application/octet-stream", "attachment"
+	}
+}
+
 func (h *Handler) handleDeleteRecordAttachment(w http.ResponseWriter, r *http.Request, recordID string, attachmentID string) {
-	if err := h.store.DeleteRecordAttachment(r.Context(), recordID, attachmentID, accessFromQuery(r)); err != nil {
+	if err := h.store.DeleteRecordAttachment(r.Context(), recordID, attachmentID, requestAccess(r)); err != nil {
 		respondVaultError(w, err)
 		return
 	}
@@ -306,7 +341,7 @@ func recordAttachmentURL(recordID string, attachmentID string, r *http.Request) 
 	}
 
 	values := url.Values{}
-	for _, key := range []string{"vault_id", "workspace_id", "actor_type", "actor_id"} {
+	for _, key := range []string{"vault_id", "workspace_id"} {
 		value := strings.TrimSpace(r.URL.Query().Get(key))
 		if value != "" {
 			values.Set(key, value)

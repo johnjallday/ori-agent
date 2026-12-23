@@ -51,7 +51,7 @@ func TestRecoveryPrivateOnlyAndDraft(t *testing.T) {
 	if err != nil || list[0].PrivateItems != 4 || list[0].RecordCount != 0 {
 		t.Fatal(list, err)
 	}
-	req := vault.ExportRequest{VaultID: c.Vault, Password: "fictional export"}
+	req := vault.ExportRequest{VaultID: c.Vault, Password: "fictional export", VaultPassword: "fixture-only-password"}
 	if _, err = h.Vault.Export(ctx, req); !errors.Is(err, vault.ErrRecoveryConflict) {
 		t.Fatal(err)
 	}

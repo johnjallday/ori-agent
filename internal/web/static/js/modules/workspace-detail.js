@@ -16179,6 +16179,21 @@ export class WorkspaceDetailPage {
     return payload.error || payload.message || fallback;
   }
 
+  // One line for a private vault that would not answer this browser.
+  async vaultErrorMessage(response, fallback) {
+    const payload = await response.json().catch(() => ({}));
+    if (payload.code === 'vault_contents_withheld') {
+      return 'Ori uses what is in that vault itself. Nothing was synced.';
+    }
+    if (payload.code === 'vault_password_needed') {
+      return 'This browser has not typed that vault’s password. In the Vaults page, choose an item and press Reveal, then sync again. Nothing was synced.';
+    }
+    if (response.status === 423) {
+      return 'Unlock this vault in the Vaults page, then sync again. Nothing was synced.';
+    }
+    return payload.error || payload.message || fallback;
+  }
+
   setVaultSyncButtonState(button, isBusy) {
     if (!button) return;
     button.disabled = Boolean(isBusy);
@@ -16227,7 +16242,7 @@ export class WorkspaceDetailPage {
       );
       if (!uploadResponse.ok) {
         throw new Error(
-          await this.responseErrorMessage(uploadResponse, 'Failed to sync file to private vault')
+          await this.vaultErrorMessage(uploadResponse, 'Failed to sync file to private vault')
         );
       }
 
@@ -16323,15 +16338,16 @@ export class WorkspaceDetailPage {
       );
       if (!recordResponse.ok) {
         throw new Error(
-          await this.responseErrorMessage(recordResponse, 'Failed to load private vault entry')
+          await this.vaultErrorMessage(recordResponse, 'Failed to load private vault entry')
         );
       }
       const record = await recordResponse.json();
+      // The whole contents go back below, so never start from an answer without them.
+      if (record?.id !== vaultReference.record_id || record.payload === undefined) {
+        throw new Error('Could not read the private vault entry. Nothing was synced.');
+      }
       const payload =
-        record &&
-        record.payload &&
-        typeof record.payload === 'object' &&
-        !Array.isArray(record.payload)
+        record.payload && typeof record.payload === 'object' && !Array.isArray(record.payload)
           ? { ...record.payload }
           : {};
       delete payload.attachments;
@@ -16349,7 +16365,7 @@ export class WorkspaceDetailPage {
       );
       if (!patchResponse.ok) {
         throw new Error(
-          await this.responseErrorMessage(patchResponse, 'Failed to sync note to private vault')
+          await this.vaultErrorMessage(patchResponse, 'Failed to sync note to private vault')
         );
       }
 
