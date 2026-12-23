@@ -47,6 +47,12 @@ type ServiceOptions struct {
 	Selections     *pathselection.Store
 	Picker         FolderPicker
 	ExecutablePath string // operator/server composition only; never workspace data
+	// NoTimeMachine leaves the Time Machine reader out; the provider is then
+	// reported as reader_unavailable. Only a disposable test server sets it.
+	// Building the reader pins this program's own image, which reads and hashes
+	// the whole executable twice: nothing for one start of the application, and
+	// about half a gigabyte for each server a race-built test binary builds.
+	NoTimeMachine bool
 }
 type CredentialReference struct {
 	VaultID  string `json:"vault_id"`
@@ -218,7 +224,9 @@ func newService(options ServiceOptions, provider localMetadataProvider, clock fu
 			service.provider, _ = newPlatformProvider(constructionCtx, options.ExecutablePath, options.DataDir)
 		}
 		// Time Machine is part of the OS: no operator-supplied executable.
-		service.timeMachine, _ = newPlatformTimeMachineProvider(constructionCtx, options.DataDir)
+		if !options.NoTimeMachine {
+			service.timeMachine, _ = newPlatformTimeMachineProvider(constructionCtx, options.DataDir)
+		}
 		stop() // missing/unsupported tool leaves stored setup usable, never ready
 	}
 	return service, nil
