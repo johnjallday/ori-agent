@@ -617,6 +617,7 @@ test.describe('after restart', () => {
     await page.setViewportSize({ width: 1280, height: 860 });
     // A whole place by keyboard alone.
     await dialog().locator('[data-add-place-button]').press('Enter');
+    await page.keyboard.press('Tab'); // Fill in details
     await page.keyboard.press('Tab');
     await page.keyboard.type('Keyboard place');
     await page.keyboard.press('Enter');

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -33,6 +34,9 @@ const (
 // to an address that is not public.
 var ErrPageRedirect = errors.New("link context: redirect refused")
 
+// ErrPageHops is the ErrPageRedirect of a chain that was only too long.
+var ErrPageHops = fmt.Errorf("%w: too many", ErrPageRedirect)
+
 // HTTPPages reads what a public page says about itself: its <title> and its
 // meta description (or the Open Graph equivalents). It parses the document
 // head only and stops at <body>; nothing in the page's body is read or kept.
@@ -58,7 +62,7 @@ func NewHTTPPages(client *http.Client) *HTTPPages {
 	clone.Jar = nil
 	clone.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) > pageMaxRedirects {
-			return ErrPageRedirect
+			return ErrPageHops
 		}
 		if _, err := publicread.ValidateURL(req.URL.String()); err != nil {
 			return ErrPageRedirect
@@ -88,10 +92,18 @@ func (p *HTTPPages) Fetch(ctx context.Context, target *url.URL) (Page, error) {
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.5")
 	resp, err := p.client.Do(req)
 	if err != nil {
+		// Bare: the client's error names the refused target, which may be a
+		// signed address that must not reach a log.
+		if errors.Is(err, ErrPageHops) {
+			return Page{}, ErrPageHops
+		}
 		if errors.Is(err, ErrPageRedirect) {
-			// Bare: the client's error names the refused target, which may be
-			// a signed address that must not reach a log.
 			return Page{}, ErrPageRedirect
+		}
+		page.Stop = stopFor(err)
+		var failed *url.Error
+		if errors.As(err, &failed) && failed.URL != page.URL {
+			page.StoppedAt = failed.URL
 		}
 		return page, nil
 	}
@@ -101,8 +113,10 @@ func (p *HTTPPages) Fetch(ctx context.Context, target *url.URL) (Page, error) {
 		page.Kind = kindFromPath(resp.Request.URL)
 	}
 	if resp.StatusCode != http.StatusOK {
+		page.Stop = PageRefused
 		return page, nil
 	}
+	body := &headReader{Reader: io.LimitReader(resp.Body, pageMaxBytes)}
 	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	mediaType = strings.ToLower(mediaType)
 	switch mediaType {
@@ -113,10 +127,10 @@ func (p *HTTPPages) Fetch(ctx context.Context, target *url.URL) (Page, error) {
 		return page, nil
 	case "text/html", "application/xhtml+xml":
 		page.Kind = KindPage
-		page.Title, page.Description = readHead(io.LimitReader(resp.Body, pageMaxBytes))
+		page.Title, page.Description = readHead(body)
 	case "text/markdown", "text/x-markdown":
 		page.Kind = KindPage
-		page.Title = markdownTitle(io.LimitReader(resp.Body, pageMaxBytes))
+		page.Title = markdownTitle(body)
 	case "text/plain":
 		page.Kind = KindPage
 	default:
@@ -124,7 +138,37 @@ func (p *HTTPPages) Fetch(ctx context.Context, target *url.URL) (Page, error) {
 	}
 	page.Title, page.Description = Text(page.Title), Text(page.Description)
 	page.Readable = page.Title != "" || page.Description != ""
+	if !page.Readable && body.err != nil {
+		page.Stop = stopFor(body.err)
+	}
 	return page, nil
+}
+
+// headReader remembers a failure that the parsers take for the end of the page.
+type headReader struct {
+	io.Reader
+	err error
+}
+
+func (r *headReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		r.err = err
+	}
+	return n, err
+}
+
+// stopFor names a failure without repeating it: the client's error holds the
+// address.
+func stopFor(err error) PageStop {
+	var slow interface{ Timeout() bool }
+	switch {
+	case errors.Is(err, urlsafety.ErrBlockedAddress):
+		return PageBlocked
+	case errors.As(err, &slow) && slow.Timeout():
+		return PageTimedOut
+	}
+	return PageUnreachable
 }
 
 // readHead tokenizes the document until <body> (or the end of <head>) and

@@ -174,6 +174,32 @@
   margin: 0;
 }
 
+/* Fill in details: what was found, and what it would replace. */
+.saved-links-fact {
+  margin: 0;
+  color: var(--hc-ink);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.saved-links-fact:focus {
+  outline: none;
+}
+
+.saved-links-fact strong {
+  font-weight: 600;
+}
+
+.saved-links-modal .modern-btn[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.saved-links-field > p:empty,
+.saved-links-field > .saved-links-actions:empty {
+  display: none;
+}
+
 /* My Places: one card holds the place, its destination and its saved links. */
 .my-places-new:empty {
   display: none;

@@ -1,6 +1,8 @@
 // Package savedlinks keeps the web links a person chose to save in Ori. It
 // stores exactly what they confirmed and never reads, previews, expands or
-// otherwise contacts an address.
+// otherwise contacts an address. The one exception is outside this package:
+// when the person presses Fill in details, savedlinkshttp has one address read
+// that passed CheckAddress. What it finds is stored only once they confirm it.
 package savedlinks
 
 import (
@@ -44,7 +46,7 @@ var (
 // trailing dot, and reads a host ending in a number as an IPv4 address.
 // Whatever the two could disagree on is refused here.
 //
-// Ori never reads the rest of the address, so the rest only has to be free of
+// The rest of the address means nothing to Ori, so it only has to be free of
 // credentials. An odd but ordinary path or query is kept as it is.
 func CheckAddress(raw string) (string, error) {
 	if len(raw) > MaxAddress {

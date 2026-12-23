@@ -26,6 +26,9 @@ func TestSavedLinksProductionRoutesKeepAndOpenALink(t *testing.T) {
 	if len(library.Places) != 1 || library.Places[0].Destination != saved.Item.ID {
 		t.Fatalf("places = %+v", library.Places)
 	}
+	// Fill in details is wired with a reader. Neither of these is ever requested.
+	learningRoute(t, h, http.MethodPost, "/api/saved-links/details", map[string]any{"url": "http://127.0.0.1/"}, 422, nil)
+	learningRoute(t, h, http.MethodPost, "/api/saved-links/details", map[string]any{"url": "https://example.com/?a;b"}, 422, nil)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8765/api/saved-links/"+saved.Item.ID+"/open", nil))
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != address {
