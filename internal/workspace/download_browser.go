@@ -17,6 +17,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/filewatcher"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/logger"
 )
 
 // Downloads for Ori is a Chrome extension (extensions/downloads) that tells
@@ -90,6 +91,10 @@ type chromeInvite struct {
 	rootID  string
 	until   time.Time
 	claimed bool
+	// choose is what Quick setup's button says beside the code it asks for:
+	// pairing with this one also chooses "When the browser finishes". It is
+	// kept only here, so whatever ends the code ends the wish with it.
+	choose bool
 }
 
 // chromeReport is the last download Ori accepted from Chrome: a name, never a
@@ -286,6 +291,12 @@ func (s *downloadHelpService) commitChromePairing(g chromeGrant, key string) boo
 	s.chrome.invite, s.chrome.failure, s.chrome.last = chromeInvite{}, "", nil
 	// Browser help listens for this pairing from now on, never the one before.
 	s.refresh()
+	// The choice is a second write, by the rules of any other choice. Chrome
+	// has already saved its key, so a choice that cannot be saved leaves the
+	// pairing as it is, and every answer names the choice that still stands.
+	if i.choose && s.choose(HelpOnBrowser) != nil {
+		logger.Warn("Chrome is paired, but its choice for new downloads was not saved")
+	}
 	return true
 }
 
