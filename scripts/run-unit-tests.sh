@@ -3,7 +3,7 @@
 # this wrapper owns a separate, newly allocated evidence directory.
 set -euo pipefail
 if [[ $# -ne 0 ]]; then
-  printf 'Usage: ./scripts/run-unit-tests.sh (RUNNER_OS=macOS selects platform scope; ORI_UNIT_SHARD + ORI_UNIT_SHARD_COUNT partition Linux; ORI_UNIT_TEST_PARALLEL caps packages run at once; ORI_UNIT_TEST_CACHE=1 lets unchanged packages come back from Go'"'"'s test cache; ORI_UNIT_RACE=0 drops the race detector, macOS platform scope only; ORI_UNIT_RACE_SKIP names packages compiled without race instrumentation, local full scope only)\n' >&2
+  printf 'Usage: ./scripts/run-unit-tests.sh (RUNNER_OS=macOS selects platform scope; ORI_UNIT_SHARD + ORI_UNIT_SHARD_COUNT partition Linux; ORI_UNIT_TEST_PARALLEL caps packages run at once; ORI_UNIT_TEST_CACHE=1 lets unchanged packages come back from Go'"'"'s test cache; ORI_UNIT_RACE=0 drops the race detector, macOS platform scope only; ORI_UNIT_RACE_SKIP names packages compiled without race instrumentation, local full scope only; ORI_UNIT_TRIMPATH=1 compiles with -trimpath so checkouts share Go'"'"'s build cache, local full scope only)\n' >&2
   exit 2
 fi
 if [[ -n "${ORI_UNIT_SHARD:-}${ORI_UNIT_SHARD_COUNT:-}" ]]; then
@@ -59,6 +59,18 @@ if [[ -n "${ORI_UNIT_RACE_SKIP:-}" ]]; then
       exit 2
     fi
   done
+fi
+# ORI_UNIT_TRIMPATH=1 compiles with -trimpath: a package's directory stays out
+# of what is compiled, so checkouts holding the same code share Go's build
+# cache. Only the local full scope may ask: a hosted runner builds in the same
+# directory every time, and the Ubuntu coverage merge checks its exact flags.
+if [[ ! "${ORI_UNIT_TRIMPATH:-0}" =~ ^[01]$ ]]; then
+  printf 'ORI_UNIT_TRIMPATH must be 0 or 1\n' >&2
+  exit 2
+fi
+if [[ "${ORI_UNIT_TRIMPATH:-0}" == 1 && ( -n "${ORI_UNIT_SHARD:-}" || "${RUNNER_OS:-}" == macOS ) ]]; then
+  printf 'ORI_UNIT_TRIMPATH=1 is only for the local full scope; the hosted legs keep their own flags\n' >&2
+  exit 2
 fi
 script_dir="$(cd "$(dirname "$0")" && pwd -P)"
 cd "$script_dir/.."
@@ -231,6 +243,9 @@ fi
 # Unset keeps Go's default package parallelism (CI); ci-local caps it.
 if [[ -n "${ORI_UNIT_TEST_PARALLEL:-}" ]]; then
   flags+=(-p "$ORI_UNIT_TEST_PARALLEL")
+fi
+if [[ "${ORI_UNIT_TRIMPATH:-0}" == 1 ]]; then
+  flags+=(-trimpath)
 fi
 {
   printf 'scope=%s\nrevision=%s\n' "$scope" "$(git rev-parse HEAD)"
