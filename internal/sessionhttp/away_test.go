@@ -24,6 +24,10 @@ func TestAwayBoundariesUseBothStores(t *testing.T) {
 	if err != nil || !slices.Contains(paths, "/Documents/Private") || !slices.Contains(paths, "/Documents/Other") {
 		t.Fatal(paths, err)
 	}
+	all, err := awayBoundaries("", "", "", primary, disk)
+	if err != nil || !slices.Contains(all, "/Documents") || !slices.Contains(all, "/Documents/Private") || !slices.Contains(all, "/Documents/Other") {
+		t.Fatal(all, err)
+	}
 	save(disk, "docs", "replaced", "/Documents")
 	if _, err = awayBoundaries("docs", "Lee", "a", primary, disk); err == nil {
 		t.Fatal("a different instance is not the approved manager")

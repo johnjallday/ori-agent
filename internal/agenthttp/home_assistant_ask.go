@@ -14,6 +14,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/assistantcontext"
 	"github.com/johnjallday/ori-agent/internal/assistantdiscovery"
 	"github.com/johnjallday/ori-agent/internal/assistantops"
+	"github.com/johnjallday/ori-agent/internal/awayreview"
 	"github.com/johnjallday/ori-agent/internal/delegation"
 	"github.com/johnjallday/ori-agent/internal/foldercontext"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
@@ -102,6 +103,8 @@ type HomeActionConfirmation struct {
 
 // HomeAssistantAskRequest is the body for POST /api/home-assistant/ask.
 type HomeAssistantAskRequest struct {
+	scanService     *awayreview.Service
+	scanOwner       string
 	resume          *hqCheckpoint              // process-local continuation, never accepted from JSON
 	Prompt          string                     `json:"prompt"`
 	Intent          string                     `json:"intent"`
@@ -135,6 +138,7 @@ type HomeAssistantIdentity struct {
 }
 
 type HomeAssistantAskResponse struct {
+	ScanRequest          *awayreview.ScanCard          `json:"scan_request,omitempty"`
 	Project              *session.ProjectCard          `json:"project,omitempty"`
 	Delegation           *delegation.Offer             `json:"delegation,omitempty"`
 	ServerReads          []session.ServerRead          `json:"server_reads,omitempty"`
@@ -240,6 +244,7 @@ type homeAskTraceEmitter interface {
 // engineered system prompt, read-only tool registration, model execution, and
 // response/action generation. POST /api/home-assistant/ask.
 type HomeAssistantAskHandler struct {
+	ChatScans                awayreview.ChatSource
 	HQConnections            HQConnectionBroker
 	Sources                  HomeSnapshotSources
 	LLMFactory               *llm.Factory
@@ -387,6 +392,9 @@ func (h *HomeAssistantAskHandler) AskHandler(w http.ResponseWriter, r *http.Requ
 	if !orihttp.ParseJSONBody(w, r, &req) {
 		return
 	}
+	if h.ChatScans != nil && req.Context != nil && req.Context.Origin == "personal_assistant_panel" && req.Context.TaskID == "" {
+		req.scanService, req.scanOwner = h.ChatScans(r)
+	}
 	resp := h.Ask(r.Context(), req)
 	// Offers/receipts contain tab-local current state, never reusable grants.
 	w.Header().Set("Cache-Control", "no-store")
@@ -514,6 +522,24 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 
 	// Own this turn before a model, hire proposal or action can also offer it.
 	if conversation != nil && req.ConfirmedAction == nil && req.ResearchApproval == nil && req.FolderContext == nil && req.LinkContext == nil && req.Arrangement == nil && req.Draft == nil && req.resume == nil {
+		if req.scanService != nil && workContext.State == "active" && workContext.AssistantID != "" {
+			tool := req.scanService.ScanTool(ctx, req.scanOwner, awayreview.Requester{
+				Workspace: conversation.scope.workspaceID, Agent: conversation.scope.agentName, Instance: workContext.ScanInstance,
+				AssistantID: workContext.AssistantID, Conversation: conversation.id,
+			}, prompt)
+			if tool != nil {
+				ctx = context.WithValue(ctx, scanToolKey{}, tool)
+				defer func() {
+					if c := response.Conversation; c != nil && c.Stored {
+						response.ScanRequest = tool.Bind(ctx, c.ID, c.AssistantMessageID)
+					}
+				}()
+				if awayreview.DirectScan(prompt) {
+					answer := tool.LocalReply(ctx)
+					return HomeAssistantAskResponse{Intent: homeAssistantConversationIntent.Key, Identity: identity, Response: answer, Conversation: h.storeTurn(ctx, conversation, prompt, answer)}
+				}
+			}
+		}
 		if offer := delegation.Recognize(prompt); offer != nil {
 			answer := offer.Answer()
 			return HomeAssistantAskResponse{Intent: homeAssistantConversationIntent.Key, Identity: identity, Response: answer, Delegation: offer, Conversation: h.storeTurn(ctx, conversation, prompt, answer)}
@@ -1003,7 +1029,8 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 		if cp := turn.resume; cp != nil && cp.ledger != nil {
 			scope.ledger = cp.ledger
 		}
-		registry = &panelToolRegistry{handler: h, turn: scope, home: newHomeToolRegistry(h.scopedPanelSources(ctx, turn.sources, scope)), ledger: scope.ledger}
+		scan, _ := ctx.Value(scanToolKey{}).(*awayreview.ScanTool)
+		registry = &panelToolRegistry{scan: scan, handler: h, turn: scope, home: newHomeToolRegistry(h.scopedPanelSources(ctx, turn.sources, scope)), ledger: scope.ledger}
 	}
 	research := researchTurnFromContext(ctx)
 	if research != nil {

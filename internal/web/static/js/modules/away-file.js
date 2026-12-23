@@ -25,6 +25,11 @@ export function onAwayChange(listener) {
   return () => changes?.removeEventListener('message', listener);
 }
 
+export function notifyScanStarted() {
+  changes?.postMessage('changed');
+  document.dispatchEvent(new Event('file-scan-changed'));
+}
+
 export async function post(body) {
   const res = await fetch('/api/heading-out/review', {
     method: 'POST',
@@ -35,6 +40,11 @@ export async function post(body) {
   if (!res.ok) throw new Error(String(res.status));
   if (
     body.file?.edit ||
+    body.collection?.choice ||
+    body.collection?.source ||
+    ['scan', 'scan-pause', 'scan-resume', 'scan-stop', 'scan-save', 'scan-delete'].includes(
+      body.action
+    ) ||
     [
       'share',
       'withdraw',

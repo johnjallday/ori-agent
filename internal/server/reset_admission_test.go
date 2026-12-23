@@ -304,6 +304,21 @@ func TestResetAdmissionStreamLookalikesRemainFiniteWork(t *testing.T) {
 	}
 }
 
+func TestChatScanPollingBlocksResetButNotTheReader(t *testing.T) {
+	s := &Server{resetWork: &resetstate.WorkGate{}}
+	called := false
+	h := s.resetAdmissionMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		if snap := s.resetWork.Snapshot(); snap.ReadRequests != 1 || snap.Active != 1 || s.resetWork.TryFence(r.Context()) != resetstate.ErrWorkActive {
+			t.Fatal(snap)
+		}
+	}))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, chatScanPath, nil))
+	if !called {
+		t.Fatal("poll did not reach handler")
+	}
+}
+
 func TestResetAdmissionStreamAfterFenceGetsResetPending(t *testing.T) {
 	g := &resetstate.WorkGate{}
 	requireResetNoError(t, g.TryFence(t.Context()))

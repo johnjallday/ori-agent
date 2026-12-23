@@ -80,6 +80,9 @@ func (b *ServerBuilder) initializeFileSearch() {
 		b.server.fileSearch = service
 		if b.sessionHandler != nil {
 			b.sessionHandler.SetFolderSearch(service, localOwner)
+			if b.chatHandler != nil {
+				b.chatHandler.ChatScans = b.server.chatScanner
+			}
 			b.server.away = awayreview.New(service.DB, func(ctx context.Context, owner, key string) (awayreview.Scope, error) {
 				current, err := b.userProvider.CurrentUserID(ctx)
 				if err != nil || current != owner || !b.server.folderSearchReady() {
@@ -87,11 +90,24 @@ func (b *ServerBuilder) initializeFileSearch() {
 				}
 				return b.sessionHandler.AwayManager(ctx, owner, key)
 			}, awayreview.Host{
+				PickFolder: pickSearchFolder,
+				ChosenRoot: func(ctx context.Context, owner, path string) (filesearch.AwayRoot, error) {
+					current, err := b.userProvider.CurrentUserID(ctx)
+					if err != nil || current != owner || !b.server.folderSearchReady() {
+						return filesearch.AwayRoot{}, filesearch.ErrUnavailable
+					}
+					return b.sessionHandler.ChosenScanRoot(ctx, owner, path)
+				},
 				Assistant: b.awayAssistant,
-				Choices:   b.awayChoices,
-				Desktop:   b.awayDesktop,
-				Analyzer:  b.awayAnalyzer,
-				Gate:      b.resetWork, Busy: func() bool {
+				ScanManager: func(actor awayreview.Requester) bool {
+					_, ok := b.scanManagerSettings(actor)
+					return ok
+				},
+				ScanProcessor: b.chatScanProcessor,
+				Choices:       b.awayChoices,
+				Desktop:       b.awayDesktop,
+				Analyzer:      b.awayAnalyzer,
+				Gate:          b.resetWork, Busy: func() bool {
 					return b.taskExecutor == nil || b.mapActivityTracker == nil || b.folderAgentService == nil ||
 						b.taskExecutor.GetRunningTaskCount() != 0 || b.mapActivityTracker.Busy() ||
 						b.folderAgentService.AnyRunning() || (b.cliAgentExecutor != nil && b.cliAgentExecutor.RunningCount() != 0)
@@ -113,7 +129,10 @@ func (s *Server) chatFolderOwner(r *http.Request) (string, bool) {
 	return owner, err == nil
 }
 
+const chatScanPath = "/api/heading-out/chat-scan"
+
 func (s *Server) registerFileSearch(mux *http.ServeMux) {
+	mux.HandleFunc("POST "+chatScanPath, s.awayReview)
 	mux.HandleFunc("POST /api/heading-out/review", s.awayReview)
 	mux.HandleFunc("GET /api/find-capabilities", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
