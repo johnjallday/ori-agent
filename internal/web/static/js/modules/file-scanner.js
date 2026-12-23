@@ -23,7 +23,10 @@ export function scanRequest(revision, folders, criteria) {
 const active = state => ['waiting', 'running', 'paused'].includes(state);
 const titles = { waiting: 'Waiting to scan', running: 'Scanning files', paused: 'Scan paused' };
 
-export function openScanner(initialReview) {
+// Opens on a report when given its ID, or on the choices. `question` and
+// `workspace` only prefill that first form: neither starts or approves a scan.
+export function openScanner(initial) {
+  let prefill = typeof initial === 'string' ? undefined : initial;
   const dialog = node('dialog');
   dialog.className = 'away-explorer file-scanner';
   dialog.setAttribute('aria-label', 'Scan files');
@@ -65,7 +68,7 @@ export function openScanner(initialReview) {
     dialog.remove();
   };
   dialog.showModal();
-  if (typeof initialReview === 'string') report(initialReview);
+  if (typeof initial === 'string') report(initial);
   else request();
 
   const manage = () => button('Manage saved scans', () => request({ action: 'scan-library' }));
@@ -217,7 +220,10 @@ export function openScanner(initialReview) {
       // were watching, never the most recent report or pending decisions.
       if (previous && (view.review !== previous || !active(view.state))) return report(previous);
       if (data.action === 'scan-stop') return report(data.review);
-      if (active(view.state) && view.scan) return progress(view);
+      if (active(view.state) && view.scan) {
+        prefill = undefined; // Following a scan that already has its question.
+        return progress(view);
+      }
       watching = null;
       if (active(view.state)) {
         body.replaceChildren(
@@ -252,7 +258,9 @@ export function openScanner(initialReview) {
           pick
         );
       });
-      const confirmQuestion = questionEditor(body);
+      const { question: draft, workspace } = prefill || {};
+      prefill = undefined; // "Scan again" starts from a clean form.
+      const confirmQuestion = questionEditor(body, '', undefined, draft);
       const choices = node('div');
       body.append(choices);
       scanChoices(
@@ -265,7 +273,8 @@ export function openScanner(initialReview) {
         folders =>
           confirmQuestion((criteria, question = '') =>
             editScan(body, view, request, { folders, question, criteria })
-          )
+          ),
+        workspace
       );
       if (view.last_scan) choices.append(button('Discovery Report', () => report(view.last_scan)));
     } catch (error) {

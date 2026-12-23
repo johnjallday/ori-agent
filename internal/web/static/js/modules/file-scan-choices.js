@@ -16,7 +16,9 @@ function scope(folder) {
   return `${names[folder.key]} · ${folder.manager}${excluded}`;
 }
 
-export function scanChoices(host, view, confirm, cancel, pick, save) {
+// `workspace` ticks the folder that workspace manages. Local reading stays a
+// separate choice, so it is never ticked for the owner.
+export function scanChoices(host, view, confirm, cancel, pick, save, workspace) {
   const selected = new Map();
   const next = button('Review scan', preview, true);
   next.disabled = true;
@@ -63,6 +65,10 @@ export function scanChoices(host, view, confirm, cancel, pick, save) {
       next.disabled = !selected.size;
       if (choose) choose.disabled = selected.size > 0;
     };
+    if (workspace && folder.workspace === workspace) {
+      include.checked = true;
+      include.onchange();
+    }
   }
   host.append(next);
   if (save) host.append(button('Save scan…', () => save([...selected.keys()])));

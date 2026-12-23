@@ -7,6 +7,7 @@ import { customDiscovery } from './helpers/custom-discovery';
 import { chatScan } from './helpers/chat-scan';
 import { savedScans } from './helpers/saved-scans';
 import { smartCollections } from './helpers/smart-collections';
+import { scanEntries } from './helpers/scan-entries';
 
 const sandbox = process.env.ORI_AWAY_DEMO;
 const step = process.env.ORI_AWAY_STEP;
@@ -46,8 +47,8 @@ test(`Scan files · ${step}`, async ({ page, request, baseURL }) => {
   if (step === 'question-restart') return customDiscovery(page, home, true);
   if (step === 'saved-restart') return savedScans(page, home, true);
   if (step === 'collections-restart') return smartCollections(page, home, true);
-  if (['scan', 'question', 'chat-scan', 'saved', 'collections'].includes(step || '')) {
-    await freshGuidedHQ(request);
+  if (['scan', 'question', 'chat-scan', 'saved', 'collections', 'entries'].includes(step || '')) {
+    const hqPage = await freshGuidedHQ(request);
     for (const folder of ['Documents', 'Downloads']) await mkdir(join(home, folder));
     await writeFile(join(home, 'Documents', 'Plan.txt'), 'Project: MAP-113.', { flag: 'wx' });
     await writeFile(join(home, 'Downloads', 'Receipt.txt'), 'Reference: BOX-872.', { flag: 'wx' });
@@ -75,6 +76,8 @@ test(`Scan files · ${step}`, async ({ page, request, baseURL }) => {
       )
     });
     if (step === 'collections') return smartCollections(page, home);
+    if (step === 'entries')
+      return scanEntries(page, () => post(endpoint, { action: 'scan-options' }), hqPage);
     if (step === 'saved') return savedScans(page, home, false);
     if (step === 'chat-scan') return chatScan(page, home, summary);
     if (step === 'question') return customDiscovery(page, home, false);

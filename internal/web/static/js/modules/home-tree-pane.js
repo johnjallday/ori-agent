@@ -1064,6 +1064,10 @@ export function mountPane(host, state, callbacks, { focusTitle = false } = {}) {
         }
         return;
       }
+      if (event.target.closest('[data-result-scan]')) {
+        if (typeof handlers.onResultAction === 'function') handlers.onResultAction('scan', {});
+        return;
+      }
       // The Results tab: open a result, show it in the tree, more of a kind,
       // retry a kind that could not be searched.
       const resultOpen = event.target.closest('[data-result-open]');

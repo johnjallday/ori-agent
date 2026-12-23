@@ -5,9 +5,10 @@ import {
   takeFindArrival
 } from './find-contents.js';
 import { fileFilterButton } from './file-filters.js';
+import { openScanner } from './file-scanner.js';
 import { request } from './search-desk.js';
 import { openFileWorkspace } from './file-result.js';
-import { tabFromResult } from './home-files-search.js';
+import { scanInsideLabel, tabFromResult } from './home-files-search.js';
 import { findWorkspaceNode, readWorkspaceTree } from './workspace-detail-members.js';
 import { loadOutputPreview } from './home-tree-sources.js';
 import { ReadEpoch } from './project-library-browser.js';
@@ -135,6 +136,13 @@ export function mountWorkspaceFilesSearch(host, workspace, { readPreview, previe
       input.focus();
     });
   if (filters) tools.append(filters.button);
+  // Home's Files has the same button. Here it starts from this workspace's folder.
+  function scanButton(text, question, className) {
+    const b = button(text, () => openScanner({ question, workspace: workspace.id }), className);
+    b.setAttribute('aria-haspopup', 'dialog');
+    return b;
+  }
+  if (local) tools.append(scanButton('Scan files', '', 'wf-action'));
   const search = contentsSearch(
     workspace,
     local,
@@ -199,6 +207,8 @@ export function mountWorkspaceFilesSearch(host, workspace, { readPreview, previe
         );
         list.append(widen);
       } else if (summary.incomplete) list.append(button('Retry search', () => search.rescope()));
+      if (local && summary.text !== 'Searching…')
+        list.append(scanButton(scanInsideLabel(snapshot.term), snapshot.term));
     },
     filters ? filters.read : {}
   );
