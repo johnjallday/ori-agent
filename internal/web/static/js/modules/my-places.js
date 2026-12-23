@@ -33,6 +33,7 @@ import {
   tooLong
 } from './saved-links-parts.js';
 import { isMapsLink } from './maps-links.js';
+import { createImport } from './my-places-import.js';
 import {
   arrive,
   contactHint,
@@ -153,7 +154,8 @@ function linkProblem(url) {
 /**
  * The My Places pane. `library` is what is loaded: links() and places(), which
  * is null before the first load, put() and dropPlace() for a confirmed change,
- * reload(), which says whether it could, and showPlace() to go to a card.
+ * replace() for all of it, reload(), which says whether it could, and
+ * showPlace() to go to a card.
  * `reader` makes the reads of Fill in details.
  */
 export function createMyPlaces(pane, library, title, reader) {
@@ -1009,5 +1011,10 @@ export function createMyPlaces(pane, library, title, reader) {
   }
   addButton.addEventListener('click', startPlace);
 
-  return { shelf, placeForm, refresh };
+  const lists = createImport(pane, library, text => {
+    say(shelf.status, text);
+    title.focus();
+  });
+
+  return { shelf, placeForm, refresh, leave: lists.leave };
 }
