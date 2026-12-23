@@ -1,0 +1,703 @@
+package folderdigest
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/johnjallday/ori-agent/internal/diridentity"
+)
+
+// Bounds for one look across a home folder. The depth is Scan's own: a place
+// is read as deep as a folder a person picks. The limit is for the whole
+// survey, and the entry cap for one place, so one huge folder cannot use up
+// every other folder's turn.
+const (
+	SurveyMaxEntries = 20000
+	// SurveyLimit is the one time limit of a survey.
+	SurveyLimit = 20 * time.Second
+	// SurveyPatience is how long, in all, a survey waits for listings that do
+	// not answer. macOS holds a listing back while it asks the person about
+	// Desktop, Documents or Downloads, so that time is not charged to the limit.
+	SurveyPatience = 2 * time.Minute
+	// surveyGrace is how long a listing may take before it counts as waiting.
+	surveyGrace = time.Second
+)
+
+// SurveyLevels is how many folders deep, counting the place itself, a survey
+// lists. Anything further down is reported as not looked at.
+const SurveyLevels = DefaultMaxDepth + 1
+
+// SurveyEnd says why a survey ended before it had looked everywhere.
+type SurveyEnd string
+
+const (
+	SurveyComplete SurveyEnd = ""
+	SurveyStopped  SurveyEnd = "stopped"
+	SurveyTimedOut SurveyEnd = "limit"
+)
+
+// SurveyState says how far one place was read. The states are never merged:
+// an unread folder is not an empty one.
+type SurveyState string
+
+const (
+	SurveyRead       SurveyState = "read"
+	SurveyPartial    SurveyState = "partial"
+	SurveyRefused    SurveyState = "refused"
+	SurveyUnanswered SurveyState = "unanswered"
+	SurveyMissing    SurveyState = "missing"
+)
+
+var (
+	errSurveyEnded      = errors.New("folderdigest: the survey ended")
+	errSurveyUnanswered = errors.New("folderdigest: the listing did not answer")
+)
+
+// SurveyRoot is a folder the caller already offers and wants read as itself.
+// The folders directly inside it are places of their own.
+type SurveyRoot struct{ Key, Path string }
+
+// SurveyProgress is what a survey is doing. Folder is a name, never a path.
+type SurveyProgress struct {
+	Folder      string
+	Done, Total int
+	// Waiting says the folder's listing has not answered for a while, as when
+	// macOS is asking the person about it.
+	Waiting bool
+}
+
+// SurveyOptions tunes one survey. Zero values take the bounds above.
+type SurveyOptions struct {
+	Roots []SurveyRoot
+	// Skip holds folders that are passed over wherever they are found: the
+	// host's own. They are compared by identity, never by name.
+	Skip       []string
+	Limit      time.Duration
+	Patience   time.Duration
+	MaxEntries int
+	Progress   func(SurveyProgress)
+
+	grace time.Duration
+	list  func(string) ([]os.DirEntry, error)
+}
+
+// Holding is one kind of project a place holds, and how many. Project files
+// are counted by the file; a kind marked by its folder, by the folder.
+type Holding struct {
+	Shape  Shape
+	Format string
+	Count  int
+	// Words says it from the host table: "41 REAPER projects".
+	Words string
+}
+
+// SurveyFolder is a folder directly inside a place.
+type SurveyFolder struct {
+	Name  string
+	Holds []Holding
+}
+
+// SurveyPlace is one folder a survey came to: a root, a folder directly in the
+// home folder, or a folder directly inside a root.
+type SurveyPlace struct {
+	// Key is the root's key, "" for every other place.
+	Key  string
+	Name string
+	Path string
+	// In is the key of the root the place sits in, "" for one in the home.
+	In       string
+	Identity string
+	State    SurveyState
+	Holds    []Holding
+	// Inside are the folders directly inside a place in the home folder. A
+	// root's are places of their own.
+	Inside []SurveyFolder
+	// Empty says the folder was listed and holds nothing visible.
+	Empty bool
+	// Newest is the latest change seen among what Holds counts.
+	Newest time.Time
+}
+
+// Projects is how many projects of every kind the place holds.
+func (p SurveyPlace) Projects() int {
+	total := 0
+	for _, holding := range p.Holds {
+		total += holding.Count
+	}
+	return total
+}
+
+// SurveyLeftOut is what a survey did not look at.
+type SurveyLeftOut struct {
+	Library, Hidden, Cloud, Links, Drives, Deeper bool
+	// Refused counts folders the system would not list, at any level.
+	Refused int
+	// Unfinished counts places that were not read, or not to their end.
+	Unfinished int
+}
+
+// Survey is one look across a home folder: names and counts, and nothing that
+// was opened.
+type Survey struct {
+	Places []SurveyPlace
+	// Nothing counts the folders directly in the home folder that were read and
+	// hold nothing the table recognizes.
+	Nothing int
+	LeftOut SurveyLeftOut
+	Apps    []InstalledApp
+	End     SurveyEnd
+}
+
+// SurveyHome looks across home for folders worth adding. It is Scan's walk run
+// over each place in turn, under one limit: the same markers, skips, links and
+// placeholders, and no file is opened. Cancelling ctx ends it with what it has.
+// Only a home folder that cannot be listed is an error.
+func SurveyHome(ctx context.Context, home string, opts SurveyOptions) (Survey, error) {
+	info, err := os.Lstat(home)
+	if err != nil {
+		return Survey{}, err
+	}
+	if !info.IsDir() {
+		return Survey{}, ErrNotDirectory
+	}
+	if opts.Limit <= 0 {
+		opts.Limit = SurveyLimit
+	}
+	if opts.Patience <= 0 {
+		opts.Patience = SurveyPatience
+	}
+	if opts.MaxEntries <= 0 {
+		opts.MaxEntries = SurveyMaxEntries
+	}
+	if opts.grace <= 0 {
+		opts.grace = surveyGrace
+	}
+	if opts.list == nil {
+		opts.list = os.ReadDir
+	}
+	if opts.Progress == nil {
+		opts.Progress = func(SurveyProgress) {}
+	}
+	v := &surveyor{ctx: ctx, opts: opts, start: time.Now(), device: device(info), seen: map[string]bool{diridentity.Of(info): true}}
+	// The person's own Applications folder is where apps are looked for, below.
+	for _, path := range append(ApplicationDirectories(home), opts.Skip...) {
+		// The home folder itself cannot be passed over: a sandbox that keeps
+		// the host's data there has everything the person has beside it.
+		if skip, statErr := os.Stat(path); statErr == nil && !os.SameFile(skip, info) {
+			v.skip = append(v.skip, skip)
+		}
+	}
+	entries, err := v.read(home)
+	if errors.Is(err, errSurveyEnded) {
+		return v.finish(), nil
+	}
+	if err != nil {
+		return Survey{}, err
+	}
+	v.out.Apps = DetectInstalledApps(home)
+
+	roots := make([]os.FileInfo, len(opts.Roots))
+	for i, root := range opts.Roots {
+		if rootInfo, statErr := os.Lstat(root.Path); statErr == nil && rootInfo.IsDir() {
+			roots[i] = rootInfo
+			v.seen[diridentity.Of(rootInfo)] = true
+		}
+	}
+	places := v.places(entries, home, true)
+	v.progress.Total = len(opts.Roots) + len(places)
+	for i, root := range opts.Roots {
+		v.root(root, roots[i])
+	}
+	for _, place := range places {
+		v.place(place, nil)
+	}
+	return v.finish(), nil
+}
+
+type surveyor struct {
+	ctx      context.Context
+	opts     SurveyOptions
+	start    time.Time
+	waited   time.Duration
+	device   string
+	skip     []os.FileInfo
+	seen     map[string]bool
+	progress SurveyProgress
+	timedOut bool
+	out      Survey
+}
+
+// over reports whether the survey was stopped or its limit has passed.
+func (v *surveyor) over() bool {
+	if v.ctx.Err() != nil {
+		return true
+	}
+	if time.Since(v.start)-v.waited > v.opts.Limit {
+		v.timedOut = true
+	}
+	return v.timedOut
+}
+
+func (v *surveyor) finish() Survey {
+	switch {
+	case v.ctx.Err() != nil:
+		v.out.End = SurveyStopped
+	case v.timedOut:
+		v.out.End = SurveyTimedOut
+	}
+	return v.out
+}
+
+// read lists one folder. The listing runs beside the survey, because macOS
+// holds it back while it asks the person: the survey can then say it is
+// waiting, leave when it is stopped, and give up when nobody answers. A listing
+// left behind ends by itself once it is answered.
+func (v *surveyor) read(dir string) ([]os.DirEntry, error) {
+	if v.over() {
+		return nil, errSurveyEnded
+	}
+	type listing struct {
+		entries []os.DirEntry
+		err     error
+	}
+	answer := make(chan listing, 1)
+	go func() {
+		entries, err := v.opts.list(dir)
+		answer <- listing{entries, err}
+	}()
+	timer := time.NewTimer(v.opts.grace)
+	defer timer.Stop()
+	select {
+	case got := <-answer:
+		return got.entries, got.err
+	case <-v.ctx.Done():
+		return nil, errSurveyEnded
+	case <-timer.C:
+	}
+	since := time.Now()
+	defer func() {
+		v.waited += time.Since(since)
+		v.report(v.progress.Folder, false)
+	}()
+	v.report(v.progress.Folder, true)
+	timer.Reset(max(v.opts.Patience-v.waited, 0))
+	select {
+	case got := <-answer:
+		return got.entries, got.err
+	case <-v.ctx.Done():
+		return nil, errSurveyEnded
+	case <-timer.C:
+		return nil, errSurveyUnanswered
+	}
+}
+
+func (v *surveyor) report(folder string, waiting bool) {
+	v.progress.Folder, v.progress.Waiting = folder, waiting
+	v.opts.Progress(v.progress)
+}
+
+// packageExtensions mark folders macOS shows as one file: applications, plug-ins
+// and other apps' libraries. A survey never goes into one.
+var packageExtensions = map[string]bool{
+	".app": true, ".appex": true, ".bundle": true, ".framework": true, ".plugin": true, ".xpc": true, ".pkg": true,
+	".component": true, ".vst": true, ".vst3": true, ".aaxplugin": true, ".band": true, ".rtfd": true, ".playground": true,
+	".photoslibrary": true, ".photolibrary": true, ".musiclibrary": true, ".tvlibrary": true, ".imovielibrary": true,
+	".fcpbundle": true, ".sparsebundle": true,
+}
+
+// admit decides whether a folder an entry names may be entered at all, and
+// notes what was passed over. It stats the folder and nothing in it.
+func (v *surveyor) admit(entry os.DirEntry) (string, bool) {
+	if packageExtensions[strings.ToLower(filepath.Ext(entry.Name()))] {
+		return "", false
+	}
+	info, err := entry.Info()
+	if err != nil || !info.IsDir() {
+		return "", false
+	}
+	if isDatalessFolder(info) {
+		v.out.LeftOut.Cloud = true
+		return "", false
+	}
+	if device(info) != v.device {
+		v.out.LeftOut.Drives = true
+		return "", false
+	}
+	for _, skip := range v.skip {
+		if os.SameFile(skip, info) {
+			return "", false
+		}
+	}
+	identity := diridentity.Of(info)
+	if identity != "" {
+		if v.seen[identity] {
+			return "", false
+		}
+		v.seen[identity] = true
+	}
+	return identity, true
+}
+
+// places lists the folders of one listing that are places, by Scan's rules for
+// what it goes into. home is true for the home folder's own listing.
+func (v *surveyor) places(entries []os.DirEntry, dir string, home bool) []SurveyPlace {
+	var found []SurveyPlace
+	for _, entry := range entries {
+		name := entry.Name()
+		switch {
+		case entry.Type()&os.ModeSymlink != 0:
+			v.out.LeftOut.Links = v.out.LeftOut.Links || home
+			continue
+		case strings.HasSuffix(name, ".icloud"):
+			v.out.LeftOut.Cloud = true
+			continue
+		case !entry.IsDir():
+			continue
+		case strings.HasPrefix(name, "."):
+			v.out.LeftOut.Hidden = v.out.LeftOut.Hidden || home
+			continue
+		case IsSkippedFolder(name):
+			v.out.LeftOut.Library = v.out.LeftOut.Library || home && name == "Library"
+			continue
+		case IsProjectBundle(name):
+			continue
+		}
+		if identity, ok := v.admit(entry); ok {
+			found = append(found, SurveyPlace{Name: name, Path: filepath.Join(dir, name), Identity: identity})
+		}
+	}
+	return found
+}
+
+// root reads a folder the caller already offers: what lies directly in it, and
+// every folder in it as a place of its own.
+func (v *surveyor) root(root SurveyRoot, info os.FileInfo) {
+	place := SurveyPlace{Key: root.Key, Name: filepath.Base(root.Path), Path: root.Path, State: SurveyMissing}
+	defer func() { v.progress.Done++ }()
+	if info == nil {
+		v.out.Places = append(v.out.Places, place)
+		return
+	}
+	place.Identity = diridentity.Of(info)
+	v.report(place.Name, false)
+	entries, err := v.read(root.Path)
+	t := &tally{survey: v}
+	if err != nil {
+		t.unread(err)
+		place.State = stateFor(err)
+		if place.State != SurveyRefused {
+			v.out.LeftOut.Unfinished++
+		}
+		v.out.Places = append(v.out.Places, place)
+		return
+	}
+	place.Empty = !anyVisible(entries)
+	inside := t.enter(place.Name, entries)
+	index := len(v.out.Places)
+	v.out.Places = append(v.out.Places, place)
+	place.State = SurveyRead
+	if inside {
+		held := t.frames[len(t.frames)-1]
+		// The folders are on the root's own disk, which need not be the home's.
+		home := v.device
+		v.device = device(info)
+		for _, child := range v.places(entries, root.Path, false) {
+			child.In = root.Key
+			child = v.place(child, held)
+			for _, holding := range child.Holds {
+				t.add(holding.Shape, holding.Format, "", holding.Count, child.Newest)
+			}
+			if child.State != SurveyRead {
+				place.State = SurveyPartial
+			}
+		}
+		v.device = home
+	}
+	place.Holds, place.Newest = holdings(t.total), t.newest
+	v.out.Places[index] = place
+}
+
+// place walks one place with Scan's own walk and records what it holds.
+func (v *surveyor) place(place SurveyPlace, parent map[string]bool) SurveyPlace {
+	if place.In == "" {
+		defer func() { v.progress.Done++ }()
+	}
+	v.report(place.Name, false)
+	t := &tally{survey: v, frames: []map[string]bool{parent}, names: place.In == ""}
+	s := &scanner{opts: Options{MaxEntries: v.opts.MaxEntries}.withDefaults(), start: v.start, tally: t}
+	err := s.walk(place.Path, 0, nil, nil, true, "")
+	switch {
+	case err != nil:
+		t.unread(err)
+		place.State = stateFor(err)
+	case s.partialReason != "" || t.missed:
+		place.State = SurveyPartial
+	default:
+		place.State = SurveyRead
+	}
+	v.out.LeftOut.Deeper = v.out.LeftOut.Deeper || t.deeper
+	place.Holds, place.Newest = holdings(t.total), t.newest
+	for i, name := range t.inside {
+		place.Inside = append(place.Inside, SurveyFolder{Name: name, Holds: holdings(t.byChild[i])})
+	}
+	switch {
+	case s.partialReason != "" || t.cut:
+		v.out.LeftOut.Unfinished++
+	case place.State != SurveyRead: // refused, wholly or in part
+	case place.In == "" && len(place.Holds) == 0 && !t.cloud:
+		v.out.Nothing++
+	}
+	v.out.Places = append(v.out.Places, place)
+	return place
+}
+
+func stateFor(err error) SurveyState {
+	switch {
+	case errors.Is(err, fs.ErrPermission):
+		return SurveyRefused
+	case errors.Is(err, errSurveyUnanswered):
+		return SurveyUnanswered
+	case errors.Is(err, fs.ErrNotExist):
+		return SurveyMissing
+	}
+	return SurveyPartial
+}
+
+func anyVisible(entries []os.DirEntry) bool {
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), ".") {
+			return true
+		}
+	}
+	return false
+}
+
+// device is the volume part of a folder's identity ("" where there is none).
+func device(info os.FileInfo) string {
+	volume, _, _ := strings.Cut(diridentity.Of(info), ":")
+	return volume
+}
+
+type holdingKey struct {
+	shape  Shape
+	format string
+}
+
+type holdingCount struct {
+	count int
+	label string
+}
+
+type holdingCounts map[holdingKey]holdingCount
+
+// tally counts one place's projects while Scan's walk goes through it.
+type tally struct {
+	survey *surveyor
+	// frames hold, for each folder the walk is inside, the project formats that
+	// lie directly in it: an app's backup folder is known by what surrounds it.
+	frames []map[string]bool
+	// names records the folders directly inside the place, with what they hold.
+	names   bool
+	inside  []string
+	byChild []holdingCounts
+	total   holdingCounts
+	newest  time.Time
+	cloud   bool
+	deeper  bool
+	// missed says a folder in the place was not listed; cut, that it was not
+	// because the system refused it.
+	missed, cut bool
+}
+
+func (t *tally) unread(err error) {
+	t.missed = true
+	if errors.Is(err, fs.ErrPermission) {
+		t.survey.out.LeftOut.Refused++
+	} else {
+		t.cut = true
+	}
+}
+
+func (t *tally) add(shape Shape, format, label string, count int, newest time.Time) {
+	key := holdingKey{shape, format}
+	note := func(counts *holdingCounts) {
+		if *counts == nil {
+			*counts = holdingCounts{}
+		}
+		held := (*counts)[key]
+		held.count += count
+		if held.label == "" {
+			held.label = label
+		}
+		(*counts)[key] = held
+	}
+	note(&t.total)
+	if len(t.byChild) > 0 {
+		note(&t.byChild[len(t.byChild)-1])
+	}
+	if newest.After(t.newest) {
+		t.newest = newest
+	}
+}
+
+// admit is asked before the walk goes into a folder.
+func (t *tally) admit(entry os.DirEntry, depth int) bool {
+	if _, ok := t.survey.admit(entry); !ok {
+		return false
+	}
+	if depth == 0 && t.names {
+		t.inside = append(t.inside, entry.Name())
+		t.byChild = append(t.byChild, nil)
+	}
+	return true
+}
+
+// enter counts what one folder's listing says it holds, and reports whether the
+// walk goes on into it. A folder marked as a project by the folder itself (a
+// repository, a vault, a manuscript) is one project, and its insides are its
+// own; an app's backup folder holds none. Every enter has its leave.
+func (t *tally) enter(name string, entries []os.DirEntry) bool {
+	held := map[string]bool{}
+	type project struct {
+		marker Marker
+		when   time.Time
+	}
+	var projects []project
+	var folder *project
+	for _, entry := range entries {
+		if entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		if strings.HasSuffix(entry.Name(), ".icloud") {
+			t.cloud = true
+			continue
+		}
+		marker, ok := MatchMarker(entry.Name(), entry.IsDir())
+		if !ok {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		if marker.ProjectFormat == "" {
+			if folder == nil || markerRank(marker) < markerRank(folder.marker) {
+				folder = &project{marker, info.ModTime()}
+			}
+			continue
+		}
+		if strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		if isDataless(info) || isDatalessFolder(info) {
+			t.cloud = true
+			continue
+		}
+		if !entry.IsDir() && !info.Mode().IsRegular() {
+			continue
+		}
+		held[marker.ProjectFormat] = true
+		projects = append(projects, project{marker, info.ModTime()})
+	}
+	var parent map[string]bool
+	if len(t.frames) > 0 {
+		parent = t.frames[len(t.frames)-1]
+	}
+	t.frames = append(t.frames, held)
+	if t.cloud {
+		t.survey.out.LeftOut.Cloud = true
+	}
+	if IsBackupFolder(name, held, parent) {
+		return false
+	}
+	for _, found := range projects {
+		t.add(found.marker.Shape, found.marker.ProjectFormat, found.marker.Label, 1, found.when)
+	}
+	if folder == nil || len(projects) > 0 {
+		return true
+	}
+	t.add(folder.marker.Shape, "", folder.marker.Label, 1, folder.when)
+	if t.names && len(t.frames) == 2 {
+		for _, inside := range entries {
+			if inside.IsDir() && !strings.HasPrefix(inside.Name(), ".") && !IsSkippedFolder(inside.Name()) {
+				t.inside = append(t.inside, inside.Name())
+				t.byChild = append(t.byChild, nil)
+			}
+		}
+	}
+	return false
+}
+
+func (t *tally) leave() { t.frames = t.frames[:len(t.frames)-1] }
+
+// holdings puts the largest kind first, in the table's words.
+func holdings(counts holdingCounts) []Holding {
+	var out []Holding
+	for key, held := range counts {
+		out = append(out, Holding{Shape: key.shape, Format: key.format, Count: held.count, Words: holdingWords(key, held)})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Count != b.Count {
+			return a.Count > b.Count
+		}
+		if a.Shape != b.Shape {
+			return a.Shape < b.Shape
+		}
+		return a.Format < b.Format
+	})
+	return out
+}
+
+// holdingWords names a kind from the host table alone: the app a format belongs
+// to, the setup or blueprint of a shape, else the marker's own label.
+func holdingWords(key holdingKey, held holdingCount) string {
+	noun := held.label
+	if app := ProjectFormatAppName(key.format); app != "" {
+		noun = app + " project"
+	} else if row, ok := CapabilityForShape(key.shape); ok && key.format == "" {
+		switch {
+		case row.Builtin != nil:
+			noun = row.Builtin.DisplayName
+		case row.Blueprint.Label != "":
+			noun = strings.ToLower(row.Blueprint.Label[:1]) + row.Blueprint.Label[1:]
+		case noun == "" && len(row.Markers) > 0:
+			noun = row.Markers[0].Label
+		}
+	}
+	return plural(held.count, noun)
+}
+
+// SurveyWords is what a place holds in one line: its two largest kinds.
+func SurveyWords(holds []Holding) string {
+	switch len(holds) {
+	case 0:
+		return ""
+	case 1:
+		return holds[0].Words
+	}
+	return fmt.Sprintf("%s and %s", holds[0].Words, holds[1].Words)
+}
+
+// RankPlaces orders places with Rank: the most recently changed first, then the
+// most projects, then by path.
+func RankPlaces(places []SurveyPlace) []SurveyPlace {
+	candidates := make([]Candidate, len(places))
+	byPath := make(map[string]SurveyPlace, len(places))
+	for i, place := range places {
+		candidates[i] = Candidate{Name: place.Path, NewestModTime: place.Newest, FileCount: place.Projects()}
+		byPath[place.Path] = place
+	}
+	out := make([]SurveyPlace, 0, len(places))
+	for _, candidate := range Rank(candidates) {
+		out = append(out, byPath[candidate.Name])
+	}
+	return out
+}

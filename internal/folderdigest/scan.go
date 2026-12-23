@@ -343,6 +343,9 @@ type scanner struct {
 	metadata      *MetadataTree
 	pile          *ObservedPile
 	incomplete    bool
+	// tally is set for one place of a home survey (survey.go): the same walk,
+	// counting projects at every level instead of gathering candidates.
+	tally *tally
 }
 
 // stopped reports whether a bound has tripped, marking the reason the first
@@ -350,6 +353,12 @@ type scanner struct {
 func (s *scanner) stopped() bool {
 	if s.partialReason != "" {
 		return true
+	}
+	if s.tally != nil {
+		if s.tally.survey.over() {
+			s.partialReason = PartialTime
+		}
+		return s.partialReason != ""
 	}
 	if s.opts.Now().Sub(s.start) > s.opts.Budget {
 		s.partialReason = PartialTime
@@ -365,13 +374,22 @@ func (s *scanner) stopped() bool {
 // fatal says whether a read error fails the scan (root) or skips the
 // directory (everything else).
 func (s *scanner) walk(dir string, depth int, owners []*accumulator, markerOwner *accumulator, fatal bool, parentID string) error {
-	entries, err := os.ReadDir(dir)
+	entries, err := s.readDir(dir)
 	if err != nil {
 		if fatal {
 			return err
 		}
 		s.incomplete = true
+		if s.tally != nil {
+			s.tally.unread(err)
+		}
 		return nil
+	}
+	if s.tally != nil {
+		defer s.tally.leave()
+		if !s.tally.enter(filepath.Base(dir), entries) {
+			return nil
+		}
 	}
 	for _, entry := range entries {
 		if s.stopped() {
@@ -409,6 +427,9 @@ func (s *scanner) walk(dir string, depth int, owners []*accumulator, markerOwner
 		if isDir && IsProjectBundle(name) {
 			// A project folder is one project, counted as its one project file
 			// and never walked into: nothing inside it is listed or read.
+			if s.tally != nil {
+				continue // counted with its folder's listing
+			}
 			info, err := entry.Info()
 			if err != nil {
 				s.incomplete = true
@@ -428,11 +449,14 @@ func (s *scanner) walk(dir string, depth int, owners []*accumulator, markerOwner
 			if skippedFolders[name] {
 				continue
 			}
+			if s.tally != nil && !s.tally.admit(entry, depth) {
+				continue
+			}
 			id := s.noteEntry(parentID, depth, name, "folder")
 			child := filepath.Join(dir, name)
 			childOwners := owners
 			var childMarkerOwner *accumulator
-			if depth == 0 {
+			if depth == 0 && s.tally == nil {
 				sub := newAccumulator(child, name, false)
 				s.subfolders = append(s.subfolders, sub)
 				childOwners = append(append([]*accumulator{}, owners...), sub)
@@ -440,6 +464,9 @@ func (s *scanner) walk(dir string, depth int, owners []*accumulator, markerOwner
 			}
 			if depth+1 > s.opts.MaxDepth {
 				s.incomplete = true
+				if s.tally != nil {
+					s.tally.deeper = true
+				}
 			}
 			if depth+1 <= s.opts.MaxDepth {
 				if err := s.walk(child, depth+1, childOwners, childMarkerOwner, false, id); err != nil {
@@ -449,6 +476,9 @@ func (s *scanner) walk(dir string, depth int, owners []*accumulator, markerOwner
 			continue
 		}
 
+		if s.tally != nil {
+			continue // project files were counted with the folder's listing
+		}
 		// Lstat, never Stat: a file's metadata is all the scan may look at.
 		info, err := entry.Info()
 		if err != nil {
@@ -474,6 +504,13 @@ func (s *scanner) walk(dir string, depth int, owners []*accumulator, markerOwner
 		}
 	}
 	return nil
+}
+
+func (s *scanner) readDir(dir string) ([]os.DirEntry, error) {
+	if s.tally != nil {
+		return s.tally.survey.read(dir)
+	}
+	return os.ReadDir(dir)
 }
 
 func (s *scanner) noteEntry(parentID string, depth int, name, kind string) string {

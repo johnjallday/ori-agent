@@ -25,6 +25,16 @@ func isDataless(info os.FileInfo) bool {
 	return isDatalessSys(st)
 }
 
+// isDatalessFolder reports whether a folder's own listing is still only in the
+// cloud: listing it would download it. A folder's size says nothing here.
+func isDatalessFolder(info os.FileInfo) bool {
+	if info == nil || !info.IsDir() {
+		return false
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && st != nil && isDatalessSys(st)
+}
+
 func isDatalessSys(st *syscall.Stat_t) bool {
 	return st.Flags&sfDataless != 0
 }
