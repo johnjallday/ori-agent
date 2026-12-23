@@ -608,6 +608,13 @@ func (h *Handler) TicketAnswerHandler(w http.ResponseWriter, r *http.Request) {
 	h.ticketHandler.TicketAnswerHandler(w, r)
 }
 
+// SetGoalRunReader wires whether a workspace's goal run is in flight now.
+func (h *Handler) SetGoalRunReader(running func(workspaceID string) bool) {
+	if h != nil {
+		h.ticketHandler.SetGoalRunReader(running)
+	}
+}
+
 // SetBackupEvidenceReader wires the stored evidence behind Ori's backup check.
 func (h *Handler) SetBackupEvidenceReader(read workspace.BackupEvidenceReader) {
 	if h != nil {

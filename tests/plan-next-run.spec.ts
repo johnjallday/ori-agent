@@ -214,3 +214,157 @@ test('one press answers, and Reopen asks again', async ({ page, request }) => {
   await detail.getByRole('button', { name: 'Reopen' }).click();
   await expect(choices(detail)).toHaveCount(2);
 });
+
+const SAYS = 'The manager can plan the next step.';
+const overLine = (page: Page) => page.locator('#hubTicketsPlanNext [data-plan-next-line]');
+const overReport = (page: Page) => page.locator('#hubTicketsPlanNext [data-plan-next-report]');
+const cardLine = (page: Page) =>
+  page.locator('#workspace-command-mission-extras .goal-plan-next:visible');
+const openTickets = (page: Page) => page.goto(`/workspaces/${desk().slug}?tickets=backlog`);
+async function openOverview(page: Page) {
+  await page.goto(`/workspaces/${desk().slug}`);
+  await page.locator('[data-cmd-view-mode="details"]').click();
+}
+const startRun = async (request: APIRequestContext) =>
+  ok(await request.post(api('/mission/trigger')));
+/** Every goal run's prompt so far, oldest first. */
+const prompts = (): string[] =>
+  readFileSync(join(sandbox, 'fixture-requests.jsonl'), 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map(line => JSON.parse(line))
+    .filter(entry => entry.kind === 'mission')
+    .map(entry => entry.messages.map((m: { content?: string }) => m.content || '').join('\n'));
+
+test('while a question is open no line shows, and asking again adds nothing', async ({
+  page,
+  request
+}) => {
+  const order = await ticket(request, ORDER);
+  await ok(await request.post(api(`/tickets/${order.id}/answer`), { data: { choice: 0 } }));
+  const list = await tickets(request);
+  expect(list.answers_to_plan).toBe(0);
+  await openTickets(page);
+  await expect(page.locator('#hubTicketsList .ticket-card').first()).toBeVisible();
+  await expect(overLine(page)).toBeHidden();
+
+  // The answered question reaches this run even with the other one open.
+  await startRun(request);
+  await waitForRuns(request, 2);
+  expect((await tickets(request)).tickets).toHaveLength(3);
+  const run = (await mission(request)).mission_runs[0];
+  expect(run.answers).toHaveLength(1);
+  const prompt = prompts().pop() as string;
+  expect(prompt).toContain('Questions still waiting for the user');
+
+  // Asked and answered afresh, so that both answers wait for one run below.
+  await ok(
+    await request.post(api(`/tickets/${order.id}/transition`), {
+      data: { to: 'ready' }
+    })
+  );
+  await ok(await request.post(api(`/tickets/${order.id}/answer`), { data: { choice: 1 } }));
+});
+
+test('the last answer brings the line, on the Goal card and above the tickets', async ({
+  page,
+  request
+}) => {
+  const loose = await ticket(request, LOOSE);
+  const detail = await openTicket(page, loose.id);
+  await detail.locator('[data-own-answer]').fill(OWN);
+  await page.keyboard.press('Enter');
+  await expect(detail.locator('.ticket-detail-answer')).toContainText(OWN);
+  await expect(overLine(page)).toContainText(`Both questions are answered. ${SAYS}`);
+  await expect(page.locator('#workspaceGoalPlanNextLive')).toContainText(SAYS);
+  expect((await tickets(request)).waiting_suggestions).toBe(1);
+
+  await openTickets(page);
+  await expect(overLine(page)).toBeVisible();
+  await shoot(page, 'line-list', page.locator('#hubTicketsPlanNext'));
+  await page.locator('#hubTicketsViewBoard').click();
+  await expect(overLine(page)).toBeVisible();
+  await shoot(page, 'line-board', page.locator('#hubTicketsPlanNext'));
+  await page.locator('#hubTicketsSearch').fill('nothing is called this');
+  await expect(page.locator('#hubTicketsBoard .ticket-board-card')).toHaveCount(0);
+  await expect(overLine(page)).toBeVisible();
+
+  await openOverview(page);
+  await expect(cardLine(page)).toContainText(SAYS);
+  await expect(cardLine(page).getByRole('button', { name: 'Run now' })).toBeVisible();
+  await shoot(page, 'line-card', cardLine(page));
+});
+
+test('a run that fails leaves the answers waiting, and the card says so again', async ({
+  page,
+  request
+}) => {
+  answerGoalRunsWith('this is not an answer');
+  await openOverview(page);
+  await cardLine(page).getByRole('button', { name: 'Run now' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(cardLine(page)).toHaveCount(0);
+  await expect(page.locator('#workspace-command-mission-action-status')).toBeFocused();
+  await waitForRuns(request, 3);
+  await expect(page.locator('#workspace-command-mission-action-status')).toContainText(
+    'Run failed'
+  );
+  await expect(cardLine(page)).toContainText(SAYS);
+});
+
+test('Run now above the tickets gives one run both answers', async ({ page, context, request }) => {
+  answerGoalRunsWith([task(NEXT)]);
+  const other = await context.newPage();
+  await installLocalCdn(other);
+  await openTickets(other);
+  await expect(overLine(other)).toBeVisible();
+  await openTickets(page);
+  await overLine(page).getByRole('button', { name: 'Run now' }).click();
+  await expect(overLine(page)).toBeHidden({ timeout: 1000 });
+  await expect(overReport(page)).toContainText('looking', { ignoreCase: true });
+  await expect(overLine(other), 'the other tab hears of the run').toBeHidden({ timeout: 2500 });
+
+  await expect(page.locator('#hubTicketsList .ticket-card').filter({ hasText: NEXT })).toBeVisible({
+    timeout: 30_000
+  });
+  await expect(overReport(page)).toContainText('1 ticket suggested');
+  await expect(overLine(page)).toBeHidden();
+  await shoot(page, 'run-reported', page.locator('#hubTicketsPlanNext'));
+  await other.close();
+
+  const prompt = prompts().pop() as string;
+  for (const part of [ORDER, 'By artist', LOOSE, OWN, 'answered in their own words'])
+    expect(prompt).toContain(part);
+  const given = (await mission(request)).mission_runs[0].answers;
+  expect(given.map((a: { answer: string }) => a.answer)).toEqual(['By artist', OWN]);
+
+  await page.reload();
+  await expect(page.locator('#hubTicketsList .ticket-card').first()).toBeVisible();
+  await expect(overLine(page)).toBeHidden();
+  await openOverview(page);
+  await page.evaluate(() => (window as any).workspaceMission.cardAction('show-run-history'));
+  const history = page.locator('.workspace-mission-run-answers').first();
+  await expect(history).toBeVisible();
+  await history.locator('summary').click();
+  await expect(history).toContainText(OWN);
+  await shoot(page, 'run-history', history);
+});
+
+test('an answer given while a run looks waits for the run after it', async ({ page, request }) => {
+  const WHILE = 'Keep the old folders?';
+  answerGoalRunsWith([task(WHILE, ['Keep them', 'Bin them'])]);
+  await startRun(request);
+  await waitForRuns(request, 5);
+  answerGoalRunsWith([]);
+  const asked = await ticket(request, WHILE);
+  await startRun(request);
+  await ok(await request.post(api(`/tickets/${asked.id}/answer`), { data: { choice: 0 } }));
+  await openTickets(page);
+  await expect(overLine(page)).toBeHidden();
+  await waitForRuns(request, 6);
+  await expect(overLine(page)).toContainText(`One question is answered. ${SAYS}`);
+  expect((await mission(request)).mission_runs[0].answers).toBeUndefined();
+
+  await ok(await request.delete(api(`/tickets/${asked.id}`)));
+  await expect(overLine(page), 'its question was deleted').toBeHidden();
+});

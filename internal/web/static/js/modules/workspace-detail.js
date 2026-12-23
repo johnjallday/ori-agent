@@ -74,6 +74,9 @@ const TICKET_MOVING_EVENTS = new Set([
   'task.backlog.promoted',
   // Cancelled, or back to Backlog: moves no task.* event reports.
   'ticket.state_changed',
+  // A goal run started or ended, here, in another tab or on its schedule. The
+  // ticket list that answers says whether one is looking now.
+  'goal.run_changed',
   // The stream opens after the page has read its lists, and again after it
   // drops: what moved in between sent this page no event.
   'connection.opened'

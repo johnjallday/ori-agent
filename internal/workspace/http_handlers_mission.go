@@ -72,6 +72,7 @@ func (h *HTTPHandler) GetMission(w http.ResponseWriter, r *http.Request) {
 		"mission_runs":              missionRunsOrEmpty(ws.MissionRuns),
 		"open_findings_count":       openFindings,
 		"waiting_suggestions":       ws.WaitingSuggestions(),
+		"answers_to_plan":           ws.AnswersToPlan(),
 		"unclassified_mcp_ids":      mcpUnclassified,
 		"unclassified_skill_ids":    skillUnclassified,
 		"bindings_ready":            len(mcpUnclassified) == 0 && len(skillUnclassified) == 0,

@@ -93,6 +93,9 @@ type TicketAnswer struct {
 	// OwnWords is false when the answer is one of the choices.
 	OwnWords bool      `json:"own_words,omitempty"`
 	At       time.Time `json:"at"`
+	// GivenRunID is the goal run this answer reached: one that was given it and
+	// whose own answer Ori could read. Empty until then (answersToGiveLocked).
+	GivenRunID string `json:"given_run_id,omitempty"`
 }
 
 // NewTicketQuestion is the stored form of a suggestion's choices.

@@ -2141,11 +2141,14 @@ test('every count refresh hands the waiting suggestions to the Goal card', async
   await withPageWindowAsync(async win => {
     const listeners = {};
     const heard = [];
-    let answer = async () => ({ counts: { ready: 1 }, waitingSuggestions: 4 });
+    let answer = async () => ({ counts: { ready: 1 }, waitingSuggestions: 4, answersToPlan: 2 });
     win.addEventListener = (name, handler) => {
       listeners[name] = handler;
     };
-    win.workspaceMission = { setWaitingSuggestions: value => heard.push(value) };
+    win.workspaceMission = {
+      setWaitingSuggestions: (value, answers, running) =>
+        heard.push(value === null ? null : [value, answers, running])
+    };
     win.WorkspaceHubTickets = { api: { list: () => answer() } };
     const view = workTileView({ ready: 1 });
     view.container = { querySelector: () => null };
@@ -2158,9 +2161,15 @@ test('every count refresh hands the waiting suggestions to the Goal card', async
     await view.refreshTicketCounts();
     const loaded = detail => listeners['ori:ticket-counts']({ detail });
     loaded({ studioId: 'other', counts: {}, waitingSuggestions: 9 });
-    loaded({ studioId: 'workspace-1', counts: { ready: 2 }, waitingSuggestions: 3 });
+    loaded({
+      studioId: 'workspace-1',
+      counts: { ready: 2 },
+      waitingSuggestions: 3,
+      answersToPlan: 1,
+      goalRunInFlight: true
+    });
     loaded({ studioId: 'workspace-1', counts: null, waitingSuggestions: null });
-    assert.deepEqual(heard, [4, null, 3, null]);
+    assert.deepEqual(heard, [[4, 2, undefined], null, [3, 1, true], null]);
     assert.equal(view.page.workspace.ticket_counts.ready, 2, 'the tile keeps its last counts');
   });
 });

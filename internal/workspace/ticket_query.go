@@ -572,6 +572,9 @@ type TicketPage struct {
 	// WaitingSuggestions is Workspace.WaitingSuggestions for the requested
 	// workspace, whatever the filters, like Counts.
 	WaitingSuggestions int `json:"waiting_suggestions"`
+	// AnswersToPlan is Workspace.AnswersToPlan for the requested workspace,
+	// whatever the filters and never for a rolled-up child.
+	AnswersToPlan int `json:"answers_to_plan"`
 	// PartialOwners lists descendant workspaces that could not be read during
 	// a roll-up. The result is still returned — one unreadable child must not
 	// break a parent's list — but the caller has to be able to say so rather

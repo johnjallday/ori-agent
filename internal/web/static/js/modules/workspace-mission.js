@@ -89,6 +89,8 @@
     commandNextRun: '#workspace-command-mission-next-run',
     commandLastRun: '#workspace-command-mission-last-run',
     commandActionStatus: '#workspace-command-mission-action-status',
+    ticketsPlanNext: '#hubTicketsPlanNext',
+    planNextLive: '#workspaceGoalPlanNextLive',
     commandEditBtn: '#workspace-command-mission-edit',
     commandRunBtn: '#workspace-command-mission-run',
     commandFindingsBtn: '#workspace-command-mission-findings'
@@ -151,7 +153,8 @@
       (line ? `<p class="ws-cmd-mission-charter">${escapeHtml(line)}</p>` : '') +
       suggestedCharterHTML(state) +
       latestAssessmentHTML(state) +
-      waitingSuggestionsHTML(state)
+      waitingSuggestionsHTML(state) +
+      planNextHTML(state)
     );
   }
 
@@ -168,16 +171,132 @@
     );
   }
 
-  // Every ticket list carries the count, so a ticket that moves updates the
-  // card without another goal read. null means the count could not be read.
+  // --- The manager can plan the next step ----------------------------------
+  //
+  // The server counts the answers that wait for a run, and says 0 while a question
+  // is open. The page only words that count, and hides it where Run now is off.
+
+  function planNextText(state) {
+    const answers = state && state.answers_to_plan;
+    if (!Number.isInteger(answers) || answers < 1) return '';
+    if (!String(state.mission || '').trim() || runIsInFlight(state)) return '';
+    const said =
+      answers === 1
+        ? 'One question is answered.'
+        : answers === 2
+          ? 'Both questions are answered.'
+          : `${answers} questions are answered.`;
+    return `${said} The manager can plan the next step.`;
+  }
+
+  function planNextHTML(state) {
+    const text = planNextText(state);
+    if (!text) return '';
+    return (
+      '<div class="goal-plan-next">' +
+      `<span>${escapeHtml(text)}</span>` +
+      '<button type="button" class="modern-btn modern-btn-primary modern-btn-sm" data-cmd-mission-action="plan-next">Run now</button>' +
+      '</div>'
+    );
+  }
+
+  // What the Tickets view says of the run the person started from its line.
+  let ticketsRun = null;
+  let planNextSaid = '';
+
+  /** The same line above the tickets, and one announcement when it appears. */
+  function renderPlanNext(state) {
+    const text = lastReadError ? '' : planNextText(state);
+    // A new line is about new answers: what an earlier run said is over.
+    if (text && !planNextSaid && ticketsRun?.kind !== 'error') ticketsRun = null;
+    const host = $(SELECTORS.ticketsPlanNext);
+    if (host) {
+      const line = host.querySelector('[data-plan-next-line]');
+      const report = host.querySelector('[data-plan-next-report]');
+      line.hidden = !text;
+      line.querySelector('span').textContent = text;
+      report.textContent = ticketsRun ? ticketsRun.text : '';
+      report.classList.toggle('is-error', ticketsRun?.kind === 'error');
+      host.classList.toggle('is-empty', !text && !ticketsRun);
+    }
+    const live = $(SELECTORS.planNextLive);
+    if (live && text !== planNextSaid) live.textContent = text;
+    planNextSaid = text;
+  }
+
+  // Run now from the line: the Goal card's own run. The line goes with the press,
+  // so focus moves to where the run is reported.
+  function planNextFromCard() {
+    const run = handleRunClick('trigger', $(SELECTORS.commandRunBtn), reportToCards);
+    const status = $(SELECTORS.commandActionStatus);
+    if (status) {
+      status.tabIndex = -1;
+      status.focus?.({ preventScroll: true });
+    }
+    return run;
+  }
+
+  function planNextFromTickets() {
+    const run = handleRunClick('trigger', $(SELECTORS.commandRunBtn), (text, kind) => {
+      ticketsRun = { text, kind: kind || null };
+      reportToCards(text, kind);
+      renderPlanNext(latestState);
+    });
+    $(SELECTORS.ticketsPlanNext)
+      ?.querySelector('[data-plan-next-report]')
+      ?.focus({ preventScroll: true });
+    return run;
+  }
+
+  // Every ticket list carries both counts, so a ticket that moves updates the
+  // card without another goal read. null means a count could not be read. A list
+  // also says a run is in flight that this page has not heard of: another tab's or
+  // the schedule's, which is then followed like any other.
   let waitingUpdates = 0;
   let lastWaiting = null;
-  function setWaitingSuggestions(waiting) {
+  let lastAnswers = null;
+  function setWaitingSuggestions(waiting, answers, runInFlight) {
     waitingUpdates += 1;
     lastWaiting = Number.isInteger(waiting) ? waiting : null;
-    if (!latestState || latestState.waiting_suggestions === lastWaiting) return;
-    latestState = { ...latestState, waiting_suggestions: lastWaiting };
-    if (!lastReadError) renderCommandPanel(latestState);
+    // While a run looks, what waits for the next one is not settled yet.
+    lastAnswers = Number.isInteger(answers) && !runInFlight ? answers : null;
+    if (!latestState) return;
+    if (
+      latestState.waiting_suggestions !== lastWaiting ||
+      (latestState.answers_to_plan ?? null) !== lastAnswers
+    ) {
+      latestState = {
+        ...latestState,
+        waiting_suggestions: lastWaiting,
+        answers_to_plan: lastAnswers
+      };
+      if (!lastReadError) renderCommandPanel(latestState);
+      renderPlanNext(latestState);
+    }
+    if (runInFlight && !runInProgress) void lookAgain();
+  }
+
+  // Reads the goal again without clearing what the card says, and follows a run
+  // this page did not start.
+  let lookingAgain = false;
+  async function lookAgain() {
+    if (lookingAgain || runInProgress || !latestState) return;
+    lookingAgain = true;
+    try {
+      const state = await fetchMissionState();
+      if (runInProgress) return;
+      latestState = state;
+      lastReadError = '';
+      renderReadOnly(state);
+      if (state.run_in_flight) {
+        const detail = state.run_in_flight_detail || {};
+        void followRun(detail.run_id || '', reportToCards);
+      }
+    } catch {
+      // The card stays as it was; the press asks the server whatever it shows.
+    } finally {
+      lookingAgain = false;
+    }
   }
 
   // The run whose suggested charter the card offers (FR19): the newest
@@ -376,6 +495,7 @@
     if (action === 'show-run-history') return openGoalSettings();
     if (action === 'use-suggested-charter') return useSuggestedCharter();
     if (action === 'edit-suggested-charter') return editSuggestedCharter();
+    if (action === 'plan-next') return planNextFromCard();
     if (action === 'show-suggestions') return window.workspaceCommand?.openWaitingSuggestions?.();
     return undefined;
   }
@@ -1004,7 +1124,8 @@
     if (nextEl) nextEl.textContent = 'Next: —';
     if (lastEl) lastEl.textContent = 'Last: —';
     if (runBtn) runBtn.disabled = true;
-    $(SELECTORS.commandExtras)?.querySelector?.('.ws-cmd-goal-waiting')?.remove();
+    for (const line of ['.ws-cmd-goal-waiting', '.goal-plan-next'])
+      $(SELECTORS.commandExtras)?.querySelector?.(line)?.remove();
     setCommandActionStatus(message || 'Could not load workspace goal.', 'error');
   }
 
@@ -1044,6 +1165,16 @@
           !run.succeeded && run.error
             ? `<div class="workspace-mission-run-error">${escapeHtml(run.error)}</div>`
             : '';
+        // The person's answers this run was given, as its prompt had them.
+        const given = Array.isArray(run.answers) ? run.answers : [];
+        const answers = given.length
+          ? `<details class="workspace-mission-run-answers"><summary>Given ${plural(given.length, 'answer', 'answers')}</summary><ul>${given
+              .map(
+                item =>
+                  `<li>${escapeHtml(item.question)} <strong>${escapeHtml(item.answer)}</strong></li>`
+              )
+              .join('')}</ul></details>`
+          : '';
         const output = run.output_tail
           ? `<details class="workspace-mission-run-output"><summary>Show output</summary><pre>${escapeHtml(run.output_tail)}</pre></details>`
           : '';
@@ -1059,7 +1190,7 @@
               <span title="${escapeHtml(when ? fmtTime(when) : '')}">${escapeHtml(when ? fmtRelative(when) : '')}</span>
             </div>
             <div class="workspace-mission-run-counts">${escapeHtml(runCountsText(run))}</div>
-            ${assessment}${error}${output}
+            ${answers}${assessment}${error}${output}
           </li>`;
       })
       .join('');
@@ -1178,7 +1309,10 @@
     const state = await resp.json();
     // A ticket list that answered, or failed, while this read was out is the
     // later word on the count.
-    if (updatesBefore !== waitingUpdates) state.waiting_suggestions = lastWaiting;
+    if (updatesBefore !== waitingUpdates) {
+      state.waiting_suggestions = lastWaiting;
+      state.answers_to_plan = lastAnswers;
+    }
     return state;
   }
 
@@ -1228,8 +1362,10 @@
       afterStateLoaded(state);
     } catch (e) {
       lastReadError = `Failed to load goal: ${e.message}`;
-      if (latestState) latestState = { ...latestState, waiting_suggestions: null };
+      if (latestState)
+        latestState = { ...latestState, waiting_suggestions: null, answers_to_plan: null };
       renderGoalCardError(lastReadError);
+      renderPlanNext(latestState);
       setStatusText(`Failed to load goal settings: ${e.message}`, 'error');
       if (typeof CustomEvent === 'function')
         document.dispatchEvent?.(new CustomEvent('ori:workspace-goal-state'));
@@ -1345,6 +1481,7 @@
   function renderReadOnly(state) {
     renderGoalCard(state);
     renderCommandPanel(state);
+    renderPlanNext(state);
     renderStatus(state);
     renderBindingsWarning(state);
     applyRunButtonModes(state);
@@ -1473,6 +1610,8 @@
       Promise.resolve(page.loadBacklog()).catch(() => {});
     }
     repaintBacklogDrawer();
+    // The open Tickets view, or the counts: this page may have no live stream.
+    window.workspaceCommand?.noteTicketWorkChanged?.();
   }
 
   // The Backlog drawer says "Looking for things to work on…" while a run is in
@@ -1489,6 +1628,7 @@
     runInProgress = true;
     lastRunOutcome = null;
     lastRunReport = null;
+    ticketsRun = null;
     renderReadOnly(latestState || {});
     repaintBacklogDrawer();
     report(RUN_IN_FLIGHT_COPY);
@@ -1507,12 +1647,16 @@
     runInProgress = true;
     lastRunOutcome = null;
     lastRunReport = null;
+    ticketsRun = null;
     let originalLabel;
     if (button) {
       button.disabled = true;
       originalLabel = button.textContent;
       button.textContent = 'Running…';
     }
+    // The line that says the manager can plan goes at the press.
+    if (latestState && !lastReadError) renderCommandPanel(latestState);
+    renderPlanNext(latestState);
     repaintBacklogDrawer();
     report('Starting run…');
 
@@ -1744,6 +1888,7 @@
       renderCommandSurfaces: () => {
         if (lastReadError) renderGoalCardError(lastReadError);
         else if (latestState) renderCommandPanel(latestState);
+        renderPlanNext(latestState);
       },
       openGoalModal,
       cardAction,
@@ -1754,6 +1899,11 @@
   }
 
   function init() {
+    // The Tickets view's line needs neither the goal card nor the settings tab.
+    $(SELECTORS.ticketsPlanNext)
+      ?.querySelector?.('button')
+      ?.addEventListener('click', planNextFromTickets);
+
     // Bail only if neither the visible goal card nor the advanced settings tab
     // is present — the card must function on its own, without depending on the
     // advanced tab existing on the page.

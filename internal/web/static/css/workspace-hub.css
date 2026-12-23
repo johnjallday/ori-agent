@@ -5345,6 +5345,56 @@ body.chat-panel-open .chat-panel-backdrop {
   color: var(--text-primary, #e8eaed);
 }
 
+/* Every question is answered: one line with Run now, above the tickets and on
+   the Goal card. */
+.goal-plan-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+}
+
+.goal-plan-next[hidden] {
+  display: none;
+}
+
+.goal-plan-next > span {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.goal-plan-next > button {
+  flex: none;
+}
+
+.hub-tickets-plan-next {
+  display: grid;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border-color, #3c4043);
+  border-radius: var(--radius-sm, 0.25rem);
+  background: var(--bg-tertiary, #2a2d31);
+  color: var(--text-primary, #e8eaed);
+  font-size: 0.85rem;
+}
+
+/* Kept in the page while empty, so its live region is there to announce. */
+.hub-tickets-plan-next.is-empty {
+  padding: 0;
+  border: 0;
+}
+
+.hub-tickets-plan-next-report {
+  margin: 0;
+}
+
+.goal-plan-next:not([hidden]) + .hub-tickets-plan-next-report:not(:empty) {
+  margin-top: 0.4rem;
+}
+
+.hub-tickets-plan-next-report.is-error {
+  color: var(--danger-text);
+}
+
 /* Creation belongs to the single persistent Give work entrypoint. */
 
 /* --- List ---------------------------------------------------------------- */

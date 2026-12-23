@@ -1841,6 +1841,12 @@ The tickets response and `GET /api/workspaces/{id}/mission` also carry `waiting_
 of the workspace's own Backlog tickets a goal run suggested (`source` is `goal_suggestion`). Filters do
 not change it either. The Goal card shows it.
 
+Both also carry `answers_to_plan`: how many of the workspace's own answered questions no goal run has
+been given yet, `0` while a question is open or without a goal. The tickets response adds
+`goal_run_in_flight`. The page says "The manager can plan the next step" from the two. In `mission_runs`,
+a run's `answers` lists what it was given: `ticket_id`, `question`, `answer` and `own_words`. The event
+`goal.run_changed` says a run started or ended (`running`), whoever started it.
+
 ### Start this
 
 `POST /api/workspaces/{id}/tickets/{ticketID}/start` with `{ "assignee": "<agent>" }`.

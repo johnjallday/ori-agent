@@ -332,7 +332,8 @@ func (s *TicketService) Search(query TicketQuery) (TicketPage, error) {
 		return TicketPage{}, err
 	}
 
-	page := TicketPage{Tickets: localTickets(ws, filter), Counts: ws.TicketCounts(), WaitingSuggestions: ws.WaitingSuggestions()}
+	page := TicketPage{Tickets: localTickets(ws, filter), Counts: ws.TicketCounts(),
+		WaitingSuggestions: ws.WaitingSuggestions(), AnswersToPlan: ws.AnswersToPlan()}
 	if query.IncludeDescendants {
 		descendantIDs, err := s.descendantWorkspaceIDs(query.WorkspaceID)
 		if err != nil {

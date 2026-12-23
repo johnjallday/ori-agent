@@ -2,6 +2,9 @@ package workspacerun
 
 import (
 	"context"
+	"errors"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -11,6 +14,180 @@ const twoQuestions = `{"items": [
 	{"kind": "task", "title": "Sort by year or by artist?", "why": "w", "choices": ["By year", "By artist"], "move": {"moves": [{"into": "2024", "items": ["A"]}]}},
 	{"kind": "task", "title": "Which songs are done?", "why": "w", "choices": ["All", "Some", "None", "Ask me later"]},
 	{"kind": "task", "title": "List the songs", "why": "w", "choices": ["Only one"]}]}`
+
+// questionDesk is a workspace whose first run asked two questions.
+type questionDesk struct {
+	t       *testing.T
+	store   workspace.Store
+	tickets *workspace.TicketService
+	bridge  *MissionBridge
+	runner  *stubOriAgentTaskRunner
+	id      string
+	runs    int
+}
+
+func newQuestionDesk(t *testing.T) *questionDesk {
+	t.Helper()
+	store := workspace.NewInMemoryStore()
+	ws := makeMissionWorkspace(t, store)
+	evidence := workspace.BackupEvidence{}
+	bridge, runner := bridgeWithRunner(t, store, twoQuestions, &evidence)
+	desk := &questionDesk{t: t, store: store, tickets: workspace.NewTicketService(store), bridge: bridge, runner: runner, id: ws.ID, runs: 1}
+	desk.run(false)
+	runner.result = `{"items": []}`
+	return desk
+}
+
+// run starts and finishes one run, and returns the prompt it was given.
+func (d *questionDesk) run(fails bool) string {
+	d.t.Helper()
+	d.runs++
+	if _, err := d.bridge.TriggerMissionRun(context.Background(), d.id, d.runs); (err != nil) != fails {
+		d.t.Fatalf("run error = %v", err)
+	}
+	return d.runner.lastTask.Description
+}
+
+func (d *questionDesk) workspace() *workspace.Workspace {
+	d.t.Helper()
+	ws, err := d.store.Get(d.id)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	return ws
+}
+
+func (d *questionDesk) answer(title, text string) {
+	d.t.Helper()
+	if _, err := d.tickets.AnswerQuestion(d.id, questionTickets(d.workspace())[title].ID, workspace.TicketAnswerInput{Text: text}); err != nil {
+		d.t.Fatal(err)
+	}
+}
+
+func (d *questionDesk) reopen(title string) {
+	d.t.Helper()
+	if _, err := d.tickets.Transition(d.id, questionTickets(d.workspace())[title].ID, workspace.TicketTransitionInput{To: workspace.TicketStateReady, Actor: workspace.TicketActorUser, Person: true}); err != nil {
+		d.t.Fatal(err)
+	}
+}
+
+func (d *questionDesk) plans(want int) {
+	d.t.Helper()
+	if got := d.workspace().AnswersToPlan(); got != want {
+		d.t.Fatalf("answers to plan = %d, want %d", got, want)
+	}
+}
+
+func (d *questionDesk) recorded() []string {
+	var out []string
+	for _, answer := range d.workspace().MissionRuns[0].Answers {
+		out = append(out, answer.Answer)
+	}
+	return out
+}
+
+const byYear, areDone = "Sort by year or by artist?", "Which songs are done?"
+
+// Answers reach one run: the next one whose answer Ori could read.
+func TestMissionBridge_GivesEachAnswerToOneRun(t *testing.T) {
+	d := newQuestionDesk(t)
+	d.plans(0)
+	d.answer(byYear, "By year")
+	d.plans(0) // the other question is still open
+	d.answer(areDone, "Only the loud ones")
+	d.plans(2)
+
+	for _, failure := range []func(){
+		func() { d.runner.err = errors.New("model unavailable") },
+		func() { d.runner.err, d.runner.result = nil, "no json here" },
+	} {
+		failure()
+		if prompt := d.run(true); !strings.Contains(prompt, "“Only the loud ones”") || !strings.Contains(prompt, "“By year”") {
+			t.Fatal("a failed run was not given the answers")
+		}
+		d.plans(2)
+	}
+
+	// The manager asks again anyway: nothing is added.
+	d.runner.result = twoQuestions
+	before := len(d.workspace().Tasks)
+	prompt := d.run(false)
+	if !strings.Contains(prompt, "answered in their own words: “Only the loud ones”") || !strings.Contains(prompt, "do not ask these questions again") {
+		t.Fatalf("prompt = %s", prompt)
+	}
+	d.plans(0)
+	if got := d.recorded(); !reflect.DeepEqual(got, []string{"By year", "Only the loud ones"}) {
+		t.Fatalf("record = %q", got)
+	}
+	if after := len(d.workspace().Tasks); after != before {
+		t.Fatalf("tickets went from %d to %d", before, after)
+	}
+
+	d.runner.result = `{"items": []}`
+	if prompt := d.run(false); strings.Contains(prompt, "Answers from the user") || strings.Contains(prompt, "Only the loud ones") || len(d.recorded()) != 0 {
+		t.Fatal("an answer was given twice")
+	}
+}
+
+// Other questions still open do not hold an answer back, and the run is told what
+// still waits.
+func TestMissionBridge_TellsOpenQuestionsApart(t *testing.T) {
+	d := newQuestionDesk(t)
+	d.answer(byYear, "By year")
+	prompt := d.run(false)
+	waiting := strings.Index(prompt, "Questions still waiting for the user's answer")
+	if waiting < 0 || !strings.Contains(prompt[waiting:], "  - "+areDone) || strings.Contains(prompt, "suggested] "+areDone) || !strings.Contains(prompt, "“By year”") {
+		t.Fatalf("prompt = %s", prompt)
+	}
+	d.answer(areDone, "All")
+	d.plans(1)
+}
+
+// What is answered, taken back or replaced while a run looks belongs to the run
+// after it.
+func TestMissionBridge_AnswersDuringARunBelongToTheNext(t *testing.T) {
+	d := newQuestionDesk(t)
+	d.answer(byYear, "By year")
+	d.runs++
+	_, execute, err := d.bridge.StartMissionRun(context.Background(), d.id, d.runs, workspace.MissionRunOptions{Origin: workspace.MissionOriginManual})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.answer(areDone, "All")
+	d.reopen(byYear)
+	d.answer(byYear, "By artist")
+	d.runner.result = twoQuestions // asks both again
+	before := len(d.workspace().Tasks)
+	if err := execute(); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.recorded(); !reflect.DeepEqual(got, []string{"By year"}) || len(d.workspace().Tasks) != before {
+		t.Fatalf("record = %q, tickets = %d", got, len(d.workspace().Tasks))
+	}
+	d.plans(2)
+	if prompt := d.run(false); !strings.Contains(prompt, "“By artist”") || !strings.Contains(prompt, "“All”") || strings.Contains(prompt, "“By year”") {
+		t.Fatalf("prompt = %s", prompt)
+	}
+	d.plans(0)
+}
+
+func TestMissionBridge_AHiresFirstLookTakesNoAnswers(t *testing.T) {
+	d := newQuestionDesk(t)
+	d.answer(byYear, "By year")
+	d.answer(areDone, "All")
+	if _, err := d.bridge.TriggerMissionRunOpts(context.Background(), d.id, 1, workspace.MissionRunOptions{Origin: workspace.MissionOriginHireFirstLook}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(d.runner.lastTask.Description, "Answers from the user") || len(d.recorded()) != 0 {
+		t.Fatal("a first look was given answers")
+	}
+	d.plans(2)
+	event := workspace.MissionRunOptions{Origin: workspace.MissionOriginEvent, Event: &workspace.TriggerEventContext{TriggerName: "t", TriggerType: "webhook"}}
+	if _, err := d.bridge.TriggerMissionRunOpts(context.Background(), d.id, 4, event); err != nil {
+		t.Fatal(err)
+	}
+	d.plans(0)
+}
 
 func questionTickets(ws *workspace.Workspace) map[string]workspace.Ticket {
 	out := map[string]workspace.Ticket{}

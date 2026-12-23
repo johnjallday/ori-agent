@@ -291,6 +291,8 @@ type MissionRunRecord struct {
 	// GoalDigest also binds an assessment to the goal its run read. Older
 	// assessments without a digest have unknown goal freshness.
 	GoalDigest string `json:"goal_digest,omitempty"`
+	// Answers are the user's answers this run was given, as its prompt had them.
+	Answers []MissionAnswer `json:"answers,omitempty"`
 }
 
 // RecordMissionRun prepends a run record and keeps the newest

@@ -282,13 +282,22 @@
 
   // Hands fresh counts from a list response to whoever shows them. A list that
   // could not be read hands on nulls: a listener decides what unknown means.
-  function announceCounts(studioId, { counts = null, waitingSuggestions = null } = {}) {
+  function announceCounts(
+    studioId,
+    { counts = null, waitingSuggestions = null, answersToPlan = null, goalRunInFlight = false } = {}
+  ) {
     if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
     if (typeof CustomEvent !== 'function') return;
     try {
       window.dispatchEvent(
         new CustomEvent('ori:ticket-counts', {
-          detail: { studioId: String(studioId), counts, waitingSuggestions }
+          detail: {
+            studioId: String(studioId),
+            counts,
+            waitingSuggestions,
+            answersToPlan,
+            goalRunInFlight
+          }
         })
       );
     } catch (_error) {
@@ -356,6 +365,10 @@
         waitingSuggestions: Number.isInteger(payload?.waiting_suggestions)
           ? payload.waiting_suggestions
           : null,
+        // The workspace's own answers that wait for a goal run, 0 while a question
+        // is open, and whether a run is looking now. Null when not sent.
+        answersToPlan: Number.isInteger(payload?.answers_to_plan) ? payload.answers_to_plan : null,
+        goalRunInFlight: payload?.goal_run_in_flight === true,
         truncated: Boolean(payload && payload.truncated),
         partialOwners: (payload && payload.partial_owners) || [],
         includeDescendants: Boolean(payload && payload.include_descendants)

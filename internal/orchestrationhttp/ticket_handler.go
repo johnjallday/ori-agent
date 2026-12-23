@@ -50,6 +50,8 @@ type TicketHandler struct {
 	reviewStart func(*http.Request, string, string, string, string) (func() error, error)
 	// backupEvidence reads stored backup evidence. Nil means Ori sees none.
 	backupEvidence workspace.BackupEvidenceReader
+	// goalRunning says whether a workspace's goal run is in flight. Nil: never.
+	goalRunning func(workspaceID string) bool
 }
 
 // SetStarter wires how a create request's start intent begins a run.
@@ -178,6 +180,11 @@ type ticketListResponse struct {
 	// WaitingSuggestions counts the workspace's own Backlog tickets a goal run
 	// suggested, whatever the filters, for the Goal card.
 	WaitingSuggestions int `json:"waiting_suggestions"`
+	// AnswersToPlan counts the workspace's own answers that wait for a goal run,
+	// 0 while a question is open. GoalRunInFlight says a run is looking now,
+	// whoever started it. The page says the manager can plan the next step on both.
+	AnswersToPlan   int  `json:"answers_to_plan"`
+	GoalRunInFlight bool `json:"goal_run_in_flight"`
 	// PartialOwners names descendant workspaces that could not be read during
 	// a roll-up, so the UI can say the list is incomplete rather than present
 	// it as whole (FR-133).
@@ -323,6 +330,8 @@ func (th *TicketHandler) handleList(w http.ResponseWriter, r *http.Request, stud
 		Truncated:          page.Truncated,
 		Counts:             page.Counts,
 		WaitingSuggestions: page.WaitingSuggestions,
+		AnswersToPlan:      page.AnswersToPlan,
+		GoalRunInFlight:    th.goalRunning != nil && th.goalRunning(studioID),
 		PartialOwners:      page.PartialOwners,
 		StudioID:           studioID,
 		IncludeDescendants: query.IncludeDescendants,
@@ -727,6 +736,13 @@ func (th *TicketHandler) TicketTransitionHandler(w http.ResponseWriter, r *http.
 // author. A caller that says nothing cannot be told from a person.
 func declaresPerson(actor string, ids ...string) bool {
 	return workspace.DeclaresPerson(actor, ids...)
+}
+
+// SetGoalRunReader wires whether a workspace's goal run is in flight now.
+func (th *TicketHandler) SetGoalRunReader(running func(workspaceID string) bool) {
+	if th != nil {
+		th.goalRunning = running
+	}
 }
 
 // SetBackupEvidenceReader wires the stored evidence a press on Ori's backup check

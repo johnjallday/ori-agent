@@ -74,6 +74,18 @@ test('list returns how many suggestions wait, and null when the server did not s
   }
 });
 
+test('list returns the answers that wait for a run, and whether one is looking', async () => {
+  for (const [body, want] of [
+    [{ answers_to_plan: 2, goal_run_in_flight: true }, [2, true]],
+    [{ answers_to_plan: 0 }, [0, false]],
+    [{ answers_to_plan: '2', goal_run_in_flight: 'yes' }, [null, false]]
+  ]) {
+    const { api } = loadTickets(() => ({ body: { tickets: [], ...body } }));
+    const list = await api.api.list('ws-1');
+    assert.deepEqual([list.answersToPlan, list.goalRunInFlight], want);
+  }
+});
+
 test('creating a ticket announces the change for its workspace', async () => {
   const { api, announced } = loadTickets(() => ({ body: ticket }));
   await api.api.create('ws-1', { state: 'ready', title: 'A thing' });

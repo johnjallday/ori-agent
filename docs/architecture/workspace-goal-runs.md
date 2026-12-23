@@ -159,6 +159,19 @@ time.
   loosening `legalTicketTransitions`, and refuses every other ticket. Any ordinary
   transition clears the answer: a reopened question is asked again, and one closed
   another way has none.
+- **The next run is given the answers** (`question_answers.go`). `AnswersToGive` is
+  read once, where the run's prompt is built: at most 20, oldest first, never for a
+  hire's first look. The prompt, the run's record and the mark on each answer
+  (`given_run_id`) all use that one list. The mark is written with the record, and
+  only when Ori could read the run's answer, so a failed run takes none and an
+  answer given or changed while a run looks goes to the run after it.
+- **When the manager can plan** is the same rule: `AnswersToPlan` counts the answers
+  not yet given, and is 0 while any question is open. The Goal card and the Tickets
+  view show one line with Run now from it. Ori never starts that run itself. A run
+  started elsewhere hides the line through `goal.run_changed` and the ticket list's
+  `goal_run_in_flight`.
+- The prompt names the questions still open. It does not name one closed without an
+  answer, so the manager may ask that one again.
 - **A suggestion may carry a move** of folders and files inside the workspace's own
   work folder (`WorkFolders`; for a Base, its station's). The run moves nothing: the
   names stay on the ticket (`TicketMove`, by the record and never the title), and a
