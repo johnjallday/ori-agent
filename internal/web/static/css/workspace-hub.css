@@ -5567,6 +5567,31 @@ body.chat-panel-open .chat-panel-backdrop {
   color: var(--text-muted, #9aa0a6);
 }
 
+/* A held move: why it waits, in words beside the state. */
+.ticket-card-held {
+  padding: 0.02rem 0.5rem;
+  border: 1px solid var(--warning-color, #f9ab00);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ticket-hold-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent-color, var(--bs-link-color));
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ticket-hold-link:focus-visible {
+  outline: 2px solid var(--accent-color, var(--bs-link-color));
+  outline-offset: 2px;
+}
+
 .ticket-card-owner {
   padding: 0.02rem 0.4rem;
   border: 1px solid var(--border-color, #3c4043);

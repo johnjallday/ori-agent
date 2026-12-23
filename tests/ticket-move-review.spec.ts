@@ -188,10 +188,20 @@ test.describe('move', () => {
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     const before = await ticket(request, SORT);
-    const waiting = (await tickets(request)).waiting_suggestions;
     const there = names();
     const detail = await openTicket(page, before.id);
     await expect(buttons(detail)).toHaveText(['Review the move in Files', 'Cancel', 'Delete']);
+    // This folder is in no backup, so the move is held until the backup check is
+    // settled. A person lets it go from the ticket: their word, on the check.
+    const check = await ticket(request, 'Check that Made Up Songs has a backup');
+    const held = detail.locator('.ticket-detail-hold-note');
+    await expect(held).toContainText(`until ${check.display_number} is settled.`);
+    await held.getByRole('button', { name: `Open ${check.display_number}` }).click();
+    await detail.getByRole('button', { name: 'I back it up myself', exact: true }).click();
+    await expect(detail).toContainText('Done. You said you back Made Up Songs up yourself.');
+    const waiting = (await tickets(request)).waiting_suggestions;
+    await openTicket(page, before.id);
+    await expect(held).toHaveCount(0);
     await expect(detail).toContainText('Moves things on disk, in Files, with Undo.');
     await expect(detail).toContainText(`Why: ${SORT}.`);
     await shoot(page, 'ticket', page.locator('#hubTicketDetailBody'));
