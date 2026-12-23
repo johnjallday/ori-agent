@@ -312,7 +312,7 @@ test("a card pressed in another tab shows who that press goes to, not this page'
   ui.pick(1);
   card = messageCard('Waiting', { person: 'k1', asking: true });
   await ui.poll();
-  assert.match(ui.text(), /To  <b>Dana Kim<\/b>/);
+  assert.match(ui.text(), /To\s+<b>Dana Kim<\/b>/);
   assert.doesNotMatch(ui.text(), /Okafor/);
   card = messageCard('Sent', { person: 'k1', line: 'Sent.' });
   await ui.poll();
