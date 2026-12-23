@@ -154,7 +154,8 @@ test('a number with no contact is added on a press and taken back', async ({ req
   await expect(panel.getByRole('region', { name: 'Added by Ori' })).toBeVisible();
   await page.screenshot({ path: `${evidence}/07-added-by-ori.png` });
   await panel.getByRole('button', { name: /^Undo / }).click();
-  await expect(card).toContainText('Taken back.');
+  await expect(panel).toContainText('Omar Reyes: Taken back.');
+  await expect(card).not.toContainText('Taken back.'); // the card is about Priya
   expect(book()).toBe(before);
 
   // Changed by hand between Add and Undo: Ori removes nothing.
