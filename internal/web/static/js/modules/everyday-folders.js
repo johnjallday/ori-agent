@@ -39,10 +39,55 @@ export function nameOf(row) {
 
 // What a scan's list shows and where. A tick is only recommended by the server;
 // a refused or connected place stays in sight, the rest wait under More found.
+// What the assistant suggested has its own section, whatever became of it.
 export function foundPlaces(rows) {
-  const found = rows.filter(row => !folders[row.key]);
+  const found = rows.filter(row => !folders[row.key] && !row.suggested);
   const near = row => row.ticked || row.workspace_id || (row.problem && !row.holds);
-  return { main: found.filter(near), more: found.filter(row => !near(row)) };
+  return {
+    main: found.filter(near),
+    more: found.filter(row => !near(row)),
+    suggested: rows.filter(row => row.suggested)
+  };
+}
+
+// What the question says is read, sent and never done. `model` is the one the
+// folder names would go to; without one nothing is said about an AI.
+export function questionParts(model) {
+  return [
+    [
+      'What Ori reads',
+      [
+        'Folder names, and how many projects of each kind are inside.',
+        'The names of apps Ori knows.'
+      ]
+    ],
+    model && [
+      'What is sent to the AI',
+      [
+        `Folder names from the top two levels, and how many projects of each kind they hold, go to ${model}, so your assistant can suggest what to add.`
+      ]
+    ],
+    [
+      'What never happens',
+      [
+        model
+          ? 'No file is opened. File names and what is inside files are never sent.'
+          : 'No file is opened.',
+        'Nothing is added until you choose it.'
+      ]
+    ]
+  ].filter(Boolean);
+}
+
+// Why the assistant's section holds no folder. A scan whose question named no
+// model has no such section.
+export function suggestionsLine(state) {
+  return {
+    nothing: 'Your assistant has nothing else to suggest.',
+    unavailable: 'Your assistant’s suggestions are not available right now. Look again to retry.',
+    stopped: 'You stopped the look before your assistant could suggest anything.',
+    full: 'This list is full, so your assistant’s suggestions are not shown.'
+  }[state];
 }
 
 // The line under a scan's list, one sentence each.
@@ -121,6 +166,12 @@ async function request(hq, action, extra) {
   return rowsOf(await (await send(hq, action, extra)).json());
 }
 
+// The three folders, and the model the question has to name, if any.
+async function check(hq) {
+  const answer = await (await send(hq, 'review')).json();
+  return { rows: rowsOf(answer), reader: answer.reader || null };
+}
+
 function init() {
   const card = document.getElementById('everydayFolders');
   if (!card) return;
@@ -142,6 +193,9 @@ function init() {
   let looking;
   let scan = null;
   let places = [];
+  // The model the question named, with the server's review of it. A scan sends
+  // the review back; the server sends folder names to that model or to none.
+  let reader = null;
   const computer = /Mac/.test(navigator.platform) ? 'Mac' : 'computer';
   const shown = new Set();
   function seen(id, record = false) {
@@ -233,8 +287,8 @@ function init() {
     return made;
   }
   // Every opening starts here. The answer is kept nowhere, and nothing is
-  // listed before Allow.
-  function question(rows) {
+  // listed before Allow. `again` says why it is asked once more.
+  function question(rows, again = '') {
     scan = null;
     places = [];
     choices.replaceChildren();
@@ -242,17 +296,9 @@ function init() {
     access.hidden = true;
     title.textContent = `Let Ori look at your ${computer}?`;
     status.textContent =
+      again ||
       'Ori looks through your home folder and your apps, then lists what you could add to your map.';
-    for (const [heading, lines] of [
-      [
-        'What Ori reads',
-        [
-          'Folder names, and how many projects of each kind are inside.',
-          'The names of apps Ori knows.'
-        ]
-      ],
-      ['What never happens', ['No file is opened.', 'Nothing is added until you choose it.']]
-    ]) {
+    for (const [heading, lines] of questionParts(reader?.model)) {
       const list = element('ul');
       list.append(...lines.map(line => element('li', line)));
       choices.append(element('h4', heading), list);
@@ -294,11 +340,21 @@ function init() {
     present();
     let answer;
     try {
-      await readLines(await send(hq, 'scan', {}, run.signal), line => {
+      const named = reader ? { reader: reader.review } : {};
+      await readLines(await send(hq, 'scan', named, run.signal), line => {
         if (version !== generation) return;
         if (line.started) {
           started = true;
           if (stop.disabled) end();
+          return;
+        }
+        if (line.reading) {
+          status.textContent = 'Your assistant is reading the folder names…';
+          count.textContent = line.reading;
+          bar.setAttribute('aria-label', 'Your assistant is reading');
+          // No share of a turn is ever known. Without motion the bar stays full.
+          if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) bar.value = bar.max;
+          else bar.removeAttribute('value');
           return;
         }
         if (!line.progress) {
@@ -317,6 +373,16 @@ function init() {
         if (status.textContent !== said) status.textContent = said;
       });
       if (version !== generation) return;
+      if (answer?.ask) {
+        const now = await check(hq);
+        if (version !== generation) return;
+        looking = null;
+        reader = now.reader;
+        return question(
+          now.rows,
+          'Your assistant’s model changed, so no folder name was sent. Choose again.'
+        );
+      }
       const rows = rowsOf(answer);
       scan = answer.scan;
       places = rows.filter(row => !folders[row.key]);
@@ -397,8 +463,10 @@ function init() {
       });
       const copy = document.createElement('span');
       const heading = document.createElement('strong');
-      heading.textContent = building ? `${name} · ${building}` : name;
+      heading.textContent = [name, building || row.label].filter(Boolean).join(' · ');
       copy.append(heading);
+      // The assistant's words, as text and nothing else.
+      if (row.why) copy.append(element('span', row.why, 'everyday-why'));
       if (purpose && !row.workspace_id && !row.problem)
         copy.append(document.createElement('br'), purpose);
       const role = row.hire_review || row.open_role ? 'Open role' : row.manager;
@@ -419,11 +487,17 @@ function init() {
     if (scan) choices.append(element('h4', 'Everyday folders'));
     for (const row of everyday) add(row, choices);
     if (scan) {
-      const { main, more } = foundPlaces(rows);
+      const { main, more, suggested } = foundPlaces(rows);
       choices.append(element('h4', `Found on this ${computer}`));
       for (const row of main) add(row, choices);
       if (!main.length && !more.length)
         choices.append(element('p', 'No other folder with projects Ori recognises.'));
+      if (scan.suggestions) {
+        choices.append(element('h4', 'Suggested by your assistant'));
+        for (const row of suggested) add(row, choices);
+        const why = !suggested.length && suggestionsLine(scan.suggestions);
+        if (why) choices.append(element('p', why));
+      }
       if (more.length) {
         const rest = element('details', '', 'everyday-more');
         rest.append(element('summary', `More found (${more.length})`));
@@ -794,8 +868,9 @@ function init() {
         access.hidden = true;
         present();
       }
-      const rows = await request(hq, 'review');
+      const now = await check(hq);
       if (version !== generation || (!manual && !allowed())) return;
+      reader = now.reader;
       if (!manual) window.PersonalAssistantHQCard.finishWelcome();
       if (
         !panel.isOpen() &&
@@ -806,7 +881,7 @@ function init() {
       )
         return;
       seen(hq, true);
-      question(rows);
+      question(now.rows);
     } catch (_) {
       // The existing HQ welcome remains usable when the review is unavailable.
       if (manual && version === generation) {
