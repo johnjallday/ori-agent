@@ -368,7 +368,7 @@ test.describe('Onboarding', () => {
     await expect(page.locator('#cr-model-group')).toBeVisible();
     await expect(page.locator('#cr-model-provider')).toHaveValue('ollama');
     await expect(page.locator('#cr-model')).toHaveValue('llama-balanced');
-    const hire = page.getByRole('button', { name: 'Hire assistant' });
+    const hire = page.getByRole('button', { name: 'Hire Assistant', exact: true });
     await expect(hire).toBeEnabled();
 
     await hire.click();
@@ -388,7 +388,7 @@ test.describe('Onboarding', () => {
 
     await expect(page.locator('#cr-model-connect')).toBeVisible();
     await expect(page.locator('#cr-model-provider')).toBeHidden();
-    await expect(page.getByRole('button', { name: 'Hire assistant' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Hire Assistant', exact: true })).toBeDisabled();
     await expect(page.locator('#cr-model-group')).toContainText('Nothing else happens until');
     expect(payloads).toEqual([]);
   });

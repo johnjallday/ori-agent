@@ -170,7 +170,8 @@
     assistant_hire: {
       routes: ['/agents'],
       selector: '#createSubmit',
-      label: 'Hire assistant',
+      // The button carries the assistant's name, so the key names its job.
+      label: 'the Hire button',
       local: true
     }
     // Deliberately absent:

@@ -468,8 +468,9 @@ test.describe('Personal Assistant Foundation first value', () => {
         () => document.documentElement.scrollWidth > document.documentElement.clientWidth
       )
     ).toBe(false);
-    // Name and model lead; the model's readiness is visible without opening
-    // anything. Appearance and focus wait behind one disclosure, defaults set.
+    // The face and the name lead, then the model, all without opening
+    // anything. Focus and this week wait behind one disclosure, defaults set.
+    await expect(page.locator('#cr-appearance-character-choose')).toBeVisible();
     await expect(page.locator('#cr-model')).toBeVisible();
     await expect(page.locator('#cr-model')).toHaveValue('gpt-small');
     const more = page.locator('#cr-more');

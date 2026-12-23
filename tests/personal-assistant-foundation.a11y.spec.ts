@@ -850,7 +850,7 @@ test.describe('Personal Assistant Foundation accessibility', () => {
     const focusGroup = page.getByRole('group', { name: 'What should they help with?' });
     await expect(focusGroup).toBeHidden();
     const more = page.locator('#cr-more > summary');
-    await expect(more).toHaveText('Appearance, focus and this week (optional)');
+    await expect(more).toHaveText('Focus and this week (optional)');
     await more.focus();
     await page.keyboard.press('Enter');
     await expect(focusGroup).toBeVisible();
@@ -865,13 +865,18 @@ test.describe('Personal Assistant Foundation accessibility', () => {
     await expect(page.locator('#addAgentModal')).toContainText(
       'Hiring creates your assistant and saves the model you chose as Ori’s Default model. It does not create a workspace'
     );
-    const hire = page.getByRole('button', { name: 'Hire assistant' });
+    const hire = page.locator('#createSubmit');
     await expect(hire).toBeEnabled();
 
+    // The button carries the name as it is typed.
+    await expect(hire).toHaveAccessibleName('Hire Assistant');
     await name.fill('');
     await expect(hire).toBeDisabled();
+    await expect(hire).toHaveAccessibleName('Hire your assistant');
     await name.fill('Atlas');
     await expect(hire).toBeEnabled();
+    await expect(hire).toHaveAccessibleName('Hire Atlas');
+    await expect(name).toBeFocused();
 
     await hire.click();
     await expect(page.locator('#createSubmit')).toHaveAttribute('aria-busy', 'true');

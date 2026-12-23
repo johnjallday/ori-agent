@@ -161,13 +161,17 @@
 
   /* ---- copy ---------------------------------------------------------------- */
 
+  // The form's own button reads Hire and the name as it is typed, so the note
+  // describes it instead of quoting it.
+  var HIRE_NOTE = 'Nothing is created until you press Hire and their name in the form.';
+
   // Ori speaks as the guide, never as the assistant, and names nobody: the
   // assistant has no name of its own until the hire.
   function stepCopy(step) {
     if (step === STEP_NEW_AGENT) {
       return {
         answer: 'Press Hire. Your assistant starts as an agent like any other.',
-        note: 'Nothing is created until you press Hire assistant.'
+        note: HIRE_NOTE
       };
     }
     if (step === STEP_NAME) {
@@ -176,14 +180,14 @@
     if (step === STEP_FACE) {
       return {
         answer:
-          'A face is already suggested. Keep it, or open Appearance, focus and this week to pick another.',
+          'A face is already suggested. Keep it, or press Change character under the name to pick another.',
         note: ''
       };
     }
     if (step === STEP_FOCUS) {
       return {
         answer:
-          'Three focus areas are already ticked. Keep them, or change them under Appearance, focus and this week.',
+          'Three focus areas are already ticked. Keep them, or change them under Focus and this week.',
         note: ''
       };
     }
@@ -206,20 +210,20 @@
       return {
         title: 'Press Hire',
         body: 'Your assistant starts as an agent like any other.',
-        note: 'Nothing is created until you press Hire assistant.'
+        note: HIRE_NOTE
       };
     }
     if (step === STEP_NAME) return { title: 'Give them a name', body: 'You can change it later.' };
     if (step === STEP_FACE) {
       return {
         title: 'Pick a face',
-        body: 'One is already suggested. Keep it, or pick another under Appearance, focus and this week.'
+        body: 'One is already suggested. Keep it, or press Change character under the name to pick another.'
       };
     }
     if (step === STEP_FOCUS) {
       return {
         title: 'Choose their focus',
-        body: 'Three are already ticked. Keep them, or change them under Appearance, focus and this week.'
+        body: 'Three are already ticked. Keep them, or change them under Focus and this week.'
       };
     }
     if (step === STEP_MODEL) {
@@ -335,10 +339,10 @@
   function present(step, focus) {
     state.step = step;
     if (state.paused || state.detoured) return false;
-    // Face and focus sit behind the preset's optional disclosure. A step that
-    // is about them reveals it, so the mark and the focus land on a control the
-    // user can see. Presentation only: nothing is chosen or changed.
-    if (step === STEP_FACE || step === STEP_FOCUS) revealOptionalSettings();
+    // The focus areas sit behind the preset's optional disclosure. Their step
+    // reveals it, so the mark and the focus land on a control the user can see.
+    // Presentation only: nothing is chosen or changed.
+    if (step === STEP_FOCUS) revealOptionalSettings();
     if (state.spotlight && presentInLayer(step, focus)) return true;
     var g = guide();
     if (!g || typeof g.presentQuestStep !== 'function') return false;

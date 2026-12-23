@@ -2739,7 +2739,94 @@ body.inspector-sheet-open {
   padding: 0;
   min-width: 0;
 }
-/* The hire's optional settings: one native disclosure under Name and model. */
+/* Who they are: the face on the left, the name beside it, and the shared
+   Appearance editor under the name. The editor draws its own preview above its
+   choices; here that preview is lifted out to stand beside the name, in a
+   column (when narrow, a row) kept free for it. */
+.create-preset__who {
+  --who-face: 112px;
+  position: relative;
+  min-height: var(--who-face);
+  margin-bottom: 1rem;
+  padding-left: calc(var(--who-face) + 18px);
+}
+.create-preset__name {
+  margin-bottom: 10px;
+}
+.create-preset__who .appearance-editor__preview {
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin: 0;
+}
+.create-preset__who .appearance-editor__preview-frame {
+  width: var(--who-face);
+  height: var(--who-face);
+}
+/* The face and the name say what this is; the group keeps its name for a
+   screen reader. */
+.create-preset__who .appearance-editor__legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.create-preset__who .appearance-editor__status:empty {
+  min-height: 0;
+  margin: 0;
+}
+/* Close under the name, so the model question stays on the first screen: the
+   sources' own explanations step aside, and Generated's colour waits until
+   Generated is chosen. */
+.create-preset__who .appearance-editor__sources {
+  gap: 8px;
+}
+.create-preset__who .appearance-source {
+  padding: 8px 12px;
+}
+.create-preset__who .appearance-source__desc,
+.create-preset__who
+  .appearance-source:not(.is-selected):has(input[value="generated"])
+  .appearance-source__actions {
+  display: none;
+}
+.create-preset__who .appearance-source__selection {
+  flex-basis: 100%;
+  margin: 0;
+}
+/* Ori's mark goes round the editor's choices. The face it is about stands
+   outside that box, so it is marked too. */
+#cr-appearance-host.is-ori-coachmark .appearance-editor__preview-frame {
+  outline: 3px solid var(--ori-accent, #bd7c24);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+@media (max-width: 575.98px) {
+  .create-preset__who {
+    padding: calc(var(--who-face) + 12px) 0 0;
+  }
+  .create-preset__who .appearance-editor__preview {
+    right: 0;
+    justify-content: center;
+  }
+}
+/* The button carries the name, up to 100 characters: it gives way inside the
+   footer, and Cancel keeps its place beside it. */
+#addAgentModal.is-assistant-hire #createSubmit {
+  min-width: 0;
+  max-width: calc(100% - 7.5rem);
+}
+.create-preset__hire-label {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The hire's optional settings: one native disclosure under the model. */
 .create-preset__more {
   border-top: 1px solid var(--border-color, rgba(127, 127, 127, 0.3));
   padding-top: 4px;

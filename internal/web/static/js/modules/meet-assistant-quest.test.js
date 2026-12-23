@@ -53,7 +53,9 @@ function load({
     hireMode: presetOpen,
     presetMounted: presetOpen
   };
+  const more = { open: false };
   const elements = {
+    'cr-more': () => (page.presetMounted ? more : null),
     addAgentModal: () => ({ dataset: { agentCreateMode: page.hireMode ? 'assistant-hire' : '' } }),
     'cr-focus-group': () => (page.presetMounted ? {} : null)
   };
@@ -138,6 +140,7 @@ function load({
     quest: sandbox.window.OriMeetAssistantQuest,
     calls,
     page,
+    more,
     store,
     // The roster announces every opening of the Create Agent modal, and every
     // re-render of the preset in it.
@@ -444,10 +447,25 @@ test('a legacy guided arrival still lights New Agent, with Ori’s panel left cl
     assert.equal(lit.total, 7);
     assert.equal(lit.title, 'Press Hire');
     assert.equal(lit.body, 'Your assistant starts as an agent like any other.');
-    assert.equal(lit.note, 'Nothing is created until you press Hire assistant.');
+    assert.equal(lit.note, 'Nothing is created until you press Hire and their name in the form.');
     assert.equal(loaded.calls.opened, 0, 'Ori’s panel was opened');
     assert.deepEqual(loaded.calls.presented, []);
   }
+});
+
+// The face stands at the top of the form; only the focus areas are folded.
+test('the face step leaves the fold closed, and the focus step opens it', async () => {
+  const loaded = load({ layer: true });
+  await settle();
+  loaded.openCreate();
+  loaded.change('cr-name', 'Atlas');
+  assert.equal(layerSteps(loaded.calls).at(-1), 'callout:4');
+  assert.equal(loaded.more.open, false);
+  assert.match(loaded.calls.layer.at(-1).body, /Change character under the name/);
+  loaded.choose('keep-face');
+  assert.equal(layerSteps(loaded.calls).at(-1), 'callout:5');
+  assert.equal(loaded.more.open, true);
+  assert.match(loaded.calls.layer.at(-1).body, /under Focus and this week/);
 });
 
 test('the Home step’s flag is for one arrival only', async () => {

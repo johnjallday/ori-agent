@@ -223,7 +223,7 @@
       // Meeting the assistant is direct (assistant-hq-onboarding group 2): the
       // mission's arrival opens the personal-assistant configuration itself —
       // the hire preset, or a repair's one-button view — with no New Agent or
-      // Hire to find first. Opening it creates nothing; Hire assistant does.
+      // Hire to find first. Opening it creates nothing; the form's Hire does.
       var mode = assistantPresetView().mode;
       if (
         arrivedForMission &&
@@ -3198,10 +3198,29 @@
     button.type = 'button';
     button.id = 'createSubmit';
     button.className = 'modern-btn modern-btn-primary';
-    button.textContent = label;
+    // In a span, so a long name is cut short inside the button instead of
+    // pushing the button out of the footer. The whole label stays its
+    // accessible name.
+    var text = document.createElement('span');
+    text.className = 'create-preset__hire-label';
+    text.textContent = label;
+    button.appendChild(text);
     if (onClick) button.addEventListener('click', onClick);
     create.parentNode.insertBefore(button, create.nextSibling);
     return button;
+  }
+
+  // setHireButtonLabel changes what the button says without rebuilding it. While
+  // a request is running the button says so, and a new label waits for the end.
+  function setHireButtonLabel(label) {
+    var button = document.getElementById('createSubmit');
+    if (!button) return;
+    if (button.getAttribute('aria-busy') === 'true') {
+      button.dataset.label = label;
+      return;
+    }
+    var text = button.querySelector('.create-preset__hire-label');
+    if (text) text.textContent = label;
   }
 
   // The shared hire module (personal-assistant-hire.js) publishes this seam. It
@@ -3249,8 +3268,8 @@
   }
 
   // renderAssistantCreate fills the modal with Mission 01's hire preset: the
-  // ordinary form's Name and Appearance, and the assistant's focus in place of
-  // its role, model and profile. (A relationship that already has an assistant
+  // ordinary form's Appearance and Name, the model, and the assistant's focus
+  // in place of a role and profile. (A relationship that already has an assistant
   // to keep gets the one-button reconnect / resume view, or the blocked status
   // with no button, from renderAssistantRepair instead.)
   function renderAssistantCreate(view, host) {
@@ -3282,7 +3301,13 @@
       '<p class="form-helper create-preset__lead">' +
       esc(view.message) +
       '</p>' +
-      '<div class="mb-3">' +
+      // Who they are comes first: the face, the name beside it, and under the
+      // name the same Appearance editor as the ordinary form, with a face
+      // already suggested for an orchestrator. No upload: the hire takes one
+      // request. The name is first in the source, so it is first by keyboard;
+      // agents-roster.css stands the editor's preview beside it.
+      '<div class="create-preset__who">' +
+      '<div class="create-preset__name">' +
       '<label class="form-label" for="cr-name">Name</label>' +
       '<input id="cr-name" class="modern-input w-100" type="text" value="' +
       esc(name) +
@@ -3290,10 +3315,11 @@
       api.ASSISTANT_NAME_MAX_LENGTH +
       '" required autocomplete="off" spellcheck="false">' +
       '</div>' +
+      '<div id="cr-appearance-host"></div>' +
+      '</div>' +
       // The model the assistant thinks with, which the hire saves as Ori's
-      // Default model. Second, beside the name: whether the assistant can
-      // think at all is the one thing a hire must make clear up front
-      // (assistant-hq-onboarding 2.2).
+      // Default model. The question stays on the first screen, and the line
+      // beside the Hire button answers it.
       '<fieldset class="mb-3 create-preset__model" id="cr-model-group">' +
       '<legend class="form-label" id="cr-model-heading">' +
       esc(assistantModelHeading(name)) +
@@ -3303,14 +3329,11 @@
       esc(assistantModelScope(name)) +
       '</p>' +
       '</fieldset>' +
-      // Everything else already has a usable default — a suggested face and
-      // three focus areas ticked — so it waits behind one disclosure.
+      // The rest already has a usable default — three focus areas ticked — so
+      // it waits behind one disclosure.
       '<details class="mb-3 create-preset__more" id="cr-more">' +
-      '<summary class="create-preset__more-summary">Appearance, focus and this week (optional)</summary>' +
+      '<summary class="create-preset__more-summary">Focus and this week (optional)</summary>' +
       '<div class="create-preset__more-body">' +
-      // The same Appearance editor as the ordinary form, with a face already
-      // suggested for an orchestrator. No upload: the hire takes one request.
-      '<div class="mb-3" id="cr-appearance-host"></div>' +
       '<fieldset class="mb-3 create-preset__focus" id="cr-focus-group">' +
       '<legend class="form-label">What should they help with?</legend>' +
       '<div class="create-preset__focus-grid">' +
@@ -3348,6 +3371,7 @@
       var typed = nameInput.value.trim() || api.DEFAULT_ASSISTANT_NAME;
       document.getElementById('cr-model-heading').textContent = assistantModelHeading(typed);
       document.getElementById('cr-model-scope').textContent = assistantModelScope(typed);
+      setHireButtonLabel(api.hireButtonLabel(nameInput.value));
       syncSubmit();
     };
     nameInput.addEventListener('input', syncName);
@@ -3592,13 +3616,13 @@
     if (!submit) return;
     if (busy) {
       submit.dataset.label = submit.textContent;
-      submit.textContent = busyLabel;
+      setHireButtonLabel(busyLabel);
       submit.disabled = true;
       submit.setAttribute('aria-busy', 'true');
       return;
     }
     submit.removeAttribute('aria-busy');
-    submit.textContent = submit.dataset.label || submit.textContent;
+    setHireButtonLabel(submit.dataset.label || submit.textContent);
     // The hire form needs a name and a model; the one-button repair views
     // have neither field and stay pressable.
     submit.disabled = !!document.getElementById('cr-name') && !assistantHireReady();

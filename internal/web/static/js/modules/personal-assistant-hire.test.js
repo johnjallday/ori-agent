@@ -16,6 +16,7 @@ import {
   describeRecoveryDiagnosis,
   fetchRecoveryDiagnosis,
   getOrCreateHireRequestId,
+  hireButtonLabel,
   personalAssistantCanOpenHireFlow,
   personalAssistantNeedsHQ,
   personalAssistantRecoveryView,
@@ -541,12 +542,20 @@ test('submitRecoveryFix sends only the chosen fix and the reviewed digest', asyn
   assert.deepEqual([stale.ok, stale.status, stale.error], [false, 409, 'Review again.']);
 });
 
+test('the Hire button follows the name, and names nobody when there is none', () => {
+  assert.equal(hireButtonLabel('Atlas'), 'Hire Atlas');
+  assert.equal(hireButtonLabel('  Atlas  '), 'Hire Atlas');
+  assert.equal(hireButtonLabel('   '), 'Hire your assistant');
+  assert.equal(hireButtonLabel(), 'Hire your assistant');
+});
+
 test('presetView picks the preset only while there is no assistant to keep', () => {
   for (const state of ['needs_hire', 'hiring']) {
     const view = presetView({ state });
     assert.equal(view.mode, 'form', state);
     assert.equal(view.title, 'Hire your personal assistant');
-    assert.equal(view.buttonLabel, 'Hire assistant');
+    assert.equal(view.buttonLabel, 'Hire Assistant');
+    assert.equal(presetView({ state, display_name: ' Atlas ' }).buttonLabel, 'Hire Atlas');
   }
   for (const state of ['needs_hq', 'provisioning_hq', 'active', 'paused', '']) {
     assert.equal(presetView({ state }).mode, 'standard', state);

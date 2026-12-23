@@ -57,6 +57,13 @@ export const MANDATE_PLACEHOLDER =
 export const HIRE_BOUNDARY_COPY =
   'Hiring creates your assistant and saves the model you chose as Ori’s Default model. It does not create a workspace, change any permission, or connect an account. Personal HQ — your assistant’s home base — is the next step, and nothing is created there until you confirm it.';
 
+// hireButtonLabel is what the one Hire button says. It follows the name as it
+// is typed; with no name yet the button is off and names nobody.
+export function hireButtonLabel(name) {
+  const typed = String(name || '').trim();
+  return typed ? `Hire ${typed}` : 'Hire your assistant';
+}
+
 // The focus areas a hire offers, with their defaults. The values are the
 // durable payload values the server validates.
 export const GENERIC_FOCUS_AREAS = Object.freeze([
@@ -603,7 +610,9 @@ export function presetView(state) {
       title: 'Hire your personal assistant',
       message: 'This is the one agent that owns your ongoing work.',
       detail: '',
-      buttonLabel: 'Hire assistant'
+      buttonLabel: hireButtonLabel(
+        String(state?.display_name || '').trim() || DEFAULT_ASSISTANT_NAME
+      )
     };
   }
   if (relationshipState === 'repair_needed' && String(state?.hire_request_id || '').trim()) {
@@ -631,6 +640,7 @@ if (typeof window !== 'undefined') {
     ASSISTANT_MANDATE_MAX_LENGTH,
     MANDATE_PLACEHOLDER,
     HIRE_BOUNDARY_COPY,
+    hireButtonLabel,
     RECOVERY_BOUNDARY_COPY,
     FOCUS_AREAS: GENERIC_FOCUS_AREAS,
     buildPersonalAssistantHirePayload,

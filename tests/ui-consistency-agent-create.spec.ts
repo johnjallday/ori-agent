@@ -147,7 +147,7 @@ for (const theme of ['light', 'dark'] as const)
         { fullPage: false }
       );
       await reachable(page.locator('#cr-more summary'), width < 769 ? 44 : 40);
-      await page.locator('#cr-more summary').click();
+      // The face editor stands at the top, outside the fold.
       const choose = page.locator('#cr-appearance-character-choose');
       await choose.click();
       await expect(page.locator('#charPicker')).toBeVisible();
