@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/vault"
 )
 
@@ -39,8 +40,7 @@ const (
 	StateUnreadable State = "unreadable" // the connection could not be read
 )
 
-// Notice is how the person's last press ended, when there is more to say than
-// the state does.
+// Notice is how the last request to connect ended, when it did not connect.
 type Notice string
 
 // The ways a request ends without a connection.
@@ -50,9 +50,6 @@ const (
 	NoticeTooMuch  Notice = "too_much"   // Beeper gave more than reading
 	NoticeNotKept  Notice = "not_kept"   // the vault could not take the token
 	NoticeFailed   Notice = "incomplete" // Beeper did not finish the sign-in
-
-	// NoticeStillListed follows a Disconnect that Beeper did not confirm.
-	NoticeStillListed Notice = "still_listed"
 )
 
 // Account is one app as the station shows it. Key stands for Beeper's own ID,
@@ -74,6 +71,9 @@ type Status struct {
 	Accounts []Account  `json:"accounts,omitempty"`
 	EndsAt   *time.Time `json:"ends_at,omitempty"`
 	Notice   Notice     `json:"notice,omitempty"`
+	// Unrevoked is true when Beeper did not confirm the end of a token that Ori
+	// no longer holds, so Beeper may still list it.
+	Unrevoked bool `json:"unrevoked,omitempty"`
 	// Dropped names the chosen accounts that were gone after a reconnect.
 	Dropped []string `json:"dropped,omitempty"`
 }
@@ -122,6 +122,7 @@ type person struct {
 	finishing bool
 	notice    Notice
 	dropped   []string
+	unrevoked bool
 }
 
 type approvalRequest struct {
@@ -166,7 +167,7 @@ func (s *Service) Status(ctx context.Context, userID string) Status {
 	status.Notice = notice
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	status.Dropped = slices.Clone(p.dropped)
+	status.Dropped, status.Unrevoked = slices.Clone(p.dropped), p.unrevoked
 	return status
 }
 
@@ -208,7 +209,7 @@ func (s *Service) connection(ctx context.Context, userID string) Status {
 		status.State = awayState(err)
 		return status
 	}
-	if login.Recheck && len(listed) > 0 {
+	if login.Recheck {
 		login.Accounts = s.recheck(ctx, userID, login, listed)
 	}
 	status.Accounts = shownAccounts(login, listed)
@@ -363,6 +364,7 @@ func (s *Service) Connect(ctx context.Context, userID, redirectURI string) (stri
 func giveUp(p *person) int {
 	p.round++
 	p.waiting, p.finishing, p.notice, p.dropped = nil, false, "", nil
+	p.unrevoked = false
 	return p.round
 }
 
@@ -394,15 +396,19 @@ func (s *Service) Finish(ctx context.Context, userID, state, code, refusal strin
 	// vault may wait for the person, and a token must still be revoked after.
 	ctx = context.WithoutCancel(ctx)
 	var notice Notice
+	kept := false
 	switch {
 	case refusal == "access_denied":
 		notice = NoticeRefused
 	case refusal != "" || code == "":
 		notice = NoticeFailed
 	default:
-		notice = s.keep(ctx, userID, p, round, asked, code)
+		notice, kept = s.keep(ctx, userID, p, round, asked, code)
 	}
 
+	if kept {
+		return "", nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if p.round != round {
@@ -412,16 +418,27 @@ func (s *Service) Finish(ctx context.Context, userID, state, code, refusal strin
 	return notice, nil
 }
 
+// revokeLost ends a token that Ori does not hold any more, and remembers it for
+// the station when Beeper did not confirm.
+func (s *Service) revokeLost(ctx context.Context, p *person, clientID string, credential Credential) {
+	if s.client.revoke(ctx, clientID, credential) == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p.unrevoked = true
+}
+
 // keep trades the code for a token and stores it. Every way out that does not
-// store the token revokes it.
-func (s *Service) keep(ctx context.Context, userID string, p *person, round int, asked *approvalRequest, code string) Notice {
+// store the token revokes it. kept is true when the connection was made.
+func (s *Service) keep(ctx context.Context, userID string, p *person, round int, asked *approvalRequest, code string) (notice Notice, kept bool) {
 	credential, err := s.client.exchange(ctx, asked.clientID, asked.redirectURI, code, asked.verifier)
 	if err != nil {
-		return NoticeFailed
+		return NoticeFailed, false
 	}
-	discard := func(notice Notice) Notice {
-		_ = s.client.revoke(ctx, asked.clientID, credential)
-		return notice
+	discard := func(notice Notice) (Notice, bool) {
+		s.revokeLost(ctx, p, asked.clientID, credential)
+		return notice, false
 	}
 	// What Beeper says the token may do, not what Ori asked for.
 	facts, err := s.client.tokenFacts(ctx, credential)
@@ -447,12 +464,6 @@ func (s *Service) keep(ctx context.Context, userID string, p *person, round int,
 	if err != nil {
 		return discard(NoticeNotKept)
 	}
-	s.mu.Lock()
-	givenUp := p.round != round
-	s.mu.Unlock()
-	if givenUp {
-		return discard("") // Finish sees the new round too, and reports nothing.
-	}
 	login := vault.BeeperLogin{
 		Address: credential.Address, Token: credential.Token, ClientID: asked.clientID,
 		Scope: facts.Scope, EndsAt: facts.EndsAt,
@@ -461,10 +472,29 @@ func (s *Service) keep(ctx context.Context, userID string, p *person, round int,
 	if err := s.store.SaveBeeperLogin(ctx, vaultID, userID, login); err != nil {
 		return discard(NoticeNotKept)
 	}
-	if had && s.usable(previous) {
-		_ = s.client.revoke(ctx, previous.ClientID, credentialOf(previous))
+	// The connection is made here, in one step with the last look at whether
+	// the person gave the request up. If they did, what was there comes back.
+	s.mu.Lock()
+	givenUp := p.round != round
+	if !givenUp {
+		p.finishing, p.notice = false, ""
 	}
-	return ""
+	s.mu.Unlock()
+	if givenUp {
+		if had {
+			err = s.store.SaveBeeperLogin(ctx, vaultID, userID, previous)
+		} else {
+			err = s.store.DeleteBeeperLogin(ctx, userID)
+		}
+		if err != nil {
+			logger.Warn("Could not undo a Beeper connection that was given up", logger.Fields{"error": err.Error()})
+		}
+		return discard("")
+	}
+	if had && s.usable(previous) {
+		s.revokeLost(ctx, p, previous.ClientID, credentialOf(previous))
+	}
+	return "", true
 }
 
 // Choose keeps which accounts Ori may read. keys come from Status.
@@ -531,7 +561,7 @@ func (s *Service) Unlock(ctx context.Context, userID string) error {
 }
 
 // Disconnect ends the token at Beeper and forgets it and the choice. It always
-// forgets; when Beeper did not confirm, the station's notice says so.
+// forgets; when Beeper did not confirm, the station says so.
 func (s *Service) Disconnect(ctx context.Context, userID string) error {
 	s.mu.Lock()
 	p := s.person(userID)
@@ -555,7 +585,7 @@ func (s *Service) Disconnect(ctx context.Context, userID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !confirmed && p.round == round {
-		p.notice = NoticeStillListed
+		p.unrevoked = true
 	}
 	return nil
 }

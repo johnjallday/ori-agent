@@ -2944,10 +2944,11 @@ not work is a `409` whose `message` is written for the person.
 ```
 
 `state` is one of `connect`, `waiting`, `choose`, `connected`, `reconnect`,
-`closed`, `slow`, `unexpected`, `locked` or `unreadable`. `notice` says how the
-last press ended when there is more to say (`refused`, `timed_out`, `too_much`,
-`not_kept`, `incomplete`, `still_listed`), and `dropped` names chosen accounts
-that were gone after a reconnect.
+`closed`, `slow`, `unexpected`, `locked` or `unreadable`. `notice` says why the
+last request did not connect (`refused`, `timed_out`, `too_much`, `not_kept`,
+`incomplete`), `dropped` names chosen accounts that were gone after a
+reconnect, and `unrevoked` is true when Beeper did not confirm the end of a
+token that Ori let go of.
 
 ## Quests (`GET /api/progression`)
 

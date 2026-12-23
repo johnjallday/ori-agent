@@ -7,11 +7,13 @@
 
 export const CONTACTS_STATION = 'contacts';
 
-// While the panel is open and Beeper does not answer, the station looks again,
-// so opening Beeper is enough. While Beeper's page waits for the person's
-// press, it looks more often, whether or not the panel is open.
+// The station looks again by itself: often while Beeper's page waits for the
+// person's press, or while the open panel says that Beeper does not answer, and
+// now and then otherwise, so the building does not go on saying what was true
+// when the page loaded. A page nobody sees asks nothing until it is seen.
 const LOOK_AGAIN_MS = 4000;
 const WAITING_MS = 2000;
+const RESTING_MS = 30000;
 
 const NOT_SET_UP = 'Contacts is not set up yet';
 
@@ -36,17 +38,18 @@ const AWAY_SIGN = Object.freeze({
   unexpected: 'Unavailable'
 });
 
-// How the person's last press ended, when the state does not say it all.
+// Why the last request to connect did not connect.
 const NOTICES = Object.freeze({
   refused: 'You said no in Beeper, so Ori has no access.',
   timed_out: 'Nobody approved Ori in Beeper in time.',
   too_much: 'Beeper gave Ori more than reading, so Ori did not keep it. Connect again.',
   not_kept: 'Ori could not open the vault it keeps sign-ins in, so it kept nothing. Connect again.',
-  incomplete: 'Beeper did not finish connecting. Connect again.',
-  // Not only about connecting: what Disconnect could not do.
-  still_listed:
-    'Ori forgot the connection. Beeper may still list Ori until you remove it there or its approval runs out.'
+  incomplete: 'Beeper did not finish connecting. Connect again.'
 });
+
+// A token Ori let go of, but Beeper did not say it ended.
+const UNREVOKED =
+  'Beeper did not confirm the end of an approval that Ori let go of. It may still list Ori until you remove it there or it runs out.';
 
 const accountsOf = status => (Array.isArray(status?.accounts) ? status.accounts : []);
 const chosenNames = status =>
@@ -112,10 +115,17 @@ const errorHTML = error =>
 const disconnect = busy =>
   button('contacts-disconnect', 'Disconnect', { quiet: true, disabled: busy });
 
-// After a reconnect: which chosen accounts were gone.
-function droppedNote(status) {
+// What the state does not say: how the last request ended, which chosen
+// accounts were gone after a reconnect, and what Beeper may still list.
+function noteOf(status) {
   const names = Array.isArray(status?.dropped) ? status.dropped.join(', ') : '';
-  return names ? `No longer in Beeper, so no longer chosen: ${names}.` : '';
+  return [
+    NOTICES[status?.notice],
+    names && `No longer in Beeper, so no longer chosen: ${names}.`,
+    status?.unrevoked && UNREVOKED
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 const noteHTML = note =>
@@ -161,6 +171,7 @@ function chooseHTML(status, { ticks, error, busy }) {
     return messageHTML({
       icon: 'people',
       heading: 'No apps are linked in Beeper yet.',
+      notice: noteOf(status),
       lines: ['Link an app in Beeper, then check again.'],
       error,
       actions: [button('contacts-refresh', 'Check again'), disconnect(busy)]
@@ -172,7 +183,7 @@ function chooseHTML(status, { ticks, error, busy }) {
     '<p class="ws-cmd-calendar-card-lead">' +
     (first ? 'Ori found these accounts in Beeper.' : 'Choose the accounts Ori may read.') +
     '</p>' +
-    noteHTML(droppedNote(status)) +
+    noteHTML(noteOf(status)) +
     '<ul class="ws-cmd-calendar-list">' +
     accounts
       .map(
@@ -207,7 +218,7 @@ function connectedHTML(status, { error, busy }) {
   return (
     '<section class="ws-cmd-calendar-card" aria-label="Accounts Ori can read">' +
     '<p class="ws-cmd-calendar-card-lead">Ori can read these accounts in Beeper.</p>' +
-    noteHTML(droppedNote(status)) +
+    noteHTML(noteOf(status)) +
     '<ul class="ws-cmd-calendar-list">' +
     accountsOf(status)
       .filter(account => account.chosen)
@@ -252,7 +263,7 @@ function connectedHTML(status, { error, busy }) {
 export function contactsPanelHTML(status, view = {}) {
   const { ticks = new Map(), changing = false, busy = false, error = '', approvalURL = '' } = view;
   const state = status?.state || '';
-  const notice = NOTICES[status?.notice] || '';
+  const notice = noteOf(status);
   const chosen = chosenNames(status);
   const held = status?.connected === true;
   if (!state) return '<div class="ws-cmd-modal-empty">Checking Beeper…</div>';
@@ -358,12 +369,16 @@ export class ContactsStation {
     this.open = false;
     this.reads = 0;
     this.timer = null;
+    globalThis.document?.addEventListener?.('visibilitychange', () => {
+      if (!document.hidden && this.status && this.isShown()) void this.read();
+    });
   }
 
   // The map asks for the state while it draws, so the first read starts here
   // and never holds the drawing up.
   tile() {
     if (!this.status && !this.reads) void this.read();
+    else if (this.status && !this.timer) this.schedule();
     return contactsTile(this.status);
   }
 
@@ -448,10 +463,14 @@ export class ContactsStation {
     clearTimeout(this.timer);
     this.timer = null;
     const state = this.status?.state;
-    const delay = state === 'waiting' ? WAITING_MS : this.open && AWAY[state] ? LOOK_AGAIN_MS : 0;
-    if (!delay || !this.isShown()) return;
+    const delay =
+      state === 'waiting' ? WAITING_MS : this.open && AWAY[state] ? LOOK_AGAIN_MS : RESTING_MS;
+    if (!this.isShown()) return;
     this.timer = setTimeout(() => {
-      if (this.isShown()) void this.read();
+      this.timer = null;
+      if (!this.isShown()) return;
+      if (globalThis.document?.hidden) this.schedule();
+      else void this.read();
     }, delay);
     this.timer.unref?.();
   }
@@ -506,6 +525,7 @@ export class ContactsStation {
     this.view.error = '';
     this.draw();
     let answer = null;
+    let refused = false;
     try {
       const response = await fetch(path, {
         method,
@@ -515,7 +535,10 @@ export class ContactsStation {
       });
       const said = await response.json().catch(() => ({}));
       if (response.ok) answer = said;
-      else this.view.error = String(said.message || 'Ori could not do that. Try again.');
+      else {
+        refused = true;
+        this.view.error = String(said.message || 'Ori could not do that. Try again.');
+      }
     } catch {
       this.view.error = 'Ori did not answer. Try again.';
     }
@@ -527,6 +550,8 @@ export class ContactsStation {
     }
     this.draw();
     this.schedule();
+    // A refusal can mean that the state is another one by now.
+    if (refused) await this.read();
     return answer;
   }
 

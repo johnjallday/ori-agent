@@ -8082,15 +8082,7 @@ test('every workspace ends its station registry with Memory; the HQ four keep th
     const hq = makeHQCommandView({ id: 'hq-1' });
     assert.deepEqual(
       hq.mapStationRegistry().map(station => station.key),
-      [
-        'watchtower',
-        'email',
-        'calendar-ops',
-        'daily-brief',
-        'memory',
-        'second-brain',
-        'contacts'
-      ]
+      ['watchtower', 'email', 'calendar-ops', 'daily-brief', 'memory', 'second-brain', 'contacts']
     );
     ['watchtower', 'email', 'calendar-ops', 'daily-brief'].forEach((key, slot) => {
       assert.deepEqual(hq.hqStationPosition(key), hq.hqStationDefaultPosition(slot));

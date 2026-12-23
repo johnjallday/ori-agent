@@ -24,14 +24,22 @@ func TestBeeperLogin_OnePerPersonAndForgottenWhileLocked(t *testing.T) {
 		t.Fatalf("update of nothing: %v", err)
 	}
 	ends := time.Date(2027, 1, 20, 9, 0, 0, 0, time.UTC)
+	firstID := ""
 	for _, token := range []string{"made-up-1", "made-up-2"} {
 		login := BeeperLogin{Address: "http://127.0.0.1:18373", Token: token, Scope: "read", EndsAt: ends}
 		if err := store.SaveBeeperLogin(ctx, vaultID, "robin", login); err != nil {
 			t.Fatal(err)
 		}
+		if firstID == "" {
+			rows, err := store.beeperLoginRows(ctx, "robin")
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("%v %v", rows, err)
+			}
+			firstID = rows[0].recordID
+		}
 	}
 	rows, err := store.beeperLoginRows(ctx, "robin")
-	if err != nil || len(rows) != 1 {
+	if err != nil || len(rows) != 1 || rows[0].recordID != firstID {
 		t.Fatalf("a second connection must replace the first: %v %v", rows, err)
 	}
 	if err := store.UpdateBeeperLogin(ctx, "robin", func(login *BeeperLogin) bool {

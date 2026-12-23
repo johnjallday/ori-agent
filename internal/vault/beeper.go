@@ -129,7 +129,9 @@ func (s *Store) ReadBeeperLogin(ctx context.Context, userID string) (login Beepe
 	return BeeperLogin{}, true, ErrVaultLocked
 }
 
-// SaveBeeperLogin keeps userID's connection in vaultID and drops any other.
+// SaveBeeperLogin keeps userID's connection in vaultID and drops any other. A
+// connection already there is replaced in one write. After an error the
+// connection from before is still the one stored.
 func (s *Store) SaveBeeperLogin(ctx context.Context, vaultID, userID string, login BeeperLogin) error {
 	existing, err := s.beeperLoginRows(ctx, userID)
 	if err != nil {
@@ -141,11 +143,27 @@ func (s *Store) SaveBeeperLogin(ctx context.Context, vaultID, userID string, log
 	if err != nil {
 		return fmt.Errorf("marshal beeper login: %w", err)
 	}
+	for i, row := range existing {
+		if row.vaultID != vaultID {
+			continue
+		}
+		data := json.RawMessage(payload)
+		if _, err := s.UpdateRecord(ctx, row.recordID, RecordUpdate{Payload: &data}, AccessContext{}); err != nil {
+			return err
+		}
+		// The rest are leftovers; the next save or Disconnect tries again.
+		_ = s.deleteBeeperLoginRows(ctx, append(existing[:i:i], existing[i+1:]...))
+		return nil
+	}
 	record := &Record{VaultID: vaultID, Type: RecordTypeBeeperLogin, Label: "Beeper connection", Source: beeperLoginTag(userID), Payload: payload}
 	if err := s.CreateRecord(ctx, record, AccessContext{}); err != nil {
 		return err
 	}
-	return s.deleteBeeperLoginRows(ctx, existing)
+	if err := s.deleteBeeperLoginRows(ctx, existing); err != nil {
+		_ = s.DeleteRecord(ctx, record.ID, AccessContext{})
+		return err
+	}
+	return nil
 }
 
 // UpdateBeeperLogin changes userID's connection where it is. A change that

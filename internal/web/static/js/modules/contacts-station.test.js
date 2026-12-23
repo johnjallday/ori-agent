@@ -116,7 +116,6 @@ test('Beeper that cannot be opened says why, and closing the panel clears it', a
       assert.match(station.panelHTML(), /role="alert">Ori could not open Beeper\./);
       assert.ok(station.timer, 'looks again while the panel is open');
       station.closed();
-      assert.equal(station.timer, null);
       assert.doesNotMatch(station.panelHTML(), /role="alert"/);
     }
   );
@@ -247,6 +246,45 @@ test('found accounts come ticked unless their link is broken; the choice is sent
   );
 });
 
+test('a refused press shows the state as it is by now, and why', async () => {
+  await withServer(
+    {
+      'GET /api/contacts/status': {
+        state: 'reconnect',
+        connected: true,
+        accounts: chosen('a').slice(0, 1)
+      },
+      'PUT /api/contacts/accounts': { status: 409, message: 'Beeper no longer lets Ori read.' }
+    },
+    async () => {
+      const { station } = makeStation();
+      station.open = true;
+      station.status = { state: 'choose', connected: true, accounts: FOUND };
+      await station.act('contacts-use-these');
+      assert.match(station.panelHTML(), /contacts-connect/);
+      assert.match(station.panelHTML(), /role="alert">Beeper no longer lets Ori read\./);
+    }
+  );
+});
+
+test('the building looks again by itself, but not on a page nobody sees', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const answers = { 'GET /api/contacts/status': { state: 'connected', accounts: chosen('a') } };
+  await withServer(answers, async calls => {
+    const { station } = makeStation();
+    await station.read();
+    answers['GET /api/contacts/status'] = { state: 'reconnect', connected: true };
+    globalThis.document.hidden = true;
+    t.mock.timers.tick(30000);
+    await flush();
+    assert.equal(calls.length, 1);
+    globalThis.document.hidden = false;
+    t.mock.timers.tick(30000);
+    await flush();
+    assert.equal(station.tile().sign, 'Reconnect Beeper');
+  });
+});
+
 test('closed, run out and locked are told apart while connected', () => {
   const accounts = chosen('a').filter(item => item.chosen);
   const words = {};
@@ -284,14 +322,14 @@ test('Disconnect says what Beeper may still list, and a reconnect says what is g
       'DELETE /api/contacts/connection': {
         state: 'closed',
         connected: false,
-        notice: 'still_listed'
+        unrevoked: true
       }
     },
     async () => {
       const { station } = makeStation();
       station.status = { state: 'connected', connected: true, accounts: chosen('a') };
       await station.act('contacts-disconnect');
-      assert.match(station.panelHTML(), /Beeper may still list Ori/);
+      assert.match(station.panelHTML(), /It may still list Ori/);
       assert.equal(stationStateWord(station.tile()), 'Not set up');
     }
   );

@@ -430,8 +430,8 @@ func TestService_VaultLocked(t *testing.T) {
 	if err := f.Disconnect(context.Background(), robin); err != nil {
 		t.Fatal(err)
 	}
-	if status := f.state(StateConnect); status.Notice != NoticeStillListed {
-		t.Fatalf("notice %q", status.Notice)
+	if status := f.state(StateConnect); !status.Unrevoked {
+		t.Fatalf("%+v", status)
 	}
 }
 
@@ -439,12 +439,12 @@ func TestService_Disconnect(t *testing.T) {
 	for name, tc := range map[string]struct {
 		setUp  func(f *fixture)
 		state  State
-		notice Notice
+		lost   bool
 		tokens string
 	}{
 		"revoked":            {setUp: func(*fixture) {}, state: StateConnect, tokens: "revoked"},
-		"Beeper closed":      {setUp: func(f *fixture) { f.server.Close() }, state: StateClosed, notice: NoticeStillListed, tokens: "works"},
-		"revocation refused": {setUp: func(f *fixture) { f.stand.NoRevoke = true }, state: StateConnect, notice: NoticeStillListed, tokens: "works"},
+		"Beeper closed":      {setUp: func(f *fixture) { f.server.Close() }, state: StateClosed, lost: true, tokens: "works"},
+		"revocation refused": {setUp: func(f *fixture) { f.stand.NoRevoke = true }, state: StateConnect, lost: true, tokens: "works"},
 		"already ran out": {setUp: func(f *fixture) {
 			f.stand.EndTokens()
 			f.state(StateReconnect)
@@ -460,7 +460,7 @@ func TestService_Disconnect(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.holdsNothing()
-			if status := f.state(tc.state); status.Notice != tc.notice || status.Connected || len(status.Accounts) != 0 {
+			if status := f.state(tc.state); status.Unrevoked != tc.lost || status.Notice != "" || status.Connected || len(status.Accounts) != 0 {
 				t.Fatalf("%+v", status)
 			}
 			if got := f.tokenStates(); got != tc.tokens {
@@ -481,6 +481,81 @@ func TestService_DisconnectGivesUpAWaitingRequest(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	f.holdsNothing()
+}
+
+// slowStore lets a test act at the moment a login has been saved.
+type slowStore struct {
+	Store
+	after func()
+}
+
+func (s *slowStore) SaveBeeperLogin(ctx context.Context, vaultID, userID string, login vault.BeeperLogin) error {
+	err := s.Store.SaveBeeperLogin(ctx, vaultID, userID, login)
+	if after := s.after; after != nil {
+		s.after = nil
+		after()
+	}
+	return err
+}
+
+func TestService_GivenUpWhileTheLoginIsSaved(t *testing.T) {
+	f := newFixture(t)
+	store := &slowStore{Store: f.store}
+	f.store = store
+	cancel := func() { f.Cancel(robin) }
+
+	store.after = cancel
+	if _, err := f.deliver(f.press(true)); !errors.Is(err, ErrNoRequest) {
+		t.Fatalf("got %v", err)
+	}
+	f.holdsNothing()
+
+	// During a reconnect, the connection from before comes back.
+	f.connect()
+	f.choose("WhatsApp")
+	store.after = cancel
+	if _, err := f.deliver(f.press(true)); !errors.Is(err, ErrNoRequest) {
+		t.Fatalf("got %v", err)
+	}
+	if status := f.state(StateConnected); names(status.Accounts, true) != "WhatsApp" {
+		t.Fatalf("%+v", status)
+	}
+	if got := f.tokenStates(); got != "revoked works revoked" {
+		t.Fatalf("tokens %q", got)
+	}
+}
+
+func TestService_ATokenBeeperWouldNotRevokeIsNamed(t *testing.T) {
+	f := newFixture(t)
+	f.stand.Set(func(b *standin.Beeper) { b.GiveWrite, b.NoRevoke = true, true })
+	if notice, err := f.deliver(f.press(true)); notice != NoticeTooMuch || err != nil {
+		t.Fatalf("%q %v", notice, err)
+	}
+	f.holdsNothing()
+	if status := f.state(StateConnect); !status.Unrevoked || status.Notice != NoticeTooMuch {
+		t.Fatalf("%+v", status)
+	}
+	f.stand.Set(func(b *standin.Beeper) { b.GiveWrite = false })
+	f.connect()
+	if status := f.state(StateChoose); status.Unrevoked {
+		t.Fatal("a new press must clear it")
+	}
+	f.connect() // the token before this one could not be revoked
+	if status := f.state(StateChoose); !status.Unrevoked {
+		t.Fatalf("%+v", status)
+	}
+}
+
+func TestService_EveryAppUnlinkedBeforeAReconnect(t *testing.T) {
+	f := newFixture(t)
+	f.connect()
+	f.choose("WhatsApp")
+	f.stand.EndTokens()
+	f.stand.Link("", false)
+	f.connect()
+	if status := f.state(StateChoose); len(status.Accounts) != 0 || strings.Join(status.Dropped, " ") != "WhatsApp" {
+		t.Fatalf("%+v", status)
+	}
 }
 
 func TestService_NoAppsLinked(t *testing.T) {

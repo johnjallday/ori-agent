@@ -130,7 +130,7 @@ test('a Contacts station connects to Beeper', async ({ request, page }) => {
   const disconnect = panel.getByRole('button', { name: 'Disconnect' });
   await disconnect.click();
   await expect(panel.getByRole('button', { name: 'Connect Beeper' })).toBeVisible();
-  await expect(panel).not.toContainText('may still list');
+  await expect(panel).not.toContainText('may still list Ori');
   const beeperPage = await page.context().newPage();
   const tokenStates = async () => {
     await beeperPage.goto(`http://127.0.0.1:${port}/standin`);
@@ -152,7 +152,7 @@ test('a Contacts station connects to Beeper', async ({ request, page }) => {
   await expect(panel).toContainText('Ori can read these accounts in Beeper.');
   await stopBeeper();
   await disconnect.click();
-  await expect(panel).toContainText('Beeper may still list Ori');
+  await expect(panel).toContainText('It may still list Ori');
   await page.screenshot({ path: `${evidence}/14-disconnected-while-closed.png` });
   await startBeeper();
   await page.keyboard.press('Escape');
