@@ -3,7 +3,6 @@ package chathttp
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -140,7 +139,7 @@ func TestMessageCard_WithdrawnByANewMessageOrAnotherOwner(t *testing.T) {
 		t.Fatalf("%+v", saved)
 	}
 	card = f.card(t)
-	f.valid = errors.New("another hire")
+	f.valid = agenthttp.ErrMessageOwnerChanged
 	if out := f.answer(t, card.ID, "decline"); out.Card.State != "Expired" {
 		t.Fatal(out.Card.State)
 	}

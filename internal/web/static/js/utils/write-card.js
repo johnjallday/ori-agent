@@ -32,7 +32,9 @@
     const controls = [];
     const about = person =>
       [person.app, lastTalked(person.last_talked)].filter(Boolean).join(' · ');
-    const picked = () => people.find(person => person.key === (draft.person ?? message.person));
+    // Once a press counted, the card says who it goes to, not this page's pick:
+    // the press may have come from another tab.
+    const chosen = waiting ? (draft.person ?? message.person) : message.person;
     add(section, 'h4', waiting ? 'Review message' : 'Message');
     if (waiting && people.length > 1) {
       const choice = add(section, 'fieldset');
@@ -46,7 +48,7 @@
         radio.type = 'radio';
         radio.name = `message-to-${card.id}`;
         radio.value = person.key;
-        radio.checked = person.key === (draft.person ?? message.person);
+        radio.checked = person.key === chosen;
         controls.push(radio);
         radio.addEventListener('change', () => {
           draft.person = person.key;
@@ -56,15 +58,16 @@
         add(words, 'strong', person.name);
         add(words, 'span', ` · ${about(person)}`);
       }
-      if (message.partial) add(choice, 'small', 'Ori did not look through older chats.');
     } else {
       const to = add(section, 'p', 'To ');
       to.className = 'mb-2';
       to.style.overflowWrap = 'anywhere';
-      const person = picked();
+      const person = people.find(one => one.key === chosen);
       add(to, 'strong', person ? person.name : message.asked || 'nobody picked');
       if (person) add(to, 'span', ` · ${waiting ? about(person) : person.app}`);
     }
+    if (waiting && message.partial)
+      add(section, 'small', 'Ori did not look through older chats.').className = 'd-block mb-2';
     if (!waiting) {
       const words = add(section, 'p', message.text);
       words.style.whiteSpace = 'pre-wrap';
@@ -260,6 +263,7 @@
       const message = card.calls[0].message;
       const waiting = card.state === 'Waiting';
       const controls = messageBody(section, card, draft);
+      window.PersonalAssistantConversation?.renderServerReads?.(section, card.server_reads);
       const status = add(section, 'p', messageLine(card));
       statusLine = status;
       status.className = 'mb-2';

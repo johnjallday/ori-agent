@@ -116,6 +116,9 @@ func showMessage(w http.ResponseWriter, p *pendingWriteCard) {
 // to send. p.mu is held.
 func (h *Handler) refreshMessage(ctx context.Context, p *pendingWriteCard) {
 	if p.view.State != "Waiting" {
+		if h.saveMessage(ctx, p) { // its end could not be saved before
+			h.forgetCard(p)
+		}
 		return
 	}
 	if asking := p.message.asking; asking != nil {
@@ -137,9 +140,18 @@ func (h *Handler) saveMessage(ctx context.Context, p *pendingWriteCard) bool {
 // answerMessage takes the person's decision on a waiting message card. p.mu is
 // held.
 func (h *Handler) answerMessage(w http.ResponseWriter, r *http.Request, p *pendingWriteCard, in cardAnswer) {
-	ctx := r.Context()
-	if err := p.message.owner.Valid(ctx); err != nil {
+	// The press counts, whether or not its tab stays open.
+	ctx := context.WithoutCancel(r.Context())
+	if err := p.message.owner.Valid(ctx); errors.Is(err, agenthttp.ErrMessageOwnerChanged) {
 		h.closeWaitingLocked(ctx, p, "Expired")
+		showMessage(w, p)
+		return
+	} else if err != nil && in.Choice == "send" && p.message.asking == nil {
+		if problem := p.take(in); problem != "" {
+			orihttp.BadRequest(w, problem)
+			return
+		}
+		h.stayOpen(ctx, p, uncheckedOwner, "")
 		showMessage(w, p)
 		return
 	}
@@ -156,13 +168,16 @@ func (h *Handler) answerMessage(w http.ResponseWriter, r *http.Request, p *pendi
 			orihttp.BadRequest(w, problem)
 			return
 		}
-		h.pressSend(r, p)
+		h.pressSend(ctx, r, p)
 	default:
 		orihttp.BadRequest(w, "Unknown decision")
 		return
 	}
 	showMessage(w, p)
 }
+
+// uncheckedOwner is a press for which Ori could not read its own records.
+const uncheckedOwner = "Ori could not check this conversation. Not sent. Press Send again."
 
 // take puts the pressed words and person on the card, or says why they cannot
 // be sent. p.mu is held.
@@ -191,9 +206,7 @@ func (p *pendingWriteCard) take(in cardAnswer) string {
 
 // pressSend sends what is on the card, or asks Beeper for leave to send first.
 // p.mu is held.
-func (h *Handler) pressSend(r *http.Request, p *pendingWriteCard) {
-	// The press counts, whether or not its tab stays open.
-	ctx := context.WithoutCancel(r.Context())
+func (h *Handler) pressSend(ctx context.Context, r *http.Request, p *pendingWriteCard) {
 	if h.messages == nil {
 		h.notSent(ctx, p, beeper.ErrNotConnected)
 		return
@@ -235,11 +248,16 @@ func (h *Handler) approved(ctx context.Context, p *pendingWriteCard, press int, 
 	if p.view.State != "Waiting" || p.message.asking == nil || p.message.press != press {
 		return // cancelled, withdrawn or expired meanwhile
 	}
-	if h.managerGuard.Check(p.view.WorkspaceID) != nil || p.message.owner.Valid(ctx) != nil {
+	owner := p.message.owner.Valid(ctx)
+	if h.managerGuard.Check(p.view.WorkspaceID) != nil || errors.Is(owner, agenthttp.ErrMessageOwnerChanged) {
 		h.closeWaitingLocked(ctx, p, "Expired")
 		return
 	}
 	p.message.asking = nil
+	if owner != nil {
+		h.stayOpen(ctx, p, uncheckedOwner, "")
+		return
+	}
 	if err == nil {
 		err = h.sendMessage(ctx, p)
 	}
@@ -355,11 +373,16 @@ func notSentLine(err error) (line, fix string) {
 	}
 }
 
-// endMessage closes the card for good. p.mu is held.
+// endMessage closes the card for good. If that cannot be saved the card stays
+// in memory, so a look at it still says how it ended and saves it then. Until
+// one does, the saved card says that Ori could not tell. p.mu is held.
 func (h *Handler) endMessage(ctx context.Context, p *pendingWriteCard, state, line string) {
 	p.view.State, p.view.Calls[0].State = state, state
 	message := p.view.Message()
 	message.Line, message.Fix, message.Asking, message.AsksBeeper = line, "", false, false
-	h.saveMessage(ctx, p)
-	h.forgetCard(p)
+	if h.saveMessage(ctx, p) {
+		h.forgetCard(p)
+	} else {
+		logger.Warn("How a message card ended could not be saved", logger.Fields{"state": state})
+	}
 }

@@ -48,11 +48,18 @@ type MessageDraft struct {
 }
 
 // MessageCardOwner is whose card it is. Valid is asked again on every press.
+//
+// Valid returns ErrMessageOwnerChanged when the card is no longer this owner's;
+// any other error means that it could not be checked just now.
 type MessageCardOwner struct {
 	WorkspaceID, Agent, SessionID, UserID string
 	Station                               string // the address of the Contacts station
 	Valid                                 func(context.Context) error
 }
+
+// ErrMessageOwnerChanged says that a card's person, assistant or conversation
+// is not the one it was made for.
+var ErrMessageOwnerChanged = errAssistantWorkspaceScopeChanged
 
 // MessageCardBroker saves a message as the conversation's one waiting card.
 type MessageCardBroker interface {
@@ -229,6 +236,11 @@ func (t *contactsTurn) asWritten(name string) string {
 			shown[from] = string(unicode.ToUpper(first)) + shown[from][size:]
 			return strings.Join(shown[from:to], " ")
 		}
+		// This message names someone, so an older one cannot say who is meant.
+		// "my sister" is no name: who she is may stand further back.
+		if name, _, mine := recipientOf(said, slices.Concat(messageRequests, askRequests)); name != "" && !mine {
+			return ""
+		}
 	}
 	return ""
 }
@@ -273,16 +285,23 @@ func contactsLine(err error) string {
 	}
 }
 
-const recipientWord = `(?:my\s+)?([\p{L}\p{N}][\p{L}\p{N}'’.\-]*)`
+const recipientWord = `(my\s+)?([\p{L}\p{N}][\p{L}\p{N}'’.\-]*)`
 
 var (
 	messageRequests = []*regexp.Regexp{
-		regexp.MustCompile(`^(?:tell|text|message|dm|ping|whatsapp|ask)\s+` + recipientWord + `(?:[\s,:]|$)`),
+		regexp.MustCompile(`^(?:tell|text|message|dm|whatsapp)\s+` + recipientWord + `(?:[\s,:]|$)`),
 		regexp.MustCompile(`^let\s+` + recipientWord + `(?:\s+\S+){0,2}\s+know\b`),
 		regexp.MustCompile(`^send\s+(?:a|an|another|this)\s+(?:\S+\s+){0,2}?(?:message|text|dm)\s+to\s+` + recipientWord),
 		regexp.MustCompile(`^send\s+` + recipientWord + `(?:\s+\S+){0,2}?\s+(?:a|an|another|this)\s+(?:\S+\s+){0,2}?(?:message|text|dm)\b`),
 	}
-	namesEmail = regexp.MustCompile(`@|\b(?:e-?mails?|mail|mailbox|gmail|outlook|inbox)\b`)
+	// askRequests are as often for Ori ("ask Finance what the budget is", "ping
+	// the server"), so they count only as naming someone. The assistant has its
+	// tools for them all the same.
+	askRequests = []*regexp.Regexp{
+		regexp.MustCompile(`^(?:ask|ping)\s+` + recipientWord + `(?:[\s,:]|$)`),
+	}
+	// byEmail is email as the way to send it, not as what the message is about.
+	byEmail = regexp.MustCompile(`\S@\S|\be-?mail\s+(?:message|text)\b|\b(?:by|via|over|through|using|with|from)\s+(?:my\s+|an?\s+)?(?:e-?mail|mail|gmail|outlook)\b`)
 	// notRecipients follow these verbs without being someone to write to.
 	notRecipients = strings.Fields(`me us it this that them these those you ori everyone everybody all
 		a an the to if for why what how when where who which whether about our your his her their
@@ -290,36 +309,62 @@ var (
 		format color colour style styles field fields message messages text texts story stories joke jokes`)
 )
 
-// messageRecipient is the first word of who a message is asked for, or "" when
-// the prompt asks for no message or names email.
-func messageRecipient(prompt string) string {
-	text := stripCompositionPolitePrefixes(normalizeRouteToken(prompt))
-	if namesEmail.MatchString(text) {
-		return ""
+// messageRecipient is the first word of who a message is asked for and the
+// prompt from there on, or "" when the prompt asks for no message or for email.
+func messageRecipient(prompt string) (name, rest string) {
+	if byEmail.MatchString(normalizeRouteToken(prompt)) {
+		return "", ""
 	}
-	for _, request := range messageRequests {
-		if match := request.FindStringSubmatch(text); match != nil {
-			name := strings.TrimRight(match[1], ".'’-")
+	name, rest, _ = recipientOf(prompt, messageRequests)
+	return name, rest
+}
+
+// recipientOf finds who one of requests is for. mine is true for "my mom".
+func recipientOf(prompt string, requests []*regexp.Regexp) (name, rest string, mine bool) {
+	text := stripCompositionPolitePrefixes(normalizeRouteToken(prompt))
+	for _, request := range requests {
+		if at := request.FindStringSubmatchIndex(text); at != nil {
+			name = strings.TrimRight(text[at[4]:at[5]], ".'’-")
 			if !slices.Contains(notRecipients, name) {
-				return name
+				return name, text[at[4]:], at[2] >= 0
 			}
 		}
 	}
-	return ""
+	return "", "", false
 }
 
 // asksForMessage reports a request to message a person, not one of Ori's
-// agents.
+// agents or workspaces.
 func (h *HomeAssistantAskHandler) asksForMessage(prompt string, work *PersonalAssistantWorkContext) bool {
-	name := messageRecipient(prompt)
+	name, rest := messageRecipient(prompt)
 	if name == "" || h.Contacts == nil {
 		return false
 	}
-	if work != nil && strings.EqualFold(name, work.DisplayName) {
+	words := beeper.NameWords(rest)
+	starts := func(name string) bool {
+		own := beeper.NameWords(name)
+		return len(own) > 0 && len(own) <= len(words) && slices.Equal(own, words[:len(own)])
+	}
+	if work != nil && starts(work.DisplayName) {
 		return false
 	}
-	taken := h.takenAgentNames()
-	return taken == nil || !taken(name)
+	if h.Sources.Agents != nil {
+		roster, _ := h.Sources.Agents.AgentRoster()
+		for _, agent := range roster {
+			if starts(agent.Name) {
+				return false
+			}
+		}
+	}
+	if h.Sources.Workspaces != nil {
+		ids, _ := h.Sources.Workspaces.List()
+		for _, id := range ids {
+			if ws, err := h.Sources.Workspaces.Get(id); err == nil && ws != nil && starts(ws.Name) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // MessageRequestOwned reports whether the assistant's own conversation answers
@@ -397,11 +442,17 @@ func (h *HomeAssistantAskHandler) answerWithMessageCard(ctx context.Context, pro
 			return errAssistantWorkspaceScopeChanged
 		}
 		current, err := h.resolvePersonalAssistantContext(ctx)
+		if err != nil {
+			return err
+		}
 		scope, ready := conversationScope(current)
-		if err != nil || !ready || scope != owner || current.AssistantID != hireID {
+		if !ready || scope != owner || current.AssistantID != hireID {
 			return errAssistantWorkspaceScopeChanged
 		}
 		record, err := h.Conversations.Get(ctx, sid)
+		if err != nil && !errors.Is(err, ErrPersonalAssistantConversationNotFound) {
+			return err
+		}
 		if err != nil || !owner.owns(record) {
 			return errAssistantWorkspaceScopeChanged
 		}

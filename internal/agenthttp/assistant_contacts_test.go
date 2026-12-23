@@ -12,6 +12,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/vault"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 type fakeContacts struct {
@@ -243,8 +244,14 @@ func TestMessageRecipient(t *testing.T) {
 		"ask the team to start":                             "",
 		"let me know when it's done":                        "",
 		"write a message to Dana":                           "",
+		"tell Dana I checked her mail":                      "dana",
+		"message Dana: my inbox is full":                    "dana",
+		"send Dana an email message saying I'm late":        "",
+		"send a message to Dana from my gmail":              "",
+		"ask Finance what the budget is":                    "",
+		"ping google.com":                                   "",
 	} {
-		if got := messageRecipient(prompt); got != want {
+		if got, _ := messageRecipient(prompt); got != want {
 			t.Errorf("%q: %q, want %q", prompt, got, want)
 		}
 	}
@@ -253,7 +260,7 @@ func TestMessageRecipient(t *testing.T) {
 func TestAsWritten(t *testing.T) {
 	turn := &contactsTurn{said: []string{"tell Dana I'm meeting Kim at José's", "is Omar Reyes around?"}}
 	for name, want := range map[string]string{
-		"Dana": "Dana", "dana": "Dana", "Dana Kim": "Dana", "José": "José", "Omar Reyes": "Omar Reyes", "Reyes Omar": "Reyes", "Priya": "", "": "",
+		"Dana": "Dana", "dana": "Dana", "Dana Kim": "Dana", "José": "José", "Omar Reyes": "", "Priya": "", "": "",
 	} {
 		if got := turn.asWritten(name); got != want {
 			t.Errorf("%q: %q, want %q", name, got, want)
@@ -294,5 +301,54 @@ func TestRouteMessageRequestsWithoutAConnection(t *testing.T) {
 			t.Fatal(err)
 		}
 		requireConversationRoute(t, route)
+	}
+}
+
+// Ori's own agents and workspaces are asked, not messaged, whatever Beeper says.
+func TestMessageRequestIsNotForOrisOwn(t *testing.T) {
+	f := newContactsFixture(t)
+	f.contacts.missing = true
+	workspaces := workspace.NewInMemoryStore()
+	if err := workspaces.Save(&workspace.Workspace{ID: "w1", Name: "Album Launch"}); err != nil {
+		t.Fatal(err)
+	}
+	f.handler.Sources.Agents = stubAgentRoster{{Name: "Research Buddy"}}
+	f.handler.Sources.Workspaces = workspaces
+	for prompt, want := range map[string]bool{
+		"tell Research Buddy to compare these laptops":     false,
+		"tell Album Launch that the mix is done":           false,
+		"ask Research Buddy to compare these laptops":      false,
+		"ask Finance what the budget is":                   false,
+		"tell Album I'm late":                              true,
+		"tell Dana that Research Buddy compared the lists": true,
+	} {
+		if got := f.handler.asksForMessage(prompt, nil); got != want {
+			t.Errorf("%q: %v", prompt, got)
+		}
+	}
+	f.model.script = []llm.ChatResponse{{Content: "The budget is in the sheet."}}
+	if reply := f.say("ask Finance what the budget is", ""); reply.Response != "The budget is in the sheet." {
+		t.Fatal(reply.Response)
+	}
+}
+
+// A message that names someone cannot be settled by an older one.
+func TestAsWritten_AnOlderMessageSettlesNothing(t *testing.T) {
+	older := "Dana Kim is my sister"
+	for said, want := range map[string]string{
+		"tell Dana I'm late":       "",
+		"ask Dana if she is free":  "",
+		"tell her I'm late":        "Kim",
+		"tell my sister I'm late":  "Kim",
+		"say that I am on the way": "Kim",
+	} {
+		turn := &contactsTurn{said: []string{said, older}}
+		if got := turn.asWritten("Kim"); got != want {
+			t.Errorf("%q: %q, want %q", said, got, want)
+		}
+	}
+	turn := &contactsTurn{said: []string{"say I'm late", "tell Dana something", older}}
+	if got := turn.asWritten("Kim"); got != "" {
+		t.Error(got)
 	}
 }

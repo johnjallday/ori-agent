@@ -147,10 +147,13 @@ test('a message card asks which person as text and keeps the pick and the words 
 // drawer mounts a message card over a scripted Ori. answers maps a choice to
 // what the route says, or to a function that does.
 function drawer(card, answers, { open } = {}) {
-  const seen = { requests: [], opened: 0, tab: null, poll: null };
+  const seen = { requests: [], opened: 0, tab: null, poll: null, reads: [] };
   const context = {
     TypeError,
     window: {
+      PersonalAssistantConversation: {
+        renderServerReads: (_host, reads) => reads && seen.reads.push(reads)
+      },
       open: () => {
         seen.opened++;
         if (open === 'blocked') return null;
@@ -179,6 +182,7 @@ function drawer(card, answers, { open } = {}) {
     await button.click();
     await new Promise(resolve => setImmediate(resolve));
   };
+  seen.pick = at => host.querySelectorAll('input')[at].change();
   seen.text = () => text(host);
   seen.links = () => host.querySelectorAll('a').map(a => [a.textContent, a.href]);
   return seen;
@@ -300,4 +304,26 @@ test('setup receipts share the text-only renderer and never offer an always-allo
     assert.match(text, /not given to the agent.*<literal>/);
     if (state === 'Running') assert.match(text, /Installing and checking/);
   }
+});
+
+test("a card pressed in another tab shows who that press goes to, not this page's pick", async () => {
+  let card = messageCard('Waiting');
+  const ui = drawer(card, { status: () => ({ write_card: card, approval_url: 'http://b/' }) });
+  ui.pick(1);
+  card = messageCard('Waiting', { person: 'k1', asking: true });
+  await ui.poll();
+  assert.match(ui.text(), /To  <b>Dana Kim<\/b>/);
+  assert.doesNotMatch(ui.text(), /Okafor/);
+  card = messageCard('Sent', { person: 'k1', line: 'Sent.' });
+  await ui.poll();
+  assert.doesNotMatch(ui.text(), /Okafor/);
+});
+
+test('a message card says that older chats were skipped, and what was read for it', () => {
+  const one = messageCard('Waiting', { person: 'k1', partial: true });
+  one.calls[0].message.people.length = 1;
+  one.server_reads = [{ connection: 'Calendar', tool: 'next', arguments: '{}' }];
+  const ui = drawer(one, {});
+  assert.match(ui.text(), /Ori did not look through older chats/);
+  assert.deepEqual(ui.reads, [one.server_reads]);
 });

@@ -333,8 +333,11 @@ func TestSendPress_LateAnswerForAClosedCard(t *testing.T) {
 		}, session.MessageNotSent, "Not sent."},
 		"withdrawn": {func(t *testing.T, f *sendFixture, _ *session.WriteCard) { f.h.DismissHQCard(t.Context(), f.sid) }, "Not run", ""},
 		"another hire": {func(_ *testing.T, f *sendFixture, _ *session.WriteCard) {
-			f.valid = context.Canceled
+			f.valid = agenthttp.ErrMessageOwnerChanged
 		}, "Expired", ""},
+		"unreadable just now": {func(_ *testing.T, f *sendFixture, _ *session.WriteCard) {
+			f.valid = context.DeadlineExceeded
+		}, "Waiting", "Ori could not check this conversation. Not sent."},
 		"the station asked": {func(t *testing.T, f *sendFixture, _ *session.WriteCard) {
 			if _, err := f.service.Connect(t.Context(), "robin", callbackURL); err != nil {
 				t.Fatal(err)
@@ -487,3 +490,82 @@ func TestSendPress_NoConnectionService(t *testing.T) {
 }
 
 var _ agenthttp.MessageCardBroker = (*Handler)(nil)
+
+// A press counts although its tab closed, and a failed look at Ori's own
+// records keeps the words on the card.
+func TestSendPress_OwnerCheckFails(t *testing.T) {
+	f := newSendFixture(t)
+	f.allowed(t)
+	card := f.danas(t)
+	f.valid = context.DeadlineExceeded
+	f.press(t, card, "Dana Kim", "Changed words")
+	if message := f.is(t, card, "Waiting", "Ori could not check"); message.Text != "Changed words" {
+		t.Fatalf("%+v", message)
+	}
+	f.sent(t)
+	f.valid = nil
+	f.waitingCardOwner(t).Valid = func(ctx context.Context) error { return ctx.Err() }
+	body, _ := json.Marshal(map[string]any{"id": card.ID, "choice": "send"})
+	gone, cancel := context.WithCancel(t.Context())
+	req := httptest.NewRequest(http.MethodPost, "http://localhost:8765/api/chat/write-card", bytes.NewReader(body)).WithContext(gone)
+	p := f.h.waitingCard(f.sid)
+	p.mu.Lock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.h.answerMessage(httptest.NewRecorder(), req, p, cardAnswer{ID: card.ID, Choice: "send"})
+	}()
+	cancel()
+	<-done
+	p.mu.Unlock()
+	f.is(t, card, session.MessageSent, "Sent to Dana Kim on WhatsApp.")
+	f.sent(t, "Dana Kim: Changed words")
+}
+
+func (f *sendFixture) waitingCardOwner(t *testing.T) *agenthttp.MessageCardOwner {
+	t.Helper()
+	p := f.h.waitingCard(f.sid)
+	if p == nil {
+		t.Fatal("no card waits")
+	}
+	return &p.message.owner
+}
+
+// losesEnds is a conversation store that cannot save how a message ended.
+type losesEnds struct {
+	session.HybridStore
+	session.WriteCardStore
+	broken bool
+}
+
+func (s *losesEnds) SaveWriteCard(ctx context.Context, card session.WriteCard, create bool) error {
+	if s.broken && card.State != "Waiting" && card.State != "Running" {
+		return context.DeadlineExceeded
+	}
+	return s.WriteCardStore.SaveWriteCard(ctx, card, create)
+}
+
+// The end of a message that could not be saved is still shown, and is saved at
+// the next look.
+func TestSendPress_EndNotSaved(t *testing.T) {
+	f := newSendFixture(t)
+	f.allowed(t)
+	store := &losesEnds{HybridStore: f.h.sessionStore, WriteCardStore: f.h.sessionStore.(session.WriteCardStore), broken: true}
+	f.h.sessionStore = store
+	card := f.danas(t)
+	f.press(t, card, "Dana Kim", "Hi")
+	if shown := f.look(t, card).Card; shown.State != session.MessageSent {
+		t.Fatal(shown.State)
+	}
+	if saved := f.saved(t, card.ID); saved.State != "Running" {
+		t.Fatal(saved.State)
+	}
+	f.press(t, card, "Dana Kim", "Hi")
+	store.broken = false
+	f.look(t, card)
+	f.is(t, card, session.MessageSent, "Sent to Dana Kim on WhatsApp.")
+	if f.h.waitingCard(f.sid) != nil {
+		t.Fatal("the ended card is still held")
+	}
+	f.sent(t, "Dana Kim: Hi")
+}

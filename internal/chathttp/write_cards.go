@@ -273,6 +273,10 @@ func (h *Handler) closeWaiting(ctx context.Context, p *pendingWriteCard, state s
 
 func (h *Handler) closeWaitingLocked(ctx context.Context, p *pendingWriteCard, state string) {
 	if p.view.State != "Waiting" {
+		if p.message != nil { // it ended, but that could not be saved
+			_ = h.saveMessage(ctx, p)
+			h.forgetCard(p)
+		}
 		return
 	}
 	p.message.letGo()
