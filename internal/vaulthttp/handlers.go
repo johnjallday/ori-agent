@@ -693,6 +693,8 @@ func (h *Handler) handleExport(w http.ResponseWriter, r *http.Request) {
 			refuse("too_many_wrong_passwords")
 		case errors.Is(err, vault.ErrVaultPasswordRequired), errors.Is(err, vault.ErrExportPasswordEmpty):
 			refuse("password_missing")
+		case errors.Is(err, vault.ErrExportPasswordTooShort):
+			refuse("password_too_short")
 		}
 		respondVaultError(w, err)
 		return
@@ -821,7 +823,7 @@ func vaultErrorStatus(err error) int {
 		return http.StatusLocked
 	case errors.Is(err, vault.ErrRecordAttachmentTooLarge):
 		return http.StatusRequestEntityTooLarge
-	case errors.Is(err, vault.ErrVaultRequired), errors.Is(err, vault.ErrVaultNameRequired), errors.Is(err, vault.ErrVaultPasswordRequired), errors.Is(err, vault.ErrExportPasswordEmpty), errors.Is(err, vault.ErrImportPasswordRequired), errors.Is(err, vault.ErrImportBundleRequired), errors.Is(err, vault.ErrImportBundleInvalid), errors.Is(err, vault.ErrImportTargetRequired), errors.Is(err, vault.ErrInvalidEmailAccount), errors.Is(err, vault.ErrFolderPathInvalid), errors.Is(err, vault.ErrRecordAttachmentRequired), errors.Is(err, vault.ErrVaultStorageModeInvalid), errors.Is(err, vault.ErrVaultStoragePathRequired), errors.Is(err, vault.ErrVaultStoragePathInvalid):
+	case errors.Is(err, vault.ErrVaultRequired), errors.Is(err, vault.ErrVaultNameRequired), errors.Is(err, vault.ErrVaultPasswordRequired), errors.Is(err, vault.ErrVaultPasswordTooShort), errors.Is(err, vault.ErrExportPasswordEmpty), errors.Is(err, vault.ErrExportPasswordTooShort), errors.Is(err, vault.ErrImportPasswordRequired), errors.Is(err, vault.ErrImportBundleRequired), errors.Is(err, vault.ErrImportBundleInvalid), errors.Is(err, vault.ErrImportTargetRequired), errors.Is(err, vault.ErrInvalidEmailAccount), errors.Is(err, vault.ErrFolderPathInvalid), errors.Is(err, vault.ErrRecordAttachmentRequired), errors.Is(err, vault.ErrVaultStorageModeInvalid), errors.Is(err, vault.ErrVaultStoragePathRequired), errors.Is(err, vault.ErrVaultStoragePathInvalid):
 		return http.StatusBadRequest
 	case errors.Is(err, vault.ErrSecretStoreUnavailable), errors.Is(err, vault.ErrSecretStoreLocked):
 		return http.StatusServiceUnavailable

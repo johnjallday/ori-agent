@@ -135,7 +135,8 @@
           </div>
           <div class="vault-modal-field">
             <label class="vault-modal-label" for="vaultModalNewVaultPassword">Vault password</label>
-            <input id="vaultModalNewVaultPassword" type="password" class="form-control vault-modal-input" placeholder="Required for this vault">
+            <input id="vaultModalNewVaultPassword" type="password" class="form-control vault-modal-input" placeholder="Required for this vault" aria-describedby="vaultModalNewVaultPasswordRule">
+            <div id="vaultModalNewVaultPasswordRule" class="vault-modal-help">At least 12 characters.</div>
           </div>
           <div class="vault-modal-field">
             <label class="vault-modal-label" for="vaultModalConfirmVaultPassword">Confirm vault password</label>
@@ -171,7 +172,8 @@
 
           <div class="vault-modal-field">
             <label class="vault-modal-label" for="vaultModalExportPassword">New password for the exported file</label>
-            <input id="vaultModalExportPassword" type="password" class="form-control vault-modal-input" autocomplete="new-password" placeholder="You need it to restore the file">
+            <input id="vaultModalExportPassword" type="password" class="form-control vault-modal-input" autocomplete="new-password" placeholder="You need it to restore the file" aria-describedby="vaultModalExportPasswordRule">
+            <div id="vaultModalExportPasswordRule" class="vault-modal-help">At least 12 characters.</div>
           </div>
 
           <label class="vault-modal-checkbox">
@@ -233,7 +235,8 @@
             </div>
             <div class="vault-modal-field">
               <label class="vault-modal-label" for="vaultModalImportVaultPassword">New vault password</label>
-              <input id="vaultModalImportVaultPassword" type="password" class="form-control vault-modal-input" placeholder="Required for the imported vault">
+              <input id="vaultModalImportVaultPassword" type="password" class="form-control vault-modal-input" placeholder="Required for the imported vault" aria-describedby="vaultModalImportVaultPasswordRule">
+              <div id="vaultModalImportVaultPasswordRule" class="vault-modal-help">At least 12 characters.</div>
             </div>
             <div class="vault-modal-field">
               <label class="vault-modal-label" for="vaultModalImportConfirmVaultPassword">Confirm vault password</label>

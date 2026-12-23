@@ -1032,6 +1032,17 @@ vault's audit log. A locked vault answers `423`.
 For the vault Ori opens itself the code is `vault_contents_withheld`.
 `actor_type` and `actor_id` in a request change nothing.
 
+### New passwords
+
+A password needs at least 12 characters where it is chosen: `vault_password` in
+`POST /api/vault/vaults`, the new vault's in `POST /api/vault/import`
+(`create_vault.vault_password`, or `create_vault_password` in a form; checked in
+a preview too) and `bundle_password` in `POST /api/vault/export`. A shorter one
+is `400` with the rule in words, and nothing is made. Characters are counted as
+a person sees them, not as bytes, and space around the password does not count.
+A password that already exists is not measured: an older vault with a short
+password unlocks and exports, and an older file with one imports.
+
 ### Get Vault Status
 
 Return the current vault status, secure-storage backend, lock state, and record count.

@@ -490,6 +490,9 @@ func (s *Store) CreateVaultWithOptions(ctx context.Context, vault *Vault, passwo
 	if err := validateVaultPassword(password); err != nil {
 		return err
 	}
+	if passwordTooShort(password) {
+		return ErrVaultPasswordTooShort
+	}
 
 	var existingID string
 	err := s.db.QueryRowContext(ctx, `

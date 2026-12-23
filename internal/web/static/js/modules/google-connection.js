@@ -430,6 +430,12 @@
       const name = this.vaultField(host, 'Vault name', 'text');
       name.value = 'Personal';
       const password = this.vaultField(host, 'Vault password', 'password');
+      const rule = document.createElement('p');
+      rule.className = 'gc-vault-note';
+      rule.id = 'gcVaultPasswordRule';
+      rule.textContent = 'At least 12 characters.';
+      password.setAttribute('aria-describedby', rule.id);
+      host.appendChild(rule);
       const error = this.vaultError(host);
       const actions = document.createElement('div');
       actions.className = 'gc-vault-actions';

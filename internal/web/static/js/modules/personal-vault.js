@@ -235,6 +235,9 @@ export function setup(hq, onReady, preferred = '') {
     )
   );
   const password = field('Vault password', 'password');
+  // Only a new Vault's password is held to it.
+  const rule = node('p', 'At least 12 characters.', 'pv-note');
+  rule.id = 'pv-password-rule';
   const repeat = field('Repeat password', 'password');
   repeat.input.autocomplete = 'new-password';
   const notice = node('p', 'Checking available Vaults…', 'pv-note');
@@ -255,7 +258,7 @@ export function setup(hq, onReady, preferred = '') {
     ),
     form
   );
-  form.append(destination, notice, name.wrap, location, path.wrap, password.wrap, repeat.wrap);
+  form.append(destination, notice, name.wrap, location, path.wrap, password.wrap, rule, repeat.wrap);
   function visible(control, show) {
     control.wrap.hidden = !show;
     control.input.disabled = !show;
@@ -270,6 +273,9 @@ export function setup(hq, onReady, preferred = '') {
     visible(path, create && mode.value === 'custom_dir');
     password.input.value = repeat.input.value = '';
     visible(password, create);
+    rule.hidden = !create;
+    if (create) password.input.setAttribute('aria-describedby', rule.id);
+    else password.input.removeAttribute('aria-describedby');
     visible(repeat, create);
     password.input.autocomplete = create ? 'new-password' : 'current-password';
     notice.textContent = create

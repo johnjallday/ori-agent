@@ -23,6 +23,9 @@ func (s *Store) Export(ctx context.Context, req ExportRequest) (*ExportBundle, e
 	if req.Password == "" {
 		return nil, ErrExportPasswordEmpty
 	}
+	if passwordTooShort(req.Password) {
+		return nil, ErrExportPasswordTooShort
+	}
 	if _, err := s.checkVaultPassword(ctx, req.VaultID, req.VaultPassword); err != nil {
 		return nil, err
 	}
@@ -131,6 +134,10 @@ func (s *Store) Import(ctx context.Context, req ImportRequest) (*ImportResult, e
 	}
 	if strings.TrimSpace(req.Bundle.Salt) == "" || strings.TrimSpace(req.Bundle.Nonce) == "" || strings.TrimSpace(req.Bundle.Ciphertext) == "" {
 		return nil, ErrImportBundleRequired
+	}
+	// A blank password is refused when the vault is made: a preview may ask first.
+	if strings.TrimSpace(req.TargetVaultID) == "" && strings.TrimSpace(req.NewVaultPassword) != "" && passwordTooShort(req.NewVaultPassword) {
+		return nil, ErrVaultPasswordTooShort
 	}
 
 	decrypted, err := DecryptExportBundle(req.Bundle, req.Password)

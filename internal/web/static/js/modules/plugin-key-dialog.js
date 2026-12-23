@@ -313,10 +313,15 @@ export async function openPluginKeyDialog({
         );
         const name = field(doc, 'Vault name', 'text', { autocomplete: 'off' });
         name.input.value = 'Personal';
-        const password = field(doc, 'Vault password', 'password', { autocomplete: 'new-password' });
+        const password = field(doc, 'Vault password', 'password', {
+          autocomplete: 'new-password',
+          'aria-describedby': 'pluginKeyPasswordRule'
+        });
+        const rule = node(doc, 'p', 'plugin-key-note', 'At least 12 characters.');
+        rule.id = 'pluginKeyPasswordRule';
         inputs.createName = name.input;
         inputs.createPassword = password.input;
-        body.append(name.label, password.label);
+        body.append(name.label, password.label, rule);
       } else {
         const options = vault.kind === 'single' ? [vault.option] : vault.options;
         let select = null;
