@@ -192,6 +192,41 @@ func TestSurveyHome_CloudPlaceholdersAreNotNothing(t *testing.T) {
 	}
 }
 
+// A folder macOS has evicted keeps its name here and its listing in the cloud:
+// it is neither listed, which would download it, nor counted as empty.
+func TestSurveyHome_EvictedFoldersAreNeitherListedNorNothing(t *testing.T) {
+	home := surveyHome(t, "Documents/a.rpp", "Downloads/", "Desktop/", "Songs/Evicted/a.rpp", "Plain/x")
+	evicted := func(info os.FileInfo) bool { return info.Name() == "Evicted" || info.Name() == "Documents" }
+	got := survey(t, home, SurveyOptions{dataless: evicted, list: func(dir string) ([]os.DirEntry, error) {
+		if name := filepath.Base(dir); name == "Evicted" || name == "Documents" {
+			t.Errorf("listed %s", name)
+		}
+		return os.ReadDir(dir)
+	}})
+	if got.Nothing != 1 || !got.LeftOut.Cloud || got.LeftOut.Unfinished != 0 {
+		t.Errorf("nothing %d, left out %+v", got.Nothing, got.LeftOut)
+	}
+	if place := placeNamed(t, got, "Documents"); place.State != SurveyInCloud || place.Empty {
+		t.Errorf("documents: %+v", place)
+	}
+}
+
+func TestSurveyHome_AStrayMarkerDoesNotCloseARoot(t *testing.T) {
+	home := surveyHome(t, "Documents/package.json", "Documents/Songs/a.rpp", "Downloads/", "Desktop/")
+	got := survey(t, home, SurveyOptions{})
+	if placeNamed(t, got, "Songs").Projects() != 1 || placeNamed(t, got, "Documents").Projects() != 2 {
+		t.Fatalf("places: %+v", got.Places)
+	}
+}
+
+func TestSurveyHome_ARootThatIsTheHostsOwnIsNotRead(t *testing.T) {
+	home := surveyHome(t, "Documents/alpha/go.mod", "Downloads/", "Desktop/")
+	got := survey(t, home, SurveyOptions{Skip: []string{filepath.Join(home, "Documents")}})
+	if got.Places[0].State != SurveyPassedOver || len(got.Places) != 3 {
+		t.Fatalf("places: %+v", got.Places)
+	}
+}
+
 func TestSurveyHome_RefusedIsNeverEmpty(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root ignores folder modes")

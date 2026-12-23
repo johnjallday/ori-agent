@@ -281,18 +281,26 @@ function init() {
     // Not a live region: it changes too often to be read out.
     const count = element('small');
     choices.append(bar, count);
-    const stop = button('Stop', async () => {
+    // The scan answers a stop with what it found. If the server can't be told,
+    // going away ends it as well. Before the scan has started there is nothing
+    // there to stop, so an early press waits for its first line.
+    let started = false;
+    const end = () => void send(hq, 'stop').catch(() => run.abort());
+    const stop = button('Stop', () => {
       stop.disabled = true;
       stop.textContent = 'Stopping…';
-      // The scan answers with what it found. If the server can't be told, going
-      // away ends it as well.
-      await send(hq, 'stop').catch(() => run.abort());
+      if (started) end();
     });
     present();
     let answer;
     try {
       await readLines(await send(hq, 'scan', {}, run.signal), line => {
         if (version !== generation) return;
+        if (line.started) {
+          started = true;
+          if (stop.disabled) end();
+          return;
+        }
         if (!line.progress) {
           answer = line;
           return;
@@ -429,7 +437,9 @@ function init() {
     }
     update();
     const unplaced = rows.filter(
-      row => row.hire_review && window.OriWorkspaceMap?.needsPlacement(row.workspace_id)
+      row =>
+        (row.hire_review || row.open_role) &&
+        window.OriWorkspaceMap?.needsPlacement(row.workspace_id)
     );
     if (unplaced.length)
       button(

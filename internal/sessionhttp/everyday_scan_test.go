@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -191,6 +192,107 @@ func TestEverydayScanRecommendsFiveAndNeverDownloads(t *testing.T) {
 	first := ticked(everydayLookAcross(t, h))
 	if len(first) != 5 || !slices.Equal(first, ticked(everydayLookAcross(t, h))) {
 		t.Fatalf("recommended %v", first)
+	}
+}
+
+// A tick goes to a place that can take it, and neither a refused nor a connected
+// place is crowded off the list.
+func TestEverydayScanRecommendsAndCutsAmongPlacesThatCanBeAdded(t *testing.T) {
+	paths := []string{"Blocked/go.mod", "Blocked/workspace.json", "Locked/x"}
+	for i := range everydayFound + 3 {
+		paths = append(paths, fmt.Sprintf("Code %02d/go.mod", i))
+	}
+	h, home := scanFixture(t, paths...)
+	// The oldest comes last in the ranking, and has a workspace.
+	old := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(filepath.Join(home, "Code 00", "go.mod"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	soon := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(home, "Blocked", "go.mod"), soon, soon); err != nil {
+		t.Fatal(err)
+	}
+	created, err := h.CreateFolderAgentWorkspace(t.Context(), FolderAgentWorkspaceRequest{Name: "Old", AnchorPath: filepath.Join(home, "Code 00"), AgentName: "Old lead"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.Getuid() != 0 {
+		if err := os.Chmod(filepath.Join(home, "Locked"), 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(filepath.Join(home, "Locked"), 0o700) })
+	}
+	got := everydayLookAcross(t, h)
+	count := func() (free int, ticked []everydayFolder) {
+		for _, row := range got.Folders[3:] {
+			if row.Review != "" {
+				free++
+			}
+			if row.Ticked {
+				ticked = append(ticked, row)
+			}
+		}
+		return free, ticked
+	}
+	free, ticked := count()
+	if free != everydayFound || got.Scan.More != 2 || len(ticked) != everydayTicked {
+		t.Fatalf("free %d, more %d, ticked %d", free, got.Scan.More, len(ticked))
+	}
+	if got.row(t, "Code 00").WorkspaceID != created.ID || got.row(t, "Blocked").Ticked {
+		t.Fatalf("connected or blocked: %+v %+v", got.row(t, "Code 00"), got.row(t, "Blocked"))
+	}
+	if os.Getuid() != 0 && got.row(t, "Locked").Problem == "" {
+		t.Fatal("the refused folder has no guidance")
+	}
+	// The next look recommends the next five, not the ones already added.
+	addFound(t, h, got.Scan.Token, ticked...)
+	got = everydayLookAcross(t, h)
+	if _, again := count(); len(again) != everydayTicked || again[0].WorkspaceID != "" {
+		t.Fatalf("recommended after the adds: %+v", again)
+	}
+}
+
+func TestEverydayFoundPlaceReplacedDuringTheScan(t *testing.T) {
+	h, home := scanFixture(t, "Code/go.mod")
+	h.surveyHome = func(ctx context.Context, root string, opts folderdigest.SurveyOptions) (folderdigest.Survey, error) {
+		survey, err := folderdigest.SurveyHome(ctx, root, opts)
+		path := filepath.Join(home, "Code")
+		if renameErr := errors.Join(os.Rename(path, path+"-old"), os.Mkdir(path, 0o750)); renameErr != nil {
+			t.Error(renameErr)
+		}
+		return survey, err
+	}
+	got := everydayLookAcross(t, h)
+	row := got.row(t, "Code")
+	if row.Review != "" || row.Ticked || !strings.Contains(row.Problem, "moved or changed") {
+		t.Fatalf("the replacement stands for the folder that was read: %+v", row)
+	}
+}
+
+func TestEverydayFoundPlaceInAGroupIsStillConnected(t *testing.T) {
+	h, _ := scanFixture(t, "Music/a.rpp")
+	got := everydayLookAcross(t, h)
+	added := rowNamed(t, addFound(t, h, got.Scan.Token, got.row(t, "Music")), "Music")
+	group, err := h.createFromTemplate(t.Context(), createWorkspaceRequest{Kind: "group", Name: "Band", UnstaffedGroup: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.anchorStore().Update(added.WorkspaceID, func(ws *workspace.Workspace) error { ws.ParentID = group; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if ws, err := h.workspaceStore.Get(added.WorkspaceID); err != nil || ws.ParentID != group {
+		t.Fatalf("not in the group: %v", err)
+	}
+	if row := everydayLookAcross(t, h).row(t, "Music"); row.WorkspaceID != added.WorkspaceID || row.Problem != "" || row.Review != "" {
+		t.Fatalf("grouped: %+v", row)
+	}
+}
+
+func TestEverydayScanSaysWhenAStopCanReachIt(t *testing.T) {
+	h, _ := scanFixture(t)
+	first, _, _ := strings.Cut(everydayPost(h, `{"hq":"hq","action":"scan"}`).Body.String(), "\n")
+	if first != `{"started":true}` {
+		t.Fatalf("first line: %s", first)
 	}
 }
 

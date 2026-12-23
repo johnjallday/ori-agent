@@ -26,8 +26,9 @@ import (
 const (
 	// everydayTicked is how many found places a scan recommends at most.
 	everydayTicked = 5
-	// everydayFound is how many it lists. With the three folders, a request that
-	// ticks every row still fits the handler's body limit.
+	// everydayFound is how many places that can be added it lists. With the three
+	// folders, a request that ticks every row still fits the handler's body
+	// limit. Refused and connected places come on top: neither can be ticked.
 	everydayFound = 30
 
 	everydayLookAgain = "Look again to check this folder."
@@ -40,7 +41,8 @@ var everydayFoundKey = regexp.MustCompile(`^found-[0-9a-f]{24}$`)
 type everydayPlace struct {
 	key, path, identity string
 	holds, note         string
-	refused, ticked     bool
+	// likely says the place may be recommended; ticked, that it is.
+	refused, likely, ticked bool
 }
 
 // everydayScan is one scan's result. Token tells this result's ticks from an
@@ -147,6 +149,8 @@ func (h *Handler) StopFolderScans() {
 }
 
 type everydayScanLine struct {
+	// Started comes first: from here on a stop reaches the scan.
+	Started  bool              `json:"started,omitempty"`
 	Progress *everydayProgress `json:"progress,omitempty"`
 	Failed   bool              `json:"failed,omitempty"`
 	Folders  []everydayFolder  `json:"folders,omitempty"`
@@ -186,6 +190,7 @@ func (h *Handler) scanEveryday(w http.ResponseWriter, r *http.Request, owner, hq
 		_ = lines.Encode(line)
 		_ = flush()
 	}
+	send(everydayScanLine{Started: true})
 	var roots []folderdigest.SurveyRoot
 	for _, root := range everydayKeys {
 		if path, err := h.folderManager.EverydayRoot(root); err == nil && filepath.IsAbs(path) {
@@ -223,6 +228,7 @@ func (h *Handler) scanEveryday(w http.ResponseWriter, r *http.Request, owner, hq
 		return
 	}
 	scan := newEverydayScan(survey)
+	h.recommend(&scan, owner, hq)
 	rows := h.everydayRows(owner, hq, &scan)
 	for i := range rows {
 		rows[i].offer(owner, hq)
@@ -283,22 +289,64 @@ func newEverydayScan(survey folderdigest.Survey) everydayScan {
 	for i, group := range groups {
 		for _, place := range folderdigest.RankPlaces(group) {
 			found := newEverydayPlace(place)
-			found.ticked = i < 2 && len(scan.places) < everydayTicked
+			found.likely = i < 2
 			scan.places = append(scan.places, found)
 		}
 	}
 	for _, place := range refused {
 		scan.places = append(scan.places, newEverydayPlace(place))
 	}
-	if over := len(scan.places) - everydayFound; over > 0 {
-		scan.places, scan.More = scan.places[:everydayFound], over
-	}
 	return scan
+}
+
+// recommend ticks the first places that can be added, and cuts the list once
+// enough of those are on it. A refused or connected place takes neither a tick
+// nor a row from them, and is never cut.
+func (h *Handler) recommend(scan *everydayScan, owner, hq string) {
+	connected, guards := h.anchoredFolders(), h.everydayGuards()
+	var kept []everydayPlace
+	var free, ticked int
+	for _, place := range scan.places {
+		if !place.refused && !connected[place.identity] {
+			if free == everydayFound {
+				scan.More++
+				continue
+			}
+			if row := h.foundFolder(place, guards, owner, hq, ""); row.Problem == "" && row.WorkspaceID == "" {
+				free++
+				if place.likely && ticked < everydayTicked {
+					place.ticked = true
+					ticked++
+				}
+			}
+		}
+		kept = append(kept, place)
+	}
+	scan.places = kept
+}
+
+// anchoredFolders are the work folders of every workspace, by identity. It only
+// orders the list; foundFolder decides whose a folder is.
+func (h *Handler) anchoredFolders() map[string]bool {
+	found := map[string]bool{}
+	ids, _ := h.workspaceStore.List()
+	for _, id := range ids {
+		ws, err := h.workspaceStore.Get(id)
+		if err != nil || ws == nil || !ws.IsAnchored() {
+			continue
+		}
+		if ref, err := ws.GetDirectoryReference(ws.AnchorDirectoryReferenceID()); err == nil && ref != nil {
+			if identity := directoryid.At(ref.Path); identity != "" {
+				found[identity] = true
+			}
+		}
+	}
+	return found
 }
 
 func newEverydayPlace(place folderdigest.SurveyPlace) everydayPlace {
 	found := everydayPlace{
-		path: place.Path, identity: directoryid.At(place.Path),
+		path: place.Path, identity: place.Identity,
 		holds: folderdigest.SurveyWords(place.Holds), refused: place.State == folderdigest.SurveyRefused,
 	}
 	found.key = "found-" + fmt.Sprintf("%x", sha256.Sum256([]byte("found\x00"+found.path+"\x00"+found.identity)))[:24]
@@ -310,6 +358,8 @@ func newEverydayPlace(place folderdigest.SurveyPlace) everydayPlace {
 		found.note = "Not looked at to the end."
 	case folderdigest.SurveyUnanswered:
 		found.note = "This folder didn’t open in time. If macOS is asking about it, answer and look again."
+	case folderdigest.SurveyInCloud:
+		found.note = "Only in the cloud, so Ori didn’t look inside."
 	case folderdigest.SurveyRead:
 		if place.Empty {
 			found.note = "Nothing in it yet."
@@ -370,7 +420,7 @@ func (h *Handler) everydayRows(owner, hq string, scan *everydayScan) []everydayF
 	}
 	guards := h.everydayGuards()
 	for i := range rows {
-		if seen, ok := scan.everyday[rows[i].Key]; ok && seen.path == rows[i].Path {
+		if seen, ok := scan.everyday[rows[i].Key]; ok && seen.path == rows[i].Path && seen.identity == rows[i].identity {
 			rows[i].seen(seen)
 		}
 	}
@@ -405,7 +455,7 @@ func (h *Handler) foundFolder(place everydayPlace, guards folderpath.RootGuards,
 	}
 	row.Problem = h.checkEverydayOwner(&row, owner, hq, ignoreID)
 	if row.Problem != "" {
-		if id := h.connectedFolder(place.path, owner, ignoreID); id != "" {
+		if id := h.connectedFolder(place, owner, ignoreID); id != "" {
 			row.Problem, row.WorkspaceID = "", id
 		}
 	}
@@ -414,22 +464,26 @@ func (h *Handler) foundFolder(place everydayPlace, guards folderpath.RootGuards,
 	return row
 }
 
-// connectedFolder is the person's own live workspace that already has a folder
-// some other way than Quick setup, such as a Base's song: it is reported as
-// that workspace, and never given a second one.
-func (h *Handler) connectedFolder(path, owner, ignoreID string) string {
+// connectedFolder is the person's own live workspace that already has a folder,
+// though not as Quick setup would staff it: a Base's song, or one Quick setup
+// added that has since moved into a group. It is reported as that workspace, and
+// never given a second one. One made for another folder at this path is not it.
+func (h *Handler) connectedFolder(place everydayPlace, owner, ignoreID string) string {
 	primary, ok := h.anchorStore().(projectconnection.FolderOwnerStore)
 	if !ok {
 		return ""
 	}
 	var found string
 	for _, store := range []projectconnection.FolderOwnerStore{primary, h.workspaceStore} {
-		id, err := projectconnection.UniqueFolderOwner(store, path, ignoreID)
+		id, err := projectconnection.UniqueFolderOwner(store, place.path, ignoreID)
 		if err != nil || id == "" || (found != "" && id != found) {
 			return ""
 		}
 		ws, err := store.Get(id)
-		if err != nil || ws == nil || LinkedLookOwner(ws) != owner || ws.SharedData[everydayRootKey] != nil || (ws.Status != "" && ws.Status != workspace.StatusActive) {
+		if err != nil || ws == nil || LinkedLookOwner(ws) != owner || (ws.Status != "" && ws.Status != workspace.StatusActive) {
+			return ""
+		}
+		if proof, quick := ws.SharedData[everydayRootKey]; quick && proof != place.identity {
 			return ""
 		}
 		found = id

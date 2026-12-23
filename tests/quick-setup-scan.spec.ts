@@ -236,6 +236,57 @@ test('restart: the added places still read Already connected', async ({ page }) 
   await shots(page, '8-after-restart');
 });
 
+test('interrupted: a Stop before the scan starts, and a layout that was not saved', async ({
+  page
+}) => {
+  const home = owned();
+  seed(home, 'Documents/', 'Downloads/', 'Desktop/', 'Beats/one.rpp');
+  await hq(page, home);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const { card, button, row } = await quickSetup(page);
+  // The scan's request is still on its way when Stop is pressed.
+  const sent: string[] = [];
+  let arrive = () => {};
+  const held = new Promise<void>(done => (arrive = done));
+  await page.route('**/api/personal-assistant/everyday-folders', async route => {
+    const { action } = route.request().postDataJSON();
+    if (action === 'scan') await held;
+    sent.push(action);
+    await route.continue();
+  });
+  await button('Allow').click();
+  await button('Stop').click();
+  await expect(button('Stopping…')).toBeDisabled();
+  await page.waitForTimeout(500);
+  expect(sent, 'nothing to stop yet').toEqual([]);
+  arrive();
+  await listed(card);
+  expect(sent).toEqual(['scan', 'stop']);
+  await page.unroute('**/api/personal-assistant/everyday-folders');
+
+  await button('Look again').click();
+  await expect(row('Beats')).toContainText('1 REAPER project');
+  const ticks = card.locator('input:checked');
+  for (let left = await ticks.count(); left; left--) await ticks.first().uncheck();
+  await row('Beats').locator('input').check();
+  // The workspace is saved; its place on the map is not.
+  const layout = '**/api/workspace-map/layout*';
+  await page.route(layout, route =>
+    route.request().method() === 'GET' ? route.continue() : route.abort()
+  );
+  await button('Add 1 workspace').click();
+  await expect(card.locator('h3')).toHaveText('Workspaces saved', { timeout: 20000 });
+  await page.reload();
+  await open(page);
+  await button('Allow').click();
+  await listed(card);
+  await expect(row('Beats')).toContainText('Already connected');
+  await expect(button('Retry layout')).toBeVisible();
+  await page.unroute(layout);
+  await button('Retry layout').click();
+  await expect(card.locator('h3')).toHaveText('Your map is ready', { timeout: 20000 });
+});
+
 test('recovery: refused, stopped, replaced and stale, by keyboard on a narrow screen', async ({
   page
 }) => {
