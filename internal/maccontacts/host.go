@@ -187,7 +187,9 @@ func (h *Host) Status(ctx context.Context) (Status, error) {
 		return cached.status, cached.err
 	}
 	answer, err := h.ask(ctx, h.statusTimeout, loc.Path, nil, CommandStatus)
-	h.remember(cachedStatus{path: loc.Path, at: h.now(), status: answer.Status, err: err})
+	if ctx.Err() == nil { // a caller that left says nothing about the helper
+		h.remember(cachedStatus{path: loc.Path, at: h.now(), status: answer.Status, err: err})
+	}
 	return answer.Status, err
 }
 

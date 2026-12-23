@@ -310,7 +310,7 @@ function staleHTML(status, { problem, busy, people }) {
 function listHTML(status, view) {
   const { people, reading, error } = view;
   const connected = status.state === 'connected';
-  if (view.review && people?.read_at) return reviewHTML(view.review, { busy: view.pressing });
+  if (view.review && people?.read_at) return reviewHTML(view.review, view);
   return (
     '<div class="ws-cmd-contacts-people">' +
     staleHTML(status, view) +
@@ -494,7 +494,7 @@ export class ContactsStation {
       looking: false,
       allowing: false,
       review: null, // the open Review
-      pressing: false // a press on a change is on its way
+      pressing: '' // the press on a change that is on its way, and its key
     };
     this.lines = 0; // requests about the changes; only the newest one counts
     this.open = false;
@@ -629,8 +629,9 @@ export class ContactsStation {
     const changed = JSON.stringify(status) !== JSON.stringify(this.status);
     this.status = status;
     if (status.state !== 'waiting') this.view.approvalURL = '';
-    if (!status.connected) {
-      this.view.people = null;
+    if (!status.connected) this.view.people = null;
+    // One status that could not be read ends nothing.
+    if (!status.connected && status.state !== 'unknown') {
       this.view.changes = null;
       this.view.review = null;
       this.lines++;
@@ -704,7 +705,10 @@ export class ContactsStation {
     this.draw();
     const answer = await this.ask('/api/contacts/changes/allow', 'POST');
     this.view.allowing = false;
-    if (answer.state === 'ready') return this.look();
+    if (answer.state === 'ready') {
+      this.view.changes = null; // it does not ask again while Ori looks
+      return this.look();
+    }
     if (this.status?.connected) {
       this.lines++;
       this.view.changes = answer.failed ? { state: 'failed', count: 0 } : answer;
@@ -722,20 +726,24 @@ export class ContactsStation {
   // One press on a change: its key, and what was pressed.
   async pressChange(press, key) {
     if (this.view.pressing || !this.view.review) return;
-    this.view.pressing = true;
+    const { card, added } = this.view.review;
+    const name = [card, ...added].find(one => one?.key === key)?.name || '';
+    this.view.pressing = `${press} ${key}`;
     this.draw();
     const answer = await this.ask(
       `/api/contacts/changes/${encodeURIComponent(key)}/${press}`,
       'POST'
     );
-    this.view.pressing = false;
+    this.view.pressing = '';
     if (!answer.failed) {
       this.lines++; // what was asked before the press is out of date
       this.view.changes = { state: answer.state, count: answer.count, undoable: answer.undoable };
       if (this.view.review) {
-        this.view.review = afterPress(this.view.review, press, key, answer);
+        this.view.review = afterPress(this.view.review, press, key, answer, name);
       }
-      return this.draw();
+      this.draw();
+      // Ori was started again since the last look, so it has no count.
+      return answer.state === 'none' && this.status?.connected ? this.look() : undefined;
     }
     // The change may be another one by now: show what is true.
     const now = await this.ask('/api/contacts/changes/review', 'GET');

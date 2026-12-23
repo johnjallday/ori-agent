@@ -192,6 +192,24 @@ func TestStatusIsReusedAndForgotten(t *testing.T) {
 	}
 }
 
+// A page that is left while Ori looks leaves no failure for the next one.
+func TestStatusOfACallerThatLeft(t *testing.T) {
+	h, _ := scripted(func(ctx context.Context, _ []string) (Answer, error) {
+		if ctx.Err() != nil {
+			return Answer{}, ctx.Err()
+		}
+		return Answer{Status: Status{Access: AccessAllowed}}, nil
+	})
+	left, leave := context.WithCancel(t.Context())
+	leave()
+	if _, err := h.Status(left); err == nil {
+		t.Fatal("no failure for the caller that left")
+	}
+	if status, err := h.Status(t.Context()); err != nil || status.Access != AccessAllowed {
+		t.Fatalf("%s, %v", status.Access, err)
+	}
+}
+
 func TestAnswersThatAreNone(t *testing.T) {
 	allowed := Answer{Status: Status{Access: AccessAllowed}}
 	for name, c := range map[string]struct {

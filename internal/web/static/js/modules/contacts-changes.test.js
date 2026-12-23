@@ -144,8 +144,48 @@ test('what Ori added earlier can be taken back from the list', () => {
     reviewHTML(review),
     /aria-label="Undo Dana Kim, \+1 555 019 9142"|data-cmd-id="k-dana"/
   );
-  review = afterPress(review, 'undo', 'k-dana', answer([OMAR], [], { outcome: 'removed' }));
-  assert.match(text(reviewHTML(review)), /Add Omar .*Taken back\./);
+  const back = { ...DANA, key: 'k-dana-2' };
+  const undone = answer([back, OMAR], [], { outcome: 'removed' });
+  review = afterPress(review, 'undo', 'k-dana', undone, 'Dana Kim');
+  // Said over the card: it is not about Omar.
+  assert.match(text(reviewHTML(review)), /Dana Kim: Taken back\. Contact change 1 of 2 Add Omar/);
+
+  // Also over a card that was added itself, which keeps its own words and Undo.
+  review = openReview(answer([DANA, OMAR]));
+  review = afterPress(review, 'add', 'k-dana', answer([OMAR], [DANA], { outcome: 'added' }));
+  review = nextChange(review);
+  review = afterPress(review, 'add', 'k-omar', answer([], [OMAR, DANA], { outcome: 'added' }));
+  review = afterPress(
+    review,
+    'undo',
+    'k-dana',
+    answer([back], [OMAR], { outcome: 'removed' }),
+    'Dana Kim'
+  );
+  const said = text(reviewHTML(review));
+  assert.match(said, /Dana Kim: Taken back\. Contact change 1 of 2 Omar .* Added\. Undo Next/);
+});
+
+test('an answer about one change is never said of another', () => {
+  // Add on Dana, Back, and Review again before the answer: the card is Omar.
+  const reopened = openReview(answer([OMAR]));
+  const added = answer([OMAR], [DANA], { outcome: 'added' });
+  const said = text(reviewHTML(afterPress(reopened, 'add', 'k-dana', added, 'Dana Kim')));
+  assert.match(said, /Dana Kim: Added\. Contact change 1 of 1 Add Omar <?.* Not now Add /);
+  assert.match(said, /Added by Ori Dana Kim/);
+  // The card shown is gone by then too.
+  const gone = afterPress(reopened, 'add', 'k-dana', answer([], [], { outcome: 'refused' }), 'D');
+  assert.match(text(reviewHTML(gone)), /D: Not added\..* Nothing to decide on\./);
+});
+
+test('a number that is there without an answer has no Undo', () => {
+  const found = afterPress(openReview(answer([DANA])), 'add', 'k-dana', {
+    ...answer([]),
+    outcome: 'found'
+  });
+  const html = reviewHTML(found);
+  assert.match(text(html), /The number is in your Mac’s Contacts app\./);
+  assert.doesNotMatch(html, /contacts-change-(undo|add)/);
 });
 
 const HELD = {
@@ -237,6 +277,59 @@ test('a press sends a key and nothing else, once', async () => {
     assert.match(text(station.panelHTML()), /Added\. Undo/);
     await station.act('contacts-review-close');
     assert.match(text(station.panelHTML()), /1 number you talk to often has no contact/);
+  });
+});
+
+test('after a yes the line does not ask again while Ori looks', async () => {
+  const answers = base();
+  answers['POST /api/contacts/changes/look'] = { state: 'ask', count: 0 };
+  answers['POST /api/contacts/changes/allow'] = { state: 'ready', count: 0 };
+  await withStation(answers, async station => {
+    station.opened();
+    await settle();
+    let release;
+    answers['POST /api/contacts/changes/look'] = new Promise(resolve => (release = resolve));
+    const allowed = station.act('contacts-allow');
+    await settle();
+    assert.doesNotMatch(station.panelHTML(), /contacts-allow/);
+    release({ state: 'ready', count: 2 });
+    await allowed;
+    assert.match(station.panelHTML(), /contacts-review/);
+  });
+});
+
+test('one status that cannot be read leaves the line and the open Review', async () => {
+  const answers = base();
+  await withStation(answers, async station => {
+    station.opened();
+    await settle();
+    await station.act('contacts-review');
+    const status = answers['GET /api/contacts/status'];
+    answers['GET /api/contacts/status'] = { status: 500 };
+    await station.read();
+    answers['GET /api/contacts/status'] = status;
+    await station.read();
+    await settle();
+    assert.match(station.panelHTML(), /Contact change/);
+    await station.act('contacts-review-close');
+    assert.match(text(station.panelHTML()), /2 numbers/);
+  });
+});
+
+test('an answer without a count is followed by a look', async () => {
+  const answers = base();
+  answers['POST /api/contacts/changes/k-dana/undo'] = {
+    ...answer([], [], { outcome: 'removed' }),
+    state: 'none'
+  };
+  await withStation(answers, async (station, calls) => {
+    station.opened();
+    await settle();
+    await station.act('contacts-review');
+    const looks = () => calls.filter(call => call.endsWith('/look')).length;
+    const before = looks();
+    await station.act('contacts-change-undo', 'k-dana');
+    assert.equal(looks(), before + 1);
   });
 });
 

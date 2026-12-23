@@ -38,11 +38,12 @@ const (
 	FaultRefuse  Fault = "refuse"  // takes no change
 	FaultLost    Fault = "lost"    // does the work, then ends without an answer
 	FaultSilent  Fault = "silent"  // says a change was taken, and it was not
+	FaultBlind   Fault = "blind"   // takes a change, and cannot be read from then on
 )
 
 // Faults lists them all.
 func Faults() []Fault {
-	return []Fault{FaultNone, FaultCrash, FaultGarbage, FaultSlow, FaultRead, FaultRefuse, FaultLost, FaultSilent}
+	return []Fault{FaultNone, FaultCrash, FaultGarbage, FaultSlow, FaultRead, FaultRefuse, FaultLost, FaultSilent, FaultBlind}
 }
 
 // State is everything the stand-in keeps, as its file holds it.
@@ -296,6 +297,9 @@ func (a *AddressBook) write(what, account string, change func(*State) (card stri
 		if card := change(s); card != "" {
 			s.Writes = append(s.Writes, what+" "+card)
 			s.Changed = append(s.Changed, card)
+			if s.Fault == FaultBlind {
+				s.Fault = FaultRead
+			}
 			done = true
 		}
 	})

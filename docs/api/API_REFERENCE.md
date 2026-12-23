@@ -3095,7 +3095,8 @@ adds:
 `kind` is `number` (onto the one contact of that name) or `contact` (a new one).
 `account` is absent when macOS reports no name a person would know. A press
 answers with the review and an `outcome`: `put_away`, `added`, `removed`,
-`changed` (the address book is another by now, nothing was written), `refused`,
+`found` (it is there, but Ori got no answer and offers no Undo), `changed` (the
+address book is another by now, nothing was written), `refused`,
 `no_access`, or `unclear` (Ori cannot tell; it does not write again by itself).
 A `key` that stands for no change is `404`.
 

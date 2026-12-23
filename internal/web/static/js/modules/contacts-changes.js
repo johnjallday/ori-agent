@@ -107,6 +107,8 @@ export function readableNumber(number) {
 // What a press came to, when the card does not show it by itself.
 const ADD_ENDED = Object.freeze({
   added: 'Added.',
+  found:
+    'The number is in your Mac’s Contacts app. Ori got no answer about adding it, so it can’t take it back for you.',
   changed: 'Your Mac’s Contacts app is not as it was, so Ori added nothing.',
   refused: 'Not added. The Contacts app did not take it.',
   unclear: 'Ori could not tell whether it was added. Look in the Contacts app.',
@@ -146,18 +148,30 @@ const takeIn = answer => ({
 /** The first change that was not passed yet, or none. */
 export function nextChange(review) {
   const card = review.changes.find(change => !review.passed.includes(change.key)) || null;
-  return { ...review, card, made: false, over: false, notice: '', error: '' };
+  return { ...review, card, made: false, over: false, notice: '', error: '', said: '' };
 }
 
-/** Review after the server answered a press. */
-export function afterPress(review, press, key, answer) {
-  const next = { ...review, ...takeIn(answer), error: '' };
+/**
+ * Review after the server answered a press.
+ *
+ * The press can have been on another change than the card shows by now: Undo in
+ * the list below it, or a Review that was opened again meanwhile. Then the
+ * answer is said over the card, with `name`, and the card stays its own.
+ */
+export function afterPress(review, press, key, answer, name = '') {
+  const next = { ...review, ...takeIn(answer), error: '', said: '' };
   const notice = endedWords(press, answer);
+  if (review.card?.key !== key) {
+    const passed = press === 'undo' ? review.passed.filter(one => one !== key) : review.passed;
+    const stands =
+      review.made || review.over || next.changes.some(change => change.key === review.card?.key);
+    const shown = { ...next, passed };
+    return { ...(stands ? shown : nextChange(shown)), said: notice && `${name}: ${notice}` };
+  }
   const same = next.changes.find(
     change => change.name === review.card?.name && change.number === review.card?.number
   );
   if (press === 'not-now') return nextChange({ ...next, passed: [...review.passed, key] });
-  if (press === 'undo' && review.card?.key !== key) return { ...next, notice }; // one from the list below
   if (answer.outcome === 'added') {
     return { ...next, passed: [...review.passed, key], made: true, over: false, notice };
   }
@@ -176,7 +190,7 @@ export function afterPress(review, press, key, answer) {
 const whereWords = card =>
   `Saved to: your Mac’s Contacts app${card.account ? ` (${card.account})` : ''}.`;
 
-function cardHTML(review, busy) {
+function cardHTML(review, busy, adding) {
   const { card, made, over, notice, passed, changes } = review;
   const left = changes.filter(change => !passed.includes(change.key));
   const decided = passed.includes(card.key);
@@ -195,7 +209,10 @@ function cardHTML(review, busy) {
             quiet: true,
             disabled: busy
           }),
-          button('contacts-change-add', busy ? 'Adding…' : 'Add', { id: card.key, disabled: busy })
+          button('contacts-change-add', adding ? 'Adding…' : 'Add', {
+            id: card.key,
+            disabled: busy
+          })
         ];
   if ((made || over) && left.length) {
     actions.push(button('contacts-change-next', 'Next change', { disabled: busy }));
@@ -241,7 +258,8 @@ function addedHTML(review, busy) {
 }
 
 /** The panel while Review is open. */
-export function reviewHTML(review, { busy = false } = {}) {
+export function reviewHTML(review, { pressing = '' } = {}) {
+  const busy = Boolean(pressing);
   const nothing =
     (STANDS[review.state] && review.state !== 'ready' && STANDS[review.state]) ||
     'Nothing to decide on.';
@@ -253,9 +271,12 @@ export function reviewHTML(review, { busy = false } = {}) {
     (review.error
       ? `<p class="ws-cmd-calendar-error" role="alert">${escapeHtml(review.error)}</p>`
       : '') +
+    (review.said
+      ? `<p class="ws-cmd-contacts-ended ws-cmd-contacts-said" role="status">${escapeHtml(review.said)}</p>`
+      : '') +
     '<section class="ws-cmd-contacts-part" aria-label="Contact change">' +
     (review.card
-      ? cardHTML(review, busy)
+      ? cardHTML(review, busy, pressing === `add ${review.card.key}`)
       : `<p class="ws-cmd-contacts-line" role="status">${escapeHtml(review.notice || nothing)}</p>`) +
     '</section>' +
     addedHTML(review, busy) +

@@ -443,7 +443,8 @@ func TestAdd_WhenItDoesNotWork(t *testing.T) {
 		"switched off":            {func(s *standin.State) { s.Access = maccontacts.AccessDenied }, contactchange.OutcomeNoAccess, contactchange.StateDenied, 0, "denied 0"},
 		"a read-only account":     {func(s *standin.State) { s.ReadOnly = []string{standin.OnMac} }, contactchange.OutcomeRefused, contactchange.StateReady, 0, "ready 3"},
 		"it says so and did not":  {func(s *standin.State) { s.Fault = standin.FaultSilent }, contactchange.OutcomeUnclear, contactchange.StateReady, 0, "ready 3"},
-		"written, then no answer": {func(s *standin.State) { s.Fault = standin.FaultLost }, contactchange.OutcomeAdded, contactchange.StateReady, 1, "ready 2"},
+		"written, then no answer": {func(s *standin.State) { s.Fault = standin.FaultLost }, contactchange.OutcomeFound, contactchange.StateReady, 1, "ready 2"},
+		"written, then not read":  {func(s *standin.State) { s.Fault = standin.FaultBlind }, contactchange.OutcomeUnclear, contactchange.StateFailed, 1, "failed 0"},
 		"it crashed before":       {func(s *standin.State) { s.Fault = standin.FaultCrash }, contactchange.OutcomeUnclear, contactchange.StateFailed, 0, "failed 0"},
 		"it never answered":       {func(s *standin.State) { s.Fault = standin.FaultSlow }, contactchange.OutcomeUnclear, contactchange.StateFailed, 0, "failed 0"},
 	} {
@@ -491,9 +492,47 @@ func TestAdd_StoppedInTheMiddle(t *testing.T) {
 		t.Fatalf("before a look: %s", done.Outcome)
 	}
 	c.mustLook("ready 2")
-	if done := c.press(dana, "undo"); done.Outcome != contactchange.OutcomeRemoved || len(c.book.State().Writes) != 2 {
+	// It is there, and is not added again. A read does not tell who wrote it, so
+	// Ori offers no Undo and removes nothing.
+	if done := c.press(dana, "add"); done.Outcome != contactchange.OutcomeFound || len(done.Added) != 0 {
+		t.Fatalf("after a look: %s, %d to undo", done.Outcome, len(done.Added))
+	}
+	if done := c.press(dana, "undo"); done.Outcome != contactchange.OutcomeChanged || len(c.book.State().Writes) != 1 {
 		t.Fatalf("undo: %s, writes %q", done.Outcome, c.book.State().Writes)
 	}
+}
+
+// The person added the number by hand, and the helper's answer about Ori's own
+// Add was lost. Undo must leave the number that is theirs.
+func TestUndo_NeverRemovesTheirs(t *testing.T) {
+	c := newChangeRoutes(t)
+	c.look()
+	dana := find(c.review().Changes, "Dana Kim").Key
+	c.book.Edit("card-dana", func(card *maccontacts.Card) {
+		card.Numbers = append(card.Numbers, maccontacts.Number{Label: maccontacts.LabelMobile, Value: "+15550199142"})
+	})
+	theirs := c.book.State().Book
+	c.set(func(s *standin.State) { s.Fault = standin.FaultLost })
+	if done := c.press(dana, "add"); done.Outcome != contactchange.OutcomeFound {
+		t.Fatalf("add: %s", done.Outcome)
+	}
+	c.press(dana, "undo")
+	if state := c.book.State(); len(state.Writes) != 0 || !reflect.DeepEqual(state.Book, theirs) {
+		t.Fatalf("writes: %q", state.Writes)
+	}
+}
+
+// An Undo before the first look after a restart claims no count.
+func TestUndo_BeforeALook(t *testing.T) {
+	c := newChangeRoutes(t)
+	c.look()
+	dana := find(c.review().Changes, "Dana Kim").Key
+	c.press(dana, "add")
+	c.restart()
+	if done := c.press(dana, "undo"); done.Outcome != contactchange.OutcomeRemoved || done.State == contactchange.StateReady {
+		t.Fatalf("%s, the line is %s", done.Outcome, done.State)
+	}
+	c.mustLook("ready 3")
 }
 
 func TestUndo_WhenItDoesNot(t *testing.T) {

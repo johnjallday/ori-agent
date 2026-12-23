@@ -2387,6 +2387,9 @@ body:has(#personalAssistantPanel:not([hidden])) .map-team-dock {
   color: var(--ws-ink);
   font-size: 13px;
 }
+.ws-cmd-contacts-said {
+  margin: 0;
+}
 .ws-cmd-contacts-ended {
   color: var(--ws-ink);
   font-size: 13px;

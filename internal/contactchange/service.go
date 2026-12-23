@@ -95,6 +95,7 @@ type Outcome string
 const (
 	OutcomePutAway  Outcome = "put_away"
 	OutcomeAdded    Outcome = "added"
+	OutcomeFound    Outcome = "found" // it is there, but Ori cannot tell who wrote it
 	OutcomeRemoved  Outcome = "removed"
 	OutcomeChanged  Outcome = "changed"   // the address book is another by now; nothing was written
 	OutcomeRefused  Outcome = "refused"   // the address book did not take it; nothing was written
@@ -137,6 +138,9 @@ type person struct {
 	state  State
 	found  []reachable
 	offers []offer
+	// counted means that found is what a look found. Until then an address
+	// book alone says nothing about how many have no contact.
+	counted bool
 }
 
 // reachable is someone with a number: one person even on two apps.
@@ -248,7 +252,7 @@ func (s *Service) Look(ctx context.Context, userID string) (Line, error) {
 	}
 	s.mu.Lock()
 	if look > p.taken {
-		p.taken, p.state, p.found = look, state, found
+		p.taken, p.state, p.found, p.counted = look, state, found, state == StateReady
 		p.offer(book)
 	}
 	s.mu.Unlock()

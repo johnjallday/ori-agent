@@ -21,8 +21,9 @@ func International(number string) (string, bool) {
 	return number, international(number)
 }
 
-// extension is what follows a number to reach one phone behind it.
-var extension = regexp.MustCompile(`(?i)\s*(ext|x|#|;|,|p|w).*$`)
+// extension is what follows a number to reach one phone behind it. A word in
+// front of a number is none.
+var extension = regexp.MustCompile(`(?i)(\p{Nd}[\s.)]*)(ext|x|#|;|,|p|w).*$`)
 
 // digitsOf are a number's digits, in the numerals of any script.
 func digitsOf(number string) string {
@@ -51,13 +52,18 @@ const (
 	// numbers are one: some countries put a digit in the middle for a mobile
 	// called from abroad.
 	telling = 8
+	// longest is how many digits a number with its country code has at most.
+	longest = 15
 )
 
 // mayBeSame is false only when own, as somebody wrote it, is certainly not
 // number, which has its country code. Where that cannot be told it is true.
 func mayBeSame(number, own string) bool {
 	full := digitsOf(number)
-	written := digitsOf(extension.ReplaceAllString(own, ""))
+	if whole := digitsOf(own); len(whole) > longest && len(full) >= telling && strings.Contains(whole, full[len(full)-telling:]) {
+		return true // two numbers in one field, and this can be one of them
+	}
+	written := digitsOf(extension.ReplaceAllString(own, "$1"))
 	// "00" before a country code and "0" before an area code.
 	bare := strings.TrimLeft(written, "0")
 	if full == "" || bare == "" {

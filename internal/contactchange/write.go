@@ -44,9 +44,9 @@ func (s *Service) mark(ctx context.Context, userID, key string, state vault.Cont
 }
 
 // settle clears up what an earlier press left open, with the address book as it
-// is now. A write that Ori was stopped in counts as added when it is there. One
-// that the person was told about as unclear is theirs to judge: it is only
-// forgotten, and offered again when the number is not there.
+// is now. A write that Ori was stopped in is kept when it is there, without Undo:
+// the person may have written it. Otherwise, and when the person was told that it
+// is unclear, it is forgotten, and offered again when the number is not there.
 func (s *Service) settle(ctx context.Context, userID string, book maccontacts.Book) error {
 	return s.people.UpdateContactChanges(ctx, userID, func(kept *vault.ContactChanges) bool {
 		changed := false
@@ -59,13 +59,11 @@ func (s *Service) settle(ctx context.Context, userID string, book maccontacts.Bo
 			}
 			changed = true
 			change, ok := changeOf(kept.Made[i])
-			wrote, there := book.Added(nil, change)
-			if !ok || !there {
+			if _, there := book.Added(nil, change); !ok || !there {
 				kept.Made = slices.Delete(kept.Made, i, i+1)
 				continue
 			}
-			kept.Made[i].State = vault.ContactChangeAdded
-			kept.Made[i].Wrote, _ = json.Marshal(wrote)
+			kept.Made[i].State = vault.ContactChangeKept
 		}
 		return changed
 	})
@@ -125,6 +123,8 @@ func (s *Service) Add(ctx context.Context, userID, key string) (Done, error) {
 	switch outcome {
 	case OutcomeAdded:
 		mark = vault.ContactChangeAdded
+	case OutcomeFound:
+		mark = vault.ContactChangeKept
 	case OutcomeUnclear:
 		mark = vault.ContactChangeUnclear
 	}
@@ -143,8 +143,10 @@ func (s *Service) Add(ctx context.Context, userID, key string) (Done, error) {
 func (s *Service) again(ctx context.Context, userID string, made vault.ContactChange) (Done, error) {
 	outcome := OutcomeUnclear
 	switch made.State {
-	case vault.ContactChangeAdded, vault.ContactChangeKept:
+	case vault.ContactChangeAdded:
 		outcome = OutcomeAdded
+	case vault.ContactChangeKept:
+		outcome = OutcomeFound
 	case vault.ContactChangeRemoved:
 		return Done{}, ErrGone
 	}
@@ -162,10 +164,10 @@ func (s *Service) added(ctx context.Context, change maccontacts.Change, answer m
 		if err != nil || now.Book == nil {
 			return OutcomeUnclear, nil, nil
 		}
-		// Who wrote it cannot be told from a read, but the number was not there
-		// at the last look and Ori was just told to write it.
-		if wrote, there := now.Book.Added(nil, change); there {
-			return OutcomeAdded, &wrote, now.Book
+		// A read does not tell who wrote it. The person can have added the
+		// number by hand, and Undo must never remove theirs.
+		if _, there := now.Book.Added(nil, change); there {
+			return OutcomeFound, nil, now.Book
 		}
 		return OutcomeUnclear, nil, now.Book
 	case answer.Status.Access != maccontacts.AccessAllowed:
@@ -189,17 +191,21 @@ func (s *Service) added(ctx context.Context, change maccontacts.Change, answer m
 func (s *Service) takeIn(p *person, status maccontacts.Status, err error, book *maccontacts.Book) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	p.taken = p.looks // a look from before the press is out of date
-	switch {
-	case book != nil:
-		p.state = StateReady
-		p.offer(book)
-	case errors.Is(err, maccontacts.ErrNotStarted):
-		p.state = stateOf(status, nil)
-		p.offers = nil
-	default:
-		p.state = stateOf(status, err)
-		p.offers = nil
+	// A look that is on its way reads the address book after this press, so its
+	// answer is the newer one.
+	if book != nil {
+		if p.counted {
+			p.state = StateReady
+			p.offer(book)
+		}
+		return
+	}
+	if errors.Is(err, maccontacts.ErrNotStarted) {
+		err = nil // the status says why
+	}
+	p.offers = nil
+	if p.state = stateOf(status, err); p.state == StateReady {
+		p.state = StateFailed // allowed, but the address book could not be read
 	}
 }
 
