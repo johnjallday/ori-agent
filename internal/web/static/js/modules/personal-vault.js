@@ -258,7 +258,16 @@ export function setup(hq, onReady, preferred = '') {
     ),
     form
   );
-  form.append(destination, notice, name.wrap, location, path.wrap, password.wrap, rule, repeat.wrap);
+  form.append(
+    destination,
+    notice,
+    name.wrap,
+    location,
+    path.wrap,
+    password.wrap,
+    rule,
+    repeat.wrap
+  );
   function visible(control, show) {
     control.wrap.hidden = !show;
     control.input.disabled = !show;

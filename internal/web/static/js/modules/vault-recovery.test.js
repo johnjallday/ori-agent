@@ -204,7 +204,11 @@ test('a password that has to wait is said to wait, and only while it waits', asy
   // A slow answer that waits for nothing, and a quick one, say nothing.
   seconds = undefined;
   await whileWaiting('v', words => said.push(words), slow);
-  await whileWaiting('v', words => said.push(words), async () => {});
+  await whileWaiting(
+    'v',
+    words => said.push(words),
+    async () => {}
+  );
   await assert.rejects(
     whileWaiting(
       'v',
