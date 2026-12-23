@@ -119,12 +119,13 @@ type writeInbox struct {
 	bySession map[string]*pendingWriteCard
 }
 type pendingWriteCard struct {
-	mu     sync.Mutex
-	view   session.WriteCard
-	route  normalizedChatRouteContext
-	batch  ExecuteToolCallsResult
-	resume func(http.ResponseWriter, context.Context, ExecuteToolCallsResult)
-	timer  *time.Timer
+	mu      sync.Mutex
+	view    session.WriteCard
+	message *pendingMessage // set for a message card, which has no batch to run
+	route   normalizedChatRouteContext
+	batch   ExecuteToolCallsResult
+	resume  func(http.ResponseWriter, context.Context, ExecuteToolCallsResult)
+	timer   *time.Timer
 }
 
 // Each request owns its own deadlines. Only the transcript, original turn
@@ -199,8 +200,7 @@ func (h *Handler) saveWaitingCard(ctx context.Context, route normalizedChatRoute
 			_ = batch.waiting.discard() // startup cleanup retries unowned checkouts
 		}
 	}()
-	store, ok := h.sessionStore.(session.WriteCardStore)
-	if !ok || sessionID == "" || route.WorkspaceID == "" {
+	if _, ok := h.sessionStore.(session.WriteCardStore); !ok || sessionID == "" || route.WorkspaceID == "" {
 		return nil, errors.New("nothing ran on this connection. Open the workspace conversation and ask again")
 	}
 	p := &pendingWriteCard{view: session.WriteCard{ServerReads: batch.waiting.reads, ID: uuid.NewString(), SessionID: sessionID, WorkspaceID: route.WorkspaceID, Agent: agentName, State: "Waiting"}, route: route, batch: batch, resume: resume}
@@ -217,6 +217,18 @@ func (h *Handler) saveWaitingCard(ctx context.Context, route normalizedChatRoute
 		}
 		p.view.Calls = append(p.view.Calls, c.call)
 	}
+	view, err := h.holdCard(ctx, p)
+	owned = err == nil
+	return view, err
+}
+
+// holdCard saves a new card and makes it the conversation's one waiting card.
+func (h *Handler) holdCard(ctx context.Context, p *pendingWriteCard) (*session.WriteCard, error) {
+	store, ok := h.sessionStore.(session.WriteCardStore)
+	sessionID := p.view.SessionID
+	if !ok || sessionID == "" || p.view.WorkspaceID == "" {
+		return nil, errors.New("this conversation cannot hold a request")
+	}
 	h.dismissWaitingWrites(ctx, sessionID)
 	h.writes.mu.Lock()
 	defer h.writes.mu.Unlock()
@@ -226,16 +238,13 @@ func (h *Handler) saveWaitingCard(ctx context.Context, route normalizedChatRoute
 	if h.writes.bySession[sessionID] != nil || store.SaveWriteCard(ctx, p.view, true) != nil {
 		return nil, errors.New("could not save this request in its conversation. The proposed calls did not run")
 	}
-	owned = true
 	h.writes.bySession[sessionID] = p
 	p.timer = time.AfterFunc(30*time.Minute, func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		h.closeWaiting(ctx, p, "Expired")
 	})
-	view := p.view
-	view.Calls = slices.Clone(view.Calls)
-	return &view, nil
+	return p.viewCopy(), nil
 }
 
 func (h *Handler) waitingCard(id string) *pendingWriteCard {
@@ -315,7 +324,17 @@ func (h *Handler) resolveApprovedCall(ctx context.Context, p *pendingWriteCard, 
 	return bound, nil
 }
 
+// cardAnswer is all a page may say about a card. Text and Person belong to the
+// Send press of a message card; every other card takes a decision only.
+type cardAnswer struct {
+	ID     string  `json:"id"`
+	Choice string  `json:"choice"`
+	Text   *string `json:"text"`
+	Person *string `json:"person"`
+}
+
 // WriteCardHandler accepts identifiers and a decision, never tool arguments.
+// For a message card it also takes the words and which listed person.
 func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
 	if !orihttp.RequireMethod(w, r, http.MethodPost) {
 		return
@@ -324,10 +343,7 @@ func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
 		orihttp.Forbidden(w, "Request origin not allowed")
 		return
 	}
-	var in struct {
-		ID     string `json:"id"`
-		Choice string `json:"choice"`
-	}
+	var in cardAnswer
 	if !orihttp.ParseJSONBody(w, r, &in) {
 		return
 	}
@@ -344,6 +360,10 @@ func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
 		orihttp.NotFound(w, "No such request in this conversation")
 		return
 	}
+	if (in.Text != nil || in.Person != nil) && (card.Message() == nil || in.Choice != "send") {
+		orihttp.BadRequest(w, "This request takes a decision only")
+		return
+	}
 	if p == nil || p.view.ID != in.ID || in.Choice == "status" {
 		writeJSONResponse(w, map[string]any{"write_card": card})
 		return
@@ -351,6 +371,11 @@ func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
 	if p.view.State != "Waiting" {
 		writeJSONResponse(w, map[string]any{"write_card": p.view})
+		p.mu.Unlock()
+		return
+	}
+	if p.message != nil {
+		h.answerMessage(w, r, p, in)
 		p.mu.Unlock()
 		return
 	}

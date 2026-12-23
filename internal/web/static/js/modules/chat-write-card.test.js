@@ -80,6 +80,70 @@ test('write confirmation shows every argument as text and sends only the scoped 
   assert.equal(host.children.at(-1).textContent, 'Saved.');
 });
 
+const text = element => [element.textContent, ...element.children.map(text)].join(' ');
+const messageCard = (state, message = {}) => ({
+  id: 'c1',
+  session_id: 's1',
+  state,
+  calls: [
+    {
+      state,
+      message: {
+        asked: 'Dana',
+        text: 'On my way',
+        max_text: 2000,
+        people: [
+          { key: 'k1', name: '<b>Dana Kim</b>', app: 'WhatsApp', last_talked: new Date() },
+          { key: 'k2', name: 'Dana Okafor', app: 'Signal' }
+        ],
+        ...message
+      }
+    }
+  ]
+});
+
+test('a message card asks which person as text and keeps the pick and the words over a redraw', async () => {
+  let saved = messageCard('Waiting');
+  const requests = [];
+  let poll;
+  const context = {
+    window: {},
+    document: { createElement: tag => new Element(tag) },
+    setTimeout: callback => (poll = callback),
+    clearTimeout: () => {},
+    fetch: async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      requests.push(body);
+      if (body.choice === 'decline') saved = messageCard('Not sent', { line: 'Not sent.' });
+      return { ok: true, json: async () => ({ write_card: saved }) };
+    }
+  };
+  vm.runInNewContext(script, context);
+  const host = new Element('div');
+  context.window.OriWriteCard.mount(host, saved);
+  assert.match(text(host), /Which Dana\?/);
+  assert.match(text(host), /<b>Dana Kim<\/b>.*WhatsApp · last talked today/);
+  const radios = () => host.querySelectorAll('input');
+  const checked = () => radios().map(radio => radio.checked);
+  assert.deepEqual(checked(), [false, false]);
+  radios()[1].change();
+  const box = () => host.querySelectorAll('textarea')[0];
+  assert.equal(box().maxLength, 2000);
+  box().value = 'Ten minutes late';
+  box().input();
+  saved = messageCard('Waiting', { line: 'Something changed.' });
+  await poll();
+  assert.match(text(host), /Something changed\./);
+  assert.equal(box().value, 'Ten minutes late');
+  assert.deepEqual(checked(), [false, true]);
+  const cancel = host.querySelectorAll('button').find(b => b.textContent === 'Cancel');
+  await cancel.click();
+  assert.deepEqual(requests.at(-1), { id: 'c1', choice: 'decline' });
+  assert.match(text(host), /Not sent\./);
+  assert.equal(host.querySelectorAll('button').length, 0);
+  assert.equal(host.querySelectorAll('textarea').length, 0);
+});
+
 test('setup receipts share the text-only renderer and never offer an always-allow choice', () => {
   const setup = {
     action: 'install',

@@ -42,6 +42,9 @@ func NewHandler(service *beeper.Service, provider userprofile.UserProvider) *Han
 	return &Handler{service: service, provider: provider, openApp: platform.OpenApplication}
 }
 
+// Service is the connection the station's routes act on.
+func (h *Handler) Service() *beeper.Service { return h.service }
+
 func (h *Handler) userID(ctx context.Context) (string, error) {
 	userID, err := h.provider.CurrentUserID(ctx)
 	if err == nil && userID == "" {

@@ -115,7 +115,16 @@ func looksPrivate(name string) bool {
 	return strings.Contains(name, "@") || digits >= 5
 }
 
+// cleanName makes another person's text one short line. Marks that turn the
+// reading direction around are dropped: they could make one name look like
+// another.
 func cleanName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Bidi_Control, r) {
+			return -1
+		}
+		return r
+	}, name)
 	name = strings.Join(strings.FieldsFunc(name, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
 	if runes := []rune(name); len(runes) > 60 {
 		return string(runes[:60]) + "…"
