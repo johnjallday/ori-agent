@@ -834,6 +834,10 @@ func registerMCPRoutes(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("PUT /api/calendar-ops/mac-connection", s.Handlers.CalendarOps.SaveMacConnection)
 	mux.HandleFunc("DELETE /api/calendar-ops/mac-connection", s.Handlers.CalendarOps.DeleteMacConnection)
 
+	// The HQ Contacts station: Beeper Desktop on this Mac, read only.
+	mux.HandleFunc("GET /api/contacts/status", s.Handlers.Contacts.Status)
+	mux.HandleFunc("POST /api/contacts/open-beeper", s.Handlers.Contacts.OpenBeeper)
+
 	mux.HandleFunc("POST /api/mcp/import", s.Handlers.MCP.ImportServersHandler)
 	mux.HandleFunc("GET /api/mcp/marketplace", s.Handlers.MCP.GetMarketplaceServersHandler)
 	mux.HandleFunc("GET /api/mcp/search", s.Handlers.MCP.SearchServersHandler)

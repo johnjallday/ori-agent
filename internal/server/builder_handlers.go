@@ -391,6 +391,7 @@ func (b *ServerBuilder) initializeHandlers() {
 		b.wireEmailSetup(vaultStore)
 		logger.Info("Vault system initialized", logger.Fields{})
 	}
+	b.wireContacts()
 
 	// Google Account connection (identity connect flow). Identity-only in this
 	// group — product grants arrive later. The verifier is lazy so startup does

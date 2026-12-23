@@ -2,6 +2,7 @@
 // a calendar or a note. Earned workspace/plugin stations have their own owners.
 const catalog = [
   ['calendar-ops', 'Calendar', 'See what’s coming up.', 'calendar-check'],
+  ['contacts', 'Contacts', 'Keep in touch with the people you talk to.', 'people'],
   ['daily-brief', 'Daily Brief', 'Catch up on your day.', 'newspaper'],
   ['email', 'Email', 'Review mail that needs a reply.', 'envelope'],
   ['memory', 'Memory', 'Review what your workspace remembers.', 'journal-bookmark'],

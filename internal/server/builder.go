@@ -16,6 +16,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/agentmaphttp"
 	"github.com/johnjallday/ori-agent/internal/backuprecovery"
 	"github.com/johnjallday/ori-agent/internal/backuprecoveryhttp"
+	"github.com/johnjallday/ori-agent/internal/beeperhttp"
 	"github.com/johnjallday/ori-agent/internal/blueprintintake"
 	"github.com/johnjallday/ori-agent/internal/blueprintintakehttp"
 	"github.com/johnjallday/ori-agent/internal/blueprintintakewizard"
@@ -259,6 +260,7 @@ type ServerBuilder struct {
 	macCalendarHost          *maccalendar.Host
 	macCalendarConnections   *connections.MacCalendarStore
 	calendarOpsHandler       *calendarhttp.Handler
+	contactsHandler          *beeperhttp.Handler
 	meetingPrepStore         *meetingprep.SQLiteStore
 	locationManager          *location.Manager
 	onboardingMgr            *onboarding.Manager
@@ -823,6 +825,7 @@ func (b *ServerBuilder) createDomainFacades() {
 		Usage:                 b.usageHandler,
 		MCP:                   b.mcpHandler,
 		CalendarOps:           b.calendarOpsHandler,
+		Contacts:              b.contactsHandler,
 		Location:              b.locationHandler,
 		Workflow:              b.workflowHandler,
 		ModelCategory:         b.modelCategoryHandler,
