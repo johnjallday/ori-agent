@@ -81,6 +81,7 @@ set -euo pipefail
 printf 'canonical full unit runner invoked\n'
 printf 'parallel=%s\n' "${ORI_UNIT_TEST_PARALLEL:-}"
 printf 'cache=%s\n' "${ORI_UNIT_TEST_CACHE:-}"
+printf 'race_skip=%s\n' "${ORI_UNIT_RACE_SKIP-unset}"
 printf 'lock=%s\n' "$(readlink "$ORI_CI_LOCAL_LOCK_DIR/ori-ci-local-unit-tests.lock" || true)"
 touch "$UNIT_RAN"
 exit "${UNIT_STATUS:-0}"
@@ -90,6 +91,7 @@ chmod 700 "$unit_sandbox/scripts/run-unit-tests.sh"
 # neither blocks them nor sees their locks, and a caller's queue or package
 # settings do not leak in.
 unset ORI_CI_LOCAL_LOCK ORI_UNIT_TEST_PARALLEL ORI_UNIT_TEST_CACHE ORI_CI_LOCAL_ADAPTIVE ORI_CI_LOCAL_BUDGET
+unset ORI_UNIT_RACE_SQLITE ORI_UNIT_RACE_SKIP ORI_CI_LOCAL_RERUN_WINDOW
 export ORI_CI_LOCAL_LOCK_DIR="$unit_sandbox/locks" ORI_CI_LOCAL_LOCK_POLL=0.1 UNIT_RAN="$unit_sandbox/ran"
 lock="$ORI_CI_LOCAL_LOCK_DIR/ori-ci-local-unit-tests.lock"
 run_unit_gate() {
@@ -196,6 +198,19 @@ grep -qx 'parallel=7' <<<"$unit_result" || fail "ORI_UNIT_TEST_PARALLEL was not 
 grep -qx 'cache=1' <<<"$unit_result" || fail "unit gate did not let unchanged packages come from the test cache" "$unit_result"
 unit_result="$(ORI_UNIT_TEST_CACHE=0 run_unit_gate)"
 grep -qx 'cache=0' <<<"$unit_result" || fail "ORI_UNIT_TEST_CACHE=0 was not passed through" "$unit_result"
+
+# The local race run leaves SQLite's translated C library, its C runtime and
+# its allocator uninstrumented, and says so. The caller can ask for CI's flags,
+# and anything but 0 or 1 runs nothing.
+grep -qx 'race_skip=modernc.org/sqlite/lib modernc.org/libc/... modernc.org/memory' <<<"$unit_result" ||
+  fail "the unit gate did not name SQLite's own packages" "$unit_result"
+grep -q "SQLite's own code runs without race instrumentation" <<<"$unit_result" || fail 'the unit gate did not say what it left uninstrumented' "$unit_result"
+unit_result="$(ORI_UNIT_RACE_SQLITE=1 run_unit_gate)"
+grep -qx 'race_skip=' <<<"$unit_result" || fail "ORI_UNIT_RACE_SQLITE=1 still left SQLite uninstrumented" "$unit_result"
+if invalid_result="$(ORI_UNIT_RACE_SQLITE=yes run_unit_gate 2>&1)" || [[ -e "$UNIT_RAN" ]]; then
+  fail 'an invalid ORI_UNIT_RACE_SQLITE ran the unit gate' "$invalid_result"
+fi
+[[ " $(ci_local_race_skip) " != *' modernc.org/sqlite '* ]] || fail 'the Go driver between Ori and SQLite must stay instrumented'
 
 # The runner holds the lock, recorded by the queue supervisor, and leaves none behind.
 grep -Eq "^lock=[0-9]+[|]" <<<"$unit_result" || fail "the runner did not hold the unit-test lock" "$unit_result"

@@ -92,7 +92,10 @@ coverage-enabled suite. Delivery requires a clean checkout and successful
 fetch. Standalone PR scoping on a dirty checkout or after a failed fetch
 uses full units.
 `ORI_CI_LOCAL_PR_UNITS=0 wt pr` forces full units; standalone `make ci-local`
-still defaults to full. For less simultaneous load use `ORI_UNIT_TEST_PARALLEL=2 wt pr`.
+still defaults to full. Leave `ORI_UNIT_TEST_PARALLEL` unset for `wt pr`: gates
+run one at a time, so fewer workers only lengthens the run and the wait of every
+gate behind it (the two recorded full runs on two workers took 72 and 91
+minutes; on five they took 28–45).
 Worktrees sharing `$TMPDIR` run one unit gate at a time by default. On a Mac
 with at least ten CPUs, `ORI_CI_LOCAL_ADAPTIVE=1` in each participating shell
 opts into bounded overlap on sustained headroom. See
@@ -103,11 +106,24 @@ class. Queue and execution seconds are separate. Duplicate, interrupted or
 superseded requests exit unsuccessfully. The queue recovers abandoned tickets
 and dead owners. Unavailable locking fails the run. Use `ORI_CI_LOCAL_LOCK=0`
 only for an intentionally isolated run.
+A unit run that fails earns its checkout one rerun at the front of the line:
+fix it, run `wt pr` again within the hour, and the rerun goes next, not behind
+every gate that arrived meanwhile. A rerun that fails too waits in line again.
+A cancelled or refused run earns nothing. `ORI_CI_LOCAL_RERUN_WINDOW=<seconds>`
+changes the hour, and `0` turns the rule off.
 Serialized mode tests half the CPUs' worth of packages at once (`ORI_UNIT_TEST_PARALLEL=N`
 overrides), starts the heaviest packages first on full runs, and lets packages whose inputs
 did not change come back from Go's test cache (`ORI_UNIT_TEST_CACHE=0` reruns
 every package, as CI does; use it when chasing a flake). CI keeps Go's default
 parallelism and always reruns.
+The local race run compiles SQLite's own code without race instrumentation:
+`modernc.org/sqlite/lib`, its C runtime `modernc.org/libc` and
+`modernc.org/memory`. That code is the C library translated to Go, and
+instrumenting it made opening a fresh database about nine times slower. Ori's
+packages, the standard library and the Go driver `modernc.org/sqlite` stay
+instrumented. CI instruments everything, and `ORI_UNIT_RACE_SQLITE=1 wt pr`
+does the same here. See
+[SQLite and the race detector](scripts/testtiming/README.md#sqlite-and-the-race-detector).
 On a Mac, a gate that passed in `wt pr` stands in for GitHub's macOS job on that
 pull request. `wt pr` records it on the pushed commit as the `ci-local/macos`
 status, and CI asks for no hosted Mac for that commit. On Linux it then runs

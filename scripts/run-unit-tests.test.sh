@@ -8,7 +8,7 @@ mkdir -p "$root/repo/scripts" "$root/bin" "$root/artifacts" "$root/tmp"
 cp "$script_dir/run-unit-tests.sh" "$script_dir/run-test-command.sh" "$script_dir/prune-test-cache.sh" "$script_dir/list-unit-packages.sh" "$script_dir/unit-shards.py" "$script_dir/unit-shard-weights.json" "$root/repo/scripts/"
 # Do not inherit the enclosing CI shard or the local gate's package cap and
 # cache setting.
-unset ORI_UNIT_SHARD ORI_UNIT_SHARD_COUNT ORI_UNIT_TEST_PARALLEL ORI_UNIT_TEST_CACHE ORI_UNIT_RACE
+unset ORI_UNIT_SHARD ORI_UNIT_SHARD_COUNT ORI_UNIT_TEST_PARALLEL ORI_UNIT_TEST_CACHE ORI_UNIT_RACE ORI_UNIT_RACE_SKIP
 # The fixture weights make internal/two the heavier package, so the run order
 # (heaviest first) differs from the alphabetical selection.
 printf '{"github.com/johnjallday/ori-agent/internal/two": 50}\n' > "$root/repo/scripts/unit-shard-weights.json"
@@ -239,6 +239,38 @@ for settings in 'ORI_UNIT_RACE=0' \
     exit 1
   fi
   [[ ! -e "$TEST_ARGUMENTS" ]] || { printf 'Invalid ORI_UNIT_RACE setting ran tests: %s\n' "$settings" >&2; exit 1; }
+done
+
+# A local full run may compile named packages without race instrumentation.
+# Each pattern becomes its own -gcflags after -race, every other flag stays,
+# and the recorded flags say what really ran.
+ORI_UNIT_RACE_SKIP='example.org/c/lib example.org/c/rt/...' check_case race-skip 0 0 0
+for flag in -json -short -race -timeout 30m -count=1 -covermode=atomic \
+  '-gcflags=example.org/c/lib=-race=false' '-gcflags=example.org/c/rt/...=-race=false'; do
+  grep -qx -- "$flag" "$TEST_ARGUMENTS" || { printf 'ORI_UNIT_RACE_SKIP run is missing %s\n' "$flag" >&2; exit 1; }
+done
+race_line="$(grep -nx -- '-race' "$TEST_ARGUMENTS" | cut -d: -f1)"
+skip_line="$(grep -nx -- '-gcflags=example.org/c/lib=-race=false' "$TEST_ARGUMENTS" | cut -d: -f1)"
+[[ "$race_line" -lt "$skip_line" ]] || { printf 'A package pattern must follow -race to override it\n' >&2; exit 1; }
+grep -qx 'flags=-json -short -race -gcflags=example.org/c/lib=-race=false -gcflags=example.org/c/rt/...=-race=false -timeout 30m -count=1 -covermode=atomic' "$root/artifacts"/ori-unit.*/metadata.txt
+# Empty is the same as unset: every package is instrumented.
+ORI_UNIT_RACE_SKIP='' check_case race-skip-empty 0 0 0
+if grep -q -- '-gcflags' "$TEST_ARGUMENTS"; then printf 'An empty ORI_UNIT_RACE_SKIP changed the flags\n' >&2; exit 1; fi
+# The hosted legs instrument every package, and only package patterns are
+# accepted; none of these runs a test.
+for settings in 'ORI_UNIT_RACE_SKIP=example.org/c ORI_UNIT_SHARD=1 ORI_UNIT_SHARD_COUNT=2' \
+  'RUNNER_OS=macOS ORI_UNIT_RACE_SKIP=example.org/c' \
+  'ORI_UNIT_RACE_SKIP=-race=false' \
+  'ORI_UNIT_RACE_SKIP=example.org/c=-N' \
+  'ORI_UNIT_RACE_SKIP=example.org/c;id'; do
+  # Settings are fixed literals above, not a shell program or caller input.
+  read -r -a settings_args <<< "$settings"
+  rm -f "$TEST_ARGUMENTS"
+  if env "${settings_args[@]}" "$runner" > "$root/invalid-race-skip.log" 2>&1; then
+    printf 'Invalid ORI_UNIT_RACE_SKIP setting accepted: %s\n' "$settings" >&2
+    exit 1
+  fi
+  [[ ! -e "$TEST_ARGUMENTS" ]] || { printf 'Invalid ORI_UNIT_RACE_SKIP setting ran tests: %s\n' "$settings" >&2; exit 1; }
 done
 
 WAIT_FOR_SIGNAL=1 "$runner" > "$root/cancel.log" 2>&1 &
