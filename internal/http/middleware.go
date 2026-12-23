@@ -143,6 +143,12 @@ func Chain(middlewares ...func(http.Handler) http.Handler) func(http.Handler) ht
 	}
 }
 
+// DownloadsExtensionOrigin is Downloads for Ori, Ori's own Chrome extension.
+// Ori's page may load the one file the extension offers it, to tell that the
+// extension is in this browser. That lets nothing in the extension reach Ori:
+// what it may call is the request guard's to say (internal/server).
+const DownloadsExtensionOrigin = "chrome-extension://cabmhlokdpnhppmbimdhdooepcfkibep"
+
 // SecurityHeaders returns middleware that adds security headers to all responses.
 // This provides defense-in-depth against common web vulnerabilities including:
 // - MIME type sniffing attacks
@@ -187,7 +193,7 @@ func SecurityHeaders() func(http.Handler) http.Handler {
 					"style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; "+
 					"img-src 'self' data: blob:; "+
 					"font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net; "+
-					"connect-src 'self' ws: wss: https://cdn.jsdelivr.net; "+
+					"connect-src 'self' ws: wss: https://cdn.jsdelivr.net "+DownloadsExtensionOrigin+"; "+
 					frameAncestors)
 
 			next.ServeHTTP(w, r)

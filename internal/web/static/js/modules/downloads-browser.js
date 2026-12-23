@@ -1,54 +1,60 @@
 // Chrome in "When to help": getting Downloads for Ori into Chrome
-// (downloads-chrome-folder.js), pairing it, whether it is connected and the
-// name of the last download it reported. Only a name, never where it is.
+// (downloads-chrome-folder.js), pairing it, by one press where Ori can see the
+// extension (downloads-chrome-connect.js) or by a code, whether it is connected
+// and the name of the last download it reported. Only a name, never where it is.
 // Nothing here reads, moves or announces a file, or changes when Ori helps:
 // only "When the browser finishes", chosen above, lets a report bring up help.
+import { UNSEEN, connectChrome, minutes, pairingCode } from './downloads-chrome-connect.js';
 import { chromeFolder } from './downloads-chrome-folder.js';
 
 const BASE = '/api/downloads/browser';
-
-/** The code as Downloads for Ori's options take it: this Ori's port and the code. */
-export function pairingCode(code, where = globalThis.location) {
-  const port = where?.port || (where?.protocol === 'https:' ? '443' : '80');
-  return `${port}.${code}`;
-}
-
-function minutes(seconds) {
-  const left = Math.max(1, Math.ceil((seconds || 0) / 60));
-  return left === 1 ? 'a minute' : `${left} minutes`;
-}
 
 /**
  * What the section says and offers for a status. `code` is the one this page
  * asked for, if it is still the one waiting. Actions: pair, cancel, disconnect.
  * `load` shows how to get the extension into Chrome: 'first', before the code,
  * or 'after' a code that is already waiting for something to be pasted into.
+ * `here` is whether Ori sees the extension in this browser, undefined until it
+ * has looked; then 'connect' stands for Connect Chrome and what follows it, and
+ * `opened` says that a code it opened the options with is waiting.
  */
-export function browserWords(status, code = '') {
-  if (status === undefined) return { text: 'Checking Chrome…', actions: [] };
+export function browserWords(status, code = '', { here, opened } = { here: false }) {
+  if (status === undefined || (status && here === undefined))
+    return { text: 'Checking Chrome…', actions: [] };
   if (!status) return { text: 'Chrome’s connection is unavailable.', actions: ['retry'] };
   const failure = {
     expired: 'The last pairing code expired before Chrome used it.',
     interrupted: 'Chrome began pairing and didn’t finish.'
   }[status.failure];
+  const pair = here && status.available ? 'connect' : 'pair';
   if (status.pairing) {
     // A waiting code never hides a pairing that works, or the way to end it.
     const meanwhile = status.connected
       ? ' Chrome stays connected with its earlier pairing until it uses this code.'
       : '';
     const disconnect = status.connected ? ['disconnect'] : [];
-    const load = status.connected ? undefined : 'after';
+    if (opened)
+      return {
+        text: status.connected
+          ? 'A new pairing is waiting. Chrome stays connected with its earlier pairing until then.'
+          : 'Chrome isn’t connected yet.',
+        actions: ['connect', ...disconnect]
+      };
+    const load = status.connected || here ? undefined : 'after';
     if (code)
       return {
         load,
         text: `Paste this code into Downloads for Ori’s options within ${minutes(status.expires_in)}. It works once. Keep it private.${meanwhile}`,
         code,
-        actions: ['cancel', ...disconnect]
+        actions: [...(pair === 'connect' ? [pair] : []), 'cancel', ...disconnect]
       };
     return {
       load,
-      text: `A pairing code is waiting in another Ori window. Get a new code to show one here.${meanwhile}`,
-      actions: ['pair', 'cancel', ...disconnect]
+      text:
+        pair === 'connect'
+          ? `A pairing is waiting in another Ori window. You can start a new one here instead.${meanwhile}`
+          : `A pairing code is waiting in another Ori window. Get a new code to show one here.${meanwhile}`,
+      actions: [pair, 'cancel', ...disconnect]
     };
   }
   if (status.connected && !status.reachable)
@@ -56,7 +62,7 @@ export function browserWords(status, code = '') {
       text: 'Chrome is paired with a Downloads folder Ori can’t reach now, so Ori turns its reports away.',
       detail:
         'Check access to Downloads on your Mac and the Downloads link. If Downloads was replaced or moved to this Mac, disconnect and pair again.',
-      actions: ['disconnect', 'pair']
+      actions: ['disconnect', pair]
     };
   if (status.connected) {
     const last = status.last?.name;
@@ -73,13 +79,20 @@ export function browserWords(status, code = '') {
       ]
         .filter(Boolean)
         .join(' '),
-      actions: ['disconnect', 'pair']
+      actions: ['disconnect', pair]
     };
   }
   if (!status.available)
     return {
       text: 'Chrome isn’t connected. Link Downloads to a workspace and check access on your Mac to pair it.',
       actions: []
+    };
+  if (here)
+    return {
+      text: failure ? `${failure} Press Connect Chrome to try again.` : 'Chrome isn’t connected.',
+      detail:
+        'Downloads for Ori, the small Chrome extension that tells Ori which download it just finished, is in this browser. Connect Chrome opens its options; press Connect to Ori there.',
+      actions: ['connect', 'pair']
     };
   return {
     text: failure ? `${failure} Get a new code to try again.` : 'Chrome isn’t connected.',
@@ -127,6 +140,8 @@ export function chromeSection({ node, button, current, onChange }, request = bro
   const status = node('p', '', 'dm-chrome-status');
   status.setAttribute('role', 'status');
   const folder = chromeFolder({ node, button }, request);
+  const connect = connectChrome({ node, button }, connecting, seen);
+  let saw;
   let answer;
   let code = '';
   let codeId = '';
@@ -140,7 +155,7 @@ export function chromeSection({ node, button, current, onChange }, request = bro
 
   // Redraws only what changed, and keeps the keyboard where it was.
   function draw() {
-    const words = browserWords(answer, answer?.pairing ? code : '');
+    const words = browserWords(answer, answer?.pairing ? code : '', connect.state());
     const next = JSON.stringify([words, said, busy]);
     if (next === shown) return;
     shown = next;
@@ -172,14 +187,22 @@ export function chromeSection({ node, button, current, onChange }, request = bro
       parts.push(field);
     }
     if (words.detail) parts.push(node('p', words.detail, 'dm-note'));
-    if (words.load === 'first') parts.push(folder.box, node('p', words.then, 'dm-chrome-then'));
+    if (words.load === 'first')
+      parts.push(folder.box, node('p', UNSEEN, 'dm-note'), node('p', words.then, 'dm-chrome-then'));
+    if (words.actions.includes('connect')) parts.push(connect.said);
     if (words.actions.length) {
       const row = node('div', '', 'dm-tools dm-chrome-actions');
       for (const action of words.actions) {
+        if (action === 'connect') {
+          row.append(connect.actions);
+          continue;
+        }
         const press = button(LABELS[action](answer), () => act(action));
-        press.disabled = busy;
+        // Not `disabled`, which would drop the keyboard's place.
+        if (busy) press.setAttribute('aria-disabled', 'true');
         press.dataset.focus = action;
-        if (action === 'pair' && !answer?.connected) press.className = 'dm-primary';
+        if (action === 'pair' && !answer?.connected && !words.actions.includes('connect'))
+          press.className = 'dm-primary';
         row.append(press);
       }
       parts.push(row);
@@ -187,10 +210,58 @@ export function chromeSection({ node, button, current, onChange }, request = bro
     if (words.load === 'after')
       parts.push(
         node('p', 'If Downloads for Ori isn’t in Chrome yet:', 'dm-chrome-then'),
-        folder.box
+        folder.box,
+        node('p', UNSEEN, 'dm-note')
       );
     box.replaceChildren(...parts);
-    if (focused) box.querySelector(`[data-focus="${focused}"]`)?.focus({ preventScroll: true });
+    if (focused) keepFocus(focused);
+  }
+
+  // Where the control that had the keyboard is gone, the code or the next thing
+  // to press takes it, never Disconnect.
+  function keepFocus(name) {
+    const shows = selector => [...box.querySelectorAll(selector)].find(el => !el.hidden);
+    (
+      shows(`[data-focus="${name}"]`) ||
+      shows('[data-focus="code"]') ||
+      shows('.dm-chrome-actions [data-focus]:not([data-focus="disconnect"])')
+    )?.focus({ preventScroll: true });
+  }
+
+  // Connect Chrome's own requests, with no other under way beside them.
+  async function connecting(path) {
+    if (busy) return null;
+    busy = true;
+    said = '';
+    try {
+      return (await ask(path)) ? answer : null;
+    } finally {
+      busy = false;
+      schedule();
+    }
+  }
+
+  // Ori began or stopped seeing the extension, or a pairing it opened changed.
+  function seen() {
+    const { here } = connect.state();
+    if (saw && !here && answer && !answer.pairing)
+      said = answer.connected
+        ? 'Chrome stays paired, but Ori can’t see Downloads for Ori in this browser now. Pair again gives a code to paste into its options.'
+        : 'Ori can’t see Downloads for Ori in this browser now.';
+    else if (here && !saw) said = '';
+    saw = here;
+    if (current()) draw();
+  }
+
+  // Back on this page, perhaps from loading the extension or from its options.
+  function back() {
+    if (!current()) {
+      document.removeEventListener('visibilitychange', back);
+      globalThis.removeEventListener('focus', back);
+    } else if (!document.hidden) {
+      void connect.check();
+      void refresh();
+    }
   }
 
   async function ask(path) {
@@ -206,6 +277,7 @@ export function chromeSection({ node, button, current, onChange }, request = bro
     if (!path && !same(next, answer)) said = '';
     const was = answer;
     answer = next;
+    connect.set(next);
     if (onChange && standing(next) !== standing(was)) onChange(next);
     return true;
   }
@@ -249,6 +321,9 @@ export function chromeSection({ node, button, current, onChange }, request = bro
   }
 
   draw();
+  document.addEventListener('visibilitychange', back);
+  globalThis.addEventListener('focus', back);
+  void connect.check();
   void refresh();
   return box;
 }

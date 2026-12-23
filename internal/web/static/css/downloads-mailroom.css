@@ -225,7 +225,8 @@
   padding: 8px 12px;
   cursor: pointer;
 }
-.dm-room button:disabled {
+.dm-room button:disabled,
+.dm-chrome button[aria-disabled="true"] {
   opacity: 0.55;
   cursor: default;
 }
@@ -1278,6 +1279,13 @@
 }
 .dm-chrome-actions {
   justify-content: flex-start;
+}
+/* Connect Chrome's buttons stand in the section's own row. */
+.dm-chrome-connect {
+  display: contents;
+}
+.dm-chrome-connect [hidden] {
+  display: none;
 }
 /* Getting the extension into Chrome: the press, its folder and the steps. */
 .dm-chrome-folder {

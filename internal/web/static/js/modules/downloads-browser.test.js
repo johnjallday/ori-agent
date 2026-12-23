@@ -1,10 +1,49 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { browserRequest, browserWords, pairingCode } from './downloads-browser.js';
+import { browserRequest, browserWords } from './downloads-browser.js';
 
-test('the code carries this Ori’s port, as Downloads for Ori’s options read it', () => {
-  assert.equal(pairingCode('c0de', { port: '8931', protocol: 'http:' }), '8931.c0de');
-  assert.equal(pairingCode('c0de', { port: '', protocol: 'http:' }), '80.c0de');
+test('where Ori sees the extension, Connect Chrome comes first and no steps show', () => {
+  const here = { here: true };
+  const off = { available: true, connected: false };
+  // Nothing flashes before Ori has looked.
+  assert.deepEqual(browserWords(off, '', { here: undefined }), browserWords(undefined));
+
+  const seen = browserWords(off, '', here);
+  assert.equal(seen.text, 'Chrome isn’t connected.');
+  assert.equal(seen.load, undefined);
+  assert.deepEqual(seen.actions, ['connect', 'pair']);
+  for (const failure of ['expired', 'interrupted'])
+    assert.match(
+      browserWords({ ...off, failure }, '', here).text,
+      /\. Press Connect Chrome to try again\.$/
+    );
+  assert.deepEqual(browserWords({ available: false, connected: false }, '', here).actions, []);
+
+  const waiting = { ...off, pairing: true, expires_in: 299 };
+  const opened = browserWords(waiting, 'c0de', { here: true, opened: true });
+  assert.equal(opened.text, 'Chrome isn’t connected yet.');
+  assert.equal(opened.code, undefined, 'the code is in the tab, not on the page');
+  assert.deepEqual(opened.actions, ['connect']);
+  // A pasted code still shows, with the shorter way beside it.
+  const pasted = browserWords(waiting, 'c0de', here);
+  assert.equal(pasted.code, 'c0de');
+  assert.equal(pasted.load, undefined);
+  assert.deepEqual(pasted.actions, ['connect', 'cancel']);
+  assert.deepEqual(browserWords(waiting, '', here).actions, ['connect', 'cancel']);
+  // The extension went away after its tab opened: the code can be pasted.
+  assert.equal(browserWords(waiting, 'c0de', { here: false, opened: false }).code, 'c0de');
+
+  const connected = { available: true, connected: true, reachable: true };
+  assert.deepEqual(browserWords(connected, '', here).actions, ['disconnect', 'connect']);
+  assert.equal(browserWords(connected, '', here).text, 'Chrome is connected.');
+  const again = browserWords({ ...connected, pairing: true }, 'c0de', { here: true, opened: true });
+  assert.deepEqual(again.actions, ['connect', 'disconnect']);
+  assert.match(again.text, /stays connected with its earlier pairing/);
+  // A paired folder that is no longer linked: nothing can be paired.
+  assert.deepEqual(browserWords({ available: false, connected: true }, '', here).actions, [
+    'disconnect',
+    'pair'
+  ]);
 });
 
 test('each state says where Chrome stands and offers only what can be done', () => {
