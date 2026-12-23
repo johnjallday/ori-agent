@@ -28,6 +28,7 @@ import {
   say,
   send,
   statusLine,
+  steadyButton,
   tooLong
 } from './saved-links-parts.js';
 import {
@@ -55,9 +56,20 @@ export function upsert(list, record) {
     : [record, ...list];
 }
 
-/** Each link with the places it is on, and each place with its links. */
+/**
+ * The order Saved is shown in: pinned first, then newest first. What is loaded
+ * stays newest first, so a save whose pin is taken off is back in its place.
+ */
+export function pinnedFirst(links) {
+  return [...links.filter(link => link.pinned), ...links.filter(link => !link.pinned)];
+}
+
+/**
+ * Each link with the places it is on, and each place with its links. A pin is
+ * for Saved only, so a place's links do not carry it.
+ */
 export function joinRecords(items, places) {
-  const byId = new Map(items.map(item => [item.id, item]));
+  const byId = new Map(items.map(item => [item.id, { ...item, pinned: undefined }]));
   const on = new Map();
   for (const place of places) {
     for (const id of [place.destination, ...place.posts]) {
@@ -106,7 +118,10 @@ function bindSavedLinks(modal) {
 
   const view = () => {
     if (!items) return null;
-    joined ||= joinRecords(items, places);
+    if (!joined) {
+      joined = joinRecords(items, places);
+      joined.saved = pinnedFirst(joined.links);
+    }
     return joined;
   };
 
@@ -177,7 +192,7 @@ function bindSavedLinks(modal) {
   const reader = createReader();
   const saved = createShelf(pane('library'), {
     itemClass: 'saved-links-row',
-    all: () => view()?.links,
+    all: () => view()?.saved,
     matches: matchesSaved,
     show: showItem,
     count: n => (n === 1 ? '1 save matches.' : `${n} saves match.`),
@@ -240,8 +255,11 @@ function bindSavedLinks(modal) {
     row.message = statusLine();
     const heading = literal('h3', 'saved-links-title', linkName(item));
     heading.tabIndex = -1;
+    row.pinnedMark = el('p', 'saved-links-pinned', 'Pinned');
+    row.pin = steadyButton('Pin', () => setPin(row), 'secondary');
+    drawPin(row);
 
-    const parts = [heading, address(item)];
+    const parts = [heading, row.pinnedMark, address(item)];
     if (item.note) parts.push(literal('p', 'saved-links-note', item.note));
     if (item.collections.length) {
       parts.push(
@@ -261,7 +279,7 @@ function bindSavedLinks(modal) {
 
     const actions = el('div', 'saved-links-actions');
     const hint = openHint();
-    actions.append(openLink(item, hint));
+    actions.append(openLink(item, hint), row.pin);
     if (canOpen(item)) actions.append(hint);
     const details = readButton(node => fillIn(row, node));
     if (item.openable) {
@@ -285,6 +303,65 @@ function bindSavedLinks(modal) {
       preventScroll: focus !== 'title'
     });
   }
+
+  function drawPin(row) {
+    row.pin.setAttribute('aria-pressed', String(row.item.pinned));
+    row.pinnedMark.hidden = !row.item.pinned;
+  }
+
+  // Each press sets the pin to a value. A confirmed pin changes this row where
+  // it stands instead of drawing it again, so a read of Fill in details that is
+  // under way here keeps its button, and its answer.
+  async function setPin(row) {
+    const { id } = row.item;
+    const on = !row.item.pinned;
+    const reply = await send('PUT', linkPath(row.item, '/pin'), { on });
+    const moved = saved.moving(row);
+    const focusPin = () => row.pin.focus({ preventScroll: true });
+    const back = on ? '' : 'The pin is off. The save is back in its place by date.';
+    if (reply.ok) {
+      row.item = { ...row.item, pinned: reply.item.pinned };
+      drawPin(row);
+      put(reply);
+      moved(focusPin, back);
+      return;
+    }
+    // It may have landed all the same, so show what Ori has now.
+    const loaded = await load();
+    const now = loaded && items.find(item => item.id === id);
+    if (loaded && !now) {
+      moved(focusPin, failureText('not_found'));
+      return;
+    }
+    moved(focusPin, back);
+    if (now?.pinned === on) return;
+    say(
+      row.message.isConnected ? row.message : saved.status, // a form may be open by now
+      failureText(
+        reply.code,
+        loaded
+          ? `Ori couldn’t confirm that. This save is ${on ? 'not pinned' : 'still pinned'}. Try again.`
+          : 'Ori couldn’t confirm that. Try again: nothing else changes.'
+      ),
+      true
+    );
+  }
+
+  // A pin moves its row at once, so the second press of a double click can land
+  // on whatever is now under the pointer, even another save. It must not open or
+  // change that, nor take the focus from what was pressed.
+  let pressed = null;
+  function onlyWherePressed(event) {
+    if (event.detail > 1 && event.target !== pressed) {
+      event.preventDefault();
+      event.stopPropagation();
+    } else {
+      pressed = event.target;
+    }
+  }
+  ['mousedown', 'click'].forEach(type =>
+    pane('library').addEventListener(type, onlyWherePressed, true)
+  );
 
   function placesOf(item) {
     const list = el('ul', 'my-places-on');

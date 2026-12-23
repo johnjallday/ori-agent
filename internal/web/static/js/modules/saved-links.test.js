@@ -9,7 +9,7 @@ import {
   matchesSaved,
   tooLong
 } from './saved-links-parts.js';
-import { joinRecords, upsert } from './saved-links.js';
+import { joinRecords, pinnedFirst, upsert } from './saved-links.js';
 
 const tokyo = { id: 'c1', name: 'Tokyo' };
 const item = (over = {}) => ({
@@ -98,6 +98,29 @@ test('a changed record keeps its position and a new one comes first', () => {
   const list = [{ id: 'a' }, { id: 'b' }];
   assert.deepEqual(upsert(list, { id: 'b', n: 1 }), [{ id: 'a' }, { id: 'b', n: 1 }]);
   assert.deepEqual(upsert(list, { id: 'c' }), [{ id: 'c' }, { id: 'a' }, { id: 'b' }]);
+});
+
+test('the order right after a press is the order a reload gives', () => {
+  const ids = list => pinnedFirst(list).map(link => link.id);
+  // Newest first, as the server sends it.
+  let loaded = ['e', 'd', 'c', 'b', 'a'].map(id => ({ id, pinned: false }));
+  const press = (id, pinned) => (loaded = upsert(loaded, { id, pinned }));
+  press('a', true);
+  assert.deepEqual(ids(loaded), ['a', 'e', 'd', 'c', 'b']);
+  press('c', true); // among the pinned ones, the newer save leads
+  assert.deepEqual(ids(loaded), ['c', 'a', 'e', 'd', 'b']);
+  loaded = upsert(loaded, { id: 'f', pinned: false }); // a new save goes after them
+  assert.deepEqual(ids(loaded), ['c', 'a', 'f', 'e', 'd', 'b']);
+  press('c', false);
+  press('a', false);
+  assert.deepEqual(ids(loaded), ['f', 'e', 'd', 'c', 'b', 'a']);
+});
+
+test('a pin is for Saved, and nothing on a place changes with it', () => {
+  const place = { id: 'p', name: 'p', area: '', destination: 'a', posts: ['b'] };
+  const draw = pinned => joinRecords([item({ pinned }), item({ id: 'b', pinned })], [place]);
+  assert.equal(draw(true).links[0].pinned, true);
+  assert.equal(JSON.stringify(draw(true).places), JSON.stringify(draw(false).places));
 });
 
 test('a refusal says nothing was saved, and an unknown failure does not claim to know', () => {

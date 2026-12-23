@@ -88,6 +88,14 @@
   outline-offset: 2px;
 }
 
+/* Said in words beside the button's state, so a pin is not only a colour. */
+.saved-links-pinned {
+  margin: 0;
+  color: var(--hc-signal);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
 .saved-links-existing,
 .saved-links-empty {
   display: grid;

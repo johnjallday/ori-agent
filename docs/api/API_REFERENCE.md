@@ -1447,10 +1447,12 @@ it cannot be resolved); an item of another owner is `404 not_found`. Changes
 need Ori's own `Origin` and `Content-Type: application/json`. Search is done by
 the page, so no query reaches the server.
 
-An item is `{ "id", "url", "host", "openable", "title", "note", "revision",
-"created_at", "collections": [{ "id", "name" }] }`. `host` is the ASCII host a
-browser would contact. `openable` is false, and `host` empty, when the stored
-address no longer passes the address check.
+An item is `{ "id", "url", "host", "openable", "title", "note", "pinned",
+"revision", "created_at", "collections": [{ "id", "name" }] }`. `host` is the
+ASCII host a browser would contact. `openable` is false, and `host` empty, when
+the stored address no longer passes the address check. `pinned` is false on every
+new item, however it was made. It does not change the order of `items`: the page
+puts pinned saves first when it shows Saved.
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
@@ -1458,6 +1460,7 @@ address no longer passes the address check.
 | `POST` | `/api/saved-links` | Body `{ "url", "title"?, "note"?, "collection"? }`. `201` with `created: true`; or `200` with `created: false` and the existing item, unchanged, when the identical address is already saved. An unsafe or credential-bearing address is `422 unsafe_address`. Text over a limit is `400 invalid`, never shortened: address 8,000 bytes, title 200 characters, note 4,000, collection 60. |
 | `PATCH` | `/api/saved-links/{id}` | Body `{ "title", "note", "revision" }`. `409 changed` with the current `item` when the revision is stale. |
 | `DELETE` | `/api/saved-links/{id}` | `204`. Removes only that item. A place it was on stays, without it. |
+| `PUT` | `/api/saved-links/{id}/pin` | Body `{ "on" }`. Pins the item or takes the pin off, and leaves the revision. Harmless twice. |
 | `POST` | `/api/saved-links/{id}/collections` | Body `{ "name" }`. Reuses a collection of that name, ignoring letter case. Harmless twice. |
 | `DELETE` | `/api/saved-links/{id}/collections/{collectionID}` | Takes the item out of one collection. A collection goes with its last link or place. |
 | `GET` | `/api/saved-links/{id}/open` | Checks the stored address again, then `303` to exactly that address with no referrer; `422` and no redirect when it is unsafe. |

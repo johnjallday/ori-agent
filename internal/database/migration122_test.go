@@ -20,7 +20,8 @@ func TestSavedLinksUpgradeAndReset(t *testing.T) {
 	if err := db.migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO saved_links VALUES('local','l','https://example.com/','t','n',1,1,1);
+	if _, err := db.ExecContext(ctx, `INSERT INTO saved_links(owner_id,id,url,title,note,revision,created_at_ms,updated_at_ms)
+			VALUES('local','l','https://example.com/','t','n',1,1,1);
 		INSERT INTO saved_link_collections VALUES('local','c','Later','later');
 		INSERT INTO saved_link_members VALUES('local','l','c')`); err != nil {
 		t.Fatal(err)

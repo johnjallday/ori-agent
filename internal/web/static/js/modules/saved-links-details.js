@@ -16,6 +16,7 @@ import {
   say,
   send,
   statusLine,
+  steadyButton,
   tooLong
 } from './saved-links-parts.js';
 import { mapsPlaceName } from './maps-links.js';
@@ -40,26 +41,7 @@ export function createReader() {
   };
 }
 
-/**
- * The button. It stays in focus while it works, and a double click or a held
- * key is one press.
- */
-export function readButton(press) {
-  let busy = false;
-  const node = button('Fill in details', async event => {
-    if (busy || event.detail > 1) return;
-    busy = true;
-    node.setAttribute('aria-disabled', 'true');
-    try {
-      await press(node);
-    } finally {
-      busy = false;
-      node.removeAttribute('aria-disabled');
-    }
-  });
-  node.addEventListener('keydown', event => event.repeat && event.preventDefault());
-  return node;
-}
+export const readButton = press => steadyButton('Fill in details', press);
 
 export const reading = host => `Asking ${host}…`;
 

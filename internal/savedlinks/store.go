@@ -51,6 +51,7 @@ type Item struct {
 	Openable    bool         `json:"openable"`
 	Title       string       `json:"title"`
 	Note        string       `json:"note"`
+	Pinned      bool         `json:"pinned"`
 	Revision    int64        `json:"revision"`
 	CreatedAt   time.Time    `json:"created_at"`
 	Collections []Collection `json:"collections"`
@@ -194,6 +195,17 @@ func (s *Store) RemoveCollection(ctx context.Context, owner, id, collectionID st
 	})
 }
 
+// SetPin pins a save or takes the pin off. It never flips, so a retry or a
+// second window cannot undo it. Like a place's marks it leaves the revision, so
+// an edit that is open elsewhere is not refused because of a pin.
+func (s *Store) SetPin(ctx context.Context, owner, id string, on bool) (Item, error) {
+	return s.change(ctx, owner, id, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE saved_links SET pinned=?, updated_at_ms=? WHERE owner_id=? AND id=?`,
+			on, time.Now().UnixMilli(), owner, id)
+		return err
+	})
+}
+
 // Remove deletes one saved link and nothing else the person saved. A place it
 // was on stays, without it.
 func (s *Store) Remove(ctx context.Context, owner, id string) error {
@@ -316,9 +328,11 @@ func loadOne(ctx context.Context, tx *sql.Tx, owner, id string) (Item, error) {
 	return items[0], nil
 }
 
-// load reads the owner's items, or only the one with the given id.
+// load reads the owner's items, newest first, or only the one with the given id.
+// A pin does not change this order: the page puts pinned saves ahead when it
+// shows Saved, so it can take one off again without asking where it belongs.
 func load(ctx context.Context, tx *sql.Tx, owner, id string) ([]Item, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT l.id,l.url,l.title,l.note,l.revision,l.created_at_ms,
+	rows, err := tx.QueryContext(ctx, `SELECT l.id,l.url,l.title,l.note,l.pinned,l.revision,l.created_at_ms,
 		COALESCE(c.id,''),COALESCE(c.name,'')
 		FROM saved_links l
 		LEFT JOIN saved_link_members m ON m.owner_id=l.owner_id AND m.link_id=l.id
@@ -334,7 +348,7 @@ func load(ctx context.Context, tx *sql.Tx, owner, id string) ([]Item, error) {
 		var item Item
 		var collection Collection
 		var created int64
-		if err := rows.Scan(&item.ID, &item.URL, &item.Title, &item.Note, &item.Revision, &created, &collection.ID, &collection.Name); err != nil {
+		if err := rows.Scan(&item.ID, &item.URL, &item.Title, &item.Note, &item.Pinned, &item.Revision, &created, &collection.ID, &collection.Name); err != nil {
 			return nil, err
 		}
 		if n := len(items); n == 0 || items[n-1].ID != item.ID {
