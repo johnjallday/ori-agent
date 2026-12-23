@@ -195,7 +195,7 @@ func TestDownloadsExtensionFolderFollowsAsOriStarts(t *testing.T) {
 	carried, _ := os.ReadFile(manifest)
 	start := func(version string) string {
 		t.Helper()
-		changed := strings.Replace(string(carried), `"version": "1.0.0"`, `"version": "`+version+`"`, 1)
+		changed := strings.Replace(string(carried), `"version": "1.1.0"`, `"version": "`+version+`"`, 1)
 		if err := os.WriteFile(manifest, []byte(changed), 0o600); err != nil {
 			t.Fatal(err)
 		}

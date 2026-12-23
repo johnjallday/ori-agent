@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Downloads for Ori",
   "description": "Tell Ori on this computer which download Chrome just finished, when Ori asks.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu9xGzwp7YykAkh3+DY8jxSNVSQAXWGAr03xr9rtlVlkk8RARF4sOE4cfUZExKofwSG6KgoZwLlofgAO0MsZeJ8IBFpVsjhGqtbZ5gXtj4+Ou7NZmcqOlkvFg18bctOU0KTe6vSURz9lqIUUYJgI6kAVPMNwCFy7oWw06E4fvD+Zq/slewaJNSGkXwZvzwcal4oh7nQCXM4WLd1iO7J99ZgAf5cE+gH0E3dzDbN9r3NUHxWuHf+pbecnGcYshlpbnkeIw0C3PRdB7t2kF8aqcSJki5AkeowNslyJhr3oNTM0DojOxpBVXOWty7G9ZQSuXddoXAN0a+SS865dGP9nQtQIDAQAB",
   "incognito": "not_allowed",
@@ -10,7 +10,10 @@
   "background": { "service_worker": "worker.js", "type": "module" },
   "options_page": "options.html",
   "action": { "default_title": "Downloads for Ori" },
+  "web_accessible_resources": [
+    { "resources": ["options.html"], "matches": ["http://localhost/*", "http://127.0.0.1/*"] }
+  ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; connect-src ws://127.0.0.1:*"
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src ws://127.0.0.1:*; frame-ancestors 'none'"
   }
 }

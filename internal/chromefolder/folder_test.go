@@ -28,7 +28,7 @@ func manifestAt(t *testing.T, version string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return []byte(strings.Replace(string(data), `"version": "1.0.0"`, `"version": "`+version+`"`, 1))
+	return []byte(strings.Replace(string(data), `"version": "1.1.0"`, `"version": "`+version+`"`, 1))
 }
 
 // carrying is a later Ori: another version, with a file gone and one new.
@@ -343,7 +343,7 @@ func TestReplacingLeavesNoFileOfTheOldCopy(t *testing.T) {
 	beside := filepath.Join(dir, "Beside.txt")
 	put(t, beside, []byte("mine"))
 	put(t, filepath.Join(path, ".DS_Store"), []byte("finder"))
-	later := carrying(t, "1.1.0")
+	later := carrying(t, "1.10.0")
 	if updated, err := newFolder(t, dir, later).Update(); !updated || err != nil {
 		t.Fatalf("%v, %v", updated, err)
 	}
