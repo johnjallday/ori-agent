@@ -25,6 +25,11 @@
 /api/contacts/connect
 /api/contacts/connection
 /api/contacts/open-beeper
+/api/contacts/people
+/api/contacts/people/made-up
+/api/contacts/people/made-up/say-hi
+/api/contacts/people/read
+/api/contacts/people/suggest
 /api/contacts/status
 /api/contacts/unlock
 /api/device/capabilities

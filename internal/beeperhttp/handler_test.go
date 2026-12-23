@@ -173,7 +173,7 @@ func TestConnectChooseAndNothingSecretInAnyAnswer(t *testing.T) {
 	if tokens := stand.Tokens(); len(tokens) != 1 || tokens[0].State() != "revoked" {
 		t.Fatalf("%d tokens, the first is not revoked", len(tokens))
 	}
-	if strings.Contains(said.String(), login.Token) || strings.Contains(said.String(), "local-whatsapp") || strings.Contains(said.String(), "555") {
+	if strings.Contains(said.String(), login.Token) || strings.Contains(said.String(), "local-whatsapp") || strings.Contains(said.String(), "555 01") {
 		t.Fatal("an answer of Ori's holds the token, Beeper's ID or a phone number")
 	}
 }

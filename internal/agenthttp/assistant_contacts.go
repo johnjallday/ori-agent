@@ -35,6 +35,8 @@ type ContactsSource interface {
 	HasConnection(ctx context.Context, userID string) bool
 	Ready(ctx context.Context, userID string) error
 	FindPeople(ctx context.Context, userID, name string) (beeper.Found, error)
+	// PersonToWrite is who a row of the Contacts list stands for.
+	PersonToWrite(ctx context.Context, userID, key string) (beeper.Person, error)
 }
 
 // MessageDraft is a message card before it is saved. It can come from the
@@ -45,6 +47,7 @@ type MessageDraft struct {
 	Partial bool
 	Text    string
 	Reads   []session.ServerRead // server reads made earlier in the turn
+	SayHi   bool                 // from the button, with Ori's own words
 }
 
 // MessageCardOwner is whose card it is. Valid is asked again on every press.
@@ -64,6 +67,9 @@ var ErrMessageOwnerChanged = errAssistantWorkspaceScopeChanged
 // MessageCardBroker saves a message as the conversation's one waiting card.
 type MessageCardBroker interface {
 	SaveMessageCard(context.Context, MessageCardOwner, MessageDraft) (*session.WriteCard, error)
+	// WaitingSayHi reports whether the conversation's waiting card is a Say hi
+	// to this chat already.
+	WaitingSayHi(conversationID string, to beeper.ChatRef) bool
 }
 
 const contactsInstructions = `
@@ -435,31 +441,8 @@ func (h *HomeAssistantAskHandler) answerWithMessageCard(ctx context.Context, pro
 	if reply.Conversation == nil || !reply.Conversation.Stored {
 		return reply
 	}
-	sid, owner, hireID := conv.id, conv.scope, work.AssistantID
-	valid := func(ctx context.Context) error {
-		now, err := h.currentAssistantUser(ctx)
-		if err != nil || now != user {
-			return errAssistantWorkspaceScopeChanged
-		}
-		current, err := h.resolvePersonalAssistantContext(ctx)
-		if err != nil {
-			return err
-		}
-		scope, ready := conversationScope(current)
-		if !ready || scope != owner || current.AssistantID != hireID {
-			return errAssistantWorkspaceScopeChanged
-		}
-		record, err := h.Conversations.Get(ctx, sid)
-		if err != nil && !errors.Is(err, ErrPersonalAssistantConversationNotFound) {
-			return err
-		}
-		if err != nil || !owner.owns(record) {
-			return errAssistantWorkspaceScopeChanged
-		}
-		return nil
-	}
 	draft.Reads = conv.reads
-	card, err := cards.SaveMessageCard(ctx, MessageCardOwner{WorkspaceID: owner.workspaceID, Agent: owner.agentName, SessionID: sid, UserID: user, Station: h.contactsStation(work), Valid: valid}, draft)
+	card, err := cards.SaveMessageCard(ctx, h.messageCardOwner(user, conv.scope, work, conv.id), draft)
 	if err != nil {
 		return reply
 	}

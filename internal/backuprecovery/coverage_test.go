@@ -3,6 +3,7 @@
 package backuprecovery
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -83,6 +84,31 @@ func TestFolderCoverageStaleEvidenceIsUnknown(t *testing.T) {
 	}
 	if row := read.Folders[0]; row.State != CoverageUnknown || row.Reason != "evidence_stale" || row.LastCompletedAt != nil || row.ObservedAt == nil {
 		t.Fatal("stale evidence became a protection claim", row)
+	}
+}
+
+// Overdue is the health policy's own word on a backup Ori read just now: the
+// folder is still covered, and says so with its name.
+func TestFolderCoverageSaysWhenTheBackupIsOverdue(t *testing.T) {
+	for age, want := range map[time.Duration]bool{time.Hour: false, 30 * 24 * time.Hour: true} {
+		s, provider, _ := newBackupServiceFixture(t)
+		provider.readFn = func(ctx context.Context, cfg localConfiguration, use backupPasswordUse) (providerReadResult, error) {
+			if err := use(ctx, func([]byte) error { return nil }); err != nil {
+				return providerReadResult{}, err
+			}
+			result := inventedServiceRead(cfg)
+			completed := result.observedAt.Add(-age)
+			result.snapshots = []localSnapshot{{ID: strings.Repeat("a", 64), StartedAt: completed.Add(-time.Minute), CompletedAt: &completed, DeclaredPaths: []string{cfg.Sources[0].Path}}}
+			return result, nil
+		}
+		connectBackupServiceFixture(t, s)
+		read, err := s.ReadFolderCoverage(t.Context(), "local", []string{localFixtureWorkspace, "song"}, []AdoptedFolder{{WorkspaceID: "song", Name: "Song", Path: "/Invented/Project/Song"}})
+		if err != nil || len(read.Folders) != 1 {
+			t.Fatal(read, err)
+		}
+		if row := read.Folders[0]; row.State != CoverageCovered || row.Overdue != want || row.FolderName != "Song" || row.ObservedAt == nil {
+			t.Fatal(age, row)
+		}
 	}
 }
 

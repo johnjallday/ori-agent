@@ -46,7 +46,7 @@ type BeeperLogin struct {
 	Accounts []BeeperAccount `json:"accounts,omitempty"`
 }
 
-type beeperLoginRow struct {
+type beeperRow struct {
 	recordID string
 	vaultID  string
 	locked   bool
@@ -57,7 +57,11 @@ func beeperLoginTag(userID string) string {
 }
 
 // beeperLoginRows finds userID's connection from plain-text columns only.
-func (s *Store) beeperLoginRows(ctx context.Context, userID string) ([]beeperLoginRow, error) {
+func (s *Store) beeperLoginRows(ctx context.Context, userID string) ([]beeperRow, error) {
+	return s.beeperRows(ctx, RecordTypeBeeperLogin, beeperLoginTag(userID))
+}
+
+func (s *Store) beeperRows(ctx context.Context, recordType, tag string) ([]beeperRow, error) {
 	if s.db == nil {
 		return nil, ErrSecretStoreUnavailable
 	}
@@ -65,9 +69,9 @@ func (s *Store) beeperLoginRows(ctx context.Context, userID string) ([]beeperLog
 	if err != nil {
 		return nil, err
 	}
-	var rows []beeperLoginRow
+	var rows []beeperRow
 	for _, item := range vaults {
-		ids, err := s.beeperLoginIDsIn(ctx, item, beeperLoginTag(userID))
+		ids, err := s.beeperRecordIDsIn(ctx, item, recordType, tag)
 		if errors.Is(err, ErrVaultFileMissing) || errors.Is(err, ErrVaultFileCorrupt) {
 			continue
 		}
@@ -75,28 +79,28 @@ func (s *Store) beeperLoginRows(ctx context.Context, userID string) ([]beeperLog
 			return nil, err
 		}
 		for _, id := range ids {
-			rows = append(rows, beeperLoginRow{recordID: id, vaultID: item.ID, locked: !s.hasCachedDEK(item.ID)})
+			rows = append(rows, beeperRow{recordID: id, vaultID: item.ID, locked: !s.hasCachedDEK(item.ID)})
 		}
 	}
 	return rows, nil
 }
 
-func (s *Store) beeperLoginIDsIn(ctx context.Context, item Vault, tag string) ([]string, error) {
+func (s *Store) beeperRecordIDsIn(ctx context.Context, item Vault, recordType, tag string) ([]string, error) {
 	vaultDB, err := openExistingVaultFile(ctx, s.resolveVaultFileAbsolutePath(item.FilePath))
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = vaultDB.Close() }()
-	rows, err := vaultDB.QueryContext(ctx, `SELECT id FROM vault_records WHERE type = ? AND source = ? ORDER BY updated_at DESC`, RecordTypeBeeperLogin, tag)
+	rows, err := vaultDB.QueryContext(ctx, `SELECT id FROM vault_records WHERE type = ? AND source = ? ORDER BY updated_at DESC`, recordType, tag)
 	if err != nil {
-		return nil, fmt.Errorf("query beeper logins: %w", err)
+		return nil, fmt.Errorf("query beeper records: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan beeper login: %w", err)
+			return nil, fmt.Errorf("scan beeper record: %w", err)
 		}
 		ids = append(ids, id)
 	}
@@ -152,14 +156,22 @@ func (s *Store) SaveBeeperLogin(ctx context.Context, vaultID, userID string, log
 			return err
 		}
 		// The rest are leftovers; the next save or Disconnect tries again.
-		_ = s.deleteBeeperLoginRows(ctx, append(existing[:i:i], existing[i+1:]...))
+		_ = s.deleteBeeperRows(ctx, append(existing[:i:i], existing[i+1:]...))
 		return nil
+	}
+	if len(existing) == 0 {
+		// A list left without its connection belongs to no new one.
+		if err := s.deleteBeeperPeople(ctx, userID); err != nil {
+			return err
+		}
+	} else if err := s.moveBeeperPeople(ctx, vaultID, userID); err != nil {
+		return err
 	}
 	record := &Record{VaultID: vaultID, Type: RecordTypeBeeperLogin, Label: "Beeper connection", Source: beeperLoginTag(userID), Payload: payload}
 	if err := s.CreateRecord(ctx, record, AccessContext{}); err != nil {
 		return err
 	}
-	if err := s.deleteBeeperLoginRows(ctx, existing); err != nil {
+	if err := s.deleteBeeperRows(ctx, existing); err != nil {
 		_ = s.DeleteRecord(ctx, record.ID, AccessContext{})
 		return err
 	}
@@ -196,17 +208,20 @@ func (s *Store) UpdateBeeperLogin(ctx context.Context, userID string, change fun
 	return ErrRecordNotFound
 }
 
-// DeleteBeeperLogin forgets userID's connection, locked or not. Deleting one
-// that does not exist is not an error.
+// DeleteBeeperLogin forgets userID's connection and the list beside it, locked
+// or not. Deleting one that does not exist is not an error.
 func (s *Store) DeleteBeeperLogin(ctx context.Context, userID string) error {
+	if err := s.deleteBeeperPeople(ctx, userID); err != nil {
+		return err
+	}
 	rows, err := s.beeperLoginRows(ctx, userID)
 	if err != nil {
 		return err
 	}
-	return s.deleteBeeperLoginRows(ctx, rows)
+	return s.deleteBeeperRows(ctx, rows)
 }
 
-func (s *Store) deleteBeeperLoginRows(ctx context.Context, rows []beeperLoginRow) error {
+func (s *Store) deleteBeeperRows(ctx context.Context, rows []beeperRow) error {
 	for _, row := range rows {
 		if err := s.DeleteRecord(ctx, row.recordID, AccessContext{}); err != nil && !errors.Is(err, ErrRecordNotFound) {
 			return err

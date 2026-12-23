@@ -124,15 +124,19 @@ func (s *Store) insert(ctx context.Context, tx *sql.Tx, owner, id, address, titl
 	if count >= s.limit {
 		return ErrLimit
 	}
-	now := time.Now().UnixMilli()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO saved_links(owner_id,id,url,title,note,revision,created_at_ms,updated_at_ms)
-		VALUES(?,?,?,?,?,1,?,?)`, owner, id, address, title, note, now, now); err != nil {
+	if err := putLink(ctx, tx, owner, id, address, title, note, time.Now().UnixMilli()); err != nil {
 		return err
 	}
 	if collection == "" {
 		return nil
 	}
 	return join(ctx, tx, owner, id, collection)
+}
+
+func putLink(ctx context.Context, tx *sql.Tx, owner, id, address, title, note string, now int64) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO saved_links(owner_id,id,url,title,note,revision,created_at_ms,updated_at_ms)
+		VALUES(?,?,?,?,?,1,?,?)`, owner, id, address, title, note, now, now)
+	return err
 }
 
 // Edit replaces the title and note if the item is still at the revision the
@@ -273,10 +277,13 @@ func join(ctx context.Context, tx *sql.Tx, owner, id, name string) error {
 	return nil
 }
 
+// nameKey is equal for names that differ only in letter case or width.
+func nameKey(name string) string { return cases.Fold().String(norm.NFKC.String(name)) }
+
 // collectionNamed returns the id of the owner's collection of that name, making
 // it when there is none.
 func collectionNamed(ctx context.Context, tx *sql.Tx, owner, name string) (id string, err error) {
-	key := cases.Fold().String(norm.NFKC.String(name))
+	key := nameKey(name)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO saved_link_collections(owner_id,id,name,name_key) VALUES(?,?,?,?)
 		ON CONFLICT(owner_id,name_key) DO NOTHING`, owner, uuid.NewString(), name, key); err != nil {
 		return "", err

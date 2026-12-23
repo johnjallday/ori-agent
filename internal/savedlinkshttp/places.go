@@ -20,6 +20,38 @@ func (h *Handler) registerPlaces(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/saved-places/{id}/collections/{collection}", h.removePlaceCollection)
 	mux.HandleFunc("POST /api/saved-places/{id}/join", h.joinPlaces)
 	mux.HandleFunc("GET /api/saved-places/{id}/search", h.search)
+	mux.HandleFunc("POST /api/saved-places/import/review", h.reviewImport)
+	mux.HandleFunc("POST /api/saved-places/import", h.importPlaces)
+}
+
+// maxImport bounds the rows of the chosen lists, which the page holds to 8 MiB
+// before JSON escapes their quotes and line breaks. They are read in memory.
+const maxImport = 16 << 20
+
+// reviewImport says what each row would do. It writes nothing, and the answer
+// names a row only by its position.
+func (h *Handler) reviewImport(w http.ResponseWriter, r *http.Request) {
+	var in savedlinks.Import
+	h.changeUpTo(maxImport, w, r, &in, func(owner string) error {
+		review, err := h.store.ReviewImport(r.Context(), owner, in)
+		if err != nil {
+			return err
+		}
+		_ = orihttp.RespondJSON(w, http.StatusOK, review)
+		return nil
+	})
+}
+
+func (h *Handler) importPlaces(w http.ResponseWriter, r *http.Request) {
+	var in savedlinks.Import
+	h.changeUpTo(maxImport, w, r, &in, func(owner string) error {
+		items, places, err := h.store.Import(r.Context(), owner, in)
+		if err != nil {
+			return err
+		}
+		_ = orihttp.RespondJSON(w, http.StatusOK, map[string]any{"items": items, "places": places})
+		return nil
+	})
 }
 
 func (h *Handler) createPlace(w http.ResponseWriter, r *http.Request) {

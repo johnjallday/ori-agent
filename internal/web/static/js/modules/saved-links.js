@@ -150,6 +150,13 @@ function bindSavedLinks(modal) {
     render();
   }
 
+  // Everything, as the server just answered with it.
+  function replace(reply) {
+    loads++;
+    ({ items, places } = reply);
+    render(false);
+  }
+
   function dropLink(id) {
     loads++;
     items = items && items.filter(item => item.id !== id);
@@ -182,6 +189,7 @@ function bindSavedLinks(modal) {
       links: () => view()?.links || [],
       places: () => view()?.places,
       put,
+      replace,
       dropPlace,
       reload: load,
       showPlace: (id, text) => mine.shelf.reveal(id, text, showPane('places'))
@@ -639,6 +647,7 @@ function bindSavedLinks(modal) {
     else focusPane();
   });
   modal.addEventListener('hide.bs.modal', reader.stop);
+  modal.addEventListener('hide.bs.modal', mine.leave);
   modal.addEventListener('hidden.bs.modal', () => opener?.focus({ preventScroll: true }));
   modal.querySelectorAll('[data-pane-button]').forEach(node =>
     node.addEventListener('click', () => {

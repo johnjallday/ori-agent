@@ -341,8 +341,13 @@ func (s *FileBacklogSynchronizer) applyDocument(workspaceID string, ws *Workspac
 		if err != nil {
 			return changed, append(warnings, fmt.Sprintf("failed to re-read workspace for reorder check: %v", err)), nil
 		}
+		// By rank, as the file was rendered: compared in storage order, an
+		// unchanged file would be applied again at every read, and each time
+		// move every ticket's version under whoever has one open.
+		current := localBacklogItemViews(freshWS)
+		sortBacklogItems(current)
 		currentOrder := make([]string, 0, len(fileOrder))
-		for _, item := range localBacklogItemViews(freshWS) {
+		for _, item := range current {
 			if _, present := presentBacklogIDs[item.Task.ID]; present {
 				currentOrder = append(currentOrder, item.Task.ID)
 			}

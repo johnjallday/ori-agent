@@ -110,6 +110,7 @@
     section.setAttribute('aria-label', isMessage ? 'Message to send' : 'Connected tool request');
     host.append(section);
     let pending = false;
+    let told = false;
     let timer;
     let statusLine;
     let draft = {};
@@ -268,6 +269,11 @@
       statusLine = status;
       status.className = 'mb-2';
       status.setAttribute('role', 'status');
+      // The Contacts station's list and its count follow a message that was sent.
+      if (card.state === 'Sent' && !told && initial.state !== 'Sent') {
+        told = true;
+        document.dispatchEvent?.(new CustomEvent('ori:message-sent'));
+      }
       if (!waiting) return;
       const row = add(section, 'div');
       row.className = 'd-flex flex-wrap gap-2 align-items-center';

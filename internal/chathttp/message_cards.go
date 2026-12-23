@@ -31,6 +31,7 @@ import (
 type pendingMessage struct {
 	owner agenthttp.MessageCardOwner
 	chats map[string]beeper.ChatRef // by the card's own key for a person
+	sayHi bool                      // from the Contacts station's button
 	// asking is the press that waits for the person's yes on Beeper's page.
 	asking *beeper.SendApproval
 	// press numbers the presses that asked, so an answer finds only its own.
@@ -59,7 +60,7 @@ func (h *Handler) SaveMessageCard(ctx context.Context, owner agenthttp.MessageCa
 		return nil, err
 	}
 	message := &session.MessageCard{Asked: draft.Asked, Partial: draft.Partial, Text: text, MaxText: beeper.MaxText, Station: owner.Station, AsksBeeper: h.asksBeeper(ctx, owner.UserID)}
-	pending := &pendingMessage{owner: owner, chats: map[string]beeper.ChatRef{}}
+	pending := &pendingMessage{owner: owner, chats: map[string]beeper.ChatRef{}, sayHi: draft.SayHi}
 	for _, person := range draft.People {
 		shown := session.MessagePerson{Key: uuid.NewString(), Name: person.Name, App: person.App}
 		if at := person.LastTalked; !at.IsZero() {
@@ -81,6 +82,18 @@ func (h *Handler) SaveMessageCard(ctx context.Context, owner agenthttp.MessageCa
 			Calls: []session.WriteCardCall{{State: "Waiting", Message: message}},
 		},
 	})
+}
+
+// WaitingSayHi reports whether the conversation's waiting card is a Say hi to
+// this chat already, so that a second press shows it again.
+func (h *Handler) WaitingSayHi(conversationID string, to beeper.ChatRef) bool {
+	p := h.waitingCard(conversationID)
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.message != nil && p.message.sayHi && p.view.State == "Waiting" && p.message.chats[p.view.Message().Person] == to
 }
 
 func (h *Handler) asksBeeper(ctx context.Context, userID string) bool {
@@ -300,6 +313,10 @@ func (h *Handler) settle(ctx context.Context, p *pendingWriteCard, err error) {
 	}
 	switch {
 	case err == nil, errors.Is(err, errMoved):
+		// The Contacts list says "Today" from here on, whatever Beeper's date does.
+		if err := h.messages.NoteSent(ctx, p.message.owner.UserID, p.message.chats[message.Person]); err != nil {
+			logger.Warn("The Contacts list does not know of a sent message", logger.Fields{"error": err.Error()})
+		}
 		h.endMessage(ctx, p, session.MessageSent, "Sent to "+to+".")
 	case errors.Is(err, beeper.ErrUnclear):
 		h.endMessage(ctx, p, session.MessageUnknown, session.MessageUnclear)

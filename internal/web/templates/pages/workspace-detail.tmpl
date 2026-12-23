@@ -295,6 +295,8 @@
           <div class="ws-cmd-dashboard-status" data-cmd-dashboard-status hidden></div>
           <div class="ws-cmd-dashboard-frame-host" data-cmd-dashboard-host></div>
         </div>
+        <!-- Says once, on any view, that the manager can plan the next step. -->
+        <p class="hub-tickets-live" id="workspaceGoalPlanNextLive" role="status" aria-live="polite"></p>
         <div id="workspace-detail-tickets-surface" class="hub-tickets-container" hidden>
           <div class="hub-tickets-header">
             <div class="hub-tickets-title-row">
@@ -374,6 +376,16 @@
                 <span>Archive only</span>
               </label>
             </div>
+          </div>
+
+          <!-- Every question is answered: workspace-mission.js shows the same line
+               as the Goal card, and says here how the run it starts is going. -->
+          <div class="hub-tickets-plan-next is-empty" id="hubTicketsPlanNext">
+            <div class="goal-plan-next" data-plan-next-line hidden>
+              <span></span>
+              <button type="button" class="modern-btn modern-btn-primary modern-btn-sm">Run now</button>
+            </div>
+            <p class="hub-tickets-plan-next-report" data-plan-next-report role="status" aria-live="polite" tabindex="-1"></p>
           </div>
 
           <div class="hub-tickets-body">
@@ -3368,6 +3380,14 @@
       overflow-wrap: anywhere;
     }
 
+    .workspace-mission-run-answers ul {
+      margin: 0.3rem 0 0;
+      padding-left: 1.1rem;
+      max-width: 82ch;
+      overflow-wrap: anywhere;
+    }
+
+    .workspace-mission-run-answers summary,
     .workspace-mission-run-output summary,
     .workspace-mission-run-assessment summary {
       cursor: pointer;

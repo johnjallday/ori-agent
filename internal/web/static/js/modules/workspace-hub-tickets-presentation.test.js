@@ -76,8 +76,17 @@ function harness(responder) {
       document.activeElement = this;
     }
   }
+  const control = value => ({
+    ...value,
+    addEventListener(_type, handler) {
+      this.changed = handler;
+    }
+  });
   const nodes = {
     'workspace-detail-tickets-surface': {},
+    hubTicketsArchive: control({ checked: false }),
+    hubTicketsRollUp: control({ checked: false }),
+    hubTicketsSearch: control({ value: '' }),
     hubTicketDetail: { hidden: true },
     hubTicketDetailTitle: { textContent: '' },
     hubTicketsList: new RowNode(),
@@ -193,9 +202,38 @@ test('background list refresh retains the exact focused ticket without stealing 
   assert.equal(h.document.activeElement, elsewhere);
 });
 
+test('a board load hands on the waiting suggestions beside the counts', async () => {
+  const h = harness(() => ({ ...list({ backlog: 5 }), waiting_suggestions: 4 }));
+  await h.api.load();
+  const { detail } = h.events.find(event => event.type === 'ori:ticket-counts');
+  assert.equal(detail.waitingSuggestions, 4);
+  assert.equal(detail.counts.backlog, 5);
+});
+
+test('clearOtherFilters leaves the state filter alone in charge', async () => {
+  const h = harness(() => list({}));
+  const {
+    hubTicketsArchive: archive,
+    hubTicketsRollUp: rollUp,
+    hubTicketsSearch: search
+  } = h.nodes;
+  archive.checked = true;
+  archive.changed();
+  rollUp.checked = true;
+  rollUp.changed();
+  search.value = 'left over';
+  assert.match(h.requests.at(-1).url, /archive=archived/);
+  h.api.clearOtherFilters();
+  await h.api.setFilterState('backlog');
+  assert.match(h.requests.at(-1).url, /\?state=backlog$/);
+  assert.deepEqual([archive.checked, rollUp.checked, search.value], [false, false, '']);
+});
+
 test('an unreadable list is unknown, not a zero-ticket empty state', async () => {
   const h = harness(() => ({ ok: false, status: 503, body: { error: 'Unavailable' } }));
   await h.api.load();
+  const { detail } = h.events.find(event => event.type === 'ori:ticket-counts');
+  assert.deepEqual([detail.counts, detail.waitingSuggestions], [null, null]);
   assert.equal(h.nodes.hubTicketsCount.textContent, '—');
   assert.equal(h.nodes.hubTicketsEmpty.hidden, true);
   assert.match(h.nodes.hubTicketsStatus.textContent, /Could not load tickets/);

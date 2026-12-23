@@ -153,14 +153,42 @@ func (s *Service) Ready(ctx context.Context, userID string) error {
 // FindPeople looks for name among the one-to-one chats of the accounts the
 // person ticked, archived ones too. It reads no message.
 func (s *Service) FindPeople(ctx context.Context, userID, name string) (Found, error) {
-	login, err := s.connected(ctx, userID)
+	known, partial, err := s.knownPeople(ctx, userID)
 	if err != nil {
 		return Found{}, err
 	}
-	apps := map[string]string{}
-	for _, account := range login.Accounts {
-		apps[account.ID] = account.Name
+	asked := NameWords(name)
+	var whole, starts []Person
+	for _, one := range known {
+		switch {
+		case matches(one.names, asked, func(word, want string) bool { return word == want }):
+			whole = append(whole, one.Person)
+		case matches(one.names, asked, strings.HasPrefix):
+			starts = append(starts, one.Person)
+		}
 	}
+	if len(whole) == 0 {
+		whole = starts
+	}
+	return Found{People: whole, Partial: partial}, nil
+}
+
+// knownPerson is a person with every name their chat gives them.
+type knownPerson struct {
+	Person
+	names []string
+	// self is Beeper's Note to self.
+	self bool
+}
+
+// knownPeople reads Beeper's chat list once and returns who is in it: the one
+// rule for a card, a lookup and the Contacts list.
+func (s *Service) knownPeople(ctx context.Context, userID string) (known []knownPerson, partial bool, err error) {
+	login, err := s.connected(ctx, userID)
+	if err != nil {
+		return nil, false, err
+	}
+	apps := appsOf(login)
 	looking, cancel := context.WithTimeout(ctx, findTimeout)
 	defer cancel()
 	chats, partial, err := s.client.chats(looking, credentialOf(login))
@@ -168,10 +196,8 @@ func (s *Service) FindPeople(ctx context.Context, userID, name string) (Found, e
 		s.markRefused(ctx, userID, login.Token)
 	}
 	if err != nil {
-		return Found{}, err
+		return nil, false, err
 	}
-	asked := NameWords(name)
-	var whole, starts []Person
 	for _, chat := range chats {
 		app, ticked := apps[chat.AccountID]
 		names := chat.names()
@@ -182,17 +208,18 @@ func (s *Service) FindPeople(ctx context.Context, userID, name string) (Found, e
 		if at, err := time.Parse(time.RFC3339, chat.LastActivity); err == nil {
 			person.LastTalked = at.UTC()
 		}
-		switch {
-		case matches(names, asked, func(word, want string) bool { return word == want }):
-			whole = append(whole, person)
-		case matches(names, asked, strings.HasPrefix):
-			starts = append(starts, person)
-		}
+		known = append(known, knownPerson{Person: person, names: names, self: chat.onlySelf() || fold(chat.Title) == fold(noteToSelfTitle)})
 	}
-	if len(whole) == 0 {
-		whole = starts
+	return known, partial, nil
+}
+
+// appsOf names the ticked accounts by Beeper's ID for them.
+func appsOf(login vault.BeeperLogin) map[string]string {
+	apps := map[string]string{}
+	for _, account := range login.Accounts {
+		apps[account.ID] = account.Name
 	}
-	return Found{People: whole, Partial: partial}, nil
+	return apps
 }
 
 // matches holds when one of names has every asked word.

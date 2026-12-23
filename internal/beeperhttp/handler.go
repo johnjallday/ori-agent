@@ -31,6 +31,7 @@ type Handler struct {
 	service  *beeper.Service
 	provider userprofile.UserProvider
 	openApp  func(name string) error
+	cards    MessageCards
 }
 
 // NewHandler returns a handler over service. The connection belongs to the
@@ -190,7 +191,20 @@ func (h *Handler) Disconnect(w http.ResponseWriter, r *http.Request) {
 // refuse answers a press that did not work, in words for the person.
 func (h *Handler) refuse(w http.ResponseWriter, action string, err error) {
 	message := "Ori could not do that. Try again."
+	var sayHi SayHiRefusal
 	switch {
+	case errors.As(err, &sayHi):
+		message = string(sayHi)
+	case errors.Is(err, beeper.ErrNotListed):
+		message = notListed
+	case errors.Is(err, beeper.ErrChatGone):
+		message = "This chat is no longer in Beeper."
+	case errors.Is(err, beeper.ErrChatChanged):
+		message = "This is no longer a chat with only this person."
+	case errors.Is(err, beeper.ErrChatReadOnly):
+		message = "This chat takes no messages."
+	case errors.Is(err, beeper.ErrNotConnected):
+		message = "Beeper isn’t connected any more."
 	case errors.Is(err, beeper.ErrClosed):
 		message = "Beeper isn’t open."
 	case errors.Is(err, beeper.ErrSlow):

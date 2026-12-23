@@ -59,6 +59,23 @@ func (w *Workspace) TicketCounts() TicketCounts {
 	return CountTickets(w.Tasks)
 }
 
+// WaitingSuggestions is how many of the workspace's own Backlog tickets a goal
+// run suggested, whoever wrote them. The Goal card shows it.
+func (w *Workspace) WaitingSuggestions() int {
+	if w == nil {
+		return 0
+	}
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	waiting := 0
+	for i := range w.Tasks {
+		if w.Tasks[i].SourceType == TicketSourceGoalSuggestion && w.Tasks[i].CanonicalState() == TicketStateBacklog {
+			waiting++
+		}
+	}
+	return waiting
+}
+
 // CountTickets counts tasks by canonical state.
 func CountTickets(tasks []Task) TicketCounts {
 	var counts TicketCounts

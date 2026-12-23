@@ -434,7 +434,7 @@ func normalizeTags(tags []string) []string {
 
 func capabilitiesForRecordType(recordType string) (Capability, Capability) {
 	switch normalizeRecordType(recordType) {
-	case "secret", "credential", "credentials", "token", "api_key", "oauth_token", RecordTypeEmailAccount, RecordTypeMCPOAuth, RecordTypePluginKey, RecordTypeBeeperLogin:
+	case "secret", "credential", "credentials", "token", "api_key", "oauth_token", RecordTypeEmailAccount, RecordTypeMCPOAuth, RecordTypePluginKey, RecordTypeBeeperLogin, RecordTypeBeeperPeople:
 		return CapabilitySecretsRead, CapabilitySecretsWrite
 	case "email", "email_snippet", "email_address":
 		return CapabilityEmailRead, CapabilityEmailWrite

@@ -534,6 +534,30 @@ func TestTicketHandler_Reorder(t *testing.T) {
 	}
 }
 
+// The Goal card refreshes its number from a one-row list, so the field is there
+// whatever the filters and is a real 0 when nothing waits.
+func TestTicketHandler_ListCarriesWaitingSuggestions(t *testing.T) {
+	mux, store := newTicketTestMux(t)
+	ws := newTicketHandlerWorkspace(t, store, "Alpha")
+	waiting := func() string {
+		t.Helper()
+		rec := doTicketRequest(t, mux, http.MethodGet, "/api/workspaces/"+ws.ID+"/tickets?limit=1&state=done", "")
+		var body map[string]json.RawMessage
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return string(body["waiting_suggestions"])
+	}
+	createTicketViaAPI(t, mux, ws.ID, `{"state":"backlog","title":"mine"}`)
+	if got := waiting(); got != "0" {
+		t.Fatalf("waiting_suggestions = %q, want 0", got)
+	}
+	createTicketViaAPI(t, mux, ws.ID, `{"state":"backlog","title":"suggested","source":"goal_suggestion"}`)
+	if got := waiting(); got != "1" {
+		t.Fatalf("waiting_suggestions = %q, want 1", got)
+	}
+}
+
 func TestTicketHandler_Delete(t *testing.T) {
 	mux, store := newTicketTestMux(t)
 	ws := newTicketHandlerWorkspace(t, store, "Alpha")

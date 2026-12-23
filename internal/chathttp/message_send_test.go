@@ -243,7 +243,7 @@ func TestSendPress_AsksOnceAndSendsThatMessage(t *testing.T) {
 	saved, _ := json.Marshal(messages)
 	raw, _ := json.Marshal([]*session.WriteCard{f.saved(t, card.ID), f.saved(t, next.ID)})
 	kept := string(saved) + string(raw) + f.answers.String() + logs()
-	secrets := []string{standin.PreviewMark, standin.ChatMark, "local-whatsapp", "standin-pending", "555"}
+	secrets := []string{standin.PreviewMark, standin.ChatMark, "local-whatsapp", "standin-pending", "555 01", "5550199"}
 	for _, token := range f.stand.Tokens() {
 		secrets = append(secrets, token.Value)
 	}

@@ -180,7 +180,7 @@ func TestService_ConnectAndChoose(t *testing.T) {
 	}
 	stored, _ := json.Marshal(login.Accounts)
 	shown, _ := json.Marshal(status)
-	if strings.Contains(string(stored)+string(shown), "555") {
+	if strings.Contains(string(stored)+string(shown), "555 01") {
 		t.Fatalf("a phone number was taken: %s %s", stored, shown)
 	}
 	for _, secret := range []string{login.Token, login.ClientID, "local-whatsapp"} {

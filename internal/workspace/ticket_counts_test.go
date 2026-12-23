@@ -90,6 +90,65 @@ func TestTicketCounts_IgnoresAnUnknownState(t *testing.T) {
 	}
 }
 
+// The Goal card's number: suggested tickets still in Backlog, the workspace's
+// own only, whatever a list asks for. A person's own Backlog ticket is not one.
+func TestWaitingSuggestions_CountsOwnSuggestedBacklogTickets(t *testing.T) {
+	store := NewInMemoryStore()
+	parent := NewWorkspace(CreateWorkspaceParams{Name: "Songs"})
+	child := NewWorkspace(CreateWorkspaceParams{Name: "One song"})
+	child.ParentID = parent.ID
+	for _, ws := range []*Workspace{parent, child} {
+		if err := store.Save(ws); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backlog := NewBacklogService(store)
+	tickets := NewTicketService(store)
+	first := createSuggestedTicket(t, backlog, parent.ID, "Back up the folder")
+	second := createSuggestedTicket(t, backlog, parent.ID, "Name the takes")
+	createSuggestedTicket(t, backlog, child.ID, "The child's own")
+	if _, err := backlog.Create(BacklogCreateInput{WorkspaceID: parent.ID, Description: "My own idea"}); err != nil {
+		t.Fatal(err)
+	}
+
+	waiting := func() int {
+		t.Helper()
+		page, err := tickets.Search(TicketQuery{
+			WorkspaceID: parent.ID, IncludeDescendants: true, States: []TicketState{TicketStateDone}, Limit: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page.WaitingSuggestions
+	}
+	move := func(id string, to TicketState) {
+		t.Helper()
+		if _, err := tickets.Transition(parent.ID, id, TicketTransitionInput{To: to}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect := func(want int, after string) {
+		t.Helper()
+		if got := waiting(); got != want {
+			t.Fatalf("%s: waiting = %d, want %d", after, got, want)
+		}
+	}
+	expect(2, "two suggested")
+	move(first.ID, TicketStateReady)
+	expect(1, "one promoted")
+	move(first.ID, TicketStateBacklog)
+	expect(2, "returned to Backlog")
+	move(first.ID, TicketStateCancelled)
+	expect(1, "one cancelled")
+	if err := tickets.Delete(parent.ID, second.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	expect(0, "the other deleted")
+	if got := (*Workspace)(nil).WaitingSuggestions(); got != 0 {
+		t.Fatalf("nil workspace: %d", got)
+	}
+}
+
 func TestComputeMapSummaryFields_IncludesTicketCounts(t *testing.T) {
 	ws := &Workspace{Tasks: []Task{
 		{ID: "r", TicketState: TicketStateReady, Status: TaskStatusPending, To: "Writer"},

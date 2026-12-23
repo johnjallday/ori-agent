@@ -103,7 +103,7 @@ test('a Contacts station connects to Beeper', async ({ request, page }) => {
   await expect(panel).not.toContainText('Vale Studio');
   await page.screenshot({ path: `${evidence}/08-connected.png` });
   await page.keyboard.press('Escape');
-  await expect(contacts).toContainText('WhatsApp, Signal, Telegram (Robin Vale)');
+  await expect(contacts).toContainText('1 gone quiet'); // the list is contacts-list.spec.ts
   await page.screenshot({ path: `${evidence}/09-connected-map.png` });
 
   // Closed while connected: the names stay. A new stand-in knows no old token,

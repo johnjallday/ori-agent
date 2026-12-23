@@ -222,6 +222,207 @@ test('goal read failure remains unavailable through summary redraw until a succe
   assert.equal(f.mission.getSummary().unavailable, undefined);
 });
 
+test('the card says how many suggestions wait, and nothing for zero or unknown', () => {
+  const mission = loadWorkspaceMission();
+  const extras = state => mission.summarize({ mission: 'Ship', ...state }).extrasHTML;
+  assert.match(extras({ waiting_suggestions: 5 }), />5 suggestions waiting in Backlog</);
+  assert.match(extras({ waiting_suggestions: 1 }), />1 suggestion waiting in Backlog</);
+  assert.match(
+    extras({ waiting_suggestions: 1 }),
+    /data-cmd-mission-action="show-suggestions">View in Tickets</
+  );
+  for (const waiting_suggestions of [0, null, undefined, '5'])
+    assert.equal(extras({ waiting_suggestions }), '');
+  const after = extras({
+    waiting_suggestions: 2,
+    mission_runs: [{ succeeded: true, assessment: 'All fine.' }]
+  });
+  assert.ok(after.indexOf('Latest assessment') < after.indexOf('2 suggestions waiting'));
+});
+
+test('a ticket list moves the number, and an unread count takes the line away', async () => {
+  const f = lifecycleFixture({ mission: 'Ship', waiting_suggestions: 5 });
+  const line = () => f.mission.getSummary().extrasHTML;
+  f.mission.setWaitingSuggestions(9);
+  await f.mission.reload();
+  assert.match(line(), /5 suggestions/);
+  f.mission.setWaitingSuggestions(4);
+  assert.match(line(), /4 suggestions/);
+  f.mission.setWaitingSuggestions(null);
+  assert.equal(line(), '');
+  await f.mission.reload();
+  assert.match(line(), /5 suggestions/, 'the next goal read knows again');
+  f.setState(new Error('offline'));
+  await f.mission.reload();
+  assert.equal(line(), '', 'a failed goal read is not an old number');
+});
+
+test('the card says the manager can plan, in words true for every count', () => {
+  const mission = loadWorkspaceMission();
+  const extras = state => mission.summarize({ mission: 'Ship', ...state }).extrasHTML;
+  for (const [answers_to_plan, said] of [
+    [1, 'One question is answered.'],
+    [2, 'Both questions are answered.'],
+    [5, '5 questions are answered.']
+  ])
+    assert.match(
+      extras({ answers_to_plan }),
+      new RegExp(`<span>${said} The manager can plan the next step\\.</span><button[^>]*plan-next`)
+    );
+  for (const answers_to_plan of [0, null, undefined, '2'])
+    assert.equal(extras({ answers_to_plan }), '');
+  assert.equal(extras({ mission: '', answers_to_plan: 2 }), '', 'no goal, nothing to run');
+  assert.equal(extras({ run_in_flight: true, answers_to_plan: 2 }), '', 'a run is looking');
+  const both = extras({ answers_to_plan: 2, waiting_suggestions: 1 });
+  assert.ok(both.indexOf('1 suggestion waiting') < both.indexOf('Both questions'));
+});
+
+// The Tickets view's own line, over a fake of its few elements.
+function planNextFixture(state, trigger) {
+  const part = () => ({
+    textContent: '',
+    hidden: true,
+    classList: { toggle() {} },
+    focus() {
+      this.focused = true;
+    },
+    addEventListener(_type, press) {
+      this.press = press;
+    }
+  });
+  const text = part();
+  const line = { ...part(), querySelector: () => text };
+  const report = part();
+  const button = part();
+  const said = [];
+  const live = {
+    set textContent(value) {
+      said.push(value);
+    }
+  };
+  const parts = { '[data-plan-next-line]': line, '[data-plan-next-report]': report, button };
+  const server = { state };
+  const mission = loadWorkspaceMission({
+    elements: {
+      '#hubTicketsPlanNext': { ...part(), querySelector: selector => parts[selector] },
+      '#workspaceGoalPlanNextLive': live,
+      '#workspace-detail-mission-text': {},
+      '#workspace-detail-mission-enabled': {}
+    },
+    setTimeout: fn => {
+      setImmediate(fn);
+      return 1;
+    },
+    fetch: async url =>
+      url.endsWith('/trigger')
+        ? trigger(server)
+        : { ok: true, json: async () => structuredClone(server.state) }
+  });
+  return { mission, server, text, line, report, button, said };
+}
+
+test('the line above the tickets starts a run, goes at once and reports it there', async () => {
+  const f = planNextFixture({ mission: 'Ship', answers_to_plan: 2 }, server => {
+    server.state = {
+      mission: 'Ship',
+      answers_to_plan: 0,
+      mission_runs: [{ run_id: 'r1', succeeded: true, tasks_created: 1 }]
+    };
+    return { ok: true, json: async () => ({ run_id: 'r1' }) };
+  });
+  await f.mission.reload();
+  assert.equal(f.line.hidden, false);
+  assert.match(f.text.textContent, /^Both questions are answered\./);
+  f.mission.setWaitingSuggestions(0, 2, false);
+  await f.mission.reload();
+  assert.equal(f.said.length, 1, 'a quiet re-read does not say it again');
+
+  const pressed = f.button.press();
+  assert.equal(f.line.hidden, true, 'it goes at the press');
+  assert.equal(f.report.focused, true);
+  assert.equal(f.report.textContent, 'Starting run…');
+  f.mission.setWaitingSuggestions(0, 2, true);
+  assert.equal(f.line.hidden, true);
+  await pressed;
+  assert.equal(f.line.hidden, true);
+  assert.match(f.report.textContent, /1 ticket suggested/);
+
+  f.mission.setWaitingSuggestions(0, 1, false);
+  assert.match(f.text.textContent, /^One question is answered\./);
+  assert.equal(f.report.textContent, '', 'a new line is about new answers');
+});
+
+test('a refused start says why above the tickets, and the line comes back', async () => {
+  const f = planNextFixture({ mission: 'Ship', answers_to_plan: 1 }, () => ({
+    ok: false,
+    status: 412,
+    json: async () => ({ code: 'goal_no_model', message: 'Choose a model first' })
+  }));
+  await f.mission.reload();
+  await f.button.press();
+  assert.equal(f.line.hidden, false);
+  assert.match(f.report.textContent, /Choose a model first/);
+});
+
+test('a run another tab or the schedule started hides the line and is followed', async () => {
+  const f = planNextFixture({ mission: 'Ship', answers_to_plan: 1 }, () => {
+    throw new Error('no press here');
+  });
+  await f.mission.reload();
+  f.server.state = { mission: 'Ship', answers_to_plan: 1, run_in_flight: true };
+  f.mission.setWaitingSuggestions(0, 1, true);
+  assert.equal(f.line.hidden, true);
+  await flushLifecycle();
+  assert.equal(f.mission.isRunning(), true);
+  f.server.state = { mission: 'Ship', answers_to_plan: 0 };
+  while (f.mission.isRunning()) await flushLifecycle();
+  assert.equal(f.line.hidden, true);
+});
+
+test('run history shows the answers a run was given, escaped', () => {
+  const html = loadWorkspaceMission().runHistoryHTML([
+    {
+      succeeded: true,
+      answers: [{ question: 'Sort how?', answer: '<b>By year</b>', own_words: true }]
+    }
+  ]);
+  assert.match(html, /<summary>Given 1 answer<\/summary>/);
+  assert.match(html, /Sort how\? <strong>&lt;b&gt;By year&lt;\/b&gt;<\/strong>/);
+});
+
+test('a goal read that began before a ticket moved does not bring the old number back', async () => {
+  let release;
+  const held = new Promise(resolve => {
+    release = resolve;
+  });
+  let reads = 0;
+  const mission = loadWorkspaceMission({
+    elements: { '#workspace-detail-mission-text': {}, '#workspace-detail-mission-enabled': {} },
+    fetch: async () => {
+      if (++reads > 1) await held;
+      return { ok: true, json: async () => ({ mission: 'Ship', waiting_suggestions: 5 }) };
+    }
+  });
+  await mission.reload();
+  const slow = mission.reload();
+  mission.setWaitingSuggestions(4);
+  release();
+  await slow;
+  assert.match(mission.getSummary().extrasHTML, /4 suggestions/);
+  const failed = mission.reload();
+  mission.setWaitingSuggestions(null);
+  await failed;
+  assert.equal(mission.getSummary().extrasHTML, '', 'nor after a count that failed');
+});
+
+test('a count that arrives before the first goal read is kept', async () => {
+  const f = lifecycleFixture({ mission: 'Ship', waiting_suggestions: 5 });
+  const first = f.mission.reload();
+  f.mission.setWaitingSuggestions(4);
+  await first;
+  assert.match(f.mission.getSummary().extrasHTML, /4 suggestions/);
+});
+
 test('blocked pending reloads never recursively POST and explicit Run now retries after repair', async () => {
   const f = lifecycleFixture({ mission: 'Draft chapters', first_run_pending: true });
   await f.mission.reload();

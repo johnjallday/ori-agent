@@ -30,6 +30,7 @@ func newMissionSyncFixture(t *testing.T) (*SyncStore, *FileStore, string) {
 		AutonomyPolicy:   AutonomyPropose,
 		Cadence:          &ScheduleConfig{Type: ScheduleDaily, TimeOfDay: "09:00"},
 		NextMissionRunAt: &next,
+		BackupCheck:      &BackupCheckSettlement{How: BackupSettledOwnWord, Sentence: "said"},
 	}
 	if err := disk.Save(seeded); err != nil {
 		t.Fatalf("seed disk: %v", err)
@@ -60,6 +61,9 @@ func TestSyncStore_HealsALegacyRecordsGoal(t *testing.T) {
 	}
 	if !healed.MissionEnabled || healed.Cadence == nil || healed.NextMissionRunAt == nil {
 		t.Fatalf("expected the whole goal configuration to survive, got %+v", healed)
+	}
+	if !healed.BackupCheck.final() {
+		t.Fatalf("expected the backup check's settlement to survive, got %+v", healed.BackupCheck)
 	}
 	// The unrelated edit still landed.
 	if healed.Description != "an unrelated edit" {

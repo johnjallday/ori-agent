@@ -25,10 +25,22 @@ var primaryDirectoryKeys = []string{"primary_directory_id", "project_directory_i
 
 // AdoptedFolder is a folder the user showed Ori as this workspace's own work.
 // Path is the stored absolute path: server-only, never projected to a client,
-// a prompt or a brief.
+// a prompt or a brief. Name is the folder as Files names it, never a path.
 type AdoptedFolder struct {
 	Kind string
+	Name string
 	Path string
+}
+
+// adoptedFolderName is the label Files gives a linked folder: its reference's
+// name, or the folder's own. A name that is itself a path is not used, because
+// this name may reach a ticket or a prompt.
+func adoptedFolderName(name, path string) string {
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" || strings.ContainsAny(name, `/\`) {
+		name = strings.Join(strings.Fields(filepath.Base(path)), " ")
+	}
+	return name
 }
 
 // AdoptedFolders lists the workspace's adopted folders from stored metadata
@@ -56,12 +68,12 @@ func (w *Workspace) AdoptedFolders() []AdoptedFolder {
 
 	var out []AdoptedFolder
 	seen := map[string]bool{}
-	add := func(kind, path string) {
+	add := func(kind, name, path string) {
 		if !adoptablePath(path) || seen[path] {
 			return
 		}
 		seen[path] = true
-		out = append(out, AdoptedFolder{Kind: kind, Path: path})
+		out = append(out, AdoptedFolder{Kind: kind, Name: adoptedFolderName(name, path), Path: path})
 	}
 
 	janitor, hasJanitor := w.GetInstalledCapability(CapabilityFileJanitor)
@@ -78,7 +90,7 @@ func (w *Workspace) AdoptedFolders() []AdoptedFolder {
 					continue
 				}
 			}
-			add(AdoptedProjectFolder, ref.Path)
+			add(AdoptedProjectFolder, ref.Name, ref.Path)
 		}
 	}
 
@@ -86,7 +98,7 @@ func (w *Workspace) AdoptedFolders() []AdoptedFolder {
 		roots := activeLibraryRoots(w.GetAssistantProgramState())
 		sort.Strings(roots)
 		for _, path := range roots {
-			add(AdoptedLibraryRoot, path)
+			add(AdoptedLibraryRoot, "", path)
 		}
 	}
 	return out
