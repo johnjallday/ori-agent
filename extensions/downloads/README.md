@@ -1,12 +1,16 @@
-# Downloads for Ori 1.0.0
+# Downloads for Ori 1.1.0
 
 Downloads for Ori is optional. It runs locally in Chrome 116 or newer and tells Ori on this Mac which download Chrome just finished. It isn't published in the Chrome Web Store. It is separate from Observe for Ori: its own ID, its own pairing and its own socket.
 
 1. In Ori, link Downloads to a workspace if it isn't already. Open its Downloads mailroom → **When to help** → **Chrome** and press **Get Downloads for Ori**. Ori puts the extension in one folder in its own data, `downloads-for-ori-chrome-extension`, shows it in Finder and gives its path with **Copy**.
 2. In Chrome, go to `chrome://extensions`, turn on **Developer mode** and drag that folder onto the page. If dragging doesn't load it, press **Load unpacked**, then ⌘⇧G, and paste the copied path.
-3. Back in Ori, press **Get pairing code**. Open Downloads for Ori's options (click its toolbar button), paste the code and press **Connect to Ori**. Keep the code private. It expires after five minutes and works once.
+3. Back in Ori, open in that Chrome at `localhost` or `127.0.0.1`, press **Connect Chrome**. Downloads for Ori's options open in a new tab with a one-time code filled in and Ori's port named. Press **Connect to Ori** there. Nothing pairs without that press.
 4. In **When to help**, choose **When the browser finishes** and save. It appears only once Chrome is connected, and pairing alone never chooses it.
 5. Finish a download in Chrome. A notice offers help with it, and its name appears in the Mailroom as the last download Chrome reported.
+
+The other way is a code you paste. Where Ori can't see the extension it shows the steps for loading it and **Get pairing code** instead of Connect Chrome: the extension isn't loaded, it is still 1.0.0, or Ori is open in another browser. Press **Get pairing code**, open Downloads for Ori's options (click its toolbar button), paste the code and press **Connect to Ori**. Either way, keep the code private. It expires after five minutes and works once.
+
+After Ori updates the folder, press reload on Downloads for Ori on Chrome's Extensions page. Until then Chrome keeps running the old version: a pasted code still pairs, but Connect Chrome doesn't show.
 
 Chrome loads the extension from that folder each time it starts, so Ori never removes or moves it. When Ori starts carrying a newer Downloads for Ori, it replaces the whole folder with its own copy, in the same place; a file of yours inside the folder goes with the old copy. A folder with the same or a newer version is left alone. Pressing the button again shows the same folder and repairs it if a file is missing or changed.
 
@@ -18,12 +22,14 @@ Ori answers yes only while **When the browser finishes** is the choice in **When
 
 If Ori isn't running, refuses or the connection breaks, that download isn't reported: nothing is queued, retried or looked up later in Chrome's history.
 
+Since 1.1.0, a page served from this Mac (`localhost` or `127.0.0.1`, on any port) can tell that the extension is there and open its options, with a code of its own if it has one. That is why the options name the port that asks and wait for your press, and why they don't work inside a frame. Chrome's own history keeps the address that was opened, with its code; the code is useless once used, cancelled or five minutes old. Nothing else changed: no page can send the extension a message, and it reads and sends what it did before.
+
 ## Disconnecting
 
 **Disconnect** in the Mailroom forgets the key in Ori and ends any connection under way. Chrome's copy then no longer works. **Disconnect** in the extension's options removes its copy and asks Ori to forget the key too; if Ori isn't running, disconnect in the Mailroom as well. Pairing again replaces the key. A pairing lives in Ori's private data beside the Downloads help choice, never in a workspace folder, and in Chrome's local extension storage, never in synced data. Resetting Downloads help in Ori forgets it.
 
 ## Working on the extension
 
-To try a change without building Ori, run `node extensions/downloads/build.mjs` and use **Load unpacked** on the printed folder (`bin/downloads-1.0.0`). The files it copies are the ones Ori carries (`carried.go`); a test fails when the two lists differ. A change that ships needs a higher `version` in `manifest.json`, or folders already on a Mac stay as they are.
+To try a change without building Ori, run `node extensions/downloads/build.mjs` and use **Load unpacked** on the printed folder (`bin/downloads-1.1.0`). The files it copies are the ones Ori carries (`carried.go`); a test fails when the two lists differ. A change that ships needs a higher `version` in `manifest.json`, or folders already on a Mac stay as they are.
 
-Run the extension's checks with `node --test extensions/downloads/*.test.mjs`, Ori's pairing, report, revocation and notice tests with `go test -short ./internal/workspace -run 'TestDownloadsChrome|TestBrowserHelp'`, and the folder's with `go test ./extensions/downloads ./internal/chromefolder`.
+Run the extension's checks with `node --test extensions/downloads/*.test.mjs`, Ori's pairing, report, revocation and notice tests with `go test -short ./internal/workspace -run 'TestDownloadsChrome|TestBrowserHelp'`, and the folder's with `go test ./extensions/downloads ./internal/chromefolder`. `tests/downloads-chrome-connect.spec.ts` drives the real extension from the folder Ori wrote; no gate runs it.

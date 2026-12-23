@@ -16,6 +16,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/johnjallday/ori-agent/internal/filewatcher"
+	orihttp "github.com/johnjallday/ori-agent/internal/http"
 )
 
 // Downloads for Ori is a Chrome extension (extensions/downloads) that tells
@@ -36,7 +37,7 @@ const (
 	// DownloadsChromePath is the extension's one socket.
 	DownloadsChromePath = "/api/downloads/chrome"
 	// DownloadsChromeOrigin is the extension's fixed ID (the manifest key).
-	DownloadsChromeOrigin = "chrome-extension://cabmhlokdpnhppmbimdhdooepcfkibep"
+	DownloadsChromeOrigin = orihttp.DownloadsExtensionOrigin
 
 	chromePairProtocol   = "ori-downloads-v1-pair"
 	chromeReportProtocol = "ori-downloads-v1-report"
