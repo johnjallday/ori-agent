@@ -82,6 +82,8 @@ type Status struct {
 	Unrevoked bool `json:"unrevoked,omitempty"`
 	// Dropped names the chosen accounts that were gone after a reconnect.
 	Dropped []string `json:"dropped,omitempty"`
+	// List is the Contacts list in numbers, as last read; nil before that.
+	List *ListSummary `json:"list,omitempty"`
 }
 
 // Refusals of a press, each with its own words on the page.
@@ -96,7 +98,10 @@ type Store interface {
 	ReadBeeperLogin(ctx context.Context, userID string) (vault.BeeperLogin, bool, error)
 	SaveBeeperLogin(ctx context.Context, vaultID, userID string, login vault.BeeperLogin) error
 	UpdateBeeperLogin(ctx context.Context, userID string, change func(login *vault.BeeperLogin) bool) error
+	// DeleteBeeperLogin forgets the connection and the list beside it.
 	DeleteBeeperLogin(ctx context.Context, userID string) error
+	ReadBeeperPeople(ctx context.Context, userID string) (vault.BeeperPeople, error)
+	UpdateBeeperPeople(ctx context.Context, userID string, change func(people *vault.BeeperPeople) bool) error
 }
 
 // Keyring opens the vault Ori opens by itself.
@@ -129,6 +134,9 @@ type person struct {
 	notice    Notice
 	dropped   []string
 	unrevoked bool
+
+	connections int        // goes up with every Disconnect; see connectionOf
+	counting    sync.Mutex // held while the suggestion for Keep close is made
 }
 
 type approvalRequest struct {
@@ -197,7 +205,7 @@ func (s *Service) expire(p *person) {
 	}
 }
 
-func (s *Service) connection(ctx context.Context, userID string) Status {
+func (s *Service) connection(ctx context.Context, userID string) (status Status) {
 	login, found, err := s.read(ctx, userID)
 	switch {
 	case errors.Is(err, vault.ErrVaultLocked):
@@ -210,7 +218,12 @@ func (s *Service) connection(ctx context.Context, userID string) Status {
 		}
 		return Status{State: StateConnect}
 	}
-	status := Status{Connected: true, CanSend: maySend(login), Accounts: storedAccounts(login)}
+	defer func() { // last, for the accounts as they are by then
+		if kept, err := s.store.ReadBeeperPeople(ctx, userID); err == nil {
+			status.List = summaryOf(kept, appsOf(login), s.now())
+		}
+	}()
+	status = Status{Connected: true, CanSend: maySend(login), Accounts: storedAccounts(login)}
 	if !login.EndsAt.IsZero() {
 		status.EndsAt = &login.EndsAt
 	}
@@ -247,6 +260,27 @@ func awayState(err error) State {
 		return StateSlow
 	default:
 		return StateUnexpected
+	}
+}
+
+// ProblemOf is the state that explains err, in the station's own words; empty
+// without one. StateUnreadable is a failure of Ori's own records.
+func ProblemOf(err error) State {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, vault.ErrVaultLocked):
+		return StateLocked
+	case errors.Is(err, ErrTokenRefused):
+		return StateReconnect
+	case errors.Is(err, ErrNotConnected):
+		return StateConnect
+	case errors.Is(err, ErrNoAccounts):
+		return StateChoose
+	case errors.Is(err, ErrClosed), errors.Is(err, ErrSlow), errors.Is(err, ErrUnexpected), errors.Is(err, ErrNotCounted):
+		return awayState(err)
+	default:
+		return StateUnreadable
 	}
 }
 
@@ -620,6 +654,9 @@ func (s *Service) Disconnect(ctx context.Context, userID string) error {
 	if err == nil && found {
 		confirmed = s.client.revoke(ctx, login.ClientID, credentialOf(login)) == nil || s.over(login)
 	}
+	s.mu.Lock()
+	p.connections++
+	s.mu.Unlock()
 	if err := s.store.DeleteBeeperLogin(ctx, userID); err != nil {
 		return err
 	}

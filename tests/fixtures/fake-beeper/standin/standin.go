@@ -89,6 +89,10 @@ type Beeper struct {
 	RefuseSend bool                      // refuse every message, as for a chat that is gone
 	SendStatus string                    // what became of a message: SUCCESS, PENDING, FAIL_PERMANENT, or not said
 
+	HoldActivity bool // a send leaves the chat's last activity as it was
+	NoMessages   bool // has no route that lists a chat's messages
+	OldestFirst  bool // gives a page of messages the other way round
+
 	accounts  []Account
 	chats     []Chat
 	sent      []Sent
@@ -189,6 +193,7 @@ func (b *Beeper) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/chats", b.listChats)
 	mux.HandleFunc("GET /v1/chats/{chat}", b.oneChat)
 	mux.HandleFunc("POST /v1/chats/{chat}/messages", b.write)
+	mux.HandleFunc("GET /v1/chats/{chat}/messages", b.listMessages)
 	mux.HandleFunc("GET /v1/chats/{chat}/messages/{message}", b.oneMessage)
 	mux.HandleFunc("POST /oauth/register", b.register)
 	mux.HandleFunc("GET /oauth/authorize", b.approvalPage)
@@ -434,6 +439,7 @@ func (b *Beeper) page(w http.ResponseWriter, _ *http.Request) {
 		"Tokens": tokens, "Accounts": slices.Clone(b.accounts),
 		"GiveWrite": b.GiveWrite, "Nonsense": b.Nonsense, "Slow": b.Slow, "NoRevoke": b.NoRevoke,
 		"LateSend": b.LateSend, "BrokenSend": b.BrokenSend, "RefuseSend": b.RefuseSend, "SendStatus": b.SendStatus,
+		"NoMessages": b.NoMessages, "HoldActivity": b.HoldActivity,
 		"Sent": slices.Clone(b.sent),
 	}
 	b.mu.Unlock()
@@ -459,6 +465,10 @@ func (b *Beeper) control(w http.ResponseWriter, r *http.Request) {
 		b.Set(func(b *Beeper) { b.BrokenSend = !b.BrokenSend })
 	case "refusesend":
 		b.Set(func(b *Beeper) { b.RefuseSend = !b.RefuseSend })
+	case "nomessages":
+		b.Set(func(b *Beeper) { b.NoMessages = !b.NoMessages })
+	case "holdactivity":
+		b.Set(func(b *Beeper) { b.HoldActivity = !b.HoldActivity })
 	case "sendstatus":
 		b.Set(func(b *Beeper) {
 			if b.SendStatus == "SUCCESS" {
@@ -527,7 +537,9 @@ var ownTemplate = template.Must(template.New("own").Parse(pageHead + `
 <button name="do" value="latesend">Answer a send late: {{if .LateSend}}on{{else}}off{{end}}</button>
 <button name="do" value="brokensend">Break after a send: {{if .BrokenSend}}on{{else}}off{{end}}</button>
 <button name="do" value="refusesend">Refuse a send: {{if .RefuseSend}}on{{else}}off{{end}}</button>
-<button name="do" value="sendstatus">The app says: {{.SendStatus}}</button>
+<button name="do" value="sendstatus">The app says: {{.SendStatus}}</button><br>
+<button name="do" value="nomessages">Refuse to list messages: {{if .NoMessages}}on{{else}}off{{end}}</button>
+<button name="do" value="holdactivity">Keep a chat’s date after a send: {{if .HoldActivity}}on{{else}}off{{end}}</button>
 </form>
 <h2>Messages it was given to send</h2>
 {{if .Sent}}<ol>{{range .Sent}}<li data-sent>To {{.Title}}: {{.Text}}</li>{{end}}</ol>{{else}}<p data-none-sent>None.</p>{{end}}

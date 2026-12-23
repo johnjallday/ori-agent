@@ -614,7 +614,7 @@ func TestARecordCannotBeTurnedIntoAMailAccountToReadIt(t *testing.T) {
 // sends what they hold to the server they name.
 func TestARecordOriUsesKeepsItsTypeWithoutTheProof(t *testing.T) {
 	handler, store, item, _, _, _ := newContentsFixture(t)
-	types := []string{vault.RecordTypeEmailAccount, vault.RecordTypeMCPOAuth, vault.RecordTypePluginKey, vault.RecordTypeBeeperLogin}
+	types := []string{vault.RecordTypeEmailAccount, vault.RecordTypeMCPOAuth, vault.RecordTypePluginKey, vault.RecordTypeBeeperLogin, vault.RecordTypeBeeperPeople}
 	for _, from := range types {
 		record := &vault.Record{VaultID: item.ID, Type: from, Label: from, Payload: json.RawMessage(`{"access_token":"` + madeUpCode + `"}`)}
 		if err := store.CreateRecord(t.Context(), record, vault.AccessContext{}); err != nil {
