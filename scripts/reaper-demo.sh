@@ -55,6 +55,7 @@ Options:
                         scripted loopback fixture, so this is not live judgment),
                         finder (find and resume from a model-free Music map),
                         resume (Home naming and local Recent Projects with a synthetic profile),
+                        tidy (Project Tidy's panel over written proposals; no REAPER),
                         or studio (REAPER Studio: the candidate's own readers
                         inspect disposable REAPER folders seeded in the sandbox
                         HOME, then a linked song looks entries up; no model).
@@ -231,7 +232,7 @@ fi
 if [[ "$mode" != "test" && ${#playwright_args[@]} -gt 0 ]]; then
 	fail "Playwright arguments are only valid with the test command"
 fi
-[[ "$test_suite" == "legacy" || "$test_suite" == "guidance" || "$test_suite" == "awareness" || "$test_suite" == "arrangement" || "$test_suite" == "studio" || "$test_suite" == "finder" || "$test_suite" == "resume" ]] || fail "--suite needs legacy, guidance, awareness, arrangement, finder, resume or studio"
+[[ "$test_suite" == "legacy" || "$test_suite" == "guidance" || "$test_suite" == "awareness" || "$test_suite" == "arrangement" || "$test_suite" == "studio" || "$test_suite" == "finder" || "$test_suite" == "resume" || "$test_suite" == "tidy" ]] || fail "--suite needs legacy, guidance, awareness, arrangement, finder, resume, studio or tidy"
 if [[ "$test_suite" == "resume" ]]; then
 	[[ -z "$sandbox" ]] || fail "the resume suite needs a fresh generated sandbox"
 	[[ ! -e /Applications/reaper.ini && ! -L /Applications/reaper.ini ]] || fail "a system portable REAPER configuration cannot be isolated by HOME"
@@ -635,6 +636,8 @@ if [[ "$mode" == "test" ]]; then
 			fi
 		elif [[ "$test_suite" == "arrangement" ]]; then
 			playwright_file="tests/music-home-arrangement-populated.spec.ts"
+		elif [[ "$test_suite" == "tidy" ]]; then
+			playwright_file="tests/reaper-project-tidy.spec.ts"
 		elif [[ "$test_suite" == "studio" ]]; then
 			playwright_file="tests/reaper-studio-candidate.spec.ts"
 		fi
@@ -683,7 +686,6 @@ if [[ "$mode" == "test" ]]; then
 			ORI_REAPER_EXPECT_DEVELOPMENT_COPY=1 \
 			npx playwright test \
 			tests/reaper-plugin-surface.spec.ts \
-			tests/reaper-project-tidy.spec.ts \
 			--project=chromium --workers=1 ${playwright_args[@]+"${playwright_args[@]}"}
 	fi
 	test_status=$?

@@ -2,17 +2,14 @@ import { test, expect } from '@playwright/test';
 import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-const pluginPath = process.env.ORI_REAPER_PLUGIN_PATH;
-// A Reaper Song belongs to a Music Production Base, which this plugin provides.
-const musicPath = process.env.ORI_MUSIC_PLUGIN_PATH;
-const pluginName = 'reaper-plugin';
-const musicName = 'music-project-management';
 const templateID = 'plugin:reaper-plugin:reaper-song';
 const tidySurfaceKey = 'plugin:reaper-plugin:reaper-live-control:project-tidy';
 
+// The script starts a disposable Ori and installs both plugins: a Reaper Song
+// belongs to a Music Production Base.
 test.skip(
-  !pluginPath || !musicPath,
-  'set ORI_REAPER_PLUGIN_PATH and ORI_MUSIC_PLUGIN_PATH to the coordinated plugin sources'
+  process.env.ORI_MUSIC_REAPER_ACCEPTANCE !== '1',
+  'run ./scripts/reaper-demo.sh test --suite tidy --reaper-source DIR --music-source DIR'
 );
 
 async function createReviewedReaperWorkspace(
@@ -62,48 +59,56 @@ async function createReviewedReaperWorkspace(
   return (await create.json()).folder;
 }
 
-function writeReport(projectRoot: string, proposalID: string, itemID: string) {
+const undoSentence =
+  'All applied changes are a single undo step in REAPER (one Ctrl+Z reverts everything).';
+
+// The report of a pass over every row that skipped the first `renamed` tracks.
+function writeReport(
+  projectRoot: string,
+  proposalID: string,
+  createdAt: string,
+  renamed: number,
+  order: { status: string; reason?: string }
+) {
   const tidyRoot = path.join(projectRoot, 'tidy');
   const proposalStatePath = path.join(tidyRoot, `proposal-${proposalID}.state.json`);
   const proposalState = JSON.parse(readFileSync(proposalStatePath, 'utf8'));
-  proposalState.status = 'apply_skipped';
-  writeFileSync(proposalStatePath, JSON.stringify(proposalState, null, 2) + '\n', { mode: 0o600 });
+  const plan = JSON.parse(readFileSync(path.join(tidyRoot, `plan-${proposalID}.json`), 'utf8'));
+  const items = plan.items.map((item: { id: string; verb: string }, index: number) => ({
+    id: item.id,
+    verb: item.verb,
+    ...(index < renamed
+      ? { status: 'skipped', reason: 'The track was renamed since the proposal' }
+      : { status: 'applied' })
+  }));
+  const changed = renamed < items.length;
+  proposalState.status = changed ? 'applied' : 'apply_skipped';
   const result = {
     schema_version: 2,
     plan_id: proposalID,
     project_change_count_before: 5,
-    project_change_count_after: 5,
-    order: {
-      status: 'skipped',
-      reason: 'The track order or a group changed since the proposal'
-    },
-    items: [
-      {
-        id: itemID,
-        verb: 'tidy_track',
-        status: 'skipped',
-        reason: 'The track was renamed since the proposal'
-      }
-    ]
+    project_change_count_after: changed ? 6 : 5,
+    order,
+    items
   };
   const record = {
     schema_version: 2,
     proposal_id: proposalID,
-    created_at: '2026-08-28T12:04:00Z',
-    outcome: 'fully_skipped',
+    created_at: createdAt,
+    outcome: changed ? 'partial' : 'fully_skipped',
     result_file: `apply-result-${proposalID}.json`,
     markdown_file: `report-${proposalID}.md`,
-    project_change_count_before: 5,
-    project_change_count_after: 5,
-    order: result.order,
-    items: result.items
+    project_change_count_before: result.project_change_count_before,
+    project_change_count_after: result.project_change_count_after,
+    order,
+    items
   };
   writeFileSync(path.join(tidyRoot, record.result_file), JSON.stringify(result, null, 2) + '\n', {
     mode: 0o600
   });
   writeFileSync(
     path.join(tidyRoot, record.markdown_file),
-    '# REAPER tidy-up report\n\nRun a fresh survey.\n\nREAPER was not changed, so there is nothing to undo.\n',
+    `# REAPER tidy-up report\n\n${changed ? undoSentence : 'REAPER was not changed, so there is nothing to undo.'}\n`,
     { mode: 0o600 }
   );
   writeFileSync(
@@ -111,6 +116,8 @@ function writeReport(projectRoot: string, proposalID: string, itemID: string) {
     JSON.stringify(record, null, 2) + '\n',
     { mode: 0o600 }
   );
+  // Last, as the plugin does: the panel reads again when this status changes.
+  writeFileSync(proposalStatePath, JSON.stringify(proposalState, null, 2) + '\n', { mode: 0o600 });
 }
 
 type FixtureTrack = {
@@ -123,6 +130,15 @@ type FixtureTrack = {
 };
 
 const kinds = ['', 'drums', 'bass', 'guitars', 'keys', 'vocals'];
+// The plugin's default color of each kind.
+const kindColors = [
+  [0, 0, 0],
+  [220, 68, 64],
+  [230, 145, 56],
+  [76, 175, 80],
+  [142, 94, 201],
+  [55, 126, 230]
+].map(([red, green, blue]) => ({ red, green, blue }));
 
 const sampleTracks: FixtureTrack[] = [
   { name: 'Vox 2', kindOrder: 5, reason: 'Vocals: the name says "vox".' },
@@ -151,9 +167,10 @@ function writeProposal(
   tracks: FixtureTrack[],
   order: number[]
 ) {
-  const color = { red: 55, green: 126, blue: 230 };
   const rows = tracks.map((track, index) => ({
-    ...(track.kindOrder ? { item_id: `track-${index + 1}`, new_color: color } : {}),
+    ...(track.kindOrder
+      ? { item_id: `track-${index + 1}`, new_color: kindColors[track.kindOrder] }
+      : {}),
     type: 'track',
     track_guid: trackGUID(index),
     name: track.name,
@@ -165,6 +182,14 @@ function writeProposal(
     new_place: order.indexOf(index) + 1,
     reason: track.reason
   }));
+  const marker = {
+    item_id: 'rename-marker-4',
+    type: 'marker',
+    label: 'Marker 4',
+    name: 'chorus',
+    new_name: 'Chorus',
+    reason: 'conventions: Title Case and Space Before Number'
+  };
   const placed = rows.filter(row => row.kind_order > 0);
   const plan = {
     schema_version: 2,
@@ -182,17 +207,26 @@ function writeProposal(
       proposed: order.map(trackGUID),
       movable: placed.map(row => row.track_guid)
     },
-    items: placed.map(row => ({
-      id: row.item_id,
-      verb: 'tidy_track',
-      target: { track_guid: row.track_guid, snapshot_name: row.name },
-      payload: {
-        new_name: row.new_name,
-        color,
-        move: row.place !== row.new_place || undefined
-      },
-      reason: row.reason
-    }))
+    items: [
+      ...placed.map(row => ({
+        id: row.item_id,
+        verb: 'tidy_track',
+        target: { track_guid: row.track_guid, snapshot_name: row.name },
+        payload: {
+          new_name: row.new_name,
+          color: row.new_color,
+          move: row.place !== row.new_place || undefined
+        },
+        reason: row.reason
+      })),
+      {
+        id: marker.item_id,
+        verb: 'rename_marker',
+        target: { marker_id: 4, snapshot_name: marker.name },
+        payload: { new_name: marker.new_name },
+        reason: marker.reason
+      }
+    ]
   };
   const record = {
     schema_version: 2,
@@ -203,7 +237,7 @@ function writeProposal(
     plan_file: `plan-${id}.json`,
     summary_file: `proposal-${id}.md`,
     unplaced_count: tracks.length - placed.length,
-    rows
+    rows: [...rows, marker]
   };
   writeProposalFiles(projectRoot, id, plan, record);
 }
@@ -266,19 +300,7 @@ test('project-entry tidy panel reviews, filters, dismisses, and supersedes fixtu
   page,
   request
 }) => {
-  await request.delete(`/api/plugins/${pluginName}`).catch(() => {});
-  await request.delete(`/api/plugins/${musicName}`).catch(() => {});
-  const musicInstall = await request.post('/api/plugins/install', {
-    data: { source: musicPath, format: 'claude', confirm: true }
-  });
-  expect(musicInstall.ok(), await musicInstall.text()).toBeTruthy();
-  expect((await request.post(`/api/plugins/${musicName}/enable`)).ok()).toBeTruthy();
-  const install = await request.post('/api/plugins/install', {
-    data: { source: pluginPath, confirm: true }
-  });
-  expect(install.ok(), await install.text()).toBeTruthy();
-  expect((await request.post(`/api/plugins/${pluginName}/enable`)).ok()).toBeTruthy();
-
+  test.setTimeout(120_000);
   const workspace = await createReviewedReaperWorkspace(
     request,
     `Tidy Surface ${Date.now().toString(36)}`
@@ -366,8 +388,16 @@ test('project-entry tidy panel reviews, filters, dismisses, and supersedes fixtu
     const rows = frame.locator('.proposal-item');
     const places = frame.locator('.row-place');
     const apply = frame.getByRole('button', { name: 'Apply selected' });
-    await expect(rows).toHaveCount(6, { timeout: 15_000 });
-    await expect(places).toHaveText(['1 → 6', '2 → 1', '3', '4', '5', '6 → 2']);
+    await expect(rows).toHaveCount(7, { timeout: 15_000 });
+    await expect(places).toHaveText(['1 → 6', '2 → 1', '3', '4', '5', '6 → 2', '']);
+    const colors = (row: number) => rows.nth(row).locator('.row-color .swatch');
+    await expect(colors(1)).toHaveCount(2);
+    await expect(colors(1).first()).toHaveAttribute('aria-label', 'no color');
+    await expect(colors(1).last()).toHaveCSS('background-color', 'rgb(220, 68, 64)');
+    await expect(colors(5).last()).toHaveCSS('background-color', 'rgb(230, 145, 56)');
+    await expect(colors(4)).toHaveCount(1);
+    await expect(rows.nth(6)).toContainText('Marker 4');
+    await expect(rows.nth(6)).toContainText('→ Chorus');
     await expect(rows.nth(1)).toContainText('Audio 3');
     await expect(rows.nth(1)).toContainText('→ Kick In');
     await expect(rows.nth(1)).toContainText('kick_in.wav');
@@ -384,15 +414,14 @@ test('project-entry tidy panel reviews, filters, dismisses, and supersedes fixtu
       });
     }
 
-    // By keyboard. An unticked row keeps its slot, and the panel's poll, every
-    // two seconds, leaves it unticked.
+    // An unticked row keeps its slot, and the panel's poll, every two seconds,
+    // leaves it unticked.
     const boxes = frame.locator('.proposal-item input');
-    await boxes.nth(1).focus();
-    await page.keyboard.press('Space');
-    await expect(places).toHaveText(['1 → 6', '2', '3', '4', '5', '6 → 1']);
+    await boxes.nth(1).uncheck();
+    await expect(places).toHaveText(['1 → 6', '2', '3', '4', '5', '6 → 1', '']);
     await page.waitForTimeout(4_500);
     await expect(boxes.nth(1)).not.toBeChecked();
-    await expect(frame.locator('[data-count]')).toHaveText('4 of 5 selected');
+    await expect(frame.locator('[data-count]')).toHaveText('5 of 6 selected');
     for (const box of await boxes.all()) await box.uncheck();
     await expect(apply).toBeDisabled();
     await frame.getByRole('button', { name: 'Dismiss' }).click();
@@ -408,19 +437,24 @@ test('project-entry tidy panel reviews, filters, dismisses, and supersedes fixtu
       };
     });
     const indexes = longSession.map((_, index) => index);
-    writeProposal(projectRoot, projectEntry, 'proposal-002', '2026-08-28T12:03:00Z', longSession, [
+    writeProposal(projectRoot, projectEntry, 'proposal-002', '2026-08-28T12:02:00Z', longSession, [
       ...indexes.filter(index => index % 2),
       ...indexes.filter(index => index % 2 === 0)
     ]);
-    await expect(rows).toHaveCount(300, { timeout: 10_000 });
-    await expect(rows.last()).toContainText('Kick 300');
-    await expect(places.last()).toHaveText('300 → 150');
-    await expect(frame.locator('[data-count]')).toHaveText('300 of 300 selected');
+    await expect(rows).toHaveCount(301, { timeout: 10_000 });
+    await expect(rows.nth(299)).toContainText('Kick 300');
+    await expect(places.nth(299)).toHaveText('300 → 150');
+    await expect(frame.locator('[data-count]')).toHaveText('301 of 301 selected');
     for (const width of [1280, 420]) {
       await page.setViewportSize({ width, height: 900 });
-      expect(
-        await frame.locator('html').evaluate(root => root.scrollWidth - root.clientWidth)
-      ).toBeLessThanOrEqual(0);
+      await expect
+        .poll(() => frame.locator('html').evaluate(root => root.clientWidth <= 420))
+        .toBe(width === 420);
+      for (const box of ['html', '.proposal-list']) {
+        expect(
+          await frame.locator(box).evaluate(node => node.scrollWidth - node.clientWidth)
+        ).toBeLessThanOrEqual(0);
+      }
       if (evidenceDir) {
         await page.screenshot({ path: path.join(evidenceDir, `tidy-300-rows-${width}.png`) });
       }
@@ -434,19 +468,66 @@ test('project-entry tidy panel reviews, filters, dismisses, and supersedes fixtu
       });
     }
 
-    writeReport(projectRoot, 'proposal-002', 'track-1');
+    // By keyboard alone: leave out the second row, then reach Apply and press it.
+    // The panel asks Ori for a ticket with exactly the ticked rows, and Ori
+    // refuses it because this sandbox has no REAPER.
+    const ticket = page.waitForRequest(
+      sent => sent.method() === 'POST' && (sent.postData() || '').includes('create_task')
+    );
+    await boxes.first().focus();
+    await page.keyboard.press('Tab');
+    await expect(boxes.nth(1)).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(frame.locator('[data-count]')).toHaveText('300 of 301 selected');
+    await boxes.last().focus();
+    for (let step = 0; step < 4; step++) {
+      await page.keyboard.press('Tab');
+      if (await apply.evaluate(node => node === document.activeElement)) break;
+    }
+    await expect(apply).toBeFocused();
+    await page.keyboard.press('Enter');
+    expect((await ticket).postDataJSON()).toMatchObject({
+      template_id: 'apply',
+      variables: { proposal_id: 'proposal-002', selected_rows: '1,3-301', selected_count: 300 }
+    });
+    await expect(frame.locator('[data-outcome]')).toContainText('Set up the required workspace');
+
+    // A pass that changed something says that one undo takes it back.
+    writeReport(projectRoot, 'proposal-002', '2026-08-28T12:03:00Z', 120, { status: 'applied' });
+    await expect(frame.locator('[data-report-summary]')).toContainText(
+      '181 applied, 120 skipped. Tracks were put in order.',
+      { timeout: 10_000 }
+    );
+    await expect(frame.locator('.report-item.is-skipped').first()).toContainText('was renamed');
+    await expect(frame.locator('.report-more')).toContainText('more not listed');
+    await expect(frame.locator('[data-undo-note]')).toBeVisible();
+    await expect(frame.locator('[data-undo-note]')).toContainText('one Ctrl+Z');
+
+    writeProposal(
+      projectRoot,
+      projectEntry,
+      'proposal-003',
+      '2026-08-28T12:04:00Z',
+      sampleTracks,
+      [1, 5, 2, 3, 4, 0]
+    );
+    await expect(rows).toHaveCount(7, { timeout: 10_000 });
+    writeReport(projectRoot, 'proposal-003', '2026-08-28T12:05:00Z', 6, {
+      status: 'skipped',
+      reason: 'The track order or a group changed since the proposal'
+    });
     await expect(frame.getByRole('heading', { name: 'Fresh survey needed' })).toBeVisible({
       timeout: 10_000
     });
-    await expect(frame.locator('.report-item.is-skipped')).toContainText('Vox 1');
-    await expect(frame.locator('.report-item.is-skipped')).toContainText('was renamed');
+    await expect(frame.locator('.report-item.is-skipped')).toHaveCount(6);
+    await expect(frame.locator('.report-item.is-skipped').first()).toContainText('Vox 2');
     await expect(frame.locator('[data-report-summary]')).toContainText('No track was moved');
     // Nothing changed, so an undo would take back the person's own last step.
     await expect(frame.locator('[data-undo-note]')).toBeHidden();
     const noteResponse = await request.post(`/api/workspaces/${workspace.id}/notes`, {
       data: {
-        name: 'REAPER tidy-up report · proposal-002',
-        content: readFileSync(path.join(projectRoot, 'tidy', 'report-proposal-002.md'), 'utf8')
+        name: 'REAPER tidy-up report · proposal-003',
+        content: readFileSync(path.join(projectRoot, 'tidy', 'report-proposal-003.md'), 'utf8')
       }
     });
     expect(noteResponse.ok(), await noteResponse.text()).toBeTruthy();
@@ -463,8 +544,6 @@ test('project-entry tidy panel reviews, filters, dismisses, and supersedes fixtu
     }
     expect(statSync(projectEntry).mtimeMs).toBe(projectMtime);
   } finally {
-    await request.delete(`/api/plugins/${pluginName}`).catch(() => {});
-    await request.delete(`/api/plugins/${musicName}`).catch(() => {});
     await request.delete(`/api/workspaces/${workspace.id}`).catch(() => {});
   }
 });
