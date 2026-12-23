@@ -59,6 +59,7 @@ test('a verified Start Fresh generation clears stale tab selection and reloads o
 test('duplicate status tabs do not erase preferences set after the same generation', () => {
   const local = storage({
     'ori-theme': 'dark',
+    'ori:saved-links-view:v1': 'board',
     unrelated: 'keep',
     'ori.reset.operation_id': 'fresh-op'
   });
@@ -68,6 +69,7 @@ test('duplicate status tabs do not erase preferences set after the same generati
   const second = tab({ local, session: session2, status: true });
   first.apply('fresh-op');
   assert.equal(local.getItem('ori-theme'), null);
+  assert.equal(local.getItem('ori:saved-links-view:v1'), null);
   assert.equal(session1.getItem('oriSetupWizardResume:stale'), null);
   local.setItem('ori-theme', 'light');
   second.apply('fresh-op');

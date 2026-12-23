@@ -37,9 +37,31 @@ const on = (host, ...sites) => sites.some(site => host === site || host.endsWith
 // Told by the address alone, and only where it is plain. A channel, a profile
 // or a site that is not here gets the plain cover.
 const KINDS = [
-  ['sound', host => on(host, 'soundcloud.com', 'bandcamp.com')],
-  ['sound', host => ['open.spotify.com', 'music.youtube.com'].includes(host)],
-  ['sound', host => ['music.apple.com', 'podcasts.apple.com'].includes(host)],
+  [
+    'sound',
+    (host, path) =>
+      on(host, 'soundcloud.com') &&
+      /^\/[^/]+\/(sets\/.|(?!(sets|tracks|popular-tracks|albums|reposts|likes|followers|following)(\/|$)).)/.test(
+        path
+      )
+  ],
+  ['sound', (host, path) => on(host, 'bandcamp.com') && /^\/(track|album)\/./.test(path)],
+  [
+    'sound',
+    (host, path) =>
+      host === 'open.spotify.com' &&
+      /^\/(intl-[^/]+\/)?(track|album|playlist|episode|show)\/./.test(path)
+  ],
+  ['sound', (host, path) => host === 'music.youtube.com' && /^\/(watch|playlist)(\/|$)/.test(path)],
+  [
+    'sound',
+    (host, path) =>
+      host === 'music.apple.com' && /^\/([a-z]{2}\/)?(album|song|playlist)\/./.test(path)
+  ],
+  [
+    'sound',
+    (host, path) => host === 'podcasts.apple.com' && /^\/([a-z]{2}\/)?podcast\/./.test(path)
+  ],
   ['video', host => host === 'youtu.be'],
   ['video', (host, path) => on(host, 'youtube.com') && /^\/(watch|shorts\/|live\/)/.test(path)],
   ['video', (host, path) => on(host, 'vimeo.com') && /^\/\d+/.test(path)],

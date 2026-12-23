@@ -26,7 +26,11 @@ test('a cover says what sort of link this is only where the address is plain abo
       'sound',
       'https://soundcloud.com/a/b',
       'https://someone.bandcamp.com/album/x',
+      'https://soundcloud.com/a/sets/b',
       'https://open.spotify.com/track/x',
+      'https://open.spotify.com/intl-de/album/x',
+      'https://music.apple.com/us/album/x/1',
+      'https://podcasts.apple.com/us/podcast/x/id1',
       'https://music.youtube.com/watch?v=abc'
     ],
     [
@@ -43,6 +47,12 @@ test('a cover says what sort of link this is only where the address is plain abo
       'https://www.youtube.com/@channel',
       'https://www.instagram.com/someone/',
       'https://x.com/someone',
+      'https://soundcloud.com/someone',
+      'https://soundcloud.com/someone/likes',
+      'https://soundcloud.com/someone/sets',
+      'https://open.spotify.com/user/abc',
+      'https://bandcamp.com/',
+      'https://music.apple.com/us/artist/x/1',
       'https://www.google.com/search?q=maps',
       // A site is told by its whole name, not by how it starts or ends.
       'https://notyoutube.com/watch?v=abc',

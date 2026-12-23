@@ -148,7 +148,10 @@ export function steadyButton(text, press, kind) {
     },
     kind
   );
-  node.addEventListener('keydown', event => event.repeat && event.preventDefault());
+  // Held down, the keys that press it do so once. Others still move and scroll.
+  node.addEventListener('keydown', event => {
+    if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault();
+  });
   return node;
 }
 

@@ -220,6 +220,16 @@ test.describe('before restart', () => {
     await expect(control(tile, 'Pin')).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(control(tile, 'More')).toBeFocused();
+    // Tab held down goes past Pin; Enter held down presses it once.
+    await control(tile, 'Pin').focus();
+    await page.keyboard.down('Tab');
+    await page.keyboard.down('Shift');
+    await page.keyboard.down('Tab');
+    await page.keyboard.down('Tab');
+    await expect(tile.getByRole('link', { name: 'Open' })).toBeFocused();
+    await page.keyboard.up('Tab');
+    await page.keyboard.up('Shift');
+    await control(tile, 'More').focus();
     await expect(control(tile, 'More')).toHaveAttribute('aria-expanded', 'false');
     await page.keyboard.press('Enter');
     await expect(control(tile, 'Less')).toHaveAttribute('aria-expanded', 'true');

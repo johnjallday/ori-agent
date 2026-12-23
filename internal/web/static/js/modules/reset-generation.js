@@ -16,6 +16,7 @@
     'oriWorkspaceHubLauncherView',
     'oriWorkspaceCommandViewMode',
     'oriWorkspaceDetailView',
+    'ori:saved-links-view:v1',
     'canvas-bg-color',
     'note.leftRail.tab',
     'note.toc.collapsed',
