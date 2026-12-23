@@ -4,6 +4,8 @@ Agreed on 2026-01-15. The PRs merge into `epic/reading-list`, and a person merge
 
 Lands on: `epic/reading-list`
 
+Why: pages worth reading later get lost in open tabs and old messages. Once the map has landed, a page is saved with one press and the list can be shown to someone else.
+
 ## PR 1. Save a page to a reading list
 Feature: `reading-list-save`
 

@@ -2,6 +2,8 @@
 
 Agreed on 2026-01-15. Each PR merges into `dev` on its own.
 
+Why: pages worth reading later get lost in open tabs and old messages. Once the map has landed, a page is saved with one press, the list can be shown to someone else, and a weekly message names what is still unread.
+
 ## PR 1. Save a page to a reading list
 Feature: `reading-list-save`
 

@@ -516,6 +516,8 @@ together:
 
 Agreed on 2026-01-15. Each PR merges into `dev` on its own.
 
+Why: pages worth reading later get lost in open tabs and old messages. Once the map has landed, a page is saved with one press, the list can be shown to someone else, and a weekly message names what is still unread.
+
 ## PR 1. Save a page to a reading list
 Feature: `reading-list-save`
 
@@ -594,6 +596,24 @@ their wording is part of the shape. Keep each on one line, however long:
 **You get**, **In**, **Out** and **Check** carry the workshop's outcome, scope
 and acceptance check. They are for people and for whoever plans that PR.
 
+Say why above the first PR section. After the line that says when the map was
+agreed and where its PRs merge, write one paragraph that begins `Why:`. It gives
+the problem the work answers and what is true once the whole map has landed, in
+the person's own words where the workshop has them. Write it for a reader who
+was not in the workshop: `tasks/` is not in Git, so months later it is the only
+record of what was wanted. If you do not know why, ask before you save; never
+make a reason up.
+
+A map that lands on its own branch is reviewed against those words. Its final PR
+quotes the map as it stood when that PR opened: everything above the first PR
+section without the mark, and each PR's **You get** and **Check** beside its
+pull request. A map edited during the run is quoted as edited. So write each of
+the two as one bullet, `- **You get:** ` and `- **Check:** `, and write
+**Check** as what the person does and sees when they review the map. The final
+PR is on GitHub, as public as the repository: put nothing above the first PR
+section or in those two bullets that must stay on this Mac. `wt map` refuses
+nothing over these words: a map without them has a final PR that says less.
+
 A PR waits while one it needs has not merged. Otherwise it is held while a PR
 that touches the same file has a lower number and has not merged, or has any
 number and is already open or being built. Otherwise it is free to start.
@@ -626,6 +646,8 @@ together:
 Agreed on 2026-01-15. The PRs merge into `epic/reading-list`, and a person merges that into `dev` once all of them are in.
 
 Lands on: `epic/reading-list`
+
+Why: pages worth reading later get lost in open tabs and old messages. Once the map has landed, a page is saved with one press and the list can be shown to someone else.
 
 ## PR 1. Save a page to a reading list
 Feature: `reading-list-save`
@@ -669,9 +691,10 @@ added to the map after the yes waits for a new run, with its own yes:
   again on the same commit, it asks the builder once (_Map checks failed_). Then
   the map waits at that PR for a person.
 - Once every PR has merged into the epic, it opens one PR from the epic into
-  `dev`, which names each PR of the map. Nothing arms it: a person reviews the
-  whole map there and merges it with a merge commit, never a squash, so each PR
-  of the map stays one commit on `dev`.
+  `dev`, which names each PR of the map and quotes what the map said it was for
+  (above). Nothing arms it: a person reviews the whole map there and merges it
+  with a merge commit, never a squash, so each PR of the map stays one commit on
+  `dev`.
 
 Ctrl-C ends the wait, and the same command goes on from there. The map moves
 only while the command runs.

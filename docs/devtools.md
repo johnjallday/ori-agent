@@ -591,6 +591,22 @@ map without the line reads and runs as before. Ori owns three more things here:
 - the ruleset in `docs/epic-ruleset.json`, which the companion's line names
   when the rule is missing.
 
+The final PR's description quotes the map as it stood when that PR opened, so
+the person who reviews it reads what was wanted in the map's own words:
+everything above the first PR section without the mark, and each PR's
+`- **You get:** ` and `- **Check:** ` bullet beside its pull request. Nothing
+keeps the map as it was first agreed, so a map edited during the run is quoted
+as edited. Ori owns those words: the paragraph that begins `Why:` in both
+fixtures, and the two bullets. `TestPRMapSaysWhyAndWhatTheFinalPRQuotes` pins
+them in the skill's rules and in both examples. The companion decides nothing on
+them and refuses nothing over them, so a map saved without them still runs and
+its final PR says less. The description is as public as the repository, which
+`tasks/` never was: the skill tells whoever writes a map so, and the companion
+sets a name after `@` in code marks, so that GitHub notifies nobody. A final PR
+a person opens by hand is theirs, and the companion writes nothing into it. A
+companion that predates this names each PR with its pull request and nothing
+more.
+
 A companion that predates the mark reads a marked map as a map into `dev`.
 A `dev` that predates these rules sends a builder behind a merge to merge
 `origin/dev`, not the epic, and the epic is cut from that `dev`. So mark a real

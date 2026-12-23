@@ -72,6 +72,12 @@ paired_test "$devtools" ./tools/herdr-devflow/internal/worktree TestRecordedBase
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestEpicDeletedWhileAPlannerWorksIsToldApartAtTheStart
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestIntakeLeftoversAreFinishedAndAPersonsIntakeIsLeftAlone
 printf 'PASS: paired marked map bytes, the mark, the epic planner, arming, and the run by hand\n'
+# The final PR quotes the map: the words above the first PR section and each
+# PR's You get and Check, which Ori's rules and both examples keep in a map.
+paired_test "$ori" ./internal/workspaceplan TestPRMapSaysWhyAndWhatTheFinalPRQuotes
+paired_test "$devtools" ./tools/herdr-devflow/internal/prmap TestOriMapFixturesSayWhatTheFinalPRQuotes
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestFinalPRQuotesWhatTheMapSaidItWasFor
+printf 'PASS: paired why paragraph, quoted bullets, and the final PR that quotes them\n'
 # A marked map keeps going to its final PR while the command runs. A builder
 # whose PR failed its checks twice is sent to a section of Ori's skill by its
 # heading, looked for in the builder's own worktree as Map catch-up is.
