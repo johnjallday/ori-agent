@@ -92,22 +92,9 @@ func (s *Store) readBeeperPeople(ctx context.Context, userID string) (people Bee
 // it alone. A list is kept only beside a connection and in the same vault:
 // without a connection the answer is ErrRecordNotFound.
 func (s *Store) UpdateBeeperPeople(ctx context.Context, userID string, change func(people *BeeperPeople) bool) error {
-	logins, err := s.beeperLoginRows(ctx, userID)
+	vaultID, err := s.beeperLoginVault(ctx, userID)
 	if err != nil {
 		return err
-	}
-	vaultID := ""
-	for _, login := range logins {
-		if !login.locked {
-			vaultID = login.vaultID
-			break
-		}
-	}
-	switch {
-	case len(logins) == 0:
-		return ErrRecordNotFound
-	case vaultID == "":
-		return ErrVaultLocked
 	}
 	people, recordID, err := s.readBeeperPeople(ctx, userID)
 	if err != nil || !change(&people) {
