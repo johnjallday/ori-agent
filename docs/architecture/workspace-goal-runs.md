@@ -148,6 +148,17 @@ time.
   as the user cannot be told apart. Reopening the ticket clears the settlement.
   `./scripts/e2e-goal-suggestions.sh --backup-check` runs the whole journey on
   invented evidence.
+- **A suggestion may be a question** (`ticket_question.go`): the manager cannot plan
+  a step without the person's own choice, so it asks now and leaves that step to a
+  later run. A task item with two to four short, different `choices` becomes one.
+  Any other shape is stored as an ordinary suggestion, and never fails the run. The
+  choices and the answer stay in the ticket's record (`goal_question`), not in its
+  details. A question carries no move. A hire's first look is not offered choices.
+- **A person answers it**; no agent runs it (`noAgentRuns`).
+  `TicketService.AnswerQuestion` closes it as Done from any open state without
+  loosening `legalTicketTransitions`, and refuses every other ticket. Any ordinary
+  transition clears the answer: a reopened question is asked again, and one closed
+  another way has none.
 - **A suggestion may carry a move** of folders and files inside the workspace's own
   work folder (`WorkFolders`; for a Base, its station's). The run moves nothing: the
   names stay on the ticket (`TicketMove`, by the record and never the title), and a

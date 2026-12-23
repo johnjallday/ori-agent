@@ -389,18 +389,8 @@ func (s *TicketService) SettleBackupCheck(workspaceID, ticketID string, input Ba
 			if input.How == BackupSettledObserved && (!input.Evidence.OwnFolder || !input.Evidence.Fresh || input.Evidence.ObservedAt == nil) {
 				return ErrNoFreshBackup
 			}
-			at := s.clock().UTC()
-			sentence = ws.settleBackupCheckLocked(task, input.How, input.Evidence, at).Sentence
-			task.applyTicketState(TicketStateDone)
-			task.StateHistory = append(task.StateHistory, TicketStateChange{
-				From: previous, To: TicketStateDone, Actor: TicketActorUser, Reason: sentence, Timestamp: at,
-			})
-			task.stampTerminalTimestamps(TicketStateDone, at)
-			task.StateRank = nextTicketRankLocked(ws, TicketStateDone)
-			task.BacklogRank = 0
-			task.AwaitingExecutionIntent = false
-			disableTicketSchedule(task)
-			touchTicket(task)
+			sentence = ws.settleBackupCheckLocked(task, input.How, input.Evidence, s.clock().UTC()).Sentence
+			s.closeOnPress(ws, task, sentence)
 			updated = *task
 			return nil
 		})

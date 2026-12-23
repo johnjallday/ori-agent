@@ -728,8 +728,10 @@ func (th *TaskHandler) applyBasicFieldUpdates(task *workspace.Task, req *taskUpd
 			//
 			// A goal run's record on its ticket is the server's too: it carries
 			// the mark of Ori's backup check and how that check was settled. So is
-			// a ticket's move, which is what keeps agents off it.
-			if workspace.ReservedTaskContextKey(key) || key == workspace.MissionSuggestionContextKey || key == workspace.TicketMoveContextKey {
+			// a ticket's move, and a question's choices and answer, which are what
+			// keep agents off them.
+			if workspace.ReservedTaskContextKey(key) || key == workspace.MissionSuggestionContextKey ||
+				key == workspace.TicketMoveContextKey || key == workspace.TicketQuestionContextKey {
 				continue
 			}
 			if value == nil {

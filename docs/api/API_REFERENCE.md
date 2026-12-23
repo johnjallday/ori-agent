@@ -3238,6 +3238,29 @@ other than `user`, an `actor_id` or a `run_id`.
 `409` codes: `not_backup_check` for any other ticket, `no_fresh_backup` when Ori
 sees no fresh backup now, and the usual version conflict with `current`.
 
+### Answer a Goal Run's Question
+
+A suggestion that came with two to four choices is a question. Its ticket has
+`question`: `choices`, and `answer` (`text`, `own_words`, `at`) once a person gave
+one. Its `kind` stays `list`. No agent starts it; each start path refuses it.
+
+**Endpoint:** `POST /api/workspaces/{workspaceID}/tickets/{ticketID}/answer`
+
+```json
+{ "choice": 0, "version": 3 }
+```
+
+Closes the question as Done from any open state, on a person's press. `choice` is
+the place of a choice in the ticket's own list, and the server takes the words from
+there. For the person's own answer send `text` instead: one line of at most 300
+characters. Returns the ticket. The same answer again returns the same ticket.
+Reopening the ticket clears the answer.
+
+`400` for no answer, a choice that is not there, or a line that is too long. `403`
+`person_only` as for the backup check. `409` codes: `not_question` for any other
+ticket, and the usual version conflict with `current`, also when the question was
+closed with another answer or none.
+
 ### A Ticket's Own Move
 
 Every ticket has a `kind`, read from its record: `backup_check`, `move` for a goal

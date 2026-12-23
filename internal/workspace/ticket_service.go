@@ -968,6 +968,7 @@ func (s *TicketService) Transition(workspaceID, ticketID string, input TicketTra
 				reason = settled
 				task.StateHistory[len(task.StateHistory)-1].Reason = settled
 			}
+			noteQuestionTransitionLocked(task)
 			// Locked variant: MutateTask already holds ws.mu.
 			task.StateRank = nextTicketRankLocked(ws, input.To)
 			applyTransitionSideEffects(task, input.To)

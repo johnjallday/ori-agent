@@ -365,7 +365,7 @@ func (s *TicketService) changeTicketMove(workspaceID, ticketID string, change fu
 }
 
 // moveTicketState changes the state outside the workflow table, on a person's own
-// press in Files, and says so in the history.
+// press in Files or at a ticket's own door, and says so in the history.
 func (s *TicketService) moveTicketState(ws *Workspace, task *Task, next TicketState, reason string) {
 	at := s.clock().UTC()
 	task.StateHistory = append(task.StateHistory, TicketStateChange{
@@ -450,11 +450,14 @@ func (s *TicketService) noteMove(workspaceID, ticketID, note string) {
 }
 
 // noAgentRuns is why no agent is ever started on this ticket, or nil. A person
-// settles Ori's backup check, and a move runs only from its review.
+// settles Ori's backup check and answers a question, and a move runs only from its
+// review.
 func noAgentRuns(task *Task) error {
 	switch {
 	case IsBackupCheck(task):
 		return backupCheckNotRunnable{}
+	case IsQuestionTicket(task):
+		return questionNotRunnable{}
 	case IsMoveTicket(task):
 		return moveTicketNotRunnable{}
 	}

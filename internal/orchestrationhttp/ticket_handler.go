@@ -792,6 +792,48 @@ func (th *TicketHandler) TicketBackupCheckHandler(w http.ResponseWriter, r *http
 	}
 }
 
+// TicketAnswerHandler serves POST
+// /api/workspaces/{studio_id}/tickets/{ticket_id}/answer: a person answers a
+// question a goal run asked, with one of the ticket's own choices (its place in the
+// list; the server takes the words from the ticket) or a line of their own. Every
+// other ticket is refused.
+func (th *TicketHandler) TicketAnswerHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		orihttp.MethodNotAllowed(w)
+		return
+	}
+	studioID := strings.TrimSpace(r.PathValue("studioID"))
+	ticketID := strings.TrimSpace(r.PathValue("ticketID"))
+	if studioID == "" || ticketID == "" {
+		orihttp.BadRequest(w, "studio_id and ticket_id are required")
+		return
+	}
+	var req struct {
+		Choice  *int   `json:"choice"`
+		Text    string `json:"text"`
+		Version int64  `json:"version"`
+		Actor   string `json:"actor"`
+		ActorID string `json:"actor_id"`
+		RunID   string `json:"run_id"`
+	}
+	if !orihttp.ParseJSONBody(w, r, &req) {
+		return
+	}
+	if !declaresPerson(req.Actor, req.ActorID, req.RunID) {
+		_ = orihttp.RespondAPIError(w, http.StatusForbidden, orihttp.NewAPIError("person_only", "Only you can answer a question a goal run asked."))
+		return
+	}
+	ticket, err := th.service.AnswerQuestion(studioID, ticketID, workspace.TicketAnswerInput{Choice: req.Choice, Text: req.Text, IfVersion: req.Version})
+	switch {
+	case errors.Is(err, workspace.ErrNotQuestion):
+		_ = orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError("not_question", "Only a question a goal run asked can be answered this way."))
+	case err != nil:
+		th.respondTicketError(w, "answer question", studioID, ticketID, err)
+	default:
+		_ = orihttp.RespondJSON(w, http.StatusOK, ticket)
+	}
+}
+
 // markHold writes on one ticket answer what the list would say of it: the hold on
 // its move, or that it is the check holding one (workspace.MoveHolds).
 func (th *TicketHandler) markHold(r *http.Request, ticket *workspace.Ticket) {

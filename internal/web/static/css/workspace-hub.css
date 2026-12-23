@@ -5081,6 +5081,48 @@ body.chat-panel-open .chat-panel-backdrop {
   color: var(--text-primary);
 }
 
+/* A goal run's question: its choices, and one line for an answer of one's own. */
+.ticket-detail-question {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.ticket-detail-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.ticket-choice {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.ticket-detail-own-answer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.ticket-detail-own-answer label {
+  display: flex;
+  flex: 1 1 12rem;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.ticket-detail-answer {
+  overflow-wrap: anywhere;
+}
+
 .ticket-detail-origin {
   margin: 0 0 0.5rem;
   font-size: 0.8rem;

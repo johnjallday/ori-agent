@@ -710,6 +710,9 @@ type Ticket struct {
 	// with, for a move ticket.
 	Kind string             `json:"kind"`
 	Move *TicketMoveSummary `json:"move,omitempty"`
+	// Question is a goal run's question: its choices, and the answer once a person
+	// gave one. Its Kind stays TicketKindList.
+	Question *TicketQuestion `json:"question,omitempty"`
 	// Hold is why Ori will not run this ticket's move now (MoveHold), on a held
 	// move ticket only. HoldsMoves marks the open backup check while it holds one.
 	// Both are read with the answer they come in and never stored.
@@ -859,6 +862,7 @@ func NewTicket(task *Task, owningWorkspaceID, owningWorkspaceName string, owning
 		BackupCheckSettled:      ticketBackupSettlement(task),
 		Kind:                    ticketKind(task),
 		Move:                    ticketMoveSummary(task),
+		Question:                ticketQuestionOf(task),
 		NeedsAttention:          task.NeedsAttention(),
 		StartedAt:               task.StartedAt,
 		CompletedAt:             task.CompletedAt,

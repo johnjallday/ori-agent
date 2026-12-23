@@ -559,6 +559,9 @@ func (b *MissionBridge) createSuggestedTicket(workspaceID, runID string, now tim
 		}
 		stored[workspace.TicketMoveContextKey] = workspace.NewTicketMove(suggestion.Move, folders).Context()
 	}
+	if len(suggestion.Choices) > 0 {
+		stored[workspace.TicketQuestionContextKey] = workspace.NewTicketQuestion(suggestion.Choices).Context()
+	}
 	_, err := b.backlog.Create(workspace.BacklogCreateInput{
 		WorkspaceID: workspaceID,
 		Description: missionTicketTitle(suggestion.Title),

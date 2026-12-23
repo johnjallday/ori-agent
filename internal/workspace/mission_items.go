@@ -79,6 +79,9 @@ type MissionTaskSuggestion struct {
 	FirstStep      string
 	// Move is the move this task is, or nil.
 	Move *MissionMove
+	// Choices make this a question for the person; nil otherwise. A question
+	// carries no move: a later run suggests one once it is answered.
+	Choices []string
 }
 
 // MissionRunOutput is a parsed goal-run answer. Rejected counts items that
@@ -353,6 +356,8 @@ type missionItem struct {
 	RecommendedAction string `json:"recommended_action"`
 	// Move stays raw here, so one Ori cannot read never fails the answer.
 	Move json.RawMessage `json:"move"`
+	// So do its choices: a shape Ori cannot read makes an ordinary suggestion.
+	Choices json.RawMessage `json:"choices"`
 }
 
 // Goal offers separate working conventions from charter boundaries. Drop obvious
@@ -467,12 +472,16 @@ func ParseMissionRunOutput(workspaceID, sourceRunID, raw string) (MissionRunOutp
 				out.Rejected++
 				continue
 			}
-			out.Tasks = append(out.Tasks, MissionTaskSuggestion{
+			suggestion := MissionTaskSuggestion{
 				Title: title, Why: why, Evidence: strings.TrimSpace(item.Evidence),
 				Priority: priority, Confidence: confidence, Effort: effort,
 				SuggestedAgent: strings.TrimSpace(item.SuggestedAgent), FirstStep: strings.TrimSpace(item.FirstStep),
-				Move: parseMissionMove(item.Move),
-			})
+				Choices: parseMissionChoices(item.Choices),
+			}
+			if suggestion.Choices == nil {
+				suggestion.Move = parseMissionMove(item.Move)
+			}
+			out.Tasks = append(out.Tasks, suggestion)
 		case MissionItemFinding:
 			out.Findings = append(out.Findings, Opportunity{
 				WorkspaceID:       workspaceID,
