@@ -126,6 +126,69 @@ func TestSurveyHome_FindsPlacesInTheTablesWords(t *testing.T) {
 	}
 }
 
+// The folders inside a folder that is one project are named by the same rules
+// as any other: what a survey passes over is not named there either.
+func TestSurveyHome_NamesInsideAProjectFolder(t *testing.T) {
+	home := surveyHome(t, "Repo/go.mod", "Repo/docs/x", "Repo/node_modules/x", "Repo/.git/x", "Repo/Tool.app/x", "Repo/Song.logicx/x", "Repo/Data/x", "Repo/Cloud/x")
+	got := survey(t, home, SurveyOptions{
+		Skip:     []string{filepath.Join(home, "Repo", "Data")},
+		dataless: func(info os.FileInfo) bool { return info.Name() == "Cloud" },
+	})
+	var names []string
+	for _, folder := range placeNamed(t, got, "Repo").Inside {
+		names = append(names, folder.Name)
+	}
+	if !reflect.DeepEqual(names, []string{"docs"}) || !got.LeftOut.Cloud {
+		t.Fatalf("named %v, left out %+v", names, got.LeftOut)
+	}
+}
+
+// A folder the survey did not get to list says so: nothing is known of it. One
+// inside a place is not named.
+func TestSurveyHome_SaysWhatItDidNotList(t *testing.T) {
+	home := surveyHome(t, "Documents/", "Beats/Locked/x", "Beats/Open/a.rpp", "Beats/Zed/x", "Work/go.mod")
+	got := survey(t, home, SurveyOptions{list: func(dir string) ([]os.DirEntry, error) {
+		if filepath.Base(dir) == "Locked" {
+			return nil, os.ErrPermission
+		}
+		return os.ReadDir(dir)
+	}})
+	beats := placeNamed(t, got, "Beats")
+	var names []string
+	for _, folder := range beats.Inside {
+		names = append(names, folder.Name+": "+SurveyWords(folder.Holds))
+	}
+	if !reflect.DeepEqual(names, []string{"Open: 1 REAPER project", "Zed: "}) || beats.Unlisted || got.LeftOut.Refused != 1 {
+		t.Fatalf("%v, %+v", names, beats)
+	}
+	// The limit passes while Beats is listed, so Work is never reached.
+	late := survey(t, home, SurveyOptions{Limit: time.Second, grace: time.Minute, list: func(dir string) ([]os.DirEntry, error) {
+		if filepath.Base(dir) == "Beats" {
+			time.Sleep(1100 * time.Millisecond)
+		}
+		return os.ReadDir(dir)
+	}})
+	if beats, work := placeNamed(t, late, "Beats"), placeNamed(t, late, "Work"); late.End != SurveyTimedOut || beats.Unlisted || !work.Unlisted {
+		t.Fatalf("%s: %+v, %+v", late.End, beats, work)
+	}
+}
+
+func TestSurveyHome_SaysWhichRootsLieElsewhere(t *testing.T) {
+	home := surveyHome(t, "Documents/", "Deep/Downloads/")
+	got := survey(t, home, SurveyOptions{Roots: []SurveyRoot{
+		{"documents", filepath.Join(home, "Documents")}, {"downloads", filepath.Join(home, "Deep", "Downloads")}, {"desktop", home},
+	}})
+	elsewhere := map[string]bool{}
+	for _, place := range got.Places {
+		if place.Key != "" {
+			elsewhere[place.Key] = place.Elsewhere
+		}
+	}
+	if want := map[string]bool{"documents": false, "downloads": true, "desktop": true}; !reflect.DeepEqual(elsewhere, want) {
+		t.Fatalf("%v", elsewhere)
+	}
+}
+
 func TestSurveyHome_NeverOpensFiles(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root ignores file modes")

@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  askedAgain,
   foundPlaces,
   nameOf,
+  questionParts,
   readLines,
   scanLines,
   selectedReviews,
   setupLabel,
   setupResult,
+  suggestionsLine,
   welcomeAllowed
 } from './everyday-folders.js';
 
@@ -44,6 +47,32 @@ test('ticked, connected and refused places stay in sight; the rest wait under Mo
   ]);
   assert.deepEqual(keys(main), ['ticked', 'connected', 'refused']);
   assert.deepEqual(keys(more), ['plain', 'unsafe']);
+});
+
+test('a suggestion keeps to its own section, and each way of having none says its own thing', () => {
+  const { main, more, suggested } = foundPlaces([
+    { key: 'found', holds: '1 vault', review: 'r' },
+    { key: 'taxes', suggested: true, review: 'r' },
+    { key: 'added', suggested: true, workspace_id: 'w' },
+    { key: 'gone', suggested: true, problem: 'Moved.' }
+  ]);
+  assert.deepEqual(
+    [main, more, suggested].map(list => list.map(row => row.key)),
+    [[], ['found'], ['taxes', 'added', 'gone']]
+  );
+  const lines = ['nothing', 'unavailable', 'stopped', 'full'].map(suggestionsLine);
+  assert.equal(new Set(lines).size, 4);
+  assert.match(lines[1], /not available/);
+  assert.doesNotMatch(lines[0], /not available/);
+  assert.equal(suggestionsLine('listed'), undefined);
+});
+
+test('the question names the model the folder names go to, or says nothing about an AI', () => {
+  const words = parts => parts.flat(2).join(' ');
+  assert.match(words(questionParts('a model (here)')), /top two levels.*go to a model \(here\)/);
+  assert.match(words(questionParts('m')), /File names and what is inside files are never sent/);
+  assert.doesNotMatch(words(questionParts()), /AI|sent|assistant/);
+  assert.equal(questionParts().length, 2);
 });
 
 test('the line under the list says only what the scan reported', () => {
@@ -109,6 +138,12 @@ test('only the fresh HQ welcome can take an empty personal conversation', () => 
     { search: '?workspace=123' }
   ])
     assert.equal(welcomeAllowed({ ...fresh, ...other }), false);
+});
+
+test('the question comes back blaming the model only when it is another one', () => {
+  assert.match(askedAgain('one', 'two'), /model changed/);
+  assert.match(askedAgain('one', undefined), /model changed/);
+  assert.doesNotMatch(askedAgain('one', 'one'), /changed/);
 });
 
 test('confirmation carries only checked, available review witnesses, never paths', () => {

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -228,6 +229,19 @@ func codexUserInstructions() error {
 		if err != nil || info.Size() > 0 {
 			return fmt.Errorf("%w: %w", ErrIsolationUnsupported, ErrCodexUserInstructions)
 		}
+	}
+	return nil
+}
+
+// CheckIsolatedModel implements IsolatedModelChecker with what the CLI's own
+// files tell: its global instructions, which no isolated call can leave out, and
+// the models it last listed. Without such a list it does not object.
+func (p *CodexProvider) CheckIsolatedModel(model string) error {
+	if err := codexUserInstructions(); err != nil {
+		return err
+	}
+	if listed := loadCodexCachedModels(); len(listed) > 0 && !slices.Contains(listed, strings.TrimSpace(model)) {
+		return fmt.Errorf("%w: the Codex CLI does not list the model %q", ErrIsolationUnsupported, model)
 	}
 	return nil
 }

@@ -154,6 +154,7 @@ func (b *ServerBuilder) wireFolderAgent() {
 	}
 	if b.sessionHandler != nil {
 		b.sessionHandler.SetFolderManagerService(service)
+		b.sessionHandler.SetFolderNamesReader(b.folderNamesReader)
 		// A hire's look request is honoured only from Ori's own page: the same
 		// check Look around makes (hire-starts-look).
 		b.sessionHandler.SetHireLookCheck(func(r *http.Request) bool {

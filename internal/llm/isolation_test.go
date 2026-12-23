@@ -529,6 +529,33 @@ func TestCodexIsolatedChatRefusesWhatItCannotKeepOut(t *testing.T) {
 	}
 }
 
+// The same refusals can be told beforehand from the CLI's files alone.
+func TestCodexCheckIsolatedModelReadsFilesOnly(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	provider := &CodexProvider{} // no CLI to run
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(home, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := provider.CheckIsolatedModel("gpt-new"); err != nil {
+		t.Fatalf("with no list: %v", err)
+	}
+	write("models_cache.json", `{"models":[{"slug":"gpt-test"}]}`)
+	if err := provider.CheckIsolatedModel("gpt-test"); err != nil {
+		t.Fatalf("a listed model: %v", err)
+	}
+	if err := provider.CheckIsolatedModel("gpt-new"); !errors.Is(err, ErrIsolationUnsupported) {
+		t.Fatalf("a model not listed: %v", err)
+	}
+	write("AGENTS.md", "my rules")
+	if err := provider.CheckIsolatedModel("gpt-test"); !errors.Is(err, ErrCodexUserInstructions) {
+		t.Fatalf("with global instructions: %v", err)
+	}
+}
+
 // A plain Codex call with no schema passes no schema file. A nil schema map
 // used to be written out as the JSON text "null" and handed to the CLI.
 func TestCodexPlainChatWithoutASchemaPassesNoSchemaFile(t *testing.T) {

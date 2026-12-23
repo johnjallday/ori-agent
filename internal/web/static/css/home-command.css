@@ -1095,6 +1095,9 @@ body.home-command-page .home-command-bridge * {
   margin-block-end: 0.35rem;
   accent-color: var(--hc-signal);
 }
+.everyday-why {
+  display: block;
+}
 .everyday-more > summary {
   padding-block: 0.7rem;
   border-top: 1px solid var(--hc-line);
