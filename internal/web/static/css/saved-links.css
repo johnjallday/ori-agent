@@ -17,6 +17,11 @@
   --bs-modal-width: 640px;
 }
 
+/* Only while Saved shows tiles. */
+.saved-links-modal[data-wide] {
+  --bs-modal-width: 1080px;
+}
+
 .saved-links-modal [hidden] {
   display: none;
 }
@@ -34,6 +39,13 @@
   margin-top: 8px;
 }
 
+.saved-links-view {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+
+.saved-links-view .modern-btn[aria-pressed="true"],
 .saved-links-panes .modern-btn[aria-pressed="true"] {
   background: var(--hc-panel-deep);
   color: var(--hc-ink);
@@ -206,6 +218,126 @@
 .saved-links-field > p:empty,
 .saved-links-field > .saved-links-actions:empty {
   display: none;
+}
+
+/* Saved as a board. A tile is the list's own row in another layout, so the parts
+   that only one of the two shows are hidden here and nowhere else. */
+.saved-links-cover,
+.saved-links-more,
+.my-places-rest {
+  display: none;
+}
+
+[data-view="board"] .saved-links-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 228px), 1fr));
+  gap: 12px;
+}
+
+/* A tall tile, open or with a form, does not stretch the ones beside it. */
+[data-view="board"] .saved-links-list:has(> [data-open], > .saved-links-row > form) {
+  align-items: start;
+}
+
+[data-view="board"] .saved-links-row {
+  display: flex;
+  flex-direction: column;
+  padding: 0 12px 12px;
+  border: 1px solid var(--hc-line);
+  border-radius: 12px;
+}
+
+[data-view="board"] .saved-links-row:has(> .saved-links-pinned:not([hidden])) {
+  border-color: var(--hc-signal);
+}
+
+/* A form takes the whole tile, without the cover. */
+[data-view="board"] .saved-links-row:has(> form) {
+  padding-top: 12px;
+}
+
+[data-view="board"] .saved-links-more {
+  display: inline-flex;
+}
+
+/* One colour for each kind, mixed into the panel so it holds in light and dark. */
+.saved-links-cover {
+  --cover: #7c8794;
+
+  height: 104px;
+  margin: 0 -12px 4px;
+  overflow: hidden;
+  border-radius: 11px 11px 0 0;
+  background: color-mix(in srgb, var(--cover) 20%, var(--hc-panel));
+}
+
+.saved-links-cover svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--cover);
+}
+
+[data-cover="video"] {
+  --cover: #c8553d;
+}
+
+[data-cover="picture"] {
+  --cover: #b0588f;
+}
+
+[data-cover="sound"] {
+  --cover: #c98a1b;
+}
+
+[data-cover="post"] {
+  --cover: #4a7fb5;
+}
+
+[data-cover="place"] {
+  --cover: #3f8f63;
+}
+
+[data-view="board"] .saved-links-cover {
+  display: block;
+}
+
+/* A closed tile is short. Its More shows the rest, and all of the text. */
+[data-view="board"] .saved-links-row:not([data-open]) :is(.saved-links-title, .saved-links-note),
+[data-view="board"] .saved-links-row:not([data-open]) > .saved-links-address,
+[data-view="board"] .saved-links-row:not([data-open]) .my-places-on .modern-btn span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+[data-view="board"] .saved-links-row:not([data-open]) > .saved-links-note {
+  -webkit-line-clamp: 3;
+}
+
+[data-view="board"] .saved-links-row:not([data-open]) > .saved-links-address strong + span,
+[data-view="board"] .saved-links-row:not([data-open]) > .saved-links-chips,
+[data-view="board"] .saved-links-row:not([data-open]) > .saved-links-tools,
+[data-view="board"]
+  .saved-links-row:not([data-open])
+  > .saved-links-actions
+  > .saved-links-more
+  ~ .saved-links-hint,
+[data-view="board"]
+  .saved-links-row:not([data-open])
+  .my-places-on
+  > li:nth-child(n + 3):not(.my-places-rest) {
+  display: none;
+}
+
+[data-view="board"] .saved-links-row:not([data-open]) .my-places-rest {
+  display: list-item;
+}
+
+/* The controls of the tiles in one line of the grid stand level. */
+[data-view="board"] .saved-links-row:not([data-open]) > .saved-links-actions {
+  margin-top: auto;
+  padding-top: 4px;
 }
 
 /* My Places: one card holds the place, its destination and its saved links. */
@@ -381,6 +513,13 @@
   justify-items: start;
   gap: 6px;
   min-width: 0;
+}
+
+/* Where the dialog fills the screen, the board is one column. */
+@media (max-width: 575.98px) {
+  [data-view="board"] .saved-links-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* The three panes stay on one row beside the close button. */

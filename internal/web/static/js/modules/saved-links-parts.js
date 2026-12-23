@@ -276,7 +276,9 @@ export function rowForm(
     event.preventDefault();
     void run(submit);
   });
-  row.node.replaceChildren(literal('h3', 'saved-links-title', heading), node);
+  const name = literal('h3', 'saved-links-title', heading);
+  name.tabIndex = -1; // so a save can be pointed out while its form is open
+  row.node.replaceChildren(name, node);
   (focus || go).focus({ preventScroll: true });
   return { run, message };
 }

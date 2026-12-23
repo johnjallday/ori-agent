@@ -111,7 +111,9 @@ empties Saved. A pin is a column of `saved_links` (migration 129), so it goes
 with its save. So are `saved_places`, `saved_place_links` and
 `saved_place_members` (migration 123): the same reset clears My Places and what
 ties a place to its links and collections. They are all device-local, owner-scoped plaintext rows, not workspace
-files, vault records or browser storage. Writes hold the reset work gate, so a
+files, vault records or browser storage. The browser keeps one word about Saved,
+`list` or `board`, for the view it opens in (`ori:saved-links-view:v1`), and no
+saved value. Like Home's own view mode, a reset leaves it. Writes hold the reset work gate, so a
 save cannot land behind an accepted reset.
 
 ## Evidence and isolation
