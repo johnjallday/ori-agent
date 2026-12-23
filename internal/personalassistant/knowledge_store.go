@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/durable"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 	"golang.org/x/sys/unix"
 )
@@ -236,7 +237,7 @@ func (s *KnowledgeStore) writeNamed(dir *os.File, fileName, tempPrefix string, d
 		_ = file.Close()
 		return err
 	}
-	if err := file.Sync(); err != nil {
+	if err := durable.Sync(file); err != nil {
 		_ = file.Close()
 		return err
 	}
@@ -260,7 +261,7 @@ func (s *KnowledgeStore) writeNamed(dir *os.File, fileName, tempPrefix string, d
 	if err := unix.Renameat(int(dir.Fd()), name, int(dir.Fd()), fileName); err != nil {
 		return fmt.Errorf("personal assistant: replace sidecar: %w", err)
 	}
-	if err := dir.Sync(); err != nil {
+	if err := durable.Sync(dir); err != nil {
 		return fmt.Errorf("personal assistant: sync sidecar directory: %w", err)
 	}
 	return nil

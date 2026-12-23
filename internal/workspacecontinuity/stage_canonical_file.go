@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/durable"
 )
 
 // StageVerifiedCanonicalFile streams one manifest-declared files/ asset from
@@ -83,7 +84,7 @@ func stageVerifiedFile(ctx context.Context, source, stage *os.Root, sourcePath, 
 	copyErr := copyVerified(ctx, source, sourcePath, digest, size, MaxBlobBytes, file)
 	syncErr := error(nil)
 	if copyErr == nil {
-		syncErr = file.Sync()
+		syncErr = durable.Sync(file)
 	}
 	closeErr := file.Close()
 	if copyErr != nil {

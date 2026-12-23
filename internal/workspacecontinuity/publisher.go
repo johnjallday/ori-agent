@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/durable"
 )
 
 const formatMarker = `{"format":"ori.workspace-continuity","version":1}`
@@ -249,7 +250,7 @@ func publishObject(ctx context.Context, root *os.Root, source ObjectSource, dige
 	// an arbitrarily large upload. A source must itself honor cancellation if it
 	// can block (the production adapters read regular local files).
 	_, copyErr := io.Copy(file, io.LimitReader(contextReader{ctx, reader}, size+1))
-	syncErr, closeErr := file.Sync(), file.Close()
+	syncErr, closeErr := durable.Sync(file), file.Close()
 	if err := errors.Join(copyErr, syncErr, closeErr); err != nil {
 		return err
 	}
@@ -298,7 +299,7 @@ func stageBytes(root *os.Root, path string, data []byte, replace bool) error {
 	}
 	defer func() { _ = root.Remove(name) }()
 	_, writeErr := file.Write(data)
-	syncErr, closeErr := file.Sync(), file.Close()
+	syncErr, closeErr := durable.Sync(file), file.Close()
 	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
 		return err
 	}
@@ -334,7 +335,7 @@ func syncDirectory(root *os.Root) error {
 		return err
 	}
 	defer func() { _ = file.Close() }()
-	return file.Sync()
+	return durable.Sync(file)
 }
 
 func prune(ctx context.Context, root *os.Root, generation string, live map[string]bool) error {
