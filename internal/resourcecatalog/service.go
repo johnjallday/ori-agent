@@ -201,6 +201,29 @@ func (s *Service) provider(ref studioRef, observations Observations) ProviderSta
 	return status
 }
 
+// ServesStudio reports whether pluginID's catalog serves ws now: the workspace
+// is linked to a Base that still lists it, that plugin is its exact provider,
+// and its catalog can be used. It is the rule for which workspaces may open the
+// catalog's pop-up. It reads what the catalog page reads and writes nothing, so
+// it holds for a workspace made before the plugin had a pop-up.
+//
+// Sources and their approval play no part: the pop-up reads none of them.
+func (s *Service) ServesStudio(ws *workspace.Workspace, pluginID string) bool {
+	if ws == nil || strings.TrimSpace(pluginID) == "" {
+		return false
+	}
+	ref, err := s.resolveStudio(ws.OwnerUserID, ws.ID)
+	if err != nil || !ref.attached {
+		return false
+	}
+	observations, err := readObservations(ref.paths)
+	if err != nil {
+		return false
+	}
+	status := s.provider(ref, observations)
+	return status.Available && strings.EqualFold(status.Catalog.PluginID, strings.TrimSpace(pluginID))
+}
+
 func normalizedOwner(owner string) string {
 	return (workspace.AssistantProgramKey{OwnerUserID: owner}).Normalize().OwnerUserID
 }

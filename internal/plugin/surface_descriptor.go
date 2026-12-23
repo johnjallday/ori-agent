@@ -174,6 +174,13 @@ const (
 	// HostFeatureHomeStudioQuestionsV1 allows pinned studio interview copy,
 	// not executable steps or access to any of the owner's answers.
 	HostFeatureHomeStudioQuestionsV1 = "home_studio_questions_v1"
+	// HostFeatureResourceCatalogSurfaceV1 gates a top-level
+	// `resource_catalog_surface`: the one pop-up a resource catalog's plugin may
+	// open from the catalog page of each workspace bound to that catalog. It is
+	// required in addition to resource_workspaces_v1. An older host decodes the
+	// key strictly and rejects the whole package, so a release that declares it
+	// requires this feature and its resolver steps down.
+	HostFeatureResourceCatalogSurfaceV1 = "resource_catalog_surface_v1"
 )
 
 // MaxRequiredHostFeatures bounds a manifest's requires_host_features. It was 8
@@ -220,6 +227,7 @@ var hostFeatures = []string{
 	HostFeatureHomeOverviewV1,
 	HostFeatureHomeManagerActionsV1,
 	HostFeatureHomeStudioQuestionsV1,
+	HostFeatureResourceCatalogSurfaceV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.
@@ -324,7 +332,10 @@ type SurfaceContribution struct {
 	// ResourceCatalog is a resource workspace's catalog declaration, held raw
 	// so it is decoded by its own strict reader (duplicate keys included). A
 	// manifest that declares it must require resource_workspaces_v1.
-	ResourceCatalog       json.RawMessage                         `json:"resource_catalog,omitempty"`
+	ResourceCatalog json.RawMessage `json:"resource_catalog,omitempty"`
+	// CatalogSurface is the pop-up that catalog's page offers. A manifest that
+	// declares it must require resource_catalog_surface_v1.
+	CatalogSurface        *ContributedCatalogSurface              `json:"resource_catalog_surface,omitempty"`
 	Blueprints            []ContributedBlueprint                  `json:"blueprints,omitempty"`
 	AssistantProgramHomes []projecttemplates.AssistantProgramHome `json:"assistant_program_homes,omitempty"`
 	SetupQuests           []SetupQuest                            `json:"setup_quests,omitempty"`
@@ -481,6 +492,7 @@ type PublicContribution struct {
 	Blueprints            []PublicBlueprint            `json:"blueprints,omitempty"`
 	AssistantProgramHomes []PublicAssistantProgramHome `json:"assistant_program_homes,omitempty"`
 	Dashboard             *PublicDashboard             `json:"dashboard,omitempty"`
+	CatalogSurface        *PublicCatalogSurface        `json:"resource_catalog_surface,omitempty"`
 }
 
 type PublicCapability struct {
@@ -703,6 +715,11 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "resource workspace declarations require resource_workspaces_v1", nil)
 		}
 	}
+	if c.CatalogSurface != nil {
+		if _, declared := seenHostFeatures[HostFeatureResourceCatalogSurfaceV1]; !declared {
+			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "resource_catalog_surface requires resource_catalog_surface_v1", nil)
+		}
+	}
 	// A declared tree alone needs only its own feature, and a page alone only
 	// the page's. A dashboard that declares both needs both and the feature for
 	// the pair, which is checked first so the refusal names it.
@@ -789,6 +806,9 @@ func (c SurfaceContribution) Public() PublicContribution {
 		public := c.Dashboard.Public()
 		out.Dashboard = &public
 	}
+	if surface := c.CatalogSurface; surface != nil {
+		out.CatalogSurface = &PublicCatalogSurface{Label: surface.Label, Description: surface.Description, Icon: surface.Icon, Modal: surface.Modal}
+	}
 	return out
 }
 
@@ -818,6 +838,9 @@ func validateContributionComponents(c *SurfaceContribution) error {
 		return err
 	}
 	if err := validateResourceCatalog(c, services); err != nil {
+		return err
+	}
+	if err := validateCatalogSurface(c, services); err != nil {
 		return err
 	}
 	if err := validateDashboard(c); err != nil {

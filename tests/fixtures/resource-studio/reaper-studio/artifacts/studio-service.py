@@ -124,7 +124,35 @@ def inventory_read(payload):
     return answer
 
 
+def note_path(context):
+    root = str(context.get("plugin_data_root", ""))
+    if not os.path.isabs(root):
+        raise ValueError("no plugin data folder")
+    return os.path.join(root, "studio-note.json")
+
+
+def note_read(_payload, context):
+    """The catalog pop-up's one saved line, with what Ori said about the workspace."""
+    try:
+        with open(note_path(context), encoding="utf-8") as handle:
+            text = str(json.load(handle).get("text", ""))
+    except FileNotFoundError:
+        text = ""
+    return {"text": text, "has_project": bool(context.get("project_entry"))}
+
+
+def note_save(payload, context):
+    path = note_path(context)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump({"text": str(payload.get("text", ""))}, handle)
+    return note_read(payload, context)
+
+
+# The pop-up's two operations are declared only by the later release the spec
+# updates to (reaper-studio-popup/release.json); 0.11.0-fixture has no pop-up.
 TOOLS = {"studio.sources.read": sources_read, "studio.inventory.read": inventory_read}
+POPUP_TOOLS = {"studio.note.read": note_read, "studio.note.save": note_save}
 
 
 def send(message):
@@ -146,13 +174,17 @@ def handle(request):
     elif method == "ping":
         send({"jsonrpc": "2.0", "id": request_id, "result": {}})
     elif method == "tools/list":
-        tools = [{"name": name, "description": name, "inputSchema": {}, "outputSchema": {}} for name in TOOLS]
+        tools = [{"name": name, "description": name, "inputSchema": {}, "outputSchema": {}} for name in [*TOOLS, *POPUP_TOOLS]]
         send({"jsonrpc": "2.0", "id": request_id, "result": {"tools": tools}})
     elif method == "tools/call":
         params = request.get("params") or {}
         arguments = params.get("arguments") or {}
         payload = arguments.get("input") if isinstance(arguments.get("input"), dict) else arguments
-        handler = TOOLS.get(str(params.get("name", "")))
+        name = str(params.get("name", ""))
+        handler = TOOLS.get(name)
+        if name in POPUP_TOOLS:
+            context = arguments.get("context") if isinstance(arguments.get("context"), dict) else {}
+            handler = lambda body: POPUP_TOOLS[name](body, context)  # noqa: E731
         if handler is None:
             send({"jsonrpc": "2.0", "id": request_id, "result": {
                 "content": [{"type": "text", "text": "unknown tool"}], "structuredContent": {}, "isError": True}})

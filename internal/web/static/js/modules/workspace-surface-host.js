@@ -260,6 +260,22 @@ export class WorkspaceSurfaceHost {
       }));
   }
 
+  /**
+   * The pop-ups a resource workspace's catalog page offers. Only the server
+   * decides which workspace has one, so an unavailable one is left out rather
+   * than drawn as a button that does nothing.
+   */
+  catalogActions() {
+    return this.surfaces
+      .filter(surface => surface?.placement === 'resource_catalog' && surface?.available !== false)
+      .map(surface => ({
+        key: text(surface.key),
+        label: text(surface.label) || 'Plugin surface',
+        description: text(surface.description),
+        open: trigger => this.open(surface.key, trigger)
+      }));
+  }
+
   projectEntryActions() {
     return this.surfaces
       .filter(surface => surface?.placement === 'project_entry')

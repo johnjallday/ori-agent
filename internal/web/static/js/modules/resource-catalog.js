@@ -306,13 +306,18 @@ export class ResourceCatalogPage extends ResourceCatalogClient {
     fetchImpl = globalThis.fetch?.bind(globalThis),
     documentImpl = globalThis.document,
     locationImpl = globalThis.location,
-    pollMs = 1000
+    pollMs = 1000,
+    surfaceHost = null
   } = {}) {
     super({ workspaceId, fetchImpl });
     this.workspaceSlug = String(workspaceSlug || '');
     this.document = documentImpl;
     this.location = locationImpl;
     this.pollMs = pollMs;
+    // Ori's generic host for plugin pop-ups. It lists the ones this workspace
+    // may open; the page only draws a button for each.
+    this.surfaceHost = surfaceHost;
+    this.surfaceButtons = new Map();
     this.view = null;
     this.category = '';
     this.rows = [];
@@ -334,12 +339,27 @@ export class ResourceCatalogPage extends ResourceCatalogClient {
     const back = this.el('resourceCatalogWorkspaceLink');
     if (back && this.workspaceSlug) back.href = workspaceRootURL(this.workspaceSlug);
     this.bind();
+    // The catalog does not wait for a plugin's pop-up, nor fail with it.
+    void this.surfaceHost?.loadCatalog?.();
     await this.loadOverview();
     const entry = new URLSearchParams(this.location?.search || '').get('entry');
     if (entry) await this.showDetail(entry);
   }
 
   bind() {
+    // A plugin switched off, updated or removed elsewhere takes its button with
+    // it, and the provider line says why.
+    this.document?.addEventListener?.('ori:workspace-surfaces-changed', () => {
+      const offered = () => [...this.surfaceButtons.keys()].join();
+      const before = offered();
+      this.renderActions();
+      if (offered() !== before) void this.refreshProvider();
+    });
+    this.document?.addEventListener?.('keydown', event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || !this.surfaceHost?.active) return;
+      event.preventDefault?.();
+      void this.surfaceHost.close();
+    });
     this.el('resourceCatalogFilters')?.addEventListener?.('submit', event => {
       event.preventDefault();
       void this.loadEntries();
@@ -488,11 +508,65 @@ export class ResourceCatalogPage extends ResourceCatalogClient {
       button.addEventListener('click', () => void this.act(action.id, button));
       root.append(button);
     }
+    this.renderSurfaceActions(root);
     if (ownedFocus) {
       const replacement = this.resolveDoor(active);
       if (replacement) replacement.focus?.();
       else this.focusCatalogFallback();
     }
+  }
+
+  // Each pop-up keeps one button across redraws: an inspection redraws this row
+  // every second, and closing the pop-up returns the focus to its button.
+  renderSurfaceActions(root) {
+    const actions = this.surfaceHost?.catalogActions?.() || [];
+    for (const key of [...this.surfaceButtons.keys()]) {
+      if (!actions.some(action => action.key === key)) this.surfaceButtons.delete(key);
+    }
+    for (const action of actions) {
+      let button = this.surfaceButtons.get(action.key);
+      if (!button) {
+        button = this.document.createElement('button');
+        button.type = 'button';
+        button.className = 'modern-btn modern-btn-secondary';
+        button.dataset.action = `surface:${action.key}`;
+        button.addEventListener('click', () => void this.openSurface(action.key));
+        this.surfaceButtons.set(action.key, button);
+      }
+      button.textContent = action.label;
+      button.title = action.description;
+      root.append(button);
+    }
+  }
+
+  async openSurface(key) {
+    const action = this.surfaceHost?.catalogActions?.().find(item => item.key === key);
+    const button = this.surfaceButtons.get(key);
+    if (!action || !button || button.disabled) return;
+    button.disabled = true;
+    let opened = false;
+    try {
+      opened = await action.open(button);
+    } catch (_error) {
+      opened = false;
+    } finally {
+      button.disabled = false;
+    }
+    if (opened) return;
+    this.showStatus(`${action.label} could not be opened. Try again.`);
+    button.focus?.();
+    void this.surfaceHost.refreshCatalog?.();
+  }
+
+  // refreshProvider reads again whether the plugin serves this catalog, and
+  // leaves the entries on the page as they are.
+  async refreshProvider() {
+    if (!this.view) return;
+    const result = await this.request(this.api());
+    if (!result.ok) return;
+    this.view = result.body;
+    this.render();
+    this.watchOperation();
   }
 
   async act(id, invoker = null) {

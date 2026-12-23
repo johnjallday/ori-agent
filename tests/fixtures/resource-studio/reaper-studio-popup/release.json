@@ -1,0 +1,54 @@
+{
+  "version": "0.12.0-fixture",
+  "host_feature": "resource_catalog_surface_v1",
+  "operations": [
+    {
+      "id": "studio.note.read",
+      "input_schema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "text": { "type": "string", "maxLength": 120 },
+          "has_project": { "type": "boolean" }
+        },
+        "required": ["text", "has_project"],
+        "additionalProperties": false
+      },
+      "max_output_bytes": 4096,
+      "timeout_class": "fast",
+      "policy": "read_only",
+      "scopes": []
+    },
+    {
+      "id": "studio.note.save",
+      "input_schema": {
+        "type": "object",
+        "properties": { "text": { "type": "string", "maxLength": 120 } },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "text": { "type": "string", "maxLength": 120 },
+          "has_project": { "type": "boolean" }
+        },
+        "required": ["text", "has_project"],
+        "additionalProperties": false
+      },
+      "max_output_bytes": 4096,
+      "timeout_class": "fast",
+      "policy": "reversible",
+      "scopes": ["plugin_data_write"]
+    }
+  ],
+  "resource_catalog_surface": {
+    "label": "Studio note",
+    "description": "One line the fixture keeps for the whole studio.",
+    "icon": { "kind": "host", "value": "sliders" },
+    "entry_asset": "ui/index.html",
+    "modal": { "width": 1100, "height": 760 },
+    "service_id": "reaper-service",
+    "operations": ["studio.note.read", "studio.note.save"]
+  }
+}
