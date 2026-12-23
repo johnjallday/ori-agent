@@ -351,6 +351,10 @@ test('recovery: shared and long names, a replaced folder, and refused requests, 
   const model = await namesModel([MODEL]);
   try {
     await hired(page, home);
+    const added = await page.request.post('/api/agents', {
+      data: { name: 'Quill', model: MODEL, llm_provider: 'lmstudio' }
+    });
+    expect(added.ok(), await added.text()).toBeTruthy();
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 360, height: 780 });
     await arrive(page);
@@ -392,13 +396,25 @@ test('recovery: shared and long names, a replaced folder, and refused requests, 
     for (const title of ['P2', 'P3'])
       await role(title).getByRole('combobox', { name: /who$/ }).selectOption('Penny');
 
-    // A folder replaced after the list, and an agent deleted while it is open.
+    // A folder replaced after the list, and a chosen agent deleted meanwhile.
+    await p1.getByRole('combobox', { name: /who$/ }).selectOption('Quill');
+    const quill = await page.request.delete('/api/agents?name=Quill', {
+      headers: { Origin: new URL(page.url()).origin }
+    });
+    expect(quill.ok(), await quill.text()).toBeTruthy();
     renameSync(join(home, 'Moved'), join(home, 'Moved-old'));
     mkdirSync(join(home, 'Moved'));
     await button('Hire 11 managers').press('Enter');
-    await expect(card.locator('h3')).toHaveText('Your team', { timeout: 60000 });
-    await expect(card).toContainText('This folder moved or changed.');
+    await expect(card.locator('h3')).toHaveText('Check your team', { timeout: 60000 });
+    await expect(card).toContainText('Moved: This folder moved or changed.');
+    await expect(card.locator('.everyday-role')).toHaveCount(1);
+    await expect(p1).toContainText('That agent changed or can’t be chosen any more.');
     await shots(page, '10-replaced');
+    // What was typed before choosing that agent is still there.
+    await expect(p1).toContainText('Brief: Look after P1.');
+    await button('Hire 1 manager').press('Enter');
+    await expect(card.locator('h3')).toHaveText('Your team', { timeout: 60000 });
+    expect(staff(home, 'p1')).toEqual(['P1 Manager']);
     expect(staff(home, 'moved')).toEqual([]);
     expect(staff(home, 'p2')).toEqual(['Penny']);
     expect(staff(home, 'p3')).toEqual(['Penny']);
@@ -441,6 +457,20 @@ test('recovery: shared and long names, a replaced folder, and refused requests, 
     await button('Review Downloads first look').press('Enter');
     await expect(card.locator('h3')).toHaveText('Let your manager look around Downloads?');
     expect(looks(home, 'p1', 'p2', 'p3', 'p4', 'songs', 'downloads')).toEqual([]);
+    await button('Not now').press('Enter');
+
+    // The person's own agent looks around one of its two places: listing is
+    // switched on there alone, and the agent stays as it was.
+    const penny = definition(home, 'Penny');
+    await button('Review P2 first look').press('Enter');
+    await button('Allow and start first look').press('Enter');
+    await expect(card.locator('h3')).toHaveText('First look started');
+    expect(looks(home, 'p2', 'p3')).toEqual(['p2: Look around P2']);
+    const access = (slug: string) =>
+      saved(home, slug).mcp_bindings.map((b: any) => [b.alias, b.enabled]);
+    expect(access('p2')).toEqual([['anchor-folder', true]]);
+    expect(access('p3')).toEqual([['anchor-folder', false]]);
+    expect(definition(home, 'Penny')).toBe(penny);
   } finally {
     await model.stop();
   }

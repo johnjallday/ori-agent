@@ -45,10 +45,15 @@ export function openRoles(rows) {
   return rows.filter(row => row.workspace_id && row.hire_review && !row.manager && !row.problem);
 }
 
-export function teamDraft(rows, previous) {
+// `previous` are the hires of a press that needs another; `drafted` is the last
+// draft, so a role left out of the press keeps what was typed for it.
+export function teamDraft(rows, previous, drafted = []) {
   return openRoles(rows).map(row => {
     const saved = previous?.[row.key];
-    const keep = saved?.workspace_id === row.workspace_id && saved.review === row.hire_review;
+    const same = choice =>
+      choice?.workspace_id === row.workspace_id && choice.review === row.hire_review;
+    const keep = same(saved);
+    const typed = drafted.find(draft => draft.row.key === row.key && same(draft.choice));
     const model = row.models?.find(m => m.default);
     const choice = {
       workspace_id: row.workspace_id,
@@ -62,11 +67,12 @@ export function teamDraft(rows, previous) {
       choice.brief = row.brief || '';
       choice.existing = keep ? '' : row.existing || '';
     }
+    if (typed) Object.assign(choice, typed.choice);
     if (keep) Object.assign(choice, saved);
     // An agent that has gone is never shown as another one.
     if (choice.existing && !row.agents?.some(agent => agent.name === choice.existing))
       choice.existing = '';
-    return { row, selected: previous ? keep : true, choice };
+    return { row, selected: previous ? keep : (typed?.selected ?? true), choice };
   });
 }
 
@@ -230,7 +236,16 @@ export function renderTeam(container, submit, drafts, send, { single = false } =
 // of an agent the person already has, who keeps everything they came with.
 function placeRole({ row, choice, role, item, copy, name, note, details, face, edited }) {
   item.classList.add('everyday-place');
-  if (row.path) note.before(node('small', row.path));
+  // Two places can share a name, so every control also says which folder it is.
+  let described = note.id;
+  if (row.path) {
+    const where = node('small', row.path);
+    where.id = `everyday-${row.key}-path`;
+    note.before(where);
+    described = `${where.id} ${note.id}`;
+    item.querySelector('input[type="checkbox"]')?.setAttribute('aria-describedby', where.id);
+    name.setAttribute('aria-describedby', described);
+  }
   const brief = node('small');
   const shown = () => (brief.textContent = `Brief: ${choice.brief}`);
   shown();
@@ -241,7 +256,9 @@ function placeRole({ row, choice, role, item, copy, name, note, details, face, e
   text.maxLength = BRIEF_MAX;
   text.value = choice.brief;
   text.setAttribute('aria-label', `${role.title} brief`);
-  text.setAttribute('aria-describedby', note.id);
+  text.setAttribute('aria-describedby', described);
+  // Only the server can refuse some briefs; the field has to be in sight then.
+  if (/\bbrief\b/.test(row.hire_problem || '')) details.open = true;
   text.addEventListener('input', () => {
     choice.brief = text.value;
     shown();
@@ -279,7 +296,7 @@ function placeRole({ row, choice, role, item, copy, name, note, details, face, e
     }
   );
   who.className = 'everyday-who';
-  who.querySelector('select').setAttribute('aria-describedby', note.id);
+  who.querySelector('select').setAttribute('aria-describedby', described);
   copy.prepend(who);
   note.before(keeps);
   show();

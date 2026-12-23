@@ -13,6 +13,8 @@ import {
   suggestionsLine,
   hiredRows,
   lookLine,
+  lookOutcome,
+  freshRole,
   waitingLooks,
   welcomeAllowed
 } from './everyday-folders.js';
@@ -55,6 +57,37 @@ test('each place waits for its own look; Downloads keeps its own button', () => 
   assert.match(lookLine('looking'), /in progress/);
   assert.match(lookLine('failed'), /didn’t finish/);
   assert.match(lookLine('set_up'), /report/);
+});
+
+test('a press on Allow says what became of it, and a failed look never started well', () => {
+  const said = (ok, now) => lookOutcome('Music', ok, now).join(' ');
+  assert.match(said(true, { look_state: 'looking' }), /^First look started Its ticket/);
+  assert.match(said(false, { look_state: 'looking' }), /^First look started/);
+  assert.match(said(true, { look_state: 'reported' }), /Its report is in the Music workspace/);
+  for (const ok of [true, false])
+    assert.match(said(ok, { look_state: 'failed' }), /^The first look didn’t finish/);
+  assert.match(said(false, { look_review: 'new' }), /didn’t start Nothing was listed/);
+  assert.match(said(false, {}), /didn’t start/);
+  assert.match(said(false, null), /^Couldn’t confirm/);
+  // Downloads' row is not read again.
+  assert.match(said(true, null), /^First look started Check the Music workspace/);
+});
+
+test('an offer after a refusal names the manager the place has now', () => {
+  const row = { key: 'found-1', name: 'Music', path: '/a', manager: 'Old', look_review: 'old' };
+  const key = 'found-1';
+  freshRole(row, { key, manager: 'New', character: 'c', path: '/b', look_review: 'new' });
+  assert.deepEqual(
+    [row.name, row.manager, row.character, row.path, row.look_review],
+    ['Music', 'New', 'c', '/b', 'new']
+  );
+  for (const gone of [{}, null]) {
+    row.look_review = 'new';
+    freshRole(row, gone);
+    assert.deepEqual([row.manager, row.look_review], ['New', '']);
+  }
+  freshRole(row, { key, hire_review: 'open', manager_name: 'Music Manager' });
+  assert.deepEqual([row.manager, row.look_review, row.hire_review], [undefined, undefined, 'open']);
 });
 
 test('a found place goes by its own name, and only its key and review are sent', () => {

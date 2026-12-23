@@ -67,6 +67,22 @@ test('a saved agent of the place’s name is the one it opens on, until a new on
   assert.equal(teamDraft([row], hires)[0].choice.existing, '');
 });
 
+test('what was typed for a role left out of the press is kept, for that role alone', () => {
+  const other = { ...place, key: 'found-2', workspace_id: 'other' };
+  const drafts = teamDraft([place, other]);
+  drafts[1].choice.brief = 'Typed.';
+  drafts[1].selected = false;
+  const { hires } = selectedHires(drafts);
+  const [first, second] = teamDraft([place, other], hires, drafts);
+  assert.deepEqual([first.selected, second.selected], [true, false]);
+  assert.equal(second.choice.brief, 'Typed.');
+  assert.equal(teamDraft([other], undefined, drafts)[0].selected, false);
+  // A replaced role opens afresh.
+  const replaced = teamDraft([{ ...other, hire_review: 'new' }], undefined, drafts)[0];
+  assert.equal(replaced.choice.brief, place.brief);
+  assert.equal(replaced.selected, true);
+});
+
 const rows = ['documents', 'downloads', 'desktop'].map((key, i) => ({
   key,
   workspace_id: `workspace-${i}`,

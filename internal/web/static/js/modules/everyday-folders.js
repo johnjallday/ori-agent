@@ -65,6 +65,41 @@ export function lookLine(state) {
   );
 }
 
+// What became of a press on Allow. `now` is the place's row read afterwards, {}
+// when it is no longer one and null when nothing could be read: an answer can be
+// lost after the ticket is saved, and a look can fail after it was accepted.
+export function lookOutcome(name, ok, now) {
+  const state = now?.look_state;
+  if (state === 'failed') return ['The first look didn’t finish', lookLine(state)];
+  if (state)
+    return [
+      'First look started',
+      state === 'looking'
+        ? `Its ticket is in the ${name} workspace. The report will be there too.`
+        : `Its report is in the ${name} workspace.`
+    ];
+  if (now && !ok)
+    return [
+      'The first look didn’t start',
+      `Nothing was listed. Check the ${name} folder and its manager, then try again.`
+    ];
+  return [
+    ok ? 'First look started' : 'Couldn’t confirm the first look',
+    `Check the ${name} workspace for the saved ticket before trying again.`
+  ];
+}
+
+// What a place's row says of its role and its look. A later offer has to name
+// the manager and folder it is for now, not the ones it opened with.
+export function freshRole(row, now) {
+  // A place that is gone, or could not be read, keeps its line and offers nothing.
+  row.look_review = row.look_state = '';
+  if (!now?.key) return;
+  const fields =
+    'manager character path hire_review manager_name brief existing look_review look_state';
+  for (const field of fields.split(' ')) row[field] = now[field];
+}
+
 // What a scan's list shows and where. A tick is only recommended by the server;
 // a refused or connected place stays in sight, the rest wait under More found.
 // What the assistant suggested has its own section, whatever became of it.
@@ -233,6 +268,8 @@ function init() {
   let looking;
   let scan = null;
   let places = [];
+  // What was typed for each open role, until the card closes.
+  let drafted = [];
   // The model the question named, with the server's review of it. A scan sends
   // the review back; the server sends folder names to that model or to none.
   let reader = null;
@@ -287,6 +324,7 @@ function init() {
     stopLooking();
     scan = null;
     places = [];
+    drafted = [];
     card.hidden = true;
     choices.replaceChildren();
     actions.replaceChildren();
@@ -315,6 +353,7 @@ function init() {
     // hide the heading or the first refused hire on short screens.
     const issue = card.querySelector('.everyday-error:not([hidden])')?.closest('.everyday-role');
     const focus =
+      issue?.querySelector('details[open] textarea') ||
       issue?.querySelector('input[type="text"]:not([hidden])') ||
       issue?.querySelector('select') ||
       title;
@@ -574,7 +613,8 @@ function init() {
     present();
   }
   function team(rows, previous, outcome) {
-    const drafts = teamDraft(rows, previous);
+    const drafts = teamDraft(rows, previous, drafted);
+    drafted = drafts;
     choices.replaceChildren();
     actions.replaceChildren();
     access.hidden = false;
@@ -594,12 +634,14 @@ function init() {
       .filter(Boolean)
       .join(' ');
     const submit = button('', null, true);
-    renderTeam(choices, submit, drafts, hires => void hire(hires));
+    renderTeam(choices, submit, drafts, hires => void hire(hires, rows));
     button('Maybe later', () => summary(rows));
     if (outcome) replayBuild(rows, outcome);
     present();
   }
-  async function hire(hires) {
+  // `listed` are the rows the card was drawn from: they know a place's name when
+  // the answer no longer does.
+  async function hire(hires, listed) {
     if (pending) return;
     pending = true;
     const version = generation;
@@ -607,7 +649,8 @@ function init() {
       field.disabled = true;
     status.textContent = 'Checking names and roles…';
     try {
-      const rows = hiredRows(await request(hq, 'hire', { hires }), places);
+      const known = listed.filter(row => !folders[row.key]);
+      const rows = hiredRows(await request(hq, 'hire', { hires }), known);
       if (generation !== version) return;
       places = rows.filter(row => !folders[row.key]);
       await introduce(rows, true);
@@ -618,7 +661,7 @@ function init() {
       if (generation !== version) return;
       status.textContent = 'Couldn’t confirm the hires. Retry to check the same roles.';
       actions.replaceChildren();
-      button('Retry hires', () => void hire(hires), true);
+      button('Retry hires', () => void hire(hires, listed), true);
       button('Close', later);
       present();
     } finally {
@@ -685,9 +728,16 @@ function init() {
       if (row.hired || row.hire_problem)
         line.append(element('small', row.hire_problem || roleOf(row).intro));
       // Two places can share a name; their folders tell them apart.
-      if (row.path && rows.some(other => other !== row && nameOf(other) === nameOf(row)))
-        line.append(element('small', row.path));
+      let where = null;
+      if (row.path && rows.some(other => other !== row && nameOf(other) === nameOf(row))) {
+        where = element('small', row.path);
+        where.id = `everyday-${row.key}-where`;
+        line.append(where);
+      }
       if (!folders[row.key]) lookOffer(row, line, () => summary(rows));
+      if (where)
+        for (const press of line.querySelectorAll('button, a'))
+          press.setAttribute('aria-describedby', where.id);
       choices.append(line);
     }
     if (count) button('Meet your team', () => team(rows));
@@ -775,20 +825,8 @@ function init() {
               .then(rows => rows.find(fresh => fresh.key === row.key) || {})
               .catch(() => null);
         if (version !== generation) return;
-        const refused = now && !now.look_state && !response?.ok;
-        title.textContent =
-          response?.ok || now?.look_state
-            ? 'First look started'
-            : refused
-              ? 'The first look didn’t start'
-              : 'Couldn’t confirm the first look';
-        status.textContent = refused
-          ? `Nothing was listed. Check the ${name} folder and its manager, then try again.`
-          : now?.look_state
-            ? `Its ticket is in the ${name} workspace. The report will be there too.`
-            : `Check the ${name} workspace for the saved ticket before trying again.`;
-        row.look_review = now?.look_review || '';
-        row.look_state = now?.look_state || '';
+        [title.textContent, status.textContent] = lookOutcome(name, response?.ok, now);
+        freshRole(row, now);
         button('Back to setup', back);
         present();
       },

@@ -148,6 +148,9 @@ func (h *Handler) proposeManagers(ctx context.Context, owner string, rows []ever
 		// A hire that stopped halfway made this profile for this very role.
 		if pending, ok := h.pendingEverydayProfile(*row, profiles); ok && pending.Name != "" {
 			row.ManagerName = pending.Name
+			if profile, ok := h.agentStore.GetAgent(pending.Name); ok && profile != nil && profile.Metadata != nil && profile.Metadata.Description != "" {
+				row.Brief = profile.Metadata.Description
+			}
 			continue
 		}
 		first := managerName(row.Name, "")

@@ -73,8 +73,8 @@ func (p placeAnchors) AnchorRoot(id string) (string, error) {
 }
 func (p placeAnchors) Exists(id string) bool { _, err := p.h.anchorStore().Get(id); return err == nil }
 
-// placePins refuses, so a started look ends before it lists anything: these
-// tests are about what starts.
+// placePins accepts every pin and writes none: these tests are about what
+// starts. The real pin is in internal/server.
 type placePins struct{}
 
 func (placePins) Pin(string, string, bool) error             { return nil }
@@ -400,10 +400,10 @@ func TestEverydayPlaceInterruptedHireIsFinishedOnRetry(t *testing.T) {
 	music := e.add(t, "Music").row(t, "Music")
 	before := len(e.h.agentStore.ListAgents())
 	creator := e.h.agentStore.(store.StaffingProfileCreator)
-	if _, err := creator.CreateStaffingProfile(t.Context(), "Maestro", &store.CreateAgentConfig{WorkspaceManager: &agent.WorkspaceManagerProvenance{WorkspaceID: music.WorkspaceID, EverydayReview: music.HireReview}}); err != nil {
+	if _, err := creator.CreateStaffingProfile(t.Context(), "Maestro", &store.CreateAgentConfig{Description: "Keep my songs.", WorkspaceManager: &agent.WorkspaceManagerProvenance{WorkspaceID: music.WorkspaceID, EverydayReview: music.HireReview}}); err != nil {
 		t.Fatal(err)
 	}
-	if again := e.review(t).row(t, "Music"); again.ManagerName != "Maestro" {
+	if again := e.review(t).row(t, "Music"); again.ManagerName != "Maestro" || again.Brief != "Keep my songs." {
 		t.Fatalf("the card opens on %+v", again)
 	}
 	if row := e.hire(t, map[string]everydayHire{music.Key: newManager(music)}).row(t, "Music"); row.Manager != "Maestro" || len(e.h.agentStore.ListAgents()) != before+1 {
