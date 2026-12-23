@@ -160,8 +160,9 @@ type everydayScanLine struct {
 	Progress *everydayProgress `json:"progress,omitempty"`
 	// Reading is the model that is reading the folder names now.
 	Reading string `json:"reading,omitempty"`
-	// Ask says the assistant's model is not the one the question named. Nothing
-	// was sent, and the question comes back.
+	// Ask says the server cannot tell that the assistant's model is the one the
+	// question named: it is another, or Ori was restarted since. Nothing was
+	// sent, and the question comes back.
 	Ask     bool             `json:"ask,omitempty"`
 	Failed  bool             `json:"failed,omitempty"`
 	Folders []everydayFolder `json:"folders,omitempty"`
@@ -205,7 +206,8 @@ func (h *Handler) scanEveryday(w http.ResponseWriter, r *http.Request, owner, hq
 	}
 	send(everydayScanLine{Started: true})
 	if reader != "" {
-		if _, ok := h.reviewedReader(ctx, owner, hq, reader); !ok {
+		// A stop ends this lookup too. The scan then answers it, with nothing.
+		if _, ok := h.reviewedReader(ctx, owner, hq, reader); !ok && ctx.Err() == nil {
 			send(everydayScanLine{Ask: true})
 			return
 		}

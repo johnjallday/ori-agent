@@ -25,6 +25,16 @@ func (p *listedTextProvider) HasModel(string) bool {
 	return true
 }
 
+// refusingCLI is a CLI that can isolate a call, but not on one of its models.
+type refusingCLI struct{ isolatedCLIProvider }
+
+func (*refusingCLI) CheckIsolatedModel(model string) error {
+	if model == "gpt-refused" {
+		return llm.ErrIsolationUnsupported
+	}
+	return nil
+}
+
 func TestFolderNamesReaderNamesTheAssistantsOwnModel(t *testing.T) {
 	f := newDraftServerFixture(t)
 	b := f.builder
@@ -33,7 +43,7 @@ func TestFolderNamesReaderNamesTheAssistantsOwnModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.llmFactory.Clear()
-	cloud, local, cli, plain := &listedTextProvider{t: t}, &listedTextProvider{t: t}, &isolatedCLIProvider{}, &capturingChatProvider{}
+	cloud, local, cli, plain := &listedTextProvider{t: t}, &listedTextProvider{t: t}, &refusingCLI{}, &capturingChatProvider{}
 	b.llmFactory.Register("claude", cloud)
 	b.llmFactory.Register("lmstudio", local)
 	b.llmFactory.Register("codex", cli)
@@ -68,6 +78,7 @@ func TestFolderNamesReaderNamesTheAssistantsOwnModel(t *testing.T) {
 		{what: "a provider that is not registered", settings: types.Settings{Provider: "gemini", Model: "g"}, defaultOn: "claude", defaultName: "claude-a"},
 		{what: "a provider without an isolated chat", settings: types.Settings{Provider: "claude_code", Model: "sonnet"}},
 		{what: "codex", settings: types.Settings{Provider: "codex", Model: "gpt"}, want: "gpt (codex)"},
+		{what: "codex on a model it refuses", settings: types.Settings{Provider: "codex", Model: "gpt-refused"}},
 		{what: "codex under a token cap", settings: types.Settings{Provider: "codex", Model: "gpt", MaxOutputTokens: 400}},
 	} {
 		runOn(tc.settings)

@@ -167,6 +167,14 @@ async function request(hq, action, extra) {
 }
 
 // The three folders, and the model the question has to name, if any.
+// Why the question is back. The server also asks again when only its own proof is
+// gone, as after a restart: the model is then the one already named.
+export function askedAgain(before, now) {
+  return before === now
+    ? 'Ori has to ask you again. No folder name was sent.'
+    : 'Your assistant’s model changed, so no folder name was sent. Choose again.';
+}
+
 async function check(hq) {
   const answer = await (await send(hq, 'review')).json();
   return { rows: rowsOf(answer), reader: answer.reader || null };
@@ -377,11 +385,9 @@ function init() {
         const now = await check(hq);
         if (version !== generation) return;
         looking = null;
+        const why = askedAgain(reader?.model, now.reader?.model);
         reader = now.reader;
-        return question(
-          now.rows,
-          'Your assistant’s model changed, so no folder name was sent. Choose again.'
-        );
+        return question(now.rows, why);
       }
       const rows = rowsOf(answer);
       scan = answer.scan;

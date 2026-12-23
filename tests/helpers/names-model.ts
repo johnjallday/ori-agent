@@ -12,6 +12,7 @@ export async function namesModel(models: string[], port = 8942) {
   const requests: any[] = [];
   const waiting: (() => void)[] = [];
   let held = false;
+  let dropped = 0;
   let server: Server | null = null;
   let answer: (folders: SentFolder[]) => Suggestion[] | string = () => [];
 
@@ -42,6 +43,9 @@ export async function namesModel(models: string[], port = 8942) {
       if (!String(request.messages?.[0]?.content).includes('one block of folders'))
         return reply('Fine.');
       requests.push(request);
+      res.on('close', () => {
+        if (!res.writableEnded) dropped++;
+      });
       if (held) await new Promise<void>(go => waiting.push(go));
       const said = answer(folders(request));
       reply(typeof said === 'string' ? said : JSON.stringify({ suggestions: said }));
@@ -54,6 +58,8 @@ export async function namesModel(models: string[], port = 8942) {
     requests,
     folders,
     start,
+    // How many requests Ori hung up on before they were answered.
+    dropped: () => dropped,
     say: (next: typeof answer) => (answer = next),
     // Suggests these folders by the handle each was sent with.
     suggest: (...named: [name: string, label: string, reason: string][]) =>

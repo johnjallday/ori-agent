@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/llm"
+	"github.com/johnjallday/ori-agent/internal/userprofile"
 )
 
 // namesModel stands in for the assistant's model. say gets the request's
@@ -621,14 +623,101 @@ func TestEverydaySuggestionChangedDuringOrAfterTheTurn(t *testing.T) {
 	}
 }
 
+// A scan that ran out of time asks about the folders it listed. One it never
+// reached is not named: nobody knows that it holds nothing.
 func TestEverydayTimedOutScanStillAsksAboutWhatItRead(t *testing.T) {
-	h, _, model := suggestFixture(t, suggesting("Taxes 2025"), "Taxes 2025/x")
+	h, _, model := suggestFixture(t, suggesting("Taxes 2025"), "Taxes 2025/x", "Work/go.mod")
 	h.surveyHome = func(ctx context.Context, home string, opts folderdigest.SurveyOptions) (folderdigest.Survey, error) {
-		survey, err := folderdigest.SurveyHome(ctx, home, opts)
-		survey.End = folderdigest.SurveyTimedOut
-		return survey, err
+		// The limit passes as the survey comes to Work, before it is listed.
+		opts.Limit = time.Second
+		opts.Progress = func(p folderdigest.SurveyProgress) {
+			if p.Folder == "Work" {
+				time.Sleep(1100 * time.Millisecond)
+			}
+		}
+		return folderdigest.SurveyHome(ctx, home, opts)
 	}
-	if got := allowNames(t, h); got.Scan.End != "limit" || !slices.Equal(got.suggested(), []string{"Taxes 2025"}) || len(model.sent()) != 1 {
+	got := allowNames(t, h)
+	if got.Scan.End != "limit" || !slices.Equal(got.suggested(), []string{"Taxes 2025"}) || len(model.sent()) != 1 {
 		t.Fatalf("%+v", got.Scan)
+	}
+	if strings.Contains(model.sent()[0], "Work") {
+		t.Fatalf("a folder that was never listed was named:\n%s", model.sent()[0])
+	}
+}
+
+// One of the three can lie outside the home folder's top level, or be the home
+// folder itself, whose name is the account's. The question speaks of neither.
+func TestEverydayNamesLeaveOutRootsElsewhere(t *testing.T) {
+	h, home, model := suggestFixture(t, suggesting(), "Taxes 2025/x", "Documents/School/x")
+	away := canonicalAnchorTestDir(t)
+	if err := os.MkdirAll(filepath.Join(away, "Private"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	h.SetFolderManagerService(folderagent.NewService(folderagent.Deps{
+		HomeRoot: func() (string, error) { return home, nil },
+		KnownFolderRoot: func(key string) (string, error) {
+			return map[string]string{"documents": filepath.Join(home, "Documents"), "downloads": away, "desktop": home}[key], nil
+		},
+		ActiveHQ: func(context.Context, string) string { return "hq" },
+	}))
+	allowNames(t, h)
+	if len(model.sent()) != 1 {
+		t.Fatalf("%d requests", len(model.sent()))
+	}
+	names := map[string]bool{}
+	for _, folder := range sentLines(model.sent()[0]) {
+		names[folder.Folder] = true
+	}
+	if !names["Taxes 2025"] || !names["School"] || names["Private"] || names[filepath.Base(away)] || names[filepath.Base(home)] {
+		t.Fatalf("sent %v", names)
+	}
+}
+
+// A stop can arrive while the server still looks up the assistant's model. That
+// lookup then finds nothing, which is no sign of another model.
+func TestEverydayStopDuringTheModelLookup(t *testing.T) {
+	h, _, model := suggestFixture(t, suggesting("Taxes 2025"), "Taxes 2025/x")
+	shown := questionReader(t, h)
+	for _, stopAt := range []int{1, 2} {
+		looked := 0
+		h.SetFolderNamesReader(func(ctx context.Context, owner string) (FolderNamesReader, bool) {
+			if looked++; looked == stopAt {
+				everydayPost(h, `{"hq":"hq","action":"stop"}`)
+			}
+			reader, _ := model.find(ctx, owner)
+			return reader, ctx.Err() == nil
+		})
+		got := readSuggestScan(t, everydayPost(h, scanWith(shown)).Body)
+		if got.Ask || got.Scan.Token == "" || got.Scan.Suggestions != suggestionsStopped || len(model.sent()) != 0 {
+			t.Errorf("stopped at lookup %d: %+v", stopAt, got)
+		}
+	}
+}
+
+func TestEverydayTurnEndsWhenThePageGoesAway(t *testing.T) {
+	h, _, model := suggestFixture(t, nil, "Taxes 2025/x")
+	begun, ended := make(chan struct{}, 1), make(chan struct{}, 1)
+	model.say = func(ctx context.Context, _ map[string]string) (*llm.ChatResponse, error) {
+		begun <- struct{}{}
+		<-ctx.Done()
+		ended <- struct{}{}
+		return nil, ctx.Err()
+	}
+	reader := questionReader(t, h)
+	page, leave := context.WithCancel(t.Context())
+	defer leave()
+	done := make(chan struct{}, 1)
+	go func() {
+		r := httptest.NewRequest("POST", "/", strings.NewReader(scanWith(reader))).WithContext(page)
+		h.HandleEverydayFolders(httptest.NewRecorder(), r, userprofile.LocalUserID)
+		done <- struct{}{}
+	}()
+	waitFor(t, "the turn", begun)
+	leave()
+	waitFor(t, "the turn's end", ended)
+	waitFor(t, "the scan's end", done)
+	if len(h.everydayScans.held) != 0 {
+		t.Fatal("a scan nobody waits for was kept")
 	}
 }

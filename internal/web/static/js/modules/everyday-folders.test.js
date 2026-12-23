@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  askedAgain,
   foundPlaces,
   nameOf,
   questionParts,
@@ -137,6 +138,12 @@ test('only the fresh HQ welcome can take an empty personal conversation', () => 
     { search: '?workspace=123' }
   ])
     assert.equal(welcomeAllowed({ ...fresh, ...other }), false);
+});
+
+test('the question comes back blaming the model only when it is another one', () => {
+  assert.match(askedAgain('one', 'two'), /model changed/);
+  assert.match(askedAgain('one', undefined), /model changed/);
+  assert.doesNotMatch(askedAgain('one', 'one'), /changed/);
 });
 
 test('confirmation carries only checked, available review witnesses, never paths', () => {

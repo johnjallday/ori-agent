@@ -52,6 +52,11 @@ func (b *ServerBuilder) folderNamesReader(ctx context.Context, owner string) (se
 	if err != nil {
 		return none, false
 	}
+	// Codex can refuse one model, or every call while it has global instructions.
+	// The question must not name a model that would then never be asked.
+	if checker, ok := provider.(llm.IsolatedModelChecker); ok && checker.CheckIsolatedModel(model) != nil {
+		return none, false
+	}
 	return sessionhttp.FolderNamesReader{
 		Model: model + " (" + name + ")",
 		Pin:   name + "\x00" + model + "\x00" + req.ProviderConfiguration,

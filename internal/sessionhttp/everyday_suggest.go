@@ -123,10 +123,12 @@ func (h *Handler) askAboutNames(ctx context.Context, owner, hq, review string, s
 		return nil, suggestionsNothing
 	}
 	reader, ok := h.reviewedReader(ctx, owner, hq, review)
+	ok = ok && h.folderManager.EverydayHQ(ctx, owner) == hq
+	// A stop also ends the lookups above, which then find nothing.
 	if ctx.Err() != nil {
 		return nil, suggestionsStopped
 	}
-	if !ok || h.folderManager.EverydayHQ(ctx, owner) != hq {
+	if !ok {
 		return nil, suggestionsAskAgain
 	}
 	reading(reader.Model)
@@ -174,8 +176,10 @@ type sentFolder struct {
 
 // folderNames lays the home folder's top two levels out for the model, and
 // returns the places it may point at, by the handle this request gave each.
-// Those are the folders the scan read, recognized nothing in, and nobody has a
-// workspace on. A folder that was not read is not named at all.
+// Those are the folders the scan listed, recognized nothing in, and nobody has a
+// workspace on. A folder it could not list is not named at all. Neither is one
+// of the three that lies outside those two levels, nor what is in it: the
+// question speaks of the home folder's.
 func folderNames(survey folderdigest.Survey, connected map[string]bool) (string, map[string]folderdigest.SurveyPlace) {
 	places := make(map[string]folderdigest.SurveyPlace)
 	inside := make(map[string]int)
@@ -208,10 +212,11 @@ func folderNames(survey folderdigest.Survey, connected map[string]bool) (string,
 	roots := make(map[string]string)
 	var top, second []folderdigest.SurveyPlace
 	for _, place := range survey.Places {
-		if place.Key != "" {
+		if place.Key != "" && !place.Elsewhere {
 			roots[place.Key] = place.Name
 		}
 		switch {
+		case place.Unlisted || place.Elsewhere || (place.In != "" && roots[place.In] == ""):
 		case place.State != folderdigest.SurveyRead && place.State != folderdigest.SurveyPartial:
 		case place.In == "":
 			top = append(top, place)

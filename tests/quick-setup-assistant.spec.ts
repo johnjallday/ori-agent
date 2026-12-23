@@ -403,14 +403,15 @@ test('states: names written like instructions, Stop, another model, nothing, and
     await expect(row('Taxes 2025')).toBeVisible();
     expect(model.requests.at(-1).model).toBe(MODEL);
 
-    // Quick setup opened again during the turn replaces it: one list, one more
-    // request. The panel closing ends it.
+    // Closing the panel ends the turn: Ori hangs up on the model.
     model.hold();
     await button('Look again').click();
     await expect(status).toHaveText(/Your assistant is reading/, { timeout: 30000 });
     sent = model.requests.length;
+    const dropped = model.dropped();
     await page.evaluate(() => (window as any).PersonalAssistantPanel.close());
     await expect(card).toBeHidden();
+    await expect.poll(() => model.dropped()).toBe(dropped + 1);
     model.release();
     await page.waitForTimeout(500);
     await expect(card).toBeHidden();
