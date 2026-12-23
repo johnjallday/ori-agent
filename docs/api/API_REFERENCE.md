@@ -1440,7 +1440,8 @@ Proposals may contain `ticket`, `memory`, `note`, and `calendar_event` items. In
 ## Saved Links API
 
 Save to Ori and Saved on Home. Links are owner-scoped rows in Ori's own
-database. Ori never requests a saved address: not to save, list or search it.
+database. Ori never requests a saved address to save, list, search or open it.
+The one exception is a press on Fill in details, the two `details` routes below.
 The owner comes from the server on every request (`401 owner_unavailable` when
 it cannot be resolved); an item of another owner is `404 not_found`. Changes
 need Ori's own `Origin` and `Content-Type: application/json`. Search is done by
@@ -1460,12 +1461,25 @@ address no longer passes the address check.
 | `POST` | `/api/saved-links/{id}/collections` | Body `{ "name" }`. Reuses a collection of that name, ignoring letter case. Harmless twice. |
 | `DELETE` | `/api/saved-links/{id}/collections/{collectionID}` | Takes the item out of one collection. A collection goes with its last link or place. |
 | `GET` | `/api/saved-links/{id}/open` | Checks the stored address again, then `303` to exactly that address with no referrer; `422` and no redirect when it is unsafe. |
+| `POST` | `/api/saved-links/{id}/details` | No body. Reads that link once and writes nothing. |
+| `POST` | `/api/saved-links/details` | Body `{ "url" }`: the same read for a link that is not saved yet. |
+
+A `details` read sends one request and follows at most three redirects, with no
+cookies and no retry, and stops at the end of the page's head. It answers `200`
+with `{ "host", "title", "address"?, "problem"? }`. `host` is the site that
+answered. `address` is given only when a link led to another Google Maps
+address, exactly as it arrived. `problem` says why there is no title:
+`sign_in`, `no_title`, `refused`, `timeout`, `unreachable`, or `blocked` when
+a redirect led to an address Ori does not contact. Nothing is requested for
+`422 unsafe_address`, nor for `422 unreadable_address`, an address Saved keeps
+but the reader refuses, such as one over 2,000 bytes.
 
 ### Saved places
 
 My Places, inside Saved. A place is something the owner named, joined to their
 own saved links. The owner, origin and reset rules above apply. A missing place
-is `404 place_not_found`. No route reads a link or looks anything up.
+is `404 place_not_found`. No route here reads a link or looks anything up; Fill
+in details on a card uses the saved link's own `details` route.
 
 A place is `{ "id", "name", "area", "note", "want_to_go", "visited",
 "favorite", "revision", "created_at", "destination", "posts", "collections" }`.

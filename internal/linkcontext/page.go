@@ -93,6 +93,7 @@ func (p *HTTPPages) Fetch(ctx context.Context, target *url.URL) (Page, error) {
 			// a signed address that must not reach a log.
 			return Page{}, ErrPageRedirect
 		}
+		page.Stop = stopFor(err)
 		return page, nil
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -101,8 +102,10 @@ func (p *HTTPPages) Fetch(ctx context.Context, target *url.URL) (Page, error) {
 		page.Kind = kindFromPath(resp.Request.URL)
 	}
 	if resp.StatusCode != http.StatusOK {
+		page.Stop = PageRefused
 		return page, nil
 	}
+	body := &headReader{Reader: io.LimitReader(resp.Body, pageMaxBytes)}
 	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	mediaType = strings.ToLower(mediaType)
 	switch mediaType {
@@ -113,10 +116,10 @@ func (p *HTTPPages) Fetch(ctx context.Context, target *url.URL) (Page, error) {
 		return page, nil
 	case "text/html", "application/xhtml+xml":
 		page.Kind = KindPage
-		page.Title, page.Description = readHead(io.LimitReader(resp.Body, pageMaxBytes))
+		page.Title, page.Description = readHead(body)
 	case "text/markdown", "text/x-markdown":
 		page.Kind = KindPage
-		page.Title = markdownTitle(io.LimitReader(resp.Body, pageMaxBytes))
+		page.Title = markdownTitle(body)
 	case "text/plain":
 		page.Kind = KindPage
 	default:
@@ -124,7 +127,37 @@ func (p *HTTPPages) Fetch(ctx context.Context, target *url.URL) (Page, error) {
 	}
 	page.Title, page.Description = Text(page.Title), Text(page.Description)
 	page.Readable = page.Title != "" || page.Description != ""
+	if !page.Readable && body.err != nil {
+		page.Stop = stopFor(body.err)
+	}
 	return page, nil
+}
+
+// headReader remembers a failure that the parsers take for the end of the page.
+type headReader struct {
+	io.Reader
+	err error
+}
+
+func (r *headReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		r.err = err
+	}
+	return n, err
+}
+
+// stopFor names a failure without repeating it: the client's error holds the
+// address.
+func stopFor(err error) PageStop {
+	var slow interface{ Timeout() bool }
+	switch {
+	case errors.Is(err, urlsafety.ErrBlockedAddress):
+		return PageBlocked
+	case errors.As(err, &slow) && slow.Timeout():
+		return PageTimedOut
+	}
+	return PageUnreachable
 }
 
 // readHead tokenizes the document until <body> (or the end of <head>) and
