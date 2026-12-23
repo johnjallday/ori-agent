@@ -502,7 +502,7 @@ separate: its selected-source temporary executable preserves safety codes 20/21.
 
 Ori also owns `internal/workspaceplan/testdata/devtools-pr-map.md`, the PR map
 that `wt map` is tested on. It is the example in the planning skill
-([Part 3: PR map](../.agents/skills/task-planning/SKILL.md)), byte for byte, and
+([Part 3: PR map](../.agents/skills/task-planning/references/pr-map.md)), byte for byte, and
 `internal/workspaceplan/pr_map_contract_test.go` fails when the two differ. The
 skill states the lines `wt map` reads; change a line there, in the fixture and in
 the companion's copy together. A map lives only in the dev worktree's `tasks/`,

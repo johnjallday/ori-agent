@@ -9,17 +9,103 @@ import (
 
 // These are documentation contract checks, not proof of an agent's runtime
 // behavior. Keep the protocol canonical without making the app load the skill.
+//
+// The protocol is SKILL.md and the reference files beside it. A rule may move
+// between them, so most checks read them all as one text.
 func taskPlanningProtocol(t *testing.T) string {
+	t.Helper()
+	files := []string{planningSkillFile(t, "SKILL.md")}
+	for _, name := range planningReferences(t) {
+		files = append(files, planningSkillFile(t, filepath.Join("references", name)))
+	}
+	return strings.Join(files, "\n")
+}
+
+func planningSkillDir(t *testing.T) string {
 	t.Helper()
 	root, err := repositoryRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "task-planning", "SKILL.md")) // #nosec G304 -- fixed repository test path
+	return filepath.Join(root, ".agents", "skills", "task-planning")
+}
+
+func planningSkillFile(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(planningSkillDir(t), name)) // #nosec G304 -- fixed repository test path
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+func planningReferences(t *testing.T) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(planningSkillDir(t), "references"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+// An agent opens a reference file only because SKILL.md sends it there. So each
+// file is in the table of who reads what, each section the table promises is a
+// heading of that file and of no other, and each heading a companion's prompt
+// names leads on to the file that holds the rules.
+func TestPlanningSkillSendsAReaderToEveryReferenceFile(t *testing.T) {
+	skill := planningSkillFile(t, "SKILL.md")
+	_, table, ok := strings.Cut(skill, "\n## Which files to read\n")
+	if !ok {
+		t.Fatal("the planning skill no longer says which files to read")
+	}
+	table, _, _ = strings.Cut(table, "\n## ")
+
+	sections := map[string][]string{
+		"companions.md": {"Companion dependency assessment"},
+		"delivery.md":   {"Second read", "PR body and manual test guide", "Permission sweep"},
+		"map-runs.md":   {"Map planning mode", "Map catch-up", "Map checks failed"},
+		"pr-map.md":     {"Part 3: PR map"},
+		"prd.md":        {"Part 1: PRD"},
+		"task-list.md":  {"Part 2: Task list", "Model recommendations"},
+	}
+	references := planningReferences(t)
+	if len(references) != len(sections) {
+		t.Errorf("want %d reference files, got %q; list a new one in the table and here", len(sections), references)
+	}
+	for _, name := range references {
+		if !strings.Contains(table, "["+name+"](references/"+name+")") {
+			t.Errorf("no row of the table sends a reader to references/%s", name)
+		}
+		text := planningSkillFile(t, filepath.Join("references", name))
+		for _, section := range sections[name] {
+			if !strings.Contains(table, "_"+section+"_") {
+				t.Errorf("the table does not say that %q is in references/%s", section, name)
+			}
+			if !strings.Contains(text, "\n## "+section+"\n") {
+				t.Errorf("references/%s has no section %q", name, section)
+			}
+			if got := strings.Count(taskPlanningProtocol(t), "\n## "+section+"\n"); got != 1 {
+				t.Errorf("the section %q is in the protocol %d times, want once", section, got)
+			}
+		}
+	}
+
+	for _, heading := range sections["map-runs.md"] {
+		_, stub, ok := strings.Cut(skill, "\n### "+heading+"\n")
+		if !ok {
+			t.Errorf("SKILL.md lost the heading %q that a companion's prompt names", heading)
+			continue
+		}
+		stub, _, _ = strings.Cut(stub, "\n#")
+		stub = strings.Join(strings.Fields(stub), " ")
+		if want := "read _" + heading + "_ in [references/map-runs.md](references/map-runs.md) in full"; !strings.Contains(stub, want) {
+			t.Errorf("the heading %q in SKILL.md does not say %q", heading, want)
+		}
+	}
 }
 
 func TestTaskPlanningDistinguishesImplementationFromPlanning(t *testing.T) {
@@ -260,7 +346,7 @@ func TestTaskPlanningScopesValidationWithoutDeferringRiskChecks(t *testing.T) {
 // list shape a planner copies.
 func taskListTemplate(t *testing.T) string {
 	t.Helper()
-	_, template, ok := strings.Cut(taskPlanningProtocol(t), "```markdown\n")
+	_, template, ok := strings.Cut(planningSkillFile(t, filepath.Join("references", "task-list.md")), "```markdown\n")
 	if !ok {
 		t.Fatal("missing task list template")
 	}

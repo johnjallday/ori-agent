@@ -38,17 +38,13 @@ func readTestdata(t *testing.T, name string) string {
 
 // prMapPart returns the skill's PR map part with its examples cut out of the
 // rules: first the map into `dev`, then the map that lands on its own branch.
-// The examples have "## " headings of their own, so the part ends at the
-// section that follows it, not at the next heading.
+// The examples have "## " headings of their own, so the part ends with its
+// file, not at the next heading.
 func prMapPart(t *testing.T) (rules string, examples []string) {
 	t.Helper()
-	_, part, ok := strings.Cut(taskPlanningProtocol(t), "\n## Part 3: PR map\n")
+	_, part, ok := strings.Cut(planningSkillFile(t, filepath.Join("references", "pr-map.md")), "\n## Part 3: PR map\n")
 	if !ok {
 		t.Fatal("the planning skill no longer describes the PR map")
-	}
-	part, _, ok = strings.Cut(part, "\n## Companion dependency assessment\n")
-	if !ok {
-		t.Fatal("the PR map part no longer ends before the companion assessment")
 	}
 	var prose []string
 	for {
@@ -276,11 +272,11 @@ func checkPRMapEntries(t *testing.T, name, fixture string, want map[string]prMap
 // heading, with the example of a stopped starter cut out of the rules.
 func mapPlanningMode(t *testing.T) (rules, example string) {
 	t.Helper()
-	_, mode, ok := strings.Cut(taskPlanningProtocol(t), "\n### Map planning mode\n")
+	_, mode, ok := strings.Cut(planningSkillFile(t, filepath.Join("references", "map-runs.md")), "\n## Map planning mode\n")
 	if !ok {
-		t.Fatal("the planning skill lost the heading `wt map go` names in a planner's prompt")
+		t.Fatal("the planning skill lost the rules `wt map go` sends a planner to")
 	}
-	mode, _, _ = strings.Cut(mode, "\n### ")
+	mode, _, _ = strings.Cut(mode, "\n## ")
 	before, rest, ok := strings.Cut(mode, "```text\n")
 	if !ok {
 		t.Fatal("map planning mode has no example of a stopped starter")
@@ -392,15 +388,15 @@ func TestMapPlanningModePlansOnePRWithoutAPersonAndStartsNothing(t *testing.T) {
 	}
 }
 
-// skillHeadings returns the headings of the planning skill as the companion
-// finds them: ATX headings outside code blocks, by their text.
+// skillHeadings returns the headings of SKILL.md as the companion finds them:
+// ATX headings outside code blocks, by their text. It looks in no other file.
 func skillHeadings(t *testing.T) []string {
 	t.Helper()
 	heading := regexp.MustCompile(`^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$`)
 	fenceMark := regexp.MustCompile("^ {0,3}(`{3,}|~{3,})(.*)$")
 	var headings []string
 	fence := ""
-	for _, line := range strings.Split(taskPlanningProtocol(t), "\n") {
+	for _, line := range strings.Split(planningSkillFile(t, "SKILL.md"), "\n") {
 		if mark := fenceMark.FindStringSubmatch(line); mark != nil {
 			if fence == "" {
 				fence = mark[1]
@@ -416,16 +412,15 @@ func skillHeadings(t *testing.T) []string {
 	return headings
 }
 
-// promptedSection returns a "### " section a prompt sends a builder to by its
+// promptedSection returns the rules a prompt sends a builder to by their
 // heading, up to the next heading, with line wrapping flattened.
 func promptedSection(t *testing.T, heading string) string {
 	t.Helper()
-	_, section, ok := strings.Cut(taskPlanningProtocol(t), "\n### "+heading+"\n")
+	_, section, ok := strings.Cut(planningSkillFile(t, filepath.Join("references", "map-runs.md")), "\n## "+heading+"\n")
 	if !ok {
-		t.Fatalf("the planning skill lost the heading %q that a prompt names", heading)
+		t.Fatalf("the planning skill lost the rules for the heading %q that a prompt names", heading)
 	}
 	section, _, _ = strings.Cut(section, "\n## ")
-	section, _, _ = strings.Cut(section, "\n### ")
 	return strings.Join(strings.Fields(section), " ")
 }
 
@@ -850,7 +845,7 @@ func TestWorkshopProposesAMapWithoutSavingIt(t *testing.T) {
 		// carries it to the map.
 		"Open the proposed map with why: the problem it answers and what is true once all of it has landed, in the user's own words where you have them",
 		"the PRs it needs, and any file it and another PR in the map both do real work in",
-		"include the [delivery recommendation](../task-planning/SKILL.md#part-3-pr-map) in the proposal",
+		"include the [delivery recommendation](../task-planning/references/pr-map.md#part-3-pr-map) in the proposal",
 		"an agreed map of two or more PRs kept",
 		"[task-planning skill](../task-planning/SKILL.md) as a separate step; it decides which artifact that calls for, and only it saves a map",
 	} {
