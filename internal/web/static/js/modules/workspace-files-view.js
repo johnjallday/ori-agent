@@ -37,6 +37,15 @@ import { escapeHtml as esc, renderMarkdown } from './note-editor.js';
 import { mountSplitView } from './workspace-files-split.js';
 import { canSuggest, mountFolderProposal } from './workspace-folder-proposal.js';
 import { openSuggestList } from './workspace-suggest-places.js';
+import {
+  moveTag,
+  moveTags,
+  movedText,
+  readTicketMoveReview,
+  ticketMoveHTML,
+  ticketMoveTitle,
+  ticketMoveURL
+} from './workspace-ticket-move.js';
 import { parentOf } from './workspace-split-directory.js';
 import { askingRows } from './downloads-answer.js';
 import { reviewLimit } from './downloads-report.js';
@@ -244,7 +253,7 @@ export class WorkspaceFilesView {
     }
     this.controller = new AbortController();
     this.readProject();
-    this.host.innerHTML = `<aside class="wf-index"><h2 class="wf-kicker">Contents</h2><div class="wf-doors"><button type="button" class="wf-action" data-add-files>Add files</button><button type="button" class="wf-action" data-link-folder>Link a folder</button>${supportsFolderCopy(root) ? `<button type="button" class="wf-action" data-copy-folder>${copyFolderLabel}</button>` : ''}</div><div class="wf-link-actions" role="group" aria-label="Linked folder" hidden><button type="button" class="wf-action" data-look-folder hidden></button><button type="button" class="wf-action" data-relink-folder>Relink…</button><button type="button" class="wf-action" data-unlink-folder>Unlink…</button></div><p class="wf-select-hint" hidden>Drag items to a folder, ⌘/Ctrl-click to select, or Shift-click a range.</p><button class="wf-action" type="button" data-color-picked hidden>Folder color…</button><button class="wf-action" type="button" data-move-picked hidden>Move to…</button><button class="wf-action" type="button" data-suggest-picked hidden title="Ask your agent using only selected filenames, types and available folder names, with earlier decisions and rules from this folder">Suggest folders…</button><button class="wf-action" type="button" data-trash-picked hidden></button><button class="wf-action" type="button" data-copy-notes hidden></button><button class="wf-action" type="button" data-delete-notes hidden></button><div class="wf-trash-status" role="status"></div><div class="wf-undo-line" role="status" hidden><span class="wf-undo-text"></span><button type="button" class="wf-action" data-undo-move>Undo</button></div><div class="wf-learned-line" hidden></div><button class="wf-action" type="button" data-refresh-trash-folder hidden>Refresh folder</button><div class="wf-columns" role="group" aria-label="Sort the tree" hidden></div><div class="wf-tree" role="tree" aria-multiselectable="true" aria-label="${esc(root.name)} contents"></div><div class="wf-learn" hidden><span class="wf-learn-text" role="status"></span><button type="button" class="wf-action" data-learn-action hidden></button></div></aside><article class="wf-preview" aria-label="Item preview"><button type="button" class="wf-back" data-files-back>${iconHTML('back')}Back to files</button><button type="button" class="wf-close" data-files-close>Close</button><span class="wf-kicker">Preview</span><p class="wf-crumb"></p><h2 tabindex="-1" aria-live="polite" aria-atomic="true"></h2><div class="wf-body"></div></article>`;
+    this.host.innerHTML = `<aside class="wf-index"><h2 class="wf-kicker">Contents</h2><div class="wf-doors"><button type="button" class="wf-action" data-add-files>Add files</button><button type="button" class="wf-action" data-link-folder>Link a folder</button>${supportsFolderCopy(root) ? `<button type="button" class="wf-action" data-copy-folder>${copyFolderLabel}</button>` : ''}</div><div class="wf-link-actions" role="group" aria-label="Linked folder" hidden><button type="button" class="wf-action" data-look-folder hidden></button><button type="button" class="wf-action" data-relink-folder>Relink…</button><button type="button" class="wf-action" data-unlink-folder>Unlink…</button></div><p class="wf-select-hint" hidden>Drag items to a folder, ⌘/Ctrl-click to select, or Shift-click a range.</p><button class="wf-action" type="button" data-color-picked hidden>Folder color…</button><button class="wf-action" type="button" data-move-picked hidden>Move to…</button><button class="wf-action" type="button" data-suggest-picked hidden title="Ask your agent using only selected filenames, types and available folder names, with earlier decisions and rules from this folder">Suggest folders…</button><button class="wf-action" type="button" data-trash-picked hidden></button><button class="wf-action" type="button" data-copy-notes hidden></button><button class="wf-action" type="button" data-delete-notes hidden></button><div class="wf-trash-status" role="status"></div><div class="wf-undo-line" role="status" hidden><span class="wf-undo-text"></span><button type="button" class="wf-action" data-undo-move>Undo</button> <button type="button" class="wf-action" data-ticket-back hidden></button></div><div class="wf-learned-line" hidden></div><button class="wf-action" type="button" data-refresh-trash-folder hidden>Refresh folder</button><div class="wf-columns" role="group" aria-label="Sort the tree" hidden></div><div class="wf-tree" role="tree" aria-multiselectable="true" aria-label="${esc(root.name)} contents"></div><div class="wf-learn" hidden><span class="wf-learn-text" role="status"></span><button type="button" class="wf-action" data-learn-action hidden></button></div></aside><article class="wf-preview" aria-label="Item preview"><button type="button" class="wf-back" data-files-back>${iconHTML('back')}Back to files</button><button type="button" class="wf-close" data-files-close>Close</button><span class="wf-kicker">Preview</span><p class="wf-crumb"></p><h2 tabindex="-1" aria-live="polite" aria-atomic="true"></h2><div class="wf-body"></div></article>`;
     this.tree = this.host.querySelector('[role="tree"]');
     this.columnsHead = this.host.querySelector('.wf-columns');
     this.article = this.host.querySelector('article');
@@ -298,6 +307,7 @@ export class WorkspaceFilesView {
       void this.loadMembers();
     this.applyLayout();
     this.paintTree();
+    this.showMovePlace();
     void this.readMarks();
     this.syncExpanded();
     this.settleReveal();
@@ -675,8 +685,9 @@ export class WorkspaceFilesView {
     this.previewVersion++;
     this.selected = this.value = this.error = null;
     this.showPreview = false;
+    this.ticketMove = null;
     this.split?.close(false);
-    this.host.classList?.remove?.('wf-columned', 'wf-reading');
+    this.host.classList?.remove?.('wf-columned', 'wf-reading', 'wf-ticket-moving');
     this.host.replaceChildren();
     this.tree = this.article = this.columnsHead = null;
   }
@@ -1170,6 +1181,17 @@ export class WorkspaceFilesView {
       else this.split.close();
       return;
     }
+    // Escape is this review's Cancel too.
+    if (
+      event.key === 'Escape' &&
+      this.ticketMove?.stage === 'review' &&
+      !this.trashing &&
+      !event.target.closest?.('dialog, [role="menu"], input')
+    ) {
+      event.preventDefault();
+      this.backToTicket();
+      return;
+    }
     if (event.key !== 'Escape' || !treeColumns(this.marks) || !this.showPreview) return;
     if (event.target.closest?.('dialog, [role="menu"]')) return;
     event.preventDefault();
@@ -1190,7 +1212,11 @@ export class WorkspaceFilesView {
               ? 'on the map'
               : 'not set up'
             : '';
-    return label ? `<small class="wf-source-label">${esc(label)}</small>` : '';
+    const into = moveTag(this.ticketMove?.tags, row.meta && movePlace(row));
+    const tag = into
+      ? `<small class="wf-source-label wf-will-move">moves to ${esc(into)}</small>`
+      : '';
+    return (label ? `<small class="wf-source-label">${esc(label)}</small>` : '') + tag;
   }
 
   rowValues(row) {
@@ -1531,6 +1557,14 @@ export class WorkspaceFilesView {
     }
     if (event.target.closest('[data-open-linked]')) {
       void this.openSelected();
+      return;
+    }
+    if (event.target.closest('[data-ticket-move]')) {
+      void this.runTicketMove();
+      return;
+    }
+    if (event.target.closest('[data-ticket-cancel], [data-ticket-back]')) {
+      this.backToTicket();
       return;
     }
     if (event.target.closest('[data-undo-move]')) {
@@ -2148,6 +2182,13 @@ export class WorkspaceFilesView {
   }
 
   async select(row, { restore = false } = {}) {
+    if (this.ticketMove && !restore) {
+      if (['loading', 'review'].includes(this.ticketMove.stage)) {
+        this.say('Finish the open review first: Move or Cancel.');
+        return;
+      }
+      this.setTicketMove(null);
+    }
     const version = ++this.previewVersion;
     this.selected = row;
     this.picked.clear();
@@ -2309,15 +2350,7 @@ export class WorkspaceFilesView {
       ...(newFolder == null ? {} : { new_folder: newFolder })
     });
     if (review.refusal) return { refusal: review.refusal };
-    const words = this.marks?.words || {};
-    const nouns = songsHeading(this.marks).toLowerCase();
-    return {
-      lines: moveLines(review, {
-        noun: (typeof words.noun === 'string' && words.noun.trim().toLowerCase()) || 'project',
-        nouns,
-        app: this.marks?.project_app?.name || ''
-      })
-    };
+    return { lines: this.songLines(review) };
   }
 
   moveRowsLive(rows, link) {
@@ -2578,6 +2611,131 @@ export class WorkspaceFilesView {
     this.split = mountFolderProposal(this, root, rows, null, proposal);
   }
 
+  // --- A ticket's own move ------------------------------------------------
+  // Opened from the ticket, in the pane beside the tree. The server says what
+  // would move and whether it can; this page sends back only the review's name.
+
+  /** Opens the review of a ticket's move: { workspaceId, ticketId, number }. */
+  async reviewTicketMove(ticket, { message = '', attempt = 0 } = {}) {
+    const controller = this.controller;
+    if (!controller || !ticket?.ticketId) return;
+    if (this.split || this.trashing) {
+      // A move still running ends by itself; an open Split view is the person's.
+      if (!this.split && attempt < 20)
+        setTimeout(() => {
+          if (controller === this.controller)
+            void this.reviewTicketMove(ticket, { message, attempt: attempt + 1 });
+        }, 150);
+      else this.say('Finish the open Split view first.');
+      return;
+    }
+    const state = { ...ticket, stage: 'loading' };
+    this.setTicketMove(state, { focus: true });
+    try {
+      const view = await readTicketMoveReview(ticket, this.scopedFetch());
+      if (this.ticketMove !== state) return;
+      this.setTicketMove(
+        {
+          ...state,
+          stage: 'review',
+          message,
+          number: view.ticket?.number || ticket.number,
+          view,
+          tags: moveTags(view)
+        },
+        { focus: true }
+      );
+      this.showMovePlace();
+    } catch (error) {
+      if (this.ticketMove !== state) return;
+      this.setTicketMove({ ...state, stage: 'failed', message: error.message }, { focus: true });
+    }
+  }
+
+  setTicketMove(state, { focus = false } = {}) {
+    this.ticketMove = state;
+    this.paintTree();
+    this.paintPreview();
+    this.paintUndoLine();
+    if (!focus) return;
+    this.article.querySelector('h2').focus({ preventScroll: true });
+    if (globalThis.window?.matchMedia?.('(max-width: 700px)').matches)
+      this.host.scrollIntoView({ behavior: 'instant', block: 'start' });
+  }
+
+  /** Opens the folder a review is about, so the tagged rows can be seen. */
+  showMovePlace() {
+    const folder = this.ticketMove?.stage === 'review' && this.ticketMove.view.folder;
+    if (!folder) return;
+    const opened = row => {
+      if (!row || this.expanded.has(row.id)) return;
+      this.expanded.add(row.id);
+      this.paintTree();
+      this.syncExpanded();
+    };
+    opened(this.rows.find(r => r.id === this.diskKey));
+    opened(
+      this.rows.find(
+        r =>
+          r.kind === 'linked' &&
+          r.workspaceId === folder.workspace_id &&
+          r.meta.dirId === folder.dir_id
+      )
+    );
+  }
+
+  async runTicketMove() {
+    const state = this.ticketMove;
+    const controller = this.controller;
+    if (!controller || state?.stage !== 'review' || this.trashing) return;
+    this.trashing = true;
+    this.showLearned(null);
+    this.say('');
+    this.setTicketMove({ ...state, busy: true, message: `Moving ${state.view.total}…` });
+    let next;
+    let answer;
+    let again = '';
+    try {
+      answer = await this.postMove(ticketMoveURL(state), { review: state.view.review });
+      const message = movedText(answer);
+      next = answer.moved
+        ? { ...state, stage: 'moved', tags: null, message, inReview: !!answer.in_review }
+        : { ...state, message };
+    } catch (error) {
+      if (error.code === 'review_again') again = error.message;
+      // Without an answer nobody knows yet. Pressing Move again asks the server,
+      // which moves nothing twice.
+      next = {
+        ...state,
+        message: error.status
+          ? error.message
+          : 'Move not confirmed. Press Move again: Ori moves nothing twice.'
+      };
+    } finally {
+      this.trashing = false;
+    }
+    if (answer?.move_id)
+      this.doors.moveChanged?.(state.view.folder.workspace_id, state.view.folder.dir_id);
+    if (answer) this.doors.ticketChanged?.(state.workspaceId);
+    if (controller !== this.controller) return;
+    if (answer?.undo) this.lastMove = answer.undo;
+    if (again) {
+      await this.reviewTicketMove(state, { message: again });
+      return;
+    }
+    this.setTicketMove(next, { focus: true });
+    if (answer?.moved) this.afterMove(state.view.folder.workspace_id);
+  }
+
+  /** Back to the ticket this pane is about, unchanged by it. */
+  backToTicket(ticket = this.ticketMove || this.lastMove?.ticket) {
+    if (!ticket || this.trashing) return;
+    this.doors.openTicket?.(
+      ticket.workspaceId || ticket.workspace_id,
+      ticket.ticketId || ticket.id
+    );
+  }
+
   async moveItems(rows, dropped = null) {
     const controller = this.controller;
     if (!controller || this.trashing || !rows.length) return;
@@ -2757,6 +2915,13 @@ export class WorkspaceFilesView {
     const undo = line.querySelector('[data-undo-move]');
     undo.hidden = !!move.blocked;
     undo.disabled = !!this.trashing;
+    // A move that came from a ticket leads back to it, after a reload too. The
+    // pane beside the tree has the same button while it is open.
+    const back = line.querySelector('[data-ticket-back]');
+    if (!back) return;
+    back.hidden = !move.ticket || !!this.ticketMove || !this.doors.openTicket;
+    back.disabled = !!this.trashing;
+    back.textContent = `Back to ticket ${move.ticket?.number || ''}`;
   }
 
   async undoMove() {
@@ -2769,6 +2934,7 @@ export class WorkspaceFilesView {
     const status = this.host.querySelector('.wf-trash-status');
     status.textContent = 'Putting the items back…';
     let done = false;
+    let undone = null;
     try {
       const answer = await this.postMove(
         `/api/workspaces/${encodeURIComponent(move.workspace_id)}/directories/${encodeURIComponent(move.dir_id)}/undo-move`,
@@ -2778,6 +2944,17 @@ export class WorkspaceFilesView {
       if (controller !== this.controller) return;
       status.textContent = answer.message || '';
       done = true;
+      if (move.ticket) {
+        this.doors.ticketChanged?.(move.ticket.workspace_id);
+        undone = {
+          workspaceId: move.ticket.workspace_id,
+          ticketId: move.ticket.id,
+          number: move.ticket.number,
+          stage: 'back',
+          back: answer.back,
+          message: answer.message || ''
+        };
+      }
     } catch (err) {
       if (controller === this.controller)
         status.textContent = err.message || 'Could not undo the move.';
@@ -2787,8 +2964,13 @@ export class WorkspaceFilesView {
       if (controller === this.controller) {
         if (done) this.lastMove = null;
         this.paintUndoLine();
+        // The pane says it, with the way back to the ticket, so the line does not.
+        if (undone && !this.split) {
+          status.textContent = '';
+          this.setTicketMove(undone, { focus: true });
+        }
         this.afterMove(move.workspace_id);
-        if (!this.split) this.focusRow(this.focusKey);
+        if (!this.split && !undone) this.focusRow(this.focusKey);
       }
     }
   }
@@ -2826,7 +3008,50 @@ export class WorkspaceFilesView {
     if (this.controller && this.selected?.id === row.id) this.paintPreview();
   }
 
+  // The pane while a ticket's move is open in it; false when it is not.
+  paintTicketMove() {
+    const state = this.ticketMove;
+    this.host.classList.toggle('wf-ticket-moving', !!state);
+    const kicker = this.article.querySelector('.wf-kicker');
+    if (kicker)
+      kicker.textContent =
+        state && !['moved', 'back'].includes(state.stage)
+          ? `From ticket ${state.number || ''}`
+          : 'Preview';
+    if (!state) {
+      this.ticketMoveShown = '';
+      return false;
+    }
+    this.host.classList.add('wf-reading');
+    this.article.querySelector('.wf-crumb').textContent = state.view?.folder?.name || '';
+    // The Base's own words can arrive after the review. A repaint that changes
+    // nothing leaves the pane alone, and one that does keeps focus on its button.
+    const lines = state.view ? this.songLines(state.view.songs) : [];
+    const html = ticketMoveHTML({ ...state, lines });
+    const body = this.article.querySelector('.wf-body');
+    if (body.innerHTML && this.ticketMoveShown === html) return true;
+    this.ticketMoveShown = html;
+    const held = ['data-ticket-move', 'data-ticket-cancel', 'data-ticket-back'].find(name =>
+      globalThis.document?.activeElement?.hasAttribute?.(name)
+    );
+    this.article.querySelector('h2').textContent = ticketMoveTitle(state);
+    body.innerHTML = html;
+    if (held) body.querySelector(`[${held}]`)?.focus({ preventScroll: true });
+    return true;
+  }
+
+  // What the server's songs review says, in the Home's own words.
+  songLines(review) {
+    const words = this.marks?.words || {};
+    return moveLines(review, {
+      noun: (typeof words.noun === 'string' && words.noun.trim().toLowerCase()) || 'project',
+      nouns: songsHeading(this.marks).toLowerCase(),
+      app: this.marks?.project_app?.name || ''
+    });
+  }
+
   paintPreview() {
+    if (this.paintTicketMove()) return;
     const row = this.selected;
     this.host.classList.toggle('wf-reading', !!row && !!this.showPreview);
     const owner =

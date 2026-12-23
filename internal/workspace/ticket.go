@@ -706,6 +706,10 @@ type Ticket struct {
 	BackupCheck bool `json:"backup_check,omitempty"`
 	// BackupCheckSettled is how that check was settled, while it is closed.
 	BackupCheckSettled *BackupCheckSettlement `json:"backup_check_settled,omitempty"`
+	// Kind is what doing this ticket does (TicketKind*), and Move the move it came
+	// with, for a move ticket.
+	Kind string             `json:"kind"`
+	Move *TicketMoveSummary `json:"move,omitempty"`
 
 	// Archived reports that this terminal Ticket has aged past the 14-day
 	// recent window (FR-143). It is a presentation flag derived at read time,
@@ -848,6 +852,8 @@ func NewTicket(task *Task, owningWorkspaceID, owningWorkspaceName string, owning
 		Suggestion:              ticketSuggestion(task),
 		BackupCheck:             IsBackupCheck(task),
 		BackupCheckSettled:      ticketBackupSettlement(task),
+		Kind:                    ticketKind(task),
+		Move:                    ticketMoveSummary(task),
 		NeedsAttention:          task.NeedsAttention(),
 		StartedAt:               task.StartedAt,
 		CompletedAt:             task.CompletedAt,

@@ -145,6 +145,7 @@ var nativeToolSideEffects = map[string]SideEffect{
 	"workspace_directories":         SideEffectRead,
 	"workspace_directory_list":      SideEffectRead,
 	"workspace_directory_read":      SideEffectRead,
+	WorkFolderListToolName:          SideEffectRead,
 	"workspace_project_templates":   SideEffectRead,
 	"current_task":                  SideEffectRead,
 	"task_runs":                     SideEffectRead,

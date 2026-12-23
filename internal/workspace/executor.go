@@ -481,7 +481,7 @@ func (te *TaskExecutor) checkAndExecuteTasks() {
 			// A ticket that arrived at Ready waits for someone to start it. Moving
 			// an agent's ticket back to Ready projects legacy assigned, and that is
 			// not a request to run it (ticket PRD FR-24).
-			if ws.Tasks[i].AwaitingExecutionIntent || IsBackupCheck(&ws.Tasks[i]) {
+			if ws.Tasks[i].AwaitingExecutionIntent || noAgentRuns(&ws.Tasks[i]) != nil {
 				continue
 			}
 			// Assignment alone is not consent to run a recipe. Only a reviewed

@@ -118,6 +118,13 @@
       backupCheck: Boolean(raw.backup_check),
       // How a person settled that check, in the server's sentence; closed only.
       backupCheckSettled: raw.backup_check_settled?.sentence || '',
+      // What this ticket does, by its record and never by its title.
+      kind: raw.kind || '',
+      // A move the ticket came with: what went where once it ran, and why it did
+      // not if a press moved nothing.
+      move: raw.move
+        ? { moved: raw.move.moved || '', note: raw.move.note || '', folder: raw.move.folder || '' }
+        : null,
       linkedNoteIds: Array.isArray(raw.linked_note_ids) ? raw.linked_note_ids.slice() : [],
       assignee: raw.assignee || '',
       parentTicketId: raw.parent_ticket_id || '',
@@ -459,6 +466,11 @@
       return normalizeTicket(payload);
     },
 
+    /** Whether the ticket's own move can run now, checked against the disk. */
+    ticketMove(studioId, ticketId) {
+      return request('GET', `${ticketsBasePath(studioId)}/${encodeURIComponent(ticketId)}/move`);
+    },
+
     /** The workspace's Protection fact as it reads now, or null without one. */
     async protection(studioId) {
       const payload = await request(
@@ -682,7 +694,7 @@
 
   /** Start this is offered on open work nobody has picked up (PRD 760 FR-27). */
   function canStartThis(ticket) {
-    if (!ticket || ticket.archived || ticket.backupCheck) return false;
+    if (!ticket || ticket.archived || ticket.backupCheck || ticket.kind === 'move') return false;
     return ticket.state === 'backlog' || ticket.state === 'ready';
   }
 
@@ -730,12 +742,43 @@
     return Boolean(ticket && ticket.backupCheck && !['done', 'cancelled'].includes(ticket.state));
   }
 
-  /** The ordinary moves the detail offers: for an open check, only Cancel. */
+  // --- A ticket that came with a move ---------------------------------------
+  //
+  // No agent runs it either. Its move is reviewed and pressed in Files, so until
+  // it has run the detail offers that and Cancel.
+
+  /** What each kind of ticket does, in the words a person reads. */
+  const KIND_SENTENCES = {
+    backup_check: 'No agent runs this. Ori checks it itself.',
+    move: 'Moves things on disk, in Files, with Undo.',
+    list: 'Changes lists only. Nothing on disk moves.'
+  };
+
+  function ticketKindSentence(ticket) {
+    return (ticket && KIND_SENTENCES[ticket.kind]) || '';
+  }
+
+  function isUnmovedMove(ticket) {
+    return Boolean(
+      ticket &&
+      ticket.kind === 'move' &&
+      !ticket.move?.moved &&
+      !['done', 'cancelled'].includes(ticket.state)
+    );
+  }
+
+  /**
+   * The ordinary moves the detail offers. An open check and a move that has not
+   * run offer only Cancel. A move that ran has nothing to send back to an agent:
+   * Undo in Files is what takes it back.
+   */
   function detailTransitionOptions(ticket) {
     const options = transitionOptions(ticket);
-    return isOpenBackupCheck(ticket)
-      ? options.filter(option => option.id === 'cancelled')
-      : options;
+    if (isOpenBackupCheck(ticket) || isUnmovedMove(ticket))
+      return options.filter(option => option.id === 'cancelled');
+    if (ticket?.kind === 'move' && ticket.state === 'review')
+      return options.filter(option => option.id !== 'in_progress');
+    return options;
   }
 
   /** What a fresh backup reads as, by the evidence's own day; '' without one. */
@@ -767,6 +810,8 @@
     detailOutcome: null,
     // The Protection fact last read for the backup check shown in the detail.
     backupFact: null,
+    // What the server said of the selected ticket's move: { ticketId, check }.
+    moveCheck: null,
     backupFactBusy: false,
     elements: {},
     tickets: [],
@@ -1316,6 +1361,7 @@
     } catch {
       return;
     }
+    if (isUnmovedMove(fresh)) await readMoveCheck(fresh);
     if (view.selectedTicketId !== fresh.id) return;
     renderDetailKeepingFocus(fresh);
   }
@@ -1360,6 +1406,17 @@
       if (isOpenBackupCheck(ticket)) {
         view.backupFact = await readBackupFact(ticket);
         if (!current()) return;
+      }
+      if (isUnmovedMove(ticket)) {
+        await readMoveCheck(ticket);
+        if (!current()) return;
+        // Reading it can finish a move Ori was stopped in: show what it says now.
+        if (!moveCheckFor(ticket)?.runnable && !moveCheckFor(ticket)?.reason) {
+          const settled = await api.get(owningWorkspaceId, ticketId);
+          if (!current()) return;
+          renderDetail(settled);
+          return;
+        }
       }
       renderDetail(ticket);
     } catch (error) {
@@ -1559,6 +1616,10 @@
 
     body.appendChild(buildActionRow(ticket));
     if (ticket.backupCheck) body.appendChild(buildBackupCheckNote(ticket));
+    if (ticket.kind === 'move') {
+      const note = buildMoveNote(ticket);
+      if (note) body.appendChild(note);
+    }
 
     if (view.detailOutcome && view.detailOutcome.ticketId === ticket.id) {
       const outcome = document.createElement('p');
@@ -1573,6 +1634,7 @@
     const summary = document.createElement('dl');
     summary.className = 'ticket-detail-summary';
     appendDetailRow(summary, 'State', ticket.stateLabel + (ticket.archived ? ' (archived)' : ''));
+    appendDetailRow(summary, 'Kind', ticketKindSentence(ticket));
     appendDetailRow(summary, 'Ticket', ticket.qualifiedNumber || ticket.displayNumber);
     appendDetailRow(summary, 'Owner', ticket.owningWorkspaceName || ticket.owningWorkspaceId);
     appendDetailRow(summary, 'Priority', ticket.priority ? `P${ticket.priority}` : '');
@@ -2267,10 +2329,64 @@
     announce(message);
   }
 
+  /** Asks the server about the ticket's move, before its buttons are shown. */
+  async function readMoveCheck(ticket) {
+    let check;
+    try {
+      check = await api.ticketMove(ticket.owningWorkspaceId, ticket.id);
+    } catch (error) {
+      check = { runnable: false, reason: `Ori could not check this move: ${error.message}` };
+    }
+    view.moveCheck = { ticketId: ticket.id, check: check || {} };
+  }
+
+  function moveCheckFor(ticket) {
+    return view.moveCheck?.ticketId === ticket.id ? view.moveCheck.check : null;
+  }
+
+  /** What the move did, or the one thing that keeps it from running. */
+  function buildMoveNote(ticket) {
+    const note = document.createElement('p');
+    note.className = 'ticket-detail-backup-note ticket-detail-move-note';
+    if (ticket.move?.moved) {
+      const strong = document.createElement('strong');
+      strong.textContent = 'Moved.';
+      const next = ticket.state === 'review' ? ' Check it in Files, then mark this done.' : '';
+      note.append(strong, ` ${ticket.move.moved}${next}`);
+      return note;
+    }
+    const reason = isUnmovedMove(ticket) ? moveCheckFor(ticket)?.reason || '' : '';
+    note.textContent = [ticket.move?.note, reason].filter(Boolean).join(' ');
+    return note.textContent ? note : null;
+  }
+
+  /** The way to the review, offered only while the server says it can run. */
+  function appendMoveReviewAction(row, ticket) {
+    if (!moveCheckFor(ticket)?.runnable) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'modern-btn modern-btn-primary modern-btn-sm ticket-action';
+    button.dataset.reviewMove = '';
+    button.textContent = 'Review the move in Files';
+    button.addEventListener('click', () =>
+      window.dispatchEvent(
+        new CustomEvent('ori:review-ticket-move', {
+          detail: {
+            workspaceId: ticket.owningWorkspaceId,
+            ticketId: ticket.id,
+            number: ticket.displayNumber
+          }
+        })
+      )
+    );
+    row.appendChild(button);
+  }
+
   function buildActionRow(ticket) {
     const row = document.createElement('div');
     row.className = 'ticket-detail-actions';
     if (isOpenBackupCheck(ticket)) appendBackupCheckActions(row, ticket);
+    if (isUnmovedMove(ticket)) appendMoveReviewAction(row, ticket);
 
     if (canStartThis(ticket)) {
       const start = document.createElement('button');
@@ -2330,6 +2446,7 @@
       if (view.selectedTicketId === updated.id) {
         // A reopened check asks again what Ori sees before it shows its buttons.
         if (isOpenBackupCheck(updated)) view.backupFact = await readBackupFact(updated);
+        if (isUnmovedMove(updated)) await readMoveCheck(updated);
         renderDetailKeepingFocus(updated);
       }
       await load();
@@ -2750,6 +2867,8 @@
     api,
     canStartThis,
     detailTransitionOptions,
+    ticketKindSentence,
+    focusDetailActions,
     backupCoveredText,
     backupProtectionRoute,
     followUpStandingLabel,

@@ -248,6 +248,7 @@ import {
 } from './hq-map-flow.js';
 import { MODEL_SETTINGS_URL } from './setup-journey-account-steps.js';
 import { FOLDER_PROPOSAL_REVIEW_EVENT, getProposal } from './folder-proposal-store.js';
+import { TICKET_MOVE_REVIEW_EVENT } from './workspace-ticket-move.js';
 
 // The feature mounts the HQ's Details page hides above its header, read for
 // the attention strip in its setup order (PRD 766 FR11.2, FR13). Each keeps
@@ -643,6 +644,8 @@ export class WorkspaceCommandView {
     this.boundFolderAgentChanged = () => this.handleFolderAgentChanged();
     // A folder proposal's card in the lead's chat: "Review in Files".
     this.boundProposalReview = event => this.openFilesAtProposal(event?.detail?.id);
+    // A ticket's "Review the move in Files".
+    this.boundTicketMoveReview = event => this.openFilesAtTicketMove(event?.detail);
     this.setup();
   }
 
@@ -653,6 +656,27 @@ export class WorkspaceCommandView {
     if (!this.active || !proposal || proposal.workspace_id !== this.workspaceId()) return;
     this.setCommandViewMode('files', { focus: false });
     this.filesView?.reviewProposal(proposal);
+  }
+
+  // Files, on the review of a ticket's own move. Opening it moves nothing.
+  openFilesAtTicketMove(ticket) {
+    if (!this.active || !ticket?.ticketId) return;
+    this.setCommandViewMode('files', { focus: false });
+    void this.filesView?.reviewTicketMove(ticket);
+  }
+
+  // Back from Files to the ticket, with focus on its first action.
+  openTicketFromFiles(owner, ticketId) {
+    const tickets = typeof window === 'undefined' ? null : window.WorkspaceHubTickets;
+    this.setCommandViewMode('tickets', { focus: false });
+    if (!tickets?.openDetail) return;
+    tickets.init?.();
+    Promise.resolve(tickets.openDetail(owner || this.workspaceId(), ticketId))
+      .then(() => {
+        document.getElementById('hubTicketDetail')?.scrollIntoView?.({ block: 'nearest' });
+        tickets.focusDetailActions?.();
+      })
+      .catch(() => {});
   }
 
   setup() {
@@ -839,6 +863,7 @@ export class WorkspaceCommandView {
       // (waiting-agents-on-parent-map): its mark is read again.
       window.addEventListener('ori:folder-agent-changed', this.boundFolderAgentChanged);
       window.addEventListener(FOLDER_PROPOSAL_REVIEW_EVENT, this.boundProposalReview);
+      window.addEventListener(TICKET_MOVE_REVIEW_EVENT, this.boundTicketMoveReview);
     }
     this.ensureCapabilityStations();
     this.ensureSurfaceStations();
@@ -4255,6 +4280,12 @@ export class WorkspaceCommandView {
       runProjectAction: (kind, key, trigger) => this.runProjectEntryAction(kind, key, trigger),
       moveChanged: (owner, link) => {
         if (page?.workspaceId === owner) void page.linkedLooks?.downloads?.refresh(link);
+      },
+      openTicket: (owner, id) => this.openTicketFromFiles(owner, id),
+      // The counts beside Tickets and on the Goal card follow a move and its Undo.
+      ticketChanged: owner => {
+        const name = window.WorkspaceHubTickets?.CHANGED_EVENT;
+        if (name) window.dispatchEvent(new CustomEvent(name, { detail: { studioId: owner } }));
       },
       isDownloads: (id, link) =>
         id === page?.workspaceId && page.directories?.some(dir => dir.id === link && dir.downloads),

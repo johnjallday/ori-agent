@@ -214,6 +214,11 @@ func (b *MissionBridge) StartMissionRun(ctx context.Context, workspaceID string,
 		preconditions = append(preconditions, check)
 	}
 
+	var workFolders []string
+	for _, folder := range workspace.WorkFolders(b.workspaceStore, ws) {
+		workFolders = append(workFolders, folder.Name)
+	}
+
 	systemPrompt := workspace.BuildMissionSystemPrompt(workspace.MissionPromptInputs{
 		WorkspaceManagerPrompt: basePrompt,
 		Mission:                ws.Mission,
@@ -227,6 +232,7 @@ func (b *MissionBridge) StartMissionRun(ctx context.Context, workspaceID string,
 		DismissedTitles:        ws.DismissedSuggestionTitles(),
 		Origin:                 origin,
 		Preconditions:          preconditions,
+		WorkFolders:            workFolders,
 	})
 
 	// The optional part rides this same turn. Never ask a first look, baseline,
@@ -541,6 +547,18 @@ func (b *MissionBridge) knownSuggestionTitles(workspaceID string) map[string]str
 
 // createSuggestedTicket stores one suggestion as a Backlog ticket and counts it.
 func (b *MissionBridge) createSuggestedTicket(workspaceID, runID string, now time.Time, record *workspace.MissionRunRecord, suggestion workspace.MissionTaskSuggestion) {
+	stored := map[string]any{
+		workspace.MissionSuggestionContextKey: workspace.MissionSuggestionContext(suggestion, runID),
+	}
+	if suggestion.Move != nil {
+		// Kept beside the reason and not in the details, so a person who edits
+		// those keeps the move. Nothing moves here.
+		var folders []workspace.WorkFolder
+		if ws, err := b.workspaceStore.Get(workspaceID); err == nil {
+			folders = workspace.WorkFolders(b.workspaceStore, ws)
+		}
+		stored[workspace.TicketMoveContextKey] = workspace.NewTicketMove(suggestion.Move, folders).Context()
+	}
 	_, err := b.backlog.Create(workspace.BacklogCreateInput{
 		WorkspaceID: workspaceID,
 		Description: missionTicketTitle(suggestion.Title),
@@ -548,9 +566,7 @@ func (b *MissionBridge) createSuggestedTicket(workspaceID, runID string, now tim
 		Priority:    workspace.MissionSuggestionPriority(suggestion.Priority),
 		SourceType:  workspace.TicketSourceGoalSuggestion,
 		SourceID:    runID,
-		Context: map[string]any{
-			workspace.MissionSuggestionContextKey: workspace.MissionSuggestionContext(suggestion, runID),
-		},
+		Context:     stored,
 	})
 	if err != nil {
 		logger.Warn("mission bridge: create suggested ticket", logger.Fields{
