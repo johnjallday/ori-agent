@@ -209,6 +209,7 @@ export function createPick(pane, library, title) {
   function view(places) {
     if (!shown) return null;
     const place = shown.id && places.find(other => other.id === shown.id);
+    if (place) shown.name = place.name; // to name it by, should it go
     if (place && !place.visited) {
       return { kind: 'place', place, shown, left: !inSet(place, shown.set) };
     }
@@ -291,7 +292,7 @@ export function createPick(pane, library, title) {
     held.forEach(node => node.removeAttribute('aria-disabled'));
     // Focus stays with someone who has gone on to something else.
     const { activeElement } = document;
-    const free = activeElement?.contains(section) || section.contains(activeElement);
+    const free = activeElement === press || activeElement?.contains(section);
     if (shown !== turn) {
       if (free && section.hidden) title.focus({ preventScroll: true });
       return;
@@ -378,10 +379,10 @@ export function createPick(pane, library, title) {
 
   // A redraw moves what is below it. The second click of a double click would
   // land on something the person did not aim at, such as a link that opens, or
-  // take focus from what the first one showed.
+  // take focus from what the first one showed. On Try another it would pick
+  // again, and of two places bring the first one straight back.
   const settle = event => {
     if (event.detail < 2 || performance.now() - redrawn > 500) return;
-    if (event.target === go || event.target === another) return;
     event.preventDefault();
     event.stopPropagation();
   };

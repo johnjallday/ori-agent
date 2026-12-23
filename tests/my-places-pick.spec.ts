@@ -268,6 +268,10 @@ test.describe('before restart', () => {
       await expect(why()).toContainText('from the 2 places in');
       last = now;
     }
+    // A double click is one press.
+    await section().getByRole('button', { name: 'Try another' }).dblclick();
+    await expect(suggested()).not.toHaveText(last);
+    last = (await suggested().textContent())!;
     // A set chosen anew still leaves out the last one, and forgets it on close.
     await from().selectOption({ index: 0 });
     await expect(picked()).toBeHidden();
@@ -333,6 +337,43 @@ test.describe('before restart', () => {
     await expect(suggested()).toHaveText('Blue Door Café');
     expect(outside).toEqual([]);
     expect(heard.filter(line => /Blue Door|Weekend|pageerror/.test(line))).toEqual([]);
+  });
+
+  test('an area picks from its places in any letter case, and a removed one is named as it was last', async () => {
+    await make('Ginza One', { area: 'Ginza' });
+    await make('Ginza Two', { area: 'GINZA' });
+    await reload();
+    const area = from().locator('option', { hasText: /^ginza$/i });
+    await expect(area).toHaveCount(1);
+    const label = (await area.textContent())!;
+    await from().selectOption({ label });
+    // A double click is one press here too.
+    await section().getByRole('button', { name: 'Pick a place' }).dblclick();
+    await expect(why()).toHaveText(
+      `Picked at random from the 2 places in the area “${label}” not marked Visited.`
+    );
+    const names = [await suggested().textContent()];
+    await press('Try another');
+    names.push(await suggested().textContent());
+    expect(names.sort()).toEqual(['Ginza One', 'Ginza Two']);
+    const now = await named((await suggested().textContent())!);
+    await elsewhere('PATCH', `/api/saved-places/${now.id}`, {
+      name: 'Renamed',
+      area: now.area,
+      note: now.note,
+      revision: now.revision
+    });
+    await reload();
+    await expect(suggested()).toHaveText('Renamed');
+    await elsewhere('DELETE', `/api/saved-places/${now.id}`);
+    await reload();
+    await expect(why()).toContainText('“Renamed” was removed, or joined with another place.');
+    await press('Pick a place');
+    await section().getByRole('button', { name: 'Pick a place' }).focus();
+    const { id } = (await stored()).places.find(p => /^ginza$/i.test(p.area))!;
+    await elsewhere('DELETE', `/api/saved-places/${id}`);
+    await reload();
+    await expect(from()).toHaveValue('all:');
   });
 
   test('each press hands over one address, and changes nothing', async () => {
@@ -407,6 +448,17 @@ test.describe('before restart', () => {
     await page.unroute('**/marks/visited');
     await press('Undo');
     await expect(suggested()).toHaveText('Blue Door Café');
+    // Focus that has moved on while Ori waits is not taken back.
+    await page.route('**/marks/visited', async route => {
+      await new Promise(done => setTimeout(done, 500));
+      await route.abort();
+    });
+    await press('Mark visited');
+    const way = section().getByRole('link', { name: 'Directions' });
+    await way.focus();
+    await expect(picked().getByText('Ori couldn’t confirm that')).toBeVisible();
+    await expect(way).toBeFocused();
+    await page.unroute('**/marks/visited');
     // Closed before the answer: the mark is kept, and nothing is shown for it.
     await page.route('**/marks/visited', async route => {
       await new Promise(done => setTimeout(done, 700));

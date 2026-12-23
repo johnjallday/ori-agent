@@ -180,7 +180,7 @@ export const openHint = () =>
 
 export function openLink(item, hint, label = 'Open') {
   return canOpen(item)
-    ? handoff(label,`${LINKS}/${encodeURIComponent(item.id)}/open`, hint)
+    ? handoff(label, `${LINKS}/${encodeURIComponent(item.id)}/open`, hint)
     : el('span', 'saved-links-hint', 'Ori won’t open this address because it isn’t safe.');
 }
 
