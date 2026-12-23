@@ -137,6 +137,7 @@ type person struct {
 
 	connections int        // goes up with every Disconnect; see connectionOf
 	counting    sync.Mutex // held while the suggestion for Keep close is made
+	notCounted  time.Time  // when Beeper last did not let Ori count
 }
 
 type approvalRequest struct {
@@ -619,6 +620,7 @@ func (s *Service) Choose(ctx context.Context, userID string, keys []string) erro
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.person(userID).dropped = nil
+		s.person(userID).notCounted = time.Time{} // other people to count
 	}
 	return err
 }
@@ -656,6 +658,7 @@ func (s *Service) Disconnect(ctx context.Context, userID string) error {
 	}
 	s.mu.Lock()
 	p.connections++
+	p.notCounted = time.Time{}
 	s.mu.Unlock()
 	if err := s.store.DeleteBeeperLogin(ctx, userID); err != nil {
 		return err

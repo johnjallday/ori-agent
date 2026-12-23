@@ -109,7 +109,7 @@ func TestSayHiCard_SentReadsAsToday(t *testing.T) {
 		}
 	}
 	kept, _ := json.Marshal(messages)
-	for _, never := range []string{standin.PreviewMark, standin.MessageMark, standin.ChatMark, "_ba_", "555", "standin-token"} {
+	for _, never := range []string{standin.PreviewMark, standin.MessageMark, standin.ChatMark, "_ba_", "555 01", "5550199", "standin-token"} {
 		if strings.Contains(string(kept)+f.answers.String(), never) {
 			t.Errorf("the conversation holds %q", never)
 		}

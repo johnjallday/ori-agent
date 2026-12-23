@@ -99,7 +99,7 @@ const (
 // said.
 func (f *fixture) holdsNoWords(said string) {
 	f.t.Helper()
-	for _, never := range []string{standin.PreviewMark, standin.MessageMark, "555", "standin-token"} {
+	for _, never := range []string{standin.PreviewMark, standin.MessageMark, "555 01", "5550199", "standin-token"} {
 		if strings.Contains(said, never) {
 			f.t.Fatalf("%q is in %s", never, said)
 		}
@@ -274,38 +274,80 @@ func TestPicks_OutliveAConnectionButNotADisconnect(t *testing.T) {
 	}
 }
 
-// slowPeople holds a change to the list until it is let go.
-type slowPeople struct {
-	Store
-	disconnect func()
+func TestMerge_AChatOnTwoPagesIsOneRow(t *testing.T) {
+	chat := ChatRef{account: "a", chat: "c"}
+	apps := map[string]string{"a": "WhatsApp"}
+	kept := vault.BeeperPeople{People: []vault.BeeperPerson{{Key: "k", Account: "a", Chat: "c", Name: "Jun Park", Close: true}}}
+	one := knownPerson{Person: Person{Chat: chat, Name: "Jun Park"}}
+	for _, known := range [][]knownPerson{{one, one}, {one}} {
+		merge(&kept, known, false, time.Now(), apps)
+		if len(kept.People) != 1 || kept.People[0].Key != "k" || !kept.People[0].Close {
+			t.Fatalf("%+v", kept.People)
+		}
+	}
 }
 
-func (s slowPeople) ReadBeeperLogin(ctx context.Context, userID string) (vault.BeeperLogin, bool, error) {
-	login, found, err := s.Store.ReadBeeperLogin(ctx, userID)
-	s.disconnect()
-	return login, found, err
+func TestSuggestClose_ChatsThatCannotBeCounted(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	now := time.Now()
+	f.now = func() time.Time { return now }
+	f.stand.Set(func(b *standin.Beeper) { b.Uncountable = []string{"Mina Cho"} })
+	f.connectAndChoose()
+	if got := rows(f.suggested().Close); got != "Lena Fischer (quiet), Jun Park (quiet), Sam Ortega, Omar Reyes, Priya Nair on WhatsApp, Dana Kim" {
+		t.Fatalf("one chat cost the others: %s", got)
+	}
+
+	// Too many of them: no suggestion, and no new count at the next opening.
+	f = newFixture(t)
+	f.now = func() time.Time { return now }
+	f.stand.Set(func(b *standin.Beeper) { b.Uncountable = []string{"Mina Cho", "Dana Kim", "Omar Reyes"} })
+	f.connectAndChoose()
+	f.readPeople()
+	for range 2 {
+		if list, err := f.SuggestClose(ctx, robin); !errors.Is(err, ErrNotCounted) || list.Picks != "" {
+			t.Fatalf("%v %q", err, list.Picks)
+		}
+		f.stand.Set(func(b *standin.Beeper) { b.Uncountable = nil })
+	}
+	now = now.Add(countAgain)
+	if list, err := f.SuggestClose(ctx, robin); err != nil || rows(list.Close) != six {
+		t.Fatalf("%v %s", err, rows(list.Close))
+	}
+
+	// A page that goes away in the middle is no failed count.
+	f = newFixture(t)
+	f.connectAndChoose()
+	f.readPeople()
+	gone, leave := context.WithCancel(ctx)
+	leave()
+	if _, err := f.SuggestClose(gone, robin); err == nil {
+		t.Fatal("counted for nobody")
+	}
+	if list, err := f.SuggestClose(ctx, robin); err != nil || rows(list.Close) != six {
+		t.Fatalf("%v %s", err, rows(list.Close))
+	}
 }
 
 func TestReadPeople_NothingIsKeptAfterADisconnect(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
 	f.connectAndChoose()
-	store, once := f.store, false
-	f.store = slowPeople{Store: store, disconnect: func() {
-		if once {
-			return
+	// The chats are read and on their way when the person disconnects and
+	// connects again.
+	again := false
+	f.stand.Set(func(b *standin.Beeper) {
+		b.ChatsRead = func() {
+			f.stand.Set(func(b *standin.Beeper) { b.ChatsRead = nil })
+			if err := f.Disconnect(ctx, robin); err != nil {
+				t.Error(err)
+			}
+			f.connectAndChoose()
+			again = true
 		}
-		once = true
-		// The person disconnects and connects again while the chats arrive.
-		f.store = store
-		if err := f.Disconnect(ctx, robin); err != nil {
-			t.Error(err)
-		}
-		f.stand.Set(func(b *standin.Beeper) { b.GiveOnly = "" })
-		f.connectAndChoose()
-	}}
-	if _, err := f.ReadPeople(ctx, robin); err == nil {
-		t.Fatal("a read through an ended connection was taken")
+	})
+	if _, err := f.ReadPeople(ctx, robin); !errors.Is(err, ErrNotConnected) || !again {
+		t.Fatalf("a read through an ended connection was taken: %v", err)
 	}
 	if kept := f.kept(); len(kept.People) != 0 {
 		t.Fatalf("%+v", kept)

@@ -271,7 +271,7 @@ function accountsHTML(status, { busy }) {
 }
 
 // Why the list is not as it is now, over the list as last read.
-function staleHTML(status, { problem, busy }) {
+function staleHTML(status, { problem, busy, people }) {
   const { state } = status;
   const why =
     state === 'connected' ? AWAY[problem] || (problem && 'Ori could not read the list.') : '';
@@ -289,7 +289,9 @@ function staleHTML(status, { problem, busy }) {
   if (!line) return '';
   return (
     '<div class="ws-cmd-contacts-stale" role="status"><span>' +
-    `<strong>${escapeHtml(line)}</strong> This is the list as Ori last read it.</span>` +
+    `<strong>${escapeHtml(line)}</strong>` +
+    (people?.read_at ? ' This is the list as Ori last read it.' : '') +
+    '</span>' +
     (actions.some(Boolean)
       ? `<span class="ws-cmd-calendar-actions">${actions.join('')}</span>`
       : '') +
@@ -630,16 +632,17 @@ export class ContactsStation {
   }
 
   async readPeople() {
+    if (this.view.reading) return; // stays stale, so this one is followed by another
     this.stale = false;
-    if (this.view.reading) return;
     this.view.reading = true;
     this.draw();
     const answer = await this.askPeople('/api/contacts/people/read', 'POST');
     this.view.reading = false;
     this.view.problem = answer.failed ? 'unknown' : answer.problem || '';
     this.draw();
-    // Ori's one suggestion: the list shows first, for counting takes a while.
-    if (!this.view.problem && !answer.picks && answer.others?.length) {
+    // Ori's one suggestion: the list shows first, for counting takes a while. It
+    // waits for a list of the accounts as they are ticked now.
+    if (!this.stale && !this.view.problem && !answer.picks && answer.others?.length) {
       this.view.counting = true;
       this.draw();
       const suggested = await this.askPeople('/api/contacts/people/suggest', 'POST');

@@ -86,6 +86,10 @@ func (b *Beeper) listMessages(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusNotFound, "NOT_FOUND", "Chat not found")
 		return
 	}
+	if slices.Contains(b.Uncountable, chat.Title) {
+		refuse(w, http.StatusInternalServerError, "INTERNAL", "The bridge does not answer")
+		return
+	}
 	if direction := r.URL.Query().Get("direction"); direction != "" && direction != "before" {
 		refuse(w, http.StatusBadRequest, "BAD_REQUEST", "the stand-in only goes back")
 		return

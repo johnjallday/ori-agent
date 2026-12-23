@@ -114,18 +114,52 @@ func (s *Store) UpdateBeeperPeople(ctx context.Context, userID string, change fu
 		return err
 	}
 	people.Revision++
+	if recordID == "" {
+		return s.createBeeperPeople(ctx, vaultID, userID, people)
+	}
 	data, err := json.Marshal(people)
 	if err != nil {
 		return fmt.Errorf("marshal beeper people: %w", err)
 	}
 	payload := json.RawMessage(data)
-	if recordID != "" {
-		_, err = s.UpdateRecord(ctx, recordID, RecordUpdate{Payload: &payload}, AccessContext{})
+	_, err = s.UpdateRecord(ctx, recordID, RecordUpdate{Payload: &payload}, AccessContext{})
+	return err
+}
+
+// moveBeeperPeople takes userID's list to the vault its connection goes to. A
+// list that cannot be opened any more is dropped with the vault it is in, as
+// the connection there is: it would only stand in the way of a new one.
+func (s *Store) moveBeeperPeople(ctx context.Context, vaultID, userID string) error {
+	rows, err := s.beeperPeopleRows(ctx, userID)
+	if err != nil || len(rows) == 0 {
 		return err
+	}
+	people, recordID, err := s.readBeeperPeople(ctx, userID)
+	switch {
+	case errors.Is(err, ErrVaultLocked), errors.Is(err, ErrMalformedRecord):
+	case err != nil:
+		return err
+	default:
+		for _, row := range rows {
+			if row.recordID == recordID && row.vaultID == vaultID {
+				return nil
+			}
+		}
+		if err := s.createBeeperPeople(ctx, vaultID, userID, people); err != nil {
+			return err
+		}
+	}
+	return s.deleteBeeperRows(ctx, rows)
+}
+
+func (s *Store) createBeeperPeople(ctx context.Context, vaultID, userID string, people BeeperPeople) error {
+	data, err := json.Marshal(people)
+	if err != nil {
+		return fmt.Errorf("marshal beeper people: %w", err)
 	}
 	return s.CreateRecord(ctx, &Record{
 		VaultID: vaultID, Type: RecordTypeBeeperPeople, Label: "Contacts list",
-		Source: beeperPeopleTagPrefix + strings.ToLower(strings.TrimSpace(userID)), Payload: payload,
+		Source: beeperPeopleTagPrefix + strings.ToLower(strings.TrimSpace(userID)), Payload: data,
 	}, AccessContext{})
 }
 

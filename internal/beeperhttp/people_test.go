@@ -136,7 +136,7 @@ func TestPeopleRoutes(t *testing.T) {
 	}) {
 		t.Fatal("the token is in an answer or a log line")
 	}
-	for _, never := range []string{standin.PreviewMark, standin.MessageMark, standin.ChatMark, "_ba_", "555", "standin-token"} {
+	for _, never := range []string{standin.PreviewMark, standin.MessageMark, standin.ChatMark, "_ba_", "555 01", "5550199", "standin-token"} {
 		if strings.Contains(p.said.String()+logged.String(), never) {
 			t.Fatalf("%q is in an answer or a log line", never)
 		}

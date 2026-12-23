@@ -183,10 +183,13 @@ func merge(kept *vault.BeeperPeople, known []knownPerson, partial bool, at time.
 		before[ChatRef{account: p.Account, chat: p.Chat}] = p
 	}
 	people := make([]vault.BeeperPerson, 0, len(known))
+	taken := map[ChatRef]bool{}
 	for _, one := range known {
-		if one.self || apps[one.Chat.account] == "" {
+		// A chat can move from one page to the next while Ori reads them.
+		if one.self || apps[one.Chat.account] == "" || taken[one.Chat] {
 			continue
 		}
+		taken[one.Chat] = true
 		p, had := before[one.Chat]
 		if !had {
 			p = vault.BeeperPerson{Key: uuid.NewString(), Account: one.Chat.account, Chat: one.Chat.chat}

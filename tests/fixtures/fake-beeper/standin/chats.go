@@ -161,8 +161,15 @@ func (b *Beeper) listChats(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	start, _ := strconv.Atoi(r.URL.Query().Get("cursor"))
+	var read func()
+	defer func() {
+		if read != nil {
+			read()
+		}
+	}()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	read = b.ChatsRead
 	var chats []Chat
 	for _, chat := range b.chats {
 		if !chat.Gone && slices.ContainsFunc(b.accounts, func(a Account) bool { return a.ID == chat.Account && a.Linked }) {

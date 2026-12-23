@@ -404,6 +404,45 @@ test('a Say hi without a card says why and reads the list again', async t => {
   );
 });
 
+test('accounts ticked during a read are read before anyone is suggested', async t => {
+  const { station } = sayHiStation(t);
+  let answer;
+  const list = { read_at: '2026-01-10T12:00:00Z', close: [], others: [{ key: 'a', name: 'A' }] };
+  let reads = 0;
+  await withServer(
+    {
+      'GET /api/contacts/status': LISTED,
+      'GET /api/contacts/people': list,
+      'POST /api/contacts/people/read': () =>
+        reads++ ? list : new Promise(resolve => (answer = resolve)),
+      'POST /api/contacts/people/suggest': { ...list, picks: 'suggested' }
+    },
+    async calls => {
+      const first = station.readPeople();
+      station.stale = true; // Use these
+      await station.read();
+      answer({ ok: true, status: 200, json: async () => list });
+      await first;
+      for (let i = 0; i < 5; i++) await flush();
+      const posts = calls.filter(call => call.startsWith('POST'));
+      assert.deepEqual(posts, [
+        'POST /api/contacts/people/read',
+        'POST /api/contacts/people/read',
+        'POST /api/contacts/people/suggest'
+      ]);
+    }
+  );
+});
+
+test('without a list the panel does not speak of one', () => {
+  const view = { people: { close: [], others: [] }, problem: 'slow' };
+  const html = contactsPanelHTML(LISTED, view);
+  assert.match(html, /Beeper isn’t answering/);
+  assert.doesNotMatch(html, /last read it/);
+  view.people.read_at = '2026-01-10T12:00:00Z';
+  assert.match(contactsPanelHTML(LISTED, view), /last read it/);
+});
+
 test('Say hi waits while the assistant writes a reply', async t => {
   const { station, went } = sayHiStation(t, true);
   await withServer({}, async calls => {

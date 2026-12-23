@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -27,11 +28,19 @@ const (
 	// countGone is how many of the first chats may be gone before it is the
 	// route that Beeper does not have.
 	countGone = 3
+	// countFailed is how many chats may fail before the rest say too little
+	// about who the person writes to most.
+	countFailed = 3
+	// countAgain is how long Ori waits after a count that did not work.
+	countAgain = 24 * time.Hour
 )
 
 // ErrNotCounted means that Beeper did not let Ori count, so there is no
 // suggestion.
 var ErrNotCounted = errors.New("beeper: the messages could not be counted")
+
+// errNobody means that there was nobody to count yet, which is worth another try.
+var errNobody = fmt.Errorf("nobody lately: %w", ErrNotCounted)
 
 type reportedMessage struct {
 	Timestamp string `json:"timestamp"`
@@ -69,9 +78,18 @@ func (s *Service) suggest(ctx context.Context, userID string) error {
 	if err != nil || kept.Picks != "" || kept.ReadAt.IsZero() {
 		return err
 	}
+	s.mu.Lock()
+	last := s.person(userID).notCounted
+	s.mu.Unlock()
+	if since := s.now().Sub(last); since >= 0 && since < countAgain {
+		return ErrNotCounted // not at each opening
+	}
 	most, err := s.mostWritten(ctx, login, kept.People)
-	if errors.Is(err, ErrTokenRefused) {
+	switch {
+	case errors.Is(err, ErrTokenRefused):
 		s.markRefused(ctx, userID, login.Token)
+	case errors.Is(err, ErrNotCounted) && !errors.Is(err, errNobody):
+		s.setNotCounted(userID, s.now())
 	}
 	if err != nil {
 		return err
@@ -88,6 +106,12 @@ func (s *Service) suggest(ctx context.Context, userID string) error {
 	})
 }
 
+func (s *Service) setNotCounted(userID string, at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.person(userID).notCounted = at
+}
+
 // mostWritten returns the keys of the people the person wrote to most. When the
 // time runs out it stands on the newest chats counted until then, if those are
 // enough for a full suggestion.
@@ -98,13 +122,16 @@ func (s *Service) mostWritten(ctx context.Context, login vault.BeeperLogin, peop
 	})
 	slices.SortStableFunc(recent, func(a, b vault.BeeperPerson) int { return lastTalked(b).Compare(lastTalked(a)) })
 	recent = recent[:min(len(recent), countChats)]
+	if len(recent) == 0 {
+		return nil, errNobody
+	}
 
 	type score struct {
 		key   string
 		wrote int
 	}
 	var scores []score
-	counted, gone := false, 0
+	counted, gone, failed := false, 0, 0
 	counting, cancel := context.WithTimeout(ctx, countTimeout)
 	defer cancel()
 	for _, p := range recent {
@@ -115,11 +142,21 @@ func (s *Service) mostWritten(ctx context.Context, login vault.BeeperLogin, peop
 			}
 			continue
 		}
-		if err != nil && counting.Err() != nil && ctx.Err() == nil && len(scores) >= keepCloseSize {
-			break
+		if ctx.Err() != nil {
+			return nil, ctx.Err() // the page is gone
 		}
-		if errors.Is(err, ErrUnexpected) {
+		if err != nil && counting.Err() != nil {
+			if len(scores) >= keepCloseSize {
+				break
+			}
 			return nil, ErrNotCounted
+		}
+		if errors.Is(err, ErrUnexpected) || errors.Is(err, ErrSlow) {
+			// One chat that Beeper cannot read does not cost the others.
+			if failed++; failed == countFailed {
+				return nil, ErrNotCounted
+			}
+			continue
 		}
 		if err != nil {
 			return nil, err
@@ -130,7 +167,7 @@ func (s *Service) mostWritten(ctx context.Context, login vault.BeeperLogin, peop
 		}
 	}
 	if !counted {
-		return nil, ErrNotCounted // nobody to count yet, or no such route
+		return nil, ErrNotCounted
 	}
 	// Of equals the one they talked to last comes first.
 	slices.SortStableFunc(scores, func(a, b score) int { return b.wrote - a.wrote })

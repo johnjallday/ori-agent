@@ -89,9 +89,12 @@ type Beeper struct {
 	RefuseSend bool                      // refuse every message, as for a chat that is gone
 	SendStatus string                    // what became of a message: SUCCESS, PENDING, FAIL_PERMANENT, or not said
 
-	HoldActivity bool // a send leaves the chat's last activity as it was
-	NoMessages   bool // has no route that lists a chat's messages
-	OldestFirst  bool // gives a page of messages the other way round
+	HoldActivity bool     // a send leaves the chat's last activity as it was
+	NoMessages   bool     // has no route that lists a chat's messages
+	OldestFirst  bool     // gives a page of messages the other way round
+	Uncountable  []string // chats, by title, whose messages it cannot list
+	// ChatsRead runs when a page of the chat list is on its way out.
+	ChatsRead func()
 
 	accounts  []Account
 	chats     []Chat

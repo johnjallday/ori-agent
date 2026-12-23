@@ -164,6 +164,8 @@ func (s *Store) SaveBeeperLogin(ctx context.Context, vaultID, userID string, log
 		if err := s.deleteBeeperPeople(ctx, userID); err != nil {
 			return err
 		}
+	} else if err := s.moveBeeperPeople(ctx, vaultID, userID); err != nil {
+		return err
 	}
 	record := &Record{VaultID: vaultID, Type: RecordTypeBeeperLogin, Label: "Beeper connection", Source: beeperLoginTag(userID), Payload: payload}
 	if err := s.CreateRecord(ctx, record, AccessContext{}); err != nil {
