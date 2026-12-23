@@ -446,6 +446,7 @@ func (h *LLMTaskHandler) runRecipeTask(ctx context.Context, agentName string, ta
 		return "", recipeModelUnsupported(agentName, " Nothing was sent to it.")
 	}
 	if err != nil {
+		h.recordTaskUsage(chosen.name, chosen.model, agentName, llm.FailedUsage(err))
 		return "", err
 	}
 	if response == nil {

@@ -123,6 +123,7 @@ func RegisterRoutes(mux *http.ServeMux, h *HTTPHandler) {
 	// Downloads for Ori: the Mailroom's controls, and the extension's one socket,
 	// the only path its origin may reach (internal/server/request_guard.go).
 	mux.HandleFunc("GET /api/downloads/browser", h.GetDownloadsBrowser)
+	mux.HandleFunc("POST /api/downloads/browser/folder", h.PutDownloadsExtension)
 	mux.HandleFunc("POST /api/downloads/browser/pair", h.PairDownloadsBrowser)
 	mux.HandleFunc("POST /api/downloads/browser/cancel", h.CancelDownloadsBrowser)
 	mux.HandleFunc("POST /api/downloads/browser/disconnect", h.DisconnectDownloadsBrowser)

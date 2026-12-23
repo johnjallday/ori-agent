@@ -11,6 +11,12 @@ import { encodePortfolio } from './encode.mjs';
 const repoRoot = path.resolve(import.meta.dirname, '..', '..');
 const manifestPath = path.join(repoRoot, 'docs', 'readme-screenshots.json');
 const sceneIDs = ['hero', 'action-center', 'workspace-map', 'workspace'];
+// The scenes whose manifest viewport is 1024 tall, so all their content fits.
+const tallSceneIDs = ['action-center', 'workspace'];
+
+function sceneHeight(id) {
+  return tallSceneIDs.includes(id) ? 2048 : 1800;
+}
 
 function digest(filePath) {
   return createHash('sha256').update(readFileSync(filePath)).digest('hex');
@@ -18,7 +24,7 @@ function digest(filePath) {
 
 async function writePNG(directory, id, color) {
   await sharp({
-    create: { width: 2880, height: id === 'action-center' ? 2048 : 1800, channels: 3, background: color },
+    create: { width: 2880, height: sceneHeight(id), channels: 3, background: color },
   })
     .png({ compressionLevel: 9, palette: false })
     .toFile(path.join(directory, `${id}.png`));
@@ -46,7 +52,7 @@ test('encodes the four-scene portfolio at the specified scene sizes as determini
     for (const image of firstResult.images) {
       assert.equal(image.format, 'webp');
       assert.equal(image.width, 2880);
-      assert.equal(image.height, image.id === 'action-center' ? 2048 : 1800);
+      assert.equal(image.height, sceneHeight(image.id));
       assert.equal(image.sha256, digest(path.join(first, `${image.id}.webp`)));
       assert.equal(image.bytes > 0, true);
     }

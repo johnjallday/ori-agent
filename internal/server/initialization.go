@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/johnjallday/ori-agent/internal/authdiscovery"
 	"github.com/johnjallday/ori-agent/internal/config"
@@ -35,6 +36,18 @@ func loadDefaultSettings() types.Settings {
 	}
 }
 
+var keychainNoticeOnce sync.Once
+
+// keychainReadersNotice is what the start log says about who else can read
+// Ori's stored keys, and why, or "" when it does not store them in the macOS
+// Keychain.
+func keychainReadersNotice(status vault.StoreStatus) string {
+	if status.Backend != vault.BackendDarwinKeychain || !status.Available {
+		return ""
+	}
+	return "Ori stores keys in the macOS Keychain. Other programs run by this Mac user can read them, and macOS does not ask: an entry only Ori could read would stop answering Ori after every update."
+}
+
 // createConfigManager initializes and loads the configuration manager.
 func createConfigManager(configPath string) (*config.Manager, error) {
 	absolutePath, err := filepath.Abs(configPath)
@@ -47,6 +60,9 @@ func createConfigManager(configPath string) (*config.Manager, error) {
 		if err := config.MigrateInstallationSecretNamespace(legacySecrets, canonicalSecrets); err != nil {
 			logger.Warn("Failed to migrate installation credential namespace", logger.Fields{"error": err})
 		}
+	}
+	if notice := keychainReadersNotice(canonicalSecrets.Status()); notice != "" {
+		keychainNoticeOnce.Do(func() { logger.Info(notice, logger.Fields{}) })
 	}
 	mgr := config.NewManagerWithSecretStore(absolutePath, canonicalSecrets)
 	if err := mgr.Load(); err != nil {
@@ -88,12 +104,14 @@ func registerLLMProviders(factory *llm.Factory, configMgr *config.Manager) error
 			logger.Debug("Codex credentials not found", logger.Fields{"error": err})
 		}
 	} else {
-		refreshed, refreshErr := creds.RefreshIfNeeded()
-		if refreshErr != nil {
-			logger.Warn("Codex token refresh failed", logger.Fields{"error": refreshErr})
-		} else if refreshed {
-			if err := authdiscovery.PersistCodexCredentials(source, creds); err != nil {
-				logger.Warn("Codex token refresh persisted failed", logger.Fields{"error": err})
+		if authdiscovery.CodexRefreshCanBeSaved(source, creds) {
+			refreshed, refreshErr := creds.RefreshIfNeeded()
+			if refreshErr != nil {
+				logger.Warn("Codex token refresh failed", logger.Fields{"error": refreshErr})
+			} else if refreshed {
+				if err := authdiscovery.PersistCodexCredentials(source, creds); err != nil {
+					logger.Warn("Codex token refresh persisted failed", logger.Fields{"error": err})
+				}
 			}
 		}
 

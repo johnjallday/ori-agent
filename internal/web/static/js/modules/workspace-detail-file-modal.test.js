@@ -49,6 +49,50 @@ test('a verified locked response leaves the attachment picker ready to unlock', 
   assert.deepEqual(renders, ['loading', true]);
 });
 
+function pickerFor(t, answer) {
+  const manager = new WorkspaceFileModalManager({ escapeHtml: String });
+  const list = { innerHTML: '' };
+  const lockedState = { hidden: true };
+  manager.fileModalElements = { vaultAttachmentList: list, vaultLockedState: lockedState };
+  manager.fileModalState.vaults = [{ id: 'v', name: 'Personal' }];
+  manager.fileModalState.selectedVaultId = 'v';
+  const fetch = t.mock.method(globalThis, 'fetch', async url => answer(String(url)));
+  return { manager, list, lockedState, urls: () => fetch.mock.calls.map(c => c.arguments[0]) };
+}
+const statusOf = access => ({
+  vault_id: 'v',
+  available: true,
+  locked: false,
+  contents_access: access
+});
+
+test('a vault opened from another browser asks for its password and reads nothing', async t => {
+  const picker = pickerFor(t, () => Response.json(statusOf('password')));
+  await picker.manager.loadFileModalVaultAttachments();
+  assert.equal(picker.urls().length, 1);
+  assert.equal(picker.lockedState.hidden, false);
+  assert.match(picker.list.innerHTML, /has not typed this vault’s password/);
+});
+
+test('the vault Ori opens itself shows no files and asks for nothing', async t => {
+  const picker = pickerFor(t, () => Response.json(statusOf('never')));
+  await picker.manager.loadFileModalVaultAttachments();
+  assert.equal(picker.urls().length, 1);
+  assert.equal(picker.lockedState.hidden, true);
+  assert.match(picker.list.innerHTML, /does not show it/);
+});
+
+test('records refused after the status was read are not shown as an empty vault', async t => {
+  const picker = pickerFor(t, url => {
+    if (url.includes('/status')) return Response.json(statusOf('granted'));
+    if (url.includes('/records?')) return Response.json({ records: [{ id: 'a' }] });
+    return Response.json({ code: 'vault_password_needed' }, { status: 403 });
+  });
+  await picker.manager.loadFileModalVaultAttachments();
+  assert.equal(picker.lockedState.hidden, false);
+  assert.doesNotMatch(picker.list.innerHTML, /No attached files/);
+});
+
 test('selecting a stored attachment downloads its own vault file only on demand', async t => {
   const manager = new WorkspaceFileModalManager({});
   const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('fiction'));

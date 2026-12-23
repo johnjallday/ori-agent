@@ -1,5 +1,6 @@
 """Concurrency tests with real processes, private locks and no application suite."""
 import fcntl
+import json
 import os
 from pathlib import Path
 import signal
@@ -64,6 +65,19 @@ while not (root / ('release-' + name)).exists():
     time.sleep(0.02)
 '''
 
+# A unit command in its own checkout that fails when told to.
+CHECKOUT = '''
+import os, pathlib, sys, time
+root = pathlib.Path(os.environ['ORI_CI_LOCAL_LOCK_DIR'])
+name = sys.argv[1]
+with (root / 'order').open('a') as out:
+    print(name, file=out)
+until = time.monotonic() + 15
+while not (root / ('release-' + name)).exists() and time.monotonic() < until:
+    time.sleep(0.02)
+sys.exit(int((root / ('fail-' + name)).exists()))
+'''
+
 
 class Host(unittest.TestCase):
     def test_idle_is_interval_not_lifetime_and_bad_counters_are_rejected(self):
@@ -111,6 +125,7 @@ class Queue(unittest.TestCase):
         self.env = {k: v for k, v in self.env.items() if not k.startswith('GIT_')}
         self.env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
         self.env.pop('ORI_UNIT_TEST_PARALLEL', None)
+        self.env.pop('ORI_CI_LOCAL_RERUN_WINDOW', None)
         self.env['ORI_CI_LOCAL_ADAPTIVE'] = '0'
         self.jobs = []
         self.addCleanup(self.stop)
@@ -152,6 +167,26 @@ class Queue(unittest.TestCase):
                                cwd=work, env=env, stdout=log, stderr=subprocess.STDOUT)
         self.jobs.append((name, job, log))
         return job
+
+    def checkout(self, name, tree, fails=False, window=None):
+        work = self.root / tree
+        work.mkdir(exist_ok=True)
+        if fails:
+            (self.root / ('fail-' + name)).touch()
+        env = dict(self.env)
+        if window is not None:
+            env['ORI_CI_LOCAL_RERUN_WINDOW'] = str(window)
+        log = (self.root / f'{len(self.jobs)}.log').open('w')
+        job = subprocess.Popen([sys.executable, '-u', QUEUE, 'full', '', sys.executable, '-c', CHECKOUT, name],
+                               cwd=work, env=env, stdout=log, stderr=subprocess.STDOUT)
+        self.jobs.append((name, job, log))
+        return job
+
+    def output(self):
+        return Path(self.jobs[-1][2].name).read_text()
+
+    def passes(self):
+        return list(self.root.glob('*.queue/rerun-*'))
 
     def allocation(self, name):
         self.until(lambda: name in self.order())
@@ -438,6 +473,121 @@ class Queue(unittest.TestCase):
         self.assertEqual(first.wait(timeout=10), 143)
         with self.assertRaises(ProcessLookupError):
             os.kill(child, 0)
+        self.assertFalse(self.link.is_symlink())
+
+    def test_rerun_of_a_failed_turn_keeps_its_place(self):
+        first = self.checkout('first', 'a', fails=True)
+        self.until(lambda: self.order() == ['first'])
+        waiting = self.checkout('waiting', 'b')
+        self.queued()
+        later = self.checkout('later', 'c')
+        self.queued()
+        later_log = Path(self.jobs[-1][2].name)
+        self.release('first')
+        self.assertEqual(first.wait(timeout=10), 1)
+        self.until(lambda: self.order() == ['first', 'waiting'])
+        self.assertEqual(len(self.passes()), 1)
+
+        # Cancelled while it waits, the rerun can still be asked for again.
+        cancelled = self.checkout('cancelled', 'a')
+        self.queued()
+        self.assertIn('keeps its place', self.output())
+        cancelled.send_signal(signal.SIGINT)
+        self.assertEqual(cancelled.wait(timeout=10), 130)
+        self.assertEqual(len(self.passes()), 1)
+
+        rerun = self.checkout('rerun', 'a')
+        self.queued()
+        self.assertIn('keeps its place', self.output())
+        self.until(lambda: 'the rerun of a failed full run' in later_log.read_text())
+        self.release('waiting')
+        self.assertEqual(waiting.wait(timeout=10), 0)
+        self.until(lambda: self.order() == ['first', 'waiting', 'rerun'])
+        self.assertEqual(self.passes(), [])
+        self.release('rerun')
+        self.assertEqual(rerun.wait(timeout=10), 0)
+        self.until(lambda: self.order() == ['first', 'waiting', 'rerun', 'later'])
+        self.release('later')
+        self.assertEqual(later.wait(timeout=10), 0)
+
+    def test_a_failed_rerun_waits_in_line_again(self):
+        first = self.checkout('first', 'a', fails=True)
+        self.until(lambda: self.order() == ['first'])
+        self.release('first')
+        self.assertEqual(first.wait(timeout=10), 1)
+        rerun = self.checkout('rerun', 'a', fails=True)
+        self.until(lambda: self.order() == ['first', 'rerun'])
+        self.assertIn('keeps its place', self.output())
+        other = self.checkout('other', 'b')
+        self.queued()
+        self.release('rerun')
+        self.assertEqual(rerun.wait(timeout=10), 1)
+        self.assertEqual(self.passes(), [])
+        self.until(lambda: self.order() == ['first', 'rerun', 'other'])
+        third = self.checkout('third', 'a')
+        self.queued()
+        self.assertNotIn('keeps its place', self.output())
+        self.release('other')
+        self.assertEqual(other.wait(timeout=10), 0)
+        self.release('third')
+        self.assertEqual(third.wait(timeout=10), 0)
+
+    def test_only_a_recent_failure_of_the_command_earns_a_rerun(self):
+        cancelled = self.checkout('cancelled', 'a', fails=True)
+        self.until(lambda: self.order() == ['cancelled'])
+        cancelled.terminate()
+        self.assertEqual(cancelled.wait(timeout=10), 143)
+        self.assertEqual(self.passes(), [])
+
+        off = self.checkout('off', 'b', fails=True, window=0)
+        self.release('off')
+        self.assertEqual(off.wait(timeout=10), 1)
+        self.assertEqual(self.passes(), [])
+
+        old = self.checkout('old', 'c', fails=True)
+        self.release('old')
+        self.assertEqual(old.wait(timeout=10), 1)
+        record = self.passes()[0]
+        stale = json.loads(record.read_text())
+        stale['failed'] -= 3601
+        record.write_text(json.dumps(stale))
+        holder = self.checkout('holder', 'd')
+        self.until(lambda: self.order()[-1] == 'holder')
+        late = self.checkout('late', 'c')
+        self.queued()
+        self.assertNotIn('keeps its place', self.output())
+        self.assertEqual(self.passes(), [])
+        self.assertNotEqual(self.checkout('invalid', 'e', window='soon').wait(timeout=10), 0)
+        self.assertEqual(self.order(), ['cancelled', 'off', 'old', 'holder'])
+        self.release('holder')
+        self.assertEqual(holder.wait(timeout=10), 0)
+        self.release('late')
+        self.assertEqual(late.wait(timeout=10), 0)
+
+    def test_an_unusable_pass_never_refuses_a_request_or_changes_a_result(self):
+        first = self.checkout('first', 'a', fails=True)
+        self.release('first')
+        self.assertEqual(first.wait(timeout=10), 1)
+        record = self.passes()[0]
+        record.write_text('not a record')
+        garbled = self.checkout('garbled', 'a')
+        self.release('garbled')
+        self.assertEqual(garbled.wait(timeout=10), 0)
+        self.assertNotIn('keeps its place', self.output())
+        self.assertEqual(self.passes(), [])
+
+        # It cannot be read, removed or replaced: requests run as without it.
+        record.mkdir()
+        blocked = self.checkout('blocked', 'a', fails=True)
+        self.release('blocked')
+        self.assertEqual(blocked.wait(timeout=10), 1)
+        self.assertNotIn('refused', self.output())
+        again = self.checkout('again', 'a')
+        self.release('again')
+        self.assertEqual(again.wait(timeout=10), 0)
+        self.assertNotIn('keeps its place', self.output())
+        self.assertNotIn('refused', self.output())
+        self.assertEqual(self.order(), ['first', 'garbled', 'blocked', 'again'])
         self.assertFalse(self.link.is_symlink())
 
 

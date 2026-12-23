@@ -641,7 +641,7 @@ export class WorkspaceFileModalManager {
         throw new Error('Unverified vault');
       this.fileModalState.vaultStatus = status;
 
-      if (!status.available || status.locked) {
+      if (!status.available || status.locked || this.vaultContentsClosed(status)) {
         this.fileModalState.loadingAttachments = false;
         this.renderFileModalVaultAttachments();
         return;
@@ -664,6 +664,11 @@ export class WorkspaceFileModalManager {
             const response = await fetch(
               `/api/vault/records/${encodeURIComponent(record.id)}?vault_id=${encodeURIComponent(selectedVaultId)}`
             );
+            if (response.status === 423) status.locked = true;
+            if (response.status === 403) {
+              const { code } = await response.json();
+              status.contents_access = code === 'vault_contents_withheld' ? 'never' : 'password';
+            }
             if (!response.ok) {
               return null;
             }
@@ -693,6 +698,12 @@ export class WorkspaceFileModalManager {
     }
 
     this.renderFileModalVaultAttachments();
+  }
+
+  // A vault can be open and still not show its files to this browser: it has to
+  // type the vault's password itself, and Ori's own vault shows them to nobody.
+  vaultContentsClosed(status) {
+    return status?.contents_access === 'password' || status?.contents_access === 'never';
   }
 
   getFileModalSelectedVault() {
@@ -752,7 +763,8 @@ export class WorkspaceFileModalManager {
         state.loadingVaults ||
         state.loadingAttachments ||
         !state.selectedVaultId ||
-        Boolean(state.vaultStatus?.locked);
+        Boolean(state.vaultStatus?.locked) ||
+        this.vaultContentsClosed(state.vaultStatus);
     }
 
     vaultLockedState.hidden = true;
@@ -798,6 +810,17 @@ export class WorkspaceFileModalManager {
       }
       vaultAttachmentList.innerHTML =
         '<div class="hub-file-vault-empty">Unlock the selected vault to browse attached files.</div>';
+      return;
+    }
+
+    if (this.vaultContentsClosed(state.vaultStatus)) {
+      const ask = state.vaultStatus.contents_access === 'password';
+      vaultLockedState.hidden = !ask;
+      vaultAttachmentList.innerHTML = `<div class="hub-file-vault-empty">${
+        ask
+          ? 'This browser has not typed this vault’s password yet.'
+          : 'Ori uses what is in this vault itself and does not show it.'
+      }</div>`;
       return;
     }
 
@@ -933,6 +956,10 @@ export class WorkspaceFileModalManager {
       cache: 'no-store',
       redirect: 'error'
     });
+    if (response.status === 403 || response.status === 423) {
+      await this.loadFileModalVaultAttachments(); // shows the password box
+      throw new Error('Type this vault’s password again, then add the file.');
+    }
     if (!response.ok) throw new Error('Could not read the selected vault attachment.');
     return new File([await response.blob()], item.name, { type: item.mimeType });
   }

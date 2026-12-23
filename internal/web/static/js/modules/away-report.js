@@ -21,11 +21,11 @@ const outcomes = {
   interrupted: 'Interrupted'
 };
 
-export function historyPicker(view, selected, selectReview) {
-  const label = node('label', 'Review history');
+export function historyPicker(view, selected, selectReview, scan = false) {
+  const label = node('label', scan ? 'Scan history' : 'Review history');
   label.className = 'away-history';
   const picker = node('select');
-  picker.add(new Option('Latest · all pending decisions', ''));
+  if (!scan) picker.add(new Option('Latest · all pending decisions', ''));
   for (const review of view.history) {
     const start = review.started ? new Date(review.started).toLocaleString() : 'Earlier review';
     picker.add(new Option(`${outcomes[review.outcome]} · ${start}`, review.id));
@@ -54,7 +54,7 @@ export function reportLead(view) {
   return lead;
 }
 
-export function coverage(folders) {
+export function coverage(folders, scan = false) {
   const box = node('section');
   box.className = 'away-coverage';
   box.setAttribute('aria-label', 'Coverage');
@@ -62,8 +62,18 @@ export function coverage(folders) {
     if (f.earlier) continue;
     const line = node('div');
     const p = f.progress;
-    line.append(node('strong', names[f.key]));
+    const depth = f.contents ? 'Local reading' : 'Metadata only';
+    const label = f.key === 'chosen' ? 'Chosen folder' : names[f.key];
+    line.append(node('strong', scan ? `${label} · ${depth}` : label));
+    if (f.location) line.append(node('bdi', f.location));
     if (p) {
+      if (scan && p.total) {
+        const bar = node('progress');
+        bar.setAttribute('aria-label', label);
+        bar.max = p.total;
+        bar.value = p.total - p.remaining;
+        line.append(bar);
+      }
       line.append(
         node(
           'span',
@@ -71,15 +81,17 @@ export function coverage(folders) {
         )
       );
       if (p.new || p.changed)
-        line.append(node('span', `${p.new || 0} new · ${p.changed || 0} changed`));
+        line.append(node('span', `Inventory · ${p.new || 0} new · ${p.changed || 0} changed`));
       if (p.partial) line.append(node('p', `${p.partial} partial reads.`));
       if (p.skipped) line.append(node('p', `${p.skipped} skipped during review.`));
       if (p.unreadable) line.append(node('p', `${p.unreadable} unreadable.`));
+      if (scan && p.unsupported)
+        line.append(node('p', `${p.unsupported} unsupported · metadata only.`));
       if (p.unavailable)
         line.append(node('p', `${p.unavailable} offline items skipped before review.`));
       if (p.stale) line.append(node('p', `${p.stale} no longer available on this page.`));
       if (p.warning) line.append(node('p', p.warning));
-    } else if (!f.problem) line.append(node('span', 'Not yet listed'));
+    } else if (scan || !f.problem) line.append(node('span', 'Not yet listed'));
     if (f.problem) line.append(node('p', f.problem));
     box.append(line);
   }

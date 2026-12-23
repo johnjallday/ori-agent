@@ -190,11 +190,11 @@ func TestNormalizeModelForProvider_ClaudeAliases(t *testing.T) {
 		t.Fatalf("expected claude haiku alias mapping, got %q", got)
 	}
 
-	if got := handler.normalizeModelForProvider("claude", "sonnet"); got != "claude-sonnet-5-5" {
+	if got := handler.normalizeModelForProvider("claude", "sonnet"); got != "claude-sonnet-5-6" {
 		t.Fatalf("expected claude sonnet alias mapping, got %q", got)
 	}
 
-	if got := handler.normalizeModelForProvider("claude", "opus"); got != "claude-opus-5-5" {
+	if got := handler.normalizeModelForProvider("claude", "opus"); got != "claude-opus-5-6" {
 		t.Fatalf("expected claude opus alias mapping, got %q", got)
 	}
 

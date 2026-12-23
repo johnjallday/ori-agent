@@ -296,6 +296,17 @@ type providerToolLoopRun struct {
 	ReasoningEffort string
 }
 
+// declinedReply is the sentence to show when the provider's safety checks
+// declined the request, and "" for any other outcome. Asking again unchanged
+// gets the same answer, so the person reads this instead of an empty reply or
+// raw tool output.
+func declinedReply(err error) string {
+	if typed, ok := llm.AsProviderError(err); ok && typed.Category == llm.CategoryPolicyRejection {
+		return typed.Message
+	}
+	return ""
+}
+
 // runProviderToolLoop drives the bounded tool loop for a generic
 // llm.Provider and writes the chat response: assistant turns and tool
 // results append to the conversation, follow-up/final-synthesis requests go
@@ -305,13 +316,26 @@ func (h *Handler) runProviderToolLoop(w http.ResponseWriter, ctx, baseCtx contex
 	start := time.Now()
 	messages := run.Messages
 	ag := run.Agent
+	// The response whose tool calls the loop runs next. It outlives a pause for
+	// an approval, as messages does.
+	latest := run.InitialResponse
+	// refused is set when the reply is the host's sentence about a refusal.
+	refused := false
+	declined := func(err error) string {
+		sentence := declinedReply(err)
+		if sentence != "" {
+			refused = true
+			h.trackUsageCommon(run.ProviderLabel, ag.Settings.Model, run.AgentName, llm.FailedUsage(err), ag.Agent, run.UserMessage)
+		}
+		return sentence
+	}
 
 	h.driveWriteAwareLoop(w, baseCtx, ctx, ag, run.AgentName, run.SessionID, run.InitialResponse.Content, run.InitialResponse.ToolCalls,
 		func(ctx, baseCtx context.Context) boundedToolLoopCallbacks {
 			return boundedToolLoopCallbacks{
 				AppendAssistantTurn: func(content string, toolCalls []llm.ToolCall) {
-					assistantMsg := llm.NewAssistantMessage(content)
-					assistantMsg.ToolCalls = toolCalls
+					assistantMsg := llm.AssistantTurn(latest)
+					assistantMsg.Content, assistantMsg.ToolCalls = content, toolCalls
 					messages = append(messages, assistantMsg)
 				},
 				ExecuteToolCalls: func(toolCalls []llm.ToolCall) ExecuteToolCallsResult {
@@ -339,12 +363,16 @@ func (h *Handler) runProviderToolLoop(w http.ResponseWriter, ctx, baseCtx contex
 						MaxTokens:       defaultChatMaxTokens,
 						ReasoningEffort: run.ReasoningEffort,
 					})
+					if sentence := declined(err); sentence != "" {
+						return sentence, nil, nil
+					}
 					if err != nil {
 						return "", nil, err
 					}
 					if resp == nil {
 						return "", nil, fmt.Errorf("%s follow-up returned no response", run.ProviderLabel)
 					}
+					latest = resp
 					h.trackUsageCommon(run.ProviderLabel, ag.Settings.Model, run.AgentName, resp.Usage, ag.Agent, run.UserMessage)
 					return resp.Content, resp.ToolCalls, nil
 				},
@@ -357,6 +385,9 @@ func (h *Handler) runProviderToolLoop(w http.ResponseWriter, ctx, baseCtx contex
 						MaxTokens:       defaultChatMaxTokens,
 						ReasoningEffort: run.ReasoningEffort,
 					})
+					if sentence := declined(err); sentence != "" {
+						return sentence, nil
+					}
 					if err != nil {
 						return "", err
 					}
@@ -375,7 +406,7 @@ func (h *Handler) runProviderToolLoop(w http.ResponseWriter, ctx, baseCtx contex
 				"duration": time.Since(start),
 			})
 			_ = h.persistAgent(run.AgentName, ag)
-			if !modelWroteReply(loopResult) {
+			if refused || !modelWroteReply(loopResult) {
 				chatTurnOf(baseCtx).dropOffer()
 			}
 			h.storeMessageInSession(baseCtx, run.SessionID, "assistant", finalText)
@@ -539,7 +570,7 @@ func (h *Handler) executeToolCallsCommonWithSession(
 		} else if err != nil {
 			result = err.Error()
 		} else {
-			toolCtx, toolCancel := context.WithTimeout(baseCtx, ToolExecutionTimeout)
+			toolCtx, toolCancel := context.WithTimeout(baseCtx, toolTimeout(tool))
 
 			startTime := time.Now()
 			logger.Info("Tool execution starting", logger.Fields{

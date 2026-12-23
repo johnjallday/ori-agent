@@ -373,6 +373,22 @@ func (ct *CostTracker) TrackUsage(provider, model, agentName string, usage Usage
 	return nil
 }
 
+// What a cached prompt token costs next to an ordinary one: Anthropic's rates
+// for the 5-minute cache. The newest models read for less than this, so their
+// cost is slightly overstated, never understated.
+const (
+	cacheReadRate  = 0.1
+	cacheWriteRate = 1.25
+)
+
+// billedPromptTokens is the prompt in ordinary input tokens, with cached ones
+// counted at what they cost.
+func billedPromptTokens(usage Usage) float64 {
+	return float64(usage.PromptTokens) +
+		float64(usage.CacheReadTokens)*(cacheReadRate-1) +
+		float64(usage.CacheWriteTokens)*(cacheWriteRate-1)
+}
+
 // calculateCost calculates the cost for a usage record
 func (ct *CostTracker) calculateCost(provider, model string, usage Usage) (float64, string) {
 	// Try exact match first
@@ -384,7 +400,7 @@ func (ct *CostTracker) calculateCost(provider, model string, usage Usage) (float
 	// known-free local providers so we don't accidentally bill ollama runs.
 	if !found && !isLocalProvider(provider) {
 		if mp := modelinfo.GetPricing(model); mp != nil {
-			return float64(usage.PromptTokens)*mp.InputPer1M/1_000_000.0 +
+			return billedPromptTokens(usage)*mp.InputPer1M/1_000_000.0 +
 					float64(usage.CompletionTokens)*mp.OutputPer1M/1_000_000.0,
 				"USD"
 		}
@@ -402,7 +418,7 @@ func (ct *CostTracker) calculateCost(provider, model string, usage Usage) (float
 	}
 
 	// Calculate cost (pricing is per million tokens)
-	inputCost := float64(usage.PromptTokens) * pm.InputCostPerMillion / 1000000.0
+	inputCost := billedPromptTokens(usage) * pm.InputCostPerMillion / 1000000.0
 	outputCost := float64(usage.CompletionTokens) * pm.OutputCostPerMillion / 1000000.0
 	totalCost := inputCost + outputCost
 

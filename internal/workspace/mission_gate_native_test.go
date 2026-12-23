@@ -38,6 +38,7 @@ func TestMissionGate_NativeAndWorkspaceFilesToolsPerLevel(t *testing.T) {
 		{"workspace_files", true, true},
 		{"workspace_directory_list", true, true},
 		{"workspace_directory_read", true, true},
+		{"workspace_directory_look_at_pictures", true, true},
 		{MemoryWriteToolName, true, true},
 		{"read_file", true, true},
 		{"list_directory", true, true},

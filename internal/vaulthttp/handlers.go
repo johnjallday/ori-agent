@@ -16,6 +16,8 @@ type Handler struct {
 	Recovery   func(*http.Request) *vault.RecoveryCatalog
 	store      *vault.Store
 	oauthFlows *emailOAuthFlowStore
+	// proofs says which browsers typed a vault's password (proof.go).
+	proofs *proofStore
 	// onVaultDeleted runs after a vault is deleted, e.g. to drop a password
 	// Ori kept for it. Nil does nothing.
 	onVaultDeleted func(vaultID string)
@@ -29,9 +31,12 @@ func (h *Handler) SetVaultDeletedHook(fn func(vaultID string)) {
 }
 
 func NewHandler(store *vault.Store) *Handler {
+	proofs := newProofStore()
+	store.AddLockObserver(proofs.end)
 	return &Handler{
 		store:      store,
 		oauthFlows: newEmailOAuthFlowStore(nil, 10*time.Minute),
+		proofs:     proofs,
 	}
 }
 
@@ -41,6 +46,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	w.Header().Set("Cache-Control", "no-store")
 	path := strings.TrimPrefix(r.URL.Path, "/api/vault")
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -49,7 +55,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case path == "/privacy":
-		w.Header().Set("Cache-Control", "no-store")
 		if !orihttp.RequireMethod(w, r, http.MethodGet) {
 			return
 		}
@@ -60,7 +65,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		orihttp.Success(w, summary)
 	case path == "/status":
-		w.Header().Set("Cache-Control", "no-store")
 		h.handleStatus(w, r)
 	case path == "/email-oauth/providers":
 		h.handleEmailOAuthProviders(w, r)
@@ -191,7 +195,7 @@ func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request) {
 		respondVaultError(w, err)
 		return
 	}
-	orihttp.Success(w, status)
+	orihttp.Success(w, h.statusAnswer(r, status))
 }
 
 func (h *Handler) handleVaults(w http.ResponseWriter, r *http.Request) {
@@ -202,9 +206,13 @@ func (h *Handler) handleVaults(w http.ResponseWriter, r *http.Request) {
 			respondVaultError(w, err)
 			return
 		}
+		answers := make([]vaultAnswer, 0, len(vaults))
+		for _, item := range vaults {
+			answers = append(answers, vaultAnswer{Vault: item, ContentsAccess: h.contentsAccess(r, item.ID)})
+		}
 		orihttp.Success(w, map[string]any{
-			"vaults": vaults,
-			"count":  len(vaults),
+			"vaults": answers,
+			"count":  len(answers),
 		})
 	case http.MethodPost:
 		var req struct {
@@ -221,15 +229,19 @@ func (h *Handler) handleVaults(w http.ResponseWriter, r *http.Request) {
 			Name:        req.Name,
 			Description: req.Description,
 		}
+		mark := h.proofs.mark()
 		if err := h.store.CreateVaultWithOptions(r.Context(), &item, req.VaultPassword, vault.CreateVaultOptions{
 			Storage: req.Storage,
 		}); err != nil {
 			respondVaultError(w, err)
 			return
 		}
+		// The vault is open from this moment, and the person has just typed its
+		// password.
+		access := h.giveProof(w, r, item.ID, mark)
 		orihttp.Created(w, map[string]any{
 			"success": true,
-			"vault":   item,
+			"vault":   vaultAnswer{Vault: item, ContentsAccess: access},
 		})
 	default:
 		_ = orihttp.RespondMethodNotAllowed(w)
@@ -347,8 +359,15 @@ func (h *Handler) handleUnlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	vaultID := vaultIDFromRequest(r, req.VaultID)
-	if err := h.store.Unlock(r.Context(), vaultID, req.VaultPassword); err != nil {
+	vaultID, err := h.store.ResolveVault(r.Context(), vaultIDFromRequest(r, req.VaultID))
+	if err != nil {
+		respondVaultError(w, err)
+		return
+	}
+	access, err := h.proveAfter(w, r, vaultID, func() error {
+		return h.store.Unlock(r.Context(), vaultID, req.VaultPassword)
+	})
+	if err != nil {
 		respondVaultError(w, err)
 		return
 	}
@@ -358,7 +377,7 @@ func (h *Handler) handleUnlock(w http.ResponseWriter, r *http.Request) {
 		respondVaultError(w, err)
 		return
 	}
-	orihttp.Success(w, status)
+	orihttp.Success(w, statusAnswer{VaultStatus: status, ContentsAccess: access})
 }
 
 func (h *Handler) handleLock(w http.ResponseWriter, r *http.Request) {
@@ -376,7 +395,7 @@ func (h *Handler) handleLock(w http.ResponseWriter, r *http.Request) {
 		respondVaultError(w, err)
 		return
 	}
-	orihttp.Success(w, status)
+	orihttp.Success(w, h.statusAnswer(r, status))
 }
 
 func (h *Handler) handleRecords(w http.ResponseWriter, r *http.Request) {
@@ -387,8 +406,7 @@ func (h *Handler) handleRecords(w http.ResponseWriter, r *http.Request) {
 			WorkspaceID: r.URL.Query().Get("workspace_id"),
 			Type:        r.URL.Query().Get("type"),
 		}
-		access := accessFromQuery(r)
-		records, err := h.store.ListRecords(r.Context(), filter, access)
+		records, err := h.store.ListRecords(r.Context(), filter, requestAccess(r))
 		if err != nil {
 			respondVaultError(w, err)
 			return
@@ -408,8 +426,6 @@ func (h *Handler) handleRecords(w http.ResponseWriter, r *http.Request) {
 			Source          string          `json:"source,omitempty"`
 			RetentionPolicy string          `json:"retention_policy,omitempty"`
 			Payload         json.RawMessage `json:"payload"`
-			ActorType       vault.ActorType `json:"actor_type,omitempty"`
-			ActorID         string          `json:"actor_id,omitempty"`
 		}
 		if !orihttp.ParseJSONBody(w, r, &req) {
 			return
@@ -427,14 +443,14 @@ func (h *Handler) handleRecords(w http.ResponseWriter, r *http.Request) {
 			Payload:         req.Payload,
 		}
 
-		access := accessFromFields(record.WorkspaceID, req.ActorType, req.ActorID)
+		access := vault.AccessContext{WorkspaceID: record.WorkspaceID}
 		if err := h.store.CreateRecord(r.Context(), record, access); err != nil {
 			respondVaultError(w, err)
 			return
 		}
 		orihttp.Created(w, map[string]any{
 			"success": true,
-			"record":  record,
+			"record":  record.ListItem(),
 		})
 	default:
 		_ = orihttp.RespondMethodNotAllowed(w)
@@ -450,7 +466,14 @@ func (h *Handler) handleRecord(w http.ResponseWriter, r *http.Request, id string
 
 	switch r.Method {
 	case http.MethodGet:
-		record, err := h.store.GetRecord(r.Context(), id, accessFromQuery(r))
+		vaultID, ok := h.allowContents(w, r, id, "read")
+		if !ok {
+			return
+		}
+		record, err := h.store.GetRecord(r.Context(), id, requestAccess(r))
+		if err == nil && record.VaultID != vaultID {
+			err = vault.ErrRecordNotFound
+		}
 		if err != nil {
 			respondVaultError(w, err)
 			return
@@ -468,8 +491,6 @@ func (h *Handler) handleRecord(w http.ResponseWriter, r *http.Request, id string
 			RetentionPolicy *string          `json:"retention_policy,omitempty"`
 			Payload         *json.RawMessage `json:"payload,omitempty"`
 			VaultID         string           `json:"vault_id,omitempty"`
-			ActorType       vault.ActorType  `json:"actor_type,omitempty"`
-			ActorID         string           `json:"actor_id,omitempty"`
 		}
 		if !orihttp.ParseJSONBody(w, r, &req) {
 			return
@@ -489,24 +510,23 @@ func (h *Handler) handleRecord(w http.ResponseWriter, r *http.Request, id string
 			update.Payload = &payload
 		}
 
-		workspaceID := firstNonEmpty(stringValue(req.WorkspaceID), r.URL.Query().Get("workspace_id"))
-		access := accessFromFields(workspaceID, req.ActorType, req.ActorID)
-		if access.ActorID == "" && access.ActorType == "" {
-			access = accessFromQuery(r)
+		if !h.allowTypeChange(w, r, id, req.Type) {
+			return
 		}
 
-		record, err := h.store.UpdateRecord(r.Context(), id, update, access)
+		record, err := h.store.UpdateRecord(r.Context(), id, update, vault.AccessContext{
+			WorkspaceID: firstNonEmpty(stringValue(req.WorkspaceID), r.URL.Query().Get("workspace_id")),
+		})
 		if err != nil {
 			respondVaultError(w, err)
 			return
 		}
-		decorateRecordAttachmentURLs(record, r)
 		orihttp.Success(w, map[string]any{
 			"success": true,
-			"record":  record,
+			"record":  record.ListItem(),
 		})
 	case http.MethodDelete:
-		if err := h.store.DeleteRecord(r.Context(), id, accessFromQuery(r)); err != nil {
+		if err := h.store.DeleteRecord(r.Context(), id, requestAccess(r)); err != nil {
 			respondVaultError(w, err)
 			return
 		}
@@ -600,31 +620,65 @@ func (h *Handler) handleExport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		VaultID       string `json:"vault_id,omitempty"`
-		WorkspaceID   string `json:"workspace_id,omitempty"`
-		VaultPassword string `json:"vault_password"`
-		Confirm       bool   `json:"confirm"`
+		VaultID              string `json:"vault_id,omitempty"`
+		WorkspaceID          string `json:"workspace_id,omitempty"`
+		CurrentVaultPassword string `json:"current_vault_password"`
+		BundlePassword       string `json:"bundle_password"`
+		Confirm              bool   `json:"confirm"`
+		// The bundle's password used to be called this. A request that still
+		// says it means something else than it reads, so it is refused.
+		OldPassword json.RawMessage `json:"vault_password"`
 	}
 	if !orihttp.ParseJSONBody(w, r, &req) {
 		return
 	}
+	vaultID, err := h.store.ResolveVault(r.Context(), vaultIDFromRequest(r, req.VaultID))
+	if err != nil {
+		respondVaultError(w, err)
+		return
+	}
+	refuse := func(reason string) {
+		h.store.AuditRefusal(r.Context(), vaultID, "export", vault.RecordListItem{}, reason)
+	}
+	if access := h.contentsAccess(r, vaultID); access != contentsGranted {
+		refuse(refusalReason(access))
+		// A lock ends every proof, so say locked when that is the reason.
+		if status, err := h.store.Status(r.Context(), vaultID); err == nil && status.Locked && access != contentsNever {
+			respondVaultError(w, vault.ErrVaultLocked)
+			return
+		}
+		respondContentsRefused(w, access, nil)
+		return
+	}
+	if len(req.OldPassword) > 0 {
+		refuse("old_request")
+		_ = orihttp.RespondBadRequest(w, "an export takes current_vault_password (this vault's password) and bundle_password (the password for the exported file)")
+		return
+	}
 	if !req.Confirm {
+		refuse("not_confirmed")
 		_ = orihttp.RespondBadRequest(w, "confirm must be true before exporting vault data")
 		return
 	}
 
-	w.Header().Set("Cache-Control", "no-store")
 	var catalog *vault.RecoveryCatalog
 	if h.Recovery != nil {
 		catalog = h.Recovery(r)
 	}
 	bundle, err := h.store.Export(r.Context(), vault.ExportRequest{
-		Recovery:    catalog,
-		VaultID:     vaultIDFromRequest(r, req.VaultID),
-		WorkspaceID: req.WorkspaceID,
-		Password:    req.VaultPassword,
+		Recovery:      catalog,
+		VaultID:       vaultID,
+		WorkspaceID:   req.WorkspaceID,
+		Password:      req.BundlePassword,
+		VaultPassword: req.CurrentVaultPassword,
 	})
 	if err != nil {
+		switch {
+		case errors.Is(err, vault.ErrVaultPasswordInvalid):
+			refuse("wrong_vault_password")
+		case errors.Is(err, vault.ErrVaultPasswordRequired), errors.Is(err, vault.ErrExportPasswordEmpty):
+			refuse("password_missing")
+		}
 		respondVaultError(w, err)
 		return
 	}
@@ -647,10 +701,16 @@ func (h *Handler) handleImport(w http.ResponseWriter, r *http.Request) {
 	}
 	importReq.Preview = r.URL.Query().Get("preview") == "true"
 	importReq.ConfirmPrivate = r.URL.Query().Get("confirm_private") == "true"
+	mark := h.proofs.mark()
 	result, err := h.store.Import(r.Context(), importReq)
 	if err != nil {
 		respondVaultError(w, err)
 		return
+	}
+	if result.CreatedVault {
+		// As when a vault is made in the page: it is open, and the person has
+		// just typed its password.
+		h.giveProof(w, r, result.Vault.ID, mark)
 	}
 	orihttp.Success(w, map[string]any{
 		"success": true,
@@ -658,19 +718,37 @@ func (h *Handler) handleImport(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func accessFromQuery(r *http.Request) vault.AccessContext {
-	return accessFromFields(
-		r.URL.Query().Get("workspace_id"),
-		vault.ActorType(r.URL.Query().Get("actor_type")),
-		r.URL.Query().Get("actor_id"),
-	)
+// requestAccess is who a request acts as: the person, whatever it says about
+// itself. Ori has no login, so an actor_type or actor_id in a request is only a
+// claim. What a request may read is decided by the proof it carries.
+func requestAccess(r *http.Request) vault.AccessContext {
+	return vault.AccessContext{WorkspaceID: strings.TrimSpace(r.URL.Query().Get("workspace_id"))}
 }
 
-func accessFromFields(workspaceID string, actorType vault.ActorType, actorID string) vault.AccessContext {
-	return vault.AccessContext{
-		WorkspaceID: strings.TrimSpace(workspaceID),
-		ActorType:   actorType,
-		ActorID:     strings.TrimSpace(actorID),
+// allowTypeChange keeps a change of type from becoming a read. Ori acts on the
+// contents of a few types by itself: the mail account routes answer an address,
+// a user name and servers without a proof, and a sign-in's token is sent to the
+// server it names. These types share field names, so turning a record into or
+// out of one of them could show its contents or send them elsewhere.
+func (h *Handler) allowTypeChange(w http.ResponseWriter, r *http.Request, id string, to *string) bool {
+	if to == nil {
+		return true
+	}
+	record, _ := h.store.RecordName(r.Context(), id)
+	next := strings.ToLower(strings.TrimSpace(*to))
+	if next == record.Type || !usedByOri(next) && !usedByOri(record.Type) {
+		return true
+	}
+	_, ok := h.allowContents(w, r, id, "update")
+	return ok
+}
+
+func usedByOri(recordType string) bool {
+	switch recordType {
+	case vault.RecordTypeEmailAccount, vault.RecordTypeMCPOAuth, vault.RecordTypePluginKey:
+		return true
+	default:
+		return false
 	}
 }
 

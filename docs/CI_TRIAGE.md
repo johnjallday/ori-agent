@@ -27,7 +27,7 @@ that; `./scripts/release.sh status` shows where they stand.
    the report which capability was missing.
 3. Branch conventions the automation understands:
    - `release-fix/<slug>`, cut from `origin/dev`, with a PR to `dev`. Enable
-     auto-merge with squash; `dev`'s required checks make it wait for green.
+     auto-merge with a merge commit; `dev`'s required checks make it wait for green.
    - `release-sync/vX.Y.Z-<7-char dev sha>`, pinned at a `dev` commit, with a PR
      into `release/vX.Y.Z`. `auto-release.yml` merges it once dev CI is green
      for that exact commit, then re-cuts the RC when the release branch is green.
@@ -77,6 +77,37 @@ steps. The named Build, Mac Unit Tests and native adapter checks on Linux read
 the original step outcomes. The executor can finish green while a required
 check is red. A cancelled or missing executor cannot pass a required native
 check. The separately triggered installer build keeps its own runner.
+
+A pull request can show **macOS execution** as skipped with all three native
+checks green. `wt pr` runs `make ci-local` on a Mac before it pushes, then
+records the pass on the pushed commit as the `ci-local/macos` status. The
+`Look for the local macOS gate on the head commit` step of the scope job reads
+the head commit's statuses, and the job summary says which way it went. Only
+the newest `ci-local/macos` status counts, and only as a success posted by the
+repository owner. A commit pushed any other way has none, so the hosted Mac
+runs for it: a later hand push, Dependabot, a release PR, `wt pr --skip-checks`.
+The local gate reads the branch head, not its merge into the base; the push to
+`dev` that follows the merge always runs the hosted Mac, with the race detector.
+A Mac failure on that push with a green pull request is therefore a real
+finding about the merge, not a lost runner: read the executor's steps.
+
+The same status narrows Linux, on a pull request into `dev` or into an epic.
+Where the unit scope would be `full`, the scope job reports `affected` and its
+summary has a second line naming what ran. The steps `Select the packages this
+pull request changes` and `Run the changed packages on Linux` run, with the
+race detector, only the unit packages that hold a changed file (a fixture counts
+for the nearest package above it) and the source audits. Importers are not run
+there: the Mac ran the whole scope. What Linux adds is whether the changed code
+behaves differently on it, such as file identity, time zone or letter case.
+The four shards stay for a change outside product code and prose (the runner's
+own scripts, the workflows, `go.mod`, any other top-level file), for more than
+12 changed packages and for a selection that fails. A demo or end-to-end
+sandbox script (`scripts/*-demo.sh`, `scripts/e2e-*.sh`) and a README beside
+the scripts do not count as such a change: no unit test runs one. A narrowed
+pull request publishes no unit coverage. The full Linux suite runs on the push to `dev`, so
+a Linux unit failure there after a green pull request is either a Linux-only
+failure in a package the pull request did not change or a failure of the merge.
+Reproduce it as step 5 says before calling it a flake.
 
 For a runner that never started, confirm the missing runner assignment and
 empty execution steps, then inspect every other failure before applying the
@@ -143,6 +174,13 @@ of 1 or 2 to surface. Run the same loop once with the newest patch of the same
 Go minor (e.g. `golang:1.27` for a `go 1.27.1` line) to tell toolchain-patch
 behaviour from a code bug. Record pass and fail counts; they go in the PR.
 
+A race that a hosted run reports with a frame in `modernc.org/sqlite/lib` or
+`modernc.org/libc` can be green in `wt pr`: the local gate leaves SQLite's own
+code out of race instrumentation
+([why](../scripts/testtiming/README.md#sqlite-and-the-race-detector)). The
+commands above instrument it, and `ORI_UNIT_RACE_SQLITE=1 make ci-local` runs
+the whole gate that way.
+
 ## 4. Fix at the root
 
 The fix addresses the cause, not the symptom: no `t.Skip`, no retries around a
@@ -167,7 +205,7 @@ Branch and PR:
    changed, and who opened it. End with
    `🤖 Generated with [Claude Code](https://claude.com/claude-code)` when an
    agent opened it.
-4. `gh pr merge <number> --auto --squash`. If auto-merge cannot be enabled,
+4. `gh pr merge <number> --auto --merge`. If auto-merge cannot be enabled,
    say so in the report and leave the PR for the owner.
 
 If, after a serious attempt, the failure cannot be reproduced or its root cause

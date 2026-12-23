@@ -97,7 +97,7 @@ func TestAwayFrozenInventoryAndLostManager(t *testing.T) {
 		}
 	}
 	sel := Selection{Key: "documents", Proof: scope.proof("me", "documents"), Contents: true}
-	if ok, err := s.inventory(t.Context(), "me", "run", sel); err != nil || !ok {
+	if ok, err := s.inventory(t.Context(), "me", session{ID: "run"}, sel); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
 	batch, err := s.pending(t.Context(), "me", "run", sel.Proof)
@@ -113,7 +113,7 @@ func TestAwayFrozenInventoryAndLostManager(t *testing.T) {
 	}
 	next := New(s.db, s.resolve, s.host)
 	defer next.Close()
-	if err = next.reviewFolder(t.Context(), "me", "run", sel); err != nil {
+	if err = next.reviewFolder(t.Context(), "me", session{ID: "run"}, sel); err != nil {
 		t.Fatal(err)
 	}
 	var raw string
@@ -122,11 +122,11 @@ func TestAwayFrozenInventoryAndLostManager(t *testing.T) {
 	if err = s.db.QueryRow(`SELECT count(*),max(CASE WHEN path=? THEN result END) FROM away_files`, batch[0].Path).Scan(&count, &raw); err != nil || count != 130 || json.Unmarshal([]byte(raw), &got) != nil || got.Status != "skipped" || got.Checked == "" || len(got.Dates) != 0 {
 		t.Fatal(count, raw, err)
 	}
-	if ok, err := s.inventory(t.Context(), "me", "next", sel); err != nil || !ok {
+	if ok, err := s.inventory(t.Context(), "me", session{ID: "next"}, sel); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
 	scope.Instance = "someone else"
-	if err = next.reviewFolder(t.Context(), "me", "next", sel); err != nil {
+	if err = next.reviewFolder(t.Context(), "me", session{ID: "next"}, sel); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.db.QueryRow(`SELECT problem FROM away_coverage WHERE run='next'`).Scan(&raw); err != nil || raw != revoked {
@@ -145,10 +145,10 @@ func TestAwayCanceledBeforeReadAndPartial(t *testing.T) {
 	sel := Selection{Key: "documents", Proof: scope.proof("me", "documents"), Contents: true}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := s.reviewFolder(ctx, "me", "id", sel); err == nil {
+	if err := s.reviewFolder(ctx, "me", session{ID: "id"}, sel); err == nil {
 		t.Fatal("accepted canceled work")
 	}
-	if err := s.reviewFolder(t.Context(), "me", "id", sel); err != nil {
+	if err := s.reviewFolder(t.Context(), "me", session{ID: "id"}, sel); err != nil {
 		t.Fatal(err)
 	}
 	var raw string
@@ -156,7 +156,7 @@ func TestAwayCanceledBeforeReadAndPartial(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT result FROM away_files WHERE run='id'`).Scan(&raw); err != nil || json.Unmarshal([]byte(raw), &got) != nil || got.Status != "partial" {
 		t.Fatal(raw, err)
 	}
-	if ok, err := s.inventory(t.Context(), "me", "retry", sel); err != nil || !ok {
+	if ok, err := s.inventory(t.Context(), "me", session{ID: "retry"}, sel); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
 	v, err := s.Do(t.Context(), "me", Request{Action: "records", Revision: s.revision})

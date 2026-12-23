@@ -961,19 +961,7 @@ func (s *Store) Unlock(ctx context.Context, vaultID string, password string) err
 	if err != nil {
 		return err
 	}
-	keyMaterial, err := s.getVaultKeyMaterial(ctx, vaultID)
-	if err != nil {
-		return err
-	}
-
-	if !keyMaterial.PasswordProtected {
-		return ErrVaultKeyUnavailable
-	}
-	if err := validateVaultPassword(password); err != nil {
-		return err
-	}
-
-	dek, err := unwrapVaultDataEncryptionKey(password, keyMaterial)
+	dek, err := s.checkVaultPassword(ctx, vaultID, password)
 	if err != nil {
 		return err
 	}
@@ -985,6 +973,22 @@ func (s *Store) Unlock(ctx context.Context, vaultID string, password string) err
 	s.cachedDEKs[vaultID] = append([]byte(nil), dek...)
 	s.mu.Unlock()
 	return nil
+}
+
+// checkVaultPassword is the one place a vault's password is tried, for unlock
+// and for export alike. It returns the key the password opens.
+func (s *Store) checkVaultPassword(ctx context.Context, vaultID, password string) ([]byte, error) {
+	keyMaterial, err := s.getVaultKeyMaterial(ctx, vaultID)
+	if err != nil {
+		return nil, err
+	}
+	if !keyMaterial.PasswordProtected {
+		return nil, ErrVaultKeyUnavailable
+	}
+	if err := validateVaultPassword(password); err != nil {
+		return nil, err
+	}
+	return unwrapVaultDataEncryptionKey(password, keyMaterial)
 }
 
 func (s *Store) Lock(ctx context.Context, vaultID string) error {

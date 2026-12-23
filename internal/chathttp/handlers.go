@@ -19,6 +19,7 @@ import (
 	"github.com/openai/openai-go/v3"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
+	"github.com/johnjallday/ori-agent/internal/awayreview"
 	"github.com/johnjallday/ori-agent/internal/client"
 	"github.com/johnjallday/ori-agent/internal/delegation"
 	"github.com/johnjallday/ori-agent/internal/fileparser"
@@ -58,6 +59,7 @@ const (
 )
 
 type Handler struct {
+	ChatScans        awayreview.ChatSource
 	writes           writeInbox
 	utilityRegistry  *UtilityToolRegistry
 	utilityTelemetry *utilitytelemetry.Tracker
@@ -422,6 +424,9 @@ func (h *Handler) storeMessageInSession(ctx context.Context, sessionID, role, co
 	if msg.Role == session.RoleAssistant {
 		turn := chatTurnOf(ctx)
 		turn.storedReply(msg.ID)
+		if turn != nil && turn.scan != nil {
+			turn.scanCard = turn.scan.Bind(ctx, sessionID, msg.ID)
+		}
 		h.saveTurnOffer(ctx, turn, msg.ID, content)
 		h.saveTurnNotes(ctx, turn, sessionID, msg.ID)
 	}
@@ -1027,7 +1032,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req chatRequest
-	if !orihttp.ParseJSONBody(w, r, &req) {
+	if !parseChatRequest(w, r, &req) {
 		return
 	}
 	// Every path below stores its reply through storeMessageInSession, which
@@ -1096,6 +1101,11 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		orihttp.Conflict(w, workspace.ErrCatalogOnlyRuntime.Error())
 		return
 	}
+	// Nothing above keeps or passes on anything of the message, and everything
+	// below may: a message whose pictures cannot be sent stops here.
+	if !h.admitPictures(w, r, &req, executionAgent.Name, normalizedRouteContext) {
+		return
+	}
 	h.dismissWaitingWrites(r.Context(), sessionID)
 	if h.maybeHandleBackupAdvisor(w, r, executionAgent.Name, normalizedRouteContext.WorkspaceID, q, len(req.Files) > 0) {
 		return
@@ -1156,7 +1166,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if h.maybeHandleAssistantSpecialistHandoff(w, r, originalQuery, sessionID, normalizedRouteContext, executionAgent) {
+	if h.maybeHandleAssistantSpecialistHandoff(w, r, originalQuery, sessionID, normalizedRouteContext, executionAgent, hasPictureFiles(req.Files)) {
 		return
 	}
 
@@ -1204,6 +1214,13 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	// An install request with a URL is not a request to browse the URL.
 	// Leave the proposal to the workspace tool and its provenance gate.
 	if normalizedRouteContext.WorkspaceID != "" && containsWholeWord(strings.ToLower(originalQuery), "install") && (routeDecision.ToolName == "web_fetch" || routeDecision.ToolName == "browser") {
+		routeDecision = UtilityRouteDecision{}
+	}
+	// A message with a picture is for the model that can see it. The shortcuts
+	// that answer from the words alone (a utility tool, the planning form, the
+	// planner's other agents, saving a note, a missing capability) would drop the picture.
+	withPictures := len(imageFiles) > 0
+	if withPictures {
 		routeDecision = UtilityRouteDecision{}
 	}
 
@@ -1260,11 +1277,28 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		sessionID = sess.ID
 		r.Header.Set("X-Session-ID", sessionID)
 	}
+	// Only a typed drawer turn with a resolved workspace seat. Never install
+	// the proposal on the shared tool factory, slash commands or task runs.
+	if h.ChatScans != nil && req.WorkflowResponse == nil && approvedActionPlanID == "" && invokedSkill == nil && len(req.Files) == 0 &&
+		q == strings.TrimSpace(req.TypedText) && req.AgentName == current && !executionAgent.usesCompatibilityFallback() &&
+		req.RouteContext != nil && req.RouteContext.WorkspaceID == ag.route.WorkspaceID && ag.route.Origin == replyOfferPanelOrigin &&
+		ag.WorkspaceTools != nil && ag.WorkspaceTools.ownerHomeChat {
+		scans, owner := h.ChatScans(r)
+		turn.scan = scans.ScanTool(ctx, owner, awayreview.Requester{Workspace: ag.route.WorkspaceID, Agent: current,
+			Instance: ag.WorkspaceTools.executingInstanceID, Conversation: sessionID}, q)
+		if scans != nil && awayreview.DirectScan(q) {
+			answer := turn.scan.LocalReply(ctx)
+			h.storeMessageInSession(base, sessionID, "user", q)
+			h.storeMessageInSession(base, sessionID, "assistant", answer)
+			writeJSONResponse(w, attachReplyRecord(base, map[string]any{"response": answer}))
+			return
+		}
+	}
 	// Rehydrate conversation history from session store so the LLM has
 	// full context across page reloads and server restarts.
 	h.rehydrateSessionHistory(r.Context(), sessionID, ag)
 
-	if h.maybeHandleWorkspacePlanningForm(w, base, ag, current, originalQuery, sessionID, normalizedRouteContext) {
+	if !withPictures && h.maybeHandleWorkspacePlanningForm(w, base, ag, current, originalQuery, sessionID, normalizedRouteContext) {
 		return
 	}
 
@@ -1357,10 +1391,12 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	var plannerDecision *types.PlannerDecision
 	var tools []llm.Tool
 	if !adviceOnly {
-		var handled bool
-		plannerDecision, handled = h.maybeRunPlannerOrchestration(ctx, w, q, current, req.MultiAgentMode, req.MultiAgentThreshold)
-		if handled {
-			return
+		if !withPictures {
+			var handled bool
+			plannerDecision, handled = h.maybeRunPlannerOrchestration(ctx, w, q, current, req.MultiAgentMode, req.MultiAgentThreshold)
+			if handled {
+				return
+			}
 		}
 		// Only a foreground owner conversation gets the optional read, never
 		// the shared workspace-tool factory, planner, task runner or direct tool.
@@ -1368,11 +1404,14 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		// Likewise the offer button: only the owner's own drawer turn with
 		// the workspace's entry agent (reply_offer_tool.go, FR34).
 		h.attachReplyOffer(r, req.RouteContext, normalizedRouteContext, executionAgent, ag)
+		if turn.scan != nil {
+			ag.WorkspaceTools.scan = turn.scan
+		}
 		ag.turnSkill = invokedSkill
 		tools = h.buildChatToolList(ag, current, invokedSkill)
 	}
 
-	if !adviceOnly && invokedSkill == nil {
+	if !adviceOnly && !withPictures && invokedSkill == nil {
 		if h.maybeHandleCapabilityRecovery(w, base, ag, current, originalQuery, sessionID, tools, plannerDecision) {
 			return
 		}
@@ -1381,7 +1420,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	// Store user message in session if session ID is provided
 	h.storeMessageInSession(r.Context(), sessionID, "user", sessionQuery)
 
-	if h.maybeHandleWorkspaceSaveNoteWithoutModel(w, ag, current, originalQuery, base, sessionID, plannerDecision) {
+	if !withPictures && h.maybeHandleWorkspaceSaveNoteWithoutModel(w, ag, current, originalQuery, base, sessionID, plannerDecision) {
 		return
 	}
 
@@ -1464,6 +1503,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		}))
 		return
 	}
+	h.setPictureLook(ag, current, providerName)
 
 	// The CLI providers (Codex, Claude Code) broker Ori's tools through the
 	// shared tool loop.
@@ -1612,6 +1652,9 @@ func (h *Handler) handleDirectToolCommand(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if providerName, err := resolveChatProviderName(current, ag, h.llmFactory); err == nil {
+		h.setPictureLook(ag, current, providerName)
+	}
 	result := h.executeDirectTool(r.Context(), ag, cmd)
 
 	// Add to conversation history for context

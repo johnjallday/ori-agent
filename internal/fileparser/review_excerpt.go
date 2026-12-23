@@ -108,7 +108,7 @@ func readReviewPDF(ctx context.Context, data []byte) (ReviewExcerpt, error) {
 // RunReviewPDFWorker must precede all normal server startup. Parser diagnostics
 // must not share the structured result channel or leak document data to logs.
 func RunReviewPDFWorker(args []string) (bool, int) {
-	if len(args) == 1 && (args[0] == inboxPDFMode || args[0] == libraryPDFMode || args[0] == reviewPDFMode) {
+	if len(args) == 1 && (args[0] == inboxPDFMode || args[0] == libraryPDFMode || args[0] == reviewPDFMode || args[0] == heicMode) {
 		return true, reviewPDFWorker(args[0], 0)
 	}
 	if len(args) == 2 && (args[0] == libraryPDFMode || args[0] == inboxPDFMode) {
@@ -142,6 +142,8 @@ func reviewPDFWorker(mode string, page int) (code int) {
 		limit = InboxFileBytes
 	case libraryPDFMode:
 		limit = LibraryFileBytes
+	case heicMode:
+		limit = PictureFileBytes
 	}
 	data, err := io.ReadAll(io.LimitReader(os.Stdin, int64(limit)+1))
 	if err != nil || len(data) > limit {
@@ -155,6 +157,8 @@ func reviewPDFWorker(mode string, page int) (code int) {
 		return extractPDFPages(data, inboxLimits, out)
 	case libraryPDFMode:
 		return extractPDFPages(data, libraryLimits, out)
+	case heicMode:
+		return writeHEIC(data, out)
 	}
 	r, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {

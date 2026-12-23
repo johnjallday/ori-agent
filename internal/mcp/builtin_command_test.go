@@ -28,9 +28,9 @@ func TestRegistry_ResolvesABuiltinCommandEachTimeItStarts(t *testing.T) {
 	reg := NewRegistry()
 	missing := filepath.Join(t.TempDir(), "moved-away", "ori-calendar-helper")
 	var resolved int
-	reg.SetBuiltinCommand("ori:mac-calendars", func() (string, error) {
+	reg.SetBuiltinCommand("ori:mac-calendars", func() (string, []string, error) {
 		resolved++
-		return missing, nil
+		return missing, nil, nil
 	})
 	if err := reg.AddServer(ServerConfig{Name: "mac-calendars", Transport: TransportStdio, Command: "ori:mac-calendars", Args: []string{"mcp"}}); err != nil {
 		t.Fatal(err)
@@ -54,8 +54,8 @@ func TestRegistry_ResolvesABuiltinCommandEachTimeItStarts(t *testing.T) {
 
 func TestRegistry_BuiltinCommandThatCannotBeFoundDoesNotStart(t *testing.T) {
 	reg := NewRegistry()
-	reg.SetBuiltinCommand("ori:mac-calendars", func() (string, error) {
-		return "", errors.New("sandboxed")
+	reg.SetBuiltinCommand("ori:mac-calendars", func() (string, []string, error) {
+		return "", nil, errors.New("sandboxed")
 	})
 	_ = reg.AddServer(ServerConfig{Name: "a", Command: "ori:mac-calendars"})
 	_ = reg.AddServer(ServerConfig{Name: "b", Command: "ori:something-else"})

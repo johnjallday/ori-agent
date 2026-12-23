@@ -359,8 +359,11 @@ for (const theme of themes) {
       await page.locator('#vaultEntryContent').fill('Cancelled wording must not be persisted.');
       await page.locator('#vaultEditorCloseBtn').click();
       expect(
-        (await (await request.get(`/api/vault/records/${recordID}?vault_id=${vaultID}`)).json())
-          .payload
+        (
+          await (
+            await page.request.get(`/api/vault/records/${recordID}?vault_id=${vaultID}`)
+          ).json()
+        ).payload
       ).toEqual({ note });
       await record.click();
       await expect(page.locator('#vaultEntryLabel')).toBeFocused();
@@ -372,15 +375,18 @@ for (const theme of themes) {
       ]);
       expect(updated.ok()).toBeTruthy();
       expect(
-        (await (await request.get(`/api/vault/records/${recordID}?vault_id=${vaultID}`)).json())
-          .payload
+        (
+          await (
+            await page.request.get(`/api/vault/records/${recordID}?vault_id=${vaultID}`)
+          ).json()
+        ).payload
       ).toEqual({ note });
       const remove = page.locator('#vaultPageExplorerPreview [data-action="delete-record"]');
       page.once('dialog', dialog => dialog.dismiss());
       await remove.click();
       expect(allowed.filter(key => key.startsWith('DELETE'))).toEqual([]);
       expect(
-        (await request.get(`/api/vault/records/${recordID}?vault_id=${vaultID}`)).ok()
+        (await page.request.get(`/api/vault/records/${recordID}?vault_id=${vaultID}`)).ok()
       ).toBeTruthy();
       page.once('dialog', dialog => dialog.accept());
       const [deleted] = await Promise.all([

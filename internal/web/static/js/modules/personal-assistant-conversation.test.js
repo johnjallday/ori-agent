@@ -65,6 +65,10 @@ test('an unanswered turn is one line that says why and that the draft is kept', 
     unansweredTurnLine({ model_unavailable: true, failure_reason: 'model_timeout' }),
     'Assistant could not answer (the model timed out). Your draft is kept.'
   );
+  assert.equal(
+    unansweredTurnLine({ model_unavailable: true, failure_reason: 'request_refused' }),
+    "Assistant could not answer (the model's safety checks stopped the reply). Your draft is kept."
+  );
   // An unknown reason is never printed as a code.
   assert.equal(
     unansweredTurnLine({ model_unavailable: true, failure_reason: 'server_overloaded_v2' }),

@@ -65,7 +65,7 @@ func NewOpenAIProvider(config ProviderConfig) *OpenAIProvider {
 		client:            client,
 		apiKey:            config.APIKey,
 		httpClient:        httpClient,
-		textConfiguration: openAITextConfiguration(),
+		textConfiguration: openAITextConfiguration(config.APIKey),
 	}
 }
 
@@ -106,6 +106,9 @@ func (p *OpenAIProvider) DefaultModels() []string {
 
 // Chat sends a chat completion request to OpenAI
 func (p *OpenAIProvider) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
+	if err := checkPictures(p.Name(), req.Messages); err != nil {
+		return nil, err
+	}
 	if err := CheckIsolatedRequest(req); err != nil {
 		return nil, err
 	}
@@ -264,6 +267,9 @@ func enforceStrictObjectSchema(node any) {
 
 // ChatWithStructuredOutput sends a chat request with structured output format
 func (p *OpenAIProvider) ChatWithStructuredOutput(ctx context.Context, req StructuredOutputRequest) (*ChatResponse, error) {
+	if err := checkPictures(p.Name(), req.Messages); err != nil {
+		return nil, err
+	}
 	client, apiKey := p.snapshot()
 	if apiKey == "" {
 		return nil, fmt.Errorf("OpenAI API key is required")
@@ -277,7 +283,7 @@ func (p *OpenAIProvider) ChatWithStructuredOutput(ctx context.Context, req Struc
 	for _, msg := range req.Messages {
 		switch msg.Role {
 		case RoleUser:
-			openaiMessages = append(openaiMessages, openai.UserMessage(msg.Content))
+			openaiMessages = append(openaiMessages, openAIUserMessage(msg))
 		case RoleAssistant:
 			openaiMessages = append(openaiMessages, openai.AssistantMessage(msg.Content))
 		}
@@ -317,6 +323,25 @@ func (p *OpenAIProvider) convertMessages(messages []Message, systemPrompt string
 	return convertMessagesToOpenAI(messages, systemPrompt)
 }
 
+// openAIUserMessage carries the message's pictures beside its text. Without a
+// picture it is the plain text message it always was.
+func openAIUserMessage(msg Message) openai.ChatCompletionMessageParamUnion {
+	if len(msg.Images) == 0 {
+		return openai.UserMessage(msg.Content)
+	}
+	parts := make([]openai.ChatCompletionContentPartUnionParam, 0, len(msg.Images)+1)
+	if msg.Content != "" {
+		parts = append(parts, openai.TextContentPart(msg.Content))
+	}
+	for _, img := range msg.Images {
+		parts = append(parts, openai.ImageContentPart(openai.ChatCompletionContentPartImageImageURLParam{
+			URL:    "data:" + img.MimeType + ";base64," + img.Base64Data,
+			Detail: "auto",
+		}))
+	}
+	return openai.UserMessage(parts)
+}
+
 func convertMessagesToOpenAI(messages []Message, systemPrompt string) []openai.ChatCompletionMessageParamUnion {
 	var openaiMessages []openai.ChatCompletionMessageParamUnion
 	toolCallIDMap := map[string]string{}
@@ -352,7 +377,7 @@ func convertMessagesToOpenAI(messages []Message, systemPrompt string) []openai.C
 			openaiMessages = append(openaiMessages, openai.SystemMessage(msg.Content))
 
 		case RoleUser:
-			openaiMessages = append(openaiMessages, openai.UserMessage(msg.Content))
+			openaiMessages = append(openaiMessages, openAIUserMessage(msg))
 
 		case RoleAssistant:
 			if len(msg.ToolCalls) == 0 {
@@ -463,7 +488,7 @@ func (p *OpenAIProvider) UpdateClient(apiKey string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.apiKey = apiKey
-	p.textConfiguration = openAITextConfiguration()
+	p.textConfiguration = openAITextConfiguration(apiKey)
 	p.client = openai.NewClient(
 		option.WithAPIKey(apiKey),
 		option.WithHTTPClient(p.httpClient),

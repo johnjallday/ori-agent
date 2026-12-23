@@ -503,11 +503,16 @@ type mcpServiceProcess struct {
 }
 
 func newMCPServiceProcess(spec ServiceSpec) ServiceProcess {
-	return &mcpServiceProcess{server: mcp.NewServer(mcp.ServerConfig{
+	server := mcp.NewServer(mcp.ServerConfig{
 		Name:    spec.PluginID + ":surface:" + spec.ServiceID,
 		Command: spec.Command, Args: append([]string(nil), spec.Args...), Env: cloneStringMap(spec.Env),
 		Transport: mcp.TransportStdio, Enabled: true,
-	})}
+	})
+	// A dashboard's service has no configuration a person could name a variable
+	// in, and some take their settings from Ori's environment by design (the
+	// plugin's own home folder), so it keeps all of it.
+	server.InheritEnvironment()
+	return &mcpServiceProcess{server: server}
 }
 
 func (p *mcpServiceProcess) Start(ctx context.Context) error {

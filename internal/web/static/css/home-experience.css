@@ -698,6 +698,115 @@ dialog.home-review.home-active-songs {
 .home-active-songs .active-songs-result ul {
   padding-left: 1.1rem;
 }
+/* While it saves: the review's lines, each marked as the save reaches it. */
+.home-active-songs .active-songs-progress-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: -0.6rem -1.5rem 0;
+  padding: 0.6rem 1.5rem 0.75rem;
+  background: var(--hr-card);
+}
+.home-active-songs .active-songs-progress .active-songs-box {
+  margin-top: 0.15rem;
+}
+.home-active-songs .active-songs-tally {
+  margin: 0 0 0.45rem;
+  font-size: 1rem;
+  font-weight: 600;
+  opacity: 1;
+}
+.home-active-songs .active-songs-bar {
+  display: block;
+  width: 100%;
+  height: 0.4rem;
+  appearance: none;
+  border: 0;
+  border-radius: 1rem;
+  overflow: hidden;
+  background: var(--hr-line);
+}
+.home-active-songs .active-songs-bar::-webkit-progress-bar {
+  background: var(--hr-line);
+}
+.home-active-songs .active-songs-bar::-webkit-progress-value {
+  background: var(--hr-accent);
+  transition: width 0.25s ease-out;
+}
+.home-active-songs .active-songs-bar::-moz-progress-bar {
+  background: var(--hr-accent);
+}
+.home-active-songs .active-songs-progress .active-songs-line {
+  margin: 0 -0.9rem;
+  padding: 0.55rem 0.9rem;
+  /* Kept clear of the count and the footer when the save scrolls to it. */
+  scroll-margin: 4.5rem 0 5.5rem;
+}
+.home-active-songs .active-songs-line[data-current] {
+  background: color-mix(in srgb, var(--hr-accent) 12%, transparent);
+}
+.home-active-songs .active-songs-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.home-active-songs .active-songs-step[data-state="pending"],
+.home-active-songs .active-songs-step[data-state="skipped"] {
+  opacity: 0.6;
+}
+.home-active-songs .active-songs-step[data-state="working"] {
+  font-weight: 600;
+}
+/* The mark, in a slot of its own so the marks line up down the list. */
+.home-active-songs .active-songs-step::after {
+  content: "";
+  flex: none;
+  width: 0.95rem;
+  height: 0.95rem;
+  line-height: 0.95rem;
+  text-align: center;
+  font-weight: 700;
+  color: var(--hr-accent);
+}
+.home-active-songs .active-songs-step[data-state="done"]::after {
+  content: "\2713";
+}
+.home-active-songs .active-songs-step[data-state="failed"]::after {
+  content: "!";
+  color: inherit;
+}
+.home-active-songs .active-songs-step[data-state="skipped"]::after {
+  content: "\2013";
+  color: inherit;
+}
+.home-active-songs .active-songs-step[data-state="working"]::after {
+  border: 2px solid color-mix(in srgb, var(--hr-accent) 30%, transparent);
+  border-top-color: var(--hr-accent);
+  border-radius: 50%;
+  animation: active-songs-working 0.8s linear infinite;
+}
+@keyframes active-songs-working {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-active-songs .active-songs-step[data-state="working"]::after {
+    animation: none;
+  }
+  .home-active-songs .active-songs-bar::-webkit-progress-value {
+    transition: none;
+  }
+}
+/* The state in words, for someone who cannot see the mark. */
+.home-active-songs .active-songs-step__state {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .home-active-songs .active-song__name {
   min-width: 0;
   overflow-wrap: break-word;

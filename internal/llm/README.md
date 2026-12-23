@@ -208,6 +208,28 @@ if caps.RequiresAPIKey {
 fmt.Printf("Max context window: %d tokens\n", caps.MaxContextWindow)
 ```
 
+### Pictures
+
+`takesPictures` in `pictures.go` is the one list of which providers take pictures.
+A provider that is not on it refuses a request carrying one with
+`ErrPicturesUnsupported` and sends nothing, so a picture is never dropped silently.
+A new provider that takes pictures is added there, and calls `checkPictures` before
+it sends. Ollama and Codex also ask whether the model itself takes them. A caller
+that wants to know beforehand uses `CheckModelTakesPictures`.
+
+Claude, Gemini, OpenAI, Ollama and the two CLIs take pictures. LM Studio and MLX do
+not. The CLIs take them in an ordinary run only, with or without a response schema or
+brokered tools; an isolated, native MCP or scoped run refuses (`cli_pictures.go`):
+
+- **Codex** gets each one with `--image`, from a temporary folder that only the owner
+  can read and that is removed when the run ends. Ori removes the folders of runs
+  still going when it stops, and at the next start any that a killed Ori left.
+- **Claude Code** gets them in its JSON input on stdin. Nothing is written to disk.
+
+Both runs also keep the CLI from storing the session, which would hold the pictures.
+Both CLIs answer as if nothing were attached when they cannot use a picture, so
+whatever would cause that is refused before they start.
+
 ### CLI providers: brokered tools
 
 The two CLI providers, `codex` (Codex CLI) and `claude_code` (Claude Code CLI),

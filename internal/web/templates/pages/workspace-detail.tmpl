@@ -1626,8 +1626,8 @@
                 </div>
 
                 <div id="hubVaultLockedState" class="hub-file-vault-locked" hidden>
-                  <div class="hub-file-vault-locked-title">Vault is locked</div>
-                  <p class="hub-file-vault-locked-copy">Unlock the selected vault to browse the files stored inside its entries.</p>
+                  <div class="hub-file-vault-locked-title">Vault password needed</div>
+                  <p class="hub-file-vault-locked-copy">Type the selected vault’s password to browse the files stored inside its entries.</p>
                   <div class="hub-file-vault-unlock-row">
                     <input type="password" id="hubVaultUnlockPassword" class="form-control" placeholder="Enter vault password">
                     <button type="button" id="hubVaultUnlockBtn" class="modern-btn modern-btn-primary modern-btn-sm">Unlock</button>
@@ -2654,6 +2654,30 @@
       inset: 4px;
       border-radius: 999px;
       background: rgb(255, 190, 142);
+    }
+
+    /* The panel above is drawn for dark; its text follows the theme. */
+    html:not([data-bs-theme="dark"]) .hub-file-source-switch,
+    html:not([data-bs-theme="dark"]) .hub-file-vault-shell,
+    html:not([data-bs-theme="dark"]) .hub-file-vault-empty {
+      background: var(--bg-secondary);
+      border-color: var(--border-color);
+    }
+
+    html:not([data-bs-theme="dark"]) .hub-file-vault-search-wrap input,
+    html:not([data-bs-theme="dark"]) .hub-file-vault-field select,
+    html:not([data-bs-theme="dark"]) .hub-file-vault-unlock-row input,
+    html:not([data-bs-theme="dark"]) .hub-file-vault-item:not(.is-selected) {
+      background: var(--bg-primary);
+      border-color: var(--border-color);
+    }
+
+    html:not([data-bs-theme="dark"]) .hub-file-vault-item-icon {
+      color: rgb(154, 74, 20);
+    }
+
+    html:not([data-bs-theme="dark"]) .hub-file-vault-item-check {
+      border-color: var(--text-secondary);
     }
 
     .hub-selected-files-source {

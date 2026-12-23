@@ -9,11 +9,17 @@
 // row's details in place and never throws a draft away (rowChanged). Cancel
 // writes nothing; Back keeps the draft; a partial save says what was confirmed
 // and Try again reads the songs first, then sends only what is unfinished.
+//
+// While a save runs, the review's own lines stay on screen and each is marked
+// as the save reaches it: a song's choice saved, its workspace made, its
+// assistant joined, with a count of the workspaces ready so far.
 import {
+  STEP_WORDS,
   createOption,
   detailChanges,
   draftChanges,
   failureWords,
+  makingStep,
   onMap,
   outcomeMessage,
   pickerOrder,
@@ -21,11 +27,15 @@ import {
   rowChanged,
   rowHint,
   saveLabel,
+  savingSteps,
+  savingSummary,
+  savingTally,
+  savingTitle,
   staffingLine,
   staffingPlan,
   workspacePlan
 } from './active-songs-plan.js';
-import { newSave, runSave, summarizeSave } from './active-songs-save.js';
+import { newSave, runSave, saveLines, summarizeSave } from './active-songs-save.js';
 import { BASE_LEARNING_EVENT, baseLearning } from './base-learning.js';
 import { fillRunning } from './library-fill.js';
 import { lowerNoun, songFactsLabel } from './library-open.js';
@@ -35,7 +45,10 @@ import { createLibraryClient, loadSetupRows, loadStaffingPlan } from './library-
 const PAGE = 50;
 const SHOWN = 6;
 const CHANGED = 'The Base changed. Close this and check Overview again.';
+// How long a finished list of new workspaces stays before the dialog closes.
+const FINISHED_BEAT = 900;
 const many = (n, one, other = one + 's') => `${n} ${n === 1 ? one : other}`;
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // fn over items, a few at a time, results in order.
 async function limited(items, fn, width = 6) {
@@ -130,12 +143,13 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
   title.tabIndex = -1;
   const pick = make('div', 'active-songs-pick');
   const review = make('div', 'active-songs-review');
+  const progress = make('div', 'active-songs-progress');
   const result = make('div', 'active-songs-result');
-  review.hidden = result.hidden = true;
+  review.hidden = progress.hidden = result.hidden = true;
   const alert = make('p');
   alert.setAttribute('role', 'alert');
   alert.tabIndex = -1;
-  body.append(title, pick, review, result, alert);
+  body.append(title, pick, review, progress, result, alert);
   const footer = make('footer');
   const back = make('button', '', 'Cancel');
   back.type = 'button';
@@ -557,14 +571,18 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
     for (const { row, patch } of changes.patches) named.set(row.id, { row, patch });
     for (const item of work.create)
       if (!named.has(item.row.id)) named.set(item.row.id, { row: item.row });
+    // Each song's lines as reviewed; the save marks these same lines (drawSaving).
+    pending.songs = [];
     for (const [id, { row, patch }] of named) {
-      const actions = [];
-      if (patch?.status === 'active') actions.push('Make active');
-      if (patch?.status === 'on_hold') actions.push('Put on hold');
-      actions.push(...detailChanges(patch, stages));
-      if (creating.has(id)) actions.push('Create workspace');
-      else if (keeping.has(id) && patch?.status) actions.push('Keep workspace');
-      box.append(reviewRow(row, actions));
+      const fields = [];
+      if (patch?.status === 'active') fields.push('Make active');
+      if (patch?.status === 'on_hold') fields.push('Put on hold');
+      fields.push(...detailChanges(patch, stages));
+      const makes = creating.has(id);
+      const keep = !makes && keeping.has(id) && Boolean(patch?.status);
+      pending.songs.push({ row, fields, keep, creating: makes });
+      const workspace = makes ? ['Create workspace'] : keep ? ['Keep workspace'] : [];
+      box.append(reviewRow(row, [...fields, ...workspace]));
     }
     review.append(box);
     if (work.excluded.length) {
@@ -609,18 +627,13 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
       drawLines();
       review.append(staff);
     }
-    review.append(
-      make(
-        'p',
-        'active-songs-note',
-        changes.held.length
-          ? `${songs[0].toUpperCase() + songs.slice(1)} on hold keep their workspaces and history. Your project files stay unchanged. No tickets start and no AI model runs.`
-          : 'Your project files stay unchanged. No tickets start and no AI model runs.'
-      )
-    );
+    pending.note = changes.held.length
+      ? `${songs[0].toUpperCase() + songs.slice(1)} on hold keep their workspaces and history. Your project files stay unchanged. No tickets start and no AI model runs.`
+      : 'Your project files stay unchanged. No tickets start and no AI model runs.';
+    review.append(make('p', 'active-songs-note', pending.note));
     mode = 'review';
     pick.hidden = true;
-    result.hidden = true;
+    result.hidden = progress.hidden = true;
     review.hidden = false;
     back.textContent = 'Back';
     submit.textContent = saveLabel(work.create);
@@ -633,7 +646,7 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
     mode = 'pick';
     pending = null;
     review.hidden = true;
-    result.hidden = true;
+    result.hidden = progress.hidden = true;
     pick.hidden = false;
     back.textContent = 'Cancel';
     submit.textContent = 'Review changes';
@@ -641,6 +654,86 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
     setAlert('');
     heading(offer.label || 'Choose active songs');
     updateChoice();
+  }
+
+  // ---- While it saves ---------------------------------------------------------
+  // The review's own lines, each marked as the save reaches it, under a count
+  // of the workspaces ready so far. Nothing here writes: runSave tells it.
+  let saving = null;
+  function drawSaving() {
+    const { songs, teams, staff, note } = pending;
+    const assistantOf = id =>
+      (staff &&
+        teams.find(t => t.kind !== 'blocked' && t.items.some(item => item.row.id === id))?.name) ||
+      '';
+    const tally = make('p', 'active-songs-tally');
+    tally.setAttribute('role', 'status');
+    // The count above says it in words.
+    const bar = make('progress', 'active-songs-bar');
+    bar.setAttribute('aria-hidden', 'true');
+    const box = make('div', 'active-songs-box');
+    const lines = new Map();
+    for (const song of songs) {
+      const line = make('div', 'active-songs-line');
+      const name = make('span');
+      name.append(make('b', '', song.row.name), make('small', '', song.row.app || ''));
+      const what = make('span', 'active-songs-what');
+      line.append(name, what);
+      box.append(line);
+      lines.set(song.row.id, {
+        plan: {
+          fields: song.fields,
+          keep: song.keep,
+          creating: song.creating,
+          assistant: assistantOf(song.row.id)
+        },
+        line,
+        what
+      });
+    }
+    // The count stays in view while the list scrolls to the song being made.
+    const head = make('div', 'active-songs-progress-head');
+    head.append(tally, bar);
+    progress.replaceChildren(head, box, make('p', 'active-songs-note', note));
+    saving = { lines, tally, bar, total: songs.filter(song => song.creating).length };
+    bar.hidden = !saving.total;
+    mode = 'saving';
+    pick.hidden = review.hidden = result.hidden = true;
+    progress.hidden = false;
+    back.textContent = 'Back';
+    submit.hidden = false;
+    submit.textContent = 'Saving…';
+    heading(savingTitle(saving.total));
+    paintSaving();
+  }
+
+  // One song's lines as they stand now (every song's, with no id), then the
+  // count. The song whose workspace or assistant is being made is kept in view.
+  function paintSaving(id) {
+    if (!saving || !saveState) return;
+    const stepsOf = songID =>
+      savingSteps(saving.lines.get(songID).plan, saveLines(saveState, songID));
+    for (const songID of id && saving.lines.has(id) ? [id] : saving.lines.keys()) {
+      const { line, what } = saving.lines.get(songID);
+      const steps = stepsOf(songID);
+      what.replaceChildren(
+        ...steps.map(step => {
+          const node = make('span', 'active-songs-step', step.label);
+          node.dataset.state = step.state;
+          node.append(make('span', 'active-songs-step__state', ` (${STEP_WORDS[step.state]})`));
+          return node;
+        })
+      );
+      const now = steps.some(step => makingStep(step) && step.state === 'working');
+      const started = now && !line.hasAttribute('data-current');
+      line.toggleAttribute('data-current', now);
+      if (started) line.scrollIntoView?.({ block: 'nearest' });
+    }
+    const tally = savingTally([...saving.lines.keys()].map(stepsOf));
+    const text = savingSummary(tally);
+    if (saving.tally.textContent !== text) saving.tally.textContent = text;
+    saving.bar.max = tally.steps || 1;
+    saving.bar.value = tally.done;
   }
 
   // ---- Save -----------------------------------------------------------------
@@ -654,7 +747,13 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
     try {
       if (!current() || !dialog.open) throw new Error(CHANGED);
       if (!retry) saveState = newSave({ ...pending, dismissSetup: view.setup === 'result' });
-      outcome = await runSave(saveState, { client, retry, shouldContinue: () => dialog.open });
+      drawSaving();
+      outcome = await runSave(saveState, {
+        client,
+        retry,
+        shouldContinue: () => dialog.open,
+        onProgress: paintSaving
+      });
     } catch (error) {
       if (saveState) saveState.error = error?.message || CHANGED;
       outcome = saveState
@@ -673,7 +772,13 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
     if (outcome.complete) {
       rememberCreate(view.workspace_id, draft.create);
       message = outcomeMessage(outcome, words);
-      dialog.close();
+      // New workspaces stay on screen a moment, so the last one is seen ready.
+      // Closing meanwhile is fine: everything is saved.
+      if (saving?.total && mode === 'saving') {
+        paintSaving();
+        await pause(FINISHED_BEAT);
+      }
+      if (dialog.open) dialog.close();
       return;
     }
     drawResult(outcome);
@@ -708,7 +813,7 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
         'Try again reads each song first and sends only what is unfinished. Nothing confirmed is sent twice.'
       )
     );
-    pick.hidden = review.hidden = true;
+    pick.hidden = review.hidden = progress.hidden = true;
     result.hidden = false;
     back.textContent = 'Close';
     back.disabled = false;

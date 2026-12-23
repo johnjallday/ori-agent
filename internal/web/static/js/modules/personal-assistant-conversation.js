@@ -80,6 +80,7 @@ export function shouldRestoreInput(data) {
 const UNANSWERED_BECAUSE = {
   provider_overloaded: 'model at capacity',
   model_timeout: 'the model timed out',
+  request_refused: "the model's safety checks stopped the reply",
   request_cancelled: 'the request was cancelled',
   model_not_configured: 'no Default model is set',
   invalid_hire_proposal: 'its hire proposal could not be used',
@@ -566,6 +567,7 @@ async function resume(id, options = {}) {
     }
     closeList();
     setCurrent(conversation.id, conversation.title);
+    window.OriChatScan?.restore(conversation.id);
     window.PersonalAssistantFolderContext?.hydrate?.(
       conversation.id,
       result.body.folder_context || {}
@@ -732,6 +734,7 @@ function applyReply(data, rows = {}) {
     attachMessage(rows.userRow, nextId, reply.user_message_id);
     renderFolderFocus(rows.userRow, reply.folder_focus);
     attachMessage(rows.assistantRow, nextId, reply.assistant_message_id);
+    if (data.scan_request) window.OriChatScan?.attach(rows.assistantRow, data.scan_request);
     for (const old of document.querySelectorAll(
       '#homeAssistantConversation .pa-project:not([data-result]):not([aria-busy="true"])'
     ))

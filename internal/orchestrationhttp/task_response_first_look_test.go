@@ -30,3 +30,18 @@ func TestFilesystemVerification_CountsTheWorkspaceDirectoryTools(t *testing.T) {
 		t.Fatalf("a look that read its folder was paused: %+v", blocked)
 	}
 }
+
+// A stray listing answer is still caught when nobody asked about a picture.
+func TestFilesystemVerification_LeavesQuestionsAboutPicturesAlone(t *testing.T) {
+	task := workspace.Task{Description: "What is in the photo IMG_2041.jpg?"}
+	asked := taskExecutionEvidence{Attempts: []workspace.ToolAttempt{{Name: "workspace_directory_look_at_pictures"}}}
+	for _, evidence := range []taskExecutionEvidence{{}, asked} {
+		want := evidence.askedAboutPictures()
+		if got := classifyFilesystemListingVerificationFailure(task, "A dog", evidence) == nil; got != want {
+			t.Errorf("verified = %v, want %v", got, want)
+		}
+		if got := classifyFilesystemListingIncompleteResponse(task, "A dog", evidence) == nil; got != want {
+			t.Errorf("complete = %v, want %v", got, want)
+		}
+	}
+}

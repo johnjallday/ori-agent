@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/johnjallday/ori-agent/internal/assistantcontext"
+	"github.com/johnjallday/ori-agent/internal/awayreview"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -21,7 +22,10 @@ type modelToolRegistry interface {
 	Execute(context.Context, string, string) (string, error)
 }
 
+type scanToolKey struct{}
+
 type panelToolRegistry struct {
+	scan    *awayreview.ScanTool
 	handler *HomeAssistantAskHandler
 	turn    *assistantWorkspaceTurn
 	home    *homeToolRegistry
@@ -32,6 +36,9 @@ type panelToolRegistry struct {
 
 func (r *panelToolRegistry) Definitions() []llm.Tool {
 	tools := r.home.Definitions()
+	if r.scan != nil {
+		tools = append(tools, llm.Tool(r.scan.Definition()))
+	}
 	discovery := "Discover owned project and Base/group metadata with separate project/group totals. No content reads or permission grants."
 	if r.turn != nil && r.turn.projection.Subject != nil {
 		// With a workspace pinned, the workspace listing is that workspace's
@@ -56,6 +63,9 @@ func (r *panelToolRegistry) Definitions() []llm.Tool {
 func (r *panelToolRegistry) Execute(ctx context.Context, name, arguments string) (string, error) {
 	if err := r.handler.revalidateWorkspaceTurn(ctx, r.turn); err != nil {
 		return "", err
+	}
+	if name == awayreview.ScanToolName && r.scan != nil {
+		return r.scan.Call(ctx, arguments)
 	}
 	var args map[string]any
 	if err := json.Unmarshal([]byte(arguments), &args); err != nil && strings.TrimSpace(arguments) != "" {

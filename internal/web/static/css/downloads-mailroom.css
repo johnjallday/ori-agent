@@ -225,7 +225,8 @@
   padding: 8px 12px;
   cursor: pointer;
 }
-.dm-room button:disabled {
+.dm-room button:disabled,
+.dm-chrome button[aria-disabled="true"] {
   opacity: 0.55;
   cursor: default;
 }
@@ -1278,6 +1279,55 @@
 }
 .dm-chrome-actions {
   justify-content: flex-start;
+}
+/* Connect Chrome's buttons stand in the section's own row. */
+.dm-chrome-connect {
+  display: contents;
+}
+.dm-chrome-connect [hidden] {
+  display: none;
+}
+/* Getting the extension into Chrome: the press, its folder and the steps. */
+.dm-chrome-folder {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+.dm-room .dm-chrome-folder button {
+  border-color: var(--line);
+}
+.dm-chrome-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+.dm-chrome-where[hidden] {
+  display: none;
+}
+.dm-chrome-folder code {
+  color: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+}
+.dm-chrome-path {
+  flex: 1 1 260px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--wash);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.dm-chrome-steps {
+  margin: 4px 0 0;
+  padding-left: 22px;
+}
+.dm-chrome-steps li + li {
+  margin-top: 4px;
 }
 /* When to help: this workspace's switch and its saved suggestions. */
 .dm-kept {

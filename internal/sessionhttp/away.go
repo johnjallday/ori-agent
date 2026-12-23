@@ -59,18 +59,31 @@ func (h *Handler) AwayManager(ctx context.Context, owner, key string) (awayrevie
 	return awayreview.Scope{Workspace: ws.ID, WorkspaceName: ws.Name, Reference: ref.ID, Manager: manager, Instance: lead.ID, Root: root, Slug: ws.FolderSlug}, nil
 }
 
+// ChosenScanRoot has no seat. Every registered workspace, including its
+// entire subtree, is a denial in both stores.
+func (h *Handler) ChosenScanRoot(ctx context.Context, owner, path string) (filesearch.AwayRoot, error) {
+	if h == nil || h.folderSearch == nil || h.workspaceStore == nil {
+		return filesearch.AwayRoot{}, filesearch.ErrUnavailable
+	}
+	other, err := awayBoundaries("", "", "", h.anchorStore(), h.workspaceStore)
+	if err != nil {
+		return filesearch.AwayRoot{}, err
+	}
+	return h.folderSearch.ChosenRoot(ctx, owner, path, other)
+}
+
 // Compare instance IDs, not just names. Take the union of denials: the
 // primary can have registrations which have not reached the disk mirror.
 func awayBoundaries(id, manager, instance string, stores ...workspace.Store) ([]string, error) {
 	var other []string
 	for _, store := range stores {
 		ids, err := store.List()
-		if err != nil || !slices.Contains(ids, id) {
+		if err != nil || (id != "" && !slices.Contains(ids, id)) {
 			return nil, filesearch.ErrUnavailable
 		}
 		for _, candidate := range ids {
 			ws, err := store.Get(candidate)
-			if err != nil || ws == nil || ws.ID != candidate {
+			if err != nil || candidate == "" || ws == nil || ws.ID != candidate {
 				return nil, filesearch.ErrUnavailable
 			}
 			if candidate == id {

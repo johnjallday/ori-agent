@@ -187,6 +187,8 @@ skill read-only; the retained Ori skill delegates without a harness-wide install
 - **Pre-PR:** execute target `make ci-local` before push; failure pushes nothing;
   keep explicit `--skip-checks` visible. The old implementation skips a missing
   `ci-local.sh`; new tools must not apply that shortcut to a migrated checkout.
+  After a successful push, run the target's `post-push` (_Local macOS gate_
+  below); its failure never fails the delivery.
 - **Cleanup:** never treat missing selected helper/config/adapter as proof of
   no agents or schedules. Preserve active-occupancy refusal, interactive
   unknown-state acknowledgement, trusted Issue membership and task archiving.
@@ -198,7 +200,7 @@ skill read-only; the retained Ori skill delegates without a harness-wide install
 
 The companion invokes the target's `scripts/devtools-project.sh` with zsh and
 separate argv: `v1 provision <dev-path> <permission-mode>`, `v1 demo [port]`,
-`v1 pre-pr`, `v1 demo-sandboxes list|remove`, `v1 plugin-permissions`,
+`v1 pre-pr`, `v1 post-push`, `v1 demo-sandboxes list|remove`, `v1 plugin-permissions`,
 `v1 plugin-worktrees plan|prepare <plan-root> <feature>`,
 `v1 plugin-worktrees list|remove` and `v1 builder-scope <plan-root> <feature>`
 (below). Ori validates the target and
@@ -207,9 +209,67 @@ picker/npm, demo environment/cleanup, paired plugin worktrees, and target
 `make ci-local`. No configuration/model defaults move to the companion.
 
 An action the adapter does not know exits 2 (`Unknown project adapter action`).
-For the optional actions (`demo-sandboxes`, `plugin-worktrees`, `builder-scope`)
-the companion reads status 2 as an older checkout and behaves as it did before
-the action existed, so `plugin-worktrees` and `builder-scope` never exit 2 themselves.
+For the optional actions (`post-push`, `demo-sandboxes`, `plugin-worktrees`,
+`builder-scope`) the companion reads status 2 as an older checkout and behaves
+as it did before the action existed, so `post-push`, `plugin-worktrees` and
+`builder-scope` never exit 2 themselves.
+
+### Local macOS gate
+
+`pre-pr` on a Mac leaves one line in the worktree's own Git directory
+(`ori-local-gate`: the commit the gate passed on and the platform). Nothing is
+written to the working tree. A gate that starts again removes the line first,
+so a failed, interrupted or stale run leaves none.
+
+`post-push` takes no argument. `wt pr` runs it in the target after its push
+succeeds and before it opens the pull request, so the status is there when the
+pull request's checks start. If the line names the checked-out commit, the
+adapter posts the commit status `ci-local/macos` (state `success`) on it through
+GitHub's REST API and removes the line. Ori's CI reads that status, leaves
+its hosted macOS job out of the pull request and runs only the changed unit
+packages on Linux
+([CI triage](CI_TRIAGE.md#reading-the-native-checks-and-queues)).
+
+| Status | Meaning | Companion |
+| --- | --- | --- |
+| 0 | Reported (one line on stdout), or nothing to report: no gate ran here, it ran on another commit, or not on a Mac | Continues |
+| 1 | GitHub did not take the status (one line on stderr); the line stays, and running the action again by hand retries | Continues: the hosted macOS job and the full Linux matrix run as before |
+| 2 | An adapter without the action | Continues silently |
+
+The status is posted as whoever `gh` is signed in as, and CI counts it only
+from the repository owner. A fine-grained token needs the repository permission
+_Commit statuses: Read and write_; a classic one needs the `repo` or
+`repo:status` scope. Without it GitHub answers
+`403 Resource not accessible by personal access token` and the action exits 1.
+
+The push and the pull request stay the companion's. A companion without this
+call leaves the line unread, and nothing else changes.
+
+### Permission mode
+
+`provision` takes one of three modes. Any other word is refused with status 2
+before anything is written, and is never interpolated into JSON.
+
+| Mode | `defaultMode` in a new profile | Paired plugin grant |
+| --- | --- | --- |
+| `inherit` | none: the builder starts in the person's own Claude Code default | yes |
+| `acceptEdits` | `acceptEdits` | yes |
+| `bypassPermissions` | `bypassPermissions` | no |
+
+A feature's local profile can lower Claude Code's mode but not raise it. Claude
+Code 2.1.354 reads `acceptEdits` from `.claude/settings.local.json` ahead of the
+person's own settings, and ignores `auto` and `bypassPermissions` there. So
+`acceptEdits` holds a builder in accept edits, where it stops at each command
+outside the allow list, even when the person's own sessions run in `auto`. And
+`bypassPermissions` skips nothing: the builder starts in the person's default,
+without a plugin grant. `inherit` is the mode for a builder that should run as
+the person's own sessions do, and the one an unattended run needs.
+
+Every mode writes the deny floor. An existing profile keeps the mode it has;
+only the paired directories in it are managed. `plugin-permissions` creates a
+missing profile as `inherit` does. An adapter cut before `inherit` refuses it
+with status 2; the companion then provisions that checkout with `acceptEdits`
+and says so.
 
 ### Paired plugin worktrees
 
@@ -238,7 +298,7 @@ from the plugin's freshly fetched `origin/main` with no upstream. One already
 made by hand per the plugin's `AGENTS.md` is verified and kept. Planning and
 the builder never create one.
 
-The normal `acceptEdits` provision step adds only verified directories to
+An `inherit` or `acceptEdits` provision step adds only verified directories to
 `permissions.additionalDirectories` in the **Ori feature** `.claude/settings.local.json`.
 It checks the expected source origin, Git registration, branch and canonical
 path, not just folder names, and runs the pairing check before adding a grant
@@ -413,8 +473,6 @@ tell), or `unmarked` (no record, idle). Another worktree's sandboxes are never
 listed. `demo-sandboxes remove` deletes only the `owned` ones, checking each
 again, and prints `removed`/`failed` lines. `wt done` lists them, asks, and then
 removes them before it removes the worktree; it never removes an `unmarked` one.
-Provisioning supports the documented `acceptEdits`/`bypassPermissions` modes and
-refuses malformed modes rather than interpolating them into JSON.
 
 Creating work against a base without the adapter refuses before Git creation.
 A migrated checkout missing its adapter also refuses pre-PR checks. An older
@@ -444,7 +502,7 @@ separate: its selected-source temporary executable preserves safety codes 20/21.
 
 Ori also owns `internal/workspaceplan/testdata/devtools-pr-map.md`, the PR map
 that `wt map` is tested on. It is the example in the planning skill
-([Part 3: PR map](../.agents/skills/task-planning/SKILL.md)), byte for byte, and
+([Part 3: PR map](../.agents/skills/task-planning/references/pr-map.md)), byte for byte, and
 `internal/workspaceplan/pr_map_contract_test.go` fails when the two differ. The
 skill states the lines `wt map` reads; change a line there, in the fixture and in
 the companion's copy together. A map lives only in the dev worktree's `tasks/`,
@@ -533,6 +591,40 @@ map without the line reads and runs as before. Ori owns three more things here:
   `--auto` nowhere and `gh pr merge` only where it is forbidden;
 - the ruleset in `docs/epic-ruleset.json`, which the companion's line names
   when the rule is missing.
+
+The final PR's description quotes the map as it stood when that PR opened, so
+the person who reviews it reads what was wanted in the map's own words:
+everything above the first PR section without the mark, and each PR's
+`- **You get:** ` and `- **Check:** ` bullet beside its pull request. Nothing
+keeps the map as it was first agreed, so a map edited during the run is quoted
+as edited. Ori owns those words: the paragraph that begins `Why:` in both
+fixtures, and the two bullets. `TestPRMapSaysWhyAndWhatTheFinalPRQuotes` pins
+them in the skill's rules and in both examples. The companion decides nothing on
+them and refuses nothing over them, so a map saved without them still runs and
+its final PR says less. The description is as public as the repository, which
+`tasks/` never was: the skill tells whoever writes a map so, and the companion
+sets a name after `@` in code marks, so that GitHub notifies nobody. A final PR
+a person opens by hand is theirs, and the companion writes nothing into it. A
+companion that predates this names each PR with its pull request and nothing
+more.
+
+The final PR also repeats, under each PR, what its builder wrote for the person
+who checks it: the words of the `## Start` and `## Try on this Mac` sections of
+that pull request's description, and its `## Second read` folded below them.
+Ori owns the three headings and their order. The companion finds each section
+by its heading and reads it to the next heading of that level or above, so the
+skill tells a builder to write the sections to stand alone and to begin what
+follows them with a `## ` heading. The companion does not pass the words on as
+Markdown. It sets them again as HTML it writes itself, with every character of
+theirs escaped, so a slip in one pull request cannot hide what follows it in
+the final PR: paragraphs, lists, code, bold and links come out as written, and
+anything else is shown as it was typed. `testdata/devtools-pr-body.md` is one
+description that follows the rules, the same bytes as the companion's own
+copy, and `TestFinalPRRepeatsHowEachPRSaysToTryIt` pins the rules and its
+shape. The companion reads each description once, when the final PR is about
+to open, and waits while one cannot be read. A description without the
+sections costs nothing: that PR is listed with what the map said. A companion
+that predates this quotes the map and nothing from the pull requests.
 
 A companion that predates the mark reads a marked map as a map into `dev`.
 A `dev` that predates these rules sends a builder behind a merge to merge

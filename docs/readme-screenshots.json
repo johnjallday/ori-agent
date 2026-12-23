@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "acceptance_state": "accepted",
-  "last_accepted_capture_commit": "9d3cffdd3d3d94e5e03fad856e3d0e47cdd8c2fb",
-  "accepted_readme_sha256": "1e10e4e3d4fb780ae1386fa0e29502b25c789a0bc649300ccd0d02c9d00eb080",
+  "last_accepted_capture_commit": "34e56c3c4447966cc8d23fd39b271257c192a2c0",
+  "accepted_readme_sha256": "ea9e98fdd1c009cdc6e1ca0549b7712e7873597610a2ea15ce7658da56ab81c9",
   "accepted_environment": {
     "platform": "darwin",
     "architecture": "arm64",
@@ -52,8 +52,8 @@
         "internal/web/static/css/home-workspace-cockpit.css",
         "internal/web/static/css/ori-guide.css"
       ],
-      "accepted_sha256": "7e713db419a4d4029520053899077ab9c215802aea2f3991720781e68a48a7ba",
-      "accepted_bytes": 123188
+      "accepted_sha256": "926a72a2179afe4bc4d69afda87b263da0bcca2d69389f9698f0fde7849cabcf",
+      "accepted_bytes": 133290
     },
     {
       "id": "action-center",
@@ -72,7 +72,7 @@
         "#action-center-list",
         ".action-center-row"
       ],
-      "caption": "Action Center gathers mission findings from every workspace for quick triage.",
+      "caption": "Action Center gathers findings from every workspace for quick triage.",
       "alt_text": "Ori Agent Action Center in dark mode with three fictional workspace findings and their priorities.",
       "display_width": 820,
       "owner_paths": [
@@ -80,8 +80,8 @@
         "internal/web/static/js/modules/action-center.js",
         "internal/workspace/opportunities.go"
       ],
-      "accepted_sha256": "5b073eef5941c19fcad3d1ab756caf683e21085c8677ac73fe1ee7da9a242ff9",
-      "accepted_bytes": 89148
+      "accepted_sha256": "f5f84d4b6356aacf119b00cf4eff605690dfcb87bd9bf773ac2ec642b53c99b3",
+      "accepted_bytes": 89748
     },
     {
       "id": "workspace-map",
@@ -109,8 +109,8 @@
         "internal/web/static/js/modules/home-workspace-cockpit.js",
         "internal/web/static/js/modules/personal-hq-onboarding.js"
       ],
-      "accepted_sha256": "3ec644e81d67611c7d5ca6a49bfd01bf6824f635820ec846f11db115d5c9faf6",
-      "accepted_bytes": 104606
+      "accepted_sha256": "6dbf84e38b3550e427dd0bf5a2d2e6da31616fde6fb8f119db374d4fbce20d2c",
+      "accepted_bytes": 122012
     },
     {
       "id": "workspace",
@@ -119,7 +119,7 @@
       "scenario_id": "readme-product-launch",
       "viewport": {
         "width": 1440,
-        "height": 900
+        "height": 1024
       },
       "device_scale_factor": 2,
       "theme": "dark",
@@ -128,11 +128,11 @@
       "required_visible_selectors": [
         "#workspaceCommandView",
         ".ws-cmd-team",
-        "#workspaceNextActionRegion",
-        "#workspace-command-mission-card"
+        "#workspace-command-mission-card",
+        ".ws-cmd-capability-access"
       ],
-      "caption": "Open the next ticket, see who’s on the team, and find notes and linked folders in the workspace overview.",
-      "alt_text": "Product Launch workspace showing a launch checklist ticket in progress, two team members, and links to notes and files.",
+      "caption": "Set a workspace’s goal, see who’s on the team, and open its tickets, notes, and files from the overview.",
+      "alt_text": "Product Launch workspace overview showing its goal, two team members, and stations for agent memory, notes, and stored files.",
       "display_width": 420,
       "owner_paths": [
         "internal/web/templates/pages/workspace-detail.tmpl",
@@ -140,8 +140,8 @@
         "internal/web/static/js/modules/workspace-detail.js",
         "internal/web/static/js/modules/workspace-mission.js"
       ],
-      "accepted_sha256": "0970399ac30c9ca8e67bf132cd72666623084fff39ea976148dcaa9225d34d71",
-      "accepted_bytes": 88126
+      "accepted_sha256": "10e16b3764e3d89e85844480c4ca20c16b04bcfee0070e1a28144c83018a861c",
+      "accepted_bytes": 91762
     }
   ]
 }

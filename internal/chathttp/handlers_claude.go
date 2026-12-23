@@ -33,6 +33,12 @@ func (h *Handler) handleClaudeChat(w http.ResponseWriter, r *http.Request, ag *r
 		),
 		runtimeSystemPrompt,
 	)
+	if len(tools) > 0 {
+		// In from the first request, not added after the first tool call: a
+		// changed system prompt would discard the prompt cache and make
+		// Claude's thinking so far unusable.
+		systemPrompt += "\n\nOnce you have called a tool, in the reply that follows: " + getFollowUpSystemPrompt()
+	}
 	messages := buildLLMConversationMessages(ag.Messages, userMessage, images)
 	if len(images) > 0 {
 		logger.Info("Claude chat with images", logger.Fields{"image_count": len(images)})
@@ -48,6 +54,11 @@ func (h *Handler) handleClaudeChat(w http.ResponseWriter, r *http.Request, ag *r
 		Temperature:  ag.Settings.Temperature,
 		MaxTokens:    defaultChatMaxTokens,
 	})
+	if declined := declinedReply(err); declined != "" {
+		h.trackUsageCommon("claude", ag.Settings.Model, agentName, llm.FailedUsage(err), ag.Agent, userMessage)
+		writeErrorResponse(w, declined)
+		return
+	}
 	if err != nil {
 		writeErrorResponse(w, err.Error())
 		return
@@ -79,8 +90,8 @@ func (h *Handler) handleClaudeChat(w http.ResponseWriter, r *http.Request, ag *r
 }
 
 // handleClaudeToolCalls handles tool execution for Claude via the shared
-// provider tool loop. Claude follow-up turns append the follow-up guidance
-// prompt; the other providers use the base system prompt unchanged.
+// provider tool loop. Follow-up turns send the first request's system prompt
+// unchanged; handleClaudeChat has already put the follow-up guidance in it.
 func (h *Handler) handleClaudeToolCalls(
 	w http.ResponseWriter,
 	ctx context.Context,
@@ -112,7 +123,7 @@ func (h *Handler) handleClaudeToolCalls(
 		UserMessage:          userMessage,
 		PlannerDecision:      plannerDecision,
 		ProviderLabel:        "claude",
-		FollowUpSystemPrompt: systemPrompt + "\n\n" + getFollowUpSystemPrompt(),
+		FollowUpSystemPrompt: systemPrompt,
 		FinalSystemPrompt:    systemPrompt + "\n\n" + getFinalToolLoopSynthesisPrompt(),
 	})
 }

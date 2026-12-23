@@ -139,6 +139,11 @@ type MCPServerSpec struct {
 
 	// Env are environment variables passed to the server process.
 	Env map[string]string
+
+	// RequiredEnv names variables the server declares as required and its
+	// configuration does not set, for the CLI to find in Ori's environment. Names
+	// only: a value from there is never written into a file Ori makes for a CLI.
+	RequiredEnv []string
 }
 
 // ChatResponse represents a unified response format from all providers
@@ -160,6 +165,10 @@ type ChatResponse struct {
 
 	// Provider is the name of the provider that generated this response
 	Provider string
+
+	// claude is the turn as Claude returned it; AssistantTurn carries it into
+	// the conversation.
+	claude *claudeTurn
 }
 
 // ImageAttachment represents an image attached to a message
@@ -190,6 +199,9 @@ type Message struct {
 
 	// Name is an optional name for the message sender
 	Name string
+
+	// claude is set by AssistantTurn and read only by the Claude provider.
+	claude *claudeTurn
 }
 
 // Tool represents a function/tool definition
@@ -218,8 +230,14 @@ type ToolCall struct {
 
 // Usage tracks token usage for a request
 type Usage struct {
-	// PromptTokens is the number of tokens in the prompt
+	// PromptTokens is the number of tokens in the prompt, cached ones included
 	PromptTokens int
+
+	// CacheReadTokens and CacheWriteTokens are the parts of PromptTokens that
+	// were read from and written to the provider's prompt cache, which it bills
+	// at other rates. Zero when the provider reports none.
+	CacheReadTokens  int
+	CacheWriteTokens int
 
 	// CompletionTokens is the number of tokens in the completion
 	CompletionTokens int

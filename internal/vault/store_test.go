@@ -441,9 +441,10 @@ func TestStoreExportRequiresPasswordAndEncryptsBundle(t *testing.T) {
 	}
 
 	bundle, err := store.Export(ctx, ExportRequest{
-		VaultID:     primaryVault.ID,
-		WorkspaceID: "ws-1",
-		Password:    "vault-export-pass",
+		VaultID:       primaryVault.ID,
+		WorkspaceID:   "ws-1",
+		Password:      "vault-export-pass",
+		VaultPassword: testVaultPassword,
 	})
 	if err != nil {
 		t.Fatalf("export vault: %v", err)
@@ -491,8 +492,9 @@ func TestStoreImportCreatesVaultAndRestoresBundle(t *testing.T) {
 	}
 
 	bundle, err := store.Export(ctx, ExportRequest{
-		VaultID:  sourceVault.ID,
-		Password: "bundle-import-pass",
+		VaultID:       sourceVault.ID,
+		Password:      "bundle-import-pass",
+		VaultPassword: testVaultPassword,
 	})
 	if err != nil {
 		t.Fatalf("export source vault: %v", err)

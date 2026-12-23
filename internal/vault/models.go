@@ -305,7 +305,9 @@ type ExportRequest struct {
 	Recovery    *RecoveryCatalog
 	VaultID     string
 	WorkspaceID string
-	Password    string
+	// Password encrypts the bundle; VaultPassword is the vault's own.
+	Password      string
+	VaultPassword string
 }
 
 type ExportBundle struct {

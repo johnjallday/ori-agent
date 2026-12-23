@@ -72,6 +72,22 @@ paired_test "$devtools" ./tools/herdr-devflow/internal/worktree TestRecordedBase
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestEpicDeletedWhileAPlannerWorksIsToldApartAtTheStart
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestIntakeLeftoversAreFinishedAndAPersonsIntakeIsLeftAlone
 printf 'PASS: paired marked map bytes, the mark, the epic planner, arming, and the run by hand\n'
+# The final PR quotes the map: the words above the first PR section and each
+# PR's You get and Check, which Ori's rules and both examples keep in a map.
+paired_test "$ori" ./internal/workspaceplan TestPRMapSaysWhyAndWhatTheFinalPRQuotes
+paired_test "$devtools" ./tools/herdr-devflow/internal/prmap TestOriMapFixturesSayWhatTheFinalPRQuotes
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestFinalPRQuotesWhatTheMapSaidItWasFor
+printf 'PASS: paired why paragraph, quoted bullets, and the final PR that quotes them\n'
+# The final PR also repeats how each PR's builder said to try it. Ori owns the
+# three headings a description opens with; the companion finds each section by
+# its heading, in the same example description.
+cmp "$ori/internal/workspaceplan/testdata/devtools-pr-body.md" \
+    "$devtools/tools/herdr-devflow/internal/prmap/testdata/devtools-pr-body.md"
+paired_test "$ori" ./internal/workspaceplan TestFinalPRRepeatsHowEachPRSaysToTryIt
+paired_test "$ori" ./internal/workspaceplan TestTaskPlanningPRBodyCarriesWhatAPersonChecksOnTheirMac
+paired_test "$devtools" ./tools/herdr-devflow/internal/prmap TestOriPullRequestFixtureSaysHowToTryIt
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestFinalPRRepeatsHowToTryEachPR
+printf 'PASS: paired description bytes, its three headings, and the final PR that repeats them\n'
 # A marked map keeps going to its final PR while the command runs. A builder
 # whose PR failed its checks twice is sent to a section of Ori's skill by its
 # heading, looked for in the builder's own worktree as Map catch-up is.

@@ -68,7 +68,7 @@ var cliChatCases = []struct{ provider, model string }{
 // newCLIChatTestHandler creates one agent on the given CLI provider, a
 // handler whose factory serves the scripted provider under that name, and a
 // "record_fact" tool that records the arguments it was called with.
-func newCLIChatTestHandler(t *testing.T, providerName, model string, provider *scriptedChatProvider) (*Handler, *[]string) {
+func newCLIChatTestHandler(t *testing.T, providerName, model string, provider llm.Provider) (*Handler, *[]string) {
 	t.Helper()
 	st, err := store.NewFileStore(filepath.Join(t.TempDir(), "agents_index.json"), types.Settings{
 		Model:       "gpt-5-nano",

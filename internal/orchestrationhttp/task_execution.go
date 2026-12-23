@@ -205,6 +205,18 @@ func (th *TaskHandler) startTaskAsync(workspaceID, taskID string, automatic bool
 	})
 }
 
+// respondTaskSaveError answers a refused save of a task about to be run. A
+// version conflict means another start or edit got there between this
+// request's read and its save: the caller's to reload, not a server fault.
+func respondTaskSaveError(w http.ResponseWriter, err error) {
+	if errors.Is(err, workspace.ErrTicketVersionConflict) {
+		_ = orihttp.RespondConflict(w, "This ticket changed while it was starting. Check the ticket.")
+		return
+	}
+	logger.Error("Failed to save workspace", logger.Fields{"error": err})
+	orihttp.InternalError(w, "Failed to save workspace")
+}
+
 // ExecuteTaskHandler handles manual task execution
 func (th *TaskHandler) ExecuteTaskHandler(w http.ResponseWriter, r *http.Request) {
 	release, ok := th.enterTaskRequest(w)
@@ -332,8 +344,7 @@ func (th *TaskHandler) ExecuteTaskHandler(w http.ResponseWriter, r *http.Request
 			return
 		}
 		if err := th.persistTasks(foundWorkspace.ID, *foundTask); err != nil {
-			logger.Error("Failed to save workspace", logger.Fields{"error": err})
-			orihttp.InternalError(w, "Failed to save workspace")
+			respondTaskSaveError(w, err)
 			return
 		}
 	}
@@ -359,8 +370,7 @@ func (th *TaskHandler) ExecuteTaskHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err := th.persistTasks(foundWorkspace.ID, *foundTask); err != nil {
-		logger.Error("Failed to save workspace", logger.Fields{"error": err})
-		orihttp.InternalError(w, "Failed to save workspace")
+		respondTaskSaveError(w, err)
 		return
 	}
 
@@ -1569,6 +1579,7 @@ func (th *TaskHandler) executeTaskIteratively(ctx context.Context, ws *workspace
 	retryPolicy := llm.DefaultRetryPolicy()
 	baseContext := cloneTaskContext(taskForExecution.Context)
 	attemptHistory := make([]map[string]any, 0, maxAttempts)
+	ctx = workspace.WithTaskPictureBudget(ctx, taskForExecution.ID)
 
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		if errors.Is(ctx.Err(), context.Canceled) {
@@ -1720,7 +1731,7 @@ func (th *TaskHandler) executeTaskIteratively(ctx context.Context, ws *workspace
 			recordIterationHistory(persistedTask, maxAttempts, attemptHistory, "blocked")
 			return "", blockedErr
 		}
-		if blockedErr := classifyFilesystemListingIncompleteResponse(currentTask, result); blockedErr != nil {
+		if blockedErr := classifyFilesystemListingIncompleteResponse(currentTask, result, evidence); blockedErr != nil {
 			attemptHistory = append(attemptHistory, map[string]any{
 				"attempt":    attempt,
 				"outcome":    "incomplete",
@@ -1986,6 +1997,18 @@ type taskExecutionEvidence struct {
 	// which answer "did the agent verify its claim?", this answers "is it safe to
 	// simply run this again?" (FR 55).
 	Attempts []workspace.ToolAttempt
+}
+
+// askedAboutPictures reports whether the attempt asked to look at pictures in a
+// linked folder, refused or not. "What is in the photo" reads like a request
+// for a folder listing, but its answer is not one.
+func (e taskExecutionEvidence) askedAboutPictures() bool {
+	for _, attempt := range e.Attempts {
+		if attempt.Name == "workspace_directory_look_at_pictures" {
+			return true
+		}
+	}
+	return false
 }
 
 // replaySafety is the verdict on whether this attempt may be repeated.

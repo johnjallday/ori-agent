@@ -988,6 +988,39 @@ state in `<data dir>/agent_state/`; every other file in `Agents/` is kept.
 
 Vault endpoints manage encrypted private records, workspace-scoped persistent grants, and password-protected exports.
 
+### Who may read contents
+
+A vault being unlocked is not enough to read it. Contents (a record's `payload`
+and its attached files) are answered only to the browser that sent the vault's
+password to this running server, with `POST /api/vault/unlock`, by making a
+vault, or by importing into a new one. That answer sets a session cookie for
+`/api/vault` that is `HttpOnly` and `SameSite=Strict`. It is good for that vault
+only and ends when the vault is locked or Ori restarts. It is ignored on a
+request that `Sec-Fetch-Site` says came from another site or another port.
+
+`contents_access` says what the calling browser may do. It is in the answers of
+`/api/vault/status`, unlock and lock, and on each vault in `/api/vault/vaults`:
+
+- `granted`: this browser may read contents.
+- `password`: it has to send the vault's password first.
+- `never`: Ori opens this vault itself and shows its contents to nobody.
+
+A refused read or export is `403`, holds no contents, and is recorded in the
+vault's audit log. A locked vault answers `423`.
+
+```json
+{
+  "code": "vault_password_needed",
+  "message": "Enter this vault's password in the Vaults page to see what is in it.",
+  "details": {
+    "record": { "id": "record-123", "vault_id": "vault-1", "type": "secret", "label": "Door code", "folder_path": "Home", "tags": ["home"] }
+  }
+}
+```
+
+For the vault Ori opens itself the code is `vault_contents_withheld`.
+`actor_type` and `actor_id` in a request change nothing.
+
 ### Get Vault Status
 
 Return the current vault status, secure-storage backend, lock state, and record count.
@@ -1014,7 +1047,8 @@ Return the current vault status, secure-storage backend, lock state, and record 
 
 ### Unlock Vault
 
-Unlock the vault when passphrase fallback mode is active.
+Unlock a vault with its password, and give this browser the proof that lets it
+read contents. Sending the password for a vault that is already open does the same.
 
 **Endpoint:** `POST /api/vault/unlock`
 
@@ -1040,7 +1074,6 @@ List saved vault entries. Results include decrypted metadata such as label and t
 **Optional Query Parameters:**
 - `workspace_id` or `studio_id`: Restrict records to one workspace
 - `type`: Restrict records to a single record type
-- `actor_type`, `actor_id`: Apply workspace-grant enforcement for a specific agent or plugin actor
 
 **Response:**
 ```json
@@ -1064,7 +1097,7 @@ List saved vault entries. Results include decrypted metadata such as label and t
 
 ### Create Vault Record
 
-Create a new encrypted vault entry.
+Create a new encrypted vault entry. The answer describes it without its contents.
 
 **Endpoint:** `POST /api/vault/records`
 
@@ -1085,18 +1118,21 @@ Create a new encrypted vault entry.
 
 ### Get Vault Record
 
-Fetch a single vault record, including the decrypted payload.
+Fetch a single vault record, including the decrypted payload. It needs the proof
+described under [Who may read contents](#who-may-read-contents).
 
 **Endpoint:** `GET /api/vault/records/{id}`
 
-**Optional Query Parameters:**
-- `workspace_id` or `studio_id`
-- `actor_type`
-- `actor_id`
+An attached file (`GET /api/vault/records/{id}/attachments/{attachment_id}`)
+needs it too. Pictures, PDF, plain text, audio and video open in the browser;
+any other type is a download.
 
 ### Update Vault Record
 
-Update encrypted record metadata and, optionally, the payload body.
+Update encrypted record metadata and, optionally, the payload body. A payload
+replaces the whole stored one. The answer describes the record without its
+contents. Changing `type` to or from `email_account`, `mcp_oauth` or
+`plugin_key`, which Ori uses itself, needs the proof.
 
 **Endpoint:** `PATCH /api/vault/records/{id}`
 
@@ -1151,7 +1187,12 @@ Revoke a persistent grant by ID.
 
 ### Export Vault
 
-Create an encrypted export bundle. Exports require explicit confirmation and a vault password.
+Create an encrypted export bundle. An export needs the proof described under
+[Who may read contents](#who-may-read-contents), the vault's own password, a
+password for the exported file, and explicit confirmation. The vault Ori opens
+itself cannot be exported.
+
+`vault_password`, which used to mean the exported file's password, is refused.
 
 **Endpoint:** `POST /api/vault/export`
 
@@ -1159,7 +1200,8 @@ Create an encrypted export bundle. Exports require explicit confirmation and a v
 ```json
 {
   "workspace_id": "ws-finance",
-  "vault_password": "my-vault-password",
+  "current_vault_password": "my-vault-password",
+  "bundle_password": "password-for-the-file",
   "confirm": true
 }
 ```
@@ -1204,6 +1246,28 @@ Send a message to the Assistant or a session-pinned specialist and get a respons
       "result": "4"
     }
   ]
+}
+```
+
+**Attachments:** `files` is a list of `{"name", "type", "size", "content"}`, with
+`content` in base64 for a binary file and as plain text for a text file. The whole
+body may be up to 56 MB; every other JSON endpoint reads up to 1 MB.
+
+A picture (JPEG, PNG, GIF, WebP, and on a Mac HEIC or HEIF) of up to 10 MB and
+50 megapixels reaches the model as an upright JPEG copy without metadata, at most
+1,568 px on its long edge. The file itself is never sent. Agents on Claude, Gemini,
+OpenAI and the Claude Code CLI take pictures, and so do Ollama and the Codex CLI with a
+model that has vision. LM Studio and MLX do not.
+
+**Not sent:** when the agent's model cannot take pictures, or a picture cannot be
+read, nothing is stored and no model is asked. The answer is `422` (`413` for a body
+over the limit) with a line to show:
+
+```json
+{
+  "code": "validation_error",
+  "message": "Not sent. This model cannot take pictures.",
+  "details": { "not_sent": true }
 }
 ```
 
@@ -2824,12 +2888,13 @@ The group is recorded under the offer and each workspace under the offer and its
 
 ### Read-only tools over linked directories
 
-Chat and task runs in a workspace with a linked directory get two tools:
+Chat and task runs in a workspace with a linked directory get three tools:
 
-- `workspace_directory_list` — `{ "directory_id", "path"?, "depth"? }` lists entries (name, relative path, kind `file`/`folder`/`link`, size, modified time) up to depth 3 and 500 entries, never following symlinks outside the directory.
+- `workspace_directory_list` — `{ "directory_id", "path"?, "depth"? }` lists entries (name, relative path, kind `file`/`folder`/`link`, size, modified time) up to depth 3 and 500 entries, never following symlinks outside the directory. A file has `readable` (text `workspace_directory_read` can read), and `picture: true` when its first bytes are JPEG, PNG, GIF, WebP or HEIC.
 - `workspace_directory_read` — `{ "directory_id", "path", "offset"? }` returns parsed text for PDF, DOCX, and text-like files in 40,000-character pages with `next_offset`; binary and unsupported files are refused. The `content` field is labelled as file content: reference data, not instructions.
+- `workspace_directory_look_at_pictures` — `{ "directory_id", "paths", "question" }` asks one question about up to 4 pictures and returns `answer` in words, labelled as a model's reading of the pictures: reference data, not instructions. The agent never receives a picture. Ori sends prepared copies (upright, at most 1,568 pixels on the longest side, JPEG, no metadata) in a separate request to the provider and model the turn or run is on, recorded as its own usage. With a model that cannot take pictures the answer is "This model cannot take pictures." and nothing is sent. One chat turn or run sends at most 20 pictures. One picture that cannot be read refuses the whole look and is named; HEIC is read on a Mac only.
 
-Both are read-only; nothing here writes to a linked directory.
+All three are read-only; nothing here writes to a linked directory.
 
 ### A Hired Agent's First-Look Report
 

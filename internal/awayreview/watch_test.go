@@ -211,7 +211,7 @@ func TestInputDuringValidationAndRevocationAtResume(t *testing.T) {
 	if err != nil || v.Folders[0].Problem != revoked {
 		t.Fatal(v, err)
 	}
-	if allowed, err := s.inventory(t.Context(), "me", run.ID, sel); err != nil || allowed {
+	if allowed, err := s.inventory(t.Context(), "me", run, sel); err != nil || allowed {
 		t.Fatal(allowed, err)
 	}
 }

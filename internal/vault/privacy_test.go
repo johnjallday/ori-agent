@@ -16,7 +16,7 @@ func TestPrivacyNeverUnlocksOrIncludesRecordData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.Export(ctx, ExportRequest{VaultID: first.ID, Password: "fixture export"}); err != nil {
+	if _, err = s.Export(ctx, ExportRequest{VaultID: first.ID, Password: "fixture export", VaultPassword: testVaultPassword}); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.Lock(ctx, first.ID); err != nil {

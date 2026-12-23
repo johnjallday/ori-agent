@@ -421,6 +421,8 @@ export function staffingDisclosure(plan, count) {
  * connected project stays connected.
  *
  * onProgress(item, status, detail) is told 'working', 'done' or 'failed'.
+ * 'working' is told a second time, with { stage: 'staffing' }, when the
+ * project is on the map and its assistant is being added.
  */
 export async function runSetup({
   client,
@@ -485,6 +487,7 @@ export async function runSetup({
       let staffed = { state: 'not_requested' };
       if (digest) {
         stage = 'staffing';
+        onProgress(item, 'working', { stage, workspaceId });
         // One id per row and run: an explicit retry of this row re-sends it.
         item.staffingRequestId = item.staffingRequestId || operationKey('staffing');
         const finished = await client.post(`${path}/staffing`, {

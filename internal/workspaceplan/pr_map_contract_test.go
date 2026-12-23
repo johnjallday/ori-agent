@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -38,17 +39,13 @@ func readTestdata(t *testing.T, name string) string {
 
 // prMapPart returns the skill's PR map part with its examples cut out of the
 // rules: first the map into `dev`, then the map that lands on its own branch.
-// The examples have "## " headings of their own, so the part ends at the
-// section that follows it, not at the next heading.
+// The examples have "## " headings of their own, so the part ends with its
+// file, not at the next heading.
 func prMapPart(t *testing.T) (rules string, examples []string) {
 	t.Helper()
-	_, part, ok := strings.Cut(taskPlanningProtocol(t), "\n## Part 3: PR map\n")
+	_, part, ok := strings.Cut(planningSkillFile(t, filepath.Join("references", "pr-map.md")), "\n## Part 3: PR map\n")
 	if !ok {
 		t.Fatal("the planning skill no longer describes the PR map")
-	}
-	part, _, ok = strings.Cut(part, "\n## Companion dependency assessment\n")
-	if !ok {
-		t.Fatal("the PR map part no longer ends before the companion assessment")
 	}
 	var prose []string
 	for {
@@ -276,11 +273,11 @@ func checkPRMapEntries(t *testing.T, name, fixture string, want map[string]prMap
 // heading, with the example of a stopped starter cut out of the rules.
 func mapPlanningMode(t *testing.T) (rules, example string) {
 	t.Helper()
-	_, mode, ok := strings.Cut(taskPlanningProtocol(t), "\n### Map planning mode\n")
+	_, mode, ok := strings.Cut(planningSkillFile(t, filepath.Join("references", "map-runs.md")), "\n## Map planning mode\n")
 	if !ok {
-		t.Fatal("the planning skill lost the heading `wt map go` names in a planner's prompt")
+		t.Fatal("the planning skill lost the rules `wt map go` sends a planner to")
 	}
-	mode, _, _ = strings.Cut(mode, "\n### ")
+	mode, _, _ = strings.Cut(mode, "\n## ")
 	before, rest, ok := strings.Cut(mode, "```text\n")
 	if !ok {
 		t.Fatal("map planning mode has no example of a stopped starter")
@@ -392,15 +389,15 @@ func TestMapPlanningModePlansOnePRWithoutAPersonAndStartsNothing(t *testing.T) {
 	}
 }
 
-// skillHeadings returns the headings of the planning skill as the companion
-// finds them: ATX headings outside code blocks, by their text.
+// skillHeadings returns the headings of SKILL.md as the companion finds them:
+// ATX headings outside code blocks, by their text. It looks in no other file.
 func skillHeadings(t *testing.T) []string {
 	t.Helper()
 	heading := regexp.MustCompile(`^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$`)
 	fenceMark := regexp.MustCompile("^ {0,3}(`{3,}|~{3,})(.*)$")
 	var headings []string
 	fence := ""
-	for _, line := range strings.Split(taskPlanningProtocol(t), "\n") {
+	for _, line := range strings.Split(planningSkillFile(t, "SKILL.md"), "\n") {
 		if mark := fenceMark.FindStringSubmatch(line); mark != nil {
 			if fence == "" {
 				fence = mark[1]
@@ -416,16 +413,15 @@ func skillHeadings(t *testing.T) []string {
 	return headings
 }
 
-// promptedSection returns a "### " section a prompt sends a builder to by its
+// promptedSection returns the rules a prompt sends a builder to by their
 // heading, up to the next heading, with line wrapping flattened.
 func promptedSection(t *testing.T, heading string) string {
 	t.Helper()
-	_, section, ok := strings.Cut(taskPlanningProtocol(t), "\n### "+heading+"\n")
+	_, section, ok := strings.Cut(planningSkillFile(t, filepath.Join("references", "map-runs.md")), "\n## "+heading+"\n")
 	if !ok {
-		t.Fatalf("the planning skill lost the heading %q that a prompt names", heading)
+		t.Fatalf("the planning skill lost the rules for the heading %q that a prompt names", heading)
 	}
 	section, _, _ = strings.Cut(section, "\n## ")
-	section, _, _ = strings.Cut(section, "\n### ")
 	return strings.Join(strings.Fields(section), " ")
 }
 
@@ -560,7 +556,8 @@ func TestPRMapRulesSayHowAMapLandsOnItsOwnBranch(t *testing.T) {
 		"When a required check fails, it reruns the failed jobs once. If they fail again on the same commit, it asks the builder once (_Map checks failed_). " +
 			"Then the map waits at that PR for a person.",
 		// The one PR into `dev` stays a person's merge.
-		"Once every PR has merged into the epic, it opens one PR from the epic into `dev`, which names each PR of the map. " +
+		"Once every PR has merged into the epic, it opens one PR from the epic into `dev`, " +
+			"which names each PR of the map and quotes what the map said it was for (above). " +
 			"Nothing arms it: a person reviews the whole map there and merges it with a merge commit, never a squash, " +
 			"so each PR of the map stays one commit on `dev`.",
 		// No timer and no background job: the map moves only in a person's terminal.
@@ -568,6 +565,207 @@ func TestPRMapRulesSayHowAMapLandsOnItsOwnBranch(t *testing.T) {
 	} {
 		if !strings.Contains(rules, required) {
 			t.Errorf("the PR map rules are missing %q", required)
+		}
+	}
+}
+
+// The final PR of a marked map quotes the map, so the person who reviews it
+// reads what was wanted in the map's own words, not in a report written from
+// what was built. The companion copies three things: everything above the
+// first PR section without the mark, and each PR's **You get** and **Check**
+// bullet. Nothing is refused over them, so the rules and both examples are
+// what keeps a map saying them.
+func TestPRMapSaysWhyAndWhatTheFinalPRQuotes(t *testing.T) {
+	rules, _ := prMapPart(t)
+	for _, required := range []string{
+		"Say why above the first PR section. " +
+			"After the line that says when the map was agreed and where its PRs merge, write one paragraph that begins `Why:`.",
+		"the problem the work answers and what is true once the whole map has landed, in the person's own words where the workshop has them",
+		"`tasks/` is not in Git, so months later it is the only record of what was wanted",
+		// A reason written from a guess would be quoted as what was agreed.
+		"If you do not know why, ask before you save; never make a reason up.",
+		"Its final PR quotes the map as it stood when that PR opened: everything above the first PR section without the mark, " +
+			"and each PR's **You get** and **Check** beside its pull request.",
+		// Nothing keeps the map as it was agreed, so the rule does not claim it.
+		"A map edited during the run is quoted as edited.",
+		"So write each of the two as one bullet, `- **You get:** ` and `- **Check:** `",
+		// `tasks/` never left the Mac; these words now do.
+		"The final PR is on GitHub, as public as the repository: " +
+			"put nothing above the first PR section or in those two bullets that must stay on this Mac.",
+		// A map saved before this rule has no such paragraph and still runs.
+		"`wt map` refuses nothing over these words: a map without them has a final PR that says less.",
+	} {
+		if !strings.Contains(rules, required) {
+			t.Errorf("the PR map rules are missing %q", required)
+		}
+	}
+
+	for name, fixture := range map[string]string{
+		"testdata/devtools-pr-map.md":      prMapFixture(t),
+		"testdata/devtools-pr-map-epic.md": epicPRMapFixture(t),
+	} {
+		opening, sections, found := strings.Cut(fixture, "\n## PR ")
+		if !found {
+			t.Errorf("%s has no PR section", name)
+			continue
+		}
+		// One paragraph, on one line, between blank lines: what the companion
+		// quotes is then the paragraph a person wrote, whole.
+		var why []string
+		lines := strings.Split(opening, "\n")
+		for i, line := range lines {
+			if !strings.HasPrefix(line, "Why: ") {
+				continue
+			}
+			why = append(why, line)
+			if i == 0 || lines[i-1] != "" || (i+1 < len(lines) && lines[i+1] != "") {
+				t.Errorf("%s: the `Why:` paragraph is not set off by blank lines", name)
+			}
+		}
+		if len(why) != 1 || !strings.Contains(why[0], "Once the map has landed") {
+			t.Errorf("%s: want one `Why:` paragraph above the first PR section that says what is true once the map has landed, got %q", name, why)
+		}
+		if strings.Contains(sections, "\nWhy: ") {
+			t.Errorf("%s: a `Why:` paragraph inside a PR section is not quoted as the map's", name)
+		}
+		// Each bullet the companion quotes is there once in every PR section,
+		// on one line.
+		for _, section := range strings.Split(sections, "\n## ") {
+			if !strings.Contains(section, "\nFeature: `") {
+				continue
+			}
+			for _, label := range []string{"- **You get:** ", "- **Check:** "} {
+				if strings.Count(section, "\n"+label) != 1 {
+					t.Errorf("%s: PR %s: want one %q bullet", name, strings.SplitN(section, "\n", 2)[0], strings.TrimSpace(label))
+				}
+			}
+		}
+	}
+}
+
+// The final PR of a marked map also repeats, under each PR, what its builder
+// wrote for the person who checks it: the words of `## Start` and `## Try on
+// this Mac`, and `## Second read` folded below them. The companion finds each
+// section by its heading, reads it to the next heading of that level or above,
+// and sets the words again itself. Nothing is refused over a description, so
+// the rules and the example description are what keeps a builder writing
+// sections that can be repeated.
+func TestFinalPRRepeatsHowEachPRSaysToTryIt(t *testing.T) {
+	rules, _ := prMapPart(t)
+	for _, required := range []string{
+		"The final PR also repeats how to try each PR. " +
+			"Under each PR stand the words of the `## Start` and `## Try on this Mac` sections of that PR's description, " +
+			"with its `## Second read` folded below them.",
+		// Why the steps are repeated at all: the PRs of such a map merge unread.
+		"Nobody reads a PR that merges into the epic by itself, so the final PR is where a person follows those steps",
+	} {
+		if !strings.Contains(rules, required) {
+			t.Errorf("the PR map rules are missing %q", required)
+		}
+	}
+	body := protocolSection(t, "PR body and manual test guide")
+	for _, required := range []string{
+		"A PR of a map that lands on its own branch has its three sections read a second time: " +
+			"`wt map` repeats them in the map's final PR.",
+		// The steps are followed later, on another branch, beside other PRs'.
+		"A person follows them there on the epic's branch, later, with the other PRs' steps beside them. So write them to stand alone.",
+		"never \"this worktree\", a file that only the feature's worktree holds, or \"as above\"",
+		// How the companion finds where a section ends.
+		"Keep each heading at the start of its own line and outside a code block, " +
+			"and put no heading of that level or above inside a section: the section ends there.",
+		// Nothing else tells the companion where the steps stop.
+		"Begin what follows the three with a `## ` heading of its own, or the final PR repeats it as steps.",
+		"A section the description lacks is missing from the final PR, and nothing is refused.",
+		// The companion sets the words itself, and knows only so much.
+		"`wt map` does not pass those words on as Markdown: it sets them again itself, " +
+			"so that a slip in one PR's steps cannot hide the PRs after it.",
+		"Write the three with paragraphs, numbered or bulleted lists, bold, code and links, which come out as you wrote them.",
+		"A table, a picture or a tag is shown as it was typed.",
+		"Keep each section under 8000 characters: a longer one is pointed at, not repeated.",
+	} {
+		if !strings.Contains(body, required) {
+			t.Errorf("the PR body rules are missing %q", required)
+		}
+	}
+
+	// The example description follows the rules the companion reads by: the
+	// three headings once each, in order, at the start of the description, and
+	// every section ended by the next "## " heading.
+	const name = "testdata/devtools-pr-body.md"
+	fixture := readTestdata(t, "devtools-pr-body.md")
+	var headings []string
+	for _, line := range strings.Split(fixture, "\n") {
+		if strings.HasPrefix(line, "#") {
+			headings = append(headings, line)
+		}
+		// The example is written with what the companion sets again as it was
+		// written. A tag, a table, a quote or a picture would be shown as typed.
+		if marked := strings.TrimLeft(line, " \t"); strings.HasPrefix(marked, "<") || strings.HasPrefix(marked, "|") ||
+			strings.HasPrefix(marked, ">") || strings.Contains(marked, "![") {
+			t.Errorf("%s: %q is shown as it was typed in the final PR; keep the example to paragraphs, lists, bold, code and links", name, line)
+		}
+	}
+	want := []string{"## Second read", "## Start", "## Try on this Mac"}
+	if len(headings) <= len(want) || !slices.Equal(headings[:len(want)], want) {
+		t.Fatalf("%s: headings are %q, want it to open with %q and go on to a fourth", name, headings, want)
+	}
+	if !strings.HasPrefix(fixture, want[0]+"\n") {
+		t.Errorf("%s: the description does not open with %q", name, want[0])
+	}
+	for _, heading := range headings[len(want):] {
+		// A fourth heading is what shows that a section ends at the next one.
+		if !strings.HasPrefix(heading, "## ") || slices.Contains(want, heading) {
+			t.Errorf("%s: heading %q repeats one of the three or is not at their level", name, heading)
+		}
+	}
+	section := func(heading string) string {
+		_, rest, _ := strings.Cut(fixture, heading+"\n")
+		rest, _, _ = strings.Cut(rest, "\n## ")
+		return strings.TrimSpace(rest)
+	}
+
+	read := section("## Second read")
+	if !regexp.MustCompile(`(?m)^Real files: \S`).MatchString(read) {
+		t.Errorf("%s: the second read has no `Real files:` line", name)
+	}
+	// It says how the read ran and how many findings it had, and gives each an
+	// outcome: one fixed with its test, one left open with the reason.
+	if !regexp.MustCompile(`\b[0-9]+ findings?\.`).MatchString(read) ||
+		!strings.Contains(read, "**Fixed.**") || !strings.Contains(read, "**Open.**") {
+		t.Errorf("%s: the second read wants a count of findings, one fixed and one open:\n%s", name, read)
+	}
+
+	start := strings.Split(section("## Start"), "\n")
+	if start[0] != "Empty" && start[0] != "On Boarded" {
+		t.Errorf("%s: the first line of Start is %q, want exactly `Empty` or `On Boarded`", name, start[0])
+	}
+	if len(start) > 2 {
+		t.Errorf("%s: Start has %d lines, want the start and at most one sentence on why", name, len(start))
+	}
+
+	try := section("## Try on this Mac")
+	steps := regexp.MustCompile(`(?m)^([0-9]+)\. \S`).FindAllStringSubmatch(try, -1)
+	if len(steps) < 4 || len(steps) > 5 {
+		t.Errorf("%s: Try on this Mac has %d numbered steps, want four or five", name, len(steps))
+	}
+	for i, step := range steps {
+		if step[1] != strconv.Itoa(i+1) {
+			t.Errorf("%s: step %d is numbered %s", name, i+1, step[1])
+		}
+	}
+	// After the steps: what cannot be reached by hand, and the test for it.
+	if _, after, found := strings.Cut(try, "\n\n"); !found || !strings.Contains(after, "Not reachable by hand: ") || !strings.Contains(after, "`Test") {
+		t.Errorf("%s: Try on this Mac does not end with what cannot be reached by hand and the test that covers it", name)
+	}
+	// Written to stand alone: the final PR is read on another branch, later.
+	for _, section := range []string{read, strings.Join(start, "\n"), try} {
+		if len(section) > 8000 {
+			t.Errorf("%s: a section of %d characters is pointed at in the final PR, not repeated", name, len(section))
+		}
+		for _, banned := range []string{"this worktree", "as above", "tasks/"} {
+			if strings.Contains(strings.ToLower(section), banned) {
+				t.Errorf("%s: %q does not stand alone in the final PR", name, banned)
+			}
 		}
 	}
 }
@@ -580,7 +778,7 @@ func TestPRMapRulesSayHowAMapLandsOnItsOwnBranch(t *testing.T) {
 func TestAutoMergeIsArmedOnlyOnPRsIntoAMarkedEpic(t *testing.T) {
 	commits := protocolSection(t, "Commits, PRs, and epics")
 	for _, required := range []string{
-		"Never enable auto-merge, run `gh pr merge`, run `devops.sh merge`, or push to `dev`.",
+		"Never enable auto-merge, run `gh pr merge`, or push to `dev`.",
 		"The one exception is a map marked to land on its own epic (_Part 3: PR map_): " +
 			"`wt pr` itself arms auto-merge on a PR into that epic, `wt map go` arms it on the PR that takes `dev` into the epic, " +
 			"and GitHub merges each once its required checks pass. " +
@@ -771,8 +969,11 @@ func TestWorkshopProposesAMapWithoutSavingIt(t *testing.T) {
 	workshop := strings.Join(strings.Fields(string(data)), " ")
 	for _, required := range []string{
 		"Stop at the proposed map. This is a read-only workshop: don't write notes or prototypes to disk",
+		// The reason is known in the workshop and nowhere else, so the proposal
+		// carries it to the map.
+		"Open the proposed map with why: the problem it answers and what is true once all of it has landed, in the user's own words where you have them",
 		"the PRs it needs, and any file it and another PR in the map both do real work in",
-		"include the [delivery recommendation](../task-planning/SKILL.md#part-3-pr-map) in the proposal",
+		"include the [delivery recommendation](../task-planning/references/pr-map.md#part-3-pr-map) in the proposal",
 		"an agreed map of two or more PRs kept",
 		"[task-planning skill](../task-planning/SKILL.md) as a separate step; it decides which artifact that calls for, and only it saves a map",
 	} {

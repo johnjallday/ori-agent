@@ -583,7 +583,7 @@ func (j *fillJob) converse(ctx context.Context) string {
 			used = parts
 		}
 		j.request.Tokens += max(used, 0)
-		messages = append(messages, llm.Message{Role: llm.RoleAssistant, Content: response.Content, ToolCalls: response.ToolCalls})
+		messages = append(messages, llm.AssistantTurn(response))
 		if len(response.ToolCalls) == 0 {
 			if j.called {
 				return ""

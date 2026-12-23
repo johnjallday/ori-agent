@@ -100,7 +100,7 @@
       </div>
 
       <div class="d-flex gap-3 align-items-end">
-        <div class="flex-grow-1">
+        <div class="flex-grow-1" style="min-width: 0;">
           <div id="inputWrapper" class="input-wrapper">
             <textarea
               id="input"
@@ -112,9 +112,10 @@
             ></textarea>
             <div id="dropZoneIndicator" class="drop-zone-indicator"></div>
           </div>
+          <div id="chatNotSent" class="chat-not-sent" role="alert"></div>
           <div class="voice-status" data-voice-status="chat" aria-live="polite"></div>
           <div class="d-flex justify-content-between align-items-center mt-2">
-            <div class="d-flex gap-2 align-items-center">
+            <div class="d-flex flex-wrap gap-2 align-items-center">
               <div class="form-check form-switch">
                 <input class="form-check-input" type="checkbox" id="enterToSend" checked>
                 <label class="form-check-label chat-label" for="enterToSend" style="font-size: 12px;">
@@ -143,7 +144,7 @@
                 </svg>
                 Files
               </label>
-              <input type="file" id="fileUpload" multiple accept=".txt,.md,.pdf,.doc,.docx,.csv,.json,.xml,.html,.mp3,.wav,.flac,.ogg,.zip,.pptx,.xlsx,.png,.jpg,.jpeg,.gif,.webp" style="display: none;" aria-label="Select files to upload">
+              <input type="file" id="fileUpload" multiple accept=".txt,.md,.pdf,.doc,.docx,.csv,.json,.xml,.html,.mp3,.wav,.flac,.ogg,.zip,.pptx,.xlsx,.png,.jpg,.jpeg,.gif,.webp,.heic,.heif" style="display: none;" aria-label="Select files to upload">
               <button type="button" id="attachDirectoryBtn" class="btn btn-sm attach-directory-btn" style="margin: 0; padding: 4px 10px; background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-color); font-size: 12px; border-radius: 6px; transition: all 0.2s ease;" aria-label="Attach directory to message">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" class="me-1" style="vertical-align: middle;" aria-hidden="true">
                   <path d="M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z"/>

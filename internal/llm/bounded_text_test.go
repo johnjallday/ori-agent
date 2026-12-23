@@ -69,6 +69,29 @@ func TestBoundedTextConfigurationFollowsClientReplacementNotMutableEnvironment(t
 	}
 }
 
+func TestBoundedTextAccountChangeInvalidatesReviewAtSameEndpoint(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "")
+	old, next := ProviderConfig{APIKey: "test-one"}, ProviderConfig{APIKey: "test-two"}
+	openai := NewOpenAIProvider(old)
+	for _, p := range []BoundedTextProvider{openai, NewGeminiProvider(old)} {
+		destination, pin := ReviewedTextDestination(p)
+		if destination == "" || pin == "" {
+			t.Fatal("missing destination")
+		}
+		if p == openai {
+			openai.UpdateClient(next.APIKey)
+		} else {
+			p = NewGeminiProvider(next)
+		}
+		if got, changed := ReviewedTextDestination(p); got != destination || changed == pin {
+			t.Fatal("account change retained approval")
+		}
+		if _, err := p.Chat(t.Context(), ChatRequest{ProviderConfiguration: pin}); !errors.Is(err, ErrProviderConfigurationChanged) {
+			t.Fatal("old consent reached a new account")
+		}
+	}
+}
+
 func TestBoundedTextOllamaMakesOneAttemptWithoutSchemaRepair(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

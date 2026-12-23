@@ -213,6 +213,7 @@ test-release: ## Test RC lifecycle and installer probes offline (temporary Git r
 
 test-macos-signing: ## Test the Mac signing scripts on a tiny app (macOS; a temporary keychain joins the search list while it runs)
 	@bash build/macos/signing.test.sh
+	@bash build/macos/keychain.test.sh
 
 
 test-unit: ## Run unit tests only (concise; see test-unit-verbose for -v)

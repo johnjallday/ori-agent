@@ -26,6 +26,7 @@ func TestPruneToolsForLocal_KeepsCoreAndRanksByRelevance(t *testing.T) {
 		coreTool("workspace_files"),
 		coreTool("workspace_directories"),
 		coreTool("workspace_sessions"),
+		coreTool("workspace_directory_look_at_pictures"),
 		{Name: "reaper_transport", Description: "control reaper transport and tempo"},
 		{Name: "reaper_tracks", Description: "list reaper tracks"},
 		{Name: "web_search", Description: "search the web"},
@@ -36,7 +37,7 @@ func TestPruneToolsForLocal_KeepsCoreAndRanksByRelevance(t *testing.T) {
 		{Name: "stock_price", Description: "get a stock price"},
 		{Name: "translate", Description: "translate text"},
 	}
-	// 14 tools, cap 12 -> drop 2. Task keywords favor the reaper tools.
+	// 15 tools, cap 12 -> drop 3. Task keywords favor the reaper tools.
 	kept, dropped := pruneToolsForLocal(tools, "control the reaper transport and adjust tempo on tracks", localToolCap)
 
 	if len(kept) != localToolCap {
@@ -61,8 +62,8 @@ func TestPruneToolsForLocal_KeepsCoreAndRanksByRelevance(t *testing.T) {
 	if !keptNames["reaper_transport"] || !keptNames["reaper_tracks"] {
 		t.Fatalf("relevant reaper tools were dropped: kept=%v", keptNames)
 	}
-	if len(dropped) != 2 {
-		t.Fatalf("expected 2 dropped, got %v", dropped)
+	if len(dropped) != 3 {
+		t.Fatalf("expected 3 dropped, got %v", dropped)
 	}
 	// Dropped list is sorted (deterministic).
 	for i := 1; i < len(dropped); i++ {

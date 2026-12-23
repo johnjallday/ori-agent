@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -251,6 +252,18 @@ func TestSecurityHeaders(t *testing.T) {
 				t.Errorf("Header %s = %q, want %q", tt.expectedHeader, got, tt.expectedValue)
 			}
 		})
+	}
+}
+
+// Ori's page may load from Downloads for Ori, by its one origin, and from no
+// other extension; nothing else in the policy names one.
+func TestSecurityHeaders_NameOneExtensionForConnectionsOnly(t *testing.T) {
+	w := httptest.NewRecorder()
+	SecurityHeaders()(http.NotFoundHandler()).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	policy := w.Header().Get("Content-Security-Policy")
+	want := "connect-src 'self' ws: wss: https://cdn.jsdelivr.net " + DownloadsExtensionOrigin + ";"
+	if !strings.Contains(policy, want) || strings.Count(policy, "chrome-extension:") != 1 {
+		t.Fatalf("policy %q", policy)
 	}
 }
 

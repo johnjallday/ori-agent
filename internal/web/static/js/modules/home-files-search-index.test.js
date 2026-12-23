@@ -419,6 +419,16 @@ test('away from the Mac that runs Ori, one line says linked-folder filenames are
   );
 });
 
+test('an answered search offers to look inside files, only on the Mac that runs Ori', () => {
+  const offer = /data-result-scan>([^<]*)</;
+  // With nothing found too: that is when a name search helps least.
+  const html = renderResultsHTML({ ...local('<b>tax'), status: 'done' });
+  assert.equal(html.match(offer)[1], 'Search inside files for “&lt;b&gt;tax”');
+  assert.doesNotMatch(renderResultsHTML(local('tax')), offer);
+  assert.doesNotMatch(renderResultsHTML({ ...local('tax'), status: 'failed' }), offer);
+  assert.doesNotMatch(renderResultsHTML({ ...searchingSnapshot('tax'), status: 'done' }), offer);
+});
+
 test('while the folders are still being asked the group says so', () => {
   const html = renderResultsHTML({
     ...withServer(local('a'), [serverFile('a', 'a.txt', day(1))]),

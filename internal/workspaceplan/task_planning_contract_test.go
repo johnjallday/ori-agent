@@ -3,23 +3,130 @@ package workspaceplan
 import (
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
 
 // These are documentation contract checks, not proof of an agent's runtime
 // behavior. Keep the protocol canonical without making the app load the skill.
+//
+// The protocol is SKILL.md and the reference files beside it. A rule may move
+// between them, so most checks read them all as one text.
 func taskPlanningProtocol(t *testing.T) string {
+	t.Helper()
+	files := []string{planningSkillFile(t, "SKILL.md")}
+	for _, name := range planningReferences(t) {
+		files = append(files, planningSkillFile(t, filepath.Join("references", name)))
+	}
+	return strings.Join(files, "\n")
+}
+
+func planningSkillDir(t *testing.T) string {
 	t.Helper()
 	root, err := repositoryRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "task-planning", "SKILL.md")) // #nosec G304 -- fixed repository test path
+	return filepath.Join(root, ".agents", "skills", "task-planning")
+}
+
+func planningSkillFile(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(planningSkillDir(t), name)) // #nosec G304 -- fixed repository test path
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+func planningReferences(t *testing.T) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(planningSkillDir(t), "references"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+// An agent opens a reference file only because SKILL.md sends it there. So each
+// file has one row in the table of who reads what, each section that row names
+// is a heading of that file and of no other reference, and each heading a
+// companion's prompt names leads on to the file that holds the rules.
+func TestPlanningSkillSendsAReaderToEveryReferenceFile(t *testing.T) {
+	skill := planningSkillFile(t, "SKILL.md")
+	_, table, ok := strings.Cut(skill, "\n## Which files to read\n")
+	if !ok {
+		t.Fatal("the planning skill no longer says which files to read")
+	}
+	table, _, _ = strings.Cut(table, "\n## ")
+
+	row := regexp.MustCompile(`(?m)^\| [^|]+ \| \[([a-z-]+\.md)\]\(references/([a-z-]+\.md)\) \| ([^|]+) \|$`)
+	italic := regexp.MustCompile(`_([^_]+)_`)
+	sections := map[string][]string{}
+	for _, match := range row.FindAllStringSubmatch(table, -1) {
+		name := match[2]
+		if match[1] != name || sections[name] != nil {
+			t.Errorf("want one row for references/%s, under its own name: %q", name, match[0])
+		}
+		for _, section := range italic.FindAllStringSubmatch(match[3], -1) {
+			sections[name] = append(sections[name], section[1])
+		}
+	}
+	if rows := strings.Count(table, "\n| ") - 2; rows != len(sections) {
+		t.Errorf("the table has %d rows and names %d files; each row names one file", rows, len(sections))
+	}
+
+	references := planningReferences(t)
+	for _, name := range references {
+		if len(sections[name]) == 0 {
+			t.Errorf("no row of the table sends a reader to the sections of references/%s", name)
+		}
+	}
+	for name, promised := range sections {
+		if !slices.Contains(references, name) {
+			t.Errorf("the table sends a reader to references/%s, which does not exist", name)
+			continue
+		}
+		for _, section := range promised {
+			heading := regexp.MustCompile(`(?m)^#{2,3} ` + regexp.QuoteMeta(section) + `$`)
+			for _, other := range references {
+				found := len(heading.FindAllString(planningSkillFile(t, filepath.Join("references", other)), -1))
+				if want := map[bool]int{true: 1, false: 0}[other == name]; found != want {
+					t.Errorf("references/%s has the heading %q %d times, want %d: the table places it in references/%s", other, section, found, want, name)
+				}
+			}
+		}
+	}
+	// The PR body's headings are found by name, by people's tools and by the
+	// lane that writes it, so the one file that spells them out is this one.
+	for _, heading := range []string{"## Second read", "## Start", "## Try on this Mac"} {
+		if !strings.Contains(planningSkillFile(t, filepath.Join("references", "delivery.md")), "`"+heading+"`") {
+			t.Errorf("references/delivery.md no longer spells out the PR body heading %q", heading)
+		}
+	}
+
+	mapRuns := []string{"Map planning mode", "Map catch-up", "Map checks failed"}
+	if !slices.Equal(sections["map-runs.md"], mapRuns) {
+		t.Errorf("the table places %q in references/map-runs.md, want %q", sections["map-runs.md"], mapRuns)
+	}
+	for _, heading := range mapRuns {
+		_, stub, ok := strings.Cut(skill, "\n### "+heading+"\n")
+		if !ok {
+			t.Errorf("SKILL.md lost the heading %q that a companion's prompt names", heading)
+			continue
+		}
+		stub, _, _ = strings.Cut(stub, "\n#")
+		stub = strings.Join(strings.Fields(stub), " ")
+		if want := "read _" + heading + "_ in [references/map-runs.md](references/map-runs.md) in full"; !strings.Contains(stub, want) {
+			t.Errorf("the heading %q in SKILL.md does not say %q", heading, want)
+		}
+	}
 }
 
 func TestTaskPlanningDistinguishesImplementationFromPlanning(t *testing.T) {
@@ -260,7 +367,7 @@ func TestTaskPlanningScopesValidationWithoutDeferringRiskChecks(t *testing.T) {
 // list shape a planner copies.
 func taskListTemplate(t *testing.T) string {
 	t.Helper()
-	_, template, ok := strings.Cut(taskPlanningProtocol(t), "```markdown\n")
+	_, template, ok := strings.Cut(planningSkillFile(t, filepath.Join("references", "task-list.md")), "```markdown\n")
 	if !ok {
 		t.Fatal("missing task list template")
 	}
@@ -338,8 +445,10 @@ func TestTaskPlanningTemplateKeepsTheLinesDevtoolsRead(t *testing.T) {
 	}
 
 	// A checkbox line with no sub-tasks is the unit the devtools classify. The
-	// last agent group must read as opening a PR and the merge line as a
-	// squash-merge, or an unattended agent would be told they are safe work.
+	// last agent group must read as opening a PR, and the merge line must hold
+	// `open PR →`, or an unattended agent would be told they are safe work. The
+	// companion knows a person's merge by that phrase or by "squash-merge", and
+	// a PR into `dev` is not squashed.
 	var agentGroups []string
 	var merge string
 	for _, line := range lines {
@@ -361,8 +470,11 @@ func TestTaskPlanningTemplateKeepsTheLinesDevtoolsRead(t *testing.T) {
 			t.Errorf("an implementation group's checkbox line reads as opening a PR: %q", implementation)
 		}
 	}
-	if !strings.Contains(merge, "squash-merges") || !strings.Contains(strings.ToLower(merge), "open pr") {
+	if !strings.Contains(merge, "open PR →") {
 		t.Errorf("the merge checkbox line lost the wording that marks it a person's step: %q", merge)
+	}
+	if !strings.Contains(merge, "with a merge commit") || strings.Contains(merge, "squash") {
+		t.Errorf("the merge checkbox line does not say that a PR lands on `dev` as a merge commit: %q", merge)
 	}
 
 	protocol := taskPlanningProtocol(t)
@@ -403,7 +515,7 @@ func TestTaskPlanningTemplateSeparatesOpeningThePRFromTheMerge(t *testing.T) {
 		"- [ ] 1.0 First vertical outcome",
 		"Verify the journey and open a PR",
 		"verify the gate, then open the PR with `wt pr`",
-		"- [ ] 4.0 Merge: a person reviews the open PR and squash-merges it to `dev`",
+		"- [ ] 4.0 Merge: open PR → a person reviews it and merges it to `dev` with a merge commit",
 		"`wt done <feature>`",
 		"Not an agent step",
 	} {

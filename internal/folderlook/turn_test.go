@@ -98,6 +98,11 @@ func TestRunTurn_AFailedCallRecordsItsClassifiedCause(t *testing.T) {
 		category: llm.CategoryAuthentication,
 		sentence: "Anthropic returned an error for claude-x (the key was refused).",
 	}, {
+		name:     "a safety refusal",
+		err:      llm.NewProviderError("Anthropic", llm.CategoryPolicyRejection, errors.New("stopped")),
+		category: llm.CategoryPolicyRejection,
+		sentence: "Anthropic returned an error for claude-x (stopped by its safety checks).",
+	}, {
 		name:     "a model that is not there",
 		err:      llm.NewProviderError("Anthropic", llm.CategoryInvalidModel, errors.New("404 model: claude-x not found")),
 		category: llm.CategoryInvalidModel,

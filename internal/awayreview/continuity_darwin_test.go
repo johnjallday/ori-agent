@@ -20,7 +20,7 @@ func TestPartialRetryPreservesEarlierComparison(t *testing.T) {
 		if err := s.save(t.Context(), "me", run); err != nil {
 			t.Fatal(err)
 		}
-		if ok, err := s.inventory(t.Context(), "me", id, sel); !ok || err != nil {
+		if ok, err := s.inventory(t.Context(), "me", session{ID: id}, sel); !ok || err != nil {
 			t.Fatal(err)
 		}
 		if id == "retry" {
@@ -89,7 +89,7 @@ func TestOtherDepthDoesNotRepeatChangeAndSkippedIsNotNew(t *testing.T) {
 		t.Fatal(err)
 	}
 	sel := Selection{Key: "documents", Proof: scope.proof("me", "documents"), Contents: true}
-	if ok, err := s.inventory(t.Context(), "me", "skip", sel); !ok || err != nil {
+	if ok, err := s.inventory(t.Context(), "me", session{ID: "skip"}, sel); !ok || err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(scope.Root.Path, "New.txt")); err != nil {

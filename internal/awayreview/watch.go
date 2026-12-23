@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/filesearch"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/resetstate"
 )
@@ -94,19 +95,23 @@ func (w *window) check(now time.Time, s sample) string {
 // Host work and native probes are independent. Only the worker holds a
 // finite reset permit, and only while it can read or persist a checkpoint.
 type Host struct {
-	Assistant func(context.Context, string) Assistant
-	Gate      *resetstate.WorkGate
-	Busy      func() bool
-	Analyzer  func() Processor
-	Choices   func(ctx context.Context, owner, key string, scope Scope, path string) Choices
-	Desktop   func(ctx context.Context, owner string, scope Scope) func(string) Choices
+	PickFolder    func(context.Context) (string, bool, error)
+	ChosenRoot    func(ctx context.Context, owner, path string) (filesearch.AwayRoot, error)
+	ScanManager   func(Requester) bool
+	ScanProcessor func(Requester) Processor
+	Assistant     func(context.Context, string) Assistant
+	Gate          *resetstate.WorkGate
+	Busy          func() bool
+	Analyzer      func() Processor
+	Choices       func(ctx context.Context, owner, key string, scope Scope, path string) Choices
+	Desktop       func(ctx context.Context, owner string, scope Scope) func(string) Choices
 }
 
 type worker struct {
-	mu                sync.Mutex
-	id, state, reason string
-	cancel            context.CancelFunc
-	done              chan struct{}
+	mu                       sync.Mutex
+	id, claim, state, reason string
+	cancel                   context.CancelFunc
+	done                     chan struct{}
 }
 
 func (w *worker) status() (string, string) {
@@ -123,7 +128,7 @@ func (w *worker) stop() { w.cancel(); <-w.done }
 
 func (s *Service) start(owner string, run session, confirmed time.Time) {
 	ctx, cancel := context.WithCancel(context.Background())
-	w := &worker{id: run.ID, state: "waiting", reason: run.Reason, cancel: cancel, done: make(chan struct{})}
+	w := &worker{id: run.ID, claim: run.Claim, state: "waiting", reason: run.Reason, cancel: cancel, done: make(chan struct{})}
 	s.worker = w
 	go func() {
 		defer close(w.done)
@@ -139,6 +144,8 @@ func (s *Service) Close() {
 	if s.worker != nil {
 		s.worker.stop()
 	}
+	s.choice = pendingFolder{}
+	s.retireChosen(func(*chosenScan) bool { return true })
 }
 
 func (s *Service) beginRead(ctx context.Context, owner string, run session) (chan error, context.CancelFunc) {
@@ -210,6 +217,12 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 		case v := <-checks:
 			block = cpu.check(time.Now(), v)
 		case <-poll.C:
+		}
+		if run.Saved != nil && run.checkSession(ctx, s.db, owner) != nil {
+			// A resume in another process has taken over. Join and cancel
+			// even an in-flight read rather than waiting for its checkpoint.
+			w.set("paused", "Review changed. Check the current review.")
+			return
 		}
 		now := time.Now()
 		idle := s.idle()

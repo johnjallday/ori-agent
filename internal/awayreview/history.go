@@ -10,10 +10,11 @@ import (
 )
 
 type Review struct {
-	ID      string `json:"id"`
-	Started string `json:"started,omitempty"`
-	Ended   string `json:"ended,omitempty"`
-	Outcome string `json:"outcome"`
+	ID        string `json:"id"`
+	Started   string `json:"started,omitempty"`
+	Ended     string `json:"ended,omitempty"`
+	Outcome   string `json:"outcome"`
+	SavedScan bool   `json:"saved_scan,omitempty"`
 }
 
 func timestamp() string { return time.Now().UTC().Format(time.RFC3339Nano) }
@@ -25,7 +26,8 @@ func snapshot(ctx context.Context, db queryRower, owner string, run session) ([]
 	for _, sel := range run.Selected {
 		sel.Share = ""
 		f := Folder{Selection: sel}
-		if err := coverage(ctx, db, owner, run.ID, &f); err != nil {
+		keepCounts := isScan(run.ID) || (run.Saved != nil && run.criteriaFor(sel.Key) != nil)
+		if err := visitCoverage(ctx, db, owner, run.ID, &f, keepCounts); err != nil {
 			return nil, err
 		}
 		folders = append(folders, f)
@@ -42,7 +44,21 @@ func archive(ctx context.Context, tx *sql.Tx, owner string, run session) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_history(owner,run,started,ended,outcome,folders) VALUES(?,?,?,?,?,?)`, owner, run.ID, run.Started, run.Ended, run.State, string(data))
+	var criteria []byte
+	if run.Criteria != nil && !run.chosen() {
+		criteria, err = json.Marshal(run.Criteria)
+		if err != nil {
+			return err
+		}
+	}
+	var saved []byte
+	if run.Saved != nil && !run.chosen() {
+		saved, err = run.archiveSaved(ctx, tx, owner, folders)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_history(owner,run,started,ended,outcome,folders,criteria,saved_scan) VALUES(?,?,?,?,?,?,?,?)`, owner, run.ID, run.Started, run.Ended, run.State, string(data), string(criteria), string(saved))
 	return err
 }
 
@@ -156,24 +172,30 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			v, err = View{}, ErrChanged
 		}
 	}()
-	v = View{Revision: revision, State: live.State, Reason: live.Reason, KeepRunning: live.KeepRunning, Review: req.Review}
+	v = View{Revision: revision, State: live.State, Reason: live.Reason, KeepRunning: live.KeepRunning, Review: req.Review, Scan: isScan(live.ID)}
 	if live.ID != "" {
-		v.History = append(v.History, Review{live.ID, live.Started, live.Ended, live.State})
+		v.History = append(v.History, Review{live.ID, live.Started, live.Ended, live.State, live.Saved != nil})
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT run,started,ended,outcome FROM away_history WHERE owner=? AND run<>? ORDER BY rowid DESC`, owner, live.ID)
+	rows, err := s.db.QueryContext(ctx, `SELECT run,started,ended,outcome,saved_scan<>'' FROM away_history WHERE owner=? AND run<>? ORDER BY rowid DESC`, owner, live.ID)
 	if err != nil {
 		return View{}, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var h Review
-		if err = rows.Scan(&h.ID, &h.Started, &h.Ended, &h.Outcome); err != nil {
+		if err = rows.Scan(&h.ID, &h.Started, &h.Ended, &h.Outcome, &h.SavedScan); err != nil {
 			return View{}, err
 		}
 		v.History = append(v.History, h)
 	}
 	if err = rows.Err(); err != nil {
 		return View{}, err
+	}
+	scanReport := req.Action == "scan-report"
+	if scanReport {
+		v.History = slices.DeleteFunc(v.History, func(h Review) bool {
+			return (!isScan(h.ID) && !h.SavedScan) || (h.Outcome != "complete" && h.Outcome != "interrupted")
+		})
 	}
 	if len(v.History) == 0 {
 		return View{}, ErrChanged
@@ -194,8 +216,8 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	}
 	v.References = &ReferenceIndex{Incomplete: v.History[selected].Outcome != "complete"}
 	v.Saved = true
-	var raw string
-	err = s.db.QueryRowContext(ctx, `SELECT folders FROM away_history WHERE owner=? AND run=?`, owner, v.Review).Scan(&raw)
+	var raw, savedScan string
+	err = s.db.QueryRowContext(ctx, `SELECT folders,saved_scan FROM away_history WHERE owner=? AND run=?`, owner, v.Review).Scan(&raw, &savedScan)
 	if errors.Is(err, sql.ErrNoRows) && v.Review == live.ID {
 		v.Folders, err = snapshot(ctx, s.db, owner, live)
 	} else if err == nil {
@@ -204,7 +226,14 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	if err != nil {
 		return View{}, err
 	}
-	if v.Review == live.ID && req.References == nil {
+	if scanReport && savedScan != "" {
+		var visit savedVisit
+		if json.Unmarshal([]byte(savedScan), &visit) != nil {
+			return View{}, ErrChanged
+		}
+		v.Folders = visit.scope(v.Folders)
+	}
+	if v.Review == live.ID && req.References == nil && !scanReport {
 		v.AI, err = s.aiView(ctx, owner, live)
 		if err != nil {
 			return View{}, err
@@ -230,33 +259,61 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			}
 		}
 	}
+	var chosen Selection
 	var visits []participant
 	for i, saved := range v.Folders {
-		if !saved.Earlier && saved.Contents {
-			v.References.Approved = true
+		if !saved.Earlier && (saved.Contents || isScan(v.Review)) {
+			v.References.Approved = v.References.Approved || saved.Contents
 			p := saved.Progress
-			if p == nil || p.Remaining+p.Incomplete+p.Unavailable > 0 || p.Warning != "" {
+			if p == nil || p.Remaining+p.Incomplete+p.Unavailable > 0 || p.Warning != "" || (isScan(v.Review) && p.Unsupported > 0) {
 				v.References.Incomplete = true
 			}
+		}
+		if saved.Key == chosenKey {
+			v.References.Chosen = true
+			chosen = saved.Selection
+			// Only the scan and private Explorer project chosen evidence. Never
+			// dispatch a managed finding, decision or sharing offer for it.
+			f := Folder{Selection: Selection{Key: chosenKey, Contents: saved.Contents}, Progress: saved.Progress}
+			root, ok := s.current(ctx, owner, saved.Selection)
+			if !ok || saved.Proof != v.Review || saved.Problem != "" {
+				f.Problem = accessLost
+			} else {
+				if scanReport {
+					f.Location = root.Label
+				}
+				if saved.Contents && saved.Progress != nil {
+					visits = append(visits, participant{folder: saved, latest: v.Review})
+				}
+			}
+			v.Folders[i] = f
+			continue
 		}
 		f := s.offer(ctx, owner, saved.Key)
 		last, err := s.latest(ctx, owner, live, &f)
 		if err != nil && !errors.Is(err, ErrChanged) {
 			return View{}, err
 		}
+		// An exact scan report carries the original depth and anonymous counts
+		// even when access is gone, but no current file pages or decisions.
+		if scanReport {
+			v.Folders[i] = Folder{Selection: Selection{Key: saved.Key, Contents: saved.Contents}, Progress: saved.Progress}
+		}
 		if err != nil || last.ID == "" || f.Proof != saved.Proof || saved.Problem != "" {
-			v.Folders[i] = Folder{Selection: Selection{Key: saved.Key}, Progress: saved.Progress, Problem: revoked}
+			v.Folders[i].Problem = revoked
+			v.Folders[i].Proof = ""
 			continue
 		}
 		if f.Contents != saved.Contents {
-			v.Folders[i] = Folder{Selection: Selection{Key: saved.Key}, Progress: saved.Progress, Problem: "Review depth changed. Details hidden."}
+			v.Folders[i].Problem = "Review depth changed. Details hidden."
+			v.Folders[i].Proof = ""
 			continue
 		}
 		if !saved.Earlier && saved.Contents && saved.Progress != nil && f.Problem == "" {
 			visits = append(visits, participant{folder: f, latest: last.ID})
 		}
-		if req.References != nil {
-			continue // the explorer never needs ordinary file pages or follow-ups
+		if req.References != nil || scanReport {
+			continue // private projections never need ordinary file pages or follow-ups
 		}
 		f.Progress, f.Earlier, f.visit = saved.Progress, saved.Earlier, v.Review
 		if saved.Earlier {
@@ -293,8 +350,40 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			v.References.Incomplete = true
 		}
 	}
-	if err := s.privateReferences(ctx, owner, v, visits, req.References); err != nil {
-		return View{}, err
+	// Generic reference groups are not matches for a saved question.
+	if !scanReport || (savedScan == "" && s.chosenComparison(owner, v.Review) == nil) {
+		if err := s.privateReferences(ctx, owner, v, visits, req.References); err != nil {
+			return View{}, err
+		}
+	}
+	if scanReport {
+		v.Scan, v.State, v.Reason, v.KeepRunning = true, v.History[selected].Outcome, "", false
+		if slices.ContainsFunc(v.Folders, func(f Folder) bool { return f.Key == chosenKey && f.Problem != "" }) {
+			return v, nil // no saved criteria, matches or file names after loss
+		}
+		v.Matches, err = s.scanMatches(ctx, owner, req)
+		// Metadata deletions need not advance the sharing epoch. Recheck the
+		// entire visit after projecting matches, including an empty page.
+		if chosen.Key != "" {
+			if _, ok := s.current(ctx, owner, chosen); !ok {
+				v.Matches = nil
+				v.Folders[0].Location, v.Folders[0].Problem = "", accessLost
+				v.References = &ReferenceIndex{Chosen: true, Approved: chosen.Contents, Incomplete: true}
+				return v, nil
+			}
+		}
+		if err != nil {
+			return View{}, err
+		}
+		if v.Matches != nil && v.Matches.Comparison != nil {
+			c := v.Matches.Comparison
+			c.Incomplete = c.Incomplete || v.Matches.Limited || v.References.Incomplete
+			v.References.Incomplete = c.Incomplete
+		}
+		if v.Matches != nil && (v.Matches.Limited || slices.ContainsFunc(v.Folders, func(f Folder) bool { return !f.Contents })) {
+			v.References.Incomplete = true
+		}
+		return v, nil
 	}
 	if req.References != nil {
 		v.History, v.Folders = nil, nil
