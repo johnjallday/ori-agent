@@ -42,6 +42,9 @@ func NewHandler(service *beeper.Service, provider userprofile.UserProvider) *Han
 	return &Handler{service: service, provider: provider, openApp: platform.OpenApplication}
 }
 
+// Service is the connection the station's routes act on.
+func (h *Handler) Service() *beeper.Service { return h.service }
+
 func (h *Handler) userID(ctx context.Context) (string, error) {
 	userID, err := h.provider.CurrentUserID(ctx)
 	if err == nil && userID == "" {
@@ -87,10 +90,10 @@ func (h *Handler) OpenBeeper(w http.ResponseWriter, _ *http.Request) {
 	orihttp.Success(w, map[string]bool{"opened": true})
 }
 
-// callbackAddress is the address Beeper answers to: this Ori under the name
+// CallbackAddress is the address Beeper answers to: this Ori under the name
 // the person opened it by. Beeper takes only loopback names. ok is false for
 // any other.
-func callbackAddress(r *http.Request) (address string, ok bool) {
+func CallbackAddress(r *http.Request) (address string, ok bool) {
 	host, port, err := net.SplitHostPort(r.Host)
 	if err != nil {
 		return "", false // no port: not an address Ori serves
@@ -109,7 +112,7 @@ func (h *Handler) Connect(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	address, ok := callbackAddress(r)
+	address, ok := CallbackAddress(r)
 	if !ok {
 		message := "Ori can’t connect to Beeper from here."
 		if address != "" {
@@ -219,12 +222,14 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	notice, err := h.service.Finish(r.Context(), userID, query.Get("state"), query.Get("code"), query.Get("error"))
 	if err != nil {
-		writePage(w, http.StatusBadRequest, "Nothing changed", "Ori is not waiting for this answer. Go back to Ori and connect Beeper again.")
+		writePage(w, http.StatusBadRequest, "Nothing changed", "Ori is not waiting for this answer, so it connected and sent nothing. Go back to Ori and try again.")
 		return
 	}
 	switch notice {
 	case "":
 		writePage(w, http.StatusOK, "Connected", "Ori can read from Beeper. Close this tab and go back to Ori to choose your accounts.")
+	case beeper.NoticeSend:
+		writePage(w, http.StatusOK, "Back to Ori", "Your message’s card in Ori says how it went. You can close this tab.")
 	case beeper.NoticeRefused:
 		writePage(w, http.StatusOK, "Not connected", "You said no in Beeper, so Ori has no access. You can close this tab.")
 	default:

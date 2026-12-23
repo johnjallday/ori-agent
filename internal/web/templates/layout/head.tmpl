@@ -202,6 +202,9 @@
        for dashboard.js). Before the drawer's modules: their first thread load
        draws replies through it. It fetches nothing. -->
   <script type="module" src="/js/modules/reply-markdown.js"></script>
+  <!-- The cards a reply can carry (window.OriWriteCard). Before the drawer's
+       modules for the same reason: a saved card would be left out. -->
+  <script defer src="/js/utils/write-card.js"></script>
   <!-- Why a chat message was not sent, in words (window.OriChatNotSent for app.js). -->
   <script type="module" src="/js/modules/chat-not-sent.js"></script>
   <script type="module" src="/js/modules/personal-assistant-transcript.js"></script>

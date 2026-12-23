@@ -39,6 +39,7 @@ type Client struct {
 	http           *http.Client
 	infoTimeout    time.Duration
 	requestTimeout time.Duration
+	lookWindow     time.Duration
 }
 
 // NewClient returns a client for target.
@@ -80,6 +81,7 @@ func newClient(target Target, dial dialFunc) *Client {
 		},
 		infoTimeout:    infoTimeout,
 		requestTimeout: requestTimeout,
+		lookWindow:     lookWindow,
 	}
 }
 
@@ -114,6 +116,8 @@ type request struct {
 	// credential is optional. It goes only to the address that issued it, and
 	// only in a header.
 	credential *Credential
+	// maxBytes is the largest answer taken; maxAnswerBytes when zero.
+	maxBytes int64
 }
 
 func (c *Client) send(ctx context.Context, timeout time.Duration, r request) (answer, error) {
@@ -142,14 +146,18 @@ func (c *Client) send(ctx context.Context, timeout time.Duration, r request) (an
 		return answer{}, requestError(ctx, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswerBytes+1))
+	most := r.maxBytes
+	if most == 0 {
+		most = maxAnswerBytes
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, most+1))
 	if err != nil {
 		if ctx.Err() != nil {
 			return answer{}, ErrSlow
 		}
 		return answer{}, ErrUnexpected
 	}
-	if len(data) > maxAnswerBytes || (resp.StatusCode >= 300 && resp.StatusCode < 400) {
+	if int64(len(data)) > most || (resp.StatusCode >= 300 && resp.StatusCode < 400) {
 		return answer{}, ErrUnexpected
 	}
 	return answer{status: resp.StatusCode, header: resp.Header, body: data}, nil

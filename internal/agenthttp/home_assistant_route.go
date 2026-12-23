@@ -55,6 +55,10 @@ type HomeAssistantRouteHandler struct {
 	// The hired assistant answers it with the card to explore or link that
 	// folder; no specialist or workspace chat can offer that card.
 	FolderPathNamed func(context.Context, string) bool
+	// MessageRequest reports a request to message a person. The hired
+	// assistant answers it with a card, or says how to connect Beeper; a request that
+	// names email is none of these and keeps its owner.
+	MessageRequest  func(context.Context, string, *PersonalAssistantWorkContext) bool
 	RuntimeResolver interface {
 		ResolveAgentForWorkspace(agentName, workspaceID, nodeID string) (*workspace.ResolvedAgentRuntime, error)
 	}
@@ -450,6 +454,9 @@ func (h *HomeAssistantRouteHandler) RoutePrompt(ctx context.Context, prompt stri
 			intent = homeAssistantWorkspaceCreateIntent
 		}
 		if delegation.Recognize(prompt) != nil || isAssistantTodayQuestion(prompt) || isAssistantSnoozePrompt(prompt) || isAssistantWorkspaceReviewRequest(prompt) {
+			return assistantConversationRoute(workContext), nil
+		}
+		if h.MessageRequest != nil && h.MessageRequest(ctx, prompt, workContext) {
 			return assistantConversationRoute(workContext), nil
 		}
 		// One owner per request: where Ori can operate, "open the Album

@@ -50,6 +50,10 @@ const (
 	NoticeTooMuch  Notice = "too_much"   // Beeper gave more than reading
 	NoticeNotKept  Notice = "not_kept"   // the vault could not take the token
 	NoticeFailed   Notice = "incomplete" // Beeper did not finish the sign-in
+
+	// NoticeSend is an answer to a Send press. Its card says how it went; the
+	// station never shows it.
+	NoticeSend Notice = "send"
 )
 
 // Account is one app as the station shows it. Key stands for Beeper's own ID,
@@ -66,6 +70,8 @@ type Status struct {
 	State State `json:"state"`
 	// Connected is true while Ori holds a connection, whether or not it works.
 	Connected bool `json:"connected"`
+	// CanSend is true when the connection may also send, on a press on a card.
+	CanSend bool `json:"can_send,omitempty"`
 	// Accounts are the apps Beeper lists, or only the chosen ones when Beeper
 	// could not be asked.
 	Accounts []Account  `json:"accounts,omitempty"`
@@ -119,19 +125,28 @@ type person struct {
 	// late answer to an earlier round changes nothing.
 	round     int
 	waiting   *approvalRequest
-	finishing bool
+	finishing *approvalRequest // its answer came and is being worked through
 	notice    Notice
 	dropped   []string
 	unrevoked bool
 }
 
 type approvalRequest struct {
+	scope string
+	// then and ended belong to a Send press (AskToSend); then is nil for the
+	// station's own request.
+	then  func(context.Context, error)
+	ended error
+
 	state       string
 	verifier    string
 	clientID    string
 	redirectURI string
 	deadline    time.Time
 }
+
+// station is true for a request the station made and shows.
+func (r *approvalRequest) station() bool { return r != nil && r.then == nil }
 
 // NewService returns the connection service. store and keyring may be nil when
 // Ori has no vault; then nothing can be connected.
@@ -158,7 +173,7 @@ func (s *Service) Status(ctx context.Context, userID string) Status {
 	s.mu.Lock()
 	p := s.person(userID)
 	s.expire(p)
-	waiting, notice := p.waiting != nil || p.finishing, p.notice
+	waiting, notice := p.waiting.station() || p.finishing.station(), p.notice
 	s.mu.Unlock()
 	if waiting {
 		return Status{State: StateWaiting}
@@ -174,7 +189,11 @@ func (s *Service) Status(ctx context.Context, userID string) Status {
 // expire gives up a request nobody answered in time. s.mu is held.
 func (s *Service) expire(p *person) {
 	if p.waiting != nil && !s.now().Before(p.waiting.deadline) {
-		p.waiting, p.notice = nil, NoticeTimedOut
+		if p.waiting.station() {
+			p.notice = NoticeTimedOut
+		}
+		p.waiting.ended = ErrNoAnswer
+		p.waiting = nil
 	}
 }
 
@@ -191,7 +210,7 @@ func (s *Service) connection(ctx context.Context, userID string) Status {
 		}
 		return Status{State: StateConnect}
 	}
-	status := Status{Connected: true, Accounts: storedAccounts(login)}
+	status := Status{Connected: true, CanSend: maySend(login), Accounts: storedAccounts(login)}
 	if !login.EndsAt.IsZero() {
 		status.EndsAt = &login.EndsAt
 	}
@@ -343,29 +362,44 @@ func (s *Service) Connect(ctx context.Context, userID, redirectURI string) (stri
 	round := giveUp(p)
 	s.mu.Unlock()
 
-	clientID, err := s.client.register(ctx, redirectURI)
+	return s.ask(ctx, p, round, redirectURI, &approvalRequest{scope: scopeRead})
+}
+
+// ask registers Ori for one request, makes it the one that waits, and returns
+// the address of Beeper's page for it.
+func (s *Service) ask(ctx context.Context, p *person, round int, redirectURI string, next *approvalRequest) (string, error) {
+	clientID, err := s.client.register(ctx, redirectURI, next.scope)
 	if err != nil {
 		return "", err
 	}
-	next := &approvalRequest{
-		state: randomText(), verifier: randomText(),
-		clientID: clientID, redirectURI: redirectURI, deadline: s.now().Add(approvalWindow),
-	}
+	next.state, next.verifier = randomText(), randomText()
+	next.clientID, next.redirectURI, next.deadline = clientID, redirectURI, s.now().Add(approvalWindow)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if p.round != round {
 		return "", ErrReplaced
 	}
 	p.waiting = next
-	return s.client.approvalPage(clientID, redirectURI, next.state, next.verifier), nil
+	return s.client.approvalPage(next), nil
 }
 
-// giveUp ends whatever was under way and returns the new round. s.mu is held.
-func giveUp(p *person) int {
+// begin ends whatever was under way and returns the new round. s.mu is held.
+func begin(p *person) int {
+	for _, request := range []*approvalRequest{p.waiting, p.finishing} {
+		if request != nil {
+			request.ended = ErrGivenUp
+		}
+	}
 	p.round++
-	p.waiting, p.finishing, p.notice, p.dropped = nil, false, "", nil
-	p.unrevoked = false
+	p.waiting, p.finishing = nil, nil
 	return p.round
+}
+
+// giveUp is begin for a press in the station, which also clears what the
+// station said about the last one. s.mu is held.
+func giveUp(p *person) int {
+	p.notice, p.dropped, p.unrevoked = "", nil, false
+	return begin(p)
 }
 
 // Cancel gives up the request that waits for approval.
@@ -387,7 +421,7 @@ func (s *Service) Finish(ctx context.Context, userID, state, code, refusal strin
 		s.mu.Unlock()
 		return "", ErrNoRequest
 	}
-	p.waiting, p.finishing = nil, true
+	p.waiting, p.finishing = nil, asked
 	round := p.round
 	s.mu.Unlock()
 
@@ -406,16 +440,23 @@ func (s *Service) Finish(ctx context.Context, userID, state, code, refusal strin
 		notice, kept = s.keep(ctx, userID, p, round, asked, code)
 	}
 
-	if kept {
-		return "", nil
+	if !kept {
+		s.mu.Lock()
+		if p.round != round {
+			s.mu.Unlock()
+			return "", ErrNoRequest
+		}
+		p.finishing, asked.ended = nil, endOf(notice)
+		if asked.station() {
+			p.notice = notice
+		}
+		s.mu.Unlock()
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if p.round != round {
-		return "", ErrNoRequest
+	if asked.station() {
+		return notice, nil
 	}
-	p.finishing, p.notice = false, notice
-	return notice, nil
+	asked.then(ctx, endOf(notice))
+	return NoticeSend, nil
 }
 
 // revokeLost ends a token that Ori does not hold any more, and remembers it for
@@ -445,7 +486,7 @@ func (s *Service) keep(ctx context.Context, userID string, p *person, round int,
 	if err != nil {
 		return discard(NoticeFailed)
 	}
-	if !facts.readOnly() {
+	if !facts.exactly(asked.scope) {
 		return discard(NoticeTooMuch)
 	}
 
@@ -477,7 +518,7 @@ func (s *Service) keep(ctx context.Context, userID string, p *person, round int,
 	s.mu.Lock()
 	givenUp := p.round != round
 	if !givenUp {
-		p.finishing, p.notice = false, ""
+		p.finishing, p.notice = nil, ""
 	}
 	s.mu.Unlock()
 	if givenUp {

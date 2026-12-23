@@ -8,14 +8,16 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
 
 // Sign-in as Beeper Desktop offers it: a public client with PKCE, the scope
-// "read", and an answer that comes back through the person's browser. The
-// paths are the ones measured on Beeper Desktop 4.3.448; Ori takes none from
-// Beeper's own list, so no answer of Beeper's can send it elsewhere.
+// "read" (a Send press asks for "read write"), and an answer that comes back
+// through the person's browser. The paths are the ones measured on Beeper
+// Desktop 4.3.448; Ori takes none from Beeper's own list, so no answer of
+// Beeper's can send it elsewhere.
 //
 // There is no code here for POST /oauth/authorize/callback, the press on
 // Beeper's page. That press is the person's.
@@ -44,14 +46,14 @@ func challengeOf(verifier string) string {
 
 // register makes Ori known to Beeper as a public client. There is no secret;
 // one that came back would be left unread.
-func (c *Client) register(ctx context.Context, redirectURI string) (string, error) {
+func (c *Client) register(ctx context.Context, redirectURI, scope string) (string, error) {
 	body, err := json.Marshal(map[string]any{
 		"client_name":                "Ori",
 		"redirect_uris":              []string{redirectURI},
 		"grant_types":                []string{"authorization_code"},
 		"response_types":             []string{"code"},
 		"token_endpoint_auth_method": "none",
-		"scope":                      scopeRead,
+		"scope":                      scope,
 	})
 	if err != nil {
 		return "", ErrUnexpected
@@ -69,16 +71,16 @@ func (c *Client) register(ctx context.Context, redirectURI string) (string, erro
 	return registered.ClientID, nil
 }
 
-// approvalPage is the address of Beeper's own page for one request. The
-// station opens it on the person's press; the server never does.
-func (c *Client) approvalPage(clientID, redirectURI, state, verifier string) string {
+// approvalPage is the address of Beeper's own page for one request. The page
+// that asked opens it on the person's press; the server never does.
+func (c *Client) approvalPage(r *approvalRequest) string {
 	return c.target.Address() + authorizePath + "?" + url.Values{
 		"response_type":         {"code"},
-		"client_id":             {clientID},
-		"redirect_uri":          {redirectURI},
-		"scope":                 {scopeRead},
-		"state":                 {state},
-		"code_challenge":        {challengeOf(verifier)},
+		"client_id":             {r.clientID},
+		"redirect_uri":          {r.redirectURI},
+		"scope":                 {r.scope},
+		"state":                 {r.state},
+		"code_challenge":        {challengeOf(r.verifier)},
 		"code_challenge_method": {"S256"},
 	}.Encode()
 }
@@ -112,16 +114,21 @@ type tokenFacts struct {
 	EndsAt time.Time
 }
 
-// readOnly holds only when Beeper says "read" and nothing else. Saying nothing
-// is not read only.
-func (f tokenFacts) readOnly() bool {
-	scopes := strings.Fields(f.Scope)
-	for _, scope := range scopes {
-		if scope != scopeRead {
+// exactly holds only when Beeper names every scope of want and no other. Saying
+// nothing is not reading only.
+func (f tokenFacts) exactly(want string) bool {
+	got, wanted := strings.Fields(f.Scope), strings.Fields(want)
+	for _, scope := range got {
+		if !slices.Contains(wanted, scope) {
 			return false
 		}
 	}
-	return len(scopes) > 0
+	for _, scope := range wanted {
+		if !slices.Contains(got, scope) {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *Client) tokenFacts(ctx context.Context, credential Credential) (tokenFacts, error) {

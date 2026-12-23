@@ -10,13 +10,16 @@
 #
 # Usage:
 #   ./scripts/demo-beeper.sh [port]                  # default 18373
-#   "$TMPDIR/ori-fake-beeper/fake-beeper" -port 18373     # in one shell
+#   "$TMPDIR/ori-fake-beeper/fake-beeper" -port 18373 \
+#     -state "$TMPDIR/ori-fake-beeper/state.json"         # in one shell
 #   ORI_DISABLE_NATIVE_SECRET_STORE=1 ORI_VAULT_PASSPHRASE=made-up \
 #     ORI_BEEPER_STANDIN_PORT=18373 wt demo                # in another
 #
 # Its own page, http://127.0.0.1:18373/standin, shows the tokens it gave and
 # which were revoked, and can end them, give more than was asked, be slow or
-# answer nonsense. Start it with -life 1m for a token that runs out by itself.
+# answer nonsense. It also shows every message it was given to send, and can
+# answer a send late. With -state it can be stopped and started again without
+# forgetting either. Start it with -life 1m for a token that runs out by itself.
 #
 # ORI_BEEPER_STANDIN_PORT holds a port on this Mac and nothing else. A person's
 # own Ori ignores it.
@@ -41,7 +44,9 @@ bin_dir="$tmp_root/ori-fake-beeper"
 
 mkdir -p "$bin_dir"
 (cd "$repo_root" && go build -o "$bin_dir/fake-beeper" ./tests/fixtures/fake-beeper)
-echo "$bin_dir/fake-beeper -port $port"
+# What the last demo left: made-up tokens and messages.
+rm -f "$bin_dir/state.json"
+echo "$bin_dir/fake-beeper -port $port -state $bin_dir/state.json"
 echo "ORI_BEEPER_STANDIN_PORT=$port"
 # A server under another HOME still uses this Mac's Keychain; these keep it out.
 echo "ORI_DISABLE_NATIVE_SECRET_STORE=1 ORI_VAULT_PASSPHRASE=made-up"

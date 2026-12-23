@@ -244,8 +244,8 @@ func conversationHistoryWindowAtBudget(messages []PersonalAssistantConversationM
 	truncated := false
 	for i := len(messages) - 1; i >= 0; i-- {
 		message := messages[i]
-		if message.WriteCard != nil {
-			continue
+		if message.WriteCard != nil && message.WriteCard.Message() == nil {
+			continue // a message card's own text says only whether it went
 		}
 		role := strings.ToLower(strings.TrimSpace(message.Role))
 		if role != llm.RoleUser && role != llm.RoleAssistant {

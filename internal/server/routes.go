@@ -446,6 +446,10 @@ func registerAgentRoutes(mux *http.ServeMux, s *Server) {
 	homeAssistantRouteHandler.OperationRequest = homeAssistantAskHandler.OperationRequestSupported
 	homeAssistantRouteHandler.ReviewedIntegrationSetup = homeAssistantAskHandler.ReviewedIntegrationSetupOpen
 	homeAssistantRouteHandler.FolderPathNamed = homeAssistantAskHandler.FolderPathNamed
+	if s.Handlers.Contacts != nil {
+		homeAssistantAskHandler.Contacts = s.Handlers.Contacts.Service()
+		homeAssistantRouteHandler.MessageRequest = homeAssistantAskHandler.MessageRequestOwned
+	}
 	mux.HandleFunc("/api/home-assistant/ask", homeAssistantAskHandler.AskHandler)
 	mux.Handle("POST /api/chat/delegation", &chatDelegation{server: s, assistant: homeAssistantAskHandler})
 	mux.HandleFunc("POST /api/home-assistant/today/action", homeAssistantAskHandler.TodayActionHandler)

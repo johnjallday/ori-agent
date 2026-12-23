@@ -10657,6 +10657,7 @@
         conversations.currentId() === data.write_card.session_id
       ) {
         inlineReview = true;
+        setHomeAssistantRoutingSummary('', ''); // the card is the reply
         conversations.mountWriteCard(data.write_card);
         return data;
       }
