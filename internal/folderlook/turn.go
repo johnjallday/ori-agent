@@ -125,10 +125,11 @@ func (e *ModelError) Unwrap() error { return e.Err }
 
 // shownClasses are the error classes a cause names (PRD FR21).
 var shownClasses = map[llm.ErrorCategory]string{
-	llm.CategoryRateLimited:    "rate limited",
-	llm.CategoryAuthentication: "the key was refused",
-	llm.CategoryInvalidModel:   "model not found",
-	llm.CategoryNetwork:        "network error",
+	llm.CategoryRateLimited:     "rate limited",
+	llm.CategoryAuthentication:  "the key was refused",
+	llm.CategoryInvalidModel:    "model not found",
+	llm.CategoryNetwork:         "network error",
+	llm.CategoryPolicyRejection: "stopped by its safety checks",
 }
 
 // callCause classifies a failed chat call. A Claude 404 that names a
@@ -297,7 +298,7 @@ func RunTurn(parent context.Context, in TurnInput) TurnResult {
 		if result.Tokens > budget {
 			return finish(ReasonTokenLimit)
 		}
-		messages = append(messages, llm.Message{Role: llm.RoleAssistant, Content: response.Content, ToolCalls: response.ToolCalls})
+		messages = append(messages, llm.AssistantTurn(response))
 		for _, call := range response.ToolCalls {
 			if result.ToolCalls >= MaxToolCalls {
 				return finish(ReasonStepLimit)

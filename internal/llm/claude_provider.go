@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"sort"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-sdk-go/packages/param"
 	"github.com/johnjallday/ori-agent/internal/modelinfo"
 )
 
@@ -315,9 +317,9 @@ func ClaudeAPIModelForAlias(alias string) string {
 	case "haiku":
 		return "claude-haiku-5-5"
 	case "sonnet":
-		return "claude-sonnet-5-5"
+		return "claude-sonnet-5-6"
 	case "opus":
-		return "claude-opus-5-5"
+		return "claude-opus-5-6"
 	}
 	return ""
 }
@@ -341,8 +343,13 @@ func (p *ClaudeProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 	if err := CheckIsolatedRequest(req); err != nil {
 		return nil, err
 	}
-	// Convert messages to Claude format
-	messages := p.convertMessages(req.Messages)
+	// Pin the same destination snapshot that the owner reviewed.
+	p.mu.RLock()
+	client, configuration, transport, direct := p.client, p.textConfiguration, p.httpClient, p.directAnthropic
+	p.mu.RUnlock()
+	if err := checkTextConfiguration(req, configuration); err != nil {
+		return nil, err
+	}
 
 	// Build Claude request parameters
 	maxTokens := int64(req.MaxTokens)
@@ -356,7 +363,6 @@ func (p *ClaudeProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 
 	params := anthropic.MessageNewParams{
 		Model:     anthropic.Model(req.Model),
-		Messages:  messages,
 		MaxTokens: maxTokens,
 	}
 
@@ -378,15 +384,20 @@ func (p *ClaudeProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 	if len(req.Tools) > 0 {
 		tools := p.convertTools(req.Tools)
 		params.Tools = tools
+		// A tool loop sends the whole conversation again after every call, so
+		// let the API keep it for the next one. Without tools a request is
+		// usually the only one with its prompt, and storing it costs extra.
+		// Another endpoint may not know the field.
+		if direct {
+			params.CacheControl = anthropic.NewCacheControlEphemeralParam()
+		}
 	}
 
-	// Pin the same destination snapshot that the owner reviewed.
-	p.mu.RLock()
-	client, configuration, transport := p.client, p.textConfiguration, p.httpClient
-	p.mu.RUnlock()
-	if err := checkTextConfiguration(req, configuration); err != nil {
-		return nil, err
-	}
+	// Convert messages to Claude format. Each assistant turn is checked against
+	// what precedes it, so this comes after the system text and tools.
+	prefix := newClaudePrefix(configuration, params)
+	params.Messages = p.convertMessages(req.Messages, prefix)
+
 	var options []option.RequestOption
 	if req.ProviderConfiguration != "" && transport != nil {
 		// A pinned single destination must not forward a body on an HTTP redirect.
@@ -399,8 +410,29 @@ func (p *ClaudeProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 		return nil, classifyAnthropicError("anthropic", err)
 	}
 
-	// Convert response
-	return p.convertResponse(message), nil
+	// A refusal is a successful HTTP response whose content stopped partway:
+	// its text is no answer and its tool calls must not run.
+	response := p.convertResponse(message)
+	if message.StopReason == anthropic.StopReasonRefusal {
+		return nil, claudeRefusal(message, response.Usage)
+	}
+	response.claude = newClaudeTurn(message, response, prefix)
+	return response, nil
+}
+
+// claudeRefusal is the typed error for a response that Claude's safety checks
+// stopped. It names the published category, never the explanation or content.
+func claudeRefusal(message *anthropic.Message, usage Usage) error {
+	cause := errors.New("the response was stopped by a safety check")
+	if category := string(message.StopDetails.Category); category != "" {
+		cause = fmt.Errorf("the response was stopped by a safety check (%s)", category)
+	}
+	typed := NewProviderError("anthropic", CategoryPolicyRejection, cause).
+		WithHTTP(http.StatusOK, string(message.StopReason))
+	// A conversation that keeps the refused request can be refused again.
+	typed.Message = "Claude's safety checks stopped this reply. Asking again in the same words will probably get the same result. If your next messages are stopped too, start a new conversation."
+	typed.Usage = usage
+	return typed
 }
 
 // StreamChat streams a chat completion response (not yet implemented)
@@ -426,9 +458,15 @@ func claudeSystemText(req ChatRequest) string {
 	return strings.Join(parts, "\n\n")
 }
 
-// convertMessages converts unified messages to Claude format
-func (p *ClaudeProvider) convertMessages(messages []Message) []anthropic.MessageParam {
+// convertMessages converts unified messages to Claude format. prefix holds what
+// precedes the messages and takes in each one, so that a turn Claude wrote is
+// sent back whole only where it is still valid. A nil prefix rebuilds them all.
+func (p *ClaudeProvider) convertMessages(messages []Message, prefix *claudePrefix) []anthropic.MessageParam {
 	var claudeMessages []anthropic.MessageParam
+	add := func(message anthropic.MessageParam) {
+		claudeMessages = append(claudeMessages, message)
+		prefix.add(message)
+	}
 
 	for _, msg := range claudeOpeningContext(messages) {
 		switch msg.Role {
@@ -451,10 +489,14 @@ func (p *ClaudeProvider) convertMessages(messages []Message) []anthropic.Message
 
 			// Only add the message if there's content
 			if len(contentBlocks) > 0 {
-				claudeMessages = append(claudeMessages, anthropic.NewUserMessage(contentBlocks...))
+				add(anthropic.NewUserMessage(contentBlocks...))
 			}
 
 		case RoleAssistant:
+			if blocks, ok := msg.claude.replay(msg, prefix); ok {
+				add(anthropic.NewAssistantMessage(blocks...))
+				continue
+			}
 			// Assistant turns must replay tool_use blocks alongside any text:
 			// a later tool_result referencing a tool_use the API never saw is
 			// rejected, which breaks every multi-turn tool conversation.
@@ -470,13 +512,13 @@ func (p *ClaudeProvider) convertMessages(messages []Message) []anthropic.Message
 				assistantBlocks = append(assistantBlocks, anthropic.NewToolUseBlock(toolCall.ID, input, toolCall.Name))
 			}
 			if len(assistantBlocks) > 0 {
-				claudeMessages = append(claudeMessages, anthropic.NewAssistantMessage(assistantBlocks...))
+				add(anthropic.NewAssistantMessage(assistantBlocks...))
 			}
 
 		case RoleTool:
 			// Claude uses tool_result content blocks in user messages
 			// We need to add this as a user message with tool_result content
-			claudeMessages = append(claudeMessages, anthropic.NewUserMessage(
+			add(anthropic.NewUserMessage(
 				anthropic.NewToolResultBlock(msg.ToolCallID, msg.Content, false),
 			))
 
@@ -522,6 +564,20 @@ func (p *ClaudeProvider) convertTools(tools []Tool) []anthropic.ToolUnionParam {
 				inputSchema.ExtraFields[k] = v
 			}
 		}
+		// The SDK writes extra fields in random order. The tools come first in
+		// every request, so a schema that changes order would cost each tool
+		// loop its prompt cache and its thinking; a plain map is written sorted.
+		if len(inputSchema.ExtraFields) > 1 {
+			ordered := maps.Clone(inputSchema.ExtraFields)
+			ordered["type"] = "object"
+			if inputSchema.Properties != nil {
+				ordered["properties"] = inputSchema.Properties
+			}
+			if len(inputSchema.Required) > 0 {
+				ordered["required"] = inputSchema.Required
+			}
+			inputSchema = param.Override[anthropic.ToolInputSchemaParam](ordered)
+		}
 
 		claudeTool := anthropic.ToolUnionParamOfTool(
 			inputSchema,
@@ -543,13 +599,18 @@ func (p *ClaudeProvider) convertTools(tools []Tool) []anthropic.ToolUnionParam {
 
 // convertResponse converts Claude response to unified format
 func (p *ClaudeProvider) convertResponse(message *anthropic.Message) *ChatResponse {
+	// Anthropic reports cached prompt tokens apart from the rest.
+	cacheRead, cacheWrite := message.Usage.CacheReadInputTokens, message.Usage.CacheCreationInputTokens
+	prompt := message.Usage.InputTokens + cacheRead + cacheWrite
 	response := &ChatResponse{
 		Model:    string(message.Model),
 		Provider: "claude",
 		Usage: Usage{
-			PromptTokens:     int(message.Usage.InputTokens),
+			PromptTokens:     int(prompt),
+			CacheReadTokens:  int(cacheRead),
+			CacheWriteTokens: int(cacheWrite),
 			CompletionTokens: int(message.Usage.OutputTokens),
-			TotalTokens:      int(message.Usage.InputTokens + message.Usage.OutputTokens),
+			TotalTokens:      int(prompt + message.Usage.OutputTokens),
 		},
 		FinishReason: string(message.StopReason),
 	}

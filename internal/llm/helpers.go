@@ -53,6 +53,19 @@ func NewAssistantMessage(content string) Message {
 	}
 }
 
+// AssistantTurn is the message that puts a response into the conversation for
+// the next request. A tool loop uses it rather than building the message from
+// Content and ToolCalls, which would lose what the provider needs back
+// unchanged, such as Claude's thinking blocks.
+func AssistantTurn(resp *ChatResponse) Message {
+	return Message{
+		Role:      RoleAssistant,
+		Content:   resp.Content,
+		ToolCalls: resp.ToolCalls,
+		claude:    resp.claude,
+	}
+}
+
 // NewSystemMessage creates a new system message
 func NewSystemMessage(content string) Message {
 	return Message{

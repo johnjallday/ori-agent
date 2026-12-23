@@ -121,6 +121,9 @@ type ProviderError struct {
 	// Message is the safe, specific sentence to show. It contains no provider
 	// payload, request body, or credential.
 	Message string
+	// Usage is what the failed request still cost: a refusal partway through a
+	// reply is billed. Zero for a request that produced nothing.
+	Usage Usage
 
 	cause error
 }
@@ -158,6 +161,15 @@ func AsProviderError(err error) (*ProviderError, bool) {
 		return pe, true
 	}
 	return nil, false
+}
+
+// FailedUsage is what a failed request still cost, zero when it cost nothing or
+// the provider did not say.
+func FailedUsage(err error) Usage {
+	if typed, ok := AsProviderError(err); ok {
+		return typed.Usage
+	}
+	return Usage{}
 }
 
 // retryableCategories is the ALLOWLIST of automatically-retryable categories

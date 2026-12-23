@@ -253,7 +253,7 @@ func (p *Planner) Run(ctx context.Context, in PlanInput, complete func(context.C
 			result.Answer = "Saved an inert arrangement draft. Nothing has been applied."
 			break
 		}
-		messages = append(messages, llm.Message{Role: llm.RoleAssistant, Content: response.Content, ToolCalls: response.ToolCalls})
+		messages = append(messages, llm.AssistantTurn(response))
 		for _, output := range outputs {
 			// Gemini needs both the tool name and call ID; all providers receive
 			// rules in SystemPrompt, never only a system-role message.

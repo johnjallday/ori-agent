@@ -299,7 +299,7 @@ func TestClaudeProviderConvertMessages(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			converted := provider.convertMessages(tt.messages)
+			converted := provider.convertMessages(tt.messages, nil)
 			if len(converted) != tt.expectedLen {
 				t.Errorf("Expected %d messages, got %d", tt.expectedLen, len(converted))
 			}
@@ -409,7 +409,7 @@ func TestClaudeProviderLive_ListsModelsAndRunsAToolRoundTrip(t *testing.T) {
 	}
 	model := os.Getenv("ORI_LIVE_CLAUDE_API_MODEL")
 	if model == "" {
-		model = "claude-opus-5-5"
+		model = ClaudeAPIModelForAlias("opus")
 	}
 	provider := NewClaudeProvider(ClaudeProviderConfig(apiKey, os.Getenv("ANTHROPIC_WORKSPACE_ID")))
 
@@ -432,26 +432,37 @@ func TestClaudeProviderLive_ListsModelsAndRunsAToolRoundTrip(t *testing.T) {
 			"type":       "object",
 			"properties": map[string]any{"city": map[string]any{"type": "string"}},
 			"required":   []string{"city"},
+			// Two extra fields, which the SDK alone would write in random order.
+			"additionalProperties": false,
+			"title":                "Weather",
 		},
 	}}
-	messages := []Message{NewUserMessage("What is the weather in Paris right now? Use the get_weather tool, then answer in one sentence.")}
-	first, err := provider.Chat(ctx, ChatRequest{Model: model, Temperature: 0.7, Messages: messages, Tools: tools})
+	// Long enough to be cached, and new each run so the first turn writes it.
+	system := "Run " + time.Now().Format(time.RFC3339Nano) + ". " +
+		strings.Repeat("Answer plainly, in the units the tool returned, and never guess a value it did not give. ", 400)
+	messages := []Message{NewUserMessage("Work out 17*23-19*11 first. If it is above 100, use the get_weather tool for Paris, otherwise for Rome. Then answer in one sentence.")}
+	first, err := provider.Chat(ctx, ChatRequest{Model: model, Temperature: 0.7, SystemPrompt: system, Messages: messages, Tools: tools})
 	if err != nil {
 		t.Fatalf("first turn: %v", err)
 	}
 	if len(first.ToolCalls) == 0 {
 		t.Fatalf("no tool call; stop reason %q, reply %q", first.FinishReason, first.Content)
 	}
-	messages = append(messages, Message{Role: RoleAssistant, Content: first.Content, ToolCalls: first.ToolCalls})
+	// Whether to think is Claude's choice; when it did, the next request sends it.
+	t.Logf("first turn held thinking: %v", first.claude != nil)
+	messages = append(messages, AssistantTurn(first))
 	for _, call := range first.ToolCalls {
 		messages = append(messages, NewToolMessage(call.ID, `{"city":"Paris","temperature_c":18,"conditions":"light rain"}`))
 	}
-	second, err := provider.Chat(ctx, ChatRequest{Model: model, Temperature: 0.7, Messages: messages, Tools: tools})
+	second, err := provider.Chat(ctx, ChatRequest{Model: model, Temperature: 0.7, SystemPrompt: system, Messages: messages, Tools: tools})
 	if err != nil {
 		t.Fatalf("turn after the tool result: %v", err)
 	}
 	if strings.TrimSpace(second.Content) == "" {
 		t.Fatalf("empty answer after the tool result; stop reason %q", second.FinishReason)
+	}
+	if second.Usage.CacheReadTokens == 0 {
+		t.Errorf("the second turn read nothing from the prompt cache: %+v", second.Usage)
 	}
 	t.Logf("answer: %s", second.Content)
 	t.Logf("usage: first %+v, second %+v", first.Usage, second.Usage)

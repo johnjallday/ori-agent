@@ -80,6 +80,7 @@ export function shouldRestoreInput(data) {
 const UNANSWERED_BECAUSE = {
   provider_overloaded: 'model at capacity',
   model_timeout: 'the model timed out',
+  request_refused: "the model's safety checks stopped the reply",
   request_cancelled: 'the request was cancelled',
   model_not_configured: 'no Default model is set',
   invalid_hire_proposal: 'its hire proposal could not be used',
