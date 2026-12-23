@@ -186,6 +186,7 @@ func TestDownloadsExtensionFolderFollowsAsOriStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.h.StopDownloadHelp() // the folder is wired before Ori starts, never under a start that reads it
 	f.h.SetChromeFolder(folder)
 	path, err := folder.Ensure()
 	if err != nil {
