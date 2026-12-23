@@ -239,10 +239,11 @@ dmgwork="$work/dmg"
 mkdir -p "$dmgwork/bin"
 build_app "$dmgwork/bin/ori-folder-picker.app" picker
 for arch in amd64 arm64; do
-    mkdir -p "$dmgwork/dist/menubar_darwin_${arch}_v1" "$dmgwork/dist/server-macos_darwin_${arch}_v1" "$dmgwork/dist/calendar-helper_darwin_${arch}_v1"
+    mkdir -p "$dmgwork/dist/menubar_darwin_${arch}_v1" "$dmgwork/dist/server-macos_darwin_${arch}_v1" "$dmgwork/dist/calendar-helper_darwin_${arch}_v1" "$dmgwork/dist/contacts-helper_darwin_${arch}_v1"
     clang -DBUILD="\"menubar-$arch\"" -o "$dmgwork/dist/menubar_darwin_${arch}_v1/ori-menubar" "$work/prog.c"
     clang -DBUILD="\"server-$arch\"" -o "$dmgwork/dist/server-macos_darwin_${arch}_v1/ori-agent" "$work/prog.c"
     clang -DBUILD="\"calendar-helper-$arch\"" -o "$dmgwork/dist/calendar-helper_darwin_${arch}_v1/ori-calendar-helper" "$work/prog.c"
+    clang -DBUILD="\"contacts-helper-$arch\"" -o "$dmgwork/dist/contacts-helper_darwin_${arch}_v1/ori-contacts-helper" "$work/prog.c"
 done
 expect_or_show() { # expect_or_show <output-file> <description> <command...>
     local out="$1" what="$2"
@@ -288,6 +289,8 @@ if hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmgwork/dist/OriAgent
     expect "the calendar helper ships beside the server" test -x "$mnt/OriAgent.app/Contents/Resources/ori-calendar-helper"
     expect "and the app says why it asks for calendars" sh -c "/usr/libexec/PlistBuddy -c 'Print :NSCalendarsFullAccessUsageDescription' '$mnt/OriAgent.app/Contents/Info.plist' | grep -q 'Ori reads your calendars to show what is coming up.'"
     expect "under both usage keys" sh -c "/usr/libexec/PlistBuddy -c 'Print :NSCalendarsUsageDescription' '$mnt/OriAgent.app/Contents/Info.plist' | grep -q 'Ori reads your calendars'"
+    expect "the contacts helper ships beside the server" test -x "$mnt/OriAgent.app/Contents/Resources/ori-contacts-helper"
+    expect "and the app says why it asks for contacts" sh -c "/usr/libexec/PlistBuddy -c 'Print :NSContactsUsageDescription' '$mnt/OriAgent.app/Contents/Info.plist' | grep -q 'adds one only when you press Add.'"
     hdiutil detach "$mnt" >/dev/null 2>&1 || true
 else
     bad "the ad hoc DMG mounts for inspection" "hdiutil attach failed"
@@ -298,6 +301,12 @@ dmg 1.0.9 >"$work/dmg.out" 2>&1
 expect "a dist without the calendar helper fails with no DMG" test $? -ne 0 -a ! -e "$dmgwork/dist/OriAgent-1.0.9-arm64.dmg"
 expect "and names what is missing" grep -q "ori-calendar-helper binary not found" "$work/dmg.out"
 mv "$work/helper-aside" "$dmgwork/dist/calendar-helper_darwin_arm64_v1"
+
+mv "$dmgwork/dist/contacts-helper_darwin_arm64_v1" "$work/helper-aside"
+dmg 1.0.10 >"$work/dmg.out" 2>&1
+expect "a dist without the contacts helper fails with no DMG" test $? -ne 0 -a ! -e "$dmgwork/dist/OriAgent-1.0.10-arm64.dmg"
+expect "and names what is missing" grep -q "ori-contacts-helper binary not found" "$work/dmg.out"
+mv "$work/helper-aside" "$dmgwork/dist/contacts-helper_darwin_arm64_v1"
 
 ORI_MACOS_SIGNING_IDENTITY="$cert_sha1" ORI_MACOS_SIGNING_P12_BASE64="$(base64 -i "$p12")" dmgs 1.0.5 >"$work/dmgs.out" 2>&1
 expect_or_show "$work/dmgs.out" "only the arm64 DMG is signed from a base64 certificate" test $? -eq 0 -a ! -e "$dmgwork/dist/OriAgent-1.0.5-amd64.dmg" -a -s "$dmgwork/dist/OriAgent-1.0.5-arm64.dmg"

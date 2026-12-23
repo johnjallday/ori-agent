@@ -60,7 +60,8 @@
 #   `go run` build has no calendar helper beside it. This mode builds the
 #   checkout into build/branch-app/OriAgent Branch.app (scripts/mac-app-bundle.sh:
 #   server, calendar helper, the calendar sentences in Info.plist, bundle id
-#   com.ori.ori-agent.branch) and opens it through macOS with the same throwaway
+#   com.ori.ori-agent.branch; the contacts helper is in it too, but a branch
+#   server never starts that one) and opens it through macOS with the same throwaway
 #   directory and port. Its output goes to this terminal; Ctrl-C stops it.
 #   - `open` hands the app this shell's environment, PATH included (measured on
 #     macOS 26.3); --env adds the data dir, the port and ORI_DOTENV_DIR, because
@@ -288,7 +289,7 @@ run_mac_app() { # top, port
 	local -a open_args
 	app="$top/build/branch-app/$mac_app_name.app"
 	data="$root/.ori-data"
-	printf 'branch-server: Mac app mode: building %s (server + calendar helper)\n' "${app#"$top"/}" >&2
+	printf 'branch-server: Mac app mode: building %s (server + helpers)\n' "${app#"$top"/}" >&2
 	"$mac_app_bundler" "$app" "$mac_app_bundle_id" "$mac_app_name"
 	mac_app_exe="$app/Contents/MacOS/ori-agent"
 

@@ -28,6 +28,8 @@ on:
       - cmd/server/**
       - cmd/calendar-helper/**
       - internal/maccalendar/**
+      - cmd/contacts-helper/**
+      - internal/maccontacts/**
       - internal/mackeychain/**
 
 permissions:
