@@ -24,9 +24,11 @@ const active = state => ['waiting', 'running', 'paused'].includes(state);
 const titles = { waiting: 'Waiting to scan', running: 'Scanning files', paused: 'Scan paused' };
 
 // Opens on a report when given its ID, or on the choices. `question` and
-// `workspace` only prefill that first form: neither starts or approves a scan.
+// `workspace` only prefill the form until a scan starts: neither starts or
+// approves one. `opener` finds the control to return to if it was redrawn.
 export function openScanner(initial) {
   let prefill = typeof initial === 'string' ? undefined : initial;
+  const opener = prefill?.opener;
   const dialog = node('dialog');
   dialog.className = 'away-explorer file-scanner';
   dialog.setAttribute('aria-label', 'Scan files');
@@ -66,6 +68,9 @@ export function openScanner(initial) {
     window.removeEventListener('focus', invalidate);
     document.removeEventListener('visibilitychange', invalidate);
     dialog.remove();
+    // The browser returns focus itself, unless the control is gone.
+    const focused = document.activeElement;
+    if (!focused || focused === document.body) opener?.()?.focus();
   };
   dialog.showModal();
   if (typeof initial === 'string') report(initial);
@@ -129,6 +134,7 @@ export function openScanner(initial) {
   }
 
   function showReport(view) {
+    prefill = undefined; // "Scan again" is a new question.
     const page = offset => report(view.review, offset);
     const refresh = () => page(view.matches?.offset);
     const inspect = citation =>
@@ -258,8 +264,9 @@ export function openScanner(initial) {
           pick
         );
       });
+      // Kept for Back and for a refused start, which both return to this form.
+      if (data.action === 'scan-save') prefill = undefined;
       const { question: draft, workspace } = prefill || {};
-      prefill = undefined; // "Scan again" starts from a clean form.
       const confirmQuestion = questionEditor(body, '', undefined, draft);
       const choices = node('div');
       body.append(choices);

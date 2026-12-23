@@ -4027,7 +4027,12 @@ import {
     if (action === 'more') return void filesSearch.loadMore(payload.kind);
     if (action === 'retry') return void filesSearch.retry(payload.kind);
     if (action === 'refresh-index') return void filesSearch.refreshIndex();
-    if (action === 'scan') return void openScanner({ question: state.treeSearch?.term });
+    if (action === 'scan') {
+      return void openScanner({
+        question: state.treeSearch?.term,
+        opener: () => els.tree?.querySelector('[data-result-scan]') || els.filesSearchInput
+      });
+    }
     // A file in a searchable folder is selected, then opened in its reader or
     // revealed in Finder. It never becomes a tab, so never a remembered one.
     if (action === 'select') return void filesSearch.select(payload.key);

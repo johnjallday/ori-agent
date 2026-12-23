@@ -43,6 +43,33 @@ export async function scanEntries(
   await expect(scan).toHaveCount(0);
   await expect(inside).toBeFocused();
 
+  // The folders on this Mac answer later and redraw the results, both under a
+  // focused button and behind the open window. Focus still comes back to it.
+  let release = () => {};
+  let held = new Promise<void>(resolve => (release = resolve));
+  await page.route('**/api/file-search/query', async route => {
+    await held;
+    await route.continue();
+  });
+  const waiting = page.getByText('Searching your folders…');
+  for (const opened of [false, true]) {
+    await page.getByLabel('Search by name').fill('');
+    await page.getByLabel('Search by name').fill('2025 invoices');
+    await expect(waiting).toBeVisible();
+    await inside.focus();
+    if (opened) {
+      await inside.press('Enter');
+      await prefilled();
+    }
+    release();
+    await expect(waiting).toHaveCount(0);
+    if (opened) await page.keyboard.press('Escape');
+    await expect(inside).toBeFocused();
+    held = new Promise<void>(resolve => (release = resolve));
+  }
+  release();
+  await page.unroute('**/api/file-search/query');
+
   // The Documents workspace: its own folder is ticked, reading is not.
   const files = `/workspaces/${encodeURIComponent(slug)}?mode=files`;
   await page.goto(files);
@@ -66,6 +93,12 @@ export async function scanEntries(
   await expect(inside).toBeVisible();
   await inside.scrollIntoViewIfNeeded();
   await shot('workspace-results-phone-dark');
+  // Another tab changed the searchable folders: this search is asked again.
+  await inside.focus();
+  const again = page.waitForResponse('**/api/file-search/query');
+  await page.evaluate(() => new BroadcastChannel('ori-file-search-v1').postMessage('changed'));
+  await again;
+  await expect(inside).toBeFocused();
   await inside.click();
   await prefilled();
   await expect(folder('Documents')).toBeChecked();

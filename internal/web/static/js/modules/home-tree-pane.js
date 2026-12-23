@@ -978,6 +978,7 @@ export function mountPane(host, state, callbacks, { focusTitle = false } = {}) {
             }
           : null;
   const focusedMore = inPanel ? focused.getAttribute('data-result-more') : null;
+  const focusedScan = inPanel && focused.hasAttribute('data-result-scan');
 
   const last = drawn.get(host) || { strip: null, panel: null, key: '' };
   const activeKey = resultsActive ? RESULTS_TAB_KEY : active ? active.key : '';
@@ -1010,7 +1011,7 @@ export function mountPane(host, state, callbacks, { focusTitle = false } = {}) {
       );
       if (again) again.focus({ preventScroll: true });
     }
-    if (resultsActive && (focusedResult || focusedMore)) {
+    if (resultsActive && (focusedResult || focusedMore || focusedScan)) {
       const again = focusedResult
         ? Array.from(panel.querySelectorAll(`[${focusedResult.attribute}]`)).find(
             el =>
@@ -1019,7 +1020,9 @@ export function mountPane(host, state, callbacks, { focusTitle = false } = {}) {
               (!focusedResult.value ||
                 el.getAttribute(focusedResult.attribute) === focusedResult.value)
           )
-        : panel.querySelector(`[data-result-more="${focusedMore}"]`);
+        : panel.querySelector(
+            focusedScan ? '[data-result-scan]' : `[data-result-more="${focusedMore}"]`
+          );
       if (again) again.focus({ preventScroll: true });
     }
   }
