@@ -716,7 +716,7 @@ test.describe('fresh Home', () => {
       await paint(frame, 'Keys', 'orange');
       await frame.getByRole('button', { name: 'Save rules' }).click();
       await expect.poll(() => readFileSync(RULES_FILE, 'utf8')).toContain('"keys"');
-      const kept =readFileSync(RULES_FILE, 'utf8');
+      const kept = readFileSync(RULES_FILE, 'utf8');
       await paint(onSong, 'Drums', 'green');
       await onSong.getByRole('button', { name: 'Save rules' }).click();
       await expect(onSong.locator('[data-rules-notice]')).toContainText('Nothing was saved');
@@ -977,6 +977,10 @@ test('restart keeps the catalog, notes and lookups; detaching then stops them', 
   });
   expect(found.success, found.text).toBe(true);
   expect(found.answer.results[0]).toMatchObject({ favorite: true });
+  const rules = page
+    .locator('#resourceCatalogActions')
+    .getByRole('button', { name: 'Session rules' });
+  await expect(rules).toHaveCount(reaperStudioRules ? 1 : 0);
   await shot(page, '13-after-restart');
 
   // The Home's reviewed disconnect detaches the Studio: songs lose the lookup,
@@ -1003,6 +1007,7 @@ test('restart keeps the catalog, notes and lookups; detaching then stops them', 
   expect(await studioSummary(request)).toMatchObject({ state: 'not_created' });
   await openCatalog(page);
   await expect(page.locator('#resourceCatalogProvider')).toContainText('no longer attached');
+  await expect(rules).toHaveCount(0);
   await openTab(page, /Templates/);
   await expect(page.locator('#resourceCatalogList')).toContainText('★ Vocals');
   await shot(page, '14-detached');
