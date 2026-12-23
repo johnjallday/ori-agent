@@ -8,7 +8,10 @@ type Suggestion = { id?: string; label: string; reason: string };
 // turn that reads folder names. It keeps every names request it got, so a spec
 // can check what left Ori, and answers what the spec says. Start the server
 // with LM_STUDIO_BASE_URL=http://127.0.0.1:<port>/v1.
-export async function namesModel(models: string[], port = 8942) {
+export async function namesModel(
+  models: string[],
+  port = Number(new URL(process.env.LM_STUDIO_BASE_URL || 'http://127.0.0.1:8942').port)
+) {
   const requests: any[] = [];
   const waiting: (() => void)[] = [];
   let held = false;
