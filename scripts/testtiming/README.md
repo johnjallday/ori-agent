@@ -257,6 +257,52 @@ database, both samples:
 One recorded full local suite (230 packages, 2,098 s on five workers) logged
 `Running database migrations` 1,196 times in 65 packages.
 
+### Sharing compiled packages between worktrees
+
+Go's build cache keys a package outside GOROOT on the directory it is compiled
+in (`dir <path>` in `buildActionID`, `cmd/go/internal/work/exec.go`), because
+the object file records that path. Every worktree is a different directory, so
+each compiled all of Ori's packages again, and only the standard library and
+the module cache were shared. With `-trimpath` the key holds the module path
+instead, and worktrees whose sources and dependencies match share the result.
+
+The local gate passes `-trimpath` to the full and the affected run
+(`ci_local_trimpath` in `../ci-local.sh`). `ORI_UNIT_TRIMPATH=0` turns it off.
+Hosted runs are unchanged: a runner builds in the same directory every time,
+and `run-unit-tests.sh` refuses `ORI_UNIT_TRIMPATH=1` for a shard or the macOS
+platform leg.
+
+What changes for a test:
+
+- `runtime.Caller`, panics and `debug.Stack` name files by module path
+  (`github.com/johnjallday/ori-agent/internal/mcp/x_test.go`), not by
+  directory. A test that needs the repository walks up from its working
+  directory to `go.mod`; `go test` starts every test binary in its package
+  directory. `t.Errorf` output is unchanged: it never printed the directory.
+- Compiled packages differ from a hand-run `go test -race`, which shares the
+  gate's packages and cached results only with `-trimpath` and the three
+  `-gcflags` above.
+- A test result is shared between worktrees only when the test reads no file
+  inside the checkout: Go keys a cached result on each such file's full path.
+
+Measured 2026-12-22 on Apple M5, 10 CPUs, Darwin arm64, Go 1.27.5. Two
+checkouts of one commit, all 236 unit packages, the gate's flags with
+`-count=1 -run '^$' -p 5`: every test binary is compiled, linked and started,
+and no test runs. Each command held the unit queue's lock, so no other suite
+ran beside it. A private, empty `GOCACHE` per column:
+
+| | Today's flags | With `-trimpath` |
+| --- | --- | --- |
+| First checkout, empty cache | 322 s | 286 s |
+| Second checkout, same commit | 304 s | 105 s |
+| Cache after the first checkout | 3.1 GB | 3.1 GB |
+| Cache after the second | 5.2 GB | 3.1 GB |
+
+The 105 s that remain are linking and starting 204 test binaries; Go does not
+cache a test binary. Two checkouts of one commit are the best case: a branch
+shares a package only while that package and everything it imports are
+unchanged, so a change low in the import graph is compiled again above it.
+
 ### Adaptive local unit queue
 
 **Keep serialization for ordinary runs.** When expecting contention, set
