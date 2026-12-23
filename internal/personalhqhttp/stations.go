@@ -22,7 +22,7 @@ func (h *Handler) BuildStation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Station {
-	case "email", "calendar-ops", "daily-brief", "watchtower", "memory":
+	case "email", "calendar-ops", "contacts", "daily-brief", "watchtower", "memory":
 	default:
 		orihttp.BadRequest(w, "Unknown HQ station")
 		return

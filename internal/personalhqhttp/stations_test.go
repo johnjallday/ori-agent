@@ -54,11 +54,12 @@ func TestBuildStationScopesAndReplaysMembership(t *testing.T) {
 	build("hq", "calendar-ops", 200)
 	build("hq", "calendar-ops", 200)
 	build("hq", "daily-brief", 200)
+	build("hq", "contacts", 200)
 	after, err := store.Get("hq")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fmt.Sprint(after.SharedData[personalhq.BuiltStationsKey]) != "[calendar-ops daily-brief]" || after.SharedData["connection"] != "unchanged" || !reflect.DeepEqual(before.Layout, after.Layout) {
+	if fmt.Sprint(after.SharedData[personalhq.BuiltStationsKey]) != "[calendar-ops daily-brief contacts]" || after.SharedData["connection"] != "unchanged" || !reflect.DeepEqual(before.Layout, after.Layout) {
 		t.Fatal("build changed more than membership or lost a station")
 	}
 }

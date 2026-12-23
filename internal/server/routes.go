@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	agenthttp "github.com/johnjallday/ori-agent/internal/agenthttp"
+	"github.com/johnjallday/ori-agent/internal/beeperhttp"
 	"github.com/johnjallday/ori-agent/internal/filehttp"
 	"github.com/johnjallday/ori-agent/internal/fileshttp"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
@@ -833,6 +834,18 @@ func registerMCPRoutes(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("GET /api/calendar-ops/mac-connection", s.Handlers.CalendarOps.GetMacConnection)
 	mux.HandleFunc("PUT /api/calendar-ops/mac-connection", s.Handlers.CalendarOps.SaveMacConnection)
 	mux.HandleFunc("DELETE /api/calendar-ops/mac-connection", s.Handlers.CalendarOps.DeleteMacConnection)
+
+	// The HQ Contacts station: Beeper Desktop on this Mac, read only.
+	mux.HandleFunc("GET /api/contacts/status", s.Handlers.Contacts.Status)
+	mux.HandleFunc("POST /api/contacts/open-beeper", s.Handlers.Contacts.OpenBeeper)
+	// Connecting: the page opens Beeper's own page on the person's press, and
+	// Beeper sends the browser back to the callback (oauthCallbackPaths).
+	mux.HandleFunc("POST /api/contacts/connect", s.Handlers.Contacts.Connect)
+	mux.HandleFunc("DELETE /api/contacts/connect", s.Handlers.Contacts.CancelConnect)
+	mux.HandleFunc("GET "+beeperhttp.CallbackPath, s.Handlers.Contacts.Callback)
+	mux.HandleFunc("PUT /api/contacts/accounts", s.Handlers.Contacts.Choose)
+	mux.HandleFunc("POST /api/contacts/unlock", s.Handlers.Contacts.Unlock)
+	mux.HandleFunc("DELETE /api/contacts/connection", s.Handlers.Contacts.Disconnect)
 
 	mux.HandleFunc("POST /api/mcp/import", s.Handlers.MCP.ImportServersHandler)
 	mux.HandleFunc("GET /api/mcp/marketplace", s.Handlers.MCP.GetMarketplaceServersHandler)

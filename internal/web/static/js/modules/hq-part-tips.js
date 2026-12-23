@@ -31,7 +31,8 @@ export const OVERVIEW_CARD_PARTS = Object.freeze({
   'daily-brief': 'daily-brief',
   memory: 'memory',
   email: 'email',
-  'calendar-ops': 'calendar-ops'
+  'calendar-ops': 'calendar-ops',
+  contacts: 'contacts'
 });
 
 /** The part key for an Overview station card, or '' when it has no tip. */
@@ -53,7 +54,8 @@ export const FLOW_STATION_PARTS = Object.freeze({
   watchtower: 'watchtower',
   email: 'email',
   'calendar-ops': 'calendar-ops',
-  memory: 'memory'
+  memory: 'memory',
+  contacts: 'contacts'
 });
 export const FLOW_NODE_PARTS = Object.freeze({
   brief: 'daily-brief',
@@ -74,7 +76,7 @@ export function partKeyForFlowNode(node) {
 
 /**
  * The sentence for one part, or '' when that part has nothing to say in its
- * current state: Email and Calendar Ops explain themselves only while they are
+ * current state: Email, Calendar and Contacts explain themselves only while they are
  * not set up, because their sentence says they are off.
  *
  * @param {string} key a part key
@@ -98,6 +100,8 @@ export function tipSentence(key, { notes = 'unset', configured = true } = {}) {
       return configured ? '' : L.tipEmail;
     case 'calendar-ops':
       return configured ? '' : L.tipCalendar;
+    case 'contacts':
+      return configured ? '' : L.tipContacts;
     case 'needs-you':
       return L.tipNeedsYou;
     case 'follow-ups':

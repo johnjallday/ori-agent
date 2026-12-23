@@ -20,6 +20,13 @@
 /api/chat/model
 /api/chat/send
 /api/chat/write-card
+/api/contacts/accounts
+/api/contacts/callback
+/api/contacts/connect
+/api/contacts/connection
+/api/contacts/open-beeper
+/api/contacts/status
+/api/contacts/unlock
 /api/device/capabilities
 /api/device/detect-hardware
 /api/device/wifi/current

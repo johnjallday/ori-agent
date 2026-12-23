@@ -2916,6 +2916,40 @@ store or alter mission completion. "Show everything" is a browser preference,
 not a server state. A welcome step whose quest the list leaves out (it cannot
 apply, e.g. the first note for someone who keeps no notes) has nothing to do.
 
+## Contacts Station API
+
+The Personal HQ's Contacts station connects Ori to Beeper Desktop on this Mac,
+read only. The connection belongs to the person, not to a workspace. No answer
+holds the token, Beeper's own account IDs or a phone number. A press that does
+not work is a `409` whose `message` is written for the person.
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/contacts/status` | The station's state. Starts nothing. |
+| `POST /api/contacts/open-beeper` | Opens Beeper Desktop: `{ "opened": true }`. |
+| `POST /api/contacts/connect` | Starts a request and returns Beeper's page as `approval_url`. Replaces a request still waiting. Only from `localhost`, `127.0.0.1` or `[::1]`. |
+| `DELETE /api/contacts/connect` | Gives up the waiting request. |
+| `GET /api/contacts/callback` | Where Beeper sends the browser. Takes one answer, matched by its `state`. |
+| `PUT /api/contacts/accounts` | Saves the choice: `{ "accounts": ["<key>"] }`, at least one. |
+| `POST /api/contacts/unlock` | Opens the vault that holds the connection. |
+| `DELETE /api/contacts/connection` | Revokes the token at Beeper and forgets it and the choice. |
+
+```json
+{
+  "state": "connected",
+  "connected": true,
+  "accounts": [{ "key": "9f2c…", "name": "WhatsApp", "chosen": true }],
+  "ends_at": "2027-01-22T09:00:00Z"
+}
+```
+
+`state` is one of `connect`, `waiting`, `choose`, `connected`, `reconnect`,
+`closed`, `slow`, `unexpected`, `locked` or `unreadable`. `notice` says why the
+last request did not connect (`refused`, `timed_out`, `too_much`, `not_kept`,
+`incomplete`), `dropped` names chosen accounts that were gone after a
+reconnect, and `unrevoked` is true when Beeper did not confirm the end of a
+token that Ori let go of.
+
 ## Quests (`GET /api/progression`)
 
 `missions[]` is the Quests list behind Home's and Personal HQ's **Quests**

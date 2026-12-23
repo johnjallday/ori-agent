@@ -156,6 +156,21 @@
           <path d="M53 40h4v3h-4zM63 40h4v3h-4zM53 46h4v3h-4zM63 46h4v3h-4z" fill="currentColor"/>
         </g>`
     }),
+    contacts: Object.freeze({
+      color: '#d9a06a',
+      markup: `
+        <polygon points="60 52 109 70 60 87 11 70" fill="currentColor" opacity=".13" stroke="currentColor" stroke-opacity=".45"/>
+        <polygon points="16 46 60 59 60 79 16 66" fill="currentColor" opacity=".38"/>
+        <polygon points="104 46 60 59 60 79 104 66" fill="currentColor" opacity=".58"/>
+        <polygon points="16 46 38 26 60 34 82 26 104 46 60 60" fill="currentColor" opacity=".82"/>
+        <path d="M38 26l22 34 22-34" fill="none" stroke="#101619" stroke-opacity=".5" stroke-width="1.5"/>
+        <path d="M24 53v9M33 56v9M96 53v9M87 56v9" stroke="#101619" stroke-opacity=".5" stroke-width="3"/>
+        <g data-building-emblem="contacts">
+          <path d="M44 22h32c2 0 3 1 3 3v19c0 2-1 3-3 3H64l-7 7v-7H44c-2 0-3-1-3-3V25c0-2 1-3 3-3z" fill="#101619" fill-opacity=".76" stroke="currentColor" stroke-width="1.2"/>
+          <circle cx="53" cy="31" r="3.4" fill="#f6f0df" fill-opacity=".9"/><circle cx="67" cy="31" r="3.4" fill="currentColor"/>
+          <path d="M47 42c0-8 12-8 12 0M61 42c0-8 12-8 12 0" fill="none" stroke="#f6f0df" stroke-opacity=".9" stroke-width="1.8" stroke-linecap="round"/>
+        </g>`
+    }),
     research: Object.freeze({
       color: '#9b91e8',
       markup: `
