@@ -3003,7 +3003,8 @@ The Personal HQ's Contacts station connects Ori to Beeper Desktop on this Mac.
 It asks Beeper for reading only. A Send press on a message card (below) asks for
 reading and sending, and `can_send` is then true in the status. The connection
 belongs to the person, not to a workspace. No answer
-holds the token, Beeper's own account IDs or a phone number. A press that does
+holds the token or Beeper's own account IDs, and only the answers for a contact
+change (below) hold a phone number. A press that does
 not work is a `409` whose `message` is written for the person.
 
 | Route | What it does |
@@ -3015,7 +3016,7 @@ not work is a `409` whose `message` is written for the person.
 | `GET /api/contacts/callback` | Where Beeper sends the browser. Takes one answer, matched by its `state`. |
 | `PUT /api/contacts/accounts` | Saves the choice: `{ "accounts": ["<key>"] }`, at least one. |
 | `POST /api/contacts/unlock` | Opens the vault that holds the connection. |
-| `DELETE /api/contacts/connection` | Revokes the token at Beeper and forgets it, the choice, the list and the picks. |
+| `DELETE /api/contacts/connection` | Revokes the token at Beeper and forgets it, the choice, the list, the picks and what is kept about contact changes. No contact is touched. |
 | `GET /api/contacts/people` | The list as last read. Asks Beeper nothing. |
 | `POST /api/contacts/people/read` | Reads Beeper's chat list and answers with the list. |
 | `POST /api/contacts/people/suggest` | Makes the one suggestion for Keep close, if none was made and nobody was picked. |
@@ -3059,6 +3060,44 @@ when Beeper has more chats than Ori looks at. When Beeper could not be read,
 `problem` holds the state that explains it and the list is the one last read.
 When `say_hi.ready` is false, its `line` says why, with a `label` and `href` if
 something helps.
+
+### Contact Changes
+
+A number of someone in Keep close that no contact holds can be added to your
+Mac's Contacts app, one press each. Ori works out the change; the page names it
+by its `key`, and no request body is read. No agent, tool or model has a way to
+these routes' data.
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/contacts/changes` | The line as of the last look. Starts nothing. |
+| `POST /api/contacts/changes/look` | Reads the numbers in Beeper and the address book, and answers with the line. Never makes macOS ask. |
+| `POST /api/contacts/changes/allow` | Makes macOS ask for access and answers once the person did. The only route that asks. |
+| `POST /api/contacts/changes/privacy-settings` | Opens System Settings at Contacts: `{ "opened": true }`. |
+| `GET /api/contacts/changes/review` | The line, the changes to decide on and those Ori made. |
+| `POST /api/contacts/changes/{key}/not-now` | Puts a change away for good. |
+| `POST /api/contacts/changes/{key}/add` | Writes the change, at most once for a `key`. |
+| `POST /api/contacts/changes/{key}/undo` | Takes back what that `key` added, when it is still as Ori wrote it. |
+
+The line is `{ "state": "ready", "count": 3 }`, with `undoable` when Ori added
+something that can be taken back. `state` is `none`, `no_helper`, `ask`,
+`asking`, `denied`, `restricted`, `failed`, `numbers` (Beeper gave none),
+`unreadable` or `ready`; the count is 0 in every state but `ready`. The review
+adds:
+
+```json
+{
+  "changes": [{ "key": "0d9c…", "kind": "number", "name": "Dana Kim", "number": "+15550199142", "app": "WhatsApp", "account": "iCloud" }],
+  "added": []
+}
+```
+
+`kind` is `number` (onto the one contact of that name) or `contact` (a new one).
+`account` is absent when macOS reports no name a person would know. A press
+answers with the review and an `outcome`: `put_away`, `added`, `removed`,
+`changed` (the address book is another by now, nothing was written), `refused`,
+`no_access`, or `unclear` (Ori cannot tell; it does not write again by itself).
+A `key` that stands for no change is `404`.
 
 ### Message Card
 
