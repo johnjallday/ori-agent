@@ -7,9 +7,20 @@
 export const EXTENSION = 'chrome-extension://cabmhlokdpnhppmbimdhdooepcfkibep';
 const OPTIONS = `${EXTENSION}/options.html`;
 
-/** Said beside the steps, where Ori cannot see the extension. It cannot tell why. */
-export const UNSEEN =
-  'Already in Chrome? Ori can’t see it from this browser. After Ori updates the folder, press reload on Downloads for Ori on Chrome’s Extensions page, then come back here. If Ori is open in another browser, use a pairing code.';
+/**
+ * Said beside the steps, where Ori cannot see the extension. It cannot tell why.
+ * What to do with Ori open in another browser is the surface's to add.
+ */
+export const RELOAD =
+  'Already in Chrome? Ori can’t see it from this browser. After Ori updates the folder, press reload on Downloads for Ori on Chrome’s Extensions page, then come back here.';
+/** The same, on a surface that gives a pairing code. */
+export const UNSEEN = `${RELOAD} If Ori is open in another browser, use a pairing code.`;
+
+/** Why the last code did not pair, by the status's `failure`. */
+export const CODE_FAILED = {
+  expired: 'The last pairing code expired before Chrome used it.',
+  interrupted: 'Chrome began pairing and didn’t finish.'
+};
 
 /** The code as Downloads for Ori's options take it: this Ori's port and the code. */
 export function pairingCode(code, where = globalThis.location) {
@@ -43,19 +54,21 @@ const openTab = url => void globalThis.open(url, '_blank', 'noopener');
  * new status, with the code when it made one. `changed()` hears when what
  * `state()` says changed: `here` is undefined until the first look answers,
  * and `opened` is true while a code this piece opened the options with waits.
- * `set(status)` takes each status the surface reads.
+ * `set(status)` takes each status the surface reads. `label` is the button's
+ * name on a surface whose code does more than pair.
  */
 export function connectChrome(
   { node, button },
   request,
   changed = () => {},
-  { look = extensionHere, open = openTab } = {}
+  { look = extensionHere, open = openTab, label = 'Connect Chrome' } = {}
 ) {
   const said = node('p', '', 'dm-chrome-connect-said');
   said.setAttribute('role', 'status');
   const actions = node('span', '', 'dm-chrome-connect');
-  const connect = button('Connect Chrome', () => void press());
+  const connect = button(label, () => void press());
   connect.dataset.focus = 'connect';
+  const plain = connect.className;
   const again = button('Open it again', () => void reopen());
   again.dataset.focus = 'connect-again';
   const cancel = button('Cancel pairing', () => void stop());
@@ -81,8 +94,8 @@ export function connectChrome(
     again.hidden = cancel.hidden = !opened();
     if (held?.hidden && [connect, again, cancel].includes(held))
       (opened() ? again : connect).focus({ preventScroll: true });
-    connect.textContent = status?.connected ? 'Pair again' : 'Connect Chrome';
-    connect.className = status?.connected ? '' : 'dm-primary';
+    connect.textContent = status?.connected ? 'Pair again' : label;
+    connect.className = status?.connected ? plain : `${plain} dm-primary`.trim();
     const words =
       problem ||
       (opened()
@@ -158,6 +171,11 @@ export function connectChrome(
     actions,
     check,
     state: () => ({ here, opened: opened() }),
+    // For a surface that is opened again: why an earlier press failed is over.
+    forget() {
+      problem = '';
+      draw();
+    },
     set(next) {
       // Why the last press failed goes once something has changed since.
       if (

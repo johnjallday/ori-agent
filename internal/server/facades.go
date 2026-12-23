@@ -8,6 +8,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/agentmaphttp"
 	"github.com/johnjallday/ori-agent/internal/assistantops"
 	"github.com/johnjallday/ori-agent/internal/backuprecoveryhttp"
+	"github.com/johnjallday/ori-agent/internal/beeperhttp"
 	"github.com/johnjallday/ori-agent/internal/blueprintintakehttp"
 	"github.com/johnjallday/ori-agent/internal/calendarhttp"
 	"github.com/johnjallday/ori-agent/internal/characterhttp"
@@ -178,6 +179,7 @@ type HandlerFacade struct {
 	Usage            *usagehttp.Handler
 	MCP              *mcphttp.Handler
 	CalendarOps      *calendarhttp.Handler
+	Contacts         *beeperhttp.Handler
 	Plugin           *pluginhttp.Handler
 	Location         *locationhttp.Handler
 	Workflow         *workflowhttp.Handler

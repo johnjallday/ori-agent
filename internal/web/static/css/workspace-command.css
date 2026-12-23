@@ -1856,6 +1856,14 @@ body:has(#personalAssistantPanel:not([hidden])) .map-team-dock {
   outline: 2px solid var(--ws-keeper);
   outline-offset: 2px;
 }
+/* Contacts says a whole sentence ("Beeper isn’t open.") or the chosen apps. */
+.ws-cmd-map-hq-station[data-cmd-hq-station="contacts"] .ws-cmd-map-hq-station-state {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 /* Drag-active state (group 3): raised above agents, grabbing cursor, lift
    shadow. It is a static style swap (no transition/animation), so it is
    already safe under prefers-reduced-motion. */
@@ -2198,6 +2206,16 @@ body:has(#personalAssistantPanel:not([hidden])) .map-team-dock {
 .ws-cmd-calendar-name.is-untitled {
   color: var(--ws-ink-dim);
   font-style: italic;
+}
+/* Contacts: an account has no color, so its row is a tick, a name and a mark. */
+.ws-cmd-contacts-choice {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.ws-cmd-contacts-account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .ws-cmd-calendar-tag {
   color: var(--ws-ink-faint);
@@ -11199,6 +11217,9 @@ body:has(.hq-review-return):has(#workspace-detail-task-assist-page:not([hidden])
   --grounds-pitch: 146px;
   display: block;
   height: calc(var(--grounds-pitch) * var(--grounds-rows));
+  /* A full field keeps its height, so nobody's saved spot moves; Contacts then
+     stands in a row of its own under it (hq-grounds-layout.js). */
+  margin-bottom: calc(var(--grounds-pitch) * var(--grounds-below, 0));
   min-height: 0;
   padding: 0;
   background: radial-gradient(

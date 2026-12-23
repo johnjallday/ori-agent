@@ -153,4 +153,7 @@ test('reads are not cached, actions post nothing but an empty body', async () =>
   assert.equal(calls[1][1].method, 'POST');
   assert.equal(calls[1][1].body, '{}');
   await assert.rejects(browserRequest('/disconnect', fetcher), { message: 'Link first.' });
+  // Quick setup's card alone says what connecting with its code also chooses.
+  await browserRequest('/pair', fetcher, { choose_browser: true });
+  assert.equal(calls[3][1].body, '{"choose_browser":true}');
 });

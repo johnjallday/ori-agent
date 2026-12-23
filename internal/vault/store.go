@@ -23,6 +23,9 @@ type StoreOptions struct {
 	VaultFilesBaseDir string
 	ManagedVaultRoot  string
 	Clock             func() time.Time
+	// PasswordWait stands in for the wait after too many wrong passwords, so
+	// that a test can move its clock instead of waiting.
+	PasswordWait func(context.Context, time.Duration) error
 }
 
 type Store struct {
@@ -30,12 +33,15 @@ type Store struct {
 	vaultFilesBaseDir string
 	managedVaultRoot  string
 	now               func() time.Time
+	tries             *passwordTries
 
 	mu           sync.RWMutex
 	cachedDEKs   map[string][]byte
 	autoUnlockID string
 	// Workspace views must not survive a lock/unlock between access polls.
 	workspaceEpoch map[string]uint64
+	// locks counts the locks of each vault, and under "" those of every vault.
+	locks map[string]uint64
 	// lockObservers are told when a vault is locked (AddLockObserver).
 	lockObservers []func(string)
 }
@@ -106,8 +112,10 @@ func NewStore(db *database.DB, opts StoreOptions) *Store {
 		vaultFilesBaseDir: vaultFilesBaseDir,
 		managedVaultRoot:  managedVaultRoot,
 		now:               clock,
+		tries:             newPasswordTries(clock, opts.PasswordWait),
 		cachedDEKs:        make(map[string][]byte),
 		workspaceEpoch:    make(map[string]uint64),
+		locks:             make(map[string]uint64),
 	}
 }
 
@@ -482,6 +490,9 @@ func (s *Store) CreateVaultWithOptions(ctx context.Context, vault *Vault, passwo
 	if err := validateVaultPassword(password); err != nil {
 		return err
 	}
+	if passwordTooShort(password) {
+		return ErrVaultPasswordTooShort
+	}
 
 	var existingID string
 	err := s.db.QueryRowContext(ctx, `
@@ -776,6 +787,7 @@ func (s *Store) RelinkVault(ctx context.Context, vaultID string, storage VaultSt
 
 	s.mu.Lock()
 	delete(s.cachedDEKs, vaultID)
+	s.locks[vaultID]++
 	s.mu.Unlock()
 	s.notifyLocked(vaultID)
 
@@ -830,6 +842,7 @@ func (s *Store) DeleteVaultWithOptions(ctx context.Context, vaultID string, opts
 
 	s.mu.Lock()
 	delete(s.cachedDEKs, vaultID)
+	s.locks[vaultID]++
 	s.mu.Unlock()
 	s.notifyLocked(vaultID)
 
@@ -947,11 +960,14 @@ func (s *Store) Status(ctx context.Context, vaultID string) (VaultStatus, error)
 		RequiresPassphrase: requiresPassphrase,
 		Message:            message,
 		RecordCount:        selectedVault.RecordCount,
+		PasswordWait:       WholeSeconds(s.tries.remaining(vaultID)),
 		SecretStore:        storeStatus,
 	}
 	return status, nil
 }
 
+// Unlock opens a vault with a password somebody typed. After too many wrong
+// ones it waits before it answers.
 func (s *Store) Unlock(ctx context.Context, vaultID string, password string) error {
 	if s.db == nil {
 		return ErrSecretStoreUnavailable
@@ -961,23 +977,65 @@ func (s *Store) Unlock(ctx context.Context, vaultID string, password string) err
 	if err != nil {
 		return err
 	}
+	locks := s.locksOf(vaultID)
 	dek, err := s.checkVaultPassword(ctx, vaultID, password)
 	if err != nil {
 		return err
 	}
 
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	// A password that was sent before a lock does not open the vault after it.
+	if s.locks[vaultID]+s.locks[""] != locks {
+		return ErrVaultLocked
+	}
+	s.keepKeyLocked(vaultID, dek)
+	return nil
+}
+
+// unlockRemembered opens a vault with the password Ori keeps for it. Nobody
+// typed that password, so it is not a try: it is never counted and never waits.
+func (s *Store) unlockRemembered(ctx context.Context, vaultID, password string) error {
+	dek, err := s.openWithPassword(ctx, vaultID, password)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keepKeyLocked(vaultID, dek)
+	return nil
+}
+
+// keepKeyLocked opens the vault. The caller holds mu.
+func (s *Store) keepKeyLocked(vaultID string, dek []byte) {
 	if len(s.cachedDEKs[vaultID]) == 0 {
 		s.workspaceEpoch[vaultID]++
 	}
 	s.cachedDEKs[vaultID] = append([]byte(nil), dek...)
-	s.mu.Unlock()
-	return nil
 }
 
-// checkVaultPassword is the one place a vault's password is tried, for unlock
-// and for export alike. It returns the key the password opens.
+func (s *Store) locksOf(vaultID string) uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.locks[vaultID] + s.locks[""]
+}
+
+// checkVaultPassword is the one place a typed vault password is tried, for
+// unlock and for export alike. It returns the key the password opens.
 func (s *Store) checkVaultPassword(ctx context.Context, vaultID, password string) ([]byte, error) {
+	// A vault that is not there and a password that was not typed are no tries.
+	if _, err := s.getVaultKeyMaterial(ctx, vaultID); err != nil {
+		return nil, err
+	}
+	if err := validateVaultPassword(password); err != nil {
+		return nil, err
+	}
+	return s.tries.try(ctx, vaultID, func() ([]byte, error) {
+		return s.openWithPassword(ctx, vaultID, password)
+	})
+}
+
+func (s *Store) openWithPassword(ctx context.Context, vaultID, password string) ([]byte, error) {
 	keyMaterial, err := s.getVaultKeyMaterial(ctx, vaultID)
 	if err != nil {
 		return nil, err
@@ -1000,6 +1058,7 @@ func (s *Store) Lock(ctx context.Context, vaultID string) error {
 	if vaultID == "" {
 		s.mu.Lock()
 		s.cachedDEKs = make(map[string][]byte)
+		s.locks[""]++
 		s.mu.Unlock()
 		s.notifyLocked("")
 		return nil
@@ -1007,6 +1066,7 @@ func (s *Store) Lock(ctx context.Context, vaultID string) error {
 
 	s.mu.Lock()
 	delete(s.cachedDEKs, vaultID)
+	s.locks[vaultID]++
 	s.mu.Unlock()
 	s.notifyLocked(vaultID)
 	return nil

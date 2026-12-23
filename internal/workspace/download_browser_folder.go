@@ -22,7 +22,7 @@ func (h *HTTPHandler) SetChromeFolder(folder *chromefolder.Folder) {
 // Finder, selected. Nothing else ever makes the folder. Finder not showing it
 // fails nothing: the answer has the path either way, and says which it was.
 func (h *HTTPHandler) PutDownloadsExtension(w http.ResponseWriter, r *http.Request) {
-	if !h.browserAction(w, r) {
+	if !h.browserAction(w, r, &struct{}{}) {
 		return
 	}
 	if h.chromeFolder == nil {

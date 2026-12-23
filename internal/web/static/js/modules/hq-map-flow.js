@@ -27,6 +27,7 @@ export const FLOW_SOURCES = Object.freeze([
   Object.freeze({ key: 'email', label: HQ_LABELS.email }),
   Object.freeze({ key: 'calendar-ops', label: HQ_LABELS.calendar }),
   Object.freeze({ key: 'memory', label: HQ_LABELS.memory }),
+  Object.freeze({ key: 'contacts', label: HQ_LABELS.contacts }),
   Object.freeze({ key: WATCHTOWER_STATION_KEY, label: HQ_LABELS.otherWorkspaces })
 ]);
 

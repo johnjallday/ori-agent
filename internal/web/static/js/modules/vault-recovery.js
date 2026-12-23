@@ -225,8 +225,41 @@
     );
     error.status = response.status;
     error.code = String(data?.code || '');
+    error.details = data?.details || {};
     return error;
   }
+  // After too many wrong passwords the server makes a password wait before it
+  // checks it. task sends one; say is told about the wait while it lasts, and ''
+  // once it is over. A password that is only early must not look wrong, or the
+  // page frozen.
+  async function whileWaiting(vaultID, say, task) {
+    let over = false;
+    let said = false;
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch('/api/vault/status?vault_id=' + encodeURIComponent(vaultID), {
+          cache: 'no-store'
+        });
+        const seconds = Number((await response.json()).password_wait_seconds);
+        if (over || !(seconds > 0)) return;
+        said = true;
+        say(
+          `Too many wrong passwords for this vault. Ori waits ${seconds} second${seconds === 1 ? '' : 's'} before it checks this one.`
+        );
+      } catch {
+        // The answer to the password itself says what is wrong.
+      }
+    }, 700);
+    try {
+      return await task();
+    } finally {
+      over = true;
+      clearTimeout(timer);
+      if (said) say('');
+    }
+  }
+  // An answer that says how long a password waited or has to wait.
+  const aboutWaiting = error => error.code === 'vault_password_wait';
   const escape = text =>
     String(text || '').replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`);
   const withheld = 'Ori uses these itself and does not show them.';
@@ -234,18 +267,38 @@
   function opensItself(item, status) {
     return Boolean(item?.auto_unlock || status?.contents_access === 'never');
   }
+  // Why an open vault asks for its password. ended is what the server says
+  // about a password this browser typed before.
+  function whyAsked(ended) {
+    return ended === 'idle'
+      ? 'This vault has not been used here for a while, so Ori asks for its password again.'
+      : 'This browser has not typed this vault’s password yet.';
+  }
   // One record's contents, held from Reveal to Hide and nowhere else. The
   // server answers them only to a browser where the vault's password was
   // typed; any other browser is asked for it here.
   function contents({ request, url, vault, changed }) {
     let revision = 0;
     let current = null;
+    // A password that still waits is taken back when nobody waits for its
+    // answer: it would keep the next one waiting, or open what was hidden.
+    let typed = null;
     const about = id => (id && current?.id === id ? current : null);
     function clear() {
+      typed?.abort();
       revision++;
       current = null;
     }
+    // A status that says the password is needed again takes back what is still
+    // on screen. A password being typed stays.
+    function heard(status) {
+      if (current?.state !== 'shown' || status?.contents_access !== 'password') return;
+      if (status.vault_id !== current.vaultID) return;
+      clear();
+      changed();
+    }
     async function show(id) {
+      typed?.abort();
       const vaultID = vault();
       const started = ++revision;
       current = { id, vaultID, state: 'loading' };
@@ -266,7 +319,7 @@
         }
         next =
           error.code === 'vault_password_needed'
-            ? { state: 'password' }
+            ? { state: 'password', ended: error.details?.contents_ended }
             : error.code === 'vault_contents_withheld'
               ? { state: 'failed', message: withheld }
               : { state: 'failed', message: error.message || 'Could not read this item.' };
@@ -277,24 +330,36 @@
     }
     async function unlock(password) {
       if (current?.state !== 'password' || current.busy) return;
-      const { id, vaultID } = current;
+      const { id, vaultID, ended } = current;
       if (!String(password || '').trim()) {
         current.message = 'Type the vault’s password first.';
         changed();
         return;
       }
       const started = ++revision;
-      current = { id, vaultID, state: 'password', busy: true };
+      current = { id, vaultID, ended, state: 'password', busy: true };
       changed();
+      const { signal } = (typed = new AbortController());
+      const say = message => {
+        if (started !== revision) return;
+        current.message = message;
+        changed();
+      };
       try {
-        await request(url('/api/vault/unlock'), {
-          method: 'POST',
-          body: { vault_id: vaultID, vault_password: password }
-        });
+        await whileWaiting(vaultID, say, () =>
+          request(url('/api/vault/unlock'), {
+            method: 'POST',
+            signal,
+            body: { vault_id: vaultID, vault_password: password }
+          })
+        );
       } catch (error) {
         if (started !== revision || error.name === 'AbortError') return;
-        const message = error.status === 401 ? 'That is not this vault’s password.' : error.message;
-        current = { id, vaultID, state: 'password', message };
+        const message =
+          error.status === 401 && !aboutWaiting(error)
+            ? 'That is not this vault’s password.'
+            : error.message;
+        current = { id, vaultID, ended, state: 'password', message };
         changed();
         return;
       }
@@ -307,7 +372,7 @@
       if (entry?.state !== 'password') return '';
       const off = entry.busy ? ' disabled' : '';
       return `<form class="vault-contents-ask" data-vault-contents-ask>
-        <label>This browser has not typed this vault’s password yet. Type it to see what is saved here.
+        <label>${whyAsked(entry.ended)} Type it to see what is saved here.
           <input type="password" class="form-control vault-modal-input" autocomplete="current-password"${off}></label>
         <button type="submit" class="modern-btn modern-btn-primary"${off}>${entry.busy ? 'Checking…' : 'Show contents'}</button>
         <p role="alert">${escape(entry.message)}</p>
@@ -326,6 +391,7 @@
       show,
       unlock,
       clear,
+      heard,
       notice,
       submit,
       // Loading, asking or shown: the button beside it says Hide.
@@ -336,7 +402,8 @@
   const notExported =
     'This vault cannot be exported. Ori opens it itself with a password nobody has. On another Mac, connect its accounts again.';
   // current_vault_password opens the vault; bundle_password locks the file.
-  async function exportBundle(request, { id, workspace, vaultPassword, bundlePassword }) {
+  // say is told about a wait, as in whileWaiting.
+  async function exportBundle(request, { id, workspace, vaultPassword, bundlePassword, say }) {
     const send = () =>
       request('/api/vault/export', {
         method: 'POST',
@@ -348,20 +415,25 @@
           confirm: true
         }
       });
-    try {
+    const prove = async () => {
       try {
         return await send();
       } catch (error) {
         if (error.code !== 'vault_password_needed') throw error;
-        // Opened from another browser: the password just typed answers for this one.
+        // Opened from another browser, or not used here for a while: the
+        // password just typed answers for this one.
         await request('/api/vault/unlock', {
           method: 'POST',
           body: { vault_id: id, vault_password: vaultPassword }
         });
         return await send();
       }
+    };
+    try {
+      return await (say ? whileWaiting(id, say, prove) : prove());
     } catch (error) {
       if (error.code === 'vault_contents_withheld') throw new Error(notExported);
+      if (aboutWaiting(error)) throw new Error(error.message + ' Nothing was exported.');
       if (error.status === 401)
         throw new Error('That is not this vault’s password. Nothing was exported.');
       if (error.status === 423) {
@@ -376,6 +448,8 @@
     notExported,
     refusal,
     contents,
+    whileWaiting,
+    whyAsked,
     opensItself,
     withheld,
     locations,

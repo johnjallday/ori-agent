@@ -180,6 +180,7 @@ import {
   tickedIDs
 } from './calendar-station.js';
 import { createCalendarLooker } from './calendar-station-looking.js';
+import { CONTACTS_STATION, ContactsStation } from './contacts-station.js';
 import { stationFromSearch } from './workspace-station-link.js';
 import { groupReviewedKnowledge } from './personal-hq-knowledge.js';
 import {
@@ -3820,6 +3821,8 @@ export class WorkspaceCommandView {
         return { title: 'Watchtower', addLabel: '' };
       case 'calendar-ops':
         return { title: calendarStationTitle(this.calendarOpsPortalState()), addLabel: '' };
+      case CONTACTS_STATION:
+        return { title: 'Contacts', addLabel: '' };
       case DAILY_BRIEF_STATION:
         return { title: 'Daily Brief', addLabel: '' };
       case MEMORY_STATION:
@@ -4826,6 +4829,7 @@ export class WorkspaceCommandView {
     if (!meta) return '';
     if (section === 'watchtower') return this.watchtowerPanelHTML();
     if (section === 'calendar-ops') return this.calendarOpsPanelHTML();
+    if (section === CONTACTS_STATION) return this.contactsPanelHTML();
     // The Tools modal groups every capability provider (MCP, Skills, Plugins) plus the
     // Find Tools discovery flow behind one tabbed surface.
     if (section === 'tools') {
@@ -5255,6 +5259,10 @@ export class WorkspaceCommandView {
         if (typeof window.location.assign === 'function') window.location.assign(target);
         else window.location.href = target;
       }
+      return;
+    }
+    if (section === CONTACTS_STATION) {
+      void this.contacts().act(a, id);
       return;
     }
     if (a === 'refresh-calendar-ops' && section === 'calendar-ops') {
@@ -9071,6 +9079,47 @@ export class WorkspaceCommandView {
     ];
   }
 
+  // The Contacts station (contacts-station.js): one per page, for the HQ the
+  // page shows.
+  contacts() {
+    const hq = this.workspaceId();
+    if (!this._contacts || this._contacts.hq !== hq) {
+      const station = new ContactsStation({
+        isShown: () => this.isPersonalHQ() && this.workspaceId() === hq,
+        redraw: () => {
+          if (this.active) this.render();
+          else if (this.statModalSection === CONTACTS_STATION) this.renderStatModalBody();
+        },
+        panel: () => this.statModalEl
+      });
+      this._contacts = { hq, station };
+    }
+    return this._contacts.station;
+  }
+
+  contactsStationEntry() {
+    return {
+      key: CONTACTS_STATION,
+      label: 'Contacts',
+      icon: 'bi-people',
+      visualVariant: 'contacts',
+      state: () => this.contacts().tile(),
+      action: trigger => {
+        this.openStatModal(CONTACTS_STATION, trigger);
+        this.contacts().opened();
+      },
+      onPanelClosed: () => this.contacts().closed()
+    };
+  }
+
+  contactsPanelHTML() {
+    return (
+      '<header class="ws-cmd-modal-head"><div><h3 class="ws-cmd-modal-title">Contacts</h3></div><div class="ws-cmd-modal-head-actions"><button type="button" class="ws-cmd-modal-close" data-cmd-modal-action="close" aria-label="Close Contacts">×</button></div></header><div class="ws-cmd-modal-body">' +
+      this.contacts().panelHTML() +
+      '</div>'
+    );
+  }
+
   // Email station is a portal (Mail spin-off FR15) with three states, decided at
   // render time (FR17):
   //   (c) legacy — this HQ has its own in-place email binding: keep the existing
@@ -10833,7 +10882,10 @@ export class WorkspaceCommandView {
       // its spot.
       ...(notes ? [notes, this.storedFilesStation()] : []),
       // Linked folders come last, so none of the buildings above moves.
-      ...this.folderStations()
+      ...this.folderStations(),
+      // Contacts is newer than all of them and stands in every older HQ
+      // without being added, so it comes after even the folders.
+      ...(this.isPersonalHQ() ? [this.contactsStationEntry()] : [])
     ];
   }
 
@@ -11797,7 +11849,7 @@ export class WorkspaceCommandView {
 
   renderMapGrounds(agents) {
     const stations = this.visibleStationRegistry();
-    const { rows, positions } = groundsLayout(
+    const { rows, below, positions } = groundsLayout(
       stations,
       this.page?.workspace?.layout?.station_positions,
       builtHQStations(this.page?.workspace)
@@ -11811,6 +11863,7 @@ export class WorkspaceCommandView {
     return (
       '<section class="ws-cmd-map-world ws-cmd-grounds" data-map-zone="agents" aria-label="HQ grounds" style="--grounds-rows:' +
       rows +
+      (below ? ';--grounds-below:1' : '') +
       '">' +
       '<div class="ws-cmd-grounds-court">' +
       (hq || '') +

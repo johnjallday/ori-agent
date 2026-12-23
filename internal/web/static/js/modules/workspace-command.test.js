@@ -6774,10 +6774,10 @@ test('renderMapHQStations emits fractional coordinates as CSS custom props and i
     const html = hq.renderMapHQStations();
     assert.match(html, /--station-x:50\.00%/);
     assert.match(html, /--station-y:25\.00%/);
-    // Every registered station renders (the four HQ stations and Notes); the
-    // unknown key contributes nothing.
+    // Every registered station renders (the four HQ stations, Notes and
+    // Contacts); the unknown key contributes nothing.
     assert.doesNotMatch(html, /data-cmd-hq-station="journal"/);
-    assert.equal((html.match(/data-cmd-hq-station=/g) || []).length, 5);
+    assert.equal((html.match(/data-cmd-hq-station=/g) || []).length, 6);
   } finally {
     globalThis.window = originalWindow;
   }
@@ -8165,7 +8165,7 @@ test('every workspace ends its station registry with Memory; the HQ four keep th
     const hq = makeHQCommandView({ id: 'hq-1' });
     assert.deepEqual(
       hq.mapStationRegistry().map(station => station.key),
-      ['watchtower', 'email', 'calendar-ops', 'daily-brief', 'memory', 'second-brain']
+      ['watchtower', 'email', 'calendar-ops', 'daily-brief', 'memory', 'second-brain', 'contacts']
     );
     ['watchtower', 'email', 'calendar-ops', 'daily-brief'].forEach((key, slot) => {
       assert.deepEqual(hq.hqStationPosition(key), hq.hqStationDefaultPosition(slot));

@@ -127,8 +127,8 @@ test.describe('Vault Modal', () => {
     await reveal.click();
     await expect(page.locator('#vaultModal')).toContainText('Private test content');
     await page.locator('#vaultModalOpenCreateVaultBtn').click();
-    await page.locator('#vaultModalNewVaultPassword').fill('fictional');
-    await page.locator('#vaultModalConfirmVaultPassword').fill('fictional');
+    await page.locator('#vaultModalNewVaultPassword').fill('fictional password');
+    await page.locator('#vaultModalConfirmVaultPassword').fill('fictional password');
     await page.locator('#vaultModalCreateCancelBtn').click();
     await expect(page.locator('#vaultModalNewVaultPassword')).toHaveValue('');
     await expect(page.locator('#vaultModalConfirmVaultPassword')).toHaveValue('');

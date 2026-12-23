@@ -286,19 +286,22 @@ type AuditEvent struct {
 }
 
 type VaultStatus struct {
-	VaultID            string      `json:"vault_id,omitempty"`
-	VaultName          string      `json:"vault_name,omitempty"`
-	StorageMode        string      `json:"storage_mode,omitempty"`
-	LocationSummary    string      `json:"location_summary,omitempty"`
-	FileMissing        bool        `json:"file_missing,omitempty"`
-	Available          bool        `json:"available"`
-	Locked             bool        `json:"locked"`
-	Writable           bool        `json:"writable"`
-	PasswordProtected  bool        `json:"password_protected"`
-	RequiresPassphrase bool        `json:"requires_passphrase"`
-	Message            string      `json:"message,omitempty"`
-	RecordCount        int         `json:"record_count"`
-	SecretStore        StoreStatus `json:"secret_store"`
+	VaultID            string `json:"vault_id,omitempty"`
+	VaultName          string `json:"vault_name,omitempty"`
+	StorageMode        string `json:"storage_mode,omitempty"`
+	LocationSummary    string `json:"location_summary,omitempty"`
+	FileMissing        bool   `json:"file_missing,omitempty"`
+	Available          bool   `json:"available"`
+	Locked             bool   `json:"locked"`
+	Writable           bool   `json:"writable"`
+	PasswordProtected  bool   `json:"password_protected"`
+	RequiresPassphrase bool   `json:"requires_passphrase"`
+	Message            string `json:"message,omitempty"`
+	RecordCount        int    `json:"record_count"`
+	// PasswordWait is how many seconds the last password that waits its turn
+	// for this vault still waits. A page that sent one says so meanwhile.
+	PasswordWait int         `json:"password_wait_seconds,omitempty"`
+	SecretStore  StoreStatus `json:"secret_store"`
 }
 
 type ExportRequest struct {
@@ -431,7 +434,7 @@ func normalizeTags(tags []string) []string {
 
 func capabilitiesForRecordType(recordType string) (Capability, Capability) {
 	switch normalizeRecordType(recordType) {
-	case "secret", "credential", "credentials", "token", "api_key", "oauth_token", RecordTypeEmailAccount, RecordTypeMCPOAuth, RecordTypePluginKey:
+	case "secret", "credential", "credentials", "token", "api_key", "oauth_token", RecordTypeEmailAccount, RecordTypeMCPOAuth, RecordTypePluginKey, RecordTypeBeeperLogin:
 		return CapabilitySecretsRead, CapabilitySecretsWrite
 	case "email", "email_snippet", "email_address":
 		return CapabilityEmailRead, CapabilityEmailWrite

@@ -15,7 +15,7 @@ const row = {
 };
 const other = { ...row, id: 'two', label: 'Bike lock' };
 
-type Vault = { locked: boolean; proof: boolean; automatic: boolean };
+type Vault = { locked: boolean; proof: boolean; automatic: boolean; idled?: boolean };
 
 async function fakeVault(page: Page, vault: Vault) {
   await installLocalCdn(page);
@@ -39,7 +39,14 @@ async function fakeVault(page: Page, vault: Vault) {
       record_count: 2
     };
     const refuse = (status: number, refusal: string, message: string) =>
-      route.fulfill({ status, json: { code: refusal, message } });
+      route.fulfill({
+        status,
+        json: {
+          code: refusal,
+          message,
+          details: vault.idled ? { contents_ended: 'idle' } : undefined
+        }
+      });
     switch (key) {
       case 'GET vaults':
         return route.fulfill({ json: { vaults: [item] } });
@@ -163,6 +170,31 @@ for (const view of views) {
         { vault_id: 'v', vault_password: 'wrong' },
         { vault_id: 'v', vault_password: password }
       ]);
+    });
+
+    test('asks again, and says why, once the vault was not used for a while', async ({ page }) => {
+      const vault: Vault = { locked: false, proof: true, automatic: false };
+      await fakeVault(page, vault);
+      await view.open(page);
+      const preview = page.locator(view.preview);
+      await preview.locator('[data-record-id=one][data-action=select-record]').click();
+      const toggle = preview.locator('[data-action=toggle-payload]');
+      await toggle.click();
+      await expect(preview).toContainText(code);
+      vault.proof = false;
+      vault.idled = true;
+      // Coming back to the page is when it hears; the vault stays open.
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(preview).not.toContainText(code);
+      await expect(preview).toContainText('Garage door');
+      await toggle.click();
+      const box = preview.getByLabel(/not been used here for a while/);
+      await expect(box).toBeFocused();
+      await box.fill(password);
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(box).toHaveValue(password);
+      await box.press('Enter');
+      await expect(preview).toContainText(code);
     });
 
     test('goes back to the locked view when the vault was locked elsewhere', async ({ page }) => {

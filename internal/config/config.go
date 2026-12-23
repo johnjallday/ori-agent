@@ -113,6 +113,10 @@ type Settings struct {
 	VaultRoot              string `json:"vault_root,omitempty"`     // Default directory for new managed vault files
 	TemplatesRoot          string `json:"templates_root,omitempty"` // Directory holding project template folders (defaults to <app data>/templates)
 
+	// VaultIdle is how long a browser may go without using a vault before its
+	// password is asked for again: minutes, or "never" (vault_idle.go).
+	VaultIdle VaultIdleSetting `json:"vault_idle,omitempty"`
+
 	// City Economy settings (tasks/prd-city-economy.md).
 	//
 	// Creative mode waives every cost while leaving earning intact, for a user

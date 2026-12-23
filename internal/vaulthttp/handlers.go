@@ -134,6 +134,7 @@ func (h *Handler) handleEmailAccounts(w http.ResponseWriter, r *http.Request) {
 			respondVaultError(w, err)
 			return
 		}
+		h.used(r, account.VaultID)
 		orihttp.Created(w, map[string]any{
 			"success": true,
 			"account": account,
@@ -170,15 +171,18 @@ func (h *Handler) handleEmailAccount(w http.ResponseWriter, r *http.Request, id 
 			respondVaultError(w, err)
 			return
 		}
+		h.used(r, account.VaultID)
 		orihttp.Success(w, map[string]any{
 			"success": true,
 			"account": account,
 		})
 	case http.MethodDelete:
+		vaultID := h.vaultOf(r, id)
 		if err := h.store.DeleteEmailAccount(r.Context(), id); err != nil {
 			respondVaultError(w, err)
 			return
 		}
+		h.used(r, vaultID)
 		orihttp.Success(w, map[string]any{"success": true})
 	default:
 		_ = orihttp.RespondMethodNotAllowed(w)
@@ -208,7 +212,7 @@ func (h *Handler) handleVaults(w http.ResponseWriter, r *http.Request) {
 		}
 		answers := make([]vaultAnswer, 0, len(vaults))
 		for _, item := range vaults {
-			answers = append(answers, vaultAnswer{Vault: item, ContentsAccess: h.contentsAccess(r, item.ID)})
+			answers = append(answers, vaultAnswer{Vault: item, contentsState: h.contentsAccess(r, item.ID)})
 		}
 		orihttp.Success(w, map[string]any{
 			"vaults": answers,
@@ -241,7 +245,7 @@ func (h *Handler) handleVaults(w http.ResponseWriter, r *http.Request) {
 		access := h.giveProof(w, r, item.ID, mark)
 		orihttp.Created(w, map[string]any{
 			"success": true,
-			"vault":   vaultAnswer{Vault: item, ContentsAccess: access},
+			"vault":   vaultAnswer{Vault: item, contentsState: contentsState{Access: access}},
 		})
 	default:
 		_ = orihttp.RespondMethodNotAllowed(w)
@@ -298,6 +302,7 @@ func (h *Handler) handleVault(w http.ResponseWriter, r *http.Request, vaultID st
 			respondVaultError(w, err)
 			return
 		}
+		h.used(r, updatedVault.ID)
 		orihttp.Success(w, map[string]any{
 			"success": true,
 			"vault":   updatedVault,
@@ -377,7 +382,7 @@ func (h *Handler) handleUnlock(w http.ResponseWriter, r *http.Request) {
 		respondVaultError(w, err)
 		return
 	}
-	orihttp.Success(w, statusAnswer{VaultStatus: status, ContentsAccess: access})
+	orihttp.Success(w, statusAnswer{VaultStatus: status, contentsState: contentsState{Access: access}})
 }
 
 func (h *Handler) handleLock(w http.ResponseWriter, r *http.Request) {
@@ -448,6 +453,7 @@ func (h *Handler) handleRecords(w http.ResponseWriter, r *http.Request) {
 			respondVaultError(w, err)
 			return
 		}
+		h.used(r, record.VaultID)
 		orihttp.Created(w, map[string]any{
 			"success": true,
 			"record":  record.ListItem(),
@@ -478,6 +484,7 @@ func (h *Handler) handleRecord(w http.ResponseWriter, r *http.Request, id string
 			respondVaultError(w, err)
 			return
 		}
+		h.used(r, vaultID)
 		decorateRecordAttachmentURLs(record, r)
 		orihttp.Success(w, record)
 	case http.MethodPatch, http.MethodPut:
@@ -521,15 +528,18 @@ func (h *Handler) handleRecord(w http.ResponseWriter, r *http.Request, id string
 			respondVaultError(w, err)
 			return
 		}
+		h.used(r, record.VaultID)
 		orihttp.Success(w, map[string]any{
 			"success": true,
 			"record":  record.ListItem(),
 		})
 	case http.MethodDelete:
+		vaultID := h.vaultOf(r, id)
 		if err := h.store.DeleteRecord(r.Context(), id, requestAccess(r)); err != nil {
 			respondVaultError(w, err)
 			return
 		}
+		h.used(r, vaultID)
 		orihttp.Success(w, map[string]any{"success": true})
 	default:
 		_ = orihttp.RespondMethodNotAllowed(w)
@@ -561,6 +571,7 @@ func (h *Handler) handleGrants(w http.ResponseWriter, r *http.Request) {
 			respondVaultError(w, err)
 			return
 		}
+		h.used(r, grant.VaultID)
 		orihttp.Created(w, map[string]any{
 			"success": true,
 			"grant":   grant,
@@ -579,10 +590,12 @@ func (h *Handler) handleGrant(w http.ResponseWriter, r *http.Request, id string)
 	if !orihttp.RequireMethod(w, r, http.MethodDelete) {
 		return
 	}
-	if err := h.store.DeleteGrant(r.Context(), id); err != nil {
+	vaultID, err := h.store.DeleteGrant(r.Context(), id)
+	if err != nil {
 		respondVaultError(w, err)
 		return
 	}
+	h.used(r, vaultID)
 	orihttp.Success(w, map[string]any{"success": true})
 }
 
@@ -640,14 +653,14 @@ func (h *Handler) handleExport(w http.ResponseWriter, r *http.Request) {
 	refuse := func(reason string) {
 		h.store.AuditRefusal(r.Context(), vaultID, "export", vault.RecordListItem{}, reason)
 	}
-	if access := h.contentsAccess(r, vaultID); access != contentsGranted {
-		refuse(refusalReason(access))
+	if state := h.contentsAccess(r, vaultID); state.Access != contentsGranted {
+		refuse(refusalReason(state))
 		// A lock ends every proof, so say locked when that is the reason.
-		if status, err := h.store.Status(r.Context(), vaultID); err == nil && status.Locked && access != contentsNever {
+		if status, err := h.store.Status(r.Context(), vaultID); err == nil && status.Locked && state.Access != contentsNever {
 			respondVaultError(w, vault.ErrVaultLocked)
 			return
 		}
-		respondContentsRefused(w, access, nil)
+		respondContentsRefused(w, state, nil)
 		return
 	}
 	if len(req.OldPassword) > 0 {
@@ -676,12 +689,17 @@ func (h *Handler) handleExport(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, vault.ErrVaultPasswordInvalid):
 			refuse("wrong_vault_password")
+		case errors.Is(err, vault.ErrVaultPasswordWait):
+			refuse("too_many_wrong_passwords")
 		case errors.Is(err, vault.ErrVaultPasswordRequired), errors.Is(err, vault.ErrExportPasswordEmpty):
 			refuse("password_missing")
+		case errors.Is(err, vault.ErrExportPasswordTooShort):
+			refuse("password_too_short")
 		}
 		respondVaultError(w, err)
 		return
 	}
+	h.used(r, vaultID)
 	orihttp.Success(w, bundle)
 }
 
@@ -711,11 +729,20 @@ func (h *Handler) handleImport(w http.ResponseWriter, r *http.Request) {
 		// As when a vault is made in the page: it is open, and the person has
 		// just typed its password.
 		h.giveProof(w, r, result.Vault.ID, mark)
+	} else if !importReq.Preview {
+		h.used(r, result.Vault.ID)
 	}
 	orihttp.Success(w, map[string]any{
 		"success": true,
 		"result":  result,
 	})
+}
+
+// vaultOf names the vault a record is in. A deletion asks before it deletes, so
+// that it can count as use of that vault afterwards.
+func (h *Handler) vaultOf(r *http.Request, recordID string) string {
+	record, _ := h.store.RecordName(r.Context(), recordID)
+	return record.VaultID
 }
 
 // requestAccess is who a request acts as: the person, whatever it says about
@@ -745,7 +772,7 @@ func (h *Handler) allowTypeChange(w http.ResponseWriter, r *http.Request, id str
 
 func usedByOri(recordType string) bool {
 	switch recordType {
-	case vault.RecordTypeEmailAccount, vault.RecordTypeMCPOAuth, vault.RecordTypePluginKey:
+	case vault.RecordTypeEmailAccount, vault.RecordTypeMCPOAuth, vault.RecordTypePluginKey, vault.RecordTypeBeeperLogin:
 		return true
 	default:
 		return false
@@ -790,11 +817,13 @@ func vaultErrorStatus(err error) int {
 		return http.StatusForbidden
 	case errors.Is(err, vault.ErrVaultPasswordInvalid), errors.Is(err, vault.ErrImportPasswordInvalid):
 		return http.StatusUnauthorized
+	case errors.Is(err, vault.ErrVaultPasswordWait):
+		return http.StatusTooManyRequests
 	case errors.Is(err, vault.ErrVaultLocked):
 		return http.StatusLocked
 	case errors.Is(err, vault.ErrRecordAttachmentTooLarge):
 		return http.StatusRequestEntityTooLarge
-	case errors.Is(err, vault.ErrVaultRequired), errors.Is(err, vault.ErrVaultNameRequired), errors.Is(err, vault.ErrVaultPasswordRequired), errors.Is(err, vault.ErrExportPasswordEmpty), errors.Is(err, vault.ErrImportPasswordRequired), errors.Is(err, vault.ErrImportBundleRequired), errors.Is(err, vault.ErrImportBundleInvalid), errors.Is(err, vault.ErrImportTargetRequired), errors.Is(err, vault.ErrInvalidEmailAccount), errors.Is(err, vault.ErrFolderPathInvalid), errors.Is(err, vault.ErrRecordAttachmentRequired), errors.Is(err, vault.ErrVaultStorageModeInvalid), errors.Is(err, vault.ErrVaultStoragePathRequired), errors.Is(err, vault.ErrVaultStoragePathInvalid):
+	case errors.Is(err, vault.ErrVaultRequired), errors.Is(err, vault.ErrVaultNameRequired), errors.Is(err, vault.ErrVaultPasswordRequired), errors.Is(err, vault.ErrVaultPasswordTooShort), errors.Is(err, vault.ErrExportPasswordEmpty), errors.Is(err, vault.ErrExportPasswordTooShort), errors.Is(err, vault.ErrImportPasswordRequired), errors.Is(err, vault.ErrImportBundleRequired), errors.Is(err, vault.ErrImportBundleInvalid), errors.Is(err, vault.ErrImportTargetRequired), errors.Is(err, vault.ErrInvalidEmailAccount), errors.Is(err, vault.ErrFolderPathInvalid), errors.Is(err, vault.ErrRecordAttachmentRequired), errors.Is(err, vault.ErrVaultStorageModeInvalid), errors.Is(err, vault.ErrVaultStoragePathRequired), errors.Is(err, vault.ErrVaultStoragePathInvalid):
 		return http.StatusBadRequest
 	case errors.Is(err, vault.ErrSecretStoreUnavailable), errors.Is(err, vault.ErrSecretStoreLocked):
 		return http.StatusServiceUnavailable
@@ -807,5 +836,31 @@ func respondVaultError(w http.ResponseWriter, err error) {
 	if err == nil {
 		return
 	}
+	if wait, ok := errors.AsType[*vault.PasswordWaitError](err); ok {
+		respondPasswordWait(w, wait)
+		return
+	}
 	_ = orihttp.RespondError(w, vaultErrorStatus(err), err.Error())
+}
+
+// codePasswordWait marks an answer whose words say how long a password waited
+// or has to wait. A page shows those words instead of its own.
+const codePasswordWait = "vault_password_wait"
+
+// respondPasswordWait has the words under "error", where every page that
+// unlocks a vault looks for them.
+func respondPasswordWait(w http.ResponseWriter, err *vault.PasswordWaitError) {
+	seconds := vault.WholeSeconds(err.Wait)
+	if !err.Checked {
+		w.Header().Set("Retry-After", strconv.Itoa(max(seconds, 1)))
+	}
+	_ = orihttp.RespondJSON(w, vaultErrorStatus(err), map[string]any{
+		"error": err.Error(),
+		"code":  codePasswordWait,
+		"details": map[string]any{
+			"checked":        err.Checked,
+			"waited_seconds": vault.WholeSeconds(err.Waited),
+			"wait_seconds":   seconds,
+		},
+	})
 }

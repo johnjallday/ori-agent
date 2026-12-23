@@ -86,11 +86,15 @@ test('records refused after the status was read are not shown as an empty vault'
   const picker = pickerFor(t, url => {
     if (url.includes('/status')) return Response.json(statusOf('granted'));
     if (url.includes('/records?')) return Response.json({ records: [{ id: 'a' }] });
-    return Response.json({ code: 'vault_password_needed' }, { status: 403 });
+    return Response.json(
+      { code: 'vault_password_needed', details: { contents_ended: 'idle' } },
+      { status: 403 }
+    );
   });
   await picker.manager.loadFileModalVaultAttachments();
   assert.equal(picker.lockedState.hidden, false);
   assert.doesNotMatch(picker.list.innerHTML, /No attached files/);
+  assert.match(picker.list.innerHTML, /not been used here for a while/);
 });
 
 test('selecting a stored attachment downloads its own vault file only on demand', async t => {

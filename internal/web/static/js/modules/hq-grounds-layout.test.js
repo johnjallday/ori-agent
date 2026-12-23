@@ -55,3 +55,62 @@ test('a saved station wins its chosen lot; other buildings claim clear lots, not
     assert.ok(p.x !== 0.5 || ![1, 2].includes(Math.floor(p.y * rows)));
   }
 });
+
+test('no building moves when Contacts appears, on an older HQ or a built one', () => {
+  const contacts = { key: 'contacts' };
+  const folders = Array.from({ length: 5 }, (_, i) => ({ key: `folder:${i}` }));
+  const saved = { memory: { x: 0.31, y: 0.44 }, 'folder:1': { x: 0.9, y: 0.95 } };
+  for (const others of [
+    stations,
+    stations.slice(0, 3),
+    [...stations, ...folders],
+    [{ key: 'plugin' }, ...stations]
+  ]) {
+    for (const spots of [{}, saved]) {
+      const before = groundsLayout(others, spots);
+      // An older HQ has no built list, and shows Contacts by itself.
+      const older = groundsLayout([...others, contacts], spots);
+      assert.equal(older.rows, before.rows);
+      for (const [key, point] of before.positions) {
+        assert.deepEqual(older.positions.get(key), point, key);
+      }
+      const spot = older.positions.get('contacts');
+      assert.equal(older.below, spot.y > 1);
+      for (const [key, point] of before.positions) {
+        assert.ok(
+          Math.abs(point.x - spot.x) >= 0.31 || Math.abs(point.y - spot.y) >= 0.77 / before.rows,
+          `Contacts stands on ${key}`
+        );
+      }
+
+      const built = others.map(({ key }) => key).filter(key => !key.startsWith('folder:'));
+      const wasBuilt = groundsLayout(others, spots, built);
+      const nowBuilt = groundsLayout([...others, contacts], spots, [...built, 'contacts']);
+      assert.equal(nowBuilt.rows, wasBuilt.rows);
+      for (const [key, point] of wasBuilt.positions) {
+        assert.deepEqual(nowBuilt.positions.get(key), point, key);
+      }
+    }
+  }
+});
+
+test('Contacts keeps the lot it has when another station is built after it', () => {
+  const field = keys =>
+    groundsLayout(
+      keys.map(key => ({ key })),
+      {},
+      keys
+    ).positions;
+  const before = field(['email', 'contacts']);
+  const after = field(['email', 'contacts', 'watchtower', 'memory', 'calendar-ops', 'daily-brief']);
+  for (const [key, point] of before) assert.deepEqual(after.get(key), point, key);
+});
+
+test('a spot the person chose for Contacts is kept', () => {
+  const spot = { x: 0.2, y: 0.9 };
+  const { positions, below } = groundsLayout([...stations, { key: 'contacts' }], {
+    contacts: spot
+  });
+  assert.deepEqual(positions.get('contacts'), spot);
+  assert.equal(below, false);
+});

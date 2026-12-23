@@ -463,7 +463,8 @@
       </div>
       <div class="vault-modal-field">
         <label class="vault-modal-label" for="vaultNewVaultPassword">Vault password</label>
-        <input id="vaultNewVaultPassword" type="password" class="form-control vault-modal-input" placeholder="Password">
+        <input id="vaultNewVaultPassword" type="password" class="form-control vault-modal-input" placeholder="Password" aria-describedby="vaultNewVaultPasswordRule">
+        <div id="vaultNewVaultPasswordRule" class="vault-modal-help">At least 12 characters.</div>
       </div>
       <div class="vault-modal-field">
         <label class="vault-modal-label" for="vaultConfirmVaultPassword">Confirm password</label>
@@ -497,7 +498,8 @@
 
       <div class="vault-modal-field">
         <label class="vault-modal-label" for="vaultExportPassword">New password for the exported file</label>
-        <input id="vaultExportPassword" type="password" class="form-control vault-modal-input" autocomplete="new-password" placeholder="You need it to restore the file">
+        <input id="vaultExportPassword" type="password" class="form-control vault-modal-input" autocomplete="new-password" placeholder="You need it to restore the file" aria-describedby="vaultExportPasswordRule">
+        <div id="vaultExportPasswordRule" class="vault-modal-help">At least 12 characters.</div>
       </div>
 
       <label class="vault-page-checkbox">
@@ -549,7 +551,8 @@
         </div>
         <div class="vault-modal-field">
           <label class="vault-modal-label" for="vaultImportVaultPassword">New vault password</label>
-          <input id="vaultImportVaultPassword" type="password" class="form-control vault-modal-input" placeholder="Password">
+          <input id="vaultImportVaultPassword" type="password" class="form-control vault-modal-input" placeholder="Password" aria-describedby="vaultImportVaultPasswordRule">
+          <div id="vaultImportVaultPasswordRule" class="vault-modal-help">At least 12 characters.</div>
         </div>
         <div class="vault-modal-field">
           <label class="vault-modal-label" for="vaultImportConfirmVaultPassword">Confirm password</label>

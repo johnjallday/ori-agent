@@ -36,6 +36,7 @@ func (h *Handler) handleFolders(w http.ResponseWriter, r *http.Request) {
 			respondVaultError(w, err)
 			return
 		}
+		h.used(r, folder.VaultID)
 
 		orihttp.Created(w, map[string]any{
 			"success": true,
@@ -59,10 +60,15 @@ func (h *Handler) handleFolders(w http.ResponseWriter, r *http.Request) {
 		}
 		recursive := req.Recursive || r.URL.Query().Get("recursive") == "true"
 
-		if err := h.store.DeleteFolder(r.Context(), vaultIDFromRequest(r, req.VaultID), path, recursive); err != nil {
+		vaultID, err := h.store.ResolveVault(r.Context(), vaultIDFromRequest(r, req.VaultID))
+		if err == nil {
+			err = h.store.DeleteFolder(r.Context(), vaultID, path, recursive)
+		}
+		if err != nil {
 			respondVaultError(w, err)
 			return
 		}
+		h.used(r, vaultID)
 
 		orihttp.Success(w, map[string]any{
 			"success": true,

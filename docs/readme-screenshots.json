@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "acceptance_state": "accepted",
-  "last_accepted_capture_commit": "34e56c3c4447966cc8d23fd39b271257c192a2c0",
-  "accepted_readme_sha256": "ea9e98fdd1c009cdc6e1ca0549b7712e7873597610a2ea15ce7658da56ab81c9",
+  "last_accepted_capture_commit": "9edfdc53f370840efb8f432f751c61702f8de13d",
+  "accepted_readme_sha256": "4b913d4ec065393658d0d7bb934729475c5fa7614efe752fb82fc6bf50931721",
   "accepted_environment": {
     "platform": "darwin",
     "architecture": "arm64",

@@ -998,6 +998,17 @@ vault, or by importing into a new one. That answer sets a session cookie for
 only and ends when the vault is locked or Ori restarts. It is ignored on a
 request that `Sec-Fetch-Site` says came from another site or another port.
 
+It also ends once it has not been used for the idle time, 15 minutes unless the
+person chose otherwise. Use is a read of contents or a change to that vault that
+carries the cookie; status, the vault list and lists of names are not. The vault
+itself stays open. `contents_ended: "idle"`, beside `contents_access` and in the
+`details` of a refusal, says that this is why the password is needed again.
+
+`GET`/`POST /api/settings/vault-idle` reads and saves the idle time for every
+vault. Send `{"minutes": 30}` (1 to 1440) or `{"never": true}`; the answer is
+`{"minutes": 30, "never": false, "default_minutes": 15}`. It holds at once, for
+browsers that already sent a password too.
+
 `contents_access` says what the calling browser may do. It is in the answers of
 `/api/vault/status`, unlock and lock, and on each vault in `/api/vault/vaults`:
 
@@ -1020,6 +1031,17 @@ vault's audit log. A locked vault answers `423`.
 
 For the vault Ori opens itself the code is `vault_contents_withheld`.
 `actor_type` and `actor_id` in a request change nothing.
+
+### New passwords
+
+A password needs at least 12 characters where it is chosen: `vault_password` in
+`POST /api/vault/vaults`, the new vault's in `POST /api/vault/import`
+(`create_vault.vault_password`, or `create_vault_password` in a form; checked in
+a preview too) and `bundle_password` in `POST /api/vault/export`. A shorter one
+is `400` with the rule in words, and nothing is made. Characters are counted as
+a person sees them, not as bytes, and space around the password does not count.
+A password that already exists is not measured: an older vault with a short
+password unlocks and exports, and an older file with one imports.
 
 ### Get Vault Status
 
@@ -1058,6 +1080,25 @@ read contents. Sending the password for a vault that is already open does the sa
   "vault_password": "my-vault-password"
 }
 ```
+
+Five wrong passwords for a vault are answered at once. After that every try for
+that vault waits before it is checked: 2 seconds, then 4, 8, 16, 32 and at most
+60, whoever sends it. An export's `current_vault_password` counts as a try too.
+The right password ends the count, and so does a restart of Ori. From the fifth
+wrong password on, the answer says how long:
+
+```json
+{
+  "error": "That is not this vault’s password. Too many wrong passwords for this vault: this try waited 2 seconds, and the next one waits 4 seconds.",
+  "code": "vault_password_wait",
+  "details": { "checked": true, "waited_seconds": 2, "wait_seconds": 4 }
+}
+```
+
+Tries wait one after another. One that would have to wait more than a minute in
+all is not checked: the answer is `429` with `Retry-After`, the same `code` and
+`checked: false`. While a try waits, `password_wait_seconds` in the vault's
+status says how long the last one still has to.
 
 ### Lock Vault
 
@@ -2925,6 +2966,40 @@ The three welcome steps read canonical `missions[]` from `GET /api/progression`
 store or alter mission completion. "Show everything" is a browser preference,
 not a server state. A welcome step whose quest the list leaves out (it cannot
 apply, e.g. the first note for someone who keeps no notes) has nothing to do.
+
+## Contacts Station API
+
+The Personal HQ's Contacts station connects Ori to Beeper Desktop on this Mac,
+read only. The connection belongs to the person, not to a workspace. No answer
+holds the token, Beeper's own account IDs or a phone number. A press that does
+not work is a `409` whose `message` is written for the person.
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/contacts/status` | The station's state. Starts nothing. |
+| `POST /api/contacts/open-beeper` | Opens Beeper Desktop: `{ "opened": true }`. |
+| `POST /api/contacts/connect` | Starts a request and returns Beeper's page as `approval_url`. Replaces a request still waiting. Only from `localhost`, `127.0.0.1` or `[::1]`. |
+| `DELETE /api/contacts/connect` | Gives up the waiting request. |
+| `GET /api/contacts/callback` | Where Beeper sends the browser. Takes one answer, matched by its `state`. |
+| `PUT /api/contacts/accounts` | Saves the choice: `{ "accounts": ["<key>"] }`, at least one. |
+| `POST /api/contacts/unlock` | Opens the vault that holds the connection. |
+| `DELETE /api/contacts/connection` | Revokes the token at Beeper and forgets it and the choice. |
+
+```json
+{
+  "state": "connected",
+  "connected": true,
+  "accounts": [{ "key": "9f2c…", "name": "WhatsApp", "chosen": true }],
+  "ends_at": "2027-01-22T09:00:00Z"
+}
+```
+
+`state` is one of `connect`, `waiting`, `choose`, `connected`, `reconnect`,
+`closed`, `slow`, `unexpected`, `locked` or `unreadable`. `notice` says why the
+last request did not connect (`refused`, `timed_out`, `too_much`, `not_kept`,
+`incomplete`), `dropped` names chosen accounts that were gone after a
+reconnect, and `unrevoked` is true when Beeper did not confirm the end of a
+token that Ori let go of.
 
 ## Quests (`GET /api/progression`)
 
