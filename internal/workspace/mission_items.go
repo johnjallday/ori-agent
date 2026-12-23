@@ -77,6 +77,11 @@ type MissionTaskSuggestion struct {
 	Effort         string
 	SuggestedAgent string
 	FirstStep      string
+	// Move is the move this task is, or nil.
+	Move *MissionMove
+	// Choices make this a question for the person; nil otherwise. A question
+	// carries no move: a later run suggests one once it is answered.
+	Choices []string
 }
 
 // MissionRunOutput is a parsed goal-run answer. Rejected counts items that
@@ -286,6 +291,8 @@ type MissionRunRecord struct {
 	// GoalDigest also binds an assessment to the goal its run read. Older
 	// assessments without a digest have unknown goal freshness.
 	GoalDigest string `json:"goal_digest,omitempty"`
+	// Answers are the user's answers this run was given, as its prompt had them.
+	Answers []MissionAnswer `json:"answers,omitempty"`
 }
 
 // RecordMissionRun prepends a run record and keeps the newest
@@ -349,6 +356,10 @@ type missionItem struct {
 	SuggestedAgent    string `json:"suggested_agent"`
 	FirstStep         string `json:"first_step"`
 	RecommendedAction string `json:"recommended_action"`
+	// Move stays raw here, so one Ori cannot read never fails the answer.
+	Move json.RawMessage `json:"move"`
+	// So do its choices: a shape Ori cannot read makes an ordinary suggestion.
+	Choices json.RawMessage `json:"choices"`
 }
 
 // Goal offers separate working conventions from charter boundaries. Drop obvious
@@ -463,11 +474,16 @@ func ParseMissionRunOutput(workspaceID, sourceRunID, raw string) (MissionRunOutp
 				out.Rejected++
 				continue
 			}
-			out.Tasks = append(out.Tasks, MissionTaskSuggestion{
+			suggestion := MissionTaskSuggestion{
 				Title: title, Why: why, Evidence: strings.TrimSpace(item.Evidence),
 				Priority: priority, Confidence: confidence, Effort: effort,
 				SuggestedAgent: strings.TrimSpace(item.SuggestedAgent), FirstStep: strings.TrimSpace(item.FirstStep),
-			})
+				Choices: parseMissionChoices(item.Choices),
+			}
+			if suggestion.Choices == nil {
+				suggestion.Move = parseMissionMove(item.Move)
+			}
+			out.Tasks = append(out.Tasks, suggestion)
 		case MissionItemFinding:
 			out.Findings = append(out.Findings, Opportunity{
 				WorkspaceID:       workspaceID,
@@ -571,8 +587,15 @@ func MissionSuggestionPriority(priority string) int {
 	}
 }
 
+// missionSuggestionRunLine opens the last line of a suggested ticket's details,
+// before the date and the run.
+const missionSuggestionRunLine = "_Suggested by a goal run on "
+
 // MissionSuggestionDetails renders a suggestion's reason as the ticket's
-// Markdown description, which is what a person (and BACKLOG.md readers) see.
+// Markdown description, which is what BACKLOG.md readers and the agent that
+// runs the ticket see. SuggestionDetailsUnchanged renders it again to tell
+// whether a person edited a ticket, so changing this text makes every ticket
+// stored before the change read as edited unless the old form is kept there.
 func MissionSuggestionDetails(s MissionTaskSuggestion, runID string, at time.Time) string {
 	var b strings.Builder
 	write := func(label, value string) {
@@ -597,8 +620,42 @@ func MissionSuggestionDetails(s MissionTaskSuggestion, runID string, at time.Tim
 		b.WriteString(strings.Join(facts, " · "))
 		b.WriteString("\n\n")
 	}
-	fmt.Fprintf(&b, "_Suggested by a goal run on %s (run %s)._", at.UTC().Format("2006-01-02"), runID)
+	fmt.Fprintf(&b, missionSuggestionRunLine+"%s (run %s)._", at.UTC().Format(time.DateOnly), runID)
 	return b.String()
+}
+
+// SuggestionDetailsUnchanged reports whether details are still the text Ori
+// wrote for the suggestion in reason (a ticket's MissionSuggestionContextKey).
+// It renders that text again for the date the details name, so it needs no
+// stored copy and works for tickets made before it existed. Line endings are
+// ignored: saving the Edit form without touching the details can rewrite them.
+func SuggestionDetailsUnchanged(details string, reason map[string]any) bool {
+	plain := func(value string) string {
+		value = strings.ReplaceAll(value, "\r\n", "\n")
+		return strings.TrimSpace(strings.ReplaceAll(value, "\r", "\n"))
+	}
+	details = plain(details)
+	at := strings.LastIndex(details, missionSuggestionRunLine)
+	if at < 0 {
+		return false
+	}
+	day, _, _ := strings.Cut(details[at+len(missionSuggestionRunLine):], " ")
+	written, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		return false
+	}
+	text := func(key string) string {
+		value, _ := reason[key].(string)
+		return value
+	}
+	return details == plain(MissionSuggestionDetails(MissionTaskSuggestion{
+		Why:            text("why"),
+		Evidence:       text("evidence"),
+		FirstStep:      text("first_step"),
+		SuggestedAgent: text("suggested_agent"),
+		Effort:         text("effort"),
+		Confidence:     text("confidence"),
+	}, text("run_id"), written))
 }
 
 // MissionSuggestionContext is the structured reason stored on a suggested
@@ -615,35 +672,22 @@ func MissionSuggestionContext(s MissionTaskSuggestion, runID string) map[string]
 	}
 }
 
-// Precondition kinds, ticket actions and who wrote a precondition's ticket
-// (backup-first FR10, FR11). The shelf maps an action id to its button.
+// Precondition kinds, ticket actions and who wrote a precondition's ticket.
 const (
 	MissionPreconditionBackup    = "backup_protection"
 	MissionActionCheckProtection = "check_protection"
-	MissionSuggestionSourceModel = "model"
 	MissionSuggestionSourceHost  = "host"
 )
 
 // HostPreconditionSuggestion is the ticket the host stores for an unmet
-// precondition the run's answer left out (backup-first FR11): its own title,
-// reason and first step, the fact as evidence, high priority.
+// precondition, whatever the run's answer said: its own title, reason and first
+// step, the fact as evidence, first priority. It names no agent, effort or
+// confidence, because no agent does it.
 func HostPreconditionSuggestion(p MissionPrecondition) MissionTaskSuggestion {
 	return MissionTaskSuggestion{
 		Title: p.SuggestedTitle, Why: p.Why, Evidence: p.Statement,
-		Priority: "high", Confidence: "high", Effort: "small", FirstStep: p.SuggestedFirstStep,
+		Priority: "critical", FirstStep: p.SuggestedFirstStep,
 	}
-}
-
-// MatchMissionPrecondition is the precondition a suggestion's title meets,
-// compared after NormalizeSuggestionTitle.
-func MatchMissionPrecondition(title string, preconditions []MissionPrecondition) (MissionPrecondition, bool) {
-	key := NormalizeSuggestionTitle(title)
-	for _, p := range preconditions {
-		if key != "" && NormalizeSuggestionTitle(p.SuggestedTitle) == key {
-			return p, true
-		}
-	}
-	return MissionPrecondition{}, false
 }
 
 // TagMissionPrecondition marks a suggested ticket's context as meeting a

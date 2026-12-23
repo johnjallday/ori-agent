@@ -86,9 +86,13 @@ func (ts *TaskScheduler) acquireMissionRun(workspaceID string) (func(), error) {
 	}
 	return func() {
 		ts.missionMu.Lock()
+		_, ran := ts.missionRunning[workspaceID]
 		delete(ts.missionRunning, workspaceID)
 		delete(ts.missionInFlight, workspaceID)
 		ts.missionMu.Unlock()
+		if ran {
+			ts.publishGoalRunChanged(workspaceID, false)
+		}
 		finishAdmission()
 	}, nil
 }
@@ -278,11 +282,19 @@ func (ts *TaskScheduler) prepareClaimedMissionRun(ctx context.Context, id string
 
 func (ts *TaskScheduler) markMissionRunning(workspaceID string, running MissionRunInFlight) {
 	ts.missionMu.Lock()
-	defer ts.missionMu.Unlock()
 	if ts.missionRunning == nil {
 		ts.missionRunning = make(map[string]MissionRunInFlight)
 	}
 	ts.missionRunning[workspaceID] = running
+	ts.missionMu.Unlock()
+	ts.publishGoalRunChanged(workspaceID, true)
+}
+
+// publishGoalRunChanged tells open pages, after MissionRunning already says so.
+func (ts *TaskScheduler) publishGoalRunChanged(workspaceID string, running bool) {
+	if ts.eventBus != nil {
+		ts.eventBus.Publish(NewWorkspaceEvent(EventGoalRunChanged, workspaceID, "goal", map[string]any{"running": running}))
+	}
 }
 
 func (ts *TaskScheduler) missionStartBlocker(ws *Workspace) *MissionBlockedError {

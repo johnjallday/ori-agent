@@ -725,7 +725,13 @@ func (th *TaskHandler) applyBasicFieldUpdates(task *workspace.Task, req *taskUpd
 			// A host recipe marker decides how a task may run. Only the server
 			// that seeded the task writes it: a request can neither add one to
 			// an ordinary task nor strip it from a restricted one.
-			if workspace.ReservedTaskContextKey(key) {
+			//
+			// A goal run's record on its ticket is the server's too: it carries
+			// the mark of Ori's backup check and how that check was settled. So is
+			// a ticket's move, and a question's choices and answer, which are what
+			// keep agents off them.
+			if workspace.ReservedTaskContextKey(key) || key == workspace.MissionSuggestionContextKey ||
+				key == workspace.TicketMoveContextKey || key == workspace.TicketQuestionContextKey {
 				continue
 			}
 			if value == nil {

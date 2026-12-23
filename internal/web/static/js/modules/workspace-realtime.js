@@ -170,6 +170,14 @@ class WorkspaceRealtime {
       this.handleTaskEvent(workspaceId, 'task.backlog.promoted', e);
     });
 
+    eventSource.addEventListener('ticket.state_changed', e => {
+      this.handleTaskEvent(workspaceId, 'ticket.state_changed', e);
+    });
+
+    eventSource.addEventListener('goal.run_changed', e => {
+      this.handleTaskEvent(workspaceId, 'goal.run_changed', e);
+    });
+
     // Listen for workspace events
     eventSource.addEventListener('workspace.updated', e => {
       this.handleWorkspaceEvent(workspaceId, 'workspace.updated', e);

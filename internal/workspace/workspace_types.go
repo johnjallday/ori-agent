@@ -264,7 +264,10 @@ type Workspace struct {
 	// removed (Not useful or deleted), newest first; goal runs never suggest
 	// them again (FR18, FR20). Persisted with the Goal.
 	DismissedSuggestions []DismissedSuggestion `json:"dismissed_suggestions,omitempty"`
-	Opportunities        []Opportunity         `json:"opportunities,omitempty"`
+	// BackupCheck is how a person last settled Ori's backup check
+	// (backup_check.go). It outlives the ticket. Persisted with the Goal.
+	BackupCheck   *BackupCheckSettlement `json:"backup_check,omitempty"`
+	Opportunities []Opportunity          `json:"opportunities,omitempty"`
 	// GoalBrief is the structured, user-accepted statement of what this
 	// workspace's Goal needs — output, sources, semantic operations, autonomy
 	// ceiling, mandatory capabilities (see toolbox_goal_brief.go). Nil until a

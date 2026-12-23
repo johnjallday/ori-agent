@@ -543,6 +543,7 @@ func restoreMissionFromDisk(ws, disk *Workspace) {
 	ws.GoalFirstRunState = disk.GoalFirstRunState
 	ws.MissionRuns = append([]MissionRunRecord(nil), disk.MissionRuns...)
 	ws.DismissedSuggestions = append([]DismissedSuggestion(nil), disk.DismissedSuggestions...)
+	ws.BackupCheck = disk.BackupCheck
 }
 
 func cloneToolboxDefinitions(definitions []ToolboxDefinition) []ToolboxDefinition {

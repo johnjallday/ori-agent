@@ -3756,6 +3756,21 @@ button.ws-cmd-rpg-class-card:focus-visible {
 .ws-cmd-goal-link:focus-visible {
   color: var(--ws-ink);
 }
+.ws-cmd-goal-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  color: var(--ws-ink);
+  font-size: 13px;
+}
+.ws-cmd-mission-extras .goal-plan-next {
+  color: var(--ws-ink);
+  font-size: 13px;
+}
+.ws-cmd-goal-waiting .ws-cmd-goal-link {
+  align-self: center;
+}
 .ws-cmd-mission-meta {
   display: flex;
   align-items: center;
@@ -8498,22 +8513,6 @@ button.ws-cmd-rpg-class-card:focus-visible {
 .ws-cmd-backlog-not-useful input {
   flex: 1 1 180px;
   min-width: 0;
-}
-
-/* A precondition met already: said where its button was. */
-.ws-cmd-backlog-action-covered {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ws-ink-dim);
-}
-
-/* A precondition button that could not open its destination; nothing changed. */
-.ws-cmd-backlog-action-error {
-  flex: 1 0 100%;
-  order: 98;
-  margin: 0;
-  font-size: 11px;
-  color: var(--ws-alert);
 }
 
 .ws-cmd-backlog-promote-confirm {

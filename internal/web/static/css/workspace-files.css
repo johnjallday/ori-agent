@@ -248,6 +248,59 @@
   color: var(--text-secondary);
   font-size: 0.74rem;
 }
+/* An item a ticket's review would move, tagged where it is now. */
+.wf-will-move {
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--primary-color);
+  border-radius: 999px;
+  color: var(--text-primary);
+}
+.wf-ticket-move-lines {
+  margin: 0 0 1rem;
+  padding-inline-start: 1.1rem;
+  line-height: 1.7;
+}
+.wf-ticket-move-lines span {
+  color: var(--text-secondary);
+}
+/* A held move: the note comes before Move, which is off. */
+.wf-ticket-held {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--warning-color, #f9ab00);
+  border-radius: 6px;
+  line-height: 1.5;
+}
+.wf-ticket-hold-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent-color, var(--bs-link-color));
+  text-decoration: underline;
+  cursor: pointer;
+}
+.wf-ticket-hold-link:focus-visible {
+  outline: 2px solid var(--accent-color, var(--bs-link-color));
+  outline-offset: 2px;
+}
+/* Narrow and touch screens give every button a 44px hit area: the link takes a
+   line of its own there, so the note's lines stay evenly spaced. */
+@media (max-width: 768px), (pointer: coarse) {
+  .wf-ticket-hold-link {
+    display: block;
+  }
+}
+/* Move under a held note reads as off, not as a dimmed live button. */
+.wf-ticket-held + .wf-actions .wf-action-primary:disabled {
+  color: var(--text-secondary);
+  background: var(--bg-tertiary);
+  border-color: var(--border-color);
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+.workspace-files.wf-ticket-moving :is(.wf-back, .wf-close, .wf-search-tools) {
+  display: none;
+}
 .wf-spacer {
   width: 12px;
   flex: none;
@@ -808,6 +861,11 @@
   gap: 0.5rem;
   margin-bottom: 0.75rem;
 }
+.wf-action-primary {
+  color: var(--on-primary);
+  background: var(--primary-color);
+  border-color: var(--primary-color);
+}
 .wf-action:disabled {
   color: var(--text-secondary);
 }
@@ -892,6 +950,14 @@
   }
   .wf-preview {
     min-height: 55dvh;
+  }
+  /* A ticket's review comes first here, with the tagged rows below it. */
+  .workspace-files.wf-ticket-moving .wf-index {
+    display: block;
+    order: 2;
+  }
+  .workspace-files.wf-ticket-moving .wf-preview {
+    min-height: 0;
   }
   .wf-back {
     display: inline-flex;

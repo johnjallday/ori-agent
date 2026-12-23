@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -98,6 +99,7 @@ func serveJSON(t *testing.T, mux *http.ServeMux, method, path, body string) (int
 // the slot frees when the run ends.
 func TestRunNowIsAsynchronousAndSingleFlight(t *testing.T) {
 	ts, _, starter, mux, ws := goalStartFixture(t)
+	ts.SetEventBus(DefaultEventBus())
 	base := "/api/workspaces/" + ws.ID + "/mission"
 
 	code, body := serveJSON(t, mux, http.MethodPost, base+"/trigger", "")
@@ -123,11 +125,26 @@ func TestRunNowIsAsynchronousAndSingleFlight(t *testing.T) {
 		t.Fatalf("a second run started: %d", starter.startCount())
 	}
 
+	changes := func() (out []any) {
+		for _, event := range ts.eventBus.GetWorkspaceHistory(ws.ID, 10) {
+			if event.Type == EventGoalRunChanged {
+				out = append(out, event.Data["running"])
+			}
+		}
+		return out
+	}
+	if got := changes(); !reflect.DeepEqual(got, []any{true}) {
+		t.Fatalf("run events while in flight = %v", got)
+	}
+
 	close(starter.release)
 	if got := <-starter.executed; got != "run-a" {
 		t.Fatalf("executed %q", got)
 	}
 	ts.wg.Wait()
+	if got := changes(); !reflect.DeepEqual(got, []any{false, true}) {
+		t.Fatalf("run events after the run, newest first = %v", got)
+	}
 	if _, running := ts.MissionRunning(ws.ID); running {
 		t.Fatal("the in-flight slot must free when the run ends")
 	}

@@ -48,6 +48,10 @@ type TicketHandler struct {
 	// a commit closure, called only by the winning start claim. Duplicate clicks
 	// must not refresh an already consumed execution approval.
 	reviewStart func(*http.Request, string, string, string, string) (func() error, error)
+	// backupEvidence reads stored backup evidence. Nil means Ori sees none.
+	backupEvidence workspace.BackupEvidenceReader
+	// goalRunning says whether a workspace's goal run is in flight. Nil: never.
+	goalRunning func(workspaceID string) bool
 }
 
 // SetStarter wires how a create request's start intent begins a run.
@@ -173,6 +177,14 @@ type ticketListResponse struct {
 	// Counts is the workspace's own tickets by state, whatever the filters, so a
 	// one-row request refreshes the count line (PRD 760 FR-11).
 	Counts workspace.TicketCounts `json:"counts"`
+	// WaitingSuggestions counts the workspace's own Backlog tickets a goal run
+	// suggested, whatever the filters, for the Goal card.
+	WaitingSuggestions int `json:"waiting_suggestions"`
+	// AnswersToPlan counts the workspace's own answers that wait for a goal run,
+	// 0 while a question is open. GoalRunInFlight says a run is looking now,
+	// whoever started it. The page says the manager can plan the next step on both.
+	AnswersToPlan   int  `json:"answers_to_plan"`
+	GoalRunInFlight bool `json:"goal_run_in_flight"`
 	// PartialOwners names descendant workspaces that could not be read during
 	// a roll-up, so the UI can say the list is incomplete rather than present
 	// it as whole (FR-133).
@@ -291,6 +303,9 @@ func (th *TicketHandler) handleList(w http.ResponseWriter, r *http.Request, stud
 		query.Limit = limit
 	}
 
+	// Read before the tickets: a run that ends in between is then still in flight
+	// here, never ended with its answers still waiting.
+	goalRunInFlight := th.goalRunning != nil && th.goalRunning(studioID)
 	page, err := th.service.Search(query)
 	if err != nil {
 		// A bad filter value is the client's problem, not a missing workspace;
@@ -306,12 +321,20 @@ func (th *TicketHandler) handleList(w http.ResponseWriter, r *http.Request, stud
 		return
 	}
 
+	// One read of a workspace's evidence at most, however many tickets it has.
+	holds := th.service.MoveHolds(r.Context(), th.backupEvidence)
+	for i := range page.Tickets {
+		holds.Mark(&page.Tickets[i])
+	}
 	_ = orihttp.RespondJSON(w, http.StatusOK, ticketListResponse{
 		Tickets:            page.Tickets,
 		Count:              len(page.Tickets),
 		Total:              page.Total,
 		Truncated:          page.Truncated,
 		Counts:             page.Counts,
+		WaitingSuggestions: page.WaitingSuggestions,
+		AnswersToPlan:      page.AnswersToPlan,
+		GoalRunInFlight:    goalRunInFlight,
 		PartialOwners:      page.PartialOwners,
 		StudioID:           studioID,
 		IncludeDescendants: query.IncludeDescendants,
@@ -541,6 +564,10 @@ func (th *TicketHandler) TicketReorderHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	holds := th.service.MoveHolds(r.Context(), th.backupEvidence)
+	for i := range tickets {
+		holds.Mark(&tickets[i])
+	}
 	_ = orihttp.RespondJSON(w, http.StatusOK, ticketReorderResponse{
 		Tickets:  tickets,
 		State:    string(state),
@@ -562,7 +589,7 @@ func (th *TicketHandler) TicketItemHandler(w http.ResponseWriter, r *http.Reques
 
 	switch r.Method {
 	case http.MethodGet:
-		th.handleGet(w, studioID, ticketID)
+		th.handleGet(w, r, studioID, ticketID)
 	case http.MethodPatch:
 		th.handleUpdate(w, r, studioID, ticketID)
 	case http.MethodDelete:
@@ -572,12 +599,13 @@ func (th *TicketHandler) TicketItemHandler(w http.ResponseWriter, r *http.Reques
 	}
 }
 
-func (th *TicketHandler) handleGet(w http.ResponseWriter, studioID, ticketID string) {
+func (th *TicketHandler) handleGet(w http.ResponseWriter, r *http.Request, studioID, ticketID string) {
 	ticket, err := th.service.Get(studioID, ticketID)
 	if err != nil {
 		th.respondTicketError(w, "get ticket", studioID, ticketID, err)
 		return
 	}
+	th.markHold(r, ticket)
 	_ = orihttp.RespondJSON(w, http.StatusOK, ticket)
 }
 
@@ -624,6 +652,7 @@ func (th *TicketHandler) handleUpdate(w http.ResponseWriter, r *http.Request, st
 		th.respondTicketError(w, "update ticket", studioID, ticketID, err)
 		return
 	}
+	th.markHold(r, ticket)
 	_ = orihttp.RespondJSON(w, http.StatusOK, ticket)
 }
 
@@ -677,6 +706,10 @@ func (th *TicketHandler) TicketTransitionHandler(w http.ResponseWriter, r *http.
 		ActorID: req.ActorID,
 		RunID:   req.RunID,
 	}
+	// The body's actor is a claim, so it can only take a person's press away: a
+	// caller that names an agent, a run or a review speaks for itself. Agents,
+	// runs and the scheduler inside Ori call the service and never get here.
+	input.Person = declaresPerson(req.Actor, req.ActorID, req.RunID, req.NoteReviewRunID)
 	if strings.TrimSpace(input.Actor) == "" {
 		// A transition arriving on this route is a user action by
 		// construction; background callers use the service directly.
@@ -698,7 +731,132 @@ func (th *TicketHandler) TicketTransitionHandler(w http.ResponseWriter, r *http.
 		th.respondTicketError(w, "transition ticket", studioID, ticketID, err)
 		return
 	}
+	th.markHold(r, ticket)
 	_ = orihttp.RespondJSON(w, http.StatusOK, ticket)
+}
+
+// declaresPerson reports a request that names no agent, run or review as its
+// author. A caller that says nothing cannot be told from a person.
+func declaresPerson(actor string, ids ...string) bool {
+	return workspace.DeclaresPerson(actor, ids...)
+}
+
+// SetGoalRunReader wires whether a workspace's goal run is in flight now.
+func (th *TicketHandler) SetGoalRunReader(running func(workspaceID string) bool) {
+	if th != nil {
+		th.goalRunning = running
+	}
+}
+
+// SetBackupEvidenceReader wires the stored evidence a press on Ori's backup check
+// is decided on.
+func (th *TicketHandler) SetBackupEvidenceReader(read workspace.BackupEvidenceReader) {
+	if th != nil {
+		th.backupEvidence = read
+	}
+}
+
+// TicketBackupCheckHandler serves POST
+// /api/workspaces/{studio_id}/tickets/{ticket_id}/backup-check: a person closes
+// Ori's backup check, by their own word ("own_word") or because Ori sees a fresh
+// backup ("observed"). For the second the server reads the evidence itself and
+// refuses when there is none; the page's word is never taken. Every other ticket
+// is refused.
+func (th *TicketHandler) TicketBackupCheckHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		orihttp.MethodNotAllowed(w)
+		return
+	}
+	studioID := strings.TrimSpace(r.PathValue("studioID"))
+	ticketID := strings.TrimSpace(r.PathValue("ticketID"))
+	if studioID == "" || ticketID == "" {
+		orihttp.BadRequest(w, "studio_id and ticket_id are required")
+		return
+	}
+	var req struct {
+		How     string `json:"how"`
+		Version int64  `json:"version"`
+		Actor   string `json:"actor"`
+		ActorID string `json:"actor_id"`
+		RunID   string `json:"run_id"`
+	}
+	if !orihttp.ParseJSONBody(w, r, &req) {
+		return
+	}
+	if !declaresPerson(req.Actor, req.ActorID, req.RunID) {
+		_ = orihttp.RespondAPIError(w, http.StatusForbidden, orihttp.NewAPIError("person_only", "Only you can settle Ori's backup check."))
+		return
+	}
+	input := workspace.BackupCheckSettleInput{How: req.How, IfVersion: req.Version}
+	if req.How == workspace.BackupSettledObserved && th.backupEvidence != nil {
+		// A failed read leaves no evidence, which is refused below like any other.
+		evidence, err := th.backupEvidence(r.Context(), studioID)
+		if err != nil {
+			logger.Warn("Backup evidence unavailable at a press", logger.Fields{"studio_id": studioID, "error": err})
+			evidence = workspace.BackupEvidence{}
+		}
+		input.Evidence = evidence
+	}
+	ticket, err := th.service.SettleBackupCheck(studioID, ticketID, input)
+	switch {
+	case errors.Is(err, workspace.ErrNotBackupCheck):
+		_ = orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError("not_backup_check", "Only Ori's backup check can be settled this way."))
+	case errors.Is(err, workspace.ErrNoFreshBackup):
+		_ = orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError("no_fresh_backup", "Ori sees no fresh backup of this folder now, so this ticket stays open."))
+	case err != nil:
+		th.respondTicketError(w, "settle backup check", studioID, ticketID, err)
+	default:
+		th.markHold(r, ticket)
+		_ = orihttp.RespondJSON(w, http.StatusOK, ticket)
+	}
+}
+
+// TicketAnswerHandler serves POST
+// /api/workspaces/{studio_id}/tickets/{ticket_id}/answer: a person answers a
+// question a goal run asked, with one of the ticket's own choices (its place in the
+// list; the server takes the words from the ticket) or a line of their own. Every
+// other ticket is refused.
+func (th *TicketHandler) TicketAnswerHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		orihttp.MethodNotAllowed(w)
+		return
+	}
+	studioID := strings.TrimSpace(r.PathValue("studioID"))
+	ticketID := strings.TrimSpace(r.PathValue("ticketID"))
+	if studioID == "" || ticketID == "" {
+		orihttp.BadRequest(w, "studio_id and ticket_id are required")
+		return
+	}
+	var req struct {
+		Choice  *int   `json:"choice"`
+		Text    string `json:"text"`
+		Version int64  `json:"version"`
+		Actor   string `json:"actor"`
+		ActorID string `json:"actor_id"`
+		RunID   string `json:"run_id"`
+	}
+	if !orihttp.ParseJSONBody(w, r, &req) {
+		return
+	}
+	if !declaresPerson(req.Actor, req.ActorID, req.RunID) {
+		_ = orihttp.RespondAPIError(w, http.StatusForbidden, orihttp.NewAPIError("person_only", "Only you can answer a question a goal run asked."))
+		return
+	}
+	ticket, err := th.service.AnswerQuestion(studioID, ticketID, workspace.TicketAnswerInput{Choice: req.Choice, Text: req.Text, IfVersion: req.Version})
+	switch {
+	case errors.Is(err, workspace.ErrNotQuestion):
+		_ = orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError("not_question", "Only a question a goal run asked can be answered this way."))
+	case err != nil:
+		th.respondTicketError(w, "answer question", studioID, ticketID, err)
+	default:
+		_ = orihttp.RespondJSON(w, http.StatusOK, ticket)
+	}
+}
+
+// markHold writes on one ticket answer what the list would say of it: the hold on
+// its move, or that it is the check holding one (workspace.MoveHolds).
+func (th *TicketHandler) markHold(r *http.Request, ticket *workspace.Ticket) {
+	th.service.MoveHolds(r.Context(), th.backupEvidence).Mark(ticket)
 }
 
 // --- Note links -----------------------------------------------------------
@@ -758,6 +916,7 @@ func (th *TicketHandler) TicketNoteLinkHandler(w http.ResponseWriter, r *http.Re
 			th.respondTicketError(w, "link note", studioID, ticketID, err)
 			return
 		}
+		th.markHold(r, ticket)
 		_ = orihttp.RespondJSON(w, http.StatusOK, ticket)
 
 	default:

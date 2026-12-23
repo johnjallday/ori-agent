@@ -400,31 +400,38 @@ func (h *HTTPHandler) prepareLinkedMove(w http.ResponseWriter, r *http.Request, 
 // checkMoveItem is the listed-item check a single move makes: the exact entry
 // the listing signed, by its version, with its move selection.
 func (h *HTTPHandler) checkMoveItem(ref DirectoryReference, root *os.Root, rootID, rel, selection string, expires int64) (linkedMovePlanItem, bool) {
+	item, actions, ok := h.moveItemActions(ref, root, rootID, rel, expires)
+	if !ok || actions.MoveSelection == "" || !hmac.Equal([]byte(actions.MoveSelection), []byte(selection)) {
+		return linkedMovePlanItem{}, false
+	}
+	return item, true
+}
+
+// moveItemActions looks at one entry as Files' listing does and says what Files
+// offers for it. An entry without a MoveSelection is one Files does not move.
+func (h *HTTPHandler) moveItemActions(ref DirectoryReference, root *os.Root, rootID, rel string, expires int64) (linkedMovePlanItem, linkedActions, bool) {
 	parent, name, release, err := containedParent(root, rel)
 	if err != nil {
-		return linkedMovePlanItem{}, false
+		return linkedMovePlanItem{}, linkedActions{}, false
 	}
 	defer release()
 	info, err := parent.Lstat(name)
 	if err != nil {
-		return linkedMovePlanItem{}, false
+		return linkedMovePlanItem{}, linkedActions{}, false
 	}
 	version := sourceVersion(info)
 	entry := DirectoryEntry{RelativePath: rel, Version: version, mode: info.Mode()}
 	if info.IsDir() {
 		sub, err := openContainedDir(parent, name)
 		if err != nil {
-			return linkedMovePlanItem{}, false
+			return linkedMovePlanItem{}, linkedActions{}, false
 		}
 		seen, err := sub.Stat(".")
 		_ = sub.Close()
 		entry.folderVerified = err == nil && sourceVersion(seen) == version
 	}
-	actions := h.linkedActions(ref, rootID, entry, expires)
-	if actions.MoveSelection == "" || !hmac.Equal([]byte(actions.MoveSelection), []byte(selection)) {
-		return linkedMovePlanItem{}, false
-	}
-	return linkedMovePlanItem{rel: rel, name: name, version: version, folder: info.IsDir(), witness: directoryid.Witness(info), downloadID: downloadIdentity(info)}, true
+	return linkedMovePlanItem{rel: rel, name: name, version: version, folder: info.IsDir(), witness: directoryid.Witness(info), downloadID: downloadIdentity(info)},
+		h.linkedActions(ref, rootID, entry, expires), true
 }
 
 // checkMoveDestination is the destination check a single move makes.
@@ -745,6 +752,8 @@ func newLinkedMoveRecord(plan *linkedMovePlan, requestID string) LinkedMoveRecor
 // destRoot is the root of the link the items go into (root for a move inside
 // one link).
 func (h *HTTPHandler) moveGroup(plan *linkedMovePlan, root, destRoot *os.Root, record *LinkedMoveRecord, answer *LinkedMoveAnswer) error {
+	// This move replaces the folder's record: a ticket it still owes hears first.
+	h.settleTicketMoveLocked(plan.ref)
 	destDir, releaseDest, err := openLinkedFolder(destRoot, plan.dest)
 	if err != nil {
 		return errSuggestionStale
@@ -1098,6 +1107,7 @@ func (h *HTTPHandler) UndoLinkedMove(w http.ResponseWriter, r *http.Request) {
 	}
 	unlock := lockLinkedMovePair(ref.WorkspaceID, ref.ID, intoID)
 	defer unlock()
+	h.settleTicketMoveLocked(ref)
 	record, ok, err := h.linkedMoves.Get(ref)
 	if err != nil || !ok || record.ID != body.MoveID || (record.Into != nil && record.Into.LinkID != intoID) {
 		orihttp.Conflict(w, "That move can no longer be undone. Refresh Files.")
@@ -1177,6 +1187,10 @@ func (h *HTTPHandler) UndoLinkedMove(w http.ResponseWriter, r *http.Request) {
 		if err != nil || h.linkedMoves.recordDesk(desktopView{scope: record.DesktopScope, board: doc.Desks[record.DesktopScope]}, answer.Message, answer.Outcomes) != nil {
 			answer.Message += " Decision history could not be saved."
 		}
+	}
+	// The files are back whatever becomes of the ticket.
+	if said := h.settleTicketMoveLocked(ref); said != "" {
+		answer.Message += " " + said
 	}
 	writeJSON(w, http.StatusOK, answer)
 }

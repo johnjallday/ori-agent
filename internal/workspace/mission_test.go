@@ -26,6 +26,11 @@ func TestGetMission_OpenFindingsCount(t *testing.T) {
 			{ID: "o3", WorkspaceID: "ws-find", Status: OpportunityResolved},
 			{ID: "o4", WorkspaceID: "ws-find", Status: OpportunityDismissed},
 		},
+		Tasks: []Task{
+			{ID: "t1", TicketState: TicketStateBacklog, SourceType: TicketSourceGoalSuggestion},
+			{ID: "t2", TicketState: TicketStateReady, SourceType: TicketSourceGoalSuggestion},
+			{ID: "t3", TicketState: TicketStateBacklog, SourceType: "manual"},
+		},
 	}
 	if err := store.Save(ws); err != nil {
 		t.Fatalf("save: %v", err)
@@ -40,10 +45,14 @@ func TestGetMission_OpenFindingsCount(t *testing.T) {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var resp struct {
-		OpenFindingsCount int `json:"open_findings_count"`
+		OpenFindingsCount  int  `json:"open_findings_count"`
+		WaitingSuggestions *int `json:"waiting_suggestions"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode: %v", err)
+	}
+	if resp.WaitingSuggestions == nil || *resp.WaitingSuggestions != 1 {
+		t.Fatalf("waiting_suggestions=%v; want 1", resp.WaitingSuggestions)
 	}
 	// Only new + snoozed are open; resolved + dismissed are archived.
 	if resp.OpenFindingsCount != 2 {
@@ -264,10 +273,10 @@ func TestBuildMissionSystemPrompt_PreconditionsSection(t *testing.T) {
 	}}
 	got := BuildMissionSystemPrompt(with)
 	section := "## Preconditions\n" +
-		"The host observed these facts about this workspace. Each is unmet and has a task that should come before any other work.\n" +
+		"The host observed these facts about this workspace. Each is unmet, and its ticket comes before any other work.\n" +
 		"- As of 2026-10-29T09:00:00Z (stored metadata only, not a new check): Protection is unknown.\n" +
-		"  Suggested task: \"Back up Downloads before the first filing batch\". First step: Press Back up and approve one metadata read.\n" +
-		"Suggest each precondition's task before any other work, using its suggested title exactly and its first step: list them first among your items, and if your answer names a \"next\" task, name the first of them. Skip one only if it is listed above as dismissed.\n\n"
+		"  Ori's own ticket: \"Back up Downloads before the first filing batch\".\n" +
+		"After you answer, Ori adds these tickets itself, first in the Backlog. Do not suggest them yourself: they do not count toward your items, and the user alone settles them.\n\n"
 	if !strings.Contains(got, section+"--- OUTPUT ---\n") {
 		t.Fatalf("section missing or misplaced:\n%s", got)
 	}

@@ -635,6 +635,195 @@ test('Start this is offered on open Backlog and Ready tickets only (PRD 760 FR-2
   }
 });
 
+test("Ori's open backup check offers no start and no move but Cancel", () => {
+  const { api } = loadTickets();
+  const moves = overrides =>
+    plain(
+      api.detailTransitionOptions(api.normalizeTicket(serverTicket(overrides))).map(o => o.label)
+    );
+  assert.deepEqual(moves({}), ['Promote to Ready', 'Cancel']);
+  assert.deepEqual(moves({ backup_check: true }), ['Cancel']);
+  assert.deepEqual(
+    moves({ backup_check: true, state: 'review', legal_transitions: ['done', 'cancelled'] }),
+    ['Cancel']
+  );
+  assert.deepEqual(
+    moves({ backup_check: true, state: 'cancelled', legal_transitions: ['ready'] }),
+    ['Reopen']
+  );
+  assert.equal(api.canStartThis({ state: 'backlog', backupCheck: true }), false);
+});
+
+test('a ticket that came with a move offers no start, and what it does by its record', () => {
+  const { api } = loadTickets();
+  const read = overrides => api.normalizeTicket(serverTicket({ kind: 'move', ...overrides }));
+  const moves = overrides => plain(api.detailTransitionOptions(read(overrides)).map(o => o.label));
+  assert.deepEqual(moves({ move: {} }), ['Cancel']);
+  assert.deepEqual(moves({ move: { note: 'Nothing was moved.' } }), ['Cancel']);
+  const review = { state: 'review', legal_transitions: ['in_progress', 'done', 'cancelled'] };
+  assert.deepEqual(moves({ ...review, move: { moved: '1 folder to Done.' } }), [
+    'Mark done',
+    'Cancel'
+  ]);
+  assert.deepEqual(
+    moves({ state: 'done', legal_transitions: ['ready'], move: { moved: '1 folder to Done.' } }),
+    ['Reopen']
+  );
+  assert.equal(api.canStartThis(read({})), false);
+  assert.equal(api.canStartThis(read({ kind: 'list' })), true);
+
+  assert.equal(api.ticketKindSentence(read({})), 'Moves things on disk, in Files, with Undo.');
+  assert.equal(
+    api.ticketKindSentence(read({ kind: 'list', title: 'Move every song' })),
+    'Changes lists only. Nothing on disk moves.'
+  );
+  assert.equal(
+    api.ticketKindSentence(read({ kind: 'backup_check' })),
+    'No agent runs this. Ori checks it itself.'
+  );
+  assert.equal(api.ticketKindSentence(read({ kind: undefined })), '');
+});
+
+test('a goal run’s question offers no start and no move but Cancel, and says its answer', () => {
+  const { api } = loadTickets();
+  const ask = overrides =>
+    api.normalizeTicket(
+      serverTicket({ kind: 'list', question: { choices: ['By year', 'By artist'] }, ...overrides })
+    );
+  const open = ask();
+  assert.deepEqual(plain(open.question), { choices: ['By year', 'By artist'], answer: '' });
+  assert.equal(api.canStartThis(open), false);
+  assert.deepEqual(plain(api.detailTransitionOptions(open).map(option => option.id)), [
+    'cancelled'
+  ]);
+  assert.equal(api.ticketKindSentence(open), 'Changes lists only. Nothing on disk moves.');
+  assert.equal(api.questionOutcomeText(open), '');
+
+  const answered = ask({
+    state: 'done',
+    legal_transitions: ['ready'],
+    question: { choices: ['By year', 'By artist'], answer: { text: 'By year' } }
+  });
+  assert.equal(api.questionOutcomeText(answered), 'You answered “By year”.');
+  assert.deepEqual(plain(api.detailTransitionOptions(answered).map(option => option.id)), [
+    'ready'
+  ]);
+  assert.equal(
+    api.questionOutcomeText(ask({ state: 'cancelled' })),
+    'No answer was given. Reopen it to answer.'
+  );
+  // An ordinary suggestion is untouched.
+  const plainTicket = api.normalizeTicket(serverTicket());
+  assert.equal(plainTicket.question, null);
+  assert.equal(api.canStartThis(plainTicket), true);
+  assert.equal(api.questionOutcomeText(plainTicket), '');
+});
+
+test('answering posts the choice’s place or the person’s words, with the version', async () => {
+  const { api, calls } = loadTickets(() => ({ body: serverTicket({ state: 'done' }) }));
+  await api.api.answerQuestion('ws-1', 'tkt-1', { choice: 0 }, { version: 4 });
+  await api.api.answerQuestion('ws-1', 'tkt-1', { text: 'By mood' }, { version: 4 });
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].url, '/api/workspaces/ws-1/tickets/tkt-1/answer');
+  assert.deepEqual(calls[0].body, { choice: 0, version: 4 });
+  assert.deepEqual(calls[1].body, { text: 'By mood', version: 4 });
+});
+
+test('Covered is said only for a fresh backup, with the evidence’s own day', () => {
+  const { api } = loadTickets();
+  const observed_at = '2026-12-21T12:00:00Z';
+  assert.match(api.backupCoveredText({ fresh: true, observed_at }), /^evidence observed .*2026$/);
+  for (const fact of [
+    null,
+    { fresh: false, observed_at },
+    { state: 'covered', observed_at },
+    { fresh: true },
+    { fresh: true, observed_at: 'soon' }
+  ]) {
+    assert.equal(api.backupCoveredText(fact), '');
+  }
+});
+
+test('Check protection opens only a link inside Ori', () => {
+  const { api } = loadTickets();
+  const route = '/workspaces/backup?open=protection';
+  assert.equal(api.backupProtectionRoute({ route }), route);
+  for (const bad of [
+    '',
+    'https://example.com',
+    '//example.com',
+    '/\\example.com',
+    'javascript:1'
+  ]) {
+    assert.equal(api.backupProtectionRoute({ route: bad }), '', bad);
+  }
+  assert.equal(api.backupProtectionRoute(null), '');
+});
+
+test('a held ticket says why in the server’s words, under the number the list shows', () => {
+  const { api } = loadTickets();
+  const read = overrides => api.normalizeTicket(serverTicket({ kind: 'move', ...overrides }));
+  const check = { workspace_id: 'ws-1', id: 'check', number: '#3' };
+  const held = read({ hold: { held: true, sentence: 'Not in any backup Ori observes.', check } });
+  assert.deepEqual(plain(held.hold), {
+    sentence: 'Not in any backup Ori observes.',
+    unread: false,
+    check: { workspaceId: 'ws-1', id: 'check', number: '#3' }
+  });
+  assert.equal(api.holdTagText(held), 'Held until #3 is settled');
+  assert.equal(api.holdNoteText(held), 'Ori will not move anything until #3 is settled.');
+  // The list's own number for that check wins, and only for that workspace's.
+  const listed = [
+    { id: 'check', owningWorkspaceId: 'ws-2', displayNumber: '#9' },
+    { id: 'check', owningWorkspaceId: 'ws-1', displayNumber: '#4' }
+  ];
+  assert.equal(api.holdTagText(held, listed), 'Held until #4 is settled');
+
+  // No check open: no number, and the way on is a fresh backup.
+  const alone = read({ hold: { held: true, sentence: 'Overdue.' } });
+  assert.equal(alone.hold.check, null);
+  assert.equal(api.holdTagText(alone), 'Held until Ori sees a fresh backup');
+  assert.match(api.holdNoteText(alone), /until it sees a fresh backup\. The next goal run offers/);
+  // A read that failed: no goal run offers the check, so the note promises none.
+  const unread = read({ hold: { held: true, sentence: 'Ori cannot tell.', unread: true } });
+  assert.equal(
+    api.holdNoteText(unread),
+    'Ori will not move anything until it sees a fresh backup.'
+  );
+  assert.equal(api.sameHold(alone, unread), false);
+
+  // The page holds nothing by itself: no answer, or one that is not held.
+  for (const free of [
+    read({}),
+    read({ hold: { held: false, sentence: 'x' } }),
+    read({ hold: {} })
+  ]) {
+    assert.equal(free.hold, null);
+    assert.equal(api.holdTagText(free), '');
+  }
+  assert.equal(read({ backup_check: true, holds_moves: true }).holdsMoves, true);
+  assert.equal(read({ backup_check: true }).holdsMoves, false);
+
+  assert.equal(
+    api.sameHold(held, read({ hold: { held: true, sentence: held.hold.sentence, check } })),
+    true
+  );
+  assert.equal(api.sameHold(held, alone), false);
+  assert.equal(api.sameHold(held, read({})), false);
+  assert.equal(api.sameHold(read({}), read({ holds_moves: true })), false);
+});
+
+test('settling a backup check posts how and the version', async () => {
+  const sentence = 'You said you back Songs up yourself. Ori has not seen that backup.';
+  const { api, calls } = loadTickets(() => ({
+    body: serverTicket({ state: 'done', backup_check: true, backup_check_settled: { sentence } })
+  }));
+  const ticket = await api.api.settleBackupCheck('ws-1', 'tkt-1', 'own_word', { version: 4 });
+  assert.equal(calls[0].url, '/api/workspaces/ws-1/tickets/tkt-1/backup-check');
+  assert.deepEqual(calls[0].body, { how: 'own_word', version: 4 });
+  assert.equal(ticket.backupCheckSettled, sentence);
+});
+
 test('start carries the refusal beside the saved ticket', async () => {
   const { api, calls } = loadTickets(() => ({
     body: { ...serverTicket({ state: 'ready' }), start: { error: 'No key' } }
@@ -646,6 +835,35 @@ test('start carries the refusal beside the saved ticket', async () => {
   assert.equal(ticket.state, 'ready');
   assert.equal(ticket.start.error, 'No key');
   assert.equal(ticket.start.started, false);
+});
+
+test('a suggested ticket reads as its parts until a person edits the details', () => {
+  const { api } = loadTickets();
+  const reasons = suggestion =>
+    JSON.parse(
+      JSON.stringify(
+        api.suggestionReasons(
+          api.normalizeTicket(serverTicket({ source: 'goal_suggestion', suggestion }))
+        )
+      )
+    );
+  assert.deepEqual(reasons({ why: 'It <b>matters</b>', first_step: 'Look' }), [
+    ['Why', 'It <b>matters</b>'],
+    ['First step', 'Look']
+  ]);
+  assert.deepEqual(reasons({}), [], 'a run that gave no reason shows no line, and no Markdown');
+  assert.equal(reasons({ why: 'It matters', details_edited: true }), null);
+  assert.equal(reasons(undefined), null);
+});
+
+test('Ori is the source of its own backup check, by its mark and not its title', () => {
+  const { api } = loadTickets();
+  const label = overrides =>
+    api.ticketAuthorLabel(
+      api.normalizeTicket(serverTicket({ source: 'goal_suggestion', suggestion: {}, ...overrides }))
+    );
+  assert.equal(label({ backup_check: true, title: 'Renamed' }), 'Ori');
+  assert.equal(label({ title: 'Check that Songs has a backup' }), 'Goal run');
 });
 
 test('a ticket keeps the note about the line it came from', () => {

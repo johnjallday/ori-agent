@@ -145,6 +145,7 @@ var nativeToolSideEffects = map[string]SideEffect{
 	"workspace_directories":     SideEffectRead,
 	"workspace_directory_list":  SideEffectRead,
 	"workspace_directory_read":  SideEffectRead,
+	WorkFolderListToolName:      SideEffectRead,
 	// The picture goes only to the model the run already sends the folder's
 	// text to, so a look is a read, not external.
 	"workspace_directory_look_at_pictures": SideEffectRead,
