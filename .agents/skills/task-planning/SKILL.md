@@ -34,11 +34,11 @@ and leave the others closed:
 | You are | Read | It holds |
 | --- | --- | --- |
 | writing a PRD | [prd.md](references/prd.md) | _Part 1: PRD_ |
-| writing a task list | [task-list.md](references/task-list.md) and [companions.md](references/companions.md) | _Part 2: Task list_, _When to add sub-tasks_, _Model recommendations_; _Companion dependency assessment_, _Cross-repository contract_ |
+| writing a task list | [task-list.md](references/task-list.md) | _Part 2: Task list_, _When to add sub-tasks_, _Model recommendations_ |
+| writing a task list, building with a companion repository, or building from a plan that has no companion assessment | [companions.md](references/companions.md) | _Companion dependency assessment_, _Cross-repository contract_ |
 | proposing or saving a PR map | [pr-map.md](references/pr-map.md) | _Part 3: PR map_ |
 | sent here by `wt map go` or `wt done` | [map-runs.md](references/map-runs.md) | _Map planning mode_, _Map catch-up_, _Map checks failed_ |
-| building with a companion repository | [companions.md](references/companions.md) | as above |
-| finishing a branch for its PR | [delivery.md](references/delivery.md) | _Second read_, _PR body and manual test guide_, _Permission sweep_ |
+| finishing a branch for its PR, or writing its test guide or PR body | [delivery.md](references/delivery.md) | _Second read_, _PR body and manual test guide_, _Permission sweep_ |
 
 A section named in _italics_ is in this file unless the table places it in
 another.
@@ -107,7 +107,8 @@ Before initial implementation and on continuation:
    only a group's title; it is not the complete scope.
 2. Revalidate relevant source identity, revisions, ownership, and preparation
    from the current worktree. For older plans without an assessment, perform a
-   bounded read-only assessment and record the result in the active checklist
+   bounded read-only assessment (_Companion dependency assessment_ in
+   [references/companions.md](references/companions.md)) and record the result in the active checklist
    (or session findings when no checklist exists). Missing assessment never
    implies `not required`; no new PRD or planning approval loop is needed.
 3. Keep writes inside the worktrees authorized by the handoff. For each paired
@@ -215,7 +216,9 @@ worth keeping afterwards belongs in the PR body or the findings log.
   receives the next open item back, so it never re-reads the checklist or PRD.
   Keep one scribe for the whole feature. With a plain task list the owner ticks
   the group and appends the findings entry itself: one edit per group costs
-  less than a second context.
+  less than a second context. The shape of the test guide and PR body is in
+  [references/delivery.md](references/delivery.md), under _PR body and manual
+  test guide_: whoever writes the PR body reads that section first.
 - **Exploration:** "where does this live" sweeps and file maps at the start of a
   group. Findings only, no edits.
 - **Deep consult:** a chip above the builder's model, a named hotspot, or the

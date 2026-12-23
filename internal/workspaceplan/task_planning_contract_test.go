@@ -3,6 +3,8 @@ package workspaceplan
 import (
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -53,9 +55,9 @@ func planningReferences(t *testing.T) []string {
 }
 
 // An agent opens a reference file only because SKILL.md sends it there. So each
-// file is in the table of who reads what, each section the table promises is a
-// heading of that file and of no other, and each heading a companion's prompt
-// names leads on to the file that holds the rules.
+// file has one row in the table of who reads what, each section that row names
+// is a heading of that file and of no other reference, and each heading a
+// companion's prompt names leads on to the file that holds the rules.
 func TestPlanningSkillSendsAReaderToEveryReferenceFile(t *testing.T) {
 	skill := planningSkillFile(t, "SKILL.md")
 	_, table, ok := strings.Cut(skill, "\n## Which files to read\n")
@@ -64,37 +66,56 @@ func TestPlanningSkillSendsAReaderToEveryReferenceFile(t *testing.T) {
 	}
 	table, _, _ = strings.Cut(table, "\n## ")
 
-	sections := map[string][]string{
-		"companions.md": {"Companion dependency assessment"},
-		"delivery.md":   {"Second read", "PR body and manual test guide", "Permission sweep"},
-		"map-runs.md":   {"Map planning mode", "Map catch-up", "Map checks failed"},
-		"pr-map.md":     {"Part 3: PR map"},
-		"prd.md":        {"Part 1: PRD"},
-		"task-list.md":  {"Part 2: Task list", "Model recommendations"},
-	}
-	references := planningReferences(t)
-	if len(references) != len(sections) {
-		t.Errorf("want %d reference files, got %q; list a new one in the table and here", len(sections), references)
-	}
-	for _, name := range references {
-		if !strings.Contains(table, "["+name+"](references/"+name+")") {
-			t.Errorf("no row of the table sends a reader to references/%s", name)
+	row := regexp.MustCompile(`(?m)^\| [^|]+ \| \[([a-z-]+\.md)\]\(references/([a-z-]+\.md)\) \| ([^|]+) \|$`)
+	italic := regexp.MustCompile(`_([^_]+)_`)
+	sections := map[string][]string{}
+	for _, match := range row.FindAllStringSubmatch(table, -1) {
+		name := match[2]
+		if match[1] != name || sections[name] != nil {
+			t.Errorf("want one row for references/%s, under its own name: %q", name, match[0])
 		}
-		text := planningSkillFile(t, filepath.Join("references", name))
-		for _, section := range sections[name] {
-			if !strings.Contains(table, "_"+section+"_") {
-				t.Errorf("the table does not say that %q is in references/%s", section, name)
+		for _, section := range italic.FindAllStringSubmatch(match[3], -1) {
+			sections[name] = append(sections[name], section[1])
+		}
+	}
+	if rows := strings.Count(table, "\n| ") - 2; rows != len(sections) {
+		t.Errorf("the table has %d rows and names %d files; each row names one file", rows, len(sections))
+	}
+
+	references := planningReferences(t)
+	for _, name := range references {
+		if len(sections[name]) == 0 {
+			t.Errorf("no row of the table sends a reader to the sections of references/%s", name)
+		}
+	}
+	for name, promised := range sections {
+		if !slices.Contains(references, name) {
+			t.Errorf("the table sends a reader to references/%s, which does not exist", name)
+			continue
+		}
+		for _, section := range promised {
+			heading := regexp.MustCompile(`(?m)^#{2,3} ` + regexp.QuoteMeta(section) + `$`)
+			for _, other := range references {
+				found := len(heading.FindAllString(planningSkillFile(t, filepath.Join("references", other)), -1))
+				if want := map[bool]int{true: 1, false: 0}[other == name]; found != want {
+					t.Errorf("references/%s has the heading %q %d times, want %d: the table places it in references/%s", other, section, found, want, name)
+				}
 			}
-			if !strings.Contains(text, "\n## "+section+"\n") {
-				t.Errorf("references/%s has no section %q", name, section)
-			}
-			if got := strings.Count(taskPlanningProtocol(t), "\n## "+section+"\n"); got != 1 {
-				t.Errorf("the section %q is in the protocol %d times, want once", section, got)
-			}
+		}
+	}
+	// The PR body's headings are found by name, by people's tools and by the
+	// lane that writes it, so the one file that spells them out is this one.
+	for _, heading := range []string{"## Second read", "## Start", "## Try on this Mac"} {
+		if !strings.Contains(planningSkillFile(t, filepath.Join("references", "delivery.md")), "`"+heading+"`") {
+			t.Errorf("references/delivery.md no longer spells out the PR body heading %q", heading)
 		}
 	}
 
-	for _, heading := range sections["map-runs.md"] {
+	mapRuns := []string{"Map planning mode", "Map catch-up", "Map checks failed"}
+	if !slices.Equal(sections["map-runs.md"], mapRuns) {
+		t.Errorf("the table places %q in references/map-runs.md, want %q", sections["map-runs.md"], mapRuns)
+	}
+	for _, heading := range mapRuns {
 		_, stub, ok := strings.Cut(skill, "\n### "+heading+"\n")
 		if !ok {
 			t.Errorf("SKILL.md lost the heading %q that a companion's prompt names", heading)
