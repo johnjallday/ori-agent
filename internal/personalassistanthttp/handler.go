@@ -609,8 +609,8 @@ func (h *Handler) SetDefaultModelWriter(writer DefaultModelWriter, providers age
 // before the assistant is provisioned (PRD FR9). It writes the refusal and
 // returns false when the hire must not go ahead.
 //
-// The preset enforces decision 1A: it will not send a hire without a model. The
-// server does not, so a client that sends no model still hires.
+// A hire needs no model: a person can hire first and connect an AI later. The
+// preset sends none only when it knows there is none to choose.
 //
 //   - A request whose id is not the relationship's stored hire is a new hire:
 //     a model it carries is saved, and a request with none hires on the
@@ -645,10 +645,8 @@ func (h *Handler) applyHireModel(w http.ResponseWriter, r *http.Request, userID 
 		}
 	case body.Model == nil:
 		// A request that names no model hires on whatever Default model is in
-		// place, or on none: the legacy no-model hire, which Home's Choose a
-		// model action covers. The preset is where a person must choose; it
-		// keeps Hire assistant disabled until they have, so a new user cannot
-		// finish without a model, while older API clients keep working.
+		// place, or on none. The assistant cannot answer then, and Home's
+		// Choose a model says so and is the way on.
 		return true
 	}
 	err := agenthttp.ApplySystemModel(h.defaultModel, h.defaultModelProviders, h.defaultModelAgents,

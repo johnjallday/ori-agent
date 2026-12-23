@@ -14,6 +14,8 @@ export const CHOOSE_MODEL_TITLE = 'Choose a model';
 export const CHOOSE_MODEL_LEAD =
   'This is the AI your assistant thinks with. It also becomes Ori’s default for new agents and AI features. You can change it any time in Settings → Default model.';
 export const BANNER_TEXT = 'Hired — choose a model to chat.';
+// A Default model is set, but its AI cannot be reached now.
+export const BANNER_MODEL_DOWN_TEXT = 'Ori’s Default model isn’t available right now.';
 export const BANNER_BUTTON_LABEL = 'Choose a model';
 
 const SAVE_ERROR = 'Ori could not save that model. Check the provider, then try again.';

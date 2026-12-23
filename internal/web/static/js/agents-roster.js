@@ -3192,6 +3192,8 @@
   function setHireButton(label, onClick) {
     var previous = document.getElementById('createSubmit');
     if (previous) previous.remove();
+    var line = document.getElementById('cr-think');
+    if (line) line.remove();
     var create = document.getElementById('createAgentBtn');
     if (!label || !create || !create.parentNode) return null;
     var button = document.createElement('button');
@@ -3350,7 +3352,7 @@
       '</textarea>' +
       '</div>' +
       '</div></details>' +
-      '<p class="form-helper create-preset__boundary">' +
+      '<p class="form-helper create-preset__boundary" id="cr-boundary">' +
       esc(api.HIRE_BOUNDARY_COPY) +
       '</p>' +
       '<div class="create-preset__error" id="createError" role="alert" tabindex="-1" hidden></div>' +
@@ -3362,10 +3364,18 @@
 
     var nameInput = document.getElementById('cr-name');
     var submit = setHireButton(view.buttonLabel, submitAssistantHire);
-    // Hire is enabled once there is a name and a model to think with (PRD FR8,
-    // decision 1A); pressing it is the one confirmation the hire needs.
+    var think = addHireThinkLine(submit);
+    // Hire is on once there is a name and the picker knows whether there is a
+    // model to think with; no model is an answer too. Pressing it is the one
+    // confirmation the hire needs, so the line beside it and the promise above
+    // it say what this press does.
     var syncSubmit = function () {
       if (submit.getAttribute('aria-busy') !== 'true') submit.disabled = !assistantHireReady();
+      var model = assistantModelView();
+      think.textContent = model.line;
+      document.getElementById('cr-boundary').textContent = model.boundary;
+      // What the model is for is said once there is one.
+      document.getElementById('cr-model-scope').hidden = !assistantModelSelection();
     };
     var syncName = function () {
       var typed = nameInput.value.trim() || api.DEFAULT_ASSISTANT_NAME;
@@ -3395,7 +3405,8 @@
 
   // The shared picker module (default-model-picker.js) is a module script, read
   // at use time like the hire seam. Without it the block says so and Hire stays
-  // disabled: a hire never goes ahead without a model.
+  // disabled: nobody can tell whether there is a model, so a press would hire
+  // without one by accident.
   function mountAssistantModelPicker(onChange) {
     var host = document.getElementById('cr-model-host');
     var pickerApi = window.OriDefaultModelPicker;
@@ -3417,9 +3428,29 @@
     return assistantModelPicker ? assistantModelPicker.selection() : null;
   }
 
+  // What a press of Hire does about a model (hireModelView): settled is false
+  // while the picker loads or when it could not.
+  function assistantModelView() {
+    return hireApi().hireModelView(
+      val('cr-name'),
+      assistantModelPicker ? assistantModelPicker.status() : null
+    );
+  }
+
   function assistantHireReady() {
     var nameInput = document.getElementById('cr-name');
-    return !!nameInput && !!nameInput.value.trim() && !!assistantModelSelection();
+    return !!nameInput && !!nameInput.value.trim() && assistantModelView().settled;
+  }
+
+  // The line beside the Hire button. The button is described by it, so it is
+  // read out with the button and not on every keystroke.
+  function addHireThinkLine(submit) {
+    var line = document.createElement('p');
+    line.id = 'cr-think';
+    line.className = 'create-preset__think';
+    submit.parentNode.insertBefore(line, submit.parentNode.firstChild);
+    submit.setAttribute('aria-describedby', line.id);
+    return line;
   }
 
   // The view's title is the modal's (enterHireMode); the body says why.
@@ -3623,8 +3654,8 @@
     }
     submit.removeAttribute('aria-busy');
     setHireButtonLabel(submit.dataset.label || submit.textContent);
-    // The hire form needs a name and a model; the one-button repair views
-    // have neither field and stay pressable.
+    // The hire form needs a name and a settled picker; the one-button repair
+    // views have neither and stay pressable.
     submit.disabled = !!document.getElementById('cr-name') && !assistantHireReady();
   }
 
@@ -3690,11 +3721,9 @@
       showCreateError('Tick at least one thing they should help with, or describe it below.');
       return;
     }
+    // No model is a hire of its own; a picker that has not answered is not.
+    if (!assistantModelView().settled) return;
     var model = assistantModelSelection();
-    if (!model) {
-      showCreateError('Choose the model your assistant thinks with.');
-      return;
-    }
     var current = assistant.state || {};
     var payload = api.buildPersonalAssistantHirePayload({
       requestId: api.getOrCreateHireRequestId(

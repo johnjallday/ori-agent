@@ -16,7 +16,10 @@ import {
   describeRecoveryDiagnosis,
   fetchRecoveryDiagnosis,
   getOrCreateHireRequestId,
+  HIRE_BOUNDARY_KEPT_MODEL_COPY,
+  HIRE_BOUNDARY_NO_MODEL_COPY,
   hireButtonLabel,
+  hireModelView,
   personalAssistantCanOpenHireFlow,
   personalAssistantNeedsHQ,
   personalAssistantRecoveryView,
@@ -547,6 +550,38 @@ test('the Hire button follows the name, and names nobody when there is none', ()
   assert.equal(hireButtonLabel('  Atlas  '), 'Hire Atlas');
   assert.equal(hireButtonLabel('   '), 'Hire your assistant');
   assert.equal(hireButtonLabel(), 'Hire your assistant');
+});
+
+test('the line beside Hire says what the press does about a model', () => {
+  assert.deepEqual(hireModelView(' Atlas ', { state: 'ready', modelLabel: 'Claude Sonnet' }), {
+    settled: true,
+    line: 'Atlas will think with Claude Sonnet.',
+    boundary: HIRE_BOUNDARY_COPY
+  });
+  for (const state of ['none', 'no-models']) {
+    assert.deepEqual(hireModelView('Atlas', { state, modelLabel: '', defaultModel: null }), {
+      settled: true,
+      line: 'Atlas can’t think yet. You can connect an AI any time.',
+      boundary: HIRE_BOUNDARY_NO_MODEL_COPY
+    });
+  }
+  assert.match(hireModelView('', { state: 'none' }).line, /^Your assistant can’t think yet\./);
+  // A Default model that is set but down stays in place, and both lines say so.
+  const kept = hireModelView('Atlas', {
+    state: 'none',
+    defaultModel: { provider: 'ollama', model: 'llama3.2' }
+  });
+  assert.match(kept.line, /Ori’s Default model, llama3\.2, isn’t available right now\.$/);
+  assert.equal(kept.boundary, HIRE_BOUNDARY_KEPT_MODEL_COPY);
+  assert.doesNotMatch(kept.boundary, /No model is saved/);
+});
+
+test('an unanswered model question is never a hire with no model', () => {
+  for (const status of [{ state: 'loading' }, { state: 'failed' }, null, undefined]) {
+    const view = hireModelView('Atlas', status);
+    assert.equal(view.settled, false, status?.state);
+    assert.doesNotMatch(view.line, /think/);
+  }
 });
 
 test('presetView picks the preset only while there is no assistant to keep', () => {

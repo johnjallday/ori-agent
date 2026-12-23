@@ -2813,6 +2813,22 @@ body.inspector-sheet-open {
     justify-content: center;
   }
 }
+/* What the press does about a model, beside the button. It takes a line of its
+   own above the buttons when they leave it no room. */
+.create-preset__think {
+  flex: 1 1 11rem;
+  min-width: 0;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 575.98px) {
+  .create-preset__think {
+    flex-basis: 100%;
+  }
+}
 /* The button carries the name, up to 100 characters: it gives way inside the
    footer, and Cancel keeps its place beside it. */
 #addAgentModal.is-assistant-hire #createSubmit {

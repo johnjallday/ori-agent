@@ -124,9 +124,16 @@ async function getJSON(fetchImpl, url) {
 //   initial     { provider, model, reasoning_effort } already in place, or null
 //   onChange    called with selection() after every change, loads included
 //
-// It returns { ready, selection, reload }. ready settles after the first load;
-// selection() is { provider, model, reasoning_effort } or null while loading
-// or when nothing usable is chosen.
+// It returns { ready, selection, status, reload }. ready settles after the
+// first load; selection() is { provider, model, reasoning_effort } or null
+// while loading or when nothing usable is chosen. status() says which of those
+// it is: a caller must not read "still loading" or "could not load" as "no AI".
+//
+//   { state, modelLabel, defaultModel }
+//   state        'loading' | 'failed' | 'none' (no provider) | 'no-models'
+//                (this provider lists none) | 'ready' (selection() is set)
+//   modelLabel   the chosen model as the picker names it
+//   defaultModel { provider, model } already set in Ori, or null
 export function createDefaultModelPicker({
   host,
   idPrefix = 'default-model',
@@ -144,7 +151,9 @@ export function createDefaultModelPicker({
     model: '',
     reasoning: reasoningFor(initial?.provider, initial?.reasoning_effort),
     message: '',
-    failed: false
+    failed: false,
+    modelsFailed: false,
+    defaultModel: initial?.provider && initial?.model ? { ...initial } : null
   };
   let initialProvider = String(initial?.provider || '').trim();
   let initialModel = String(initial?.model || '').trim();
@@ -306,6 +315,22 @@ export function createDefaultModelPicker({
     };
   }
 
+  function pickerStatus() {
+    let name = 'no-models';
+    if (state.loading) name = 'loading';
+    else if (selection()) name = 'ready';
+    else if (state.failed || state.modelsFailed) name = 'failed';
+    else if (!state.providers.length) name = 'none';
+    const chosen = state.models.find(option => option.id === state.model);
+    return {
+      state: name,
+      modelLabel: chosen?.label || '',
+      defaultModel: state.defaultModel
+        ? { provider: state.defaultModel.provider, model: state.defaultModel.model }
+        : null
+    };
+  }
+
   function render() {
     const providerSelect = providerField.select;
     if (state.providers.length) {
@@ -378,6 +403,7 @@ export function createDefaultModelPicker({
     state.models = [];
     state.model = '';
     state.message = '';
+    state.modelsFailed = false;
     changed();
     let options = [];
     try {
@@ -392,6 +418,7 @@ export function createDefaultModelPicker({
     } catch (_) {
       if (mine !== generation) return;
       state.message = MODELS_ERROR_TEXT;
+      state.modelsFailed = true;
     }
     // The model already in place stays selectable even when the provider no
     // longer lists it, so preselecting it never silently changes the choice.
@@ -416,13 +443,16 @@ export function createDefaultModelPicker({
     state.model = '';
     state.message = '';
     state.failed = false;
+    state.modelsFailed = false;
     changed();
     let available = [];
     try {
       const data = await getJSON(fetchImpl, '/api/providers');
       if (mine !== generation) return;
       available = (Array.isArray(data?.providers) ? data.providers : []).filter(
-        provider => provider && provider.available && provider.name
+        // A local server is always listed; `ready` is false while it is not
+        // running, and then it is not an AI anyone can think with.
+        provider => provider && provider.available && provider.ready !== false && provider.name
       );
     } catch (_) {
       if (mine !== generation) return;
@@ -467,6 +497,7 @@ export function createDefaultModelPicker({
       if (data?.configured && data.provider && data.model) {
         initialProvider = String(data.provider).trim();
         initialModel = String(data.model).trim();
+        state.defaultModel = { provider: initialProvider, model: initialModel };
         state.reasoning = reasoningFor(initialProvider, data.reasoning_effort);
       }
     } catch (_) {
@@ -480,6 +511,7 @@ export function createDefaultModelPicker({
   return {
     ready,
     selection,
+    status: pickerStatus,
     // reload starts over from GET /api/providers, keeping what was chosen
     // when it is still available.
     reload: reloadProviders,

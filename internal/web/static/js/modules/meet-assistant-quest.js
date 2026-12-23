@@ -193,7 +193,9 @@
     }
     if (step === STEP_MODEL) {
       return {
-        answer: 'Pick the AI they think with. A recommended model is already selected.',
+        answer: noAIConnected()
+          ? 'This is where they get an AI to think with. None is connected yet: connect one here, or hire them now and connect one later.'
+          : 'Pick the AI they think with. A recommended model is already selected.',
         note: ''
       };
     }
@@ -227,6 +229,12 @@
       };
     }
     if (step === STEP_MODEL) {
+      if (noAIConnected()) {
+        return {
+          title: 'An AI to think with',
+          body: 'None is connected yet. Connect one here, or hire them now and connect one later.'
+        };
+      }
       return {
         title: 'Pick the AI they think with',
         body: 'A recommended model is already selected. Change it if you prefer another.'
@@ -254,8 +262,22 @@
     if (step === STEP_NAME) return [{ id: CHOICE_KEEP_NAME, label: 'Keep this name' }];
     if (step === STEP_FACE) return [{ id: CHOICE_KEEP_FACE, label: 'Keep this face' }];
     if (step === STEP_FOCUS) return [{ id: CHOICE_DONE_CHOOSING, label: 'Done choosing' }];
-    if (step === STEP_MODEL) return [{ id: CHOICE_KEEP_MODEL, label: 'Keep this model' }];
+    if (step === STEP_MODEL) {
+      return [
+        { id: CHOICE_KEEP_MODEL, label: noAIConnected() ? 'Connect later' : 'Keep this model' }
+      ];
+    }
     return [];
+  }
+
+  // Whether the form's model block is offering a connection instead of models
+  // (default-model-picker.js shows this panel only then).
+  function noAIConnected() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') {
+      return false;
+    }
+    var panel = document.getElementById('cr-model-connect');
+    return !!panel && panel.hidden === false;
   }
 
   /* ---- presentation -------------------------------------------------------- */
@@ -491,9 +513,12 @@
     }
 
     // Choosing a model is the answer to the Model step; it moves on to Hire.
+    // Connecting an AI is not: there is a model to choose after it.
     var inModel = typeof target.closest === 'function' && target.closest('#cr-model-group');
     if (inModel) {
-      if (state.step === STEP_MODEL) advanceTo(STEP_HIRE, false);
+      if (state.step === STEP_MODEL && !target.closest('#cr-model-connect')) {
+        advanceTo(STEP_HIRE, false);
+      }
       return;
     }
 

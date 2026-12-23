@@ -87,6 +87,8 @@ func TestAssistantModel_UnavailableAndScopedReads(t *testing.T) {
 		{"cleared", "", "", "active", "", "unconfigured", 200},
 		{"unknown provider", "missing", "old-model", "active", "", "unavailable", 200},
 		{"not hired", "scripted", "old-model", "needs_hire", "", "unavailable", 200},
+		{"hired with no HQ and no model", "", "", "needs_hq", "", "unconfigured", 200},
+		{"hired with no HQ", "scripted", "sonnet", "needs_hq", "", "configured", 200},
 		{"paused relationship still permits conversation", "scripted", "sonnet", "paused", "", "configured", 200},
 		{"owned session", "scripted", "sonnet", "active", "?conversation_id=mine", "configured", 200},
 		{"foreign session", "scripted", "sonnet", "active", "?conversation_id=foreign", "", 404},

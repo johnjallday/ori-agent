@@ -253,6 +253,51 @@ test('a failed provider load says so and selects nothing', async () => {
   assert.match(find(host, 'cr-model-status').textContent, /could not load the AI providers/);
 });
 
+test('status tells no AI apart from loading and from a failed load', async () => {
+  const stopped = { name: 'ollama', display_name: 'Ollama', available: true, ready: false };
+  const down = mount({
+    routes: {
+      '/api/providers': { providers: [stopped] },
+      '/api/settings/system-model': { configured: true, provider: 'ollama', model: 'llama3.2' }
+    }
+  });
+  assert.equal(down.picker.status().state, 'loading');
+  await down.picker.ready;
+  // A local server that is not running is not a connected AI.
+  assert.deepEqual(down.picker.status(), {
+    state: 'none',
+    modelLabel: '',
+    defaultModel: { provider: 'ollama', model: 'llama3.2' }
+  });
+
+  const failed = mount({ routes: {} });
+  await failed.picker.ready;
+  assert.equal(failed.picker.status().state, 'failed');
+
+  const noAnswer = mount({ routes: { '/api/providers': PROVIDERS } });
+  await noAnswer.picker.ready;
+  assert.equal(noAnswer.picker.status().state, 'failed', 'the models did not load');
+
+  const empty = mount({
+    routes: { '/api/providers': PROVIDERS, [MODELS('openai')]: { available: true, models: [] } }
+  });
+  await empty.picker.ready;
+  assert.equal(empty.picker.status().state, 'no-models');
+
+  const ready = mount({
+    routes: {
+      '/api/providers': PROVIDERS,
+      [MODELS('openai')]: { available: true, model_options: [{ id: 'gpt-small', label: 'Small' }] }
+    }
+  });
+  await ready.picker.ready;
+  assert.deepEqual(ready.picker.status(), {
+    state: 'ready',
+    modelLabel: 'Small',
+    defaultModel: null
+  });
+});
+
 // A fetch whose /api/providers answer can change, and which records bodies.
 function connectFetch() {
   const state = { connected: false, posts: [], fail: false };

@@ -123,13 +123,13 @@ its known starter ticket from running before opening the workspace.
 
 | State | Meaning | Required copy | Allowed next actions |
 |---|---|---|---|
-| `needs_hire` | No durable relationship | Mission 01, “Meet your assistant”: the Agents page's New Agent preset; name defaults to editable **Assistant** | Hire from the preset (Hire assistant is the confirmation) |
+| `needs_hire` | No durable relationship | Mission 01, “Meet your assistant”: the Agents page's New Agent preset; name defaults to editable **Assistant** | Hire from the preset (**Hire {name}** is the confirmation) |
 | `hiring` | A confirmed hire is finalizing the assistant profile and relationship | “Finishing your assistant setup” | Retry/resume the same request; inspect bounded failure |
 | `needs_hq` | A real assistant profile and relationship exist; no Personal HQ has been built | Chosen name plus “Let’s give <name> a home base” | Start/resume the Ori HQ Map quest (`build_hq`); defer it |
 | `provisioning_hq` | A confirmed HQ setup is partially applied and resumable | “Finishing your Personal HQ” | Resume the same HQ request (`resume_hq_setup`); inspect bounded failure |
 | `active` | Binding, HQ, and entry-agent instance resolve | Chosen name and “Your personal assistant” | Ask, assign, pause, edit agreement/profile, open HQ |
 | `paused` | Relationship exists but proactive/background behavior is paused | “Assistant paused” | Resume, inspect/edit, deterministic manual assignment |
-| active with no model | Healthy hire but no chat-capable model resolves | **“Hired — choose a model to chat”** | **Choose a model** (opens the shared picker in a dialog; Save is the Settings → Default model save, emits `systemModel:changed`, and the banner clears without a reload); deterministic first assignment and deterministic Daily Brief remain available |
+| `needs_hq` or active, with no model | Healthy hire but no chat-capable model resolves | **“Hired — choose a model to chat”**, before the HQ is built too; the launcher adds “Choose a model to chat” under its HQ line. A Default model that is set but cannot be reached says “Ori’s Default model isn’t available right now.” instead | **Choose a model** (opens the shared picker in a dialog; Save is the Settings → Default model save, emits `systemModel:changed`, and the banner clears without a reload); deterministic first assignment and deterministic Daily Brief remain available |
 | `repair_needed` | A durable result exists but its known safe continuation failed, HQ/agent linkage is missing, foreign, or invalid, or the relationship row is absent while PAF provenance remains | “Assistant setup needs repair” with no invented identity | Retry deterministic repair, explicitly reconnect one validated orphan, choose replacement explicitly, or remain paused |
 
 `hiring` stays scoped to creating and finalizing the assistant profile and the
@@ -276,17 +276,22 @@ the onboarding modal ends after Welcome and never sends a hire or asks for a
 model: the model is chosen with the hire. While
 the relationship is `needs_hire` or `hiring`, the Agents page's own **New
 Agent** panel opens in a personal-assistant preset
-(`personal-assistant-hire.js`, rendered by `agents-roster.js`): the name
-(default **Assistant**), a suggested orchestrator face, the six focus areas, an
-optional mandate, a **model block** ("Which AI should {name} think with?":
+(`personal-assistant-hire.js`, rendered by `agents-roster.js`): a suggested
+orchestrator face beside the name (default **Assistant**), the six focus areas,
+an optional mandate, a **model block** ("Which AI should {name} think with?":
 provider, model and, for Codex, a reasoning level, with the recommended model
-preselected), and the boundary line directly above one **Hire assistant**
-button. Pressing it is the one explicit confirmation; there is no separate
+preselected), and the boundary line directly above one **Hire {name}**
+button, which follows the name as it is typed. Pressing it is the one explicit confirmation; there is no separate
 checkbox. Nothing is sent before it. The name must be non-empty, bounded, plain
-text, and secret-safe. The preset keeps **Hire assistant** disabled until the
-name is non-empty and a provider and model are chosen. With no provider
-connected the block offers an API-key entry (OpenAI, Anthropic, Gemini) and
-names the local runtimes, and reloads the providers in place once a key is
+text, and secret-safe. **A hire needs no model.** The button is on with a name
+once the block knows whether there is a model; a line beside it says which AI
+the assistant will think with, or that it can't think yet, and the boundary
+line says that no model is saved. While the block loads, or when it could not
+load, the button stays off: a hire with no model is a person's choice, never an
+accident of timing. With no provider connected the block offers two choices,
+“I have a key” (OpenAI, Anthropic, Gemini) and “I don't have one yet” (what a
+key is, how to get one, who bills for it), names the local runtimes, and reloads
+the providers in place once a key is saved. A key its provider refuses is not
 saved. The chosen model is **Ori's Default model**, not an assistant-only
 setting: the hire request carries it (`model: {provider, model,
 reasoning_effort}`) and the server saves it, as Settings → Default model does,
@@ -302,10 +307,9 @@ canonical workspace to be written against until HQ exists, so it moves to the
 Map's HQ build form.
 
 **Meeting the assistant is direct** (assistant-hq-onboarding group 2; this
-replaces the seven-step spotlight walkthrough). The preset leads with the name
-and the model block; the suggested face, the focus areas and the mandate keep
-their defaults behind one native disclosure, "Appearance, focus and this week
-(optional)", which opens by itself only when a validation message is about its
+replaces the seven-step spotlight walkthrough). The preset leads with the face
+and the name, then the model block; the focus areas and the mandate keep their
+defaults behind one native disclosure, "Focus and this week (optional)", which opens by itself only when a validation message is about its
 fields. `/agents?quest=meet-assistant` (`MEET_ASSISTANT_AGENTS_ROUTE`) opens the
 preset itself on arrival — or a repair's one-button view — with focus in the
 name; opening it creates nothing. Home's empty-map welcome card and header
@@ -318,7 +322,7 @@ and `repair_needed`; on a hired install it does nothing. First-run onboarding's
 briefing, the URL is tidied, and no layer is dimmed. Ori's walkthrough
 (`meet-assistant-quest.js`) stands down on that direct arrival; a plain `/agents`
 visit before the hire still points at New Agent from Ori's docked panel, and its
-face and focus steps reveal the disclosure (presentation only). A plain Home visit
+focus step reveals the disclosure (presentation only). A plain Home visit
 shows nothing unsolicited beyond the welcome card and makes no request.
 
 The empty Home map carries the first step (`home-welcome.js`): a welcome card
@@ -1365,8 +1369,9 @@ Ori's own reviews and second-brain capture keep their existing rules. Only in an
 
 A conversation uses the configured Default model through the existing provider
 factory — the same model the relationship's `model` availability reports. When
-none resolves, the turn returns the existing "choose a model" state, stores
-nothing, and keeps the user's text. Ori does not switch to another provider or
+none resolves, the turn answers with the banner's words and a Choose a model
+button in the conversation, stores nothing, and returns the text to the composer.
+It is not sent again by itself. Ori does not switch to another provider or
 to the agent profile's own settings to produce an answer.
 
 A paused relationship still answers a direct request and keeps every
@@ -1980,7 +1985,7 @@ The package/API/browser suites must pin at least these cases:
 | Blocked recovery, HQ marker names an earlier hire | diagnosis `assistant_mismatch` with one recommended `link_hq`; applying it rewrites the marker in both stores and reconnects `paused`, creating nothing |
 | Recovery fix reviewed against changed evidence | `409`; nothing written |
 | Active binding | same chosen identity on Home, the Personal Assistant drawer, and HQ |
-| Active binding with no model | “Hired — choose a model to chat”; deterministic assignment/brief actions enabled |
+| Hire with no model, before and after the HQ | “Hired — choose a model to chat” with Choose a model; the HQ builds; deterministic assignment/brief actions enabled |
 | Paused binding | reads/profile edits allowed; proactive runs suppressed |
 | Missing/foreign HQ or missing bound agent ID | `repair_needed`; no name-based fallback and no memory leakage |
 | Help request | deterministic response or honest miss/error; zero provider, routing/execution calls or PAF/Ticket/follow-up/brief mutations in every relationship state |
@@ -2003,7 +2008,8 @@ The package/API/browser suites must pin at least these cases:
 | Rename/restart | stable assistant/instance/workspace IDs; new display name everywhere |
 | Drafting request, then “make it warmer”, then “give it to me in Korean” | one conversation, one canonical Session in Personal HQ; no workspace, agent, Ticket, or fact created by drafting |
 | Conversation ID from another agent, another workspace, or the browser's chat session | refused; never adopted, never listed, nothing answered against it |
-| Request with no model configured, or a failed turn | truthful refusal; nothing stored; the typed text is returned to the composer |
+| Request with no model configured | “Hired — choose a model to chat.” with Choose a model, in the conversation; nothing stored; the typed text is returned to the composer |
+| Failed turn on a configured model | truthful refusal with Retry; nothing stored; the typed text is returned to the composer |
 | Opening or cancelling the draft review | zero Tickets |
 | Confirmed draft save | one unassigned, unscheduled Backlog Ticket in the current Personal HQ holding the exact reviewed text |
 | Same save repeated (double click, retry, restart) | the same Ticket; `created: false` |

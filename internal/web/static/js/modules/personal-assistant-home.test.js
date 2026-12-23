@@ -452,6 +452,29 @@ test('Today view distinguishes active, paused, partial, no-model, empty, and fat
     text: 'Hired — choose a model to chat.',
     buttonLabel: 'Choose a model'
   });
+  // Before the HQ exists, and beside a source that could not be read, too.
+  const none = { available: false, status: 'not_configured' };
+  for (const state of ['needs_hq', 'partial']) {
+    assert.equal(personalAssistantTodayView({ state, model: none }).modelUnavailable, true, state);
+    assert.equal(
+      personalAssistantTodayView({ state, model: { available: true } }).modelUnavailable,
+      false,
+      state
+    );
+  }
+  // A check that failed says nothing about the model.
+  assert.equal(
+    personalAssistantTodayView({
+      state: 'needs_hq',
+      model: { available: false, status: 'dependency_error' }
+    }).modelUnavailable,
+    false
+  );
+  // A model that is chosen but down is not a missing choice.
+  assert.equal(
+    modelUnavailableBanner({ model: { available: false, status: 'unavailable' } }).text,
+    'Ori’s Default model isn’t available right now.'
+  );
   assert.equal(personalAssistantTodayView({ state: 'healthy_empty' }).active, true);
   assert.equal(personalAssistantTodayView({ state: 'unavailable' }).unavailable, true);
 });
@@ -513,6 +536,26 @@ test('launcher cues are textual, bounded, and derived only from canonical states
   );
   assert.equal(
     personalAssistantLauncherCue({ state: 'active' }, { state: 'model_unavailable' }),
+    'Choose a model to chat'
+  );
+  // Beside the HQ line before the HQ exists, and gone once a model is saved.
+  const noModel = { state: 'needs_hq', model: { available: false, status: 'not_configured' } };
+  assert.equal(
+    personalAssistantLauncherCue({ state: 'needs_hq' }, noModel),
+    'Choose a model to chat'
+  );
+  assert.equal(
+    personalAssistantLauncherCue(
+      { state: 'needs_hq' },
+      { state: 'needs_hq', model: { available: true } }
+    ),
+    ''
+  );
+  assert.equal(
+    personalAssistantLauncherCue(
+      { state: 'active' },
+      { state: 'model_unavailable', model: { available: false, status: 'unavailable' } }
+    ),
     'Model unavailable'
   );
   assert.equal(personalAssistantLauncherCue({ state: 'repair_needed' }, null), 'Repair needed');
@@ -531,7 +574,11 @@ test('only routine progress cues may rest on the compact Home launcher', () => {
     [{ state: 'provisioning_hq' }, null],
     [{ state: 'repair_needed' }, null],
     [{ state: 'active' }, { state: 'partial' }],
-    [{ state: 'active' }, { state: 'model_unavailable' }]
+    [{ state: 'active' }, { state: 'model_unavailable' }],
+    [
+      { state: 'active' },
+      { state: 'model_unavailable', model: { available: false, status: 'unavailable' } }
+    ]
   ].map(([relationship, today]) => personalAssistantLauncherCue(relationship, today));
   const tones = Object.fromEntries(cues.map(cue => [cue, personalAssistantLauncherCueTone(cue)]));
   assert.deepEqual(tones, {
@@ -542,6 +589,7 @@ test('only routine progress cues may rest on the compact Home launcher', () => {
     'Build HQ': 'action',
     'Repair needed': 'action',
     'Sources unavailable': 'action',
+    'Choose a model to chat': 'action',
     'Model unavailable': 'action'
   });
   assert.equal(personalAssistantLauncherCueTone(''), '');
