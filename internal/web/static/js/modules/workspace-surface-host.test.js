@@ -354,7 +354,23 @@ test('a catalog pop-up is offered to the catalog page only, and opens like any s
   assert.equal(await action.open(null), true);
   assert.equal(host.active.surface.key, popup.key);
   assert.ok(find(document.body, 'iframe'));
+  // One failed read keeps the button and the open pop-up; a refusal does not.
+  const request = host._request;
+  host._request = async () => {
+    throw Object.assign(new Error('Ori is restarting'), { status: 503 });
+  };
+  await host.loadCatalog();
+  assert.equal(host.catalogActions().length, 1);
+  assert.equal(host.active?.surface.key, popup.key);
+  assert.equal(host.stations().length, 0, 'other surfaces go as before');
+  host._request = async () => {
+    throw Object.assign(new Error('gone'), { status: 404 });
+  };
+  await host.loadCatalog();
+  assert.deepEqual(host.catalogActions(), []);
+  host._request = request;
   await host.close();
+  host.surfaces = [popup];
   popup.available = false;
   assert.deepEqual(host.catalogActions(), [], 'one that cannot open is left out');
 });

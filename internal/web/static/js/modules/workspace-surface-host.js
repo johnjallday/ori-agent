@@ -207,8 +207,14 @@ export class WorkspaceSurfaceHost {
         this._openDeepLink();
         return this.surfaces;
       })
-      .catch(() => {
-        this.surfaces = [];
+      .catch(error => {
+        // A catalog page has no Map to read again, and its pop-up may hold
+        // changes that are not saved: both stay through a passing failure. The
+        // server still decides on every request. A refusal (4xx) removes them.
+        const passing = !(error?.status >= 400 && error.status < 500);
+        this.surfaces = this.surfaces.filter(
+          surface => passing && surface?.placement === 'resource_catalog'
+        );
         this._reconcileActiveSurface();
         this._notifyStationsChanged(previousStationSignature);
         return this.surfaces;
@@ -1294,6 +1300,7 @@ export class WorkspaceSurfaceHost {
     }
     const error = new Error(text(payload.message) || 'Workspace surface request failed.');
     error.code = text(payload.code) || 'surface_unavailable';
+    error.status = response.status;
     error.confirmationId = text(payload.confirmation_id);
     throw error;
   }

@@ -561,9 +561,11 @@ export class ResourceCatalogPage extends ResourceCatalogClient {
   // refreshProvider reads again whether the plugin serves this catalog, and
   // leaves the entries on the page as they are.
   async refreshProvider() {
-    if (!this.view) return;
+    const shown = this.view;
+    if (!shown) return;
     const result = await this.request(this.api());
-    if (!result.ok) return;
+    // A newer read, such as the start of an inspection, wins over this one.
+    if (!result.ok || this.view !== shown) return;
     this.view = result.body;
     this.render();
     this.watchOperation();

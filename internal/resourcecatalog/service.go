@@ -216,11 +216,9 @@ func (s *Service) ServesStudio(ws *workspace.Workspace, pluginID string) bool {
 	if err != nil || !ref.attached {
 		return false
 	}
-	observations, err := readObservations(ref.paths)
-	if err != nil {
-		return false
-	}
-	status := s.provider(ref, observations)
+	// What was found on this computer is not read: it can be large, this runs on
+	// every request of the pop-up, and the pop-up does not depend on it.
+	status := s.provider(ref, Observations{})
 	return status.Available && strings.EqualFold(status.Catalog.PluginID, strings.TrimSpace(pluginID))
 }
 
