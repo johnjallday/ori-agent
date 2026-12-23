@@ -710,6 +710,11 @@ type Ticket struct {
 	// with, for a move ticket.
 	Kind string             `json:"kind"`
 	Move *TicketMoveSummary `json:"move,omitempty"`
+	// Hold is why Ori will not run this ticket's move now (MoveHold), on a held
+	// move ticket only. HoldsMoves marks the open backup check while it holds one.
+	// Both are read with the answer they come in and never stored.
+	Hold       *MoveHold `json:"hold,omitempty"`
+	HoldsMoves bool      `json:"holds_moves,omitempty"`
 
 	// Archived reports that this terminal Ticket has aged past the 14-day
 	// recent window (FR-143). It is a presentation flag derived at read time,

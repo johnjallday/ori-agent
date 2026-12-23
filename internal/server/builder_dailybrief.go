@@ -452,6 +452,8 @@ func (b *ServerBuilder) initializeDailyBrief() {
 		// The ticket reads the same evidence when a person marks the check done.
 		b.missionBridge.SetBackupEvidenceReader(backupEvidence(todayService))
 		b.orchestrationHandler.SetBackupEvidenceReader(backupEvidence(todayService))
+		// And the press on a ticket's Move, which is held on that evidence.
+		b.workspaceHandler.SetBackupEvidenceReader(backupEvidence(todayService))
 	}
 	// A workspace the assistant is still building asks to be finished.
 	if b.workspaceBuildStore != nil {

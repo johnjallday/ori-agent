@@ -311,6 +311,11 @@ func (th *TicketHandler) handleList(w http.ResponseWriter, r *http.Request, stud
 		return
 	}
 
+	// One read of a workspace's evidence at most, however many tickets it has.
+	holds := th.service.MoveHolds(r.Context(), th.backupEvidence)
+	for i := range page.Tickets {
+		holds.Mark(&page.Tickets[i])
+	}
 	_ = orihttp.RespondJSON(w, http.StatusOK, ticketListResponse{
 		Tickets:            page.Tickets,
 		Count:              len(page.Tickets),
@@ -547,6 +552,10 @@ func (th *TicketHandler) TicketReorderHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	holds := th.service.MoveHolds(r.Context(), th.backupEvidence)
+	for i := range tickets {
+		holds.Mark(&tickets[i])
+	}
 	_ = orihttp.RespondJSON(w, http.StatusOK, ticketReorderResponse{
 		Tickets:  tickets,
 		State:    string(state),
@@ -568,7 +577,7 @@ func (th *TicketHandler) TicketItemHandler(w http.ResponseWriter, r *http.Reques
 
 	switch r.Method {
 	case http.MethodGet:
-		th.handleGet(w, studioID, ticketID)
+		th.handleGet(w, r, studioID, ticketID)
 	case http.MethodPatch:
 		th.handleUpdate(w, r, studioID, ticketID)
 	case http.MethodDelete:
@@ -578,12 +587,13 @@ func (th *TicketHandler) TicketItemHandler(w http.ResponseWriter, r *http.Reques
 	}
 }
 
-func (th *TicketHandler) handleGet(w http.ResponseWriter, studioID, ticketID string) {
+func (th *TicketHandler) handleGet(w http.ResponseWriter, r *http.Request, studioID, ticketID string) {
 	ticket, err := th.service.Get(studioID, ticketID)
 	if err != nil {
 		th.respondTicketError(w, "get ticket", studioID, ticketID, err)
 		return
 	}
+	th.markHold(r, ticket)
 	_ = orihttp.RespondJSON(w, http.StatusOK, ticket)
 }
 
@@ -630,6 +640,7 @@ func (th *TicketHandler) handleUpdate(w http.ResponseWriter, r *http.Request, st
 		th.respondTicketError(w, "update ticket", studioID, ticketID, err)
 		return
 	}
+	th.markHold(r, ticket)
 	_ = orihttp.RespondJSON(w, http.StatusOK, ticket)
 }
 
@@ -708,6 +719,7 @@ func (th *TicketHandler) TicketTransitionHandler(w http.ResponseWriter, r *http.
 		th.respondTicketError(w, "transition ticket", studioID, ticketID, err)
 		return
 	}
+	th.markHold(r, ticket)
 	_ = orihttp.RespondJSON(w, http.StatusOK, ticket)
 }
 
@@ -775,8 +787,15 @@ func (th *TicketHandler) TicketBackupCheckHandler(w http.ResponseWriter, r *http
 	case err != nil:
 		th.respondTicketError(w, "settle backup check", studioID, ticketID, err)
 	default:
+		th.markHold(r, ticket)
 		_ = orihttp.RespondJSON(w, http.StatusOK, ticket)
 	}
+}
+
+// markHold writes on one ticket answer what the list would say of it: the hold on
+// its move, or that it is the check holding one (workspace.MoveHolds).
+func (th *TicketHandler) markHold(r *http.Request, ticket *workspace.Ticket) {
+	th.service.MoveHolds(r.Context(), th.backupEvidence).Mark(ticket)
 }
 
 // --- Note links -----------------------------------------------------------
@@ -836,6 +855,7 @@ func (th *TicketHandler) TicketNoteLinkHandler(w http.ResponseWriter, r *http.Re
 			th.respondTicketError(w, "link note", studioID, ticketID, err)
 			return
 		}
+		th.markHold(r, ticket)
 		_ = orihttp.RespondJSON(w, http.StatusOK, ticket)
 
 	default:

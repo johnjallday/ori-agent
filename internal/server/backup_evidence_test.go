@@ -21,7 +21,12 @@ func TestBackupEvidenceFromFact(t *testing.T) {
 		"unknown":              {dailybrief.ProtectionFact{State: backuprecovery.CoverageUnknown}, true},
 		"a folder went unread": {dailybrief.ProtectionFact{State: backuprecovery.CoverageCovered}, true},
 	} {
+		c.fact.Sentence = "What the Protection line says"
 		got := backupEvidenceFromFact(&c.fact)
+		// A hold quotes the line, except the one that calls an unread folder protected.
+		if unread := name == "a folder went unread"; (got.Sentence == "") != unread {
+			t.Errorf("%s: sentence %q", name, got.Sentence)
+		}
 		if !got.OwnFolder || got.Unknown != c.unknown || got.Fresh != c.fact.Fresh || got.Overdue != c.fact.Overdue {
 			t.Errorf("%s: %+v", name, got)
 		}

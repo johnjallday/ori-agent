@@ -41,6 +41,7 @@ import {
   moveTag,
   moveTags,
   movedText,
+  readTicketMoveHold,
   readTicketMoveReview,
   ticketMoveHTML,
   ticketMoveTitle,
@@ -281,6 +282,15 @@ export class WorkspaceFilesView {
     this.tree.addEventListener('contextmenu', e => this.contextMenu(e), options);
     for (const type of ['dragstart', 'dragover', 'dragleave', 'drop', 'dragend'])
       this.tree.addEventListener(type, e => this.drag(e), options);
+    // Back from Backup & Recovery or from the check: a held review asks again.
+    const lookAgain = () => void this.refreshTicketHold();
+    for (const type of ['focus', 'pageshow'])
+      globalThis.window?.addEventListener?.(type, lookAgain, options);
+    globalThis.document?.addEventListener?.(
+      'visibilitychange',
+      () => globalThis.document.visibilityState === 'visible' && lookAgain(),
+      options
+    );
     this.paintTree();
     this.paintPreview();
     void this.readLayout();
@@ -1567,6 +1577,15 @@ export class WorkspaceFilesView {
       this.backToTicket();
       return;
     }
+    if (event.target.closest('[data-ticket-open-check]')) {
+      const check = this.ticketMove?.view?.hold?.check;
+      if (check && !this.trashing) this.doors.openTicket?.(check.workspace_id, check.id);
+      return;
+    }
+    if (event.target.closest('[data-ticket-protection]')) {
+      void this.openTicketProtection();
+      return;
+    }
     if (event.target.closest('[data-undo-move]')) {
       void this.undoMove();
       return;
@@ -2703,6 +2722,14 @@ export class WorkspaceFilesView {
         : { ...state, message };
     } catch (error) {
       if (error.code === 'review_again') again = error.message;
+      // The folder turned held while this review was open. Nothing moved: read
+      // the review again, which says so and why.
+      if (error.code === 'move_held') {
+        this.trashing = false;
+        if (controller === this.controller)
+          await this.reviewTicketMove(state, { message: 'Nothing was moved.' });
+        return;
+      }
       // Without an answer nobody knows yet. Pressing Move again asks the server,
       // which moves nothing twice.
       next = {
@@ -2725,6 +2752,49 @@ export class WorkspaceFilesView {
     }
     this.setTicketMove(next, { focus: true });
     if (answer?.moved) this.afterMove(state.view.folder.workspace_id);
+  }
+
+  /**
+   * Reads a held review again, when the person comes back to the page. A hold
+   * comes and goes with the backup check and the evidence, and no event says so.
+   */
+  async refreshTicketHold() {
+    const state = this.ticketMove;
+    if (!this.controller || state?.stage !== 'review' || !state.view.hold || state.busy) return;
+    if (this.holdReading) return;
+    this.holdReading = true;
+    try {
+      // Only the hold is read: the review shown keeps its name, and no new one
+      // is made on the server for each return to the page.
+      const hold = await readTicketMoveHold(state, this.scopedFetch());
+      if (this.ticketMove !== state) return;
+      if (JSON.stringify(hold) === JSON.stringify(state.view.hold)) return;
+      this.setTicketMove({ ...state, view: { ...state.view, hold }, message: '' });
+    } catch {
+      // It stays as shown: the press asks the server again whatever this says.
+    } finally {
+      this.holdReading = false;
+    }
+  }
+
+  /**
+   * Check protection, for a held move with no check open: Backup & Recovery,
+   * through the door the check's own button uses. With nowhere to open, it says
+   * why. It changes nothing.
+   */
+  async openTicketProtection() {
+    const state = this.ticketMove;
+    if (state?.stage !== 'review' || this.trashing) return;
+    const answer = (await this.doors.protectionRoute?.(state.workspaceId)) || {};
+    if (answer.route) {
+      globalThis.window.location.assign(answer.route);
+      return;
+    }
+    if (this.ticketMove !== state) return;
+    this.setTicketMove({
+      ...state,
+      message: answer.why || 'Ori has no place to open for this folder’s protection right now.'
+    });
   }
 
   /** Back to the ticket this pane is about, unchanged by it. */
@@ -3031,12 +3101,23 @@ export class WorkspaceFilesView {
     const body = this.article.querySelector('.wf-body');
     if (body.innerHTML && this.ticketMoveShown === html) return true;
     this.ticketMoveShown = html;
-    const held = ['data-ticket-move', 'data-ticket-cancel', 'data-ticket-back'].find(name =>
-      globalThis.document?.activeElement?.hasAttribute?.(name)
-    );
+    const held = [
+      'data-ticket-move',
+      'data-ticket-cancel',
+      'data-ticket-back',
+      'data-ticket-open-check',
+      'data-ticket-protection'
+    ].find(name => globalThis.document?.activeElement?.hasAttribute?.(name));
     this.article.querySelector('h2').textContent = ticketMoveTitle(state);
     body.innerHTML = html;
-    if (held) body.querySelector(`[${held}]`)?.focus({ preventScroll: true });
+    // A link that changed kind hands focus to the one in its place. A hold that
+    // went takes its link with it: focus goes to Move, now on.
+    if (held)
+      (
+        body.querySelector(`[${held}]:not(:disabled)`) ||
+        body.querySelector('[data-ticket-open-check], [data-ticket-protection]') ||
+        body.querySelector('[data-ticket-move]')
+      )?.focus({ preventScroll: true });
     return true;
   }
 

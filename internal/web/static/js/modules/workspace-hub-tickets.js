@@ -125,6 +125,23 @@
       move: raw.move
         ? { moved: raw.move.moved || '', note: raw.move.note || '', folder: raw.move.folder || '' }
         : null,
+      // Why Ori will not run this ticket's move now, as the server said it with
+      // this answer; null while the move is free. The rule is the server's.
+      hold: raw.hold?.held
+        ? {
+            sentence: raw.hold.sentence || '',
+            unread: Boolean(raw.hold.unread),
+            check: raw.hold.check?.id
+              ? {
+                  workspaceId: raw.hold.check.workspace_id || raw.owning_workspace_id || '',
+                  id: raw.hold.check.id,
+                  number: raw.hold.check.number || ''
+                }
+              : null
+          }
+        : null,
+      // On Ori's open backup check: it is holding a ticket's move.
+      holdsMoves: Boolean(raw.holds_moves),
       linkedNoteIds: Array.isArray(raw.linked_note_ids) ? raw.linked_note_ids.slice() : [],
       assignee: raw.assignee || '',
       parentTicketId: raw.parent_ticket_id || '',
@@ -781,6 +798,48 @@
     return options;
   }
 
+  // --- A held move ----------------------------------------------------------
+  //
+  // While the backup check is not settled the server runs no ticket's move. It
+  // says so on each ticket it holds; the page only words what it said.
+
+  /**
+   * The open check a hold leads to, under the number the list shows for it.
+   * `listed` are the tickets on the page. '' when no check is open.
+   */
+  function holdCheckNumber(hold, listed = []) {
+    const check = hold?.check;
+    if (!check) return '';
+    const shown = listed.find(
+      ticket => ticket.id === check.id && ticket.owningWorkspaceId === check.workspaceId
+    );
+    return shown?.displayNumber || check.number || '';
+  }
+
+  /** The tag beside a held ticket's state; '' for a ticket that is not held. */
+  function holdTagText(ticket, listed = []) {
+    if (!ticket?.hold) return '';
+    const number = holdCheckNumber(ticket.hold, listed);
+    return number ? `Held until ${number} is settled` : 'Held until Ori sees a fresh backup';
+  }
+
+  /** What follows "Held." and the Protection sentence in a held ticket's detail. */
+  function holdNoteText(ticket, listed = []) {
+    const number = holdCheckNumber(ticket?.hold, listed);
+    if (number) return `Ori will not move anything until ${number} is settled.`;
+    const until = 'Ori will not move anything until it sees a fresh backup.';
+    // No goal run offers the check while Ori cannot read the folder's protection.
+    return ticket?.hold?.unread
+      ? until
+      : `${until} The next goal run offers the backup check again.`;
+  }
+
+  /** Whether two answers say the same about a ticket's hold. */
+  function sameHold(a, b) {
+    const says = ticket => JSON.stringify([ticket?.hold || null, Boolean(ticket?.holdsMoves)]);
+    return says(a) === says(b);
+  }
+
   /** What a fresh backup reads as, by the evidence's own day; '' without one. */
   function backupCoveredText(fact) {
     if (!fact || fact.fresh !== true) return '';
@@ -813,6 +872,8 @@
     // What the server said of the selected ticket's move: { ticketId, check }.
     moveCheck: null,
     backupFactBusy: false,
+    holdsBusy: false,
+    holdShownBusy: false,
     elements: {},
     tickets: [],
     selectedTicketId: '',
@@ -892,9 +953,10 @@
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'ticket-card-open ui-section ui-card-link';
+    const held = holdTagText(ticket, view.tickets);
     button.setAttribute(
       'aria-label',
-      `Open ticket ${ticket.displayNumber || ticket.id}: ${ticket.title} (${ticket.stateLabel})`
+      `Open ticket ${ticket.displayNumber || ticket.id}: ${ticket.title} (${ticket.stateLabel}${held ? `, ${held}` : ''})`
     );
 
     const header = document.createElement('span');
@@ -905,6 +967,13 @@
     number.textContent = ticket.displayNumber || '';
     header.appendChild(number);
     header.appendChild(buildStateChip(ticket));
+    if (held) {
+      // Words, not a color: why this ticket's move waits, beside its state.
+      const tag = document.createElement('span');
+      tag.className = 'ticket-card-held';
+      tag.textContent = held;
+      header.appendChild(tag);
+    }
 
     // Owner badge: a rolled-up ticket must say who owns it, because that is
     // the workspace any mutation has to be addressed to (FR-11, FR-59).
@@ -1352,7 +1421,13 @@
     const shown = view.selectedTicket;
     if (!shown || shown.id !== view.selectedTicketId) return;
     const listed = tickets.find(ticket => ticket.id === shown.id);
-    if (!listed || (listed.version === shown.version && listed.state === shown.state)) return;
+    // A hold comes and goes with the check and the evidence, not with the ticket.
+    const unchanged =
+      listed &&
+      listed.version === shown.version &&
+      listed.state === shown.state &&
+      sameHold(listed, shown);
+    if (!listed || unchanged) return;
     const body = view.elements.detailBody;
     if (body?.querySelector('details[open], .ticket-start-chooser')) return;
     let fresh;
@@ -1617,6 +1692,7 @@
     body.appendChild(buildActionRow(ticket));
     if (ticket.backupCheck) body.appendChild(buildBackupCheckNote(ticket));
     if (ticket.kind === 'move') {
+      if (ticket.hold && isUnmovedMove(ticket)) body.appendChild(buildHoldNote(ticket));
       const note = buildMoveNote(ticket);
       if (note) body.appendChild(note);
     }
@@ -2229,7 +2305,10 @@
     if (isOpenBackupCheck(ticket)) {
       note.append(
         strong('This comes first.'),
-        ' ',
+        // Said only while the server says this check holds a ticket's move.
+        ticket.holdsMoves
+          ? ' Until it is settled, Ori holds every ticket that moves things on disk. Tickets that only change lists go ahead. '
+          : ' ',
         strong('Cancel'),
         ' means: go on without a backup.'
       );
@@ -2279,7 +2358,7 @@
    * Opens Backup & Recovery where the Protection line's link leads. It changes
    * nothing; when there is nowhere to go, the ticket says why.
    */
-  async function openBackupProtection(ticket, trigger) {
+  async function openBackupProtection(ticket, trigger, refocus = '') {
     let route = '';
     let why = 'Ori has no place to open for this folder’s protection right now.';
     try {
@@ -2295,7 +2374,9 @@
     if (view.selectedTicketId !== ticket.id) return;
     noteStartOutcome(ticket.id, why, 'error');
     renderDetail(view.selectedTicket);
-    focusDetailActions();
+    const again = refocus && view.elements.detailBody?.querySelector(refocus);
+    if (again) again.focus();
+    else focusDetailActions();
   }
 
   async function settleBackupCheck(ticket, how) {
@@ -2327,6 +2408,103 @@
     await load();
     setStatus(message, tone);
     announce(message);
+  }
+
+  /**
+   * Why a held ticket's move waits, and the way on: the open check, or Check
+   * protection through the check's own door when none is open.
+   */
+  function buildHoldNote(ticket) {
+    const note = document.createElement('p');
+    note.className = 'ticket-detail-backup-note ticket-detail-hold-note';
+    const strong = document.createElement('strong');
+    strong.textContent = 'Held.';
+    note.append(strong, ` ${ticket.hold.sentence} ${holdNoteText(ticket, view.tickets)} `);
+    const link = document.createElement('button');
+    link.type = 'button';
+    link.className = 'ticket-hold-link';
+    const check = ticket.hold.check;
+    if (check) {
+      link.dataset.openCheck = '';
+      link.textContent = `Open ${holdCheckNumber(ticket.hold, view.tickets)}`;
+      link.addEventListener('click', async () => {
+        await openDetail(check.workspaceId, check.id);
+        if (view.selectedTicketId === check.id) focusDetailActions();
+      });
+    } else {
+      link.dataset.holdProtection = '';
+      link.textContent = 'Check protection';
+      link.addEventListener('click', () => {
+        link.disabled = true;
+        void openBackupProtection(ticket, link, '[data-hold-protection]');
+      });
+    }
+    note.appendChild(link);
+    return note;
+  }
+
+  /**
+   * Reads the list again when the person comes back to the page, since a backup
+   * turns fresh or overdue with no ticket event. It redraws only when what the
+   * server says of a hold changed.
+   */
+  async function refreshHolds() {
+    const studioId = currentStudioId();
+    const waits = view.tickets.some(ticket => isUnmovedMove(ticket) || ticket.holdsMoves);
+    if (!studioId || !view.lastPage || !waits || view.holdsBusy || view.drag) return;
+    view.holdsBusy = true;
+    const generation = view.readGeneration;
+    try {
+      const result = await api.list(studioId, {
+        states: view.filters.states,
+        search: view.filters.search,
+        sort: view.filters.sort,
+        descending: view.filters.descending,
+        archive: view.filters.archive,
+        includeDescendants: view.filters.includeDescendants
+      });
+      if (generation !== view.readGeneration || studioId !== currentStudioId() || view.drag) return;
+      const byId = new Map(view.tickets.map(ticket => [ticket.id, ticket]));
+      const same =
+        result.tickets.length === view.tickets.length &&
+        result.tickets.every(ticket => {
+          const before = byId.get(ticket.id);
+          return before && before.version === ticket.version && sameHold(before, ticket);
+        });
+      if (same) return;
+      view.tickets = result.tickets;
+      view.lastPage = result;
+      render();
+      void followSelectedTicket(result.tickets);
+    } catch {
+      // The list stays as it was; the next look or ticket event reads again.
+    } finally {
+      view.holdsBusy = false;
+    }
+  }
+
+  /**
+   * The same look for a ticket open in the detail that the list's filters leave
+   * out: it is read by itself, and redrawn only when its hold changed.
+   */
+  async function refreshShownHold() {
+    const shown = view.selectedTicket;
+    if (!shown || shown.id !== view.selectedTicketId || view.elements.detail?.hidden) return;
+    if (!isUnmovedMove(shown) && !isOpenBackupCheck(shown)) return;
+    if (view.tickets.some(ticket => ticket.id === shown.id) || view.holdShownBusy) return;
+    if (view.elements.detailBody?.querySelector('details[open], .ticket-start-chooser')) return;
+    view.holdShownBusy = true;
+    try {
+      const fresh = await api.get(shown.owningWorkspaceId, shown.id);
+      if (view.selectedTicketId !== fresh.id || view.selectedTicket !== shown) return;
+      if (fresh.version === shown.version && sameHold(fresh, shown)) return;
+      if (isUnmovedMove(fresh)) await readMoveCheck(fresh);
+      if (view.selectedTicketId === fresh.id) renderDetailKeepingFocus(fresh);
+    } catch {
+      // The detail stays as it was; the press asks the server whatever it shows.
+    } finally {
+      view.holdShownBusy = false;
+    }
   }
 
   /** Asks the server about the ticket's move, before its buttons are shown. */
@@ -2690,11 +2868,14 @@
     synchronizeWorkspace();
     view.initialized = true;
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-      ['focus', 'pageshow'].forEach(event =>
-        window.addEventListener(event, () => void refreshBackupFact())
-      );
+      const lookAgain = () => {
+        void refreshBackupFact();
+        void refreshHolds();
+        void refreshShownHold();
+      };
+      ['focus', 'pageshow'].forEach(event => window.addEventListener(event, lookAgain));
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') void refreshBackupFact();
+        if (document.visibilityState === 'visible') lookAgain();
       });
     }
     void openDeepLinkedTicket();
@@ -2871,6 +3052,9 @@
     focusDetailActions,
     backupCoveredText,
     backupProtectionRoute,
+    holdTagText,
+    holdNoteText,
+    sameHold,
     followUpStandingLabel,
     localDay,
     ticketSourceLabel,

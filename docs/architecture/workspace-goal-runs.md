@@ -158,6 +158,18 @@ time.
   names it, and the move runs in Files' engine (`runPlannedMove`) under the linked
   folder's lock. `RunTicketMove` is the one door for a ticket's move; moves by hand
   have their own routes.
+- **The press waits for the backup check** (`move_hold.go`). `ReadMoveHold` is the
+  one answer, beside `BackupCheckNeeded`: held while that rule says a check is
+  needed, whether or not one is open, and held when the evidence cannot be read. It
+  is asked for the workspace that holds the ticket, in `runTicketMove` after the
+  folder's lock and after the first answer of a move that already ran, so only the
+  press is held: Undo, the telling of a stopped move, moves by hand and
+  `runPlannedMove` never ask. A refusal (`move_held`) writes nothing. `MoveHolds`
+  marks the tickets of a list answer, reading the evidence once per workspace and
+  only where a ticket could be held. The pages show what the server says and decide
+  nothing. No setting turns the hold off; a server with no evidence reader wired
+  holds nothing, and `TestTicketMoveHold_BuiltServerHoldsThePress` proves the built
+  server has one. `./scripts/e2e-goal-suggestions.sh --move-hold` runs the journey.
 - **The ticket follows the files.** The move's record names its ticket and is written
   before the first rename. The ticket is told afterwards, through
   `TicketService.settleMove` and `returnMove`, which leave `legalTicketTransitions`

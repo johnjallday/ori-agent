@@ -112,6 +112,34 @@ type ticketMoveView struct {
 	Songs    linkedMoveReviewAnswer `json:"songs"`
 	// Review names what this answer showed, for the press on Move.
 	Review string `json:"review,omitempty"`
+	// Hold says the press would be refused now, and why (MoveHold). The review
+	// is shown all the same, and its name is good once the hold is gone.
+	Hold *MoveHold `json:"hold,omitempty"`
+}
+
+// SetBackupEvidenceReader wires the stored evidence a ticket's move is held on.
+func (h *HTTPHandler) SetBackupEvidenceReader(read BackupEvidenceReader) {
+	if h != nil {
+		h.backupEvidence = read
+	}
+}
+
+// moveHold asks the one answer for the workspace that holds the ticket.
+func (h *HTTPHandler) moveHold(r *http.Request, ws *Workspace) *MoveHold {
+	if hold := ReadMoveHold(r.Context(), ws, h.backupEvidence); hold.Held {
+		return &hold
+	}
+	return nil
+}
+
+// moveHeldRefusal refuses a press on a held move. It is a refusal of its own
+// kind: the move itself can run, and nothing is written on the ticket.
+func moveHeldRefusal(hold *MoveHold) *moveRefusal {
+	message := "Held. " + hold.Sentence + " Ori will not move anything until it sees a fresh backup. Nothing was moved."
+	if hold.Check != nil && hold.Check.Number != "" {
+		message = "Held. " + hold.Sentence + " Settle ticket " + hold.Check.Number + " first. Nothing was moved."
+	}
+	return &moveRefusal{status: http.StatusConflict, code: "move_held", message: message}
 }
 
 type ticketMoveLine struct {
@@ -195,6 +223,9 @@ func (h *HTTPHandler) GetTicketMove(w http.ResponseWriter, r *http.Request) {
 	if move.Done != nil || task.CanonicalState().Terminal() {
 		writeJSON(w, http.StatusOK, view)
 		return
+	}
+	if move.Cannot == "" {
+		view.Hold = h.moveHold(r, ws)
 	}
 	review, reason := h.reviewTicketMove(r, ws, task, move, &view)
 	if view.Reason = reason; reason == "" {
@@ -528,6 +559,13 @@ func (h *HTTPHandler) runTicketMove(w http.ResponseWriter, r *http.Request) (*ti
 	}
 	if reason := h.ticketMoveUnable(r, ws, move); reason != "" {
 		return nil, refuse(http.StatusConflict, reason+" Nothing was moved.")
+	}
+	// The hold is asked here and nowhere earlier: under the folder's lock, after
+	// the first answer of a move that ran and after the telling of one Ori was
+	// stopped in, from the evidence and the settlement as they are at this press.
+	// What the review showed about a hold counts for nothing.
+	if hold := h.moveHold(r, ws); hold != nil {
+		return nil, moveHeldRefusal(hold)
 	}
 	again := &moveRefusal{status: http.StatusConflict, code: "review_again", message: "Review this move again. Nothing was moved."}
 	review, ok := h.moveReviews.get(body.Review, ws.ID, task.ID)

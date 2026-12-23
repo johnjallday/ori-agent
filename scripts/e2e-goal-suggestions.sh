@@ -4,7 +4,7 @@
 # real browser against an isolated demo server backed by the fixture model.
 #
 # Usage:
-#   ./scripts/e2e-goal-suggestions.sh [--upgrade|--lead-welcome|--backup-check|--ticket-move] [--port PORT] [--fixture-port PORT] [--tail N] [-- playwright args]
+#   ./scripts/e2e-goal-suggestions.sh [--upgrade|--lead-welcome|--backup-check|--move-hold|--ticket-move] [--port PORT] [--fixture-port PORT] [--tail N] [-- playwright args]
 # --lead-welcome runs the proactive lead conversation journey using the same
 # isolated host and fixture review; it never calls a live provider.
 # --upgrade runs the stock-template upgrade journey before/after a real server
@@ -13,6 +13,9 @@
 # server is stopped and invented stored evidence is written into the sandbox
 # (internal/backuprecovery/evidence_seed_test.go): first a fresh backup of one
 # made-up folder, then an overdue one. The Keychain is off in this mode.
+#
+# --move-hold runs the journey of the hold on a ticket's move, in the same three
+# phases and with the same invented evidence as --backup-check.
 #
 # --ticket-move runs the review, Move and Undo of a ticket's move over made-up
 # folders, with a server restart between the move and its Undo.
@@ -43,13 +46,21 @@ tail_lines=40
 upgrade=0
 lead_welcome=0
 backup_check=0
+backup_spec=tests/backup-check-ticket.spec.ts
 ticket_move=0
 mission_delay=10
 pw_args=()
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 	--backup-check)
-		backup_check=1
+		# Counted, so that --backup-check with --move-hold is refused below.
+		backup_check=$((backup_check + 1))
+		mission_delay=1
+		shift
+		;;
+	--move-hold)
+		backup_check=$((backup_check + 1))
+		backup_spec=tests/ticket-move-hold.spec.ts
 		mission_delay=1
 		shift
 		;;
@@ -84,7 +95,7 @@ while [[ $# -gt 0 ]]; do
 		break
 		;;
 	-h | --help)
-		echo "usage: $0 [--upgrade|--lead-welcome|--backup-check|--ticket-move] [--port PORT] [--fixture-port PORT] [--tail N] [-- playwright args]"
+		echo "usage: $0 [--upgrade|--lead-welcome|--backup-check|--move-hold|--ticket-move] [--port PORT] [--fixture-port PORT] [--tail N] [-- playwright args]"
 		echo "Runs tests/workspace-goal-suggestions.spec.ts against an isolated demo"
 		echo "server and the fixture model. See the header of this script."
 		exit 0
@@ -96,7 +107,7 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 if ((upgrade + lead_welcome + backup_check + ticket_move > 1)); then
-	echo "choose one of --upgrade, --lead-welcome, --backup-check and --ticket-move" >&2
+	echo "choose one of --upgrade, --lead-welcome, --backup-check, --move-hold and --ticket-move" >&2
 	exit 2
 fi
 for value in "$port" "$fixture_port" "$tail_lines"; do
@@ -178,7 +189,7 @@ status=0
 if [[ "$backup_check" == "1" ]]; then
 	export ORI_DISABLE_NATIVE_SECRET_STORE=1 ORI_VAULT_PASSPHRASE=fixture-only
 	go test -c -o "$sandbox/seed.test" ./internal/backuprecovery
-	spec=tests/backup-check-ticket.spec.ts
+	spec="$backup_spec"
 	run_phase before "$spec" && seed_backup fresh && run_phase covered "$spec" &&
 		seed_backup overdue && run_phase overdue "$spec" || status=$?
 elif [[ "$ticket_move" == "1" ]]; then

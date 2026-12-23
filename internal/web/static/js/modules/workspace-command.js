@@ -662,8 +662,17 @@ export class WorkspaceCommandView {
   // Files, on the review of a ticket's own move. Opening it moves nothing.
   openFilesAtTicketMove(ticket) {
     if (!this.active || !ticket?.ticketId) return;
+    // Early in a page load Files is not up yet: the review opens once it is.
+    this.pendingTicketMove = ticket;
     this.setCommandViewMode('files', { focus: false });
-    void this.filesView?.reviewTicketMove(ticket);
+    this.openPendingTicketMove();
+  }
+
+  openPendingTicketMove() {
+    const ticket = this.pendingTicketMove;
+    if (!ticket || !this.filesView?.controller) return;
+    this.pendingTicketMove = null;
+    void this.filesView.reviewTicketMove(ticket);
   }
 
   // Back from Files to the ticket, with focus on its first action.
@@ -4216,6 +4225,8 @@ export class WorkspaceCommandView {
       this.filesView = null;
     }
     if (this.viewMode !== 'files' || !root?.id) {
+      // A review asked for waits only while Files is still coming up.
+      if (this.viewMode !== 'files') this.pendingTicketMove = null;
       this.filesView?.leave();
       host.hidden = true;
       return;
@@ -4229,6 +4240,7 @@ export class WorkspaceCommandView {
     );
     const home = (this.groupTemplateStatus || root.group_template)?.kind === 'managed_home';
     this.filesView.enter(root, home);
+    this.openPendingTicketMove();
   }
 
   // The page's own flows, offered by the Files tab. Copying, linking and
@@ -4285,6 +4297,15 @@ export class WorkspaceCommandView {
         if (page?.workspaceId === owner) void page.linkedLooks?.downloads?.refresh(link);
       },
       openTicket: (owner, id) => this.openTicketFromFiles(owner, id),
+      // Where Check protection leads for a workspace: the backup check's own door.
+      protectionRoute: async owner => {
+        const tickets = window.WorkspaceHubTickets;
+        try {
+          return { route: tickets.backupProtectionRoute(await tickets.api.protection(owner)) };
+        } catch (error) {
+          return { why: `Ori could not read this folder’s protection: ${error.message}` };
+        }
+      },
       // The counts beside Tickets and on the Goal card follow a move and its Undo.
       ticketChanged: owner => {
         const name = window.WorkspaceHubTickets?.CHANGED_EVENT;
