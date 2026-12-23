@@ -27,6 +27,15 @@ func (s *Service) EverydayRoot(key string) (string, error) {
 	return s.deps.KnownFolderRoot(key)
 }
 
+// EverydayHome is the home folder Quick setup may look across when the person
+// allows it. It is never itself a folder to connect.
+func (s *Service) EverydayHome() (string, error) {
+	if s == nil || s.deps.HomeRoot == nil {
+		return "", ErrUnavailable
+	}
+	return s.deps.HomeRoot()
+}
+
 // EverydayModels reuses the folder card's vetted choices, without changing
 // the system default or starting the ordinary folder hire's automatic look.
 func (s *Service) EverydayModels(ctx context.Context) []HireModel {
