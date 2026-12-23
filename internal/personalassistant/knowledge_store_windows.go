@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/johnjallday/ori-agent/internal/durable"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 	"golang.org/x/sys/windows"
 )
@@ -218,7 +219,7 @@ func (s *KnowledgeStore) writeNamed(dir, fileName, tempPrefix string, data []byt
 		_ = file.Close()
 		return err
 	}
-	if err := file.Sync(); err != nil {
+	if err := durable.Sync(file); err != nil {
 		_ = file.Close()
 		return err
 	}

@@ -419,6 +419,17 @@ replay_app="$replay_wt/build/branch-app/OriAgent Branch.app"
 STUB_BUNDLE_REPORT="$bundle_report" "$replay_wt/scripts/mac-app-bundle.sh" "$replay_app" com.ori.ori-agent.branch "OriAgent Branch"
 "$replay_app/Contents/MacOS/ori-agent" 60 &
 earlier_app=$!
+# The stand-in is a script that becomes sleep under the app's path, and the
+# start below finds earlier instances by that path. On a busy Mac the start
+# can list the processes first, so wait until the stand-in shows there.
+earlier_app_shows() {
+	[[ "$(ps -p "$earlier_app" -o args= 2>/dev/null)" == "$replay_app/Contents/MacOS/ori-agent "* ]]
+}
+for _ in $(seq 1 100); do
+	! earlier_app_shows || break
+	sleep 0.1
+done
+earlier_app_shows || fail "On Boarded Mac app: the earlier instance never showed under the app's path"
 stale_root
 reset_mac_reports
 rm -f "$replay_report"

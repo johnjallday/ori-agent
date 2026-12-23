@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/durable"
 )
 
 // WorkspaceFenceJournalFile records one in-flight protected write beside
@@ -125,7 +126,7 @@ func (f *folderFence) clearJournal() error {
 	if err != nil {
 		return nil
 	}
-	_ = dir.Sync()
+	_ = durable.Sync(dir)
 	return dir.Close()
 }
 

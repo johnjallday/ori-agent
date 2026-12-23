@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
+	"github.com/johnjallday/ori-agent/internal/durable"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/platform"
 	"github.com/johnjallday/ori-agent/internal/types"
@@ -618,7 +619,7 @@ func atomicWriteFile(path string, data []byte) error {
 		_ = os.Remove(tmpPath) // #nosec G703 -- our own temp file; see atomicWriteFile
 		return err
 	}
-	if err := tmp.Sync(); err != nil {
+	if err := durable.Sync(tmp); err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(tmpPath) // #nosec G703 -- our own temp file; see atomicWriteFile
 		return err
@@ -637,7 +638,7 @@ func atomicWriteFile(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := parent.Sync(); err != nil {
+	if err := durable.Sync(parent); err != nil {
 		_ = parent.Close()
 		return err
 	}

@@ -195,6 +195,11 @@ type ServerBuilder struct {
 	// credentials/providers without ever running the broad production builder.
 	configurationPhase func() error
 
+	// Set by the test fixture only. Every build otherwise pins this program's
+	// own image for the Time Machine reader, and a test binary builds hundreds
+	// of servers. See backuprecovery.ServiceOptions.NoTimeMachine.
+	withoutTimeMachineReader bool
+
 	desktopOpener platform.DesktopOpener
 
 	// Internal fields populated during initialization

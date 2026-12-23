@@ -77,7 +77,9 @@ func TestEndedShallowReviewCannotRestoreText(t *testing.T) {
 	for _, r := range []Request{{Action: "history", Review: "run"}, {Action: "records", Revision: s.revision}, {Action: "file", File: &q}, {Action: "summary"}} {
 		v, err := s.Do(t.Context(), "me", r)
 		data, _ := json.Marshal(v)
-		if err != nil || strings.Contains(string(data), "2031") || (r.Action == "summary" && (!v.Saved || len(v.History) != 0 || len(v.Folders) != 0)) {
+		// The whole date, not the year: a response carries random hex (revision,
+		// proof, stamp), and now and then that spells "2031".
+		if err != nil || strings.Contains(string(data), "2031-05-06") || (r.Action == "summary" && (!v.Saved || len(v.History) != 0 || len(v.Folders) != 0)) {
 			t.Fatal(string(data), err)
 		}
 	}

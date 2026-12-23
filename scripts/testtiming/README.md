@@ -303,6 +303,97 @@ cache a test binary. Two checkouts of one commit are the best case: a branch
 shares a package only while that package and everything it imports are
 unchanged, so a change low in the import graph is compiled again above it.
 
+### What the two heaviest packages spend their time on
+
+Measured 2026-12-23 on Apple M5 (4 performance and 6 efficiency cores),
+Darwin arm64, Go 1.27.5, the local gate's flags, `a02a8f6bb`.
+
+**The suite is bound by its total work, not by its two longest packages.** In
+one full local run the 234 package run times summed to 4,391 s inside a 986 s
+stream, so all five workers were busy from the first minute to the last.
+`internal/projectlibrary` (778 s) and `internal/server` (711 s) were a third
+of that work. The same two packages run side by side on a quieter machine,
+with nothing else from the suite beside them, took 466 s and 439 s: a package
+runs about 1.6 times slower inside a full run than nearly alone.
+
+Inside each package almost all the time is tests that run one after another:
+
+| | `projectlibrary` | `server` |
+| --- | ---: | ---: |
+| Top-level tests | 632 | 953 |
+| Serial tests, durations summed | 679 s of 778 s | 651 s of 711 s |
+| Parallel tests, wall | 8 in 60 s | 79 in 32 s |
+| Serial tests of 1 to 5 s | 144, 276 s | 237, 450 s |
+
+Two costs were work only the real application needs, and both are gone:
+
+- **A test server pinned the Time Machine reader's helper image.** Every
+  `backuprecovery.NewService` on darwin/arm64 verifies this program's own
+  image for the Time Machine reader, which reads and hashes the whole
+  executable twice. The race and coverage build of the server test binary is
+  247 MB, and the package builds 389 servers in a run. The check runs only on
+  darwin/arm64 and only after the OS build matches the one
+  `timemachine_reader_darwin_arm64.go` pins, so the Linux shards never paid
+  it. The fixture now sets `ServiceOptions.NoTimeMachine`
+  (`tryBuildFixtureServer` in `internal/server/server_fixture_test.go`), and
+  `TestOnlyTheFixtureLeavesTheTimeMachineReaderOut` keeps one build with it.
+- **Every save forced the drive to flush.** Go's `(*os.File).Sync` is
+  `F_FULLFSYNC` on macOS. The workspace store's save (temporary file, sync,
+  rename, sync of the directory) took 9 to 12 ms here with the two syncs and
+  0.14 ms without them. One run made 22,946 syncs in `projectlibrary` and
+  14,133 in `server`; 21,640 and 7,842 of them were that save. Those stores
+  now call `durable.Sync` (`internal/durable`), which does nothing in a test
+  binary.
+
+Both packages side by side, each in its own `go test` command, one variant at
+a time, the unit queue's lock held (no other suite; other work on the machine
+varied, and the unchanged `projectlibrary` in the third row shows by how much):
+
+| Variant | `projectlibrary` | `server` |
+| --- | ---: | ---: |
+| As it was | 466 s | 439 s |
+| Every `(*os.File).Sync` left out | 417 s | 407 s |
+| No Time Machine reader in fixture servers | 562 s (unchanged code) | 368 s |
+
+Before and after test binaries of one package started at the same moment, at
+low priority beside another session's gate, so both saw the same machine. In
+the first and third rows the Mac went to sleep after the "after" binary
+finished and before the "before" one did, so the row says how far the
+"before" binary had got at that moment, and its serial tests' durations summed
+(the tests' own clock, which stands still during sleep):
+
+| Pair | Before | After |
+| --- | --- | --- |
+| `server`: Time Machine reader left out | 683 of 874 serial tests done at 594 s; serial tests 805 s in all | all 954 tests in 594 s |
+| `server`: then syncs through `durable.Sync` | all tests in 555 s | all tests in 479 s |
+| `projectlibrary`: syncs through `durable.Sync` | 551 of 624 serial tests done at 675 s; serial tests 701 s in all | all 632 tests in 675 s; serial tests 595 s |
+
+What is left in `projectlibrary` has no single cause. Its tests read, change
+and write `workspace.json` through the real store under the race detector,
+and 425 of its 632 tests take between 0.2 and 5 s each. One test,
+`TestArrangementPopulatedFlow_InvestigateReviewApplyRestart`, took 95 s.
+
+How the costs were found, for the next package:
+
+- `go test -json` events give each test's duration and whether it paused
+  (`pause` and `cont` mark a parallel test). Summing package run times
+  against the stream's length says whether the workers were ever idle.
+- A CPU profile (`-cpuprofile`, with `-o` to keep the binary) found the
+  helper check. It also showed 48 s inside directory opens that a direct
+  timing put at 10 microseconds each: on macOS the profile gives system calls
+  more than their share. Confirm a lead by removing the cost and timing the
+  package again.
+- `go test -overlay` can replace a file of the standard library for one
+  build. A copy of `os/file_posix.go` that counted `Sync` by caller, in a
+  private `GOCACHE`, gave the per-site counts above.
+- On a machine that other sessions share, compile the before and the after
+  test binary (`go test -c`) and start both at once from the package
+  directory through `run-test-command.sh`. Both see the same load.
+
+The twelve next-heaviest packages, run once with the stores above already
+converted, made 2,194 more direct syncs, 1,784 of them in
+`internal/resetstate`. Those calls are unchanged.
+
 ### Adaptive local unit queue
 
 **Keep serialization for ordinary runs.** When expecting contention, set

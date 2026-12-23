@@ -132,6 +132,15 @@ module-relative (`github.com/johnjallday/ori-agent/internal/...`), so a test
 finds the repository from its working directory, never from its own source
 path. `ORI_UNIT_TRIMPATH=0 wt pr` keeps full paths, as CI does. See
 [sharing compiled packages between worktrees](scripts/testtiming/README.md#sharing-compiled-packages-between-worktrees).
+Two rules keep tests from paying for work only the real application needs. A
+write that must reach the disk calls `durable.Sync` (`internal/durable`), not
+`file.Sync()`: inside a test binary it does nothing, and on macOS a real sync
+is a full flush of the drive. The workspace store, workspace continuity and the
+assistant's knowledge store go through it; move another call over when you
+touch it. And a server built by the `internal/server` test fixture leaves out
+the Time Machine reader, because building it hashes the whole test binary
+twice. See
+[what the two heaviest packages spend their time on](scripts/testtiming/README.md#what-the-two-heaviest-packages-spend-their-time-on).
 On a Mac, a gate that passed in `wt pr` stands in for GitHub's macOS job on that
 pull request. `wt pr` records it on the pushed commit as the `ci-local/macos`
 status, and CI asks for no hosted Mac for that commit. On Linux it then runs

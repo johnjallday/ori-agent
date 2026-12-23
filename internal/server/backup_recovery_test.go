@@ -44,6 +44,87 @@ func TestBackupRecoveryUnavailableCompositionRegistersHonestEndpoint(t *testing.
 	}
 }
 
+// A new builder builds the Time Machine reader, as the application does. Only
+// the test fixture leaves it out, so a fixture server reports Time Machine the
+// same way on every machine. One build here keeps the application's own wiring.
+func TestOnlyTheFixtureLeavesTheTimeMachineReaderOut(t *testing.T) {
+	timeMachine := func(t *testing.T, srv *Server) backuprecovery.ProviderOption {
+		t.Helper()
+		handler := srv.Handler()
+		call := func(method, path, body string) *httptest.ResponseRecorder {
+			r := httptest.NewRequest(method, "http://localhost:8765"+path, strings.NewReader(body))
+			r.RemoteAddr = "127.0.0.1:1234"
+			r.Header.Set("Origin", "http://localhost:8765")
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set(backuprecoveryhttp.ActionHeader, backuprecoveryhttp.ActionValue)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			return w
+		}
+		created := call(http.MethodPost, "/api/workspaces", `{"name":"Workspace with backup settings"}`)
+		var result struct {
+			Folder struct {
+				ID string `json:"id"`
+			} `json:"folder"`
+		}
+		if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &result) != nil || result.Folder.ID == "" {
+			t.Fatal("create workspace", created.Code, created.Body.String())
+		}
+		base := "/api/workspaces/" + result.Folder.ID
+		if response := call(http.MethodPost, base+"/capabilities/backup-recovery/install", `{"source":"in-place"}`); response.Code != http.StatusOK {
+			t.Fatal("install", response.Code, response.Body.String())
+		}
+		response := call(http.MethodGet, base+"/backup-recovery/settings", "")
+		var listed struct {
+			Settings backuprecovery.Settings `json:"settings"`
+		}
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &listed) != nil ||
+			len(listed.Settings.Providers) == 0 || listed.Settings.Providers[0].ID != backuprecovery.ProviderTimeMachine {
+			t.Fatal("settings", response.Code, response.Body.String())
+		}
+		return listed.Settings.Providers[0]
+	}
+	newBuilder := func(t *testing.T) *ServerBuilder {
+		t.Helper()
+		isolateServerBuildEnv(t)
+		t.Setenv("WORKSPACE_DIR", filepath.Join(t.TempDir(), "workspaces"))
+		builder, err := NewServerBuilder()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if builder.withoutTimeMachineReader {
+			t.Fatal("a new builder leaves the Time Machine reader out; only the fixture may")
+		}
+		return builder.WithDesktopOpener(discardDesktopOpener{})
+	}
+
+	t.Run("the application's build", func(t *testing.T) {
+		builder := newBuilder(t)
+		srv, err := tryBuildDrainedServer(t, builder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Whether this machine can read Time Machine depends on its OS build;
+		// the answer and its reason must agree either way.
+		got := timeMachine(t, srv)
+		if builder.withoutTimeMachineReader || got.Available != (got.Reason == "") {
+			t.Fatalf("the application's build: left out=%v option=%+v", builder.withoutTimeMachineReader, got)
+		}
+	})
+
+	t.Run("a fixture server", func(t *testing.T) {
+		builder := newBuilder(t)
+		srv := buildFixtureServer(t, builder)
+		want := "reader_unavailable"
+		if !backuprecovery.TimeMachinePlatformSupported() {
+			want = "platform_unsupported"
+		}
+		if got := timeMachine(t, srv); !builder.withoutTimeMachineReader || got.Available || got.Reason != want {
+			t.Fatalf("a fixture server: left out=%v option=%+v, want unavailable for %s", builder.withoutTimeMachineReader, got, want)
+		}
+	})
+}
+
 // Real server composition and stored domain HTTP, with no backup executable,
 // model invocation, selected personal path, credential, or provider fixture.
 func TestBackupRecoveryServerCompositionWithoutToolAndRetryableClose(t *testing.T) {

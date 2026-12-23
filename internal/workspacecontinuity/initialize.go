@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/durable"
 )
 
 const initializationPrefix = ".continuity-init-"
@@ -42,7 +43,7 @@ func initializeManaged(ori *os.Root) (*os.Root, error) {
 	}
 	markerCreated = true
 	_, writeErr := io.WriteString(file, formatMarker)
-	syncErr, closeErr := file.Sync(), file.Close()
+	syncErr, closeErr := durable.Sync(file), file.Close()
 	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
 		return nil, err
 	}

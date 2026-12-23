@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/durable"
 )
 
 // OpenCanonicalFile opens one confined regular file, with the same no-follow /
@@ -198,7 +199,7 @@ func ReplaceCanonicalFileInRoot(ctx context.Context, root *os.Root, path, expect
 		_ = file.Close()
 		return ErrIncomplete
 	}
-	syncErr, closeErr := file.Sync(), file.Close()
+	syncErr, closeErr := durable.Sync(file), file.Close()
 	if syncErr != nil || closeErr != nil {
 		return ErrIncomplete
 	}
