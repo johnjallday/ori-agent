@@ -1,5 +1,13 @@
-import { test, expect } from '@playwright/test';
-import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { test, expect, type Page } from '@playwright/test';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
 import path from 'node:path';
 
 const templateID = 'plugin:reaper-plugin:reaper-song';
@@ -11,6 +19,25 @@ test.skip(
   process.env.ORI_MUSIC_REAPER_ACCEPTANCE !== '1',
   'run ./scripts/reaper-demo.sh test --suite tidy --reaper-source DIR --music-source DIR'
 );
+
+// The tests share the studio's one file of rules, so they run one after the other.
+test.describe.configure({ mode: 'default' });
+
+// What the plugin keeps for the whole studio, in the script's sandbox. A run that
+// was cut off can have left it behind.
+const pluginState = path.join(
+  process.env.ORI_MUSIC_REAPER_SANDBOX || '',
+  'plugins/state/reaper-plugin'
+);
+function removeStudioRules() {
+  for (const name of ['tidy-rules.json', 'tidy-project-types.json']) {
+    rmSync(path.join(pluginState, name), { force: true });
+  }
+}
+test.beforeEach(() => {
+  expect(process.env.ORI_MUSIC_REAPER_SANDBOX, 'run it through reaper-demo.sh').toBeTruthy();
+  removeStudioRules();
+});
 
 async function createReviewedReaperWorkspace(
   request: import('@playwright/test').APIRequestContext,
@@ -139,6 +166,19 @@ type FixtureTrack = {
 
 // The group row of one kind: a new group, or the track at an index.
 type FixtureGroup = { name: string; kindOrder: number; at?: number };
+
+// The rules in force while the owner has set none and the project has no type. The
+// plugin works the ID out from its standard, so it changes when that does.
+const standardRules = {
+  rules_id: 'f7be63a11191e9b5f6f6803ca362c3cd',
+  kind_names: {
+    drums: 'Drums',
+    bass: 'Bass',
+    guitars: 'Guitars',
+    keys: 'Keys',
+    vocals: 'Vocals'
+  }
+};
 
 const kinds = ['', 'drums', 'bass', 'guitars', 'keys', 'vocals'];
 // The plugin's default color of each kind.
@@ -337,6 +377,7 @@ function writeProposal(
     already_tidy: false,
     plan_file: `plan-${id}.json`,
     summary_file: `proposal-${id}.md`,
+    ...(schemaVersion < 3 ? {} : standardRules),
     unplaced_count: tracks.length - placed.length,
     rows: [...groupRows, ...rows, marker]
   };
@@ -390,6 +431,7 @@ function writeAlreadyTidy(projectRoot: string, id: string, createdAt: string) {
     created_at: createdAt,
     status: 'already_tidy',
     already_tidy: true,
+    ...standardRules,
     summary_file: `proposal-${id}.md`,
     rows: [
       {
@@ -840,5 +882,223 @@ test('project-entry tidy panel reviews, filters, dismisses, and supersedes fixtu
     expect(statSync(projectEntry).mtimeMs).toBe(projectMtime);
   } finally {
     await request.delete(`/api/workspaces/${workspace.id}`).catch(() => {});
+  }
+});
+
+// One file of rules for the studio, edited from two songs. A survey needs REAPER,
+// so the proposal here is written.
+test('session rules are edited on a page once for every song, by type of project', async ({
+  page,
+  request
+}) => {
+  test.setTimeout(120_000);
+  const rulesFile = path.join(pluginState, 'tidy-rules.json');
+  const run = Date.now().toString(36);
+  const mixing = await createReviewedReaperWorkspace(request, `Rules Mix ${run}`);
+  const production = await createReviewedReaperWorkspace(request, `Rules Beat ${run}`);
+  const rootOf = (workspace: typeof mixing) =>
+    workspace.directory_references.find(
+      (item: { id: string }) => item.id === workspace.shared_data.primary_directory_id
+    ).path as string;
+  // The page and the type question leave this file alone. No survey runs here: the
+  // plugin's own tests hold that one does too.
+  const conventions = path.join(rootOf(mixing), 'conventions.md');
+  const customised = `${readFileSync(conventions, 'utf8')}\ndrums = 1, 2, 3\n`;
+  writeFileSync(conventions, customised);
+  expect((await request.post('/api/onboarding/skip')).ok()).toBeTruthy();
+
+  const open = async (target: Page, workspace: typeof mixing) => {
+    const closeSetup = target.getByRole('button', { name: 'Close setup' });
+    await target.addLocatorHandler(closeSetup, () => closeSetup.click());
+    await target.goto(
+      `/workspaces/${encodeURIComponent(workspace.folder_slug)}?surface=${encodeURIComponent(tidySurfaceKey)}`
+    );
+    const frame = target.frameLocator('iframe.workspace-surface-frame');
+    await expect(frame.getByRole('button', { name: 'Edit rules' })).toBeVisible({
+      timeout: 20_000
+    });
+    return frame;
+  };
+  const evidence = async (target: Page, name: string) => {
+    const dir = process.env.ORI_MUSIC_REAPER_EVIDENCE_DIR;
+    if (!dir) return;
+    mkdirSync(dir, { recursive: true });
+    await target.screenshot({ path: path.join(dir, `${name}.png`) });
+  };
+  const other = await page.context().newPage();
+
+  try {
+    const frame = await open(page, mixing);
+    const bar = frame.locator('[data-rules-bar]');
+    const said = frame.locator('[data-rules-said]');
+    const notice = frame.locator('[data-rules-notice]');
+    const preview = frame.locator('[data-rules-preview]');
+    const tab = (name: string) =>
+      frame.locator('[data-rules-tabs]').getByRole('button', { name, exact: true });
+
+    // The first survey of a project file asks its type, with nothing chosen.
+    const survey = frame.getByRole('button', { name: 'Survey project' });
+    const question = frame.locator('[data-type-question]');
+    await expect(question).toBeHidden();
+    await survey.click();
+    await expect(question).toBeVisible();
+    await expect(question.locator('[aria-pressed="true"]')).toHaveCount(0);
+    await question.getByRole('button', { name: 'Mixing' }).click();
+    await expect(frame.locator('[data-outcome]')).toContainText('Set up the required workspace');
+    await expect(frame.locator('[data-type-name]')).toHaveText('Mixing');
+    // The next survey asks Ori for its ticket straight away.
+    const ticket = page.waitForRequest(
+      sent => sent.method() === 'POST' && (sent.postData() || '').includes('create_task')
+    );
+    await survey.click();
+    await ticket;
+    await expect(question).toBeHidden();
+
+    // The page needs no REAPER and no proposal, and opening it writes nothing.
+    await frame.getByRole('button', { name: 'Edit rules' }).click();
+    await expect(frame.getByRole('heading', { name: 'Session rules' })).toBeFocused();
+    await expect(preview).toContainText('Sample tracks');
+    expect(existsSync(rulesFile)).toBe(false);
+    await expect(bar).toBeHidden();
+
+    // Four changes: a color, then for Mixing the order, the case and a group.
+    await frame.getByRole('button', { name: /^Color of Drums/ }).click();
+    await frame.getByRole('button', { name: 'green', exact: true }).click();
+    await expect(bar).toContainText('1 change not saved');
+    await expect(preview.locator('.swatch').first()).toHaveCSS(
+      'background-color',
+      'rgb(76, 175, 122)'
+    );
+    await tab('Mixing').click();
+    await frame.getByRole('button', { name: 'Move Vocals up' }).focus();
+    for (let step = 0; step < 4; step++) await page.keyboard.press('Enter');
+    await expect(frame.locator('.order-name').first()).toHaveText('Vocals');
+    // The arrow is off at the top, so its pair has the focus.
+    await expect(frame.getByRole('button', { name: 'Move Vocals down' })).toBeFocused();
+    await frame.getByRole('radio', { name: /UPPER CASE/ }).check();
+    await frame.getByRole('checkbox', { name: 'Group Drums' }).check();
+    await expect(frame.getByRole('checkbox', { name: 'Group Reference' })).toHaveCount(0);
+    await expect(bar).toContainText('4 changes not saved');
+    await expect(preview.locator('li').first()).toContainText(/VOX|VOCAL/);
+    await expect(preview).toContainText('new group');
+    await evidence(page, 'tidy-rules-unsaved');
+
+    // Leaving asks first.
+    const back = frame.getByRole('button', { name: '← Project Tidy' });
+    await back.click();
+    await expect(bar).toContainText('Leave this page?');
+    await frame.getByRole('button', { name: 'Stay' }).click();
+
+    // The other song reads the rules before this save, so its own is refused.
+    // It has a proposal, and no type: only the saved color can outdate that.
+    const beatRoot = rootOf(production);
+    writeProposal(
+      beatRoot,
+      path.join(beatRoot, `${path.basename(beatRoot)}.rpp`),
+      'proposal-rules',
+      '2026-08-28T12:00:00Z',
+      sampleTracks,
+      [1, 5, 2, 3, 4, 0]
+    );
+    const second = await open(other, production);
+    await expect(second.locator('.proposal-item')).toHaveCount(7);
+    await second.getByRole('button', { name: 'Edit rules' }).click();
+    await second.getByRole('button', { name: /^Color of Bass/ }).click();
+    await second.getByRole('button', { name: 'pink', exact: true }).click();
+    await frame.getByRole('button', { name: 'Save rules' }).click();
+    await expect(said).toContainText('Rules saved');
+    const saved = readFileSync(rulesFile, 'utf8');
+    expect(JSON.parse(saved)).toMatchObject({
+      schema_version: 1,
+      kinds: [{ id: 'drums', color: { red: 76, green: 175, blue: 122 } }],
+      types: [
+        {
+          id: 'mixing',
+          order: ['vocals', 'drums', 'bass', 'guitars', 'keys', 'bus_fx', 'reference'],
+          name_style: 'upper',
+          groups_on: ['drums']
+        }
+      ]
+    });
+    await second.getByRole('button', { name: 'Save rules' }).click();
+    await expect(second.locator('[data-rules-notice]')).toContainText('Nothing was saved');
+    expect(readFileSync(rulesFile, 'utf8')).toBe(saved);
+    await evidence(other, 'tidy-rules-second-save-refused');
+    await second.getByRole('button', { name: 'Reload rules' }).click();
+    await expect(second.getByRole('button', { name: /^Color of Drums: green/ })).toBeVisible();
+    await second
+      .locator('[data-rules-tabs]')
+      .getByRole('button', { name: 'Production', exact: true })
+      .click();
+    await expect(second.getByRole('checkbox', { name: 'Group Drums' })).not.toBeChecked();
+    await expect(second.locator('.order-name').first()).toHaveText('Drums');
+    await second.getByRole('button', { name: '← Project Tidy' }).click();
+    await expect(second.locator('[data-message]')).toContainText('out of date', {
+      timeout: 10_000
+    });
+    await expect(second.locator('.proposal-item')).toHaveCount(0);
+    await evidence(other, 'tidy-rules-proposal-out-of-date');
+
+    // A kind needs a name, a word belongs to one kind, and a removal asks.
+    await tab('Every session').click();
+    const names = frame.getByRole('textbox', { name: 'Name of this kind' });
+    const discard = frame.getByRole('button', { name: 'Discard' });
+    await names.first().fill('');
+    await frame.getByRole('button', { name: 'Save rules' }).click();
+    await expect(said).toContainText('A kind has no name');
+    await discard.click();
+    const word = frame.getByRole('textbox', { name: 'Add a word for Bass' });
+    await word.fill('kick');
+    await word.press('Enter');
+    await expect(said).toContainText('moved from Drums to Bass');
+    await discard.click();
+    await frame.getByRole('button', { name: 'Remove Keys' }).click();
+    await expect(frame.locator('.rules-ask')).toContainText('words go with it');
+    await frame.getByRole('button', { name: 'Remove Keys' }).click();
+    await expect(names).toHaveCount(6);
+    await discard.click();
+    await expect(names).toHaveCount(7);
+
+    // Both screens fit a narrow pop-up.
+    await back.click();
+    const fits = () =>
+      expect
+        .poll(() =>
+          frame
+            .locator('html')
+            .evaluate(node => node.clientWidth <= 420 && node.scrollWidth <= node.clientWidth)
+        )
+        .toBe(true);
+    await page.setViewportSize({ width: 420, height: 900 });
+    await fits();
+    await frame.getByRole('button', { name: 'Edit rules' }).click();
+    await expect(names.first()).toBeVisible();
+    await fits();
+    await tab('Mixing').click();
+    await fits();
+    await evidence(page, 'tidy-rules-narrow');
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    // A file that cannot be read is left as it is, and nothing is saved over it.
+    writeFileSync(rulesFile, '{ not rules');
+    await back.click();
+    await frame.getByRole('button', { name: 'Edit rules' }).click();
+    await expect(notice).toContainText('could not be read');
+    await tab('Every session').waitFor();
+    await expect(tab('Every session')).toBeDisabled();
+    expect(readFileSync(rulesFile, 'utf8')).toBe('{ not rules');
+    await evidence(page, 'tidy-rules-unreadable');
+    writeFileSync(rulesFile, saved);
+    await frame.getByRole('button', { name: 'Reload rules' }).click();
+    await expect(notice).toBeHidden();
+    await expect(tab('Every session')).toBeEnabled();
+
+    expect(readFileSync(conventions, 'utf8')).toBe(customised);
+  } finally {
+    removeStudioRules();
+    await other.close();
+    for (const workspace of [mixing, production]) {
+      await request.delete(`/api/workspaces/${workspace.id}`).catch(() => {});
+    }
   }
 });
