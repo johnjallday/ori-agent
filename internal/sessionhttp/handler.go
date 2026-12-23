@@ -43,6 +43,8 @@ type Handler struct {
 	// Optional: without it no folder moves from the Songs list.
 	linkedFolderMover       LinkedFolderMover
 	everydayMu              sync.Mutex // serialize quick setup, including manager reservation and replay
+	everydayScans           everydayScans
+	surveyHome              surveyFunc // nil is folderdigest.SurveyHome; tests hold it back
 	everydayAllowed         func(*http.Request, string) bool
 	desktopReturn           func(context.Context, string, string) string
 	folderManager           *folderagent.Service

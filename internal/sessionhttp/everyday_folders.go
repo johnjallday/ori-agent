@@ -36,7 +36,15 @@ type everydayFolder struct {
 	HireProblem string `json:"hire_problem,omitempty"`
 	Hired       bool   `json:"hired,omitempty"`
 	Character   string `json:"character,omitempty"`
-	identity    string
+	// Only a scan's rows carry these. Name is a found folder's own; OpenRole
+	// says it has no manager yet, which Quick setup does not offer to hire.
+	Name     string `json:"name,omitempty"`
+	Holds    string `json:"holds,omitempty"`
+	Note     string `json:"note,omitempty"`
+	Ticked   bool   `json:"ticked,omitempty"`
+	OpenRole bool   `json:"open_role,omitempty"`
+	identity string
+	found    bool
 }
 
 type everydayRequest struct {
@@ -44,10 +52,13 @@ type everydayRequest struct {
 	Action   string                  `json:"action"`
 	Selected map[string]string       `json:"selected,omitempty"`
 	Hires    map[string]everydayHire `json:"hires,omitempty"`
+	// Scan is the token of the result the selection was made from. It names
+	// nothing: a found row is only ever confirmed against that held result.
+	Scan string `json:"scan,omitempty"`
 }
 
 func (r everydayRequest) valid() bool {
-	if r.HQ == "" {
+	if r.HQ == "" || len(r.Scan) > 64 || (r.Scan != "" && r.Action != "setup") {
 		return false
 	}
 	if r.Action == "hire" {
@@ -61,14 +72,14 @@ func (r everydayRequest) valid() bool {
 	if r.Hires != nil {
 		return false
 	}
-	if r.Action == "review" {
+	if r.Action == "review" || r.Action == "scan" || r.Action == "stop" {
 		return r.Selected == nil
 	}
 	if r.Action != "setup" || len(r.Selected) == 0 {
 		return false
 	}
 	for key, proof := range r.Selected {
-		if !slices.Contains(everydayKeys[:], key) || len(proof) != 64 {
+		if (!slices.Contains(everydayKeys[:], key) && !everydayFoundKey.MatchString(key)) || len(proof) != 64 {
 			return false
 		}
 	}
@@ -83,22 +94,43 @@ func (h *Handler) HandleEverydayFolders(w http.ResponseWriter, r *http.Request, 
 		_ = orihttp.RespondBadRequest(w, "Review the everyday folders again.")
 		return
 	}
+	// A scan is long and Stop has to reach it, so neither waits for the lock.
+	if req.Action == "scan" || req.Action == "stop" {
+		if h.workspaceStore == nil || h.folderManager.EverydayHQ(r.Context(), owner) != req.HQ {
+			_ = orihttp.RespondForbidden(w, "Open Quick setup with your active Personal HQ.")
+		} else if req.Action == "scan" {
+			h.scanEveryday(w, r, owner, req.HQ)
+		} else {
+			h.everydayScans.stop(everydayScanKey(owner, req.HQ))
+			w.WriteHeader(http.StatusNoContent)
+		}
+		return
+	}
 	h.everydayMu.Lock()
 	defer h.everydayMu.Unlock()
 	if h.workspaceStore == nil || h.folderManager.EverydayHQ(r.Context(), owner) != req.HQ {
 		_ = orihttp.RespondForbidden(w, "Open Quick setup with your active Personal HQ.")
 		return
 	}
-	rows := h.everydayFolders(owner, req.HQ, "")
+	var held *everydayScan
+	if scan, ok := h.everydayScans.result(everydayScanKey(owner, req.HQ), req.Scan); ok {
+		held = &scan
+	}
+	rows := h.everydayRows(owner, req.HQ, held)
+	for key := range req.Selected {
+		// A found row this result does not hold: a restart, a newer scan, or an
+		// invented key. It is never resolved from what the browser sent.
+		if !slices.ContainsFunc(rows, func(row everydayFolder) bool { return row.Key == key }) {
+			rows = append(rows, everydayFolder{Key: key, Problem: everydayLookAgain, found: true})
+		}
+	}
 	models := h.folderManager.EverydayModels(r.Context())
 	if req.Action == "hire" {
 		h.hireEveryday(r.Context(), owner, req, rows, models)
 	}
 	for i := range rows {
 		row := &rows[i]
-		if row.WorkspaceID == "" && row.Problem == "" {
-			row.Review = row.witness(owner, req.HQ)
-		}
+		row.offer(owner, req.HQ)
 		if review, selected := req.Selected[row.Key]; selected {
 			h.setupEveryday(r.Context(), owner, req.HQ, row, review)
 		}
@@ -114,15 +146,18 @@ func (h *Handler) HandleEverydayFolders(w http.ResponseWriter, r *http.Request, 
 	orihttp.WriteJSON(w, map[string]any{"folders": rows, "models": models})
 }
 
+// offer gives a row that can be added its review.
+func (row *everydayFolder) offer(owner, hq string) {
+	if row.WorkspaceID == "" && row.Problem == "" {
+		row.Review = row.witness(owner, hq)
+	}
+}
+
 // Resolve all three even for a single selection: a redirected Desktop can
 // now be the very same directory as Downloads. A review is a comparison
 // witness, never a path, a grant, or authority to choose another folder.
 func (h *Handler) everydayFolders(owner, hq, ignoreID string) []everydayFolder {
-	guards := folderpath.DefaultRootGuards()
-	guards.WorkspaceRoot = h.workspaceStore.BasePath()
-	if h.workspaceRootResolver != nil {
-		guards.ExtraForbidden = []string{h.workspaceRootResolver()}
-	}
+	guards := h.everydayGuards()
 	rows := make([]everydayFolder, len(everydayKeys))
 	counts := make(map[string]int)
 	for i, key := range everydayKeys {

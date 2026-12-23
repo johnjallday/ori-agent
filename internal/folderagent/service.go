@@ -257,7 +257,9 @@ type Deps struct {
 	EverydayListing   func(owner, id string) (EverydayLook, bool)
 	AskDocumentsNames DocumentsNamesChat
 	// KnownFolderRoot shares the chooser's trusted configured-home resolver.
-	KnownFolderRoot    func(string) (string, error)
+	KnownFolderRoot func(string) (string, error)
+	// HomeRoot is the home folder those locations are resolved in.
+	HomeRoot           func() (string, error)
 	LookAnchor         func(owner, id, lead string) (LookAnchor, bool)
 	DocumentsAccess    func(owner, workspaceID string) (DocumentsAccess, error)
 	DocumentsProtected func() []string
@@ -335,6 +337,11 @@ func NewService(deps Deps) *Service {
 	if deps.KnownFolderRoot == nil {
 		if folders, ok := deps.Folders.(interface{ KnownFolderRoot(string) (string, error) }); ok {
 			deps.KnownFolderRoot = folders.KnownFolderRoot
+		}
+	}
+	if deps.HomeRoot == nil {
+		if folders, ok := deps.Folders.(interface{ HomeRoot() (string, error) }); ok {
+			deps.HomeRoot = folders.HomeRoot
 		}
 	}
 	return &Service{deps: deps, choices: make(map[string]choice), running: make(map[RecordKey]bool), cancels: make(map[RecordKey]context.CancelFunc)}

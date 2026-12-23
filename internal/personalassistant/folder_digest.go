@@ -2838,6 +2838,16 @@ func (s *FolderDigestService) KnownFolderRoot(id string) (string, error) {
 	return filepath.EvalSymlinks(path)
 }
 
+// HomeRoot is the home folder those locations are resolved in. It is where Quick
+// setup looks for more of them, never a folder that can be chosen.
+func (s *FolderDigestService) HomeRoot() (string, error) {
+	home, err := s.deps.HomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return "", ErrFolderChipMissing
+	}
+	return filepath.EvalSymlinks(home)
+}
+
 func (s *FolderDigestService) chipPath(id string) (string, error) {
 	id = strings.ToLower(strings.TrimSpace(id))
 	for _, chip := range folderChips {

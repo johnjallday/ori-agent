@@ -1,0 +1,455 @@
+package sessionhttp
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/johnjallday/ori-agent/internal/config"
+	"github.com/johnjallday/ori-agent/internal/directoryid"
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
+	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/projectconnection"
+	"github.com/johnjallday/ori-agent/internal/workspace"
+)
+
+const (
+	// everydayTicked is how many found places a scan recommends at most.
+	everydayTicked = 5
+	// everydayFound is how many it lists. With the three folders, a request that
+	// ticks every row still fits the handler's body limit.
+	everydayFound = 30
+
+	everydayLookAgain = "Look again to check this folder."
+)
+
+var everydayFoundKey = regexp.MustCompile(`^found-[0-9a-f]{24}$`)
+
+// everydayPlace is a folder a scan found, as the server holds it. Everything a
+// request may confirm comes from here, never from the request.
+type everydayPlace struct {
+	key, path, identity string
+	holds, note         string
+	refused, ticked     bool
+}
+
+// everydayScan is one scan's result. Token tells this result's ticks from an
+// earlier one's: a folder's key and review are the same on every scan.
+type everydayScan struct {
+	Token string `json:"token"`
+	// End is "", "stopped" or "limit".
+	End     string   `json:"end,omitempty"`
+	Nothing int      `json:"nothing"`
+	LeftOut []string `json:"left_out,omitempty"`
+	Apps    []string `json:"apps,omitempty"`
+	// More counts found places that did not fit the list.
+	More int `json:"more,omitempty"`
+
+	places []everydayPlace
+	// everyday is what the scan saw of the three, by key.
+	everyday map[string]everydayPlace
+	// survey keeps the folder names of the home's top two levels, with their
+	// kinds and counts. It is never sent to the page.
+	survey folderdigest.Survey
+}
+
+type everydayRun struct {
+	cancel   context.CancelFunc
+	replaced bool
+}
+
+// everydayScans holds the running scan and the last result of each HQ. Its lock
+// is never held across a scan or a folder check, so Stop, a hire and a setup get
+// through while one runs.
+type everydayScans struct {
+	mu      sync.Mutex
+	closed  bool
+	running map[string]*everydayRun
+	held    map[string]everydayScan
+}
+
+func everydayScanKey(owner, hq string) string { return owner + "\x00" + hq }
+
+// begin starts a scan, ends the one it replaces and drops the earlier result, so
+// a tick from an old list confirms nothing.
+func (s *everydayScans) begin(key string, cancel context.CancelFunc) *everydayRun {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return nil
+	}
+	if s.running == nil {
+		s.running, s.held = make(map[string]*everydayRun), make(map[string]everydayScan)
+	}
+	if old := s.running[key]; old != nil {
+		old.replaced = true
+		old.cancel()
+	}
+	run := &everydayRun{cancel: cancel}
+	s.running[key] = run
+	delete(s.held, key)
+	return run
+}
+
+// finish ends a run. A replaced one leaves nothing behind.
+func (s *everydayScans) finish(key string, run *everydayRun, result *everydayScan) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if run.replaced || s.running[key] != run {
+		return false
+	}
+	delete(s.running, key)
+	if result != nil {
+		s.held[key] = *result
+	}
+	return true
+}
+
+func (s *everydayScans) stop(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if run := s.running[key]; run != nil {
+		run.cancel()
+	}
+}
+
+func (s *everydayScans) result(key, token string) (everydayScan, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	held, ok := s.held[key]
+	return held, ok && token != "" && held.Token == token
+}
+
+// StopFolderScans ends every Quick setup scan and refuses new ones, so nothing
+// walks the home folder while the server stops.
+func (h *Handler) StopFolderScans() {
+	if h == nil {
+		return
+	}
+	s := &h.everydayScans
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+	for _, run := range s.running {
+		run.replaced = true
+		run.cancel()
+	}
+}
+
+type everydayScanLine struct {
+	Progress *everydayProgress `json:"progress,omitempty"`
+	Failed   bool              `json:"failed,omitempty"`
+	Folders  []everydayFolder  `json:"folders,omitempty"`
+	Models   any               `json:"models,omitempty"`
+	Scan     *everydayScan     `json:"scan,omitempty"`
+}
+
+type everydayProgress struct {
+	Folder  string `json:"folder"`
+	Done    int    `json:"done"`
+	Total   int    `json:"total"`
+	Waiting bool   `json:"waiting,omitempty"`
+}
+
+// scanEveryday looks across the home folder while the request is open, and
+// answers one JSON line at a time: progress, then the list. The page going away
+// ends it. It takes everydayMu only to read the result's owners at the end.
+func (h *Handler) scanEveryday(w http.ResponseWriter, r *http.Request, owner, hq string) {
+	home, err := h.folderManager.EverydayHome()
+	if err != nil {
+		_ = orihttp.RespondError(w, http.StatusServiceUnavailable, "Couldn’t find your home folder.")
+		return
+	}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	key := everydayScanKey(owner, hq)
+	run := h.everydayScans.begin(key, cancel)
+	if run == nil {
+		_ = orihttp.RespondError(w, http.StatusServiceUnavailable, "Ori is stopping.")
+		return
+	}
+	defer h.everydayScans.finish(key, run, nil)
+
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	lines, flush := json.NewEncoder(w), http.NewResponseController(w).Flush
+	send := func(line everydayScanLine) {
+		_ = lines.Encode(line)
+		_ = flush()
+	}
+	var roots []folderdigest.SurveyRoot
+	for _, root := range everydayKeys {
+		if path, err := h.folderManager.EverydayRoot(root); err == nil && filepath.IsAbs(path) {
+			roots = append(roots, folderdigest.SurveyRoot{Key: root, Path: path})
+		}
+	}
+	var sent time.Time
+	var waiting bool
+	look := h.surveyHome
+	if look == nil {
+		look = folderdigest.SurveyHome
+	}
+	survey, err := look(ctx, home, folderdigest.SurveyOptions{
+		Roots: roots,
+		Skip:  h.everydayOwnFolders(),
+		Progress: func(p folderdigest.SurveyProgress) {
+			if p.Waiting == waiting && time.Since(sent) < 150*time.Millisecond {
+				return
+			}
+			sent, waiting = time.Now(), p.Waiting
+			send(everydayScanLine{Progress: &everydayProgress{Folder: p.Folder, Done: p.Done, Total: p.Total, Waiting: p.Waiting}})
+		},
+	})
+	if r.Context().Err() != nil {
+		return
+	}
+	if err != nil {
+		send(everydayScanLine{Failed: true})
+		return
+	}
+	h.everydayMu.Lock()
+	defer h.everydayMu.Unlock()
+	if h.folderManager.EverydayHQ(r.Context(), owner) != hq {
+		send(everydayScanLine{Failed: true})
+		return
+	}
+	scan := newEverydayScan(survey)
+	rows := h.everydayRows(owner, hq, &scan)
+	for i := range rows {
+		rows[i].offer(owner, hq)
+	}
+	if !h.everydayScans.finish(key, run, &scan) {
+		send(everydayScanLine{Failed: true})
+		return
+	}
+	send(everydayScanLine{Folders: rows, Models: h.folderManager.EverydayModels(r.Context()), Scan: &scan})
+}
+
+// everydayOwnFolders is where the host keeps its own data and workspaces: the
+// active places and the default ones. The scan passes them over wherever they
+// are. When a sandbox keeps the data in the home folder itself, that one folder
+// cannot be passed over, and what Ori keeps beside it is counted like any other.
+func (h *Handler) everydayOwnFolders() []string {
+	guards := h.everydayGuards()
+	own := append([]string{guards.DataDir, guards.WorkspaceRoot, config.DefaultWorkspaceRoot(), h.createWorkspaceLocation("")}, guards.ExtraForbidden...)
+	return slices.DeleteFunc(own, func(path string) bool { return path == "" })
+}
+
+func (h *Handler) everydayGuards() folderpath.RootGuards {
+	guards := folderpath.DefaultRootGuards()
+	guards.WorkspaceRoot = h.workspaceStore.BasePath()
+	if h.workspaceRootResolver != nil {
+		guards.ExtraForbidden = []string{h.workspaceRootResolver()}
+	}
+	return guards
+}
+
+func newEverydayScan(survey folderdigest.Survey) everydayScan {
+	scan := everydayScan{
+		Token: rand.Text(), End: string(survey.End), Nothing: survey.Nothing,
+		LeftOut: everydayLeftOut(survey), everyday: map[string]everydayPlace{}, survey: survey,
+	}
+	for _, app := range survey.Apps {
+		scan.Apps = append(scan.Apps, app.Name)
+	}
+	// Places in the home folder come before those inside an everyday folder,
+	// and Downloads' own last: what lies there arrived, it was not put there.
+	var groups [3][]folderdigest.SurveyPlace
+	var refused []folderdigest.SurveyPlace
+	for _, place := range survey.Places {
+		switch {
+		case place.Key != "":
+			scan.everyday[place.Key] = newEverydayPlace(place)
+		case place.State == folderdigest.SurveyRefused:
+			refused = append(refused, place)
+		case len(place.Holds) == 0:
+		case place.In == "":
+			groups[0] = append(groups[0], place)
+		case place.In != "downloads":
+			groups[1] = append(groups[1], place)
+		default:
+			groups[2] = append(groups[2], place)
+		}
+	}
+	for i, group := range groups {
+		for _, place := range folderdigest.RankPlaces(group) {
+			found := newEverydayPlace(place)
+			found.ticked = i < 2 && len(scan.places) < everydayTicked
+			scan.places = append(scan.places, found)
+		}
+	}
+	for _, place := range refused {
+		scan.places = append(scan.places, newEverydayPlace(place))
+	}
+	if over := len(scan.places) - everydayFound; over > 0 {
+		scan.places, scan.More = scan.places[:everydayFound], over
+	}
+	return scan
+}
+
+func newEverydayPlace(place folderdigest.SurveyPlace) everydayPlace {
+	found := everydayPlace{
+		path: place.Path, identity: directoryid.At(place.Path),
+		holds: folderdigest.SurveyWords(place.Holds), refused: place.State == folderdigest.SurveyRefused,
+	}
+	found.key = "found-" + fmt.Sprintf("%x", sha256.Sum256([]byte("found\x00"+found.path+"\x00"+found.identity)))[:24]
+	switch place.State {
+	case folderdigest.SurveyPartial:
+		if found.holds != "" {
+			found.holds += " so far"
+		}
+		found.note = "Not looked at to the end."
+	case folderdigest.SurveyUnanswered:
+		found.note = "This folder didn’t open in time. If macOS is asking about it, answer and look again."
+	case folderdigest.SurveyRead:
+		if place.Empty {
+			found.note = "Nothing in it yet."
+		}
+	}
+	return found
+}
+
+// everydayLeftOut names what was not looked at, in a person's words and never
+// as paths.
+func everydayLeftOut(survey folderdigest.Survey) []string {
+	var out []string
+	left := survey.LeftOut
+	for _, part := range []struct {
+		left bool
+		name string
+	}{
+		{left.Library, "Library"},
+		{left.Hidden, "hidden folders"},
+		{left.Cloud, "what is only in the cloud"},
+		{left.Links, "links to other places"},
+		{left.Drives, "other drives"},
+		{left.Deeper, fmt.Sprintf("anything more than %d folders deep", folderdigest.SurveyLevels)},
+	} {
+		if part.left {
+			out = append(out, part.name)
+		}
+	}
+	count := func(n int, rest string) {
+		if n == 1 {
+			out = append(out, "1 folder "+rest)
+		} else if n > 1 {
+			out = append(out, fmt.Sprintf("%d folders %s", n, rest))
+		}
+	}
+	system := "this computer"
+	if runtime.GOOS == "darwin" {
+		system = "macOS"
+	}
+	count(left.Refused, system+" refused")
+	switch survey.End {
+	case folderdigest.SurveyStopped:
+		count(left.Unfinished, "left when you stopped")
+	case folderdigest.SurveyTimedOut:
+		count(left.Unfinished, "left when time ran out")
+	default:
+		count(left.Unfinished, "too large or too slow to finish")
+	}
+	return out
+}
+
+// everydayRows are the three folders, then what a scan found. Without a scan
+// they are the three exactly as they always were.
+func (h *Handler) everydayRows(owner, hq string, scan *everydayScan) []everydayFolder {
+	rows := h.everydayFolders(owner, hq, "")
+	if scan == nil {
+		return rows
+	}
+	guards := h.everydayGuards()
+	for i := range rows {
+		if seen, ok := scan.everyday[rows[i].Key]; ok && seen.path == rows[i].Path {
+			rows[i].seen(seen)
+		}
+	}
+	for _, place := range scan.places {
+		row := h.foundFolder(place, guards, owner, hq, "")
+		row.seen(place)
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// seen adds what the scan saw. A folder that could not be listed says so.
+func (row *everydayFolder) seen(place everydayPlace) {
+	row.Holds, row.Note, row.Ticked = place.holds, place.note, place.ticked
+	if place.refused && row.WorkspaceID == "" {
+		row.Problem = folderpath.PermissionGuidance(filepath.Base(place.path))
+	}
+}
+
+// foundFolder checks a found place now, against what the scan saw: still that
+// directory, still allowed, and who has it. The ordinary chooser's rules hold.
+func (h *Handler) foundFolder(place everydayPlace, guards folderpath.RootGuards, owner, hq, ignoreID string) everydayFolder {
+	row := everydayFolder{Key: place.key, Name: filepath.Base(place.path), Path: place.path, identity: directoryid.At(place.path), found: true}
+	checked, err := folderpath.Check(place.path, guards)
+	switch {
+	case row.identity == "" || row.identity != place.identity:
+		row.Problem = "This folder moved or changed. " + everydayLookAgain
+		return row
+	case err != nil || checked.Path != place.path:
+		row.Problem = "This location isn’t safe to connect."
+		return row
+	}
+	row.Problem = h.checkEverydayOwner(&row, owner, hq, ignoreID)
+	if row.Problem != "" {
+		if id := h.connectedFolder(place.path, owner, ignoreID); id != "" {
+			row.Problem, row.WorkspaceID = "", id
+		}
+	}
+	// Quick setup hires only for the three. The role stays open.
+	row.OpenRole, row.HireReview, row.Character = row.HireReview != "", "", ""
+	return row
+}
+
+// connectedFolder is the person's own live workspace that already has a folder
+// some other way than Quick setup, such as a Base's song: it is reported as
+// that workspace, and never given a second one.
+func (h *Handler) connectedFolder(path, owner, ignoreID string) string {
+	primary, ok := h.anchorStore().(projectconnection.FolderOwnerStore)
+	if !ok {
+		return ""
+	}
+	var found string
+	for _, store := range []projectconnection.FolderOwnerStore{primary, h.workspaceStore} {
+		id, err := projectconnection.UniqueFolderOwner(store, path, ignoreID)
+		if err != nil || id == "" || (found != "" && id != found) {
+			return ""
+		}
+		ws, err := store.Get(id)
+		if err != nil || ws == nil || LinkedLookOwner(ws) != owner || ws.SharedData[everydayRootKey] != nil || (ws.Status != "" && ws.Status != workspace.StatusActive) {
+			return ""
+		}
+		found = id
+	}
+	return found
+}
+
+// everydayRow resolves one row again, whichever kind it is.
+func (h *Handler) everydayRow(row everydayFolder, owner, hq, ignoreID string) (everydayFolder, bool) {
+	if row.found {
+		place := everydayPlace{key: row.Key, path: row.Path, identity: row.identity}
+		return h.foundFolder(place, h.everydayGuards(), owner, hq, ignoreID), true
+	}
+	for _, fresh := range h.everydayFolders(owner, hq, ignoreID) {
+		if fresh.Key == row.Key {
+			return fresh, true
+		}
+	}
+	return everydayFolder{}, false
+}
+
+// surveyFunc is folderdigest.SurveyHome, or a test's stand-in.
+type surveyFunc func(context.Context, string, folderdigest.SurveyOptions) (folderdigest.Survey, error)

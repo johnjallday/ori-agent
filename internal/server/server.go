@@ -301,6 +301,7 @@ func (s *Server) shutdownBackground(ctx context.Context) error {
 		}
 		if s.Handlers != nil {
 			s.Handlers.Workspace.StopDownloadHelp()
+			s.Handlers.Session.StopFolderScans()
 		}
 		if s.Workflow != nil {
 			s.Workflow.Shutdown()
