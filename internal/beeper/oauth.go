@@ -22,7 +22,7 @@ import (
 const (
 	registerPath  = "/oauth/register"
 	authorizePath = "/oauth/authorize"
-	tokenPath     = "/oauth/token"
+	tokenPath     = "/oauth/token" // #nosec G101 -- a route of Beeper's, not a credential
 	userinfoPath  = "/oauth/userinfo"
 	revokePath    = "/oauth/revoke"
 
