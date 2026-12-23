@@ -54,6 +54,25 @@ func TestServesStudio_FollowsTheStudioAndItsProviderAndWritesNothing(t *testing.
 	}
 }
 
+// The pop-up asks on every request and reads none of what was found, so a
+// catalog that cannot be read does not take it away.
+func TestServesStudio_DoesNotReadWhatWasFound(t *testing.T) {
+	f := newCatalogFixture(t)
+	ref, err := f.service.resolveStudio(f.studio.OwnerUserID, f.studio.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(ref.paths.observations()), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ref.paths.observations(), []byte("not a catalog"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !f.service.ServesStudio(f.studio, "reaper-plugin") {
+		t.Fatal("an unreadable catalog took the pop-up away")
+	}
+}
+
 func TestServesStudio_StopsInTheTrash(t *testing.T) {
 	f := newCatalogFixture(t)
 	if !f.service.ServesStudio(f.studio, "reaper-plugin") {

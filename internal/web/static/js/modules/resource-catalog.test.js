@@ -833,6 +833,35 @@ test('the pop-up needs no inspection and no other action beside it', () => {
   assert.deepEqual(labels(), ['Session rules']);
 });
 
+test('a first read of the pop-ups that fails is asked again until it is answered', async () => {
+  const { page, host } = popupPage();
+  page.surfaceRetryMs = 1;
+  let reads = 0;
+  let answered;
+  const done = new Promise(resolve => (answered = resolve));
+  host.loadCatalog = async () => {
+    reads += 1;
+    host.loadFailed = reads < 3;
+    if (!host.loadFailed) answered();
+  };
+  await page.loadSurfaces();
+  await done;
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(reads, 3);
+});
+
+test('a slow provider read never replaces a newer view', async () => {
+  const { page } = popupPage();
+  let answer;
+  page.request = () => new Promise(resolve => (answer = resolve));
+  const reading = page.refreshProvider();
+  const newer = { ...page.view, operation: { id: 'op', state: 'running' } };
+  page.view = newer;
+  answer({ ok: true, body: { ...structuredClone(OVERVIEW), operation: null } });
+  await reading;
+  assert.equal(page.view, newer);
+});
+
 test('a pop-up that does not open says so, and Escape closes one that did', async () => {
   const { doc, page, host } = popupPage();
   page.renderActions();

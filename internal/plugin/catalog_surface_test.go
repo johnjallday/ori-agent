@@ -116,6 +116,7 @@ func TestCatalogSurface_RefusesBrokenDeclarations(t *testing.T) {
 		}, CodeComponentDuplicate},
 		"no label":            {func(_, s map[string]any) { s["label"] = "" }, CodeContributionInvalid},
 		"a long label":        {func(_, s map[string]any) { s["label"] = strings.Repeat("a", 41) }, CodeContributionInvalid},
+		"a spaced label":      {func(_, s map[string]any) { s["label"] = " Rules" }, CodeContributionInvalid},
 		"an escaping asset":   {func(_, s map[string]any) { s["entry_asset"] = "../rules.html" }, CodeAssetPathInvalid},
 		"an asset not a page": {func(_, s map[string]any) { s["entry_asset"] = "ui/rules.js" }, CodeAssetPathInvalid},
 		"an icon of its own":  {func(_, s map[string]any) { s["icon"].(map[string]any)["kind"] = "asset" }, CodeContributionInvalid},
@@ -142,6 +143,10 @@ func TestCatalogSurface_RefusesBrokenDeclarations(t *testing.T) {
 				t.Fatalf("err = %v, want %s", err, test.code)
 			}
 		})
+	}
+	// The limit is in characters, whatever a character takes.
+	if _, err := ParseSurfaceContribution(catalogSurfaceManifest(t, func(_, s map[string]any) { s["label"] = strings.Repeat("🎚", 40) })); err != nil {
+		t.Fatalf("40 characters were refused: %v", err)
 	}
 	// A capability's own surface cannot ask for the catalog page.
 	_, err := ParseSurfaceContribution(catalogSurfaceManifest(t, func(root, _ map[string]any) {

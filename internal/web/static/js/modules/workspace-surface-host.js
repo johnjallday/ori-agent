@@ -106,6 +106,8 @@ export class WorkspaceSurfaceHost {
     // is otherwise ambiguous — "this workspace has none" and "we have not asked
     // yet" look identical, and callers gating UI on it need to tell them apart.
     this.catalogLoaded = false;
+    // Whether the last load failed in a way that may pass, so asking again helps.
+    this.loadFailed = false;
     // Settles when that first load has, for a caller that draws something only
     // once the tabs are known (the Home's Songs button, home-songs.js).
     this.catalogReady = new Promise(resolve => {
@@ -201,6 +203,7 @@ export class WorkspaceSurfaceHost {
       '/api/workspaces/' + encodeURIComponent(this.workspaceId) + '/surfaces'
     )
       .then(payload => {
+        this.loadFailed = false;
         this.surfaces = Array.isArray(payload?.surfaces) ? payload.surfaces : [];
         this._reconcileActiveSurface();
         this._notifyStationsChanged(previousStationSignature);
@@ -212,6 +215,7 @@ export class WorkspaceSurfaceHost {
         // changes that are not saved: both stay through a passing failure. The
         // server still decides on every request. A refusal (4xx) removes them.
         const passing = !(error?.status >= 400 && error.status < 500);
+        this.loadFailed = passing;
         this.surfaces = this.surfaces.filter(
           surface => passing && surface?.placement === 'resource_catalog'
         );

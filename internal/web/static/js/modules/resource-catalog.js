@@ -307,7 +307,8 @@ export class ResourceCatalogPage extends ResourceCatalogClient {
     documentImpl = globalThis.document,
     locationImpl = globalThis.location,
     pollMs = 1000,
-    surfaceHost = null
+    surfaceHost = null,
+    surfaceRetryMs = 5000
   } = {}) {
     super({ workspaceId, fetchImpl });
     this.workspaceSlug = String(workspaceSlug || '');
@@ -317,6 +318,7 @@ export class ResourceCatalogPage extends ResourceCatalogClient {
     // Ori's generic host for plugin pop-ups. It lists the ones this workspace
     // may open; the page only draws a button for each.
     this.surfaceHost = surfaceHost;
+    this.surfaceRetryMs = surfaceRetryMs;
     this.surfaceButtons = new Map();
     this.view = null;
     this.category = '';
@@ -340,10 +342,18 @@ export class ResourceCatalogPage extends ResourceCatalogClient {
     if (back && this.workspaceSlug) back.href = workspaceRootURL(this.workspaceSlug);
     this.bind();
     // The catalog does not wait for a plugin's pop-up, nor fail with it.
-    void this.surfaceHost?.loadCatalog?.();
+    void this.loadSurfaces();
     await this.loadOverview();
     const entry = new URLSearchParams(this.location?.search || '').get('entry');
     if (entry) await this.showDetail(entry);
+  }
+
+  // loadSurfaces asks which pop-ups this page may offer, and asks again after a
+  // failure that may pass: nothing else on this page would.
+  async loadSurfaces() {
+    await this.surfaceHost?.loadCatalog?.();
+    if (!this.surfaceHost?.loadFailed) return;
+    setTimeout(() => void this.loadSurfaces(), this.surfaceRetryMs);
   }
 
   bind() {

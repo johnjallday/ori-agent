@@ -363,11 +363,13 @@ test('a catalog pop-up is offered to the catalog page only, and opens like any s
   assert.equal(host.catalogActions().length, 1);
   assert.equal(host.active?.surface.key, popup.key);
   assert.equal(host.stations().length, 0, 'other surfaces go as before');
+  assert.equal(host.loadFailed, true);
   host._request = async () => {
     throw Object.assign(new Error('gone'), { status: 404 });
   };
   await host.loadCatalog();
   assert.deepEqual(host.catalogActions(), []);
+  assert.equal(host.loadFailed, false, 'a refusal is not asked again');
   host._request = request;
   await host.close();
   host.surfaces = [popup];

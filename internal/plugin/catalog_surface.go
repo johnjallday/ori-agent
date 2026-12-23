@@ -70,8 +70,8 @@ func validateCatalogSurface(c *SurfaceContribution, services map[string]*Contrib
 			return contributionError(CodeComponentDuplicate, component, "capabilities", "a manifest with a catalog pop-up cannot also declare a capability named resource-catalog", nil)
 		}
 	}
-	if invalidText(surface.Label, 120, false) || utf8.RuneCountInString(surface.Label) > maxCatalogSurfaceLabelRunes || invalidText(surface.Description, 500, true) {
-		return contributionError(CodeContributionInvalid, component, "display", "a catalog pop-up needs a label of 1-40 characters of plain text", nil)
+	if invalidText(surface.Label, maxCatalogSurfaceLabelRunes*utf8.UTFMax, false) || utf8.RuneCountInString(surface.Label) > maxCatalogSurfaceLabelRunes || invalidText(surface.Description, 500, true) {
+		return contributionError(CodeContributionInvalid, component, "display", "a catalog pop-up needs a label of 1-40 characters of plain text, with no space at either end", nil)
 	}
 	if !safeContributionPath(surface.EntryAsset) || path.Ext(surface.EntryAsset) != ".html" {
 		return contributionError(CodeAssetPathInvalid, component, "entry_asset", "entry asset must be a safe relative HTML path", nil)
