@@ -79,14 +79,14 @@ func TestDownloadsChromeCodeCanChooseTheBrowser(t *testing.T) {
 
 // Whatever ends the code ends the wish, and the choice stays what it was.
 func TestDownloadsChromeChoosingEndsWithItsCode(t *testing.T) {
-	expire := func(t *testing.T, f *helpFixture) {
+	expire := func(f *helpFixture) {
 		s := f.h.downloadHelp
 		s.mu.Lock()
 		s.chrome.invite.until = time.Now().Add(-time.Second)
 		s.mu.Unlock()
 	}
 	for name, end := range map[string]func(t *testing.T, f *helpFixture, url, code string){
-		"expired":      func(t *testing.T, f *helpFixture, _, _ string) { expire(t, f) },
+		"expired":      func(t *testing.T, f *helpFixture, _, _ string) { expire(f) },
 		"cancelled":    func(t *testing.T, f *helpFixture, _, _ string) { f.browser(t, f.h.CancelDownloadsBrowser) },
 		"disconnected": func(t *testing.T, f *helpFixture, _, _ string) { f.browser(t, f.h.DisconnectDownloadsBrowser) },
 		"a newer code": func(t *testing.T, f *helpFixture, _, _ string) { f.chromeCode(t) },
@@ -104,7 +104,7 @@ func TestDownloadsChromeChoosingEndsWithItsCode(t *testing.T) {
 			if answer != "pair" {
 				t.Fatal("the code was not claimed")
 			}
-			expire(t, f)
+			expire(f)
 			talk.send(chromeMAC(code, "stored:"+talk.transcript))
 			talk.closed()
 		},
