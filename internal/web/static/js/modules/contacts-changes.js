@@ -203,7 +203,7 @@ function cardHTML(review, busy) {
   return (
     `<h4>Contact change <em>${place} of ${of}</em></h4>` +
     '<div class="ws-cmd-contacts-change">' +
-    `<strong>${made ? name : heading}</strong>` +
+    `<strong>${made || over ? name : heading}</strong>` +
     `<p class="ws-cmd-contacts-adds"><span aria-hidden="true">+</span> mobile <b>${escapeHtml(readableNumber(card.number))}</b></p>` +
     `<p class="ws-cmd-contacts-line">The number you two talk on in ${escapeHtml(card.app)}.</p>` +
     `<p class="ws-cmd-contacts-line">${escapeHtml(whereWords(card))}</p>` +

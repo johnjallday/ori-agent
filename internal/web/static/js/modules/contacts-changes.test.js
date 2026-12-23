@@ -128,7 +128,7 @@ test('Added is said only when it was added', () => {
     );
   for (const outcome of ['changed', 'refused', 'unclear', 'no_access']) {
     assert.doesNotMatch(press(outcome), /Added\.|Undo/, outcome);
-    assert.doesNotMatch(press(outcome), /Not now Add /, outcome);
+    assert.doesNotMatch(press(outcome), /Not now Add |Add a number to/, outcome);
   }
   assert.match(press('unclear'), /could not tell whether it was added\. Look in the Contacts app/);
   assert.match(press('no_access', { state: 'denied' }), /Not added\. Ori may not look/);
