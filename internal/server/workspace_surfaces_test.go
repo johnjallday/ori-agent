@@ -5,7 +5,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -100,11 +99,23 @@ func TestWireWorkspaceSurfacesRestoresInstalledPluginThroughOnlyGenericRoutes(t 
 		t.Fatal(err)
 	}
 
-	_, currentFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("could not resolve repository root")
+	// Walk up to go.mod from the package directory, where go test starts the
+	// binary. The path the compiler recorded for this file is no guide: a
+	// -trimpath build records the module path, not a directory.
+	repositoryRoot, err := filepath.Abs(".")
+	if err != nil {
+		t.Fatal(err)
 	}
-	repositoryRoot := filepath.Clean(filepath.Join(filepath.Dir(currentFile), "..", ".."))
+	for {
+		if _, err := os.Stat(filepath.Join(repositoryRoot, "go.mod")); err == nil {
+			break
+		}
+		parent := filepath.Dir(repositoryRoot)
+		if parent == repositoryRoot {
+			t.Fatal("no go.mod above the test's working directory")
+		}
+		repositoryRoot = parent
+	}
 	t.Setenv("ORI_DATA_DIR", t.TempDir())
 	pluginHandler := pluginhttp.NewHandler(nil, nil, t.TempDir())
 	installed, err := pluginHandler.Manager().Install(

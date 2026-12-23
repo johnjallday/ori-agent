@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -232,13 +231,30 @@ func BenchmarkWorkspaceSurfaceMCPStatusCall(b *testing.B) {
 	}
 }
 
+// workspaceSurfaceModuleRoot walks up to go.mod from the package directory,
+// where go test starts the binary. The path the compiler recorded for this
+// file is no guide: a -trimpath build records the module path, not a directory.
+func workspaceSurfaceModuleRoot(tb testing.TB) string {
+	tb.Helper()
+	dir, err := filepath.Abs(".")
+	if err != nil {
+		tb.Fatal(err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			tb.Fatal("no go.mod above the test's working directory")
+		}
+		dir = parent
+	}
+}
+
 func buildWorkspaceSurfaceFake(tb testing.TB) string {
 	tb.Helper()
-	_, currentFile, _, ok := runtime.Caller(0)
-	if !ok {
-		tb.Fatal("runtime.Caller could not resolve the module root")
-	}
-	moduleRoot := filepath.Clean(filepath.Join(filepath.Dir(currentFile), "..", ".."))
+	moduleRoot := workspaceSurfaceModuleRoot(tb)
 	binary := filepath.Join(tb.TempDir(), "workspace-surface-mcp-fake")
 	cmd := exec.Command("go", "build", "-o", binary, "./internal/mcp/testdata/workspacesurfacefake") // #nosec G204 -- fixed Go tool and package; only output is a private test path
 	cmd.Dir = moduleRoot
