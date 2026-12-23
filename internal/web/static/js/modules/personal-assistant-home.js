@@ -1256,7 +1256,6 @@ function renderToday(today) {
   els.root.hidden = false;
   els.root.dataset.state = view.state;
   els.title.textContent = `Today from ${view.displayName}`;
-  shareTodayWithDrawer(today);
 
   if (view.repair) {
     els.banner.textContent =
@@ -1282,6 +1281,9 @@ function renderToday(today) {
       today?.brief?.opening_summary || 'Your current Personal HQ records are ready.'
     );
   }
+
+  // After the banner: the drawer says there is no model only when it does not.
+  shareTodayWithDrawer(today);
 
   const sections = todayThreeSectionView(today);
   renderMeetings(els, today?.meetings);

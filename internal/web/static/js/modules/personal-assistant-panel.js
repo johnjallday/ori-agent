@@ -1843,6 +1843,23 @@ function refreshQuestionCue() {
   }
 }
 
+// The line that offers a model above the composer. Home's banner offers it too,
+// but not while it says something else (paused), so it is said exactly once.
+function renderModelSetup(who = identity()) {
+  const { els, view, personalAssistant } = state;
+  if (!els?.modelSetup) return;
+  const model = personalAssistant?.availability?.model;
+  els.modelSetup.hidden = !(
+    who.personal &&
+    view.available &&
+    model?.available === false &&
+    !els.todayBanner?.querySelector?.('#paChooseModelBtn')
+  );
+  if (els.modelSetupText)
+    els.modelSetupText.textContent =
+      model?.status === 'not_configured' ? BANNER_TEXT : BANNER_MODEL_DOWN_TEXT;
+}
+
 function renderIdentity() {
   const { els, view, personalAssistant } = state;
   if (!els) return;
@@ -1867,19 +1884,7 @@ function renderIdentity() {
   els.form?.toggleAttribute?.('data-brief-mode', brief.on);
   els.input.disabled = !who.available;
   els.send.disabled = !who.available || state.pending;
-  if (els.modelSetup) {
-    const model = personalAssistant?.availability?.model;
-    // Home's own banner says it there.
-    els.modelSetup.hidden = !(
-      who.personal &&
-      view.available &&
-      !els.todayBanner &&
-      model?.available === false
-    );
-    if (els.modelSetupText)
-      els.modelSetupText.textContent =
-        model?.status === 'not_configured' ? BANNER_TEXT : BANNER_MODEL_DOWN_TEXT;
-  }
+  renderModelSetup(who);
   const avatar = who.personal
     ? assistantAvatarMarkup(view.name, personalAssistant?.appearance)
     : commanderAvatarMarkup(who.name, who.appearance);
@@ -2003,6 +2008,7 @@ function renderHeader() {
 function setToday(today) {
   state.today = today || null;
   renderHeader();
+  renderModelSetup();
 }
 
 /**

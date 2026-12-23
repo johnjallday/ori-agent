@@ -61,10 +61,10 @@ for (const [state, label, href] of states) {
       await expect(page.locator('#oriGuideWalkthroughs a')).toHaveCount(0);
       // Open the confirmed identity directly; conversation loading is independently gated.
       await page.locator('#personalAssistantLauncher').click();
-      // On Home the banner offers the model; the drawer's own line is for the
-      // pages that have no banner.
-      await expect(page.locator('#paChooseModelBtn')).toBeVisible();
-      await expect(page.locator('#personalAssistantModelSetup')).toBeHidden();
+      // Home's banner does not offer a model in this fixture, so the drawer does.
+      await expect(page.locator('#personalAssistantModelSetup')).toHaveText(
+        /Hired — choose a model to chat\.\s+Choose a model/
+      );
       await expect(page.locator('#personalAssistantInput')).toBeEnabled();
     }
     expect(workCalls).toBe(0);

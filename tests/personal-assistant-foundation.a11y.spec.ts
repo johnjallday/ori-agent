@@ -552,7 +552,7 @@ test.describe('Personal Assistant Foundation accessibility', () => {
       today: 'model_unavailable',
       model: false,
       copy: /model|deterministic/i,
-      cue: /Model unavailable/i
+      cue: /Choose a model to chat/i
     },
     {
       name: 'repair',
@@ -573,6 +573,11 @@ test.describe('Personal Assistant Foundation accessibility', () => {
       await launcher.click();
       await expect(page.locator('#personalAssistantToday')).toBeVisible();
       await expect(page.locator('#personalAssistantToday')).toContainText(scenario.copy);
+      // Home's banner offers the model, so the drawer's own line stays away.
+      if (!scenario.model) {
+        await expect(page.locator('#paChooseModelBtn')).toBeVisible();
+        await expect(page.locator('#personalAssistantModelSetup')).toBeHidden();
+      }
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > document.documentElement.clientWidth
       );
