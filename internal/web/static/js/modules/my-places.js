@@ -34,6 +34,7 @@ import {
 } from './saved-links-parts.js';
 import { isMapsLink } from './maps-links.js';
 import { createImport } from './my-places-import.js';
+import { createPick } from './my-places-pick.js';
 import {
   arrive,
   contactHint,
@@ -176,6 +177,7 @@ export function createMyPlaces(pane, library, title, reader) {
       if (!node.isConnected) offering.delete(node);
       else if (!node.contains(document.activeElement)) draw();
     });
+    picking.refresh();
   }
 
   // A confirmed change: the card shows it, with focus where the person was.
@@ -1016,5 +1018,11 @@ export function createMyPlaces(pane, library, title, reader) {
     title.focus();
   });
 
-  return { shelf, placeForm, refresh, leave: lists.leave };
+  const picking = createPick(pane, library, title);
+  const leave = () => {
+    lists.leave();
+    picking.leave();
+  };
+
+  return { shelf, placeForm, refresh, leave };
 }
