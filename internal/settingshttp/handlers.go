@@ -44,6 +44,8 @@ type Handler struct {
 	workspaceRootUpdater    func(string) (WorkspaceRootRefresh, error)
 	stagedContentMover      func(staging, root string) []string
 	macWakeService          macWakeService
+	// checkKey asks a provider about a key before it is saved.
+	checkKey keyChecker
 }
 
 // WorkspaceRootRefresh reports what applying a saved Workspace Directory to the
@@ -71,6 +73,7 @@ func NewHandler(store store.Store, configManager *config.Manager, clientFactory 
 		configManager: configManager,
 		clientFactory: clientFactory,
 		llmFactory:    llmFactory,
+		checkKey:      checkProviderKey,
 	}
 }
 
@@ -577,6 +580,13 @@ func (h *Handler) APIKeyHandler(w http.ResponseWriter, r *http.Request) {
 			req.OpenAIAPIKey = req.APIKey
 		}
 
+		// A key its provider refuses is not saved: a stored wrong key reads as a
+		// connected provider, and the first message fails instead.
+		unchecked, ok := h.checkSubmittedKeys(w, r, req.OpenAIAPIKey, req.AnthropicAPIKey, req.GeminiAPIKey)
+		if !ok {
+			return
+		}
+
 		// Get current settings
 		cfg := h.configManager.Get()
 
@@ -664,6 +674,8 @@ func (h *Handler) APIKeyHandler(w http.ResponseWriter, r *http.Request) {
 		orihttp.WriteJSON(w, map[string]any{
 			"success":               true,
 			"setup_token_exchanged": setupTokenExchanged,
+			// Saved, but the provider could not be asked about the key.
+			"unchecked": unchecked,
 		})
 
 	default:
@@ -1035,10 +1047,13 @@ type ProviderModel struct {
 
 // ProviderInfo represents information about an LLM provider
 type ProviderInfo struct {
-	Name        string          `json:"name"`
-	DisplayName string          `json:"display_name"`
-	Type        string          `json:"type"` // cloud, local, hybrid
-	Available   bool            `json:"available"`
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name"`
+	Type        string `json:"type"` // cloud, local, hybrid
+	Available   bool   `json:"available"`
+	// Ready is false for a local server that does not answer or has no model.
+	// Available stays true for it: it is registered whether or not it runs.
+	Ready       bool            `json:"ready"`
 	RequiresKey bool            `json:"requires_key"`
 	Models      []ProviderModel `json:"models"`
 }
@@ -1062,7 +1077,7 @@ func (h *Handler) ProvidersHandler(w http.ResponseWriter, r *http.Request) {
 		var displayName string
 		var providerType string
 		var requiresKey bool
-		var available bool
+		var available, ready bool
 
 		if err != nil {
 			// Provider not registered (likely missing credentials or CLI)
@@ -1076,7 +1091,8 @@ func (h *Handler) ProvidersHandler(w http.ResponseWriter, r *http.Request) {
 			// Provider is registered
 			available = true
 			caps := provider.Capabilities()
-			models := provider.DefaultModels()
+			var models []string
+			models, ready = llm.ListModels(provider)
 			displayName = getProviderDisplayName(name)
 			providerType = string(provider.Type())
 			requiresKey = caps.RequiresAPIKey
@@ -1119,6 +1135,7 @@ func (h *Handler) ProvidersHandler(w http.ResponseWriter, r *http.Request) {
 			DisplayName: displayName,
 			Type:        providerType,
 			Available:   available,
+			Ready:       ready,
 			RequiresKey: requiresKey,
 			Models:      providerModels,
 		})

@@ -153,18 +153,20 @@ func (p *OpenAICompatibleLocalProvider) ValidateConfig(config ProviderConfig) er
 }
 
 func (p *OpenAICompatibleLocalProvider) DefaultModels() []string {
+	models, _ := p.ListModels()
+	return models
+}
+
+// ListModels implements ModelLister.
+func (p *OpenAICompatibleLocalProvider) ListModels() ([]string, bool) {
 	models, err := p.fetchAvailableModels()
 	if err == nil {
-		return models
-	}
-
-	if len(p.fallbackModels) == 0 {
-		return []string{}
+		return models, true
 	}
 
 	models = make([]string, len(p.fallbackModels))
 	copy(models, p.fallbackModels)
-	return models
+	return models, false
 }
 
 func (p *OpenAICompatibleLocalProvider) HasModel(modelName string) bool {

@@ -38,6 +38,22 @@ type ModelPresenceChecker interface {
 	HasModel(modelName string) bool
 }
 
+// ModelLister is a provider whose models live on a server that may not be
+// running. ok is false when it does not answer or has no model; models is then
+// the fallback list DefaultModels gives.
+type ModelLister interface {
+	ListModels() (models []string, ok bool)
+}
+
+// ListModels returns a provider's models and whether it can be used now. A
+// provider that is not a ModelLister is usable once it is registered.
+func ListModels(provider Provider) ([]string, bool) {
+	if lister, ok := provider.(ModelLister); ok {
+		return lister.ListModels()
+	}
+	return provider.DefaultModels(), true
+}
+
 // IsolatedModelChecker is a provider that supports isolated chat but can refuse
 // it for one model, or for a reason on the user's machine. It says so without
 // running anything. Nil is no promise: the call can still be refused.

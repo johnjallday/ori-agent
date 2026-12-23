@@ -523,7 +523,10 @@ test.describe('Personal Assistant Foundation accessibility', () => {
     await expect(assistantDialog.getByRole('tab')).toHaveCount(0);
     await line.click();
     await expect(page.locator('#personalAssistantToday')).toBeVisible();
-    await expect(page.locator('#personalAssistantTodayStripToggle')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('#personalAssistantTodayStripToggle')).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    );
   });
 
   for (const scenario of [
@@ -723,7 +726,9 @@ test.describe('Personal Assistant Foundation accessibility', () => {
   });
 
   for (const theme of ['light', 'dark']) {
-    test(`the HQ plan fits on a narrow ${theme} page and opens Today only on request`, async ({ page }) => {
+    test(`the HQ plan fits on a narrow ${theme} page and opens Today only on request`, async ({
+      page
+    }) => {
       await mockCompletedOnboarding(page);
       await mockAssistantState(page, 'needs_hq');
       await page.setViewportSize({ width: 320, height: 700 });
