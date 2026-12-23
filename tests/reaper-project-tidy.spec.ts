@@ -335,14 +335,39 @@ function writeEarlierProposal(
   writeProposalFiles(projectRoot, id, plan, record);
 }
 
-function writeProposalFiles(projectRoot: string, id: string, plan: object, record: object) {
+// A survey that found nothing to change, but one track that stays out of a group.
+function writeAlreadyTidy(projectRoot: string, id: string, createdAt: string) {
+  writeProposalFiles(projectRoot, id, null, {
+    schema_version: 3,
+    proposal_id: id,
+    created_at: createdAt,
+    status: 'already_tidy',
+    already_tidy: true,
+    summary_file: `proposal-${id}.md`,
+    rows: [
+      {
+        type: 'track',
+        track_guid: trackGUID(2),
+        name: 'Gtr R',
+        kind: 'guitars',
+        kind_order: 3,
+        place: 3,
+        new_place: 3,
+        stays: true,
+        reason: 'the name says "gtr" The group "Guitars" has the effect "ReaComp".'
+      }
+    ]
+  });
+}
+
+function writeProposalFiles(projectRoot: string, id: string, plan: object | null, record: object) {
   const tidyRoot = path.join(projectRoot, 'tidy');
   mkdirSync(tidyRoot, { recursive: true, mode: 0o750 });
   const files: Array<[string, string]> = [
-    [`plan-${id}.json`, JSON.stringify(plan, null, 2) + '\n'],
     [`proposal-${id}.md`, '# REAPER tidy-up proposal\n'],
     [`proposal-${id}.state.json`, JSON.stringify(record, null, 2) + '\n']
   ];
+  if (plan) files.unshift([`plan-${id}.json`, JSON.stringify(plan, null, 2) + '\n']);
   for (const [name, contents] of files) {
     const target = path.join(tidyRoot, name);
     writeFileSync(target, contents, { mode: 0o600 });
@@ -552,7 +577,7 @@ test('project-entry tidy panel reviews, filters, dismisses, and supersedes fixtu
       await expect
         .poll(() => frame.locator('html').evaluate(root => root.clientWidth <= 420))
         .toBe(width === 420);
-      for (const box of ['html', '.proposal-list']) {
+      for (const box of ['html', '[data-items]']) {
         expect(
           await frame.locator(box).evaluate(node => node.scrollWidth - node.clientWidth)
         ).toBeLessThanOrEqual(0);
@@ -646,6 +671,19 @@ test('project-entry tidy panel reviews, filters, dismisses, and supersedes fixtu
     if (evidenceDir) {
       await page.screenshot({
         path: path.join(evidenceDir, 'group4-04-project-tidy-report.png'),
+        fullPage: true
+      });
+    }
+
+    writeAlreadyTidy(projectRoot, 'proposal-004', '2026-08-28T12:06:00Z');
+    const stays = frame.locator('[data-stay-items] .proposal-item');
+    await expect(stays).toHaveCount(1, { timeout: 10_000 });
+    await expect(stays).toContainText('has the effect "ReaComp"');
+    await expect(stays.locator('input')).toHaveCount(0);
+    await expect(frame.locator('[data-proposal]')).toBeHidden();
+    if (evidenceDir) {
+      await page.screenshot({
+        path: path.join(evidenceDir, 'tidy-already-tidy.png'),
         fullPage: true
       });
     }
