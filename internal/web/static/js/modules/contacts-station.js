@@ -5,6 +5,8 @@
 // /api/contacts/status). ContactsStation holds that answer, reads it again and
 // sends the person's presses. workspace-command.js only draws it.
 
+import { contactsPeopleHTML } from './contacts-people.js';
+
 export const CONTACTS_STATION = 'contacts';
 
 // The station looks again by itself: often while Beeper's page waits for the
@@ -64,6 +66,15 @@ const chosenNames = status =>
     .map(account => account.name)
     .join(', ');
 
+// How it stands with Keep close. Nothing until a list was read once.
+function keepCloseTile(list, tile) {
+  if (!list) return null;
+  if (!list.close) return tile('Nobody in Keep close', 'open Contacts to pick people', 'clear');
+  return list.quiet
+    ? tile(`${list.quiet} gone quiet`, 'nothing for 30 days in Keep close', 'attention')
+    : tile('All caught up', 'nobody in Keep close has gone quiet', 'clear');
+}
+
 // contactsTile is the building's state: the words under it, and what the
 // stations list and Flow make of it. "not set up" files it with the stations
 // that are not set up yet (hq-stations-grid.js).
@@ -91,7 +102,7 @@ export function contactsTile(status) {
     case 'choose':
       return tile('Choose accounts', 'pick the accounts Ori may read', 'attention');
     case 'connected':
-      return tile(chosen, 'connected to Beeper', 'clear');
+      return keepCloseTile(status.list, tile) || tile(chosen, 'connected to Beeper', 'clear');
     case 'reconnect':
       return tile('Reconnect Beeper', 'Ori can no longer read from Beeper', 'attention');
     case 'locked':
@@ -221,40 +232,90 @@ function chooseHTML(status, { ticks, error, busy }) {
   );
 }
 
-function connectedHTML(status, { error, busy }) {
+// The accounts under the list: which they are, what Ori may do there and until
+// when, and how to change that.
+function accountsHTML(status, { busy }) {
+  const connected = status.state === 'connected';
   const ends = status.ends_at ? new Date(status.ends_at) : null;
+  const chosen = accountsOf(status).filter(account => account.chosen);
   return (
-    '<section class="ws-cmd-calendar-card" aria-label="Accounts Ori can read">' +
-    '<p class="ws-cmd-calendar-card-lead">Ori can read these accounts in Beeper.</p>' +
-    noteHTML(noteOf(status)) +
-    '<ul class="ws-cmd-calendar-list">' +
-    accountsOf(status)
-      .filter(account => account.chosen)
-      .map(
-        account =>
-          '<li class="ws-cmd-calendar-row ws-cmd-contacts-account"><span class="ws-cmd-calendar-name">' +
-          escapeHtml(account.name) +
-          '</span>' +
-          problemHTML(account) +
-          '</li>'
-      )
-      .join('') +
-    '</ul>' +
-    '<p class="ws-cmd-calendar-privacy">' +
-    accessOf(status) +
-    (ends && !Number.isNaN(ends.getTime())
-      ? ' Beeper’s approval runs until ' +
-        escapeHtml(
-          ends.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })
-        ) +
-        '.'
-      : '') +
-    '</p>' +
-    errorHTML(error) +
+    '<section class="ws-cmd-contacts-accounts" aria-label="Accounts Ori can read">' +
+    (connected
+      ? '<p class="ws-cmd-calendar-privacy">Ori can read these accounts in Beeper.</p><ul>' +
+        chosen
+          .map(
+            account =>
+              '<li class="ws-cmd-contacts-account"><span class="ws-cmd-calendar-name">' +
+              escapeHtml(account.name) +
+              '</span>' +
+              problemHTML(account) +
+              '</li>'
+          )
+          .join('') +
+        '</ul><p class="ws-cmd-calendar-privacy">' +
+        accessOf(status) +
+        (ends && !Number.isNaN(ends.getTime())
+          ? ' Beeper’s approval runs until ' +
+            escapeHtml(
+              ends.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })
+            ) +
+            '.'
+          : '') +
+        '</p>'
+      : `<p class="ws-cmd-calendar-privacy">${escapeHtml(chosenNames(status))} stay chosen.</p>`) +
     '<div class="ws-cmd-calendar-actions">' +
-    button('contacts-change', 'Change accounts') +
+    (connected ? button('contacts-change', 'Change accounts', { quiet: true }) : '') +
     disconnect(busy) +
     '</div></section>'
+  );
+}
+
+// Why the list is not as it is now, over the list as last read.
+function staleHTML(status, { problem, busy }) {
+  const { state } = status;
+  const why =
+    state === 'connected' ? AWAY[problem] || (problem && 'Ori could not read the list.') : '';
+  const [line, ...actions] =
+    state === 'reconnect'
+      ? [
+          'Beeper’s approval ran out or was removed.',
+          button('contacts-connect', 'Reconnect Beeper', { disabled: busy })
+        ]
+      : [
+          AWAY[state] || why,
+          state === 'closed' ? button('contacts-open-beeper', 'Open Beeper') : '',
+          AWAY[state] ? button('contacts-refresh', 'Check again', { quiet: true }) : ''
+        ];
+  if (!line) return '';
+  return (
+    '<div class="ws-cmd-contacts-stale" role="status"><span>' +
+    `<strong>${escapeHtml(line)}</strong> This is the list as Ori last read it.</span>` +
+    (actions.some(Boolean)
+      ? `<span class="ws-cmd-calendar-actions">${actions.join('')}</span>`
+      : '') +
+    '</div>'
+  );
+}
+
+// The list, and under it what the panel said before there was one.
+function listHTML(status, view) {
+  const { people, reading, error } = view;
+  return (
+    '<div class="ws-cmd-contacts-people">' +
+    staleHTML(status, view) +
+    noteHTML(noteOf(status)) +
+    errorHTML(error) +
+    (status.state === 'connected'
+      ? '<div class="ws-cmd-calendar-actions ws-cmd-contacts-refresh">' +
+        button('contacts-read', reading ? 'Reading…' : 'Refresh', {
+          quiet: true,
+          disabled: reading
+        }) +
+        '</div>'
+      : '') +
+    contactsPeopleHTML(people, view) +
+    accountsHTML(status, view) +
+    '</div>'
   );
 }
 
@@ -268,6 +329,7 @@ function connectedHTML(status, { error, busy }) {
  * @param {boolean} [view.busy] a press is on its way
  * @param {string} [view.error] why the last press did not work
  * @param {string} [view.approvalURL] Beeper's page for the waiting request
+ * @param {object} [view.people] the list as last read (contacts-people.js)
  */
 export function contactsPanelHTML(status, view = {}) {
   const { ticks = new Map(), changing = false, busy = false, error = '', approvalURL = '' } = view;
@@ -276,6 +338,9 @@ export function contactsPanelHTML(status, view = {}) {
   const chosen = chosenNames(status);
   const held = status?.connected === true;
   if (!state) return '<div class="ws-cmd-modal-empty">Checking Beeper…</div>';
+  if (held && view.people?.read_at && (AWAY[state] || state === 'reconnect')) {
+    return listHTML(status, view);
+  }
   if (AWAY[state]) {
     return messageHTML({
       icon: 'chat-square-dots',
@@ -318,9 +383,7 @@ export function contactsPanelHTML(status, view = {}) {
     case 'choose':
       return chooseHTML(status, { ticks, error, busy });
     case 'connected':
-      return changing
-        ? chooseHTML(status, { ticks, error, busy })
-        : connectedHTML(status, { error, busy });
+      return changing ? chooseHTML(status, { ticks, error, busy }) : listHTML(status, view);
     case 'reconnect':
       return messageHTML({
         icon: 'people',
@@ -360,26 +423,72 @@ export function cannotConnectFrom({ protocol, hostname, port }) {
   return `Ori can’t connect to Beeper from here. Open http://localhost${port ? `:${port}` : ''} on this Mac and connect there.`;
 }
 
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+/**
+ * Opens the assistant's drawer on one of its conversations, with the waiting
+ * card's words ready to change. False when the drawer does not show it.
+ */
+export async function openInDrawer(id) {
+  const drawer = window.PersonalAssistantPanel;
+  const conversation = window.PersonalAssistantConversation;
+  window.PersonalAssistantRecipient?.pick?.('personal');
+  const launcher = document.getElementById('personalAssistantLauncher');
+  if (!conversation || !drawer?.open?.(launcher, { focus: false })) return false;
+  // Opening can load the conversation the drawer was on; that ends first.
+  for (let tries = 0; conversation.isLoading?.() && tries < 50; tries++) await pause(100);
+  if (!(await conversation.resume(id))) return false;
+  const boxes = document.querySelectorAll('#homeAssistantConversation textarea');
+  const box = boxes[boxes.length - 1];
+  box?.focus();
+  box?.setSelectionRange?.(box.value.length, box.value.length);
+  box?.scrollIntoView?.({ block: 'nearest' });
+  return true;
+}
+
 /**
  * The station on one page.
  *
  * @param {object} page
+ * @param {() => void} [page.leave] close the panel
+ * @param {(id: string) => Promise<boolean>} [page.converse] show a conversation
  * @param {() => boolean} page.isShown is the HQ this page shows still there?
  * @param {() => void} page.redraw draw the building and the open panel again
  * @param {() => (Element|null)} page.panel the panel's element
  */
 export class ContactsStation {
-  constructor({ isShown, redraw, panel }) {
+  constructor({ isShown, redraw, panel, leave = () => {}, converse = openInDrawer }) {
+    this.leave = leave;
+    this.converse = converse;
     this.isShown = isShown;
     this.redraw = redraw;
     this.panel = panel;
     this.status = null;
-    this.view = { ticks: new Map(), changing: false, busy: false, error: '', approvalURL: '' };
+    this.view = {
+      ticks: new Map(),
+      changing: false,
+      busy: false,
+      error: '',
+      approvalURL: '',
+      people: null, // the list as the server last told it
+      reading: false,
+      counting: false,
+      notCounted: false,
+      problem: '', // why the last read of the list did not work
+      everyone: false
+    };
     this.open = false;
+    this.stale = false; // read Beeper's chat list once the station is connected
+    this.asked = 0; // requests for the list, and the newest one answered
+    this.answered = 0;
     this.reads = 0;
     this.timer = null;
     globalThis.document?.addEventListener?.('visibilitychange', () => {
       if (!document.hidden && this.status && this.isShown()) void this.read();
+    });
+    // A card in the drawer ended Sent, so someone reads "Today" now.
+    globalThis.document?.addEventListener?.('ori:message-sent', () => {
+      if (this.status && this.isShown()) void this.read();
     });
   }
 
@@ -397,6 +506,8 @@ export class ContactsStation {
 
   opened() {
     this.open = true;
+    this.stale = true;
+    this.view.everyone = false;
     this.leaveCard();
     void this.read();
   }
@@ -426,7 +537,19 @@ export class ContactsStation {
         return this.press('/api/contacts/connect', 'DELETE');
       case 'contacts-tick':
         return this.tick(id);
+      case 'contacts-read':
+        this.view.error = '';
+        this.stale = true;
+        return this.read();
+      case 'contacts-everyone':
+        this.view.everyone = !this.view.everyone;
+        return this.draw();
+      case 'contacts-keep-close':
+        return this.keepClose(id);
+      case 'contacts-say-hi':
+        return this.sayHi(id);
       case 'contacts-use-these':
+        this.stale = true;
         return this.press('/api/contacts/accounts', 'PUT', { accounts: this.ticked() });
       case 'contacts-unlock':
         return this.press('/api/contacts/unlock', 'POST');
@@ -464,8 +587,103 @@ export class ContactsStation {
     const changed = JSON.stringify(status) !== JSON.stringify(this.status);
     this.status = status;
     if (status.state !== 'waiting') this.view.approvalURL = '';
+    if (!status.connected) this.view.people = null;
     if (changed) this.draw();
     this.schedule();
+    this.follow(status);
+  }
+
+  // The list is on the open panel only. Beeper is read when the panel opens
+  // (or once it is connected), and on Refresh. A regular look at the status only
+  // tells that the kept list changed, by a card that was sent for one.
+  follow(status) {
+    if (!this.open || !status.connected) return;
+    if (status.state === 'connected' && this.stale) void this.readPeople();
+    else if (status.list && status.list.revision !== this.view.people?.revision) {
+      void this.askPeople('/api/contacts/people', 'GET');
+    }
+  }
+
+  // askPeople takes an answer about the list, unless a newer one is there.
+  async askPeople(path, method, body) {
+    const asked = ++this.asked;
+    let answer;
+    let said = {};
+    try {
+      const response = await fetch(path, {
+        method,
+        ...(body
+          ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+          : {})
+      });
+      said = await response.json().catch(() => ({}));
+      if (response.ok) answer = said;
+    } catch {
+      said = { message: 'Ori did not answer. Try again.' };
+    }
+    if (answer && asked > this.answered && this.status?.connected) {
+      this.answered = asked;
+      this.view.people = answer;
+      this.draw();
+    }
+    return answer || { failed: String(said.message || 'Ori could not do that. Try again.') };
+  }
+
+  async readPeople() {
+    this.stale = false;
+    if (this.view.reading) return;
+    this.view.reading = true;
+    this.draw();
+    const answer = await this.askPeople('/api/contacts/people/read', 'POST');
+    this.view.reading = false;
+    this.view.problem = answer.failed ? 'unknown' : answer.problem || '';
+    this.draw();
+    // Ori's one suggestion: the list shows first, for counting takes a while.
+    if (!this.view.problem && !answer.picks && answer.others?.length) {
+      this.view.counting = true;
+      this.draw();
+      const suggested = await this.askPeople('/api/contacts/people/suggest', 'POST');
+      this.view.counting = false;
+      this.view.notCounted = Boolean(suggested.failed || suggested.problem);
+      this.draw();
+    }
+    await this.read(); // for the building, and for a Beeper that closed meanwhile
+  }
+
+  // One pick: a row's key, and yes or no. The row moves when it is saved.
+  async keepClose(key) {
+    const close = !this.view.people?.close.some(person => person.key === key);
+    this.view.error = '';
+    const answer = await this.askPeople(`/api/contacts/people/${encodeURIComponent(key)}`, 'PUT', {
+      close
+    });
+    if (answer.failed) {
+      await this.askPeople('/api/contacts/people', 'GET');
+      this.view.error = answer.failed;
+      this.draw();
+    }
+    await this.read();
+  }
+
+  // Say hi puts a card in the assistant's conversation and shows it there. The
+  // card sends, not this press. When there is no card, the list is read again:
+  // the person's chat may be gone, or Beeper closed.
+  async sayHi(key) {
+    if (this.view.busy) return;
+    if (window.OriAskRouting?.getState?.().busy) {
+      this.view.error = 'Your assistant is writing a reply. Say hi when it is done.';
+      this.draw();
+      return;
+    }
+    const path = `/api/contacts/people/${encodeURIComponent(key)}/say-hi`;
+    const answer = await this.press(path, 'POST');
+    if (!answer?.conversation_id) {
+      this.stale = true;
+      await this.read();
+      return;
+    }
+    this.leave();
+    await this.converse(answer.conversation_id);
   }
 
   schedule() {
@@ -572,7 +790,15 @@ export class ContactsStation {
     const focused = panel?.contains?.(document.activeElement) ? document.activeElement : null;
     const action = focused?.getAttribute('data-cmd-modal-action') || '';
     const id = focused?.getAttribute('data-cmd-id') || '';
+    const scrolled = ['.ws-cmd-modal-body', '[data-contacts-scroll]'].map(part => [
+      part,
+      panel?.querySelector?.(part)?.scrollTop || 0
+    ]);
     this.redraw();
+    for (const [part, top] of scrolled) {
+      const again = top && panel.querySelector(part);
+      if (again) again.scrollTop = top;
+    }
     if (!focused || focused.isConnected) return;
     const same = [...panel.querySelectorAll('[data-cmd-modal-action]')].find(
       control =>

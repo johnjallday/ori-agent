@@ -347,6 +347,72 @@ test('Disconnect says what Beeper may still list, and a reconnect says what is g
   }
 });
 
+const LISTED = {
+  state: 'connected',
+  connected: true,
+  accounts: chosen(FOUND[0].key),
+  list: { close: 1, quiet: 1, revision: 1 }
+};
+const sayHiStation = (t, busy = false) => {
+  const went = [];
+  const { station } = makeStation();
+  station.leave = () => went.push('left');
+  station.converse = async id => went.push(id);
+  station.status = LISTED;
+  station.open = true;
+  const before = globalThis.window;
+  globalThis.window = { OriAskRouting: { getState: () => ({ busy }) } };
+  t.after(() => {
+    globalThis.window = before;
+    clearTimeout(station.timer);
+  });
+  return { station, went };
+};
+
+test('Say hi names the row by its key alone and opens the conversation once', async t => {
+  const { station, went } = sayHiStation(t);
+  const post = 'POST /api/contacts/people/row%2F1/say-hi';
+  await withServer(
+    { [post]: { conversation_id: 'c1' }, 'GET /api/contacts/status': LISTED },
+    async calls => {
+      await Promise.all([station.sayHi('row/1'), station.sayHi('row/1')]);
+      assert.deepEqual(
+        calls.filter(call => call.startsWith('POST') && call.includes('say-hi')),
+        [post]
+      );
+      assert.deepEqual(went, ['left', 'c1']);
+    }
+  );
+});
+
+test('a Say hi without a card says why and reads the list again', async t => {
+  const { station, went } = sayHiStation(t);
+  const post = 'POST /api/contacts/people/row/say-hi';
+  await withServer(
+    {
+      [post]: { status: 409, message: 'This chat is no longer in Beeper.' },
+      'GET /api/contacts/status': LISTED,
+      'POST /api/contacts/people/read': { close: [], others: [], revision: 2 }
+    },
+    async calls => {
+      await station.sayHi('row');
+      await flush();
+      assert.ok(calls.includes('POST /api/contacts/people/read'));
+      assert.equal(station.view.error, 'This chat is no longer in Beeper.');
+      assert.deepEqual(went, []);
+    }
+  );
+});
+
+test('Say hi waits while the assistant writes a reply', async t => {
+  const { station, went } = sayHiStation(t, true);
+  await withServer({}, async calls => {
+    await station.sayHi('row');
+    assert.deepEqual([calls, went], [[], []]);
+    assert.match(station.view.error, /writing a reply/);
+  });
+});
+
 test('no linked app is a line, not an empty list', () => {
   const html = contactsPanelHTML({ state: 'choose', accounts: [] });
   assert.match(html, /Link an app in Beeper/);
