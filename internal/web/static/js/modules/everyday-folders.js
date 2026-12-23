@@ -28,8 +28,49 @@ export function selectedReviews(rows, checked) {
   );
 }
 
-export function setupLabel(count) {
-  return `Set up ${count} workspace${count === 1 ? '' : 's'}`;
+export function setupLabel(count, verb = 'Set up') {
+  return `${verb} ${count} workspace${count === 1 ? '' : 's'}`;
+}
+
+// A found folder has its own name; the three have theirs here. Text only.
+export function nameOf(row) {
+  return folders[row.key]?.[0] || row.name || 'This folder';
+}
+
+// What a scan's list shows and where. A tick is only recommended by the server;
+// a refused or connected place stays in sight, the rest wait under More found.
+export function foundPlaces(rows) {
+  const found = rows.filter(row => !folders[row.key]);
+  const near = row => row.ticked || row.workspace_id || (row.problem && !row.holds);
+  return { main: found.filter(near), more: found.filter(row => !near(row)) };
+}
+
+// The line under a scan's list, one sentence each.
+export function scanLines(scan) {
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  return [
+    scan.end === 'stopped' && 'You stopped the look early. This is what Ori found until then.',
+    scan.end === 'limit' && 'Time ran out before Ori saw everything. This is what it found.',
+    scan.nothing && `${plural(scan.nothing, 'folder', 'folders')} held nothing Ori recognises.`,
+    scan.more && `${plural(scan.more, 'more place is', 'more places are')} not listed here.`,
+    scan.left_out?.length && `Not looked at: ${scan.left_out.join(', ')}.`,
+    scan.apps?.length && `Apps found: ${scan.apps.join(', ')}.`
+  ].filter(Boolean);
+}
+
+// A scan answers one JSON line at a time; the last one is its result.
+export async function readLines(response, onLine) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    text += done ? decoder.decode() : decoder.decode(value, { stream: true });
+    const lines = text.split('\n');
+    text = done ? '' : lines.pop();
+    for (const line of lines) if (line.trim()) onLine(JSON.parse(line));
+    if (done) return;
+  }
 }
 
 // Retry only the original witnesses that still lack a verified workspace.
@@ -41,7 +82,7 @@ export function setupResult(rows, selected, additions = new Set()) {
   const problems = [];
   const next = new Set(additions);
   for (const row of rows) {
-    const name = folders[row.key][0];
+    const name = nameOf(row);
     if (row.workspace_id) {
       if (row.added) next.add(row.workspace_id);
       (next.has(row.workspace_id) ? added : existing).push(name);
@@ -60,16 +101,24 @@ export function setupResult(rows, selected, additions = new Set()) {
   return { summary, retry, additions: next };
 }
 
-async function request(hq, action, extra = {}) {
+async function send(hq, action, extra = {}, signal) {
   const response = await fetch('/api/personal-assistant/everyday-folders', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ hq, action, ...extra })
+    body: JSON.stringify({ hq, action, ...extra }),
+    signal
   });
   if (!response.ok) throw new Error('Quick setup unavailable');
-  const result = await response.json();
-  if (!Array.isArray(result.folders)) throw new Error('Could not check folders');
+  return response;
+}
+
+function rowsOf(result) {
+  if (!Array.isArray(result?.folders)) throw new Error('Could not check folders');
   return result.folders.map(row => ({ ...row, models: result.models || [] }));
+}
+
+async function request(hq, action, extra) {
+  return rowsOf(await (await send(hq, action, extra)).json());
 }
 
 function init() {
@@ -89,6 +138,11 @@ function init() {
   let pending = false;
   let generation = 0;
   let timer;
+  // The scan under way, its last result, and the places that result listed.
+  let looking;
+  let scan = null;
+  let places = [];
+  const computer = /Mac/.test(navigator.platform) ? 'Mac' : 'computer';
   const shown = new Set();
   function seen(id, record = false) {
     const key = `ori.everyday.welcome.${id}`;
@@ -129,8 +183,16 @@ function init() {
         document.querySelector('#homeAssistantConversation [data-message-role]')
     });
   }
+  // Nothing looks through the home folder while nobody is watching.
+  function stopLooking() {
+    looking?.abort();
+    looking = null;
+  }
   function close() {
     generation++;
+    stopLooking();
+    scan = null;
+    places = [];
     card.hidden = true;
     choices.replaceChildren();
     actions.replaceChildren();
@@ -164,40 +226,161 @@ function init() {
       window.PersonalAssistantTranscript.revealControl(issue || card, true);
     else (issue || card).scrollIntoView({ block: 'start' });
   }
+  function element(tag, text, className) {
+    const made = document.createElement(tag);
+    if (text) made.textContent = text;
+    if (className) made.className = className;
+    return made;
+  }
+  // Every opening starts here. The answer is kept nowhere, and nothing is
+  // listed before Allow.
+  function question(rows) {
+    scan = null;
+    places = [];
+    choices.replaceChildren();
+    actions.replaceChildren();
+    access.hidden = true;
+    title.textContent = `Let Ori look at your ${computer}?`;
+    status.textContent =
+      'Ori looks through your home folder and your apps, then lists what you could add to your map.';
+    for (const [heading, lines] of [
+      [
+        'What Ori reads',
+        [
+          'Folder names, and how many projects of each kind are inside.',
+          'The names of apps Ori knows.'
+        ]
+      ],
+      ['What never happens', ['No file is opened.', 'Nothing is added until you choose it.']]
+    ]) {
+      const list = element('ul');
+      list.append(...lines.map(line => element('li', line)));
+      choices.append(element('h4', heading), list);
+    }
+    if (computer === 'Mac')
+      choices.append(element('small', 'macOS may ask you about Desktop, Documents and Downloads.'));
+    button('Allow', () => void look(), true);
+    button('Not now', () => review(rows));
+    present();
+  }
+  async function look() {
+    stopLooking();
+    const version = ++generation;
+    pending = false; // whatever was under way answers to an older generation
+    const run = (looking = new AbortController());
+    scan = null;
+    places = [];
+    choices.replaceChildren();
+    actions.replaceChildren();
+    access.hidden = true;
+    title.textContent = `Looking at your ${computer}…`;
+    const reading = 'Names and counts only. No file is opened.';
+    status.textContent = reading;
+    const bar = element('progress');
+    bar.setAttribute('aria-label', 'Folders looked at');
+    // Not a live region: it changes too often to be read out.
+    const count = element('small');
+    choices.append(bar, count);
+    const stop = button('Stop', async () => {
+      stop.disabled = true;
+      stop.textContent = 'Stopping…';
+      // The scan answers with what it found. If the server can't be told, going
+      // away ends it as well.
+      await send(hq, 'stop').catch(() => run.abort());
+    });
+    present();
+    let answer;
+    try {
+      await readLines(await send(hq, 'scan', {}, run.signal), line => {
+        if (version !== generation) return;
+        if (!line.progress) {
+          answer = line;
+          return;
+        }
+        const { folder, done, total, waiting } = line.progress;
+        if (total) {
+          bar.max = total;
+          bar.value = done;
+        }
+        count.textContent = `${total ? `${done} of ${total} · ` : ''}${folder}`;
+        const said = waiting
+          ? `Waiting for ${folder} to open. If macOS is asking about it, answer there and Ori goes on.`
+          : reading;
+        if (status.textContent !== said) status.textContent = said;
+      });
+      if (version !== generation) return;
+      const rows = rowsOf(answer);
+      scan = answer.scan;
+      places = rows.filter(row => !folders[row.key]);
+      looking = null;
+      review(rows);
+    } catch (_) {
+      if (version === generation) await fallBack(version);
+    }
+  }
+  // A scan that failed leaves the three folders, as Not now does.
+  async function fallBack(version) {
+    looking = null;
+    const failed = `Ori couldn’t look at your ${computer}.`;
+    try {
+      const rows = await request(hq, 'review');
+      if (version !== generation) return;
+      review(rows);
+      status.textContent = `${failed} ${status.textContent}`;
+    } catch (_) {
+      if (version !== generation) return;
+      choices.replaceChildren();
+      actions.replaceChildren();
+      status.textContent = `${failed} Open Quick setup on the computer running Ori.`;
+      button('Retry', () => void look(), true);
+      button('Close', later);
+      present();
+    }
+  }
   // `kept` are the folders still chosen when the person looked at Chrome.
   function review(rows, kept) {
     const checked = new Set();
     choices.replaceChildren();
     actions.replaceChildren();
     access.hidden = false;
-    const ready = rows.every(row => row.workspace_id);
-    title.textContent = ready
-      ? 'All three workspaces are ready'
-      : 'Add everyday folders to your map';
-    status.textContent = ready
-      ? 'Your managers and permissions are unchanged.'
-      : 'Choose the folders you want on Home. Your files stay where they are.';
+    const everyday = rows.filter(row => folders[row.key]);
+    const ready = everyday.every(row => row.workspace_id);
+    const open = rows.some(row => row.review && !row.problem && !row.workspace_id);
+    title.textContent = scan
+      ? 'Add folders to your map'
+      : ready
+        ? 'All three workspaces are ready'
+        : 'Add everyday folders to your map';
+    status.textContent = scan
+      ? open
+        ? 'Tick what you want on Home. Your files stay where they are.'
+        : 'There is nothing new to add.'
+      : ready
+        ? 'Your managers and permissions are unchanged.'
+        : 'Choose the folders you want on Home. Your files stay where they are.';
     const selected = () => selectedReviews(rows, checked);
     const submit = button('', () => void confirm(selected()), true);
-    submit.hidden = !rows.some(row => row.review && !row.problem && !row.workspace_id);
+    submit.hidden = !open;
     const update = () => {
       const count = Object.keys(selected()).length;
-      submit.textContent = setupLabel(count);
+      submit.textContent = setupLabel(count, scan ? 'Add' : 'Set up');
       submit.disabled = count === 0;
     };
-    for (const row of rows) {
-      const [name, building, purpose] = folders[row.key];
+    const add = (row, into) => {
+      const [name, building, purpose] = folders[row.key] || [nameOf(row)];
       const label = document.createElement('label');
       label.className = 'everyday-folder';
       const preview = document.createElement('span');
-      preview.innerHTML = window.OriWorkspaceBuildingArt.svgForVariant(row.key, {
-        context: 'chat'
-      });
+      // A found folder's key and name never choose its art.
+      preview.innerHTML = window.OriWorkspaceBuildingArt.svgForVariant(
+        building ? row.key : 'neutral',
+        { context: 'chat' }
+      );
       const box = document.createElement('input');
       box.type = 'checkbox';
       box.value = row.key;
       box.disabled = Boolean(!row.review || row.workspace_id || row.problem);
-      box.checked = !box.disabled && (!kept || kept.has(row.key));
+      box.checked = !box.disabled && (kept ? kept.has(row.key) : Boolean(building || row.ticked));
       if (box.checked) checked.add(row.key);
       box.addEventListener('change', () => {
         if (box.checked) checked.add(row.key);
@@ -206,19 +389,43 @@ function init() {
       });
       const copy = document.createElement('span');
       const heading = document.createElement('strong');
-      heading.textContent = `${name} · ${building}`;
+      heading.textContent = building ? `${name} · ${building}` : name;
       copy.append(heading);
-      if (!row.workspace_id && !row.problem) copy.append(document.createElement('br'), purpose);
-      const role = row.hire_review ? 'Open role' : row.manager;
+      if (purpose && !row.workspace_id && !row.problem)
+        copy.append(document.createElement('br'), purpose);
+      const role = row.hire_review || row.open_role ? 'Open role' : row.manager;
       const existing = row.workspace_id && `Already connected${role ? ` · ${role}` : ''}`;
-      for (const line of [row.path, row.problem || existing]) {
+      for (const line of [
+        [row.holds, row.note].filter(Boolean).join('. '),
+        row.path,
+        row.problem || existing
+      ]) {
         if (!line) continue;
         const note = document.createElement('small');
         note.textContent = line;
         copy.append(note);
       }
       label.append(box, preview, copy);
-      choices.append(label);
+      into.append(label);
+    };
+    if (scan) choices.append(element('h4', 'Everyday folders'));
+    for (const row of everyday) add(row, choices);
+    if (scan) {
+      const { main, more } = foundPlaces(rows);
+      choices.append(element('h4', `Found on this ${computer}`));
+      for (const row of main) add(row, choices);
+      if (!main.length && !more.length)
+        choices.append(element('p', 'No other folder with projects Ori recognises.'));
+      if (more.length) {
+        const rest = element('details', '', 'everyday-more');
+        rest.append(element('summary', `More found (${more.length})`));
+        for (const row of more) add(row, rest);
+        rest.open = !main.length || more.some(row => checked.has(row.key));
+        choices.append(rest);
+      }
+      const foot = element('div', '', 'everyday-scan');
+      foot.append(...scanLines(scan).map(line => element('small', line)));
+      choices.append(foot);
     }
     update();
     const unplaced = rows.filter(
@@ -231,9 +438,11 @@ function init() {
           void place(rows, setupResult(rows, {}, new Set(unplaced.map(row => row.workspace_id))))
       );
     if (openRoles(rows).length) button('Meet your team', () => team(rows), true);
-    if (ready) offerNext(rows, () => review(rows));
+    if (ready) offerNext(rows, () => review(rows, checked));
     else offerChrome(rows, () => review(rows, checked));
-    button(ready ? 'Done' : 'Maybe later', later);
+    if (scan) button('Look again', () => void look());
+    else button(`Look at my ${computer}`, () => question(rows));
+    button(ready && !open ? 'Done' : 'Maybe later', later);
     button('Show me a project folder', () => {
       close();
       window.PersonalAssistantFolder?.openChooser?.();
@@ -247,16 +456,19 @@ function init() {
     access.hidden = false;
     const problem = rows.some(row => row.hire_problem);
     title.textContent = problem ? 'Check your team' : 'Meet your team';
-    const filled = rows
-      .filter(row => row.manager)
-      .map(row => `${folders[row.key][0]}: ${row.manager}.`);
+    const filled = rows.filter(row => row.manager).map(row => `${nameOf(row)}: ${row.manager}.`);
+    // Found places take no part in the hire, so the card says here what was added.
+    const found = rows.some(row => !folders[row.key] && outcome?.additions.has(row.workspace_id));
     status.textContent = [
+      found && outcome.summary,
       `${drafts.length} open role${drafts.length === 1 ? '' : 's'}. Choose who to hire now.`,
       ...filled,
       ...rows
         .filter(row => row.hire_problem && !row.hire_review)
-        .map(row => `${folders[row.key][0]}: ${row.hire_problem}`)
-    ].join(' ');
+        .map(row => `${nameOf(row)}: ${row.hire_problem}`)
+    ]
+      .filter(Boolean)
+      .join(' ');
     const submit = button('', null, true);
     renderTeam(choices, submit, drafts, hires => void hire(hires));
     button('Maybe later', () => summary(rows));
@@ -270,7 +482,8 @@ function init() {
     for (const field of card.querySelectorAll('input, button, select')) field.disabled = true;
     status.textContent = 'Checking names and roles…';
     try {
-      const rows = await request(hq, 'hire', { hires });
+      // A hire answers for the three; the places found stay on the card.
+      const rows = [...(await request(hq, 'hire', { hires })), ...places];
       if (generation !== version) return;
       await introduce(rows, true);
       if (generation !== version || !panel.isOpen()) return;
@@ -341,7 +554,7 @@ function init() {
       const line = document.createElement('div');
       line.className = 'everyday-receipt';
       const heading = document.createElement('strong');
-      heading.textContent = `${folders[row.key][0]} · ${row.manager || (row.hire_review ? 'Open role' : 'Check workspace')}`;
+      heading.textContent = `${nameOf(row)} · ${row.manager || (row.hire_review || row.open_role ? 'Open role' : 'Check workspace')}`;
       if (row.manager) line.append(portrait(row.manager, row.character));
       line.append(heading);
       if (row.hired || row.hire_problem) {
@@ -448,12 +661,15 @@ function init() {
     access.hidden = true;
     if (Object.keys(outcome.retry).length) {
       button(
-        `Retry ${Object.keys(outcome.retry)
-          .map(key => folders[key][0])
+        `Retry ${rows
+          .filter(row => outcome.retry[row.key])
+          .map(nameOf)
           .join(', ')}`,
         () => void confirm(outcome.retry, outcome.additions),
         true
       );
+      // A folder that moved, or a list from before Ori restarted.
+      if (scan) button('Look again', () => void look());
     }
     if (layoutFailed) {
       title.textContent = 'Workspaces saved';
@@ -474,8 +690,8 @@ function init() {
       await playEveryday({
         steps: built.map(row => ({
           ...row,
-          title: `Building ${folders[row.key][0]}`,
-          detail: folders[row.key][1]
+          title: `Building ${nameOf(row)}`,
+          detail: folders[row.key]?.[1] || row.holds || 'Your new workspace on Home Map.'
         })),
         version,
         current: () => generation === version,
@@ -525,7 +741,14 @@ function init() {
     for (const field of card.querySelectorAll('input, button')) field.disabled = true;
     status.textContent = 'Checking your selections…';
     try {
-      const rows = await request(hq, 'setup', { selected });
+      const answered = await request(hq, 'setup', {
+        selected,
+        ...(scan && { scan: scan.token })
+      });
+      // A place the server no longer holds comes back without its name.
+      const known = new Map(places.map(row => [row.key, row]));
+      const rows = answered.map(row => ({ ...row, name: row.name || known.get(row.key)?.name }));
+      if (version === generation) places = rows.filter(row => !folders[row.key]);
       if (version === generation)
         await place(
           rows,
@@ -546,6 +769,7 @@ function init() {
   async function open(manual = false) {
     if (pending || !hq || otherPresentation() || (!manual && !allowed())) return;
     void window.CharacterCatalog?.load();
+    stopLooking();
     const version = ++generation;
     pending = true;
     try {
@@ -572,7 +796,7 @@ function init() {
       )
         return;
       seen(hq, true);
-      review(rows);
+      question(rows);
     } catch (_) {
       // The existing HQ welcome remains usable when the review is unavailable.
       if (manual && version === generation) {

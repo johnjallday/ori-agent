@@ -7,7 +7,7 @@ source scripts/wt.sh
 ORI_DEMO_SPLIT_PROFILE=1 ORI_DEMO_NO_CODEX=1 wt demo 18931
 ```
 
-Open http://localhost:18931 as the local owner. Use only the printed sandbox’s `home/Documents`, **not** your own Documents. Create `UAD Amp`, `UAD Bass`, `UAD Keys`, `UAD Synth` and `Invoices` there, plus one loose `Loose.txt`. Complete onboarding with Personal HQ. Under **Home → Quick setup → Documents**, set up a workspace and hire Arthur without a model. Leave filename and content indexing off.
+Open http://localhost:18931 as the local owner. Use only the printed sandbox’s `home/Documents`, **not** your own Documents. Create `UAD Amp`, `UAD Bass`, `UAD Keys`, `UAD Synth` and `Invoices` there, plus one loose `Loose.txt`. Complete onboarding with Personal HQ. Under **Home → Quick setup → Not now → Documents**, set up a workspace and hire Arthur without a model. Leave filename and content indexing off.
 
 1. **Documents → Map → Arthur → Documents first look… → Start first look**. Reopen Arthur. Check the shared-word explanation, counts and four selected UAD folders. **Add folder** offers `Invoices`, not the loose file. Leave it unchecked.
 2. Name the collection **Studio tools**. **Save collection → Open collection** should show four links. Close and open the same title from **Overview**, **Documents Library → Shelves**, and a Library search for `studio tools`. **Show in Files** selects the original folder without expanding it.
