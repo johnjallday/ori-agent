@@ -84,7 +84,7 @@ function writeReport(
   const changed = renamed < items.length;
   proposalState.status = changed ? 'applied' : 'apply_skipped';
   const result = {
-    schema_version: 2,
+    schema_version: 3,
     plan_id: proposalID,
     project_change_count_before: 5,
     project_change_count_after: changed ? 6 : 5,
@@ -92,7 +92,7 @@ function writeReport(
     items
   };
   const record = {
-    schema_version: 2,
+    schema_version: 3,
     proposal_id: proposalID,
     created_at: createdAt,
     outcome: changed ? 'partial' : 'fully_skipped',
@@ -127,7 +127,14 @@ type FixtureTrack = {
   reason: string;
   newName?: string;
   depth?: number;
+  // The group row of its kind takes the track along.
+  joins?: boolean;
+  // And that is all there is to do on it: it has its color and its name.
+  groupOnly?: boolean;
 };
+
+// A row for a new group of one kind.
+type FixtureGroup = { name: string; kindOrder: number };
 
 const kinds = ['', 'drums', 'bass', 'guitars', 'keys', 'vocals'];
 // The plugin's default color of each kind.
@@ -154,23 +161,56 @@ const sampleTracks: FixtureTrack[] = [
   { name: 'Bass DI', kindOrder: 2, reason: 'Bass: the name says "bass".' }
 ];
 
+const groupTracks: FixtureTrack[] = [
+  { name: 'Kick', kindOrder: 1, joins: true, reason: 'Drums: the name says "kick".' },
+  {
+    name: 'Snare',
+    kindOrder: 1,
+    joins: true,
+    groupOnly: true,
+    reason: 'Drums: the name says "snare". Joins the new group "Drums" if its row is ticked.'
+  },
+  { name: 'Guitars', kindOrder: 3, depth: 1, reason: 'Guitars: the name says "guitars".' },
+  { name: 'Gtr L', kindOrder: 3, depth: -1, reason: 'Guitars: the name says "gtr".' },
+  { name: 'Vox', kindOrder: 5, reason: 'Vocals: the name says "vox".' },
+  {
+    name: 'Gtr R',
+    kindOrder: 3,
+    reason:
+      'Guitars: the name says "gtr". Left alone: would change the sound. The group "Guitars" has the effect "ReaComp".'
+  }
+];
+
 function trackGUID(index: number) {
   return `{${String(index + 1).padStart(8, '0')}-0000-4000-8000-000000000000}`;
 }
 
-// order holds the current index of the track that belongs at each place.
+// order holds the current index of the track that belongs at each place while no
+// group row is ticked.
 function writeProposal(
   projectRoot: string,
   projectEntry: string,
   id: string,
   createdAt: string,
   tracks: FixtureTrack[],
-  order: number[]
+  order: number[],
+  groups: FixtureGroup[] = []
 ) {
+  const groupRows = groups.map(group => ({
+    item_id: `group-${kinds[group.kindOrder]}`,
+    type: 'group',
+    label: 'New group',
+    name: group.name,
+    new_color: kindColors[group.kindOrder],
+    kind: kinds[group.kindOrder],
+    kind_order: group.kindOrder,
+    reason: 'Loose tracks go into a new, empty group.'
+  }));
   const rows = tracks.map((track, index) => ({
-    ...(track.kindOrder
-      ? { item_id: `track-${index + 1}`, new_color: kindColors[track.kindOrder] }
-      : {}),
+    ...(track.kindOrder ? { item_id: `track-${index + 1}` } : {}),
+    ...(track.kindOrder && !track.groupOnly ? { new_color: kindColors[track.kindOrder] } : {}),
+    joins: track.joins,
+    group_only: track.groupOnly,
     type: 'track',
     track_guid: trackGUID(index),
     name: track.name,
@@ -192,7 +232,7 @@ function writeProposal(
   };
   const placed = rows.filter(row => row.kind_order > 0);
   const plan = {
-    schema_version: 2,
+    schema_version: 3,
     plan_id: id,
     inspected_project: {
       name: path.basename(projectEntry),
@@ -205,9 +245,23 @@ function writeProposal(
         folder_depth: track.depth ?? 0
       })),
       proposed: order.map(trackGUID),
-      movable: placed.map(row => row.track_guid)
+      movable: placed.map(row => row.track_guid),
+      groups: []
     },
     items: [
+      ...groupRows.map(row => ({
+        id: row.item_id,
+        verb: 'group_tracks',
+        target: {},
+        payload: {
+          new_name: row.name,
+          color: row.new_color,
+          tracks: placed
+            .filter(track => track.joins && track.kind === row.kind)
+            .map(track => track.track_guid)
+        },
+        reason: row.reason
+      })),
       ...placed.map(row => ({
         id: row.item_id,
         verb: 'tidy_track',
@@ -215,7 +269,7 @@ function writeProposal(
         payload: {
           new_name: row.new_name,
           color: row.new_color,
-          move: row.place !== row.new_place || undefined
+          move: row.joins || row.place !== row.new_place || undefined
         },
         reason: row.reason
       })),
@@ -229,7 +283,7 @@ function writeProposal(
     ]
   };
   const record = {
-    schema_version: 2,
+    schema_version: 3,
     proposal_id: id,
     created_at: createdAt,
     status: 'open',
@@ -237,7 +291,7 @@ function writeProposal(
     plan_file: `plan-${id}.json`,
     summary_file: `proposal-${id}.md`,
     unplaced_count: tracks.length - placed.length,
-    rows: [...rows, marker]
+    rows: [...groupRows, ...rows, marker]
   };
   writeProposalFiles(projectRoot, id, plan, record);
 }
@@ -427,24 +481,72 @@ test('project-entry tidy panel reviews, filters, dismisses, and supersedes fixtu
     await frame.getByRole('button', { name: 'Dismiss' }).click();
     await expect(frame.locator('[data-outcome]')).toContainText('REAPER was not changed');
 
+    // A group starts unticked. A track that only its group would change waits for
+    // it, and one that would change the sound says so.
+    writeProposal(
+      projectRoot,
+      projectEntry,
+      'proposal-groups',
+      '2026-08-28T12:01:30Z',
+      groupTracks,
+      [0, 1, 2, 3, 5, 4],
+      [{ name: 'Drums', kindOrder: 1 }]
+    );
+    await expect(rows).toHaveCount(8, { timeout: 15_000 });
+    await expect(rows.first()).toContainText('New group');
+    await expect(rows.first()).toContainText('Drums');
+    await expect(colors(0)).toHaveCount(1);
+    await expect(colors(0)).toHaveCSS('background-color', 'rgb(220, 68, 64)');
+    await expect(frame.locator('[data-message]')).toContainText('Groups start unticked');
+    await expect(rows.nth(6)).toContainText('Left alone: would change the sound');
+    await expect(boxes.first()).not.toBeChecked();
+    await expect(boxes.nth(2)).toBeDisabled();
+    await expect(frame.locator('[data-count]')).toHaveText('6 of 7 selected');
+    await expect(places).toHaveText(['new', '1', '2', '3', '4', '5 → 6', '6 → 5', '']);
+    await boxes.first().check();
+    await expect(boxes.nth(2)).toBeEnabled();
+    await expect(frame.locator('[data-count]')).toHaveText('8 of 8 selected');
+    await expect(places).toHaveText([
+      'new → 1',
+      '1 → 2',
+      '2 → 3',
+      '3 → 4',
+      '4 → 5',
+      '5 → 7',
+      '6',
+      ''
+    ]);
+    if (evidenceDir) {
+      await page.screenshot({ path: path.join(evidenceDir, 'tidy-groups.png'), fullPage: true });
+    }
+
     // A session of 300 tracks takes more than one message to the panel.
     const longSession = Array.from({ length: 300 }, (_, index) => {
       const vocal = index % 2 === 0;
       return {
         name: `${vocal ? 'Vox' : 'Kick'} ${index + 1} ${'long name '.repeat(8)}`.trim(),
         kindOrder: vocal ? 5 : 1,
+        joins: true,
         reason: vocal ? 'Vocals: the name says "vox".' : 'Drums: the name says "kick".'
       };
     });
     const indexes = longSession.map((_, index) => index);
-    writeProposal(projectRoot, projectEntry, 'proposal-002', '2026-08-28T12:02:00Z', longSession, [
-      ...indexes.filter(index => index % 2),
-      ...indexes.filter(index => index % 2 === 0)
-    ]);
-    await expect(rows).toHaveCount(301, { timeout: 10_000 });
-    await expect(rows.nth(299)).toContainText('Kick 300');
-    await expect(places.nth(299)).toHaveText('300 → 150');
-    await expect(frame.locator('[data-count]')).toHaveText('301 of 301 selected');
+    writeProposal(
+      projectRoot,
+      projectEntry,
+      'proposal-002',
+      '2026-08-28T12:02:00Z',
+      longSession,
+      [...indexes.filter(index => index % 2), ...indexes.filter(index => index % 2 === 0)],
+      [
+        { name: 'Drums', kindOrder: 1 },
+        { name: 'Vocals', kindOrder: 5 }
+      ]
+    );
+    await expect(rows).toHaveCount(303, { timeout: 10_000 });
+    await expect(rows.nth(301)).toContainText('Kick 300');
+    await expect(places.nth(301)).toHaveText('300 → 150');
+    await expect(frame.locator('[data-count]')).toHaveText('301 of 303 selected');
     for (const width of [1280, 420]) {
       await page.setViewportSize({ width, height: 900 });
       await expect
@@ -468,17 +570,22 @@ test('project-entry tidy panel reviews, filters, dismisses, and supersedes fixtu
       });
     }
 
-    // By keyboard alone: leave out the second row, then reach Apply and press it.
+    // By keyboard alone: tick the first group, leave out the first track, then
+    // reach Apply and press it.
     // The panel asks Ori for a ticket with exactly the ticked rows, and Ori
     // refuses it because this sandbox has no REAPER.
     const ticket = page.waitForRequest(
       sent => sent.method() === 'POST' && (sent.postData() || '').includes('create_task')
     );
     await boxes.first().focus();
-    await page.keyboard.press('Tab');
-    await expect(boxes.nth(1)).toBeFocused();
     await page.keyboard.press('Space');
-    await expect(frame.locator('[data-count]')).toHaveText('300 of 301 selected');
+    await expect(places.first()).toHaveText('new → 1');
+    await expect(places.nth(301)).toHaveText('300 → 151');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect(boxes.nth(2)).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(frame.locator('[data-count]')).toHaveText('301 of 303 selected');
     await boxes.last().focus();
     for (let step = 0; step < 4; step++) {
       await page.keyboard.press('Tab');
@@ -488,14 +595,14 @@ test('project-entry tidy panel reviews, filters, dismisses, and supersedes fixtu
     await page.keyboard.press('Enter');
     expect((await ticket).postDataJSON()).toMatchObject({
       template_id: 'apply',
-      variables: { proposal_id: 'proposal-002', selected_rows: '1,3-301', selected_count: 300 }
+      variables: { proposal_id: 'proposal-002', selected_rows: '1,4-303', selected_count: 301 }
     });
     await expect(frame.locator('[data-outcome]')).toContainText('Set up the required workspace');
 
     // A pass that changed something says that one undo takes it back.
     writeReport(projectRoot, 'proposal-002', '2026-08-28T12:03:00Z', 120, { status: 'applied' });
     await expect(frame.locator('[data-report-summary]')).toContainText(
-      '181 applied, 120 skipped. Tracks were put in order.',
+      '183 applied, 120 skipped. Tracks were put in order.',
       { timeout: 10_000 }
     );
     await expect(frame.locator('.report-item.is-skipped').first()).toContainText('was renamed');
