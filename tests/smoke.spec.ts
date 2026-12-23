@@ -380,7 +380,7 @@ test.describe('Onboarding', () => {
     });
   });
 
-  test('the hire preset offers an AI connection and keeps Hire disabled when no provider is available', async ({
+  test('with no AI the hire preset offers two ways to connect and still hires', async ({
     page
   }) => {
     const payloads: any[] = [];
@@ -388,9 +388,22 @@ test.describe('Onboarding', () => {
 
     await expect(page.locator('#cr-model-connect')).toBeVisible();
     await expect(page.locator('#cr-model-provider')).toBeHidden();
-    await expect(page.getByRole('button', { name: 'Hire Assistant', exact: true })).toBeDisabled();
+    const have = page.getByRole('radio', { name: /I have a key/ });
+    const none = page.getByRole('radio', { name: /I don’t have one yet/ });
+    await expect(have).not.toBeChecked();
+    await expect(none).not.toBeChecked();
+    await none.check();
+    await expect(page.getByRole('link', { name: 'Get a key from OpenAI' })).toBeVisible();
+    await have.check();
     await expect(page.locator('#cr-model-group')).toContainText('Nothing else happens until');
+    await expect(page.locator('#cr-think')).toHaveText(
+      'Assistant can’t think yet. You can connect an AI any time.'
+    );
     expect(payloads).toEqual([]);
+
+    await page.getByRole('button', { name: 'Hire Assistant', exact: true }).click();
+    await expect.poll(() => payloads.length).toBe(1);
+    expect(payloads[0]).not.toHaveProperty('model');
   });
 });
 

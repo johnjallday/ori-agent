@@ -363,6 +363,7 @@ test('with no AI connected the picker offers two choices and chooses neither', a
     bodies.map(body => body.hidden),
     [true, true]
   );
+  assert.match(textOf(connect), /Paste it, and your assistant can think/);
   // Local AI stays named under both.
   assert.match(connect.children.at(-1).textContent, /Ollama, LM Studio, or MLX-LM/);
 

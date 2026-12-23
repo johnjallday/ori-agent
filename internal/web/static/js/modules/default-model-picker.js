@@ -143,7 +143,7 @@ async function getJSON(fetchImpl, url) {
 //   host        the element the picker fills (its children are replaced)
 //   idPrefix    ids: <prefix>-provider, <prefix>, <prefix>-reasoning
 //   initial     { provider, model, reasoning_effort } already in place, or null
-//   assistantName  who the connection text is about; "Your assistant" if none
+//   assistantName  who the connection text is about; "your assistant" if none
 //   onChange    called with selection() after every change, loads included
 //
 // It returns { ready, selection, status, setName, reload }. ready settles after the
@@ -182,7 +182,7 @@ export function createDefaultModelPicker({
     notice: '',
     defaultModel: initial?.provider && initial?.model ? { ...initial } : null
   };
-  let who = String(assistantName || '').trim() || 'Your assistant';
+  let who = String(assistantName || '').trim();
   const named = [];
   let initialProvider = String(initial?.provider || '').trim();
   let initialModel = String(initial?.model || '').trim();
@@ -234,7 +234,7 @@ export function createDefaultModelPicker({
   function namedText(tag, className, write) {
     const node = el(tag, className);
     const fill = () => {
-      node.textContent = write(who);
+      node.textContent = write(who || 'your assistant');
     };
     named.push(fill);
     fill();
@@ -248,7 +248,11 @@ export function createDefaultModelPicker({
     const panel = el('div', 'default-model-picker__connect');
     panel.id = `${idPrefix}-connect`;
     panel.hidden = true;
-    const lead = namedText('p', 'form-helper', name => `${name} needs an AI to think with.`);
+    const lead = namedText(
+      'p',
+      'form-helper',
+      () => `${who || 'Your assistant'} needs an AI to think with.`
+    );
     lead.id = `${idPrefix}-connect-lead`;
     const group = el('div', 'default-model-picker__choices');
     group.id = `${idPrefix}-choices`;
@@ -704,7 +708,7 @@ export function createDefaultModelPicker({
     status: pickerStatus,
     // setName follows the name field without redrawing anything.
     setName(name) {
-      who = String(name || '').trim() || 'Your assistant';
+      who = String(name || '').trim();
       named.forEach(fill => fill());
     },
     // reload starts over from GET /api/providers, keeping what was chosen

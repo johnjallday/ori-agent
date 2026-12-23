@@ -17,6 +17,11 @@ import {
   switchLockMessage,
   composerLabel
 } from './personal-assistant-recipient.js';
+import {
+  BANNER_MODEL_DOWN_TEXT,
+  BANNER_TEXT,
+  openChooseModelDialog
+} from './choose-model-dialog.js';
 import { fileQuestion } from './file-filters.js';
 import { recordScope, routeDesignTurn, routeRecordTurn } from './workspace-app-conversation.js';
 import { reviewFileQuestion } from './file-agent-search.js';
@@ -1862,12 +1867,19 @@ function renderIdentity() {
   els.form?.toggleAttribute?.('data-brief-mode', brief.on);
   els.input.disabled = !who.available;
   els.send.disabled = !who.available || state.pending;
-  if (els.modelSetup)
+  if (els.modelSetup) {
+    const model = personalAssistant?.availability?.model;
+    // Home's own banner says it there.
     els.modelSetup.hidden = !(
       who.personal &&
       view.available &&
-      personalAssistant?.availability?.model?.available === false
+      !els.todayBanner &&
+      model?.available === false
     );
+    if (els.modelSetupText)
+      els.modelSetupText.textContent =
+        model?.status === 'not_configured' ? BANNER_TEXT : BANNER_MODEL_DOWN_TEXT;
+  }
   const avatar = who.personal
     ? assistantAvatarMarkup(view.name, personalAssistant?.appearance)
     : commanderAvatarMarkup(who.name, who.appearance);
@@ -2096,6 +2108,16 @@ function applyPersonalAssistant(personalAssistant) {
     // Status events are a local coordination seam, never a requirement to render.
   }
   return state.view;
+}
+
+// Choose a model without leaving the page. Once one is saved, this drawer and
+// Home's banner read it again; the header's model follows systemModel:changed.
+function chooseModel() {
+  return openChooseModelDialog({ assistantName: state.view.name, onSaved: rereadModel });
+}
+
+function rereadModel() {
+  return Promise.all([refresh(), window.PersonalAssistantToday?.refresh?.()]);
 }
 
 async function refresh() {
@@ -2946,6 +2968,7 @@ function init() {
     welcomeLabel: document.getElementById('personalAssistantWelcomeLabel'),
     openWelcome: document.getElementById('personalAssistantOpenWelcome'),
     modelSetup: document.getElementById('personalAssistantModelSetup'),
+    modelSetupText: document.getElementById('personalAssistantModelSetupText'),
     workspaceContext: document.getElementById('personalAssistantWorkspaceContext'),
     legacyHandoff: document.getElementById('personalAssistantRecoveredHandoff'),
     legacyText: document.getElementById('personalAssistantRecoveredHandoffText'),
@@ -3007,6 +3030,8 @@ function init() {
     if (document.visibilityState === 'visible') {
       void state.leadWelcome?.refresh();
       scheduleWelcomeExposure();
+      // The missing model may have been chosen in another tab meanwhile.
+      if (state.personalAssistant?.availability?.model?.available === false) void rereadModel();
     }
   });
   window.addEventListener('focus', () => {
@@ -3014,6 +3039,9 @@ function init() {
     scheduleWelcomeExposure();
   });
   state.els.close?.addEventListener('click', close);
+  document
+    .getElementById('personalAssistantModelSetupButton')
+    ?.addEventListener('click', () => void chooseModel());
   state.drawer = readDrawerPrefs(browserStorage());
   const resize = state.els.resize;
   resize?.addEventListener('pointerdown', startDrawerResize);
@@ -3326,6 +3354,7 @@ const api = {
   takeDraft,
   setComposerPlaceholder,
   refresh,
+  chooseModel,
   applyPersonalAssistant,
   setToday,
   setFolderBusy,

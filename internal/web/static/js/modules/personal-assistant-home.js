@@ -102,6 +102,7 @@ function renderModelUnavailableBanner(els, today) {
     // Today clears its banner, and the drawer reads the relationship again so its
     // header and notice stop saying no model is configured.
     void openChooseModelDialog({
+      assistantName: today?.display_name,
       onSaved: () => Promise.all([loadToday(), window.PersonalAssistantPanel?.refresh?.()])
     });
   });

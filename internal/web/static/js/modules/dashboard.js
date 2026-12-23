@@ -10917,11 +10917,29 @@
       }
       var buttons = buildHomeActionButtons(data && data.actions, routeContext, intent);
       if (unanswered) {
-        // Retry sends the same draft, folder and focus again. Only a missing
-        // model keeps its way to Settings, where Retry could not help.
-        // The failed line is replaced by the retried turn, never stacked.
+        // Retry sends the same draft, folder and focus again. With no model
+        // chosen Retry could not help, so the way to choose one stands instead.
+        // The failed line goes once it is no longer true, never stacked.
         var failedRow = assistantRow;
-        if (data.failure_reason !== 'model_not_configured')
+        var dropFailedRow = function () {
+          if (!failedRow || !failedRow.isConnected) return;
+          window.PersonalAssistantTranscript?.beforeChange?.();
+          failedRow.remove();
+          window.PersonalAssistantTranscript?.changed?.();
+        };
+        if (data.failure_reason === 'model_not_configured') {
+          buttons.forEach(function (button) {
+            if (!button.choosesModel) return;
+            button.onClick = function () {
+              void chooseAssistantModel(button.href, function () {
+                // The text is in the box and was never sent; it shows once.
+                if (userRow && userRow.isConnected) userRow.remove();
+                dropFailedRow();
+                renderHomeAssistantActions([]);
+              });
+            };
+          });
+        } else
           buttons = [
             {
               label: 'Retry',
@@ -10929,11 +10947,7 @@
               onClick: function () {
                 var panel = window.PersonalAssistantPanel;
                 if (panel && typeof panel.takeDraft === 'function') panel.takeDraft(text);
-                if (failedRow && failedRow.isConnected) {
-                  window.PersonalAssistantTranscript?.beforeChange?.();
-                  failedRow.remove();
-                  window.PersonalAssistantTranscript?.changed?.();
-                }
+                dropFailedRow();
                 runHomeAssistantInline(text, routeContext, intent, options);
               }
             }
@@ -11041,11 +11055,38 @@
     return buttons;
   }
 
+  // The drawer's own Choose a model dialog, where the person is; Settings only
+  // on a page that has no drawer. onSaved runs once a model is saved.
+  async function chooseAssistantModel(href, onSaved) {
+    var panel = window.PersonalAssistantPanel;
+    if (!panel || typeof panel.chooseModel !== 'function') {
+      if (href) window.location.href = href;
+      return;
+    }
+    var result = await panel.chooseModel();
+    if (!result || !result.saved) return;
+    if (onSaved) onSaved();
+    document.getElementById('personalAssistantInput')?.focus();
+  }
+
   function mapHomeActionToButton(action, routeContext, intent) {
     if (!action) return null;
     var label = String(action.label || '').trim();
     var type = String(action.type || '').trim();
     if (!label || !type) return null;
+
+    if (action.id === 'choose-model') {
+      var settingsHref = String(action.href || '').trim();
+      return {
+        label: label,
+        variant: 'primary',
+        choosesModel: true,
+        href: settingsHref,
+        onClick: function () {
+          void chooseAssistantModel(settingsHref);
+        }
+      };
+    }
 
     // The host's own action for a conversation's attached link: open Create
     // Workspace with the same address attached. The server never runs it.
@@ -11445,8 +11486,7 @@
         provider_overloaded: 'The model is at capacity. Your draft is kept.',
         request_refused: "The model's safety checks stopped the reply. Your draft is kept.",
         request_cancelled: 'Request cancelled. Your draft is kept.',
-        model_not_configured:
-          'No Default model is configured. Manual workspace setup is available.',
+        model_not_configured: 'Hired — choose a model to chat.',
         context_changed: 'The context changed. Reopen the original conversation.'
       };
       return failures[data.failure_reason] || 'No answer was completed. Your draft is kept.';

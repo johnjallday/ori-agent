@@ -198,7 +198,7 @@ func TestAsk_PersonalAssistantNoModelFallbackNamesIdentityWithoutInventingAnswer
 	h := NewHomeAssistantAskHandler(HomeSnapshotSources{}, nil, nil)
 	h.SetPersonalAssistantContextProvider(&stubPersonalAssistantContextProvider{context: activePersonalAssistantContext()}, "user-a")
 	resp := h.Ask(context.Background(), HomeAssistantAskRequest{Prompt: "summarize", Intent: "general_task"})
-	if !strings.Contains(resp.Response, "Nova's conversational answers are paused") || resp.Identity == nil {
+	if !strings.Contains(resp.Response, "Hired — choose a model to chat.") || resp.Identity == nil {
 		t.Fatalf("unexpected no-model fallback: %+v", resp)
 	}
 }

@@ -50,6 +50,7 @@ export function openChooseModelDialog({
   documentImpl = globalThis.document,
   fetchImpl = globalThis.fetch,
   createPicker = createDefaultModelPicker,
+  assistantName = '',
   onSaved = () => {},
   emit = model => globalThis.EventBus?.emit?.('systemModel:changed', model)
 } = {}) {
@@ -95,6 +96,7 @@ export function openChooseModelDialog({
     const picker = createPicker({
       host: pickerHost,
       idPrefix: 'choose-model',
+      assistantName,
       fetchImpl,
       // Save is enabled only while the picker holds a usable selection.
       onChange: selection => {

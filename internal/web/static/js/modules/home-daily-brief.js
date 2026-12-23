@@ -230,6 +230,15 @@ export function computeBanner(revision, latestClaim) {
     };
   }
   if (!revision) return null;
+  const content = parseContent(revision);
+  // Ahead of `partial`, which such a brief also is: no source was missing.
+  if (content.no_model) {
+    return {
+      kind: 'degraded',
+      text: 'No AI was connected when this brief was made, so it only lists facts.',
+      showRetry: false
+    };
+  }
   if (revision.status === 'partial') {
     return {
       kind: 'partial',
@@ -237,7 +246,6 @@ export function computeBanner(revision, latestClaim) {
       showRetry: false
     };
   }
-  const content = parseContent(revision);
   if (content.backup_host_rendered) {
     return {
       kind: 'degraded',
