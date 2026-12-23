@@ -1203,6 +1203,28 @@ body.home-command-page .home-command-bridge * {
   border-top: 1px solid var(--hc-line);
   padding-top: 0.7rem;
 }
+/* The offer of Chrome. Its two pieces and their .dm-chrome-* rules are the
+   Mailroom's (downloads-mailroom.css), here in this card's own colors. */
+.everyday-chrome {
+  --line: var(--hc-line);
+  --wash: var(--hc-panel-raised);
+  margin-bottom: 0.8rem;
+}
+.everyday-chrome .dm-chrome-folder {
+  margin-bottom: 0.8rem;
+}
+.everyday-chrome .dm-chrome-folder p {
+  margin: 0;
+}
+.pa-everyday .dm-primary {
+  --bs-btn-color: var(--on-primary);
+  --bs-btn-bg: var(--primary-color);
+  --bs-btn-hover-color: var(--on-primary);
+  --bs-btn-hover-bg: var(--primary-dark);
+}
+.pa-everyday button[aria-disabled="true"] {
+  opacity: 0.55;
+}
 /* Automatic Notes questions wait for this welcome; explicit turns and
    unfinished reviews are never hidden. */
 #personalAssistantScroll:has(.pa-everyday:not([hidden]))

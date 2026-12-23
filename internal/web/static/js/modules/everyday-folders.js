@@ -136,14 +136,18 @@ function init() {
     actions.replaceChildren();
     pending = false;
   }
+  function control(label, run, primary = false) {
+    const made = document.createElement('button');
+    made.type = 'button';
+    made.className = `modern-btn modern-btn-sm modern-btn-${primary ? 'primary' : 'secondary'}`;
+    made.textContent = label;
+    if (run) made.addEventListener('click', run);
+    return made;
+  }
   function button(label, run, primary = false) {
-    const control = document.createElement('button');
-    control.type = 'button';
-    control.className = `modern-btn modern-btn-sm modern-btn-${primary ? 'primary' : 'secondary'}`;
-    control.textContent = label;
-    if (run) control.addEventListener('click', run);
-    actions.append(control);
-    return control;
+    const made = control(label, run, primary);
+    actions.append(made);
+    return made;
   }
   function later() {
     close();
@@ -160,7 +164,8 @@ function init() {
       window.PersonalAssistantTranscript.revealControl(issue || card, true);
     else (issue || card).scrollIntoView({ block: 'start' });
   }
-  function review(rows) {
+  // `kept` are the folders still chosen when the person looked at Chrome.
+  function review(rows, kept) {
     const checked = new Set();
     choices.replaceChildren();
     actions.replaceChildren();
@@ -192,7 +197,7 @@ function init() {
       box.type = 'checkbox';
       box.value = row.key;
       box.disabled = Boolean(!row.review || row.workspace_id || row.problem);
-      box.checked = !box.disabled;
+      box.checked = !box.disabled && (!kept || kept.has(row.key));
       if (box.checked) checked.add(row.key);
       box.addEventListener('change', () => {
         if (box.checked) checked.add(row.key);
@@ -227,6 +232,7 @@ function init() {
       );
     if (openRoles(rows).length) button('Meet your team', () => team(rows), true);
     if (ready) offerNext(rows, () => review(rows));
+    else offerChrome(rows, () => review(rows, checked));
     button(ready ? 'Done' : 'Maybe later', later);
     button('Show me a project folder', () => {
       close();
@@ -361,6 +367,7 @@ function init() {
   function offerNext(rows, back) {
     const downloads = rows.find(row => row.key === 'downloads' && row.look_review);
     if (downloads) button('Review Downloads first look', () => reviewLook(downloads, back));
+    offerChrome(rows, back);
     const ids = rows.map(row => row.workspace_id).filter(Boolean);
     if (ids.length)
       button('Explore my map', () => {
@@ -369,6 +376,21 @@ function init() {
         window.OriWorkspaceMap.framePlaced(ids);
         document.getElementById('cockpitMap')?.focus();
       });
+  }
+  // Chrome is offered as soon as Downloads has its workspace, hired manager or
+  // not. The button waits, hidden, for Ori to say there is something to offer.
+  let chrome;
+  function offerChrome(rows, back) {
+    if (!rows.some(row => row.key === 'downloads' && row.workspace_id)) return;
+    const entry = button('Connect Chrome to Downloads');
+    entry.hidden = true;
+    chrome ??= import('./everyday-chrome.js').then(({ chromeOffer }) =>
+      chromeOffer({ card, title, status, choices, actions, access, control, present })
+    );
+    chrome.then(
+      offer => offer.offer(entry, back),
+      () => (chrome = null) // the card is as it was; the next one tries again
+    );
   }
   function reviewLook(row, back) {
     title.textContent = 'Let your manager look around Downloads?';

@@ -4,7 +4,13 @@
 // and the name of the last download it reported. Only a name, never where it is.
 // Nothing here reads, moves or announces a file, or changes when Ori helps:
 // only "When the browser finishes", chosen above, lets a report bring up help.
-import { UNSEEN, connectChrome, minutes, pairingCode } from './downloads-chrome-connect.js';
+import {
+  CODE_FAILED,
+  UNSEEN,
+  connectChrome,
+  minutes,
+  pairingCode
+} from './downloads-chrome-connect.js';
 import { chromeFolder } from './downloads-chrome-folder.js';
 
 const BASE = '/api/downloads/browser';
@@ -22,10 +28,7 @@ export function browserWords(status, code = '', { here, opened } = { here: false
   if (status === undefined || (status && here === undefined))
     return { text: 'Checking Chrome…', actions: [] };
   if (!status) return { text: 'Chrome’s connection is unavailable.', actions: ['retry'] };
-  const failure = {
-    expired: 'The last pairing code expired before Chrome used it.',
-    interrupted: 'Chrome began pairing and didn’t finish.'
-  }[status.failure];
+  const failure = CODE_FAILED[status.failure];
   const pair = here && status.available ? 'connect' : 'pair';
   if (status.pairing) {
     // A waiting code never hides a pairing that works, or the way to end it.
@@ -113,11 +116,15 @@ export function browserWords(status, code = '', { here, opened } = { here: false
   };
 }
 
-export async function browserRequest(path = '', fetcher = globalThis.fetch) {
+export async function browserRequest(path = '', fetcher = globalThis.fetch, fields = {}) {
   const response = await fetcher(
     BASE + path,
     path
-      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }
+      ? {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(fields)
+        }
       : { cache: 'no-store' }
   );
   const answer = await response.json().catch(() => null);
