@@ -98,7 +98,9 @@ func (h *Handler) handleFolderManagerDraft(w http.ResponseWriter, r *http.Reques
 				orihttp.WriteJSON(w, draft)
 				return
 			}
-			if look, ok := h.everydayLook(ws.OwnerUserID, id); ok {
+			// The look starts only for one of the three folders, so a found place
+			// is not offered one it would be refused.
+			if look, ok := h.everydayLook(ws.OwnerUserID, id); ok && h.everydayStillOwned(look) {
 				orihttp.WriteJSON(w, map[string]string{"workspace_id": id, "name": look.Agent, "look_link": look.Review()})
 				return
 			}

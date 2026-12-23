@@ -19,4 +19,7 @@ func (b *ServerBuilder) wireContacts() {
 		service = beeper.NewService(client, b.vaultStore, b.vaultKeyring)
 	}
 	b.contactsHandler = beeperhttp.NewHandler(service, b.userProvider)
+	if b.chatHandler != nil {
+		b.chatHandler.SetMessageSender(service)
+	}
 }

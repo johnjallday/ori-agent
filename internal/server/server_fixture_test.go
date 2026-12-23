@@ -83,6 +83,16 @@ func buildFixtureServer(t *testing.T, b *ServerBuilder) *Server {
 
 func tryBuildFixtureServer(t *testing.T, b *ServerBuilder) (*Server, error) {
 	t.Helper()
+	// No fixture reads this Mac's backups, and the reader would hash the whole
+	// test binary twice for each of the few hundred servers this package builds.
+	// TestOnlyTheFixtureLeavesTheTimeMachineReaderOut keeps one build with it.
+	b.withoutTimeMachineReader = true
+	return tryBuildDrainedServer(t, b)
+}
+
+// tryBuildDrainedServer builds b as it stands and drains it when the test ends.
+func tryBuildDrainedServer(t *testing.T, b *ServerBuilder) (*Server, error) {
+	t.Helper()
 	// Register before Build: later phases can fail after starting the location
 	// manager, session workers or watcher, before publishing the facades.
 	built := false

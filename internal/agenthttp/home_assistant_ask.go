@@ -244,8 +244,11 @@ type homeAskTraceEmitter interface {
 // engineered system prompt, read-only tool registration, model execution, and
 // response/action generation. POST /api/home-assistant/ask.
 type HomeAssistantAskHandler struct {
-	ChatScans                awayreview.ChatSource
-	HQConnections            HQConnectionBroker
+	ChatScans     awayreview.ChatSource
+	HQConnections HQConnectionBroker
+	// Contacts finds the people the user talks to in Beeper; nil offers no
+	// message tools.
+	Contacts                 ContactsSource
 	Sources                  HomeSnapshotSources
 	LLMFactory               *llm.Factory
 	SystemModel              homeAskSystemModelReader
@@ -404,6 +407,7 @@ func (h *HomeAssistantAskHandler) AskHandler(w http.ResponseWriter, r *http.Requ
 // Ask runs the harness and always returns a renderable response (errors are
 // surfaced as helpful text + next-step actions rather than HTTP failures).
 func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskRequest) (response HomeAssistantAskResponse) {
+	defer func() { response.keepOnlyCard() }() // first, so it runs last
 	prompt := strings.TrimSpace(req.Prompt)
 	intent := strings.TrimSpace(req.Intent)
 	if intent == "" {
@@ -693,7 +697,12 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 	// step, separately from detectHomeMutationRequest, because a recognized-
 	// but-unresolved workspace target must produce a user-readable decline
 	// message rather than silently falling through to a normal chat answer.
-	if conf, decline := h.detectBacklogCaptureRequest(prompt); conf != nil {
+	// What a message to a person says is not a request to Ori: "tell Dana to
+	// create a task" creates nothing.
+	messaging := conversation != nil && intent == homeAssistantConversationIntent.Key && h.asksForMessage(prompt, workContext)
+	if messaging {
+		// Neither check below applies.
+	} else if conf, decline := h.detectBacklogCaptureRequest(prompt); conf != nil {
 		h.emitTrace(ctx, HomeAskTrace{Prompt: prompt, Intent: intent, Outcome: "confirmation_required", ConfirmedType: conf.ActionType})
 		return HomeAssistantAskResponse{
 			Response:             conf.Summary,
@@ -716,7 +725,7 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 	// form, "create a task for Mixer…" is that operation's, not also the
 	// one-click create that would hand the task to the entry agent unreviewed.
 	// Every other confirmation keeps its request.
-	if conf := h.detectHomeMutationRequest(prompt); conf != nil && !operations.owns(conf) {
+	if conf := h.detectHomeMutationRequest(prompt); conf != nil && !messaging && !operations.owns(conf) {
 		conf = h.buildInsteadOfCreate(ctx, conf, prompt, identity)
 		h.emitTrace(ctx, HomeAskTrace{Prompt: prompt, Intent: intent, Outcome: "confirmation_required", ConfirmedType: conf.ActionType})
 		return HomeAssistantAskResponse{
@@ -797,8 +806,14 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 		if conversation != nil && !simpleHQGreeting(prompt) {
 			connected = workContext
 		}
+		if messaging && req.resume == nil {
+			if line, actions := h.messageRefusal(ctx, workContext); line != "" {
+				return HomeAssistantAskResponse{Response: line, Intent: intent, Identity: identity, Actions: actions, Conversation: h.storeTurn(ctx, conversation, prompt, line), DraftContext: draftContext}
+			}
+		}
 		answer, err := h.runModel(ctx, modelTurn{
 			connected:      connected,
+			messaging:      messaging,
 			originalPrompt: prompt,
 			resume:         req.resume,
 			conversation:   conversation,
@@ -815,6 +830,11 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 		var pause *hqCheckpoint
 		if errors.As(err, &pause) {
 			return h.pauseHQTurn(ctx, req, prompt, intent, identity, workContext, conversation, pause)
+		}
+		var message *messageReady
+		if errors.As(err, &message) {
+			h.emitTrace(ctx, HomeAskTrace{Prompt: prompt, Intent: intent, Outcome: "confirmation_required"})
+			return h.answerWithMessageCard(ctx, prompt, intent, identity, workContext, conversation, message.draft)
 		}
 		if err != nil {
 			resp := h.conversationModelUnavailable(ctx, prompt, intent, workContext, conversation, err)
@@ -1014,6 +1034,7 @@ type modelTurn struct {
 	originalPrompt string
 	resume         *hqCheckpoint
 	connected      *PersonalAssistantWorkContext // set only by the attended, hired conversation path
+	messaging      bool                          // the prompt asks for a message to a person
 	system         string
 	history        []llm.Message
 	user           string
@@ -1086,6 +1107,10 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 			tools = append(tools, tool.Definition)
 		}
 	}
+	contacts := h.contactsTurn(ctx, turn, provider.Capabilities().SupportsTools)
+	if contacts != nil {
+		tools = append(tools, contactsDefinitions...)
+	}
 	// The operating skill is loaded only beside the operations it names. Tools
 	// must never reach a model without the rules for using them.
 	operatingSkill := ""
@@ -1118,7 +1143,7 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 			tools = append(tools, projectDefinition)
 			proposalPrompt += proposal.project.instructions()
 			if proposal.project.draft != nil {
-				tools = []llm.Tool{projectDefinition}
+				tools, contacts = []llm.Tool{projectDefinition}, nil
 				proposalPrompt = proposal.project.instructions()
 			}
 		}
@@ -1126,6 +1151,9 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 	systemText := turn.system + plainTextReplies + researchSystemPrompt(research, provider.Capabilities().SupportsTools) + proposalPrompt
 	if capture != nil {
 		systemText += secondBrainCaptureInstructions
+	}
+	if contacts != nil {
+		systemText += contactsInstructions
 	}
 	conversation := make([]llm.Message, 0, len(turn.history)+1)
 	conversation = append(conversation, turn.history...)
@@ -1218,7 +1246,7 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 			return "", assistantdiscovery.ErrReviewRefused
 		}
 		if len(resp.ToolCalls) == 0 {
-			if !servedAction && turn.resume == nil && operations == nil && !hireProposalWithheld(ctx) {
+			if !servedAction && (!turn.messaging || contacts == nil) && turn.resume == nil && operations == nil && !hireProposalWithheld(ctx) {
 				if offer, ok := inventory.unansweredAction(ctx, proposal, turn.originalPrompt, resp.Content); ok {
 					return offer, nil
 				}
@@ -1248,6 +1276,25 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 			for _, tc := range calls {
 				conversation = append(conversation, llm.NewToolMessage(tc.ID, "ERROR: an Ori operation must be the only tool call in its step. Nothing in this step was run; read first, then call the operation by itself."))
 			}
+			continue
+		}
+		if contacts != nil && slices.ContainsFunc(calls, func(call llm.ToolCall) bool { return isContactsTool(call.Name) }) {
+			if len(calls) > 1 {
+				for _, tc := range calls {
+					conversation = append(conversation, llm.NewToolMessage(tc.ID, "ERROR: "+contactsFindTool+" and "+contactsProposeTool+" must each be the only tool call in their step. Nothing in this step was run."))
+				}
+				continue
+			}
+			servedAction = true
+			current, err := h.resolvePersonalAssistantContext(ctx)
+			if err != nil || !sameHQHire(turn.connected, current) {
+				return "", errAssistantWorkspaceScopeChanged
+			}
+			result, answer, err := contacts.execute(ctx, calls[0])
+			if err != nil || answer != "" {
+				return answer, err
+			}
+			conversation = append(conversation, llm.NewToolMessage(calls[0].ID, result))
 			continue
 		}
 		cp := &hqCheckpoint{provider: provider.Name(), model: model, next: round + 1}

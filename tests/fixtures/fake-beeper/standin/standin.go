@@ -7,8 +7,11 @@
 // (registration, the approval page's own form, revocation) follows the OAuth
 // documents they are named after: RFC 7591, 6749, 7636 and 7009.
 //
-// Its own page, at /standin, shows every token it gave and changes how it
-// answers.
+// The chat and message routes (chats.go) follow Beeper's public reference where
+// nobody measured them: paging by cursor, one chat, one message and its status.
+//
+// Its own page, at /standin, shows every token it gave and every message it was
+// given to send, and changes how it answers.
 package standin
 
 import (
@@ -73,12 +76,22 @@ type Beeper struct {
 	mu sync.Mutex
 
 	GiveWrite bool          // give more than was asked
+	GiveOnly  string        // give exactly this, whatever was asked
 	Nonsense  bool          // answer with something that is not Beeper's
 	Slow      bool          // answer after a minute
 	NoRevoke  bool          // refuse to revoke
 	Life      time.Duration // how long a new token lasts
 
+	LateSend   bool                      // take a message, then answer after a minute
+	BrokenSend bool                      // take a message, then answer with an error page
+	AnswerSend func(http.ResponseWriter) // answer a send with this, for tests
+	SendsTo    string                    // say that a message went to this chat
+	RefuseSend bool                      // refuse every message, as for a chat that is gone
+	SendStatus string                    // what became of a message: SUCCESS, PENDING, FAIL_PERMANENT, or not said
+
 	accounts  []Account
+	chats     []Chat
+	sent      []Sent
 	clients   map[string]string // client ID -> redirect URI
 	approvals map[string]approval
 	grants    map[string]grant
@@ -98,6 +111,9 @@ func New() *Beeper {
 			{ID: "local-telegram_ba_studio", App: "Telegram", Kind: "local-telegram", FullName: "Vale Studio", Phone: "+1 555 0142", Status: "connected", Linked: true},
 			{ID: "local-instagram_ba_robin", App: "Instagram", Kind: "local-instagram", FullName: "Robin Vale", Status: "reconnect_required", Linked: true},
 		},
+		chats:      madeUpChats(),
+		SendStatus: "SUCCESS",
+
 		clients:   map[string]string{},
 		approvals: map[string]approval{},
 		grants:    map[string]grant{},
@@ -170,7 +186,10 @@ func (b *Beeper) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/v1/info", http.StatusFound) })
 	mux.HandleFunc("GET /v1/info", b.info)
 	mux.HandleFunc("GET /v1/accounts", b.listAccounts)
+	mux.HandleFunc("GET /v1/chats", b.listChats)
+	mux.HandleFunc("GET /v1/chats/{chat}", b.oneChat)
 	mux.HandleFunc("POST /v1/chats/{chat}/messages", b.write)
+	mux.HandleFunc("GET /v1/chats/{chat}/messages/{message}", b.oneMessage)
 	mux.HandleFunc("POST /oauth/register", b.register)
 	mux.HandleFunc("GET /oauth/authorize", b.approvalPage)
 	mux.HandleFunc("POST /oauth/authorize/callback", b.pressed)
@@ -274,19 +293,6 @@ func (b *Beeper) listAccounts(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out)
 }
 
-func (b *Beeper) write(w http.ResponseWriter, r *http.Request) {
-	token := b.bearer(r)
-	if token == nil {
-		refuse(w, http.StatusUnauthorized, "UNAUTHORIZED", "Missing or invalid access token")
-		return
-	}
-	if !slices.Contains(strings.Fields(token.Scope), "write") {
-		refuse(w, http.StatusForbidden, "FORBIDDEN", "Insufficient permissions. Required scopes: write, missing: write")
-		return
-	}
-	refuse(w, http.StatusNotImplemented, "STANDIN", "The stand-in sends nothing")
-}
-
 func (b *Beeper) register(w http.ResponseWriter, r *http.Request) {
 	var asked struct {
 		Name      string   `json:"client_name"`
@@ -341,7 +347,10 @@ func (b *Beeper) answer(id string, allow bool) (string, error) {
 		code := "code-" + random()
 		granted := asked.scope
 		if b.GiveWrite {
-			granted = "read write"
+			granted += " write admin"
+		}
+		if b.GiveOnly != "" {
+			granted = b.GiveOnly
 		}
 		b.grants[code] = grant{approval: asked, granted: granted}
 		query.Set("code", code)
@@ -357,7 +366,7 @@ func (b *Beeper) approvalPage(w http.ResponseWriter, r *http.Request) {
 	if problem != "" {
 		w.WriteHeader(http.StatusBadRequest)
 	}
-	render(w, approvalTemplate, map[string]string{"ID": id, "Problem": problem, "Scope": r.URL.Query().Get("scope")})
+	render(w, approvalTemplate, map[string]string{"ID": id, "Problem": problem, "Scope": strings.Join(strings.Fields(r.URL.Query().Get("scope")), " and ")})
 }
 
 func (b *Beeper) pressed(w http.ResponseWriter, r *http.Request) {
@@ -424,6 +433,8 @@ func (b *Beeper) page(w http.ResponseWriter, _ *http.Request) {
 	view := map[string]any{
 		"Tokens": tokens, "Accounts": slices.Clone(b.accounts),
 		"GiveWrite": b.GiveWrite, "Nonsense": b.Nonsense, "Slow": b.Slow, "NoRevoke": b.NoRevoke,
+		"LateSend": b.LateSend, "BrokenSend": b.BrokenSend, "RefuseSend": b.RefuseSend, "SendStatus": b.SendStatus,
+		"Sent": slices.Clone(b.sent),
 	}
 	b.mu.Unlock()
 	render(w, ownTemplate, view)
@@ -442,6 +453,20 @@ func (b *Beeper) control(w http.ResponseWriter, r *http.Request) {
 		b.Set(func(b *Beeper) { b.Slow = !b.Slow })
 	case "norevoke":
 		b.Set(func(b *Beeper) { b.NoRevoke = !b.NoRevoke })
+	case "latesend":
+		b.Set(func(b *Beeper) { b.LateSend = !b.LateSend })
+	case "brokensend":
+		b.Set(func(b *Beeper) { b.BrokenSend = !b.BrokenSend })
+	case "refusesend":
+		b.Set(func(b *Beeper) { b.RefuseSend = !b.RefuseSend })
+	case "sendstatus":
+		b.Set(func(b *Beeper) {
+			if b.SendStatus == "SUCCESS" {
+				b.SendStatus = "FAIL_PERMANENT"
+			} else {
+				b.SendStatus = "SUCCESS"
+			}
+		})
 	case "unlink":
 		b.Link(id, false)
 	case "link":
@@ -498,8 +523,14 @@ var ownTemplate = template.Must(template.New("own").Parse(pageHead + `
 <button name="do" value="write">Give more than asked: {{if .GiveWrite}}on{{else}}off{{end}}</button>
 <button name="do" value="norevoke">Refuse to revoke: {{if .NoRevoke}}on{{else}}off{{end}}</button>
 <button name="do" value="nonsense">Answer nonsense: {{if .Nonsense}}on{{else}}off{{end}}</button>
-<button name="do" value="slow">Be slow: {{if .Slow}}on{{else}}off{{end}}</button>
+<button name="do" value="slow">Be slow: {{if .Slow}}on{{else}}off{{end}}</button><br>
+<button name="do" value="latesend">Answer a send late: {{if .LateSend}}on{{else}}off{{end}}</button>
+<button name="do" value="brokensend">Break after a send: {{if .BrokenSend}}on{{else}}off{{end}}</button>
+<button name="do" value="refusesend">Refuse a send: {{if .RefuseSend}}on{{else}}off{{end}}</button>
+<button name="do" value="sendstatus">The app says: {{.SendStatus}}</button>
 </form>
+<h2>Messages it was given to send</h2>
+{{if .Sent}}<ol>{{range .Sent}}<li data-sent>To {{.Title}}: {{.Text}}</li>{{end}}</ol>{{else}}<p data-none-sent>None.</p>{{end}}
 <h2>Linked apps</h2>
 {{range .Accounts}}<form method="post" action="/standin"><input type="hidden" name="id" value="{{.ID}}">{{.App}}, {{.FullName}} ({{.Status}})
 <button name="do" value="{{if .Linked}}unlink{{else}}link{{end}}">{{if .Linked}}Unlink{{else}}Link{{end}}</button></form>{{end}}`))

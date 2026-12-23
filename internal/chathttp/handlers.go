@@ -20,6 +20,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/awayreview"
+	"github.com/johnjallday/ori-agent/internal/beeper"
 	"github.com/johnjallday/ori-agent/internal/client"
 	"github.com/johnjallday/ori-agent/internal/delegation"
 	"github.com/johnjallday/ori-agent/internal/fileparser"
@@ -61,6 +62,7 @@ const (
 type Handler struct {
 	ChatScans        awayreview.ChatSource
 	writes           writeInbox
+	messages         *beeper.Service // sends a message card on its press; nil sends nothing
 	utilityRegistry  *UtilityToolRegistry
 	utilityTelemetry *utilitytelemetry.Tracker
 	settingsMu       sync.RWMutex

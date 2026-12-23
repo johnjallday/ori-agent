@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/johnjallday/ori-agent/internal/durable"
 )
 
 const maxExactMemoryBytes = 8 * 1024 * 1024
@@ -305,7 +307,7 @@ func (s *MemoryStore) writeExact(path string, data []byte, expectedHash string) 
 		_ = tmp.Close()
 		return err
 	}
-	if err := tmp.Sync(); err != nil {
+	if err := durable.Sync(tmp); err != nil {
 		_ = tmp.Close()
 		return err
 	}
@@ -335,7 +337,7 @@ func (s *MemoryStore) writeExact(path string, data []byte, expectedHash string) 
 			return err
 		}
 		defer func() { _ = dir.Close() }()
-		if err := dir.Sync(); err != nil {
+		if err := durable.Sync(dir); err != nil {
 			return err
 		}
 	}

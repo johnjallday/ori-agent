@@ -27,7 +27,11 @@ func (h *Handler) setupEveryday(ctx context.Context, owner, hq string, row *ever
 		return
 	}
 	if row.witness(owner, hq) != review {
-		*row = everydayFolder{Key: row.Key, Problem: "The folder changed. Reopen Quick setup to review its location."}
+		problem := "The folder changed. Reopen Quick setup to review its location."
+		if row.found {
+			problem = "This folder moved or changed. " + everydayLookAgain
+		}
+		*row = everydayFolder{Key: row.Key, Problem: problem, Name: row.Name, found: row.found}
 		return
 	}
 	id := everydayID(review)
@@ -42,6 +46,9 @@ func (h *Handler) setupEveryday(ctx context.Context, owner, hq string, row *ever
 		return
 	}
 	base := map[string]string{"documents": "Documents", "downloads": "Downloads", "desktop": "Desktop"}[row.Key]
+	if row.found {
+		base = row.Name
+	}
 	name := base
 	for i := 2; h.WorkspaceNameTaken(ctx, name); i++ {
 		if i > 100 {
@@ -55,22 +62,22 @@ func (h *Handler) setupEveryday(ctx context.Context, owner, hq string, row *ever
 	quick := everydayCreate{id: id, owner: owner, hq: hq, folder: *row}
 	createCtx := context.WithValue(context.WithoutCancel(ctx), everydayCreateKey{}, quick)
 	_, createErr := h.createFromTemplate(createCtx, createWorkspaceRequest{Name: name, AnchorPath: row.Path})
-	for _, result := range h.everydayFolders(owner, hq, "") {
-		if result.Key != row.Key || result.witness(owner, hq) != review || result.WorkspaceID == "" || result.Problem != "" {
-			continue
-		}
-		if result.WorkspaceID != id && createErr == nil {
-			return
-		}
-		result.Added = result.WorkspaceID == id
-		*row = result
+	result, ok := h.everydayRow(*row, owner, hq, "")
+	if !ok || result.witness(owner, hq) != review || result.WorkspaceID == "" || result.Problem != "" {
 		return
 	}
+	if result.WorkspaceID != id && createErr == nil {
+		return
+	}
+	result.Added = result.WorkspaceID == id
+	result.Holds, result.Note = row.Holds, row.Note
+	*row = result
 }
 
-// Re-resolve both at preflight and inside the ordinary attach commit lock.
-// The pending primary row must not conflict with its own sidecar. Unlike
-// validateAnchorPath this path refuses a portable marker without reading it.
+// Re-resolve the row, one of the three or a found one, both at preflight and
+// inside the ordinary attach commit lock. The pending primary row must not
+// conflict with its own sidecar. Unlike validateAnchorPath this path refuses a
+// portable marker without reading it.
 func (h *Handler) validateCreationAnchor(ctx context.Context, path, ignoreID string) (string, *anchorPathError) {
 	quick, ok := ctx.Value(everydayCreateKey{}).(everydayCreate)
 	if !ok {
@@ -78,10 +85,9 @@ func (h *Handler) validateCreationAnchor(ctx context.Context, path, ignoreID str
 		return h.checkAnchorPath(path, ignoreID, op == nil || op.manager == nil)
 	}
 	if (ignoreID == "" || ignoreID == quick.id) && h.folderManager.EverydayHQ(ctx, quick.owner) == quick.hq {
-		for _, row := range h.everydayFolders(quick.owner, quick.hq, ignoreID) {
-			if row.Key == quick.folder.Key && row.Path == path && row.identity == quick.folder.identity && row.Problem == "" && row.WorkspaceID == "" {
-				return path, nil
-			}
+		row, ok := h.everydayRow(quick.folder, quick.owner, quick.hq, ignoreID)
+		if ok && row.Path == path && row.identity == quick.folder.identity && row.Problem == "" && row.WorkspaceID == "" {
+			return path, nil
 		}
 	}
 	return "", anchorError("folder_review_changed", "The folder changed. Review it again.", http.StatusConflict)

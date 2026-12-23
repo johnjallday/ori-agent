@@ -1,6 +1,78 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { selectedReviews, setupLabel, setupResult, welcomeAllowed } from './everyday-folders.js';
+import {
+  foundPlaces,
+  nameOf,
+  readLines,
+  scanLines,
+  selectedReviews,
+  setupLabel,
+  setupResult,
+  welcomeAllowed
+} from './everyday-folders.js';
+
+test('a found place goes by its own name, and only its key and review are sent', () => {
+  const rows = [
+    { key: 'documents', workspace_id: 'a', added: true },
+    { key: 'found-1', name: 'Music', workspace_id: 'b', added: true },
+    { key: 'found-2', name: 'Code', path: '/x', review: 'r', problem: 'Moved.' },
+    { key: 'found-3' }
+  ];
+  const { summary, retry } = setupResult(rows, { 'found-1': 'q', 'found-2': 'r' });
+  assert.equal(summary, 'Added: Documents, Music. Code: Moved.');
+  assert.deepEqual(retry, { 'found-2': 'r' });
+  assert.equal(nameOf(rows[3]), 'This folder');
+  assert.deepEqual(
+    selectedReviews(
+      [{ key: 'found-1', name: 'Music', path: '/x', review: 'q' }],
+      new Set(['found-1'])
+    ),
+    { 'found-1': 'q' }
+  );
+  assert.equal(setupLabel(1, 'Add'), 'Add 1 workspace');
+});
+
+test('ticked, connected and refused places stay in sight; the rest wait under More found', () => {
+  const keys = list => list.map(row => row.key);
+  const { main, more } = foundPlaces([
+    { key: 'documents', problem: 'Missing' },
+    { key: 'ticked', ticked: true, holds: '1 vault' },
+    { key: 'connected', workspace_id: 'w', holds: '1 vault' },
+    { key: 'refused', problem: 'No permission' },
+    { key: 'plain', review: 'r', holds: '1 vault' },
+    { key: 'unsafe', problem: 'Not safe', holds: '1 vault' }
+  ]);
+  assert.deepEqual(keys(main), ['ticked', 'connected', 'refused']);
+  assert.deepEqual(keys(more), ['plain', 'unsafe']);
+});
+
+test('the line under the list says only what the scan reported', () => {
+  assert.deepEqual(scanLines({ nothing: 0 }), []);
+  assert.deepEqual(scanLines({ nothing: 1, more: 1 }), [
+    '1 folder held nothing Ori recognises.',
+    '1 more place is not listed here.'
+  ]);
+  const cut = scanLines({ end: 'stopped', nothing: 2, left_out: ['Library', 'hidden folders'] });
+  assert.match(cut[0], /stopped the look early/);
+  assert.equal(cut[1], '2 folders held nothing Ori recognises.');
+  assert.equal(cut[2], 'Not looked at: Library, hidden folders.');
+  assert.match(scanLines({ end: 'limit', nothing: 0 })[0], /Time ran out/);
+});
+
+test('a scan is read line by line, however its bytes arrive', async () => {
+  const bytes = new TextEncoder().encode('{"a":"음악"}\n{"b":2}\n\n{"c":3}');
+  for (const size of [1, 7, 1000]) {
+    const seen = [];
+    const body = new ReadableStream({
+      start(controller) {
+        for (let i = 0; i < bytes.length; i += size) controller.enqueue(bytes.slice(i, i + size));
+        controller.close();
+      }
+    });
+    await readLines({ body }, line => seen.push(line));
+    assert.deepEqual(seen, [{ a: '음악' }, { b: 2 }, { c: 3 }]);
+  }
+});
 
 test('an individual retry preserves additions, refuses a replacement and excludes unselected folders', () => {
   const existing = { key: 'documents', workspace_id: 'existing' };

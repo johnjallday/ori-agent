@@ -50,7 +50,8 @@ func TestReportFiltersReplacedFilesAndRevokedManager(t *testing.T) {
 		t.Fatal(report)
 	}
 	scope.Manager = "new lead"
-	if report := read("view"); strings.Contains(report, "Plan") || strings.Contains(report, "2030") || strings.Contains(report, "new lead") || strings.Contains(report, "River") || !strings.Contains(report, "Skipped") {
+	// The whole date, not the year: the report's random hex can spell "2030".
+	if report := read("view"); strings.Contains(report, "Plan") || strings.Contains(report, "2030-03-01") || strings.Contains(report, "new lead") || strings.Contains(report, "River") || !strings.Contains(report, "Skipped") {
 		t.Fatal(report)
 	}
 }

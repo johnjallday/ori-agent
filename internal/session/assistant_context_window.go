@@ -13,8 +13,10 @@ import (
 
 // One shared bounded canonical reader serves the smaller provider window and
 // the larger display window. Its quotas are compiled host policy, not inputs.
+// The provider window leaves cards out, except that a message card's row stands
+// for whether the message went (WriteCard.transcriptLine).
 func readContextWindow(ctx context.Context, tx *sql.Tx, id string, high int64, count, perMessage, runeLimit, metadataLimit int, display bool) ([]Message, int64, bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT rowid,id,role,substr(content,1,?),length(content)>?,created_at,continuity_source_sequence IS NOT NULL,folder_context_json,turn_context_json,CASE WHEN ? THEN write_card_json END,CASE WHEN ? THEN assistant_reads_json END FROM messages WHERE session_id=? AND (? OR write_card_json IS NULL) AND (role IN ('user','assistant') OR folder_context_json IS NOT NULL) ORDER BY rowid DESC LIMIT ?`, perMessage, perMessage, display, display, id, display, count*3)
+	rows, err := tx.QueryContext(ctx, `SELECT rowid,id,role,substr(content,1,?),length(content)>?,created_at,continuity_source_sequence IS NOT NULL,folder_context_json,turn_context_json,CASE WHEN ? THEN write_card_json END,CASE WHEN ? THEN assistant_reads_json END FROM messages WHERE session_id=? AND (? OR write_card_json IS NULL OR json_type(write_card_json,'$.calls[0].message') IS NOT NULL) AND (role IN ('user','assistant') OR folder_context_json IS NOT NULL) ORDER BY rowid DESC LIMIT ?`, perMessage, perMessage, display, display, id, display, count*3)
 	if err != nil {
 		return nil, 0, false, err
 	}

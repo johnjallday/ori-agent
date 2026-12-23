@@ -20,7 +20,7 @@ For manual testing, create both sandbox folders first. Put `Studio Recording v1.
 `Studio Recording v2.wav`, `Studio Recording Notes.txt` and `Rehearsal Schedule.pdf`
 on the sandbox Desktop. Add two small PNGs named `Screenshot 2025-01-01 at 12.10.10.png`
 and `Screenshot 2025-01-01 at 12.10.11.png`; set one modification date to 14 days ago.
-Set up My HQ, then Home → Quick setup → select Desktop only → Set up 1 workspace
+Set up My HQ, then Home → Quick setup → Not now → select Desktop only → Set up 1 workspace
 → Hire 1 manager. Use any name, and check it appears on the desk.
 
 1. Desktop workspace → Overview → Open workbench. Choose **Not now**: no

@@ -218,6 +218,14 @@ test('every way a request ended has its own words', () => {
   assert.equal(seen.size, 5);
 });
 
+test('the station says that Ori can send once the connection may', () => {
+  for (const state of ['choose', 'connected']) {
+    const html = contactsPanelHTML({ state, can_send: true, accounts: FOUND });
+    assert.doesNotMatch(html, /cannot send/);
+    assert.match(html, /sends only a message you press Send on/);
+  }
+});
+
 test('found accounts come ticked unless their link is broken; the choice is sent as keys', async () => {
   const status = { state: 'choose', accounts: FOUND };
   const html = contactsPanelHTML(status);

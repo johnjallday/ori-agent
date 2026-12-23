@@ -2990,8 +2990,10 @@ apply, e.g. the first note for someone who keeps no notes) has nothing to do.
 
 ## Contacts Station API
 
-The Personal HQ's Contacts station connects Ori to Beeper Desktop on this Mac,
-read only. The connection belongs to the person, not to a workspace. No answer
+The Personal HQ's Contacts station connects Ori to Beeper Desktop on this Mac.
+It asks Beeper for reading only. A Send press on a message card (below) asks for
+reading and sending, and `can_send` is then true in the status. The connection
+belongs to the person, not to a workspace. No answer
 holds the token, Beeper's own account IDs or a phone number. A press that does
 not work is a `409` whose `message` is written for the person.
 
@@ -3021,6 +3023,28 @@ last request did not connect (`refused`, `timed_out`, `too_much`, `not_kept`,
 `incomplete`), `dropped` names chosen accounts that were gone after a
 reconnect, and `unrevoked` is true when Beeper did not confirm the end of a
 token that Ori let go of.
+
+### Message Card
+
+When the person asks the personal assistant to message someone, the reply carries
+a `write_card` whose one call has a `message`. Sending has no route of its own:
+the card is answered like every other card of the chat, by
+`POST /api/chat/write-card` with the conversation in `X-Session-ID`.
+
+```json
+{ "id": "<card>", "choice": "send", "text": "Ten minutes late, sorry!", "person": "<key>" }
+```
+
+`choice` is `status`, `send` or `decline`. `text` and `person` go with `send`
+only, and `person` is a `key` from the card's own `people`. Any other card refuses
+both fields.
+
+The answer is `{ "write_card": … }`. While the card waits for the person's yes on
+Beeper's page, `message.asking` is true and the answer also has `approval_url`,
+which is not saved. One card sends at most one message. Its call ends as `Sent`,
+`Not sent` or `Unknown` (Ori cannot tell); a message that certainly did not go leaves the
+card `Waiting`, with the reason in `message.line` and the way back in
+`message.fix`.
 
 ## Quests (`GET /api/progression`)
 

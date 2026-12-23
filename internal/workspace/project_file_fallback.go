@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/johnjallday/ori-agent/internal/durable"
 )
 
 const maxProjectFileFallbackBytes int64 = 64 << 20
@@ -181,7 +183,7 @@ func atomicProjectFallbackWrite(destination string, data []byte, mode os.FileMod
 		_ = temp.Close()
 		return err
 	}
-	if err := temp.Sync(); err != nil {
+	if err := durable.Sync(temp); err != nil {
 		_ = temp.Close()
 		return err
 	}

@@ -25,6 +25,7 @@ func (b *ServerBuilder) wireBackupRecovery() {
 	service, err := backuprecovery.NewService(backuprecovery.ServiceOptions{
 		Database: b.sessionStore.DB(), Secrets: b.configManager.SecretStore(), DataDir: config.DefaultDataDir(), WorkGate: b.resetWork,
 		Credentials: b.vaultStore, Selections: b.pathSelectionStore, Picker: nativeFolderPicker{}, ExecutablePath: os.Getenv("ORI_BACKUP_RESTIC_EXECUTABLE"),
+		NoTimeMachine: b.withoutTimeMachineReader,
 	})
 	if err != nil {
 		logger.Warn("Backup & Recovery runtime unavailable", logger.Fields{})

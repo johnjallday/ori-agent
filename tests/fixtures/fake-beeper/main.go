@@ -12,6 +12,9 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/johnjallday/ori-agent/tests/fixtures/fake-beeper/standin"
@@ -20,6 +23,7 @@ import (
 func main() {
 	port := flag.String("port", "18373", "port on 127.0.0.1")
 	life := flag.Duration("life", 30*24*time.Hour, "how long a token lasts")
+	state := flag.String("state", "", "file to keep its tokens and messages in, so that it can be stopped and started")
 	flag.Parse()
 
 	listener, err := standin.Listen(*port)
@@ -28,6 +32,20 @@ func main() {
 	}
 	beeper := standin.New()
 	beeper.Life = *life
+	if *state != "" {
+		if err := beeper.Load(*state); err != nil {
+			log.Fatal(err)
+		}
+		stop := make(chan os.Signal, 1)
+		signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+		go func() {
+			<-stop
+			if err := beeper.Save(*state); err != nil {
+				log.Fatal(err)
+			}
+			os.Exit(0)
+		}()
+	}
 	fmt.Printf("Stand-in Beeper: http://%s/standin\n", listener.Addr())
 	server := &http.Server{Handler: beeper.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	log.Fatal(server.Serve(listener))
