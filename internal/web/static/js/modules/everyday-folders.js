@@ -1,5 +1,5 @@
 import { playEveryday, walkFromHQ } from './everyday-map.js';
-import { openRoles, portrait, renderTeam, roles, teamDraft } from './everyday-team.js';
+import { openRoles, portrait, renderTeam, roleOf, teamDraft } from './everyday-team.js';
 
 // A host-written chat card, never a message or an attachment. Only the
 // server's opaque reviews go back on confirmation; paths are display only.
@@ -35,6 +35,69 @@ export function setupLabel(count, verb = 'Set up') {
 // A found folder has its own name; the three have theirs here. Text only.
 export function nameOf(row) {
   return folders[row.key]?.[0] || row.name || 'This folder';
+}
+
+// A hire answers from the saved workspaces, so what only the scan knew about a
+// place comes from the list on the card. A place the answer leaves out keeps its
+// line, except one whose open role is gone with its workspace.
+export function hiredRows(answered, places) {
+  const known = new Map(places.map(row => [row.key, row]));
+  const rows = answered.map(row => {
+    const { name, holds, note, suggested, label, why } = known.get(row.key) || {};
+    return { ...row, name: row.name || name, holds, note, suggested, label, why };
+  });
+  const keys = new Set(rows.map(row => row.key));
+  return [...rows, ...places.filter(row => !keys.has(row.key) && !row.hire_review)];
+}
+
+// Whose first look waits for the person here. Downloads has its own button.
+export function waitingLooks(rows) {
+  return rows.filter(row => !folders[row.key] && row.workspace_id && row.look_review);
+}
+
+export function lookLine(state) {
+  if (!state) return '';
+  return (
+    {
+      looking: 'First look in progress.',
+      failed: 'The first look didn’t finish. Open the workspace to see why.'
+    }[state] || 'The first look’s report is in the workspace.'
+  );
+}
+
+// What became of a press on Allow. `now` is the place's row read afterwards, {}
+// when it is no longer one and null when nothing could be read: an answer can be
+// lost after the ticket is saved, and a look can fail after it was accepted.
+export function lookOutcome(name, ok, now) {
+  const state = now?.look_state;
+  if (state === 'failed') return ['The first look didn’t finish', lookLine(state)];
+  if (state)
+    return [
+      'First look started',
+      state === 'looking'
+        ? `Its ticket is in the ${name} workspace. The report will be there too.`
+        : `Its report is in the ${name} workspace.`
+    ];
+  if (now && !ok)
+    return [
+      'The first look didn’t start',
+      `Nothing was listed. Check the ${name} folder and its manager, then try again.`
+    ];
+  return [
+    ok ? 'First look started' : 'Couldn’t confirm the first look',
+    `Check the ${name} workspace for the saved ticket before trying again.`
+  ];
+}
+
+// What a place's row says of its role and its look. A later offer has to name
+// the manager and folder it is for now, not the ones it opened with.
+export function freshRole(row, now) {
+  // A place that is gone, or could not be read, keeps its line and offers nothing.
+  row.look_review = row.look_state = '';
+  if (!now?.key) return;
+  const fields =
+    'manager character path hire_review manager_name brief existing look_review look_state';
+  for (const field of fields.split(' ')) row[field] = now[field];
 }
 
 // What a scan's list shows and where. A tick is only recommended by the server;
@@ -159,7 +222,11 @@ async function send(hq, action, extra = {}, signal) {
 
 function rowsOf(result) {
   if (!Array.isArray(result?.folders)) throw new Error('Could not check folders');
-  return result.folders.map(row => ({ ...row, models: result.models || [] }));
+  return result.folders.map(row => ({
+    ...row,
+    models: result.models || [],
+    agents: result.agents || []
+  }));
 }
 
 async function request(hq, action, extra) {
@@ -201,6 +268,8 @@ function init() {
   let looking;
   let scan = null;
   let places = [];
+  // What was typed for each open role, until the card closes.
+  let drafted = [];
   // The model the question named, with the server's review of it. A scan sends
   // the review back; the server sends folder names to that model or to none.
   let reader = null;
@@ -255,6 +324,7 @@ function init() {
     stopLooking();
     scan = null;
     places = [];
+    drafted = [];
     card.hidden = true;
     choices.replaceChildren();
     actions.replaceChildren();
@@ -282,7 +352,11 @@ function init() {
     // Let the drawer own scrolling. Following the conversation tail would
     // hide the heading or the first refused hire on short screens.
     const issue = card.querySelector('.everyday-error:not([hidden])')?.closest('.everyday-role');
-    const focus = issue?.querySelector('input[type="text"]') || title;
+    const focus =
+      issue?.querySelector('details[open] textarea') ||
+      issue?.querySelector('input[type="text"]:not([hidden])') ||
+      issue?.querySelector('select') ||
+      title;
     focus.focus({ preventScroll: true });
     if (window.PersonalAssistantTranscript)
       window.PersonalAssistantTranscript.revealControl(issue || card, true);
@@ -475,7 +549,7 @@ function init() {
       if (row.why) copy.append(element('span', row.why, 'everyday-why'));
       if (purpose && !row.workspace_id && !row.problem)
         copy.append(document.createElement('br'), purpose);
-      const role = row.hire_review || row.open_role ? 'Open role' : row.manager;
+      const role = row.hire_review ? 'Open role' : row.manager;
       const existing = row.workspace_id && `Already connected${role ? ` · ${role}` : ''}`;
       for (const line of [
         [row.holds, row.note].filter(Boolean).join('. '),
@@ -517,9 +591,7 @@ function init() {
     }
     update();
     const unplaced = rows.filter(
-      row =>
-        (row.hire_review || row.open_role) &&
-        window.OriWorkspaceMap?.needsPlacement(row.workspace_id)
+      row => row.hire_review && window.OriWorkspaceMap?.needsPlacement(row.workspace_id)
     );
     if (unplaced.length)
       button(
@@ -528,6 +600,7 @@ function init() {
           void place(rows, setupResult(rows, {}, new Set(unplaced.map(row => row.workspace_id))))
       );
     if (openRoles(rows).length) button('Meet your team', () => team(rows), true);
+    offerLooks(rows);
     if (ready) offerNext(rows, () => review(rows, checked));
     else offerChrome(rows, () => review(rows, checked));
     if (scan) button('Look again', () => void look());
@@ -540,14 +613,15 @@ function init() {
     present();
   }
   function team(rows, previous, outcome) {
-    const drafts = teamDraft(rows, previous);
+    const drafts = teamDraft(rows, previous, drafted);
+    drafted = drafts;
     choices.replaceChildren();
     actions.replaceChildren();
     access.hidden = false;
     const problem = rows.some(row => row.hire_problem);
     title.textContent = problem ? 'Check your team' : 'Meet your team';
     const filled = rows.filter(row => row.manager).map(row => `${nameOf(row)}: ${row.manager}.`);
-    // Found places take no part in the hire, so the card says here what was added.
+    // A list can add many places at once, so the card says here what was added.
     const found = rows.some(row => !folders[row.key] && outcome?.additions.has(row.workspace_id));
     status.textContent = [
       found && outcome.summary,
@@ -560,21 +634,25 @@ function init() {
       .filter(Boolean)
       .join(' ');
     const submit = button('', null, true);
-    renderTeam(choices, submit, drafts, hires => void hire(hires));
+    renderTeam(choices, submit, drafts, hires => void hire(hires, rows));
     button('Maybe later', () => summary(rows));
     if (outcome) replayBuild(rows, outcome);
     present();
   }
-  async function hire(hires) {
+  // `listed` are the rows the card was drawn from: they know a place's name when
+  // the answer no longer does.
+  async function hire(hires, listed) {
     if (pending) return;
     pending = true;
     const version = generation;
-    for (const field of card.querySelectorAll('input, button, select')) field.disabled = true;
+    for (const field of card.querySelectorAll('input, button, select, textarea'))
+      field.disabled = true;
     status.textContent = 'Checking names and roles…';
     try {
-      // A hire answers for the three; the places found stay on the card.
-      const rows = [...(await request(hq, 'hire', { hires })), ...places];
+      const known = listed.filter(row => !folders[row.key]);
+      const rows = hiredRows(await request(hq, 'hire', { hires }), known);
       if (generation !== version) return;
+      places = rows.filter(row => !folders[row.key]);
       await introduce(rows, true);
       if (generation !== version || !panel.isOpen()) return;
       if (rows.some(row => row.hire_problem) && openRoles(rows).length) team(rows, hires);
@@ -583,7 +661,7 @@ function init() {
       if (generation !== version) return;
       status.textContent = 'Couldn’t confirm the hires. Retry to check the same roles.';
       actions.replaceChildren();
-      button('Retry hires', () => void hire(hires), true);
+      button('Retry hires', () => void hire(hires, listed), true);
       button('Close', later);
       present();
     } finally {
@@ -596,8 +674,8 @@ function init() {
       .filter(row => row.hired && row.manager)
       .map(row => ({
         ...row,
-        title: `${row.manager} · ${roles[row.key].title}`,
-        detail: `Hi, I’m ${row.manager}. ${roles[row.key].intro}`
+        title: `${row.manager} · ${roleOf(row).title}`,
+        detail: `Hi, I’m ${row.manager}. ${roleOf(row).intro}`
       }));
     const map = window.OriWorkspaceMap;
     const ids = steps.map(row => row.workspace_id);
@@ -644,14 +722,22 @@ function init() {
       const line = document.createElement('div');
       line.className = 'everyday-receipt';
       const heading = document.createElement('strong');
-      heading.textContent = `${nameOf(row)} · ${row.manager || (row.hire_review || row.open_role ? 'Open role' : 'Check workspace')}`;
+      heading.textContent = `${nameOf(row)} · ${row.manager || (row.hire_review ? 'Open role' : 'Check workspace')}`;
       if (row.manager) line.append(portrait(row.manager, row.character));
       line.append(heading);
-      if (row.hired || row.hire_problem) {
-        const note = document.createElement('small');
-        note.textContent = row.hire_problem || roles[row.key].intro;
-        line.append(note);
+      if (row.hired || row.hire_problem)
+        line.append(element('small', row.hire_problem || roleOf(row).intro));
+      // Two places can share a name; their folders tell them apart.
+      let where = null;
+      if (row.path && rows.some(other => other !== row && nameOf(other) === nameOf(row))) {
+        where = element('small', row.path);
+        where.id = `everyday-${row.key}-where`;
+        line.append(where);
       }
+      if (!folders[row.key]) lookOffer(row, line, () => summary(rows));
+      if (where)
+        for (const press of line.querySelectorAll('button, a'))
+          press.setAttribute('aria-describedby', where.id);
       choices.append(line);
     }
     if (count) button('Meet your team', () => team(rows));
@@ -666,6 +752,21 @@ function init() {
     offerNext(rows, () => summary(rows));
     button('Done', later);
     present();
+  }
+  // Each place offers its own manager's look, whatever became of another's.
+  function lookOffer(row, line, back) {
+    if (row.look_review) {
+      line.append(control(`Review ${nameOf(row)} first look`, () => reviewLook(row, back)));
+    } else if (row.look_state) {
+      const state = element('small', `${lookLine(row.look_state)} `);
+      const link = element('a', `Open ${nameOf(row)}`);
+      link.href = `/workspaces/${encodeURIComponent(row.workspace_id)}`;
+      state.append(link);
+      line.append(state);
+    }
+  }
+  function offerLooks(rows) {
+    if (waitingLooks(rows).length) button('Review first looks', () => summary(rows));
   }
   function offerNext(rows, back) {
     const downloads = rows.find(row => row.key === 'downloads' && row.look_review);
@@ -696,7 +797,8 @@ function init() {
     );
   }
   function reviewLook(row, back) {
-    title.textContent = 'Let your manager look around Downloads?';
+    const name = nameOf(row);
+    title.textContent = `Let your manager look around ${name}?`;
     status.textContent = `${row.manager} will get listing tools for ${row.path}. A first-look ticket checks names, structure and metadata. A configured model may receive those details. No file contents, indexing, monitoring or changes.`;
     access.hidden = true;
     choices.replaceChildren();
@@ -715,11 +817,16 @@ function init() {
             body: JSON.stringify({ agent: row.manager, link: row.look_review })
           }
         ).catch(() => null);
+        // An answer can be lost after the ticket is saved. A place's row says
+        // what became of the press; Downloads' has never said.
+        const now = folders[row.key]
+          ? null
+          : await request(hq, 'review')
+              .then(rows => rows.find(fresh => fresh.key === row.key) || {})
+              .catch(() => null);
         if (version !== generation) return;
-        title.textContent = response?.ok ? 'First look started' : 'Couldn’t confirm the first look';
-        status.textContent =
-          'Check the Downloads workspace for the saved ticket before trying again.';
-        row.look_review = '';
+        [title.textContent, status.textContent] = lookOutcome(name, response?.ok, now);
+        freshRole(row, now);
         button('Back to setup', back);
         present();
       },
@@ -768,6 +875,7 @@ function init() {
     }
     if (!layoutFailed) replayBuild(rows, outcome);
     if (openRoles(rows).length) button('Meet your team', () => team(rows));
+    offerLooks(rows);
     offerNext(rows, () => result(rows, outcome, layoutFailed));
     button('Done', later);
     present();

@@ -23,6 +23,57 @@ func TestEverydayCancelledLookDoesNotLeaveARecordOrTicket(t *testing.T) {
 	}
 }
 
+// The ordinary look starts for a place its caller proved Quick setup added, and
+// neither start takes the other's folder.
+func TestFoundLookIsTheOrdinaryLookAndNeverAKnownFolders(t *testing.T) {
+	l := newLinkedHarness(t)
+	pins := &foundPins{}
+	l.svc.deps.Pins = pins
+	root := oneSong(t, "Music")
+	l.ws.anchors["studio"] = root
+	l.svc.deps.KnownFolderRoot = func(string) (string, error) { return "", os.ErrNotExist }
+	look := EverydayLook{Owner: "me", WorkspaceID: "studio", Agent: "Studio Manager", Root: root, Identity: folderWitness(root)}
+	if err := l.svc.StartEverydayLook(t.Context(), look); !errors.Is(err, ErrWrongState) {
+		t.Fatalf("a folder with no known identity fell through to a walk: %v", err)
+	}
+	l.svc.deps.KnownFolderRoot = func(key string) (string, error) {
+		if key == "downloads" {
+			return root, nil
+		}
+		return "", os.ErrNotExist
+	}
+	if err := l.svc.StartFoundLook(t.Context(), look); !errors.Is(err, ErrWrongState) || len(l.tickets.opened) != 0 {
+		t.Fatalf("Downloads as a found place: %v %v", err, l.tickets.opened)
+	}
+	elsewhere := t.TempDir()
+	l.svc.deps.KnownFolderRoot = func(string) (string, error) { return elsewhere, nil }
+	if err := l.svc.StartFoundLook(t.Context(), look); err != nil {
+		t.Fatal(err)
+	}
+	l.svc.Wait()
+	rec, err := l.svc.Record("me", "studio")
+	if err != nil || rec.State != StateReported || !rec.AsksPremise || rec.KeepsToolbox || rec.DocumentsLook != nil || rec.DesktopLook != nil {
+		t.Fatalf("record = %+v, %v", rec, err)
+	}
+	if len(l.tickets.opened) != 1 || len(pins.looks) != 1 || pins.looks[0] != look {
+		t.Fatalf("tickets %v, pins %+v", l.tickets.opened, pins.looks)
+	}
+	view, err := l.svc.ViewAt(t.Context(), "me", rec.Key())
+	if err != nil || view.Plan == nil {
+		t.Fatalf("no recommendation: %v %+v", err, view)
+	}
+}
+
+type foundPins struct {
+	countingPins
+	looks []EverydayLook
+}
+
+func (p *foundPins) PinEveryday(look EverydayLook) error {
+	p.looks = append(p.looks, look)
+	return nil
+}
+
 // PRD 5: a workspace created on an existing folder through the reviewed create
 // starts its lead's first look on its own, proven by the folder's identity at
 // creation and rechecked before every walk.

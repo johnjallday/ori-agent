@@ -321,8 +321,8 @@ func TestEverydayFoundPlaceIsAddedAsAnEverydayFolderIs(t *testing.T) {
 		}
 	}
 	added := rowNamed(t, rows, "Music")
-	if !added.OpenRole || added.HireReview != "" || added.LookReview != "" {
-		t.Fatalf("Quick setup offers a hire it refuses: %+v", added)
+	if added.HireReview == "" || added.LookReview != "" {
+		t.Fatalf("no open role, or a look before a manager: %+v", added)
 	}
 	if ws, err := h.workspaceStore.Get(added.WorkspaceID); err != nil || ws.Name != "Music" {
 		t.Fatalf("name: %v", err)
@@ -334,7 +334,7 @@ func TestEverydayFoundPlaceIsAddedAsAnEverydayFolderIs(t *testing.T) {
 	// Another scan, and one after a restart.
 	for range 2 {
 		next := everydayLookAcross(t, h).row(t, "Music")
-		if next.Key != music.Key || next.WorkspaceID != added.WorkspaceID || next.Review != "" || next.Problem != "" || !next.OpenRole {
+		if next.Key != music.Key || next.WorkspaceID != added.WorkspaceID || next.Review != "" || next.Problem != "" || next.HireReview != added.HireReview {
 			t.Fatalf("not already connected: %+v", next)
 		}
 		h.everydayScans = everydayScans{}
@@ -402,11 +402,20 @@ func TestEverydayFoundPlaceNeedsTheResultItCameFrom(t *testing.T) {
 		`{"hq":"hq","action":"scan","selected":{"documents":"` + music.Review + `"}}`,
 		`{"hq":"other","action":"scan"}`,
 		`{"hq":"other","action":"stop"}`,
-		`{"hq":"hq","action":"hire","hires":{"` + music.Key + `":{"workspace_id":"x","review":"` + music.Review + `","name":"A"}}}`,
 	} {
 		if everydayPost(h, body).Code < 400 {
 			t.Errorf("accepted %s", body)
 		}
+	}
+	// A hire for a place that was found and never added names no workspace.
+	agents := len(h.agentStore.ListAgents())
+	w := everydayPost(h, `{"hq":"hq","action":"hire","hires":{"`+music.Key+`":{"workspace_id":"x","review":"`+music.Review+`","name":"A"}}}`)
+	var hired struct{ Folders []everydayFolder }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &hired) != nil {
+		t.Fatalf("hire: %d %s", w.Code, w.Body)
+	}
+	if row := rowNamed(t, hired.Folders, music.Key); row.HireProblem == "" || row.Manager != "" || len(h.agentStore.ListAgents()) != agents || workspaceCount(t, h) != 0 {
+		t.Fatalf("hired for a place with no workspace: %+v", row)
 	}
 }
 

@@ -204,7 +204,7 @@ func TestEverydaySuggestionsJoinTheList(t *testing.T) {
 	agents := len(h.agentStore.ListAgents())
 	rows := addFound(t, h, got.Scan.Token, taxes, got.row(t, "Beats"), got.Folders[0])
 	added := rowNamed(t, rows, "Taxes 2025")
-	if !added.Added || !added.Suggested || added.Why == "" || !added.OpenRole || workspaceCount(t, h) != 3 || len(h.agentStore.ListAgents()) != agents {
+	if !added.Added || !added.Suggested || added.Why == "" || added.HireReview == "" || workspaceCount(t, h) != 3 || len(h.agentStore.ListAgents()) != agents {
 		t.Fatalf("added: %+v", added)
 	}
 	ws, err := h.workspaceStore.Get(added.WorkspaceID)

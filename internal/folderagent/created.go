@@ -31,10 +31,10 @@ func folderWitness(path string) string {
 // ordinary one with that lead, the anchor cannot be identified, or the
 // workspace already has a record.
 func (s *Service) StartCreatedAnchor(ctx context.Context, owner, id, agent string) error {
-	return s.startCreatedAnchor(ctx, owner, id, agent, nil)
+	return s.startCreatedAnchor(ctx, owner, id, agent, nil, false)
 }
 
-func (s *Service) startCreatedAnchor(ctx context.Context, owner, id, agent string, reviewed *EverydayLook) error {
+func (s *Service) startCreatedAnchor(ctx context.Context, owner, id, agent string, reviewed *EverydayLook, found bool) error {
 	if s == nil || s.deps.Store == nil || s.deps.Tickets == nil || s.deps.Workspaces == nil || s.deps.LinkedLead == nil {
 		return ErrUnavailable
 	}
@@ -62,7 +62,11 @@ func (s *Service) startCreatedAnchor(ctx context.Context, owner, id, agent strin
 	rec := &Record{WorkspaceID: id, OwnerUserID: owner, WorkspaceName: workspaceName, FolderName: folder, AgentName: agent,
 		AssignedLink: CreatedAnchorLink, LinkWitness: witness, Brief: DefaultBrief, State: StateLooking, AsksPremise: true}
 	if reviewed != nil {
-		switch s.KnownRootPolicy(root) {
+		policy := s.KnownRootPolicy(root)
+		if found && policy != folderlook.RootOrdinary {
+			return ErrWrongState
+		}
+		switch policy {
 		case folderlook.RootDocuments:
 			rec.DocumentsLook = &DocumentsLook{Binding: reviewed.Review()}
 			rec.AsksPremise = false
@@ -74,7 +78,10 @@ func (s *Service) startCreatedAnchor(ctx context.Context, owner, id, agent strin
 			// Keep the existing Downloads report.
 		default:
 			// A lost known-folder identity must not fall through to a recursive walk.
-			return ErrWrongState
+			// Only a place proved to be found gets the ordinary look.
+			if !found {
+				return ErrWrongState
+			}
 		}
 	}
 	if err := s.deps.Store.Create(rec); err != nil {

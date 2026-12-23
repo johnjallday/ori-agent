@@ -181,7 +181,7 @@ test('acceptance: the question, the list, the adds, and Already connected', asyn
   await page.waitForTimeout(1500);
   await page.screenshot({ path: join(evidence, '4-building.png') });
   await expect(card.locator('h3')).toHaveText('Meet your team', { timeout: 60000 });
-  await expect(card.locator('.everyday-role')).toHaveCount(3);
+  await expect(card.locator('.everyday-role')).toHaveCount(6);
   await expect(card).toContainText('Added: Documents, Downloads, Desktop,');
   await shots(page, '5-added');
   const setup = sent.find(s => s.action === 'setup');
@@ -284,7 +284,7 @@ test('interrupted: a Stop before the scan starts, and a layout that was not save
   await expect(button('Retry layout')).toBeVisible();
   await page.unroute(layout);
   await button('Retry layout').click();
-  await expect(card.locator('h3')).toHaveText('Your map is ready', { timeout: 20000 });
+  await expect(card.locator('h3')).toHaveText('Meet your team', { timeout: 20000 });
 });
 
 test('recovery: refused, stopped, replaced and stale, by keyboard on a narrow screen', async ({
@@ -386,7 +386,7 @@ test('recovery: refused, stopped, replaced and stale, by keyboard on a narrow sc
     await expect(button('Retry Beats')).toBeVisible({ timeout: 20000 });
     await expect(card).toContainText('Added: P1.');
     await expect(card).toContainText('This folder moved or changed.');
-    await expect(button('Meet your team')).toHaveCount(0);
+    await expect(button('Meet your team')).toHaveCount(1);
     expect(await workspaces(page)).toHaveLength(before + 1);
     await shots(page, '12-replaced');
 
@@ -398,9 +398,12 @@ test('recovery: refused, stopped, replaced and stale, by keyboard on a narrow sc
     const url = '/api/personal-assistant/everyday-folders';
     const headers = { Origin: new URL(page.url()).origin };
     const post = (data: object) => page.request.post(url, { data, headers });
-    const [key] = Object.keys(stale.selected);
     const old = await json(await post(stale));
-    expect(old.folders.filter((r: any) => r.added)).toEqual([]);
+    const key = Object.keys(stale.selected).find(
+      k => !old.folders.some((r: any) => r.key === k && r.added)
+    )!;
+    // Only the place added before is there, as a saved workspace.
+    expect(old.folders.filter((r: any) => r.added).map((r: any) => r.name)).toEqual(['P1']);
     expect(old.folders.find((r: any) => r.key === key).problem).toContain('Look again');
     await post({ ...stale, selected: { [`found-${'0'.repeat(24)}`]: stale.selected[key] } });
     const path = await post({
