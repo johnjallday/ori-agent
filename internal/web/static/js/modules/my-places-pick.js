@@ -4,8 +4,27 @@
 // last place shown is remembered only while the dialog is open, so that Try
 // another can leave it out. Ori knows only the Visited mark, so nothing here
 // says where the person has been, or what is open or near.
+//
+// Going there is the person's own press, which hands one address to a new tab.
+// Only Mark visited and its Undo change anything.
 
-import { address, button, collectionsIn, el, fold, literal, say } from './saved-links-parts.js';
+import { isMapsLink } from './maps-links.js';
+import {
+  PLACES,
+  address,
+  button,
+  collectionsIn,
+  el,
+  failureText,
+  fold,
+  handoff,
+  hintLine,
+  linkName,
+  literal,
+  openLink,
+  say,
+  send
+} from './saved-links-parts.js';
 
 const ALL = { kind: 'all', key: '', name: '' };
 const valueOf = set => `${set.kind}:${set.key}`;
@@ -59,6 +78,63 @@ const whyOf = (count, set) => [
   ' not marked Visited.'
 ];
 
+const pathOf = (id, rest) => `${PLACES}/${encodeURIComponent(id)}${rest}`;
+
+// A press with, beside it, what it hands over and to whom.
+function beside(press, hint) {
+  const line = el('div', 'saved-links-actions');
+  line.append(press, hint);
+  return line;
+}
+
+// The ways to go: where the destination leads, and directions to the place by
+// its name. Without a destination there is only a search, which settles nothing.
+function waysTo(place) {
+  const link = place.destinationLink;
+  const words = place.area ? 'only this name and area' : 'only this name';
+  const block = el('div', 'my-places-link');
+  block.append(el('p', 'cockpit-capture-label', 'Destination'));
+  if (!link) {
+    const about = hintLine(
+      `Opens Google Maps in your browser and sends it ${words}. What it finds may be another place, and nothing is added here.`
+    );
+    const search = handoff('Search Google Maps', pathOf(place.id, '/search'), about);
+    block.append(el('p', 'saved-links-hint', 'None yet.'), beside(search, about));
+    return block;
+  }
+  const opens = hintLine(
+    `Hands this link to your browser, which goes to ${link.host}. The site may ask you to sign in.`
+  );
+  const label = isMapsLink(link.url) ? 'Open in Google Maps' : `Open ${link.host}`;
+  const open = openLink(link, opens, label);
+  const about = hintLine(
+    `Opens Google Maps in your browser and sends it ${words}. Google Maps finds the place by those words, so check that it is the right one, and decides where the route starts.`
+  );
+  const directions = handoff('Directions', pathOf(place.id, '/directions'), about);
+  block.append(address(link), open.href ? beside(open, opens) : open, beside(directions, about));
+  return block;
+}
+
+function postsOf(place) {
+  const posts = el('div', 'my-places-link');
+  const hint = hintLine('Open hands the link to your browser. The site may ask you to sign in.');
+  posts.append(el('p', 'cockpit-capture-label', 'Found in'));
+  let opens = false;
+  place.postLinks.forEach(link => {
+    const open = openLink(link, hint);
+    if (open.href) {
+      open.setAttribute('aria-label', `Open ${linkName(link)}`);
+      opens = true;
+    }
+    if (link.title) posts.append(literal('p', 'saved-links-note', link.title));
+    const line = el('div', 'saved-links-actions');
+    line.append(open);
+    posts.append(address(link), line);
+  });
+  if (opens) posts.append(hint);
+  return posts;
+}
+
 /**
  * `library` is what my-places.js was given: places() is null before the first
  * load. `title` is the dialog's, for focus when nothing here is left to have it.
@@ -95,10 +171,13 @@ export function createPick(pane, library, title) {
   let shown = null; // { set } when nothing could come up, or { set, id, name, count }
   let last = '';
   let drawn = '';
+  let redrawn = -Infinity;
+  let waiting = false; // for the answer to Mark visited or Undo
 
   const chosen = () => sets.find(set => valueOf(set) === from.value) || ALL;
 
   function tell(problem, ...parts) {
+    (problem ? body : top).after(message); // near the press it answers
     message.dataset.kind = problem ? 'error' : '';
     message.replaceChildren(...parts);
     say(heard, message.textContent);
@@ -152,6 +231,7 @@ export function createPick(pane, library, title) {
     const text = JSON.stringify(now);
     if (text === drawn) return;
     drawn = text;
+    redrawn = performance.now();
     const focused = card.contains(document.activeElement);
     message.replaceChildren();
     say(heard, '');
@@ -176,15 +256,53 @@ export function createPick(pane, library, title) {
     body.append(name);
     if (place.area) body.append(literal('p', 'saved-links-hint', place.area));
     if (place.note) body.append(literal('p', 'saved-links-note', place.note));
-    if (place.postLinks.length) {
-      const posts = el('div', 'my-places-link');
-      posts.append(el('p', 'cockpit-capture-label', 'Found in'));
-      place.postLinks.forEach(link => {
-        if (link.title) posts.append(literal('p', 'saved-links-note', link.title));
-        posts.append(address(link));
-      });
-      body.append(posts);
+    body.append(waysTo(place));
+    if (place.postLinks.length) body.append(postsOf(place));
+    body.append(markButton('Mark visited', true));
+  }
+
+  function markButton(text, on) {
+    const node = button(
+      text,
+      event => {
+        if (event.detail < 2) void setVisited(on, node);
+      },
+      'secondary'
+    );
+    node.addEventListener('keydown', event => event.repeat && event.preventDefault());
+    return node;
+  }
+
+  // Sets the Visited mark of the place shown, and nothing else. What was put
+  // back or taken out is then drawn from the reply, like any other change.
+  async function setVisited(on, press) {
+    if (waiting) return;
+    const turn = shown;
+    // Held, not disabled: a disabled button loses focus, and Escape with it.
+    waiting = true;
+    from.disabled = true;
+    const held = [go, another, press];
+    held.forEach(node => node.setAttribute('aria-disabled', 'true'));
+    const reply = await send('PUT', pathOf(turn.id, '/marks/visited'), { on });
+    if (reply.ok) library.put(reply);
+    const gone = reply.code === 'place_not_found' && (await library.reload());
+    waiting = false;
+    from.disabled = false;
+    held.forEach(node => node.removeAttribute('aria-disabled'));
+    // Focus stays with someone who has gone on to something else.
+    const { activeElement } = document;
+    const free = activeElement?.contains(section) || section.contains(activeElement);
+    if (shown !== turn) {
+      if (free && section.hidden) title.focus({ preventScroll: true });
+      return;
     }
+    if (reply.ok || gone) {
+      if (free) focusShown();
+      return;
+    }
+    const unsure = 'Ori couldn’t confirm that. Try again: nothing else changes.';
+    tell(true, failureText(reply.code, unsure));
+    if (free) press.focus({ preventScroll: true });
   }
 
   // The place that came up can’t be suggested any more, or none could be.
@@ -195,8 +313,10 @@ export function createPick(pane, library, title) {
     if (every) parts.push('Every place ', ...within(set), ' is marked Visited.');
     why.replaceChildren(...parts);
     another.hidden = !open;
+    if (kind === 'visited') body.append(markButton('Undo', false));
     if (wider) {
       const all = () => {
+        if (waiting) return;
         from.value = valueOf(ALL);
         pick(true);
       };
@@ -219,6 +339,7 @@ export function createPick(pane, library, title) {
 
   // `arrive` takes focus to the place, which is then read out with why.
   function pick(arrive) {
+    if (waiting) return;
     const set = chosen();
     const open = openIn(library.places() || [], set);
     const place = pickFrom(open, last);
@@ -255,6 +376,17 @@ export function createPick(pane, library, title) {
     draw();
   }
 
+  // A redraw moves what is below it. The second click of a double click would
+  // land on something the person did not aim at, such as a link that opens, or
+  // take focus from what the first one showed.
+  const settle = event => {
+    if (event.detail < 2 || performance.now() - redrawn > 500) return;
+    if (event.target === go || event.target === another) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  pane.addEventListener('mousedown', settle, true);
+  pane.addEventListener('click', settle, true);
   from.addEventListener('change', () => {
     shown = null;
     draw();

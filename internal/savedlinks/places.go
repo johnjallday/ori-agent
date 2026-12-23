@@ -399,8 +399,27 @@ func (s *Store) SearchAddress(ctx context.Context, owner, id string) (string, er
 	if err != nil {
 		return "", err
 	}
-	query := strings.TrimSpace(place.Name + " " + place.Area)
-	return "https://www.google.com/maps/search/?api=1&query=" + url.QueryEscape(query), nil
+	return "https://www.google.com/maps/search/?api=1&query=" + place.words(), nil
+}
+
+// DirectionsAddress is Google's published directions form with the place's name
+// and area as the destination, and nothing else: no origin, and nothing of the
+// saved link. It is only for a place with a destination, so that Ori never asks
+// for a route to somewhere the person has not settled.
+func (s *Store) DirectionsAddress(ctx context.Context, owner, id string) (string, error) {
+	place, _, err := s.withPlace(ctx, owner, id, func(*sql.Tx) error { return nil })
+	if err != nil {
+		return "", err
+	}
+	if place.Destination == "" {
+		return "", ErrNoDestination
+	}
+	return "https://www.google.com/maps/dir/?api=1&destination=" + place.words(), nil
+}
+
+// words are what Google Maps is given to find the place by, escaped.
+func (p Place) words() string {
+	return url.QueryEscape(strings.TrimSpace(p.Name + " " + p.Area))
 }
 
 // withPlace makes one change and returns the place with its links afterwards.

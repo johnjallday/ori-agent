@@ -429,6 +429,30 @@ func TestSearchSendsOnlyTheNameAndArea(t *testing.T) {
 	}
 }
 
+func TestDirectionsSendOnlyTheNameAndArea(t *testing.T) {
+	s := newStore(t)
+	place, _ := mustPlace(t, s, PlaceSave{Name: "Café & 喫茶#1", Area: "Ōsaka", Note: "secret reason", Collection: "List",
+		Destination: LinkRef{URL: maps}, Post: LinkRef{URL: reel}})
+	bare, _ := mustPlace(t, s, PlaceSave{Name: "Bare", Destination: LinkRef{URL: "https://example.com/bare"}})
+	none, _ := mustPlace(t, s, PlaceSave{Name: "None", Post: LinkRef{URL: reel}})
+	before := dump(t, s)
+	got, err := s.DirectionsAddress(t.Context(), "local", place.ID)
+	if want := "https://www.google.com/maps/dir/?api=1&destination=Caf%C3%A9+%26+%E5%96%AB%E8%8C%B6%231+%C5%8Csaka"; err != nil || got != want {
+		t.Fatalf("DirectionsAddress = %q, %v; want %q", got, err, want)
+	}
+	// Without an area, nothing is added in its place.
+	if got, err := s.DirectionsAddress(t.Context(), "local", bare.ID); err != nil || got != "https://www.google.com/maps/dir/?api=1&destination=Bare" {
+		t.Fatalf("without an area = %q, %v", got, err)
+	}
+	// Not settled where it is: a search is what fits, not a route.
+	if got, err := s.DirectionsAddress(t.Context(), "local", none.ID); got != "" || !errors.Is(err, ErrNoDestination) {
+		t.Fatalf("without a destination = %q, %v", got, err)
+	}
+	if after := dump(t, s); after != before {
+		t.Fatalf("directions changed what is stored:\n%s\n%s", before, after)
+	}
+}
+
 func TestPlacesOfOneOwnerAreOutOfReachOfAnother(t *testing.T) {
 	s := newStore(t)
 	ctx := t.Context()
@@ -454,9 +478,10 @@ func TestPlacesOfOneOwnerAreOutOfReachOfAnother(t *testing.T) {
 	_, _, collect := s.AddPlaceCollection(ctx, "other", mine.ID, "x")
 	_, _, drop := s.RemovePlaceCollection(ctx, "other", mine.ID, mine.Collections[0].ID)
 	_, search := s.SearchAddress(ctx, "other", mine.ID)
+	_, directions := s.DirectionsAddress(ctx, "other", mine.ID)
 	_, _, join := s.JoinPlaces(ctx, "other", apart.ID, PlaceJoin{PlaceEdit: PlaceEdit{Name: "x", Revision: 1}, Other: mine.ID, OtherRevision: 1, Destination: mine.Destination})
 	for name, err := range map[string]error{"edit": edit, "mark": mark, "set": set, "add": add, "unlink": unlink, "collect": collect,
-		"drop": drop, "search": search, "join": join, "remove": s.RemovePlace(ctx, "other", mine.ID)} {
+		"drop": drop, "search": search, "directions": directions, "join": join, "remove": s.RemovePlace(ctx, "other", mine.ID)} {
 		if !errors.Is(err, ErrPlaceNotFound) {
 			t.Errorf("%s across owners = %v", name, err)
 		}

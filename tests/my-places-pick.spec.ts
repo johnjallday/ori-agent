@@ -12,8 +12,10 @@
 // goes nowhere. To refuse the server's own outside connections too, start it
 // with sandbox-exec as in saved-links.spec.ts.
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import { makeZip } from './helpers/make-zip.mjs';
 import { installLocalCdn } from './helpers/offline-cdn';
 import { skipOnboarding } from './helpers/onboarding';
 
@@ -25,6 +27,7 @@ const REEL = 'https://www.instagram.com/reel/C8abcDEFghi/?igsh=MzRl';
 const LOOSE = 'https://www.instagram.com/reel/OnNoPlace99/';
 const BLUE =
   'https://www.google.com/maps/place/Blue+Door/@35.66,139.71,17z/data=!4m2!3m1!1s0x60188b:0x4c1';
+const DIRECTIONS = 'https://www.google.com/maps/dir/?api=1&destination=Blue+Door+Caf%C3%A9+Aoyama';
 
 test.describe.configure({ mode: 'serial' });
 test.skip(!sandbox, 'Use a fresh disposable demo; set MY_PLACES_PICK_SANDBOX to its root.');
@@ -141,6 +144,41 @@ async function reload() {
   const loaded = page.waitForResponse('**/api/saved-links');
   await tab('places').click();
   await loaded;
+}
+
+// Follows a press that opens a tab, and returns every outside address it got.
+async function handedOver(name: string) {
+  const at = outside.length;
+  const popup = context.waitForEvent('page');
+  await section().getByRole('link', { name, exact: true }).click();
+  const opened = await popup;
+  await expect.poll(() => outside.length).toBeGreaterThan(at);
+  await opened.close();
+  await page.bringToFront();
+  return outside.splice(at).filter(url => !url.endsWith('/favicon.ico'));
+}
+
+// The same press when Ori opens nothing: what its tab says instead.
+async function toldInTab(name: string) {
+  const popup = context.waitForEvent('page');
+  await section().getByRole('link', { name, exact: true }).click();
+  const opened = await popup;
+  await opened.waitForLoadState();
+  const text = await opened.locator('body').innerText();
+  await opened.close();
+  await page.bringToFront();
+  return text;
+}
+
+// A change no route makes, written to the demo's own database.
+function onDisk(sql: string, ...values: string[]) {
+  execFileSync('python3', [
+    '-c',
+    'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); assert c.execute(sys.argv[2],sys.argv[3:]).rowcount == 1; c.commit()',
+    join(sandbox!, 'sessions.db'),
+    sql,
+    ...values
+  ]);
 }
 
 test.describe('before restart', () => {
@@ -295,5 +333,306 @@ test.describe('before restart', () => {
     await expect(suggested()).toHaveText('Blue Door Café');
     expect(outside).toEqual([]);
     expect(heard.filter(line => /Blue Door|Weekend|pageerror/.test(line))).toEqual([]);
+  });
+
+  test('each press hands over one address, and changes nothing', async () => {
+    await from().selectOption({ label: 'Weekend' });
+    await press('Pick a place');
+    await expect(suggested()).toHaveText('Blue Door Café');
+    const before = JSON.stringify(await stored());
+    await expect(picked().getByText('sends it only this name and area')).toBeVisible();
+    await expect(picked().getByText('decides where the route starts')).toBeVisible();
+    await expect(picked().getByText('which goes to www.google.com')).toBeVisible();
+    await shot('05-ways-to-go');
+    expect(await handedOver('Directions')).toEqual([DIRECTIONS]);
+    expect(await handedOver('Open in Google Maps')).toEqual([BLUE]);
+    expect(await handedOver('Open www.instagram.com')).toEqual([REEL]);
+    expect(JSON.stringify(await stored())).toBe(before);
+    await page.reload();
+    await openPlaces();
+    await expect(picked()).toBeHidden();
+    expect(JSON.stringify(await stored())).toBe(before);
+    await expect(card('Blue Door Café').getByRole('button', { name: 'Visited' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+  });
+
+  test('Mark visited sets that mark only, and Undo brings the place back', async () => {
+    const before = await named('Blue Door Café');
+    await elsewhere('PUT', `/api/saved-places/${before.id}/marks/want_to_go`, { on: true });
+    await reload();
+    await from().selectOption({ label: 'Weekend' });
+    await press('Pick a place');
+    const requests = sent.length;
+    // A double click is one change. Its second click lands on nothing.
+    await section().getByRole('button', { name: 'Mark visited' }).dblclick();
+    await expect(why()).toHaveText(
+      '“Blue Door Café” is marked Visited, so it doesn’t come up. Every place in the collection “Weekend” is marked Visited.'
+    );
+    await expect(why()).toBeFocused();
+    await page.waitForTimeout(300);
+    const path = `/api/saved-places/${before.id}/marks/visited`;
+    expect(sent.slice(requests)).toEqual([`PUT ${path}`]);
+    expect(await named('Blue Door Café')).toEqual({ ...before, want_to_go: true, visited: true });
+    await shot('06-marked-visited');
+    await press('Undo');
+    await expect(suggested()).toHaveText('Blue Door Café');
+    await expect(suggested()).toBeFocused();
+    expect(sent.slice(requests)).toEqual([`PUT ${path}`, `PUT ${path}`]);
+    expect(await named('Blue Door Café')).toEqual({ ...before, want_to_go: true });
+    await press('Pick a place');
+    await expect(suggested()).toHaveText('Blue Door Café');
+    expect(outside).toEqual([]);
+  });
+
+  test('a mark that is not confirmed leaves the suggestion, and says so', async () => {
+    await page.route('**/marks/visited', route => route.abort());
+    await press('Mark visited');
+    await expect(picked().getByText('Ori couldn’t confirm that')).toBeVisible();
+    await expect(spoken()).toContainText('Ori couldn’t confirm that');
+    await expect(suggested()).toHaveText('Blue Door Café');
+    await expect(section().getByRole('button', { name: 'Mark visited' })).toBeFocused();
+    await expect(from()).toBeEnabled();
+    await shot('07-not-confirmed');
+    await page.unroute('**/marks/visited');
+    // Marked in another window before the press: it is what was asked for.
+    await visit('Blue Door Café', true);
+    await press('Mark visited');
+    await expect(why()).toContainText('“Blue Door Café” is marked Visited');
+    await page.route('**/marks/visited', route => route.abort());
+    await press('Undo');
+    await expect(picked().getByText('Ori couldn’t confirm that')).toBeVisible();
+    await expect(why()).toContainText('“Blue Door Café” is marked Visited');
+    await page.unroute('**/marks/visited');
+    await press('Undo');
+    await expect(suggested()).toHaveText('Blue Door Café');
+    // Closed before the answer: the mark is kept, and nothing is shown for it.
+    await page.route('**/marks/visited', async route => {
+      await new Promise(done => setTimeout(done, 700));
+      await route.continue();
+    });
+    const answered = page.waitForResponse('**/marks/visited');
+    await press('Mark visited');
+    await page.keyboard.press('Escape');
+    await expect(dialog()).toBeHidden();
+    await answered;
+    await page.unroute('**/marks/visited');
+    await expect(page.locator('.saved-links-control button:focus')).toHaveCount(1);
+    await openPlaces();
+    await expect(picked()).toBeHidden();
+    expect((await named('Blue Door Café')).visited).toBe(true);
+    await visit('Blue Door Café', false);
+    await reload();
+  });
+
+  test('without a destination there is a search, and no directions', async () => {
+    await visit('Second Garden', false);
+    await reload();
+    await from().selectOption({ label: 'Weekend' });
+    await press('Pick a place');
+    if ((await suggested().textContent()) !== 'Second Garden') await press('Try another');
+    await expect(suggested()).toHaveText('Second Garden');
+    await expect(section().getByRole('link')).toHaveText(['Search Google Maps']);
+    await expect(picked().getByText('sends it only this name.')).toBeVisible();
+    await shot('08-no-destination');
+    const before = JSON.stringify(await stored());
+    expect(await handedOver('Search Google Maps')).toEqual([
+      'https://www.google.com/maps/search/?api=1&query=Second+Garden'
+    ]);
+    expect(JSON.stringify(await stored())).toBe(before);
+  });
+
+  test('gone or changed in another window before the press', async () => {
+    await make('Going', {
+      collection: 'Going',
+      destination: { url: 'https://going.example.com/' }
+    });
+    await reload();
+    await from().selectOption({ label: 'Going' });
+    await press('Pick a place');
+    // A destination that is not Maps is named by where it leads.
+    await expect(section().getByRole('link', { name: 'Open going.example.com' })).toBeVisible();
+    const going = await named('Going');
+    await elsewhere('DELETE', `/api/saved-places/${going.id}/links/${going.destination}`);
+    expect(await toldInTab('Directions')).toContain('has no destination now');
+    await elsewhere('DELETE', `/api/saved-places/${going.id}`);
+    expect(await toldInTab('Directions')).toContain('no longer in My Places');
+    await press('Mark visited');
+    await expect(why()).toContainText('“Going” was removed, or joined with another place.');
+    await expect(why()).toBeFocused();
+    await expect(from()).toHaveValue('all:');
+    await press('Try another');
+    await expect(suggested()).toBeVisible();
+    expect(outside).toEqual([]);
+  });
+
+  test('an address that is not safe is not opened', async () => {
+    await make('Unsafe', {
+      collection: 'Unsafe',
+      destination: { url: 'https://unsafe.example.com/' }
+    });
+    const { destination } = await named('Unsafe');
+    onDisk(
+      'UPDATE saved_links SET url=? WHERE id=?',
+      'https://me:pw@unsafe.example.com/',
+      destination
+    );
+    await reload();
+    await from().selectOption({ label: 'Unsafe' });
+    await press('Pick a place');
+    await expect(picked().getByText('Ori won’t open this address')).toBeVisible();
+    await expect(section().getByRole('link')).toHaveText(['Directions']);
+    expect(await handedOver('Directions')).toEqual([
+      'https://www.google.com/maps/dir/?api=1&destination=Unsafe'
+    ]);
+    await elsewhere('DELETE', `/api/saved-places/${(await named('Unsafe')).id}`);
+  });
+
+  test('a collection brought in from Takeout can be picked from', async () => {
+    const list = `Title,Note,URL,Tags,Comment
+Quiet Garden,Go early,https://www.google.com/maps/place/Quiet+Garden/data=!4m2!3m1!1s0x60188b5e:0x4c3,,
+Shared Roasters,,https://www.google.com/maps/place/Shared+Roasters/data=!4m2!3m1!1s0x60188b5e:0x4c2,,
+`;
+    await dialog().getByRole('button', { name: 'Bring over Google Maps lists' }).click();
+    const panel = dialog().locator('[data-import]');
+    await panel.locator('input[type="file"]').setInputFiles({
+      name: 'takeout-list.zip',
+      mimeType: 'application/zip',
+      buffer: makeZip([{ name: 'Takeout/Saved/Kyoto list.csv', text: list }])
+    });
+    await panel.getByLabel('Kyoto list', { exact: true }).check();
+    await panel.getByRole('button', { name: 'Read the ticked lists' }).click();
+    await panel.getByRole('button', { name: /^Save/ }).click();
+    await expect(card('Quiet Garden')).toBeVisible();
+    await from().selectOption({ label: 'Kyoto list' });
+    const requests = sent.length;
+    await press('Pick a place');
+    await expect(why()).toContainText('from the 2 places in the collection “Kyoto list”');
+    const names = [await suggested().textContent()];
+    await press('Try another');
+    names.push(await suggested().textContent());
+    expect(names.sort()).toEqual(['Quiet Garden', 'Shared Roasters']);
+    expect(sent.slice(requests)).toEqual([]);
+    await shot('09-from-takeout');
+    expect(outside).toEqual([]);
+  });
+
+  test('another owner’s places are not offered', async () => {
+    await make('Someone else’s', { area: 'Their area' });
+    const { id } = await named('Someone else’s');
+    onDisk('UPDATE saved_places SET owner_id=? WHERE id=?', 'other', id);
+    await reload();
+    await expect(from().locator('option', { hasText: 'Their area' })).toHaveCount(0);
+    await from().selectOption({ index: 0 });
+    await press('Pick a place');
+    const { places } = await stored();
+    await expect(why()).toContainText(`the ${places.filter(p => !p.visited).length} places`);
+    for (const way of ['search', 'directions']) {
+      const reply = await page.request.get(`/api/saved-places/${id}/${way}`, { maxRedirects: 0 });
+      expect(reply.status(), way).toBe(404);
+    }
+  });
+
+  test('narrow and wide, light and dark, and by keyboard alone', async () => {
+    const long = 'Averyveryverylongnamewithoutanyspace'.repeat(5);
+    await make(long, {
+      area: 'Long '.repeat(19).trim(),
+      note: 'A long reason, kept as it was typed. '.repeat(20),
+      collection: 'A collection with a name as long as Ori lets one be, really',
+      destination: { url: `https://${'long-host-'.repeat(5)}x.example.com/${'path'.repeat(60)}` }
+    });
+    await reload();
+    for (const theme of ['light', 'dark']) {
+      for (const [size, width, height] of [
+        ['wide', 1280, 860],
+        ['narrow', 320, 640]
+      ] as const) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate(t => document.documentElement.setAttribute('data-bs-theme', t), theme);
+        for (const [name, set] of [
+          ['weekend', 'Weekend'],
+          ['long', 'A collection with a name as long as Ori lets one be, really']
+        ]) {
+          await from().selectOption({ label: set });
+          await press('Pick a place');
+          if (name === 'weekend' && (await suggested().textContent()) !== 'Blue Door Café') {
+            await press('Try another');
+          }
+          const overflow = await dialog().evaluate(node =>
+            [
+              node.querySelector('.modal-content')!,
+              ...node.querySelectorAll('.modal-body:not([hidden])'),
+              node.querySelector('.my-places-pick-card')!,
+              document.documentElement
+            ].map(e => e.scrollWidth - e.clientWidth)
+          );
+          expect(Math.max(...overflow), `${name} ${size} ${theme}`).toBeLessThanOrEqual(1);
+          await from().scrollIntoViewIfNeeded();
+          await shot(`10-${name}-${size}-${theme}`);
+        }
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await from().focus();
+    await page.keyboard.type('Weekend');
+    await expect(from().locator('option:checked')).toHaveText('Weekend');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(suggested()).toBeFocused();
+    const first = await suggested().textContent();
+    await page.keyboard.press('Shift+Tab');
+    await expect(section().getByRole('button', { name: 'Try another' })).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(suggested()).not.toHaveText(first!);
+    await page.keyboard.press('Space');
+    await expect(suggested()).toHaveText(first!);
+    await section().getByRole('button', { name: 'Mark visited' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(why()).toBeFocused();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect(section().getByRole('button', { name: 'Undo' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(suggested()).toBeFocused();
+    await expect(suggested()).toHaveText(first!);
+    // Left for after the restart: one place marked by a pick, one not.
+    await from().selectOption({ label: 'Weekend' });
+    await press('Pick a place');
+    if ((await suggested().textContent()) !== 'Second Garden') await press('Try another');
+    await press('Mark visited');
+    await expect(why()).toContainText('“Second Garden” is marked Visited');
+    expect(outside).toEqual([]);
+    expect(heard.filter(line => /Blue Door|Garden|Weekend|pageerror/.test(line))).toEqual([]);
+  });
+});
+
+test.describe('after restart', () => {
+  test.skip(!after, 'MY_PLACES_PICK_PHASE=after');
+
+  test('the marks are as they were left, and no pick was remembered', async () => {
+    await page.goto('/?view=map');
+    await openPlaces();
+    await expect(card('Second Garden')).toBeVisible();
+    await expect(picked()).toBeHidden();
+    await expect(from()).toHaveValue('all:');
+    expect((await named('Second Garden')).visited).toBe(true);
+    expect((await named('Blue Door Café')).visited).toBe(false);
+    const kept = await page.evaluate(async () =>
+      JSON.stringify([
+        { ...localStorage },
+        { ...sessionStorage },
+        ((await indexedDB.databases?.()) || []).map(d => d.name),
+        document.cookie,
+        location.href
+      ])
+    );
+    expect(kept).not.toMatch(/Blue Door|Garden|Weekend/);
+    await from().selectOption({ label: 'Weekend' });
+    await press('Pick a place');
+    await expect(suggested()).toHaveText('Blue Door Café');
+    await press('Try another');
+    await expect(picked().getByText('There is no other one to try')).toBeVisible();
+    expect(outside).toEqual([]);
   });
 });
