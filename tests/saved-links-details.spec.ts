@@ -172,7 +172,7 @@ test.describe('before restart', () => {
 
     await page.keyboard.press('Enter');
     await expect(row).toBeVisible();
-    // A key still held down does not keep it.
+    // Enter on what was found is not a press on Keep.
     await page.keyboard.press('Enter');
     expect(await stored()).toEqual(before);
     await press(row, 'Keep');
@@ -232,6 +232,16 @@ test.describe('before restart', () => {
       await expect(save(REEL)).toContainText('Nothing was changed.');
       await shot(`04-${problem}`);
     }
+    // A key held down past the answer is still one press.
+    const from = reads.length;
+    await fill(save(REEL)).focus();
+    await page.keyboard.down('Enter');
+    await expect.poll(() => reads.length).toBe(from + 1);
+    await expect(fill(save(REEL))).toBeEnabled();
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await page.waitForTimeout(150);
+    expect(reads).toHaveLength(from + 1);
     expect(await stored()).toEqual(before);
   });
 
@@ -258,7 +268,38 @@ test.describe('before restart', () => {
       await tab('library').click();
       await expect(save(REEL)).not.toContainText('Asking');
     }
+    // A search that hides the row: it comes back with nothing going on.
+    answer = 'wait';
+    const search = pane('library').getByRole('searchbox');
+    await fill(save(REEL)).click();
+    await search.fill('maps');
+    await expect(save(REEL)).toHaveCount(0);
+    release();
+    await page.waitForTimeout(150);
+    await search.fill('');
+    await expect(save(REEL)).toBeVisible();
+    await expect(save(REEL)).not.toContainText('Asking');
     expect(await stored()).toEqual(before);
+  });
+
+  test('a link named in another window during the read is replaced, not kept', async () => {
+    const { id, revision } = (await stored()).items.find(i => i.url === REEL)!;
+    const rename = (title: string, at: number) =>
+      elsewhere('PATCH', `/api/saved-links/${id}`, { title, note: 'theirs', revision: at });
+    answer = { host: 'www.instagram.com', title: 'Found' };
+    await fill(save(REEL)).click();
+    const row = save('www.instagram.com calls it');
+    await rename('Theirs', revision);
+    await press(row, 'Keep');
+    await expect(row).toContainText('Its name now Theirs');
+    await expect(row.getByRole('button', { name: 'Keep', exact: true })).toHaveCount(0);
+    await expect(row.getByRole('button', { name: 'Replace the name' })).toBeEnabled();
+    // Edit starts from the link as it is now, and saves at the first press.
+    await press(row, 'Edit');
+    await expect(pane('library').getByLabel('Note')).toHaveValue('theirs');
+    await press(pane('library'), 'Save changes');
+    await expect(save(REEL).getByRole('heading')).toHaveText('Found');
+    await rename('', revision + 2);
   });
 
   test('a card: the short link gives the name, and its long form the destination', async () => {
@@ -300,6 +341,10 @@ test.describe('before restart', () => {
     await expect(that).toContainText('Destination saved.');
     await expect(that).not.toContainText('Destination now');
     await shot('07-card-destination-done');
+    // The short link has left the card with its button, so focus goes to the name.
+    await press(that, 'Dismiss');
+    await expect(that.getByRole('heading')).toBeFocused();
+    await fill(that).first().click();
     await press(that, 'Replace the name');
     const now = card('Café Kitsuné');
     await expect(now.getByRole('heading')).toBeFocused();

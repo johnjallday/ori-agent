@@ -136,7 +136,15 @@ test('what a read found is a place only from a Maps address', () => {
   assert.deepEqual(of({ problem: 'no_title' }, long('One')), ['One', 'One', false]);
   assert.deepEqual(of({ problem: 'timeout' }, long('One')), ['', '', true]);
   assert.deepEqual(of({ address: long('35.6,139.7'), problem: 'no_title' }, short), ['', '', true]);
-  for (const problem of ['sign_in', 'refused', 'timeout', 'unreachable', 'blocked', 'no_title']) {
+  for (const problem of [
+    'sign_in',
+    'refused',
+    'timeout',
+    'unreachable',
+    'blocked',
+    'too_far',
+    'no_title'
+  ]) {
     const { why } = findings({ ok: true, host: 'h.example', problem }, reel);
     assert.match(why, /h\.example.*Nothing was changed\.$/, problem);
   }

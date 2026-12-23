@@ -263,7 +263,8 @@ export function createMyPlaces(pane, library, title, reader) {
     const change = el('div', 'saved-links-actions');
     change.append(targets.edit, targets.collect, targets.post, targets.remove);
     row.node.replaceChildren(...parts, change, row.message);
-    targets[focus]?.focus({ preventScroll: focus !== 'title' });
+    // The button someone came from can be gone, as when its link left the place.
+    if (focus) (targets[focus] || name).focus({ preventScroll: focus !== 'title' });
   }
 
   // Each press sets one mark to a value. The second click of a double click,
@@ -335,11 +336,11 @@ export function createMyPlaces(pane, library, title, reader) {
   // A Maps address names the place and can lead there. Any other page only names
   // its own link: a post's title is not the name of the place it is about.
   async function fillIn(row, link, node) {
-    say(row.message, reading(link.host));
+    const { message } = row;
+    say(message, reading(link.host));
     const reply = await reader.read(linkPath(link, '/details'));
-    if (!node.isConnected) return; // the card was left, or changed meanwhile
-    say(row.message, '');
-    if (!reply) return;
+    say(message, ''); // also on a card that a search has hidden, which comes back
+    if (!reply || !node.isConnected) return; // it was left, or changed meanwhile
     const found = findings(reply, link.url);
     const offer = offersOf(row.item, found);
     if (offer.name || offer.address) {
@@ -353,9 +354,8 @@ export function createMyPlaces(pane, library, title, reader) {
     } else {
       const back = cancel(row, `details ${link.id}`);
       const change = { link, put: library.put, done, cancel: back };
-      arrive(node, () =>
-        offerLinkName(row, { ...change, found, edit: name => editLink(row, { ...change, name }) })
-      );
+      const edit = (now, name) => editLink(row, { ...change, link: now, name });
+      arrive(node, () => offerLinkName(row, { ...change, found, edit }));
     }
   }
 

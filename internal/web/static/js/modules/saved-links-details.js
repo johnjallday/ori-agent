@@ -69,6 +69,7 @@ const PROBLEMS = {
   timeout: host => `${host} took too long to answer.`,
   unreachable: host => `Ori couldn’t reach ${host}.`,
   blocked: host => `This link leads from ${host} to an address Ori won’t contact.`,
+  too_far: host => `This link is passed on from ${host} more times than Ori follows.`,
   no_title: host => `${host} answered, but nothing there says what this is.`
 };
 const REFUSALS = {
@@ -116,16 +117,14 @@ export function fact(label, text) {
 // ---- a link's own name ----
 
 /** Offers a found name for a link. A name it has is shown beside the new one. */
-export function offerLinkName(row, { link, found, put, done, cancel, edit }) {
+export function offerLinkName(row, change) {
+  const { link, found, put, done, cancel, edit } = change;
   const first = fact(`${found.host} calls it`, found.name);
-  const now = el('div');
-  const draw = () => now.replaceChildren(...(link.title ? [fact('Its name now', link.title)] : []));
-  draw();
-  rowForm(row, {
+  return rowForm(row, {
     heading: linkName(link),
-    controls: [first, now],
+    controls: [first, ...(link.title ? [fact('Its name now', link.title)] : [])],
     label: link.title ? 'Replace the name' : 'Keep',
-    more: [button('Edit', () => edit(found.name))],
+    more: [button('Edit', () => edit(link, found.name))],
     back: 'Dismiss',
     focus: first,
     cancel,
@@ -140,10 +139,17 @@ export function offerLinkName(row, { link, found, put, done, cancel, edit }) {
         return '';
       }
       if (reply.code === 'changed') {
-        link = reply.item;
+        const now = reply.item;
         put(reply);
-        draw();
-        return `This was changed in another window. Its name is now ${link.title ? `“${link.title}”` : 'empty'}. Press again to use the one from ${found.host}, or Dismiss to leave it.`;
+        if (now.title === found.name) {
+          cancel();
+          say(row.message, 'This was changed in another window, and has this name now.');
+          return '';
+        }
+        // Drawn again from the link as it is now, so every button acts on that.
+        const text = `This was changed in another window. Its name is now ${now.title ? `“${now.title}”` : 'empty'}. Press again to use the one from ${found.host}, or Dismiss to leave it.`;
+        say(offerLinkName(row, { ...change, link: now }).message, text, true);
+        return '';
       }
       return failureText(reply.code, 'Ori couldn’t confirm the change. Try again.');
     }

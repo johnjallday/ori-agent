@@ -47,6 +47,9 @@ type Page struct {
 	Readable    bool
 	// Stop says why there was nothing to read, when the reader knows.
 	Stop PageStop
+	// StoppedAt is the address that did not answer, when redirects had already
+	// led on from URL.
+	StoppedAt string
 }
 
 // PageStop is why a page gave nothing. An observer treats them all alike; a

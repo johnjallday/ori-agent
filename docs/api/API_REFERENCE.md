@@ -1469,8 +1469,9 @@ cookies and no retry, and stops at the end of the page's head. It answers `200`
 with `{ "host", "title", "address"?, "problem"? }`. `host` is the site that
 answered. `address` is given only when a link led to another Google Maps
 address, exactly as it arrived. `problem` says why there is no title:
-`sign_in`, `no_title`, `refused`, `timeout`, `unreachable`, or `blocked` when
-a redirect led to an address Ori does not contact. Nothing is requested for
+`sign_in`, `no_title`, `refused`, `timeout`, `unreachable`, `too_far` when there
+were more redirects than that, or `blocked` when one led to an address Ori does
+not contact. `host` is then the site that failed. Nothing is requested for
 `422 unsafe_address`, nor for `422 unreadable_address`, an address Saved keeps
 but the reader refuses, such as one over 2,000 bytes.
 

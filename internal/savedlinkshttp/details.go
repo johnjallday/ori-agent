@@ -1,6 +1,7 @@
 package savedlinkshttp
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -34,6 +35,7 @@ type details struct {
 const (
 	problemSignIn  = "sign_in"  // it wants a sign-in or an agreement first
 	problemNoTitle = "no_title" // no title, or one that only names the site
+	problemTooFar  = "too_far"  // more redirects than the reader follows
 )
 
 // savedDetails reads the owner's stored link. The request only names its id.
@@ -85,13 +87,22 @@ func (h *Handler) read(w http.ResponseWriter, r *http.Request, address string) {
 	page, err := h.pages.Fetch(r.Context(), target)
 	if err != nil {
 		page = linkcontext.Page{URL: address, Stop: linkcontext.PageBlocked}
+		if errors.Is(err, linkcontext.ErrPageHops) {
+			page.Stop = problemTooFar
+		}
 	}
 	_ = orihttp.RespondJSON(w, http.StatusOK, found(target, page))
 }
 
 // found keeps what the page may be told of a read.
 func found(asked *url.URL, page linkcontext.Page) details {
-	final, err := url.Parse(page.URL)
+	reached := page.URL
+	// A blocked address is not named as the site that failed: it is where the
+	// link led, and Ori never contacted it.
+	if page.StoppedAt != "" && page.Stop != linkcontext.PageBlocked {
+		reached = page.StoppedAt
+	}
+	final, err := url.Parse(reached)
 	if err != nil {
 		final = asked
 	}
@@ -108,14 +119,14 @@ func found(asked *url.URL, page linkcontext.Page) details {
 		if _, err := savedlinks.CheckAddress(final.String()); err == nil {
 			out.Address = final.String()
 		}
-	case asksFirst(host, final.Path, page.Title, moved):
+	case asksFirst(asked, final, page.Title):
 		out.Problem = problemSignIn
 		return out
 	}
 	switch {
 	case page.Stop != "":
 		out.Problem = string(page.Stop)
-	case !page.Readable || page.Title == "" || onlyNamesSite(page.Title, host, final.Path):
+	case !page.Readable || page.Title == "" || garbled(page.Title) || onlyNamesSite(page.Title, host, final.Path):
 		out.Problem = problemNoTitle
 	default:
 		out.Title = page.Title
@@ -139,16 +150,24 @@ var (
 )
 
 // asksFirst recognizes a page put before the one that was asked for. Where a
-// link led is the evidence; a title counts only when it says nothing else.
-func asksFirst(host, path, title string, moved bool) bool {
-	if signInTitle.MatchString(title) {
-		return true
-	}
-	first, _, _ := strings.Cut(host, ".")
-	return moved && (slices.Contains(signInHosts, first) ||
-		slices.ContainsFunc(strings.Split(strings.ToLower(path), "/"), func(part string) bool {
+// link led is the evidence, not what the person asked for themselves; a title
+// counts only when it says nothing else.
+func asksFirst(asked, final *url.URL, title string) bool {
+	return signInTitle.MatchString(title) || signInAddress(final) && !signInAddress(asked)
+}
+
+func signInAddress(address *url.URL) bool {
+	first, _, _ := strings.Cut(strings.ToLower(address.Hostname()), ".")
+	return slices.Contains(signInHosts, first) ||
+		slices.ContainsFunc(strings.Split(strings.ToLower(address.Path), "/"), func(part string) bool {
 			return slices.Contains(signInParts, part)
-		}))
+		})
+}
+
+// garbled reports a title with bytes that were not UTF-8. The reader decodes no
+// other encoding, so such a title is not worth offering.
+func garbled(title string) bool {
+	return strings.ContainsRune(title, unicode.ReplacementChar)
 }
 
 // onlyNamesSite reports a title that says where the page is and not what it is:

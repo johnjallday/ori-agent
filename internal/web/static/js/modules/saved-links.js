@@ -301,19 +301,18 @@ function bindSavedLinks(modal) {
     });
   }
 
-  function showEdit(row, name) {
-    editLink(row, { link: row.item, name, put, done, cancel: cancel(row, 'edit') });
+  function showEdit(row, link = row.item, name = link.title) {
+    editLink(row, { link, name, put, done, cancel: cancel(row, 'edit') });
   }
 
   // A row that was left, or drawn again because it changed, has no use for the
   // answer: its button is gone.
   async function fillIn(row, node) {
-    const { item } = row;
-    say(row.message, reading(item.host));
+    const { item, message } = row;
+    say(message, reading(item.host));
     const reply = await reader.read(linkPath(item, '/details'));
-    if (!node.isConnected) return;
-    say(row.message, '');
-    if (!reply) return;
+    say(message, ''); // also in a row that a search has hidden, which comes back
+    if (!reply || !node.isConnected) return;
     const found = findings(reply, item.url);
     if (!found.name) {
       say(row.message, found.why, true);
@@ -327,7 +326,7 @@ function bindSavedLinks(modal) {
           put,
           done,
           cancel: cancel(row, 'details'),
-          edit: name => showEdit(row, name)
+          edit: (link, name) => showEdit(row, link, name)
         })
       );
     }

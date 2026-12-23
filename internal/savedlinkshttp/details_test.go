@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/urlsafety"
 )
 
 const (
@@ -22,9 +24,10 @@ const (
 // site answers for the whole web behind the real reader, and records what was
 // asked of it.
 type site struct {
-	pages map[string]http.HandlerFunc
-	fail  error
-	asked []string
+	pages  map[string]http.HandlerFunc
+	fail   error
+	failAt map[string]error // fails one address, after the redirects before it
+	asked  []string
 }
 
 func (s *site) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -32,6 +35,9 @@ func (s *site) RoundTrip(r *http.Request) (*http.Response, error) {
 	s.asked = append(s.asked, address)
 	if s.fail != nil {
 		return nil, s.fail
+	}
+	if err := s.failAt[address]; err != nil {
+		return nil, err
 	}
 	w := httptest.NewRecorder()
 	if page := s.pages[address]; page != nil {
@@ -170,6 +176,7 @@ func TestAReadThatGivesNothingSaysWhy(t *testing.T) {
 		"no title":            {html(`<meta name="description" content="SECRET">`), nil, "no_title"},
 		"only the site":       {html("<title>Example</title>"), nil, "no_title"},
 		"only the address":    {html("<title>example.org</title>"), nil, "no_title"},
+		"not UTF-8":           {html("<title>\x83J\x83t\x83F Kitsune</title>"), nil, "no_title"},
 		"private":             {to("http://192.168.1.1/admin"), nil, "blocked"},
 		"loopback":            {to("http://127.0.0.1:8765/api/settings"), nil, "blocked"},
 		"a key on the way":    {to("https://www.example.org/?access_token=abc"), nil, "blocked"},
@@ -193,8 +200,32 @@ func TestAReadThatGivesNothingSaysWhy(t *testing.T) {
 			t.Errorf("%s was tried again: %v", name, f.site.asked)
 		}
 	}
-	// A page about signing in is still a page.
 	f.site.fail = nil
+	// The site that did not answer is the one named, and where the link led is kept.
+	f.site.pages = map[string]http.HandlerFunc{shortMaps: to(longMaps)}
+	f.site.failAt = map[string]error{longMaps: slow{}}
+	if got := f.read(details1, `{"url":"`+shortMaps+`"}`, 200); got["host"] != "www.google.com" || got["address"] != longMaps || got["problem"] != "timeout" {
+		t.Errorf("a stall after a redirect = %v", got)
+	}
+	// One that Ori refused to dial is not named as a site that was contacted.
+	f.site.failAt = map[string]error{longMaps: urlsafety.ErrBlockedAddress}
+	if got := f.read(details1, `{"url":"`+shortMaps+`"}`, 200); got["host"] != "maps.app.goo.gl" || got["address"] != "" || got["problem"] != "blocked" {
+		t.Errorf("a blocked hop = %v", got)
+	}
+	f.site.failAt = nil
+	// A long chain is only long.
+	f.site.pages = map[string]http.HandlerFunc{page: to(page + "/2"), page + "/2": to(page + "/3"), page + "/3": to(page + "/4"), page + "/4": to(page + "/5")}
+	if got := f.read(details1, `{"url":"`+page+`"}`, 200); got["problem"] != "too_far" || len(f.site.asked) != 4 {
+		t.Errorf("a long chain = %v after %v", got, f.site.asked)
+	}
+	// A word that the person's own link has says nothing about a sign-in.
+	for _, own := range []string{"blog.example.org/consent", "login.example.org/story"} {
+		f.site.pages = map[string]http.HandlerFunc{"http://" + own: to("https://" + own), "https://" + own: html("<title>What it means</title>")}
+		if got := f.read(details1, `{"url":"http://`+own+`"}`, 200); got["title"] != "What it means" {
+			t.Errorf("%s = %v", own, got)
+		}
+	}
+	// A page about signing in is still a page.
 	f.site.pages = map[string]http.HandlerFunc{page: html("<title>Login screens we like</title>")}
 	if got := f.read(details1, `{"url":"`+page+`"}`, 200); got["title"] == "" {
 		t.Errorf("an article = %v", got)
