@@ -53,12 +53,13 @@ pw_args=()
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 	--backup-check)
-		backup_check=1
+		# Counted, so that --backup-check with --move-hold is refused below.
+		backup_check=$((backup_check + 1))
 		mission_delay=1
 		shift
 		;;
 	--move-hold)
-		backup_check=1
+		backup_check=$((backup_check + 1))
 		backup_spec=tests/ticket-move-hold.spec.ts
 		mission_delay=1
 		shift

@@ -5592,6 +5592,22 @@ body.chat-panel-open .chat-panel-backdrop {
   outline-offset: 2px;
 }
 
+/* The held note on a ticket is a box of its own, as in Files' review. */
+.ticket-detail-backup-note.ticket-detail-hold-note {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--warning-color, #f9ab00);
+  border-radius: 6px;
+  color: var(--text-primary);
+}
+
+/* Narrow and touch screens give every button a 44px hit area: the link takes a
+   line of its own there, so the note's lines stay evenly spaced. */
+@media (max-width: 768px), (pointer: coarse) {
+  .ticket-hold-link {
+    display: block;
+  }
+}
+
 .ticket-card-owner {
   padding: 0.02rem 0.4rem;
   border: 1px solid var(--border-color, #3c4043);

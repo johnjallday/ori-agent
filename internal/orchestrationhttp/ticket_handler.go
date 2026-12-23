@@ -552,6 +552,10 @@ func (th *TicketHandler) TicketReorderHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	holds := th.service.MoveHolds(r.Context(), th.backupEvidence)
+	for i := range tickets {
+		holds.Mark(&tickets[i])
+	}
 	_ = orihttp.RespondJSON(w, http.StatusOK, ticketReorderResponse{
 		Tickets:  tickets,
 		State:    string(state),

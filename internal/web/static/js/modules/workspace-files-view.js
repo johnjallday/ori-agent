@@ -41,6 +41,7 @@ import {
   moveTag,
   moveTags,
   movedText,
+  readTicketMoveHold,
   readTicketMoveReview,
   ticketMoveHTML,
   ticketMoveTitle,
@@ -2725,7 +2726,8 @@ export class WorkspaceFilesView {
       // the review again, which says so and why.
       if (error.code === 'move_held') {
         this.trashing = false;
-        if (controller === this.controller) await this.reviewTicketMove(state);
+        if (controller === this.controller)
+          await this.reviewTicketMove(state, { message: 'Nothing was moved.' });
         return;
       }
       // Without an answer nobody knows yet. Pressing Move again asks the server,
@@ -2762,9 +2764,12 @@ export class WorkspaceFilesView {
     if (this.holdReading) return;
     this.holdReading = true;
     try {
-      const view = await readTicketMoveReview(state, this.scopedFetch());
-      if (this.ticketMove === state)
-        this.setTicketMove({ ...state, view, tags: moveTags(view), message: '' });
+      // Only the hold is read: the review shown keeps its name, and no new one
+      // is made on the server for each return to the page.
+      const hold = await readTicketMoveHold(state, this.scopedFetch());
+      if (this.ticketMove !== state) return;
+      if (JSON.stringify(hold) === JSON.stringify(state.view.hold)) return;
+      this.setTicketMove({ ...state, view: { ...state.view, hold }, message: '' });
     } catch {
       // It stays as shown: the press asks the server again whatever this says.
     } finally {
@@ -3105,11 +3110,14 @@ export class WorkspaceFilesView {
     ].find(name => globalThis.document?.activeElement?.hasAttribute?.(name));
     this.article.querySelector('h2').textContent = ticketMoveTitle(state);
     body.innerHTML = html;
-    // A hold that went takes its link with it: focus goes to Move, now on.
+    // A link that changed kind hands focus to the one in its place. A hold that
+    // went takes its link with it: focus goes to Move, now on.
     if (held)
-      (body.querySelector(`[${held}]`) || body.querySelector('[data-ticket-move]'))?.focus({
-        preventScroll: true
-      });
+      (
+        body.querySelector(`[${held}]:not(:disabled)`) ||
+        body.querySelector('[data-ticket-open-check], [data-ticket-protection]') ||
+        body.querySelector('[data-ticket-move]')
+      )?.focus({ preventScroll: true });
     return true;
   }
 

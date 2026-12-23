@@ -722,6 +722,7 @@ test('a held ticket says why in the server’s words, under the number the list 
   const held = read({ hold: { held: true, sentence: 'Not in any backup Ori observes.', check } });
   assert.deepEqual(plain(held.hold), {
     sentence: 'Not in any backup Ori observes.',
+    unread: false,
     check: { workspaceId: 'ws-1', id: 'check', number: '#3' }
   });
   assert.equal(api.holdTagText(held), 'Held until #3 is settled');
@@ -738,6 +739,13 @@ test('a held ticket says why in the server’s words, under the number the list 
   assert.equal(alone.hold.check, null);
   assert.equal(api.holdTagText(alone), 'Held until Ori sees a fresh backup');
   assert.match(api.holdNoteText(alone), /until it sees a fresh backup\. The next goal run offers/);
+  // A read that failed: no goal run offers the check, so the note promises none.
+  const unread = read({ hold: { held: true, sentence: 'Ori cannot tell.', unread: true } });
+  assert.equal(
+    api.holdNoteText(unread),
+    'Ori will not move anything until it sees a fresh backup.'
+  );
+  assert.equal(api.sameHold(alone, unread), false);
 
   // The page holds nothing by itself: no answer, or one that is not held.
   for (const free of [

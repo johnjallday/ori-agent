@@ -3,6 +3,8 @@ package workspace
 import (
 	"context"
 	"strings"
+
+	"github.com/johnjallday/ori-agent/internal/logger"
 )
 
 // The hold on a ticket's move: while the backup rule says the check is needed
@@ -18,6 +20,9 @@ type MoveHold struct {
 	// Sentence is the Protection sentence from the read that decided the hold,
 	// ending in a full stop.
 	Sentence string `json:"sentence,omitempty"`
+	// Unread marks a hold from a read that failed. No goal run offers a check
+	// while that read fails, so nothing may promise one.
+	Unread bool `json:"unread,omitempty"`
 	// Check is the workspace's open backup check. A hold has none when the check
 	// was never offered, was deleted, was closed without a word, or was settled by
 	// a backup that is overdue now: the next goal run offers it again.
@@ -84,7 +89,8 @@ func ReadMoveHold(ctx context.Context, ws *Workspace, read BackupEvidenceReader)
 	}
 	evidence, err := read(ctx, ws.ID)
 	if err != nil {
-		return MoveHold{Held: true, Sentence: moveHoldUnread, Check: ws.openBackupCheck()}
+		logger.Warn("Backup evidence unavailable; ticket moves are held", logger.Fields{"workspace_id": ws.ID, "error": err})
+		return MoveHold{Held: true, Sentence: moveHoldUnread, Unread: true, Check: ws.openBackupCheck()}
 	}
 	if !ws.BackupCheckNeeded(evidence) {
 		return MoveHold{}

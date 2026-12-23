@@ -3263,14 +3263,20 @@ person has said they back it up themselves or go on without one, the press is re
 the stored evidence at the press; a read that fails holds too. Only that press is
 held: not a second press after a move that ran, not Undo, not a move by hand.
 
-A held `move` ticket carries `hold` in every ticket answer, and `GET …/move` carries
-the same: `{ "held": true, "sentence": "Not in any backup Ori observes.", "check":
-{ "workspace_id", "id", "number" } }`. `sentence` is the Protection fact's own, and
-`check` is the workspace's open backup check, absent when none is open. A held move
-is still `runnable` and its review is still named, so a review opened while held runs
-once the hold is gone. An open backup check carries `"holds_moves": true` while it
-holds at least one such ticket. A ticket whose move ran, or can never run, has no
-`hold`.
+A held `move` ticket carries `hold` where a ticket is listed, read, updated, moved
+between states, reordered, settled as a backup check or linked to a note, and
+`GET …/move` carries the same: `{ "held": true, "sentence": "Not in any backup Ori
+observes.", "check": { "workspace_id", "id", "number" } }`. The `current` ticket of a
+version conflict and the summaries of a note's tickets do not carry it. `sentence` is
+the Protection fact's own; for a folder Ori covers but did not read it is the backup
+check's reason instead, and for a read that failed it is "Ori cannot tell whether this
+folder has a backup." with `"unread": true`, since no goal run offers a check while
+that read fails. `check` is the workspace's open backup check, absent when none is
+open. A held move is still `runnable` and its review is still named, so a review
+opened while held runs once the hold is gone; `GET …/move` without `review=1` names no
+review and is what a page asks to see whether an open review is still held. An open
+backup check carries `"holds_moves": true` while it holds at least one such ticket. A
+ticket whose move ran, or can never run, has no `hold`.
 
 ### Backup & Recovery provider selection
 

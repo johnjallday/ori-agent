@@ -210,7 +210,9 @@ async function byHand(page: Page, request: APIRequestContext, desk: Desk) {
   );
 }
 
-async function shoot(page: Page, name: string, target: Locator) {
+// shoot takes the four pictures of one state. Each control in reach must take a
+// press at every width: nothing that floats over the page may keep it covered.
+async function shoot(page: Page, name: string, target: Locator, reach: Locator[] = []) {
   for (const [width, theme] of [
     [1280, 'light'],
     [1280, 'dark'],
@@ -227,6 +229,8 @@ async function shoot(page: Page, name: string, target: Locator) {
       await target.evaluate(element => element.scrollWidth <= element.clientWidth + 1),
       `${name} ${width} ${theme} overflows`
     ).toBe(true);
+    for (const control of reach) await control.click({ trial: true, timeout: 5000 });
+    await reach.at(-1)?.evaluate(element => element.scrollIntoView({ block: 'center' }));
     await page.screenshot({ path: shot(`${name}-${width}-${theme}.png`), animations: 'disabled' });
   }
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -332,7 +336,9 @@ test.describe('before: Ori sees no backup', () => {
       `Held. ${NOT_COVERED} Ori will not move anything until ${number} is settled. Open ${number}`
     );
     await expect(detail).not.toContainText(sandbox);
-    await shoot(page, 'ticket-held', detail);
+    await shoot(page, 'ticket-held', detail, [
+      holdNote(page).getByRole('button', { name: `Open ${number}` })
+    ]);
 
     // By keyboard: Open #N is the next stop after the ticket's own buttons, and
     // the check opens with focus in its detail.
@@ -344,7 +350,9 @@ test.describe('before: Ori sees no backup', () => {
     await expect(buttons(detail)).toHaveText(OPEN_CHECK);
     await expect(detail.locator('.ticket-detail-backup-note')).toHaveText(FULL_NOTE);
     expect(await inDetail(page)).toBe(true);
-    await shoot(page, 'check-holds', detail);
+    await shoot(page, 'check-holds', detail, [
+      detail.getByRole('button', { name: 'I back it up myself', exact: true })
+    ]);
 
     // The review still opens and shows what would go where. Move is off, and the
     // note that says why comes before it.
@@ -366,7 +374,10 @@ test.describe('before: Ori sees no backup', () => {
     ).toBe(true);
     await expect(page.locator('.wf-will-move')).toHaveCount(2);
     await expect(page.locator('.workspace-files')).not.toContainText(sandbox);
-    await shoot(page, 'review-held', files);
+    await shoot(page, 'review-held', files, [
+      note.getByRole('button', { name: `Open ${number}` }),
+      files.getByRole('button', { name: 'Cancel' })
+    ]);
     await files.locator('h2').focus();
     await page.keyboard.press('Tab');
     await expect(note.getByRole('button', { name: `Open ${number}` })).toBeFocused();
@@ -493,6 +504,24 @@ test.describe('before: Ori sees no backup', () => {
     await come();
     await expect(tag(page, ticket.id)).toHaveText(`Held until ${check.display_number} is settled`);
 
+    // The note on the open ticket follows, with no reopening: gone when the
+    // server says the folder is free, back when it says held.
+    const oneRoute = (url: URL) =>
+      url.pathname === `/api/workspaces/${desk.id}/tickets/${ticket.id}`;
+    await card(page, ticket.id).locator('.ticket-card-open').click();
+    await expect(holdNote(page)).toBeVisible();
+    for (const matcher of [listRoute, oneRoute])
+      await page.route(matcher, async route =>
+        route.fulfill({ json: await without(await route.fetch()) })
+      );
+    await come();
+    await expect(holdNote(page)).toHaveCount(0);
+    await expect(buttons(detailOf(page)).first()).toHaveText('Review the move in Files');
+    await page.unroute(listRoute);
+    await page.unroute(oneRoute);
+    await come();
+    await expect(holdNote(page)).toContainText(`until ${check.display_number} is settled.`);
+
     // A review read as free: Move is on, the server refuses the press, and the
     // review is drawn again as held with nothing moved.
     await page.route(moveRoute, async route =>
@@ -508,14 +537,18 @@ test.describe('before: Ori sees no backup', () => {
     );
     await expect(files.getByRole('button', { name: 'Move 2 folders' })).toBeDisabled();
     await expect(files.locator('h2')).toHaveText('Review this move');
+    await expect(files.locator('[data-ticket-status]')).toHaveText('Nothing was moved.');
     expect(names(desk)).toEqual(TOP);
     expect((await moveTicket(request, desk)).version).toBe(ticket.version);
 
-    // A held review asks again when the person comes back to the page.
+    // A held review asks again when the person comes back to the page. It asks
+    // only whether the move is held: no new review is named for each return.
     await page.route(moveRoute, async route =>
       route.fulfill({ json: await without(await route.fetch()) })
     );
+    const asked = page.waitForRequest(sent => moveRoute(new URL(sent.url())));
     await come();
+    expect(new URL((await asked).url()).search).toBe('');
     await expect(files.locator('.wf-ticket-held')).toHaveCount(0);
     await expect(files.getByRole('button', { name: 'Move 2 folders' })).toBeEnabled();
     await page.unroute(moveRoute);
@@ -649,7 +682,9 @@ test.describe('overdue: that backup is long past', () => {
     await expect(holdNote(page)).toContainText(
       'Ori will not move anything until it sees a fresh backup. The next goal run offers the backup check again. Check protection'
     );
-    await shoot(page, 'ticket-held-no-check', detail);
+    await shoot(page, 'ticket-held-no-check', detail, [
+      holdNote(page).getByRole('button', { name: 'Check protection' })
+    ]);
 
     const review = await openReview(page, desk, ticket.id);
     const files = pane(page);
@@ -657,26 +692,36 @@ test.describe('overdue: that backup is long past', () => {
     await expect(note).toContainText('is overdue');
     await expect(note).toContainText('Ori will not move anything until it sees a fresh backup.');
     await expect(files.getByRole('button', { name: 'Move 2 folders' })).toBeDisabled();
-    await shoot(page, 'review-held-no-check', files);
+    await shoot(page, 'review-held-no-check', files, [
+      note.getByRole('button', { name: 'Check protection' }),
+      files.getByRole('button', { name: 'Cancel' })
+    ]);
     const refused = await press(page, desk, ticket.id, review);
     expect(refused.status).toBe(409);
     expect(refused.body.code).toBe('move_held');
     expect(names(desk)).toEqual(TOP);
     expect((await moveTicket(request, desk)).version).toBe(ticket.version);
 
-    // By keyboard, Check protection is the first stop, and opens Backup & Recovery.
+    // By keyboard, Check protection is the first stop, and opens Backup & Recovery:
+    // the place the folder's own Protection fact names, in the Backups workspace.
+    const fact = (await ok(await request.get(`/api/workspaces/${desk.id}/protection`))).protection;
+    const door = new URL(fact.route, 'http://localhost').pathname;
+    expect(door).toMatch(/^\/workspaces\//);
+    expect(door).not.toContain(desk.slug);
+    const atDoor = (url: URL) => url.pathname === door;
     await files.locator('h2').focus();
     await page.keyboard.press('Tab');
     await expect(note.getByRole('button', { name: 'Check protection' })).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(page).not.toHaveURL(new RegExp(`/workspaces/${desk.slug}`));
+    await page.waitForURL(atDoor);
     await page.waitForLoadState();
+    await expect(page.getByText('Backup & Recovery').first()).toBeVisible();
     await page.screenshot({ path: shot('check-protection.png') });
 
     // The same door from the ticket.
     await openTicket(page, desk, ticket.id);
     await holdNote(page).getByRole('button', { name: 'Check protection' }).click();
-    await expect(page).not.toHaveURL(new RegExp(`/workspaces/${desk.slug}`));
+    await page.waitForURL(atDoor);
     await page.waitForLoadState();
 
     // With nowhere to open, both say why.

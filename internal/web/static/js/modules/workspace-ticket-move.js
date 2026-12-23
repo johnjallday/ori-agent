@@ -21,6 +21,17 @@ export async function readTicketMoveReview(ticket, fetchImpl) {
   return view;
 }
 
+/**
+ * Reads only whether the move is held now, for a review already open. It asks
+ * for no new review: the one shown keeps its name.
+ */
+export async function readTicketMoveHold(ticket, fetchImpl) {
+  const response = await fetchImpl(ticketMoveURL(ticket));
+  if (!response.ok) throw await responseError(response);
+  const view = await response.json();
+  return view.hold?.held ? view.hold : null;
+}
+
 const placeKey = (workspaceId, dirId, path) => JSON.stringify([workspaceId, dirId, path]);
 
 /** Where each item would go, for the tags in the tree. */

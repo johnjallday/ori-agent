@@ -111,8 +111,8 @@ func TestTicketMoveHold_BuiltServerHoldsThePress(t *testing.T) {
 		t.Fatal("a held press made a folder")
 	}
 
-	// Going on without a backup, said by a person on the check's own route,
-	// lets the same review run.
+	// A person's own word for a backup, given on the check's own route, lets the
+	// same review run.
 	check, err := workspace.NewBacklogService(store).AddBackupCheck(ws.ID, "run", workspace.BackupEvidence{OwnFolder: true, Folder: "Songs"}, time.Now())
 	if err != nil || check == nil {
 		t.Fatalf("AddBackupCheck = %v, %v", check, err)

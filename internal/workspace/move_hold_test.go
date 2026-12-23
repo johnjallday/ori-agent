@@ -98,7 +98,7 @@ func TestMoveHold_PressIsRefusedUntilTheCheckIsSettled(t *testing.T) {
 
 	// A read that fails is no fresh backup.
 	evidence.err = errors.New("the vault is locked")
-	if _, view := f.review(t); holdOf(view)["sentence"] != "Ori cannot tell whether this folder has a backup." {
+	if _, view := f.review(t); holdOf(view)["sentence"] != "Ori cannot tell whether this folder has a backup." || holdOf(view)["unread"] != true {
 		t.Fatalf("view = %v", view)
 	}
 	f.refused(t, token, "Ori cannot tell")
@@ -318,6 +318,99 @@ func TestMoveHolds_MarkReadsOncePerWorkspace(t *testing.T) {
 	f.h.SetBackupEvidenceReader(nil)
 	if _, view := f.review(t); view["hold"] != nil {
 		t.Fatalf("view = %v", view)
+	}
+}
+
+// A roll-up asks each ticket's own workspace: one read per workspace, each ticket
+// held by its own workspace's answer and led to its own workspace's check. It
+// moves nothing, so it runs on every platform.
+func TestMoveHolds_RollUpFollowsEachTicketsOwnWorkspace(t *testing.T) {
+	store, err := NewFileStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	group := NewWorkspace(CreateWorkspaceParams{Name: "Group"})
+	group.ID, group.Kind = "group", "group"
+	if err := store.Save(group); err != nil {
+		t.Fatal(err)
+	}
+	service := NewTicketService(store)
+	tickets := map[string]string{}
+	for _, id := range []string{"held", "free"} {
+		ws := NewWorkspace(CreateWorkspaceParams{Name: id})
+		ws.ID, ws.ParentID = id, group.ID
+		if err := store.Save(ws); err != nil {
+			t.Fatal(err)
+		}
+		move := &TicketMove{Folder: WorkFolder{WorkspaceID: id, DirID: "songs", Name: "Songs"}, Groups: []MoveGroup{{"Done", []string{"A"}}}}
+		created, err := service.Create(TicketCreateInput{WorkspaceID: id, State: TicketStateBacklog, Title: "Sort " + id,
+			Source: TicketSourceGoalSuggestion, SourceID: "run", Context: map[string]any{TicketMoveContextKey: move.Context()}, Actor: TicketActorSystem})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tickets[id] = created.ID
+	}
+	check, err := NewBacklogService(store).AddBackupCheck("held", "run", originalNotCovered, time.Now())
+	if err != nil || check == nil {
+		t.Fatalf("AddBackupCheck = %v, %v", check, err)
+	}
+	// The group has no folder of its own; one child is in no backup, one is fresh.
+	answers := map[string]BackupEvidence{"held": originalNotCovered, "free": originalFresh}
+	asked := map[string]int{}
+	read := func(_ context.Context, workspaceID string) (BackupEvidence, error) {
+		asked[workspaceID]++
+		return answers[workspaceID], nil
+	}
+
+	page, err := service.Search(TicketQuery{WorkspaceID: group.ID, IncludeDescendants: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	holds := service.MoveHolds(t.Context(), read)
+	byID := map[string]*Ticket{}
+	for i := range page.Tickets {
+		holds.Mark(&page.Tickets[i])
+		byID[page.Tickets[i].ID] = &page.Tickets[i]
+	}
+	if len(byID) != 3 {
+		t.Fatalf("the roll-up listed %d tickets", len(byID))
+	}
+	if len(asked) != 2 || asked["held"] != 1 || asked["free"] != 1 {
+		t.Fatalf("evidence was asked for %v", asked)
+	}
+	hold := byID[tickets["held"]].Hold
+	if hold == nil || !hold.Held || hold.Unread || hold.Check == nil || hold.Check.WorkspaceID != "held" || hold.Check.ID != check.ID {
+		t.Fatalf("held ticket: %+v", hold)
+	}
+	if byID[tickets["free"]].Hold != nil {
+		t.Fatalf("a ticket in a workspace with a fresh backup is held: %+v", byID[tickets["free"]].Hold)
+	}
+	if !byID[check.ID].HoldsMoves {
+		t.Fatal("the open check does not say it holds a move")
+	}
+
+	// Reopening a check a person settled brings the hold back.
+	if _, err := service.SettleBackupCheck("held", check.ID, BackupCheckSettleInput{How: BackupSettledOwnWord}); err != nil {
+		t.Fatal(err)
+	}
+	held, err := service.Get("held", tickets["held"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.MoveHolds(t.Context(), read).Mark(held)
+	if held.Hold != nil {
+		t.Fatalf("held after a person's word: %+v", held.Hold)
+	}
+	if _, err := service.Transition("held", check.ID, TicketTransitionInput{To: TicketStateReady, Actor: TicketActorUser, Person: true}); err != nil {
+		t.Fatal(err)
+	}
+	if held, err = service.Get("held", tickets["held"]); err != nil {
+		t.Fatal(err)
+	}
+	service.MoveHolds(t.Context(), read).Mark(held)
+	if held.Hold == nil || held.Hold.Check == nil || held.Hold.Check.ID != check.ID {
+		t.Fatalf("not held again after the check was reopened: %+v", held.Hold)
 	}
 }
 

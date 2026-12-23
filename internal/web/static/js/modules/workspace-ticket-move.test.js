@@ -4,6 +4,7 @@ import {
   moveTag,
   moveTags,
   movedText,
+  readTicketMoveHold,
   readTicketMoveReview,
   ticketHoldHTML,
   ticketMoveHTML,
@@ -205,6 +206,11 @@ test('a press refused as held repaints the review as held, and coming back reads
   assert.equal(files.ticketMove.view.hold.check.id, 'check 1');
   assert.ok(!files.ticketMove.busy && !files.trashing);
   assert.deepEqual(doors, []);
+  // What is drawn: the press is answered in words, and Move is off.
+  let html = ticketMoveHTML(files.ticketMove);
+  assert.match(html, /data-ticket-status>Nothing was moved\.</);
+  assert.match(html, /data-ticket-open-check>Open #3</);
+  assert.match(html, /data-ticket-move disabled/);
 
   files.click({ target: { closest: selector => selector === '[data-ticket-open-check]' } });
   assert.deepEqual(doors.at(-1), ['open', 'desk', 'check 1']);
@@ -212,15 +218,27 @@ test('a press refused as held repaints the review as held, and coming back reads
   // The check went (settled by an overdue backup, deleted): Check protection.
   await files.refreshTicketHold();
   assert.equal(files.ticketMove.view.hold.check, undefined);
+  html = ticketMoveHTML(files.ticketMove);
+  assert.match(html, /data-ticket-protection>Check protection</);
+  assert.doesNotMatch(html, /data-ticket-open-check/);
   await files.openTicketProtection();
   assert.deepEqual(doors.at(-1), ['protection', 'desk']);
   assert.equal(files.ticketMove.message, 'Nowhere to open.');
 
-  // The hold went: the review is free again, under a new name.
+  // The hold went: the review is free again. Coming back asked only for the
+  // hold, so the review shown keeps its name and the server made no new one.
   await files.refreshTicketHold();
-  assert.equal(files.ticketMove.view.hold, undefined);
-  assert.equal(files.ticketMove.view.review, 'THIRD');
-  assert.equal(calls.at(-1).url, '/api/workspaces/desk/tickets/t%201/move?review=1');
+  assert.equal(files.ticketMove.view.hold, null);
+  assert.equal(files.ticketMove.view.review, 'TOKEN');
+  assert.equal(calls.at(-1).url, '/api/workspaces/desk/tickets/t%201/move');
+  html = ticketMoveHTML(files.ticketMove);
+  assert.doesNotMatch(html, /wf-ticket-held|data-ticket-move disabled/);
+  assert.equal(
+    await readTicketMoveHold(ticket, async () => reply(heldBy({ unread: true }))).then(
+      hold => hold.unread
+    ),
+    true
+  );
 });
 
 test('an open Split view is finished first, and a file click does not drop a review', async () => {

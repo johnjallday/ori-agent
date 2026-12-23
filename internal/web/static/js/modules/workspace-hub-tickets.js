@@ -130,6 +130,7 @@
       hold: raw.hold?.held
         ? {
             sentence: raw.hold.sentence || '',
+            unread: Boolean(raw.hold.unread),
             check: raw.hold.check?.id
               ? {
                   workspaceId: raw.hold.check.workspace_id || raw.owning_workspace_id || '',
@@ -825,9 +826,12 @@
   /** What follows "Held." and the Protection sentence in a held ticket's detail. */
   function holdNoteText(ticket, listed = []) {
     const number = holdCheckNumber(ticket?.hold, listed);
-    return number
-      ? `Ori will not move anything until ${number} is settled.`
-      : 'Ori will not move anything until it sees a fresh backup. The next goal run offers the backup check again.';
+    if (number) return `Ori will not move anything until ${number} is settled.`;
+    const until = 'Ori will not move anything until it sees a fresh backup.';
+    // No goal run offers the check while Ori cannot read the folder's protection.
+    return ticket?.hold?.unread
+      ? until
+      : `${until} The next goal run offers the backup check again.`;
   }
 
   /** Whether two answers say the same about a ticket's hold. */
@@ -869,6 +873,7 @@
     moveCheck: null,
     backupFactBusy: false,
     holdsBusy: false,
+    holdShownBusy: false,
     elements: {},
     tickets: [],
     selectedTicketId: '',
@@ -2478,6 +2483,30 @@
     }
   }
 
+  /**
+   * The same look for a ticket open in the detail that the list's filters leave
+   * out: it is read by itself, and redrawn only when its hold changed.
+   */
+  async function refreshShownHold() {
+    const shown = view.selectedTicket;
+    if (!shown || shown.id !== view.selectedTicketId || view.elements.detail?.hidden) return;
+    if (!isUnmovedMove(shown) && !isOpenBackupCheck(shown)) return;
+    if (view.tickets.some(ticket => ticket.id === shown.id) || view.holdShownBusy) return;
+    if (view.elements.detailBody?.querySelector('details[open], .ticket-start-chooser')) return;
+    view.holdShownBusy = true;
+    try {
+      const fresh = await api.get(shown.owningWorkspaceId, shown.id);
+      if (view.selectedTicketId !== fresh.id || view.selectedTicket !== shown) return;
+      if (fresh.version === shown.version && sameHold(fresh, shown)) return;
+      if (isUnmovedMove(fresh)) await readMoveCheck(fresh);
+      if (view.selectedTicketId === fresh.id) renderDetailKeepingFocus(fresh);
+    } catch {
+      // The detail stays as it was; the press asks the server whatever it shows.
+    } finally {
+      view.holdShownBusy = false;
+    }
+  }
+
   /** Asks the server about the ticket's move, before its buttons are shown. */
   async function readMoveCheck(ticket) {
     let check;
@@ -2842,6 +2871,7 @@
       const lookAgain = () => {
         void refreshBackupFact();
         void refreshHolds();
+        void refreshShownHold();
       };
       ['focus', 'pageshow'].forEach(event => window.addEventListener(event, lookAgain));
       document.addEventListener('visibilitychange', () => {
