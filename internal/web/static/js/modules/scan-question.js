@@ -64,7 +64,8 @@ export function chatTerms(question) {
   );
 }
 
-export function questionEditor(parent, question = '', saved) {
+// `question` is fixed (it came from a chat); `draft` is only a starting point.
+export function questionEditor(parent, question = '', saved, draft = '') {
   const section = node('section');
   section.className = 'scan-question';
   const ask = question
@@ -121,6 +122,10 @@ export function questionEditor(parent, question = '', saved) {
     for (const key of Object.keys(fields))
       controls[key].value = saved.criteria?.[key]?.join(', ') || '';
     mode.value = saved.criteria?.date_mode || 'mentioned';
+  }
+  if (draft) {
+    ask.value = draft;
+    ask.oninput();
   }
   section.append(preview);
   parent.append(section);

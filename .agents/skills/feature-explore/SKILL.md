@@ -87,8 +87,8 @@ The report file is the only thing a run writes.
    archived plans and PRs:
    - Ignore the `role=release` checkout. The `role=planning` checkout's open
      `prd-`/`tasks-` files are planned work not yet started.
-   - `pr=#N MERGED` means shipped even though the branch is still ahead of dev
-     (squash merges leave it so); list it under Housekeeping with `wt done`
+   - `pr=#N MERGED` means shipped, even when the branch is still ahead of dev
+     (a squash merge leaves it so); list it under Housekeeping with `wt done`
      owed. `MISSING` worktrees go to Housekeeping too.
    - An Issue is selected when an artifact carries its exact number: a plan
      file, a worktree, a branch under "branches carrying an Issue number", or

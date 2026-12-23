@@ -5,9 +5,10 @@ import {
   takeFindArrival
 } from './find-contents.js';
 import { fileFilterButton } from './file-filters.js';
+import { openScanner } from './file-scanner.js';
 import { request } from './search-desk.js';
 import { openFileWorkspace } from './file-result.js';
-import { tabFromResult } from './home-files-search.js';
+import { scanInsideLabel, tabFromResult } from './home-files-search.js';
 import { findWorkspaceNode, readWorkspaceTree } from './workspace-detail-members.js';
 import { loadOutputPreview } from './home-tree-sources.js';
 import { ReadEpoch } from './project-library-browser.js';
@@ -135,6 +136,26 @@ export function mountWorkspaceFilesSearch(host, workspace, { readPreview, previe
       input.focus();
     });
   if (filters) tools.append(filters.button);
+  // Home's Files has the same button. Here it starts from this workspace's folder.
+  function scanButton(text, action, className) {
+    const b = button(text, action, className);
+    b.setAttribute('aria-haspopup', 'dialog');
+    return b;
+  }
+  if (local)
+    tools.append(
+      scanButton('Scan files', () => openScanner({ workspace: workspace.id }), 'wf-action')
+    );
+  // One element for every redraw of the results, so focus can come back to it.
+  let term = '',
+    refocus = false;
+  const inside = scanButton('', () =>
+    openScanner({
+      question: term,
+      workspace: workspace.id,
+      opener: () => (inside.isConnected ? inside : input)
+    })
+  );
   const search = contentsSearch(
     workspace,
     local,
@@ -145,6 +166,8 @@ export function mountWorkspaceFilesSearch(host, workspace, { readPreview, previe
       const focused = list.contains(document.activeElement)
         ? document.activeElement.dataset.key
         : '';
+      // Asking again takes the button away until the answer is in.
+      if (document.activeElement === inside) refocus = true;
       list.replaceChildren();
       if (!snapshot) {
         status.textContent = '';
@@ -199,6 +222,14 @@ export function mountWorkspaceFilesSearch(host, workspace, { readPreview, previe
         );
         list.append(widen);
       } else if (summary.incomplete) list.append(button('Retry search', () => search.rescope()));
+      if (local && summary.text !== 'Searching…') {
+        term = snapshot.term;
+        inside.textContent = scanInsideLabel(term);
+        list.append(inside);
+        if (refocus && document.activeElement === document.body)
+          inside.focus({ preventScroll: true });
+        refocus = false;
+      }
     },
     filters ? filters.read : {}
   );

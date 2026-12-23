@@ -1325,7 +1325,18 @@ export function renderResultsHTML(snapshot, options = {}) {
       `${partly.some(s => s.state === 'mapping' || s.state === 'queued') ? 'Still indexing' : 'Only partly indexed'}: ${esc(names)}, so some files may be missing. ` +
       '<button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-result-index-refresh>Refresh index</button></p>';
   }
+  // This search covers names. Scan files, on the same Mac, can look inside.
+  if (snapshot.index.status !== 'off') {
+    html +=
+      '<p class="cockpit-results-note"><button type="button" class="modern-btn modern-btn-secondary modern-btn-sm cockpit-results-scan" aria-haspopup="dialog" data-result-scan>' +
+      `${esc(scanInsideLabel(snapshot.term))}</button></p>`;
+  }
   return html + '</div>';
+}
+
+/** The way from a name search to Scan files, in Home's and a workspace's Files. */
+export function scanInsideLabel(term) {
+  return `Search inside files for “${term}”`;
 }
 
 /** The one line said where there is no filename index. */

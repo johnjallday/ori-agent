@@ -5,12 +5,13 @@
 # --history for the report, --connections for sharing, --references for the explorer,
 # --scan for ordinary scans, --question for custom Discovery Reports, or
 # --chat-scan for private requests in both drawer conversations, or --chosen
-# for one-time scans with a simulated native picker, --saved for saved scans, or --collections for private smart collections.
+# for one-time scans with a simulated native picker, --saved for saved scans, --collections for private smart collections,
+# or --entries for opening Scan files from a search or a workspace.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 port="${1:-19831}"
 mode="${2:-}"
-[[ -z $mode || $mode == --files || $mode == --managers || $mode == --history || $mode == --connections || $mode == --references || $mode == --scan || $mode == --question || $mode == --chat-scan || $mode == --chosen || $mode == --saved || $mode == --collections ]] || exit 2
+[[ -z $mode || $mode == --files || $mode == --managers || $mode == --history || $mode == --connections || $mode == --references || $mode == --scan || $mode == --question || $mode == --chat-scan || $mode == --chosen || $mode == --saved || $mode == --collections || $mode == --entries ]] || exit 2
 [[ $(uname -s) == Darwin && $port =~ ^[0-9]+$ ]] || exit 2
 if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null; then
   echo "Port $port is busy." >&2
@@ -135,7 +136,7 @@ phase() {
   if [[ $mode == --history ]]; then spec=tests/while-you-were-away.spec.ts; fi
   if [[ $mode == --connections ]]; then spec=tests/connected-discoveries.spec.ts; fi
   if [[ $mode == --references ]]; then spec=tests/discovered-references.spec.ts; fi
-  if [[ $mode == --scan || $mode == --question || $mode == --chat-scan || $mode == --saved || $mode == --collections ]]; then spec=tests/file-scanner.spec.ts; fi
+  if [[ $mode == --scan || $mode == --question || $mode == --chat-scan || $mode == --saved || $mode == --collections || $mode == --entries ]]; then spec=tests/file-scanner.spec.ts; fi
   if [[ $mode == --chosen ]]; then spec=tests/chosen-folder.spec.ts; fi
   ./scripts/e2e.sh --wait 180 --port "$port" --env "ORI_AWAY_DEMO=$home" --env "ORI_AWAY_STEP=$1" "$spec" -- --retries=0 --reporter=line
 }
@@ -145,6 +146,9 @@ if [[ $mode == --chosen ]]; then
   exit 0
 elif [[ $mode == --chat-scan ]]; then
   phase chat-scan
+  exit 0
+elif [[ $mode == --entries ]]; then
+  phase entries
   exit 0
 elif [[ $mode == --collections ]]; then
   phase collections

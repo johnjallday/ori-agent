@@ -7,6 +7,7 @@ import { readRestoreResult, showRestoreManagerNote } from './workspace-restore-r
 import { contentsGroups, takeFindArrival } from './find-contents.js';
 import { arrivalSaved, arrivalSource } from './files-arrival.js';
 import { fileFilterButton } from './file-filters.js';
+import { openScanner } from './file-scanner.js';
 import { request as filenameIndex } from './search-desk.js';
 import { showWorkspaceGuide } from './hq-workspace-guide.js';
 import { guidedHint, showHQReturnLinks } from './hq-guided-attempt.js';
@@ -4026,6 +4027,12 @@ import {
     if (action === 'more') return void filesSearch.loadMore(payload.kind);
     if (action === 'retry') return void filesSearch.retry(payload.kind);
     if (action === 'refresh-index') return void filesSearch.refreshIndex();
+    if (action === 'scan') {
+      return void openScanner({
+        question: state.treeSearch?.term,
+        opener: () => els.tree?.querySelector('[data-result-scan]') || els.filesSearchInput
+      });
+    }
     // A file in a searchable folder is selected, then opened in its reader or
     // revealed in Finder. It never becomes a tab, so never a remembered one.
     if (action === 'select') return void filesSearch.select(payload.key);
