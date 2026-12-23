@@ -67,6 +67,10 @@ func (h *Handler) owner(w http.ResponseWriter, r *http.Request, mutation bool) (
 
 // change admits one write: the owner, then the app reset fence, then the body.
 func (h *Handler) change(w http.ResponseWriter, r *http.Request, into any, fn func(owner string) error) {
+	h.changeUpTo(maxBody, w, r, into, fn)
+}
+
+func (h *Handler) changeUpTo(limit int64, w http.ResponseWriter, r *http.Request, into any, fn func(owner string) error) {
 	owner, ok := h.owner(w, r, true)
 	if !ok {
 		return
@@ -78,7 +82,7 @@ func (h *Handler) change(w http.ResponseWriter, r *http.Request, into any, fn fu
 	}
 	defer release()
 	if into != nil {
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 		decoder.DisallowUnknownFields()
 		if decoder.Decode(into) != nil || !errors.Is(decoder.Decode(&struct{}{}), io.EOF) {
 			fail(w, savedlinks.ErrInvalid, nil)

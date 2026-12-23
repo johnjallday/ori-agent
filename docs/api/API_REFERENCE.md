@@ -1506,6 +1506,15 @@ taken` with the `place` that has it, and nothing is written. Changes answer
 | `DELETE` | `/api/saved-places/{id}/collections/{collectionID}` | Takes the place out of one collection. |
 | `POST` | `/api/saved-places/{id}/join` | Body `{ "name", "area", "note", "revision", "keep_destination", "other", "other_revision", "other_destination", "destination" }`. The `keep_` and `other_` destinations are the ones shown on each place, and `destination` is the one to keep. Makes `other` part of this place, with the text as confirmed and the links, collections and marks of both. `409 changed` when either text or either destination is not what was shown. |
 | `GET` | `/api/saved-places/{id}/search` | `303` to a Google Maps search for the name and area only, with no referrer. Stores nothing. |
+| `POST` | `/api/saved-places/import/review` | Body `{ "lists": [name], "rows": [{ "url", "title", "note", "lists": [position] }] }`. Says what each row would do, as `rows` in the same order, with the `items` and `places` that was worked out from and the room left, `places_left` and `links_left`. Writes nothing. |
+| `POST` | `/api/saved-places/import` | The same body with only the rows to save, and `id`, a UUID the page makes. Each row adds `expect`, the outcome the review gave it, and for a question `same` (a place id) or `another: true`. Saves every row or none and answers `{ "items", "places" }`. `409 changed` when a row would now do something else. Harmless twice. |
+
+The import routes take lists the page has read from a Google Takeout file. The
+file itself is never sent. They accept a body of up to 16 MiB, 500 lists and
+5,000 rows. An outcome's `do` is `new` (a place), `place` (add the lists to the
+one with this destination), `ask` (it may be one of `offers`), `link` (not a
+Google Maps link, so a link in Saved), `done` (all there already) or `out`
+(left out, with the reason in `why`).
 
 ## Examples
 

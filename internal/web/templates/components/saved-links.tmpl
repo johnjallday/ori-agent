@@ -95,8 +95,11 @@
         <p class="cockpit-capture-status" role="status" aria-live="polite" data-library-status></p>
         <div class="saved-links-actions">
           <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-add-place-button>Add a place</button>
+          <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-import-button>Bring over Google Maps lists</button>
         </div>
         <div class="my-places-new" data-add-place></div>
+        <!-- my-places-import.js draws the import of a Takeout file here. -->
+        <div class="my-places-new my-places-import" data-import></div>
         <div class="saved-links-filters" data-filters hidden>
           <input class="modern-input" type="search" data-search aria-label="Search My Places" placeholder="Search My Places" autocomplete="off" spellcheck="false">
           <select class="modern-input" data-filter aria-label="Collection"></select>

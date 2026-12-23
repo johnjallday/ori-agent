@@ -252,6 +252,74 @@
   white-space: normal;
 }
 
+/* Bringing over Google Maps lists: the choice of lists, then their rows. */
+.my-places-import:not(:empty),
+.my-places-import-body,
+.my-places-import-list,
+.my-places-import-ask {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.my-places-import fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.my-places-import-body {
+  gap: 20px;
+}
+
+.my-places-import-lists {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.my-places-import .saved-links-check {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.my-places-import .saved-links-check input {
+  margin-top: 2px;
+}
+
+.my-places-import .saved-links-check span {
+  min-width: 0;
+}
+
+.my-places-import h5.saved-links-title,
+.my-places-import .saved-links-check .saved-links-title {
+  font-size: 14px;
+}
+
+.my-places-import {
+  scroll-margin-top: 14px;
+}
+
+.my-places-import-ask legend {
+  overflow-wrap: anywhere;
+}
+
+/* What would be saved, and Save, stay in sight below a long list. */
+.my-places-import-bar {
+  position: sticky;
+  bottom: -14px; /* over the pane's own padding, so no row shows below it */
+  z-index: 1;
+  display: grid;
+  gap: 8px;
+  padding: 10px 0 14px;
+  border-top: 1px solid var(--hc-line);
+  background: var(--hc-panel);
+}
+
 /* The three panes stay on one row beside the close button. */
 @media (max-width: 420px) {
   .saved-links-modal .cockpit-capture-modal__header {
