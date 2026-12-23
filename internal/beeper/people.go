@@ -10,10 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
+	"github.com/johnjallday/ori-agent/internal/personname"
 	"github.com/johnjallday/ori-agent/internal/vault"
-	"golang.org/x/text/unicode/norm"
 )
 
 // Limits of one look for a person. Beeper lists chats by last activity, so the
@@ -239,19 +238,9 @@ func matches(names, asked []string, same func(word, want string) bool) bool {
 }
 
 // NameWords are the words of a name or a sentence, without case and accents.
-func NameWords(text string) []string {
-	return strings.FieldsFunc(fold(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
-}
+func NameWords(text string) []string { return personname.Words(text) }
 
-func fold(text string) string {
-	var out strings.Builder
-	for _, r := range norm.NFD.String(strings.TrimSpace(text)) {
-		if !unicode.Is(unicode.Mn, r) {
-			out.WriteRune(unicode.ToLower(r))
-		}
-	}
-	return norm.NFC.String(out.String())
-}
+func fold(text string) string { return personname.Fold(text) }
 
 // chats lists the newest chats, page by page. partial is true when Beeper has
 // more than Ori looks at.
