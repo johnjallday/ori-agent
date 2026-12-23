@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/database"
+	"github.com/johnjallday/ori-agent/internal/linkcontext"
 	"github.com/johnjallday/ori-agent/internal/resetstate"
 	"github.com/johnjallday/ori-agent/internal/savedlinks"
 )
@@ -31,6 +32,7 @@ type fixture struct {
 	db   *database.DB
 	gate *resetstate.WorkGate
 	user *user
+	site *site // the web, for Fill in details
 	mux  *http.ServeMux
 }
 
@@ -42,7 +44,9 @@ func newFixture(t *testing.T) *fixture {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	f := &fixture{t: t, db: db, gate: &resetstate.WorkGate{}, user: &user{id: "local"}, mux: http.NewServeMux()}
-	NewHandler(savedlinks.NewStore(db), f.user, f.gate).Register(f.mux)
+	f.site = &site{}
+	pages := linkcontext.NewHTTPPages(&http.Client{Transport: f.site})
+	NewHandler(savedlinks.NewStore(db), f.user, f.gate, pages).Register(f.mux)
 	return f
 }
 
@@ -180,6 +184,7 @@ func TestEveryRouteNeedsTheCurrentOwner(t *testing.T) {
 	routes := []struct{ method, path, body string }{
 		{"GET", path + "/open", ""},
 		{"PATCH", path, `{"title":"x","revision":1}`},
+		{"POST", path + "/details", ""},
 		{"POST", path + "/collections", `{"name":"x"}`},
 		{"DELETE", path + "/collections/" + item.Collections[0].ID, ""},
 		{"DELETE", path, ""},
@@ -194,6 +199,7 @@ func TestEveryRouteNeedsTheCurrentOwner(t *testing.T) {
 		}
 	}
 	routes = append(routes, struct{ method, path, body string }{"GET", "/api/saved-links", ""},
+		struct{ method, path, body string }{"POST", "/api/saved-links/details", `{"url":"https://example.com/z"}`},
 		struct{ method, path, body string }{"POST", "/api/saved-links", `{"url":"https://example.com/z"}`})
 	for _, missing := range []user{{}, {id: "local", err: errors.New("offline")}} {
 		*f.user = missing
@@ -202,6 +208,9 @@ func TestEveryRouteNeedsTheCurrentOwner(t *testing.T) {
 				t.Errorf("no owner: %s %s = %d", route.method, route.path, w.Code)
 			}
 		}
+	}
+	if len(f.site.asked) != 0 {
+		t.Fatalf("a refused request contacted %v", f.site.asked)
 	}
 	*f.user = user{id: "local"}
 	if got := f.call("GET", "/api/saved-links", "", 200); len(got.Items) != 1 || got.Items[0].Revision != 1 || len(got.Items[0].Collections) != 1 {
