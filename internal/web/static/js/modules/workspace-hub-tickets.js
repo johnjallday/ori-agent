@@ -2518,6 +2518,11 @@
     line.required = true;
     line.autocomplete = 'off';
     line.dir = 'auto';
+    // Saving an edit or linking a note redraws the detail: what was typed stays.
+    if (view.answerDraft?.ticketId === ticket.id) line.value = view.answerDraft.text;
+    line.addEventListener('input', () => {
+      view.answerDraft = { ticketId: ticket.id, text: line.value };
+    });
     label.append(words, line);
     const send = document.createElement('button');
     send.type = 'submit';
@@ -2536,7 +2541,6 @@
   async function answerQuestion(ticket, answer, block) {
     if (block.dataset.busy) return;
     block.dataset.busy = 'true';
-    const typed = block.querySelector('[data-own-answer]')?.value || '';
     block.querySelectorAll('button').forEach(button => {
       button.disabled = true;
     });
@@ -2548,6 +2552,7 @@
       shown = await api.answerQuestion(ticket.owningWorkspaceId, ticket.id, answer, {
         version: ticket.version
       });
+      view.answerDraft = null;
       message = `${shown.displayNumber} is now ${shown.stateLabel}. ${questionOutcomeText(shown)}`;
     } catch (error) {
       tone = 'error';
@@ -2561,7 +2566,6 @@
     if (view.selectedTicketId === ticket.id) {
       renderDetail(shown || view.selectedTicket);
       const line = view.elements.detailBody?.querySelector('[data-own-answer]');
-      if (line) line.value = typed;
       if (line && !('choice' in answer)) line.focus();
       else focusDetailActions();
     }

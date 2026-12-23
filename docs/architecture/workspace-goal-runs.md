@@ -165,6 +165,8 @@ time.
   (`given_run_id`) all use that one list. The mark is written with the record, and
   only when Ori could read the run's answer, so a failed run takes none and an
   answer given or changed while a run looks goes to the run after it.
+- An answered question is not suggested again, by any later run, until the person
+  reopens it (`AnsweredQuestionTitles`).
 - **When the manager can plan** is the same rule: `AnswersToPlan` counts the answers
   not yet given, and is 0 while any question is open. The Goal card and the Tickets
   view show one line with Run now from it. Ori never starts that run itself. A run

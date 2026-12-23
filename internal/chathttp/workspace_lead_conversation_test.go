@@ -168,6 +168,16 @@ func TestLeadWelcomeAssessment_QualifiesChangedGoalsAndIgnoresOldTasks(t *testin
 	if text := leadWelcomeAssessment(ws); strings.Contains(text, "Do not recommend") {
 		t.Fatal("recommended an unrelated old suggestion")
 	}
+	// A question of the assessed run waits for the person; other work is recommended.
+	of := map[string]any{"run_id": ws.MissionRuns[0].RunID}
+	ws.Tasks = []workspace.Task{
+		{Description: "Which first?", Priority: 9, Status: workspace.TaskStatusBacklog, SourceType: workspace.TicketSourceGoalSuggestion, Context: map[string]any{
+			"goal_suggestion": of, workspace.TicketQuestionContextKey: workspace.NewTicketQuestion([]string{"A", "B"}).Context()}},
+		{Description: "Do this one", Status: workspace.TaskStatusBacklog, SourceType: workspace.TicketSourceGoalSuggestion, Context: map[string]any{"goal_suggestion": of}},
+	}
+	if text := leadWelcomeAssessment(ws); strings.Contains(text, "Which first?") || !strings.Contains(text, "starting with “Do this one”") {
+		t.Fatalf("recommended a question: %s", text)
+	}
 	ws.Mission = "A different outcome"
 	text := leadWelcomeAssessment(ws)
 	if !strings.Contains(text, "goal is older or unverified") || !strings.Contains(text, "goal has since changed") {

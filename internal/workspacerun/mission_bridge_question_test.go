@@ -123,9 +123,66 @@ func TestMissionBridge_GivesEachAnswerToOneRun(t *testing.T) {
 		t.Fatalf("tickets went from %d to %d", before, after)
 	}
 
-	d.runner.result = `{"items": []}`
+	// Nor by a later run, which was not given them, when it asks the same.
 	if prompt := d.run(false); strings.Contains(prompt, "Answers from the user") || strings.Contains(prompt, "Only the loud ones") || len(d.recorded()) != 0 {
 		t.Fatal("an answer was given twice")
+	}
+	if after := len(d.workspace().Tasks); after != before {
+		t.Fatalf("an answered question was asked again: %d tickets, then %d", before, after)
+	}
+}
+
+// The person renames the ticket while the run that was given its answer looks.
+func TestMissionBridge_ARenamedQuestionIsNotAskedAgain(t *testing.T) {
+	d := newQuestionDesk(t)
+	d.answer(byYear, "By year")
+	d.runs++
+	_, execute, err := d.bridge.StartMissionRun(context.Background(), d.id, d.runs, workspace.MissionRunOptions{Origin: workspace.MissionOriginManual})
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamed := questionTickets(d.workspace())[byYear].ID
+	if err := d.store.Update(d.id, func(ws *workspace.Workspace) error {
+		for i := range ws.Tasks {
+			if ws.Tasks[i].ID == renamed {
+				ws.Tasks[i].Description = "Sorting"
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d.runner.result = twoQuestions
+	before := len(d.workspace().Tasks)
+	if err := execute(); err != nil {
+		t.Fatal(err)
+	}
+	if after := len(d.workspace().Tasks); after != before {
+		t.Fatalf("tickets went from %d to %d", before, after)
+	}
+}
+
+// A first look is not offered choices. One that sends them anyway suggests ordinary
+// work, because its report offers to start what it suggests.
+func TestMissionBridge_AHiresFirstLookAsksNoQuestion(t *testing.T) {
+	store := workspace.NewInMemoryStore()
+	ws := makeMissionWorkspace(t, store)
+	evidence := workspace.BackupEvidence{}
+	bridge, _ := bridgeWithRunner(t, store, twoQuestions, &evidence)
+	if _, err := bridge.TriggerMissionRunOpts(context.Background(), ws.ID, 1, workspace.MissionRunOptions{Origin: workspace.MissionOriginHireFirstLook}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.Get(ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after.Tasks) == 0 {
+		t.Fatal("the first look suggested nothing")
+	}
+	for i := range after.Tasks {
+		if workspace.IsQuestionTicket(&after.Tasks[i]) {
+			t.Fatalf("%q is a question", after.Tasks[i].Description)
+		}
 	}
 }
 

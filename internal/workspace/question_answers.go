@@ -113,8 +113,9 @@ func MarkAnswersGiven(ws *Workspace, runID string, answers []MissionAnswer) {
 }
 
 // AnsweredQuestionTitles are the normalized titles of the questions a run may not
-// ask again when it ends: those it was given the answer to, and those answered
-// while it was looking.
+// ask again when it ends: every one that has its answer now, whichever run was
+// given it, and those this run was given, in the words its prompt had. Both,
+// because a ticket may be renamed while a run looks and a long title is cut.
 func AnsweredQuestionTitles(ws *Workspace, given []MissionAnswer) map[string]struct{} {
 	titles := map[string]struct{}{}
 	if ws == nil {
@@ -122,13 +123,12 @@ func AnsweredQuestionTitles(ws *Workspace, given []MissionAnswer) map[string]str
 	}
 	ws.mu.RLock()
 	defer ws.mu.RUnlock()
-	for _, answers := range [][]MissionAnswer{given, ws.answersToGiveLocked()} {
-		for _, answer := range answers {
-			if idx := ws.findTaskIdxLocked(answer.TicketID); idx != -1 {
-				titles[NormalizeSuggestionTitle(ws.Tasks[idx].Description)] = struct{}{}
-			} else {
-				titles[NormalizeSuggestionTitle(answer.Question)] = struct{}{}
-			}
+	for _, answer := range given {
+		titles[NormalizeSuggestionTitle(answer.Question)] = struct{}{}
+	}
+	for i := range ws.Tasks {
+		if question := ticketQuestionOf(&ws.Tasks[i]); question != nil && question.Answer != nil {
+			titles[NormalizeSuggestionTitle(ws.Tasks[i].Description)] = struct{}{}
 		}
 	}
 	return titles

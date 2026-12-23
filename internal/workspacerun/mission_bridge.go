@@ -544,8 +544,7 @@ func (b *MissionBridge) storeBackupCheck(ctx context.Context, workspaceID, runID
 }
 
 // knownSuggestionTitles are the titles a run must not suggest again: open
-// work and what the user dismissed (FR18), and the questions this run was given the
-// answer to or that were answered while it looked.
+// work and what the user dismissed (FR18), and every question that has its answer.
 func (b *MissionBridge) knownSuggestionTitles(workspaceID string, given []workspace.MissionAnswer) map[string]struct{} {
 	ws, err := b.workspaceStore.Get(workspaceID)
 	if err != nil {
@@ -575,7 +574,9 @@ func (b *MissionBridge) createSuggestedTicket(workspaceID, runID string, now tim
 		}
 		stored[workspace.TicketMoveContextKey] = workspace.NewTicketMove(suggestion.Move, folders).Context()
 	}
-	if len(suggestion.Choices) > 0 {
+	// A first look is not offered choices, and its report offers to start what it
+	// suggests, which no agent may do with a question.
+	if len(suggestion.Choices) > 0 && record.Origin != workspace.MissionOriginHireFirstLook {
 		stored[workspace.TicketQuestionContextKey] = workspace.NewTicketQuestion(suggestion.Choices).Context()
 	}
 	_, err := b.backlog.Create(workspace.BacklogCreateInput{

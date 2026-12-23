@@ -303,6 +303,9 @@ func (th *TicketHandler) handleList(w http.ResponseWriter, r *http.Request, stud
 		query.Limit = limit
 	}
 
+	// Read before the tickets: a run that ends in between is then still in flight
+	// here, never ended with its answers still waiting.
+	goalRunInFlight := th.goalRunning != nil && th.goalRunning(studioID)
 	page, err := th.service.Search(query)
 	if err != nil {
 		// A bad filter value is the client's problem, not a missing workspace;
@@ -331,7 +334,7 @@ func (th *TicketHandler) handleList(w http.ResponseWriter, r *http.Request, stud
 		Counts:             page.Counts,
 		WaitingSuggestions: page.WaitingSuggestions,
 		AnswersToPlan:      page.AnswersToPlan,
-		GoalRunInFlight:    th.goalRunning != nil && th.goalRunning(studioID),
+		GoalRunInFlight:    goalRunInFlight,
 		PartialOwners:      page.PartialOwners,
 		StudioID:           studioID,
 		IncludeDescendants: query.IncludeDescendants,

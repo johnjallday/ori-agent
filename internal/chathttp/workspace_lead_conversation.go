@@ -225,7 +225,8 @@ func leadWelcomeAssessment(ws *workspace.Workspace) string {
 			if task.ParentTaskID != "" || (task.CanonicalState() != workspace.TicketStateBacklog && task.CanonicalState() != workspace.TicketStateReady) {
 				continue
 			}
-			if task.SourceType != workspace.TicketSourceGoalSuggestion {
+			// A question waits for the person: it is not work to start with.
+			if task.SourceType != workspace.TicketSourceGoalSuggestion || workspace.IsQuestionTicket(task) {
 				continue
 			}
 			suggestion, ok := task.Context["goal_suggestion"].(map[string]any)

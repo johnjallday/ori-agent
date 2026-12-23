@@ -274,6 +274,12 @@ test('the last answer brings the line, on the Goal card and above the tickets', 
   const loose = await ticket(request, LOOSE);
   const detail = await openTicket(page, loose.id);
   await detail.locator('[data-own-answer]').fill(OWN);
+  // Saving an edit redraws the detail, and keeps what was typed.
+  await detail.locator('summary', { hasText: /^Edit$/ }).click();
+  await detail.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(detail.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
+  await expect(detail.locator('[data-own-answer]')).toHaveValue(OWN);
+  await detail.locator('[data-own-answer]').focus();
   await page.keyboard.press('Enter');
   await expect(detail.locator('.ticket-detail-answer')).toContainText(OWN);
   await expect(overLine(page)).toContainText(`Both questions are answered. ${SAYS}`);
