@@ -1891,9 +1891,10 @@ function renderFace(who) {
 // The hop a hire leaves for the Home it lands on. It waits, up to a minute of
 // this page being looked at, while something covers the launcher: Ori's
 // walkthrough, a dialog, the open drawer. After that the moment has passed.
+// The stored signal is taken as the page loads, so a reload never plays it late.
 const HOP_RETRY_MS = 500;
 const HOP_TRIES = 120;
-const hop = { ready: false, timer: 0, tries: 0 };
+const hop = { owed: false, ready: false, timer: 0, tries: 0 };
 
 function tabStorage() {
   try {
@@ -1912,7 +1913,7 @@ function launcherUncovered() {
 function playHop() {
   clearTimeout(hop.timer);
   const face = state.els.launcherAvatar;
-  if (!hop.ready || document.hidden || !hopWaiting(tabStorage())) return;
+  if (!hop.owed || !hop.ready || document.hidden) return;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const seen =
     launcherInView && !state.open && currentFace(face) === FACE_AWAKE && launcherUncovered();
@@ -1920,7 +1921,7 @@ function playHop() {
     hop.timer = setTimeout(playHop, HOP_RETRY_MS);
     return;
   }
-  dropHop(tabStorage());
+  hop.owed = false;
   if (seen && !reduced) face.classList.add('assistant-face-hop');
 }
 
@@ -1931,7 +1932,7 @@ function settleHop() {
   if (!els?.todayBanner) return;
   hop.ready = view.visible && modelFace(personalAssistant?.availability?.model) === FACE_AWAKE;
   if (hop.ready) playHop();
-  else dropHop(tabStorage());
+  else hop.owed = false;
 }
 
 function renderIdentity() {
@@ -3081,8 +3082,9 @@ function init() {
   }
   document.addEventListener('visibilitychange', refreshQuestionCue);
   document.addEventListener('visibilitychange', playHop);
-  // A hire lands on Home. Any other page is a later visit.
-  if (!state.els.todayBanner) dropHop(tabStorage());
+  // A hire lands on Home. Any other page, or a reload, is a later visit.
+  hop.owed = Boolean(state.els.todayBanner) && hopWaiting(tabStorage());
+  dropHop(tabStorage());
   // Each one-time motion ends by its own name: the assistant face's bob ends
   // here too, sometimes as the question's starts.
   const stopBob = event => {

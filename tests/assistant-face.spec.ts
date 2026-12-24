@@ -196,7 +196,13 @@ test.describe('the face in the hire form', () => {
 // under the page, as it does when one is chosen.
 async function openHired(
   page: Page,
-  options: { model?: boolean; state?: string; path?: string; statusFails?: boolean } = {}
+  options: {
+    model?: boolean;
+    state?: string;
+    path?: string;
+    statusFails?: boolean;
+    before?: Promise<void>;
+  } = {}
 ) {
   const world = { model: options.model ?? false, fails: options.statusFails ?? false };
   const state = options.state ?? 'active';
@@ -206,8 +212,9 @@ async function openHired(
   });
   await installLocalCdn(page);
   await skipOnboarding(page);
-  await page.route(/\/api\/personal-assistant$/, route =>
-    world.fails
+  await page.route(/\/api\/personal-assistant$/, async route => {
+    await options.before;
+    return world.fails
       ? route.fulfill({ status: 500, json: {} })
       : route.fulfill({
           json: {
@@ -220,8 +227,8 @@ async function openHired(
               availability: { model: model() }
             }
           }
-        })
-  );
+        });
+  });
   await page.route('**/api/personal-assistant/today', route =>
     route.fulfill({
       json: {
@@ -267,7 +274,31 @@ test.describe('the face on Home and in the chat header', () => {
     });
   }
 
-  test('is the still face before the status and after a failed read', async ({ page }) => {
+  test('is the still face until the status has been read', async ({ page }) => {
+    let answer = () => {};
+    const held = new Promise<void>(resolve => (answer = resolve));
+    await page.addInitScript(() => {
+      (window as any).asleepSeen = false;
+      new MutationObserver(() => {
+        if (document.querySelector('[data-assistant-face="asleep"]'))
+          (window as any).asleepSeen = true;
+      }).observe(document, { subtree: true, childList: true, attributes: true });
+    });
+    let asked = false;
+    page.on('request', request => {
+      if (/\/api\/personal-assistant$/.test(request.url())) asked = true;
+    });
+    await openHired(page, { model: true, before: held });
+    await expect.poll(() => asked).toBe(true);
+    await page.waitForTimeout(500);
+    await expect(launcherFace(page)).not.toHaveAttribute('data-assistant-face');
+    await expect(headerFace(page)).not.toHaveAttribute('data-assistant-face');
+    answer();
+    await expect(launcherFace(page)).toHaveAttribute('data-assistant-face', 'awake');
+    expect(await page.evaluate(() => (window as any).asleepSeen)).toBe(false);
+  });
+
+  test('is the still face after a failed read', async ({ page }) => {
     const world = await openHired(page, { model: true, statusFails: true });
     await expect(page.locator('#personalAssistantPanelStatus')).toContainText('unavailable');
     await expect(launcherFace(page)).not.toHaveAttribute('data-assistant-face');
