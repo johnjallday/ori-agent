@@ -361,6 +361,15 @@ Each operation declares:
 - one policy (`read_only`, `reversible`, or `confirmation_required` in v1); and
 - host-known symbolic scopes only.
 
+An operation of a capability's surface may also ask, with
+`"host_context": ["project_stage"]` and the host feature `project_stage_v1`, to be
+told the stage the owner gave the workspace's own project in its Base. Ori then
+sends one of six words (`idea`, `writing`, `recording`, `editing`, `mixing`,
+`mastering`) with each call of that operation, or nothing when there is none. It
+sends nothing else of the project's record, and an operation that an assistant
+can call may not ask. The contract is in
+[Workspace Surface Protocol v1](architecture/plugin-workspace-surfaces-v1.md#the-projects-stage-project_stage_v1).
+
 Schemas use the bounded v1 JSON Schema subset documented in the contract. Do
 not put commands, endpoints, environment values, raw filesystem paths, or
 workspace selectors in operation metadata. Ori obtains user/workspace/plugin

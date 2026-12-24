@@ -153,6 +153,7 @@ func (b *ServerBuilder) wireWorkspaceSurfaces() {
 		})
 		lifecycle.SetStateStore(state)
 		lifecycle.SetDashboardDataRuntime(dashboardData)
+		lifecycle.SetProjectStageReader(b.projectStageFor)
 		// One fetcher for every dashboard, so the rate limit and reuse cache
 		// hold across registrations.
 		fetcher := outsidefetch.New()

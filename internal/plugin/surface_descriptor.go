@@ -181,6 +181,12 @@ const (
 	// key strictly and rejects the whole package, so a release that declares it
 	// requires this feature and its resolver steps down.
 	HostFeatureResourceCatalogSurfaceV1 = "resource_catalog_surface_v1"
+	// HostFeatureProjectStageV1 gates `host_context: ["project_stage"]` on an
+	// operation: the host then adds the stage the owner gave the workspace's own
+	// project in its Base to that operation's context. An older host decodes the
+	// key strictly and rejects the whole package, so a release that asks requires
+	// this feature and its resolver steps down.
+	HostFeatureProjectStageV1 = "project_stage_v1"
 )
 
 // MaxRequiredHostFeatures bounds a manifest's requires_host_features. It was 8
@@ -228,6 +234,7 @@ var hostFeatures = []string{
 	HostFeatureHomeManagerActionsV1,
 	HostFeatureHomeStudioQuestionsV1,
 	HostFeatureResourceCatalogSurfaceV1,
+	HostFeatureProjectStageV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.
@@ -474,6 +481,9 @@ type ContributedOperation struct {
 	TimeoutClass   string          `json:"timeout_class"`
 	Policy         string          `json:"policy"`
 	Scopes         []string        `json:"scopes,omitempty"`
+	// HostContext names what the host tells this operation beyond the context
+	// every operation gets. Its one name is HostContextProjectStage.
+	HostContext []string `json:"host_context,omitempty"`
 }
 
 type ContributedBlueprint struct {
@@ -720,6 +730,11 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "resource_catalog_surface requires resource_catalog_surface_v1", nil)
 		}
 	}
+	if c.asksForHostContext() {
+		if _, declared := seenHostFeatures[HostFeatureProjectStageV1]; !declared {
+			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "host_context on an operation requires project_stage_v1", nil)
+		}
+	}
 	// A declared tree alone needs only its own feature, and a page alone only
 	// the page's. A dashboard that declares both needs both and the feature for
 	// the pair, which is checked first so the refusal names it.
@@ -861,6 +876,10 @@ func validateContributionComponents(c *SurfaceContribution) error {
 		if err := validateCapabilityContribution(capability, services); err != nil {
 			return err
 		}
+	}
+
+	if err := validateHostContext(c); err != nil {
+		return err
 	}
 
 	homes := make(map[string]struct{}, len(c.AssistantProgramHomes))
