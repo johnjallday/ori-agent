@@ -3699,6 +3699,8 @@
     } catch (_) {
       // The walkthrough simply opens without the hand-over line.
     }
+    // The launcher's face hops once on the Home this lands on, if it is awake.
+    if (window.OriAssistantFace) window.OriAssistantFace.markHop(session);
     landAfterAssistantSetup();
   }
 

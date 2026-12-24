@@ -1440,6 +1440,27 @@ body.home-command-page .personal-assistant-launcher__avatar[data-assistant-face]
   [data-assistant-face][data-assistant-face-held] {
     animation-play-state: paused;
   }
+
+  /* Once, on the Home a hire lands on. The ring goes up with the picture, and
+     the bob is already under way when it comes down. */
+  .personal-assistant-launcher__avatar.assistant-face-hop[data-assistant-face="awake"] {
+    animation:
+      assistant-face-hop 0.8s ease-out 1,
+      assistant-face-bob 3.4s ease-in-out infinite;
+  }
+}
+
+@keyframes assistant-face-hop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  35% {
+    transform: translateY(-16%) scale(1.06);
+  }
+  70% {
+    transform: translateY(0) scale(0.98);
+  }
 }
 
 @keyframes assistant-face-bob {
