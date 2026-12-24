@@ -31,6 +31,9 @@ export const REASONING_LEVELS = Object.freeze([
 export const DEFAULT_REASONING_EFFORT = 'medium';
 const REASONING_VALUES = new Set(REASONING_LEVELS.map(level => level.value));
 
+export const OTHER_LABEL = 'Set up something else';
+export const BACK_LABEL = 'Back to what is already set up';
+const OTHER_OPENED_TEXT = 'The other ways to connect an AI are shown.';
 export const LOADING_AIS_TEXT = 'Looking for an AI that is already set up…';
 export const LOADING_MODELS_TEXT = 'Loading models…';
 export const CONNECT_NOTE_TEXT =
@@ -234,6 +237,12 @@ async function getJSON(fetchImpl, url) {
 // while loading or when nothing usable is chosen. status() says which of those
 // it is: a caller must not read "still loading" or "could not load" as "no AI".
 //
+// With an AI set up, "Set up something else" shows the ways to connect in
+// place of the cards. The AI that was selected stays selected, so both answers
+// keep naming it and a hire or a save still uses it: a press must never hire
+// with no model by accident. While something is being connected from there both
+// say "loading", because the answer is about to change.
+//
 //   { state, modelLabel, defaultModel }
 //   state        'loading' | 'failed' | 'none' (no provider) | 'no-models'
 //                (this provider lists none) | 'ready' (selection() is set)
@@ -268,6 +277,8 @@ export function createDefaultModelPicker({
     // meanwhile is what the person wants when the new list is here.
     listing: false,
     pressed: '',
+    // The ways to connect are open beside AIs that are already set up.
+    choosing: false,
     // The same while Ori looks for a signed-in tool, or connects one.
     looking: false,
     // What connecting left to say, until another provider is chosen.
@@ -322,11 +333,18 @@ export function createDefaultModelPicker({
   status.id = `${idPrefix}-status`;
   status.setAttribute('role', 'status');
   const connection = buildConnectionPanel();
+  const other = linkButton(`${idPrefix}-other`, OTHER_LABEL, openChoices);
+  // Heard and not seen: what opened, and what connecting did.
+  const heard = el('p', 'visually-hidden');
+  heard.id = `${idPrefix}-heard`;
+  heard.setAttribute('role', 'status');
+  root.appendChild(heard);
   root.appendChild(connection.panel);
   root.appendChild(found.part);
   root.appendChild(modelField.wrap);
   root.appendChild(reasoningField.wrap);
   root.appendChild(status);
+  root.appendChild(other);
   if (host) host.replaceChildren(root);
 
   // Text that names the assistant. setName fills it in again as the name is
@@ -447,9 +465,53 @@ export function createDefaultModelPicker({
   }
 
   function focusCard() {
-    const target = found.checked() || (modelField.select.disabled ? null : modelField.select);
+    const model = modelField.select.disabled ? null : modelField.select;
+    const target = found.checked() || model || (other.hidden ? null : other);
     target?.focus?.();
     return !!target;
+  }
+
+  function linkButton(id, text, onPress) {
+    const button = el('button', 'default-model-picker__link');
+    button.type = 'button';
+    button.id = id;
+    button.textContent = text;
+    button.addEventListener('click', onPress);
+    return button;
+  }
+
+  // Shows the ways to connect in place of the cards. It starts nothing.
+  function openChoices() {
+    state.choosing = true;
+    state.notice = '';
+    connection.reset();
+    changed();
+    heard.textContent = OTHER_OPENED_TEXT;
+    connection.focus();
+  }
+
+  // Back to the cards, with the same one selected. What is being connected
+  // meanwhile goes on, and gets its card without taking the selection.
+  function closeChoices() {
+    state.choosing = false;
+    if (state.listing) state.pressed = state.provider;
+    connection.reset();
+    heard.textContent = '';
+    changed();
+    focusCard();
+    void recheck();
+  }
+
+  // Whether something is being connected that the selection will move to.
+  function moving() {
+    return Boolean(
+      (state.savingKey || state.connecting) && (state.choosing || !state.providers.length)
+    );
+  }
+
+  // The person went back to the cards before connecting was done.
+  function wentBack() {
+    return state.providers.length > 0 && !state.choosing;
   }
 
   // The no-provider state: nothing is connected, so the selects have nothing
@@ -459,10 +521,13 @@ export function createDefaultModelPicker({
     const panel = el('div', 'default-model-picker__connect');
     panel.id = `${idPrefix}-connect`;
     panel.hidden = true;
-    const lead = namedText(
-      'p',
-      'form-helper',
-      () => `${who || 'Your assistant'} needs an AI to think with.`
+    const back = linkButton(`${idPrefix}-back`, BACK_LABEL, closeChoices);
+    const still = el('p', 'default-model-picker__lead');
+    still.id = `${idPrefix}-still`;
+    const lead = namedText('p', 'form-helper', () =>
+      state.choosing
+        ? 'Choose how to connect another AI.'
+        : `${who || 'Your assistant'} needs an AI to think with.`
     );
     lead.id = `${idPrefix}-connect-lead`;
     const group = el('div', 'default-model-picker__choices');
@@ -474,6 +539,7 @@ export function createDefaultModelPicker({
     opened.id = `${idPrefix}-choice-status`;
     opened.setAttribute('role', 'status');
 
+    const keyEntry = buildKeyEntry();
     const plan = buildPlanEntry();
     const choices = [
       {
@@ -481,7 +547,7 @@ export function createDefaultModelPicker({
         title: 'I have a key',
         detail: name => `Paste it, and ${name} can think straight away.`,
         opened: 'A place to paste your key is shown below.',
-        body: buildKeyEntry()
+        body: keyEntry.body
       },
       {
         id: 'no-key',
@@ -537,11 +603,34 @@ export function createDefaultModelPicker({
 
     const local = el('p', 'form-helper');
     local.textContent = CONNECT_LOCAL_TEXT;
-    [lead, group, opened, local].forEach(node => panel.appendChild(node));
+    [back, still, lead, group, opened, local].forEach(node => panel.appendChild(node));
     return {
       panel,
-      reset: () => show(null),
-      focus: () => (choices.find(choice => choice.radio.checked) || choices[0]).radio.focus?.(),
+      reset() {
+        show(null);
+        keyEntry.clear();
+      },
+      // beside is true while there are AIs set up to go back to. The
+      // walkthrough reads data-beside: then the panel does not mean "no AI".
+      paint(beside) {
+        panel.setAttribute('data-beside', beside ? 'true' : 'false');
+        back.hidden = !beside;
+        still.hidden = !beside;
+        const selected = describeAI(providerNamed(state.provider)).phrase;
+        still.textContent = beside
+          ? [
+              shownNotice(),
+              `Selected now: ${selected}. It stays selected until you connect something else.`
+            ]
+              .filter(Boolean)
+              .join(' ')
+          : '';
+        named.forEach(fill => fill());
+      },
+      focus() {
+        const radio = (choices.find(choice => choice.radio.checked) || choices[0]).radio;
+        (back.hidden ? radio : back).focus?.();
+      },
       // Opens a choice without starting what choosing it starts.
       show: id => show(choices.find(choice => choice.id === id))
     };
@@ -606,6 +695,12 @@ export function createDefaultModelPicker({
     const note = el('p', 'form-helper');
     note.textContent = CONNECT_NOTE_TEXT;
 
+    const clear = () => {
+      alert.hidden = true;
+      API_KEY_TABS.forEach(({ name }) => {
+        inputs[name].input.value = '';
+      });
+    };
     const refuse = (tab, text) => {
       alert.textContent = text;
       alert.hidden = false;
@@ -649,12 +744,15 @@ export function createDefaultModelPicker({
         failure = 'Ori could not save that key. Try again.';
       }
       // Whatever the answer, no key stays in the page.
-      API_KEY_TABS.forEach(({ name }) => {
-        inputs[name].input.value = '';
-      });
+      clear();
       state.savingKey = false;
       save.disabled = false;
       save.textContent = 'Save key';
+      const stays = wentBack();
+      if (failure && stays) {
+        tell(failure);
+        return;
+      }
       if (failure) {
         changed();
         refuse(tab, failure);
@@ -666,9 +764,12 @@ export function createDefaultModelPicker({
         : KEY_SAVED_TEXT;
       // The company just connected is what they mean to use, even when the
       // Default model names a local AI that is not running.
-      await loadProviders(tab.provider);
-      // The panel that held the focus is gone; the model is what comes next.
-      if (selection()) modelField.select.focus?.();
+      await loadProviders(stays ? '' : tab.provider);
+      if (state.choosing) {
+        state.choosing = false;
+        changed();
+      }
+      arrived(stays);
     }
     save.addEventListener('click', () => void saveKey());
 
@@ -676,7 +777,22 @@ export function createDefaultModelPicker({
     API_KEY_TABS.forEach(tab => body.appendChild(inputs[tab.name].wrap));
     [alert, save, note].forEach(node => body.appendChild(node));
     select(current);
-    return body;
+    return { body, clear };
+  }
+
+  // Says something about connecting above the cards, and aloud.
+  function tell(text) {
+    state.notice = text;
+    state.noticeFor = '';
+    changed();
+    heard.textContent = text;
+  }
+
+  // Something was connected. The panel that held the focus is gone, and the
+  // model is what comes next; someone who went back keeps their place.
+  function arrived(stays) {
+    heard.textContent = state.notice;
+    if (!stays && !state.pressed && selection()) modelField.select.focus?.();
   }
 
   // A link to a company's own page, opened outside Ori.
@@ -882,37 +998,40 @@ export function createDefaultModelPicker({
       }
       state.connecting = '';
       busy(false);
+      const stays = wentBack();
       const gone = `Ori could not connect ${tool.tool}. Look again when it is ready.`;
       if (!answer?.connected) {
         // It is not there any more, or could not be read this time.
         const tools = read([answer]);
         if (tools.length) draw(tools);
         says.textContent = tools.length ? gone : PLAN_FAILED_TEXT;
+        if (stays) {
+          tell(`Ori could not connect ${tool.tool}.`);
+          return;
+        }
         changed();
         again.focus?.();
         return;
       }
       state.notice = `Connected to ${tool.tool}, on your ${tool.plan} plan.`;
-      state.noticeFor = tool.provider;
+      state.noticeFor = stays ? '' : tool.provider;
       // The tool just pressed is what they mean to use. A Default model already
       // set on it stays the choice.
-      await loadProviders(tool.provider);
+      await loadProviders(stays ? '' : tool.provider);
       if (!providerNamed(tool.provider) && !state.failed) {
         // It went again before the list was read.
         draw([]);
         says.textContent = gone;
-        if (!state.provider) {
-          connection.show('plan');
-          changed();
-          again.focus?.();
+        if (wentBack()) {
+          tell(`Ori could not connect ${tool.tool}.`);
           return;
         }
-        state.notice = gone;
-        state.noticeFor = state.provider;
+        connection.show('plan');
         changed();
+        again.focus?.();
+        return;
       }
-      // The panel that held the focus is gone; the model is what comes next.
-      if (selection()) modelField.select.focus?.();
+      arrived(stays);
     }
 
     again.addEventListener('click', () => void look());
@@ -963,7 +1082,7 @@ export function createDefaultModelPicker({
   }
 
   function selection() {
-    if (state.loading || !state.provider || !state.model) return null;
+    if (state.loading || moving() || !state.provider || !state.model) return null;
     return {
       provider: state.provider,
       model: state.model,
@@ -989,7 +1108,7 @@ export function createDefaultModelPicker({
     let name = 'no-models';
     // A look is waited for only while nothing is chosen: a key saved meanwhile
     // is an answer already.
-    if (state.loading || state.savingKey || (state.looking && !selection())) name = 'loading';
+    if (state.loading || moving() || (state.looking && !selection())) name = 'loading';
     else if (selection()) name = 'ready';
     else if (state.failed || state.modelsFailed) name = 'failed';
     else if (!state.providers.length) name = 'none';
@@ -1031,20 +1150,22 @@ export function createDefaultModelPicker({
     );
     reasoningField.select.value = reasoningFor('codex', state.reasoning);
     reasoningField.select.disabled = !codex;
-    reasoningField.wrap.hidden = !codex;
+    reasoningField.wrap.hidden = !codex || state.choosing;
 
     // Nothing connected (and not just a failed load): offer the ways to connect.
     const connected = state.providers.length > 0;
     const needsConnection = !state.loading && !connected && !state.failed;
-    connection.panel.hidden = !needsConnection;
-    found.part.hidden = needsConnection || state.failed;
-    modelField.wrap.hidden = !connected;
+    connection.panel.hidden = !needsConnection && !state.choosing;
+    connection.paint(state.choosing);
+    found.part.hidden = needsConnection || state.failed || state.choosing;
+    modelField.wrap.hidden = !connected || state.choosing;
+    other.hidden = !connected || state.choosing;
     found.paint();
 
     // What connecting left to say stands above the cards, where there are any.
     const message = [connected ? '' : shownNotice(), state.message].filter(Boolean).join(' ');
     status.textContent = message;
-    status.hidden = !message;
+    status.hidden = !message || state.choosing;
     root.setAttribute('data-state', state.loading ? 'loading' : selection() ? 'ready' : 'empty');
   }
 
@@ -1134,6 +1255,7 @@ export function createDefaultModelPicker({
       state.model = '';
       state.loading = false;
       state.listing = false;
+      state.choosing = false;
       state.failed = true;
       state.message = PROVIDERS_ERROR_TEXT;
       changed();
@@ -1148,10 +1270,13 @@ export function createDefaultModelPicker({
     const has = name => !!name && available.some(provider => provider.name === name);
     const wanted = [state.pressed, connected, before, initialProvider].find(has);
     // An AI that went is named: another one stands in its place now.
-    if (before && !has(before) && !connected && available.length) {
+    if (before && !has(before) && !has(connected) && available.length) {
       state.notice = `${describeAI(providerNamed(before)).title} isn’t available any more.`;
       state.noticeFor = '';
     }
+    const inside = root.contains?.(doc.activeElement);
+    // Connected: back to the cards. Nothing left: only the ways to connect.
+    if (has(connected) || !available.length) state.choosing = false;
     state.providers = available;
     state.provider = chooseProvider(available, wanted);
     if (!state.provider) {
@@ -1161,9 +1286,35 @@ export function createDefaultModelPicker({
       // Whatever a choice showed before this load may not hold now.
       connection.reset();
       changed();
+      if (inside) connection.focus();
       return;
     }
     await loadModels(state.provider);
+  }
+
+  // Going back looks once whether the cards still hold: a plan can be signed
+  // out and a local program closed while the ways to connect are open. It is
+  // quiet: nothing changes unless the answer did.
+  async function recheck() {
+    if (state.loading) return;
+    if (!state.models.length) {
+      await loadProviders();
+      return;
+    }
+    const mine = generation;
+    let available;
+    try {
+      available = await readProviders();
+    } catch (_) {
+      return;
+    }
+    if (mine !== generation) return;
+    const seen = list => JSON.stringify(list.map(item => describeAI(item)));
+    if (seen(available) === seen(state.providers)) return;
+    if (available.some(provider => provider.name === state.provider)) {
+      state.providers = available;
+      changed();
+    } else await useProviders(available);
   }
 
   modelField.select.addEventListener('change', () => {

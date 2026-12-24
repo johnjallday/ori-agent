@@ -39,6 +39,30 @@
   font-weight: 700;
 }
 
+/* "Set up something else" and "Back to what is already set up". */
+.default-model-picker__link {
+  display: inline-block;
+  min-height: 32px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.default-model-picker__connect .default-model-picker__link {
+  margin-bottom: 8px;
+}
+
+.default-model-picker__link:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
 /* A choice: an AI that is set up, or a way to connect one, which opens under
    itself. */
 .default-model-picker__choices {

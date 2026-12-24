@@ -270,14 +270,16 @@
     return [];
   }
 
-  // Whether the form's model block is offering a connection instead of models
-  // (default-model-picker.js shows this panel only then).
+  // Whether the form's model block is offering a connection because there is no
+  // AI. The same panel opens beside AIs that are set up, for someone who wants
+  // another one, and then default-model-picker.js marks it data-beside.
   function noAIConnected() {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') {
       return false;
     }
     var panel = document.getElementById('cr-model-connect');
-    return !!panel && panel.hidden === false;
+    if (!panel || panel.hidden !== false) return false;
+    return !(panel.dataset && panel.dataset.beside === 'true');
   }
 
   // Connecting an AI in the form changes what the Model step has to say. The
