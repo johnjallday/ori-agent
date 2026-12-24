@@ -23,7 +23,8 @@ devtools="$(CDPATH= cd -- "$devtools" && pwd -P)"
 # go test passes when no test has the name, so a renamed one must not look paired.
 paired_test() {
   local root="$1" package="$2" name="$3" output status=0
-  output="$(cd "$root" && GOWORK=off GOFLAGS=-mod=readonly go test "$package" -run "^$name\$" -count=1 -v 2>&1)" || status=$?
+  shift 3
+  output="$(cd "$root" && GOWORK=off GOFLAGS=-mod=readonly go test "$@" "$package" -run "^$name\$" -count=1 -v 2>&1)" || status=$?
   printf '%s\n' "$output"
   [[ "$status" == 0 ]] || return "$status"
   [[ "$output" == *"--- PASS: $name ("* ]] || { echo "$name did not run in $root ($package)" >&2; return 1; }
@@ -88,9 +89,8 @@ paired_test "$ori" ./internal/workspaceplan TestTaskPlanningPRBodyCarriesWhatAPe
 paired_test "$devtools" ./tools/herdr-devflow/internal/prmap TestOriPullRequestFixtureSaysHowToTryIt
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestFinalPRRepeatsHowToTryEachPR
 printf 'PASS: paired description bytes, its three headings, and the final PR that repeats them\n'
-# A marked map keeps going to its final PR while the command runs. A builder
-# whose PR failed its checks twice is sent to a section of Ori's skill by its
-# heading, looked for in the builder's own worktree as Map catch-up is.
+# A marked map keeps going to its final PR. Actionable failures send the
+# builder to a heading in its own skill, as Map catch-up does.
 paired_test "$ori" ./internal/workspaceplan TestMapChecksFailedIsAHeadingTheCompanionFinds
 paired_test "$ori" ./internal/workspaceplan TestMapChecksFailedFixesInsideThePRAndNeverWeakensACheck
 paired_test "$devtools" ./tools/herdr-devflow/internal/agents TestMapChecksFailedPromptNamesOriMapChecksFailed
@@ -100,8 +100,36 @@ paired_test "$devtools" ./tools/herdr-devflow/internal/app TestKeepGoingNamesACo
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestKeepGoingNamesAnIntakeThatConflicts
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestKeepGoingFinishesAPRThatMergedWhileItWasNotRunning
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestWtDoneFromMapRunsInItsOwnShell
-# One rerun and one ask for each head commit, written down first and never
-# repeated; the yes covers only what it showed; intakes follow merges.
+# A failed required check triggers investigation, not a blanket retry. Include
+# implicit skips downstream of Ori's unit guards and the protected download
+# wrapper: a smaller graph with inline downloads missed both cases.
+# Add one test virtually, without writing to the companion or making its
+# internal packages a dependency of Ori's own Go module.
+(
+  overlay="$(mktemp)"
+  trap 'rm -f "$overlay"' EXIT
+  python3 - "$ori" "$devtools" > "$overlay" <<'PY'
+import json, sys
+from pathlib import Path
+ori, tools = map(Path, sys.argv[1:])
+test = tools / 'tools/herdr-devflow/internal/github/ori_paired_retry_test.go'
+if test.exists():
+    sys.exit(f'Refusing to shadow companion test: {test}')
+print(json.dumps({'Replace': {str(test): str(ori / 'scripts/testdata/devtools-retry_test.go.txt')}}))
+PY
+  ORI_RETRY_ROOT="$ori" paired_test "$devtools" ./tools/herdr-devflow/internal/github TestOriRetryInputs "-overlay=$overlay"
+)
+paired_test "$devtools" ./tools/herdr-devflow/internal/github TestRetryGuardGraphAndMixedEvidence
+paired_test "$devtools" ./tools/herdr-devflow/internal/github TestRetryImplicitDownstreamSkips
+paired_test "$devtools" ./tools/herdr-devflow/internal/github TestRetryDownloadCommand
+paired_test "$devtools" ./tools/herdr-devflow/internal/github TestRetryRecognizesOnlyDeclaredMatrixJobs
+paired_test "$devtools" ./tools/herdr-devflow/internal/github TestTransferLogMustBeTheFailedStep
+paired_test "$devtools" ./tools/herdr-devflow/internal/github TestWrapperLogRequiresVerifiedTransfer
+paired_test "$devtools" ./tools/herdr-devflow/internal/github TestRetryPagesCheckCountsAndAllFailures
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestMarkedRetryRechecksAtTheWriteBoundary
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestActionableFailureSkipsRetryAcrossRestart
+printf 'PASS: paired retry evidence, write-boundary checks, and code-failure handoff\n'
+# At most one retry round and one builder prompt per head, even after a restart.
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestRerunWaitsUntilEveryRunHoldingAFailedCheckHasFinished
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestUnconfirmedRerunIsJudgedFromItsRecord
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestAskWhoseSendIsNotConfirmedIsNeverSentAgain
@@ -110,16 +138,22 @@ paired_test "$devtools" ./tools/herdr-devflow/internal/app TestTheYesCoversOnlyT
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestIntakeFollowsMergesIntoTheEpicNotDevsMoves
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestPlannerIsLaunchedOnceForEachPRInEachRun
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestTheStepAfterWtDoneMakesOnePassForAMarkedMap
-# A merge owes an intake until one opens, so the final PR never waits forever;
-# the one pass shows only what it does; maps without the mark keep their order.
-paired_test "$devtools" ./tools/herdr-devflow/internal/app TestOwedIntakeOpensOnceTheOpenOneMerges
+# Ordinary merges unblock work without taking in dev. The first confirmed
+# all-merged pass pins the target, even with an earlier intake still open.
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestDeferredDevAndExplicitDependency
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestNoFollowUpIntakeForAnOrdinaryChildMerge
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestFinalTargetWaitsForTheOpenIntake
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestTargetBeforeCleanupAndRestart
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestAfterDoneCapturesEvenWithAnOpenIntake
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestIntakeCollisionAndUncertainWriteWait
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestFinalPRWaitsUntilTheEpicHoldsEveryMergeCommit
+# The one pass shows only what it does; unmarked maps keep their order.
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestTheStepAfterWtDonePreviewsOnlyWhatItsOnePassDoes
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestTheStepAfterWtDoneKeepsTheOrderOfMapsWithoutTheMark
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestRerunOfSeveralRunsIsJudgedRunByRun
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestLaunchThatFailedSaysItCouldNotBeLaunched
-# A rerun that may have run is never undone; an intake pays its debt however
-# its PR was found; previews list only what their run does.
-paired_test "$devtools" ./tools/herdr-devflow/internal/app TestOwedIntakeIsCarriedAcrossLooksUntilTheOpenOneMerges
+# Reconcile lost answers without opening another PR.
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestIntakeWhoseAnswerWasLostIsGoneOnWithNotRepeated
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestOwedIntakeIsPaidByTheIntakeAdoptedAfterALostAnswer
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestLaunchThatFailedOnALaterRunSaysItCouldNotBeLaunched
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestRunThatDoesNotKeepGoingPreviewsNoFinish

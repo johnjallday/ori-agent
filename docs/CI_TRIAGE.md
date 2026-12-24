@@ -129,6 +129,68 @@ from workflow creation, including time before the first job, and separate
 runner wait from execution. Out-of-order completion is possible. Always check
 the push run for the exact commit required by the release operation.
 
+## Marked-map retry evidence
+
+This is the contract for selective retries by Devtools on child PRs into a
+marked epic, **not** the release watcher's procedure below. Older controllers
+may still retry every failure. Builders never retry jobs. The five required
+checks are triggers, not the complete list of jobs a retry would repeat.
+
+1. Wait for all relevant checks and runs to finish. Match the open PR, repo,
+   epic base and current head SHA to the required Actions checks, CI workflow,
+   run IDs and attempts. Use the job's check-run URL, not a search by job name.
+   Read **all pages** of `actions/runs/<id>/attempts/1/jobs` and the matching
+   `check-runs/<id>/annotations` on this repository. Check job counts, steps
+   and conclusions, including cancellations, non-required jobs and native step
+   failures hidden by `continue-on-error`. Check the workflow at the tested
+   revision against the known job graph. An old SHA, unrelated run, newer attempt,
+   ambiguous match, inaccessible or incomplete result cannot authorize a retry.
+2. Require a failed first attempt with at least one proven root cause below.
+   Every other unsuccessful job must itself qualify or be a proven dependent
+   guard. Normal conditional skips don't count. Absence of evidence is not a
+   transient error.
+
+   - **Hosted runner never acquired.** [Run 51415227385, attempt 1](https://github.com/johnjallday/ori-agent/actions/runs/51415227385/attempts/1):
+     `macOS execution` completed `cancelled`, `runner_id` 0, no runner name and
+     zero steps. Its `.github` failure annotation was exactly
+     `The job was not acquired by Runner of type hosted even after multiple attempts`.
+     Require the whole combination. A capacity notice, empty steps, cancellation,
+     timeout or a local-gate skip alone proves nothing.
+   - **Transient transfer.** Require a failed dependency download step and a
+     matching transport diagnostic from that failed transfer, not an arbitrary
+     string in test output. For example, shard 3 of [48366665503](https://github.com/johnjallday/ori-agent/actions/runs/48366665503/attempts/1)
+     reported only `Process completed with exit code 1.` in failure annotations;
+     the `Download dependencies` log showed `proxy.golang.org` transfers ending
+     in `stream error: stream ID <n>; INTERNAL_ERROR; received from peer`.
+     Require that specific cause in the step's error annotation or verified step
+     log, with no other cause. Without access, with only a generic exit or
+     `go mod download failed 3 times`, or with a permission, checksum or module
+     error, withhold. This example also failed a test on shard 1: **no retry**.
+   - **Dependent guard.** Prove the upstream failure in the same attempt and
+     match the **only** failed step to `ci.yml`. Build and Mac adapter guards
+     (`Require native build` / `Require native adapter contract`) reported
+     `macOS execution=abandoned, check=. See macOS execution for logs.` for
+     that unassigned Mac. `Require selected unit executions` may emit only
+     exit 1. Require successful scope selection and the matching failed input:
+     on full scope, Mac depends on the Mac and Ubuntu on the Linux shards; on
+     fast scopes both require the Mac with Linux execution skipped. Don't infer
+     a dependency from the label alone. A failed checkout, coverage merge, or
+     another failed step is not a guard failure.
+3. A test, race, lint or build failure goes straight to the builder, even
+   alongside infrastructure loss ([49398632151](https://github.com/johnjallday/ori-agent/actions/runs/49398632151/attempts/1)).
+   Don't retry mixed evidence. Show uncertain causes and unavailable builders
+   to a person. Recheck identity, completion and attempt immediately before
+   acting; never act on a stale head.
+4. Only for a fully proven infrastructure set, retry **failed jobs only** in
+   one round per PR head, once per distinct run, then observe the new results.
+   Persist the round, run IDs and separate notification claim before each
+   effect under the same ownership lock. Preserve older spent claims. On
+   restart or a lost response, reconcile against GitHub and recorded sends;
+   never send twice or treat an unknown result as refusal. Report unresolved
+   writes to a person. For actionable failures the one prompt distinguishes
+   policy withheld, GitHub refused, and retry ran and failed. None permits a
+   builder retry.
+
 ## 1. Find what is red
 
 - Active release branches: `git ls-remote --heads origin 'release/*'` (at most

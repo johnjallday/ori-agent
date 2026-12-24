@@ -26,6 +26,15 @@ class GitFixture(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix="ori-rc-test-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+        # Isolate before even init/clone: GIT_CONFIG can redirect config writes,
+        # and inherited repository paths, hooks or URL rewrites escape the fixture.
+        env = patch.dict(os.environ, {
+            "PATH": os.environ["PATH"], "HOME": str(self.root), "TMPDIR": str(self.root),
+            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_ALLOW_PROTOCOL": "file",
+            "GITHUB_OUTPUT": str(self.root / "output"), "RELEASE_MIN_PRS": "10",
+        }, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
         self.original_cwd = Path.cwd()
         self.addCleanup(os.chdir, self.original_cwd)
         self.repo = self.root / "checkout"
@@ -56,11 +65,6 @@ class GitFixture(unittest.TestCase):
                      "headRefName": "release/v1.2.4", "headRefOid": "0" * 40}]
         self.promote_runs = []
         self.variables = []
-        self.env = patch.dict(os.environ, {"GITHUB_OUTPUT": str(self.root / "output"),
-                                          "GITHUB_STEP_SUMMARY": "", "AUTO_RELEASE_HOLD": "",
-                                          "FORCE_RELEASE": "false", "RELEASE_MIN_PRS": "10"})
-        self.env.start()
-        self.addCleanup(self.env.stop)
         self.gh_patch = patch.object(rc, "gh", side_effect=self.github)
         self.gh_patch.start()
         self.addCleanup(self.gh_patch.stop)
@@ -826,6 +830,19 @@ class LifecycleTests(GitFixture):
 
 
 class EntryPointTests(unittest.TestCase):
+    def test_git_fixture_never_configures_the_callers_git(self):
+        with tempfile.TemporaryDirectory() as temp:
+            config = Path(temp) / "personal.gitconfig"
+            config.write_text("[user]\n\tname = Original\n")
+            with patch.dict(os.environ, {"GIT_CONFIG": str(config)}):
+                fixture = GitFixture()
+                try:
+                    fixture.setUp()
+                    self.assertEqual(rc.git("config", "--local", "user.name"), "Test")
+                finally:
+                    fixture.doCleanups()
+            self.assertEqual(config.read_text(), "[user]\n\tname = Original\n")
+
     def test_evaluate_goes_red_only_for_a_hold_a_person_must_clear(self):
         for error, code, verdict in ((rc.NotReady("CI is not green"), 0, "HOLD"),
                                      (rc.Stuck("merge it by hand"), 1, "HOLD"),
@@ -844,16 +861,18 @@ class EntryPointTests(unittest.TestCase):
             gh = root / "gh"
             gh.write_text('#!/bin/sh\nprintf "%s\\n" "$@" >> "$CALL_LOG"\n')
             gh.chmod(0o700)
-            env = dict(os.environ, PATH=f"{root}{os.pathsep}{os.environ['PATH']}", CALL_LOG=str(log))
-            # status hands off to the Python lifecycle; record that call instead of fetching.
-            python = root / "py"
-            python.mkdir()
-            (python / "python3").write_text('#!/bin/sh\nprintf "%s\\n" "$@" >> "$CALL_LOG"\n')
-            (python / "python3").chmod(0o700)
-            def call(*args, script="release.sh", fake_python=False):
-                path = f"{python}{os.pathsep}{env['PATH']}" if fake_python else env["PATH"]
-                return subprocess.run(["bash", str(ROOT / "scripts" / script), *args], stdin=subprocess.DEVNULL,
-                                      capture_output=True, text=True, env=dict(env, PATH=path))
+            # No inherited shell startup files, exported functions, credentials
+            # or real gh/Python fallback, even if a mock goes missing.
+            (root / "python3").symlink_to(gh)
+            (root / "dirname").symlink_to("/usr/bin/dirname")
+            startup = root / "bash-env"
+            startup.write_text("exit 99\n")
+
+            @patch.dict(os.environ, {"BASH_ENV": str(startup)})
+            def call(*args, script="release.sh"):
+                return subprocess.run(["/bin/bash", str(ROOT / "scripts" / script), *args], stdin=subprocess.DEVNULL,
+                                      capture_output=True, text=True,
+                                      env={"PATH": str(root), "HOME": str(root), "CALL_LOG": str(log)})
             for args in (("promote", "v1.2.4-rc.1"), ("v1.2.4", "--yes"),
                          ("promote", "v1.2.4", "--yes"), ("candidate", "--skip-checks", "--yes"),
                          ("promote", "v1.2.4-rc.1;touch owned", "--yes")):
@@ -870,9 +889,9 @@ class EntryPointTests(unittest.TestCase):
             log.unlink()
             # status needs no confirmation and never dispatches; extra arguments are refused.
             for args in (("status", "--yes"), ("status", "v1.2.4"), ("status", "--force")):
-                self.assertNotEqual(call(*args, fake_python=True).returncode, 0, args)
+                self.assertNotEqual(call(*args).returncode, 0, args)
                 self.assertFalse(log.exists())
-            result = call("status", fake_python=True)
+            result = call("status")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(log.read_text().splitlines(), [str(ROOT / "scripts/release-candidate.py"), "status"])
 
@@ -952,7 +971,7 @@ class EntryPointTests(unittest.TestCase):
         # names it in any spelling, and none passes every secret along.
         signing_secret = re.compile(r"secrets\s*(\.\s*|\[\s*['\"])MACOS_SIGNING")
         every_secret = re.compile(r"toJSON\(\s*secrets\s*\)|secrets:\s*inherit")
-        for path in workflows.glob("*.yml"):
+        for path in (*workflows.glob("*.yml"), *workflows.glob("*.yaml")):
             text = path.read_text()
             self.assertIsNone(every_secret.search(text), path.name)
             if path.name != "release.yml":

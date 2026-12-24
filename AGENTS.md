@@ -75,8 +75,10 @@ commands are development feedback only.
 `--skip-checks` is an explicit exceptional bypass, never an automatic fallback.
 The full gate covers changed-package gofmt/vet, Wails modes, ratcheted lint,
 `make build`, `go test -short -race` over `scripts/list-unit-packages.sh`, JS tests/lint/format,
-character assets, fake-only devtools adapters, pinned scoped gosec, and local README
-validation when photographed paths changed (Node tests, `make readme-check`,
+character assets, fake-only devtools adapters, pinned scoped gosec, offline
+`make test-release` for workflow, packaging, installer, release or uncertain
+changes (also in quick mode), and local README validation when photographed
+paths changed (Node tests, `make readme-check`,
 disposable capture and the tracked-files check). On GitHub, Frontend Lint always
 runs `make readme-check`; the separate README Capture workflow is path-filtered.
 `CI_LOCAL_ARGS="--readme"` forces capture. `--keep-going` runs all gates.

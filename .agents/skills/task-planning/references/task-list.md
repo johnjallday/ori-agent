@@ -22,7 +22,8 @@ every feature, so a task list does not repeat them.
 2. Identify uncertainty hotspots, external or live-system questions, shared-file
    contention, and genuinely independent work. Assess companion dependencies
    (_Companion dependency assessment_), including whether local plugins need
-   changes.
+   changes. For new proposals, explain [why these groups belong in one PR](../SKILL.md#commits-prs-and-epics)
+   when presenting the list. Keep an approved map's PR boundaries.
 3. Write the task list in the shape below: the scope and non-goals, the parent
    groups (usually three to five), the acceptance demo, and dependencies and
    ownership. Prefer thin end-to-end outcomes over architecture layers.

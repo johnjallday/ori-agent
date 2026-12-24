@@ -1,0 +1,93 @@
+// Compiled only through the paired gate's Go overlay, in the candidate's
+// github package. The inputs are Ori's selected files, not a second YAML copy.
+package github
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestOriRetryInputs(t *testing.T) {
+	ori := os.Getenv("ORI_RETRY_ROOT")
+	raw, err := os.ReadFile(filepath.Join(ori, ".github/workflows/ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph, err := parseGraph(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const shard = "Unit execution (ubuntu-latest, 3)"
+	if graph["test-unit-run"].step(download) != wrappedDownload || graph["macos-run"].step(download) != wrappedDownload {
+		t.Fatal("expected Ori's protected download step on both platforms")
+	}
+	log := oriDownloadLog(t, ori, shard)
+	ok := func(name string) job {
+		return job{Name: name, Conclusion: "success", Steps: []jobStep{{1, "Step", "completed", "success"}}}
+	}
+	for _, scenario := range []string{"full Mac loss", "fast Mac loss", "proxy transfer"} {
+		t.Run(scenario, func(t *testing.T) {
+			jobs := []job{
+				ok("Select and run PR unit scope"), ok("Lint"), ok("Frontend Lint"),
+				ok("Ori workflow adapter contract (ubuntu-latest)"), ok("Release lifecycle contract"),
+				ok("Security Baseline"), ok("Security Scan"), ok("Dependency Review"),
+				{Name: "Prune superseded unit caches", Conclusion: "skipped"},
+				{Name: "Integration Tests", Conclusion: "skipped"}, {Name: "E2E Tests", Conclusion: "skipped"},
+			}
+			const mac, build, adapter = "macOS execution", "Build (macos-latest, go.mod)", "Ori workflow adapter contract (macos-latest)"
+			const macUnit, linuxUnit = "Unit Tests (macos-latest, go.mod)", "Unit Tests (ubuntu-latest, go.mod)"
+			if scenario == "proxy transfer" {
+				jobs = append(jobs, ok(mac), ok(build), ok(adapter), ok(macUnit), failedJob(shard, download, downloadExhausted, exitOne))
+			} else {
+				lost := failedJob(mac, "", noRunner)
+				lost.Conclusion, lost.Steps, lost.Runner = "cancelled", nil, new(int64)
+				jobs = append(jobs, lost, failedJob(build, nativeBuild, macGuard), failedJob(adapter, nativeAdapter, macGuard), failedJob(macUnit, unitGuard, exitOne))
+			}
+			if scenario == "fast Mac loss" {
+				jobs = append(jobs, job{Name: "Unit execution (ubuntu-latest, ${{ matrix.shard }})", Conclusion: "skipped"})
+			} else {
+				jobs = append(jobs, ok("Unit execution (ubuntu-latest, 1)"), ok("Unit execution (ubuntu-latest, 2)"), ok("Unit execution (ubuntu-latest, 4)"))
+			}
+			if scenario == "full Mac loss" {
+				jobs = append(jobs, ok(shard), ok(linuxUnit))
+			} else {
+				jobs = append(jobs, failedJob(linuxUnit, unitGuard, exitOne))
+			}
+			if got := graph.classify(jobs, func(j job) bool {
+				return transferLog(log, j.Name, wrappedDownload)
+			}); got != Infrastructure {
+				t.Fatalf("Ori workflow no longer proves infrastructure failure: verdict %v", got)
+			}
+		})
+	}
+}
+
+// Run the real wrapper with no real go or sleep on PATH. Render its workflow
+// commands as the runner does in gh run view --log-failed.
+func oriDownloadLog(t *testing.T, ori, name string) string {
+	t.Helper()
+	bin := t.TempDir()
+	for tool, body := range map[string]string{
+		"go":    "[ \"$*\" = 'mod download' ] && echo '" + proxyFailure + "' >&2\nexit 1",
+		"sleep": "exit 0",
+	} {
+		if err := os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\n"+body+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.CommandContext(t.Context(), "bash", filepath.Join(ori, downloadScript))
+	cmd.Dir, cmd.Env = bin, []string{"PATH=" + bin}
+	output, err := cmd.CombinedOutput()
+	if err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 1 {
+		t.Fatalf("expected download failure: %v: %s", err, output)
+	}
+	prefix := name + "\tDownload dependencies\t2026-01-01T12:00:00Z "
+	return prefix + strings.NewReplacer(
+		"::warning title=Go module download retried::", "##[warning]",
+		"::error title=Go module download failed::", "##[error]",
+		"\n", "\n"+prefix,
+	).Replace(strings.TrimSpace(string(output)))
+}
