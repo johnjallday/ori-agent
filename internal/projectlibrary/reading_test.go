@@ -511,7 +511,7 @@ func TestEveryRawEntryReadIsAccountedFor(t *testing.T) {
 		// Write or size one entry's own facts.
 		"projectlibrary/sheet_columns.go": 3,
 		// Only entries with their own workspace, which are never left out.
-		"projectlibrary/song_card.go": 2, "projectlibrary/song_names.go": 4, "projectlibrary/keeper_policy.go": 1,
+		"projectlibrary/song_card.go": 2, "projectlibrary/song_names.go": 4, "projectlibrary/song_stage.go": 1, "projectlibrary/keeper_policy.go": 1,
 		"projectlibrary/portfolio_bridge.go": 5, "projectlibrary/workspace_folders.go": 2,
 		"projectlibrary/collection_candidates.go": 1,
 		// Use the reading's index themselves.
