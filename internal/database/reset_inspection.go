@@ -94,6 +94,8 @@ func ResetRecordTables() []string {
 		// Reverse deletion clears what hangs on them before either parent.
 		"saved_links", "saved_link_pictures", "saved_link_collections", "saved_link_members", "saved_pages",
 		"saved_places", "saved_place_links", "saved_place_members",
+		// Which places the person let their team look around.
+		"everyday_look_places",
 		"vaults", "observe_selection", // revoke local Chrome pairing on reset
 	}
 }

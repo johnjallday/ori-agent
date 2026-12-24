@@ -138,11 +138,13 @@ func (s *everydayScans) result(key, token string) (everydayScan, bool) {
 }
 
 // StopFolderScans ends every Quick setup scan and refuses new ones, so nothing
-// walks the home folder while the server stops.
+// walks the home folder while the server stops. The team's line of looks begins
+// no other place either.
 func (h *Handler) StopFolderScans() {
 	if h == nil {
 		return
 	}
+	h.looks.close()
 	s := &h.everydayScans
 	s.mu.Lock()
 	defer s.mu.Unlock()

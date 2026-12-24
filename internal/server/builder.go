@@ -421,6 +421,7 @@ type ServerBuilder struct {
 	// folderAgentService is "Hire an agent for <folder>": the anchored
 	// workspace, its agent, the walk, the report and Set it up.
 	folderAgentService           *folderagent.Service
+	lookModels                   lookModelHolds
 	folderAgentHandler           *folderagenthttp.Handler
 	personalAssistantSecondBrain *personalassistant.SecondBrainService
 	// folderSetupHost plans and runs the digest's one-card setups; its short

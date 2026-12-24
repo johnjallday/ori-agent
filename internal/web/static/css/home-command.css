@@ -1263,6 +1263,68 @@ body.home-command-page .home-command-bridge * {
   border-top: 1px solid var(--hc-line);
   padding-top: 0.7rem;
 }
+/* Have everyone look around: the question's rows, then the line's. */
+.everyday-looks {
+  margin-bottom: 0.8rem;
+}
+.everyday-look {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 1.1rem 2.4rem minmax(0, 1fr);
+  gap: 0.65rem;
+  align-items: center;
+  padding-block: 0.55rem;
+  border-top: 1px solid var(--hc-line);
+}
+label.everyday-look {
+  cursor: pointer;
+}
+.everyday-look .everyday-face {
+  width: 2.4rem;
+  height: 2.4rem;
+}
+.everyday-look > span:first-child {
+  color: var(--hc-signal);
+  font-weight: 700;
+  text-align: center;
+}
+.everyday-look[data-state="failed"] > span:first-child {
+  color: var(--bs-danger-text-emphasis);
+}
+.everyday-look:is([data-state="waiting"], [data-state="left_out"], [data-state="not_looked"])
+  .everyday-face {
+  opacity: 0.55;
+}
+.everyday-look a {
+  font-size: 0.8rem;
+}
+.everyday-looks ul {
+  margin: 0.7rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.everyday-looks ul + ul {
+  margin-top: 0;
+}
+.everyday-looks li {
+  padding-inline-start: 1.4rem;
+  text-indent: -1.4rem;
+}
+.everyday-looks li::before {
+  display: inline-block;
+  width: 1.4rem;
+  content: "✓";
+  text-indent: 0;
+}
+.everyday-looks .is-never li::before {
+  content: "✕";
+}
+.everyday-looks > small:last-child {
+  margin-top: 0.7rem;
+}
+.pa-everyday .everyday-looks [hidden] {
+  display: none;
+}
 /* The offer of Chrome. Its two pieces and their .dm-chrome-* rules are the
    Mailroom's (downloads-mailroom.css), here in this card's own colors. */
 .everyday-chrome {

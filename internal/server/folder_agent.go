@@ -155,6 +155,7 @@ func (b *ServerBuilder) wireFolderAgent() {
 	if b.sessionHandler != nil {
 		b.sessionHandler.SetFolderManagerService(service)
 		b.sessionHandler.SetFolderNamesReader(b.folderNamesReader)
+		b.wireEverydayLooks()
 		// A hire's look request is honoured only from Ori's own page: the same
 		// check Look around makes (hire-starts-look).
 		b.sessionHandler.SetHireLookCheck(func(r *http.Request) bool {
@@ -195,6 +196,9 @@ func (b *ServerBuilder) folderAgentTodayItems(ctx context.Context, userID string
 		case folderagent.StateLooking, folderagent.StateSettingUp:
 			item.Kind, item.State, item.Title = "folder_agent_look", "working", view.AgentName+" is looking around "+view.FolderName
 			item.Detail = view.ProgressLine
+			if view.Waiting {
+				item.Title, item.Detail = view.AgentName+" will look around "+view.FolderName, folderagent.WaitingLine
+			}
 			if view.State == folderagent.StateSettingUp {
 				item.Title, item.Detail = "Setting up "+view.WorkspaceName, "Working through the plan you confirmed"
 			}

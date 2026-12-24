@@ -204,6 +204,9 @@ test('Quick setup follows saved everyday folders and open roles, not workspace n
   // A place added beside the three, with its role open, then staffed.
   assert.equal(visible([...ready, { quick_setup_open_role: true }]), true);
   assert.equal(visible([...ready, { name: 'Music' }]), false);
+  // A line of looks with a place left, for this HQ and not for another.
+  assert.equal(visible([...ready, { quick_setup_looks_hq: 'hq' }]), true);
+  assert.equal(visible([...ready, { quick_setup_looks_hq: 'other' }]), false);
 });
 
 test('Home folder action appears after hire and opens the right existing card', () => {

@@ -302,7 +302,8 @@ test('restart: the open role comes back with no scan and no model', async ({ pag
     await button('Hire 1 manager').click();
     await expect(card).toContainText('Code · Code Manager', { timeout: 30000 });
     expect(staff(home, 'code')).toEqual(['Code Manager']);
-    expect(sent.map(s => s.action)).toEqual(['review', 'hire']);
+    // Beside them the card only asks which managers can still look around.
+    expect(sent.map(s => s.action).filter(a => a !== 'looks')).toEqual(['review', 'hire']);
     expect(model.requests).toHaveLength(0);
     await expect(role('Code')).toHaveCount(0);
     await page.reload();

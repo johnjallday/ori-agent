@@ -2734,6 +2734,7 @@ func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) {
 	workspace.EverydayFolder = ""
 	workspace.QuickSetupReadyFolder = ""
 	workspace.QuickSetupOpenRole = false
+	workspace.QuickSetupLooksHQ = ""
 	if h.workspaceStore == nil {
 		return
 	}

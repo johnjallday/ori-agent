@@ -463,6 +463,9 @@ type Workspace struct {
 	// QuickSetupOpenRole marks a place Quick setup added beside the three
 	// folders that has no manager yet, so Home keeps the way back in.
 	QuickSetupOpenRole bool `json:"quick_setup_open_role,omitempty"`
+	// QuickSetupLooksHQ is the Personal HQ whose team still has to look around
+	// this place, or is doing so, so Home keeps the way back to that line.
+	QuickSetupLooksHQ string `json:"quick_setup_looks_hq,omitempty"`
 
 	// Status is the current state of the workspace.
 	Status WorkspaceStatus `json:"status,omitempty"`

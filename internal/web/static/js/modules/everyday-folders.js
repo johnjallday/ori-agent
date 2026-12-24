@@ -600,7 +600,7 @@ function init() {
           void place(rows, setupResult(rows, {}, new Set(unplaced.map(row => row.workspace_id))))
       );
     if (openRoles(rows).length) button('Meet your team', () => team(rows), true);
-    offerLooks(rows);
+    offerLooks(rows, () => review(rows, checked));
     if (ready) offerNext(rows, () => review(rows, checked));
     else offerChrome(rows, () => review(rows, checked));
     if (scan) button('Look again', () => void look());
@@ -740,6 +740,12 @@ function init() {
           press.setAttribute('aria-describedby', where.id);
       choices.append(line);
     }
+    offerTeamLooks(
+      button('Have everyone look around', null, true),
+      rows,
+      () => summary(rows),
+      () => choices.append(element('small', 'Nobody has looked inside a folder yet.'))
+    );
     if (count) button('Meet your team', () => team(rows));
     if (
       rows.some(row => row.hired) &&
@@ -765,8 +771,40 @@ function init() {
       line.append(state);
     }
   }
-  function offerLooks(rows) {
+  function offerLooks(rows, back) {
+    offerTeamLooks(button('Have everyone look around'), rows, back);
     if (waitingLooks(rows).length) button('Review first looks', () => summary(rows));
+  }
+  // One press for every manager who can still look. The button waits, hidden,
+  // for Ori to say that one can, or that a line of looks is under way.
+  let teamLooks;
+  function looksView() {
+    teamLooks ??= import('./everyday-looks.js').then(({ looksOffer }) =>
+      looksOffer(
+        { card, title, status, choices, actions, access, control, present },
+        async (action, extra) => (await send(hq, action, extra)).json()
+      )
+    );
+    return teamLooks.catch(() => (teamLooks = null)); // the next card tries again
+  }
+  const staffed = rows => rows.some(row => row.workspace_id && row.manager);
+  function offerTeamLooks(entry, rows, back, none) {
+    entry.hidden = true;
+    if (!staffed(rows)) return;
+    void looksView().then(view => view?.offer(entry, () => void reread(rows, back), none));
+  }
+  // The looks change what each row offers, so the card behind them is read again.
+  async function reread(rows, draw) {
+    const version = generation;
+    const now = await request(hq, 'review').catch(() => null);
+    if (version !== generation) return;
+    if (now)
+      for (const row of rows)
+        freshRole(
+          row,
+          now.find(fresh => fresh.key === row.key)
+        );
+    draw();
   }
   function offerNext(rows, back) {
     const downloads = rows.find(row => row.key === 'downloads' && row.look_review);
@@ -875,7 +913,7 @@ function init() {
     }
     if (!layoutFailed) replayBuild(rows, outcome);
     if (openRoles(rows).length) button('Meet your team', () => team(rows));
-    offerLooks(rows);
+    offerLooks(rows, () => result(rows, outcome, layoutFailed));
     offerNext(rows, () => result(rows, outcome, layoutFailed));
     button('Done', later);
     present();
@@ -994,8 +1032,13 @@ function init() {
         })
       )
         return;
+      // A line of looks that runs, or has places left, is where the person was.
+      const view = manual && staffed(now.rows) && (await looksView());
+      const line = view && (await view.resume(() => question(now.rows)));
+      if (version !== generation) return;
       seen(hq, true);
-      question(now.rows);
+      if (line) line();
+      else question(now.rows);
     } catch (_) {
       // The existing HQ welcome remains usable when the review is unavailable.
       if (manual && version === generation) {
