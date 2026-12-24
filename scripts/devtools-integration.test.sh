@@ -88,9 +88,8 @@ paired_test "$ori" ./internal/workspaceplan TestTaskPlanningPRBodyCarriesWhatAPe
 paired_test "$devtools" ./tools/herdr-devflow/internal/prmap TestOriPullRequestFixtureSaysHowToTryIt
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestFinalPRRepeatsHowToTryEachPR
 printf 'PASS: paired description bytes, its three headings, and the final PR that repeats them\n'
-# A marked map keeps going to its final PR while the command runs. A builder
-# whose PR failed its checks twice is sent to a section of Ori's skill by its
-# heading, looked for in the builder's own worktree as Map catch-up is.
+# A marked map keeps going to its final PR. Actionable failures send the
+# builder to a heading in its own skill, as Map catch-up does.
 paired_test "$ori" ./internal/workspaceplan TestMapChecksFailedIsAHeadingTheCompanionFinds
 paired_test "$ori" ./internal/workspaceplan TestMapChecksFailedFixesInsideThePRAndNeverWeakensACheck
 paired_test "$devtools" ./tools/herdr-devflow/internal/agents TestMapChecksFailedPromptNamesOriMapChecksFailed
@@ -101,7 +100,7 @@ paired_test "$devtools" ./tools/herdr-devflow/internal/app TestKeepGoingNamesAnI
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestKeepGoingFinishesAPRThatMergedWhileItWasNotRunning
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestWtDoneFromMapRunsInItsOwnShell
 # One rerun and one ask for each head commit, written down first and never
-# repeated; the yes covers only what it showed; intakes follow merges.
+# repeated; the yes covers only what it showed.
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestRerunWaitsUntilEveryRunHoldingAFailedCheckHasFinished
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestUnconfirmedRerunIsJudgedFromItsRecord
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestAskWhoseSendIsNotConfirmedIsNeverSentAgain
@@ -110,16 +109,22 @@ paired_test "$devtools" ./tools/herdr-devflow/internal/app TestTheYesCoversOnlyT
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestIntakeFollowsMergesIntoTheEpicNotDevsMoves
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestPlannerIsLaunchedOnceForEachPRInEachRun
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestTheStepAfterWtDoneMakesOnePassForAMarkedMap
-# A merge owes an intake until one opens, so the final PR never waits forever;
-# the one pass shows only what it does; maps without the mark keep their order.
-paired_test "$devtools" ./tools/herdr-devflow/internal/app TestOwedIntakeOpensOnceTheOpenOneMerges
+# Ordinary merges unblock work without taking in dev. The first confirmed
+# all-merged pass pins the target, even with an earlier intake still open.
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestDeferredDevAndExplicitDependency
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestNoFollowUpIntakeForAnOrdinaryChildMerge
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestFinalTargetWaitsForTheOpenIntake
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestTargetBeforeCleanupAndRestart
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestAfterDoneCapturesEvenWithAnOpenIntake
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestIntakeCollisionAndUncertainWriteWait
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestFinalPRWaitsUntilTheEpicHoldsEveryMergeCommit
+# The one pass shows only what it does; unmarked maps keep their order.
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestTheStepAfterWtDonePreviewsOnlyWhatItsOnePassDoes
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestTheStepAfterWtDoneKeepsTheOrderOfMapsWithoutTheMark
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestRerunOfSeveralRunsIsJudgedRunByRun
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestLaunchThatFailedSaysItCouldNotBeLaunched
-# A rerun that may have run is never undone; an intake pays its debt however
-# its PR was found; previews list only what their run does.
-paired_test "$devtools" ./tools/herdr-devflow/internal/app TestOwedIntakeIsCarriedAcrossLooksUntilTheOpenOneMerges
+# Reconcile lost answers without opening another PR.
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestIntakeWhoseAnswerWasLostIsGoneOnWithNotRepeated
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestOwedIntakeIsPaidByTheIntakeAdoptedAfterALostAnswer
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestLaunchThatFailedOnALaterRunSaysItCouldNotBeLaunched
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestRunThatDoesNotKeepGoingPreviewsNoFinish
