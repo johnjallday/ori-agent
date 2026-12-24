@@ -289,9 +289,9 @@ export function rowForm(
 /**
  * A searchable list in one pane. `all` returns what is loaded, or null before
  * the first load; `show` draws one row, and is called again only when what it
- * shows has changed and nobody is typing in it.
+ * shows has changed and nobody is typing in it. `drew` runs after every draw.
  */
-export function createShelf(pane, { itemClass, all, matches, show, count, title }) {
+export function createShelf(pane, { itemClass, all, matches, show, count, title, drew }) {
   const find = selector => pane.querySelector(selector);
   const list = find('[data-list]');
   const search = find('[data-search]');
@@ -301,6 +301,7 @@ export function createShelf(pane, { itemClass, all, matches, show, count, title 
   let failed = false;
   let shown = PAGE;
   let pointed = ''; // an item being pointed out, drawn however far down it is
+  let onScreen = [];
 
   function rowFor(item) {
     let row = rows.get(item.id);
@@ -342,10 +343,8 @@ export function createShelf(pane, { itemClass, all, matches, show, count, title 
       else rows.delete(id);
     }
     const page = new Set(matching.slice(0, shown));
-    const visible = [
-      ...orphans,
-      ...items.filter(item => rows.get(item.id)?.busy || page.has(item))
-    ];
+    onScreen = items.filter(item => rows.get(item.id)?.busy || page.has(item));
+    const visible = [...orphans, ...onScreen];
     const nodes = visible.map(item => rowFor(item).node);
     if (nodes.length !== list.children.length || nodes.some((n, i) => n !== list.children[i])) {
       const focused = document.activeElement;
@@ -358,6 +357,7 @@ export function createShelf(pane, { itemClass, all, matches, show, count, title 
     find('[data-no-match]').hidden = items.length === 0 || visible.length > 0;
     find('[data-filters]').hidden = items.length === 0;
     find('[data-more]').hidden = matching.length <= shown;
+    drew?.();
   }
 
   /** Ends a row's form and shows the item as it is now. */
@@ -438,5 +438,16 @@ export function createShelf(pane, { itemClass, all, matches, show, count, title 
     };
   }
 
-  return { rows, search, status, render, settle, reveal, focusBeside, moving };
+  return {
+    rows,
+    search,
+    status,
+    /** The items drawn now, in order: after the search, the filter and Show more. */
+    drawn: () => onScreen,
+    render,
+    settle,
+    reveal,
+    focusBeside,
+    moving
+  };
 }

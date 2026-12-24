@@ -2,7 +2,9 @@
 // records. This module never contacts a saved address, puts no saved value in
 // browser storage or a query string, and writes every saved value as text.
 // Search runs over the loaded list, here in the page. A press on Fill in details
-// asks the server to read one link: see saved-links-details.js. The one thing
+// asks the server to read one link: see saved-links-details.js. Find pictures on
+// the board does that for the saves on screen, one at a time, once the person has
+// seen which: see saved-links-picture-run.js. The one thing
 // kept in the browser is the word list or board: see saved-links-board.js.
 
 import {
@@ -33,19 +35,26 @@ import {
   tooLong
 } from './saved-links-parts.js';
 import {
-  arrive,
-  contactHint,
   createReader,
   draftDetails,
   editLink,
   findings,
   linkPath,
   nameSuggestion,
-  offerLinkName,
   readButton,
   reading
 } from './saved-links-details.js';
-import { drawCover, keepView, keptView } from './saved-links-board.js';
+import { keepView, keptView } from './saved-links-board.js';
+import {
+  coverOf,
+  hasPicture,
+  nothingFound,
+  offerFound,
+  pictureHint,
+  pictureIn,
+  takeOffPicture
+} from './saved-links-pictures.js';
+import { createPictureRun } from './saved-links-picture-run.js';
 import { createMyPlaces, holdsDraft, placeFailure, savedEarlier } from './my-places.js';
 
 const NO_LINK = 'Paste a link first.';
@@ -67,11 +76,13 @@ export function pinnedFirst(links) {
 }
 
 /**
- * Each link with the places it is on, and each place with its links. A pin is
- * for Saved only, so a place's links do not carry it.
+ * Each link with the places it is on, and each place with its links. A pin and a
+ * picture are for Saved only, so a place's links do not carry them.
  */
 export function joinRecords(items, places) {
-  const byId = new Map(items.map(item => [item.id, { ...item, pinned: undefined }]));
+  const byId = new Map(
+    items.map(item => [item.id, { ...item, pinned: undefined, picture: undefined }])
+  );
   const on = new Map();
   for (const place of places) {
     for (const id of [place.destination, ...place.posts]) {
@@ -199,7 +210,12 @@ function bindSavedLinks(modal) {
     matches: matchesSaved,
     show: showItem,
     count: n => (n === 1 ? '1 save matches.' : `${n} saves match.`),
-    title
+    title,
+    drew() {
+      run.drew();
+      // It stays while it is at work, so that Stop is there under any search.
+      runBar.hidden = !saved.drawn().length && !runBar.hasAttribute('data-active');
+    }
   });
   const mine = createMyPlaces(
     pane('places'),
@@ -217,10 +233,25 @@ function bindSavedLinks(modal) {
   );
   const shelves = [saved, mine.shelf];
 
+  const runBar = find('[data-run]');
+  const run = createPictureRun(runBar, {
+    reader,
+    drawn: saved.drawn,
+    row: id => saved.rows.get(id),
+    current: id => items?.find(item => item.id === id),
+    inUse(item) {
+      const row = saved.rows.get(item.id);
+      return Boolean(row?.busy || row?.reading);
+    },
+    put,
+    redraw: drawCover
+  });
+
   // ---- panes ----
 
   function showPane(name) {
     reader.stop();
+    run.leave();
     modal
       .querySelectorAll('[data-pane]')
       .forEach(node => (node.hidden = node.dataset.pane !== name));
@@ -255,6 +286,8 @@ function bindSavedLinks(modal) {
   const onBoard = () => library.dataset.view === 'board';
 
   function setView(name) {
+    // The list shows no picture to choose from. What was found waits on the board.
+    if (name !== 'board') run.stop();
     library.dataset.view = name;
     library
       .querySelectorAll('[data-view-button]')
@@ -295,11 +328,37 @@ function bindSavedLinks(modal) {
     row.more.focus();
   });
 
+  // Opening a form, or leaving one, changes which found pictures are in sight.
+  library.addEventListener('click', () => run.drew());
+
   // ---- one saved link ----
 
   function done(row, reply, focus) {
     put(reply);
     saved.settle(row, focus);
+  }
+
+  // A tile's cover: what a run found and is not kept yet, the kept picture, or
+  // the drawing.
+  function coverFor(row) {
+    const found = run.foundFor(row.item);
+    row.cover = found?.cover || coverOf(row.item, () => showCoverless(row));
+    row.found = found?.line || null;
+    return [row.cover, row.found].filter(Boolean);
+  }
+
+  function drawCover(id) {
+    const row = saved.rows.get(id);
+    if (!row?.cover || row.busy) return; // its form has no cover, and draws one after
+    const old = [row.cover, row.found].filter(Boolean);
+    row.node.prepend(...coverFor(row));
+    old.forEach(node => node.remove());
+  }
+
+  // Its picture could not be shown, so it counts as having none.
+  function showCoverless(row) {
+    drawCover(row.item.id);
+    row.off?.remove();
   }
 
   function showItem(row, focus = '') {
@@ -314,7 +373,7 @@ function bindSavedLinks(modal) {
     row.more = button('', () => openTile(row, !row.open));
     row.more.classList.add('saved-links-more');
 
-    const parts = [drawCover(item), heading, row.pinnedMark, address(item)];
+    const parts = [...coverFor(row), heading, row.pinnedMark, address(item)];
     if (item.note) parts.push(literal('p', 'saved-links-note', item.note));
     if (item.collections.length) {
       parts.push(
@@ -339,7 +398,7 @@ function bindSavedLinks(modal) {
     parts.push(actions);
     const details = readButton(node => fillIn(row, node));
     if (item.openable) {
-      const about = contactHint(item.host);
+      const about = pictureHint(item.host);
       details.setAttribute('aria-describedby', about.id);
       const line = el('div', 'saved-links-actions saved-links-tools');
       line.append(details, about);
@@ -353,12 +412,30 @@ function bindSavedLinks(modal) {
     change.append(edit, add);
     // A destination is already its place's own link.
     if (!item.places.some(place => place.destination)) change.append(connect);
+    row.off = null;
+    if (hasPicture(item)) {
+      row.off = steadyButton('Take off the picture', () => takeOff(row));
+      row.off.classList.add('saved-links-off');
+      change.append(row.off);
+    }
     change.append(remove);
     row.node.replaceChildren(...parts, change, row.message);
     const target = { title: heading, details, edit, add, connect, remove }[focus];
     // A form begun in the list can end on the board, where its button is put away.
     openTile(row, row.open || (onBoard() && Boolean(target) && target !== heading));
     target?.focus({ preventScroll: focus !== 'title' });
+  }
+
+  async function takeOff(row) {
+    const reply = await takeOffPicture(row.item);
+    if (reply.ok) done(row, reply, 'title');
+    say(
+      row.message,
+      reply.ok
+        ? 'The picture is off, and Ori’s copy is gone.'
+        : failureText(reply.code, 'Ori couldn’t confirm that. Try again: twice changes nothing.'),
+      !reply.ok
+    );
   }
 
   function drawPin(row) {
@@ -452,28 +529,31 @@ function bindSavedLinks(modal) {
   // answer: its button is gone.
   async function fillIn(row, node) {
     const { item, message } = row;
+    if (!run.claim(item.id)) {
+      say(message, 'Find pictures is reading this save now.');
+      return;
+    }
     openTile(row, true); // the press stays in sight if the view is changed now
     say(message, reading(item.host));
-    const reply = await reader.read(linkPath(item, '/details'));
+    const mine = (row.reading = {});
+    const reply = await reader.read(linkPath(item, '/details'), { picture: true });
+    if (row.reading === mine) row.reading = null;
     say(message, ''); // also in a row that a search has hidden, which comes back
     if (!reply || !node.isConnected) return;
     const found = findings(reply, item.url);
-    if (!found.name) {
-      say(row.message, found.why, true);
-    } else if (found.name === item.title) {
-      say(row.message, `${found.host} gives it the name it already has.`);
-    } else {
-      arrive(node, () =>
-        offerLinkName(row, {
-          link: item,
-          found,
-          put,
-          done,
-          cancel: cancel(row, 'details'),
-          edit: (link, name) => showEdit(row, link, name)
-        })
-      );
-    }
+    const picture = pictureIn(reply);
+    const offered = offerFound(row, node, {
+      link: item,
+      found,
+      picture,
+      put,
+      done,
+      cancel: cancel(row, 'details'),
+      edit: (link, name) => showEdit(row, link, name),
+      kept: () => onBoard() || say(row.message, 'The picture is on its tile, on the board.')
+    });
+    if (offered) run.drew();
+    else say(row.message, nothingFound(found, picture), !found.name && !picture.same);
   }
 
   function showAdd(row) {
@@ -784,6 +864,7 @@ function bindSavedLinks(modal) {
     else focusPane();
   });
   modal.addEventListener('hide.bs.modal', reader.stop);
+  modal.addEventListener('hide.bs.modal', run.leave);
   modal.addEventListener('hide.bs.modal', mine.leave);
   modal.addEventListener('hidden.bs.modal', () => opener?.focus({ preventScroll: true }));
   modal.querySelectorAll('[data-pane-button]').forEach(node =>

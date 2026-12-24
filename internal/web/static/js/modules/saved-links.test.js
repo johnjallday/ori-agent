@@ -116,11 +116,16 @@ test('the order right after a press is the order a reload gives', () => {
   assert.deepEqual(ids(loaded), ['f', 'e', 'd', 'c', 'b', 'a']);
 });
 
-test('a pin is for Saved, and nothing on a place changes with it', () => {
+test('a pin and a picture are for Saved, and nothing on a place changes with them', () => {
   const place = { id: 'p', name: 'p', area: '', destination: 'a', posts: ['b'] };
-  const draw = pinned => joinRecords([item({ pinned }), item({ id: 'b', pinned })], [place]);
-  assert.equal(draw(true).links[0].pinned, true);
-  assert.equal(JSON.stringify(draw(true).places), JSON.stringify(draw(false).places));
+  const draw = more => joinRecords([item(more), item({ id: 'b', ...more })], [place]);
+  const [plain, marked] = [
+    draw({ pinned: false, picture: '' }),
+    draw({ pinned: true, picture: 'v1' })
+  ];
+  assert.equal(marked.links[0].pinned, true);
+  assert.equal(marked.links[0].picture, 'v1');
+  assert.equal(JSON.stringify(marked.places), JSON.stringify(plain.places));
 });
 
 test('a refusal says nothing was saved, and an unknown failure does not claim to know', () => {

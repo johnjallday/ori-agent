@@ -301,6 +301,89 @@
   display: block;
 }
 
+/* A kept picture, or one that was found, where the drawing was. */
+.saved-links-cover[data-picture] {
+  height: 160px;
+}
+
+.saved-links-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.saved-links-found,
+.saved-links-off,
+.saved-links-run {
+  display: none;
+}
+
+[data-view="board"] .saved-links-found {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+
+.saved-links-found input {
+  margin-top: 2px;
+}
+
+.saved-links-found > span {
+  display: grid;
+  min-width: 0;
+}
+
+[data-view="board"] .saved-links-off {
+  display: inline-flex;
+}
+
+/* What was found, beside the picture the save has. */
+.saved-links-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.saved-links-shown {
+  display: grid;
+  gap: 4px;
+  max-width: 100%;
+  margin: 0;
+}
+
+.saved-links-shown img {
+  max-width: 100%;
+  max-height: 160px;
+  border-radius: 8px;
+}
+
+/* Find pictures. At work it stays in sight above the tiles it is about. */
+[data-view="board"] .saved-links-run {
+  display: grid;
+  gap: 8px;
+}
+
+[data-view="board"] .saved-links-run[data-active] {
+  position: sticky;
+  top: -14px; /* over the pane's own padding, so no tile shows above it */
+  z-index: 1;
+  padding: 14px 0 10px;
+  border-bottom: 1px solid var(--hc-line);
+  background: var(--hc-panel);
+}
+
+.saved-links-run-body {
+  display: grid;
+  gap: 4px;
+}
+
+.saved-links-run-body:empty,
+.saved-links-run .cockpit-capture-status:empty {
+  display: none;
+}
+
 /* A closed tile is short. Its More shows the rest, and all of the text. */
 [data-view="board"] .saved-links-row:not([data-open]) :is(.saved-links-title, .saved-links-note),
 [data-view="board"] .saved-links-row:not([data-open]) > .saved-links-address,
