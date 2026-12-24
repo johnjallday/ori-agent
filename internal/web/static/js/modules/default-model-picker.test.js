@@ -24,10 +24,12 @@ class FakeElement {
     this.listeners = {};
   }
   appendChild(child) {
+    child.parent = this;
     this.children.push(child);
     return child;
   }
   replaceChildren(...children) {
+    children.forEach(child => (child.parent = this));
     this.children = children;
   }
   setAttribute(name, value) {
@@ -39,7 +41,10 @@ class FakeElement {
   contains(node) {
     return this === node || this.children.some(child => child.contains(node));
   }
+  // As in a browser: what is hidden or disabled does not take the focus.
   focus() {
+    if (this.disabled) return;
+    for (let node = this; node; node = node.parent) if (node.hidden) return;
     fakeDocument.activeElement = this;
   }
   dispatch(type) {
@@ -1237,4 +1242,193 @@ test('every non-Codex provider sends an empty reasoning level', async () => {
   });
   await picker.ready;
   assert.equal(picker.selection().reasoning_effort, '');
+});
+
+// Codex is connected. `on` answers a URL itself, or undefined to pass it on.
+async function mountHeld(on) {
+  const plan = planFetch({ tools: { codex: 'found', claude_code: 'found' } });
+  plan.state.already = 'codex';
+  const mounted = mountConnect(
+    async (url, options) => (await on(url)) ?? plan.fetchImpl(url, options)
+  );
+  await mounted.picker.ready;
+  return { state: plan.state, ...mounted };
+}
+function gate() {
+  let open;
+  const held = new Promise(resolve => (open = resolve));
+  return { held, open };
+}
+async function saveOpenAIKey(host) {
+  await press(host, 'cr-model-other');
+  choose(host, 'have-key');
+  find(host, 'cr-model-key-openai').value = 'first';
+  await press(host, 'cr-model-save-key');
+}
+
+test('a key saved after going back leaves choices opened since as they are', async () => {
+  const key = gate();
+  const list = gate();
+  let slow = false;
+  const { host, picker } = await mountHeld(async url => {
+    if (url === '/api/api-key') await key.held;
+    if (url === '/api/providers' && slow) await list.held;
+  });
+  await saveOpenAIKey(host);
+  await press(host, 'cr-model-back');
+  slow = true;
+  key.open();
+  await settle();
+  await press(host, 'cr-model-other');
+  assert.equal(picker.status().state, 'ready', 'the selected AI can be hired with');
+  choose(host, 'have-key');
+  find(host, 'cr-model-key-gemini').value = 'second';
+  list.open();
+  await settle();
+  assert.equal(find(host, 'cr-model-connect').hidden, false);
+  assert.equal(find(host, 'cr-model-key-gemini').value, 'second');
+  assert.equal(picker.selection().provider, 'codex');
+  await press(host, 'cr-model-back');
+  assert.equal(cards(host).length, 2);
+  assert.equal(find(host, 'cr-model-key-gemini').value, '');
+});
+
+test('choices opened while a new key’s models load stay open', async () => {
+  const models = gate();
+  const { host, picker } = await mountHeld(async url => {
+    if (url === MODELS('openai')) await models.held;
+  });
+  await saveOpenAIKey(host);
+  await press(host, 'cr-model-other');
+  models.open();
+  await settle();
+  assert.equal(find(host, 'cr-model-connect').hidden, false);
+  assert.equal(focusedId(), 'cr-model-back');
+  assert.equal(picker.selection().provider, 'openai');
+});
+
+test('a plan that connects takes a pasted key out of the page', async () => {
+  const { host } = await mountBoth();
+  await press(host, 'cr-model-other');
+  choose(host, 'have-key');
+  find(host, 'cr-model-key-gemini').value = 'pasted';
+  choose(host, 'plan');
+  await settle();
+  await press(host, 'cr-model-plan-use-claude_code');
+  assert.equal(find(host, 'cr-model-connect').hidden, true);
+  assert.equal(find(host, 'cr-model-key-gemini').value, '');
+});
+
+test('a refusal is seen and heard when the choices were opened again meanwhile', async () => {
+  const key = gate();
+  const { host, picker } = await mountHeld(async url => {
+    if (url !== '/api/api-key') return undefined;
+    await key.held;
+    return { ok: false, status: 400, json: async () => ({ code: 'key_refused' }) };
+  });
+  await saveOpenAIKey(host);
+  await press(host, 'cr-model-back');
+  await press(host, 'cr-model-other');
+  assert.equal(picker.status().state, 'ready');
+  key.open();
+  await settle();
+  const refused = /^OpenAI did not accept that key, so nothing was saved\./;
+  assert.match(find(host, 'cr-model-still').textContent, refused);
+  assert.match(said(host), refused);
+  assert.equal(find(host, 'cr-model-key-error').hidden, true);
+  assert.equal(focusedId(), 'cr-model-back');
+});
+
+test('a plan that connects after its choice was opened again is not left connecting', async () => {
+  const { state, host, picker } = await mountBoth();
+  await press(host, 'cr-model-other');
+  choose(host, 'plan');
+  await settle();
+  const pressed = gate();
+  state.holdPress = pressed.held;
+  await press(host, 'cr-model-plan-use-claude_code');
+  await press(host, 'cr-model-back');
+  await press(host, 'cr-model-other');
+  choose(host, 'plan');
+  pressed.open();
+  await settle();
+  assert.match(planStatus(host), /^Ori found/);
+  assert.match(find(host, 'cr-model-still').textContent, /^Connected to Claude Code/);
+  assert.equal(picker.selection().provider, 'codex');
+});
+
+test('a list that cannot be read after going back takes nothing away', async () => {
+  const key = gate();
+  let down = false;
+  const { host, picker } = await mountHeld(async url => {
+    if (url === '/api/api-key') await key.held;
+    if (url === '/api/providers' && down) throw new Error('down');
+  });
+  await saveOpenAIKey(host);
+  await press(host, 'cr-model-back');
+  down = true;
+  key.open();
+  await settle();
+  assert.equal(picker.status().state, 'ready');
+  assert.equal(picker.selection().provider, 'codex');
+  assert.match(lead(host), /^Key saved\. Its card is not here yet/);
+
+  // Going there and back looks again.
+  down = false;
+  await press(host, 'cr-model-other');
+  await press(host, 'cr-model-back');
+  assert.equal(cards(host).length, 2);
+});
+
+test('an AI that went is said aloud with the one that is selected now', async () => {
+  const { state, host } = await mountBoth();
+  await press(host, 'cr-model-other');
+  state.already = '';
+  await press(host, 'cr-model-back');
+  assert.equal(
+    said(host),
+    'Your ChatGPT plan isn’t available any more. Selected now: your OpenAI API key.'
+  );
+});
+
+test('a local program that stops is kept only for the Default model', async () => {
+  for (const kept of [false, true]) {
+    let ready = true;
+    const { host, picker } = mount({
+      routes: {
+        '/api/providers': () => ({
+          providers: [
+            { name: 'codex', available: true, ready: true },
+            { name: 'ollama', available: true, ready, models: [{}] }
+          ]
+        }),
+        '/api/settings/system-model': kept
+          ? { configured: true, provider: 'ollama', model: 'llama' }
+          : { configured: false },
+        [MODELS('codex')]: { available: true, models: ['gpt'] },
+        [MODELS('ollama')]: { available: true, models: ['llama'] }
+      }
+    });
+    await picker.ready;
+    if (!kept) pick(host, 'ollama');
+    await settle();
+    await press(host, 'cr-model-other');
+    ready = false;
+    await press(host, 'cr-model-back');
+    assert.equal(picker.selection().provider, kept ? 'ollama' : 'codex');
+  }
+});
+
+test('going back while Ori looks for a plan holds up nothing', async () => {
+  const { state, host, picker } = await mountBoth();
+  const look = gate();
+  state.hold = look.held;
+  await press(host, 'cr-model-other');
+  choose(host, 'plan');
+  await press(host, 'cr-model-back');
+  assert.equal(picker.status().state, 'ready');
+  look.open();
+  await settle();
+  assert.equal(find(host, 'cr-model-connect').hidden, true);
+  assert.equal(focusedId(), 'cr-model-ai-codex');
 });

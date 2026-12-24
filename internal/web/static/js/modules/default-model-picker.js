@@ -298,6 +298,11 @@ export function createDefaultModelPicker({
   if (initialProvider && initial?.model)
     keptModels.set(initialProvider, String(initial.model).trim());
   let generation = 0;
+  let listReads = 0;
+  // Which opening of the choices this is. What is connected from one opening
+  // must not close, or write into, the next.
+  let opening = 0;
+  let connectingFrom = 0;
 
   const el = (tag, className = '') => {
     const node = doc.createElement(tag);
@@ -482,6 +487,7 @@ export function createDefaultModelPicker({
 
   // Shows the ways to connect in place of the cards. It starts nothing.
   function openChoices() {
+    opening += 1;
     state.choosing = true;
     state.notice = '';
     connection.reset();
@@ -504,14 +510,13 @@ export function createDefaultModelPicker({
 
   // Whether something is being connected that the selection will move to.
   function moving() {
-    return Boolean(
-      (state.savingKey || state.connecting) && (state.choosing || !state.providers.length)
-    );
+    return Boolean((state.savingKey || state.connecting) && !leftSince(connectingFrom));
   }
 
-  // The person went back to the cards before connecting was done.
-  function wentBack() {
-    return state.providers.length > 0 && !state.choosing;
+  // The person went back to the cards after that opening of the choices, and
+  // may have opened them again since.
+  function leftSince(from) {
+    return state.providers.length > 0 && (!state.choosing || from !== opening);
   }
 
   // The no-provider state: nothing is connected, so the selects have nothing
@@ -746,6 +751,7 @@ export function createDefaultModelPicker({
         return;
       }
       state.savingKey = true;
+      const from = (connectingFrom = opening);
       save.disabled = true;
       save.textContent = 'Checking…';
       changed();
@@ -768,15 +774,16 @@ export function createDefaultModelPicker({
       } catch (_) {
         failure = 'Ori could not save that key. Try again.';
       }
+      const stays = leftSince(from);
       // Whatever the answer, that key does not stay in the page, and a saved
       // one takes the rest with it. After a refusal a key pasted for another
-      // company meanwhile is still there to save.
-      if (failure) inputs[tab.name].input.value = '';
-      else clear();
+      // company meanwhile is still there to save. Going back emptied them all,
+      // so what is there after that was pasted since.
+      if (failure && !stays) inputs[tab.name].input.value = '';
+      else if (!stays) clear();
       state.savingKey = false;
       save.disabled = false;
       save.textContent = 'Save key';
-      const stays = wentBack();
       if (failure && stays) {
         tell(failure);
         return;
@@ -790,14 +797,19 @@ export function createDefaultModelPicker({
       state.notice = unchecked
         ? `${KEY_SAVED_TEXT} Ori could not check it with ${tab.label} right now.`
         : KEY_SAVED_TEXT;
+      if (stays) {
+        await addCard();
+        return;
+      }
       // The company just connected is what they mean to use, even when the
       // Default model names a local AI that is not running.
-      await loadProviders(stays ? '' : tab.provider);
-      if (state.choosing) {
+      await loadProviders(tab.provider, from);
+      if (state.choosing && from === opening) {
         state.choosing = false;
+        connection.reset();
         changed();
       }
-      arrived(stays);
+      arrived(from);
     }
     save.addEventListener('click', () => void saveKey());
 
@@ -830,9 +842,18 @@ export function createDefaultModelPicker({
 
   // Something was connected. The panel that held the focus is gone, and the
   // model is what comes next; someone who went back keeps their place.
-  function arrived(stays) {
+  function arrived(from) {
     heard.textContent = state.notice;
-    if (!stays && !state.pressed && selection()) modelField.select.focus?.();
+    if (from === opening && !state.pressed && selection()) modelField.select.focus?.();
+  }
+
+  // Something was connected after the person went back. Its card comes, and
+  // nothing else moves: not the selection, the focus or an open choice.
+  async function addCard() {
+    const notice = state.notice;
+    tell(notice);
+    if (!(await refresh()))
+      tell(`${notice} Its card is not here yet: Ori could not read the list of AIs.`);
   }
 
   // A link to a company's own page, opened outside Ori.
@@ -1022,6 +1043,7 @@ export function createDefaultModelPicker({
         return;
       }
       state.connecting = tool.tool;
+      const from = (connectingFrom = opening);
       busy(true);
       says.textContent = `Connecting ${tool.tool}…`;
       changed();
@@ -1038,7 +1060,7 @@ export function createDefaultModelPicker({
       }
       state.connecting = '';
       busy(false);
-      const stays = wentBack();
+      const stays = leftSince(from);
       const gone = `Ori could not connect ${tool.tool}. Look again when it is ready.`;
       if (!answer?.connected) {
         // It is not there any more, or could not be read this time.
@@ -1057,12 +1079,19 @@ export function createDefaultModelPicker({
       state.noticeFor = stays ? '' : tool.provider;
       // The tool just pressed is what they mean to use. A Default model already
       // set on it stays the choice.
-      await loadProviders(stays ? '' : tool.provider);
+      if (stays) {
+        says.textContent = '';
+        await addCard();
+        // Its choice may be open again, and still show what was found before.
+        if (state.choosing && !body.hidden) void look();
+        return;
+      }
+      await loadProviders(tool.provider, from);
       if (!providerNamed(tool.provider) && !state.failed) {
         // It went again before the list was read.
         draw([]);
         says.textContent = gone;
-        if (wentBack()) {
+        if (leftSince(from)) {
           tell(`Ori could not connect ${tool.tool}.`);
           return;
         }
@@ -1071,7 +1100,7 @@ export function createDefaultModelPicker({
         again.focus?.();
         return;
       }
-      arrived(stays);
+      arrived(from);
     }
 
     again.addEventListener('click', () => void look());
@@ -1272,16 +1301,17 @@ export function createDefaultModelPicker({
     // Default model names stays beside the others all the same: leaving it
     // out would quietly move the Default model to another company.
     if (!listed.some(provider => provider.ready !== false)) return [];
-    const kept = [initialProvider, state.provider];
     return inOrder(
-      listed.filter(provider => provider.ready !== false || kept.includes(provider.name))
+      listed.filter(provider => provider.ready !== false || provider.name === initialProvider)
     );
   }
 
   // Reads the AIs again. connected is one the person connected just now, and
-  // what they mean to use; otherwise what was chosen stays while it is there.
-  async function loadProviders(connected = '') {
+  // what they mean to use, unless they left the opening it was connected from;
+  // otherwise what was chosen stays while it is there.
+  async function loadProviders(connected = '', from = opening) {
     const mine = ++generation;
+    listReads += 1;
     if (state.provider && state.model) keptModels.set(state.provider, state.model);
     state.loading = true;
     state.listing = true;
@@ -1309,7 +1339,7 @@ export function createDefaultModelPicker({
       return;
     }
     state.listing = false;
-    await useProviders(available, connected);
+    await useProviders(available, from === opening ? connected : '');
   }
 
   async function useProviders(available, connected = '') {
@@ -1320,6 +1350,9 @@ export function createDefaultModelPicker({
     if (before && !has(before) && !has(connected) && available.length) {
       state.notice = `${describeAI(providerNamed(before)).title} isn’t available any more.`;
       state.noticeFor = '';
+      // Another AI, and perhaps another bill: heard as well as seen.
+      const next = available.find(({ name }) => name === chooseProvider(available, wanted));
+      heard.textContent = `${state.notice} Selected now: ${describeAI(next).phrase}.`;
     }
     const inside = root.contains?.(doc.activeElement);
     // Connected: back to the cards. Nothing left: only the ways to connect.
@@ -1336,32 +1369,44 @@ export function createDefaultModelPicker({
       if (inside) connection.focus();
       return;
     }
+    // Back at the cards: no key pasted before stays in a hidden field.
+    if (!state.choosing) connection.reset();
     await loadModels(state.provider);
   }
 
   // Going back looks once whether the cards still hold: a plan can be signed
-  // out and a local program closed while the ways to connect are open. It is
-  // quiet: nothing changes unless the answer did.
+  // out and a local program closed while the ways to connect are open.
   async function recheck() {
     if (state.loading) return;
-    if (!state.models.length) {
-      await loadProviders();
-      return;
-    }
-    const mine = generation;
+    if (state.models.length) await refresh();
+    else await loadProviders();
+  }
+
+  // Reads the AIs again and keeps everything that still holds. It is quiet:
+  // nothing changes unless the answer did, and a failed read changes nothing.
+  // Answers false only for a failed read.
+  async function refresh() {
+    const mine = ++listReads;
     let available;
     try {
       available = await readProviders();
     } catch (_) {
-      return;
+      return mine !== listReads;
     }
-    if (mine !== generation) return;
+    // A later read has the newer answer.
+    if (mine !== listReads) return true;
     const seen = list => JSON.stringify(list.map(item => describeAI(item)));
-    if (seen(available) === seen(state.providers)) return;
-    if (available.some(provider => provider.name === state.provider)) {
+    if (!state.listing && seen(available) === seen(state.providers)) return true;
+    if (!state.listing && available.some(provider => provider.name === state.provider)) {
       state.providers = available;
       changed();
-    } else await useProviders(available);
+      return true;
+    }
+    // The selected AI went, or a list asked for earlier is still on its way.
+    generation += 1;
+    state.listing = false;
+    await useProviders(available);
+    return true;
   }
 
   modelField.select.addEventListener('change', () => {
