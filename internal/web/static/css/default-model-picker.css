@@ -152,7 +152,7 @@
   text-decoration: underline;
 }
 
-/* "I already pay for ChatGPT or Claude": one part for each plan. */
+/* "Use my ChatGPT or Claude plan": one part for each plan. */
 .default-model-picker__plans {
   display: grid;
   gap: 12px;

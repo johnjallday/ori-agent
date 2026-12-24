@@ -544,22 +544,22 @@ export function createDefaultModelPicker({
     const choices = [
       {
         id: 'have-key',
-        title: 'I have a key',
+        title: 'Use an API key',
         detail: name => `Paste it, and ${name} can think straight away.`,
-        opened: 'A place to paste your key is shown below.',
+        opened: 'A place to paste your API key is shown below.',
         body: keyEntry.body
       },
       {
         id: 'no-key',
-        title: 'I don’t have one yet',
-        detail: () => 'See how to get one. You can also connect later.',
-        opened: 'What a key is and how to get one is shown below.',
+        title: 'Get an API key',
+        detail: () => 'See what one is and where to get it. You can also connect later.',
+        opened: 'What an API key is and how to get one is shown below.',
         body: buildKeyHelp()
       },
       {
         id: 'plan',
-        title: 'I already pay for ChatGPT or Claude',
-        detail: () => 'Use the plan you have, with no key.',
+        title: 'Use my ChatGPT or Claude plan',
+        detail: () => 'The plan you already pay for. No key is needed.',
         opened: 'Ori is looking for Codex and Claude Code. What it finds is shown below.',
         body: plan.body,
         open: plan.look
@@ -572,6 +572,7 @@ export function createDefaultModelPicker({
         choice.wrap.className = `default-model-picker__choice${on ? ' is-chosen' : ''}`;
         choice.body.hidden = !on;
       });
+      keyEntry.sayPageOpen('');
       opened.textContent = chosen ? chosen.opened : '';
     };
     choices.forEach(choice => {
@@ -631,12 +632,17 @@ export function createDefaultModelPicker({
         const radio = (choices.find(choice => choice.radio.checked) || choices[0]).radio;
         (back.hidden ? radio : back).focus?.();
       },
+      // The company's page is open: the place to paste its key opens here.
+      paste(tab) {
+        show(choices.find(choice => choice.id === 'have-key'));
+        keyEntry.openFor(tab);
+      },
       // Opens a choice without starting what choosing it starts.
       show: id => show(choices.find(choice => choice.id === id))
     };
   }
 
-  // "I have a key": a tab for each company, one field, and Save key. Saving
+  // "Use an API key": a tab for each company, one field, and Save key. Saving
   // stores the key in Ori's settings and nothing else; Ori asks the company
   // about it first, and a key it refuses is not stored.
   function buildKeyEntry() {
@@ -647,12 +653,25 @@ export function createDefaultModelPicker({
     alert.id = `${idPrefix}-key-error`;
     alert.setAttribute('role', 'alert');
     alert.hidden = true;
+    const pageOpen = el('p');
+    pageOpen.id = `${idPrefix}-key-page`;
+    pageOpen.hidden = true;
+    // Both describe the field, so what is hidden must not keep its words.
+    const sayPageOpen = text => {
+      pageOpen.textContent = text;
+      pageOpen.hidden = !text;
+    };
+    const quiet = () => {
+      alert.textContent = '';
+      alert.hidden = true;
+    };
     const inputs = {};
     const tabButtons = {};
     let current = API_KEY_TABS[0];
     const select = tab => {
       current = tab;
-      alert.hidden = true;
+      quiet();
+      sayPageOpen('');
       API_KEY_TABS.forEach(({ name }) => {
         const active = name === tab.name;
         inputs[name].wrap.hidden = !active;
@@ -678,12 +697,17 @@ export function createDefaultModelPicker({
       input.setAttribute('spellcheck', 'false');
       input.setAttribute('placeholder', tab.placeholder);
       input.setAttribute('aria-label', `${tab.label} API key`);
-      input.setAttribute('aria-describedby', alert.id);
+      input.setAttribute('aria-describedby', `${pageOpen.id} ${alert.id}`);
       // Enter saves the key. It must not submit the form around the picker.
+      // A company's link pressed with Enter moves the focus here while that key
+      // is still down, so its repeats and its key press end here too.
       input.addEventListener('keydown', event => {
         if (event.key !== 'Enter') return;
         event.preventDefault();
-        void saveKey();
+        if (!event.repeat) void saveKey();
+      });
+      input.addEventListener('keypress', event => {
+        if (event.key === 'Enter') event.preventDefault();
       });
       wrap.appendChild(input);
       inputs[tab.name] = { wrap, input };
@@ -696,7 +720,7 @@ export function createDefaultModelPicker({
     note.textContent = CONNECT_NOTE_TEXT;
 
     const clear = () => {
-      alert.hidden = true;
+      quiet();
       API_KEY_TABS.forEach(({ name }) => {
         inputs[name].input.value = '';
       });
@@ -704,14 +728,15 @@ export function createDefaultModelPicker({
     const refuse = (tab, text) => {
       alert.textContent = text;
       alert.hidden = false;
-      inputs[tab.name].input.focus?.();
+      // The person may be at another company by now; they keep their place.
+      if (tab === current) inputs[tab.name].input.focus?.();
       alert.scrollIntoView?.({ block: 'nearest' });
     };
     async function saveKey() {
       if (state.savingKey) return;
       const tab = current;
       const key = String(inputs[tab.name].input.value || '').trim();
-      alert.hidden = true;
+      quiet();
       if (!key) {
         refuse(tab, 'Enter an API key first.');
         return;
@@ -743,8 +768,11 @@ export function createDefaultModelPicker({
       } catch (_) {
         failure = 'Ori could not save that key. Try again.';
       }
-      // Whatever the answer, no key stays in the page.
-      clear();
+      // Whatever the answer, that key does not stay in the page, and a saved
+      // one takes the rest with it. After a refusal a key pasted for another
+      // company meanwhile is still there to save.
+      if (failure) inputs[tab.name].input.value = '';
+      else clear();
       state.savingKey = false;
       save.disabled = false;
       save.textContent = 'Save key';
@@ -774,10 +802,22 @@ export function createDefaultModelPicker({
     save.addEventListener('click', () => void saveKey());
 
     body.appendChild(tabs);
+    body.appendChild(pageOpen);
     API_KEY_TABS.forEach(tab => body.appendChild(inputs[tab.name].wrap));
     [alert, save, note].forEach(node => body.appendChild(node));
     select(current);
-    return { body, clear };
+    return {
+      body,
+      clear,
+      sayPageOpen,
+      openFor(tab) {
+        select(tab);
+        sayPageOpen(
+          `${tab.label}’s page for keys is open in your browser: paste the key here when you have it.`
+        );
+        inputs[tab.name].input.focus?.();
+      }
+    };
   }
 
   // Says something about connecting above the cards, and aloud.
@@ -805,7 +845,7 @@ export function createDefaultModelPicker({
     return node;
   }
 
-  // "I already pay for ChatGPT or Claude": Ori looks for Codex and Claude Code
+  // "Use my ChatGPT or Claude plan": Ori looks for Codex and Claude Code
   // when this opens and when asked again, never by itself. A tool signed in on
   // a plan is one press away; for any other, the steps are words, commands to
   // copy and a link. Nothing here takes a password, and nothing is saved.
@@ -1039,7 +1079,7 @@ export function createDefaultModelPicker({
     return { body, look };
   }
 
-  // "I don't have one yet": what a key is, how to get one and who bills for
+  // "Get an API key": what a key is, how to get one and who bills for
   // it. No minutes and no amounts: both are the company's to change.
   function buildKeyHelp() {
     const body = el('div', 'default-model-picker__choice-body');
@@ -1048,14 +1088,14 @@ export function createDefaultModelPicker({
         'p',
         '',
         name =>
-          `A key is a password from an AI company. It lets ${name} use their AI from this computer.`
+          `An API key is a password from an AI company. It lets ${name} use their AI from this computer.`
       )
     );
     const steps = el('ol');
     [
-      'Choose a company below.',
-      'Make an account there and create a key.',
-      'Come back and paste it under “I have a key”.'
+      'Choose a company below. Its page for keys opens in your browser.',
+      'Make an account there, or sign in, and create a key.',
+      'Paste it here. Ori opens the place for it when you choose the company.'
     ].forEach(text => {
       const step = el('li');
       step.textContent = text;
@@ -1073,7 +1113,14 @@ export function createDefaultModelPicker({
     const links = el('ul', 'default-model-picker__companies');
     API_KEY_TABS.forEach(tab => {
       const item = el('li');
-      item.appendChild(link(tab.keysURL, `Get a key from ${tab.label}`));
+      const get = link(tab.keysURL, `Get a key from ${tab.label}`);
+      // The browser opens the page by itself: the press is never stopped. A
+      // middle click opens it too, and is not a click event.
+      get.addEventListener('click', () => connection.paste(tab));
+      get.addEventListener('auxclick', event => {
+        if (event.button === 1) connection.paste(tab);
+      });
+      item.appendChild(get);
       item.appendChild(link(tab.pricingURL, `${tab.label} prices`));
       links.appendChild(item);
     });

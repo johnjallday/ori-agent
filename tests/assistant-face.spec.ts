@@ -80,7 +80,7 @@ async function openHireForm(
 }
 
 async function saveKey(page: Page) {
-  await page.getByRole('radio', { name: /I have a key/ }).check();
+  await page.getByRole('radio', { name: /Use an API key/ }).check();
   await page.locator('#cr-model-key-openai').fill('made-up-key');
   await page.locator('#cr-model-save-key').click();
 }

@@ -401,11 +401,11 @@ test.describe('Onboarding', () => {
 
     await expect(page.locator('#cr-model-connect')).toBeVisible();
     await expect(page.locator('#cr-model-found')).toBeHidden();
-    const have = page.getByRole('radio', { name: /I have a key/ });
-    const none = page.getByRole('radio', { name: /I don’t have one yet/ });
+    const have = page.getByRole('radio', { name: /Use an API key/ });
+    const none = page.getByRole('radio', { name: /Get an API key/ });
     await expect(have).not.toBeChecked();
     await expect(none).not.toBeChecked();
-    const plan = page.getByRole('radio', { name: /I already pay for ChatGPT or Claude/ });
+    const plan = page.getByRole('radio', { name: /Use my ChatGPT or Claude plan/ });
     await expect(plan).not.toBeChecked();
     await plan.check();
     await expect(page.locator('#cr-model-plan-status')).toContainText('Ori found no tool');
@@ -413,7 +413,19 @@ test.describe('Onboarding', () => {
     await page.getByRole('button', { name: 'Look again' }).click();
     await expect(page.locator('#cr-model-plan-status')).toContainText('Ori looked again');
     await none.check();
-    await expect(page.getByRole('link', { name: 'Get a key from OpenAI' })).toBeVisible();
+    await expect(page.locator('#cr-model-group')).toContainText('An API key is a password');
+    // The company's page opens outside Ori, and its paste box opens here.
+    await page
+      .context()
+      .route('https://platform.claude.com/**', route =>
+        route.fulfill({ status: 200, contentType: 'text/html', body: 'keys' })
+      );
+    const opened = page.waitForEvent('popup');
+    await page.getByRole('link', { name: 'Get a key from Anthropic' }).press('Enter');
+    expect((await opened).url()).toBe('https://platform.claude.com/settings/keys');
+    await expect(have).toBeChecked();
+    await expect(page.locator('#cr-model-key-anthropic')).toBeFocused();
+    await expect(page.locator('#cr-model-key-page')).toContainText('Anthropic’s page for keys');
     await have.check();
     await expect(page.locator('#cr-model-group')).toContainText('Nothing else happens until');
     await expect(page.locator('#cr-think')).toHaveText(

@@ -109,6 +109,7 @@ const all = (node, tag) => [
   ...node.children.flatMap(child => all(child, tag))
 ];
 const lead = host => find(host, 'cr-model-found-lead').textContent;
+const focusedId = () => fakeDocument.activeElement?.id;
 const cards = host => all(find(host, 'cr-model-ais'), 'STRONG').map(title => title.textContent);
 const pick = (host, name) => find(host, `cr-model-ai-${name}`).dispatch('change');
 
@@ -538,12 +539,16 @@ test('with no AI connected the picker offers three choices and chooses none', as
   const plan = find(host, 'cr-model-choice-plan');
   assert.equal(plan.checked, false);
   assert.equal(find(host, 'cr-model-choice-plan-body').hidden, true);
-  assert.match(textOf(connect), /I already pay for ChatGPT or Claude Use the plan you have/);
+  assert.match(
+    textOf(connect),
+    /Use my ChatGPT or Claude plan The plan you already pay for\. No key is needed\./
+  );
   assert.deepEqual(
     bodies.map(body => body.hidden),
     [true, true]
   );
-  assert.match(textOf(connect), /Paste it, and your assistant can think/);
+  assert.match(textOf(connect), /Use an API key Paste it, and your assistant can think/);
+  assert.match(textOf(connect), /Get an API key See what one is and where to get it\./);
   // Local AI stays named under both.
   assert.match(connect.children.at(-1).textContent, /Ollama, LM Studio, or MLX-LM/);
 
@@ -585,6 +590,64 @@ test('the help promises no time and no price, and links only to fixed company pa
       ['Gemini prices', 'https://ai.google.dev/gemini-api/docs/pricing']
     ].map(link => [...link, '_blank', 'noopener noreferrer'])
   );
+});
+
+test('a company’s link also opens the place to paste its key', async () => {
+  const { state, fetchImpl } = connectFetch();
+  const { host, picker } = mountConnect(fetchImpl);
+  await picker.ready;
+  const links = all(find(host, 'cr-model-choice-no-key-body'), 'A');
+  const note = find(host, 'cr-model-key-page');
+  for (const [index, name, label] of [
+    [0, 'openai', 'OpenAI'],
+    [2, 'anthropic', 'Anthropic'],
+    [4, 'gemini', 'Gemini']
+  ]) {
+    choose(host, 'no-key');
+    assert.equal(note.textContent, '', 'another choice takes the sentence away');
+    // The handler gets no way to stop the press: the browser opens the page.
+    links[index].listeners.click[0]();
+    assert.equal(find(host, 'cr-model-choice-have-key').checked, true);
+    assert.equal(find(host, `cr-model-tab-${name}`).attributes['aria-selected'], 'true');
+    assert.equal(focusedId(), `cr-model-key-${name}`);
+    assert.equal(note.hidden, false);
+    assert.match(note.textContent, new RegExp(`^${label}’s page for keys is open`));
+  }
+  find(host, 'cr-model-tab-openai').dispatch('click');
+  assert.equal(note.hidden, true, 'and so does another tab');
+
+  choose(host, 'no-key');
+  links[1].dispatch('click');
+  links[0].listeners.auxclick[0]({ button: 2 });
+  assert.equal(find(host, 'cr-model-choice-no-key').checked, true, 'prices only open their page');
+  links[0].listeners.auxclick[0]({ button: 1 });
+  assert.equal(find(host, 'cr-model-choice-have-key').checked, true, 'a middle click opens both');
+  assert.deepEqual(state.posts, []);
+});
+
+test('a link pressed while a key is checked keeps what is pasted when that key is refused', async () => {
+  const { state, fetchImpl } = connectFetch();
+  state.fail = true;
+  state.answer = { code: 'key_refused' };
+  const { host, picker } = mountConnect(fetchImpl);
+  await picker.ready;
+  const field = find(host, 'cr-model-key-openai');
+  field.value = 'bad';
+  // Enter held down on a link is not a save, and never submits the form.
+  let stopped = 0;
+  const enter = { key: 'Enter', repeat: true, preventDefault: () => (stopped += 1) };
+  field.listeners.keydown[0](enter);
+  field.listeners.keypress[0](enter);
+  assert.deepEqual([stopped, state.posts.length], [2, 0]);
+
+  find(host, 'cr-model-save-key').listeners.click[0]();
+  all(find(host, 'cr-model-choice-no-key-body'), 'A')[2].listeners.click[0]();
+  find(host, 'cr-model-key-anthropic').value = 'next';
+  await settle();
+  assert.match(find(host, 'cr-model-key-error').textContent, /^OpenAI did not accept/);
+  assert.equal(field.value, '');
+  assert.equal(find(host, 'cr-model-key-anthropic').value, 'next');
+  assert.equal(focusedId(), 'cr-model-key-anthropic');
 });
 
 test('setName follows the name without rebuilding or closing a choice', async () => {
@@ -958,7 +1021,6 @@ async function mountBoth(options = {}) {
   await mounted.picker.ready;
   return { state, ...mounted };
 }
-const focusedId = () => fakeDocument.activeElement?.id;
 const said = host => find(host, 'cr-model-heard').textContent;
 
 test('the other ways to connect open beside what is set up, and nothing is lost', async () => {
