@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/workspacesurface"
 )
@@ -169,6 +171,34 @@ func TestProjectStage_IsSentOnlyToTheOperationThatAsks(t *testing.T) {
 	}
 	if len(read) != 0 {
 		t.Fatalf("a stage was read for an operation that does not ask: %v", read)
+	}
+}
+
+// A Base that cannot be read in time costs the call its stage, not its answer,
+// and the calls after it wait for the same read.
+func TestProjectStage_ASlowReadIsLeftOut(t *testing.T) {
+	release := make(chan struct{})
+	var reads atomic.Int32
+	call := stageCaller(t, stageManifest(t, nil), func(string) string {
+		reads.Add(1)
+		<-release
+		return "mixing"
+	})
+	for range 2 {
+		started := time.Now()
+		if sent := call("setting.validate", "song-a"); !slices.Equal(contextNames(sent), plainContext) {
+			t.Fatalf("sent %v", sent)
+		}
+		if waited := time.Since(started); waited > 3*time.Second {
+			t.Fatalf("the call waited %s", waited)
+		}
+	}
+	if reads.Load() != 1 {
+		t.Fatalf("%d reads for two waiting calls", reads.Load())
+	}
+	close(release)
+	if sent := call("setting.validate", "song-a"); sent[HostContextProjectStage] != "mixing" {
+		t.Fatalf("once it can be read: %v", sent)
 	}
 }
 

@@ -604,7 +604,9 @@ the owner gave the workspace's own project in its Base, as one of `idea`,
 - The name is absent, never empty, when there is nothing to tell: no stage is
   set, no Base lists the workspace, no record of that Base links to it, it is in
   the Trash, it is a resource workspace, two records of the Base disagree, or
-  the library could not be read. None of these fails the operation.
+  the library could not be read. None of these fails the operation. The host waits
+  at most 750 ms for the stage, out of the operation's own time, and then calls
+  without it.
 - The Base is the one the workspace's own link names. A record that another Base
   kept from before the project moved is not read.
 - The host reads the stage for each call and stores it nowhere, so the next call

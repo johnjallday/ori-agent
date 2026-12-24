@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -10,7 +11,7 @@ import (
 // song moved is never read. Anything that is not a listed song with a stage, or
 // cannot be read, answers "": it never fails the operation.
 func (b *ServerBuilder) projectStageFor(workspaceID string) string {
-	if b == nil || b.workspaceStore == nil || b.sessionHandler == nil {
+	if b == nil || b.workspaceStore == nil {
 		return ""
 	}
 	song, err := b.workspaceStore.Get(workspaceID)
@@ -21,7 +22,12 @@ func (b *ServerBuilder) projectStageFor(workspaceID string) string {
 	if link == nil || link.StationWorkspaceID == "" || workspace.AssistantProjectLinkIsResource(link) {
 		return ""
 	}
-	stage, err := b.sessionHandler.StageForWorkspace(song.OwnerUserID, link.StationWorkspaceID, workspaceID)
+	// The library checks the Base itself against this: its owner, its program and
+	// that it is not in the Trash.
+	key := link.Key.Normalize()
+	stage, err := projectlibrary.NewStore(b.workspaceStore).StageForWorkspace(projectlibrary.Scope{
+		OwnerUserID: song.OwnerUserID, HomeID: link.StationWorkspaceID, ProviderID: key.PluginID, ProgramID: key.ProgramID,
+	}, workspaceID)
 	if err != nil {
 		return ""
 	}

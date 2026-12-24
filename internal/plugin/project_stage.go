@@ -1,7 +1,9 @@
 package plugin
 
 import (
+	"context"
 	"slices"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 )
@@ -67,14 +69,29 @@ func stageOperations(operations []ContributedOperation) map[string]bool {
 	return asking
 }
 
+// projectStageWait is how long a call waits for the stage. The wait comes out of
+// the operation's own time, 3 seconds for a fast one, so a Base on a slow disk
+// costs the call its stage and not its answer.
+const projectStageWait = 750 * time.Millisecond
+
 // stageFor is what one call is told. It is read for each call and kept nowhere,
-// and it is read at all only for an operation that asks.
-func (r *serviceRuntime) stageFor(operation, workspaceID string) string {
+// and it is read at all only for an operation that asks. Calls that wait for the
+// same workspace at the same time share one read, so a read that hangs is not
+// joined by another at every poll.
+func (r *serviceRuntime) stageFor(ctx context.Context, operation, workspaceID string) string {
 	if r.projectStage == nil || !r.stageOperations[operation] {
 		return ""
 	}
-	if stage := r.projectStage(workspaceID); projecttemplates.KnownProjectStage(stage) {
-		return stage
+	read := r.stageReads.DoChan(workspaceID, func() (any, error) { return r.projectStage(workspaceID), nil })
+	wait := time.NewTimer(projectStageWait)
+	defer wait.Stop()
+	select {
+	case result := <-read:
+		if stage, _ := result.Val.(string); projecttemplates.KnownProjectStage(stage) {
+			return stage
+		}
+	case <-wait.C:
+	case <-ctx.Done():
 	}
 	return ""
 }

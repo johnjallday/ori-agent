@@ -82,8 +82,9 @@ func TestStageForWorkspace(t *testing.T) {
 	}
 }
 
-// BenchmarkStageForWorkspace is what one call of a plugin operation that asks
-// for the stage adds, in a library of 1,000 songs:
+// BenchmarkStageForWorkspace is the library's part of what the stage adds to a
+// call, with 1,000 songs and, as the server has it, a second copy of the Base to
+// compare. Here both copies are files; the server's first one is in SQLite.
 //
 //	go test ./internal/projectlibrary -run '^$' -bench BenchmarkStageForWorkspace -benchtime=100x
 func BenchmarkStageForWorkspace(b *testing.B) {
@@ -100,7 +101,7 @@ func BenchmarkStageForWorkspace(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	s := NewStore(file)
+	s := NewStore(workspace.NewSyncStore(file, file))
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {

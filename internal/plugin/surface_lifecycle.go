@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/johnjallday/ori-agent/internal/runtimecapability"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 	"github.com/johnjallday/ori-agent/internal/workspacecapability"
@@ -446,6 +448,7 @@ type serviceRuntime struct {
 	projectStage    ProjectStageReader
 	// stageOperations are the operations whose manifest asks for the stage.
 	stageOperations map[string]bool
+	stageReads      singleflight.Group
 }
 
 func (r *serviceRuntime) Status(ctx context.Context, workspace workspacesurface.WorkspaceContext) (workspacesurface.StationStatus, error) {
@@ -481,7 +484,7 @@ func (r *serviceRuntime) invoke(ctx context.Context, workspace workspacesurface.
 		"plugin_data_root": workspace.PluginDataRoot,
 		"scopes":           workspace.Scopes,
 	}
-	if stage := r.stageFor(operation, workspace.WorkspaceID); stage != "" {
+	if stage := r.stageFor(ctx, operation, workspace.WorkspaceID); stage != "" {
 		hostContext[HostContextProjectStage] = stage
 	}
 	arguments := map[string]any{

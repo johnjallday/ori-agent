@@ -105,17 +105,6 @@ func (h *Handler) SongFactsForWorkspace(ownerUserID, homeID, workspaceID string)
 	return h.assistantLibraryStore().LearnedSongForWorkspace(scope, workspaceID)
 }
 
-// StageForWorkspace is the stage the owner gave the one song linked to a
-// workspace, in the Base the workspace's own link names. It is for the host's
-// plugin context only (plugin.HostContextProjectStage); it is not a route.
-func (h *Handler) StageForWorkspace(ownerUserID, homeID, workspaceID string) (string, error) {
-	scope, err := h.portfolioLibraryScope(ownerUserID, homeID)
-	if err != nil {
-		return "", err
-	}
-	return h.assistantLibraryStore().StageForWorkspace(scope, workspaceID)
-}
-
 // ScanFolderAgentRoot reviews and commits one whole-root listing under the
 // owner's Set it up, re-reading the library's revision before each attempt.
 // It returns how many projects the library lists under the root.
