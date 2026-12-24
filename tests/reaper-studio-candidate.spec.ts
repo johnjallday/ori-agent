@@ -2,6 +2,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { createHash } from 'node:crypto';
 import {
   cpSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -26,7 +27,9 @@ import { confirmCreatorFinalAction, openCreatorResult } from './helpers/confirm-
 // called through chat. The readers inspect only the folders the harness seeds
 // in the sandbox HOME (tests/fixtures/resource-studio/reaper-folders), and its
 // reaper.ini names a Web Remote port nothing listens on, so the plugin list
-// reads as REAPER closed. This is candidate evidence, not real-REAPER evidence
+// reads as REAPER closed. The probe also finds the machine's own REAPER while
+// that is open; it has no runner in the sandbox, so nothing is read from it
+// either and only the reason differs. This is candidate evidence, not real-REAPER evidence
 // (that is scripts/reaper-studio-reader-check.py) and not live-model judgment:
 // the lookups are direct tool calls with no model.
 const ENABLED =
@@ -60,6 +63,13 @@ const reaperFolders =
   (manifestOf(reaperPath).resource_catalog?.categories || []).some(
     (category: { owner_folders?: boolean }) => category.owner_folders
   );
+// A REAPER commit whose Studio has the Session rules pop-up (0.19.0).
+const reaperStudioRules =
+  reaperHasStudio && Boolean(manifestOf(reaperPath).resource_catalog_surface);
+const RULES_DATA = join(sandbox, 'plugins', 'state', 'reaper-plugin');
+const RULES_FILE = join(RULES_DATA, 'tidy-rules.json');
+const TYPES_FILE = join(RULES_DATA, 'tidy-project-types.json');
+const TIDY_SURFACE = 'plugin:reaper-plugin:reaper-live-control:project-tidy';
 const RUN = upgradePath ? 'upgrade' : reaperHasStudio ? ORDER : 'older-reaper';
 // ORI_STUDIO_EVIDENCE_DIR keeps screenshots outside the sandbox, which the
 // harness removes on exit.
@@ -74,6 +84,9 @@ const SONG_BLUEPRINT = 'plugin:reaper-plugin:reaper-song';
 const RESOURCE = join(sandbox, 'Library', 'Application Support', 'REAPER');
 const LIBRARY = join(sandbox, 'Ori Scripts', 'reaper');
 const STATE = join(SHOTS, 'state.json');
+// Why the plugin list cannot be read: REAPER closed, or open with no runner.
+const PLUGIN_LIST_UNREAD =
+  /Needs the application open|Needs a reader the plugin sets up separately/;
 
 type Saved = {
   homeID: string;
@@ -515,7 +528,7 @@ test.describe('fresh Home', () => {
     await expect(dialog.locator('.resource-catalog-review-source')).toHaveCount(5);
     await expect(dialog).toContainText('~/Library/Application Support/REAPER/ProjectTemplates');
     await expect(dialog).toContainText('~/Ori Scripts/reaper');
-    await expect(dialog).toContainText('Needs the application open');
+    await expect(dialog).toContainText(PLUGIN_LIST_UNREAD);
     await dialog.screenshot({ path: join(SHOTS, '04-review.png') });
     await page.locator('#resourceCatalogReviewCommit').click();
     await expect(dialog).toBeHidden();
@@ -555,9 +568,9 @@ test.describe('fresh Home', () => {
 
     await openTab(page, /Audio Plugins/);
     await expect(list.locator('.resource-catalog-row')).toHaveCount(0);
-    await expect(page.locator('#resourceCatalogEmpty')).toHaveText(
-      'Nothing could be read. REAPER plugin list: Needs the application open. Refresh once that changes.'
-    );
+    const empty = page.locator('#resourceCatalogEmpty');
+    await expect(empty).toContainText('Nothing could be read. REAPER plugin list: ');
+    await expect(empty).toContainText(PLUGIN_LIST_UNREAD);
     await shot(page, '07-audio-closed');
 
     const summary = await studioSummary(request);
@@ -618,6 +631,138 @@ test.describe('fresh Home', () => {
     expect(await studioSummary(request)).toMatchObject({
       catalog: { revision: saved.revision }
     });
+  });
+
+  test('Session rules open from the Studio and are the rules a song follows', async ({
+    page,
+    request
+  }) => {
+    test.skip(!reaperStudioRules, 'the staged REAPER commit has no Studio pop-up');
+    test.setTimeout(120_000);
+    const filesBefore = studioFiles();
+    await openCatalog(page);
+    const button = page
+      .locator('#resourceCatalogActions')
+      .getByRole('button', { name: 'Session rules' });
+    await expect(button).toBeVisible();
+    await shot(page, '08a-session-rules-button');
+
+    // By keyboard, with REAPER closed and nothing saved: the standard, on Every
+    // session, in two columns, and opening writes nothing.
+    await button.focus();
+    await page.keyboard.press('Enter');
+    const modal = page.locator('.workspace-surface-modal');
+    const frame = page.frameLocator('.workspace-surface-modal iframe');
+    const tab = (name: string) =>
+      frame.locator('[data-rules-tabs]').getByRole('button', { name, exact: true });
+    await expect(tab('Every session')).toHaveAttribute('aria-pressed', 'true');
+    await expect(frame.getByRole('button', { name: '← Project Tidy' })).toHaveCount(0);
+    await expect(frame.locator('[data-rules-preview]')).toContainText(
+      'Sample tracks, laid out by the rules on this page.'
+    );
+    await expect(frame.locator('body')).not.toContainText(/this song|Set up the required/i);
+    const editor = await frame.locator('[data-rules-editor]').boundingBox();
+    const preview = await frame.locator('[data-rules-preview]').boundingBox();
+    expect(preview!.x).toBeGreaterThan(editor!.x + editor!.width - 1);
+    expect(existsSync(RULES_FILE)).toBe(false);
+
+    // Closing with a change that is not saved keeps nothing.
+    const paint = async (target: typeof frame, kind: string, color: string) => {
+      await target.getByRole('button', { name: new RegExp(`^Color of ${kind}`) }).click();
+      await target.getByRole('button', { name: color, exact: true }).click();
+    };
+    await paint(frame, 'Drums', 'pink');
+    await expect(frame.locator('[data-rules-bar]')).toContainText('1 change not saved');
+    await modal.locator('.workspace-surface-close').click();
+    await expect(modal).toHaveCount(0);
+    expect(existsSync(RULES_FILE)).toBe(false);
+    await button.click();
+    await expect(frame.getByRole('button', { name: /^Color of Drums: pink/ })).toHaveCount(0);
+
+    await paint(frame, 'Bass', 'blue');
+    await frame.getByRole('button', { name: '+ Add a type' }).click();
+    await frame.getByLabel('Name of this type').fill('Mastering');
+    await expect(frame.locator('[data-rules-preview-as]')).toContainText('Mastering');
+    await expect(frame.locator('[data-rules-preview] li')).toHaveCount(14);
+    await shot(page, '08b-session-rules-unsaved');
+    await frame.getByRole('button', { name: 'Save rules' }).click();
+    await expect(frame.locator('[data-rules-said]')).toContainText('Rules saved');
+    expect(JSON.parse(readFileSync(RULES_FILE, 'utf8'))).toMatchObject({ schema_version: 1 });
+    expect(existsSync(TYPES_FILE)).toBe(false);
+
+    // The song's own page shows both. Open together, the later save is refused.
+    const other = await page.context().newPage();
+    try {
+      const song = (await json(await request.get('/api/workspaces'))).folders.find(
+        (folder: { id: string }) => folder.id === saved.songID
+      );
+      const closeSetup = other.getByRole('button', { name: 'Close setup' });
+      await other.addLocatorHandler(closeSetup, () => closeSetup.click());
+      await other.goto(
+        `/workspaces/${encodeURIComponent(song.folder_slug)}?surface=${encodeURIComponent(TIDY_SURFACE)}`
+      );
+      const onSong = other.frameLocator('iframe.workspace-surface-frame');
+      await onSong.getByRole('button', { name: 'Edit rules' }).click({ timeout: 20_000 });
+      await expect(onSong.getByRole('button', { name: /^Color of Bass: blue/ })).toBeVisible();
+      await expect(
+        onSong.locator('[data-rules-tabs]').getByRole('button', { name: 'Mastering', exact: true })
+      ).toBeVisible();
+      await expect(onSong.locator('[data-rules-preview]')).toContainText(
+        'no survey has read this song yet'
+      );
+      await other.screenshot({ path: join(SHOTS, '08c-song-shows-both.png') });
+
+      await tab('Every session').click();
+      await paint(frame, 'Keys', 'orange');
+      await frame.getByRole('button', { name: 'Save rules' }).click();
+      await expect.poll(() => readFileSync(RULES_FILE, 'utf8')).toContain('"keys"');
+      const kept = readFileSync(RULES_FILE, 'utf8');
+      await paint(onSong, 'Drums', 'green');
+      await onSong.getByRole('button', { name: 'Save rules' }).click();
+      await expect(onSong.locator('[data-rules-notice]')).toContainText('Nothing was saved');
+      expect(readFileSync(RULES_FILE, 'utf8')).toBe(kept);
+      await onSong.getByRole('button', { name: 'Reload rules' }).click();
+      await expect(onSong.getByRole('button', { name: /^Color of Keys: orange/ })).toBeVisible();
+      await paint(onSong, 'Drums', 'green');
+      await onSong.getByRole('button', { name: 'Save rules' }).click();
+      await expect(onSong.locator('[data-rules-said]')).toContainText('Rules saved');
+      await paint(frame, 'Vocals', 'teal');
+      await frame.getByRole('button', { name: 'Save rules' }).click();
+      await expect(frame.locator('[data-rules-notice]')).toContainText('Nothing was saved');
+      await shot(page, '08d-studio-save-refused');
+      await frame.getByRole('button', { name: 'Reload rules' }).click();
+      await expect(frame.getByRole('button', { name: /^Color of Drums: green/ })).toBeVisible();
+    } finally {
+      await other.close();
+    }
+
+    // Narrow, then a file that cannot be read: said, and left as it is.
+    await page.setViewportSize({ width: 420, height: 900 });
+    await expect
+      .poll(() =>
+        frame
+          .locator('html')
+          .evaluate(node => node.clientWidth <= 420 && node.scrollWidth <= node.clientWidth)
+      )
+      .toBe(true);
+    await shot(page, '08e-session-rules-narrow');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const good = readFileSync(RULES_FILE, 'utf8');
+    writeFileSync(RULES_FILE, '{ not rules');
+    await page.keyboard.press('Escape');
+    await openCatalog(page);
+    await button.click();
+    await expect(frame.locator('[data-rules-notice]')).toContainText('could not be read');
+    expect(readFileSync(RULES_FILE, 'utf8')).toBe('{ not rules');
+    writeFileSync(RULES_FILE, good);
+    await frame.getByRole('button', { name: 'Reload rules' }).click();
+    await expect(frame.locator('[data-rules-notice]')).toBeHidden();
+
+    // Nothing of it is in the Studio, and no project was given a type.
+    expect(existsSync(TYPES_FILE)).toBe(false);
+    expect(studioFiles()).toEqual(filesBefore);
+    expect(JSON.stringify(storedWorkspaces(saved.studioID))).not.toContain('Session rules');
+    expect(sourceSnapshot()).toEqual(saved.sources);
   });
 
   test('a live model answers a song question from the catalog, in chat and in a task', async ({
@@ -722,6 +867,9 @@ test.describe('fresh Home', () => {
       expect(off.success).toBe(false);
       await openCatalog(page);
       await expect(page.locator('#resourceCatalogProvider')).toContainText('switched off');
+      await expect(
+        page.locator('#resourceCatalogActions').getByRole('button', { name: 'Session rules' })
+      ).toHaveCount(0);
       await openTab(page, /Templates/);
       await expect(page.locator('#resourceCatalogList')).toContainText('★ Vocals');
       await shot(page, '10-provider-off');
@@ -829,6 +977,10 @@ test('restart keeps the catalog, notes and lookups; detaching then stops them', 
   });
   expect(found.success, found.text).toBe(true);
   expect(found.answer.results[0]).toMatchObject({ favorite: true });
+  const rules = page
+    .locator('#resourceCatalogActions')
+    .getByRole('button', { name: 'Session rules' });
+  await expect(rules).toHaveCount(reaperStudioRules ? 1 : 0);
   await shot(page, '13-after-restart');
 
   // The Home's reviewed disconnect detaches the Studio: songs lose the lookup,
@@ -855,6 +1007,7 @@ test('restart keeps the catalog, notes and lookups; detaching then stops them', 
   expect(await studioSummary(request)).toMatchObject({ state: 'not_created' });
   await openCatalog(page);
   await expect(page.locator('#resourceCatalogProvider')).toContainText('no longer attached');
+  await expect(rules).toHaveCount(0);
   await openTab(page, /Templates/);
   await expect(page.locator('#resourceCatalogList')).toContainText('★ Vocals');
   await shot(page, '14-detached');

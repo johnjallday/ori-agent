@@ -50,6 +50,12 @@ func (b *ServerBuilder) wireWorkspaceSurfaces() {
 			if !plugin.DashboardAttachedTo(ws, surface.Owner.ID) {
 				return false
 			}
+		} else if plugin.IsCatalogSurface(surface) {
+			// So does a catalog's pop-up: a workspace bound to that plugin's
+			// catalog now. Nothing about it is recorded on the workspace.
+			if b.sessionHandler == nil || !b.sessionHandler.ResourceCatalogs().ServesStudio(ws, surface.Owner.ID) {
+				return false
+			}
 		} else {
 			record, attached := ws.GetInstalledCapability(surface.Capability.ID)
 			if !attached || record.Owner == nil || !record.Owner.MatchesPlugin(surface.Owner.ID) {

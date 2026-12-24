@@ -417,6 +417,16 @@ sends to one declared host each, out of the page's reach. The plugin's row on
 the Plugins page lists its keys and what its page fetched. See
 [Plugin dashboards](plugin-dashboards.md).
 
+### A pop-up on a catalog page (`resource_catalog_surface`)
+
+A plugin that contributes a resource workspace and its `resource_catalog` may
+also declare one `resource_catalog_surface` (with `resource_catalog_surface_v1`).
+Ori then shows one button, with the plugin's label, in the actions of that
+workspace's catalog page, and opens the plugin's page in the same sandboxed
+pop-up as any other surface. It appears on workspaces made before the plugin
+declared it, and it goes when the plugin is switched off. The contract is in
+[Workspace Surface Protocol v1](architecture/plugin-workspace-surfaces-v1.md#catalog-pop-up-resource_catalog_surface_v1).
+
 ### Browser SDK and frame lifecycle
 
 Copy `internal/web/static/js/plugin/workspace-surface-sdk.js` into the plugin's

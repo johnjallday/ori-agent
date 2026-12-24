@@ -37,6 +37,10 @@ func resolvePluginAssetDigest(descriptor PluginDescriptor) (string, error) {
 	if dashboard := descriptor.WorkspaceSurfaces.Dashboard; dashboard.HasPage() {
 		entries = append(entries, dashboard.EntryAsset)
 	}
+	// So are a catalog pop-up's.
+	if surface := descriptor.WorkspaceSurfaces.CatalogSurface; surface != nil {
+		entries = append(entries, surface.EntryAsset)
+	}
 	for _, entry := range entries {
 		if !safeContributionPath(entry) {
 			return "", errors.New("plugin UI entry asset path is invalid")

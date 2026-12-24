@@ -1,6 +1,15 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { createHash } from 'node:crypto';
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync
+} from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { confirmCreatorFinalAction, openCreatorResult } from './helpers/confirm-reviewed-creation';
 
 // Host journey for a resource workspace (REAPER Studio) against the TEST
@@ -376,6 +385,159 @@ test('switching the provider off keeps the catalog and notes readable', async ({
   await expect(
     page.locator('#resourceCatalogActions').getByRole('button', { name: 'Refresh' })
   ).toBeVisible();
+});
+
+const POPUP_KEY = 'plugin:reaper-plugin:resource-catalog:main';
+
+// studioFiles is every file in the Studio's own folder with its digest: the
+// pop-up must leave nothing there.
+function studioFiles() {
+  const root = join(SANDBOX, 'workspace-staging');
+  const folder = readdirSync(root, { recursive: true, withFileTypes: true }).find(
+    entry => entry.isDirectory() && entry.name === studioSlug
+  );
+  expect(folder, `no folder named ${studioSlug}`).toBeTruthy();
+  const studio = join(folder!.parentPath, folder!.name);
+  return Object.fromEntries(
+    readdirSync(studio, { recursive: true, withFileTypes: true })
+      .filter(entry => entry.isFile())
+      .map(entry => join(entry.parentPath, entry.name))
+      .map(path => [path, createHash('sha256').update(readFileSync(path)).digest('hex')])
+  );
+}
+
+// stagePopupRelease turns the installed source into its next release, which
+// adds a pop-up and nothing else.
+function stagePopupRelease() {
+  const source = join(SANDBOX, 'plugin-source', 'reaper-plugin');
+  const release = JSON.parse(
+    readFileSync('tests/fixtures/resource-studio/reaper-studio-popup/release.json', 'utf8')
+  );
+  const manifestPath = join(source, '.ori-plugin', 'plugin.json');
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  manifest.version = release.version;
+  manifest.requires_host_features.push(release.host_feature);
+  manifest.services[0].operations.push(...release.operations);
+  manifest.resource_catalog_surface = release.resource_catalog_surface;
+  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+  const basePath = join(source, '.claude-plugin', 'plugin.json');
+  const base = JSON.parse(readFileSync(basePath, 'utf8'));
+  writeFileSync(basePath, JSON.stringify({ ...base, version: release.version }, null, 2));
+  cpSync('tests/fixtures/resource-studio/reaper-studio-popup/ui', join(source, 'ui'), {
+    recursive: true
+  });
+  copyFileSync(
+    'internal/web/static/js/plugin/workspace-surface-sdk.js',
+    join(source, 'ui', 'workspace-surface-sdk.js')
+  );
+}
+
+test('a plugin update alone puts its pop-up on the Studio that was already there', async ({
+  page,
+  request
+}) => {
+  await openCatalog(page);
+  const actions = page.locator('#resourceCatalogActions');
+  const button = actions.getByRole('button', { name: 'Studio note' });
+  await expect(actions.getByRole('button', { name: 'Refresh' })).toBeVisible();
+  await expect(button).toHaveCount(0);
+  const before = studioFiles();
+
+  stagePopupRelease();
+  const review = await json(
+    await request.post('/api/plugins/reaper-plugin/update', {
+      data: { confirm: false },
+      headers: HEADERS
+    })
+  );
+  expect(JSON.stringify(review.trust.Surfaces)).toContain('Studio note');
+  await json(
+    await request.post('/api/plugins/reaper-plugin/update', {
+      data: { confirm: true },
+      headers: HEADERS
+    })
+  );
+
+  await openCatalog(page);
+  await expect(button).toBeVisible();
+  await expect(actions.getByRole('button').last()).toHaveText('Studio note');
+  await evidence(page, '12-popup-button');
+  await button.focus();
+  await page.keyboard.press('Enter');
+  const modal = page.locator('.workspace-surface-modal');
+  await expect(modal).toBeVisible();
+  await expect(modal.getByRole('heading', { name: 'Studio note' })).toBeVisible();
+  const frame = page.frameLocator('.workspace-surface-modal iframe');
+  await expect(frame.locator('#project')).toHaveText('No project belongs to this workspace.');
+  await frame.getByLabel('Note for every session').fill('Drums are green');
+  await frame.getByRole('button', { name: 'Save' }).click();
+  await expect(frame.locator('#status')).toHaveText('Saved.');
+  await evidence(page, '13-popup-open');
+  await frame.getByRole('button', { name: 'Ask for a catalog read' }).click();
+  await expect(frame.locator('#status')).toContainText('Refused:');
+  await modal.getByRole('button', { name: 'Close Studio note' }).last().focus();
+  await page.keyboard.press('Escape');
+  await expect(modal).toHaveCount(0);
+  await expect(button).toBeFocused();
+
+  // It is the plugin's own file, and the Studio's folder is as it was.
+  const note = join(SANDBOX, 'plugins', 'state', 'reaper-plugin', 'studio-note.json');
+  expect(existsSync(note), dirname(note)).toBe(true);
+  expect(studioFiles()).toEqual(before);
+
+  // The pop-up belongs to the catalog page: not to the Base, nor to the Map.
+  const home = await json(await request.get(`/api/workspaces/${homeID}/surfaces`));
+  expect(JSON.stringify(home)).not.toContain(POPUP_KEY);
+  const refused = await request.post(
+    `/api/workspaces/${homeID}/surfaces/${encodeURIComponent(POPUP_KEY)}/sessions`,
+    { headers: HEADERS }
+  );
+  expect(refused.status()).toBe(404);
+  await page.goto(`/workspaces/${studioSlug}`);
+  await expect(page.locator('[data-cmd-hq-station]').first()).toBeAttached({ timeout: 20_000 });
+  await expect(page.locator(`[data-cmd-hq-station="${POPUP_KEY}"]`)).toHaveCount(0);
+});
+
+test('switching the plugin off takes its pop-up away and leaves the page', async ({
+  page,
+  request
+}) => {
+  await openCatalog(page);
+  const actions = page.locator('#resourceCatalogActions');
+  const button = actions.getByRole('button', { name: 'Studio note' });
+  await button.click();
+  const frame = page.frameLocator('.workspace-surface-modal iframe');
+  await expect(frame.getByLabel('Note for every session')).toHaveValue('Drums are green');
+  await json(await request.post('/api/plugins/reaper-plugin/disable', { headers: HEADERS }));
+  try {
+    await expect(page.locator('.workspace-surface-modal')).toHaveCount(0, { timeout: 20_000 });
+    await expect(button).toHaveCount(0);
+    await expect(page.locator('#resourceCatalogProvider')).toContainText('switched off');
+    await openTab(page, /Templates/);
+    await expect(page.locator('#resourceCatalogList')).toContainText('★ Vocals');
+    await evidence(page, '14-popup-plugin-off');
+  } finally {
+    await json(await request.post('/api/plugins/reaper-plugin/enable', { headers: HEADERS }));
+  }
+  await openCatalog(page);
+  await expect(button).toBeVisible();
+});
+
+test('the pop-up fits a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openCatalog(page);
+  await page
+    .locator('#resourceCatalogActions')
+    .getByRole('button', { name: 'Studio note' })
+    .click();
+  const panel = page.locator('.workspace-surface-panel');
+  await expect(panel).toBeVisible();
+  const box = (await panel.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  await evidence(page, '15-popup-narrow');
+  await panel.getByRole('button', { name: 'Close Studio note' }).click();
+  await expect(panel).toHaveCount(0);
 });
 
 test('the catalog fits a narrow screen and follows the dark theme', async ({ page }) => {

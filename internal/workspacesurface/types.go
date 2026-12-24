@@ -47,6 +47,10 @@ const (
 	// into this placement). A plugin's capability surfaces cannot ask for it,
 	// and builtin owners are refused. Every owner gets the same frame.
 	PlacementWorkspaceView = "workspace_view"
+	// PlacementResourceCatalog opens the surface as a modal from a resource
+	// workspace's catalog page. Only a plugin's one `resource_catalog_surface`
+	// declaration has it; a capability surface cannot ask for it.
+	PlacementResourceCatalog = "resource_catalog"
 )
 
 var (
@@ -320,6 +324,9 @@ func validateRegistration(reg Registration) error {
 			if surface.Placement == PlacementWorkspaceView && reg.Owner.Kind != OwnerUser && reg.Owner.Kind != OwnerPlugin {
 				return fmt.Errorf("workspace surface %q placement %q is reserved for user and plugin dashboards", surface.ID, PlacementWorkspaceView)
 			}
+			if surface.Placement == PlacementResourceCatalog && reg.Owner.Kind != OwnerPlugin {
+				return fmt.Errorf("workspace surface %q placement %q is reserved for a plugin's catalog pop-up", surface.ID, PlacementResourceCatalog)
+			}
 			surfaces[localKey] = surface
 		}
 	}
@@ -426,7 +433,7 @@ func validateSurface(surface Surface) error {
 	if surface.Icon.Kind != "host" || validateID("host icon", surface.Icon.Value) != nil {
 		return fmt.Errorf("surface %q must use a valid host icon token", surface.ID)
 	}
-	if surface.Placement != PlacementMapModal && surface.Placement != PlacementProjectEntry && surface.Placement != PlacementWorkspaceView {
+	if !slices.Contains([]string{PlacementMapModal, PlacementProjectEntry, PlacementWorkspaceView, PlacementResourceCatalog}, surface.Placement) {
 		return fmt.Errorf("surface %q placement %q is unsupported", surface.ID, surface.Placement)
 	}
 	if surface.Modal.Width < 320 || surface.Modal.Width > 1600 || surface.Modal.Height < 240 || surface.Modal.Height > 1200 {

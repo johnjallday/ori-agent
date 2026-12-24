@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Studio note</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Studio note</h1>
+      <p>A stand-in for a studio plugin's page. It is kept by the plugin, not by the workspace.</p>
+      <label for="note">Note for every session</label>
+      <input id="note" maxlength="120" />
+      <div class="row">
+        <button type="button" id="save">Save</button>
+        <button type="button" id="undeclared">Ask for a catalog read</button>
+      </div>
+      <p id="status" role="status">Reading…</p>
+      <p id="project"></p>
+    </main>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
