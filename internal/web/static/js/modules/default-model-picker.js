@@ -408,6 +408,9 @@ export function createDefaultModelPicker({
         if (response.ok) unchecked = answer?.unchecked?.includes?.(tab.provider) === true;
         else if (answer?.code === 'key_refused')
           failure = `${tab.label} did not accept that key, so nothing was saved. Check it and try again.`;
+        else if (answer?.code === 'key_needs_workspace')
+          failure =
+            'That Anthropic key needs a workspace ID, so nothing was saved. Save the ID in Settings first, then the key.';
         else failure = 'Ori could not save that key. Check it and try again.';
       } catch (_) {
         failure = 'Ori could not save that key. Try again.';
@@ -427,6 +430,10 @@ export function createDefaultModelPicker({
       state.notice = unchecked
         ? `${KEY_SAVED_TEXT} Ori could not check it with ${tab.label} right now.`
         : KEY_SAVED_TEXT;
+      // The company just connected is what they mean to use, even when the
+      // Default model names a local AI that is not running.
+      initialProvider = tab.provider;
+      initialModel = '';
       await reloadProviders();
       // The panel that held the focus is gone; the model is what comes next.
       if (selection()) modelField.select.focus?.();
@@ -514,9 +521,14 @@ export function createDefaultModelPicker({
     else if (state.failed || state.modelsFailed) name = 'failed';
     else if (!state.providers.length) name = 'none';
     const chosen = state.models.find(option => option.id === state.model);
+    const provider = state.providers.find(item => item.name === state.provider);
     return {
       state: name,
       modelLabel: chosen?.label || '',
+      // The chosen model's local AI is not running: right to keep, not usable yet.
+      ...(name === 'ready' && provider?.ready === false
+        ? { notRunning: provider.display_name || provider.name }
+        : {}),
       defaultModel: state.defaultModel
         ? { provider: state.defaultModel.provider, model: state.defaultModel.model }
         : null
@@ -642,11 +654,17 @@ export function createDefaultModelPicker({
     try {
       const data = await getJSON(fetchImpl, '/api/providers');
       if (mine !== generation) return;
-      available = (Array.isArray(data?.providers) ? data.providers : []).filter(
-        // A local server is always listed; `ready` is false while it is not
-        // running, and then it is not an AI anyone can think with.
-        provider => provider && provider.available && provider.ready !== false && provider.name
+      const listed = (Array.isArray(data?.providers) ? data.providers : []).filter(
+        provider => provider && provider.available && provider.name
       );
+      // A local server is always listed; `ready` is false while it is not
+      // running, and then it is not an AI anyone can think with. The one the
+      // Default model names stays beside the others all the same: leaving it
+      // out would quietly move the Default model to another company.
+      if (listed.some(provider => provider.ready !== false))
+        available = listed.filter(
+          provider => provider.ready !== false || provider.name === initialProvider
+        );
     } catch (_) {
       if (mine !== generation) return;
       state.loading = false;

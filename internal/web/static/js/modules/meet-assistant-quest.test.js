@@ -54,7 +54,10 @@ function load({
     presetMounted: presetOpen
   };
   const more = { open: false };
+  // The form's connection panel: shown only while no AI is connected.
+  const connect = { hidden: true };
   const elements = {
+    'cr-model-connect': () => connect,
     'cr-more': () => (page.presetMounted ? more : null),
     addAgentModal: () => ({ dataset: { agentCreateMode: page.hireMode ? 'assistant-hire' : '' } }),
     'cr-focus-group': () => (page.presetMounted ? {} : null)
@@ -141,6 +144,10 @@ function load({
     calls,
     page,
     more,
+    connect,
+    modelSettled() {
+      fire('document', 'ori:assistant-model-settled');
+    },
     store,
     // The roster announces every opening of the Create Agent modal, and every
     // re-render of the preset in it.
@@ -556,6 +563,32 @@ test('the form’s steps are Ori’s callout beside the dialog, never the panel'
   ]);
   assert.equal(loaded.calls.opened, 0);
   assert.deepEqual(loaded.calls.presented, []);
+});
+
+test('the Model step follows an AI being connected in the form, and leaves the focus there', async () => {
+  const loaded = load({ layer: true, session: GUIDED });
+  await settle();
+  loaded.connect.hidden = false;
+  loaded.openCreate();
+  loaded.choose('keep-name');
+  loaded.choose('keep-face');
+  loaded.modelSettled();
+  assert.equal(loaded.calls.layer.at(-1).index, 5, 'another step is left alone');
+  loaded.choose('done-choosing');
+  let step = loaded.calls.layer.at(-1);
+  assert.equal(step.title, 'An AI to think with');
+  assert.deepEqual([...step.choices.map(choice => choice.label)], ['Connect later']);
+  const shown = loaded.calls.layer.length;
+  loaded.modelSettled();
+  assert.equal(loaded.calls.layer.length, shown, 'nothing changed, nothing shown again');
+
+  loaded.connect.hidden = true;
+  loaded.modelSettled();
+  step = loaded.calls.layer.at(-1);
+  assert.equal(step.index, 6);
+  assert.equal(step.title, 'Pick the AI they think with');
+  assert.equal(step.focus, false);
+  assert.deepEqual([...step.choices.map(choice => choice.label)], ['Keep this model']);
 });
 
 test('a re-render of the form does not show the same callout again', async () => {

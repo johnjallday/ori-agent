@@ -75,7 +75,9 @@ export function hireModelView(name, status) {
     case 'ready':
       return {
         settled: true,
-        line: `${who} will think with ${status.modelLabel || 'the model you chose'}.`,
+        line: status.notRunning
+          ? `${who} will think with ${status.modelLabel} once ${status.notRunning} is running.`
+          : `${who} will think with ${status.modelLabel || 'the model you chose'}.`,
         boundary: HIRE_BOUNDARY_COPY
       };
     case 'none':

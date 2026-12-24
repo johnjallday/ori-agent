@@ -280,6 +280,14 @@
     return !!panel && panel.hidden === false;
   }
 
+  // Connecting an AI in the form changes what the Model step has to say. The
+  // focus stays where the form put it.
+  function onModelSettled() {
+    if (!state.active || state.step !== STEP_MODEL || state.saidNoAI === noAIConnected()) return;
+    state.layerStep = 0;
+    present(STEP_MODEL, false);
+  }
+
   /* ---- presentation -------------------------------------------------------- */
 
   function openPanel() {
@@ -365,6 +373,7 @@
     // reveals it, so the mark and the focus land on a control the user can see.
     // Presentation only: nothing is chosen or changed.
     if (step === STEP_FOCUS) revealOptionalSettings();
+    if (step === STEP_MODEL) state.saidNoAI = noAIConnected();
     if (state.spotlight && presentInLayer(step, focus)) return true;
     var g = guide();
     if (!g || typeof g.presentQuestStep !== 'function') return false;
@@ -559,6 +568,7 @@
       // form even if a future handler on the way does.
       document.addEventListener('change', onFormChange, true);
       document.addEventListener('ori-guide:quest-choice', onQuestChoice);
+      document.addEventListener('ori:assistant-model-settled', onModelSettled);
 
       // Closing Ori's panel pauses the presentation; the form keeps working and
       // the walkthrough keeps count. Reopening resumes at the current step.

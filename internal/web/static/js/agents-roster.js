@@ -3422,7 +3422,12 @@
       host: host,
       idPrefix: 'cr-model',
       assistantName: val('cr-name'),
-      onChange: onChange
+      onChange: function () {
+        onChange();
+        // The walkthrough's Model step says whether an AI is connected.
+        if (assistantModelView().settled)
+          document.dispatchEvent(new CustomEvent('ori:assistant-model-settled'));
+      }
     });
   }
 

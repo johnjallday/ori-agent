@@ -99,6 +99,31 @@ export function unansweredTurnLine(data) {
   return `Assistant could not answer (${because}). Your draft is kept.`;
 }
 
+/**
+ * The turn that found no model: its rows and its button stand only until one is
+ * chosen, wherever that happens (its own button, Home's banner, the drawer's
+ * line, another tab), or until the text is sent again.
+ */
+export function createUnsentTurn() {
+  let clear = null;
+  const settle = () => {
+    const done = clear;
+    clear = null;
+    done?.();
+  };
+  return {
+    hold(fn) {
+      clear = fn;
+    },
+    settle,
+    // A status that could not be read says nothing about the model.
+    applyStatus(detail) {
+      if (detail?.personalAssistant?.availability?.model?.available === true) settle();
+    }
+  };
+}
+const unsentTurn = createUnsentTurn();
+
 /** One line telling the user what happened to this turn's history. */
 export function conversationNotice(data) {
   const reply = data?.conversation;
@@ -848,6 +873,9 @@ function init() {
     state.els.resume.focus();
   });
   document.addEventListener('personal-assistant:status', event => applyStatus(event.detail));
+  document.addEventListener('personal-assistant:status', event =>
+    unsentTurn.applyStatus(event.detail)
+  );
   document.addEventListener('personal-assistant:recipient', followRecipient);
   const current = window.PersonalAssistantPanel?._state;
   if (current?.view?.known) applyStatus({ view: current.view });
@@ -903,6 +931,7 @@ const api = {
   refresh: render,
   isLoading: () => state.loading,
   unansweredTurnLine,
+  unsentTurn,
   _state: state
 };
 if (typeof window !== 'undefined') window.PersonalAssistantConversation = api;

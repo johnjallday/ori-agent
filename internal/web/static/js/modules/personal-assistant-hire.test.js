@@ -558,6 +558,10 @@ test('the line beside Hire says what the press does about a model', () => {
     line: 'Atlas will think with Claude Sonnet.',
     boundary: HIRE_BOUNDARY_COPY
   });
+  assert.equal(
+    hireModelView('Atlas', { state: 'ready', modelLabel: 'llama3.2', notRunning: 'Ollama' }).line,
+    'Atlas will think with llama3.2 once Ollama is running.'
+  );
   for (const state of ['none', 'no-models']) {
     assert.deepEqual(hireModelView('Atlas', { state, modelLabel: '', defaultModel: null }), {
       settled: true,

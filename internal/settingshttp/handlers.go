@@ -582,7 +582,11 @@ func (h *Handler) APIKeyHandler(w http.ResponseWriter, r *http.Request) {
 
 		// A key its provider refuses is not saved: a stored wrong key reads as a
 		// connected provider, and the first message fails instead.
-		unchecked, ok := h.checkSubmittedKeys(w, r, req.OpenAIAPIKey, req.AnthropicAPIKey, req.GeminiAPIKey)
+		workspaceID := h.configManager.GetAnthropicWorkspaceID()
+		if req.AnthropicWorkspaceID != nil {
+			workspaceID = *req.AnthropicWorkspaceID
+		}
+		unchecked, ok := h.checkSubmittedKeys(w, r, req.OpenAIAPIKey, req.AnthropicAPIKey, req.GeminiAPIKey, workspaceID)
 		if !ok {
 			return
 		}

@@ -16,7 +16,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/vault"
 )
 
-func acceptEveryKey(context.Context, string, string) keyVerdict { return keyAccepted }
+func acceptEveryKey(context.Context, string, string, string) keyVerdict { return keyAccepted }
 
 // The bodies are what each provider really answered to a made-up key.
 func TestKeyWasRefused(t *testing.T) {
@@ -41,6 +41,24 @@ func TestKeyWasRefused(t *testing.T) {
 	}
 }
 
+// A key for a whole organization works only on requests that name a workspace.
+func TestCheckProviderKey_OrganizationKeyNamesItsWorkspace(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("anthropic-workspace-id") == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"type":"error","error":{"type":"invalid_request_error","message":"API key is not scoped to a workspace, must include anthropic-workspace-id"}}`)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("ANTHROPIC_BASE_URL", server.URL)
+	if got := checkProviderKey(t.Context(), "claude", "made-up", "wrkspc_1"); got != keyAccepted {
+		t.Errorf("with its workspace = %v, want accepted", got)
+	}
+	if got := checkProviderKey(t.Context(), "claude", "made-up", ""); got != keyNeedsWorkspace {
+		t.Errorf("without one = %v, want needs workspace", got)
+	}
+}
+
 func TestCheckProviderKey(t *testing.T) {
 	var seen *http.Request
 	status := http.StatusOK
@@ -55,14 +73,14 @@ func TestCheckProviderKey(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", server.URL+"/v1/")
 	t.Setenv("ANTHROPIC_BASE_URL", server.URL)
 
-	if got := checkProviderKey(t.Context(), "openai", " made-up "); got != keyAccepted {
+	if got := checkProviderKey(t.Context(), "openai", " made-up ", ""); got != keyAccepted {
 		t.Fatalf("a 200 = %v, want accepted", got)
 	}
 	if seen.URL.String() != "/v1/models" || seen.Header.Get("Authorization") != "Bearer made-up" {
 		t.Fatalf("OpenAI was asked %s", seen.URL)
 	}
 	status = http.StatusUnauthorized
-	if got := checkProviderKey(t.Context(), "claude", "made-up"); got != keyRefused {
+	if got := checkProviderKey(t.Context(), "claude", "made-up", ""); got != keyRefused {
 		t.Fatalf("a 401 = %v, want refused", got)
 	}
 	if seen.URL.Path != "/v1/models" || seen.Header.Get("x-api-key") != "made-up" || strings.Contains(seen.URL.String(), "made-up") {
@@ -70,14 +88,14 @@ func TestCheckProviderKey(t *testing.T) {
 	}
 	// A redirect is not followed: it would take the key somewhere else.
 	status = http.StatusFound
-	if got := checkProviderKey(t.Context(), "claude", "made-up"); got != keyUnchecked || seen.URL.Path != "/v1/models" {
+	if got := checkProviderKey(t.Context(), "claude", "made-up", ""); got != keyUnchecked || seen.URL.Path != "/v1/models" {
 		t.Fatalf("a redirect = %v at %s", got, seen.URL.Path)
 	}
 	server.Close()
-	if got := checkProviderKey(t.Context(), "openai", "made-up"); got != keyUnchecked {
+	if got := checkProviderKey(t.Context(), "openai", "made-up", ""); got != keyUnchecked {
 		t.Fatalf("an unreachable provider = %v, want unchecked", got)
 	}
-	if got := checkProviderKey(t.Context(), "openai", "made up"); got != keyRefused {
+	if got := checkProviderKey(t.Context(), "openai", "made up", ""); got != keyRefused {
 		t.Fatalf("a key that cannot be sent = %v, want refused", got)
 	}
 }
@@ -88,7 +106,7 @@ func TestAPIKeyHandler_ARefusedKeyLeavesNothingBehind(t *testing.T) {
 	factory := llm.NewFactory()
 	handler := NewHandler(nil, manager, client.NewFactory(""), factory)
 	verdict := map[string]keyVerdict{"openai": keyAccepted, "claude": keyRefused, "gemini": keyUnchecked}
-	handler.checkKey = func(_ context.Context, provider, _ string) keyVerdict { return verdict[provider] }
+	handler.checkKey = func(_ context.Context, provider, _, _ string) keyVerdict { return verdict[provider] }
 	post := func(body string) (int, string) {
 		rec := httptest.NewRecorder()
 		handler.APIKeyHandler(rec, httptest.NewRequest(http.MethodPost, "/api/api-key", strings.NewReader(body)))

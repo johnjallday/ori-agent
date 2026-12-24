@@ -19,10 +19,14 @@ const (
 	keyUnchecked keyVerdict = iota
 	keyAccepted
 	keyRefused
+	// keyNeedsWorkspace: an Anthropic key for a whole organization, which works
+	// only on requests that name a workspace, and none is set.
+	keyNeedsWorkspace
 )
 
 // keyChecker asks one provider ("openai", "claude" or "gemini") about a key.
-type keyChecker func(ctx context.Context, provider, key string) keyVerdict
+// workspaceID is the Anthropic workspace its requests will name, or "".
+type keyChecker func(ctx context.Context, provider, key, workspaceID string) keyVerdict
 
 const keyCheckTimeout = 8 * time.Second
 
@@ -30,7 +34,7 @@ const keyCheckTimeout = 8 * time.Second
 // all three providers authenticate and none of them bills. Only a refusal of
 // the key itself is a refusal; everything else leaves the key unchecked. The
 // key travels in a header, and nothing here logs it or returns it.
-func checkProviderKey(ctx context.Context, provider, key string) keyVerdict {
+func checkProviderKey(ctx context.Context, provider, key, workspaceID string) keyVerdict {
 	key = strings.TrimSpace(key)
 	if key == "" {
 		return keyUnchecked
@@ -53,6 +57,9 @@ func checkProviderKey(ctx context.Context, provider, key string) keyVerdict {
 	for name, value := range headers {
 		req.Header.Set(name, value)
 	}
+	if provider == "claude" && workspaceID != "" {
+		req.Header.Set("anthropic-workspace-id", workspaceID)
+	}
 	client := &http.Client{
 		// A redirect would carry the key's header to another address.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -68,6 +75,10 @@ func checkProviderKey(ctx context.Context, provider, key string) keyVerdict {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if keyWasRefused(resp.StatusCode, body) {
 		return keyRefused
+	}
+	if provider == "claude" && workspaceID == "" && resp.StatusCode == http.StatusBadRequest &&
+		strings.Contains(string(body), "anthropic-workspace-id") {
+		return keyNeedsWorkspace
 	}
 	return keyUnchecked
 }
@@ -136,8 +147,14 @@ type keyRefusal struct {
 // checkSubmittedKeys asks about every key in one save before any is stored. It
 // writes the refusal and returns false when a provider refused its key;
 // otherwise it returns the providers that gave no clear answer.
-func (h *Handler) checkSubmittedKeys(w http.ResponseWriter, r *http.Request, openAI, anthropic, gemini string) ([]string, bool) {
+func (h *Handler) checkSubmittedKeys(w http.ResponseWriter, r *http.Request, openAI, anthropic, gemini, workspaceID string) ([]string, bool) {
 	unchecked := []string{}
+	refuse := func(provider, code, message string) ([]string, bool) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(keyRefusal{Error: message, Code: code, Provider: provider})
+		return nil, false
+	}
 	for _, item := range []struct{ provider, label, key string }{
 		{"openai", "OpenAI", openAI},
 		{"claude", "Anthropic", anthropic},
@@ -147,16 +164,13 @@ func (h *Handler) checkSubmittedKeys(w http.ResponseWriter, r *http.Request, ope
 		if item.key == "" || strings.HasPrefix(strings.TrimSpace(item.key), "sk-ant-oat01-") {
 			continue
 		}
-		switch h.checkKey(r.Context(), item.provider, item.key) {
+		switch h.checkKey(r.Context(), item.provider, item.key, workspaceID) {
 		case keyRefused:
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(keyRefusal{
-				Error:    item.label + " did not accept that key, so nothing was saved. Check it and try again.",
-				Code:     "key_refused",
-				Provider: item.provider,
-			})
-			return nil, false
+			return refuse(item.provider, "key_refused",
+				item.label+" did not accept that key, so nothing was saved. Check it and try again.")
+		case keyNeedsWorkspace:
+			return refuse(item.provider, "key_needs_workspace",
+				"That Anthropic key needs a workspace ID, so nothing was saved. Save the ID in Settings first, then the key.")
 		case keyUnchecked:
 			unchecked = append(unchecked, item.provider)
 		}

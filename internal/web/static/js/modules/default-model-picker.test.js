@@ -270,6 +270,26 @@ test('status tells no AI apart from loading and from a failed load', async () =>
     defaultModel: { provider: 'ollama', model: 'llama3.2' }
   });
 
+  // With another AI connected, the Default model stays the one preselected: a
+  // hire must not move it to a company that bills, only because it is stopped.
+  const beside = mount({
+    routes: {
+      '/api/providers': {
+        providers: [
+          { name: 'lmstudio', display_name: 'LM Studio', available: true, ready: false },
+          { name: 'openai', display_name: 'OpenAI', available: true },
+          stopped
+        ]
+      },
+      '/api/settings/system-model': { configured: true, provider: 'ollama', model: 'llama3.2' },
+      [MODELS('ollama')]: { available: true, models: ['llama2'] }
+    }
+  });
+  await beside.picker.ready;
+  assert.equal(beside.picker.selection().provider, 'ollama');
+  assert.equal(beside.picker.selection().model, 'llama3.2');
+  assert.equal(beside.picker.status().notRunning, 'Ollama');
+
   const failed = mount({ routes: {} });
   await failed.picker.ready;
   assert.equal(failed.picker.status().state, 'failed');

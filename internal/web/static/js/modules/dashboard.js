@@ -10495,6 +10495,8 @@
     if (conversationRef) homeAssistantState.personalConversation = !confirmedAction;
     if (isConversation) summaryLabel = getHomeAssistantActivityLabel();
 
+    // Sent again: the earlier copy that found no model never went anywhere.
+    conversations?.unsentTurn?.settle();
     setHomeAssistantBusy(true, confirmedAction ? 'Applying…' : 'Thinking…');
     renderHomeAssistantActions([]);
     setHomeAssistantRoutingSummary(
@@ -10928,16 +10930,12 @@
           window.PersonalAssistantTranscript?.changed?.();
         };
         if (data.failure_reason === 'model_not_configured') {
-          buttons.forEach(function (button) {
-            if (!button.choosesModel) return;
-            button.onClick = function () {
-              void chooseAssistantModel(button.href, function () {
-                // The text is in the box and was never sent; it shows once.
-                if (userRow && userRow.isConnected) userRow.remove();
-                dropFailedRow();
-                renderHomeAssistantActions([]);
-              });
-            };
+          // The text is in the box and was never sent; it shows once.
+          conversations?.unsentTurn?.hold(function () {
+            if (!failedRow || !failedRow.isConnected) return;
+            if (userRow && userRow.isConnected) userRow.remove();
+            dropFailedRow();
+            if (!homeAssistantState.busy) renderHomeAssistantActions([]);
           });
         } else
           buttons = [
@@ -11056,8 +11054,9 @@
   }
 
   // The drawer's own Choose a model dialog, where the person is; Settings only
-  // on a page that has no drawer. onSaved runs once a model is saved.
-  async function chooseAssistantModel(href, onSaved) {
+  // on a page that has no drawer. The unsent turn's rows go with the status the
+  // drawer reads again after a save.
+  async function chooseAssistantModel(href) {
     var panel = window.PersonalAssistantPanel;
     if (!panel || typeof panel.chooseModel !== 'function') {
       if (href) window.location.href = href;
@@ -11065,7 +11064,6 @@
     }
     var result = await panel.chooseModel();
     if (!result || !result.saved) return;
-    if (onSaved) onSaved();
     document.getElementById('personalAssistantInput')?.focus();
   }
 
@@ -11080,8 +11078,6 @@
       return {
         label: label,
         variant: 'primary',
-        choosesModel: true,
-        href: settingsHref,
         onClick: function () {
           void chooseAssistantModel(settingsHref);
         }

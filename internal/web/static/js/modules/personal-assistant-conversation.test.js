@@ -10,6 +10,7 @@ import {
   nextConversationId,
   shouldRestoreInput,
   tagMessageRow,
+  createUnsentTurn,
   unansweredTurnLine
 } from './personal-assistant-conversation.js';
 
@@ -85,6 +86,26 @@ test('an unanswered turn is one line that says why and that the draft is kept', 
     conversationNotice({ model_unavailable: true, conversation: { id: 'c', stored: false } }),
     ''
   );
+});
+
+test('a turn that found no model is cleared once: when a model is there, or it is sent again', () => {
+  const status = model => ({ personalAssistant: { availability: { model } } });
+  const turn = createUnsentTurn();
+  let cleared = 0;
+  turn.hold(() => (cleared += 1));
+  // Still no model, or a status that could not be read: it stands.
+  turn.applyStatus(status({ available: false, status: 'not_configured' }));
+  turn.applyStatus({ personalAssistant: null });
+  turn.applyStatus(undefined);
+  assert.equal(cleared, 0);
+  // Chosen anywhere: every route ends in the drawer's status.
+  turn.applyStatus(status({ available: true }));
+  turn.applyStatus(status({ available: true }));
+  assert.equal(cleared, 1);
+  turn.hold(() => (cleared += 1));
+  turn.settle();
+  turn.settle();
+  assert.equal(cleared, 2);
 });
 
 test('saved turns stay quiet while history limitations remain explicit', () => {
