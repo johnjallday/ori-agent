@@ -106,6 +106,8 @@ export class WorkspaceSurfaceHost {
     // is otherwise ambiguous — "this workspace has none" and "we have not asked
     // yet" look identical, and callers gating UI on it need to tell them apart.
     this.catalogLoaded = false;
+    // Whether the last load failed in a way that may pass, so asking again helps.
+    this.loadFailed = false;
     // Settles when that first load has, for a caller that draws something only
     // once the tabs are known (the Home's Songs button, home-songs.js).
     this.catalogReady = new Promise(resolve => {
@@ -201,14 +203,22 @@ export class WorkspaceSurfaceHost {
       '/api/workspaces/' + encodeURIComponent(this.workspaceId) + '/surfaces'
     )
       .then(payload => {
+        this.loadFailed = false;
         this.surfaces = Array.isArray(payload?.surfaces) ? payload.surfaces : [];
         this._reconcileActiveSurface();
         this._notifyStationsChanged(previousStationSignature);
         this._openDeepLink();
         return this.surfaces;
       })
-      .catch(() => {
-        this.surfaces = [];
+      .catch(error => {
+        // A catalog page has no Map to read again, and its pop-up may hold
+        // changes that are not saved: both stay through a passing failure. The
+        // server still decides on every request. A refusal (4xx) removes them.
+        const passing = !(error?.status >= 400 && error.status < 500);
+        this.loadFailed = passing;
+        this.surfaces = this.surfaces.filter(
+          surface => passing && surface?.placement === 'resource_catalog'
+        );
         this._reconcileActiveSurface();
         this._notifyStationsChanged(previousStationSignature);
         return this.surfaces;
@@ -257,6 +267,22 @@ export class WorkspaceSurfaceHost {
         action: trigger => {
           void this.open(surface.key, trigger);
         }
+      }));
+  }
+
+  /**
+   * The pop-ups a resource workspace's catalog page offers. Only the server
+   * decides which workspace has one, so an unavailable one is left out rather
+   * than drawn as a button that does nothing.
+   */
+  catalogActions() {
+    return this.surfaces
+      .filter(surface => surface?.placement === 'resource_catalog' && surface?.available !== false)
+      .map(surface => ({
+        key: text(surface.key),
+        label: text(surface.label) || 'Plugin surface',
+        description: text(surface.description),
+        open: trigger => this.open(surface.key, trigger)
       }));
   }
 
@@ -1278,6 +1304,7 @@ export class WorkspaceSurfaceHost {
     }
     const error = new Error(text(payload.message) || 'Workspace surface request failed.');
     error.code = text(payload.code) || 'surface_unavailable';
+    error.status = response.status;
     error.confirmationId = text(payload.confirmation_id);
     throw error;
   }

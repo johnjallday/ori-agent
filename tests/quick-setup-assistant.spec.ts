@@ -258,7 +258,7 @@ test('acceptance: the question, the turn, the suggestion, a stopped model, and t
     await expect(tick('Taxes 2025')).toBeChecked();
     await button('Add 1 workspace').focus();
     await page.keyboard.press('Enter');
-    await expect(card.locator('h3')).toHaveText('Your map is ready', { timeout: 60000 });
+    await expect(card.locator('h3')).toHaveText('Meet your team', { timeout: 60000 });
     await expect(card).toContainText('Added: Taxes 2025.');
     await shots(page, '5-added');
     const all = await workspaces(page);
@@ -272,6 +272,7 @@ test('acceptance: the question, the turn, the suggestion, a stopped model, and t
     const setup = posted.find(p => p.action === 'setup');
     expect(Object.keys(setup).sort()).toEqual(['action', 'hq', 'scan', 'selected']);
     expect(JSON.stringify(setup)).not.toMatch(/Taxes|Tax return|\//);
+    await button('Maybe later').click();
     await button('Explore my map').click();
     await expect(page.locator(`.ws-map-tile[data-ws-id="${saved.id}"]`)).toBeVisible();
     await page.screenshot({ path: join(evidence, '6-map.png') });

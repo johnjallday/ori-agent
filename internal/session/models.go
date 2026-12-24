@@ -460,6 +460,9 @@ type Workspace struct {
 	// QuickSetupReadyFolder is a Home display hint for a completed folder,
 	// including an existing workspace reused without a Quick setup hire.
 	QuickSetupReadyFolder string `json:"quick_setup_ready_folder,omitempty"`
+	// QuickSetupOpenRole marks a place Quick setup added beside the three
+	// folders that has no manager yet, so Home keeps the way back in.
+	QuickSetupOpenRole bool `json:"quick_setup_open_role,omitempty"`
 
 	// Status is the current state of the workspace.
 	Status WorkspaceStatus `json:"status,omitempty"`

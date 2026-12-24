@@ -255,8 +255,11 @@ export function cockpitPrimaryPresentation(personalAssistant, welcome, view) {
 export function cockpitQuickSetupVisible({ personalAssistant, loading, flattened }) {
   if (loading || personalAssistant?.state !== 'active' || !personalAssistant.hq_workspace_id)
     return false;
-  return Object.keys(everydayRoles).some(
-    key => !flattened.some(ws => ws.quick_setup_ready_folder === key)
+  return (
+    flattened.some(ws => ws.quick_setup_open_role) ||
+    Object.keys(everydayRoles).some(
+      key => !flattened.some(ws => ws.quick_setup_ready_folder === key)
+    )
   );
 }
 

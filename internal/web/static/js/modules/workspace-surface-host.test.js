@@ -335,6 +335,48 @@ test('generic catalog becomes one Map station without plugin-name branching', as
   });
 });
 
+test('a catalog pop-up is offered to the catalog page only, and opens like any surface', async () => {
+  const { host, document } = makeHost();
+  await host.loadCatalog();
+  assert.deepEqual(host.catalogActions(), []);
+  const popup = {
+    ...host.surfaces[0],
+    key: 'plugin:workspace-surface-demo:resource-catalog:main',
+    label: 'Session rules',
+    description: 'Rules for every session.',
+    placement: 'resource_catalog'
+  };
+  host.surfaces = [...host.surfaces, popup];
+  assert.equal(host.stations().length, 1, 'it is no Map station');
+  assert.equal(host.projectEntryActions().length, 1, 'nor a project action');
+  const [action] = host.catalogActions();
+  assert.equal(action.label, 'Session rules');
+  assert.equal(await action.open(null), true);
+  assert.equal(host.active.surface.key, popup.key);
+  assert.ok(find(document.body, 'iframe'));
+  // One failed read keeps the button and the open pop-up; a refusal does not.
+  const request = host._request;
+  host._request = async () => {
+    throw Object.assign(new Error('Ori is restarting'), { status: 503 });
+  };
+  await host.loadCatalog();
+  assert.equal(host.catalogActions().length, 1);
+  assert.equal(host.active?.surface.key, popup.key);
+  assert.equal(host.stations().length, 0, 'other surfaces go as before');
+  assert.equal(host.loadFailed, true);
+  host._request = async () => {
+    throw Object.assign(new Error('gone'), { status: 404 });
+  };
+  await host.loadCatalog();
+  assert.deepEqual(host.catalogActions(), []);
+  assert.equal(host.loadFailed, false, 'a refusal is not asked again');
+  host._request = request;
+  await host.close();
+  host.surfaces = [popup];
+  popup.available = false;
+  assert.deepEqual(host.catalogActions(), [], 'one that cannot open is left out');
+});
+
 test('project-entry actions stay out of Map stations and run through a headless host session', async () => {
   const { host, calls, createdTasks, executedTasks, setupCalls } = makeHost();
   await host.loadCatalog();

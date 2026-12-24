@@ -392,6 +392,22 @@ func (l *SurfaceLifecycle) registration(installed InstalledPlugin) (workspacesur
 			registration.Bindings = append(registration.Bindings, *binding)
 		}
 	}
+	// A catalog's pop-up shares that same registration and generation fence.
+	if declared := contribution.CatalogSurface; declared != nil {
+		var available *ResolvedArtifact
+		if unavailable == "" {
+			if artifact := artifactByService[declared.ServiceID]; artifact.Available {
+				available = &artifact
+			} else if unavailable = artifact.Unavailable; unavailable == "" {
+				unavailable = "platform_unsupported"
+			}
+		}
+		capability, binding := l.catalogSurfaceRegistration(installed, owner, serviceByID[declared.ServiceID], available)
+		registration.Capabilities = append(registration.Capabilities, capability)
+		if binding != nil {
+			registration.Bindings = append(registration.Bindings, *binding)
+		}
+	}
 	if unavailable != "" {
 		registration.Bindings = nil
 		registration.UnavailableCode = unavailable

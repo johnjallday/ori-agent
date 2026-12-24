@@ -775,6 +775,112 @@ test('failed entry reads are not empty success and successful retries clear the 
   );
 });
 
+function popupPage(overrides = {}) {
+  const doc = fakeDocument();
+  doc.listeners = {};
+  doc.addEventListener = (type, fn) => (doc.listeners[type] = fn);
+  const host = {
+    active: null,
+    offered: [{ key: 'plugin:p:resource-catalog:main', label: 'Session rules', description: '' }],
+    opened: [],
+    answer: true,
+    refreshed: 0,
+    closed: 0,
+    catalogActions() {
+      return this.offered.map(item => ({
+        ...item,
+        open: async trigger => {
+          this.opened.push(trigger);
+          return this.answer;
+        }
+      }));
+    },
+    loadCatalog: async () => {},
+    refreshCatalog: async () => void host.refreshed++,
+    close: async () => void host.closed++
+  };
+  const page = new ResourceCatalogPage({
+    documentImpl: doc,
+    surfaceHost: host,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => page.view })
+  });
+  page.view = { ...structuredClone(OVERVIEW), ...overrides };
+  const labels = () =>
+    doc.getElementById('resourceCatalogActions').children.map(node => node.textContent);
+  return { doc, page, host, labels };
+}
+
+test('a plugin pop-up is the last action, keeps its button across redraws, and leaves with its plugin', async () => {
+  const { doc, page, host, labels } = popupPage();
+  page.renderActions();
+  assert.equal(labels().at(-1), 'Session rules');
+  assert.ok(labels().length > 1, 'the catalog keeps its own actions');
+  const button = doc.getElementById('resourceCatalogActions').children.at(-1);
+  page.renderActions();
+  assert.equal(doc.getElementById('resourceCatalogActions').children.at(-1), button);
+  await button.listeners.click();
+  assert.deepEqual(host.opened, [button], 'focus returns to the button that opened it');
+
+  page.bind();
+  host.offered = [];
+  doc.listeners['ori:workspace-surfaces-changed']();
+  assert.ok(!labels().includes('Session rules'));
+});
+
+test('the pop-up needs no inspection and no other action beside it', () => {
+  const { page, labels } = popupPage({ can_inspect: false });
+  page.renderActions();
+  assert.deepEqual(labels(), ['Session rules']);
+});
+
+test('a first read of the pop-ups that fails is asked again until it is answered', async () => {
+  const { page, host } = popupPage();
+  page.surfaceRetryMs = 1;
+  let reads = 0;
+  let answered;
+  const done = new Promise(resolve => (answered = resolve));
+  host.loadCatalog = async () => {
+    reads += 1;
+    host.loadFailed = reads < 3;
+    if (!host.loadFailed) answered();
+  };
+  await page.loadSurfaces();
+  await done;
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(reads, 3);
+});
+
+test('a slow provider read never replaces a newer view', async () => {
+  const { page } = popupPage();
+  let answer;
+  page.request = () => new Promise(resolve => (answer = resolve));
+  const reading = page.refreshProvider();
+  const newer = { ...page.view, operation: { id: 'op', state: 'running' } };
+  page.view = newer;
+  answer({ ok: true, body: { ...structuredClone(OVERVIEW), operation: null } });
+  await reading;
+  assert.equal(page.view, newer);
+});
+
+test('a pop-up that does not open says so, and Escape closes one that did', async () => {
+  const { doc, page, host } = popupPage();
+  page.renderActions();
+  host.answer = false;
+  await page.openSurface('plugin:p:resource-catalog:main');
+  assert.equal(
+    doc.getElementById('resourceCatalogOperation').textContent,
+    'Session rules could not be opened. Try again.'
+  );
+  assert.equal(host.refreshed, 1);
+
+  page.bind();
+  doc.listeners.keydown({ key: 'Escape' });
+  assert.equal(host.closed, 0, 'nothing is open');
+  host.active = {};
+  doc.listeners.keydown({ key: 'Escape' });
+  assert.equal(host.closed, 1);
+});
+
 test('an overview refresh failure unhides an honest stale-read message', async () => {
   const doc = fakeDocument();
   const page = new ResourceCatalogPage({

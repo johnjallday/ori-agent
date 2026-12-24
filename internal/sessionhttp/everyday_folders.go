@@ -1,6 +1,8 @@
 package sessionhttp
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -36,13 +38,18 @@ type everydayFolder struct {
 	HireProblem string `json:"hire_problem,omitempty"`
 	Hired       bool   `json:"hired,omitempty"`
 	Character   string `json:"character,omitempty"`
-	// Only a scan's rows carry these. Name is a found folder's own; OpenRole
-	// says it has no manager yet, which Quick setup does not offer to hire.
-	Name     string `json:"name,omitempty"`
-	Holds    string `json:"holds,omitempty"`
-	Note     string `json:"note,omitempty"`
-	Ticked   bool   `json:"ticked,omitempty"`
-	OpenRole bool   `json:"open_role,omitempty"`
+	// Name is a found folder's own. While its role is open, ManagerName and Brief
+	// are what the card opens on, and Existing is the person's agent of that name.
+	Name        string `json:"name,omitempty"`
+	ManagerName string `json:"manager_name,omitempty"`
+	Brief       string `json:"brief,omitempty"`
+	Existing    string `json:"existing,omitempty"`
+	// LookState is where a found place's first look stands, once there is one.
+	LookState string `json:"look_state,omitempty"`
+	// Only a scan's rows carry these.
+	Holds  string `json:"holds,omitempty"`
+	Note   string `json:"note,omitempty"`
+	Ticked bool   `json:"ticked,omitempty"`
 	// A suggested folder is one the scan recognized nothing in and the person's
 	// assistant pointed at. Label and Why are the model's words, as plain text.
 	Suggested bool   `json:"suggested,omitempty"`
@@ -72,7 +79,7 @@ func (r everydayRequest) valid() bool {
 	}
 	if r.Action == "hire" {
 		for key, hire := range r.Hires {
-			if !slices.Contains(everydayKeys[:], key) || hire.WorkspaceID == "" || len(hire.Review) != 64 {
+			if !hire.fits(key) || hire.WorkspaceID == "" || len(hire.Review) != 64 {
 				return false
 			}
 		}
@@ -95,11 +102,29 @@ func (r everydayRequest) valid() bool {
 	return true
 }
 
-func (h *Handler) HandleEverydayFolders(w http.ResponseWriter, r *http.Request, owner string) {
-	var req everydayRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+const (
+	everydayBodyMax = 4096
+	// everydayHireBodyMax holds a name, a model and a brief for every role the
+	// card lists. That list has no fixed end: each scan can add to it.
+	everydayHireBodyMax = 1 << 20
+)
+
+func readEveryday(w http.ResponseWriter, r *http.Request) (req everydayRequest, ok bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, everydayHireBodyMax))
+	if err != nil {
+		return req, false
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&req) != nil || dec.Decode(new(any)) != io.EOF || !req.valid() {
+	if dec.Decode(&req) != nil || dec.Decode(new(any)) != io.EOF || (len(body) > everydayBodyMax && req.Action != "hire") {
+		return req, false
+	}
+	return req, req.valid()
+}
+
+func (h *Handler) HandleEverydayFolders(w http.ResponseWriter, r *http.Request, owner string) {
+	req, ok := readEveryday(w, r)
+	if !ok {
 		_ = orihttp.RespondBadRequest(w, "Review the everyday folders again.")
 		return
 	}
@@ -142,6 +167,7 @@ func (h *Handler) HandleEverydayFolders(w http.ResponseWriter, r *http.Request, 
 	}
 	models := h.folderManager.EverydayModels(r.Context())
 	if req.Action == "hire" {
+		rows = h.requestedRoles(owner, req.HQ, req.Hires, rows)
 		h.hireEveryday(r.Context(), owner, req, rows, models)
 	}
 	for i := range rows {
@@ -150,20 +176,41 @@ func (h *Handler) HandleEverydayFolders(w http.ResponseWriter, r *http.Request, 
 		if review, selected := req.Selected[row.Key]; selected {
 			h.setupEveryday(r.Context(), owner, req.HQ, row, review)
 		}
-		if row.HireReview != "" {
-			row.Character = folderagent.PreferredCharacter(h.folderManager.KnownRootPolicy(row.Path))
-		}
-		if row.Key == "downloads" && row.WorkspaceID != "" && row.Manager != "" {
-			if look, ok := h.everydayLook(owner, row.WorkspaceID); ok && look.Identity == row.identity {
-				row.LookReview = look.Review()
-			}
-		}
 	}
 	answer := map[string]any{"folders": rows, "models": models}
+	if agents := h.offerTeam(r.Context(), owner, req.HQ, rows); len(agents) > 0 {
+		answer["agents"] = agents
+	}
 	if reader != nil {
 		answer["reader"] = reader
 	}
 	orihttp.WriteJSON(w, answer)
+}
+
+// offerTeam adds what the card opens each role on, and each manager's first look
+// where a press would start one. It returns the person's own agents to choose.
+func (h *Handler) offerTeam(ctx context.Context, owner, hq string, rows []everydayFolder) []everydayAgent {
+	for i := range rows {
+		row := &rows[i]
+		if row.HireReview != "" && !row.found {
+			row.Character = folderagent.PreferredCharacter(h.folderManager.KnownRootPolicy(row.Path))
+		}
+		if row.WorkspaceID == "" || row.Manager == "" {
+			continue
+		}
+		if row.Key == "downloads" {
+			if look, ok := h.everydayLook(owner, row.WorkspaceID); ok && look.Identity == row.identity {
+				row.LookReview = look.Review()
+			}
+		} else if row.found {
+			if look, ok := h.foundLook(owner, hq, row.WorkspaceID); ok {
+				row.LookReview = look.Review()
+			} else {
+				row.LookState = h.lookState(owner, row.WorkspaceID)
+			}
+		}
+	}
+	return h.proposeManagers(ctx, owner, rows)
 }
 
 // offer gives a row that can be added its review.
@@ -221,6 +268,12 @@ func (h *Handler) everydayStillOwned(look folderagent.EverydayLook) bool {
 }
 
 func (h *Handler) everydayLook(owner, id string) (folderagent.EverydayLook, bool) {
+	return h.anchoredLook(owner, id, false)
+}
+
+// anchoredLook reviews a look by the workspace's own manager or, with assigned,
+// by an agent the person already had. Only foundLook may ask for the second.
+func (h *Handler) anchoredLook(owner, id string, assigned bool) (folderagent.EverydayLook, bool) {
 	var no folderagent.EverydayLook
 	ws, err := h.anchorStore().Get(id)
 	if err != nil || ws == nil || ws.OwnerUserID != owner || !h.OrdinaryWorkspace(ws) {
@@ -230,7 +283,7 @@ func (h *Handler) everydayLook(owner, id string) (folderagent.EverydayLook, bool
 		return no, false
 	}
 	profile, ok := h.agentStore.GetAgent(ws.EntryAgentName())
-	if !ok || profile == nil || !profile.WorkspaceManager.ManagesWorkspace(id) {
+	if !ok || profile == nil || (!profile.WorkspaceManager.ManagesWorkspace(id) && (!assigned || profile.WorkspaceManager != nil)) {
 		return no, false
 	}
 	if _, err := h.folderManager.Record(owner, id); !errors.Is(err, folderagent.ErrNoRecord) {
@@ -320,8 +373,15 @@ func (h *Handler) checkEverydayOwner(row *everydayFolder, owner, hq, ignoreID st
 			return conflict
 		}
 		profile, ok := h.agentStore.GetAgent(manager)
-		if !ok || profile == nil || !profile.WorkspaceManager.ManagesWorkspace(id) {
+		if !ok || profile == nil {
 			return conflict
+		}
+		if !profile.WorkspaceManager.ManagesWorkspace(id) {
+			// A place Quick setup added can have an agent the person already had,
+			// which carries no mark. One of the three never does.
+			if _, added := h.addedPlace(ws, owner, hq); !row.found || !added || profile.WorkspaceManager != nil {
+				return conflict
+			}
 		}
 		row.Character = profile.Appearance.CharacterCatalogID()
 	}
