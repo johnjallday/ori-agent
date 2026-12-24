@@ -173,6 +173,10 @@ type everydayLookRow struct {
 	ModelReview string `json:"model_review,omitempty"`
 	Ticked      bool   `json:"ticked,omitempty"`
 	pin         string
+	// outcome is the saved one. A place the line passed over, or was told to
+	// leave out, can have a look of its own since: the card shows it, but it is
+	// no part of what the line found.
+	outcome string
 }
 
 type everydayLookLine struct {
@@ -599,6 +603,7 @@ func (h *Handler) lookLine(ctx context.Context, owner, hq string, running bool) 
 		}
 		row := everydayLookRow{WorkspaceID: place.WorkspaceID, Name: place.Name, Manager: place.Manager, State: place.Outcome,
 			Model: place.Model, NoAI: place.Model == "" && place.Outcome != session.LookNoModel}
+		row.outcome = place.Outcome
 		switch {
 		case h.looked(owner, place.WorkspaceID): // by the line, or by its own press since
 			if !h.standing(ctx, owner, &row) {

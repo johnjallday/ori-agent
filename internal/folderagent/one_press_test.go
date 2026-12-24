@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/folderlook"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 )
 
@@ -55,13 +56,16 @@ func TestOnePressAnswersAndSetsUpInOneWrite(t *testing.T) {
 	}
 	// The Base has released the folder: what is left is a receipt, not a report
 	// that can run anything.
-	if _, err := h.svc.deps.Store.Update(id, func(r *Record) error { r.AssignedLink = "released"; return nil }); err != nil {
+	if _, err := h.svc.deps.Store.Update(id, func(r *Record) error {
+		r.AssignedLink, r.Sections = "released", &folderlook.Sections{Goal: "Finish the album."}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.svc.RecordAt("u1", key); !errors.Is(err, ErrWrongState) {
 		t.Fatalf("a released report is still authority: %v", err)
 	}
-	if v := h.view(t, id); v.State != StateSetUp || v.Premise == nil || v.Premise.State != PremiseConfirmed || len(v.Actions) != 0 || v.Plan != nil || v.Look != nil {
+	if v := h.view(t, id); v.State != StateSetUp || v.Premise == nil || v.Premise.State != PremiseConfirmed || len(v.Actions) != 0 || v.Plan != nil || v.Look != nil || v.GoalOffer != nil || v.SongsOffer != nil {
 		t.Fatalf("receipt: %+v", v)
 	}
 }

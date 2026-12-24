@@ -85,8 +85,9 @@ func (b *fakeBase) PressWithYes(_ context.Context, owner string, key folderagent
 
 func plannedBase(e *looksEnv) *fakeBase {
 	return &fakeBase{e: e, choice: folderagenthttp.HomeChoice{Action: "Set up Base", Digest: "one", Plan: &folderagenthttp.HomeSetupPlan{
-		Access: "Access changes.",
-		Steps:  []folderagenthttp.HomeSetupStep{{Title: "Install Music", Chip: "0.17.0"}, {Title: "Hire Helper", Chip: "model-one"}},
+		Access:    "Access changes.",
+		Steps:     []folderagenthttp.HomeSetupStep{{Title: "Install Music", Chip: "0.17.0"}, {Title: "Hire Helper", Chip: "model-one"}},
+		Assistant: &folderagenthttp.HomeSetupAssistant{Name: "Helper", Detail: "It joins the songs, now and later."},
 	}}}
 }
 
@@ -117,7 +118,8 @@ func TestTeamPressBuildsABaseAndAnswersItsQuestionInOnePress(t *testing.T) {
 	}
 	row := beatsRow(t, e.report(t, everydayRequest{}))
 	if row.Press == nil || row.Press.Label != "Set up Base" ||
-		strings.Join(row.Press.Steps, "|") != "Install Music (0.17.0)|Hire Helper (model-one)" || !slices.Contains(row.Press.Notes, teamNothingYet) {
+		strings.Join(row.Press.Steps, "|") != "Install Music (0.17.0)|Hire Helper (model-one)" || !slices.Contains(row.Press.Notes, teamNothingYet) ||
+		!slices.Contains(row.Press.Notes, "It joins the songs, now and later.") || !slices.Contains(row.Press.Notes, "To leave Helper out, open its report.") {
 		t.Fatalf("row: %+v", row.Press)
 	}
 	asked := func() string {
@@ -229,6 +231,19 @@ func TestTeamPressLeavesAChoiceToTheReport(t *testing.T) {
 	}
 	if _, notice := e.press(t, id, ref); notice != teamPressChanged || base.ran != 0 {
 		t.Fatalf("after something else: %q, ran %d", notice, base.ran)
+	}
+}
+
+func TestTeamPressSaysWhereAPluginComesFrom(t *testing.T) {
+	for want, entry := range map[string]folderagent.InstallEntry{
+		"Git 1.2.0, from Ori":                     {Name: "Git", Version: "1.2.0", Publisher: "Ori"},
+		"Notion, found by search in claude-extra": {Name: "Notion", Search: true, Marketplace: "claude-extra"},
+		"Notion, found by search":                 {Name: "Notion", Search: true},
+		"Git":                                     {Name: "Git"},
+	} {
+		if got := installWords(entry); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
 	}
 }
 

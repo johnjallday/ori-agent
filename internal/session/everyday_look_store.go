@@ -88,7 +88,7 @@ func (s *EverydayLookStore) Replace(ctx context.Context, owner, hq string, place
 	// The report of the last answer was about other places. Its message stays
 	// in the conversation as text, and the next one goes under it.
 	if _, err := tx.ExecContext(ctx, `INSERT INTO everyday_look_reports(owner_id,hq_id,session_id,message_id,picks,picked_by,made_at,reader_model,reader_pin)
-		VALUES(?,?,'','','[]','',?,?,?) ON CONFLICT(owner_id,hq_id) DO UPDATE SET message_id='', picks='[]', picked_by='', seen_at=NULL,
+		VALUES(?,?,'','','[]','',?,?,?) ON CONFLICT(owner_id,hq_id) DO UPDATE SET message_id='', picks='[]', folded='[]', picked_by='', seen_at=NULL,
 		reader_model=excluded.reader_model, reader_pin=excluded.reader_pin`, owner, hq, time.Now().UTC(), reader.Model, reader.ModelPin); err != nil {
 		return err
 	}

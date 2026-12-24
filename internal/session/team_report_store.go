@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -50,6 +51,10 @@ type TeamReportInput struct {
 // ErrNoTeamReport is a line without a report, or one whose message was deleted
 // with its conversation.
 var ErrNoTeamReport = errors.New("no team report")
+
+// ErrTeamReportDeleted is the ErrNoTeamReport of a message that was written and
+// then deleted, so nothing is owed.
+var ErrTeamReportDeleted = fmt.Errorf("%w: its message was deleted", ErrNoTeamReport)
 
 // TeamReportStore keeps one report for each person and Personal HQ.
 type TeamReportStore interface {
@@ -129,6 +134,14 @@ func (h *hybridStore) TeamReport(ctx context.Context, owner, hq string) (TeamRep
 		JOIN sessions s ON s.id=r.session_id AND s.workspace_id=r.hq_id
 		WHERE r.owner_id=? AND r.hq_id=?`, owner, hq).Scan(&out.SessionID, &out.MessageID, &picks, &folded, &out.PickedBy, &out.MadeAt, &seen)
 	if errors.Is(err, sql.ErrNoRows) {
+		var written bool
+		if err := h.sqlite.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM everyday_look_reports
+			WHERE owner_id=? AND hq_id=? AND message_id<>'')`, owner, hq).Scan(&written); err != nil {
+			return TeamReport{}, err
+		}
+		if written {
+			return TeamReport{}, ErrTeamReportDeleted
+		}
 		return TeamReport{}, ErrNoTeamReport
 	}
 	if err != nil {

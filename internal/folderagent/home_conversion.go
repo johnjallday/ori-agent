@@ -82,7 +82,7 @@ func (s *Service) releasedHomeView(ctx context.Context, owner, id string) (View,
 		return View{}, false
 	}
 	v := s.viewOf(ctx, rec)
-	v.Actions, v.Plan, v.Look = nil, nil, nil
+	v.Actions, v.Plan, v.Look, v.GoalOffer, v.SongsOffer, v.Learning = nil, nil, nil, nil, nil, nil
 	return v, true
 }
 

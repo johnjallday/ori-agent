@@ -136,6 +136,13 @@ function placeLine(row, press) {
   const { text } = rowWords(row);
   line.append(node('strong', `${placeName(row)} · ${row.manager}`), ` ${text}`);
   if (press) line.append(' ', pressButton(row, press, 'secondary'));
+  // Its report says the rest: what the look did find, and what it asks.
+  if (row.state === 'failed') {
+    const link = node('a', 'Open report', 'modern-btn modern-btn-secondary modern-btn-sm');
+    link.setAttribute('aria-label', `Open report: ${placeName(row)}`);
+    link.href = `/workspaces/${encodeURIComponent(row.workspace_id)}`;
+    line.append(' ', link);
+  }
   if (press || notices.has(pressKey(row))) line.append(noticeLine(row));
   return line;
 }

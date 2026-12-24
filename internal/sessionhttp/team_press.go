@@ -122,6 +122,9 @@ func (h *Handler) basePress(ctx context.Context, owner string, key folderagent.R
 	if choice.PluginDisclosure != nil || (choice.Plan.Tools != nil && choice.Plan.Tools.Step != "") {
 		press.Notes = append(press.Notes, "Its report lists what each plugin may do.")
 	}
+	if mate := choice.Plan.Assistant; mate != nil {
+		press.Notes = append(press.Notes, mate.Detail, "To leave "+mate.Name+" out, open its report.")
+	}
 	press.Notes = append(press.Notes, choice.Next, teamNothingYet)
 	return press, ""
 }
@@ -144,7 +147,7 @@ func (h *Handler) setUpPress(owner string, key folderagent.RecordKey, view folde
 		}
 	}
 	for _, entry := range plan.Installs {
-		press.Installs = append(press.Installs, strings.TrimSpace(entry.Name+" "+entry.Version))
+		press.Installs = append(press.Installs, installWords(entry))
 	}
 	for _, hire := range plan.Hires {
 		if hire.Model == "" || hire.Model == folderagent.NoModelYet {
@@ -162,6 +165,20 @@ func (h *Handler) setUpPress(owner string, key folderagent.RecordKey, view folde
 	}
 	press.Notes = []string{teamNothingYet}
 	return press, ""
+}
+
+// installWords names a plugin with where it comes from, as its report does.
+func installWords(entry folderagent.InstallEntry) string {
+	words := strings.TrimSpace(entry.Name + " " + entry.Version)
+	switch {
+	case entry.Search && entry.Marketplace != "":
+		return words + ", found by search in " + entry.Marketplace
+	case entry.Search:
+		return words + ", found by search"
+	case entry.Publisher != "":
+		return words + ", from " + entry.Publisher
+	}
+	return words
 }
 
 // lookPress looks again where the place's report offers that itself: Try again
@@ -187,12 +204,12 @@ func (h *Handler) lookPress(owner string, view folderagent.View) *teamPress {
 func (h *Handler) runTeamPress(ctx context.Context, owner, hq, workspaceID, ref string) (notice string, err error) {
 	ctx = context.WithoutCancel(ctx)
 	defer h.looks.presses.Lock(workspaceID)()
-	line, err := h.lookLine(ctx, owner, hq, false)
+	line, err := h.teamLine(ctx, owner, hq, false)
 	if err != nil {
 		return "", err
 	}
 	i := slices.IndexFunc(line.Places, func(p everydayLookRow) bool { return p.WorkspaceID == workspaceID })
-	if i < 0 || line.Places[i].State == session.LookLeftOut {
+	if i < 0 || line.Places[i].outcome != session.LookAllowed {
 		return teamPressChanged, nil
 	}
 	place := line.Places[i]

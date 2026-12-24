@@ -158,7 +158,7 @@ func (h *Handler) postTeamReport(ctx context.Context, owner, hq string, ask bool
 	if assistant == "" {
 		return errors.New("no assistant to tell what the team found")
 	}
-	line, err := h.lookLine(ctx, owner, hq, false)
+	line, err := h.teamLine(ctx, owner, hq, false)
 	if err != nil || len(line.Places) == 0 {
 		return err
 	}
@@ -177,7 +177,7 @@ func (h *Handler) postTeamReport(ctx context.Context, owner, hq string, ask bool
 				by = session.PickedInstead
 			}
 			// A place may have gone or changed while the model read.
-			if line, err = h.lookLine(ctx, owner, hq, false); err != nil {
+			if line, err = h.teamLine(ctx, owner, hq, false); err != nil {
 				return err
 			}
 			offers = h.teamOffers(ctx, owner, line.Places)
@@ -213,7 +213,7 @@ func (h *Handler) teamReport(ctx context.Context, owner, hq string, reads teamRe
 	if err != nil {
 		return nil, err
 	}
-	line, err := h.lookLine(ctx, owner, hq, h.folderManager.TeamLineRunning())
+	line, err := h.teamLine(ctx, owner, hq, h.folderManager.TeamLineRunning())
 	if err != nil {
 		return nil, err
 	}
@@ -317,11 +317,23 @@ func teamHeading(places []everydayLookRow, things int) string {
 	return heading + " " + []string{"One thing.", "Two things.", "Three things."}[min(things, 3)-1]
 }
 
+// teamLine is the line as the message tells it: what the person left out stays
+// left out, whatever its own page has done since.
+func (h *Handler) teamLine(ctx context.Context, owner, hq string, running bool) (everydayLookLine, error) {
+	line, err := h.lookLine(ctx, owner, hq, running)
+	for i := range line.Places {
+		if row := &line.Places[i]; row.outcome == session.LookLeftOut {
+			row.State, row.Text = session.LookLeftOut, ""
+		}
+	}
+	return line, err
+}
+
 // teamOffers is what the reports of the places that were looked at offer now,
 // in the line's order.
 func (h *Handler) teamOffers(ctx context.Context, owner string, places []everydayLookRow) (offers []teamOffer) {
 	for _, place := range places {
-		if place.State != lookDone {
+		if place.State != lookDone || place.outcome != session.LookAllowed {
 			continue
 		}
 		view, err := h.folderManager.View(ctx, owner, place.WorkspaceID)
@@ -531,7 +543,7 @@ func (h *Handler) TeamReportUnread(ctx context.Context, owner string) string {
 	switch {
 	case err == nil && saved.SeenAt == nil:
 		return hq
-	case errors.Is(err, session.ErrNoTeamReport) && h.teamReportOwed(ctx, owner, hq):
+	case errors.Is(err, session.ErrNoTeamReport) && !errors.Is(err, session.ErrTeamReportDeleted) && h.teamReportOwed(ctx, owner, hq):
 		return hq
 	}
 	return ""
@@ -544,7 +556,7 @@ func (h *Handler) teamReportOwed(ctx context.Context, owner, hq string) bool {
 	if h.folderManager.TeamLineRunning() {
 		return false
 	}
-	line, err := h.lookLine(ctx, owner, hq, false)
+	line, err := h.teamLine(ctx, owner, hq, false)
 	return err == nil && slices.ContainsFunc(line.Places, func(place everydayLookRow) bool {
 		return place.State == lookDone || place.State == lookFailed
 	})

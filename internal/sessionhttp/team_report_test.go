@@ -1,6 +1,7 @@
 package sessionhttp
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/folderlook"
 	"github.com/johnjallday/ori-agent/internal/foldermap"
+	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/userprofile"
 )
@@ -194,6 +196,86 @@ func TestTeamReportCountsOnlyLooksThatFinished(t *testing.T) {
 	}
 	if !strings.Contains(line.Places[1].Text, "ran out of time") || !strings.Contains(line.Places[2].Text, "reached its limit") {
 		t.Fatalf("why: %+v", line.Places)
+	}
+}
+
+// What the person left out stays out, and what the line passed over is no
+// finding of it, though each is looked at from its own page later.
+func TestTeamReportKeepsToWhatTheLineLookedAt(t *testing.T) {
+	e, ids := looksFixture(t, "Beats", "Code", "Notes", "Vault")
+	model := &namesModel{name: "model-ada (Fixture)", say: func(context.Context, map[string]string) (*llm.ChatResponse, error) {
+		return picking(), nil
+	}}
+	e.h.SetFolderNamesReader(model.find)
+	asked := e.looks(t)
+	e.send(t, everydayRequest{Action: "look", Looks: choicesOf(asked.Offer, "Vault"), Reader: asked.Reader.Review})
+	e.arrive(t)
+	e.send(t, everydayRequest{Action: "look_stop"})
+	e.step <- struct{}{}
+	e.service.Wait()
+	if err := e.places.Skip(t.Context(), userprofile.LocalUserID, "hq", ids["Notes"], session.LookChanged); err != nil {
+		t.Fatal(err)
+	}
+	e.send(t, everydayRequest{Action: "look_rest"})
+	e.arrive(t)
+	e.step <- struct{}{}
+	e.service.Wait()
+	// Each is looked at from its own page, after the line.
+	for _, row := range asked.Offer {
+		if row.Name != "Notes" && row.Name != "Vault" {
+			continue
+		}
+		if code := e.look(t, row.WorkspaceID, row.Manager, row.Review); code != http.StatusOK {
+			t.Fatalf("%s's own press: %d", row.Name, code)
+		}
+		e.arrive(t)
+		e.step <- struct{}{}
+		e.service.Wait()
+	}
+	if card := states(e.looks(t).Line.Places); !strings.Contains(card, "Vault=done") {
+		t.Fatalf("Vault has not looked, so this shows nothing: %s", card)
+	}
+	if err := e.h.postTeamReport(t.Context(), userprofile.LocalUserID, "hq", true); err != nil {
+		t.Fatal(err)
+	}
+	report := e.report(t, everydayRequest{})
+	if got := states(report.Places); !strings.Contains(got, "Vault=left_out") || !strings.Contains(got, "Notes=done") {
+		t.Fatalf("places: %s", got)
+	}
+	if !strings.HasPrefix(report.Heading, "Everyone you chose has looked.") {
+		t.Fatalf("heading: %q", report.Heading)
+	}
+	for _, offer := range slices.Concat(report.Rows, report.More) {
+		if offer.Name == "Vault" || offer.Name == "Notes" {
+			t.Fatalf("a row the line did not find: %+v", offer)
+		}
+	}
+	if len(model.sent()) == 0 {
+		t.Fatal("nothing was sent, so this shows nothing")
+	}
+	for _, sent := range model.sent() {
+		if strings.Contains(sent, "Vault") || strings.Contains(sent, "Notes") {
+			t.Fatalf("sent: %s", sent)
+		}
+	}
+}
+
+// Deleting the conversation is an answer too: nothing waits, and nothing is
+// written again but on a press.
+func TestTeamReportDeletedIsNotOwed(t *testing.T) {
+	e, _ := looksFixture(t, "Code")
+	e.lookAll(t)
+	made := e.report(t, everydayRequest{})
+	if err := e.h.looks.deps.Reports.(interface {
+		DeleteSession(context.Context, string) error
+	}).DeleteSession(t.Context(), made.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if e.report(t, everydayRequest{}) != nil || e.h.TeamReportUnread(t.Context(), userprofile.LocalUserID) != "" {
+		t.Fatal("a deleted message still waits to be read")
+	}
+	if e.report(t, everydayRequest{Action: "report_make"}) == nil {
+		t.Fatal("See what they found makes none")
 	}
 }
 
