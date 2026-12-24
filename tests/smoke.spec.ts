@@ -437,6 +437,50 @@ test.describe('Onboarding', () => {
     await expect.poll(() => payloads.length).toBe(1);
     expect(payloads[0]).not.toHaveProperty('model');
   });
+
+  test('with several AIs a plan comes first, and the other ways to connect lose nothing', async ({
+    page
+  }) => {
+    const payloads: any[] = [];
+    await page.route('**/api/settings/available-models?provider=*', route =>
+      route.fulfill({ status: 200, json: { available: true, models: ['same-model'] } })
+    );
+    await openHirePreset(
+      page,
+      [
+        { name: 'openai', display_name: 'OpenAI', available: true, ready: true },
+        { name: 'codex', display_name: 'OpenAI Codex (CLI)', available: true, ready: true }
+      ],
+      payloads
+    );
+
+    const line = page.locator('#cr-think');
+    await expect(page.locator('#cr-model-found-lead')).toContainText('Ori found 2 AIs');
+    await expect(page.getByRole('radio', { name: /Your ChatGPT plan/ })).toBeChecked();
+    await expect(line).toHaveText('Assistant will think with your ChatGPT plan.');
+    await page.getByRole('radio', { name: /Your OpenAI API key/ }).check();
+    await expect(line).toHaveText(
+      'Assistant will think with same-model, using your OpenAI API key.'
+    );
+
+    await page.getByRole('button', { name: 'Set up something else' }).click();
+    const back = page.getByRole('button', { name: 'Back to what is already set up' });
+    await expect(back).toBeFocused();
+    await expect(page.locator('#cr-model-choices input[type="radio"]:checked')).toHaveCount(0);
+    await expect(line).toContainText('using your OpenAI API key');
+    await back.click();
+    await expect(page.getByRole('radio', { name: /Your OpenAI API key/ })).toBeChecked();
+
+    // A hire made while the choices are open still uses the AI that is selected.
+    await page.getByRole('button', { name: 'Set up something else' }).click();
+    await page.getByRole('button', { name: 'Hire Assistant', exact: true }).click();
+    await expect.poll(() => payloads.length).toBe(1);
+    expect(payloads[0].model).toEqual({
+      provider: 'openai',
+      model: 'same-model',
+      reasoning_effort: ''
+    });
+  });
 });
 
 test.describe('What Ori knows', () => {
