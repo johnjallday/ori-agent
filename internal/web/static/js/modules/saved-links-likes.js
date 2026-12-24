@@ -85,8 +85,12 @@ export function aboutLikes({ likes: all, accounts, unread, repeated }, saved) {
   ].filter(Boolean);
 }
 
-/** What Keep sends: the ticked accounts' likes that are not saved, in the file's order. */
-export function likesBody({ likes: all, accounts }, ticked, saved) {
+/**
+ * What Keep sends: every like of the ticked accounts, in the file's order. Those
+ * that seem to be saved go too: what this page has loaded may be out of date, and
+ * the server leaves a link that is in Saved as it is.
+ */
+export function likesBody({ likes: all, accounts }, ticked) {
   const names = new Map(
     accounts
       .filter(account => ticked.has(account.username))
@@ -94,7 +98,7 @@ export function likesBody({ likes: all, accounts }, ticked, saved) {
   );
   return {
     likes: all
-      .filter(like => names.has(like.username) && !saved.has(like.url))
+      .filter(like => names.has(like.username))
       .map(({ url, username, likedAt }) => ({
         url,
         title: names.get(username),
@@ -123,6 +127,20 @@ export function likesProblem({ code, room }, left = false) {
 
 const roomFor = room => `Saved has room for ${many(room, 'more save', 'more saves')}.`;
 
+/** What to say before the press, when Saved has less room than `n` more need. */
+export function roomNote(n, room) {
+  if (n <= room) return '';
+  if (room === 0) return 'Saved is full. Remove something you no longer need first.';
+  return `${roomFor(room)} Untick some before you keep these.`;
+}
+
+// A line that a control can be described by.
+let lineId = 0;
+function named(node) {
+  node.id = `saved-likes-line-${++lineId}`;
+  return node;
+}
+
 /**
  * The part of the Saved pane for likes. Its button goes in `bar`, beside the one
  * for a page of yours. `items` gives what is loaded, or null; `load`, `replace`
@@ -140,6 +158,7 @@ export function createLikes(node, { bar, items, load, replace, kept }) {
 
   let turn = 0; // whatever began in an earlier turn has nothing to say any more
   let fresh = () => {}; // brings an open list up to what is in Saved now
+  let current = false; // whether Saved could be loaded the last time it was asked for
 
   /** Draws the panel. Focus follows only when it was in here, and is in sight. */
   function show(parts, focus, ready = () => {}) {
@@ -181,7 +200,7 @@ export function createLikes(node, { bar, items, load, replace, kept }) {
   function start(problem = '') {
     turn++;
     const heading = titled('Bring in your likes from Instagram');
-    const message = statusLine();
+    const message = named(statusLine());
     const input = el('input', 'modern-input');
     input.type = 'file';
     input.accept = '.zip';
@@ -193,9 +212,10 @@ export function createLikes(node, { bar, items, load, replace, kept }) {
     const about = hintLine(
       'Ori reads only its list of posts you liked, on this device. It contacts no site, keeps no copy of the file, and saves nothing until you choose.'
     );
-    input.setAttribute('aria-describedby', `${how.id} ${about.id}`);
-    show([heading, how, about, label, message, actions(button('Cancel', close))], input);
+    // A refusal is there before the focus is, so it is read out with the field.
+    input.setAttribute('aria-describedby', `${message.id} ${how.id} ${about.id}`);
     say(message, problem, Boolean(problem));
+    show([heading, how, about, label, message, actions(button('Cancel', close))], input);
     input.addEventListener('change', async () => {
       const [file] = input.files;
       if (!file) return;
@@ -234,13 +254,16 @@ export function createLikes(node, { bar, items, load, replace, kept }) {
       'Tick an account to keep its posts. Each becomes a save marked You liked, with the account’s name and the day you liked it. Captions aren’t kept. Nothing is saved until you press Keep.'
     );
     const message = statusLine();
-    const full = el('p', 'saved-links-hint');
+    const full = named(el('p', 'saved-links-hint'));
+    full.setAttribute('role', 'status');
     const rows = el('ul', 'saved-links-list saved-links-posted-list');
     rows.setAttribute('aria-label', 'Accounts');
     const lines = list.accounts.map(row);
     rows.append(...lines.map(({ line }) => line));
 
     const keep = steadyButton('', press, 'primary');
+    keep.setAttribute('aria-describedby', full.id);
+    let unsure = false; // a Keep may have landed without this page knowing
     const all = button('', () => {
       const left = offered();
       const on = left.some(({ account }) => !ticked.has(account.username));
@@ -252,13 +275,16 @@ export function createLikes(node, { bar, items, load, replace, kept }) {
       count();
     });
     const other = button('Choose another file', () => start());
-    const back = button('Cancel', close);
+    const back = button('Cancel', () => {
+      close();
+      if (unsure) void load();
+    });
     const foot = el('div', 'my-places-import-bar');
     foot.append(full, message, actions(keep, all, other, back));
 
     const tick = ({ username }, on) => (on ? ticked.add(username) : ticked.delete(username));
     const offered = () => lines.filter(({ left }) => left > 0);
-    const body = () => likesBody(list, ticked, saved);
+    const isNew = like => !saved.has(like.url);
 
     function row(account) {
       const box = el('input');
@@ -283,21 +309,22 @@ export function createLikes(node, { bar, items, load, replace, kept }) {
     }
 
     function count() {
-      const n = body().likes.length;
+      const n = likesBody(list, ticked).likes.filter(isNew).length;
       const left = offered().length;
       keep.hidden = n === 0;
       keep.textContent = `Keep ${likes(n)}`;
       all.hidden = left < 2;
       all.textContent = offered().every(({ box }) => box.checked) ? 'Untick all' : 'Tick all';
-      const loaded = items();
-      const room = loaded ? Math.max(0, ROOM - loaded.length) : Infinity;
-      full.textContent = n > room ? `${roomFor(room)} Untick some before you keep these.` : '';
+      const loaded = current && items();
+      const text = roomNote(n, loaded ? Math.max(0, ROOM - loaded.length) : Infinity);
+      if (full.textContent !== text) full.textContent = text;
     }
 
     // A link can be saved or removed while the list is open, here or in another
-    // window. An account with nothing left to keep has no box to tick.
+    // window. An account with nothing left to keep has no box to tick. When Saved
+    // could not be loaded, what was loaded before is not taken for the truth.
     function ready() {
-      const loaded = items();
+      const loaded = current && items();
       saved = new Set((loaded || []).map(item => item.url));
       let had = 0;
       for (const line of lines) {
@@ -326,28 +353,45 @@ export function createLikes(node, { bar, items, load, replace, kept }) {
     // Once pressed it goes through, also when the dialog is left meanwhile.
     async function press() {
       const mine = turn;
-      const sent = body();
+      const sent = likesBody(list, ticked);
+      const first = (sent.likes.find(isNew) || sent.likes[0]).url;
+      const finish = text => {
+        const inHand = mine === turn && node.contains(document.activeElement);
+        if (mine === turn) close();
+        return () =>
+          kept(
+            items().find(item => item.url === first),
+            text,
+            inHand
+          );
+      };
       rows.inert = true;
       [all, other].forEach(node => (node.disabled = true));
       back.textContent = 'Close'; // it no longer cancels anything
       say(message, 'Keeping…');
       const reply = await send('POST', LIKES, sent);
       if (reply.ok) {
-        const inHand = mine === turn && node.contains(document.activeElement);
-        if (mine === turn) close();
-        replace(reply);
         const stayed = sent.likes.length - reply.made;
         const text = [
           `Kept ${likes(reply.made)}, marked You liked.`,
           stayed > 0 &&
             `${likes(stayed)} ${stayed === 1 ? 'was' : 'were'} in Saved already, and ${stayed === 1 ? 'stays as it was' : 'stay as they were'}.`
         ];
-        kept(
-          reply.items.find(item => item.url === sent.likes[0].url),
-          text.filter(Boolean).join(' '),
-          inHand
-        );
+        const tell = finish(text.filter(Boolean).join(' '));
+        replace(reply);
+        tell();
         return;
+      }
+      // It may have landed and only the answer was lost, or there is more in
+      // Saved than this page knew. Either way Saved is shown as it is now.
+      unsure = !['limit', 'invalid', 'unsafe_address'].includes(reply.code);
+      const loaded = await load();
+      if (unsure && loaded) {
+        const now = new Set(items().map(item => item.url));
+        if (sent.likes.every(like => now.has(like.url))) {
+          finish('The likes you ticked are in Saved.')();
+          return;
+        }
       }
       if (mine !== turn) {
         say(status, likesProblem(reply, true), true);
@@ -357,8 +401,11 @@ export function createLikes(node, { bar, items, load, replace, kept }) {
       [all, other].forEach(node => (node.disabled = false));
       back.textContent = 'Cancel';
       say(message, likesProblem(reply), true);
-      keep.focus({ preventScroll: true });
-      if (reply.code === 'limit') await load(); // there is more in Saved than this page knew
+      // Not from the search box, say, where the person may be typing by now.
+      const { activeElement } = document;
+      if (activeElement === document.body || panel.contains(activeElement)) {
+        keep.focus({ preventScroll: true });
+      }
     }
 
     // To the browser a row under the bar is in view, so it would stay there.
@@ -370,7 +417,13 @@ export function createLikes(node, { bar, items, load, replace, kept }) {
   }
 
   return {
-    /** What is loaded has changed. */
-    refresh: () => fresh()
+    /**
+     * What is loaded has changed. `failed` says how a load of Saved ended, and is
+     * left out for a change made here.
+     */
+    refresh(failed) {
+      if (failed !== undefined) current = !failed;
+      fresh();
+    }
   };
 }

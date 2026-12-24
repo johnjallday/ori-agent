@@ -10,7 +10,14 @@ import {
   readLikes,
   turnBack
 } from './instagram-likes.js';
-import { ROOM, aboutLikes, likesBody, likesProblem, whyNoLikes } from './saved-links-likes.js';
+import {
+  ROOM,
+  aboutLikes,
+  likesBody,
+  likesProblem,
+  roomNote,
+  whyNoLikes
+} from './saved-links-likes.js';
 import { ARCHIVE_LIMITS, ArchiveError } from './zip-entries.js';
 
 const repo = path => new URL(`../../../../../${path}`, import.meta.url);
@@ -261,15 +268,15 @@ test('the lines above the list say what is in Saved and what was not read', () =
   assert.match(aboutLikes({ ...list, repeated: 2 }, 0).at(-1), /^2 entries repeat a post/);
 });
 
-test('Keep sends the ticked accounts’ new likes, in the file’s order, and nothing else', () => {
+test('Keep sends the ticked accounts’ likes, in the file’s order, and nothing else', () => {
   const list = read(sample());
-  const saved = new Set(['https://www.instagram.com/reel/Sample-0004/']);
-  const { likes } = likesBody(list, new Set(['north.room.music', 'madeup.runner']), saved);
+  const { likes } = likesBody(list, new Set(['north.room.music', 'madeup.runner']));
   assert.deepEqual(
     likes.map(({ url, title }) => [url.slice(-5, -1), title]),
     [
       ['0001', 'North Room'],
       ['0003', 'madeup.runner'],
+      ['0004', 'North Room'],
       ['0007', 'North Room']
     ]
   );
@@ -279,7 +286,27 @@ test('Keep sends the ticked accounts’ new likes, in the file’s order, and no
       []
     )
   );
-  assert.deepEqual(likesBody(list, new Set(), saved), { likes: [] });
+  assert.deepEqual(likesBody(list, new Set()), { likes: [] });
+});
+
+test('what would not fit is said before the press, and a full Saved asks for no unticking', () => {
+  assert.equal(roomNote(3, 3), '');
+  assert.equal(roomNote(3, Infinity), '');
+  assert.match(roomNote(3, 2), /room for 2 more saves\. Untick some/);
+  assert.match(roomNote(1, 0), /^Saved is full\. Remove/);
+});
+
+test('an address at Instagram that is no post is not a like', () => {
+  for (const path of [
+    'u/',
+    'accounts/logout/',
+    'made.up/reel/Sample-1/',
+    'p/',
+    'p/a/b/',
+    'p/../x/'
+  ]) {
+    assert.equal(isLikedLink(`https://www.instagram.com/${path}`), false, path);
+  }
 });
 
 test('a Keep that kept nothing says so, and what would fit', () => {

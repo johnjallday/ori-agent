@@ -56,13 +56,15 @@ export function turnBack(text) {
   }
 }
 
-// The rest of an address may hold what Ori takes for a key: see secretPatterns
-// in internal/sensitive. Keep would refuse such a link, and all with it.
-const LINK = /^https:\/\/www\.instagram\.com\/[\w./-]{1,500}$/;
+// A post or a reel, the two forms the real export had. Any other address there,
+// such as a profile, is not a post. The id may hold what Ori takes for a key: see
+// secretPatterns in internal/sensitive. Keep would refuse such a link, and all
+// with it.
+const LINK = /^https:\/\/www\.instagram\.com\/(?:p|reel)\/[\w-]{1,100}\/$/;
 const LIKE_A_KEY =
   /\b(?:sk-[\w-]{8}|gh[poasur]_[A-Za-z0-9]{8}|github_pat_\w{8}|AKIA[0-9A-Z]{8}|xox[baprs]-[A-Za-z0-9-]{8})/;
 
-/** Whether an address is a link to Instagram that Ori keeps. */
+/** Whether an address is a link to a post on Instagram that Ori keeps. */
 export const isLikedLink = address => LINK.test(address) && !LIKE_A_KEY.test(address);
 
 const USERNAME = /^[a-z0-9._]{1,30}$/i;

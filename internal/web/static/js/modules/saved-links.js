@@ -161,7 +161,7 @@ function bindSavedLinks(modal) {
     shelves.forEach(shelf => shelf.render(failed));
     mine.refresh();
     posted.refresh(failed === false); // else it is what was loaded before, and a change here
-    liked.refresh();
+    liked.refresh(failed);
     fitWidth();
   }
 
