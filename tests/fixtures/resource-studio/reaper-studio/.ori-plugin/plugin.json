@@ -13,13 +13,13 @@
       "entrypoint": { "artifact_id": "studio-darwin-arm64", "args": [] },
       "artifacts": [
         { "id": "studio-darwin-arm64", "os": "darwin", "arch": "arm64", "source": { "kind": "bundled", "path": "artifacts/studio-service.py" },
-          "sha256": "45e0898f42a312dd9ae31b6c48935a61fc2aa7ee80b822f37741723721d9c6a9", "size": 7625 },
+          "sha256": "857ef7f5de881fc055331bcbf0b11a6f95ca097074351d5de303e50ac1c8eabe", "size": 8981 },
         { "id": "studio-darwin-amd64", "os": "darwin", "arch": "amd64", "source": { "kind": "bundled", "path": "artifacts/studio-service.py" },
-          "sha256": "45e0898f42a312dd9ae31b6c48935a61fc2aa7ee80b822f37741723721d9c6a9", "size": 7625 },
+          "sha256": "857ef7f5de881fc055331bcbf0b11a6f95ca097074351d5de303e50ac1c8eabe", "size": 8981 },
         { "id": "studio-linux-arm64", "os": "linux", "arch": "arm64", "source": { "kind": "bundled", "path": "artifacts/studio-service.py" },
-          "sha256": "45e0898f42a312dd9ae31b6c48935a61fc2aa7ee80b822f37741723721d9c6a9", "size": 7625 },
+          "sha256": "857ef7f5de881fc055331bcbf0b11a6f95ca097074351d5de303e50ac1c8eabe", "size": 8981 },
         { "id": "studio-linux-amd64", "os": "linux", "arch": "amd64", "source": { "kind": "bundled", "path": "artifacts/studio-service.py" },
-          "sha256": "45e0898f42a312dd9ae31b6c48935a61fc2aa7ee80b822f37741723721d9c6a9", "size": 7625 }
+          "sha256": "857ef7f5de881fc055331bcbf0b11a6f95ca097074351d5de303e50ac1c8eabe", "size": 8981 }
       ],
       "operations": [
         {

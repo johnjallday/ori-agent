@@ -53,6 +53,7 @@ var probeExcludedPrefixes = []string{
 	// present, so it differs between a developer box and CI. (Confirmed by
 	// diffing a tools-present vs tools-absent baseline; these were the only
 	// routes that moved.)
+	"/api/settings/plan-tools",          // looks for installed CLIs and reads their sign-ins (tested in settingshttp)
 	"/api/external-agents",              // detects installed Claude Code / Codex CLIs (keys vary)
 	"/api/skills/marketplace/installed", // skills registry needs node/network (502 when absent)
 	"/api/skills/marketplace/check",     // skills registry needs node/network (502 when absent)

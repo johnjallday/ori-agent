@@ -13,6 +13,7 @@
 import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js';
 import { BRIEF_CONFIG_CHANGED, mountWeatherSettings } from './brief-weather-setup.js';
 import { CALENDAR_STATION } from './calendar-station.js';
+import { BriefContacts, briefContactsSlot } from './brief-contacts.js';
 
 // The source a meeting read from the calendars on this Mac carries where a
 // Calendar Ops meeting carries its workspace (calendarhttp.MacSourceID).
@@ -230,6 +231,15 @@ export function computeBanner(revision, latestClaim) {
     };
   }
   if (!revision) return null;
+  const content = parseContent(revision);
+  // Ahead of `partial`, which such a brief also is: no source was missing.
+  if (content.no_model) {
+    return {
+      kind: 'degraded',
+      text: 'No AI was connected when this brief was made, so it only lists facts.',
+      showRetry: false
+    };
+  }
   if (revision.status === 'partial') {
     return {
       kind: 'partial',
@@ -237,7 +247,6 @@ export function computeBanner(revision, latestClaim) {
       showRetry: false
     };
   }
-  const content = parseContent(revision);
   if (content.backup_host_rendered) {
     return {
       kind: 'degraded',
@@ -383,7 +392,10 @@ export function renderContent(content, options = {}) {
         `<li class="home-daily-brief-item"><a href="${hrefForRef(item.ref)}" class="home-daily-brief-item-title">Open owning backup workspace</a><p class="home-daily-brief-item-fact">${escapeHtml(item.summary)}</p></li>`
     )
   );
+  // Only today's brief has the Contacts section: what it says is true today.
+  const contacts = options.contacts ? briefContactsSlot(content) : '';
   if (isQuietDay(content)) {
+    parts.push(contacts);
     parts.push(
       '<p class="home-daily-brief-quiet">Nothing else needs your attention right now.</p>'
     );
@@ -459,6 +471,7 @@ export function renderContent(content, options = {}) {
           </div>
         </section>`);
   }
+  parts.push(contacts);
 
   return parts.join('');
 }
@@ -698,15 +711,20 @@ export function mountDailyBrief(els, options = {}) {
     return formatMeta(revision, config, relativeTimeFn);
   }
 
+  const contacts = new BriefContacts({ leave: options.leave });
+
   function placeholder(text) {
     if (bodyEl) bodyEl.innerHTML = `<div class="home-daily-brief-placeholder">${text}</div>`;
+    void contacts.show(null);
   }
 
-  function paintContent(revision, config) {
+  function paintContent(revision, config, isToday = false) {
     if (!bodyEl) return;
     bodyEl.innerHTML = renderContent(parseContent(revision), {
-      timeZone: (config && config.timezone) || undefined
+      timeZone: (config && config.timezone) || undefined,
+      contacts: isToday
     });
+    void contacts.show(isToday ? bodyEl.querySelector?.('[data-brief-contacts]') : null);
   }
 
   // render records today's brief and paints it unless an earlier brief is on
@@ -740,14 +758,11 @@ export function mountDailyBrief(els, options = {}) {
       );
       return;
     }
-    if (titleEl)
-      titleEl.textContent =
-        revision.local_date === localDateInZone((config && config.timezone) || 'UTC')
-          ? 'Today'
-          : briefDateLabel(revision.local_date);
+    const isToday = revision.local_date === localDateInZone((config && config.timezone) || 'UTC');
+    if (titleEl) titleEl.textContent = isToday ? 'Today' : briefDateLabel(revision.local_date);
     if (metaEl) metaEl.textContent = metaText(revision, config);
     renderBanner(computeBanner(revision, claim));
-    paintContent(revision, config);
+    paintContent(revision, config, isToday);
     markBriefSeen();
   }
 
@@ -1028,6 +1043,7 @@ export function mountDailyBrief(els, options = {}) {
     els.root.hidden = false;
     // Every load starts on today's brief, whatever was on screen before.
     pinned = null;
+    contacts.clear();
     if (refreshBtn) refreshBtn.hidden = false;
     if (polling) {
       // A refresh from this surface is still running; show what there is.

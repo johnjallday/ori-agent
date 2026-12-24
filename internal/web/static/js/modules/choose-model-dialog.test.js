@@ -178,6 +178,37 @@ test('a failed save keeps the dialog open with the message and emits nothing', a
   assert.deepEqual(await closed, { saved: false, model: null });
 });
 
+test('a tool that went before Save is named, and the picker asks again', async () => {
+  const doc = fakeDoc();
+  const picker = fakePicker();
+  let reloads = 0;
+  const closed = openChooseModelDialog({
+    documentImpl: doc,
+    createPicker: options => ({
+      ...picker.create(options),
+      reload: async () => {
+        reloads += 1;
+        picker.select(null);
+      }
+    }),
+    fetchImpl: async () => ({
+      ok: false,
+      json: async () => ({ code: 'plan_tool_gone', error: 'Ori can’t find Codex.' })
+    })
+  });
+  picker.select(CODEX);
+  await find(doc.body, 'chooseModelSave').click();
+  const card = doc.body.children[0].children[0];
+  assert.equal(
+    card.children.find(c => c.attributes.role === 'alert').textContent,
+    'Ori can’t find Codex.'
+  );
+  assert.equal(reloads, 1);
+  assert.equal(find(doc.body, 'chooseModelSave').disabled, true);
+  await find(doc.body, 'chooseModelCancel').click();
+  assert.equal((await closed).saved, false);
+});
+
 test('Cancel and Escape close without saving', async () => {
   for (const how of ['cancel', 'escape']) {
     const doc = fakeDoc();

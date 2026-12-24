@@ -1,12 +1,16 @@
 package server
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/authdiscovery"
 	"github.com/johnjallday/ori-agent/internal/config"
+	"github.com/johnjallday/ori-agent/internal/plantools"
 	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -84,6 +88,7 @@ func TestCreateLLMFactory(t *testing.T) {
 }
 
 func TestRegisterLLMProviders(t *testing.T) {
+	isolateBuilderPaths(t, t.TempDir(), t.TempDir())
 	// Create a temporary config
 	tempDir := t.TempDir()
 	configPath := filepath.Join(tempDir, "test_settings.json")
@@ -111,6 +116,7 @@ func TestRegisterLLMProviders(t *testing.T) {
 }
 
 func TestRegisterLLMProviders_LegacySettingsJSONStillWorksWithSecretStoreAttached(t *testing.T) {
+	isolateBuilderPaths(t, t.TempDir(), t.TempDir())
 	tempDir := t.TempDir()
 	configPath := filepath.Join(tempDir, "legacy_settings.json")
 	configContent := `{"openai_api_key": "sk-test1234567890abcdefghijklmnopqrstuvwxyz"}`
@@ -137,6 +143,7 @@ func TestRegisterLLMProviders_LegacySettingsJSONStillWorksWithSecretStoreAttache
 }
 
 func TestRegisterLLMProviders_NoAPIKeys(t *testing.T) {
+	isolateBuilderPaths(t, t.TempDir(), t.TempDir())
 	// Test with empty config (no API keys)
 	tempDir := t.TempDir()
 	configPath := filepath.Join(tempDir, "empty_settings.json")
@@ -162,6 +169,44 @@ func TestRegisterLLMProviders_NoAPIKeys(t *testing.T) {
 		if !factory.HasProvider(providerName) {
 			t.Fatalf("expected %s provider to be registered without API keys", providerName)
 		}
+	}
+}
+
+// Start registers what a look calls found, and nothing else: a restart never
+// changes the answer.
+func TestRegisterPlanToolsRegistersOnlyWhatALookFinds(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	for _, name := range []string{"codex", "claude"} {
+		// #nosec G306 -- a stand-in for an installed tool has to be executable.
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range []struct {
+		name          string
+		codex         authdiscovery.CodexLoginStatus
+		token         string
+		codexIn, ccIn bool
+	}{
+		{"both on a plan", authdiscovery.CodexLoginStatus{SignedIn: true}, "invented", true, true},
+		{"both on an API key", authdiscovery.CodexLoginStatus{SignedIn: true, APIKey: true}, "sk-ant-api-invented", false, false},
+		{"neither signed in", authdiscovery.CodexLoginStatus{}, "", false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			factory := createLLMFactory()
+			finder := plantools.NewWithSources(plantools.Sources{
+				LookPath: exec.LookPath,
+				Codex:    func(context.Context) (authdiscovery.CodexLoginStatus, error) { return tt.codex, nil },
+				Claude: func(context.Context) (authdiscovery.ClaudeOauth, error) {
+					return authdiscovery.ClaudeOauth{AccessToken: tt.token}, nil
+				},
+			})
+			registerPlanTools(factory, finder, false)
+			if factory.HasProvider("codex") != tt.codexIn || factory.HasProvider("claude_code") != tt.ccIn {
+				t.Fatalf("codex %v, claude_code %v", factory.HasProvider("codex"), factory.HasProvider("claude_code"))
+			}
+		})
 	}
 }
 

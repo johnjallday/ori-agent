@@ -469,10 +469,11 @@ func TestConversation_NoSystemModelIsAClearStateNotAnotherProvider(t *testing.T)
 	resp := handler.Ask(context.Background(), HomeAssistantAskRequest{
 		Prompt: "Write a toast", Intent: homeAssistantConversationIntent.Key, Conversation: &HomeAssistantConversationRef{},
 	})
-	if !resp.ModelUnavailable || !strings.Contains(resp.Response, "needs a Default model") || len(store.sessions) != 0 {
+	if !resp.ModelUnavailable || resp.Response != "Hired — choose a model to chat." ||
+		resp.FailureReason != "model_not_configured" || len(store.sessions) != 0 {
 		t.Fatalf("no-model turn: %+v sessions=%d", resp, len(store.sessions))
 	}
-	if len(resp.Actions) != 1 || resp.Actions[0].Href != "/settings" {
+	if len(resp.Actions) != 1 || resp.Actions[0].Label != "Choose a model" || resp.Actions[0].Href != "/settings#system-model" {
 		t.Fatalf("actions=%+v", resp.Actions)
 	}
 }

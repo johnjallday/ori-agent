@@ -15,7 +15,7 @@ func (b *ServerBuilder) initializeSavedLinks() {
 	if b.sessionStore == nil || b.sessionStore.DB() == nil || b.userProvider == nil || b.resetWork == nil {
 		return
 	}
-	// The reader for Fill in details. Every request gets its own connection: Go
+	// The reader for Fill in details and a page handed over. Every request gets its own connection: Go
 	// repeats a request when a kept connection turns out to be closed, and one
 	// press is one read.
 	transport := urlsafety.NewPublicTransport()

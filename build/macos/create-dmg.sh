@@ -121,6 +121,8 @@ cat >"${APP_PATH}/Contents/Info.plist" <<PLIST
     <string>Ori reads your calendars to show what is coming up.</string>
     <key>NSCalendarsUsageDescription</key>
     <string>Ori reads your calendars to show what is coming up.</string>
+    <key>NSContactsUsageDescription</key>
+    <string>Ori looks for numbers you talk to that have no contact, and adds one only when you press Add.</string>
 </dict>
 </plist>
 PLIST
@@ -195,6 +197,21 @@ else
     exit 1
 fi
 
+# The contacts helper, beside the server for the same reason.
+CONTACTS_HELPER_PATH=$(find "${DIST_DIR}" -path "*/contacts-helper_darwin_${ARCH}*/ori-contacts-helper" -type f | head -1)
+if [ -f "$CONTACTS_HELPER_PATH" ]; then
+    if cp "$CONTACTS_HELPER_PATH" "${APP_PATH}/Contents/Resources/ori-contacts-helper"; then
+        echo "  ✓ Copied contacts helper from: $CONTACTS_HELPER_PATH"
+    else
+        echo "❌ Error: Failed to copy ori-contacts-helper"
+        exit 1
+    fi
+else
+    echo "❌ Error: ori-contacts-helper binary not found for architecture ${ARCH}"
+    echo "  Searched in: ${DIST_DIR}/contacts-helper_darwin_${ARCH}*/"
+    exit 1
+fi
+
 # Always compile the closed local reader from source before signing. Never
 # pick up a developer's test driver or a stale binary from bin/.
 xcrun swiftc -target arm64-apple-macos13.0 "$SCRIPT_DIR"/../../cmd/supervised-reader/*.swift \
@@ -237,6 +254,11 @@ if [ ! -f "${APP_PATH}/Contents/Resources/ori-agent" ]; then
 fi
 if [ ! -f "${APP_PATH}/Contents/Resources/ori-calendar-helper" ]; then
     echo "❌ Error: ori-calendar-helper not found in .app bundle"
+    ls -la "${APP_PATH}/Contents/Resources/" || true
+    exit 1
+fi
+if [ ! -f "${APP_PATH}/Contents/Resources/ori-contacts-helper" ]; then
+    echo "❌ Error: ori-contacts-helper not found in .app bundle"
     ls -la "${APP_PATH}/Contents/Resources/" || true
     exit 1
 fi

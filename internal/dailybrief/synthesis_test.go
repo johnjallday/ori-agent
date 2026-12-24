@@ -112,6 +112,27 @@ func TestSynthesizer_ModelUnavailableFallsBackToPartial(t *testing.T) {
 	if !content.Degraded {
 		t.Fatal("expected Degraded=true for the fallback content")
 	}
+	if content.NoModel {
+		t.Fatal("a chosen model that failed is not a missing one")
+	}
+}
+
+func TestSynthesizer_NoModelChosenSaysSo(t *testing.T) {
+	s := &Synthesizer{
+		Resolver: resolverFor(sampleSnapshot(time.Now()), nil, nil),
+		Chat:     &fakeChatCompleter{err: llm.ErrSystemModelNotConfigured},
+	}
+	result, err := s.Generate(context.Background(), GenerationRequest{}, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var content BriefContent
+	if err := json.Unmarshal([]byte(result.ContentJSON), &content); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if result.Status != GenerationPartial || !content.Degraded || !content.NoModel {
+		t.Fatalf("status=%q degraded=%v no_model=%v", result.Status, content.Degraded, content.NoModel)
+	}
 }
 
 func TestSynthesizer_ModelSuccessValidatesAndSucceeds(t *testing.T) {

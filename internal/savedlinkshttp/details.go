@@ -18,9 +18,11 @@ import (
 	"github.com/johnjallday/ori-agent/internal/savedlinks"
 )
 
-// Fill in details: the one place where Ori contacts a saved address. A person's
-// press on one link is one read of it. The answer goes to the page they pressed
-// it on, and is neither stored nor logged here.
+// Fill in details: one of the two places where Ori contacts an address in Saved.
+// The other is posted.go. A person's press on one link is one read of it. In Saved the press may also ask for the
+// picture that page names, which is one more request: see pictures.go. The
+// answer goes to the page they pressed it on, and is neither stored nor logged
+// here.
 
 // details is all the page is told. Address is set only when the link led on to
 // Google Maps, because the long form carries the place's name.
@@ -29,6 +31,8 @@ type details struct {
 	Title   string `json:"title"`
 	Address string `json:"address,omitempty"`
 	Problem string `json:"problem,omitempty"`
+	// Picture is set only when the press asked for one and the page was read.
+	Picture *preview `json:"picture,omitempty"`
 }
 
 // Why a read gave nothing, beside the reader's own reasons.
@@ -38,13 +42,26 @@ const (
 	problemTooFar  = "too_far"  // more redirects than the reader follows
 )
 
-// savedDetails reads the owner's stored link. The request only names its id.
+// savedDetails reads the owner's stored link. The request only names its id, and
+// may ask for the page's picture too. My Places sends no body: it wants a name.
 func (h *Handler) savedDetails(w http.ResponseWriter, r *http.Request) {
-	var address string
-	h.change(w, r, nil, func(owner string) (err error) {
+	var in struct {
+		Picture bool `json:"picture"`
+	}
+	var into any
+	if r.ContentLength != 0 {
+		into = &in
+	}
+	var address, asking string
+	h.change(w, r, into, func(owner string) (err error) {
+		asking = owner
 		address, err = h.store.Destination(r.Context(), owner, r.PathValue("id"))
 		return err
 	})
+	if in.Picture {
+		h.readWithPicture(w, r, asking, address)
+		return
+	}
 	h.read(w, r, address)
 }
 
@@ -68,8 +85,18 @@ func (h *Handler) draftDetails(w http.ResponseWriter, r *http.Request) {
 // was refused and answered already. The reset fence is not held meanwhile:
 // nothing is written.
 func (h *Handler) read(w http.ResponseWriter, r *http.Request, address string) {
-	if address == "" {
+	target := h.target(w, address)
+	if target == nil {
 		return
+	}
+	page, err := h.pages.Fetch(r.Context(), target)
+	_ = orihttp.RespondJSON(w, http.StatusOK, found(target, stopped(page, err, address)))
+}
+
+// target is the address to read, or nil when the refusal has been answered.
+func (h *Handler) target(w http.ResponseWriter, address string) *url.URL {
+	if address == "" {
+		return nil
 	}
 	target, err := url.Parse(address)
 	if err == nil {
@@ -78,20 +105,25 @@ func (h *Handler) read(w http.ResponseWriter, r *http.Request, address string) {
 	}
 	if err != nil {
 		reply(w, http.StatusUnprocessableEntity, "unreadable_address", nil)
-		return
+		return nil
 	}
 	if h.pages == nil {
 		fail(w, savedlinks.ErrUnavailable, nil)
-		return
+		return nil
 	}
-	page, err := h.pages.Fetch(r.Context(), target)
-	if err != nil {
-		page = linkcontext.Page{URL: address, Stop: linkcontext.PageBlocked}
-		if errors.Is(err, linkcontext.ErrPageHops) {
-			page.Stop = problemTooFar
-		}
+	return target
+}
+
+// stopped turns the reader's one error, a refused redirect, into a page that
+// gave nothing.
+func stopped(page linkcontext.Page, err error, address string) linkcontext.Page {
+	switch {
+	case err == nil:
+		return page
+	case errors.Is(err, linkcontext.ErrPageHops):
+		return linkcontext.Page{URL: address, Stop: problemTooFar}
 	}
-	_ = orihttp.RespondJSON(w, http.StatusOK, found(target, page))
+	return linkcontext.Page{URL: address, Stop: linkcontext.PageBlocked}
 }
 
 // found keeps what the page may be told of a read.

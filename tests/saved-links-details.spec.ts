@@ -165,7 +165,7 @@ test.describe('before restart', () => {
     await expect(row).toContainText('Café Kitsuné');
     await shot('02-found');
     const { id } = before.items.find(i => i.url === SHORT)!;
-    expect(reads).toEqual([{ path: `/api/saved-links/${id}/details`, body: null }]);
+    expect(reads).toEqual([{ path: `/api/saved-links/${id}/details`, body: '{"picture":true}' }]);
     await press(row, 'Dismiss');
     await expect(fill(save(SHORT))).toBeFocused();
     expect(await stored()).toEqual(before);

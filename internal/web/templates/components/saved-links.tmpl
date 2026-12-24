@@ -3,7 +3,9 @@
   keeps links and places in Ori's own records, so it needs no notebook, assistant or model. This is
   neither Quick note (which writes to a notebook) nor the assistant's Add link
   (which reads a page for one conversation). No link here is contacted, except
-  one, once, when the person presses Fill in details. saved-links.js owns the behaviour
+  one, once, when the person presses Fill in details, or the saves on screen,
+  one at a time, when they press Find pictures. A page of their own is read once,
+  and the feed it names once, when they press See what's there or Read again. saved-links.js owns the behaviour
   and moves this host to <body> once, so a draft survives every Map/Files
   change.
 -->
@@ -65,11 +67,21 @@
       </div>
 
       <div class="modal-body cockpit-capture-modal__body" data-pane="library" hidden>
+        <!-- A page of yours and what was posted there: saved-links-pages.js draws
+             it. It is here when nothing is saved yet, too. -->
+        <div class="saved-links-posted" data-posted></div>
         <p class="cockpit-capture-status" role="status" aria-live="polite" data-library-status></p>
         <div class="saved-links-filters" data-filters hidden>
           <input class="modern-input" type="search" data-search aria-label="Search Saved" placeholder="Search Saved" autocomplete="off" spellcheck="false">
           <select class="modern-input" data-filter aria-label="Collection"></select>
+          <!-- The same saves, laid out as rows or as tiles: saved-links-board.js. -->
+          <div class="saved-links-view" role="group" aria-label="View">
+            <button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-view-button="list" aria-pressed="true">List</button>
+            <button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-view-button="board" aria-pressed="false">Board</button>
+          </div>
         </div>
+        <!-- All, Made and Saved: saved-links-marks.js draws them. -->
+        <div class="saved-links-view" role="group" aria-label="Show" data-marks hidden></div>
         <div class="saved-links-empty" data-empty hidden>
           <p class="saved-links-title">Nothing saved yet</p>
           <p class="saved-links-hint">Paste a link you want to come back to. A name and a note are optional.</p>
@@ -85,6 +97,8 @@
           <p class="saved-links-hint">Your links were not changed.</p>
           <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-retry>Try again</button>
         </div>
+        <!-- Find pictures, on the board only: saved-links-picture-run.js draws it. -->
+        <div class="saved-links-run" role="group" aria-label="Pictures" data-run hidden></div>
         <ul class="saved-links-list" data-list aria-label="Saved links"></ul>
         <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-more hidden>Show more</button>
       </div>

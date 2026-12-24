@@ -956,6 +956,28 @@ Set or update the OpenAI API key.
 }
 ```
 
+### Use a ChatGPT or Claude Plan
+
+`GET /api/settings/plan-tools` looks now for Codex and Claude Code signed in on a
+plan. It only reads, and ends within 25 seconds.
+
+```json
+{ "tools": [ { "provider": "codex", "state": "found" },
+             { "provider": "claude_code", "state": "not_installed" } ] }
+```
+
+`state` is `found`, `not_installed`, `not_signed_in`, `unreadable` (there may be a
+sign-in, but it could not be read) or `api_key` (signed in with a key, which is
+not a plan). Neither route ever returns a sign-in, an account or a path.
+
+`POST /api/settings/plan-tools` with `{"provider": "codex"}` or
+`{"provider": "claude_code"}` looks for that tool again and, when it is found,
+connects it without a restart:
+`{"provider": "codex", "state": "found", "connected": true}`. It saves nothing;
+the Default model is saved by `POST /api/settings/system-model` or by the hire.
+That save is refused with `400` `{"code": "plan_tool_gone"}` when the tool is no
+longer on this computer.
+
 ### Reset: Confirming the Agents Folder
 
 A reset is reviewed first (`GET /api/reset/preview?intent=...&category=...`)
@@ -1441,27 +1463,40 @@ Proposals may contain `ticket`, `memory`, `note`, and `calendar_event` items. In
 
 Save to Ori and Saved on Home. Links are owner-scoped rows in Ori's own
 database. Ori never requests a saved address to save, list, search or open it.
-The one exception is a press on Fill in details, the two `details` routes below.
-The owner comes from the server on every request (`401 owner_unavailable` when
+Two presses do. One is Fill in details, the two `details` routes below; Find
+pictures on the board is the page calling the first of them, one save at a time.
+The other is See what's there, or Read again, on a page of the person's own: the
+two `read` routes under [Pages of yours](#pages-of-yours). The owner comes from the server on every request (`401 owner_unavailable` when
 it cannot be resolved); an item of another owner is `404 not_found`. Changes
 need Ori's own `Origin` and `Content-Type: application/json`. Search is done by
 the page, so no query reaches the server.
 
-An item is `{ "id", "url", "host", "openable", "title", "note", "revision",
-"created_at", "collections": [{ "id", "name" }] }`. `host` is the ASCII host a
-browser would contact. `openable` is false, and `host` empty, when the stored
-address no longer passes the address check.
+An item is `{ "id", "url", "host", "openable", "readable", "title", "note",
+"mark", "pinned", "picture", "revision", "created_at", "collections": [{ "id",
+"name" }] }`. `mark` is how the save is the person's: `made`, for what they kept
+from a page of theirs, or `saved`, for every other. `liked` is reserved. Saving
+an address again never changes its mark, and no route sets one. `host` is the ASCII host a browser would contact. `openable` is false, and
+`host` empty, when the stored address no longer passes the address check.
+`readable` is false when a `details` read of it would be refused. `picture` is
+the version of its kept picture, or `""` when it has none; no list carries the
+picture itself. `pinned` is false, and `picture` empty, on every
+new item, however it was made. A pin does not change the order of `items`: the
+page puts pinned saves first when it shows Saved.
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/saved-links` | `{ "items": [...], "places": [...] }`, each newest first and read at one moment. |
+| `GET` | `/api/saved-links` | `{ "items": [...], "places": [...], "pages": [...] }`, each newest first and read at one moment. |
 | `POST` | `/api/saved-links` | Body `{ "url", "title"?, "note"?, "collection"? }`. `201` with `created: true`; or `200` with `created: false` and the existing item, unchanged, when the identical address is already saved. An unsafe or credential-bearing address is `422 unsafe_address`. Text over a limit is `400 invalid`, never shortened: address 8,000 bytes, title 200 characters, note 4,000, collection 60. |
 | `PATCH` | `/api/saved-links/{id}` | Body `{ "title", "note", "revision" }`. `409 changed` with the current `item` when the revision is stale. |
 | `DELETE` | `/api/saved-links/{id}` | `204`. Removes only that item. A place it was on stays, without it. |
+| `PUT` | `/api/saved-links/{id}/pin` | Body `{ "on" }`. Pins the item or takes the pin off, and leaves the revision. Harmless twice. |
 | `POST` | `/api/saved-links/{id}/collections` | Body `{ "name" }`. Reuses a collection of that name, ignoring letter case. Harmless twice. |
 | `DELETE` | `/api/saved-links/{id}/collections/{collectionID}` | Takes the item out of one collection. A collection goes with its last link or place. |
 | `GET` | `/api/saved-links/{id}/open` | Checks the stored address again, then `303` to exactly that address with no referrer; `422` and no redirect when it is unsafe. |
-| `POST` | `/api/saved-links/{id}/details` | No body. Reads that link once and writes nothing. |
+| `GET` | `/api/saved-links/{id}/picture` | The kept picture, a JPEG, with `no-store`. `404 not_found` when there is none. |
+| `PUT` | `/api/saved-links/{id}/picture` | Body `{ "data", "expected" }`: the picture in base64, and the `picture` version the person saw. Requests nothing. Stores Ori's own small copy of it, never the bytes sent, and leaves the revision. Harmless twice. `409 changed` with the current `item` when it has another picture now. `400 invalid` when it is not a JPEG, PNG, GIF or WebP that Ori can use. |
+| `DELETE` | `/api/saved-links/{id}/picture` | Takes the picture off and deletes the copy. Leaves the revision. Harmless twice. |
+| `POST` | `/api/saved-links/{id}/details` | No body, or `{ "picture": true }` to ask for the page's picture too. Reads that link once and writes nothing. |
 | `POST` | `/api/saved-links/details` | Body `{ "url" }`: the same read for a link that is not saved yet. |
 
 A `details` read sends one request and follows at most three redirects, with no
@@ -1474,6 +1509,52 @@ were more redirects than that, or `blocked` when one led to an address Ori does
 not contact. `host` is then the site that failed. Nothing is requested for
 `422 unsafe_address`, nor for `422 unreadable_address`, an address Saved keeps
 but the reader refuses, such as one over 2,000 bytes.
+
+With `"picture": true` the answer also has `picture`, when the page itself was
+read: `{ "host", "data" }`, a JPEG of at most 480 pixels on its long side and
+128 KiB, in base64, and the site it came from; `{ "host", "same": true }` when
+the save has it already; or `{ "problem" }`. It is the first picture the page's
+head names, Open Graph before a Twitter card. Its address passes the same check
+as any other, and is fetched once, with no cookies, no referrer and no retry,
+over at most three redirects, up to 5 MiB. Read and fetch together end within 12
+seconds. A picture's `problem` is `none`, `blocked`, `too_large`, `unusable`,
+`timeout`, `refused` or `unreachable`, and never costs the title. Nothing is
+stored, and the picture's address is neither returned nor logged.
+
+### Pages of yours
+
+A public page the owner hands over as theirs, and what was posted there. The
+owner, origin and reset rules above apply.
+
+A page is `{ "id", "url", "host", "read_at" }`. `read_at` is when Ori made the
+read the owner last kept something from. A missing page is `404 page_not_found`.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/saved-pages/read` | Body `{ "url" }`. Reads that page once and, when it names a feed, that feed once. Writes nothing. |
+| `POST` | `/api/saved-pages/{id}/read` | No body. The same read of a listed page, whose stored address is checked again. Writes nothing. |
+| `POST` | `/api/saved-pages` | Keep. Body `{ "url", "read_at", "entries": [{ "url", "title" }] }`, 1 to 100 entries. Requests nothing. Makes a save marked `made` of every entry not in Saved yet, in that order, leaves those that are as they were, and lists the page: all of it or nothing. `200` with `{ "items", "places", "pages", "made" }`. `409 limit` with the `room` left when it would not fit, `409 page_limit` at 200 pages. Harmless twice. |
+| `DELETE` | `/api/saved-pages/{id}` | Forget. `204`. The saves kept from the page stay. |
+
+A read answers `200` with `{ "host", "title"?, "problem"?, "read_at", "feed"? }`.
+The page is read as `details` reads one, to the end of its head and at most 2
+MiB, and `problem` has the same values, with `no_feed` for a page that names no
+feed. Nothing is taken from a page's body, so a site that names its feed only
+there gives `no_feed`; YouTube's channel pages do. When the address given is
+itself a feed, that is the list and nothing more is requested.
+
+`feed` is `{ "host", "problem", "entries": [{ "url", "host", "title", "date",
+"saved" }], "unusable", "more" }`. It is the first RSS or Atom feed the head
+names, leaving out one for comments. Its address passes the same check as any
+other, and is fetched once, with no cookies, no referrer and no retry, up to 4
+MiB. A press asks for no address twice, follows at most three redirects for each
+of the two, and ends within 12 seconds. Entries keep the feed's order. `date` is
+the calendar day the feed wrote, or `""`. `saved` says that the identical
+address is in Saved. `unusable` counts entries without a link Ori would keep, and
+`more` says that there are more than 100 not in Saved, or more than Ori reads. A
+feed's `problem` is `refused`, `timeout`, `unreachable`, `blocked`, `too_far`,
+`too_large`, `unreadable` or `empty`. Nothing is stored, and the feed's address
+is neither returned nor logged.
 
 ### Saved places
 
@@ -3004,7 +3085,8 @@ The Personal HQ's Contacts station connects Ori to Beeper Desktop on this Mac.
 It asks Beeper for reading only. A Send press on a message card (below) asks for
 reading and sending, and `can_send` is then true in the status. The connection
 belongs to the person, not to a workspace. No answer
-holds the token, Beeper's own account IDs or a phone number. A press that does
+holds the token or Beeper's own account IDs, and only the answers for a contact
+change (below) hold a phone number. A press that does
 not work is a `409` whose `message` is written for the person.
 
 | Route | What it does |
@@ -3016,7 +3098,7 @@ not work is a `409` whose `message` is written for the person.
 | `GET /api/contacts/callback` | Where Beeper sends the browser. Takes one answer, matched by its `state`. |
 | `PUT /api/contacts/accounts` | Saves the choice: `{ "accounts": ["<key>"] }`, at least one. |
 | `POST /api/contacts/unlock` | Opens the vault that holds the connection. |
-| `DELETE /api/contacts/connection` | Revokes the token at Beeper and forgets it, the choice, the list and the picks. |
+| `DELETE /api/contacts/connection` | Revokes the token at Beeper and forgets it, the choice, the list, the picks and what is kept about contact changes. No contact is touched. |
 | `GET /api/contacts/people` | The list as last read. Asks Beeper nothing. |
 | `POST /api/contacts/people/read` | Reads Beeper's chat list and answers with the list. |
 | `POST /api/contacts/people/suggest` | Makes the one suggestion for Keep close, if none was made and nobody was picked. |
@@ -3060,6 +3142,79 @@ when Beeper has more chats than Ori looks at. When Beeper could not be read,
 `problem` holds the state that explains it and the list is the one last read.
 When `say_hi.ready` is false, its `line` says why, with a `label` and `href` if
 something helps.
+
+### Contacts in Today's Brief
+
+A Daily Brief can list up to three people under Contacts: a birthday within
+seven days, or someone in Keep close who has gone quiet. The brief's own
+`content_json` names nobody. Its `contacts` hold the list's `key`, the `kind`
+(`birthday` or `quiet`) and the coming birthday's `day`.
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/contacts/brief` | The rows of today's brief, as the list has these people now. Asks Beeper and the address book nothing. |
+| `POST /api/contacts/brief/{key}/draft` | Puts the start of a message to that row's person on a card, as `say-hi` does: `{ "conversation_id": "…" }`. Sends nothing. |
+
+The press names the row's kind and nothing else: `{ "kind": "birthday" }`. The
+words are Ori's own, and no model runs. A second press finds the card that
+waits. A row that is no longer in the brief, someone written to today, and a
+closed Beeper are a `409` with a line to show.
+
+```json
+{
+  "today": "2026-12-23",
+  "rows": [
+    { "key": "5b0e…", "kind": "birthday", "name": "Mina Cho", "app": "Signal", "day": "2026-12-26" },
+    { "key": "77ad…", "kind": "quiet", "name": "Jun Park", "app": "WhatsApp", "last_talked": "2026-11-08T18:42:10Z" }
+  ],
+  "say_hi": { "ready": true }
+}
+```
+
+`say_hi` says whether the assistant can take a message, and what to do when it
+cannot, as in `GET /api/contacts/people`. `rows` is empty without a brief for
+today, after Disconnect, and whenever the list cannot be read. A person who is
+off the list or no longer quiet has no row.
+`wrote_today` is true once a message card for them was sent today.
+
+### Contact Changes
+
+A number of someone in Keep close that no contact holds can be added to your
+Mac's Contacts app, one press each. Ori works out the change; the page names it
+by its `key`, and no request body is read. No agent, tool or model has a way to
+these routes' data.
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/contacts/changes` | The line as of the last look. Starts nothing. |
+| `POST /api/contacts/changes/look` | Reads the numbers in Beeper and the address book, and answers with the line. Never makes macOS ask. |
+| `POST /api/contacts/changes/allow` | Makes macOS ask for access and answers once the person did. The only route that asks. |
+| `POST /api/contacts/changes/privacy-settings` | Opens System Settings at Contacts: `{ "opened": true }`. |
+| `GET /api/contacts/changes/review` | The line, the changes to decide on and those Ori made. |
+| `POST /api/contacts/changes/{key}/not-now` | Puts a change away for good. |
+| `POST /api/contacts/changes/{key}/add` | Writes the change, at most once for a `key`. |
+| `POST /api/contacts/changes/{key}/undo` | Takes back what that `key` added, when it is still as Ori wrote it. |
+
+The line is `{ "state": "ready", "count": 3 }`, with `undoable` when Ori added
+something that can be taken back. `state` is `none`, `no_helper`, `ask`,
+`asking`, `denied`, `restricted`, `failed`, `numbers` (Beeper gave none),
+`unreadable` or `ready`; the count is 0 in every state but `ready`. The review
+adds:
+
+```json
+{
+  "changes": [{ "key": "0d9c…", "kind": "number", "name": "Dana Kim", "number": "+15550199142", "app": "WhatsApp", "account": "iCloud" }],
+  "added": []
+}
+```
+
+`kind` is `number` (onto the one contact of that name) or `contact` (a new one).
+`account` is absent when macOS reports no name a person would know. A press
+answers with the review and an `outcome`: `put_away`, `added`, `removed`,
+`found` (it is there, but Ori got no answer and offers no Undo), `changed` (the
+address book is another by now, nothing was written), `refused`,
+`no_access`, or `unclear` (Ori cannot tell; it does not write again by itself).
+A `key` that stands for no change is `404`.
 
 ### Message Card
 

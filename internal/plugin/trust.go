@@ -247,6 +247,13 @@ func BuildTrustReport(d PluginDescriptor) TrustReport {
 				})
 			}
 		}
+		// A catalog's pop-up is browser code like any other screen's.
+		if surface := contribution.CatalogSurface; surface != nil {
+			r.Surfaces = append(r.Surfaces, SurfaceDisclosure{
+				Capability: CatalogSurfaceCapabilityID, ID: CatalogSurfaceID, Label: surface.Label,
+				EntryAsset: surface.EntryAsset, BrowserUI: true,
+			})
+		}
 		for _, service := range contribution.Services {
 			platforms := make([]string, 0, len(service.Artifacts))
 			for _, artifact := range service.Artifacts {

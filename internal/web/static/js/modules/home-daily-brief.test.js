@@ -315,6 +315,13 @@ test('computeBanner flags a partial revision without a retry action', () => {
   assert.equal(banner.showRetry, false);
 });
 
+test('computeBanner says no AI was connected, not that sources were missing', () => {
+  const brief = content => ({ status: 'partial', content_json: JSON.stringify(content) });
+  assert.match(computeBanner(brief({ degraded: true, no_model: true }), null).text, /^No AI was/);
+  // A chosen model that failed is not a missing one.
+  assert.match(computeBanner(brief({ degraded: true }), null).text, /^Some sources/);
+});
+
 test('computeBanner flags a degraded (fallback) revision even when its status is succeeded', () => {
   const revision = { status: 'succeeded', content_json: JSON.stringify({ degraded: true }) };
   const banner = computeBanner(revision, null);

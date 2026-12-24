@@ -157,6 +157,12 @@ type ollamaTagsResponse struct {
 
 // DefaultModels returns the available models from the Ollama instance
 func (p *OllamaProvider) DefaultModels() []string {
+	models, _ := p.ListModels()
+	return models
+}
+
+// ListModels implements ModelLister.
+func (p *OllamaProvider) ListModels() ([]string, bool) {
 	// Try to fetch models from Ollama
 	models, err := p.fetchAvailableModels()
 	if err != nil {
@@ -173,9 +179,9 @@ func (p *OllamaProvider) DefaultModels() []string {
 			"starling-lm",
 			"orca-mini",
 			"vicuna",
-		}
+		}, false
 	}
-	return models
+	return models, true
 }
 
 // fetchAvailableModels returns installed models, served from a short-lived

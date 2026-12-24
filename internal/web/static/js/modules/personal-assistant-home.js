@@ -3,7 +3,12 @@ import {
   MEET_ASSISTANT_QUEST_ROUTE
 } from './personal-assistant-hire.js';
 import { safeTodayRoute } from './personal-assistant-panel.js';
-import { BANNER_BUTTON_LABEL, BANNER_TEXT, openChooseModelDialog } from './choose-model-dialog.js';
+import {
+  BANNER_BUTTON_LABEL,
+  BANNER_MODEL_DOWN_TEXT,
+  BANNER_TEXT,
+  openChooseModelDialog
+} from './choose-model-dialog.js';
 import { prepareTodaysBrief } from './home-daily-brief.js';
 import {
   dailyBriefRowStatus,
@@ -23,6 +28,13 @@ export { safeTodayRoute, resumeWorkspaceBuild };
 
 const TODAY_ENDPOINT = '/api/personal-assistant/today';
 
+// Whether Today says there is no model to think with: none chosen, or the
+// chosen one cannot be reached. A failed check is neither.
+function todayHasNoModel(today) {
+  const status = today?.model?.available === false ? today.model.status : '';
+  return status === 'not_configured' || status === 'unavailable';
+}
+
 export function personalAssistantTodayView(today) {
   const state = String(today?.state || 'unavailable');
   return {
@@ -37,7 +49,11 @@ export function personalAssistantTodayView(today) {
     needsHQ: state === 'needs_hq',
     repair: state === 'repair_needed',
     unavailable: state === 'unavailable',
-    modelUnavailable: state === 'model_unavailable',
+    // Said before the HQ exists too, and ahead of a source that could not be
+    // read: until there is a model, the assistant cannot answer at all.
+    modelUnavailable:
+      state === 'model_unavailable' ||
+      ((state === 'needs_hq' || state === 'partial') && todayHasNoModel(today)),
     displayName: String(today?.display_name || '').trim() || 'your assistant'
   };
 }
@@ -61,16 +77,20 @@ export function needsHireBanner() {
 }
 
 // modelUnavailableBanner is what Today says for an assistant that was hired
-// with no Default model to think with: the state, and the one way out.
-export function modelUnavailableBanner() {
-  return { text: BANNER_TEXT, buttonLabel: BANNER_BUTTON_LABEL };
+// with no Default model to think with: the state, and the one way out. A model
+// that is chosen but cannot be reached is a different fact, and says so.
+export function modelUnavailableBanner(today) {
+  return {
+    text: today?.model?.status === 'unavailable' ? BANNER_MODEL_DOWN_TEXT : BANNER_TEXT,
+    buttonLabel: BANNER_BUTTON_LABEL
+  };
 }
 
 // The Choose a model button opens the shared picker in a dialog. A saved model
 // is the Settings save, so the banner clears when Today is read again, with no
 // page reload.
-function renderModelUnavailableBanner(els) {
-  const banner = modelUnavailableBanner();
+function renderModelUnavailableBanner(els, today) {
+  const banner = modelUnavailableBanner(today);
   const text = document.createElement('span');
   text.textContent = `${banner.text} `;
   const button = document.createElement('button');
@@ -82,6 +102,7 @@ function renderModelUnavailableBanner(els) {
     // Today clears its banner, and the drawer reads the relationship again so its
     // header and notice stop saying no model is configured.
     void openChooseModelDialog({
+      assistantName: today?.display_name,
       onSaved: () => Promise.all([loadToday(), window.PersonalAssistantPanel?.refresh?.()])
     });
   });
@@ -586,12 +607,19 @@ export function personalAssistantLauncherCue(personalAssistant, today) {
   const relationshipState = String(personalAssistant?.state || 'unavailable');
   const todayState = String(today?.state || 'loading');
   if (relationshipState === 'paused' || todayState === 'paused') return 'Paused';
-  // The shared launcher carries the HQ plan on every page, not just Home.
-  if (relationshipState === 'needs_hq') return '';
+  const modelCue = !personalAssistantTodayView(today).modelUnavailable
+    ? ''
+    : today?.model?.status === 'unavailable'
+      ? 'Model unavailable'
+      : 'Choose a model to chat';
+  // The shared launcher carries the HQ plan on every page, not just Home. A
+  // person lands here with the drawer closed, so this is also where a hire
+  // with no model says so.
+  if (relationshipState === 'needs_hq') return modelCue;
   if (relationshipState === 'provisioning_hq') return 'Build HQ';
   if (relationshipState === 'repair_needed') return 'Repair needed';
+  if (modelCue) return modelCue;
   if (todayState === 'partial' || todayState === 'unavailable') return 'Sources unavailable';
-  if (todayState === 'model_unavailable') return 'Model unavailable';
   if (todayState === 'active' || todayState === 'healthy_empty') return 'Today ready';
   if (relationshipState === 'active') return 'Loading Today';
   return '';
@@ -1222,17 +1250,18 @@ function renderToday(today) {
   // A ready Today's summary and source errors fold behind the strip (whose
   // line says when sources are unavailable). What stops the assistant working
   // (paused, no model, repair, hiring, HQ) keeps its banner above the strip.
-  if ((view.active && !view.modelUnavailable) || view.partial || view.unavailable)
+  if (!view.modelUnavailable && (view.active || view.partial || view.unavailable))
     els.sections?.prepend(els.banner);
   else if (els.strip) els.root.insertBefore(els.banner, els.strip);
   els.root.hidden = false;
   els.root.dataset.state = view.state;
   els.title.textContent = `Today from ${view.displayName}`;
-  shareTodayWithDrawer(today);
 
   if (view.repair) {
     els.banner.textContent =
       'Your existing assistant or Personal HQ needs repair before work can continue.';
+  } else if (view.modelUnavailable) {
+    renderModelUnavailableBanner(els, today);
   } else if (view.needsHQ) {
     // The HQ confirm card under Needs you is the one Build action; Today here
     // carries only what a hire reports before the HQ exists.
@@ -1245,8 +1274,6 @@ function renderToday(today) {
     els.banner.textContent = `${view.displayName} is paused proactively. Your records and prior briefs are unchanged.`;
   } else if (view.partial) {
     els.banner.textContent = partialTodaySummary(today);
-  } else if (view.modelUnavailable) {
-    renderModelUnavailableBanner(els);
   } else if (view.state === 'healthy_empty') {
     els.banner.textContent = '';
   } else {
@@ -1254,6 +1281,9 @@ function renderToday(today) {
       today?.brief?.opening_summary || 'Your current Personal HQ records are ready.'
     );
   }
+
+  // After the banner: the drawer says there is no model only when it does not.
+  shareTodayWithDrawer(today);
 
   const sections = todayThreeSectionView(today);
   renderMeetings(els, today?.meetings);

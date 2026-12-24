@@ -469,7 +469,11 @@
         <ol id="personalAssistantOperationRecapList"></ol>
       </details>
     </section>
-    <a id="personalAssistantModelSetup" class="personal-assistant-conversation__button" href="/settings#system-model" hidden>Configure a model for conversational replies</a>
+    <!-- The banner's words on a page that has no banner of its own. -->
+    <div id="personalAssistantModelSetup" hidden>
+      <span id="personalAssistantModelSetupText"></span>
+      <button id="personalAssistantModelSetupButton" class="btn btn-sm btn-outline-secondary" type="button">Choose a model</button>
+    </div>
     <form id="personalAssistantForm" class="personal-assistant-panel__form">
       <!-- One row above the text box: what the page gives as context, then
            "+" for attaching a folder or a link, then what is attached. -->

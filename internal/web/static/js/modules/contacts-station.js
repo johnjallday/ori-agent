@@ -5,6 +5,13 @@
 // /api/contacts/status). ContactsStation holds that answer, reads it again and
 // sends the person's presses. workspace-command.js only draws it.
 
+import {
+  afterPress,
+  changesLineHTML,
+  nextChange,
+  openReview,
+  reviewHTML
+} from './contacts-changes.js';
 import { contactsPeopleHTML } from './contacts-people.js';
 
 export const CONTACTS_STATION = 'contacts';
@@ -302,6 +309,8 @@ function staleHTML(status, { problem, busy, people }) {
 // The list, and under it what the panel said before there was one.
 function listHTML(status, view) {
   const { people, reading, error } = view;
+  const connected = status.state === 'connected';
+  if (view.review && people?.read_at) return reviewHTML(view.review, view);
   return (
     '<div class="ws-cmd-contacts-people">' +
     staleHTML(status, view) +
@@ -316,6 +325,7 @@ function listHTML(status, view) {
         '</div>'
       : '') +
     contactsPeopleHTML(people, view) +
+    (people?.read_at ? changesLineHTML(view.changes, { ...view, connected }) : '') +
     accountsHTML(status, view) +
     '</div>'
   );
@@ -332,6 +342,8 @@ function listHTML(status, view) {
  * @param {string} [view.error] why the last press did not work
  * @param {string} [view.approvalURL] Beeper's page for the waiting request
  * @param {object} [view.people] the list as last read (contacts-people.js)
+ * @param {object} [view.changes] the line about contacts (contacts-changes.js)
+ * @param {object} [view.review] the open Review, in place of the list
  */
 export function contactsPanelHTML(status, view = {}) {
   const { ticks = new Map(), changing = false, busy = false, error = '', approvalURL = '' } = view;
@@ -477,8 +489,14 @@ export class ContactsStation {
       counting: false,
       notCounted: false,
       problem: '', // why the last read of the list did not work
-      everyone: false
+      everyone: false,
+      changes: null, // where Ori stands with your Mac's Contacts app
+      looking: false,
+      allowing: false,
+      review: null, // the open Review
+      pressing: '' // the press on a change that is on its way, and its key
     };
+    this.lines = 0; // requests about the changes; only the newest one counts
     this.open = false;
     this.stale = false; // read Beeper's chat list once the station is connected
     this.asked = 0; // requests for the list, and the newest one answered
@@ -510,12 +528,14 @@ export class ContactsStation {
     this.open = true;
     this.stale = true;
     this.view.everyone = false;
+    this.view.review = null;
     this.leaveCard();
     void this.read();
   }
 
   closed() {
     this.open = false;
+    this.view.review = null;
     this.leaveCard();
     this.schedule();
   }
@@ -550,6 +570,26 @@ export class ContactsStation {
         return this.keepClose(id);
       case 'contacts-say-hi':
         return this.sayHi(id);
+      case 'contacts-look':
+        return this.look();
+      case 'contacts-allow':
+        return this.allow();
+      case 'contacts-privacy':
+        return this.press('/api/contacts/changes/privacy-settings', 'POST');
+      case 'contacts-review':
+        return this.startReview();
+      case 'contacts-review-close':
+        this.view.review = null;
+        return this.draw();
+      case 'contacts-change-next':
+        if (this.view.review) this.view.review = nextChange(this.view.review);
+        return this.draw();
+      case 'contacts-change-not-now':
+        return this.pressChange('not-now', id);
+      case 'contacts-change-add':
+        return this.pressChange('add', id);
+      case 'contacts-change-undo':
+        return this.pressChange('undo', id);
       case 'contacts-use-these':
         this.stale = true;
         return this.press('/api/contacts/accounts', 'PUT', { accounts: this.ticked() });
@@ -590,6 +630,12 @@ export class ContactsStation {
     this.status = status;
     if (status.state !== 'waiting') this.view.approvalURL = '';
     if (!status.connected) this.view.people = null;
+    // One status that could not be read ends nothing.
+    if (!status.connected && status.state !== 'unknown') {
+      this.view.changes = null;
+      this.view.review = null;
+      this.lines++;
+    }
     if (changed) this.draw();
     this.schedule();
     this.follow(status);
@@ -603,7 +649,111 @@ export class ContactsStation {
     if (status.state === 'connected' && this.stale) void this.readPeople();
     else if (status.list && status.list.revision !== this.view.people?.revision) {
       void this.askPeople('/api/contacts/people', 'GET');
+      if (this.view.changes) void this.askLine('/api/contacts/changes', 'GET');
     }
+  }
+
+  // ask sends one request about the changes. It returns the answer, or why
+  // there is none.
+  async ask(path, method) {
+    try {
+      const response = await fetch(path, { method });
+      const said = await response.json().catch(() => ({}));
+      if (response.ok) return said;
+      return { failed: String(said.message || 'Ori could not do that. Try again.') };
+    } catch {
+      return { failed: 'Ori did not answer. Try again.' };
+    }
+  }
+
+  // askLine takes an answer about the line, unless something newer was asked.
+  // A look that is on its way is not pushed aside: the line is asked for after
+  // it.
+  async askLine(path, method) {
+    if (this.view.looking && method === 'GET') {
+      this.askAfterLook = true;
+      return;
+    }
+    const asked = ++this.lines;
+    const answer = await this.ask(path, method);
+    if (asked !== this.lines || !this.status?.connected) return;
+    this.view.changes = answer.failed ? { state: 'failed', count: 0 } : answer;
+    this.draw();
+  }
+
+  // look reads the numbers and your Mac's Contacts app: when the panel opens,
+  // on Refresh and on Try again. It never makes macOS ask, and the list does not
+  // wait for it.
+  async look() {
+    this.view.looking = true;
+    this.draw();
+    const looks = (this.looks = (this.looks || 0) + 1);
+    await this.askLine('/api/contacts/changes/look', 'POST');
+    if (looks !== this.looks) return;
+    this.view.looking = false;
+    this.draw();
+    if (!this.askAfterLook) return;
+    this.askAfterLook = false;
+    if (this.status?.connected) await this.askLine('/api/contacts/changes', 'GET');
+  }
+
+  // Allow access: this press, and nothing else, makes macOS ask. The answer
+  // comes when the person gave theirs.
+  async allow() {
+    if (this.view.allowing) return;
+    this.view.allowing = true;
+    this.draw();
+    const answer = await this.ask('/api/contacts/changes/allow', 'POST');
+    this.view.allowing = false;
+    if (answer.state === 'ready') {
+      this.view.changes = null; // it does not ask again while Ori looks
+      return this.look();
+    }
+    if (this.status?.connected) {
+      this.lines++;
+      this.view.changes = answer.failed ? { state: 'failed', count: 0 } : answer;
+    }
+    return this.draw();
+  }
+
+  async startReview() {
+    const answer = await this.ask('/api/contacts/changes/review', 'GET');
+    if (answer.failed) this.view.error = answer.failed;
+    else if (this.status?.connected && this.open) this.view.review = openReview(answer);
+    this.draw();
+  }
+
+  // One press on a change: its key, and what was pressed.
+  async pressChange(press, key) {
+    if (this.view.pressing || !this.view.review) return;
+    const { card, added } = this.view.review;
+    const name = [card, ...added].find(one => one?.key === key)?.name || '';
+    this.view.pressing = `${press} ${key}`;
+    this.draw();
+    const answer = await this.ask(
+      `/api/contacts/changes/${encodeURIComponent(key)}/${press}`,
+      'POST'
+    );
+    this.view.pressing = '';
+    if (!answer.failed) {
+      this.lines++; // what was asked before the press is out of date
+      this.view.changes = { state: answer.state, count: answer.count, undoable: answer.undoable };
+      if (this.view.review) {
+        this.view.review = afterPress(this.view.review, press, key, answer, name);
+      }
+      this.draw();
+      // Ori was started again since the last look, so it has no count.
+      return answer.state === 'none' && this.status?.connected ? this.look() : undefined;
+    }
+    // The change may be another one by now: show what is true.
+    const now = await this.ask('/api/contacts/changes/review', 'GET');
+    if (this.view.review) {
+      this.view.review = {
+        ...(now.failed ? this.view.review : openReview(now)),
+        error: answer.failed
+      };
+    }
+    return this.askLine('/api/contacts/changes', 'GET');
   }
 
   // askPeople takes an answer about the list, unless a newer one is there.
@@ -650,6 +800,8 @@ export class ContactsStation {
       this.view.notCounted = Boolean(suggested.failed || suggested.problem);
       this.draw();
     }
+    // Once it is known who is in Keep close.
+    if (!this.stale && this.status?.connected) void this.look();
     await this.read(); // for the building, and for a Beeper that closed meanwhile
   }
 
@@ -665,6 +817,9 @@ export class ContactsStation {
       this.view.error = answer.failed;
       this.draw();
     }
+    // Someone who is not in Keep close any more has no change. Someone new is
+    // looked up at the next opening or Refresh.
+    if (this.view.changes) void this.askLine('/api/contacts/changes', 'GET');
     await this.read();
   }
 

@@ -98,8 +98,10 @@ type Store interface {
 	ReadBeeperLogin(ctx context.Context, userID string) (vault.BeeperLogin, bool, error)
 	SaveBeeperLogin(ctx context.Context, vaultID, userID string, login vault.BeeperLogin) error
 	UpdateBeeperLogin(ctx context.Context, userID string, change func(login *vault.BeeperLogin) bool) error
-	// DeleteBeeperLogin forgets the connection and the list beside it.
+	// DeleteBeeperLogin forgets the connection and what is kept beside it.
 	DeleteBeeperLogin(ctx context.Context, userID string) error
+	ReadContactChanges(ctx context.Context, userID string) (vault.ContactChanges, error)
+	UpdateContactChanges(ctx context.Context, userID string, change func(changes *vault.ContactChanges) bool) error
 	ReadBeeperPeople(ctx context.Context, userID string) (vault.BeeperPeople, error)
 	UpdateBeeperPeople(ctx context.Context, userID string, change func(people *vault.BeeperPeople) bool) error
 }

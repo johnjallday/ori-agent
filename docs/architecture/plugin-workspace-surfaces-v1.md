@@ -146,7 +146,10 @@ Fields:
   `project_entry` (opened from a project entry point; it requires a default
   task template). A capability's surface MUST NOT use `workspace_view`: a
   plugin's full-page workspace tab is declared once, at the top level, as a
-  [`dashboard`](#dashboard-plugin_dashboard_v1).
+  [`dashboard`](#dashboard-plugin_dashboard_v1). It MUST NOT use
+  `resource_catalog` either: a catalog page's pop-up is declared once, at the
+  top level, as a
+  [`resource_catalog_surface`](#catalog-pop-up-resource_catalog_surface_v1).
 - `entry_asset` is a slash-separated relative path beneath the trusted asset
   root. It MUST NOT be absolute, empty, contain `.`/`..`, backslashes, percent-
   encoded separators, NUL, or resolve through a symlink.
@@ -432,6 +435,53 @@ One `dashboard` MAY hold both a page and `file_tree`.
 
 See [Plugin dashboards](../plugin-dashboards.md) for the author guide.
 
+### Catalog pop-up (`resource_catalog_surface_v1`)
+
+A plugin with a `resource_catalog` MAY declare one top-level
+`resource_catalog_surface`: a pop-up that Ori offers on the catalog page of
+every workspace bound to that catalog, and nowhere else. The manifest MUST then
+also require `resource_catalog_surface_v1`.
+
+```json
+"resource_catalog_surface": {
+  "label": "Session rules",
+  "description": "Names, colors and order for every session.",
+  "icon": { "kind": "host", "value": "sliders" },
+  "entry_asset": "ui/rules/index.html",
+  "modal": { "width": 1100, "height": 760 },
+  "service_id": "demo-service",
+  "operations": ["rules.read", "rules.save"]
+}
+```
+
+- `label` is the button's text and the pop-up's title: 1–40 characters.
+  `entry_asset`, `icon` and `modal` follow the rules of a capability's surface.
+- `service_id` MUST resolve in this contribution, and each of the 1–32
+  `operations` MUST be one of that service's. None MAY have the policy
+  `confirmation_required`.
+- The declaration MUST NOT be a field of `resource_catalog`: Ori stores that
+  declaration in the workspace with each inspection. Ori stores nothing about
+  the pop-up in the workspace.
+- A manifest with a catalog pop-up MUST NOT also declare a capability with id
+  `resource-catalog`. The host registers the pop-up as capability
+  `resource-catalog`, surface `main`, placement `resource_catalog`, key
+  `plugin:<plugin>:resource-catalog:main`, in the plugin owner's one
+  registration. It is not an installable capability, needs no runtime, and is
+  never exposed to an agent.
+- Attachment is derived on every request, never stored: the workspace is not in
+  the Trash, its Base still lists it, this plugin is its exact provider with a
+  usable catalog, and the plugin is enabled at the registered generation. A
+  workspace made before the plugin had a pop-up is therefore offered it after a
+  plugin update alone. When any of these stops holding, the button goes and an
+  open pop-up's session is refused.
+- Approval of the catalog's sources plays no part: the pop-up reads none of
+  them through Ori.
+- Operations receive the same host context as a capability's surface, with
+  `plugin_data_root`. `project_entry` is empty for a workspace with no project
+  file.
+- An Ori without the feature refuses the whole release before anything is
+  replaced (`host_feature_unsupported`), and keeps the installed one.
+
 ### Station status operation
 
 A declared status operation MUST be `read_only`, use an empty closed-object
@@ -678,7 +728,8 @@ One item has this closed shape:
 ```
 
 `plugin.kind` is the owner kind (`plugin`, `builtin` or `user`); `placement`
-is `workspace_view` for the user's own dashboard and for plugin dashboards.
+is `workspace_view` for the user's own dashboard and for plugin dashboards, and
+`resource_catalog` for a catalog page's pop-up.
 
 Catalog generation is a stale-session fence, not a command or secret. No asset
 path, service identity/command, operation schema, platform artifact, endpoint,

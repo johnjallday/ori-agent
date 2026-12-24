@@ -1,7 +1,8 @@
 // Package picture makes the copy of a picture that Ori sends to a model: upright,
 // at most Edge pixels on its longest side, JPEG, and carrying nothing but its
-// pixels. Bytes in, bytes out: it writes nothing to disk and knows nothing of
-// where the picture came from or where the copy goes.
+// pixels. Tile makes the smaller copy that Saved shows on a tile. Bytes in, bytes
+// out: it writes nothing to disk and knows nothing of where the picture came from
+// or where the copy goes.
 package picture
 
 import (
@@ -93,29 +94,40 @@ func prepareCommon(data []byte) (out []byte, err error) {
 			out, err = nil, ErrUnreadable
 		}
 	}()
+	img, turn, err := decode(data, MaxPixels)
+	if err != nil {
+		return nil, err
+	}
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, upright(shrink(img, Edge), turn), &jpeg.Options{Quality: fileparser.PictureQuality}); err != nil {
+		return nil, ErrUnreadable
+	}
+	return b.Bytes(), nil
+}
+
+// decode reads the first frame of a JPEG, PNG, GIF or WebP, and how it is to be
+// turned. What the picture declares is checked before any pixel is read. The
+// caller holds the slot, and takes a panic for an unreadable picture.
+func decode(data []byte, maxPixels int) (image.Image, int, error) {
 	turn := orientation(data)
 	still := firstWebPFrame(data)
 	c, kind, err := image.DecodeConfig(bytes.NewReader(still))
 	if err != nil || c.Width < 1 || c.Height < 1 {
-		return nil, ErrUnreadable
+		return nil, 0, ErrUnreadable
 	}
 	switch kind {
 	case "jpeg", "png", "gif", "webp":
 	default: // a decoder some other package registered
-		return nil, ErrUnreadable
+		return nil, 0, ErrUnreadable
 	}
-	if len(data) > MaxFileBytes || c.Width > MaxPixels/c.Height {
-		return nil, ErrTooLarge
+	if len(data) > MaxFileBytes || c.Width > maxPixels/c.Height {
+		return nil, 0, ErrTooLarge
 	}
 	img, _, err := image.Decode(bytes.NewReader(still))
 	if err != nil {
-		return nil, ErrUnreadable
+		return nil, 0, ErrUnreadable
 	}
-	var b bytes.Buffer
-	if err := jpeg.Encode(&b, upright(shrink(img), turn), &jpeg.Options{Quality: fileparser.PictureQuality}); err != nil {
-		return nil, ErrUnreadable
-	}
-	return b.Bytes(), nil
+	return img, turn, nil
 }
 
 // Looks reports whether a file is, or presents itself as, a picture: by its

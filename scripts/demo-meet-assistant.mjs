@@ -175,8 +175,8 @@ async function stagePreset() {
     'focus starts in the name field'
   );
   check(
-    (await page.locator('#createSubmit').textContent()).trim() === 'Hire assistant',
-    'button reads Hire assistant'
+    (await page.locator('#createSubmit').textContent()).trim() === 'Hire Assistant',
+    'button reads Hire and the name'
   );
   await shot(page, 'preset-open');
   await page.locator('#cr-standard-form').scrollIntoViewIfNeeded();

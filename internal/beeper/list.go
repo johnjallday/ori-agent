@@ -37,6 +37,10 @@ type Contact struct {
 	// LastTalked is absent when Beeper names no date.
 	LastTalked *time.Time `json:"last_talked,omitempty"`
 	Quiet      bool       `json:"quiet,omitempty"`
+	// Wrote is when a card of Ori's last ended Sent for this chat. LastTalked
+	// also moves when the other person writes; this does not. It is for Ori's
+	// own code, and no page is told.
+	Wrote time.Time `json:"-"`
 }
 
 // ContactList is the list as last read, both parts quietest first.
@@ -88,7 +92,7 @@ func viewOf(kept vault.BeeperPeople, apps map[string]string, now time.Time) Cont
 		return cmp.Or(lastTalked(a).Compare(lastTalked(b)), strings.Compare(fold(a.Name), fold(b.Name)), strings.Compare(a.Key, b.Key))
 	})
 	for _, p := range people {
-		row := Contact{Key: p.Key, Name: p.Name, App: apps[p.Account]}
+		row := Contact{Key: p.Key, Name: p.Name, App: apps[p.Account], Wrote: p.Wrote}
 		at := lastTalked(p)
 		if !at.IsZero() {
 			row.LastTalked = &at

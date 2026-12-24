@@ -17,6 +17,11 @@
   --bs-modal-width: 640px;
 }
 
+/* Only while Saved shows tiles. */
+.saved-links-modal[data-wide] {
+  --bs-modal-width: 1080px;
+}
+
 .saved-links-modal [hidden] {
   display: none;
 }
@@ -34,6 +39,13 @@
   margin-top: 8px;
 }
 
+.saved-links-view {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+
+.saved-links-view .modern-btn[aria-pressed="true"],
 .saved-links-panes .modern-btn[aria-pressed="true"] {
   background: var(--hc-panel-deep);
   color: var(--hc-ink);
@@ -86,6 +98,68 @@
 .saved-links-modal :is(a, select):focus-visible {
   outline: 2px solid var(--hc-signal);
   outline-offset: 2px;
+}
+
+/* Said in words beside the button's state, so a pin is not only a colour. */
+.saved-links-pinned {
+  margin: 0;
+  color: var(--hc-signal);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+/* How a save is the person's, in words. */
+.saved-links-mark {
+  margin: 0;
+  color: var(--hc-ink-dim);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+/* A page of yours: the press, what was posted there, and the pages kept from. */
+.saved-links-posted {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.saved-links-posted-panel {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--hc-line);
+  border-radius: 8px;
+}
+
+.saved-links-posted .cockpit-capture-status:empty,
+.saved-links-posted .saved-links-hint:empty {
+  display: none;
+}
+
+.saved-links-posted-list .saved-links-item,
+.saved-links-posted-list .saved-links-item:first-child {
+  padding: 8px 0;
+  border-top: 1px solid var(--hc-line);
+}
+
+.saved-links-posted-list .saved-links-check {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.saved-links-posted-list .saved-links-check input {
+  margin-top: 2px;
+}
+
+.saved-links-posted-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.saved-links-posted-text .saved-links-title {
+  font-size: 14px;
 }
 
 .saved-links-existing,
@@ -198,6 +272,209 @@
 .saved-links-field > p:empty,
 .saved-links-field > .saved-links-actions:empty {
   display: none;
+}
+
+/* Saved as a board. A tile is the list's own row in another layout, so the parts
+   that only one of the two shows are hidden here and nowhere else. */
+.saved-links-cover,
+.saved-links-more,
+.my-places-rest {
+  display: none;
+}
+
+[data-view="board"] .saved-links-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 228px), 1fr));
+  gap: 12px;
+}
+
+/* A tall tile, open or with a form, does not stretch the ones beside it. */
+[data-view="board"] .saved-links-list:has(> [data-open], > .saved-links-row > form) {
+  align-items: start;
+}
+
+[data-view="board"] .saved-links-row {
+  display: flex;
+  flex-direction: column;
+  padding: 0 12px 12px;
+  border: 1px solid var(--hc-line);
+  border-radius: 12px;
+}
+
+[data-view="board"] .saved-links-row:has(> .saved-links-pinned:not([hidden])) {
+  border-color: var(--hc-signal);
+}
+
+/* A form takes the whole tile, without the cover. */
+[data-view="board"] .saved-links-row:has(> form) {
+  padding-top: 12px;
+}
+
+[data-view="board"] .saved-links-more {
+  display: inline-flex;
+}
+
+/* One colour for each kind, mixed into the panel so it holds in light and dark. */
+.saved-links-cover {
+  --cover: #7c8794;
+
+  height: 104px;
+  margin: 0 -12px 4px;
+  overflow: hidden;
+  border-radius: 11px 11px 0 0;
+  background: color-mix(in srgb, var(--cover) 20%, var(--hc-panel));
+}
+
+.saved-links-cover svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--cover);
+}
+
+[data-cover="video"] {
+  --cover: #c8553d;
+}
+
+[data-cover="picture"] {
+  --cover: #b0588f;
+}
+
+[data-cover="sound"] {
+  --cover: #c98a1b;
+}
+
+[data-cover="post"] {
+  --cover: #4a7fb5;
+}
+
+[data-cover="place"] {
+  --cover: #3f8f63;
+}
+
+[data-view="board"] .saved-links-cover {
+  display: block;
+}
+
+/* A kept picture, or one that was found, where the drawing was. */
+.saved-links-cover[data-picture] {
+  height: 160px;
+}
+
+.saved-links-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.saved-links-found,
+.saved-links-off,
+.saved-links-run {
+  display: none;
+}
+
+[data-view="board"] .saved-links-found {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+
+.saved-links-found input {
+  margin-top: 2px;
+}
+
+.saved-links-found > span {
+  display: grid;
+  min-width: 0;
+}
+
+[data-view="board"] .saved-links-off:not([hidden]) {
+  display: inline-flex;
+}
+
+/* What was found, beside the picture the save has. */
+.saved-links-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.saved-links-shown {
+  display: grid;
+  gap: 4px;
+  max-width: 100%;
+  margin: 0;
+}
+
+.saved-links-shown img {
+  max-width: 100%;
+  max-height: 160px;
+  border-radius: 8px;
+}
+
+/* Find pictures. At work it stays in sight above the tiles it is about. */
+[data-view="board"] .saved-links-run {
+  display: grid;
+  gap: 8px;
+}
+
+[data-view="board"] .saved-links-run[data-active] {
+  position: sticky;
+  top: -14px; /* over the pane's own padding, so no tile shows above it */
+  z-index: 1;
+  padding: 14px 0 10px;
+  border-bottom: 1px solid var(--hc-line);
+  background: var(--hc-panel);
+}
+
+.saved-links-run-body {
+  display: grid;
+  gap: 4px;
+}
+
+.saved-links-run-body:empty,
+.saved-links-run .cockpit-capture-status:empty {
+  display: none;
+}
+
+/* A closed tile is short. Its More shows the rest, and all of the text. */
+[data-view="board"] .saved-links-row:not([data-open]) :is(.saved-links-title, .saved-links-note),
+[data-view="board"] .saved-links-row:not([data-open]) > .saved-links-address,
+[data-view="board"] .saved-links-row:not([data-open]) .my-places-on .modern-btn span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+[data-view="board"] .saved-links-row:not([data-open]) > .saved-links-note {
+  -webkit-line-clamp: 3;
+}
+
+[data-view="board"] .saved-links-row:not([data-open]) > .saved-links-address strong + span,
+[data-view="board"] .saved-links-row:not([data-open]) > .saved-links-chips,
+[data-view="board"] .saved-links-row:not([data-open]) > .saved-links-tools,
+[data-view="board"]
+  .saved-links-row:not([data-open])
+  > .saved-links-actions
+  > .saved-links-more
+  ~ .saved-links-hint,
+[data-view="board"]
+  .saved-links-row:not([data-open])
+  .my-places-on
+  > li:nth-child(n + 3):not(.my-places-rest) {
+  display: none;
+}
+
+[data-view="board"] .saved-links-row:not([data-open]) .my-places-rest {
+  display: list-item;
+}
+
+/* The controls of the tiles in one line of the grid stand level. */
+[data-view="board"] .saved-links-row:not([data-open]) > .saved-links-actions {
+  margin-top: auto;
+  padding-top: 4px;
 }
 
 /* My Places: one card holds the place, its destination and its saved links. */
@@ -373,6 +650,13 @@
   justify-items: start;
   gap: 6px;
   min-width: 0;
+}
+
+/* Where the dialog fills the screen, the board is one column. */
+@media (max-width: 575.98px) {
+  [data-view="board"] .saved-links-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* The three panes stay on one row beside the close button. */

@@ -1,6 +1,8 @@
-// Fill in details: the one press after which Ori contacts a saved link. One
-// press asks the server for one read. This page never contacts the site, keeps
-// nothing of the answer, and changes nothing until the person says so.
+// Fill in details: the press after which Ori contacts a link in Saved. The other
+// one is for a page of yours: see saved-links-pages.js. One press asks the server
+// for one read. This page never contacts the site, keeps
+// nothing of the answer, and changes nothing until the person says so. In Saved
+// the same press also asks for a picture: see saved-links-pictures.js.
 
 import {
   LINKS,
@@ -16,6 +18,7 @@ import {
   say,
   send,
   statusLine,
+  steadyButton,
   tooLong
 } from './saved-links-parts.js';
 import { mapsPlaceName } from './maps-links.js';
@@ -40,26 +43,7 @@ export function createReader() {
   };
 }
 
-/**
- * The button. It stays in focus while it works, and a double click or a held
- * key is one press.
- */
-export function readButton(press) {
-  let busy = false;
-  const node = button('Fill in details', async event => {
-    if (busy || event.detail > 1) return;
-    busy = true;
-    node.setAttribute('aria-disabled', 'true');
-    try {
-      await press(node);
-    } finally {
-      busy = false;
-      node.removeAttribute('aria-disabled');
-    }
-  });
-  node.addEventListener('keydown', event => event.repeat && event.preventDefault());
-  return node;
-}
+export const readButton = press => steadyButton('Fill in details', press);
 
 export const reading = host => `Asking ${host}…`;
 
@@ -72,11 +56,17 @@ const PROBLEMS = {
   too_far: host => `This link is passed on from ${host} more times than Ori follows.`,
   no_title: host => `${host} answered, but nothing there says what this is.`
 };
+/** Why a site's answer gave nothing. */
+export const problemText = (problem, host) => (PROBLEMS[problem] || PROBLEMS.no_title)(host);
+
 const REFUSALS = {
   unsafe_address: 'Ori didn’t contact the site, because this address isn’t safe to read.',
   unreadable_address:
     'Ori didn’t contact the site. This address is too long, or written in a way Ori won’t send.'
 };
+
+/** Why nothing was read, or '' for any other failure. */
+export const refusalText = code => REFUSALS[code] || '';
 
 /**
  * What a read found. `place` is a name out of a Maps address, `name` is that or
@@ -90,9 +80,10 @@ export function findings(reply, url) {
   const name = place || title;
   let why = '';
   if (!reply.ok) {
-    why = REFUSALS[reply.code] || failureText(reply.code, 'Ori couldn’t finish reading this link.');
+    why =
+      refusalText(reply.code) || failureText(reply.code, 'Ori couldn’t finish reading this link.');
   } else if (!name) {
-    why = (PROBLEMS[problem] || PROBLEMS.no_title)(host);
+    why = problemText(problem, host);
   }
   return { host, place, name, address, why: why && `${why} Nothing was changed.` };
 }
@@ -116,13 +107,20 @@ export function fact(label, text) {
 
 // ---- a link's own name ----
 
-/** Offers a found name for a link. A name it has is shown beside the new one. */
+/**
+ * Offers a found name for a link. A name it has is shown beside the new one, and
+ * `note` says what else came of the read.
+ */
 export function offerLinkName(row, change) {
-  const { link, found, put, done, cancel, edit } = change;
+  const { link, found, put, done, cancel, edit, note } = change;
   const first = fact(`${found.host} calls it`, found.name);
   return rowForm(row, {
     heading: linkName(link),
-    controls: [first, ...(link.title ? [fact('Its name now', link.title)] : [])],
+    controls: [
+      first,
+      ...(link.title ? [fact('Its name now', link.title)] : []),
+      ...(note ? [hintLine(note)] : [])
+    ],
     label: link.title ? 'Replace the name' : 'Keep',
     more: [button('Edit', () => edit(link, found.name))],
     back: 'Dismiss',

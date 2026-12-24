@@ -113,6 +113,30 @@ terminal (`make run`, `go run ./cmd/server`) macOS holds the terminal
 responsible, so the dialog names the terminal instead; build the helper with
 `make calendar-helper` for that case.
 
+## Your Mac's Contacts app
+
+The Contacts station in the HQ can find numbers you talk to in Beeper that no
+contact holds. Press **Allow access** under its list: macOS asks once, with the
+sentence "Ori looks for numbers you talk to that have no contact, and adds one
+only when you press Add." Ori reads names, numbers and birthdays. It writes one
+number or one new contact for each press on **Add**, and **Undo** takes exactly
+that back while it is still as Ori wrote it. It never changes or deletes anything
+else, and no assistant or model can reach it.
+
+If you pressed **Don't Allow**, switch Ori on under **System Settings → Privacy &
+Security → Contacts** (the station has a button that opens it), then press **Try
+again**. To clear the permission completely:
+
+```bash
+tccutil reset AddressBook com.ori.ori-agent
+```
+
+A small program inside the app does this,
+`OriAgent.app/Contents/Resources/ori-contacts-helper`. When Ori runs from a
+terminal, the station says that Contacts access needs the Ori app, unless you
+build the helper with `make contacts-helper`; the dialog then names the terminal.
+A demo, test or branch server never starts it.
+
 ## Restart after a reset
 
 Keep the **Reset & Recovery** status tab open. A supported Ori app opened from

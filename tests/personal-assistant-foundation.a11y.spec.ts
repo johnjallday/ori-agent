@@ -523,7 +523,10 @@ test.describe('Personal Assistant Foundation accessibility', () => {
     await expect(assistantDialog.getByRole('tab')).toHaveCount(0);
     await line.click();
     await expect(page.locator('#personalAssistantToday')).toBeVisible();
-    await expect(page.locator('#personalAssistantTodayStripToggle')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('#personalAssistantTodayStripToggle')).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    );
   });
 
   for (const scenario of [
@@ -549,7 +552,7 @@ test.describe('Personal Assistant Foundation accessibility', () => {
       today: 'model_unavailable',
       model: false,
       copy: /model|deterministic/i,
-      cue: /Model unavailable/i
+      cue: /Choose a model to chat/i
     },
     {
       name: 'repair',
@@ -570,6 +573,11 @@ test.describe('Personal Assistant Foundation accessibility', () => {
       await launcher.click();
       await expect(page.locator('#personalAssistantToday')).toBeVisible();
       await expect(page.locator('#personalAssistantToday')).toContainText(scenario.copy);
+      // Home's banner offers the model, so the drawer's own line stays away.
+      if (!scenario.model) {
+        await expect(page.locator('#paChooseModelBtn')).toBeVisible();
+        await expect(page.locator('#personalAssistantModelSetup')).toBeHidden();
+      }
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > document.documentElement.clientWidth
       );
@@ -723,7 +731,9 @@ test.describe('Personal Assistant Foundation accessibility', () => {
   });
 
   for (const theme of ['light', 'dark']) {
-    test(`the HQ plan fits on a narrow ${theme} page and opens Today only on request`, async ({ page }) => {
+    test(`the HQ plan fits on a narrow ${theme} page and opens Today only on request`, async ({
+      page
+    }) => {
       await mockCompletedOnboarding(page);
       await mockAssistantState(page, 'needs_hq');
       await page.setViewportSize({ width: 320, height: 700 });
@@ -850,7 +860,7 @@ test.describe('Personal Assistant Foundation accessibility', () => {
     const focusGroup = page.getByRole('group', { name: 'What should they help with?' });
     await expect(focusGroup).toBeHidden();
     const more = page.locator('#cr-more > summary');
-    await expect(more).toHaveText('Appearance, focus and this week (optional)');
+    await expect(more).toHaveText('Focus and this week (optional)');
     await more.focus();
     await page.keyboard.press('Enter');
     await expect(focusGroup).toBeVisible();
@@ -865,13 +875,18 @@ test.describe('Personal Assistant Foundation accessibility', () => {
     await expect(page.locator('#addAgentModal')).toContainText(
       'Hiring creates your assistant and saves the model you chose as Ori’s Default model. It does not create a workspace'
     );
-    const hire = page.getByRole('button', { name: 'Hire assistant' });
+    const hire = page.locator('#createSubmit');
     await expect(hire).toBeEnabled();
 
+    // The button carries the name as it is typed.
+    await expect(hire).toHaveAccessibleName('Hire Assistant');
     await name.fill('');
     await expect(hire).toBeDisabled();
+    await expect(hire).toHaveAccessibleName('Hire your assistant');
     await name.fill('Atlas');
     await expect(hire).toBeEnabled();
+    await expect(hire).toHaveAccessibleName('Hire Atlas');
+    await expect(name).toBeFocused();
 
     await hire.click();
     await expect(page.locator('#createSubmit')).toHaveAttribute('aria-busy', 'true');

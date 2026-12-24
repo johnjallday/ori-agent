@@ -1171,7 +1171,7 @@ test.describe('Agents single-agent editing', () => {
     await expect(modal).toBeVisible();
     await expect(title).toHaveText('Hire your personal assistant');
     await expect(page.locator('#cr-name')).toBeFocused();
-    await expect(page.locator('#createSubmit')).toHaveText('Hire assistant');
+    await expect(page.locator('#createSubmit')).toHaveText('Hire Assistant');
     // The preset's fields only: the ordinary form's step aside.
     await expect(page.locator('#createAgentBtn')).toBeHidden();
     await expect(page.locator('#agentName')).toHaveCount(0);

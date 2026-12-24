@@ -205,7 +205,7 @@ func TestScalingAveragesTheAreaItCovers(t *testing.T) {
 			m.SetGray(x, y, color.Gray{uint8(255 * (x & 1))})
 		}
 	}
-	out := shrink(m)
+	out := shrink(m, Edge)
 	for _, at := range []image.Point{{0, 0}, {700, 500}, {Edge - 1, out.Bounds().Dy() - 1}} {
 		if v := out.RGBAAt(at.X, at.Y).R; v < 60 || v > 196 {
 			t.Errorf("%v is %d", at, v)
@@ -213,7 +213,7 @@ func TestScalingAveragesTheAreaItCovers(t *testing.T) {
 	}
 	white := image.NewGray(image.Rect(0, 0, 3001, 1999))
 	draw.Draw(white, white.Bounds(), image.White, image.Point{}, draw.Src)
-	for i, v := range shrink(white).Pix {
+	for i, v := range shrink(white, Edge).Pix {
 		if v != 255 {
 			t.Fatalf("white became %d at %d", v, i)
 		}

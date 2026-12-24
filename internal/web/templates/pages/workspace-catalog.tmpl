@@ -135,10 +135,12 @@
   <script type="module">
     import { ResourceCatalogPage } from '/js/modules/resource-catalog.js';
     import { mountSharedAssistant } from '/js/modules/shared-assistant.js';
+    import { WorkspaceSurfaceHost } from '/js/modules/workspace-surface-host.js';
     void mountSharedAssistant({{.Extra.WorkspaceID}}, document.getElementById('catalogAssistant'), true);
     const page = new ResourceCatalogPage({
       workspaceId: {{.Extra.WorkspaceID}},
-      workspaceSlug: {{.Extra.WorkspaceSlug}}
+      workspaceSlug: {{.Extra.WorkspaceSlug}},
+      surfaceHost: new WorkspaceSurfaceHost({ workspaceId: {{.Extra.WorkspaceID}} })
     });
     window.resourceCatalogPage = page;
     void page.init();

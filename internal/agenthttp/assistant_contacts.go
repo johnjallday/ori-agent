@@ -47,7 +47,9 @@ type MessageDraft struct {
 	Partial bool
 	Text    string
 	Reads   []session.ServerRead // server reads made earlier in the turn
-	SayHi   bool                 // from the button, with Ori's own words
+	// From a button, with Ori's own words: a Say hi, or a birthday note.
+	SayHi    bool
+	Birthday bool
 }
 
 // MessageCardOwner is whose card it is. Valid is asked again on every press.
@@ -70,6 +72,8 @@ type MessageCardBroker interface {
 	// WaitingSayHi reports whether the conversation's waiting card is a Say hi
 	// to this chat already.
 	WaitingSayHi(conversationID string, to beeper.ChatRef) bool
+	// WaitingBirthday reports the same of a birthday note.
+	WaitingBirthday(conversationID string, to beeper.ChatRef) bool
 }
 
 const contactsInstructions = `

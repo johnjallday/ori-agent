@@ -13,6 +13,8 @@ import (
 	"slices"
 
 	"github.com/johnjallday/ori-agent/internal/beeper"
+	"github.com/johnjallday/ori-agent/internal/briefcontacts"
+	"github.com/johnjallday/ori-agent/internal/contactchange"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/platform"
@@ -31,7 +33,13 @@ type Handler struct {
 	service  *beeper.Service
 	provider userprofile.UserProvider
 	openApp  func(name string) error
+	openURL  func(url string) error
 	cards    MessageCards
+	changes  *contactchange.Service
+
+	// The Contacts section of today's brief (brief.go).
+	briefRows *briefcontacts.Service
+	today     func(ctx context.Context) (briefcontacts.Today, error)
 }
 
 // NewHandler returns a handler over service. The connection belongs to the
@@ -40,7 +48,7 @@ func NewHandler(service *beeper.Service, provider userprofile.UserProvider) *Han
 	if provider == nil {
 		provider = userprofile.LocalUserProvider{}
 	}
-	return &Handler{service: service, provider: provider, openApp: platform.OpenApplication}
+	return &Handler{service: service, provider: provider, openApp: platform.OpenApplication, openURL: platform.OpenURL}
 }
 
 // Service is the connection the station's routes act on.

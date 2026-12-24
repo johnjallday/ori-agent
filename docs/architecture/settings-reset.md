@@ -107,10 +107,24 @@ capacity controls and their verification limits.
 
 `saved_links`, `saved_link_collections` and `saved_link_members` (migration 122)
 are explicit conversation/app-record reset domains: resetting app records
-empties Saved. So are `saved_places`, `saved_place_links` and
+empties Saved. A pin is a column of `saved_links` (migration 129), so it goes
+with its save. A picture a person kept for a save is a row of
+`saved_link_pictures` (migration 130), a domain of the same reset: one small
+copy that Ori encoded itself, with no address in it. It is in the database and
+nowhere else, so no reset target names a file for it. The reset runs with
+`secure_delete` on and empties SQLite's log, so the bytes are gone from the
+files as well as the row. A picture that was found and not kept is only in the
+open page. How a save is the person's, `mark`, is a column of `saved_links`
+(migration 131) and goes with its save. The pages of theirs that they kept
+something from are rows of `saved_pages` (migration 131), a domain of the same
+reset: an address and two times. What a page listed and nobody kept is only in
+the open page. Reset domains too are `saved_places`, `saved_place_links` and
 `saved_place_members` (migration 123): the same reset clears My Places and what
 ties a place to its links and collections. They are all device-local, owner-scoped plaintext rows, not workspace
-files, vault records or browser storage. Writes hold the reset work gate, so a
+files, vault records or browser storage. The browser keeps one word about Saved,
+`list` or `board`, for the view it opens in (`ori:saved-links-view:v1`), and no
+saved value. It is a view preference like the others in the browser inventory
+below, and is cleared with them. Writes hold the reset work gate, so a
 save cannot land behind an accepted reset.
 
 ## Evidence and isolation
@@ -338,6 +352,7 @@ all keys. Other browsers/devices are outside browser-local cleanup.
 | Theme/density/voice/settings, `themeManager`, `settings-page`, `voice-input`, layout head | `ori-theme`, `ori-ui-density`, `voiceSettings`, `note.openBehavior` | F; settings category only when explicitly reviewed as preferences |
 | Chat input/layout, `app`, `resizer`, `sessions` | `enterToSend`, `planBeforeAction`, `chatPanelWidth`, `sidebarWidth`, `sessionSidebarCollapsed`, `sessionSidebarWidth` | F/preferences; not data-only cleanup |
 | Workspace presentation, hub/command | `oriWorkspaceHubLauncherView`, `oriWorkspaceCommandViewMode`, legacy `oriWorkspaceDetailView`, legacy `canvas-bg-color` (the retired canvas no longer writes it; it is still cleared if present); session keys `oriWorkspaceHubOverviewExpanded`, `oriWorkspaceHubLauncherTab` | F/preferences |
+| Saved presentation, `saved-links-board` | `ori:saved-links-view:v1` | F/preferences |
 | Notes presentation | `note.leftRail.tab`, `note.toc.collapsed`, `note.aiAssist.collapsed` | F/preferences |
 | Conversation caches/selections, `app`, `sessions`, `dashboard` | `ori_chat_session_*`, `ori_chat_assistant`, `ori_chat_assistant_*` (including slug variant), `activeSessionId`, session `activeSessionId_*`; `ori.homeAssistant.recentSessions` in local/session storage | R/F |
 | Workspace references, sync and directory explorer | `oriWorkspaceSyncDismissed`, `oriWorkspaceHubSelectedId` (session), `currentWorkspaceId` (session), `sessionFolderCollapsed`, `workspace-directory-explorer:*`, `ori-workspace-command-agent:*` | R/F; agent references also A where affected |

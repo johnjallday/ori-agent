@@ -36,7 +36,9 @@ func (h *HomeAssistantAskHandler) ModelHandler(w http.ResponseWriter, r *http.Re
 		orihttp.WriteJSON(w, view)
 		return
 	}
-	if work != nil && !work.ReadyForWork() {
+	// Hired with no HQ yet is not a fault of the model: name the Default model,
+	// or say that none is chosen, as the banner beside it does.
+	if work != nil && !work.ReadyForWork() && !work.NeedsHQ() {
 		view.State = "unavailable"
 		orihttp.WriteJSON(w, view)
 		return

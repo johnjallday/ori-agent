@@ -95,7 +95,11 @@ export function createTranscript({
     const empty = !target && !Array.from(transcript.children).some(row => row.dataset.messageRole);
     const greeting =
       empty && !shownAttention
-        ? pane.querySelector?.('#personalAssistantHQGreeting:not([hidden])')
+        ? pane.querySelector?.(
+            // Before the HQ exists there is no greeting, and Today's Choose a
+            // model line leads: it would be lost above a long HQ card.
+            '#personalAssistantHQGreeting:not([hidden]), #paChooseModelBtn'
+          )
         : null;
     const shownGreeting = Boolean(greeting && greeting.getBoundingClientRect().height > 0);
     const greetingJustShown = shownGreeting && !greetingSeen;

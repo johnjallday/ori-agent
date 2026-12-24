@@ -53,7 +53,12 @@ function load({
     hireMode: presetOpen,
     presetMounted: presetOpen
   };
+  const more = { open: false };
+  // The form's connection panel: shown only while no AI is connected.
+  const connect = { hidden: true };
   const elements = {
+    'cr-model-connect': () => connect,
+    'cr-more': () => (page.presetMounted ? more : null),
     addAgentModal: () => ({ dataset: { agentCreateMode: page.hireMode ? 'assistant-hire' : '' } }),
     'cr-focus-group': () => (page.presetMounted ? {} : null)
   };
@@ -138,6 +143,11 @@ function load({
     quest: sandbox.window.OriMeetAssistantQuest,
     calls,
     page,
+    more,
+    connect,
+    modelSettled() {
+      fire('document', 'ori:assistant-model-settled');
+    },
     store,
     // The roster announces every opening of the Create Agent modal, and every
     // re-render of the preset in it.
@@ -444,10 +454,25 @@ test('a legacy guided arrival still lights New Agent, with Ori’s panel left cl
     assert.equal(lit.total, 7);
     assert.equal(lit.title, 'Press Hire');
     assert.equal(lit.body, 'Your assistant starts as an agent like any other.');
-    assert.equal(lit.note, 'Nothing is created until you press Hire assistant.');
+    assert.equal(lit.note, 'Nothing is created until you press Hire and their name in the form.');
     assert.equal(loaded.calls.opened, 0, 'Ori’s panel was opened');
     assert.deepEqual(loaded.calls.presented, []);
   }
+});
+
+// The face stands at the top of the form; only the focus areas are folded.
+test('the face step leaves the fold closed, and the focus step opens it', async () => {
+  const loaded = load({ layer: true });
+  await settle();
+  loaded.openCreate();
+  loaded.change('cr-name', 'Atlas');
+  assert.equal(layerSteps(loaded.calls).at(-1), 'callout:4');
+  assert.equal(loaded.more.open, false);
+  assert.match(loaded.calls.layer.at(-1).body, /Change character under the name/);
+  loaded.choose('keep-face');
+  assert.equal(layerSteps(loaded.calls).at(-1), 'callout:5');
+  assert.equal(loaded.more.open, true);
+  assert.match(loaded.calls.layer.at(-1).body, /under Focus and this week/);
 });
 
 test('the Home step’s flag is for one arrival only', async () => {
@@ -538,6 +563,32 @@ test('the form’s steps are Ori’s callout beside the dialog, never the panel'
   ]);
   assert.equal(loaded.calls.opened, 0);
   assert.deepEqual(loaded.calls.presented, []);
+});
+
+test('the Model step follows an AI being connected in the form, and leaves the focus there', async () => {
+  const loaded = load({ layer: true, session: GUIDED });
+  await settle();
+  loaded.connect.hidden = false;
+  loaded.openCreate();
+  loaded.choose('keep-name');
+  loaded.choose('keep-face');
+  loaded.modelSettled();
+  assert.equal(loaded.calls.layer.at(-1).index, 5, 'another step is left alone');
+  loaded.choose('done-choosing');
+  let step = loaded.calls.layer.at(-1);
+  assert.equal(step.title, 'An AI to think with');
+  assert.deepEqual([...step.choices.map(choice => choice.label)], ['Connect later']);
+  const shown = loaded.calls.layer.length;
+  loaded.modelSettled();
+  assert.equal(loaded.calls.layer.length, shown, 'nothing changed, nothing shown again');
+
+  loaded.connect.hidden = true;
+  loaded.modelSettled();
+  step = loaded.calls.layer.at(-1);
+  assert.equal(step.index, 6);
+  assert.equal(step.title, 'Pick the AI they think with');
+  assert.equal(step.focus, false);
+  assert.deepEqual([...step.choices.map(choice => choice.label)], ['Keep this model']);
 });
 
 test('a re-render of the form does not show the same callout again', async () => {

@@ -10018,7 +10018,10 @@ export class WorkspaceCommandView {
           shown = change;
           this.noteDailyBriefPanelChange(change);
         },
-        onSeen: (_revision, hqWorkspaceId) => this.noteDailyBriefSeen(hqWorkspaceId)
+        onSeen: (_revision, hqWorkspaceId) => this.noteDailyBriefSeen(hqWorkspaceId),
+        leave: () => {
+          if (this.statModalSection === DAILY_BRIEF_STATION) this.closeStatModal();
+        }
       }
     );
     if (!brief) return null;

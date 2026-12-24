@@ -127,6 +127,34 @@ export function button(text, onClick, kind = 'quiet') {
   return node;
 }
 
+/**
+ * A button whose press takes a while. It stays in focus while it works, and a
+ * double click or a held key is one press.
+ */
+export function steadyButton(text, press, kind) {
+  let busy = false;
+  const node = button(
+    text,
+    async event => {
+      if (busy || event.detail > 1) return;
+      busy = true;
+      node.setAttribute('aria-disabled', 'true');
+      try {
+        await press(node);
+      } finally {
+        busy = false;
+        node.removeAttribute('aria-disabled');
+      }
+    },
+    kind
+  );
+  // Held down, the keys that press it do so once. Others still move and scroll.
+  node.addEventListener('keydown', event => {
+    if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault();
+  });
+  return node;
+}
+
 // A field someone typed, shown in its own direction so it cannot reorder the
 // words around it.
 export function literal(tag, className, text) {
@@ -251,17 +279,26 @@ export function rowForm(
     event.preventDefault();
     void run(submit);
   });
-  row.node.replaceChildren(literal('h3', 'saved-links-title', heading), node);
+  const name = literal('h3', 'saved-links-title', heading);
+  name.tabIndex = -1; // so a save can be pointed out while its form is open
+  row.node.replaceChildren(name, node);
   (focus || go).focus({ preventScroll: true });
   return { run, message };
 }
 
+const NO_FILTER = { on: () => false, matches: () => true, clear() {}, fit() {} };
+
 /**
  * A searchable list in one pane. `all` returns what is loaded, or null before
  * the first load; `show` draws one row, and is called again only when what it
- * shows has changed and nobody is typing in it.
+ * shows has changed and nobody is typing in it. `drew` runs after every draw.
+ * `narrow` is one more filter beside the search and the collection, if there is
+ * one: it shares their count, their no-match state and Clear.
  */
-export function createShelf(pane, { itemClass, all, matches, show, count, title }) {
+export function createShelf(
+  pane,
+  { itemClass, all, matches: matchesText, show, count, title, drew, narrow = NO_FILTER }
+) {
   const find = selector => pane.querySelector(selector);
   const list = find('[data-list]');
   const search = find('[data-search]');
@@ -270,7 +307,16 @@ export function createShelf(pane, { itemClass, all, matches, show, count, title 
   const rows = new Map();
   let failed = false;
   let shown = PAGE;
-  let pinned = ''; // an item being pointed out, drawn however far down it is
+  let pointed = ''; // an item being pointed out, drawn however far down it is
+  let onScreen = [];
+
+  const matches = (item, collection) =>
+    narrow.matches(item) && matchesText(item, search.value, collection);
+  const clear = () => {
+    search.value = '';
+    filter.value = '';
+    narrow.clear();
+  };
 
   function rowFor(item) {
     let row = rows.get(item.id);
@@ -300,8 +346,10 @@ export function createShelf(pane, { itemClass, all, matches, show, count, title 
     filter.value = chosen;
     filter.hidden = collections.length === 0;
 
-    const matching = items.filter(item => matches(item, search.value, chosen));
-    shown = Math.max(shown, matching.findIndex(item => item.id === pinned) + 1);
+    narrow.fit(items);
+
+    const matching = items.filter(item => matches(item, chosen));
+    shown = Math.max(shown, matching.findIndex(item => item.id === pointed) + 1);
     // A row someone is typing in stays, whatever the search now says, and even
     // when the item was removed in another window.
     const ids = new Set(items.map(item => item.id));
@@ -312,10 +360,8 @@ export function createShelf(pane, { itemClass, all, matches, show, count, title 
       else rows.delete(id);
     }
     const page = new Set(matching.slice(0, shown));
-    const visible = [
-      ...orphans,
-      ...items.filter(item => rows.get(item.id)?.busy || page.has(item))
-    ];
+    onScreen = items.filter(item => rows.get(item.id)?.busy || page.has(item));
+    const visible = [...orphans, ...onScreen];
     const nodes = visible.map(item => rowFor(item).node);
     if (nodes.length !== list.children.length || nodes.some((n, i) => n !== list.children[i])) {
       const focused = document.activeElement;
@@ -328,6 +374,7 @@ export function createShelf(pane, { itemClass, all, matches, show, count, title 
     find('[data-no-match]').hidden = items.length === 0 || visible.length > 0;
     find('[data-filters]').hidden = items.length === 0;
     find('[data-more]').hidden = matching.length <= shown;
+    drew?.();
   }
 
   /** Ends a row's form and shows the item as it is now. */
@@ -341,12 +388,15 @@ export function createShelf(pane, { itemClass, all, matches, show, count, title 
 
   const heading = id => rows.get(id)?.node.querySelector('h3');
 
-  /** Clears the search and points one item out. `loading` may bring it in. */
-  async function reveal(id, text, loading) {
-    search.value = '';
-    filter.value = '';
+  /**
+   * Clears the search and points one item out. `loading` may bring it in. With
+   * `gently` a search or filter that shows the item stays.
+   */
+  async function reveal(id, text, loading, gently = false) {
+    const item = gently && all()?.find(other => other.id === id);
+    if (!item || !matches(item, filter.value)) clear();
     shown = PAGE;
-    pinned = id;
+    pointed = id;
     render();
     say(status, text);
     (heading(id) || title).focus();
@@ -357,19 +407,18 @@ export function createShelf(pane, { itemClass, all, matches, show, count, title 
 
   const refilter = () => {
     shown = PAGE;
-    pinned = '';
+    pointed = '';
     say(status, '');
     render();
-    const found = (all() || []).filter(item => matches(item, search.value, filter.value)).length;
-    if (search.value.trim() || filter.value) say(status, count(found));
+    const found = (all() || []).filter(item => matches(item, filter.value)).length;
+    if (search.value.trim() || filter.value || narrow.on()) say(status, count(found));
   };
   // The line above the list is about the last change. The next press ends it.
   list.addEventListener('click', () => say(status, ''), true);
   search.addEventListener('input', refilter);
   filter.addEventListener('change', refilter);
   find('[data-clear]').addEventListener('click', () => {
-    search.value = '';
-    filter.value = '';
+    clear();
     render();
     search.focus();
   });
@@ -380,17 +429,45 @@ export function createShelf(pane, { itemClass, all, matches, show, count, title 
     list.children[next]?.querySelector('h3')?.focus();
   });
 
+  /** Focus after a row has gone: the next one, or the dialog's title. */
+  function focusBeside(row) {
+    const next = row.node.nextElementSibling || row.node.previousElementSibling;
+    return () => (next?.querySelector('h3') || title).focus({ preventScroll: true });
+  }
+
+  /**
+   * Called before a change that can move a row. The answer is called after it:
+   * the row is brought into view if the person is still on it, with `back()`
+   * for a control that was drawn again. When the row now lies past what is
+   * drawn, or is gone, focus goes beside where it was, and `away` says why.
+   */
+  function moving(row) {
+    const held = row.node.contains(document.activeElement);
+    const beside = focusBeside(row);
+    pointed = '';
+    return (back, away) => {
+      const lost = held && (!document.activeElement || document.activeElement === document.body);
+      if (!list.contains(row.node)) {
+        if (lost) beside();
+        if (away) say(status, away);
+        return;
+      }
+      if (lost) back();
+      if (held) row.node.scrollIntoView({ block: 'nearest' });
+    };
+  }
+
   return {
     rows,
     search,
     status,
+    /** The items drawn now, in order: after the search, the filter and Show more. */
+    drawn: () => onScreen,
     render,
+    refilter,
     settle,
     reveal,
-    /** Focus after a row has gone: the next one, or the dialog's title. */
-    focusBeside(row) {
-      const next = row.node.nextElementSibling || row.node.previousElementSibling;
-      return () => (next?.querySelector('h3') || title).focus({ preventScroll: true });
-    }
+    focusBeside,
+    moving
   };
 }

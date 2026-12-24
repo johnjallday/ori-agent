@@ -14,6 +14,11 @@ import (
 
 const reel = "https://www.instagram.com/reel/C8abcDEFghi/?igsh=MzRl#t=3"
 
+// both takes the links and places out of a library.
+func both(library Library, err error) ([]Item, []Place, error) {
+	return library.Items, library.Places, err
+}
+
 func openStore(t *testing.T, path string) *Store {
 	t.Helper()
 	db, err := database.Open(t.Context(), &database.Config{Path: path})
@@ -37,7 +42,7 @@ func mustSave(t *testing.T, s *Store, owner string, in Save) Item {
 
 func list(t *testing.T, s *Store, owner string) []Item {
 	t.Helper()
-	items, _, err := s.Library(t.Context(), owner)
+	items, _, err := both(s.Library(t.Context(), owner))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +153,52 @@ func TestEditRefusesAStaleRevisionAndAcceptsARepeat(t *testing.T) {
 	}
 }
 
+func TestAPinIsSetNotFlippedAndSurvivesARestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ori.db")
+	s := openStore(t, path)
+	ctx := t.Context()
+	old := mustSave(t, s, "local", Save{URL: reel, Title: "Old", Collection: "Tokyo"})
+	fresh := mustSave(t, s, "local", Save{URL: "https://example.com/new"})
+	place, links := mustPlace(t, s, PlaceSave{Name: "P", Destination: LinkRef{URL: maps}, Post: LinkRef{LinkID: old.ID}})
+	if old.Pinned || fresh.Pinned || links[0].Pinned || links[1].Pinned {
+		t.Fatal("a new save is pinned")
+	}
+	want := old
+	want.Pinned = true
+	for range 2 {
+		if got, err := s.SetPin(ctx, "local", old.ID, true); err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("SetPin = %+v, %v; want %+v", got, err, want)
+		}
+	}
+	// Saving it again does not take the pin off, and its place shows it too.
+	if got, created, err := s.Save(ctx, "local", Save{URL: reel}); err != nil || created || !got.Pinned {
+		t.Fatalf("repeat = %+v, %v, %v", got, created, err)
+	}
+	if _, links, err := s.SetMark(ctx, "local", place.ID, "visited", true); err != nil || links[0].Pinned || !links[1].Pinned {
+		t.Fatalf("links of the place = %+v, %v", links, err)
+	}
+	// An edit that was open before the pin is not refused, and keeps the pin.
+	edited, err := s.Edit(ctx, "local", old.ID, Edit{Title: "Old", Note: "n", Revision: old.Revision})
+	if err != nil || !edited.Pinned || edited.Revision != old.Revision+1 {
+		t.Fatalf("edit after a pin = %+v, %v", edited, err)
+	}
+	if err := s.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = openStore(t, path)
+	// The library stays newest first. The page puts the pinned ones ahead.
+	if got := list(t, s, "local"); len(got) != 3 || got[1].ID != fresh.ID || got[2].ID != old.ID ||
+		got[0].Pinned || got[1].Pinned || !got[2].Pinned {
+		t.Fatalf("after restart = %+v", got)
+	}
+	if got, err := s.SetPin(ctx, "local", old.ID, false); err != nil || got.Pinned || got.Revision != edited.Revision {
+		t.Fatalf("pin off = %+v, %v", got, err)
+	}
+	if _, err := s.SetPin(ctx, "local", "missing", true); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a missing save = %v", err)
+	}
+}
+
 func TestCollectionsAreReusedAndGoWithTheirLastLink(t *testing.T) {
 	s := newStore(t)
 	a := mustSave(t, s, "local", Save{URL: reel, Collection: "Tokyo"})
@@ -241,8 +292,9 @@ func TestOwnersCannotReachEachOther(t *testing.T) {
 	_, edit := s.Edit(ctx, "other", mine.ID, Edit{Title: "x", Revision: 1})
 	_, add := s.AddCollection(ctx, "other", mine.ID, "x")
 	_, drop := s.RemoveCollection(ctx, "other", mine.ID, mine.Collections[0].ID)
+	_, pin := s.SetPin(ctx, "other", mine.ID, true)
 	_, open := s.Destination(ctx, "other", mine.ID)
-	for name, err := range map[string]error{"edit": edit, "add": add, "drop": drop, "open": open, "remove": s.Remove(ctx, "other", mine.ID)} {
+	for name, err := range map[string]error{"edit": edit, "pin": pin, "add": add, "drop": drop, "open": open, "remove": s.Remove(ctx, "other", mine.ID)} {
 		if !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s across owners = %v", name, err)
 		}
@@ -253,7 +305,7 @@ func TestOwnersCannotReachEachOther(t *testing.T) {
 	if got := list(t, s, "other"); !reflect.DeepEqual(got, []Item{theirs}) {
 		t.Fatalf("theirs = %+v", got)
 	}
-	if _, _, err := s.Library(ctx, ""); !errors.Is(err, ErrUnavailable) {
+	if _, _, err := both(s.Library(ctx, "")); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("no owner = %v", err)
 	}
 	if _, _, err := s.Save(ctx, "", Save{URL: reel}); !errors.Is(err, ErrUnavailable) {

@@ -14,6 +14,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/johnjallday/ori-agent/internal/database"
+	"github.com/johnjallday/ori-agent/internal/publicread"
 )
 
 const (
@@ -34,7 +35,19 @@ var (
 	ErrNoDestination = errors.New("saved place has no destination")
 	ErrChanged       = errors.New("saved link changed")
 	ErrLimit         = errors.New("saved link limit reached")
+	ErrPageNotFound  = errors.New("saved page not found")
+	ErrPageLimit     = errors.New("saved page limit reached")
 	ErrUnavailable   = errors.New("saved links unavailable")
+)
+
+// Mark says how a save is the person's. It is set when the save is made and
+// nothing changes it.
+type Mark string
+
+const (
+	MarkMade  Mark = "made"  // kept from a page they handed over as theirs
+	MarkSaved Mark = "saved" // every other way
+	MarkLiked Mark = "liked" // nothing makes one yet
 )
 
 type Collection struct {
@@ -44,13 +57,20 @@ type Collection struct {
 
 // Item is one saved link. Host is empty and Openable false when the stored
 // address no longer passes CheckAddress: it is shown, but never handed over.
+// Readable says whether Fill in details could contact it: Ori keeps and opens
+// some addresses, such as very long ones, that it will not send itself. Picture
+// is the version of the kept picture, or empty: never the picture itself.
 type Item struct {
 	ID          string       `json:"id"`
 	URL         string       `json:"url"`
 	Host        string       `json:"host"`
 	Openable    bool         `json:"openable"`
+	Readable    bool         `json:"readable"`
 	Title       string       `json:"title"`
 	Note        string       `json:"note"`
+	Pinned      bool         `json:"pinned"`
+	Mark        Mark         `json:"mark"`
+	Picture     string       `json:"picture"`
 	Revision    int64        `json:"revision"`
 	CreatedAt   time.Time    `json:"created_at"`
 	Collections []Collection `json:"collections"`
@@ -75,10 +95,11 @@ type Store struct {
 	db         *database.DB
 	limit      int
 	placeLimit int
+	pageLimit  int
 }
 
 func NewStore(db *database.DB) *Store {
-	return &Store{db: db, limit: MaxLinks, placeLimit: MaxPlaces}
+	return &Store{db: db, limit: MaxLinks, placeLimit: MaxPlaces, pageLimit: MaxPages}
 }
 
 // Save keeps a link once. When the owner already has the identical address it
@@ -125,7 +146,7 @@ func (s *Store) insert(ctx context.Context, tx *sql.Tx, owner, id, address, titl
 	if count >= s.limit {
 		return ErrLimit
 	}
-	if err := putLink(ctx, tx, owner, id, address, title, note, time.Now().UnixMilli()); err != nil {
+	if err := putLink(ctx, tx, owner, id, address, title, note, MarkSaved, time.Now().UnixMilli()); err != nil {
 		return err
 	}
 	if collection == "" {
@@ -134,9 +155,9 @@ func (s *Store) insert(ctx context.Context, tx *sql.Tx, owner, id, address, titl
 	return join(ctx, tx, owner, id, collection)
 }
 
-func putLink(ctx context.Context, tx *sql.Tx, owner, id, address, title, note string, now int64) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO saved_links(owner_id,id,url,title,note,revision,created_at_ms,updated_at_ms)
-		VALUES(?,?,?,?,?,1,?,?)`, owner, id, address, title, note, now, now)
+func putLink(ctx context.Context, tx *sql.Tx, owner, id, address, title, note string, mark Mark, now int64) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO saved_links(owner_id,id,url,title,note,mark,revision,created_at_ms,updated_at_ms)
+		VALUES(?,?,?,?,?,?,1,?,?)`, owner, id, address, title, note, mark, now, now)
 	return err
 }
 
@@ -194,10 +215,25 @@ func (s *Store) RemoveCollection(ctx context.Context, owner, id, collectionID st
 	})
 }
 
-// Remove deletes one saved link and nothing else the person saved. A place it
-// was on stays, without it.
+// SetPin pins a save or takes the pin off. It never flips, so a retry or a
+// second window cannot undo it. Like a place's marks it leaves the revision, so
+// an edit that is open elsewhere is not refused because of a pin.
+func (s *Store) SetPin(ctx context.Context, owner, id string, on bool) (Item, error) {
+	return s.change(ctx, owner, id, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE saved_links SET pinned=?, updated_at_ms=? WHERE owner_id=? AND id=?`,
+			on, time.Now().UnixMilli(), owner, id)
+		return err
+	})
+}
+
+// Remove deletes one saved link, with its picture, and nothing else the person
+// saved. A place it was on stays, without it.
 func (s *Store) Remove(ctx context.Context, owner, id string) error {
-	return s.run(ctx, owner, func(tx *sql.Tx) error {
+	erased := false
+	err := s.run(ctx, owner, func(tx *sql.Tx) (err error) {
+		if erased, err = erasePicture(ctx, tx, owner, id); err != nil {
+			return err
+		}
 		result, err := tx.ExecContext(ctx, `DELETE FROM saved_links WHERE owner_id=? AND id=?`, owner, id)
 		if err != nil {
 			return err
@@ -211,6 +247,10 @@ func (s *Store) Remove(ctx context.Context, owner, id string) error {
 		}
 		return dropEmptyCollections(ctx, tx, owner)
 	})
+	if err == nil {
+		s.forget(ctx, erased)
+	}
+	return err
 }
 
 // Destination returns the stored address for an explicit Open, checked again
@@ -316,11 +356,14 @@ func loadOne(ctx context.Context, tx *sql.Tx, owner, id string) (Item, error) {
 	return items[0], nil
 }
 
-// load reads the owner's items, or only the one with the given id.
+// load reads the owner's items, newest first, or only the one with the given id.
+// A pin does not change this order: the page puts pinned saves ahead when it
+// shows Saved, so it can take one off again without asking where it belongs.
 func load(ctx context.Context, tx *sql.Tx, owner, id string) ([]Item, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT l.id,l.url,l.title,l.note,l.revision,l.created_at_ms,
+	rows, err := tx.QueryContext(ctx, `SELECT l.id,l.url,l.title,l.note,l.pinned,l.mark,COALESCE(p.version,''),l.revision,l.created_at_ms,
 		COALESCE(c.id,''),COALESCE(c.name,'')
 		FROM saved_links l
+		LEFT JOIN saved_link_pictures p ON p.owner_id=l.owner_id AND p.link_id=l.id
 		LEFT JOIN saved_link_members m ON m.owner_id=l.owner_id AND m.link_id=l.id
 		LEFT JOIN saved_link_collections c ON c.owner_id=m.owner_id AND c.id=m.collection_id
 		WHERE l.owner_id=? AND (?='' OR l.id=?)
@@ -334,12 +377,16 @@ func load(ctx context.Context, tx *sql.Tx, owner, id string) ([]Item, error) {
 		var item Item
 		var collection Collection
 		var created int64
-		if err := rows.Scan(&item.ID, &item.URL, &item.Title, &item.Note, &item.Revision, &created, &collection.ID, &collection.Name); err != nil {
+		if err := rows.Scan(&item.ID, &item.URL, &item.Title, &item.Note, &item.Pinned, &item.Mark, &item.Picture, &item.Revision, &created, &collection.ID, &collection.Name); err != nil {
 			return nil, err
 		}
 		if n := len(items); n == 0 || items[n-1].ID != item.ID {
 			host, err := CheckAddress(item.URL)
 			item.Host, item.Openable = host, err == nil
+			if item.Openable {
+				_, err = publicread.ValidateURL(item.URL)
+				item.Readable = err == nil
+			}
 			item.CreatedAt = time.UnixMilli(created).UTC()
 			item.Collections = []Collection{}
 			items = append(items, item)

@@ -772,7 +772,7 @@ func (h *Handler) allowTypeChange(w http.ResponseWriter, r *http.Request, id str
 
 func usedByOri(recordType string) bool {
 	switch recordType {
-	case vault.RecordTypeEmailAccount, vault.RecordTypeMCPOAuth, vault.RecordTypePluginKey, vault.RecordTypeBeeperLogin, vault.RecordTypeBeeperPeople:
+	case vault.RecordTypeEmailAccount, vault.RecordTypeMCPOAuth, vault.RecordTypePluginKey, vault.RecordTypeBeeperLogin, vault.RecordTypeBeeperPeople, vault.RecordTypeContactChanges:
 		return true
 	default:
 		return false

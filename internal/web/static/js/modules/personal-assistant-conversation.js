@@ -12,6 +12,7 @@ import { folderDiscussionBinding } from './personal-assistant-folder-presentatio
 import { arrangementID, mountArrangementHistory } from './workspace-arrangement.js';
 import { createReviewVisit } from './personal-assistant-review-visit.js';
 import { renderProject } from './personal-assistant-project.js';
+import { BANNER_TEXT } from './choose-model-dialog.js';
 // Installs window.PersonalAssistantFolderProposal, the reply card the work
 // controller draws for a folder path the user wrote.
 import './personal-assistant-folder-proposal.js';
@@ -82,7 +83,6 @@ const UNANSWERED_BECAUSE = {
   model_timeout: 'the model timed out',
   request_refused: "the model's safety checks stopped the reply",
   request_cancelled: 'the request was cancelled',
-  model_not_configured: 'no Default model is set',
   invalid_hire_proposal: 'its hire proposal could not be used',
   context_changed: 'the conversation changed'
 };
@@ -93,9 +93,36 @@ const UNANSWERED_BECAUSE = {
  */
 export function unansweredTurnLine(data) {
   if (!data?.model_unavailable) return '';
+  // No model is chosen yet: nothing failed, and Home's banner has the words.
+  if (data.failure_reason === 'model_not_configured') return BANNER_TEXT;
   const because = UNANSWERED_BECAUSE[data.failure_reason] || 'the model is unavailable';
   return `Assistant could not answer (${because}). Your draft is kept.`;
 }
+
+/**
+ * The turn that found no model: its rows and its button stand only until one is
+ * chosen, wherever that happens (its own button, Home's banner, the drawer's
+ * line, another tab), or until the text is sent again.
+ */
+export function createUnsentTurn() {
+  let clear = null;
+  const settle = () => {
+    const done = clear;
+    clear = null;
+    done?.();
+  };
+  return {
+    hold(fn) {
+      clear = fn;
+    },
+    settle,
+    // A status that could not be read says nothing about the model.
+    applyStatus(detail) {
+      if (detail?.personalAssistant?.availability?.model?.available === true) settle();
+    }
+  };
+}
+const unsentTurn = createUnsentTurn();
 
 /** One line telling the user what happened to this turn's history. */
 export function conversationNotice(data) {
@@ -846,6 +873,9 @@ function init() {
     state.els.resume.focus();
   });
   document.addEventListener('personal-assistant:status', event => applyStatus(event.detail));
+  document.addEventListener('personal-assistant:status', event =>
+    unsentTurn.applyStatus(event.detail)
+  );
   document.addEventListener('personal-assistant:recipient', followRecipient);
   const current = window.PersonalAssistantPanel?._state;
   if (current?.view?.known) applyStatus({ view: current.view });
@@ -901,6 +931,7 @@ const api = {
   refresh: render,
   isLoading: () => state.loading,
   unansweredTurnLine,
+  unsentTurn,
   _state: state
 };
 if (typeof window !== 'undefined') window.PersonalAssistantConversation = api;

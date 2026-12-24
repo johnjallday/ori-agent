@@ -1,8 +1,11 @@
 // Package savedlinks keeps the web links a person chose to save in Ori. It
 // stores exactly what they confirmed and never reads, previews, expands or
-// otherwise contacts an address. The one exception is outside this package:
-// when the person presses Fill in details, savedlinkshttp has one address read
-// that passed CheckAddress. What it finds is stored only once they confirm it.
+// otherwise contacts an address. The two exceptions are outside this package, in
+// savedlinkshttp, and each is one press on one address that passed CheckAddress.
+// Fill in details reads a link, and in Saved fetches the one preview picture
+// that page names. See what's there reads a page the person hands over as
+// theirs, and the one feed that page names. What either finds is stored only
+// once they confirm it.
 package savedlinks
 
 import (

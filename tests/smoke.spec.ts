@@ -368,7 +368,7 @@ test.describe('Onboarding', () => {
     await expect(page.locator('#cr-model-group')).toBeVisible();
     await expect(page.locator('#cr-model-provider')).toHaveValue('ollama');
     await expect(page.locator('#cr-model')).toHaveValue('llama-balanced');
-    const hire = page.getByRole('button', { name: 'Hire assistant' });
+    const hire = page.getByRole('button', { name: 'Hire Assistant', exact: true });
     await expect(hire).toBeEnabled();
 
     await hire.click();
@@ -380,17 +380,50 @@ test.describe('Onboarding', () => {
     });
   });
 
-  test('the hire preset offers an AI connection and keeps Hire disabled when no provider is available', async ({
+  test('with no AI the hire preset offers three ways to connect and still hires', async ({
     page
   }) => {
     const payloads: any[] = [];
+    // What this computer has installed must not decide the test.
+    await page.route('**/api/settings/plan-tools', route =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          tools: [
+            { provider: 'codex', state: 'not_installed' },
+            { provider: 'claude_code', state: 'not_signed_in' }
+          ]
+        })
+      })
+    );
     await openHirePreset(page, [], payloads);
 
     await expect(page.locator('#cr-model-connect')).toBeVisible();
     await expect(page.locator('#cr-model-provider')).toBeHidden();
-    await expect(page.getByRole('button', { name: 'Hire assistant' })).toBeDisabled();
+    const have = page.getByRole('radio', { name: /I have a key/ });
+    const none = page.getByRole('radio', { name: /I don’t have one yet/ });
+    await expect(have).not.toBeChecked();
+    await expect(none).not.toBeChecked();
+    const plan = page.getByRole('radio', { name: /I already pay for ChatGPT or Claude/ });
+    await expect(plan).not.toBeChecked();
+    await plan.check();
+    await expect(page.locator('#cr-model-plan-status')).toContainText('Ori found no tool');
+    await expect(page.getByRole('link', { name: 'OpenAI’s page about Codex' })).toBeVisible();
+    await page.getByRole('button', { name: 'Look again' }).click();
+    await expect(page.locator('#cr-model-plan-status')).toContainText('Ori looked again');
+    await none.check();
+    await expect(page.getByRole('link', { name: 'Get a key from OpenAI' })).toBeVisible();
+    await have.check();
     await expect(page.locator('#cr-model-group')).toContainText('Nothing else happens until');
+    await expect(page.locator('#cr-think')).toHaveText(
+      'Assistant can’t think yet. You can connect an AI any time.'
+    );
     expect(payloads).toEqual([]);
+
+    await page.getByRole('button', { name: 'Hire Assistant', exact: true }).click();
+    await expect.poll(() => payloads.length).toBe(1);
+    expect(payloads[0]).not.toHaveProperty('model');
   });
 });
 
