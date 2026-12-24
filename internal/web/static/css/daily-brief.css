@@ -388,6 +388,21 @@
   text-decoration: none;
 }
 
+/* ---- Contacts: who to keep in touch with -------------------------------------------- */
+
+.daily-brief-station .home-daily-brief-contact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.daily-brief-station .home-daily-brief-contact-who {
+  min-width: 0;
+  flex: 1 1 160px;
+  overflow-wrap: anywhere;
+}
+
 /* ---- Weather: the brief's line ------------------------------------------------------ */
 
 .daily-brief-station .home-daily-brief-weather-line {

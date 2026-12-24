@@ -857,6 +857,8 @@ func registerMCPRoutes(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("POST /api/contacts/people/suggest", s.Handlers.Contacts.SuggestClose)
 	mux.HandleFunc("PUT /api/contacts/people/{key}", s.Handlers.Contacts.KeepClose)
 	mux.HandleFunc("POST /api/contacts/people/{key}/say-hi", s.Handlers.Contacts.SayHi)
+	// The Contacts section of today's brief. The brief's own routes name nobody.
+	mux.HandleFunc("GET /api/contacts/brief", s.Handlers.Contacts.Brief)
 	// Changes to your Mac's Contacts app, one press each. Only allow makes macOS
 	// ask, and only add and undo write.
 	mux.HandleFunc("GET /api/contacts/changes", s.Handlers.Contacts.Changes)

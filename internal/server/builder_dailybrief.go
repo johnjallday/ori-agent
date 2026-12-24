@@ -254,6 +254,9 @@ func (b *ServerBuilder) initializeDailyBrief() {
 	b.dailyBriefHandler = dailybriefhttp.NewHandler(briefService, b.personalHQService, b.userProvider)
 	b.dailyBriefHandler.SetAdmissionGate(b.resetWork)
 	b.dailyBriefHandler.SetWeatherPlaces(weatherProvider)
+	if b.contactsHandler != nil {
+		b.contactsHandler.SetBrief(b.briefContacts, b.dailyBriefHandler.TodaysContacts)
+	}
 
 	// PAF reads aggregate the relationship, HQ, Daily Brief configuration, and
 	// model capability through narrow interfaces. Construction happens here so

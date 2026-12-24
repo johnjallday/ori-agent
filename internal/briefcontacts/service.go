@@ -144,6 +144,12 @@ func coming(born maccontacts.Birthday, today time.Time) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// Today is what today's brief keeps, and the time where the brief is for.
+type Today struct {
+	Kept []dailybrief.BriefContact
+	Now  time.Time
+}
+
 // ErrSettled is a row whose reason is gone: the two have talked since.
 var ErrSettled = errors.New("brief contacts: not quiet any more")
 

@@ -13,6 +13,7 @@ import (
 	"slices"
 
 	"github.com/johnjallday/ori-agent/internal/beeper"
+	"github.com/johnjallday/ori-agent/internal/briefcontacts"
 	"github.com/johnjallday/ori-agent/internal/contactchange"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/logger"
@@ -35,6 +36,10 @@ type Handler struct {
 	openURL  func(url string) error
 	cards    MessageCards
 	changes  *contactchange.Service
+
+	// The Contacts section of today's brief (brief.go).
+	briefRows *briefcontacts.Service
+	today     func(ctx context.Context) (briefcontacts.Today, error)
 }
 
 // NewHandler returns a handler over service. The connection belongs to the

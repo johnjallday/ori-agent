@@ -21,6 +21,7 @@
 /api/chat/send
 /api/chat/write-card
 /api/contacts/accounts
+/api/contacts/brief
 /api/contacts/callback
 /api/contacts/changes
 /api/contacts/changes/allow
