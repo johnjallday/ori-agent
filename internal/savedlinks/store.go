@@ -14,6 +14,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/johnjallday/ori-agent/internal/database"
+	"github.com/johnjallday/ori-agent/internal/publicread"
 )
 
 const (
@@ -44,14 +45,19 @@ type Collection struct {
 
 // Item is one saved link. Host is empty and Openable false when the stored
 // address no longer passes CheckAddress: it is shown, but never handed over.
+// Readable says whether Fill in details could contact it: Ori keeps and opens
+// some addresses, such as very long ones, that it will not send itself. Picture
+// is the version of the kept picture, or empty: never the picture itself.
 type Item struct {
 	ID          string       `json:"id"`
 	URL         string       `json:"url"`
 	Host        string       `json:"host"`
 	Openable    bool         `json:"openable"`
+	Readable    bool         `json:"readable"`
 	Title       string       `json:"title"`
 	Note        string       `json:"note"`
 	Pinned      bool         `json:"pinned"`
+	Picture     string       `json:"picture"`
 	Revision    int64        `json:"revision"`
 	CreatedAt   time.Time    `json:"created_at"`
 	Collections []Collection `json:"collections"`
@@ -206,10 +212,14 @@ func (s *Store) SetPin(ctx context.Context, owner, id string, on bool) (Item, er
 	})
 }
 
-// Remove deletes one saved link and nothing else the person saved. A place it
-// was on stays, without it.
+// Remove deletes one saved link, with its picture, and nothing else the person
+// saved. A place it was on stays, without it.
 func (s *Store) Remove(ctx context.Context, owner, id string) error {
-	return s.run(ctx, owner, func(tx *sql.Tx) error {
+	erased := false
+	err := s.run(ctx, owner, func(tx *sql.Tx) (err error) {
+		if erased, err = erasePicture(ctx, tx, owner, id); err != nil {
+			return err
+		}
 		result, err := tx.ExecContext(ctx, `DELETE FROM saved_links WHERE owner_id=? AND id=?`, owner, id)
 		if err != nil {
 			return err
@@ -223,6 +233,10 @@ func (s *Store) Remove(ctx context.Context, owner, id string) error {
 		}
 		return dropEmptyCollections(ctx, tx, owner)
 	})
+	if err == nil {
+		s.forget(ctx, erased)
+	}
+	return err
 }
 
 // Destination returns the stored address for an explicit Open, checked again
@@ -332,9 +346,10 @@ func loadOne(ctx context.Context, tx *sql.Tx, owner, id string) (Item, error) {
 // A pin does not change this order: the page puts pinned saves ahead when it
 // shows Saved, so it can take one off again without asking where it belongs.
 func load(ctx context.Context, tx *sql.Tx, owner, id string) ([]Item, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT l.id,l.url,l.title,l.note,l.pinned,l.revision,l.created_at_ms,
+	rows, err := tx.QueryContext(ctx, `SELECT l.id,l.url,l.title,l.note,l.pinned,COALESCE(p.version,''),l.revision,l.created_at_ms,
 		COALESCE(c.id,''),COALESCE(c.name,'')
 		FROM saved_links l
+		LEFT JOIN saved_link_pictures p ON p.owner_id=l.owner_id AND p.link_id=l.id
 		LEFT JOIN saved_link_members m ON m.owner_id=l.owner_id AND m.link_id=l.id
 		LEFT JOIN saved_link_collections c ON c.owner_id=m.owner_id AND c.id=m.collection_id
 		WHERE l.owner_id=? AND (?='' OR l.id=?)
@@ -348,12 +363,16 @@ func load(ctx context.Context, tx *sql.Tx, owner, id string) ([]Item, error) {
 		var item Item
 		var collection Collection
 		var created int64
-		if err := rows.Scan(&item.ID, &item.URL, &item.Title, &item.Note, &item.Pinned, &item.Revision, &created, &collection.ID, &collection.Name); err != nil {
+		if err := rows.Scan(&item.ID, &item.URL, &item.Title, &item.Note, &item.Pinned, &item.Picture, &item.Revision, &created, &collection.ID, &collection.Name); err != nil {
 			return nil, err
 		}
 		if n := len(items); n == 0 || items[n-1].ID != item.ID {
 			host, err := CheckAddress(item.URL)
 			item.Host, item.Openable = host, err == nil
+			if item.Openable {
+				_, err = publicread.ValidateURL(item.URL)
+				item.Readable = err == nil
+			}
 			item.CreatedAt = time.UnixMilli(created).UTC()
 			item.Collections = []Collection{}
 			items = append(items, item)

@@ -89,10 +89,10 @@ func ResetRecordTables() []string {
 		"filename_sources", "filename_entries", "filename_workspace_links", "library_sources", "library_views",
 		// Reset deletes in reverse order. Count decisions before file cleanup triggers run.
 		"away_sessions", "away_coverage", "away_files", "away_inventory", "away_decisions", "away_learning", "away_preferences", "away_ai", "away_history", "away_seen", "away_sharing", "away_connections", "away_epochs", "away_scan_hits", "away_saved_scans", "away_saved_links", "away_collections", "away_collection_choices",
-		// Links a person kept with Save to Ori, the collections they sorted
-		// them into and the places they named. Reverse deletion clears what
-		// ties them together before either parent.
-		"saved_links", "saved_link_collections", "saved_link_members",
+		// Links a person kept with Save to Ori, the pictures they kept for them,
+		// the collections they sorted them into and the places they named.
+		// Reverse deletion clears what hangs on them before either parent.
+		"saved_links", "saved_link_pictures", "saved_link_collections", "saved_link_members",
 		"saved_places", "saved_place_links", "saved_place_members",
 		"vaults", "observe_selection", // revoke local Chrome pairing on reset
 	}

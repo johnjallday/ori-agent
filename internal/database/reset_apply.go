@@ -56,6 +56,11 @@ func ResetAppRecords(ctx context.Context, path string) (map[string]int64, error)
 	if _, err := db.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
 		return nil, errors.New("prepare reset database")
 	}
+	// Write zeros over what is deleted. SQLite otherwise leaves it readable in
+	// the file, a kept picture whole, until something else needs the room.
+	if _, err := db.ExecContext(ctx, `PRAGMA secure_delete = ON`); err != nil {
+		return nil, errors.New("prepare reset database")
+	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, errors.New("begin database reset")

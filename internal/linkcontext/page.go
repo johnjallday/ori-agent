@@ -3,6 +3,7 @@ package linkcontext
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -28,6 +29,7 @@ const (
 	// head, not an allowance for the page.
 	pageMaxBytes  = 512 << 10
 	pageUserAgent = "ori-agent/link-context"
+	pageAccept    = "text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.5"
 )
 
 // ErrPageRedirect is a redirect the reader refused: too many hops, or a hop
@@ -60,52 +62,63 @@ func NewHTTPPages(client *http.Client) *HTTPPages {
 	clone := *client
 	clone.Timeout = pageTimeout
 	clone.Jar = nil
-	clone.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if len(via) > pageMaxRedirects {
-			return ErrPageHops
-		}
-		if _, err := publicread.ValidateURL(req.URL.String()); err != nil {
-			return ErrPageRedirect
-		}
-		// No cookies, credentials or referrer survive a hop.
-		clear(req.Header)
-		req.Header.Set("User-Agent", pageUserAgent)
-		req.Header.Set("Accept", "text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.5")
-		return nil
-	}
+	clone.CheckRedirect = checkHop
 	return &HTTPPages{client: &clone}
+}
+
+// checkHop decides every redirect, of a page and of a picture alike.
+func checkHop(req *http.Request, via []*http.Request) error {
+	if len(via) > pageMaxRedirects {
+		return ErrPageHops
+	}
+	if _, err := publicread.ValidateURL(req.URL.String()); err != nil {
+		return ErrPageRedirect
+	}
+	// No cookies, credentials or referrer survive a hop.
+	clear(req.Header)
+	req.Header.Set("User-Agent", pageUserAgent)
+	req.Header.Set("Accept", via[0].Header.Get("Accept"))
+	return nil
 }
 
 // Fetch implements PageFetcher. A page that cannot be reached or says nothing
 // about itself is Readable false, not an error; only a refused redirect is an
 // error, because it means the address led somewhere Ori must not go.
 func (p *HTTPPages) Fetch(ctx context.Context, target *url.URL) (Page, error) {
-	page := Page{URL: target.String(), Kind: kindFromPath(target)}
+	page, _, err := p.read(ctx, target, pageMaxBytes)
+	return page, err
+}
+
+// read is the one read of a page. The address of the picture its head names
+// comes beside the Page and never in it, so nothing made from a Page, such as
+// an Observation, can carry it.
+func (p *HTTPPages) read(ctx context.Context, target *url.URL, maxBytes int64) (page Page, picture string, err error) {
+	page = Page{URL: target.String(), Kind: kindFromPath(target)}
 	if p == nil || p.client == nil {
-		return page, nil
+		return page, "", nil
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
-		return page, nil
+		return page, "", nil
 	}
 	req.Header.Set("User-Agent", pageUserAgent)
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.5")
+	req.Header.Set("Accept", pageAccept)
 	resp, err := p.client.Do(req)
 	if err != nil {
 		// Bare: the client's error names the refused target, which may be a
 		// signed address that must not reach a log.
 		if errors.Is(err, ErrPageHops) {
-			return Page{}, ErrPageHops
+			return Page{}, "", ErrPageHops
 		}
 		if errors.Is(err, ErrPageRedirect) {
-			return Page{}, ErrPageRedirect
+			return Page{}, "", ErrPageRedirect
 		}
 		page.Stop = stopFor(err)
 		var failed *url.Error
 		if errors.As(err, &failed) && failed.URL != page.URL {
 			page.StoppedAt = failed.URL
 		}
-		return page, nil
+		return page, "", nil
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.Request != nil && resp.Request.URL != nil {
@@ -114,9 +127,9 @@ func (p *HTTPPages) Fetch(ctx context.Context, target *url.URL) (Page, error) {
 	}
 	if resp.StatusCode != http.StatusOK {
 		page.Stop = PageRefused
-		return page, nil
+		return page, "", nil
 	}
-	body := &headReader{Reader: io.LimitReader(resp.Body, pageMaxBytes)}
+	body := &headReader{Reader: io.LimitReader(resp.Body, maxBytes)}
 	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	mediaType = strings.ToLower(mediaType)
 	switch mediaType {
@@ -124,24 +137,24 @@ func (p *HTTPPages) Fetch(ctx context.Context, target *url.URL) (Page, error) {
 		// A document is known by its address. It is never downloaded here.
 		page.Kind = KindDocument
 		page.Title = documentTitle(resp.Request.URL)
-		return page, nil
+		return page, "", nil
 	case "text/html", "application/xhtml+xml":
 		page.Kind = KindPage
-		page.Title, page.Description = readHead(body)
+		page.Title, page.Description, picture = readHead(body)
 	case "text/markdown", "text/x-markdown":
 		page.Kind = KindPage
 		page.Title = markdownTitle(body)
 	case "text/plain":
 		page.Kind = KindPage
 	default:
-		return page, nil
+		return page, "", nil
 	}
 	page.Title, page.Description = Text(page.Title), Text(page.Description)
 	page.Readable = page.Title != "" || page.Description != ""
 	if !page.Readable && body.err != nil {
 		page.Stop = stopFor(body.err)
 	}
-	return page, nil
+	return page, picture, nil
 }
 
 // headReader remembers a failure that the parsers take for the end of the page.
@@ -172,21 +185,27 @@ func stopFor(err error) PageStop {
 }
 
 // readHead tokenizes the document until <body> (or the end of <head>) and
-// keeps the title and the description. It never reads text outside <title>.
-func readHead(body io.Reader) (title, description string) {
+// keeps the title, the description and the address of the preview picture as the
+// page wrote it, Open Graph before a Twitter card. It never reads text outside
+// <title>.
+func readHead(body io.Reader) (title, description, picture string) {
 	tokens := html.NewTokenizer(body)
-	var ogTitle, ogDescription string
+	var ogTitle, ogDescription, ogImage, cardImage string
 	inTitle := false
 	var titleText strings.Builder
+	finish := func() (string, string, string) {
+		title, description := pickHead(titleText.String(), ogTitle, description, ogDescription)
+		return title, description, cmp.Or(ogImage, cardImage)
+	}
 	for {
 		switch tokens.Next() {
 		case html.ErrorToken:
-			return pickHead(titleText.String(), ogTitle, description, ogDescription)
+			return finish()
 		case html.StartTagToken, html.SelfClosingTagToken:
 			name, hasAttr := tokens.TagName()
 			switch string(name) {
 			case "body":
-				return pickHead(titleText.String(), ogTitle, description, ogDescription)
+				return finish()
 			case "title":
 				inTitle = true
 			case "meta":
@@ -207,6 +226,10 @@ func readHead(body io.Reader) (title, description string) {
 					if ogTitle == "" {
 						ogTitle = content
 					}
+				case "og:image", "og:image:url", "og:image:secure_url":
+					ogImage = cmp.Or(ogImage, strings.TrimSpace(content))
+				case "twitter:image", "twitter:image:src":
+					cardImage = cmp.Or(cardImage, strings.TrimSpace(content))
 				}
 			}
 		case html.EndTagToken:
@@ -215,7 +238,7 @@ func readHead(body io.Reader) (title, description string) {
 			case "title":
 				inTitle = false
 			case "head":
-				return pickHead(titleText.String(), ogTitle, description, ogDescription)
+				return finish()
 			}
 		case html.TextToken:
 			if inTitle && titleText.Len() < 4*MaxTextRunes {

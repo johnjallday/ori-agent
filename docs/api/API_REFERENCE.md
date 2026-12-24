@@ -1441,18 +1441,22 @@ Proposals may contain `ticket`, `memory`, `note`, and `calendar_event` items. In
 
 Save to Ori and Saved on Home. Links are owner-scoped rows in Ori's own
 database. Ori never requests a saved address to save, list, search or open it.
-The one exception is a press on Fill in details, the two `details` routes below.
-The owner comes from the server on every request (`401 owner_unavailable` when
+The one exception is a press on Fill in details, the two `details` routes below;
+Find pictures on the board is the page calling the first of them, one save at a
+time. The owner comes from the server on every request (`401 owner_unavailable` when
 it cannot be resolved); an item of another owner is `404 not_found`. Changes
 need Ori's own `Origin` and `Content-Type: application/json`. Search is done by
 the page, so no query reaches the server.
 
-An item is `{ "id", "url", "host", "openable", "title", "note", "pinned",
-"revision", "created_at", "collections": [{ "id", "name" }] }`. `host` is the
-ASCII host a browser would contact. `openable` is false, and `host` empty, when
-the stored address no longer passes the address check. `pinned` is false on every
-new item, however it was made. It does not change the order of `items`: the page
-puts pinned saves first when it shows Saved.
+An item is `{ "id", "url", "host", "openable", "readable", "title", "note",
+"pinned", "picture", "revision", "created_at", "collections": [{ "id", "name" }]
+}`. `host` is the ASCII host a browser would contact. `openable` is false, and
+`host` empty, when the stored address no longer passes the address check.
+`readable` is false when a `details` read of it would be refused. `picture` is
+the version of its kept picture, or `""` when it has none; no list carries the
+picture itself. `pinned` is false, and `picture` empty, on every
+new item, however it was made. A pin does not change the order of `items`: the
+page puts pinned saves first when it shows Saved.
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
@@ -1464,7 +1468,10 @@ puts pinned saves first when it shows Saved.
 | `POST` | `/api/saved-links/{id}/collections` | Body `{ "name" }`. Reuses a collection of that name, ignoring letter case. Harmless twice. |
 | `DELETE` | `/api/saved-links/{id}/collections/{collectionID}` | Takes the item out of one collection. A collection goes with its last link or place. |
 | `GET` | `/api/saved-links/{id}/open` | Checks the stored address again, then `303` to exactly that address with no referrer; `422` and no redirect when it is unsafe. |
-| `POST` | `/api/saved-links/{id}/details` | No body. Reads that link once and writes nothing. |
+| `GET` | `/api/saved-links/{id}/picture` | The kept picture, a JPEG, with `no-store`. `404 not_found` when there is none. |
+| `PUT` | `/api/saved-links/{id}/picture` | Body `{ "data", "expected" }`: the picture in base64, and the `picture` version the person saw. Requests nothing. Stores Ori's own small copy of it, never the bytes sent, and leaves the revision. Harmless twice. `409 changed` with the current `item` when it has another picture now. `400 invalid` when it is not a JPEG, PNG, GIF or WebP that Ori can use. |
+| `DELETE` | `/api/saved-links/{id}/picture` | Takes the picture off and deletes the copy. Leaves the revision. Harmless twice. |
+| `POST` | `/api/saved-links/{id}/details` | No body, or `{ "picture": true }` to ask for the page's picture too. Reads that link once and writes nothing. |
 | `POST` | `/api/saved-links/details` | Body `{ "url" }`: the same read for a link that is not saved yet. |
 
 A `details` read sends one request and follows at most three redirects, with no
@@ -1477,6 +1484,17 @@ were more redirects than that, or `blocked` when one led to an address Ori does
 not contact. `host` is then the site that failed. Nothing is requested for
 `422 unsafe_address`, nor for `422 unreadable_address`, an address Saved keeps
 but the reader refuses, such as one over 2,000 bytes.
+
+With `"picture": true` the answer also has `picture`, when the page itself was
+read: `{ "host", "data" }`, a JPEG of at most 480 pixels on its long side and
+128 KiB, in base64, and the site it came from; `{ "host", "same": true }` when
+the save has it already; or `{ "problem" }`. It is the first picture the page's
+head names, Open Graph before a Twitter card. Its address passes the same check
+as any other, and is fetched once, with no cookies, no referrer and no retry,
+over at most three redirects, up to 5 MiB. Read and fetch together end within 12
+seconds. A picture's `problem` is `none`, `blocked`, `too_large`, `unusable`,
+`timeout`, `refused` or `unreachable`, and never costs the title. Nothing is
+stored, and the picture's address is neither returned nor logged.
 
 ### Saved places
 
