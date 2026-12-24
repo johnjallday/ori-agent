@@ -72,6 +72,9 @@ func (h *Handler) everydayDocumentsDraft(w http.ResponseWriter, ws *workspace.Wo
 			return false
 		}
 		draft["look_state"], draft["look_ticket"] = r.State, r.TicketID
+		if h.folderManager.WaitingTurn(r.Key()) {
+			draft["look_waiting"] = true
+		}
 		if r.State == folderagent.StateFailed && r.TicketID == "" {
 			draft["look_failure"] = "The first-look ticket could not be opened. Nothing was scanned."
 		}

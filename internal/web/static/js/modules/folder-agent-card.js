@@ -243,10 +243,25 @@ export function folderAgentActionPath(workspaceID, action, link = '') {
   return `${base}/${path}`;
 }
 
+// folderAgentWaitsToLook says a look was started and has not begun: it waits
+// for another one to end. Takes the server's view.
+export function folderAgentWaitsToLook(view) {
+  return view?.state === 'looking' && view.waiting === true;
+}
+
+// folderAgentTileSlot is what the map is handed for a workspace's status slot:
+// the line of an agent at work, or {line, waiting} for one that has not begun,
+// whose words show and whose building stays unlit. Empty otherwise.
+export function folderAgentTileSlot(view) {
+  return folderAgentWaitsToLook(view)
+    ? { line: String(view.receipt || 'Waiting to look'), waiting: true }
+    : folderAgentTileLine(view);
+}
+
 // folderAgentTileLine is what a workspace tile's status slot shows while the
-// folder agent looks or sets up; empty otherwise.
+// folder agent looks or sets up; empty otherwise, and while a look waits.
 export function folderAgentTileLine(view) {
-  if (!view) return '';
+  if (!view || folderAgentWaitsToLook(view)) return '';
   if (view.state === 'looking') return String(view.progress_line || 'Looking around…');
   if (view.state === 'setting_up') return 'Setting up…';
   // Reading the songs after "Learn them": the host's own line, "Learning <song>…
@@ -418,7 +433,8 @@ export function folderAgentReportView(view) {
     return out;
   }
   if (out.state === 'looking') {
-    out.title = `${agent} is looking around ${folder}`;
+    out.waiting = folderAgentWaitsToLook(view);
+    out.title = `${agent} ${out.waiting ? 'will look' : 'is looking'} around ${folder}`;
     out.receipt = String(view.receipt || 'Looking around…');
     out.progress = String(view.progress_line || '');
     return out;
@@ -5025,14 +5041,22 @@ export async function fetchFolderAgentPlan(
 }
 
 export async function listFolderAgents(fetchImpl = globalThis.fetch) {
+  return (await readFolderAgents(fetchImpl)).views;
+}
+
+// readFolderAgents is the listing with whether the person's team is looking
+// around: between two of its looks no agent works, and the next is coming.
+export async function readFolderAgents(fetchImpl = globalThis.fetch) {
   try {
     const response = await fetchImpl(FOLDER_AGENT_ENDPOINT, {
       headers: { Accept: 'application/json' }
     });
     const payload = await readJSON(response);
-    return response.ok && Array.isArray(payload?.folder_agents) ? payload.folder_agents : [];
+    return response.ok && Array.isArray(payload?.folder_agents)
+      ? { views: payload.folder_agents, teamLooking: payload.team_looking === true }
+      : { views: [], teamLooking: false };
   } catch (_) {
-    return [];
+    return { views: [], teamLooking: false };
   }
 }
 

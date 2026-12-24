@@ -55,6 +55,7 @@ test('each place waits for its own look; Downloads keeps its own button', () => 
   );
   assert.equal(lookLine(undefined), '');
   assert.match(lookLine('looking'), /in progress/);
+  assert.match(lookLine('looking', true), /^Waiting to look/);
   assert.match(lookLine('failed'), /didn’t finish/);
   assert.match(lookLine('set_up'), /report/);
 });
@@ -63,6 +64,7 @@ test('a press on Allow says what became of it, and a failed look never started w
   const said = (ok, now) => lookOutcome('Music', ok, now).join(' ');
   assert.match(said(true, { look_state: 'looking' }), /^First look started Its ticket/);
   assert.match(said(false, { look_state: 'looking' }), /^First look started/);
+  assert.match(said(true, { look_state: 'looking', look_waiting: true }), /^The first look waits/);
   assert.match(said(true, { look_state: 'reported' }), /Its report is in the Music workspace/);
   for (const ok of [true, false])
     assert.match(said(ok, { look_state: 'failed' }), /^The first look didn’t finish/);

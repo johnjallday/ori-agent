@@ -25,6 +25,22 @@ test('the entrance line names the workspace without changing the drawer status',
   assert.equal(commanderOneLine(view).text, 'Mira is looking around Music');
 });
 
+test('a look that waits for its turn is never told as one under way', () => {
+  const view = folderAgentReportView({
+    workspace_id: 'new',
+    workspace_name: 'One Song',
+    folder_name: 'Music',
+    agent_name: 'Mira',
+    state: 'looking',
+    waiting: true,
+    receipt: 'Waiting to look'
+  });
+  assert.equal(view.title, 'Mira will look around Music');
+  assert.equal(lookLine(view), 'Waiting to look');
+  assert.equal(commanderSpeech(view).announce, 'Waiting to look');
+  assert.equal(commanderOneLine(view).text, 'Mira will look around Music');
+});
+
 const raw = (overrides = {}) => ({
   workspace_id: 'ws-1',
   workspace_name: 'Albums',

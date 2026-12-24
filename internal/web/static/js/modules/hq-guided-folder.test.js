@@ -21,6 +21,7 @@ test('only the finished guided workspace can add project evidence to its receipt
   const hint = beginHQAttempt('hq', 'folder');
   const calls = [];
   let state = 'reported';
+  let waiting = false;
   const read = async url => {
     calls.push(url);
     return url.includes('/documents-offer?')
@@ -30,7 +31,8 @@ test('only the finished guided workspace can add project evidence to its receipt
             workspace_id: 'ws',
             folder_name: 'Documents',
             route: '/workspaces/docs',
-            state
+            state,
+            waiting
           }
         };
   };
@@ -44,6 +46,10 @@ test('only the finished guided workspace can add project evidence to its receipt
     calls[1],
     /^\/api\/personal-assistant\/folder-agent\/ws\/documents-offer\?hq=hq&attempt=/
   );
+  state = 'looking';
+  assert.match((await folderReceipt(hint, read)).text, /is exploring Documents/);
+  waiting = true;
+  assert.match((await folderReceipt(hint, read)).text, /is waiting to look around Documents/);
   for (state of ['looking', 'failed', 'setting_up', 'unknown']) {
     calls.length = 0;
     assert.ok(!(await folderReceipt(hint, read))?.offer);

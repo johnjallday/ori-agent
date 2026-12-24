@@ -71,7 +71,8 @@ func (p placeAnchors) AnchorRoot(id string) (string, error) {
 	}
 	return ref.Path, nil
 }
-func (p placeAnchors) Exists(id string) bool { _, err := p.h.anchorStore().Get(id); return err == nil }
+func (p placeAnchors) Route(id string) string { return "/workspaces/" + id }
+func (p placeAnchors) Exists(id string) bool  { _, err := p.h.anchorStore().Get(id); return err == nil }
 
 // placePins accepts every pin and writes none: these tests are about what
 // starts. The real pin is in internal/server.
@@ -88,6 +89,7 @@ type placeEnv struct {
 	roots   map[string]string
 	tickets *placeTickets
 	service *folderagent.Service
+	deps    folderagent.Deps
 }
 
 func placesFixture(t *testing.T, paths ...string) *placeEnv {
@@ -97,7 +99,7 @@ func placesFixture(t *testing.T, paths ...string) *placeEnv {
 	for key, name := range map[string]string{"documents": "Documents", "downloads": "Downloads", "desktop": "Desktop"} {
 		env.roots[key] = filepath.Join(home, name)
 	}
-	env.service = folderagent.NewService(folderagent.Deps{
+	env.deps = folderagent.Deps{
 		Store:           folderagent.NewStore(h.workspaceStore.GetFolderPath),
 		HomeRoot:        func() (string, error) { return home, nil },
 		KnownFolderRoot: func(key string) (string, error) { return filepath.EvalSymlinks(env.roots[key]) },
@@ -115,7 +117,8 @@ func placesFixture(t *testing.T, paths ...string) *placeEnv {
 			}
 			return ws.EntryAgentName(), ws.Name, ws.EntryAgentName() != ""
 		},
-	})
+	}
+	env.service = folderagent.NewService(env.deps)
 	h.SetFolderManagerService(env.service)
 	h.SetEverydayLookCheck(func(_ *http.Request, owner string) bool { return owner == userprofile.LocalUserID })
 	t.Cleanup(env.service.Wait)

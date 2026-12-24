@@ -825,7 +825,9 @@ export function openDesktopWorkbench({
         panel,
         'p',
         draft?.look_state === 'looking'
-          ? 'Your manager is checking names. Reopen to see the result.'
+          ? draft.look_waiting
+            ? 'Waiting to look. Your manager starts once the other looks end.'
+            : 'Your manager is checking names. Reopen to see the result.'
           : draft?.look_failure || 'First look is unavailable. Check the folder and manager.'
       );
     }

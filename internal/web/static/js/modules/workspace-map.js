@@ -723,6 +723,12 @@
   // left"), keyed by workspace id and worded by the server. It takes the
   // tile's status slot while the look or a setup runs; no new map element.
   var folderAgentLines = Object.create(null);
+  // The lines of agents that have not begun ({line, waiting: true} in the
+  // host's snapshot): the words show, and nothing about the tile lights up.
+  var folderAgentQueued = Object.create(null);
+  function folderAgentWorks(id) {
+    return !!folderAgentLines[id] && !folderAgentQueued[id];
+  }
   var FOLDER_AGENT_LINE_MAX = 60;
   // The face of the agent working on a tile, keyed by workspace id: markup the
   // host rendered and escaped itself with the shared avatar renderer (the same
@@ -841,10 +847,14 @@
 
   function setFolderAgentLines(snapshot) {
     folderAgentLines = Object.create(null);
+    folderAgentQueued = Object.create(null);
     if (!snapshot || typeof snapshot !== 'object') return;
     Object.keys(snapshot).forEach(function (id) {
-      var text = typeof snapshot[id] === 'string' ? snapshot[id].replace(/\s+/g, ' ').trim() : '';
+      var queued = snapshot[id]?.waiting === true;
+      var line = queued ? snapshot[id].line : snapshot[id];
+      var text = typeof line === 'string' ? line.replace(/\s+/g, ' ').trim() : '';
       if (!id || !text) return;
+      if (queued) folderAgentQueued[id] = true;
       folderAgentLines[id] =
         text.length > FOLDER_AGENT_LINE_MAX
           ? text.slice(0, FOLDER_AGENT_LINE_MAX - 1).trim() + '…'
@@ -3754,7 +3764,7 @@
   function tileHTML(tile, selectedId, index, options) {
     var ws = tile.ws || {};
     var pal = paletteFor(ws.id);
-    var active = !!ws.active || !!folderAgentLines[ws.id];
+    var active = !!ws.active || folderAgentWorks(ws.id);
     var statusText = tileStatusText(ws);
     var mode = opsModeLabel(ws.ops_mode);
     var hasKeeper = String(ws.entry_agent_name || '').trim() !== '';
@@ -3793,7 +3803,7 @@
       // A folder agent is working on this tile: the same line that lights its
       // LED also marks the tile, so the mark ends when the look ends, fails or
       // reports (visual-hire FR18).
-      (folderAgentLines[ws.id] ? ' is-agent-working' : '') +
+      (folderAgentWorks(ws.id) ? ' is-agent-working' : '') +
       // A wait stands on this tile: its mark (a sibling button, see
       // waitMarkHTML) lies over the status flag, which is then not drawn twice.
       (waitMarkText(ws.id) ? ' has-wait-mark' : '') +
@@ -3838,7 +3848,7 @@
       // The agent at work wears its face on the tile's corner while its line is
       // set; decorative, the status line says the same in words (FR17).
       (tileTeamHTML(ws, options) ||
-        (folderAgentLines[ws.id] && folderAgentFaces[ws.id]
+        (folderAgentWorks(ws.id) && folderAgentFaces[ws.id]
           ? '<span class="ws-map-tile-face" aria-hidden="true">' +
             folderAgentFaces[ws.id] +
             '</span>'
@@ -7988,8 +7998,9 @@
     var led =
       flag && typeof flag.querySelector === 'function' ? flag.querySelector('.ws-map-led') : null;
     var agentLine = ws && ws.id ? folderAgentLines[ws.id] : '';
-    if (agentLine) working = true;
-    if (el.classList) el.classList.toggle('is-agent-working', Boolean(agentLine));
+    var agentWorks = Boolean(ws && ws.id && folderAgentWorks(ws.id));
+    if (agentWorks) working = true;
+    if (el.classList) el.classList.toggle('is-agent-working', agentWorks);
     var statusText = agentLine || (working ? 'Working' : chatWork[workspaceId] || 'Idle');
     flag?.classList?.toggle('has-chat-work', Boolean(chatWork[workspaceId]));
     if (flag && led && led.classList && flag.lastChild) {

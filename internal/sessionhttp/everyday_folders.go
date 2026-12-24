@@ -45,7 +45,8 @@ type everydayFolder struct {
 	Brief       string `json:"brief,omitempty"`
 	Existing    string `json:"existing,omitempty"`
 	// LookState is where a found place's first look stands, once there is one.
-	LookState string `json:"look_state,omitempty"`
+	LookState   string `json:"look_state,omitempty"`
+	LookWaiting bool   `json:"look_waiting,omitempty"`
 	// Only a scan's rows carry these.
 	Holds  string `json:"holds,omitempty"`
 	Note   string `json:"note,omitempty"`
@@ -70,12 +71,17 @@ type everydayRequest struct {
 	// Reader is the review of the model the question named. Without it a scan
 	// sends nothing to any model.
 	Reader string `json:"reader,omitempty"`
+	// Looks are the places of the look-around question, by workspace.
+	Looks map[string]everydayLookChoice `json:"looks,omitempty"`
 }
 
 func (r everydayRequest) valid() bool {
 	if r.HQ == "" || len(r.Scan) > 64 || (r.Scan != "" && r.Action != "setup") ||
-		(r.Reader != "" && (r.Action != "scan" || len(r.Reader) != 64)) {
+		(r.Reader != "" && (r.Action != "scan" || len(r.Reader) != 64)) || (r.Looks != nil && r.Action != "look") {
 		return false
+	}
+	if r.looks() {
+		return r.Selected == nil && r.Hires == nil && (r.Action != "look" || validLookChoices(r.Looks))
 	}
 	if r.Action == "hire" {
 		for key, hire := range r.Hires {
@@ -102,10 +108,17 @@ func (r everydayRequest) valid() bool {
 	return true
 }
 
+// looks says the request is about the line of looks: read it, answer its
+// question, look at the rest, or stop after the look under way.
+func (r everydayRequest) looks() bool {
+	return slices.Contains([]string{"looks", "look", "look_rest", "look_stop"}, r.Action)
+}
+
 const (
 	everydayBodyMax = 4096
 	// everydayHireBodyMax holds a name, a model and a brief for every role the
-	// card lists. That list has no fixed end: each scan can add to it.
+	// card lists, or a look's review for every place. That list has no fixed
+	// end: each scan can add to it.
 	everydayHireBodyMax = 1 << 20
 )
 
@@ -116,7 +129,7 @@ func readEveryday(w http.ResponseWriter, r *http.Request) (req everydayRequest, 
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&req) != nil || dec.Decode(new(any)) != io.EOF || (len(body) > everydayBodyMax && req.Action != "hire") {
+	if dec.Decode(&req) != nil || dec.Decode(new(any)) != io.EOF || (len(body) > everydayBodyMax && req.Action != "hire" && req.Action != "look") {
 		return req, false
 	}
 	return req, req.valid()
@@ -126,6 +139,10 @@ func (h *Handler) HandleEverydayFolders(w http.ResponseWriter, r *http.Request, 
 	req, ok := readEveryday(w, r)
 	if !ok {
 		_ = orihttp.RespondBadRequest(w, "Review the everyday folders again.")
+		return
+	}
+	if req.looks() {
+		h.handleEverydayLooks(w, r, owner, req)
 		return
 	}
 	// A scan is long and Stop has to reach it, so neither waits for the lock.
@@ -206,7 +223,7 @@ func (h *Handler) offerTeam(ctx context.Context, owner, hq string, rows []everyd
 			if look, ok := h.foundLook(owner, hq, row.WorkspaceID); ok {
 				row.LookReview = look.Review()
 			} else {
-				row.LookState = h.lookState(owner, row.WorkspaceID)
+				row.LookState, row.LookWaiting = h.lookState(owner, row.WorkspaceID)
 			}
 		}
 	}

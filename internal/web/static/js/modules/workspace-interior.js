@@ -175,7 +175,7 @@ const rooms = {
         const draft = await desktopDraft(id, dir.id);
         if (draft?.look_state === 'looking')
           return {
-            title: 'Checking top-level names…',
+            title: draft.look_waiting ? 'Waiting to look' : 'Checking top-level names…',
             note: 'Refresh to see the result. No file contents are opened.'
           };
         if (draft?.look_state === 'failed')

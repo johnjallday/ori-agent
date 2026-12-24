@@ -27,8 +27,9 @@ import {
   folderAgentReportView,
   folderAgentTileFaces,
   folderAgentTileLine,
+  folderAgentTileSlot,
   folderAgentOpeningLine,
-  listFolderAgents,
+  readFolderAgents,
   openFolderAgentPlace,
   postFolderAgentAction,
   renderFolderAgentReport,
@@ -256,7 +257,12 @@ export function cockpitQuickSetupVisible({ personalAssistant, loading, flattened
   if (loading || personalAssistant?.state !== 'active' || !personalAssistant.hq_workspace_id)
     return false;
   return (
-    flattened.some(ws => ws.quick_setup_open_role) ||
+    flattened.some(
+      ws =>
+        ws.quick_setup_open_role ||
+        // The line of looks is there, or has this place still to look around.
+        ws.quick_setup_looks_hq === personalAssistant.hq_workspace_id
+    ) ||
     Object.keys(everydayRoles).some(
       key => !flattened.some(ws => ws.quick_setup_ready_folder === key)
     )
@@ -5294,7 +5300,11 @@ import {
       : renderWorkspaceRailHTML({
           ...workspaceRailView(item, {
             name: lastFolderAgentViews.find(view => view.workspace_id === item.id)?.agent_name,
-            line: state.folderAgentLines[item.id]
+            // One that waits to look ({line, waiting}) is not work in progress.
+            line:
+              typeof state.folderAgentLines[item.id] === 'string'
+                ? state.folderAgentLines[item.id]
+                : ''
           }),
           portraitHTML: homePortrait,
           folderDetails: selectedFolders.read()
@@ -6308,11 +6318,11 @@ import {
     if (folderAgentTimer) clearTimeout(folderAgentTimer);
     folderAgentTimer = 0;
     if (!canHydrateWorkspaceData()) return;
-    const views = await listFolderAgents();
+    const { views, teamLooking } = await readFolderAgents();
     lastFolderAgentViews = views;
     const next = {};
     views.forEach(view => {
-      const line = folderAgentTileLine(view);
+      const line = folderAgentTileSlot(view);
       if (line && view.workspace_id) next[view.workspace_id] = line;
       // A folder workspace that just became a group: its tile is now a
       // district; frame its new members the way the setup sheet does.
@@ -6384,7 +6394,8 @@ import {
     if (changed) renderRail({ announceChange: false });
     // A look that just finished may have changed what the workspace shows.
     if (finished) void refreshQuietly();
-    if (Object.keys(next).length) folderAgentTimer = setTimeout(refreshFolderAgentLines, 2000);
+    if (teamLooking || Object.keys(next).length)
+      folderAgentTimer = setTimeout(refreshFolderAgentLines, 2000);
   }
   // A new folder workspace (Start) or a report action (Set it up, Look
   // further): reload the tiles the canonical way, then follow the agents.

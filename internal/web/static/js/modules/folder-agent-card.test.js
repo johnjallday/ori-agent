@@ -32,6 +32,7 @@ import {
   openFolderAgentPlace,
   folderAgentDestination,
   postFolderAgentAction,
+  readFolderAgents,
   renderFolderAgentCard,
   renderFolderAgentReport,
   setupFinished,
@@ -2327,6 +2328,24 @@ test('the receipt shows the progress line while the agent looks', () => {
   );
   assert.equal(folderAgentTileLine({ state: 'setting_up' }), 'Setting up…');
   assert.equal(folderAgentTileLine({ state: 'reported' }), '');
+});
+
+test('the listing says whether the team is looking around, and a lost answer says no', async () => {
+  const answer = body => async () => ({
+    ok: true,
+    json: async () => body,
+    text: async () => JSON.stringify(body)
+  });
+  const views = [{ workspace_id: 'a' }];
+  assert.deepEqual(await readFolderAgents(answer({ folder_agents: views, team_looking: true })), {
+    views,
+    teamLooking: true
+  });
+  assert.equal((await readFolderAgents(answer({ folder_agents: views }))).teamLooking, false);
+  const lost = async () => {
+    throw new Error('offline');
+  };
+  assert.deepEqual(await readFolderAgents(lost), { views: [], teamLooking: false });
 });
 
 test('without the plan that follows it, becoming the work folder is one picture: the workspace now and after, with the rename tick under it', () => {

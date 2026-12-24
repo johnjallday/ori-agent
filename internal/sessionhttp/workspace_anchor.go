@@ -270,6 +270,7 @@ func (h *Handler) projectHomeAnchor(out *session.Workspace, ws *agentworkspace.W
 			ready = out.EverydayFolder
 		}
 		out.QuickSetupOpenRole = out.EverydayFolder == "" && h.openPlaceRole(ws, userprofile.LocalUserID)
+		out.QuickSetupLooksHQ = h.looksHQ(ws)
 	} else {
 		// Already-connected folders have no role to fill in Quick setup.
 		switch h.folderManager.KnownRootPolicy(ref.Path) {

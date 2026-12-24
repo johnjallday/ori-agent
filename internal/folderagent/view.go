@@ -34,8 +34,9 @@ type View struct {
 	// Link names the linked folder this report is for; empty for the
 	// workspace's own folder. A card is identified by both.
 	Link string `json:"link,omitempty"`
-	// Waiting says a linked folder's look waits for another look in the same
-	// workspace to finish (signed Waiting to look).
+	// Waiting says the look has not begun: a linked folder's waits for another
+	// look in the same workspace, and any look waits while the person's team
+	// looks around (signed Waiting to look).
 	Waiting       bool   `json:"waiting,omitempty"`
 	OriginHomeID  string `json:"origin_home_id,omitempty"`
 	WorkspaceName string `json:"workspace_name"`
@@ -316,6 +317,7 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 	case StateLooking:
 		v.Receipt = "Looking around…"
 		v.ProgressLine = ProgressLine(rec.Progress)
+		s.sayWaiting(&v, rec)
 		return v
 	case StateFailed:
 		v.Look = lookOffer(rec)

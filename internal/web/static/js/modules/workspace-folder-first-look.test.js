@@ -82,6 +82,17 @@ test('dismissal is scoped by owner and workspace, never hides a saved look, and 
   assert.equal(f.get('manager').textContent, 'Renamed manager');
   assert.equal(f.calls.length, 0);
 });
+test('a look that waits for others is not described as running', t => {
+  const f = fixture(t, { everyday_documents: true });
+  const said = more => {
+    const view = f.paint({ look_state: 'looking', look_ticket: 'ticket', ...more });
+    return [view.cue().line, f.get('status').textContent].join(' ');
+  };
+  const waits = said({ look_waiting: true });
+  assert.match(waits, /^Waiting to look around Documents Waiting to look\./);
+  assert.doesNotMatch(waits, /Checking|Looking around/);
+  assert.match(said({}), /^Looking around Documents… Checking top-level names/);
+});
 test('a premature Review keeps this ticket’s cue; a failed look navigates only to its saved ticket', t => {
   const f = fixture(t);
   const ready = f.paint({ look_state: 'reported', look_ticket: 'ticket' });

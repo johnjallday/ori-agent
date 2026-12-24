@@ -287,6 +287,8 @@ type Service struct {
 	// the looks were started; waiting marks the linked looks waiting their turn.
 	lines   map[string]*turnLine
 	waiting map[RecordKey]bool
+	// gate keeps every other look waiting while the person's team looks around.
+	gate lookGate
 	// hiring counts hires that asked for the look and are between saving
 	// their role and creating their looks' records (see BeginHire).
 	hiring map[string]int
@@ -344,7 +346,9 @@ func NewService(deps Deps) *Service {
 			deps.HomeRoot = folders.HomeRoot
 		}
 	}
-	return &Service{deps: deps, choices: make(map[string]choice), running: make(map[RecordKey]bool), cancels: make(map[RecordKey]context.CancelFunc)}
+	s := &Service{deps: deps, choices: make(map[string]choice), running: make(map[RecordKey]bool), cancels: make(map[RecordKey]context.CancelFunc)}
+	s.gate = lookGate{underway: make(map[RecordKey]bool), open: make(map[RecordKey]chan struct{}), ended: sync.NewCond(&s.mu)}
+	return s
 }
 
 // Chosen is the card for a chosen folder.
@@ -663,6 +667,8 @@ func (s *Service) startLook(key RecordKey, first []string) {
 	var turn <-chan struct{}
 	if key.Link != "" {
 		turn = s.joinLineLocked(key)
+	} else {
+		s.reachGateLocked(key)
 	}
 	s.mu.Unlock()
 	s.wg.Add(1)
@@ -672,6 +678,7 @@ func (s *Service) startLook(key RecordKey, first []string) {
 			s.mu.Lock()
 			delete(s.running, key)
 			delete(s.cancels, key)
+			s.leaveGateLocked(key)
 			s.mu.Unlock()
 			cancel()
 		}()
@@ -684,7 +691,15 @@ func (s *Service) startLook(key RecordKey, first []string) {
 				return
 			}
 		}
+		select {
+		case <-s.gateOf(key):
+		case <-ctx.Done():
+			return
+		}
+		started := time.Now()
+		logger.Info("Folder look started", lookFields(key))
 		s.look(ctx, key, first)
+		s.logLookEnded(key, started)
 	}()
 }
 
@@ -713,6 +728,7 @@ func (s *Service) joinLineLocked(key RecordKey) <-chan struct{} {
 	line.ready[key] = ready
 	line.keys = append(line.keys, key)
 	if len(line.keys) == 1 {
+		s.reachGateLocked(key)
 		close(ready)
 	} else {
 		s.waiting[key] = true
@@ -749,15 +765,17 @@ func (s *Service) leaveLineLocked(key RecordKey) {
 	if index == 0 {
 		next := line.keys[0]
 		delete(s.waiting, next)
+		s.reachGateLocked(next)
 		close(line.ready[next])
 	}
 }
 
-// WaitingTurn says a linked look is waiting for another look in its workspace.
+// WaitingTurn says a look has been started and waits: for another look in its
+// workspace, or for the team's looks to end.
 func (s *Service) WaitingTurn(key RecordKey) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.waiting[key]
+	return s.waiting[key] || slices.Contains(s.gate.held, key)
 }
 
 // FolderWelcome says whether the lead's welcome waits on this workspace's
@@ -812,7 +830,7 @@ func (s *Service) Running(workspaceID string) bool {
 func (s *Service) AnyRunning() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.running) > 0
+	return s.gate.team || len(s.running) > 0
 }
 
 // RunningAt reports whether a look is in progress for the record at key.
@@ -1221,6 +1239,9 @@ func (s *Service) runTurn(ctx context.Context, rec *Record, root string, m *fold
 		return receipt, nil
 	}
 	chat, model := resolved.chat, resolved.name
+	asks := lookFields(rec.Key())
+	asks["model"], asks["provider"] = model, resolved.provider
+	logger.Info("Folder look asks its model", asks)
 	s.narrate(rec.Key(), "")
 	ask := folderlook.AskAllowed(facts)
 	steps := agentSteps(rec, rec.steps(facts, candidates))

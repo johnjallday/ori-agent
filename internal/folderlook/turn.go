@@ -88,6 +88,7 @@ const (
 	CauseNotAvailable  = "not_available"
 	CauseNoTools       = "no_tools"
 	CauseCallFailed    = "call_failed"
+	CauseModelChanged  = "model_changed"
 )
 
 // Cause is a bounded reason a look could not run: a kind, for a failed call
@@ -188,6 +189,8 @@ func CauseSentence(c Cause, agent string) (string, bool) {
 		sentence, fixable = provider+" is not available on this Mac.", true
 	case CauseNoTools:
 		sentence = model + " on " + provider + " cannot use tools, which the look needs."
+	case CauseModelChanged:
+		sentence = "The model for " + agent + " changed after you allowed this look."
 	case CauseCallFailed:
 		sentence = provider + " returned an error for " + model
 		if class, ok := shownClasses[c.Category]; ok {
@@ -354,6 +357,10 @@ func toolError(message string) string {
 // ErrNoModel is how a host reports that the folder's agent has no
 // tool-capable model; the turn is recorded as skipped(no_model).
 var ErrNoModel = errors.New("folderlook: the folder's agent has no tool-capable model")
+
+// ErrModelChanged is how a host refuses a look any model but the one the person
+// allowed it.
+var ErrModelChanged = errors.New("folderlook: the agent's model is not the one this look was allowed")
 
 // SystemPrompt is the host-owned folder explorer instructions (PRD FR7). It
 // is the same for every folder: nothing from the folder is placed here.

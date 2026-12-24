@@ -44,6 +44,7 @@ type Handler struct {
 	linkedFolderMover       LinkedFolderMover
 	everydayMu              sync.Mutex // serialize quick setup, including manager reservation and replay
 	everydayScans           everydayScans
+	looks                   everydayLooks
 	surveyHome              surveyFunc // nil is folderdigest.SurveyHome; tests hold it back
 	folderNamesReader       func(ctx context.Context, owner string) (FolderNamesReader, bool)
 	namesTurnLimit          time.Duration // 0 is everydayTurnLimit; tests shorten it

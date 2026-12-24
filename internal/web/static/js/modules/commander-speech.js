@@ -21,6 +21,8 @@ function couldNotLook(view) {
 
 // lookLine narrates the look (FR18–FR19): the walk, then the agent's turn.
 export function lookLine(view) {
+  // Not begun: it waits for another look to end.
+  if (view?.waiting) return view.receipt;
   const look = view?.look || {};
   if (look.turn) return look.folder ? `Opening ${look.folder}…` : 'Thinking it through…';
   if (look.folder) {
@@ -115,7 +117,7 @@ function speechOf(view) {
       const line = lookLine(view);
       // The count moves with every poll; the live region says only which
       // part of the look is under way.
-      const announce = view.look?.turn ? line : `Looking around ${folder}`;
+      const announce = view.waiting || view.look?.turn ? line : `Looking around ${folder}`;
       return { phase: 'looking', line, headline: line, announce, review: false };
     }
     case 'reported': {
@@ -290,7 +292,7 @@ export function commanderOneLine(view) {
   });
   switch (speech.phase) {
     case 'looking':
-      return plain(`${agent} is looking around ${folder}`);
+      return plain(`${agent} ${view.waiting ? 'will look' : 'is looking'} around ${folder}`);
     case 'running': {
       const step = folderAgentRunStep(view);
       const where = step && step.count ? ` · step ${step.step} of ${step.count}` : '';

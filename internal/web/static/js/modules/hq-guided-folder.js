@@ -28,7 +28,9 @@ export async function folderReceipt(hint, read) {
     };
   if (raw.state === 'looking')
     return {
-      text: `An agent is exploring ${name}. The report is not ready yet.`,
+      text: raw.waiting
+        ? `An agent is waiting to look around ${name}. It starts once the other looks end.`
+        : `An agent is exploring ${name}. The report is not ready yet.`,
       checkAgain: true,
       ...link
     };

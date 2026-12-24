@@ -86,6 +86,9 @@ func (h *Handler) handleFolderManagerDraft(w http.ResponseWriter, r *http.Reques
 				} else if rec, err := h.folderManager.Record(ws.OwnerUserID, id); err == nil && rec.DesktopLook != nil && rec.AgentName == ws.EntryAgentName() {
 					draft["look_state"] = string(rec.State)
 					draft["look_failure"] = rec.Failure
+					if h.folderManager.WaitingTurn(rec.Key()) {
+						draft["look_waiting"] = "true"
+					}
 					if live, ok := h.EverydayListing(ws.OwnerUserID, id); ok && rec.DesktopLook.Binding == live.Review() {
 						draft["observation"] = rec.DesktopLook.Observation
 						if h.desktopReturn != nil {

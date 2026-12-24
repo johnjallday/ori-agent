@@ -250,6 +250,8 @@ func (s *Service) documentsAdvice(ctx context.Context, r *Record, in documentsNa
 	switch {
 	case errors.Is(err, folderlook.ErrNoModel):
 		return problem("No model was configured for this look.")
+	case errors.Is(err, folderlook.ErrModelChanged):
+		return problem("The manager’s model changed after you allowed this look, so no names were sent.")
 	case errors.Is(err, workspace.ErrFolderSuggestionsUnavailable):
 		return problem("The configured provider was unavailable. Check the manager’s model settings.")
 	case errors.Is(err, llm.ErrCodexUserInstructions):

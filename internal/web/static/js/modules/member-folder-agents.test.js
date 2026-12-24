@@ -154,6 +154,7 @@ test('a member that is working shows its live line, and a waiting or idle one sh
   const lines = memberTileLines([
     raw('looking', { state: 'looking', progress_line: 'Looking in Album-3 · 12 folders so far' }),
     raw('setting', { state: 'setting_up' }),
+    raw('queued', { state: 'looking', waiting: true, receipt: 'Waiting to look' }),
     raw('learning', {
       state: 'set_up',
       setup: done,
@@ -168,6 +169,8 @@ test('a member that is working shows its live line, and a waiting or idle one sh
   assert.deepEqual(lines, {
     looking: 'Looking in Album-3 · 12 folders so far',
     setting: 'Setting up…',
+    // Its words stand on the tile, and the map leaves the building unlit.
+    queued: { line: 'Waiting to look', waiting: true },
     learning: 'Learning Night Drive… (2 of 7)'
   });
   assert.deepEqual(memberTileLines(undefined), {});
