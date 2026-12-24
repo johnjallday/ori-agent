@@ -2724,6 +2724,10 @@ body.inspector-sheet-open {
 #addAgentModal.is-assistant-hire .modal-dialog {
   --bs-modal-width: 500px;
 }
+/* The form repeats the typed name, which can be one long unbroken word. */
+#addAgentModal.is-assistant-hire .modal-body {
+  overflow-wrap: anywhere;
+}
 #addAgentModal.is-assistant-hire .form-label {
   color: var(--text-primary);
 }
