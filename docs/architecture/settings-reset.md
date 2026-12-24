@@ -118,7 +118,10 @@ open page. How a save is the person's, `mark`, is a column of `saved_links`
 (migration 131) and goes with its save. The pages of theirs that they kept
 something from are rows of `saved_pages` (migration 131), a domain of the same
 reset: an address and two times. What a page listed and nobody kept is only in
-the open page. Reset domains too are `saved_places`, `saved_place_links` and
+the open page. The day a post was liked, `liked_at_ms`, is a column of
+`saved_links` (migration 132) and goes with its save. The file of likes it came
+from is read in the open page and never stored, and nothing records that one was
+read: the likes a person kept are its only trace. Reset domains too are `saved_places`, `saved_place_links` and
 `saved_place_members` (migration 123): the same reset clears My Places and what
 ties a place to its links and collections. They are all device-local, owner-scoped plaintext rows, not workspace
 files, vault records or browser storage. The browser keeps one word about Saved,

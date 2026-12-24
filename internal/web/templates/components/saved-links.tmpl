@@ -5,8 +5,9 @@
   (which reads a page for one conversation). No link here is contacted, except
   one, once, when the person presses Fill in details, or the saves on screen,
   one at a time, when they press Find pictures. A page of their own is read once,
-  and the feed it names once, when they press See what's there or Read again. saved-links.js owns the behaviour
-  and moves this host to <body> once, so a draft survives every Map/Files
+  and the feed it names once, when they press See what's there or Read again.
+  Bringing in likes contacts nothing: the file they choose is read in the page.
+  saved-links.js owns the behaviour and moves this host to <body> once, so a draft survives every Map/Files
   change.
 -->
 <div class="modal fade cockpit-capture-modal saved-links-modal" id="savedLinksModal" tabindex="-1"
@@ -70,6 +71,9 @@
         <!-- A page of yours and what was posted there: saved-links-pages.js draws
              it. It is here when nothing is saved yet, too. -->
         <div class="saved-links-posted" data-posted></div>
+        <!-- What they liked, from a file they choose: saved-links-likes.js draws
+             it, and puts its button beside the one for a page of yours. -->
+        <div class="saved-links-posted" data-likes></div>
         <p class="cockpit-capture-status" role="status" aria-live="polite" data-library-status></p>
         <div class="saved-links-filters" data-filters hidden>
           <input class="modern-input" type="search" data-search aria-label="Search Saved" placeholder="Search Saved" autocomplete="off" spellcheck="false">
@@ -80,7 +84,7 @@
             <button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-view-button="board" aria-pressed="false">Board</button>
           </div>
         </div>
-        <!-- All, Made and Saved: saved-links-marks.js draws them. -->
+        <!-- All, Made, Saved and Liked: saved-links-marks.js draws them. -->
         <div class="saved-links-view" role="group" aria-label="Show" data-marks hidden></div>
         <div class="saved-links-empty" data-empty hidden>
           <p class="saved-links-title">Nothing saved yet</p>

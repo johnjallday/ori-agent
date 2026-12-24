@@ -133,8 +133,15 @@
 }
 
 .saved-links-posted .cockpit-capture-status:empty,
-.saved-links-posted .saved-links-hint:empty {
+.saved-links-posted .saved-links-hint:empty,
+.saved-links-posted:not(:has(> :not([hidden], :empty))) {
   display: none;
+}
+
+/* What a file of likes holds, a line for each thing there is to say. */
+.saved-links-likes-about {
+  display: grid;
+  gap: 2px;
 }
 
 .saved-links-posted-list .saved-links-item,
