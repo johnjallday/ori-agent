@@ -428,7 +428,8 @@ test('accounts ticked during a read are read before anyone is suggested', async 
       assert.deepEqual(posts, [
         'POST /api/contacts/people/read',
         'POST /api/contacts/people/read',
-        'POST /api/contacts/people/suggest'
+        'POST /api/contacts/people/suggest',
+        'POST /api/contacts/changes/look'
       ]);
     }
   );

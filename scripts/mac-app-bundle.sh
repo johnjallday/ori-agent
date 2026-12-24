@@ -2,8 +2,8 @@
 #
 # mac-app-bundle.sh — assemble this checkout's server as a small macOS app, the
 # way the release does, so macOS treats it as an app and not as the terminal:
-# the server is the app's executable, the calendar helper sits beside it in
-# Contents/Resources, Info.plist carries the calendar usage sentences, and the
+# the server is the app's executable, the calendar and contacts helpers sit
+# beside it in Contents/Resources, Info.plist carries their usage sentences, and the
 # app is signed through build/macos/signing.sh and registered with
 # LaunchServices (so System Settings can list it and tccutil can reset it).
 #
@@ -48,6 +48,8 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 # finds the helper in ../Resources exactly as it does in the release app.
 (cd "$repo_root" && CGO_ENABLED=0 go build -o "$app/Contents/MacOS/ori-agent" ./cmd/server)
 (cd "$repo_root" && go build -o "$app/Contents/Resources/ori-calendar-helper" ./cmd/calendar-helper)
+# A branch server carries it and never starts it: internal/isolation.
+(cd "$repo_root" && go build -o "$app/Contents/Resources/ori-contacts-helper" ./cmd/contacts-helper)
 cat >"$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -75,6 +77,8 @@ cat >"$app/Contents/Info.plist" <<PLIST
     <string>Ori reads your calendars to show what is coming up.</string>
     <key>NSCalendarsUsageDescription</key>
     <string>Ori reads your calendars to show what is coming up.</string>
+    <key>NSContactsUsageDescription</key>
+    <string>Ori looks for numbers you talk to that have no contact, and adds one only when you press Add.</string>
 </dict>
 </plist>
 PLIST

@@ -916,8 +916,9 @@ class EntryPointTests(unittest.TestCase):
         self.assertIn('--notes-start-tag "$PREVIOUS_TAG"', release)
         self.assertIn('gh release upload "$TAG" "$dmg" checksums.txt', release)
         config = (ROOT / ".goreleaser.yaml").read_text()
-        self.assertEqual(config.count('goos: [darwin]'), 3)
-        self.assertEqual(config.count('goarch: [arm64]'), 3)
+        # The server, the menu bar app, and the calendar and contacts helpers.
+        self.assertEqual(config.count('goos: [darwin]'), 4)
+        self.assertEqual(config.count('goarch: [arm64]'), 4)
         for retired in ('amd64', 'linux', 'windows', 'nfpms:'):
             self.assertNotIn(retired, config)
         self.assertNotIn('build-msi', release)

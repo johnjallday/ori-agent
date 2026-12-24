@@ -32,6 +32,14 @@ builds:
     goarch: [arm64]
     ldflags: *version_flags
 
+  - id: contacts-helper
+    main: ./cmd/contacts-helper
+    binary: ori-contacts-helper
+    env: [CGO_ENABLED=1]
+    goos: [darwin]
+    goarch: [arm64]
+    ldflags: *version_flags
+
 # Local installer smoke uses a synthetic RC tag and verifies this exact version.
 snapshot:
   version_template: '{{ .Tag }}'

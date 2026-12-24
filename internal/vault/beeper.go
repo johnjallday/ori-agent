@@ -161,10 +161,12 @@ func (s *Store) SaveBeeperLogin(ctx context.Context, vaultID, userID string, log
 	}
 	if len(existing) == 0 {
 		// A list left without its connection belongs to no new one.
-		if err := s.deleteBeeperPeople(ctx, userID); err != nil {
+		if err := s.deleteBesideBeeperLogin(ctx, userID); err != nil {
 			return err
 		}
 	} else if err := s.moveBeeperPeople(ctx, vaultID, userID); err != nil {
+		return err
+	} else if err := s.moveContactChanges(ctx, vaultID, userID); err != nil {
 		return err
 	}
 	record := &Record{VaultID: vaultID, Type: RecordTypeBeeperLogin, Label: "Beeper connection", Source: beeperLoginTag(userID), Payload: payload}
@@ -208,10 +210,19 @@ func (s *Store) UpdateBeeperLogin(ctx context.Context, userID string, change fun
 	return ErrRecordNotFound
 }
 
-// DeleteBeeperLogin forgets userID's connection and the list beside it, locked
-// or not. Deleting one that does not exist is not an error.
-func (s *Store) DeleteBeeperLogin(ctx context.Context, userID string) error {
+// deleteBesideBeeperLogin forgets what is kept beside userID's connection: the
+// list and the contact changes.
+func (s *Store) deleteBesideBeeperLogin(ctx context.Context, userID string) error {
 	if err := s.deleteBeeperPeople(ctx, userID); err != nil {
+		return err
+	}
+	return s.deleteContactChanges(ctx, userID)
+}
+
+// DeleteBeeperLogin forgets userID's connection and what is kept beside it,
+// locked or not. Deleting one that does not exist is not an error.
+func (s *Store) DeleteBeeperLogin(ctx context.Context, userID string) error {
+	if err := s.deleteBesideBeeperLogin(ctx, userID); err != nil {
 		return err
 	}
 	rows, err := s.beeperLoginRows(ctx, userID)

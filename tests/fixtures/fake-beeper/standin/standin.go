@@ -96,6 +96,11 @@ type Beeper struct {
 	// ChatsRead runs when a page of the chat list is on its way out.
 	ChatsRead func()
 
+	Numbers      map[string]string // each made-up person's number, by name
+	NoContacts   bool              // cannot list an account's contacts
+	ContactsPage int               // gives no more contacts than this at a time
+	MoreContacts []map[string]any  // further items of every contact list
+
 	accounts  []Account
 	chats     []Chat
 	sent      []Sent
@@ -119,6 +124,7 @@ func New() *Beeper {
 			{ID: "local-instagram_ba_robin", App: "Instagram", Kind: "local-instagram", FullName: "Robin Vale", Status: "reconnect_required", Linked: true},
 		},
 		chats:      madeUpChats(),
+		Numbers:    madeUpNumbers(),
 		SendStatus: "SUCCESS",
 
 		clients:   map[string]string{},
@@ -193,6 +199,7 @@ func (b *Beeper) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/v1/info", http.StatusFound) })
 	mux.HandleFunc("GET /v1/info", b.info)
 	mux.HandleFunc("GET /v1/accounts", b.listAccounts)
+	mux.HandleFunc("GET /v1/accounts/{account}/contacts/list", b.listContacts)
 	mux.HandleFunc("GET /v1/chats", b.listChats)
 	mux.HandleFunc("GET /v1/chats/{chat}", b.oneChat)
 	mux.HandleFunc("POST /v1/chats/{chat}/messages", b.write)
@@ -442,7 +449,7 @@ func (b *Beeper) page(w http.ResponseWriter, _ *http.Request) {
 		"Tokens": tokens, "Accounts": slices.Clone(b.accounts),
 		"GiveWrite": b.GiveWrite, "Nonsense": b.Nonsense, "Slow": b.Slow, "NoRevoke": b.NoRevoke,
 		"LateSend": b.LateSend, "BrokenSend": b.BrokenSend, "RefuseSend": b.RefuseSend, "SendStatus": b.SendStatus,
-		"NoMessages": b.NoMessages, "HoldActivity": b.HoldActivity,
+		"NoMessages": b.NoMessages, "NoContacts": b.NoContacts, "HoldActivity": b.HoldActivity,
 		"Sent": slices.Clone(b.sent),
 	}
 	b.mu.Unlock()
@@ -470,6 +477,8 @@ func (b *Beeper) control(w http.ResponseWriter, r *http.Request) {
 		b.Set(func(b *Beeper) { b.RefuseSend = !b.RefuseSend })
 	case "nomessages":
 		b.Set(func(b *Beeper) { b.NoMessages = !b.NoMessages })
+	case "nocontacts":
+		b.Set(func(b *Beeper) { b.NoContacts = !b.NoContacts })
 	case "holdactivity":
 		b.Set(func(b *Beeper) { b.HoldActivity = !b.HoldActivity })
 	case "sendstatus":
@@ -542,6 +551,7 @@ var ownTemplate = template.Must(template.New("own").Parse(pageHead + `
 <button name="do" value="refusesend">Refuse a send: {{if .RefuseSend}}on{{else}}off{{end}}</button>
 <button name="do" value="sendstatus">The app says: {{.SendStatus}}</button><br>
 <button name="do" value="nomessages">Refuse to list messages: {{if .NoMessages}}on{{else}}off{{end}}</button>
+<button name="do" value="nocontacts">Refuse to list contacts: {{if .NoContacts}}on{{else}}off{{end}}</button>
 <button name="do" value="holdactivity">Keep a chat’s date after a send: {{if .HoldActivity}}on{{else}}off{{end}}</button>
 </form>
 <h2>Messages it was given to send</h2>

@@ -119,15 +119,15 @@ func (b *Beeper) allowed(w http.ResponseWriter, r *http.Request, scope string) *
 // view is a chat as Beeper's reference describes it, with the parts Ori must
 // not take: a preview, phone numbers and IDs.
 func (b *Beeper) view(chat Chat) map[string]any {
-	app, phone := "", ""
+	app := ""
 	for _, account := range b.accounts {
 		if account.ID == chat.Account {
-			app, phone = account.App, account.Phone
+			app = account.App
 		}
 	}
-	people := []map[string]any{{"id": "@me:standin.test", "fullName": "Robin Vale", "phoneNumber": phone, "isSelf": true}}
-	for i, name := range chat.With {
-		people = append(people, map[string]any{"id": fmt.Sprintf("@15550199%d:standin.test", i), "fullName": name, "phoneNumber": fmt.Sprintf("+1 555 0199%d", i), "isSelf": false})
+	people := []map[string]any{b.me(chat.Account)}
+	for _, name := range chat.With {
+		people = append(people, b.person(name))
 	}
 	at := b.activity(chat, time.Now()).UTC().Format(time.RFC3339)
 	if chat.NoDate {

@@ -857,6 +857,16 @@ func registerMCPRoutes(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("POST /api/contacts/people/suggest", s.Handlers.Contacts.SuggestClose)
 	mux.HandleFunc("PUT /api/contacts/people/{key}", s.Handlers.Contacts.KeepClose)
 	mux.HandleFunc("POST /api/contacts/people/{key}/say-hi", s.Handlers.Contacts.SayHi)
+	// Changes to your Mac's Contacts app, one press each. Only allow makes macOS
+	// ask, and only add and undo write.
+	mux.HandleFunc("GET /api/contacts/changes", s.Handlers.Contacts.Changes)
+	mux.HandleFunc("POST /api/contacts/changes/look", s.Handlers.Contacts.LookForChanges)
+	mux.HandleFunc("POST /api/contacts/changes/allow", s.Handlers.Contacts.AllowContacts)
+	mux.HandleFunc("POST /api/contacts/changes/privacy-settings", s.Handlers.Contacts.ContactsPrivacySettings)
+	mux.HandleFunc("GET /api/contacts/changes/review", s.Handlers.Contacts.ReviewChanges)
+	mux.HandleFunc("POST /api/contacts/changes/{key}/not-now", s.Handlers.Contacts.ChangeNotNow)
+	mux.HandleFunc("POST /api/contacts/changes/{key}/add", s.Handlers.Contacts.AddChange)
+	mux.HandleFunc("POST /api/contacts/changes/{key}/undo", s.Handlers.Contacts.UndoChange)
 
 	mux.HandleFunc("POST /api/mcp/import", s.Handlers.MCP.ImportServersHandler)
 	mux.HandleFunc("GET /api/mcp/marketplace", s.Handlers.MCP.GetMarketplaceServersHandler)

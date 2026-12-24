@@ -15,8 +15,8 @@ Before publication, `release.yml` calls `smoke-tests.yml`. Only the job that
 fetches the draft assets has write access. A separate read-only macOS job:
 
 1. Checks the DMG against the published SHA-256 checksum and mounts it.
-2. Copies the app and checks that its launcher, server, calendar helper and
-   folder picker are arm64. With signing enabled, it verifies the identity.
+2. Copies the app and checks that its launcher, server, calendar and contacts
+   helpers and folder picker are arm64. With signing enabled, it verifies the identity.
 3. Runs the installed server with a disposable home and data directory. Both
    `/health` and the exact version from `/api/updates/version` must match.
 

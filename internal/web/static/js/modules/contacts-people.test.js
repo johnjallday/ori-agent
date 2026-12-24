@@ -161,12 +161,13 @@ test('Beeper is read when the panel opens and on Refresh, never by the regular l
       const posts = () => calls.filter(call => call.startsWith('POST'));
       assert.deepEqual(posts(), [
         'POST /api/contacts/people/read',
-        'POST /api/contacts/people/suggest'
+        'POST /api/contacts/people/suggest',
+        'POST /api/contacts/changes/look'
       ]);
       assert.match(station.panelHTML(), /Jun Park/);
       await station.read();
       await settle();
-      assert.equal(posts().length, 2);
+      assert.equal(posts().length, 3);
       assert.ok(!calls.includes('GET /api/contacts/people'));
       await station.act('contacts-read');
       await settle();

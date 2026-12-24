@@ -2354,6 +2354,50 @@ body:has(#personalAssistantPanel:not([hidden])) .map-team-dock {
 .ws-cmd-contacts-stale strong {
   color: var(--ws-ink);
 }
+/* Changes to your Mac's Contacts app (contacts-changes.js): the line under the
+   list, and Review in its place. */
+.ws-cmd-contacts-changes {
+  border-color: var(--ws-line-bright);
+  color: var(--ws-ink);
+}
+.ws-cmd-contacts-changes > span:first-child {
+  flex: 1 1 220px;
+  line-height: 1.5;
+}
+.ws-cmd-contacts-back {
+  justify-content: flex-start;
+}
+.ws-cmd-contacts-change {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--ws-line-bright);
+}
+.ws-cmd-contacts-change p {
+  margin: 0;
+}
+.ws-cmd-contacts-change strong {
+  color: var(--ws-ink);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.ws-cmd-contacts-adds {
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--ws-faction) 10%, transparent);
+  color: var(--ws-ink);
+  font-size: 13px;
+}
+.ws-cmd-contacts-said {
+  margin: 0;
+}
+.ws-cmd-contacts-ended {
+  color: var(--ws-ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ws-cmd-contacts-added {
+  flex: 1 1 auto;
+}
 .ws-cmd-contacts-accounts {
   display: grid;
   gap: 8px;
@@ -2372,6 +2416,10 @@ body:has(#personalAssistantPanel:not([hidden])) .map-team-dock {
   gap: 4px 16px;
 }
 @media (max-width: 480px) {
+  /* No room for it beside the heading: a line of its own. */
+  .ws-cmd-contacts-refresh {
+    margin-bottom: -12px;
+  }
   .ws-cmd-contacts-person.is-quiet {
     flex-wrap: wrap;
   }
