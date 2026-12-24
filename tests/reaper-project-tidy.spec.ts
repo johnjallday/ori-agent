@@ -264,7 +264,8 @@ function writeProposal(
   tracks: FixtureTrack[],
   order: number[],
   groups: FixtureGroup[] = [],
-  schemaVersion = 3
+  schemaVersion = 3,
+  tracksID?: string
 ) {
   const groupRows = groups.map(group => ({
     item_id: `group-${kinds[group.kindOrder]}`,
@@ -371,7 +372,9 @@ function writeProposal(
     ]
   };
   const record = {
-    schema_version: schemaVersion,
+    // The record is a version ahead of the plan since the plugin keeps the tracks.
+    schema_version: tracksID ? 4 : schemaVersion,
+    tracks_id: tracksID,
     proposal_id: id,
     created_at: createdAt,
     status: 'open',
@@ -386,13 +389,9 @@ function writeProposal(
 }
 
 // Keeps the tracks a written proposal was made from, as a survey does since 0.20.0,
-// so that its rows can be changed. The plugin makes every later version itself.
-function keepTracks(
-  projectRoot: string,
-  projectEntry: string,
-  proposalID: string,
-  tracks: FixtureTrack[]
-) {
+// so that its rows can be changed. The plugin makes every later version itself. It
+// returns the ID that the proposal names them by.
+function keepTracks(projectRoot: string, projectEntry: string, tracks: FixtureTrack[]) {
   const tidyRoot = path.join(projectRoot, 'tidy');
   const kept = JSON.stringify({
     schema_version: 3,
@@ -432,11 +431,7 @@ function keepTracks(
     ]
   });
   writeFileSync(path.join(tidyRoot, 'last-tracks.json'), kept, { mode: 0o600 });
-  const statePath = path.join(tidyRoot, `proposal-${proposalID}.state.json`);
-  const record = JSON.parse(readFileSync(statePath, 'utf8'));
-  record.schema_version = 4;
-  record.tracks_id = createHash('sha256').update(kept).digest('hex').slice(0, 32);
-  writeFileSync(statePath, JSON.stringify(record, null, 2) + '\n', { mode: 0o600 });
+  return createHash('sha256').update(kept).digest('hex').slice(0, 32);
 }
 
 // The files version 0.15.0 of the plugin left beside a song.
@@ -965,7 +960,7 @@ test('a row of the proposal can be changed, and a change saved as a rule', async
   ).path as string;
   const projectEntry = path.join(projectRoot, `${path.basename(projectRoot)}.rpp`);
   const project = readFileSync(projectEntry, 'utf8');
-  const write = (id: string, createdAt: string) =>
+  const write = (id: string, createdAt: string, tracksID?: string) =>
     writeProposal(
       projectRoot,
       projectEntry,
@@ -973,7 +968,9 @@ test('a row of the proposal can be changed, and a change saved as a rule', async
       createdAt,
       fixTracks,
       [0, 1, 2, 3, 4],
-      [{ name: 'Drums', kindOrder: 1 }]
+      [{ name: 'Drums', kindOrder: 1 }],
+      3,
+      tracksID
     );
   write('proposal-before', '2026-12-23T12:00:00Z');
   expect((await request.post('/api/onboarding/skip')).ok()).toBeTruthy();
@@ -992,7 +989,9 @@ test('a row of the proposal can be changed, and a change saved as a rule', async
     const frame = page.frameLocator('iframe.workspace-surface-frame');
     const row = (name: string) =>
       frame.locator('.proposal-entry').filter({
-        has: page.locator('.row-name > span:first-child').getByText(name, { exact: true })
+        has: page
+          .locator('.row-name > span:not(.row-label, .row-new)')
+          .getByText(name, { exact: true })
       });
     const change = (name: string) =>
       frame.getByRole('button', { name: `Change ${name}`, exact: true });
@@ -1007,8 +1006,7 @@ test('a row of the proposal can be changed, and a change saved as a rule', async
     await expect(frame.getByRole('button', { name: /^Change (808|Kick)/ })).toHaveCount(0);
     await expect(apply).toBeEnabled();
 
-    write('proposal-fix', '2026-12-23T12:01:00Z');
-    keepTracks(projectRoot, projectEntry, 'proposal-fix', fixTracks);
+    write('proposal-fix', '2026-12-23T12:01:00Z', keepTracks(projectRoot, projectEntry, fixTracks));
     await expect(change('808')).toBeVisible({ timeout: 10_000 });
     await expect(places).toHaveText(['new', '1', '2', '3', '4', '5', '']);
 
@@ -1042,6 +1040,14 @@ test('a row of the proposal can be changed, and a change saved as a rule', async
     await expect(said).toContainText('Nothing was saved. With “glide” Tidy would still not put');
     await expect(word).toHaveValue('glide');
     expect(existsSync(rulesFile)).toBe(false);
+    // A rules file that cannot be read stays as it is, and so does the change.
+    mkdirSync(pluginState, { recursive: true });
+    writeFileSync(rulesFile, '{ not rules');
+    await save.click();
+    await expect(said).toContainText('Nothing was saved: the rules file could not be read');
+    await expect(row('808')).toContainText('You changed its kind.');
+    expect(readFileSync(rulesFile, 'utf8')).toBe('{ not rules');
+    rmSync(rulesFile);
     await word.fill('808');
     await evidence('tidy-fix-kind');
     await word.press('Enter');
@@ -1049,7 +1055,29 @@ test('a row of the proposal can be changed, and a change saved as a rule', async
     await expect(row('808')).not.toContainText('You changed');
     await expect(apply).toBeEnabled();
     await expect(places).toHaveText(['new', '1 → 4', '2', '3 → 1', '4 → 3', '5', '']);
-    expect(JSON.parse(readFileSync(rulesFile, 'utf8'))).toMatchObject({ schema_version: 1 });
+    const savedRule = readFileSync(rulesFile, 'utf8');
+    expect(JSON.parse(savedRule)).toMatchObject({
+      schema_version: 1,
+      kinds: [{ id: 'bass', words_added: ['808'] }]
+    });
+    await done.click();
+
+    // A color is the whole kind's: both drums and their group row take it.
+    const newColor = (name: string) => row(name).locator('.swatch').last();
+    const drums = ['Drums', 'Snare Verb', 'Kick'];
+    await change('Kick').click();
+    await frame.getByRole('button', { name: 'green', exact: true }).click();
+    await expect(said).toHaveText('Every row of Drums has the new color.');
+    for (const name of drums) {
+      await expect(row(name)).toContainText('You changed the color of Drums.');
+      await expect(newColor(name)).toHaveCSS('background-color', 'rgb(76, 175, 122)');
+    }
+    await row('Snare Verb').getByRole('button', { name: 'Put the color back' }).click();
+    await expect(said).toHaveText('Drums has the color of your rules again.');
+    for (const name of drums) {
+      await expect(row(name)).not.toContainText('You changed');
+      await expect(newColor(name)).toHaveCSS('background-color', 'rgb(220, 68, 64)');
+    }
 
     // A short word of the buses would lose to "snare", and the panel says which holds.
     await done.click();
@@ -1057,20 +1085,26 @@ test('a row of the proposal can be changed, and a change saved as a rule', async
     await frame.getByRole('combobox', { name: 'Kind of Snare Verb' }).selectOption({
       label: 'Buses and effects'
     });
+    await expect(said).toHaveText('"Snare Verb" is Buses and effects.');
     await expect(row('Snare Verb')).toContainText('You changed its kind.');
+    // One drum is too few for a new group, so its row is gone.
+    await expect(places).toHaveText(['1 → 3', '2', '3 → 4', '4 → 1', '5', '']);
     const busWord = frame.getByRole('textbox', { name: 'Word that means Buses and effects' });
     await expect(busWord).toHaveValue('Snare Verb');
     await busWord.fill('verb');
     await save.click();
     await expect(said).toContainText('“Snare Verb” would.');
+    expect(readFileSync(rulesFile, 'utf8')).toBe(savedRule);
 
     // Its way back, and there again.
     await row('Snare Verb').getByRole('button', { name: 'Put it back' }).click();
+    await expect(said).toHaveText('"Snare Verb" is as Tidy proposed it.');
     await expect(row('Snare Verb')).not.toContainText('You changed');
     await expect(places).toHaveText(['new', '1 → 4', '2', '3 → 1', '4 → 3', '5', '']);
     await frame.getByRole('combobox', { name: 'Kind of Snare Verb' }).selectOption({
       label: 'Buses and effects'
     });
+    await expect(said).toHaveText('"Snare Verb" is Buses and effects.');
     await expect(row('Snare Verb')).toContainText('You changed its kind.');
 
     // By keyboard: a new name, then a move. The focus stays where it was.
@@ -1092,25 +1126,27 @@ test('a row of the proposal can be changed, and a change saved as a rule', async
     await page.keyboard.press('Escape');
     await expect(change('Audio 3')).toBeFocused();
     await change('Kick').press('Enter');
-    const before = await places.allTextContents();
     await frame.getByRole('button', { name: 'Move Kick down' }).press('Enter');
     await expect(row('Kick')).toContainText('You changed its place.');
-    expect(await places.allTextContents()).not.toEqual(before);
+    const moved = ['1 → 3', '2 → 1', '3 → 4', '4 → 2', '5', ''];
+    await expect(places).toHaveText(moved);
     await expect(frame.getByRole('button', { name: 'Move Kick down' })).toBeFocused();
     await frame.getByRole('button', { name: 'Move Kick up' }).press('Enter');
     await expect(row('Kick')).not.toContainText('You changed');
     // The arrow is off at the top, so its pair has the focus.
     await expect(frame.getByRole('button', { name: 'Move Kick up' })).toBeDisabled();
     await expect(frame.getByRole('button', { name: 'Move Kick down' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(places).toHaveText(moved);
+    await expect(said).toHaveText('"Kick" moved down.');
 
-    // A color is the whole kind's.
+    // A color becomes a rule as well.
     await done.click();
     await change('808').click();
     await frame.getByRole('button', { name: 'pink', exact: true }).click();
+    await expect(said).toHaveText('Every row of Bass has the new color.');
     await expect(row('808')).toContainText('You changed the color of Bass.');
-    await save.click();
-    await expect(said).toHaveText('Rule saved: Bass has this color in every session.');
-    await evidence('tidy-fix-color');
+    await expect(newColor('808')).toHaveCSS('background-color', 'rgb(229, 107, 176)');
 
     // It all fits a narrow pop-up.
     await page.setViewportSize({ width: 420, height: 900 });
@@ -1126,13 +1162,19 @@ test('a row of the proposal can be changed, and a change saved as a rule', async
     ).toBeLessThanOrEqual(0);
     await evidence('tidy-fix-narrow');
     await page.setViewportSize({ width: 1280, height: 900 });
+    await save.click();
+    await expect(said).toHaveText('Rule saved: Bass has this color in every session.');
+    await evidence('tidy-fix-color');
+    await expect(marker).not.toBeChecked();
 
     // The changes are still there when the pop-up opens again.
     await page.goto(surface);
     await expect(row('Snare Verb')).toContainText('You changed its kind.', { timeout: 20_000 });
     await expect(row('Audio 3')).toContainText('→ Room mic');
+    await expect(places).toHaveText(moved);
 
-    // Apply names the version of the proposal that the rows are from.
+    // Apply names the ticked rows, and the version of the proposal they are from.
+    await marker.uncheck();
     const record = JSON.parse(
       readFileSync(path.join(projectRoot, 'tidy/proposal-proposal-fix.state.json'), 'utf8')
     );
@@ -1142,7 +1184,12 @@ test('a row of the proposal can be changed, and a change saved as a rule', async
     await apply.click();
     expect((await ticket).postDataJSON()).toMatchObject({
       template_id: 'apply',
-      variables: { proposal_id: 'proposal-fix', proposal_revision: record.revision }
+      variables: {
+        proposal_id: 'proposal-fix',
+        proposal_revision: record.revision,
+        selected_rows: '1-4',
+        selected_count: 4
+      }
     });
     expect(record.revision).toBeGreaterThan(5);
 
