@@ -1353,7 +1353,7 @@ test('a guess of the assistant is marked, starts unticked, and can become a chan
     await expect(note).toContainText('The REAPER Assistant was shown 4 tracks', {
       timeout: 20_000
     });
-    await expect(note).toContainText('Its guesses can still arrive, unticked.');
+    await expect(note).toContainText('Its guesses can still arrive, unticked');
     await expect(frame.getByText("Assistant's guess", { exact: true })).toHaveCount(0);
     await expect(row('Shaker Loop')).toContainText('The REAPER Assistant was shown this track.');
     await expect(row('Kick')).not.toContainText('Assistant');
@@ -1423,7 +1423,9 @@ test('a guess of the assistant is marked, starts unticked, and can become a chan
     const kind = frame.getByRole('combobox', { name: 'Kind of Audio 14' });
     await expect(kind.locator('option:checked')).toHaveText('Keys');
     await kind.selectOption('Bass');
-    await expect(said).toHaveText('"Audio 14" is Bass.');
+    await expect(said).toHaveText(
+      '"Audio 14" is Bass. The assistant\'s name “Serum Lead” went with its guess.'
+    );
     await expect(row('Audio 14')).toContainText('You changed its kind.');
     await expect(mark('Audio 14')).toHaveCount(0);
     await expect(tick('Audio 14')).toBeChecked();
@@ -1431,8 +1433,17 @@ test('a guess of the assistant is marked, starts unticked, and can become a chan
     await expect(said).toHaveText('"Audio 14" is as Tidy proposed it.');
     await expect(mark('Audio 14')).toBeVisible();
     await expect(tick('Audio 14')).not.toBeChecked();
+    // A name of their own ticks the guess, and putting it back unticks it.
+    const typed = frame.getByRole('textbox', { name: 'New name of Audio 14' });
+    await typed.fill('Owner Lead');
+    await typed.press('Enter');
+    await expect(row('Audio 14')).toContainText('→ Owner Lead');
+    await expect(mark('Audio 14')).toBeVisible();
+    await expect(tick('Audio 14')).toBeChecked();
+    await row('Audio 14').getByRole('button', { name: 'Put it back' }).click();
+    await expect(tick('Audio 14')).not.toBeChecked();
     await kind.selectOption('Bass');
-    await expect(said).toHaveText('"Audio 14" is Bass.');
+    await expect(said).toContainText('"Audio 14" is Bass.');
     await expect(row('Audio 14')).toContainText('You changed its kind.');
     await frame.getByRole('button', { name: /^Done with/ }).click();
 
