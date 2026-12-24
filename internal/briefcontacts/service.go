@@ -153,6 +153,9 @@ type Today struct {
 // ErrSettled is a row whose reason is gone: the two have talked since.
 var ErrSettled = errors.New("brief contacts: not quiet any more")
 
+// ErrNotClose is a quiet row of someone who was taken out of Keep close.
+var ErrNotClose = errors.New("brief contacts: not in Keep close any more")
+
 // Row is a row as today's brief shows it, with what the list says now.
 type Row struct {
 	Key        string                 `json:"key"`
@@ -209,7 +212,11 @@ func shown(list beeper.ContactList, kept dailybrief.BriefContact, now time.Time)
 		}
 		row.Day = kept.Day
 	case dailybrief.ContactQuiet:
-		if !person.Quiet && !row.WroteToday {
+		switch {
+		case person.Quiet || row.WroteToday:
+		case at >= len(list.Close):
+			return Row{}, ErrNotClose
+		default:
 			return Row{}, ErrSettled
 		}
 	default:

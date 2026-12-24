@@ -109,6 +109,11 @@ func TestBriefRoutes(t *testing.T) {
 	}
 	refused(dana, dailybrief.ContactBirthday, "You wrote today")
 
+	// Taken out of Keep close in another tab: nobody wrote, and it says so.
+	c.do("PUT", "/api/contacts/people/"+jun, `{"close":false}`)
+	refused(jun, dailybrief.ContactQuiet, "no longer in Keep close")
+	c.do("PUT", "/api/contacts/people/"+jun, `{"close":true}`)
+
 	// The other person wrote meanwhile.
 	c.stand.ChangeChat("!"+standin.ChatMark+"-jun:standin.test", func(chat *standin.Chat) { chat.Ago = time.Hour })
 	c.do("POST", "/api/contacts/people/read", "")

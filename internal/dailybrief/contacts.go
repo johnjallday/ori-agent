@@ -50,6 +50,12 @@ func (s *Synthesizer) startContacts(ctx context.Context, req GenerationRequest) 
 	found := make(chan []BriefContact, 1)
 	go func() { found <- s.Contacts.BriefContacts(reading, req.UserID, req.LocalDate) }()
 	rows = func() []BriefContact {
+		// Rows that are there count, also when a slow model used up the time.
+		select {
+		case got := <-found:
+			return got
+		default:
+		}
 		select {
 		case got := <-found:
 			return got

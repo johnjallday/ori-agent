@@ -111,7 +111,38 @@ func TestSynthesizer_ContactsAreTheHostsOnEveryPath(t *testing.T) {
 	}
 }
 
-func TestSynthesizer_ContactsNeverHoldUpTheBrief(t *testing.T) {
+type slowChat struct {
+	fakeChatCompleter
+	takes time.Duration
+}
+
+func (c *slowChat) Chat(ctx context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
+	time.Sleep(c.takes)
+	return c.fakeChatCompleter.Chat(ctx, req)
+}
+
+// Rows found in time are in the brief, however long its model then takes. More
+// than once, for a choice between two things that are ready is made at random.
+func TestSynthesizer_ContactsWaitForASlowModel(t *testing.T) {
+	for range 30 {
+		synctest.Test(t, func(t *testing.T) {
+			s := &Synthesizer{
+				Resolver: resolverFor(sampleSnapshot(time.Now()), nil, nil),
+				Chat:     &slowChat{fakeChatCompleter{response: &llm.ChatResponse{Content: `{"opening_summary":"Hello."}`}}, time.Minute},
+				Contacts: &fakeContactsSource{rows: []BriefContact{{Key: "k", Kind: ContactQuiet}}, hangs: time.Second},
+			}
+			result, err := s.Generate(t.Context(), GenerationRequest{}, Config{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if content := contentOf(t, result); len(content.Contacts) != 1 || content.OpeningSummary != "Hello." {
+				t.Fatalf("%+v", content)
+			}
+		})
+	}
+}
+
+func TestSynthesizer_ContactsHoldUpTheBriefNoLongerThanTheirLimit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := &Synthesizer{
 			Resolver: resolverFor(sampleSnapshot(time.Now()), nil, nil),

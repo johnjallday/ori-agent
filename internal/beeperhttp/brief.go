@@ -98,6 +98,8 @@ func (h *Handler) briefDraft(ctx context.Context, userID, key string, kind daily
 	switch {
 	case errors.Is(err, briefcontacts.ErrSettled):
 		return "", SayHiRefusal("You two have talked since.")
+	case errors.Is(err, briefcontacts.ErrNotClose):
+		return "", SayHiRefusal("This person is no longer in Keep close.")
 	case err != nil:
 		return "", err
 	case row.WroteToday:

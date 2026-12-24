@@ -364,7 +364,7 @@ func TestShown_IsWhatTheListSaysNow(t *testing.T) {
 
 	// Disconnect takes them out of every brief, and a new connection does not
 	// bring them back into this one.
-	f.list.Disconnect(t.Context(), robin)
+	_ = f.list.Disconnect(t.Context(), robin) // gone here, whatever Beeper says
 	expect("")
 	f.connect()
 	expect("")
