@@ -71,6 +71,36 @@ export const API_KEY_TABS = Object.freeze([
     pricingURL: 'https://ai.google.dev/gemini-api/docs/pricing'
   }
 ]);
+// The tools that run on a plan the person already pays for, by the name GET
+// /api/settings/plan-tools gives them. Addresses and commands are the
+// companies' own, fixed here and never built from input. Both installers put
+// the tool in ~/.local/bin, which a Terminal that was open before does not
+// search yet, so the sign-in command names that folder.
+export const PLAN_TOOLS = Object.freeze([
+  {
+    provider: 'codex',
+    plan: 'ChatGPT',
+    company: 'OpenAI',
+    tool: 'Codex',
+    install: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh',
+    signIn: 'PATH=~/.local/bin:$PATH codex login',
+    pageURL: 'https://learn.chatgpt.com/docs/codex/cli'
+  },
+  {
+    provider: 'claude_code',
+    plan: 'Claude',
+    company: 'Anthropic',
+    tool: 'Claude Code',
+    install: 'curl -fsSL https://claude.ai/install.sh | bash',
+    signIn: 'PATH=~/.local/bin:$PATH claude auth login',
+    pageURL: 'https://code.claude.com/docs/en/setup'
+  }
+]);
+const PLAN_STATES = new Set(['found', 'not_installed', 'not_signed_in', 'unreadable', 'api_key']);
+const PLAN_LOOKING_TEXT = 'Looking for Codex and Claude Code…';
+const PLAN_NEXT_TEXT = 'Follow the steps for the plan you have, then look again.';
+const PLAN_FAILED_TEXT =
+  'Ori could not look right now. You can look again, or connect an AI later.';
 const PROVIDERS_ERROR_TEXT = 'Ori could not load the AI providers. Reload the page to try again.';
 const MODELS_ERROR_TEXT = 'Ori could not load this provider’s models. Choose it again to retry.';
 
@@ -178,8 +208,14 @@ export function createDefaultModelPicker({
     modelsFailed: false,
     // A key is being saved: until that ends, nobody knows if there is an AI.
     savingKey: false,
-    // What a saved key left to say, until another provider is chosen.
+    // The same while Ori looks for a signed-in tool, or connects one.
+    looking: false,
+    // What connecting left to say, until another provider is chosen.
     notice: '',
+    // The provider the notice is about, when it holds for that one only.
+    noticeFor: '',
+    // The tool being connected, so a key is not saved over it half way.
+    connecting: '',
     defaultModel: initial?.provider && initial?.model ? { ...initial } : null
   };
   let who = String(assistantName || '').trim();
@@ -263,6 +299,7 @@ export function createDefaultModelPicker({
     opened.id = `${idPrefix}-choice-status`;
     opened.setAttribute('role', 'status');
 
+    const plan = buildPlanEntry();
     const choices = [
       {
         id: 'have-key',
@@ -277,6 +314,14 @@ export function createDefaultModelPicker({
         detail: () => 'See how to get one. You can also connect later.',
         opened: 'What a key is and how to get one is shown below.',
         body: buildKeyHelp()
+      },
+      {
+        id: 'plan',
+        title: 'I already pay for ChatGPT or Claude',
+        detail: () => 'Use the plan you have, with no key.',
+        opened: 'Ori is looking for Codex and Claude Code. What it finds is shown below.',
+        body: plan.body,
+        open: plan.look
       }
     ];
     const show = chosen => {
@@ -296,7 +341,10 @@ export function createDefaultModelPicker({
       choice.radio.name = `${idPrefix}-connect-choice`;
       choice.radio.id = `${idPrefix}-choice-${choice.id}`;
       choice.radio.value = choice.id;
-      choice.radio.addEventListener('change', () => show(choice));
+      choice.radio.addEventListener('change', () => {
+        show(choice);
+        void choice.open?.();
+      });
       label.setAttribute('for', choice.radio.id);
       const text = el('span', 'default-model-picker__choice-text');
       const title = el('strong');
@@ -315,7 +363,12 @@ export function createDefaultModelPicker({
     const local = el('p', 'form-helper');
     local.textContent = CONNECT_LOCAL_TEXT;
     [lead, group, opened, local].forEach(node => panel.appendChild(node));
-    return { panel };
+    return {
+      panel,
+      reset: () => show(null),
+      // Opens a choice without starting what choosing it starts.
+      show: id => show(choices.find(choice => choice.id === id))
+    };
   }
 
   // "I have a key": a tab for each company, one field, and Save key. Saving
@@ -392,6 +445,10 @@ export function createDefaultModelPicker({
         refuse(tab, 'Enter an API key first.');
         return;
       }
+      if (state.connecting) {
+        refuse(tab, `Ori is still connecting ${state.connecting}. Save the key when it is done.`);
+        return;
+      }
       state.savingKey = true;
       save.disabled = true;
       save.textContent = 'Checking…';
@@ -427,6 +484,7 @@ export function createDefaultModelPicker({
         refuse(tab, failure);
         return;
       }
+      state.noticeFor = '';
       state.notice = unchecked
         ? `${KEY_SAVED_TEXT} Ori could not check it with ${tab.label} right now.`
         : KEY_SAVED_TEXT;
@@ -445,6 +503,249 @@ export function createDefaultModelPicker({
     [alert, save, note].forEach(node => body.appendChild(node));
     select(current);
     return body;
+  }
+
+  // A link to a company's own page, opened outside Ori.
+  function link(href, text) {
+    const node = el('a');
+    node.href = href;
+    node.target = '_blank';
+    node.rel = 'noopener noreferrer';
+    node.textContent = text;
+    return node;
+  }
+
+  // "I already pay for ChatGPT or Claude": Ori looks for Codex and Claude Code
+  // when this opens and when asked again, never by itself. A tool signed in on
+  // a plan is one press away; for any other, the steps are words, commands to
+  // copy and a link. Nothing here takes a password, and nothing is saved.
+  function buildPlanEntry() {
+    const body = el('div', 'default-model-picker__choice-body');
+    const says = el('p');
+    says.id = `${idPrefix}-plan-status`;
+    says.setAttribute('role', 'status');
+    const results = el('div', 'default-model-picker__plans');
+    results.id = `${idPrefix}-plan-results`;
+    const again = el('button', 'btn btn-outline-secondary btn-sm');
+    again.type = 'button';
+    again.id = `${idPrefix}-plan-look`;
+    again.textContent = 'Look again';
+    const cost = namedText(
+      'p',
+      'default-model-picker__plan-cost',
+      name =>
+        `What it costs: ${name} uses the plan you already pay for, within that plan’s own limits. Ori adds no fee and never asks for your password.`
+    );
+    let looked = false;
+
+    // The buttons stay in place and keep the focus; a press while Ori is busy
+    // does nothing.
+    const busy = on => {
+      state.looking = on;
+      [again, ...pressable].forEach(button =>
+        button.setAttribute('aria-disabled', on ? 'true' : 'false')
+      );
+    };
+    let pressable = [];
+
+    const paragraph = text => {
+      const node = el('p');
+      node.textContent = text;
+      return node;
+    };
+    // A command to run in Terminal. Ori shows it and never runs it.
+    const command = (text, what) => {
+      const row = el('div', 'default-model-picker__command');
+      const code = el('code');
+      code.textContent = text;
+      const copy = el('button', 'btn btn-outline-secondary btn-sm');
+      copy.type = 'button';
+      copy.textContent = 'Copy';
+      copy.setAttribute('aria-label', `Copy the command to ${what}`);
+      copy.addEventListener('click', async () => {
+        try {
+          await globalThis.navigator.clipboard.writeText(text);
+          says.textContent = 'Command copied.';
+        } catch (_) {
+          says.textContent = 'Ori could not copy it. Select the command and copy it yourself.';
+        }
+      });
+      row.appendChild(code);
+      row.appendChild(copy);
+      return row;
+    };
+    const signInStep = tool => command(tool.signIn, `sign in to ${tool.tool}`);
+    const steps = {
+      found(tool, row) {
+        row.appendChild(paragraph(`${tool.tool} is on this computer and signed in.`));
+        const use = el('button', 'btn btn-primary btn-sm');
+        use.type = 'button';
+        use.id = `${idPrefix}-plan-use-${tool.provider}`;
+        use.textContent = `Use my ${tool.plan} plan`;
+        use.addEventListener('click', () => void connect(tool));
+        pressable.push(use);
+        row.appendChild(use);
+      },
+      not_installed(tool, row) {
+        const list = el('ol');
+        const step = (text, ...more) => {
+          const item = el('li');
+          item.appendChild(paragraph(text));
+          more.forEach(node => item.appendChild(node));
+          list.appendChild(item);
+        };
+        step(
+          `Open Terminal and run ${tool.company}’s installer for ${tool.tool}:`,
+          command(tool.install, `install ${tool.tool}`)
+        );
+        step(
+          `Then sign in with your ${tool.plan} account. ${tool.company}’s own page opens in your browser:`,
+          signInStep(tool)
+        );
+        step('Come back here and press “Look again”.');
+        row.appendChild(list);
+      },
+      not_signed_in(tool, row) {
+        row.appendChild(
+          paragraph(
+            `${tool.tool} is on this computer and not signed in. Open Terminal and sign in with your ${tool.plan} account. ${tool.company}’s own page opens in your browser:`
+          )
+        );
+        row.appendChild(signInStep(tool));
+      },
+      api_key(tool, row) {
+        row.appendChild(
+          paragraph(
+            `${tool.tool} is signed in with an API key, not a plan. To use your plan, open Terminal and sign in again with your ${tool.plan} account:`
+          )
+        );
+        row.appendChild(signInStep(tool));
+      },
+      unreadable(tool, row) {
+        row.appendChild(
+          paragraph(
+            `${tool.tool} is on this computer, but Ori could not read its sign-in. If your computer asks to let Ori read it, allow it. If your keychain is locked, unlock it. Then look again.`
+          )
+        );
+      }
+    };
+
+    const names = found => found.map(({ tool }) => tool.tool).join(' and ');
+    const summary = tools => {
+      const found = tools.filter(item => item.state === 'found');
+      if (found.length > 1) return `Ori found ${names(found)}. Choose the plan to use.`;
+      if (found.length) return `Ori found ${names(found)}.`;
+      if (tools.some(item => item.state === 'unreadable'))
+        return 'Ori could not read whether you are signed in.';
+      return looked
+        ? `Ori looked again and still found no tool signed in to a plan. ${PLAN_NEXT_TEXT}`
+        : `Ori found no tool signed in to a plan. ${PLAN_NEXT_TEXT}`;
+    };
+    // What can be pressed comes first.
+    const draw = tools => {
+      pressable = [];
+      results.replaceChildren();
+      [...tools]
+        .sort((a, b) => (b.state === 'found') - (a.state === 'found'))
+        .forEach(({ tool, state: found }) => {
+          const row = el('section', 'default-model-picker__plan');
+          const title = el('h4');
+          title.id = `${idPrefix}-plan-${tool.provider}`;
+          title.textContent = tool.plan;
+          row.setAttribute('aria-labelledby', title.id);
+          row.appendChild(title);
+          steps[found](tool, row);
+          if (found !== 'found')
+            row.appendChild(link(tool.pageURL, `${tool.company}’s page about ${tool.tool}`));
+          results.appendChild(row);
+        });
+    };
+    const read = answer =>
+      PLAN_TOOLS.map(tool => ({
+        tool,
+        state: (Array.isArray(answer) ? answer : []).find(item => item?.provider === tool.provider)
+          ?.state
+      })).filter(item => PLAN_STATES.has(item.state));
+
+    async function look() {
+      if (state.looking) return;
+      busy(true);
+      says.textContent = PLAN_LOOKING_TEXT;
+      changed();
+      let tools = [];
+      try {
+        tools = read((await getJSON(fetchImpl, '/api/settings/plan-tools'))?.tools);
+      } catch (_) {
+        // Said below, as an answer with nothing in it is.
+      }
+      draw(tools);
+      says.textContent = tools.length ? summary(tools) : PLAN_FAILED_TEXT;
+      if (tools.length) looked = true;
+      busy(false);
+      changed();
+    }
+
+    async function connect(tool) {
+      if (state.looking) return;
+      if (state.savingKey) {
+        says.textContent = 'Ori is still checking your key. Try again when it is done.';
+        return;
+      }
+      state.connecting = tool.tool;
+      busy(true);
+      says.textContent = `Connecting ${tool.tool}…`;
+      changed();
+      let answer = null;
+      try {
+        const response = await fetchImpl('/api/settings/plan-tools', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ provider: tool.provider })
+        });
+        if (response.ok) answer = await response.json();
+      } catch (_) {
+        // Said below.
+      }
+      state.connecting = '';
+      busy(false);
+      const gone = `Ori could not connect ${tool.tool}. Look again when it is ready.`;
+      if (!answer?.connected) {
+        // It is not there any more, or could not be read this time.
+        const tools = read([answer]);
+        if (tools.length) draw(tools);
+        says.textContent = tools.length ? gone : PLAN_FAILED_TEXT;
+        changed();
+        again.focus?.();
+        return;
+      }
+      state.notice = `Connected to ${tool.tool}, on your ${tool.plan} plan.`;
+      state.noticeFor = tool.provider;
+      // The tool just pressed is what they mean to use. A Default model already
+      // set on it stays the choice.
+      initialProvider = tool.provider;
+      initialModel = state.defaultModel?.provider === tool.provider ? state.defaultModel.model : '';
+      await reloadProviders();
+      if (state.provider !== tool.provider && !state.failed) {
+        // It went again before the list was read.
+        draw([]);
+        says.textContent = gone;
+        if (!state.provider) {
+          connection.show('plan');
+          changed();
+          again.focus?.();
+          return;
+        }
+        state.notice = gone;
+        state.noticeFor = state.provider;
+        changed();
+      }
+      // The panel that held the focus is gone; the model is what comes next.
+      if (selection()) modelField.select.focus?.();
+    }
+
+    again.addEventListener('click', () => void look());
+    [says, results, again, cost].forEach(node => body.appendChild(node));
+    return { body, look };
   }
 
   // "I don't have one yet": what a key is, how to get one and who bills for
@@ -479,14 +780,6 @@ export function createDefaultModelPicker({
       )
     );
     const links = el('ul', 'default-model-picker__companies');
-    const link = (href, text) => {
-      const node = el('a');
-      node.href = href;
-      node.target = '_blank';
-      node.rel = 'noopener noreferrer';
-      node.textContent = text;
-      return node;
-    };
     API_KEY_TABS.forEach(tab => {
       const item = el('li');
       item.appendChild(link(tab.keysURL, `Get a key from ${tab.label}`));
@@ -516,7 +809,9 @@ export function createDefaultModelPicker({
 
   function pickerStatus() {
     let name = 'no-models';
-    if (state.loading || state.savingKey) name = 'loading';
+    // A look is waited for only while nothing is chosen: a key saved meanwhile
+    // is an answer already.
+    if (state.loading || state.savingKey || (state.looking && !selection())) name = 'loading';
     else if (selection()) name = 'ready';
     else if (state.failed || state.modelsFailed) name = 'failed';
     else if (!state.providers.length) name = 'none';
@@ -585,7 +880,8 @@ export function createDefaultModelPicker({
     providerField.wrap.hidden = needsConnection;
     modelField.wrap.hidden = needsConnection;
 
-    const message = [state.loading ? '' : state.notice, state.message].filter(Boolean).join(' ');
+    const holds = !state.loading && (!state.noticeFor || state.noticeFor === state.provider);
+    const message = [holds ? state.notice : '', state.message].filter(Boolean).join(' ');
     status.textContent = message;
     status.hidden = !message;
     root.setAttribute('data-state', state.loading ? 'loading' : selection() ? 'ready' : 'empty');
@@ -677,6 +973,8 @@ export function createDefaultModelPicker({
     state.provider = chooseProvider(available, initialProvider);
     if (!state.provider) {
       state.loading = false;
+      // Whatever a choice showed before this load may not hold now.
+      connection.reset();
       changed();
       return;
     }
@@ -746,6 +1044,7 @@ if (typeof window !== 'undefined') {
     chooseProvider,
     chooseModel,
     API_KEY_TABS,
+    PLAN_TOOLS,
     createDefaultModelPicker
   });
 }

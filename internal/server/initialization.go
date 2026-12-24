@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/location"
 	"github.com/johnjallday/ori-agent/internal/logger"
+	"github.com/johnjallday/ori-agent/internal/plantools"
 	"github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/vault"
@@ -95,10 +97,9 @@ func registerLLMProviders(factory *llm.Factory, configMgr *config.Manager) error
 		logger.Debug("You can configure it later in the Settings page", logger.Fields{})
 	}
 
-	// Register Codex provider whenever Codex credentials are available.
-	// This is independent of the "External Agents > Codex" toggle, which only
-	// controls reading external Codex agents/skills into Ori.
-	creds, source, err := authdiscovery.DiscoverCodexCredentialsWithSource()
+	// Keep an expired Codex sign-in fresh. The tools themselves are registered
+	// after it, by the rule the hire form's look uses too.
+	creds, source, codexStatus, err := authdiscovery.DiscoverCodexAtStart()
 	if err != nil {
 		if verbose {
 			logger.Debug("Codex credentials not found", logger.Fields{"error": err})
@@ -114,34 +115,8 @@ func registerLLMProviders(factory *llm.Factory, configMgr *config.Manager) error
 				}
 			}
 		}
-
-		codexProvider, err := llm.NewCodexProvider()
-		if err != nil {
-			logger.Warn("Codex provider unavailable", logger.Fields{"error": err})
-		} else {
-			factory.Register("codex", codexProvider)
-			if verbose {
-				logger.Info("Codex provider registered", logger.Fields{})
-			}
-		}
 	}
-
-	// Register Claude Code provider if Claude CLI credentials are available
-	if token, err := authdiscovery.DiscoverClaudeToken(); err != nil {
-		if verbose {
-			logger.Debug("Claude Code credentials not found", logger.Fields{"error": err})
-		}
-	} else if token != "" {
-		claudeCodeProvider, err := llm.NewClaudeCodeProvider()
-		if err != nil {
-			logger.Warn("Claude Code provider unavailable", logger.Fields{"error": err})
-		} else {
-			factory.Register("claude_code", claudeCodeProvider)
-			if verbose {
-				logger.Info("Claude Code provider registered", logger.Fields{})
-			}
-		}
-	}
+	registerPlanTools(factory, plantools.NewAtStart(codexStatus), verbose)
 
 	// Register Claude provider if API key is available
 	claudeAPIKey := configMgr.GetAnthropicAPIKey()
@@ -217,6 +192,29 @@ func registerLLMProviders(factory *llm.Factory, configMgr *config.Manager) error
 	}
 
 	return nil
+}
+
+// registerPlanTools registers Codex and Claude Code when they are installed and
+// signed in on a plan. This is independent of the "External Agents > Codex"
+// toggle, which only controls reading external Codex agents/skills into Ori.
+func registerPlanTools(factory *llm.Factory, finder *plantools.Finder, verbose bool) {
+	for _, tool := range finder.Look(context.Background()) {
+		fields := logger.Fields{"provider": tool.Provider, "state": string(tool.State)}
+		if tool.State != plantools.Found {
+			// These two leave out a tool the person may expect to see.
+			if tool.State == plantools.APIKey || tool.State == plantools.Unreadable {
+				logger.Warn("Plan tool not registered", fields)
+			} else if verbose {
+				logger.Debug("Plan tool not registered", fields)
+			}
+			continue
+		}
+		if err := plantools.Register(factory, tool.Provider); err != nil {
+			logger.Warn("Plan tool unavailable", fields)
+		} else if verbose {
+			logger.Info("Plan tool registered", fields)
+		}
+	}
 }
 
 // localProviderContextOptions builds a ProviderConfig.Options map for a local

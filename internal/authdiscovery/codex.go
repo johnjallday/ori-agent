@@ -1,6 +1,7 @@
 package authdiscovery
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -157,21 +158,34 @@ func DiscoverCodexCredentials() (*CodexTokens, error) {
 
 // DiscoverCodexCredentialsWithSource reads Codex credentials and returns where they came from.
 func DiscoverCodexCredentialsWithSource() (*CodexTokens, CodexCredentialsSource, error) {
-	codexHome := getCodexHome()
+	creds, source, _, err := DiscoverCodexAtStart()
+	return creds, source, err
+}
 
-	if runtime.GOOS == "darwin" {
-		creds, err := readCodexCredsFromKeychain(codexHome)
-		if err == nil && creds.AccessToken != "" {
-			return creds, CodexSourceKeychain, nil
+// DiscoverCodexAtStart is DiscoverCodexCredentialsWithSource for a caller that
+// also needs the sign-in's status. status answers from the Keychain entry
+// already read, so macOS is asked for it once and not twice.
+func DiscoverCodexAtStart() (creds *CodexTokens, source CodexCredentialsSource, status func(context.Context) (CodexLoginStatus, error), err error) {
+	codexHome := getCodexHome()
+	entry, entryErr := readCodexKeychain(context.Background(), codexHome)
+	status = func(context.Context) (CodexLoginStatus, error) {
+		login, _, err := readCodexLoginStatus(codexHome, func() ([]byte, error) { return entry, entryErr })
+		return login, err
+	}
+	if entryErr == nil {
+		if creds, err := parseCodexKeychain(entry); err == nil && creds.AccessToken != "" {
+			return creds, CodexSourceKeychain, status, nil
 		}
 	}
-
-	creds, err := readCodexCredsFromFile(codexHome)
+	creds, err = readCodexCredsFromFile(codexHome)
 	if err != nil {
-		return nil, CodexSourceUnknown, err
+		return nil, CodexSourceUnknown, status, err
 	}
-	return creds, CodexSourceFile, nil
+	return creds, CodexSourceFile, status, nil
 }
+
+// CodexHome is the folder the Codex CLI keeps its sign-in in.
+func CodexHome() string { return getCodexHome() }
 
 func getCodexHome() string {
 	if home := os.Getenv("CODEX_HOME"); home != "" {
@@ -197,14 +211,7 @@ func computeCodexKeychainAccount(codexHome string) string {
 	return fmt.Sprintf("cli|%s", hashHex[:16])
 }
 
-func readCodexCredsFromKeychain(codexHome string) (*CodexTokens, error) {
-	account := computeCodexKeychainAccount(codexHome)
-	cmd := exec.Command("security", "find-generic-password", "-s", CodexCliKeychainService, "-a", account, "-w")
-	output, err := cmd.Output()
-	if err != nil {
-		return nil, err
-	}
-
+func parseCodexKeychain(output []byte) (*CodexTokens, error) {
 	var data map[string]any
 	if err := json.Unmarshal([]byte(strings.TrimSpace(string(output))), &data); err != nil {
 		return nil, err

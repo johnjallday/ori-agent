@@ -34,23 +34,27 @@ func CodexReviewLoginBinding(ctx context.Context, home string) string {
 }
 
 func codexLocalLogin(ctx context.Context, home string) (CodexLoginStatus, string, error) {
-	return readCodexLoginStatus(home, func() ([]byte, error) {
-		if runtime.GOOS != "darwin" {
-			return nil, os.ErrNotExist
-		}
-		account := computeCodexKeychainAccount(home)
-		// #nosec G204 -- fixed macOS security subcommand; account is a hash of the trusted local Codex home, passed as an argument without a shell.
-		cmd := exec.CommandContext(ctx, "security", "find-generic-password", "-s", CodexCliKeychainService, "-a", account, "-w")
-		data, err := cmd.Output()
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) && exitErr.ExitCode() == 44 {
-			return nil, os.ErrNotExist // errSecItemNotFound
-		}
-		return data, err
-	})
+	return readCodexLoginStatus(home, func() ([]byte, error) { return readCodexKeychain(ctx, home) })
+}
+
+// readCodexKeychain returns the CLI's Keychain entry, or os.ErrNotExist when
+// there is none.
+func readCodexKeychain(ctx context.Context, home string) ([]byte, error) {
+	if runtime.GOOS != "darwin" {
+		return nil, os.ErrNotExist
+	}
+	account := computeCodexKeychainAccount(home)
+	// #nosec G204 -- fixed macOS security subcommand; account is a hash of the trusted local Codex home, passed as an argument without a shell.
+	cmd := exec.CommandContext(ctx, "security", "find-generic-password", "-s", CodexCliKeychainService, "-a", account, "-w")
+	data, err := cmd.Output()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 44 {
+		return nil, os.ErrNotExist // errSecItemNotFound
+	}
+	return data, err
 }
 
 func readCodexLoginStatus(home string, keychain func() ([]byte, error)) (CodexLoginStatus, string, error) {
@@ -83,7 +87,9 @@ func parseCodexLoginStatus(data []byte) (CodexLoginStatus, string, error) {
 	if json.Unmarshal(data, &auth) != nil {
 		return CodexLoginStatus{}, "", errors.New("codex login data is unreadable")
 	}
-	apiKey := auth.Mode == "apikey" || auth.APIKey != ""
+	// A sign-in that names its mode is taken at its word: one made with ChatGPT
+	// can carry a key beside its tokens and still runs on the plan.
+	apiKey := auth.Mode == "apikey" || (auth.Mode == "" && auth.APIKey != "")
 	status := CodexLoginStatus{SignedIn: apiKey || auth.Tokens.AccessToken != "", APIKey: apiKey}
 	if !status.SignedIn || status.APIKey {
 		return status, "", nil
