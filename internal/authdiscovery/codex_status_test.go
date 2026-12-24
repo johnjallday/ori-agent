@@ -18,6 +18,8 @@ func TestReadCodexLoginStatus(t *testing.T) {
 		{name: "keychain subscription", keychain: `{"tokens":{"access_token":"invented-secret"}}`, want: CodexLoginStatus{SignedIn: true}},
 		{name: "API key", file: `{"auth_mode":"apikey","OPENAI_API_KEY":"invented-key"}`, want: CodexLoginStatus{SignedIn: true, APIKey: true}},
 		{name: "keychain API key", keychain: `{"OPENAI_API_KEY":"invented-key"}`, want: CodexLoginStatus{SignedIn: true, APIKey: true}},
+		{name: "ChatGPT sign-in that carries a key", file: `{"auth_mode":"chatgpt","OPENAI_API_KEY":"invented-key","tokens":{"access_token":"invented-secret"}}`, want: CodexLoginStatus{SignedIn: true}},
+		{name: "key and tokens with no mode", file: `{"OPENAI_API_KEY":"invented-key","tokens":{"access_token":"invented-secret"}}`, want: CodexLoginStatus{SignedIn: true, APIKey: true}},
 		{name: "empty tokens", file: `{"tokens":{}}`},
 		{name: "malformed file", file: `{`, wantErr: true},
 		{name: "malformed keychain", keychain: `{`, wantErr: true},

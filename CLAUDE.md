@@ -89,7 +89,8 @@ Each domain has its own handler package under `internal/*http/`; `ls -d internal
 
 **4. LLM Provider Abstraction** (`internal/llm/`)
 - Provider interface: `provider.go`; registry: `factory.go`; cost tracking: `cost_tracker.go`
-- `registerLLMProviders` registers them at startup: `openai`, `claude` and `gemini` when their API key is set; `codex` and `claude_code` (the CLIs on the user's own login) when their credentials are found; `ollama`, `lmstudio` and `mlx_lm` always
+- `registerLLMProviders` registers them at startup: `openai`, `claude` and `gemini` when their API key is set; `codex` and `claude_code` (the CLIs on the user's own login) when they are installed and signed in on a plan, not with an API key; `ollama`, `lmstudio` and `mlx_lm` always
+- `internal/plantools` holds that rule for the two CLIs. `GET`/`POST /api/settings/plan-tools` looks by it and connects one while Ori runs, so a tool installed or signed in since start needs no restart
 - Saving a key in Settings registers that provider without a restart (`APIKeyHandler` in `internal/settingshttp/handlers.go`)
 - See `internal/llm/README.md` for detailed usage patterns
 

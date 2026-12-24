@@ -18,6 +18,7 @@ import (
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/personalhq"
+	"github.com/johnjallday/ori-agent/internal/plantools"
 	"github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/userprofile"
@@ -660,8 +661,14 @@ func (h *Handler) applyHireModel(w http.ResponseWriter, r *http.Request, userID 
 	case errors.Is(err, agenthttp.ErrSystemModelIncomplete):
 		writeHireError(w, http.StatusBadRequest, "model_required", hireModelRequiredMessage, false, nil)
 	case errors.As(err, &unavailable):
-		writeHireError(w, http.StatusBadRequest, "invalid_model",
-			unavailable.Provider+" is not available on this server. Choose another provider, or add its API key.", false, nil)
+		message := plantools.GoneMessage(unavailable.Provider)
+		if message != "" {
+			// The form still shows the tool until its picker loads again.
+			message += " Reload the page to choose how to connect an AI."
+		} else {
+			message = unavailable.Provider + " is not available on this server. Choose another provider, or add its API key."
+		}
+		writeHireError(w, http.StatusBadRequest, "invalid_model", message, false, nil)
 	case errors.As(err, &saveFailure):
 		writeHireError(w, http.StatusServiceUnavailable, "model_save_failed",
 			"Ori could not save the Default model, so nothing was hired. Retry this same request.", true, nil)

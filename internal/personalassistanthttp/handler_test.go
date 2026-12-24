@@ -756,6 +756,20 @@ func TestHandlerHire_RefusesAModelItCannotSaveWithoutHiring(t *testing.T) {
 	}
 }
 
+// A tool that runs on a plan can go between choosing it and Hire. What it is
+// missing is not an API key.
+func TestHandlerHire_AToolThatHasGoneIsNotAMissingKey(t *testing.T) {
+	var log []string
+	handler, hirer := modelHireHandler(t, "", &recordingModelWriter{log: &log})
+	recorder := postHire(handler, `{"request_id":"request-1","display_name":"Atlas","model":{"provider":"claude_code","model":"haiku"}}`)
+	if recorder.Code != http.StatusBadRequest || hirer.calls != 0 {
+		t.Fatalf("status = %d hirer calls = %d", recorder.Code, hirer.calls)
+	}
+	if body := recorder.Body.String(); !strings.Contains(body, "Claude Code") || strings.Contains(body, "API key") {
+		t.Fatalf("body = %s", body)
+	}
+}
+
 func TestHandlerHire_WithoutAModelProceedsOnAConfiguredDefault(t *testing.T) {
 	var log []string
 	writer := &recordingModelWriter{log: &log, provider: "codex", model: "gpt-5.3-codex", effort: "medium"}

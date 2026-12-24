@@ -173,6 +173,9 @@ func DiscoverCodexCredentialsWithSource() (*CodexTokens, CodexCredentialsSource,
 	return creds, CodexSourceFile, nil
 }
 
+// CodexHome is the folder the Codex CLI keeps its sign-in in.
+func CodexHome() string { return getCodexHome() }
+
 func getCodexHome() string {
 	if home := os.Getenv("CODEX_HOME"); home != "" {
 		return home

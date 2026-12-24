@@ -4,12 +4,16 @@ package environ
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
 // ExpandPath adds common development tool locations to the PATH environment variable.
 // This ensures that tools like codex, go, node, etc. are available when the application
 // is launched from a macOS app bundle (which has a minimal default PATH).
+//
+// It leaves out folders that do not exist yet, so it can be called again while
+// Ori runs: a tool installed since then is found, and nothing is added twice.
 func ExpandPath() {
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
@@ -52,7 +56,7 @@ func ExpandPath() {
 			continue
 		}
 		// Check if already in PATH
-		if strings.Contains(currentPath, p) {
+		if slices.Contains(filepath.SplitList(currentPath), p) {
 			continue
 		}
 		newPaths = append(newPaths, p)

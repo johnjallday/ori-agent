@@ -83,7 +83,9 @@ func parseCodexLoginStatus(data []byte) (CodexLoginStatus, string, error) {
 	if json.Unmarshal(data, &auth) != nil {
 		return CodexLoginStatus{}, "", errors.New("codex login data is unreadable")
 	}
-	apiKey := auth.Mode == "apikey" || auth.APIKey != ""
+	// A sign-in that names its mode is taken at its word: one made with ChatGPT
+	// can carry a key beside its tokens and still runs on the plan.
+	apiKey := auth.Mode == "apikey" || (auth.Mode == "" && auth.APIKey != "")
 	status := CodexLoginStatus{SignedIn: apiKey || auth.Tokens.AccessToken != "", APIKey: apiKey}
 	if !status.SignedIn || status.APIKey {
 		return status, "", nil

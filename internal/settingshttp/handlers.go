@@ -18,6 +18,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/macwake"
 	"github.com/johnjallday/ori-agent/internal/modelinfo"
+	"github.com/johnjallday/ori-agent/internal/plantools"
 	"github.com/johnjallday/ori-agent/internal/platform"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/store"
@@ -46,6 +47,8 @@ type Handler struct {
 	macWakeService          macWakeService
 	// checkKey asks a provider about a key before it is saved.
 	checkKey keyChecker
+	// planTools looks for Codex and Claude Code signed in on a plan.
+	planTools *plantools.Finder
 }
 
 // WorkspaceRootRefresh reports what applying a saved Workspace Directory to the
@@ -74,6 +77,7 @@ func NewHandler(store store.Store, configManager *config.Manager, clientFactory 
 		clientFactory: clientFactory,
 		llmFactory:    llmFactory,
 		checkKey:      checkProviderKey,
+		planTools:     plantools.New(),
 	}
 }
 
@@ -1083,8 +1087,9 @@ func (h *Handler) ProvidersHandler(w http.ResponseWriter, r *http.Request) {
 		var requiresKey bool
 		var available, ready bool
 
-		if err != nil {
-			// Provider not registered (likely missing credentials or CLI)
+		if err != nil || llm.ToolMissing(provider) {
+			// Provider not registered (likely missing credentials or CLI), or
+			// its CLI has gone since
 			// Mark as unavailable and return empty models list
 			available = false
 			displayName = getProviderDisplayName(name)
@@ -1267,8 +1272,12 @@ func (h *Handler) SystemModelHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Validate that the provider exists and is available
-		_, err := h.llmFactory.GetProvider(provider)
-		if err != nil {
+		registered, err := h.llmFactory.GetProvider(provider)
+		if err != nil || llm.ToolMissing(registered) {
+			if message := plantools.GoneMessage(provider); message != "" {
+				respondPlanToolGone(w, message)
+				return
+			}
 			orihttp.RespondErrorWithErr(w, http.StatusBadRequest, "Provider not available. Please configure the API key first.", err)
 			return
 		}
