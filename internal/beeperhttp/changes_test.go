@@ -597,12 +597,14 @@ func TestAdd_TakesAKeyAndNothingElse(t *testing.T) {
 
 func TestBirthdays(t *testing.T) {
 	c := newChangeRoutes(t)
-	born, err := c.h.changes.Birthdays(t.Context())
-	if err != nil || len(born) != 2 {
+	names := []string{"Dana Kim", "Priya Nair", "Jun Park"}
+	every := func(maccontacts.Birthday) bool { return true }
+	born, err := c.h.changes.BirthdaysOf(t.Context(), names, every)
+	if err != nil || len(born) != 2 || born["Priya Nair"] != (maccontacts.Birthday{Month: 11, Day: 2}) {
 		t.Fatalf("%v, %d birthdays", err, len(born))
 	}
 	c.set(func(s *standin.State) { s.Access = maccontacts.AccessNotAsked })
-	if _, err := c.h.changes.Birthdays(t.Context()); !errors.Is(err, contactchange.ErrNoAccess) || c.book.State().Asked != 0 {
+	if _, err := c.h.changes.BirthdaysOf(t.Context(), names, every); !errors.Is(err, contactchange.ErrNoAccess) || c.book.State().Asked != 0 {
 		t.Fatalf("%v after %d questions", err, c.book.State().Asked)
 	}
 }

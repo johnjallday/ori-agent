@@ -400,16 +400,11 @@ func (s *Service) NotNow(ctx context.Context, userID, key string) (Done, error) 
 	return Done{Outcome: OutcomePutAway, Review: s.Review(ctx, userID)}, nil
 }
 
-// Birthday is a contact's name and birthday. Year is zero when the contact has
-// none.
-type Birthday struct {
-	Name string
-	maccontacts.Birthday
-}
-
-// Birthdays reads the birthdays in the address book, for Ori's own code. No
-// route gives them out. Without access the error is ErrNoAccess.
-func (s *Service) Birthdays(ctx context.Context) ([]Birthday, error) {
+// BirthdaysOf reads the address book and returns the birthdays that soon holds
+// for, by the name in names whose contact has them. A name that may mean more
+// than one contact has none. It is for Ori's own code: no route gives birthdays
+// out. It never makes macOS ask. Without access the error is ErrNoAccess.
+func (s *Service) BirthdaysOf(ctx context.Context, names []string, soon func(maccontacts.Birthday) bool) (map[string]maccontacts.Birthday, error) {
 	answer, err := s.book.Read(ctx)
 	if err != nil {
 		return nil, err
@@ -417,16 +412,7 @@ func (s *Service) Birthdays(ctx context.Context) ([]Birthday, error) {
 	if stateOf(answer.Status, nil) != StateReady {
 		return nil, ErrNoAccess
 	}
-	var out []Birthday
-	seen := map[string]bool{}
-	for _, card := range answer.Book.Cards {
-		if card.Birthday == nil || card.Birthday.Month == 0 || card.Birthday.Day == 0 || seen[card.Person] {
-			continue
-		}
-		seen[card.Person] = true
-		out = append(out, Birthday{Name: card.Name(), Birthday: *card.Birthday})
-	}
-	return out, nil
+	return answer.Book.BirthdaysOf(names, soon), nil
 }
 
 // ErrNoAccess means that Ori may not look in the address book.

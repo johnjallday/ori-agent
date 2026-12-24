@@ -40,6 +40,9 @@ type BriefContent struct {
 	// model never sees the forecast and anything it returns here is dropped.
 	// Nil when weather is off or not checked for this day.
 	Weather *BriefWeather `json:"weather,omitempty"`
+	// Contacts is host-written too (contacts.go), attached after synthesis and
+	// never the model's. It names nobody.
+	Contacts []BriefContact `json:"contacts,omitempty"`
 	// Degraded is true when no model output could be used at all (model
 	// unavailable, or its entire response failed to parse/validate) and
 	// this content is the fully deterministic rendering (PRD FR87).
@@ -146,6 +149,8 @@ type Synthesizer struct {
 	Model    string
 	Chat     ChatCompleter
 	Resolver SnapshotResolver
+	// Contacts is optional; nil means no Contacts section and no call.
+	Contacts ContactsSource
 }
 
 var _ Generator = (*Synthesizer)(nil)
@@ -155,6 +160,8 @@ func (s *Synthesizer) Generate(ctx context.Context, req GenerationRequest, cfg C
 	if s.Resolver == nil {
 		return GenerationResult{}, errors.New("dailybrief: synthesizer has no snapshot resolver configured")
 	}
+	contacts, stopContacts := s.startContacts(ctx, req)
+	defer stopContacts()
 	snap, previous, err := s.Resolver(ctx, req, cfg)
 	if err != nil {
 		return GenerationResult{}, fmt.Errorf("failed to build daily brief snapshot: %w", err)
@@ -171,7 +178,7 @@ func (s *Synthesizer) Generate(ctx context.Context, req GenerationRequest, cfg C
 		if snap.BackupIncomplete {
 			status = GenerationPartial
 		}
-		deterministic.Weather = snap.Weather
+		deterministic.Weather, deterministic.Contacts = snap.Weather, contacts()
 		return contentToResult(deterministic, status, since, snap.GeneratedAt)
 	}
 
@@ -181,7 +188,7 @@ func (s *Synthesizer) Generate(ctx context.Context, req GenerationRequest, cfg C
 		// than fail the whole brief (PRD FR87). Reported as partial so the
 		// caller/UI can distinguish "used the model" from "fell back".
 		deterministic.NoModel = errors.Is(err, llm.ErrSystemModelNotConfigured)
-		deterministic.Weather = snap.Weather
+		deterministic.Weather, deterministic.Contacts = snap.Weather, contacts()
 		return contentToResult(deterministic, GenerationPartial, since, snap.GeneratedAt)
 	}
 
@@ -196,7 +203,7 @@ func (s *Synthesizer) Generate(ctx context.Context, req GenerationRequest, cfg C
 	validated.CalendarConnected = deterministic.CalendarConnected
 	groundMeetingTitles(validated.NeedsAttention, snap.CalendarEvents)
 	dropMeetingRefsOutsideAttention(&validated)
-	validated.Weather = snap.Weather
+	validated.Weather, validated.Contacts = snap.Weather, contacts()
 	status := GenerationSucceeded
 	if dropped > 0 {
 		status = GenerationPartial
@@ -485,11 +492,15 @@ func (s *Synthesizer) synthesizeWithModel(ctx context.Context, snap Snapshot, de
 		return BriefContent{}, fmt.Errorf("daily brief model call failed: %w", err)
 	}
 	text := llm.StripCodeFence(strings.TrimSpace(resp.Content))
-	var content BriefContent
-	if err := json.Unmarshal([]byte(text), &content); err != nil {
+	var answer struct {
+		BriefContent
+		// Never the model's, so whatever stands there cannot even spoil the rest.
+		Contacts json.RawMessage `json:"contacts"`
+	}
+	if err := json.Unmarshal([]byte(text), &answer); err != nil {
 		return BriefContent{}, fmt.Errorf("failed to parse daily brief synthesis response: %w", err)
 	}
-	return content, nil
+	return answer.BriefContent, nil
 }
 
 // buildSynthesisUserPrompt hands the model the deterministic facts (already

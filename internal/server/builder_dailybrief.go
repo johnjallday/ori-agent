@@ -198,6 +198,11 @@ func (b *ServerBuilder) initializeDailyBrief() {
 		Chat:     &systemModelChatCompleter{configManager: b.configManager, llmFactory: b.llmFactory},
 		Resolver: resolver,
 	}
+	// Only this asks who has a birthday or has gone quiet. Left nil (not a
+	// typed-nil interface) without a Contacts station.
+	if b.briefContacts != nil {
+		synthesizer.Contacts = b.briefContacts
+	}
 	briefService := dailybrief.NewService(store, synthesizer)
 	briefService.SetAdmissionGate(b.resetWork)
 	briefService.SetWeatherStore(store)
