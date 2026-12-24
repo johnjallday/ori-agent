@@ -514,6 +514,7 @@ func registerSettingsRoutes(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("/api/settings/templates-root", s.Handlers.Settings.TemplatesRootSettingsHandler)
 	mux.HandleFunc("/api/api-key", s.Handlers.Settings.APIKeyHandler)
 	mux.HandleFunc("/api/providers", s.Handlers.Settings.ProvidersHandler)
+	mux.HandleFunc("/api/settings/plan-tools", s.Handlers.Settings.PlanToolsHandler)
 	mux.HandleFunc("/api/settings/system-model", s.Handlers.Settings.SystemModelHandler)
 	mux.HandleFunc("/api/settings/available-models", s.Handlers.Settings.AvailableModelsHandler)
 	mux.HandleFunc("/api/settings/system-paths", s.Handlers.Settings.SystemPathsHandler)

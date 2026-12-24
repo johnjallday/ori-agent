@@ -134,7 +134,7 @@ func ApplySystemModel(writer SystemModelWriter, providers ProviderAvailability, 
 		return ErrSystemModelIncomplete
 	}
 	if providers != nil {
-		if _, err := providers.GetProvider(provider); err != nil {
+		if registered, err := providers.GetProvider(provider); err != nil || llm.ToolMissing(registered) {
 			return &UnavailableProviderError{Provider: provider}
 		}
 	}

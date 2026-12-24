@@ -288,11 +288,17 @@ once the block knows whether there is a model; a line beside it says which AI
 the assistant will think with, or that it can't think yet, and the boundary
 line says that no model is saved. While the block loads, or when it could not
 load, the button stays off: a hire with no model is a person's choice, never an
-accident of timing. With no provider connected the block offers two choices,
-“I have a key” (OpenAI, Anthropic, Gemini) and “I don't have one yet” (what a
-key is, how to get one, who bills for it), names the local runtimes, and reloads
-the providers in place once a key is saved. A key its provider refuses is not
-saved. The chosen model is **Ori's Default model**, not an assistant-only
+accident of timing. With no provider connected the block offers three
+choices, “I have a key” (OpenAI, Anthropic, Gemini), “I don't have one yet” (what
+a key is, how to get one, who bills for it) and “I already pay for ChatGPT or
+Claude”, names the local runtimes, and reloads the providers in place once one is
+connected. A key its provider refuses is not saved. The third choice looks for
+Codex and Claude Code signed in on a plan when the person opens it or asks again,
+never on a timer, and by the same rule Ori registers them with at start. A look
+only reads; one press connects a found tool and saves nothing. For any other tool
+it shows the steps as words, commands to copy and a link to the company's page.
+Ori runs no installer, opens no Terminal, and never asks for, keeps or shows a
+password. The button stays off while it looks. The chosen model is **Ori's Default model**, not an assistant-only
 setting: the hire request carries it (`model: {provider, model,
 reasoning_effort}`) and the server saves it, as Settings → Default model does,
 before it creates the assistant. A save that fails hires nothing, a replay of

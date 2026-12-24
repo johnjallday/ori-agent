@@ -956,6 +956,28 @@ Set or update the OpenAI API key.
 }
 ```
 
+### Use a ChatGPT or Claude Plan
+
+`GET /api/settings/plan-tools` looks now for Codex and Claude Code signed in on a
+plan. It only reads, and ends within 25 seconds.
+
+```json
+{ "tools": [ { "provider": "codex", "state": "found" },
+             { "provider": "claude_code", "state": "not_installed" } ] }
+```
+
+`state` is `found`, `not_installed`, `not_signed_in`, `unreadable` (there may be a
+sign-in, but it could not be read) or `api_key` (signed in with a key, which is
+not a plan). Neither route ever returns a sign-in, an account or a path.
+
+`POST /api/settings/plan-tools` with `{"provider": "codex"}` or
+`{"provider": "claude_code"}` looks for that tool again and, when it is found,
+connects it without a restart:
+`{"provider": "codex", "state": "found", "connected": true}`. It saves nothing;
+the Default model is saved by `POST /api/settings/system-model` or by the hire.
+That save is refused with `400` `{"code": "plan_tool_gone"}` when the tool is no
+longer on this computer.
+
 ### Reset: Confirming the Agents Folder
 
 A reset is reviewed first (`GET /api/reset/preview?intent=...&category=...`)
