@@ -29,7 +29,7 @@ class DeliveryFixture(unittest.TestCase):
                         ORI_CI_LOCAL_LOCK='1', ORI_CI_LOCAL_ADAPTIVE='0', ORI_UNIT_TEST_CACHE='1',
                         ORI_TOOLS_DIR=str(self.root),
                         EFFECTS=str(self.effects), PATH=str(self.root) + os.pathsep + os.environ['PATH'])
-        for key in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'HERDR_DEVFLOW_REPO_ROOT',
+        for key in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_CONFIG', 'BASH_ENV', 'HERDR_DEVFLOW_REPO_ROOT',
                     'ORI_CI_LOCAL_DELIVERY', 'ORI_CI_LOCAL_PR_UNITS', 'CI_LOCAL_ARGS', 'MAKEFLAGS',
                     'MFLAGS', 'BASE_BRANCH', 'RUN', 'FOCUS'):
             self.env.pop(key, None)
@@ -135,13 +135,29 @@ class ReleaseFeedback(DeliveryFixture):
         self.assertIn('wails-modes test-release lint-new', plan(base='HEAD^'))
         self.assertEqual(self.effects.read_text(), '')
 
+    def test_epic_deletion_hidden_in_dev_diff_still_blocks_delivery(self):
+        self.cmd('git', 'switch', '-qc', 'epic/demo')
+        workflow = '.github/workflows/epic.yml'
+        self.put(workflow, 'name: epic\n')
+        self.commit()
+        self.cmd('git', 'switch', '-qc', 'feature/test')
+        self.cmd('git', 'rm', workflow)
+        self.put('docs/guide.md', 'only visible change against dev\n')
+        self.commit()
+        self.assertEqual(self.cmd('git', 'diff', '--name-only', 'dev...HEAD'), 'docs/guide.md\n')
+        self.assertIn('test-release FAIL', self.deliver(success=False, BASE_BRANCH='epic/demo', FAIL_GATE='test-release'))
+        self.cmd('git', 'config', 'branch.feature/test.ori-devflow-base', 'epic/demo')
+        self.assertIn('test-release FAIL', self.deliver(success=False, FAIL_GATE='test-release'))
+        self.assertEqual(self.effects.read_text().splitlines(), ['validation', 'validation'])
+
     def test_broken_workflow_blocks_push_and_mac_status_until_fixed(self):
         # Exercise one real test-release assertion, not a simulated make error.
         for name in ('scripts/release-candidate.test.py', 'scripts/release-candidate.py',
                      'scripts/rc_test_report.py', 'scripts/smoke-macos-dmg.sh', 'build/macos/create-dmg.sh'):
             self.put(name, (SCRIPTS.parent / name).read_text())
-        for workflow in (SCRIPTS.parent / '.github/workflows').glob('*.yml'):
-            self.put('.github/workflows/' + workflow.name, workflow.read_text())
+        for workflow in (SCRIPTS.parent / '.github/workflows').iterdir():
+            if workflow.suffix in ('.yml', '.yaml'):
+                self.put('.github/workflows/' + workflow.name, workflow.read_text())
         with (self.repo / 'Makefile').open('a') as makefile:
             makefile.write('''test-release: signing-contract
 signing-contract:
@@ -151,9 +167,9 @@ signing-contract:
         self.put(self.root / 'gh', '#!/bin/sh\necho "$*" >> "$EFFECTS"\n', True)
         self.commit()
         self.cmd('git', 'switch', '-qc', 'feature/test')
-        workflow = '.github/workflows/ci.yml'
-        original = (self.repo / workflow).read_text()
-        self.put(workflow, original + '\n  unsafe:\n    uses: ./.github/workflows/smoke-tests.yml\n    secrets: inherit\n')
+        workflow = '.github/workflows/example.yaml'
+        original = 'name: Example\non: push\njobs:\n  smoke:\n    uses: ./.github/workflows/smoke-tests.yml\n'
+        self.put(workflow, original + '    secrets: inherit\n')
         self.commit()
         marker = self.repo / '.git/ori-local-gate'
         marker.write_text('v1 ' + self.cmd('git', 'rev-parse', 'HEAD').strip() + ' darwin/arm64\n')

@@ -484,9 +484,11 @@ explicit. Missing demo/RC adapters refuse rather than load old workflow code.
 secrets, independently of the companion. It runs in `ci-local` and the CI
 adapter job. `scripts/devtools-integration.test.sh --ori /absolute/ori --devtools
 /absolute/tools` stages exact adapters/wrappers into temporary Git repositories
-without embedded helpers. It checks artifacts and the lifecycle with fake outward
-effects; `--fixtures-only` limits it to the renderer/parser contract. Neither
-command installs tools or touches live state.
+without embedded helpers. A temporary Go overlay exercises the companion's
+retry classifier against the selected Ori workflow and the download wrapper
+with a fake module transfer. `--fixtures-only` runs the paired contracts but
+skips the disposable lifecycle. Neither command installs tools or touches live
+state.
 
 ## Artifact fixture and compatibility matrix
 

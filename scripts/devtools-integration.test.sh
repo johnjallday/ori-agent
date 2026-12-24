@@ -23,7 +23,8 @@ devtools="$(CDPATH= cd -- "$devtools" && pwd -P)"
 # go test passes when no test has the name, so a renamed one must not look paired.
 paired_test() {
   local root="$1" package="$2" name="$3" output status=0
-  output="$(cd "$root" && GOWORK=off GOFLAGS=-mod=readonly go test "$package" -run "^$name\$" -count=1 -v 2>&1)" || status=$?
+  shift 3
+  output="$(cd "$root" && GOWORK=off GOFLAGS=-mod=readonly go test "$@" "$package" -run "^$name\$" -count=1 -v 2>&1)" || status=$?
   printf '%s\n' "$output"
   [[ "$status" == 0 ]] || return "$status"
   [[ "$output" == *"--- PASS: $name ("* ]] || { echo "$name did not run in $root ($package)" >&2; return 1; }
@@ -102,6 +103,22 @@ paired_test "$devtools" ./tools/herdr-devflow/internal/app TestWtDoneFromMapRuns
 # A failed required check triggers investigation, not a blanket retry. Include
 # implicit skips downstream of Ori's unit guards and the protected download
 # wrapper: a smaller graph with inline downloads missed both cases.
+# Add one test virtually, without writing to the companion or making its
+# internal packages a dependency of Ori's own Go module.
+(
+  overlay="$(mktemp)"
+  trap 'rm -f "$overlay"' EXIT
+  python3 - "$ori" "$devtools" > "$overlay" <<'PY'
+import json, sys
+from pathlib import Path
+ori, tools = map(Path, sys.argv[1:])
+test = tools / 'tools/herdr-devflow/internal/github/ori_paired_retry_test.go'
+if test.exists():
+    sys.exit(f'Refusing to shadow companion test: {test}')
+print(json.dumps({'Replace': {str(test): str(ori / 'scripts/testdata/devtools-retry_test.go.txt')}}))
+PY
+  ORI_RETRY_ROOT="$ori" paired_test "$devtools" ./tools/herdr-devflow/internal/github TestOriRetryInputs "-overlay=$overlay"
+)
 paired_test "$devtools" ./tools/herdr-devflow/internal/github TestRetryGuardGraphAndMixedEvidence
 paired_test "$devtools" ./tools/herdr-devflow/internal/github TestRetryImplicitDownstreamSkips
 paired_test "$devtools" ./tools/herdr-devflow/internal/github TestRetryDownloadCommand

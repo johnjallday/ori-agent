@@ -36,7 +36,7 @@ fi
 # Keep additions to the workflow directory in scope, not only named workflows.
 for input in .github/workflows/{ci.yml,new.yaml} build/{macos/create-dmg.sh,windows/ori-agent.wxs} \
     .goreleaser.yaml VERSION Makefile go.mod go.sum assets/AppIcon.icns cmd/supervised-reader/main.swift \
-    internal/{version/version,updatehttp/handlers,updatemanager/manager,mackeychain/key,menubar/controller}.go \
+    internal/{version/version,updatehttp/handlers,updatemanager/manager,mackeychain/key,maccontacts/helper,maccalendar/helper,menubar/controller}.go \
     scripts/{release.sh,create-release.sh,release-candidate.py,rc_test_report.py} \
     scripts/{smoke-installed.test.py,smoke-macos-dmg.sh,build-folder-picker.sh,test-all-installers.sh} \
     docs/{RELEASE_CHECKLIST,RC_TEST_PROTOCOL,MACOS_SIGNING,TESTING_INSTALLERS}.md new-tool/unknown; do

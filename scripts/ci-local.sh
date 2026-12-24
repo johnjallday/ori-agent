@@ -107,7 +107,7 @@ ci_local_release_needed() {
     case "$path" in
       docs/*RELEASE*|docs/RC_*|docs/*INSTALL*|docs/MACOS_SIGNING.md|\
       internal/version/*|internal/updatehttp/*|internal/updatemanager/*|\
-      internal/menubar/*|internal/maccalendar/*|internal/mackeychain/*) return 0 ;;
+      internal/menubar/*|internal/maccalendar/*|internal/maccontacts/*|internal/mackeychain/*) return 0 ;;
       internal/*|tests/*|test/*|examples/*|extensions/*|workspace_templates/*|\
       .agents/*|.claude/*|docs/*.md|docs/images/*|README.md|AGENTS.md|CLAUDE.md|\
       eslint.config.js|.prettier*|playwright*.config.ts|scripts/readme/*|\
@@ -116,6 +116,20 @@ ci_local_release_needed() {
     esac
   done
   return 1
+}
+
+# wt pr uses the recorded base for epic children, even when BASE_BRANCH
+# defaults to dev. A dev diff can hide a deletion relative to that epic.
+# Keep existing ratchets and run the release suite on non-dev/unknown targets.
+ci_local_targets_dev() {
+  local branch recorded
+  [[ "${BASE_BRANCH:-dev}" == dev ]] || return 1
+  branch="$(git symbolic-ref -q HEAD)" || return 1
+  if recorded="$(git config --get "branch.${branch#refs/heads/}.ori-devflow-base")"; then
+    [[ "$recorded" == dev ]]
+  else
+    [[ $? == 1 ]] # no recorded override
+  fi
 }
 
 # ci_local_tools_dir is where pinned tools are cached between runs.
@@ -378,6 +392,8 @@ ci_local_main() {
   if [[ -z "$release_reason" ]]; then
     if ci_local_release_needed "${changed[@]:-}"; then
       release_reason="release inputs or unclassified changes"
+    elif ! ci_local_targets_dev; then
+      release_reason="non-dev or unknown PR target"
     elif ! merge_bases="$(git merge-base --all "$base" HEAD)" || [[ -z "$merge_bases" || "$merge_bases" == *$'\n'* ]]; then
       release_reason="uncertain merge base"
     fi
