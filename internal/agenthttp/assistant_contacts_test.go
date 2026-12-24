@@ -54,6 +54,10 @@ func (b *messageBroker) WaitingSayHi(conversationID string, to beeper.ChatRef) b
 	return b.draft != nil && b.draft.SayHi && b.owner.SessionID == conversationID && b.draft.People[0].Chat == to
 }
 
+func (b *messageBroker) WaitingBirthday(conversationID string, to beeper.ChatRef) bool {
+	return b.draft != nil && b.draft.Birthday && b.owner.SessionID == conversationID && b.draft.People[0].Chat == to
+}
+
 func (b *messageBroker) HasHQConnections(string, string) bool { return b.hq }
 func (b *messageBroker) SaveMessageCard(_ context.Context, owner MessageCardOwner, draft MessageDraft) (*session.WriteCard, error) {
 	b.saves++

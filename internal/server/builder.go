@@ -20,6 +20,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/blueprintintake"
 	"github.com/johnjallday/ori-agent/internal/blueprintintakehttp"
 	"github.com/johnjallday/ori-agent/internal/blueprintintakewizard"
+	"github.com/johnjallday/ori-agent/internal/briefcontacts"
 	"github.com/johnjallday/ori-agent/internal/calendarhttp"
 	"github.com/johnjallday/ori-agent/internal/characterhttp"
 	"github.com/johnjallday/ori-agent/internal/chathttp"
@@ -266,6 +267,7 @@ type ServerBuilder struct {
 	macCalendarConnections   *connections.MacCalendarStore
 	calendarOpsHandler       *calendarhttp.Handler
 	contactsHandler          *beeperhttp.Handler
+	briefContacts            *briefcontacts.Service
 	meetingPrepStore         *meetingprep.SQLiteStore
 	locationManager          *location.Manager
 	onboardingMgr            *onboarding.Manager

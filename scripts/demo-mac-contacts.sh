@@ -22,6 +22,7 @@
 #   set-answer denied 5s       "Don't Allow" in the dialog, after five seconds
 #   set-fault slow             or crash, garbage, read, refuse, lost, silent, none
 #   number card-dana +15550199142   the same number, added by hand
+#   birthday card-mina 3       a birthday in three days (or none)
 #
 # A person's own Ori ignores ORI_MAC_CONTACTS_HELPER.
 

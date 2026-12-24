@@ -3,6 +3,7 @@ package server
 import (
 	"github.com/johnjallday/ori-agent/internal/beeper"
 	"github.com/johnjallday/ori-agent/internal/beeperhttp"
+	"github.com/johnjallday/ori-agent/internal/briefcontacts"
 	"github.com/johnjallday/ori-agent/internal/contactchange"
 	"github.com/johnjallday/ori-agent/internal/maccontacts"
 )
@@ -26,7 +27,9 @@ func (b *ServerBuilder) wireContacts() {
 		service = beeper.NewService(client, b.vaultStore, b.vaultKeyring)
 	}
 	b.contactsHandler = beeperhttp.NewHandler(service, b.userProvider)
-	b.contactsHandler.SetContactChanges(contactchange.NewService(service, maccontacts.NewHost(target.Desktop())))
+	changes := contactchange.NewService(service, maccontacts.NewHost(target.Desktop()))
+	b.contactsHandler.SetContactChanges(changes)
+	b.briefContacts = briefcontacts.NewService(service, changes)
 	if b.chatHandler != nil {
 		b.chatHandler.SetMessageSender(service)
 	}

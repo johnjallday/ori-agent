@@ -125,6 +125,49 @@ func TestSayHiReady(t *testing.T) {
 	}
 }
 
+func TestBirthdayNote_OneCardOfItsOwn(t *testing.T) {
+	f := newContactsFixture(t)
+	f.contacts.found.People = []beeper.Person{{Name: "Mina Cho", App: "Signal"}}
+	var all sync.WaitGroup
+	for range 4 {
+		all.Go(func() { _, _ = f.handler.BirthdayNote(t.Context(), "row-key", false) })
+	}
+	all.Wait()
+	draft := f.broker.draft
+	if f.broker.saves != 1 || draft.Text != "Happy birthday, Mina! Hope you have a lovely day." || !draft.Birthday || draft.SayHi {
+		t.Fatalf("%d cards, %+v", f.broker.saves, draft)
+	}
+	for id, conversation := range f.store.sessions {
+		messages, _ := f.store.Messages(t.Context(), id)
+		if len(messages) != 0 || strings.Contains(conversation.record.Title, "Mina") {
+			t.Fatalf("%q, %+v", conversation.record.Title, messages)
+		}
+	}
+	if len(f.model.requests) != 0 || len(f.store.sessions) != 1 {
+		t.Fatalf("%d model steps, %d conversations", len(f.model.requests), len(f.store.sessions))
+	}
+	// A Say hi to the same person is another message, so it is another card.
+	if _, err := f.handler.SayHi(t.Context(), "row-key"); err != nil || f.broker.saves != 2 || !f.broker.draft.SayHi {
+		t.Fatalf("%v, %d cards", err, f.broker.saves)
+	}
+}
+
+func TestBirthdayText(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		early bool
+		want  string
+	}{
+		{"Mina Cho", false, "Happy birthday, Mina! Hope you have a lovely day."},
+		{"Mina Cho", true, "Happy early birthday, Mina! Hope you have a lovely day."},
+		{"~ ** 42", false, "Happy birthday! Hope you have a lovely day."},
+	} {
+		if got := birthdayText(c.name, c.early); got != c.want {
+			t.Errorf("%s: %s", c.name, got)
+		}
+	}
+}
+
 func TestSayHiText(t *testing.T) {
 	for name, want := range map[string]string{
 		"Jun Park":     "Hey Jun, it's been a while. How are you doing?",

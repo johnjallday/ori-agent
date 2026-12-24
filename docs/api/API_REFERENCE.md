@@ -3105,6 +3105,40 @@ when Beeper has more chats than Ori looks at. When Beeper could not be read,
 When `say_hi.ready` is false, its `line` says why, with a `label` and `href` if
 something helps.
 
+### Contacts in Today's Brief
+
+A Daily Brief can list up to three people under Contacts: a birthday within
+seven days, or someone in Keep close who has gone quiet. The brief's own
+`content_json` names nobody. Its `contacts` hold the list's `key`, the `kind`
+(`birthday` or `quiet`) and the coming birthday's `day`.
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/contacts/brief` | The rows of today's brief, as the list has these people now. Asks Beeper and the address book nothing. |
+| `POST /api/contacts/brief/{key}/draft` | Puts the start of a message to that row's person on a card, as `say-hi` does: `{ "conversation_id": "…" }`. Sends nothing. |
+
+The press names the row's kind and nothing else: `{ "kind": "birthday" }`. The
+words are Ori's own, and no model runs. A second press finds the card that
+waits. A row that is no longer in the brief, someone written to today, and a
+closed Beeper are a `409` with a line to show.
+
+```json
+{
+  "today": "2026-12-23",
+  "rows": [
+    { "key": "5b0e…", "kind": "birthday", "name": "Mina Cho", "app": "Signal", "day": "2026-12-26" },
+    { "key": "77ad…", "kind": "quiet", "name": "Jun Park", "app": "WhatsApp", "last_talked": "2026-11-08T18:42:10Z" }
+  ],
+  "say_hi": { "ready": true }
+}
+```
+
+`say_hi` says whether the assistant can take a message, and what to do when it
+cannot, as in `GET /api/contacts/people`. `rows` is empty without a brief for
+today, after Disconnect, and whenever the list cannot be read. A person who is
+off the list or no longer quiet has no row.
+`wrote_today` is true once a message card for them was sent today.
+
 ### Contact Changes
 
 A number of someone in Keep close that no contact holds can be added to your

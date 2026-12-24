@@ -198,6 +198,11 @@ func (b *ServerBuilder) initializeDailyBrief() {
 		Chat:     &systemModelChatCompleter{configManager: b.configManager, llmFactory: b.llmFactory},
 		Resolver: resolver,
 	}
+	// Only this asks who has a birthday or has gone quiet. Left nil (not a
+	// typed-nil interface) without a Contacts station.
+	if b.briefContacts != nil {
+		synthesizer.Contacts = b.briefContacts
+	}
 	briefService := dailybrief.NewService(store, synthesizer)
 	briefService.SetAdmissionGate(b.resetWork)
 	briefService.SetWeatherStore(store)
@@ -249,6 +254,9 @@ func (b *ServerBuilder) initializeDailyBrief() {
 	b.dailyBriefHandler = dailybriefhttp.NewHandler(briefService, b.personalHQService, b.userProvider)
 	b.dailyBriefHandler.SetAdmissionGate(b.resetWork)
 	b.dailyBriefHandler.SetWeatherPlaces(weatherProvider)
+	if b.contactsHandler != nil {
+		b.contactsHandler.SetBrief(b.briefContacts, b.dailyBriefHandler.TodaysContacts)
+	}
 
 	// PAF reads aggregate the relationship, HQ, Daily Brief configuration, and
 	// model capability through narrow interfaces. Construction happens here so

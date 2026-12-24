@@ -19,6 +19,7 @@
 //	set-fault <fault | none>
 //	set-read-only <account | none>
 //	number <card> <number>          put a number on a card, by hand
+//	birthday <card> <days | none>   a birthday that many days from today
 //	note <card>                     write a note on a card, by hand
 //	delete <card>                   delete a card, by hand
 package main
@@ -30,6 +31,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -129,6 +131,17 @@ func control(book *standin.AddressBook, args []string) (bool, error) {
 		return edit(func(c *maccontacts.Card) {
 			c.Numbers = append(c.Numbers, maccontacts.Number{Label: maccontacts.LabelMobile, Value: arg(2)})
 		})
+	case "birthday":
+		var born *maccontacts.Birthday
+		if arg(2) != "none" {
+			days, err := strconv.Atoi(arg(2))
+			if err != nil {
+				return true, err
+			}
+			day := time.Now().AddDate(0, 0, days)
+			born = &maccontacts.Birthday{Month: int(day.Month()), Day: day.Day(), Year: 1990}
+		}
+		return edit(func(c *maccontacts.Card) { c.Birthday = born })
 	case "note":
 		// The helper cannot see a note. Only the history shows that one came.
 		return edit(func(*maccontacts.Card) {})
