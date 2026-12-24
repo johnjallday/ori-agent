@@ -36,6 +36,50 @@ func TestOllamaBuildOptions_TemperatureSentinel(t *testing.T) {
 	}
 }
 
+// A thinking model spends the answer's budget on its thoughts, so a request
+// with a budget asks for none.
+func TestOllamaBuildRequest_ThinkingIsOffWhereItEatsTheAnswer(t *testing.T) {
+	p := NewOllamaProvider(ProviderConfig{BaseURL: "http://localhost:11434"})
+	tools := []Tool{{Name: "look"}}
+	for _, tt := range []struct {
+		name string
+		req  ChatRequest
+		off  bool
+	}{
+		{"a brief", ChatRequest{MaxTokens: 4000}, true},
+		{"a chat with tools", ChatRequest{MaxTokens: 4000, Tools: tools}, true},
+		{"no budget", ChatRequest{}, false},
+	} {
+		think := p.buildRequest(tt.req, false).Think
+		if off := think != nil && !*think; off != tt.off || (!tt.off && think != nil) {
+			t.Errorf("%s: think = %v", tt.name, think)
+		}
+	}
+}
+
+func TestLookNowReplacesTheKeptList(t *testing.T) {
+	answer := `{"models":[{"name":"one"}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, answer)
+	}))
+	p := NewOllamaProvider(ProviderConfig{BaseURL: srv.URL})
+	if !p.HasModel("one") {
+		t.Fatal("one is not listed")
+	}
+	answer = `{"models":[{"name":"one"},{"name":"two"}]}`
+	if models, running := p.LookNow(t.Context()); !running || len(models) != 2 || !p.HasModel("two") {
+		t.Fatalf("got %v, %v", models, running)
+	}
+	answer = `{"models":[]}`
+	if models, running := p.LookNow(t.Context()); !running || len(models) != 0 || p.HasModel("one") {
+		t.Fatalf("empty: got %v, %v", models, running)
+	}
+	srv.Close()
+	if _, running := p.LookNow(t.Context()); running {
+		t.Fatal("a closed server is said to run")
+	}
+}
+
 func TestOllamaBuildOptions_NumCtxClamp(t *testing.T) {
 	p := NewOllamaProvider(ProviderConfig{BaseURL: "http://localhost:11434"})
 

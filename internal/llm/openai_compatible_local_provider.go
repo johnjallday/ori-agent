@@ -198,7 +198,7 @@ func (p *OpenAICompatibleLocalProvider) fetchAvailableModels() ([]string, error)
 		return cached, nil
 	}
 
-	models, err := p.fetchAvailableModelsUncached()
+	models, err := p.fetchAvailableModelsUncached(context.Background())
 	if err != nil {
 		return nil, err
 	}
@@ -211,8 +211,8 @@ func (p *OpenAICompatibleLocalProvider) fetchAvailableModels() ([]string, error)
 	return cached, nil
 }
 
-func (p *OpenAICompatibleLocalProvider) fetchAvailableModelsUncached() ([]string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), DefaultModelFetchTimeout)
+func (p *OpenAICompatibleLocalProvider) fetchAvailableModelsUncached(ctx context.Context) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, DefaultModelFetchTimeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.baseURL+"/models", nil)
@@ -245,7 +245,7 @@ func (p *OpenAICompatibleLocalProvider) fetchAvailableModelsUncached() ([]string
 	}
 
 	if len(models) == 0 {
-		return nil, fmt.Errorf("no models found in %s", p.name)
+		return nil, fmt.Errorf("%w in %s", errNoLocalModels, p.name)
 	}
 
 	sort.Strings(models)
