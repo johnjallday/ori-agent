@@ -58,11 +58,15 @@ export function pictureNode(source) {
 // ---- on a tile ----
 
 // Copies that could not be shown, by save and version. Each shows the drawn
-// cover, and counts as no picture until this page is loaded again.
+// cover, and counts as no picture until this page is loaded again or a read
+// finds that Ori has the copy after all.
 const broken = new Set();
 const copyOf = item => `${item.id} ${item.picture}`;
 
 export const hasPicture = item => Boolean(item.picture) && !broken.has(copyOf(item));
+
+/** Ori says it has this copy. Returns whether it had counted as none here. */
+export const showAgain = item => broken.delete(copyOf(item));
 
 /** The cover of a tile: its kept picture, or the drawing. */
 export function coverOf(item, lost) {
@@ -130,10 +134,12 @@ function choice(label, on) {
 /**
  * Offers a found picture, beside the one the save has. A name found with it can
  * be kept in the same press, and each can be left out. A name the person gave
- * stays unless they choose the new one.
+ * stays unless they choose the new one. `chosen` is what they had chosen, when
+ * the offer is drawn again.
  */
 function offerPicture(row, change) {
   const { link, found, picture, put, done, cancel } = change;
+  const chosen = change.chosen || { withName: !link.title, name: found.name };
   const named = isNew(found, link);
   const first = fact('Picture from', picture.host);
   const pictures = el('div', 'saved-links-pictures');
@@ -143,10 +149,10 @@ function offerPicture(row, change) {
   pictures.append(shown(hasPicture(link) ? 'The one found' : '', pictureData(picture.data)));
   const controls = [first, pictures];
   const withPicture = choice('Use this picture', true);
-  const withName = choice('Use this name', !link.title);
+  const withName = choice('Use this name', chosen.withName);
   const name = el('input');
   if (named) {
-    controls.push(withPicture.node, field(`${found.host} calls it`, name, found.name));
+    controls.push(withPicture.node, field(`${found.host} calls it`, name, chosen.name));
     if (link.title) controls.push(fact('Its name now', link.title));
     controls.push(withName.node);
   }
@@ -176,7 +182,12 @@ function offerPicture(row, change) {
           const now = kept.item.picture
             ? 'Its picture was changed in another window. Press again to use the one found, or Dismiss to leave it.'
             : 'Its picture was taken off in another window. Press again to keep the one found, or Dismiss to leave it.';
-          say(offerPicture(row, { ...change, link: kept.item }).message, now, true);
+          const again = {
+            ...change,
+            link: kept.item,
+            chosen: { withName: withName.input.checked, name: name.value }
+          };
+          say(offerPicture(row, again).message, now, true);
           return '';
         }
         if (!kept.ok) return keepFailure(kept.code);

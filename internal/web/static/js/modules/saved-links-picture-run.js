@@ -10,7 +10,8 @@ import {
   keepPicture,
   pictureData,
   pictureIn,
-  pictureNode
+  pictureNode,
+  showAgain
 } from './saved-links-pictures.js';
 import { button, el, say, statusLine, steadyButton } from './saved-links-parts.js';
 
@@ -62,6 +63,7 @@ const REASONS = {
   unreachable: n => `${n} couldn’t be reached`,
   sign_in: n => `${n} wanted a sign-in first`,
   too_far: n => `${n} passed the link on too many times`,
+  same: n => `${n} had its picture already`,
   not_found: n => `${n} ${n === 1 ? 'is' : 'are'} no longer in Saved`,
   changed: n => `${n} changed meanwhile`,
   unfinished: n => `${n} couldn’t be finished`
@@ -70,7 +72,7 @@ const REASONS = {
 /** Why a read gave no picture, as one of the reasons above. */
 export function reasonOf(reply) {
   if (!reply.ok) return reply.code === 'not_found' ? 'not_found' : 'unfinished';
-  if (reply.picture?.same) return 'changed';
+  if (reply.picture?.same) return 'same';
   const reason = reply.picture ? reply.picture.problem : reply.problem;
   return REASONS[reason] ? reason : 'unfinished';
 }
@@ -99,6 +101,7 @@ export function createPictureRun(node, { reader, drawn, row, current, inUse, put
   let keep = null;
   let hidden = null;
   let asked = '';
+  let visit = 0; // goes up when the board is left
   const onScreen = () =>
     drawn()
       .map(item => `${item.id} ${item.picture}`)
@@ -186,8 +189,11 @@ export function createPictureRun(node, { reader, drawn, row, current, inUse, put
       const { data, host } = pictureIn(reply);
       // It may have been removed, or given a picture, while its site answered.
       const now = current(id);
-      if (!data) miss(reasonOf(reply));
-      else if (!now) miss('not_found');
+      if (!data) {
+        miss(reasonOf(reply));
+        // Only its image had failed to load here. It is shown again.
+        if (reasonOf(reply) === 'same' && now && showAgain(now)) redraw(id);
+      } else if (!now) miss('not_found');
       else if (now.picture !== item.picture) miss('changed');
       else {
         gave++;
@@ -209,7 +215,15 @@ export function createPictureRun(node, { reader, drawn, row, current, inUse, put
   };
   const chosen = () => inSight().filter(([, entry]) => entry.keep);
 
+  // Removed, or given a picture some other way: there is nothing left to keep.
+  function prune() {
+    for (const [id, { item }] of found) {
+      if (current(id)?.picture !== item.picture) found.delete(id);
+    }
+  }
+
   function offer(text) {
+    prune();
     if (!found.size) {
       idle(text);
       return;
@@ -224,12 +238,9 @@ export function createPictureRun(node, { reader, drawn, row, current, inUse, put
 
   function count() {
     if (!keep) return;
-    // Removed, or given a picture some other way: there is nothing left to keep.
-    for (const [id, { item }] of found) {
-      if (current(id)?.picture !== item.picture) found.delete(id);
-    }
+    prune();
     if (!found.size) {
-      idle();
+      idle(message.textContent);
       return;
     }
     const n = chosen().length;
@@ -241,14 +252,21 @@ export function createPictureRun(node, { reader, drawn, row, current, inUse, put
       : '';
   }
 
+  // Once pressed it goes through, also when the board is left meanwhile. Then the
+  // bar is no longer its own, and may be showing another run.
   async function keepAll() {
     const list = chosen();
+    const mine = visit;
     let kept = 0;
     let missed = 0;
     let problem = '';
     draw('keeping', `Keeping ${pictures(list.length)}…`, []);
     for (const [id, { item, data }] of list) {
       const reply = await keepPicture(item, data);
+      if (visit !== mine) {
+        if (reply.item) put(reply);
+        continue;
+      }
       if (reply.ok || ['changed', 'not_found', 'invalid'].includes(reply.code)) found.delete(id);
       if (reply.ok) kept++;
       else if (found.has(id)) problem = keepFailure(reply.code);
@@ -256,6 +274,7 @@ export function createPictureRun(node, { reader, drawn, row, current, inUse, put
       if (reply.item) put(reply);
       redraw(id);
     }
+    if (visit !== mine) return;
     const text = [
       `${pictures(kept)} kept.`,
       missed &&
@@ -275,6 +294,7 @@ export function createPictureRun(node, { reader, drawn, row, current, inUse, put
   }
 
   function leave() {
+    visit++;
     going?.control.abort();
     going = null;
     drop();

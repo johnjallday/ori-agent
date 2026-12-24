@@ -3,6 +3,7 @@ package picture
 import (
 	"bytes"
 	"context"
+	"image"
 	"image/jpeg"
 )
 
@@ -17,7 +18,15 @@ const (
 	tileMaxPixels = 25_000_000
 	// tileMinSide refuses what would show as nothing: a counting pixel, a line.
 	tileMinSide = 32
+	// tileMaxWork bounds a JPEG's pixels times its scans. A scan can go over
+	// every pixel again for some forty bytes, so a small file could otherwise
+	// keep the one decoder busy for minutes. Real pictures have about ten.
+	tileMaxWork = 400_000_000
 )
+
+// startOfScan stands before every scan, and never inside a scan's own data. It
+// may turn up in what a JPEG carries beside them, so a count can only be high.
+var startOfScan = []byte{0xff, 0xda}
 
 // Tile returns the small copy of a picture that Ori may keep and show on a tile.
 // It is for bytes a site sent: JPEG, PNG, GIF and WebP only, so they never reach
@@ -59,6 +68,10 @@ func tile(data []byte) (out []byte, err error) {
 			out, err = nil, ErrUnreadable
 		}
 	}()
+	if c, kind, err := image.DecodeConfig(bytes.NewReader(data)); err == nil && kind == "jpeg" &&
+		int64(c.Width)*int64(c.Height)*int64(bytes.Count(data, startOfScan)) > tileMaxWork {
+		return nil, ErrTooLarge
+	}
 	img, turn, err := decode(data, tileMaxPixels)
 	if err != nil {
 		return nil, err

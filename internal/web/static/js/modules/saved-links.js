@@ -52,6 +52,7 @@ import {
   offerFound,
   pictureHint,
   pictureIn,
+  showAgain,
   takeOffPicture
 } from './saved-links-pictures.js';
 import { createPictureRun } from './saved-links-picture-run.js';
@@ -342,7 +343,7 @@ function bindSavedLinks(modal) {
   // the drawing.
   function coverFor(row) {
     const found = run.foundFor(row.item);
-    row.cover = found?.cover || coverOf(row.item, () => showCoverless(row));
+    row.cover = found?.cover || coverOf(row.item, () => drawCover(row.item.id));
     row.found = found?.line || null;
     return [row.cover, row.found].filter(Boolean);
   }
@@ -353,12 +354,7 @@ function bindSavedLinks(modal) {
     const old = [row.cover, row.found].filter(Boolean);
     row.node.prepend(...coverFor(row));
     old.forEach(node => node.remove());
-  }
-
-  // Its picture could not be shown, so it counts as having none.
-  function showCoverless(row) {
-    drawCover(row.item.id);
-    row.off?.remove();
+    if (row.off) row.off.hidden = !hasPicture(row.item);
   }
 
   function showItem(row, focus = '') {
@@ -413,9 +409,10 @@ function bindSavedLinks(modal) {
     // A destination is already its place's own link.
     if (!item.places.some(place => place.destination)) change.append(connect);
     row.off = null;
-    if (hasPicture(item)) {
+    if (item.picture) {
       row.off = steadyButton('Take off the picture', () => takeOff(row));
       row.off.classList.add('saved-links-off');
+      row.off.hidden = !hasPicture(item);
       change.append(row.off);
     }
     change.append(remove);
@@ -428,9 +425,11 @@ function bindSavedLinks(modal) {
 
   async function takeOff(row) {
     const reply = await takeOffPicture(row.item);
-    if (reply.ok) done(row, reply, 'title');
+    const busy = row.busy; // a form opened meanwhile keeps what was typed in it
+    if (reply.ok && busy) put(reply);
+    else if (reply.ok) done(row, reply, 'title');
     say(
-      row.message,
+      busy ? saved.status : row.message,
       reply.ok
         ? 'The picture is off, and Ori’s copy is gone.'
         : failureText(reply.code, 'Ori couldn’t confirm that. Try again: twice changes nothing.'),
@@ -542,6 +541,7 @@ function bindSavedLinks(modal) {
     if (!reply || !node.isConnected) return;
     const found = findings(reply, item.url);
     const picture = pictureIn(reply);
+    if (picture.same && showAgain(item)) drawCover(item.id);
     const offered = offerFound(row, node, {
       link: item,
       found,

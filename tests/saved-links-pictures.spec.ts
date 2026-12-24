@@ -121,9 +121,14 @@ const bar = () => pane().locator('[data-run]');
 const press = (scope: ReturnType<typeof dialog>, name: string) =>
   scope.getByRole('button', { name, exact: true }).click();
 
-async function fill(text: string) {
+/** Opens a tile that an earlier test may have left open. */
+async function openTile(text: string) {
   const more = tile(text).getByRole('button', { name: 'More', exact: true });
   if (await more.isVisible()) await more.click();
+}
+
+async function fill(text: string) {
+  await openTile(text);
   await press(tile(text), 'Fill in details');
 }
 
@@ -283,6 +288,19 @@ test.describe('before restart', () => {
     expect((await at(VIDEO)).picture).toBe('');
     await press(form(), 'Keep');
     await shows('My own words');
+    // With a name found too, what was typed and chosen stays through that.
+    answers = { [VIDEO]: found('www.youtube.com', 'Official title', pictures.blue) };
+    await press(tile('My own words'), 'Fill in details');
+    await form().getByLabel('Use this name').check();
+    await form().getByLabel('www.youtube.com calls it').fill('Typed here');
+    await elsewhere('delete', `/api/saved-links/${(await at(VIDEO)).id}/picture`);
+    await press(form(), 'Keep');
+    await expect(form()).toContainText('taken off in another window');
+    await expect(form().getByLabel('Use this name')).toBeChecked();
+    await expect(form().getByLabel('www.youtube.com calls it')).toHaveValue('Typed here');
+    await form().getByLabel('Use this name').uncheck();
+    await press(form(), 'Keep');
+    await shows('My own words');
     // The same one again is said to be the same.
     answers = {
       [VIDEO]: {
@@ -342,11 +360,9 @@ test.describe('before restart', () => {
       const from = reads.length;
       await tile('Night drive mix').scrollIntoViewIfNeeded();
       if (await tile('Night drive mix').getByRole('button', { name: 'More' }).isVisible()) {
-        await press(tile('Night drive mix'), 'More');
+        await openTile('Night drive mix');
       }
-      await tile('Night drive mix')
-        .getByRole('button', { name: 'Fill in details' })
-        .dblclick();
+      await tile('Night drive mix').getByRole('button', { name: 'Fill in details' }).dblclick();
       await expect.poll(() => reads.length).toBe(from + 1);
       // On the board Escape first closes the tile, and then the dialog.
       await leave();
@@ -372,7 +388,7 @@ test.describe('before restart', () => {
 
   test('a picture is taken off, and one that cannot be shown is a drawn cover', async () => {
     const { id } = await at(VIDEO);
-    await press(tile('My own words'), 'More');
+    await openTile('My own words');
     await press(tile('My own words'), 'Take off the picture');
     await expect(drawn('My own words')).toBeVisible();
     await expect(tile('My own words')).toContainText('Ori’s copy is gone');
@@ -389,10 +405,46 @@ test.describe('before restart', () => {
     await expect(image('A quiet café')).toHaveCount(0);
     await press(bar(), 'Find pictures');
     await expect(bar()).toContainText('Ori will read 4 saves'); // it counts as having none
+    await press(bar(), 'Cancel');
     await page.unroute(path);
+    // Ori had it all along: a read that says so brings it back, one press or many.
+    const same = { host: 'cdn.example.net', same: true };
+    answers = { [STORY]: { host: 'news.example.org', title: 'A quiet café', picture: same } };
+    await fill('A quiet café');
+    await expect(tile('A quiet café')).toContainText('It has this picture already.');
+    await shows('A quiet café');
+    await expect(tile('A quiet café').getByText('Take off the picture')).toBeVisible();
+    await page.route(path, route => route.fulfill({ status: 503, json: {} }));
     await page.reload();
     await openBoard();
+    await expect(drawn('A quiet café')).toBeVisible();
+    await page.unroute(path);
+    await pane().getByRole('searchbox').fill('quiet');
+    await press(bar(), 'Find pictures');
+    await press(bar(), 'Read 1 save');
+    await expect(bar()).toContainText('1 had its picture already.');
     await shows('A quiet café');
+    await pane().getByRole('searchbox').fill('');
+
+    // A form opened while a picture is being taken off keeps what was typed.
+    await elsewhere('put', `/api/saved-links/${id}/picture`, { data: pictures.blue, expected: '' });
+    await tab('library').click();
+    await shows('My own words');
+    let go: () => void = () => {};
+    await page.route(`**/api/saved-links/${id}/picture`, async route => {
+      await new Promise<void>(done => (go = done));
+      await route.continue();
+    });
+    await openTile('My own words');
+    await press(tile('My own words'), 'Take off the picture');
+    await press(tile('My own words'), 'Edit');
+    await form().getByLabel('Note').fill('half typed');
+    go();
+    await expect(pane()).toContainText('Ori’s copy is gone');
+    await expect(form().getByLabel('Note')).toHaveValue('half typed');
+    await press(form(), 'Cancel');
+    await expect(drawn('My own words')).toBeVisible();
+    await page.unroute(`**/api/saved-links/${id}/picture`);
   });
 
   test('the press says how many and which sites, and Cancel asks for nothing', async () => {
@@ -461,7 +513,10 @@ test.describe('before restart', () => {
   });
 
   test('a run in the list, a closed dialog and a removed save', async () => {
-    await elsewhere('post', '/api/saved-links', { url: 'https://gone.example.org/', title: 'Gone' });
+    await elsewhere('post', '/api/saved-links', {
+      url: 'https://gone.example.org/',
+      title: 'Gone'
+    });
     await tab('library').click();
     await expect(tile('Gone')).toBeVisible();
     hold = true;
@@ -488,7 +543,9 @@ test.describe('before restart', () => {
     hold = false;
     release();
     await expect(bar()).toContainText('3 of 4 saves gave a picture. 1 named no picture.');
-    await tile('Tiny stage').getByLabel(/^Keep this picture/).uncheck();
+    await tile('Tiny stage')
+      .getByLabel(/^Keep this picture/)
+      .uncheck();
     await press(bar(), 'Keep 2 pictures');
     await expect(bar()).toContainText('1 picture kept.');
     await expect(bar()).toContainText('1 save changed or went in another window');
@@ -508,7 +565,9 @@ test.describe('before restart', () => {
     await press(bar(), 'Read 3 saves');
     await expect(bar()).toContainText('3 of 3 saves gave a picture.');
     expect(writes).toEqual([]);
-    await tile('Tiny stage').getByLabel(/^Keep this picture from cdn.example.net/).uncheck();
+    await tile('Tiny stage')
+      .getByLabel(/^Keep this picture from cdn.example.net/)
+      .uncheck();
     await expect(bar().getByRole('button', { name: 'Keep 2 pictures' })).toBeVisible();
     await shot('09-offered');
     await pane().getByRole('searchbox').fill('mix');
@@ -516,7 +575,7 @@ test.describe('before restart', () => {
     await expect(bar()).toContainText('2 pictures found for saves that aren’t on screen now');
     await pane().getByRole('searchbox').fill('');
     // A form over a found picture takes it out of sight, and so out of the press.
-    await press(tile('Night drive mix'), 'More');
+    await openTile('Night drive mix');
     await press(tile('Night drive mix'), 'Edit');
     await expect(bar().getByRole('button', { name: 'Keep 1 picture' })).toBeVisible();
     await press(form(), 'Cancel');
@@ -537,6 +596,74 @@ test.describe('before restart', () => {
     ]);
   });
 
+  test('Keep goes through when the board is left, and leaves the next run alone', async () => {
+    await elsewhere('delete', `/api/saved-links/${(await at(MIX)).id}/picture`);
+    await tab('library').click();
+    await expect(drawn('Night drive mix')).toBeVisible();
+    let go: () => void = () => {};
+    await page.route(/\/picture$/, async route => {
+      await new Promise<void>(done => (go = done));
+      await route.continue();
+    });
+    await press(bar(), 'Find pictures');
+    await press(bar(), 'Read 2 saves');
+    await tile('Tiny stage')
+      .getByLabel(/^Keep this picture/)
+      .uncheck();
+    await press(bar(), 'Keep 1 picture');
+    await expect(bar()).toContainText('Keeping 1 picture…');
+    await tab('places').click();
+    await tab('library').click();
+    hold = true;
+    await press(bar(), 'Find pictures');
+    await press(bar(), 'Read 2 saves');
+    await expect(bar()).toContainText('Reading 1 of 2');
+    go();
+    await shows('Night drive mix');
+    await expect(bar().getByRole('button', { name: 'Stop' })).toBeVisible();
+    await expect(bar()).toContainText('Reading 1 of 2');
+    await press(bar(), 'Stop');
+    release();
+    await expect(bar()).toContainText('Stopped after 0 of 2 saves.');
+    await page.unroute(/\/picture$/);
+  });
+
+  test('the line at the end stays when what was found is gone by then', async () => {
+    await elsewhere('post', '/api/saved-links', {
+      url: 'https://gone.example.org/',
+      title: 'Gone'
+    });
+    await elsewhere('delete', `/api/saved-links/${(await at(MIX)).id}/picture`);
+    await tab('library').click();
+    await expect(tile('Gone')).toBeVisible();
+    answers[MIX] = { host: 'soundcloud.com', title: 'x', picture: { problem: 'none' } };
+    answers[REEL] = { host: 'www.instagram.com', title: 'x', picture: { problem: 'none' } };
+    answers['https://gone.example.org/'] = found('gone.example.org', '', pictures.blue);
+    hold = true;
+    await press(bar(), 'Find pictures');
+    await press(bar(), 'Read 3 saves');
+    await expect(bar()).toContainText('Reading 1 of 3');
+    release();
+    await expect(tile('Gone')).toContainText('Not kept yet');
+    await expect.poll(() => reads.length).toBe(2);
+    await openTile('Gone');
+    await press(tile('Gone'), 'Remove');
+    await press(form(), 'Remove');
+    await expect(tile('Gone')).toHaveCount(0);
+    hold = false;
+    release();
+    await expect(bar()).toContainText('1 of 3 saves gave a picture. 2 named no picture.');
+    await expect(bar().getByRole('button', { name: 'Find pictures' })).toBeVisible();
+    answers[REEL] = found('www.instagram.com', 'x', pictures.tall);
+    answers[MIX] = found('soundcloud.com', 'x', pictures.red);
+    await pane().getByRole('searchbox').fill('mix');
+    await press(bar(), 'Find pictures');
+    await press(bar(), 'Read 1 save');
+    await press(bar(), 'Keep 1 picture');
+    await shows('Night drive mix');
+    await pane().getByRole('searchbox').fill('');
+  });
+
   test('offline halfway is said once, by reason', async () => {
     await elsewhere('delete', `/api/saved-links/${(await at(MIX)).id}/picture`);
     await tab('library').click();
@@ -553,7 +680,7 @@ test.describe('before restart', () => {
   test('a removed save takes its picture along', async () => {
     const { id } = await at(VIDEO);
     expect((await page.request.get(`/api/saved-links/${id}/picture`)).status()).toBe(200);
-    await press(tile('My own words'), 'More');
+    await openTile('My own words');
     await press(tile('My own words'), 'Remove');
     await press(form(), 'Remove');
     await expect(tile('My own words')).toHaveCount(0);
@@ -598,7 +725,9 @@ test.describe('before restart', () => {
         await key(bar(), 'Read 2 saves');
         await expect(bar()).toContainText('2 of 2 saves gave a picture.');
         await expect(bar().locator(':focus')).toHaveCount(1);
-        await tile('Tiny stage').getByLabel(/^Keep this picture/).focus();
+        await tile('Tiny stage')
+          .getByLabel(/^Keep this picture/)
+          .focus();
         await page.keyboard.press('Space');
         await expect(bar().getByRole('button', { name: 'Keep 1 picture' })).toBeVisible();
         await fits('offered');

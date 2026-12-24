@@ -335,7 +335,7 @@
   min-width: 0;
 }
 
-[data-view="board"] .saved-links-off {
+[data-view="board"] .saved-links-off:not([hidden]) {
   display: inline-flex;
 }
 

@@ -102,7 +102,7 @@ test('each way to give no picture is one of the reasons a run counts', () => {
   assert.equal(reasonOf({ ok: true, problem: 'timeout' }), 'timeout');
   assert.equal(reasonOf({ ok: true, problem: 'no_title', picture: { problem: 'none' } }), 'none');
   assert.equal(reasonOf({ ok: true, title: 'A', picture: { problem: 'too_large' } }), 'too_large');
-  assert.equal(reasonOf({ ok: true, picture: { same: true } }), 'changed');
+  assert.equal(reasonOf({ ok: true, picture: { same: true } }), 'same');
   assert.equal(reasonOf({ ok: true, problem: 'something new' }), 'unfinished');
   assert.equal(reasonOf({ ok: false, code: 'not_found' }), 'not_found');
   assert.equal(reasonOf({ ok: false, code: 'unconfirmed' }), 'unfinished');
