@@ -51,7 +51,7 @@ func (l *lookModelHolds) allows(id, pin string) bool {
 var errLookModelChanged = &folderlook.ModelError{Cause: folderlook.Cause{Kind: folderlook.CauseModelChanged},
 	Err: folderlook.ErrModelChanged}
 
-func (b *ServerBuilder) wireEverydayLooks() {
+func (b *ServerBuilder) wireEverydayLooks(base sessionhttp.TeamBase) {
 	if b.sessionHandler == nil || b.sessionStore == nil || b.sessionStore.DB() == nil {
 		return
 	}
@@ -59,6 +59,7 @@ func (b *ServerBuilder) wireEverydayLooks() {
 	b.sessionHandler.SetEverydayLooks(sessionhttp.EverydayLooks{
 		Places:  session.NewEverydayLookStore(b.sessionStore.DB()),
 		Reports: reports,
+		Base:    base,
 		Assistant: func(ctx context.Context, owner, hq string) string {
 			if b.personalAssistantStore == nil {
 				return ""

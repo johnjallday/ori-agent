@@ -43,6 +43,8 @@ type EverydayLooks struct {
 	// Assistant names who writes it: this HQ's own, or "".
 	Reports   session.TeamReportStore
 	Assistant func(ctx context.Context, owner, hq string) string
+	// Base sets up a music report's Base from its row.
+	Base TeamBase
 }
 
 // LookModel is a model as the question names it, and a witness of where a
@@ -60,6 +62,10 @@ type everydayLooks struct {
 	owner, hq string
 	stop      bool // after the look under way
 	closed    bool // the server is stopping
+	// presses runs one press of the report at a time per place, and pressed is
+	// where one is under way.
+	presses workspace.LockTable
+	pressed map[string]bool
 }
 
 func (l *everydayLooks) begin(owner, hq string) {
@@ -584,6 +590,10 @@ func (h *Handler) standing(ctx context.Context, owner string, row *everydayLookR
 		return true
 	}
 	rec, err := h.folderManager.Record(owner, row.WorkspaceID)
+	if err != nil && view.State == folderagent.StateSetUp {
+		row.State, row.Text = lookDone, view.FactsLine // a Base now: only its receipt is left
+		return true
+	}
 	if err != nil {
 		return false
 	}

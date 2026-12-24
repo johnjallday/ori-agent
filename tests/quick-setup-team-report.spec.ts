@@ -144,6 +144,97 @@ test('missing: a message that was never written is written when it is opened', a
   }
 });
 
+// Installs the published Music plugin, so this one needs the network.
+test('press: one press answers the question and builds the Base', async ({ page }) => {
+  test.setTimeout(420000);
+  const home = owned();
+  seed(
+    home,
+    'Documents/Taxes 2024/a.txt',
+    'Documents/Taxes 2025/a.txt',
+    'Documents/Taxes 2026/a.txt',
+    'Downloads/file.txt',
+    'Desktop/shot.png',
+    ...[1, 2, 3, 4, 5].map(n => `Beats/Song ${n}/song.rpp`),
+    'Code/api/go.mod',
+    'Code/web/go.mod'
+  );
+  const model = await looksModel([ONE, TWO]);
+  model.talk();
+  try {
+    const { title, button } = await team(page);
+    await button('Have everyone look around').click();
+    model.fail(look => look.agent === 'Code Manager');
+    await button('Allow and start').click();
+    await expect(title).toHaveText(/^4 of 5 looked$/, { timeout: 60000 });
+    model.fail(() => false);
+    await button('See what they found').press('Enter');
+    const report = page.locator('#teamReportCard');
+    const beats = report.locator('.team-report-row[data-kind="map"]', { hasText: 'Beats' });
+    const press = beats.getByRole('button', { name: 'Set up Base: Beats' });
+    await expect(press).toBeVisible({ timeout: 40000 });
+    await expect(beats).toContainText('Install Music Project Management');
+    await expect(beats).toContainText('Nothing is installed or created until you press.');
+    await shots(page, '7-listed');
+    const id = (await beats.getAttribute('data-workspace-id'))!;
+    const read = async () =>
+      (await json(await page.request.get(`/api/personal-assistant/folder-agent/${id}`)))
+        .folder_agent;
+    expect((await read()).premise.state).toBe('asked');
+
+    // A look that did not finish is looked at again from here, once.
+    const code = report.locator('li', { hasText: 'Code Manager' });
+    const before = model.looks.length;
+    await code.getByRole('button', { name: 'Look again: Code' }).press('Enter');
+    await expect(report.locator('h3')).toHaveText(/^Everyone has looked\. /, { timeout: 30000 });
+    expect(model.looks.length).toBe(before + 1);
+
+    // One press: the Yes, the plugin and the Base.
+    await press.press('Enter');
+    await expect(beats).toContainText('Working on it…');
+    await page.screenshot({ path: join(evidence, '8-pressed.png') });
+    await expect(beats.locator('.team-report-done')).toContainText('It’s a Base on the Map now.', {
+      timeout: 240000
+    });
+    await expect(beats.getByRole('button')).toHaveCount(0);
+    const after = await read();
+    expect(after.premise.state).toBe('confirmed');
+    expect(after.state).toBe('set_up');
+    await shots(page, '9-base');
+    await page.goto('/');
+    await expect(page.locator('#homeCockpit')).toHaveAttribute('data-state', 'ready');
+    await page.waitForTimeout(3000);
+    await page.screenshot({ path: join(evidence, '10-map-base.png') });
+
+    // After a new page the row still says so, and leads to the Base.
+    await page.goto('/?panel=team-report');
+    await expect(beats.locator('.team-report-done')).toContainText('It’s a Base on the Map now.');
+    await beats.getByRole('link').click();
+    await expect(page).toHaveURL(/\/workspaces\//);
+    await page.waitForTimeout(3000);
+    await page.screenshot({ path: join(evidence, '10-base-page.png') });
+
+    // The Workbench and the suggested collections open where they are.
+    await page.goto('/?panel=team-report');
+    await report.locator('summary').press('Enter');
+    await report.getByRole('link', { name: 'Open the Workbench: Desktop' }).click();
+    await expect(page).toHaveURL(/#desktop-workbench$/);
+    const bench = page.locator('.desktop-bench');
+    await expect(bench).toBeVisible({ timeout: 20000 });
+    await expect(bench).toContainText('shot.png');
+    await page.screenshot({ path: join(evidence, '11-workbench.png') });
+    await page.goto('/?panel=team-report');
+    const docs = report.getByRole('link', { name: 'Review collections: Documents' });
+    if (!(await docs.isVisible())) await report.locator('summary').press('Enter');
+    await docs.click();
+    await expect(page).toHaveURL(/#documents-first-look$/);
+    await page.waitForTimeout(2500);
+    await page.screenshot({ path: join(evidence, '12-collections.png') });
+  } finally {
+    await model.stop();
+  }
+});
+
 test('message: My HQ has one, and it says three things', async ({ page }) => {
   const home = owned();
   seed(

@@ -150,13 +150,14 @@ func (b *ServerBuilder) wireFolderAgent() {
 	}
 	service := folderagent.NewService(deps)
 	b.folderAgentService = service
+	choices := &musicHomeChoices{b: b}
 	if b.chatHandler != nil {
 		b.chatHandler.SetDocumentsContext(service.DocumentsChatContext)
 	}
 	if b.sessionHandler != nil {
 		b.sessionHandler.SetFolderManagerService(service)
 		b.sessionHandler.SetFolderNamesReader(b.folderNamesReader)
-		b.wireEverydayLooks()
+		b.wireEverydayLooks(choices)
 		// A hire's look request is honoured only from Ori's own page: the same
 		// check Look around makes (hire-starts-look).
 		b.sessionHandler.SetHireLookCheck(func(r *http.Request) bool {
@@ -170,7 +171,6 @@ func (b *ServerBuilder) wireFolderAgent() {
 		return b.userProvider.CurrentUserID(ctx)
 	})
 	b.folderAgentHandler.SetUnreadTeamReport(b.sessionHandler.TeamReportUnread)
-	choices := &musicHomeChoices{b: b}
 	b.folderAgentHandler.SetHomeChoices(choices)
 	if b.sessionHandler != nil && b.personalAssistantFolderDigest != nil {
 		choices.fallback = b.personalAssistantFolderDigest

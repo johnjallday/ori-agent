@@ -75,12 +75,18 @@ type everydayRequest struct {
 	Looks map[string]everydayLookChoice `json:"looks,omitempty"`
 	// Message is the assistant's message a person has read.
 	Message string `json:"message,omitempty"`
+	// Workspace and Press are one row's press in what the team found: its place,
+	// and the reference the server gave that row.
+	Workspace string `json:"workspace,omitempty"`
+	Press     string `json:"press,omitempty"`
 }
 
 func (r everydayRequest) valid() bool {
 	if r.HQ == "" || len(r.Scan) > 64 || (r.Scan != "" && r.Action != "setup") ||
 		(r.Reader != "" && (r.Action != "scan" || len(r.Reader) != 64)) || (r.Looks != nil && r.Action != "look") ||
-		len(r.Message) > 64 || (r.Message != "") != (r.Action == "report_seen") {
+		len(r.Message) > 64 || (r.Message != "") != (r.Action == "report_seen") ||
+		len(r.Workspace) > 64 || (r.Workspace != "") != (r.Action == "report_press") ||
+		(r.Action == "report_press") != (len(r.Press) == 64) || (r.Action != "report_press" && r.Press != "") {
 		return false
 	}
 	if r.looks() {
@@ -120,7 +126,7 @@ func (r everydayRequest) looks() bool {
 
 // report says the request is about the assistant's message.
 func (r everydayRequest) report() bool {
-	return slices.Contains([]string{"report", "report_make", "report_seen"}, r.Action)
+	return slices.Contains([]string{"report", "report_make", "report_seen", "report_press"}, r.Action)
 }
 
 const (

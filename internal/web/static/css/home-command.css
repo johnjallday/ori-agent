@@ -1381,6 +1381,15 @@ label.everyday-look {
 .team-report-does {
   color: var(--hc-muted, inherit);
 }
+.team-report-plan {
+  font-weight: 700;
+}
+.team-report-notice:empty {
+  display: none;
+}
+.team-report button[aria-disabled="true"] {
+  cursor: progress;
+}
 .team-report-actions {
   display: flex;
   flex-wrap: wrap;

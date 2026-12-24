@@ -45,8 +45,11 @@ type musicHomeIntent struct {
 	Revision                  int
 	HomeID, HomeRoute         string
 	Folder, Workspace, Action string
-	Version, Model, Provider  string
-	Agents                    string
+	// Yes has the press answer the first question too, in the conversion's own
+	// write. The digest holds the report's revision from before that write.
+	Yes                      bool
+	Version, Model, Provider string
+	Agents                   string
 	// Songs and Noun are what the look counted in the folder, for the card's
 	// picture; never part of what a press is bound to.
 	Songs int
@@ -152,12 +155,22 @@ func conversionReceipt(confirmation string) string {
 }
 
 func (c *musicHomeChoices) intent(ctx context.Context, owner string, key folderagent.RecordKey) (musicHomeIntent, *projecttemplates.AssistantProgramHome, error) {
+	return c.intentWith(ctx, owner, key, false)
+}
+
+// intentWith is the intent, read as if the first question had its Yes when yes
+// is set (the team report's one press). Reading it answers nothing.
+func (c *musicHomeChoices) intentWith(ctx context.Context, owner string, key folderagent.RecordKey, yes bool) (musicHomeIntent, *projecttemplates.AssistantProgramHome, error) {
 	b := c.b
-	var p musicHomeIntent
+	p := musicHomeIntent{Yes: yes}
 	if b == nil || b.folderSetupHost == nil || b.sessionHandler == nil || b.pluginHandler == nil || b.assistantStaffing == nil || b.runtimeResolver == nil {
 		return p, nil, folderagent.ErrUnavailable
 	}
-	rec, source, witness, err := b.folderAgentService.HomeSource(owner, key)
+	read := b.folderAgentService.HomeSource
+	if yes {
+		read = b.folderAgentService.HomeSourceWithYes
+	}
+	rec, source, witness, err := read(owner, key)
 	if err != nil {
 		return p, nil, err
 	}
@@ -376,7 +389,23 @@ func (c *musicHomeChoices) installedHomeTemplate(pin workspace.AssistantProgramH
 // existing Base reviews library steps that write receipts, so the drawn card
 // only invites that review ("Review adding folder") and Review runs it.
 func (c *musicHomeChoices) Draw(ctx context.Context, owner string, key folderagent.RecordKey) (folderagenthttp.HomeChoice, error) {
-	p, decl, err := c.intent(ctx, owner, key)
+	return c.draw(ctx, owner, key, false)
+}
+
+// DrawWithYes is the plan as the report's card would draw it once the first
+// question has its Yes. It writes and answers nothing.
+func (c *musicHomeChoices) DrawWithYes(ctx context.Context, owner string, key folderagent.RecordKey) (folderagenthttp.HomeChoice, error) {
+	return c.draw(ctx, owner, key, true)
+}
+
+// PressWithYes gives that Yes and sets up the Base on the drawn plan, or does
+// neither.
+func (c *musicHomeChoices) PressWithYes(ctx context.Context, owner string, key folderagent.RecordKey, digest string) (folderagenthttp.HomeChoice, error) {
+	return c.press(ctx, owner, key, folderagenthttp.HomeConfirm{Digest: digest}, true)
+}
+
+func (c *musicHomeChoices) draw(ctx context.Context, owner string, key folderagent.RecordKey, yes bool) (folderagenthttp.HomeChoice, error) {
+	p, decl, err := c.intentWith(ctx, owner, key, yes)
 	if err != nil {
 		return folderagenthttp.HomeChoice{}, err
 	}
@@ -518,7 +547,7 @@ func pluginReadyNotice(preview personalassistanthttp.FolderHomeProviderPreview) 
 
 func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folderagent.RecordKey, confirm folderagenthttp.HomeConfirm) (folderagenthttp.HomeChoice, error) {
 	if confirm.Digest != "" {
-		return c.press(ctx, owner, key, confirm)
+		return c.press(ctx, owner, key, confirm, false)
 	}
 	// What is left on a token: adding the folder to an existing Base.
 	var v folderagenthttp.HomeChoice

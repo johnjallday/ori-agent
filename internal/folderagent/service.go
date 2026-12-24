@@ -1451,6 +1451,9 @@ func (s *Service) View(ctx context.Context, userID, workspaceID string) (View, e
 		if v, ok := s.releasedAdviceView(ctx, userID, workspaceID); ok {
 			return v, nil
 		}
+		if v, ok := s.releasedHomeView(ctx, userID, workspaceID); ok {
+			return v, nil
+		}
 	}
 	if err != nil {
 		return View{}, err
@@ -1583,6 +1586,10 @@ type SetUpRequest struct {
 	// HireFaces are the faces shown on the card, keyed by hire identity or name.
 	// An empty character id explicitly chooses the generated face.
 	HireFaces map[string]string
+	// Yes answers the first question, when it is still asked, in the same write
+	// that starts this plan. Only the team report's one press sets it: a request
+	// from a report's own card cannot.
+	Yes bool
 }
 
 // SetUp confirms the plan and runs it in the background (PRD FR32).
@@ -1601,6 +1608,9 @@ func (s *Service) SetUpAt(ctx context.Context, userID string, key RecordKey, req
 	}
 	if !setUpAllowed(current) {
 		return View{}, ErrWrongState
+	}
+	if req.Yes {
+		current = asIfConfirmed(current)
 	}
 	linked := current.Linked()
 	if linked {
@@ -1676,6 +1686,12 @@ func (s *Service) SetUpAt(ctx context.Context, userID string, key RecordKey, req
 	rec, err := s.deps.Store.UpdateAt(key, func(r *Record) error {
 		if !setUpAllowed(r) {
 			return ErrWrongState
+		}
+		if req.Yes {
+			if r.Revision != current.Revision {
+				return personalassistant.ErrFolderPlanChanged
+			}
+			s.confirmPremise(r)
 		}
 		if e := s.effectiveRecord(r); premiseOwed(e) || premiseWithdrawn(e) {
 			return ErrPremiseOwed

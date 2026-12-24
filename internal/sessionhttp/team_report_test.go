@@ -31,13 +31,13 @@ func (e *looksEnv) report(t *testing.T, req everydayRequest) *teamReport {
 	return answer.Report
 }
 
-// look runs the whole line over the places offered, without the named ones.
-func (e *looksEnv) lookAll(t *testing.T, without ...string) {
+// lookAll runs the whole line over the places offered.
+func (e *looksEnv) lookAll(t *testing.T) {
 	t.Helper()
 	offer := e.looks(t).Offer
-	e.allow(t, offer, without...)
+	e.allow(t, offer)
 	for _, row := range offer {
-		if row.State == lookReady && !slices.Contains(without, row.Name) {
+		if row.State == lookReady {
 			e.arrive(t)
 			e.step <- struct{}{}
 		}

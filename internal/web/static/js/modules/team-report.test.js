@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { otherPlaces } from './team-report.js';
+import { otherPlaces, pressWords } from './team-report.js';
 import { teamReportItems } from './personal-assistant-home.js';
 import { assistantPanelOpenIntent } from './personal-assistant-panel.js';
 import {
@@ -23,6 +23,7 @@ test('every place without a row is said once, by what became of it', () => {
       place('music', 'failed'),
       place('notes', 'model_changed'),
       place('photos', 'not_looked'),
+      place('films', 'looking'),
       place('vault', 'left_out')
     ]
   });
@@ -33,9 +34,23 @@ test('every place without a row is said once, by what became of it', () => {
     quiet: ['downloads'],
     unfinished: ['music', 'notes'],
     waiting: ['photos'],
+    looking: ['films'],
     leftOut: ['vault']
   });
   assert.deepEqual(otherPlaces({}).quiet, []);
+});
+
+test('a press lists what it installs and who it hires, and nothing empty', () => {
+  const said = pressWords({
+    steps: ['Make Beats a group'],
+    installs: ['Ori REAPER 0.15.0'],
+    hires: []
+  });
+  assert.deepEqual(said, [
+    { title: 'This press', items: ['Make Beats a group'] },
+    { title: 'Installs', items: ['Ori REAPER 0.15.0'] }
+  ]);
+  assert.deepEqual(pressWords(undefined), []);
 });
 
 test('Today keeps the places of the report under its one row', () => {

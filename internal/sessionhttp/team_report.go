@@ -50,8 +50,17 @@ type teamOffer struct {
 	Does        string `json:"does,omitempty"`
 	// Done says what became of an offer that is no longer open.
 	Done string `json:"done,omitempty"`
-	// Route is the page that holds the report's own card.
+	// Route is the page that holds the report's own card, or what the row
+	// itself leads to; Open names the link to it.
 	Route string `json:"route"`
+	Open  string `json:"open,omitempty"`
+	// Press is the row's one press; Why says what its report has to ask first
+	// when it has none. Planning is a plan still to be read, and Busy a press
+	// or set-up under way.
+	Press    *teamPress `json:"press,omitempty"`
+	Why      string     `json:"why,omitempty"`
+	Planning bool       `json:"planning,omitempty"`
+	Busy     bool       `json:"busy,omitempty"`
 }
 
 func (o teamOffer) pick() session.TeamPick {
@@ -72,10 +81,23 @@ type teamReport struct {
 	Places    []everydayLookRow `json:"places"`
 	Running   bool              `json:"running,omitempty"`
 	Pending   int               `json:"pending,omitempty"`
+	// Looks are the places whose look did not finish and whose report offers
+	// another, by workspace.
+	Looks map[string]*teamPress `json:"looks,omitempty"`
 }
 
+// teamReads is how much of the report a reader needs: Today only its heading, a
+// message being opened everything that is quick to read, its card all of it.
+type teamReads int
+
+const (
+	readHeading teamReads = iota
+	readQuick
+	readAll
+)
+
 // handleTeamReport reads the report, makes one the line could not make before a
-// restart, or marks its message read.
+// restart, marks its message read, or runs one row's press.
 func (h *Handler) handleTeamReport(w http.ResponseWriter, r *http.Request, owner string, req everydayRequest) {
 	ctx := r.Context()
 	reports := h.looks.deps.Reports
@@ -84,22 +106,29 @@ func (h *Handler) handleTeamReport(w http.ResponseWriter, r *http.Request, owner
 		return
 	}
 	var err error
+	reads, notice := readAll, ""
 	switch req.Action {
 	case "report_seen":
-		err = reports.SeeTeamReport(ctx, owner, req.HQ, req.Message)
+		reads, err = readHeading, reports.SeeTeamReport(ctx, owner, req.HQ, req.Message)
 	case "report_make":
-		err = h.missingTeamReport(ctx, owner, req.HQ)
+		reads, err = readQuick, h.missingTeamReport(ctx, owner, req.HQ)
+	case "report_press":
+		notice, err = h.runTeamPress(ctx, owner, req.HQ, req.Workspace, req.Press)
 	}
 	var report *teamReport
 	if err == nil {
-		report, err = h.teamReport(ctx, owner, req.HQ)
+		report, err = h.teamReport(ctx, owner, req.HQ, reads)
 	}
 	if err != nil {
 		logger.Warn("Team report could not be read or saved", logger.Fields{"action": req.Action, "error": err.Error()})
 		_ = orihttp.RespondError(w, http.StatusInternalServerError, "Ori couldn’t open what your team found. Each report is still in its manager’s chat.")
 		return
 	}
-	orihttp.WriteJSON(w, map[string]any{"report": report})
+	answer := map[string]any{"report": report}
+	if notice != "" {
+		answer["notice"] = notice
+	}
+	orihttp.WriteJSON(w, answer)
 }
 
 // missingTeamReport makes the report on the person's press when the line ended
@@ -151,7 +180,7 @@ func firstOfEachKind(offers []teamOffer) (first []teamOffer) {
 }
 
 // teamReport is the report as its places stand now, nil when there is none.
-func (h *Handler) teamReport(ctx context.Context, owner, hq string) (*teamReport, error) {
+func (h *Handler) teamReport(ctx context.Context, owner, hq string, reads teamReads) (*teamReport, error) {
 	saved, err := h.looks.deps.Reports.TeamReport(ctx, owner, hq)
 	if errors.Is(err, session.ErrNoTeamReport) {
 		return nil, nil
@@ -177,11 +206,48 @@ func (h *Handler) teamReport(ctx context.Context, owner, hq string) (*teamReport
 		}
 	}
 	report.More = offers
+	if reads > readHeading {
+		h.presses(ctx, owner, report, reads == readAll)
+	}
 	report.Heading = teamHeading(line.Places, len(report.Rows))
 	if len(report.Rows) > 0 && saved.PickedBy == session.PickedByOri {
 		report.Note = "Ori picked these: the first of each kind, in Map order."
 	}
 	return report, nil
+}
+
+// presses gives each row its press, and each unfinished place its next look.
+func (h *Handler) presses(ctx context.Context, owner string, report *teamReport, drawn bool) {
+	for _, rows := range [][]teamOffer{report.Rows, report.More} {
+		for i := range rows {
+			row := &rows[i]
+			if row.Done != "" {
+				continue
+			}
+			if h.looks.isPressing(row.WorkspaceID) && row.Kind != offerQuestion {
+				row.Done, row.Busy = "Working on it…", true
+				continue
+			}
+			if view, err := h.folderManager.View(ctx, owner, row.WorkspaceID); err == nil {
+				row.Press, row.Why, row.Planning = h.pressOf(ctx, owner, *row, view, drawn)
+			}
+		}
+	}
+	for _, place := range report.Places {
+		if place.State != lookFailed {
+			continue
+		}
+		view, err := h.folderManager.View(ctx, owner, place.WorkspaceID)
+		if err != nil {
+			continue
+		}
+		if press := h.lookPress(owner, view); press != nil {
+			if report.Looks == nil {
+				report.Looks = map[string]*teamPress{}
+			}
+			report.Looks[place.WorkspaceID] = press
+		}
+	}
 }
 
 // teamHeading counts as Quick setup's card does: of the places the person
@@ -237,8 +303,18 @@ func (o teamOffer) of(place everydayLookRow, view folderagent.View) teamOffer {
 	if o.Route = view.Route; o.Route == "" {
 		o.Route = "/workspaces/" + url.PathEscape(place.WorkspaceID)
 	}
-	if view.DocumentsFirstLook {
+	switch {
+	case view.DocumentsFirstLook:
 		o.Route += "#documents-first-look"
+		o.Open = "Review collections"
+	case view.DesktopFirstLook:
+		o.Route += "#desktop-workbench"
+		o.Open = "Open the Workbench"
+	case o.Kind == offerQuestion:
+		o.Open = "Answer on its report"
+	}
+	if o.Done != "" {
+		o.Open = ""
 	}
 	return o
 }
@@ -319,22 +395,33 @@ func (h *Handler) settledOffer(ctx context.Context, owner string, places []every
 	if err != nil {
 		return teamOffer{}, false
 	}
-	row := teamOffer{Kind: pick.Kind, Found: reportFound(view)}
+	return h.settledRow(places[i], view, pick.Kind)
+}
+
+func (h *Handler) settledRow(place everydayLookRow, view folderagent.View, kind string) (teamOffer, bool) {
+	row := teamOffer{Kind: kind, Found: reportFound(view)}
+	if view.Premise != nil {
+		row.Found = view.Premise.Sentence
+	}
 	switch {
-	case pick.Kind == offerMap && view.State == folderagent.StateSettingUp:
-		row.Done = "Setting it up…"
-	case pick.Kind == offerMap && view.State == folderagent.StateSetUp && !slices.Contains(view.Actions, folderagent.ActionSetUp):
-		row.Done = "Set up. Nothing in the folder was moved."
-	case pick.Kind == offerMap && view.State == folderagent.StateSetUp:
+	case kind == offerMap && view.State == folderagent.StateSettingUp:
+		row.Done, row.Busy = "Setting it up…", true
+	case kind == offerMap && view.State == folderagent.StateSetUp && slices.Contains(view.Actions, folderagent.ActionSetUp):
 		row.Done = "The set-up stopped part way. Its report has Try again."
-	case pick.Kind == offerJob && view.DocumentsFirstLook:
+	case kind == offerMap && view.State == folderagent.StateSetUp:
+		row.Done = "Set up. Nothing in the folder was moved."
+		if view.Setup != nil && view.Setup.Receipt != nil && view.Setup.Receipt.Home != nil {
+			row.Done = "It’s a Base on the Map now. Nothing in the folder was moved."
+			row.Found = ""
+		}
+	case kind == offerJob && view.DocumentsFirstLook:
 		row.Done = "Every suggested collection has your answer."
-	case pick.Kind == offerJob && view.NextTicket != nil && view.NextTicket.Started:
+	case kind == offerJob && view.NextTicket != nil && view.NextTicket.Started:
 		row.Done = "Started: " + view.NextTicket.Title
 	default:
 		return teamOffer{}, false
 	}
-	return row.of(places[i], view), true
+	return row.of(place, view), true
 }
 
 // TeamReportToday is the report's one row for Today: what it says, whether its
@@ -358,7 +445,7 @@ func (h *Handler) TeamReportToday(ctx context.Context, owner string) (TeamReport
 	if hq == "" {
 		return TeamReportToday{}, false
 	}
-	report, err := h.teamReport(ctx, owner, hq)
+	report, err := h.teamReport(ctx, owner, hq, readHeading)
 	if err != nil || report == nil {
 		return TeamReportToday{}, false
 	}
