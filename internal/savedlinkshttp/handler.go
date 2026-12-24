@@ -4,6 +4,8 @@
 // press. Fill in details, in details.go, reads one link, and in Saved then
 // fetches the one picture that page names, in pictures.go. A page the person
 // hands over as theirs is read in posted.go, and then the one feed it names.
+// A file of their likes is read by the page: keeping some of them, in likes.go,
+// contacts nothing.
 package savedlinkshttp
 
 import (
@@ -51,6 +53,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/saved-links/{id}/picture", h.keepPicture)
 	mux.HandleFunc("DELETE /api/saved-links/{id}/picture", h.takeOffPicture)
 	h.registerPages(mux)
+	mux.HandleFunc("POST /api/saved-likes", h.keepLikes)
 	h.registerPlaces(mux)
 }
 

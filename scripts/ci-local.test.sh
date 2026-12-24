@@ -32,10 +32,29 @@ if ci_local_readme_needed; then
   exit 1
 fi
 
+# Release scope is independent of both Go unit selection and README capture.
+# Keep additions to the workflow directory in scope, not only named workflows.
+for input in .github/workflows/{ci.yml,new.yaml} build/{macos/create-dmg.sh,windows/ori-agent.wxs} \
+    .goreleaser.yaml VERSION Makefile go.mod go.sum assets/AppIcon.icns cmd/supervised-reader/main.swift \
+    internal/{version/version,updatehttp/handlers,updatemanager/manager,mackeychain/key,maccontacts/helper,maccalendar/helper,menubar/controller}.go \
+    scripts/{release.sh,create-release.sh,release-candidate.py,rc_test_report.py} \
+    scripts/{smoke-installed.test.py,smoke-macos-dmg.sh,build-folder-picker.sh,test-all-installers.sh} \
+    docs/{RELEASE_CHECKLIST,RC_TEST_PROTOCOL,MACOS_SIGNING,TESTING_INSTALLERS}.md new-tool/unknown; do
+  ci_local_release_needed docs/guide.md "$input" || { echo "missed release input: $input" >&2; exit 1; }
+done
+ci_local_release_needed || { echo 'empty scope skipped test-release' >&2; exit 1; }
+if ci_local_release_needed internal/workspace/store.go internal/web/static/ui.js docs/guide.md \
+    tests/map.spec.ts README.md scripts/devtools-project.test.py; then
+  echo 'unrelated product and docs changes selected test-release' >&2
+  exit 1
+fi
+
+# This checkout's diff can select test-release. The disposable adapter tests
+# below the shell suite check the exact decision for controlled diffs.
 # A dry run prints the plan in CI's order and executes nothing.
 unset ORI_CI_LOCAL_PR_UNITS BASE_BRANCH
 full="$(cd "$repo_root" && bash scripts/ci-local.sh --dry-run --no-fetch --readme)"
-grep -q 'ci-local: gates: gofmt vet wails-modes lint-new build unit-tests devtools test-js lint-js format-js character-assets gosec-new readme$' <<<"$full" || {
+grep -Eq 'ci-local: gates: gofmt vet wails-modes (test-release )?lint-new build unit-tests devtools test-js lint-js format-js character-assets gosec-new readme$' <<<"$full" || {
   echo "unexpected full plan:" >&2
   printf '%s\n' "$full" >&2
   exit 1
@@ -43,7 +62,7 @@ grep -q 'ci-local: gates: gofmt vet wails-modes lint-new build unit-tests devtoo
 grep -q 'ci-local: dry run, nothing executed' <<<"$full"
 
 quick="$(cd "$repo_root" && bash scripts/ci-local.sh --dry-run --no-fetch --quick)"
-grep -q 'ci-local: gates: gofmt vet wails-modes lint-new test-unit devtools test-js lint-js format-js character-assets$' <<<"$quick" || {
+grep -Eq 'ci-local: gates: gofmt vet wails-modes (test-release )?lint-new test-unit devtools test-js lint-js format-js character-assets$' <<<"$quick" || {
   echo "unexpected quick plan:" >&2
   printf '%s\n' "$quick" >&2
   exit 1
@@ -52,7 +71,7 @@ grep -q 'readme gate skipped (--quick)' <<<"$quick"
 
 skipped="$(cd "$repo_root" && bash scripts/ci-local.sh --dry-run --no-fetch --no-readme)"
 grep -q 'readme gate skipped (--no-readme)' <<<"$skipped"
-grep -q 'ci-local: gates: gofmt vet wails-modes lint-new build unit-tests devtools test-js lint-js format-js character-assets gosec-new$' <<<"$skipped"
+grep -Eq 'ci-local: gates: gofmt vet wails-modes (test-release )?lint-new build unit-tests devtools test-js lint-js format-js character-assets gosec-new$' <<<"$skipped"
 
 if (cd "$repo_root" && bash scripts/ci-local.sh --dry-run --bogus >/dev/null 2>&1); then
   echo "an unknown flag was accepted" >&2
@@ -61,7 +80,7 @@ fi
 
 # PR mode only replaces the unit entry, and never when the dev base is unknown.
 pr_plan() { (cd "$repo_root" && ORI_CI_LOCAL_PR_UNITS=1 bash scripts/ci-local.sh --dry-run --readme "$@"); }
-grep -q "ci-local: gates: gofmt vet wails-modes lint-new build pr-unit-tests devtools test-js lint-js format-js character-assets gosec-new readme$" <<<"$(pr_plan)"
+grep -Eq "ci-local: gates: gofmt vet wails-modes (test-release )?lint-new build pr-unit-tests devtools test-js lint-js format-js character-assets gosec-new readme$" <<<"$(pr_plan)"
 for opts in '--no-fetch' '--base=origin/main'; do
   grep -q 'lint-new build unit-tests devtools' <<<"$(pr_plan "$opts")"
 done
@@ -126,8 +145,13 @@ pr_result="$(pr_main)"
 grep -qx "run:pr-unit-tests:$(git -C "$pr_repo" rev-parse HEAD)" <<<"$pr_result" || fail 'unit planner did not get the fetched commit' "$pr_result"
 git -C "$pr_repo" remote remove origin
 git -C "$pr_repo" update-ref refs/remotes/origin/dev HEAD
+# An ordinary docs-only diff would skip the release suite with a fresh base.
+touch "$pr_repo/README.md"
+git -C "$pr_repo" add README.md
+git -C "$pr_repo" -c user.name=Test -c user.email=test@example.invalid -c commit.gpgsign=false commit -qm docs
 pr_result="$(pr_main 2>&1)"
 grep -qx 'run:unit-tests:origin/dev' <<<"$pr_result" || fail 'an unsuccessful fetch did not restore full units' "$pr_result"
+grep -qx 'run:test-release:origin/dev' <<<"$pr_result" || fail 'failed fetch skipped test-release' "$pr_result"
 if (cd "$pr_repo" && ORI_CI_LOCAL_DELIVERY=1 ci_local_main --dry-run >/dev/null 2>&1); then
   fail 'delivery accepted a dry run'
 fi
@@ -299,4 +323,4 @@ fi
 grep -q 'go-toolchain-gofmt.sh' "$repo_root/scripts/ci-local.sh" || fail "the ci-local gofmt gate does not use the pinned toolchain's gofmt"
 grep -q 'go-toolchain-gofmt.sh' "$repo_root/scripts/pre-release-check.sh" || fail "pre-release-check does not use the pinned toolchain's gofmt"
 
-printf 'ci-local pins gosec to CI, selects the README gate, plans in CI order, uses the full canonical unit runner, respects the shared unit queue, and formats with the Go that go.mod pins\n'
+printf 'ci-local pins gosec to CI, selects the release and README gates, plans in CI order, uses the full canonical unit runner, respects the shared unit queue, and formats with the Go that go.mod pins\n'

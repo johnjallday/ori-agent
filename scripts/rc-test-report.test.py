@@ -183,8 +183,11 @@ class ReportTests(fixtures.GitFixture):
             else:
                 self.fail(f"unexpected outward-facing action: {args}")
             return ""
-        self.enterContext(patch.object(rc, "gh", side_effect=github))
-        self.enterContext(patch.object(rc, "run", side_effect=transport))
+        # TestCase.enterContext isn't available on macOS's Python 3.9.
+        for name, handler in (("gh", github), ("run", transport)):
+            mock = patch.object(rc, name, side_effect=handler)
+            mock.start()
+            self.addCleanup(mock.stop)
 
     def attach(self):
         rc.attach_test_report(rc.Repository(), self.tag, "v1.2.3", "owner/ori")

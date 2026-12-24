@@ -318,6 +318,21 @@ list holds checkbox state only.
 
 The default is one feature, one branch, and one PR targeting `dev`.
 
+When proposing new work, explain the grouping before work starts: name the
+outcome a person can review and test together, and why anything needs a
+separate PR. Keep one reviewable outcome in one PR with separate commits for
+its groups. A second screen, code layer, test suite or Issue isn't by itself a
+reason to split. Split for independent review, rollout or rollback, or when the
+diff is too large to review as one. A shared theme alone isn't a reason to join.
+
+For example, keep saving a page and restoring the saved list after restart in
+one PR: together they prove the save lasts. Share-by-link needs its own access
+review and can ship later, so propose it separately.
+
+This is a proposal rule, not permission to change approved maps, Issue
+identities or existing branches. Keep every member number in an approved Issue
+bundle. Don't regroup work during a map run or add an approval step.
+
 - Commit once per completed parent group, not once per sub-task. The owner
   writes each conventional message from what the group delivered.
 - Once the PR readiness gate below passes, open the PR with `wt pr` without
@@ -334,8 +349,9 @@ The default is one feature, one branch, and one PR targeting `dev`.
   arms, merges or reruns anything itself.
 
 For work too large for one reviewable PR, and that must land together, default to
-one long-lived `epic/<name>` branch with one final `epic → dev` PR. Merge
-`origin/dev` into the epic at group boundaries; never rebase a shared epic.
+one long-lived `epic/<name>` branch with one final `epic → dev` PR. For a
+manually managed epic, merge `origin/dev` at group boundaries; never rebase a
+shared epic.
 Optional sub-PRs may target the epic for isolated review. A PR map can land on
 its own epic too (_Part 3: PR map_). There `wt map go` takes `dev` in through a
 PR, and nobody merges or pushes into that epic directly.

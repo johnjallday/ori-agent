@@ -47,7 +47,7 @@ type Mark string
 const (
 	MarkMade  Mark = "made"  // kept from a page they handed over as theirs
 	MarkSaved Mark = "saved" // every other way
-	MarkLiked Mark = "liked" // nothing makes one yet
+	MarkLiked Mark = "liked" // kept from a file of their likes
 )
 
 type Collection struct {
@@ -59,7 +59,8 @@ type Collection struct {
 // address no longer passes CheckAddress: it is shown, but never handed over.
 // Readable says whether Fill in details could contact it: Ori keeps and opens
 // some addresses, such as very long ones, that it will not send itself. Picture
-// is the version of the kept picture, or empty: never the picture itself.
+// is the version of the kept picture, or empty: never the picture itself. LikedAt
+// is only on a like, and only when its day is known.
 type Item struct {
 	ID          string       `json:"id"`
 	URL         string       `json:"url"`
@@ -70,6 +71,7 @@ type Item struct {
 	Note        string       `json:"note"`
 	Pinned      bool         `json:"pinned"`
 	Mark        Mark         `json:"mark"`
+	LikedAt     *time.Time   `json:"liked_at,omitempty"`
 	Picture     string       `json:"picture"`
 	Revision    int64        `json:"revision"`
 	CreatedAt   time.Time    `json:"created_at"`
@@ -360,7 +362,7 @@ func loadOne(ctx context.Context, tx *sql.Tx, owner, id string) (Item, error) {
 // A pin does not change this order: the page puts pinned saves ahead when it
 // shows Saved, so it can take one off again without asking where it belongs.
 func load(ctx context.Context, tx *sql.Tx, owner, id string) ([]Item, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT l.id,l.url,l.title,l.note,l.pinned,l.mark,COALESCE(p.version,''),l.revision,l.created_at_ms,
+	rows, err := tx.QueryContext(ctx, `SELECT l.id,l.url,l.title,l.note,l.pinned,l.mark,l.liked_at_ms,COALESCE(p.version,''),l.revision,l.created_at_ms,
 		COALESCE(c.id,''),COALESCE(c.name,'')
 		FROM saved_links l
 		LEFT JOIN saved_link_pictures p ON p.owner_id=l.owner_id AND p.link_id=l.id
@@ -377,7 +379,8 @@ func load(ctx context.Context, tx *sql.Tx, owner, id string) ([]Item, error) {
 		var item Item
 		var collection Collection
 		var created int64
-		if err := rows.Scan(&item.ID, &item.URL, &item.Title, &item.Note, &item.Pinned, &item.Mark, &item.Picture, &item.Revision, &created, &collection.ID, &collection.Name); err != nil {
+		var likedAt sql.NullInt64
+		if err := rows.Scan(&item.ID, &item.URL, &item.Title, &item.Note, &item.Pinned, &item.Mark, &likedAt, &item.Picture, &item.Revision, &created, &collection.ID, &collection.Name); err != nil {
 			return nil, err
 		}
 		if n := len(items); n == 0 || items[n-1].ID != item.ID {
@@ -388,6 +391,10 @@ func load(ctx context.Context, tx *sql.Tx, owner, id string) ([]Item, error) {
 				item.Readable = err == nil
 			}
 			item.CreatedAt = time.UnixMilli(created).UTC()
+			if likedAt.Valid {
+				at := time.UnixMilli(likedAt.Int64).UTC()
+				item.LikedAt = &at
+			}
 			item.Collections = []Collection{}
 			items = append(items, item)
 		}

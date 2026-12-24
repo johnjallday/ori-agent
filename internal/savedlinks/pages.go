@@ -85,12 +85,8 @@ func (s *Store) KeepPage(ctx context.Context, owner string, in Keep) (library Li
 			return err
 		}
 		fresh := slices.DeleteFunc(entries, func(e KeepEntry) bool { return saved[e.URL] })
-		var count int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM saved_links WHERE owner_id=?`, owner).Scan(&count); err != nil {
+		if err := s.fits(ctx, tx, owner, len(fresh)); err != nil {
 			return err
-		}
-		if len(fresh) > 0 && count+len(fresh) > s.limit {
-			return &RoomError{Room: max(0, s.limit-count)}
 		}
 		// The newest is shown first, so the feed's first entry goes in last.
 		for _, entry := range slices.Backward(fresh) {
