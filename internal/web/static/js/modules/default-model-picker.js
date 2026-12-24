@@ -1,6 +1,6 @@
 /*
- * default-model-picker.js — the provider / model / reasoning picker for Ori's
- * Default model.
+ * default-model-picker.js — which AI Ori thinks with: a card for each one that
+ * is already set up, its models, and for Codex a reasoning level.
  *
  * The Mission 01 hire preset uses it to ask which AI the assistant thinks
  * with, and the Today banner uses it to choose a model for an assistant hired
@@ -8,18 +8,18 @@
  * module only collects it. The caller saves it (the hire request, or
  * POST /api/settings/system-model) and emits systemModel:changed.
  *
- * Providers come from GET /api/providers (only those available on this
- * server), models from GET /api/settings/available-models. A local runtime is
- * preferred, then the first available provider; the model marked recommended
- * is preselected, unless the caller passes the Default model already in place.
+ * The AIs come from GET /api/providers (only those available on this server),
+ * models from GET /api/settings/available-models. The Default model already in
+ * place is preselected; without one a plan comes first, then an API key, then
+ * a local program, with the model marked recommended.
  *
  * The roster controller is a classic script, so createDefaultModelPicker is
  * also published on window.OriDefaultModelPicker at the end of this file.
  */
 
-// Local runtimes need no key and keep data on the machine, so they win the
-// first pick, as the onboarding wizard's Model step did.
-export const LOCAL_PROVIDERS = Object.freeze(['ollama', 'lmstudio', 'mlx_lm']);
+// The local programs, by the names their makers give them.
+const LOCAL_LABELS = Object.freeze({ ollama: 'Ollama', lmstudio: 'LM Studio', mlx_lm: 'MLX-LM' });
+export const LOCAL_PROVIDERS = Object.freeze(Object.keys(LOCAL_LABELS));
 
 // Codex's reasoning levels, in the order Settings lists them.
 export const REASONING_LEVELS = Object.freeze([
@@ -31,9 +31,11 @@ export const REASONING_LEVELS = Object.freeze([
 export const DEFAULT_REASONING_EFFORT = 'medium';
 const REASONING_VALUES = new Set(REASONING_LEVELS.map(level => level.value));
 
-export const LOADING_PROVIDERS_TEXT = 'Loading providers…';
+export const OTHER_LABEL = 'Set up something else';
+export const BACK_LABEL = 'Back to what is already set up';
+const OTHER_OPENED_TEXT = 'The other ways to connect an AI are shown.';
+export const LOADING_AIS_TEXT = 'Looking for an AI that is already set up…';
 export const LOADING_MODELS_TEXT = 'Loading models…';
-export const NO_PROVIDER_TEXT = 'No AI provider is connected to Ori yet.';
 export const CONNECT_NOTE_TEXT =
   'Saving a key stores it in Ori’s settings now. Nothing else happens until you press the button below.';
 export const CONNECT_LOCAL_TEXT =
@@ -102,7 +104,60 @@ const PLAN_NEXT_TEXT = 'Follow the steps for the plan you have, then look again.
 const PLAN_FAILED_TEXT =
   'Ori could not look right now. You can look again, or connect an AI later.';
 const PROVIDERS_ERROR_TEXT = 'Ori could not load the AI providers. Reload the page to try again.';
-const MODELS_ERROR_TEXT = 'Ori could not load this provider’s models. Choose it again to retry.';
+const MODELS_ERROR_TEXT =
+  'Ori could not load the models for this AI. Reload the page to try again.';
+const NO_MODELS_TEXT = 'This AI has no models available right now.';
+
+// The order of the cards and of the first pick, when no Default model says
+// otherwise: the plan someone already pays for, a key they gave Ori, then a
+// local program. An AI the tables here do not know comes last.
+const KIND_ORDER = ['plan', 'key', 'local', 'other'];
+
+// describeAI says what one AI from GET /api/providers is, in plain words:
+//
+//   kind    'plan' | 'key' | 'local' | 'other'
+//   title   its card's title
+//   detail  what it is and who bills for it, never an amount or a time
+//   phrase  the same AI inside a sentence
+export function describeAI(provider = {}, name = 'your assistant') {
+  const plan = PLAN_TOOLS.find(tool => tool.provider === provider.name);
+  if (plan)
+    return {
+      kind: 'plan',
+      title: `Your ${plan.plan} plan`,
+      detail: `${plan.tool} is signed in on this computer. No key, and Ori adds no fee.`,
+      phrase: `your ${plan.plan} plan`
+    };
+  const key = API_KEY_TABS.find(tab => tab.provider === provider.name);
+  if (key)
+    return {
+      kind: 'key',
+      title: `Your ${key.label} API key`,
+      detail: `Ori already has it. ${key.label} bills you for what ${name} uses.`,
+      phrase: `your ${key.label} API key`
+    };
+  const local = LOCAL_LABELS[provider.name];
+  if (local) {
+    const count = Array.isArray(provider.models) ? provider.models.length : 0;
+    const running = count
+      ? `Running with ${count} model${count === 1 ? '' : 's'}.`
+      : 'Running on this computer.';
+    const now = provider.ready === false ? 'Not running with a model right now.' : running;
+    return {
+      kind: 'local',
+      title: `${local}, on this computer`,
+      detail: `${now} Free and private. Slower, and less capable on bigger jobs.`,
+      phrase: local
+    };
+  }
+  const label = provider.display_name || provider.name || '';
+  return { kind: 'other', title: label, detail: 'Already connected to Ori.', phrase: label };
+}
+
+function inOrder(providers) {
+  const rank = provider => KIND_ORDER.indexOf(describeAI(provider).kind);
+  return [...providers].sort((a, b) => rank(a) - rank(b));
+}
 
 function reasoningFor(provider, effort) {
   if (provider !== 'codex') return '';
@@ -145,13 +200,12 @@ export function formatModelOptionText(modelOption) {
   return `${modelOption.label}${recommended}`;
 }
 
-// chooseProvider picks the provider to start from: the one already in place
-// when it is still available, else a local runtime, else the first.
+// chooseProvider picks the AI to start from: the one already in place when it
+// is still available, else a plan, then a key, then a local program.
 export function chooseProvider(available = [], initialProvider = '') {
-  const names = available.map(provider => provider.name);
-  if (initialProvider && names.includes(initialProvider)) return initialProvider;
-  const local = names.find(name => LOCAL_PROVIDERS.includes(name));
-  return local || names[0] || '';
+  if (initialProvider && available.some(provider => provider.name === initialProvider))
+    return initialProvider;
+  return inOrder(available)[0]?.name || '';
 }
 
 // chooseModel picks the model to start from: the one already in place, else
@@ -171,20 +225,31 @@ async function getJSON(fetchImpl, url) {
 // createDefaultModelPicker renders the picker into host and starts loading.
 //
 //   host        the element the picker fills (its children are replaced)
-//   idPrefix    ids: <prefix>-provider, <prefix>, <prefix>-reasoning
+//   idPrefix    ids: <prefix>-ais, <prefix>-ai-<provider>, <prefix> (the
+//               Model list), <prefix>-reasoning
 //   initial     { provider, model, reasoning_effort } already in place, or null
 //   assistantName  who the connection text is about; "your assistant" if none
 //   onChange    called with selection() after every change, loads included
 //
-// It returns { ready, selection, status, setName, reload }. ready settles after the
-// first load; selection() is { provider, model, reasoning_effort } or null
+// It returns { ready, selection, status, setName, reload, focus }. ready settles
+// after the first load; focus() goes to the first control there is, and answers
+// whether there was one. selection() is { provider, model, reasoning_effort } or null
 // while loading or when nothing usable is chosen. status() says which of those
 // it is: a caller must not read "still loading" or "could not load" as "no AI".
+//
+// With an AI set up, "Set up something else" shows the ways to connect in
+// place of the cards. The AI that was selected stays selected, so both answers
+// keep naming it and a hire or a save still uses it: a press must never hire
+// with no model by accident. While something is being connected from there both
+// say "loading", because the answer is about to change.
 //
 //   { state, modelLabel, defaultModel }
 //   state        'loading' | 'failed' | 'none' (no provider) | 'no-models'
 //                (this provider lists none) | 'ready' (selection() is set)
 //   modelLabel   the chosen model as the picker names it
+//   ai           the chosen AI inside a sentence, as its card names it
+//   thinksWith   what the assistant would think with, naming that AI
+//   notRunning   the chosen local program, when it is not running
 //   defaultModel { provider, model } already set in Ori, or null
 export function createDefaultModelPicker({
   host,
@@ -208,6 +273,12 @@ export function createDefaultModelPicker({
     modelsFailed: false,
     // A key is being saved: until that ends, nobody knows if there is an AI.
     savingKey: false,
+    // The list of AIs is being read. The cards on screen stay, and one pressed
+    // meanwhile is what the person wants when the new list is here.
+    listing: false,
+    pressed: '',
+    // The ways to connect are open beside AIs that are already set up.
+    choosing: false,
     // The same while Ori looks for a signed-in tool, or connects one.
     looking: false,
     // What connecting left to say, until another provider is chosen.
@@ -220,9 +291,18 @@ export function createDefaultModelPicker({
   };
   let who = String(assistantName || '').trim();
   const named = [];
+  // The AI to start from, and the model each one goes back to: the Default
+  // model on its own AI, and elsewhere what was chosen there.
   let initialProvider = String(initial?.provider || '').trim();
-  let initialModel = String(initial?.model || '').trim();
+  const keptModels = new Map();
+  if (initialProvider && initial?.model)
+    keptModels.set(initialProvider, String(initial.model).trim());
   let generation = 0;
+  let listReads = 0;
+  // Which opening of the choices this is. What is connected from one opening
+  // must not close, or write into, the next.
+  let opening = 0;
+  let connectingFrom = 0;
 
   const el = (tag, className = '') => {
     const node = doc.createElement(tag);
@@ -251,18 +331,25 @@ export function createDefaultModelPicker({
   };
 
   const root = el('div', 'default-model-picker');
-  const providerField = field(`${idPrefix}-provider`, 'Provider');
+  const found = buildFound();
   const modelField = field(idPrefix, 'Model');
   const reasoningField = field(`${idPrefix}-reasoning`, 'Reasoning level');
   const status = el('p', 'form-helper default-model-picker__status');
   status.id = `${idPrefix}-status`;
   status.setAttribute('role', 'status');
   const connection = buildConnectionPanel();
+  const other = linkButton(`${idPrefix}-other`, OTHER_LABEL, openChoices);
+  // Heard and not seen: what opened, and what connecting did.
+  const heard = el('p', 'visually-hidden');
+  heard.id = `${idPrefix}-heard`;
+  heard.setAttribute('role', 'status');
+  root.appendChild(heard);
   root.appendChild(connection.panel);
-  root.appendChild(providerField.wrap);
+  root.appendChild(found.part);
   root.appendChild(modelField.wrap);
   root.appendChild(reasoningField.wrap);
   root.appendChild(status);
+  root.appendChild(other);
   if (host) host.replaceChildren(root);
 
   // Text that names the assistant. setName fills it in again as the name is
@@ -277,6 +364,161 @@ export function createDefaultModelPicker({
     return node;
   }
 
+  function providerNamed(name) {
+    return state.providers.find(provider => provider.name === name);
+  }
+
+  // What is already set up: one card in words, or a choice of cards. The nodes
+  // stay while the same AIs are there, so nobody loses their place.
+  function buildFound() {
+    const part = el('div', 'default-model-picker__found');
+    part.id = `${idPrefix}-found`;
+    const lead = el('p', 'default-model-picker__lead');
+    lead.id = `${idPrefix}-found-lead`;
+    const group = el('div', 'default-model-picker__choices');
+    group.id = `${idPrefix}-ais`;
+    part.appendChild(lead);
+    part.appendChild(group);
+    let cards = [];
+    let drawn = '';
+
+    const drawCard = (name, many) => {
+      const wrap = el('div');
+      const label = el(many ? 'label' : 'div', 'default-model-picker__choice-label');
+      const card = { name, wrap, radio: null, title: el('strong'), detail: el('small') };
+      if (many) {
+        card.radio = el('input', 'form-check-input');
+        card.radio.type = 'radio';
+        card.radio.name = `${idPrefix}-ai`;
+        card.radio.id = `${idPrefix}-ai-${name}`;
+        card.radio.value = name;
+        card.radio.addEventListener('change', () => pickAI(name));
+        label.setAttribute('for', card.radio.id);
+        label.appendChild(card.radio);
+      } else {
+        wrap.id = `${idPrefix}-ai-${name}`;
+        const tick = el('span', 'default-model-picker__tick');
+        tick.setAttribute('aria-hidden', 'true');
+        tick.textContent = '✓';
+        label.appendChild(tick);
+      }
+      const text = el('span', 'default-model-picker__choice-text');
+      text.appendChild(card.title);
+      text.appendChild(card.detail);
+      label.appendChild(text);
+      wrap.appendChild(label);
+      return card;
+    };
+    // Answers whether a card that is gone now held the focus.
+    const draw = many => {
+      const held = cards.some(card => card.radio && card.radio === doc.activeElement);
+      cards = state.providers.map(({ name }) => drawCard(name, many));
+      group.replaceChildren(...cards.map(card => card.wrap));
+      // One AI is a statement; only several are a choice.
+      group.setAttribute('role', many ? 'radiogroup' : 'group');
+      group.setAttribute('aria-labelledby', lead.id);
+      return held;
+    };
+
+    const leadText = () => {
+      const count = state.providers.length;
+      const said = shownNotice();
+      if (!count) return LOADING_AIS_TEXT;
+      if (count > 1)
+        return `${said || `Ori found ${count} AIs already set up on this computer.`} Choose the one ${who || 'your assistant'} thinks with.`;
+      if (said) return said;
+      // Said only once it is true: its models may not load, or there are none.
+      const can = selection() ? ` ${who || 'Your assistant'} can think straight away.` : '';
+      return `Ori found an AI already set up on this computer.${can}`;
+    };
+
+    return {
+      part,
+      paint() {
+        const many = state.providers.length > 1;
+        const key = JSON.stringify(state.providers.map(provider => provider.name));
+        const held = key !== drawn && draw(many);
+        drawn = key;
+        lead.textContent = leadText();
+        cards.forEach(card => {
+          const on = card.name === state.provider;
+          const words = describeAI(providerNamed(card.name), who || 'your assistant');
+          card.title.textContent = words.title;
+          card.detail.textContent = words.detail;
+          card.wrap.className = `default-model-picker__choice${on ? ' is-chosen' : ''}`;
+          if (card.radio) card.radio.checked = on;
+        });
+        if (held) focusCard();
+      },
+      checked: () => cards.find(card => card.radio?.checked)?.radio || null
+    };
+  }
+
+  // One press on a card switches to it.
+  function pickAI(name) {
+    if (!name || name === state.provider) return;
+    state.provider = name;
+    state.notice = '';
+    if (state.listing) {
+      state.pressed = name;
+      state.models = [];
+      state.model = '';
+      changed();
+      return;
+    }
+    void loadModels(name);
+  }
+
+  function focusCard() {
+    const model = modelField.select.disabled ? null : modelField.select;
+    const target = found.checked() || model || (other.hidden ? null : other);
+    target?.focus?.();
+    return !!target;
+  }
+
+  function linkButton(id, text, onPress) {
+    const button = el('button', 'default-model-picker__link');
+    button.type = 'button';
+    button.id = id;
+    button.textContent = text;
+    button.addEventListener('click', onPress);
+    return button;
+  }
+
+  // Shows the ways to connect in place of the cards. It starts nothing.
+  function openChoices() {
+    opening += 1;
+    state.choosing = true;
+    state.notice = '';
+    connection.reset();
+    changed();
+    heard.textContent = OTHER_OPENED_TEXT;
+    connection.focus();
+  }
+
+  // Back to the cards, with the same one selected. What is being connected
+  // meanwhile goes on, and gets its card without taking the selection.
+  function closeChoices() {
+    state.choosing = false;
+    if (state.listing) state.pressed = state.provider;
+    connection.reset();
+    heard.textContent = '';
+    changed();
+    focusCard();
+    void recheck();
+  }
+
+  // Whether something is being connected that the selection will move to.
+  function moving() {
+    return Boolean((state.savingKey || state.connecting) && !leftSince(connectingFrom));
+  }
+
+  // The person went back to the cards after that opening of the choices, and
+  // may have opened them again since.
+  function leftSince(from) {
+    return state.providers.length > 0 && (!state.choosing || from !== opening);
+  }
+
   // The no-provider state: nothing is connected, so the selects have nothing
   // to offer. It asks one question with a choice for each way to connect, and
   // chooses none of them. Another way to connect is another entry in choices.
@@ -284,10 +526,13 @@ export function createDefaultModelPicker({
     const panel = el('div', 'default-model-picker__connect');
     panel.id = `${idPrefix}-connect`;
     panel.hidden = true;
-    const lead = namedText(
-      'p',
-      'form-helper',
-      () => `${who || 'Your assistant'} needs an AI to think with.`
+    const back = linkButton(`${idPrefix}-back`, BACK_LABEL, closeChoices);
+    const still = el('p', 'default-model-picker__lead');
+    still.id = `${idPrefix}-still`;
+    const lead = namedText('p', 'form-helper', () =>
+      state.choosing
+        ? 'Choose how to connect another AI.'
+        : `${who || 'Your assistant'} needs an AI to think with.`
     );
     lead.id = `${idPrefix}-connect-lead`;
     const group = el('div', 'default-model-picker__choices');
@@ -299,26 +544,27 @@ export function createDefaultModelPicker({
     opened.id = `${idPrefix}-choice-status`;
     opened.setAttribute('role', 'status');
 
+    const keyEntry = buildKeyEntry();
     const plan = buildPlanEntry();
     const choices = [
       {
         id: 'have-key',
-        title: 'I have a key',
+        title: 'Use an API key',
         detail: name => `Paste it, and ${name} can think straight away.`,
-        opened: 'A place to paste your key is shown below.',
-        body: buildKeyEntry()
+        opened: 'A place to paste your API key is shown below.',
+        body: keyEntry.body
       },
       {
         id: 'no-key',
-        title: 'I don’t have one yet',
-        detail: () => 'See how to get one. You can also connect later.',
-        opened: 'What a key is and how to get one is shown below.',
+        title: 'Get an API key',
+        detail: () => 'See what one is and where to get it. You can also connect later.',
+        opened: 'What an API key is and how to get one is shown below.',
         body: buildKeyHelp()
       },
       {
         id: 'plan',
-        title: 'I already pay for ChatGPT or Claude',
-        detail: () => 'Use the plan you have, with no key.',
+        title: 'Use my ChatGPT or Claude plan',
+        detail: () => 'The plan you already pay for. No key is needed.',
         opened: 'Ori is looking for Codex and Claude Code. What it finds is shown below.',
         body: plan.body,
         open: plan.look
@@ -331,6 +577,7 @@ export function createDefaultModelPicker({
         choice.wrap.className = `default-model-picker__choice${on ? ' is-chosen' : ''}`;
         choice.body.hidden = !on;
       });
+      keyEntry.sayPageOpen('');
       opened.textContent = chosen ? chosen.opened : '';
     };
     choices.forEach(choice => {
@@ -362,16 +609,45 @@ export function createDefaultModelPicker({
 
     const local = el('p', 'form-helper');
     local.textContent = CONNECT_LOCAL_TEXT;
-    [lead, group, opened, local].forEach(node => panel.appendChild(node));
+    [back, still, lead, group, opened, local].forEach(node => panel.appendChild(node));
     return {
       panel,
-      reset: () => show(null),
+      reset() {
+        show(null);
+        keyEntry.clear();
+      },
+      // beside is true while there are AIs set up to go back to. The
+      // walkthrough reads data-beside: then the panel does not mean "no AI".
+      paint(beside) {
+        panel.setAttribute('data-beside', beside ? 'true' : 'false');
+        back.hidden = !beside;
+        still.hidden = !beside;
+        const selected = describeAI(providerNamed(state.provider)).phrase;
+        still.textContent = beside
+          ? [
+              shownNotice(),
+              `Selected now: ${selected}. It stays selected until you connect something else.`
+            ]
+              .filter(Boolean)
+              .join(' ')
+          : '';
+        named.forEach(fill => fill());
+      },
+      focus() {
+        const radio = (choices.find(choice => choice.radio.checked) || choices[0]).radio;
+        (back.hidden ? radio : back).focus?.();
+      },
+      // The company's page is open: the place to paste its key opens here.
+      paste(tab) {
+        show(choices.find(choice => choice.id === 'have-key'));
+        keyEntry.openFor(tab);
+      },
       // Opens a choice without starting what choosing it starts.
       show: id => show(choices.find(choice => choice.id === id))
     };
   }
 
-  // "I have a key": a tab for each company, one field, and Save key. Saving
+  // "Use an API key": a tab for each company, one field, and Save key. Saving
   // stores the key in Ori's settings and nothing else; Ori asks the company
   // about it first, and a key it refuses is not stored.
   function buildKeyEntry() {
@@ -382,12 +658,25 @@ export function createDefaultModelPicker({
     alert.id = `${idPrefix}-key-error`;
     alert.setAttribute('role', 'alert');
     alert.hidden = true;
+    const pageOpen = el('p');
+    pageOpen.id = `${idPrefix}-key-page`;
+    pageOpen.hidden = true;
+    // Both describe the field, so what is hidden must not keep its words.
+    const sayPageOpen = text => {
+      pageOpen.textContent = text;
+      pageOpen.hidden = !text;
+    };
+    const quiet = () => {
+      alert.textContent = '';
+      alert.hidden = true;
+    };
     const inputs = {};
     const tabButtons = {};
     let current = API_KEY_TABS[0];
     const select = tab => {
       current = tab;
-      alert.hidden = true;
+      quiet();
+      sayPageOpen('');
       API_KEY_TABS.forEach(({ name }) => {
         const active = name === tab.name;
         inputs[name].wrap.hidden = !active;
@@ -413,12 +702,17 @@ export function createDefaultModelPicker({
       input.setAttribute('spellcheck', 'false');
       input.setAttribute('placeholder', tab.placeholder);
       input.setAttribute('aria-label', `${tab.label} API key`);
-      input.setAttribute('aria-describedby', alert.id);
+      input.setAttribute('aria-describedby', `${pageOpen.id} ${alert.id}`);
       // Enter saves the key. It must not submit the form around the picker.
+      // A company's link pressed with Enter moves the focus here while that key
+      // is still down, so its repeats and its key press end here too.
       input.addEventListener('keydown', event => {
         if (event.key !== 'Enter') return;
         event.preventDefault();
-        void saveKey();
+        if (!event.repeat) void saveKey();
+      });
+      input.addEventListener('keypress', event => {
+        if (event.key === 'Enter') event.preventDefault();
       });
       wrap.appendChild(input);
       inputs[tab.name] = { wrap, input };
@@ -430,17 +724,24 @@ export function createDefaultModelPicker({
     const note = el('p', 'form-helper');
     note.textContent = CONNECT_NOTE_TEXT;
 
+    const clear = () => {
+      quiet();
+      API_KEY_TABS.forEach(({ name }) => {
+        inputs[name].input.value = '';
+      });
+    };
     const refuse = (tab, text) => {
       alert.textContent = text;
       alert.hidden = false;
-      inputs[tab.name].input.focus?.();
+      // The person may be at another company by now; they keep their place.
+      if (tab === current) inputs[tab.name].input.focus?.();
       alert.scrollIntoView?.({ block: 'nearest' });
     };
     async function saveKey() {
       if (state.savingKey) return;
       const tab = current;
       const key = String(inputs[tab.name].input.value || '').trim();
-      alert.hidden = true;
+      quiet();
       if (!key) {
         refuse(tab, 'Enter an API key first.');
         return;
@@ -450,6 +751,7 @@ export function createDefaultModelPicker({
         return;
       }
       state.savingKey = true;
+      const from = (connectingFrom = opening);
       save.disabled = true;
       save.textContent = 'Checking…';
       changed();
@@ -472,13 +774,20 @@ export function createDefaultModelPicker({
       } catch (_) {
         failure = 'Ori could not save that key. Try again.';
       }
-      // Whatever the answer, no key stays in the page.
-      API_KEY_TABS.forEach(({ name }) => {
-        inputs[name].input.value = '';
-      });
+      const stays = leftSince(from);
+      // Whatever the answer, that key does not stay in the page, and a saved
+      // one takes the rest with it. After a refusal a key pasted for another
+      // company meanwhile is still there to save. Going back emptied them all,
+      // so what is there after that was pasted since.
+      if (failure && !stays) inputs[tab.name].input.value = '';
+      else if (!stays) clear();
       state.savingKey = false;
       save.disabled = false;
       save.textContent = 'Save key';
+      if (failure && stays) {
+        tell(failure);
+        return;
+      }
       if (failure) {
         changed();
         refuse(tab, failure);
@@ -488,21 +797,63 @@ export function createDefaultModelPicker({
       state.notice = unchecked
         ? `${KEY_SAVED_TEXT} Ori could not check it with ${tab.label} right now.`
         : KEY_SAVED_TEXT;
+      if (stays) {
+        await addCard();
+        return;
+      }
       // The company just connected is what they mean to use, even when the
       // Default model names a local AI that is not running.
-      initialProvider = tab.provider;
-      initialModel = '';
-      await reloadProviders();
-      // The panel that held the focus is gone; the model is what comes next.
-      if (selection()) modelField.select.focus?.();
+      await loadProviders(tab.provider, from);
+      if (state.choosing && from === opening) {
+        state.choosing = false;
+        connection.reset();
+        changed();
+      }
+      arrived(from);
     }
     save.addEventListener('click', () => void saveKey());
 
     body.appendChild(tabs);
+    body.appendChild(pageOpen);
     API_KEY_TABS.forEach(tab => body.appendChild(inputs[tab.name].wrap));
     [alert, save, note].forEach(node => body.appendChild(node));
     select(current);
-    return body;
+    return {
+      body,
+      clear,
+      sayPageOpen,
+      openFor(tab) {
+        select(tab);
+        sayPageOpen(
+          `${tab.label}’s page for keys is open in your browser: paste the key here when you have it.`
+        );
+        inputs[tab.name].input.focus?.();
+      }
+    };
+  }
+
+  // Says something about connecting above the cards, and aloud.
+  function tell(text) {
+    state.notice = text;
+    state.noticeFor = '';
+    changed();
+    heard.textContent = text;
+  }
+
+  // Something was connected. The panel that held the focus is gone, and the
+  // model is what comes next; someone who went back keeps their place.
+  function arrived(from) {
+    heard.textContent = state.notice;
+    if (from === opening && !state.pressed && selection()) modelField.select.focus?.();
+  }
+
+  // Something was connected after the person went back. Its card comes, and
+  // nothing else moves: not the selection, the focus or an open choice.
+  async function addCard() {
+    const notice = state.notice;
+    tell(notice);
+    if (!(await refresh()))
+      tell(`${notice} Its card is not here yet: Ori could not read the list of AIs.`);
   }
 
   // A link to a company's own page, opened outside Ori.
@@ -515,7 +866,7 @@ export function createDefaultModelPicker({
     return node;
   }
 
-  // "I already pay for ChatGPT or Claude": Ori looks for Codex and Claude Code
+  // "Use my ChatGPT or Claude plan": Ori looks for Codex and Claude Code
   // when this opens and when asked again, never by itself. A tool signed in on
   // a plan is one press away; for any other, the steps are words, commands to
   // copy and a link. Nothing here takes a password, and nothing is saved.
@@ -692,6 +1043,7 @@ export function createDefaultModelPicker({
         return;
       }
       state.connecting = tool.tool;
+      const from = (connectingFrom = opening);
       busy(true);
       says.textContent = `Connecting ${tool.tool}…`;
       changed();
@@ -708,39 +1060,47 @@ export function createDefaultModelPicker({
       }
       state.connecting = '';
       busy(false);
+      const stays = leftSince(from);
       const gone = `Ori could not connect ${tool.tool}. Look again when it is ready.`;
       if (!answer?.connected) {
         // It is not there any more, or could not be read this time.
         const tools = read([answer]);
         if (tools.length) draw(tools);
         says.textContent = tools.length ? gone : PLAN_FAILED_TEXT;
+        if (stays) {
+          tell(`Ori could not connect ${tool.tool}.`);
+          return;
+        }
         changed();
         again.focus?.();
         return;
       }
       state.notice = `Connected to ${tool.tool}, on your ${tool.plan} plan.`;
-      state.noticeFor = tool.provider;
+      state.noticeFor = stays ? '' : tool.provider;
       // The tool just pressed is what they mean to use. A Default model already
       // set on it stays the choice.
-      initialProvider = tool.provider;
-      initialModel = state.defaultModel?.provider === tool.provider ? state.defaultModel.model : '';
-      await reloadProviders();
-      if (state.provider !== tool.provider && !state.failed) {
+      if (stays) {
+        says.textContent = '';
+        await addCard();
+        // Its choice may be open again, and still show what was found before.
+        if (state.choosing && !body.hidden) void look();
+        return;
+      }
+      await loadProviders(tool.provider, from);
+      if (!providerNamed(tool.provider) && !state.failed) {
         // It went again before the list was read.
         draw([]);
         says.textContent = gone;
-        if (!state.provider) {
-          connection.show('plan');
-          changed();
-          again.focus?.();
+        if (leftSince(from)) {
+          tell(`Ori could not connect ${tool.tool}.`);
           return;
         }
-        state.notice = gone;
-        state.noticeFor = state.provider;
+        connection.show('plan');
         changed();
+        again.focus?.();
+        return;
       }
-      // The panel that held the focus is gone; the model is what comes next.
-      if (selection()) modelField.select.focus?.();
+      arrived(from);
     }
 
     again.addEventListener('click', () => void look());
@@ -748,7 +1108,7 @@ export function createDefaultModelPicker({
     return { body, look };
   }
 
-  // "I don't have one yet": what a key is, how to get one and who bills for
+  // "Get an API key": what a key is, how to get one and who bills for
   // it. No minutes and no amounts: both are the company's to change.
   function buildKeyHelp() {
     const body = el('div', 'default-model-picker__choice-body');
@@ -757,14 +1117,14 @@ export function createDefaultModelPicker({
         'p',
         '',
         name =>
-          `A key is a password from an AI company. It lets ${name} use their AI from this computer.`
+          `An API key is a password from an AI company. It lets ${name} use their AI from this computer.`
       )
     );
     const steps = el('ol');
     [
-      'Choose a company below.',
-      'Make an account there and create a key.',
-      'Come back and paste it under “I have a key”.'
+      'Choose a company below. Its page for keys opens in your browser.',
+      'Make an account there, or sign in, and create a key.',
+      'Paste it here. Ori opens the place for it when you choose the company.'
     ].forEach(text => {
       const step = el('li');
       step.textContent = text;
@@ -782,7 +1142,14 @@ export function createDefaultModelPicker({
     const links = el('ul', 'default-model-picker__companies');
     API_KEY_TABS.forEach(tab => {
       const item = el('li');
-      item.appendChild(link(tab.keysURL, `Get a key from ${tab.label}`));
+      const get = link(tab.keysURL, `Get a key from ${tab.label}`);
+      // The browser opens the page by itself: the press is never stopped. A
+      // middle click opens it too, and is not a click event.
+      get.addEventListener('click', () => connection.paste(tab));
+      get.addEventListener('auxclick', event => {
+        if (event.button === 1) connection.paste(tab);
+      });
+      item.appendChild(get);
       item.appendChild(link(tab.pricingURL, `${tab.label} prices`));
       links.appendChild(item);
     });
@@ -790,16 +1157,8 @@ export function createDefaultModelPicker({
     return body;
   }
 
-  // Reload from the providers list, keeping what was chosen while it is still
-  // available. Declared here so the key panel can call it after a save.
-  function reloadProviders() {
-    if (state.provider) initialProvider = state.provider;
-    if (state.model) initialModel = state.model;
-    return loadProviders();
-  }
-
   function selection() {
-    if (state.loading || !state.provider || !state.model) return null;
+    if (state.loading || moving() || !state.provider || !state.model) return null;
     return {
       provider: state.provider,
       model: state.model,
@@ -807,23 +1166,38 @@ export function createDefaultModelPicker({
     };
   }
 
+  // Two AIs can offer a model of the same name, so the AI is always named too.
+  function thinksWith(ai, modelLabel) {
+    if (ai.kind === 'plan') return ai.phrase;
+    if (ai.kind === 'key') return `${modelLabel}, using ${ai.phrase}`;
+    if (ai.kind === 'local') return `${modelLabel} in ${ai.phrase}, on this computer`;
+    return `${modelLabel} from ${ai.phrase}`;
+  }
+
+  // What connecting left to say, while it still holds.
+  function shownNotice() {
+    if (state.loading || (state.noticeFor && state.noticeFor !== state.provider)) return '';
+    return state.notice;
+  }
+
   function pickerStatus() {
     let name = 'no-models';
     // A look is waited for only while nothing is chosen: a key saved meanwhile
     // is an answer already.
-    if (state.loading || state.savingKey || (state.looking && !selection())) name = 'loading';
+    if (state.loading || moving() || (state.looking && !selection())) name = 'loading';
     else if (selection()) name = 'ready';
     else if (state.failed || state.modelsFailed) name = 'failed';
     else if (!state.providers.length) name = 'none';
-    const chosen = state.models.find(option => option.id === state.model);
-    const provider = state.providers.find(item => item.name === state.provider);
+    const modelLabel = state.models.find(option => option.id === state.model)?.label || '';
+    const provider = providerNamed(state.provider);
+    const ai = provider ? describeAI(provider) : null;
     return {
       state: name,
-      modelLabel: chosen?.label || '',
+      modelLabel,
+      ...(ai ? { ai: ai.phrase } : {}),
+      ...(name === 'ready' && ai ? { thinksWith: thinksWith(ai, modelLabel) } : {}),
       // The chosen model's local AI is not running: right to keep, not usable yet.
-      ...(name === 'ready' && provider?.ready === false
-        ? { notRunning: provider.display_name || provider.name }
-        : {}),
+      ...(name === 'ready' && provider?.ready === false ? { notRunning: ai.phrase } : {}),
       defaultModel: state.defaultModel
         ? { provider: state.defaultModel.provider, model: state.defaultModel.model }
         : null
@@ -831,24 +1205,6 @@ export function createDefaultModelPicker({
   }
 
   function render() {
-    const providerSelect = providerField.select;
-    if (state.providers.length) {
-      fillSelect(
-        providerSelect,
-        state.providers.map(provider => ({
-          value: provider.name,
-          text: provider.display_name || provider.name
-        }))
-      );
-      providerSelect.value = state.provider;
-      providerSelect.disabled = false;
-    } else {
-      fillSelect(providerSelect, [
-        { value: '', text: state.loading ? LOADING_PROVIDERS_TEXT : NO_PROVIDER_TEXT }
-      ]);
-      providerSelect.disabled = true;
-    }
-
     const modelSelect = modelField.select;
     if (state.models.length) {
       fillSelect(
@@ -858,8 +1214,7 @@ export function createDefaultModelPicker({
       modelSelect.value = state.model;
       modelSelect.disabled = state.loading;
     } else {
-      const text =
-        state.loading && state.provider ? LOADING_MODELS_TEXT : 'Choose a provider first';
+      const text = state.loading ? LOADING_MODELS_TEXT : 'No model to choose';
       fillSelect(modelSelect, [{ value: '', text }]);
       modelSelect.disabled = true;
     }
@@ -871,19 +1226,22 @@ export function createDefaultModelPicker({
     );
     reasoningField.select.value = reasoningFor('codex', state.reasoning);
     reasoningField.select.disabled = !codex;
-    reasoningField.wrap.hidden = !codex;
+    reasoningField.wrap.hidden = !codex || state.choosing;
 
-    // Nothing connected (and not just a failed load): offer the ways to connect
-    // instead of selects with nothing in them.
-    const needsConnection = !state.loading && !state.providers.length && !state.failed;
-    connection.panel.hidden = !needsConnection;
-    providerField.wrap.hidden = needsConnection;
-    modelField.wrap.hidden = needsConnection;
+    // Nothing connected (and not just a failed load): offer the ways to connect.
+    const connected = state.providers.length > 0;
+    const needsConnection = !state.loading && !connected && !state.failed;
+    connection.panel.hidden = !needsConnection && !state.choosing;
+    connection.paint(state.choosing);
+    found.part.hidden = needsConnection || state.failed || state.choosing;
+    modelField.wrap.hidden = !connected || state.choosing;
+    other.hidden = !connected || state.choosing;
+    found.paint();
 
-    const holds = !state.loading && (!state.noticeFor || state.noticeFor === state.provider);
-    const message = [holds ? state.notice : '', state.message].filter(Boolean).join(' ');
+    // What connecting left to say stands above the cards, where there are any.
+    const message = [connected ? '' : shownNotice(), state.message].filter(Boolean).join(' ');
     status.textContent = message;
-    status.hidden = !message;
+    status.hidden = !message || state.choosing;
     root.setAttribute('data-state', state.loading ? 'loading' : selection() ? 'ready' : 'empty');
   }
 
@@ -915,7 +1273,7 @@ export function createDefaultModelPicker({
       if (mine !== generation) return;
       options =
         data?.available === false ? [] : normalizeModelOptions(data?.model_options, data?.models);
-      if (!options.length) state.message = 'This provider has no models available right now.';
+      if (!options.length) state.message = NO_MODELS_TEXT;
     } catch (_) {
       if (mine !== generation) return;
       state.message = MODELS_ERROR_TEXT;
@@ -923,73 +1281,137 @@ export function createDefaultModelPicker({
     }
     // The model already in place stays selectable even when the provider no
     // longer lists it, so preselecting it never silently changes the choice.
-    if (provider === initialProvider && initialModel && !options.some(o => o.id === initialModel)) {
-      options = [
-        { id: initialModel, label: initialModel, description: '', recommended: false },
-        ...options
-      ];
-    }
+    const kept = keptModels.get(provider) || '';
+    if (kept && !options.some(option => option.id === kept))
+      options = [{ id: kept, label: kept, description: '', recommended: false }, ...options];
     state.models = options;
-    state.model = chooseModel(options, provider === initialProvider ? initialModel : '');
+    state.model = chooseModel(options, kept);
     state.loading = false;
     changed();
   }
 
-  async function loadProviders() {
+  // The AIs that are set up, in the order of their cards.
+  async function readProviders() {
+    const data = await getJSON(fetchImpl, '/api/providers');
+    const listed = (Array.isArray(data?.providers) ? data.providers : []).filter(
+      provider => provider && provider.available && provider.name
+    );
+    // A local server is always listed; `ready` is false while it is not
+    // running, and then it is not an AI anyone can think with. The one the
+    // Default model names stays beside the others all the same: leaving it
+    // out would quietly move the Default model to another company.
+    if (!listed.some(provider => provider.ready !== false)) return [];
+    return inOrder(
+      listed.filter(provider => provider.ready !== false || provider.name === initialProvider)
+    );
+  }
+
+  // Reads the AIs again. connected is one the person connected just now, and
+  // what they mean to use, unless they left the opening it was connected from;
+  // otherwise what was chosen stays while it is there.
+  async function loadProviders(connected = '', from = opening) {
     const mine = ++generation;
+    listReads += 1;
+    if (state.provider && state.model) keptModels.set(state.provider, state.model);
     state.loading = true;
-    state.providers = [];
-    state.provider = '';
-    state.models = [];
-    state.model = '';
+    state.listing = true;
+    state.pressed = '';
     state.message = '';
     state.failed = false;
     state.modelsFailed = false;
     changed();
     let available = [];
     try {
-      const data = await getJSON(fetchImpl, '/api/providers');
+      available = await readProviders();
       if (mine !== generation) return;
-      const listed = (Array.isArray(data?.providers) ? data.providers : []).filter(
-        provider => provider && provider.available && provider.name
-      );
-      // A local server is always listed; `ready` is false while it is not
-      // running, and then it is not an AI anyone can think with. The one the
-      // Default model names stays beside the others all the same: leaving it
-      // out would quietly move the Default model to another company.
-      if (listed.some(provider => provider.ready !== false))
-        available = listed.filter(
-          provider => provider.ready !== false || provider.name === initialProvider
-        );
     } catch (_) {
       if (mine !== generation) return;
+      state.providers = [];
+      state.provider = '';
+      state.models = [];
+      state.model = '';
       state.loading = false;
+      state.listing = false;
+      state.choosing = false;
       state.failed = true;
       state.message = PROVIDERS_ERROR_TEXT;
       changed();
       return;
     }
+    state.listing = false;
+    await useProviders(available, from === opening ? connected : '');
+  }
+
+  async function useProviders(available, connected = '') {
+    const before = state.provider;
+    const has = name => !!name && available.some(provider => provider.name === name);
+    const wanted = [state.pressed, connected, before, initialProvider].find(has);
+    // An AI that went is named: another one stands in its place now.
+    if (before && !has(before) && !has(connected) && available.length) {
+      state.notice = `${describeAI(providerNamed(before)).title} isn’t available any more.`;
+      state.noticeFor = '';
+      // Another AI, and perhaps another bill: heard as well as seen.
+      const next = available.find(({ name }) => name === chooseProvider(available, wanted));
+      heard.textContent = `${state.notice} Selected now: ${describeAI(next).phrase}.`;
+    }
+    const inside = root.contains?.(doc.activeElement);
+    // Connected: back to the cards. Nothing left: only the ways to connect.
+    if (has(connected) || !available.length) state.choosing = false;
     state.providers = available;
-    state.provider = chooseProvider(available, initialProvider);
+    state.provider = chooseProvider(available, wanted);
     if (!state.provider) {
+      state.models = [];
+      state.model = '';
       state.loading = false;
       // Whatever a choice showed before this load may not hold now.
       connection.reset();
       changed();
+      if (inside) connection.focus();
       return;
     }
+    // Back at the cards: no key pasted before stays in a hidden field.
+    if (!state.choosing) connection.reset();
     await loadModels(state.provider);
   }
 
-  providerField.select.addEventListener('change', () => {
-    const provider = String(providerField.select.value || '');
-    if (!provider || provider === state.provider) return;
-    state.provider = provider;
-    state.notice = '';
-    loadModels(provider);
-  });
+  // Going back looks once whether the cards still hold: a plan can be signed
+  // out and a local program closed while the ways to connect are open.
+  async function recheck() {
+    if (state.loading) return;
+    if (state.models.length) await refresh();
+    else await loadProviders();
+  }
+
+  // Reads the AIs again and keeps everything that still holds. It is quiet:
+  // nothing changes unless the answer did, and a failed read changes nothing.
+  // Answers false only for a failed read.
+  async function refresh() {
+    const mine = ++listReads;
+    let available;
+    try {
+      available = await readProviders();
+    } catch (_) {
+      return mine !== listReads;
+    }
+    // A later read has the newer answer.
+    if (mine !== listReads) return true;
+    const seen = list => JSON.stringify(list.map(item => describeAI(item)));
+    if (!state.listing && seen(available) === seen(state.providers)) return true;
+    if (!state.listing && available.some(provider => provider.name === state.provider)) {
+      state.providers = available;
+      changed();
+      return true;
+    }
+    // The selected AI went, or a list asked for earlier is still on its way.
+    generation += 1;
+    state.listing = false;
+    await useProviders(available);
+    return true;
+  }
+
   modelField.select.addEventListener('change', () => {
     state.model = String(modelField.select.value || '');
+    keptModels.set(state.provider, state.model);
     changed();
   });
   reasoningField.select.addEventListener('change', () => {
@@ -1006,8 +1428,9 @@ export function createDefaultModelPicker({
       const data = await getJSON(fetchImpl, '/api/settings/system-model');
       if (data?.configured && data.provider && data.model) {
         initialProvider = String(data.provider).trim();
-        initialModel = String(data.model).trim();
-        state.defaultModel = { provider: initialProvider, model: initialModel };
+        const model = String(data.model).trim();
+        state.defaultModel = { provider: initialProvider, model };
+        keptModels.set(initialProvider, model);
         state.reasoning = reasoningFor(initialProvider, data.reasoning_effort);
       }
     } catch (_) {
@@ -1016,7 +1439,7 @@ export function createDefaultModelPicker({
   }
 
   render();
-  const ready = loadInitial().then(loadProviders);
+  const ready = loadInitial().then(() => loadProviders());
 
   return {
     ready,
@@ -1026,10 +1449,18 @@ export function createDefaultModelPicker({
     setName(name) {
       who = String(name || '').trim();
       named.forEach(fill => fill());
+      found.paint();
+    },
+    // The first control there is: the AI already chosen, its models, or the
+    // first way to connect one.
+    focus() {
+      if (connection.panel.hidden) return focusCard();
+      connection.focus();
+      return true;
     },
     // reload starts over from GET /api/providers, keeping what was chosen
     // when it is still available.
-    reload: reloadProviders,
+    reload: () => loadProviders(),
     element: root
   };
 }
@@ -1041,6 +1472,7 @@ if (typeof window !== 'undefined') {
     DEFAULT_REASONING_EFFORT,
     normalizeModelOptions,
     formatModelOptionText,
+    describeAI,
     chooseProvider,
     chooseModel,
     API_KEY_TABS,

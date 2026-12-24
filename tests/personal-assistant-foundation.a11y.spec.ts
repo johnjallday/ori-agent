@@ -869,7 +869,7 @@ test.describe('Personal Assistant Foundation accessibility', () => {
     await expect(mandate).toHaveAttribute('maxlength', '1000');
     const modelGroup = page.getByRole('group', { name: 'Which AI should Assistant think with?' });
     await expect(modelGroup).toBeVisible();
-    await expect(modelGroup.getByLabel('Provider')).toHaveValue('openai');
+    await expect(modelGroup.locator('#cr-model-ai-openai')).toContainText('Your OpenAI API key');
     await expect(modelGroup.getByLabel('Model', { exact: true })).toHaveValue('gpt-small');
     // No confirmation checkbox: the boundary line sits above the one button.
     await expect(page.locator('#addAgentModal')).toContainText(

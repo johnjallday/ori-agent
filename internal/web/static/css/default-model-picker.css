@@ -1,7 +1,7 @@
 /* The shared Default model picker (modules/default-model-picker.js): the hire
    preset's model block and the Today banner's Choose a model dialog. */
 
-/* API key provider tabs, shown when no provider is connected. */
+/* API key tabs, one for each company. */
 .default-model-picker .api-key-tabs .nav-link,
 .api-key-tabs .nav-link {
   color: var(--text-secondary);
@@ -22,7 +22,49 @@
   display: none !important;
 }
 
-/* With no AI connected: the ways to connect one, each opening under itself. */
+/* The AIs already set up, above their models. */
+.default-model-picker__found {
+  margin-bottom: 12px;
+}
+
+.default-model-picker__lead {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 0.9rem;
+}
+
+.default-model-picker__tick {
+  flex: none;
+  color: var(--success-text);
+  font-weight: 700;
+}
+
+/* "Set up something else" and "Back to what is already set up". */
+.default-model-picker__link {
+  display: inline-block;
+  min-height: 32px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.default-model-picker__connect .default-model-picker__link {
+  margin-bottom: 8px;
+}
+
+.default-model-picker__link:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+/* A choice: an AI that is set up, or a way to connect one, which opens under
+   itself. */
 .default-model-picker__choices {
   display: grid;
   gap: 8px;
@@ -59,6 +101,10 @@
   height: 1em;
   min-height: 0;
   margin-top: 0.25em;
+}
+
+.default-model-picker__choice-label .form-check-input:not(:checked) {
+  border-color: var(--text-muted);
 }
 
 .default-model-picker__choice-text {
@@ -106,7 +152,7 @@
   text-decoration: underline;
 }
 
-/* "I already pay for ChatGPT or Claude": one part for each plan. */
+/* "Use my ChatGPT or Claude plan": one part for each plan. */
 .default-model-picker__plans {
   display: grid;
   gap: 12px;

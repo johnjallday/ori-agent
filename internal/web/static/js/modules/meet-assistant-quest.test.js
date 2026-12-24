@@ -589,6 +589,13 @@ test('the Model step follows an AI being connected in the form, and leaves the f
   assert.equal(step.title, 'Pick the AI they think with');
   assert.equal(step.focus, false);
   assert.deepEqual([...step.choices.map(choice => choice.label)], ['Keep this model']);
+
+  // The same panel, opened beside an AI that is set up, is not "no AI".
+  const settled = loaded.calls.layer.length;
+  loaded.connect.dataset = { beside: 'true' };
+  loaded.connect.hidden = false;
+  loaded.modelSettled();
+  assert.equal(loaded.calls.layer.length, settled, 'the step has nothing new to say');
 });
 
 test('a re-render of the form does not show the same callout again', async () => {

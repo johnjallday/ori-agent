@@ -80,7 +80,7 @@ async function openHireForm(
 }
 
 async function saveKey(page: Page) {
-  await page.getByRole('radio', { name: /I have a key/ }).check();
+  await page.getByRole('radio', { name: /Use an API key/ }).check();
   await page.locator('#cr-model-key-openai').fill('made-up-key');
   await page.locator('#cr-model-save-key').click();
 }
@@ -96,7 +96,9 @@ test.describe('the face in the hire form', () => {
 
     await saveKey(page);
     await expect(who).toHaveAttribute('data-assistant-face', 'awake');
-    await expect(page.locator('#cr-think')).toHaveText('Atlas will think with Model A.');
+    await expect(page.locator('#cr-think')).toHaveText(
+      'Atlas will think with Model A, using your OpenAI API key.'
+    );
     await expect(page.locator('#cr-name')).toHaveValue('Atlas');
     await expect(page.locator('#cr-appearance-mode-generated')).toBeChecked();
     await expect(who.locator('.agent-avatar__initials')).toBeVisible();

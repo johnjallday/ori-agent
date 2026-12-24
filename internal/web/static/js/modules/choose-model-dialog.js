@@ -145,14 +145,12 @@ export function openChooseModelDialog({
         close({ saved: true, model: result.model });
       }
     });
-    // Focus lands on the first control once the picker has loaded: the provider,
-    // or the first way to connect one (focused, not chosen). When it could not
-    // load it lands on Cancel, so the keyboard is never left on the page.
+    // Focus lands on the picker's first control once it has loaded: the AI
+    // already chosen, its models, or the first way to connect one (focused, not
+    // chosen). When it could not load it lands on Cancel, so the keyboard is
+    // never left on the page.
     Promise.resolve(picker.ready).then(() => {
-      const first = pickerHost.querySelector?.(
-        picker.status?.().state === 'none' ? 'input[type="radio"]' : 'select'
-      );
-      (first && !first.disabled ? first : cancel).focus?.();
+      if (!picker.focus?.()) cancel.focus?.();
     });
   });
 }

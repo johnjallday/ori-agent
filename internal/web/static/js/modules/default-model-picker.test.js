@@ -5,6 +5,7 @@ import {
   chooseModel,
   chooseProvider,
   createDefaultModelPicker,
+  describeAI,
   formatModelOptionText,
   normalizeModelOptions
 } from './default-model-picker.js';
@@ -23,10 +24,12 @@ class FakeElement {
     this.listeners = {};
   }
   appendChild(child) {
+    child.parent = this;
     this.children.push(child);
     return child;
   }
   replaceChildren(...children) {
+    children.forEach(child => (child.parent = this));
     this.children = children;
   }
   setAttribute(name, value) {
@@ -34,6 +37,15 @@ class FakeElement {
   }
   addEventListener(type, handler) {
     (this.listeners[type] = this.listeners[type] || []).push(handler);
+  }
+  contains(node) {
+    return this === node || this.children.some(child => child.contains(node));
+  }
+  // As in a browser: what is hidden or disabled does not take the focus.
+  focus() {
+    if (this.disabled) return;
+    for (let node = this; node; node = node.parent) if (node.hidden) return;
+    fakeDocument.activeElement = this;
   }
   dispatch(type) {
     (this.listeners[type] || []).forEach(handler => handler({ target: this }));
@@ -76,6 +88,7 @@ const PROVIDERS = {
     { name: 'claude', display_name: 'Claude', available: false }
   ]
 };
+const ONE_KEY = { providers: PROVIDERS.providers.filter(({ name }) => name !== 'codex') };
 const MODELS = provider => `/api/settings/available-models?provider=${provider}`;
 
 function mount({ routes, initial = null } = {}) {
@@ -92,6 +105,18 @@ function mount({ routes, initial = null } = {}) {
   });
   return { host, picker, changes, calls };
 }
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 10));
+
+const textOf = node => [node.textContent, ...node.children.map(textOf)].join(' ');
+const all = (node, tag) => [
+  ...(node.tagName === tag ? [node] : []),
+  ...node.children.flatMap(child => all(child, tag))
+];
+const lead = host => find(host, 'cr-model-found-lead').textContent;
+const focusedId = () => fakeDocument.activeElement?.id;
+const cards = host => all(find(host, 'cr-model-ais'), 'STRONG').map(title => title.textContent);
+const pick = (host, name) => find(host, `cr-model-ai-${name}`).dispatch('change');
 
 test('normalizeModelOptions prefers model_options and falls back to plain names', () => {
   assert.deepEqual(normalizeModelOptions([{ id: 'a', label: 'A', recommended: 1 }, { id: '' }]), [
@@ -110,12 +135,49 @@ test('normalizeModelOptions prefers model_options and falls back to plain names'
   );
 });
 
-test('chooseProvider keeps the provider in place, else a local runtime, else the first', () => {
-  const available = [{ name: 'openai' }, { name: 'ollama' }, { name: 'codex' }];
-  assert.equal(chooseProvider(available, 'codex'), 'codex');
-  assert.equal(chooseProvider(available, 'claude'), 'ollama');
-  assert.equal(chooseProvider([{ name: 'openai' }, { name: 'codex' }]), 'openai');
+test('chooseProvider keeps the AI in place, else a plan, then a key, then a local program', () => {
+  const available = [
+    { name: 'mystery' },
+    { name: 'ollama' },
+    { name: 'openai' },
+    { name: 'codex' }
+  ];
+  assert.equal(chooseProvider(available, 'ollama'), 'ollama');
+  assert.equal(chooseProvider(available, 'claude'), 'codex');
+  assert.equal(chooseProvider(available.slice(0, 3)), 'openai');
+  assert.equal(chooseProvider(available.slice(0, 2)), 'ollama');
+  assert.equal(chooseProvider(available.slice(0, 1)), 'mystery');
   assert.equal(chooseProvider([]), '');
+});
+
+test('describeAI says what each AI is and who bills for it, never an amount or a time', () => {
+  const words = (provider, name) => {
+    const { title, detail } = describeAI(provider, name);
+    return [title, detail];
+  };
+  assert.deepEqual(words({ name: 'claude_code' }), [
+    'Your Claude plan',
+    'Claude Code is signed in on this computer. No key, and Ori adds no fee.'
+  ]);
+  assert.deepEqual(words({ name: 'claude' }, 'Atlas'), [
+    'Your Anthropic API key',
+    'Ori already has it. Anthropic bills you for what Atlas uses.'
+  ]);
+  const local = 'Free and private. Slower, and less capable on bigger jobs.';
+  assert.deepEqual(words({ name: 'ollama', ready: true, models: [{}] }), [
+    'Ollama, on this computer',
+    `Running with 1 model. ${local}`
+  ]);
+  assert.match(words({ name: 'mlx_lm', ready: true, models: [{}, {}] })[1], /with 2 models\./);
+  assert.equal(
+    words({ name: 'lmstudio', ready: false, models: [] })[1],
+    `Not running with a model right now. ${local}`
+  );
+  assert.deepEqual(words({ name: 'new_ai', display_name: 'New AI' }), [
+    'New AI',
+    'Already connected to Ori.'
+  ]);
+  assert.equal(words({ name: 'new_ai' })[0], 'new_ai');
 });
 
 test('chooseModel keeps the model in place, else the recommended one, else the first', () => {
@@ -126,10 +188,10 @@ test('chooseModel keeps the model in place, else the recommended one, else the f
   assert.equal(chooseModel([]), '');
 });
 
-test('the picker preselects the recommended model and reports it', async () => {
+test('one AI is a card in words, with its recommended model chosen', async () => {
   const { host, picker, changes } = mount({
     routes: {
-      '/api/providers': PROVIDERS,
+      '/api/providers': ONE_KEY,
       [MODELS('openai')]: {
         available: true,
         model_options: [
@@ -146,12 +208,13 @@ test('the picker preselects the recommended model and reports it', async () => {
     model: 'gpt-small',
     reasoning_effort: ''
   });
-  const providerSelect = find(host, 'cr-model-provider');
-  assert.deepEqual(
-    optionTexts(providerSelect),
-    ['OpenAI', 'Codex'],
-    'unavailable providers hidden'
+  assert.equal(
+    lead(host),
+    'Ori found an AI already set up on this computer. Your assistant can think straight away.'
   );
+  assert.deepEqual(cards(host), ['Your OpenAI API key'], 'an unavailable one is left out');
+  assert.equal(all(find(host, 'cr-model-found'), 'INPUT').length, 0, 'not a lone radio button');
+  assert.equal(find(host, 'cr-model-ais').attributes.role, 'group');
   const modelSelect = find(host, 'cr-model');
   assert.equal(modelSelect.value, 'gpt-small');
   assert.deepEqual(optionTexts(modelSelect), ['Big', 'Small (Recommended)']);
@@ -163,57 +226,144 @@ test('the picker preselects the recommended model and reports it', async () => {
   );
 });
 
-test('a local runtime wins the first pick', async () => {
-  const { picker } = mount({
-    routes: {
-      '/api/providers': {
-        providers: [
-          { name: 'openai', display_name: 'OpenAI', available: true },
-          { name: 'lmstudio', display_name: 'LM Studio', available: true }
-        ]
-      },
-      [MODELS('lmstudio')]: { available: true, models: ['qwen'] }
-    }
-  });
-  await picker.ready;
-  assert.equal(picker.selection().provider, 'lmstudio');
-  assert.equal(picker.selection().model, 'qwen');
-});
-
-test('the reasoning level shows and counts for Codex only', async () => {
+test('several AIs are one choice, a plan first, and one press switches', async () => {
   let release;
   const held = new Promise(resolve => (release = resolve));
   const { host, picker } = mount({
     routes: {
+      '/api/providers': {
+        providers: [
+          { name: 'mystery', display_name: 'Mystery', available: true },
+          { name: 'ollama', available: true, ready: true, models: [{}] },
+          ...PROVIDERS.providers
+        ]
+      },
+      [MODELS('codex')]: () => held.then(() => ({ available: true, models: ['same'] })),
+      [MODELS('openai')]: { available: true, models: ['same', 'other'] },
+      [MODELS('ollama')]: { available: true, models: ['same'] },
+      [MODELS('mystery')]: { available: true, models: ['same'] }
+    }
+  });
+  await settle();
+  assert.deepEqual(cards(host), [
+    'Your ChatGPT plan',
+    'Your OpenAI API key',
+    'Ollama, on this computer',
+    'Mystery'
+  ]);
+  const group = find(host, 'cr-model-ais');
+  assert.equal(group.attributes.role, 'radiogroup');
+  assert.equal(group.attributes['aria-labelledby'], 'cr-model-found-lead');
+  assert.equal(
+    lead(host),
+    'Ori found 4 AIs already set up on this computer. Choose the one your assistant thinks with.'
+  );
+  assert.equal(find(host, 'cr-model-ai-codex').checked, true);
+  assert.equal(picker.selection(), null, 'its models are not here yet');
+  assert.equal(optionTexts(find(host, 'cr-model'))[0], 'Loading models…');
+
+  // The plan's slow answer arrives after the person moved on.
+  const radio = find(host, 'cr-model-ai-openai');
+  pick(host, 'openai');
+  await settle();
+  release();
+  await settle();
+  assert.equal(picker.selection().provider, 'openai');
+  assert.equal(find(host, 'cr-model-ai-openai'), radio, 'the cards are not drawn again');
+  assert.deepEqual(
+    all(group, 'INPUT').map(input => input.checked),
+    [false, true, false, false]
+  );
+
+  // The same model name on each: what the assistant thinks with still differs.
+  const said = [];
+  for (const name of ['codex', 'openai', 'ollama', 'mystery']) {
+    pick(host, name);
+    await settle();
+    said.push(picker.status().thinksWith);
+  }
+  assert.deepEqual(said, [
+    'your ChatGPT plan',
+    'same, using your OpenAI API key',
+    'same in Ollama, on this computer',
+    'same from Mystery'
+  ]);
+});
+
+test('a card goes back to the model that was chosen on it', async () => {
+  const { host, picker } = mount({
+    routes: {
+      '/api/providers': PROVIDERS,
+      '/api/settings/system-model': { configured: true, provider: 'codex', model: 'kept' },
+      [MODELS('codex')]: { available: true, models: ['new'] },
+      [MODELS('openai')]: { available: true, models: ['a', 'b'] }
+    }
+  });
+  await picker.ready;
+  assert.equal(picker.selection().model, 'kept');
+  pick(host, 'openai');
+  await settle();
+  find(host, 'cr-model').value = 'b';
+  find(host, 'cr-model').dispatch('change');
+  pick(host, 'codex');
+  await settle();
+  assert.equal(picker.selection().model, 'kept', 'the Default model on its own AI');
+  pick(host, 'openai');
+  await settle();
+  assert.equal(picker.selection().model, 'b');
+});
+
+test('a card pressed while the AIs are read again stays the choice', async () => {
+  const world = { hold: null, providers: PROVIDERS };
+  const { host, picker } = mount({
+    routes: {
+      '/api/providers': () => Promise.resolve(world.hold).then(() => world.providers),
+      [MODELS('codex')]: { available: true, models: ['gpt-a'] },
+      [MODELS('openai')]: { available: true, models: ['gpt-b'] }
+    }
+  });
+  await picker.ready;
+  let release;
+  world.hold = new Promise(resolve => (release = resolve));
+  const reloaded = picker.reload();
+  assert.deepEqual(cards(host).length, 2, 'the cards stay while Ori reads');
+  assert.equal(picker.status().state, 'loading');
+  pick(host, 'openai');
+  release();
+  await reloaded;
+  assert.equal(picker.selection().provider, 'openai');
+
+  // One that went is named, because another stands in its place.
+  world.providers = { providers: [PROVIDERS.providers[1]] };
+  await picker.reload();
+  assert.equal(picker.selection().provider, 'codex');
+  assert.equal(lead(host), 'Your OpenAI API key isn’t available any more.');
+});
+
+test('the reasoning level shows and counts for Codex only', async () => {
+  const { host, picker } = mount({
+    routes: {
       '/api/providers': PROVIDERS,
       [MODELS('openai')]: { available: true, models: ['gpt-small'] },
-      [MODELS('codex')]: () =>
-        held.then(() => ({ available: true, model_options: [{ id: 'gpt-codex', label: 'Codex' }] }))
+      [MODELS('codex')]: { available: true, models: ['gpt-codex'] }
     }
   });
   await picker.ready;
   const reasoning = find(host, 'cr-model-reasoning');
-  const reasoningField = host.children[0].children[3];
-  assert.equal(reasoningField.hidden, true);
-
-  const providerSelect = find(host, 'cr-model-provider');
-  providerSelect.value = 'codex';
-  providerSelect.dispatch('change');
-  assert.equal(picker.selection(), null, 'switching providers reloads models');
-  assert.equal(optionTexts(find(host, 'cr-model'))[0], 'Loading models…');
-  release();
-  await held;
-  await new Promise(resolve => setImmediate(resolve));
-
+  const reasoningField = host.children[0].children.find(child =>
+    child.children.includes(reasoning)
+  );
   assert.equal(reasoningField.hidden, false);
-  assert.deepEqual(picker.selection(), {
-    provider: 'codex',
-    model: 'gpt-codex',
-    reasoning_effort: 'medium'
-  });
+  assert.equal(picker.selection().reasoning_effort, 'medium');
   reasoning.value = 'high';
   reasoning.dispatch('change');
   assert.equal(picker.selection().reasoning_effort, 'high');
+
+  pick(host, 'openai');
+  assert.equal(picker.selection(), null, 'switching reloads models');
+  await settle();
+  assert.equal(reasoningField.hidden, true);
+  assert.equal(picker.selection().reasoning_effort, '');
 });
 
 test('the Default model in place wins over the recommendation', async () => {
@@ -243,7 +393,7 @@ test('no available provider leaves nothing selected', async () => {
   });
   await picker.ready;
   assert.equal(picker.selection(), null);
-  assert.equal(find(host, 'cr-model-provider').disabled, true);
+  assert.equal(find(host, 'cr-model-found').hidden, true);
 });
 
 test('a failed provider load says so and selects nothing', async () => {
@@ -251,6 +401,8 @@ test('a failed provider load says so and selects nothing', async () => {
   await picker.ready;
   assert.equal(picker.selection(), null);
   assert.match(find(host, 'cr-model-status').textContent, /could not load the AI providers/);
+  assert.equal(find(host, 'cr-model-found').hidden, true);
+  assert.equal(picker.focus(), false, 'there is nothing to focus');
 });
 
 test('status tells no AI apart from loading and from a failed load', async () => {
@@ -289,6 +441,13 @@ test('status tells no AI apart from loading and from a failed load', async () =>
   assert.equal(beside.picker.selection().provider, 'ollama');
   assert.equal(beside.picker.selection().model, 'llama3.2');
   assert.equal(beside.picker.status().notRunning, 'Ollama');
+  assert.deepEqual(cards(beside.host), ['Your OpenAI API key', 'Ollama, on this computer']);
+  assert.match(textOf(find(beside.host, 'cr-model-ais')), /Not running with a model right now\./);
+  // It stays listed when the person looks at another card and Ori reads again.
+  pick(beside.host, 'openai');
+  await settle();
+  await beside.picker.reload();
+  assert.equal(cards(beside.host).length, 2);
 
   const failed = mount({ routes: {} });
   await failed.picker.ready;
@@ -299,14 +458,16 @@ test('status tells no AI apart from loading and from a failed load', async () =>
   assert.equal(noAnswer.picker.status().state, 'failed', 'the models did not load');
 
   const empty = mount({
-    routes: { '/api/providers': PROVIDERS, [MODELS('openai')]: { available: true, models: [] } }
+    routes: { '/api/providers': ONE_KEY, [MODELS('openai')]: { available: true, models: [] } }
   });
   await empty.picker.ready;
   assert.equal(empty.picker.status().state, 'no-models');
+  assert.equal(empty.picker.status().ai, 'your OpenAI API key');
+  assert.equal(lead(empty.host), 'Ori found an AI already set up on this computer.');
 
   const ready = mount({
     routes: {
-      '/api/providers': PROVIDERS,
+      '/api/providers': ONE_KEY,
       [MODELS('openai')]: { available: true, model_options: [{ id: 'gpt-small', label: 'Small' }] }
     }
   });
@@ -314,6 +475,8 @@ test('status tells no AI apart from loading and from a failed load', async () =>
   assert.deepEqual(ready.picker.status(), {
     state: 'ready',
     modelLabel: 'Small',
+    ai: 'your OpenAI API key',
+    thinksWith: 'Small, using your OpenAI API key',
     defaultModel: null
   });
 });
@@ -359,13 +522,6 @@ function mountConnect(fetchImpl, onChange = () => {}) {
   return { host, picker };
 }
 
-const settle = () => new Promise(resolve => setTimeout(resolve, 10));
-
-const textOf = node => [node.textContent, ...node.children.map(textOf)].join(' ');
-const all = (node, tag) => [
-  ...(node.tagName === tag ? [node] : []),
-  ...node.children.flatMap(child => all(child, tag))
-];
 const choose = (host, id) => find(host, `cr-model-choice-${id}`).dispatch('change');
 
 test('with no AI connected the picker offers three choices and chooses none', async () => {
@@ -374,7 +530,13 @@ test('with no AI connected the picker offers three choices and chooses none', as
   assert.equal(picker.selection(), null);
   const connect = find(host, 'cr-model-connect');
   assert.equal(connect.hidden, false);
-  assert.equal(connect.children[0].textContent, 'Your assistant needs an AI to think with.');
+  assert.equal(find(host, 'cr-model-back').hidden, true, 'there is nothing to go back to');
+  assert.equal(find(host, 'cr-model-other').hidden, true);
+  assert.equal(connect.attributes['data-beside'], 'false');
+  assert.equal(
+    find(host, 'cr-model-connect-lead').textContent,
+    'Your assistant needs an AI to think with.'
+  );
   const have = find(host, 'cr-model-choice-have-key');
   const none = find(host, 'cr-model-choice-no-key');
   const bodies = ['have-key', 'no-key'].map(id => find(host, `cr-model-choice-${id}-body`));
@@ -382,12 +544,16 @@ test('with no AI connected the picker offers three choices and chooses none', as
   const plan = find(host, 'cr-model-choice-plan');
   assert.equal(plan.checked, false);
   assert.equal(find(host, 'cr-model-choice-plan-body').hidden, true);
-  assert.match(textOf(connect), /I already pay for ChatGPT or Claude Use the plan you have/);
+  assert.match(
+    textOf(connect),
+    /Use my ChatGPT or Claude plan The plan you already pay for\. No key is needed\./
+  );
   assert.deepEqual(
     bodies.map(body => body.hidden),
     [true, true]
   );
-  assert.match(textOf(connect), /Paste it, and your assistant can think/);
+  assert.match(textOf(connect), /Use an API key Paste it, and your assistant can think/);
+  assert.match(textOf(connect), /Get an API key See what one is and where to get it\./);
   // Local AI stays named under both.
   assert.match(connect.children.at(-1).textContent, /Ollama, LM Studio, or MLX-LM/);
 
@@ -431,6 +597,64 @@ test('the help promises no time and no price, and links only to fixed company pa
   );
 });
 
+test('a company’s link also opens the place to paste its key', async () => {
+  const { state, fetchImpl } = connectFetch();
+  const { host, picker } = mountConnect(fetchImpl);
+  await picker.ready;
+  const links = all(find(host, 'cr-model-choice-no-key-body'), 'A');
+  const note = find(host, 'cr-model-key-page');
+  for (const [index, name, label] of [
+    [0, 'openai', 'OpenAI'],
+    [2, 'anthropic', 'Anthropic'],
+    [4, 'gemini', 'Gemini']
+  ]) {
+    choose(host, 'no-key');
+    assert.equal(note.textContent, '', 'another choice takes the sentence away');
+    // The handler gets no way to stop the press: the browser opens the page.
+    links[index].listeners.click[0]();
+    assert.equal(find(host, 'cr-model-choice-have-key').checked, true);
+    assert.equal(find(host, `cr-model-tab-${name}`).attributes['aria-selected'], 'true');
+    assert.equal(focusedId(), `cr-model-key-${name}`);
+    assert.equal(note.hidden, false);
+    assert.match(note.textContent, new RegExp(`^${label}’s page for keys is open`));
+  }
+  find(host, 'cr-model-tab-openai').dispatch('click');
+  assert.equal(note.hidden, true, 'and so does another tab');
+
+  choose(host, 'no-key');
+  links[1].dispatch('click');
+  links[0].listeners.auxclick[0]({ button: 2 });
+  assert.equal(find(host, 'cr-model-choice-no-key').checked, true, 'prices only open their page');
+  links[0].listeners.auxclick[0]({ button: 1 });
+  assert.equal(find(host, 'cr-model-choice-have-key').checked, true, 'a middle click opens both');
+  assert.deepEqual(state.posts, []);
+});
+
+test('a link pressed while a key is checked keeps what is pasted when that key is refused', async () => {
+  const { state, fetchImpl } = connectFetch();
+  state.fail = true;
+  state.answer = { code: 'key_refused' };
+  const { host, picker } = mountConnect(fetchImpl);
+  await picker.ready;
+  const field = find(host, 'cr-model-key-openai');
+  field.value = 'bad';
+  // Enter held down on a link is not a save, and never submits the form.
+  let stopped = 0;
+  const enter = { key: 'Enter', repeat: true, preventDefault: () => (stopped += 1) };
+  field.listeners.keydown[0](enter);
+  field.listeners.keypress[0](enter);
+  assert.deepEqual([stopped, state.posts.length], [2, 0]);
+
+  find(host, 'cr-model-save-key').listeners.click[0]();
+  all(find(host, 'cr-model-choice-no-key-body'), 'A')[2].listeners.click[0]();
+  find(host, 'cr-model-key-anthropic').value = 'next';
+  await settle();
+  assert.match(find(host, 'cr-model-key-error').textContent, /^OpenAI did not accept/);
+  assert.equal(field.value, '');
+  assert.equal(find(host, 'cr-model-key-anthropic').value, 'next');
+  assert.equal(focusedId(), 'cr-model-key-anthropic');
+});
+
 test('setName follows the name without rebuilding or closing a choice', async () => {
   const { host, picker } = mountConnect(connectFetch().fetchImpl);
   await picker.ready;
@@ -438,10 +662,7 @@ test('setName follows the name without rebuilding or closing a choice', async ()
   const input = find(host, 'cr-model-key-openai');
   input.value = 'half-typed';
   picker.setName('Atlas');
-  assert.equal(
-    find(host, 'cr-model-connect').children[0].textContent,
-    'Atlas needs an AI to think with.'
-  );
+  assert.equal(find(host, 'cr-model-connect-lead').textContent, 'Atlas needs an AI to think with.');
   assert.equal(find(host, 'cr-model-key-openai'), input);
   assert.equal(input.value, 'half-typed');
   assert.equal(find(host, 'cr-model-choice-have-key-body').hidden, false);
@@ -475,7 +696,7 @@ test('saving a key posts only that key, then reloads providers in place', async 
   for (const name of ['openai', 'anthropic', 'gemini'])
     assert.equal(find(host, `cr-model-key-${name}`).value, '', 'no key is kept in the page');
   assert.equal(find(host, 'cr-model-connect').hidden, true);
-  assert.equal(find(host, 'cr-model-status').textContent, 'Key saved.');
+  assert.equal(lead(host), 'Key saved.');
   assert.deepEqual(picker.selection(), {
     provider: 'claude',
     model: 'claude-x',
@@ -492,10 +713,7 @@ test('a key the company could not be asked about is saved, and never called wron
   find(host, 'cr-model-tab-anthropic').dispatch('click');
   find(host, 'cr-model-key-anthropic').value = 'sk-ant-123';
   await pressSave(host);
-  assert.equal(
-    find(host, 'cr-model-status').textContent,
-    'Key saved. Ori could not check it with Anthropic right now.'
-  );
+  assert.equal(lead(host), 'Key saved. Ori could not check it with Anthropic right now.');
   assert.equal(picker.status().state, 'ready');
 });
 
@@ -534,6 +752,8 @@ function planFetch({ tools = {}, defaultModel = null } = {}) {
     looks: 0,
     posts: [],
     connected: '',
+    // One that was connected before the form opened.
+    already: '',
     hold: null,
     holdPress: null,
     down: false,
@@ -565,7 +785,7 @@ function planFetch({ tools = {}, defaultModel = null } = {}) {
     }
     if (url === '/api/providers')
       return json({
-        providers: [state.keySaved ? 'openai' : '', state.connected]
+        providers: [...new Set([state.keySaved ? 'openai' : '', state.already, state.connected])]
           .filter(Boolean)
           .map(name => ({ name, available: true, ready: true }))
       });
@@ -626,10 +846,7 @@ test('opening the plan choice looks once, and one press connects the tool it fin
     reasoning_effort: ''
   });
   assert.equal(find(host, 'cr-model-connect').hidden, true);
-  assert.equal(
-    find(host, 'cr-model-status').textContent,
-    'Connected to Claude Code, on your Claude plan.'
-  );
+  assert.equal(lead(host), 'Connected to Claude Code, on your Claude plan.');
 });
 
 test('with both found the person picks, and a Default model on that tool stays', async () => {
@@ -734,7 +951,7 @@ test('a tool that goes after it was connected is not still called connected', as
   choose(host, 'plan');
   await settle();
   await press(host, 'cr-model-plan-use-codex');
-  assert.match(find(host, 'cr-model-status').textContent, /^Connected to Codex/);
+  assert.match(lead(host), /^Connected to Codex/);
 
   // Save was refused because it went, and the dialog reloads the picker.
   state.connected = '';
@@ -776,7 +993,7 @@ test('a key is not saved over a plan that is still connecting', async () => {
   release();
   await settle();
   assert.equal(picker.selection().provider, 'codex');
-  assert.match(find(host, 'cr-model-status').textContent, /^Connected to Codex/);
+  assert.match(lead(host), /^Connected to Codex/);
 });
 
 test('a key saved while Ori looks is ready at once', async () => {
@@ -794,7 +1011,198 @@ test('a key saved while Ori looks is ready at once', async () => {
   release();
   await settle();
   assert.equal(picker.selection().provider, 'openai');
-  assert.doesNotMatch(find(host, 'cr-model-status').textContent, /plan/);
+  assert.equal(lead(host), 'Key saved.');
+});
+
+// The plan server with a key already saved and Codex already connected.
+async function mountBoth(options = {}) {
+  const { state, fetchImpl } = planFetch({
+    tools: { codex: 'found', claude_code: 'found' },
+    ...options
+  });
+  state.keySaved = true;
+  state.already = 'codex';
+  const mounted = mountConnect(fetchImpl);
+  await mounted.picker.ready;
+  return { state, ...mounted };
+}
+const said = host => find(host, 'cr-model-heard').textContent;
+
+test('the other ways to connect open beside what is set up, and nothing is lost', async () => {
+  const { state, host, picker } = await mountBoth();
+  await pick(host, 'openai');
+  await settle();
+  const before = [picker.selection(), picker.status()];
+  const connect = find(host, 'cr-model-connect');
+  assert.equal(before[1].state, 'ready');
+
+  await press(host, 'cr-model-other');
+  assert.equal(connect.hidden, false);
+  assert.equal(connect.attributes['data-beside'], 'true', 'the walkthrough reads this');
+  assert.equal(find(host, 'cr-model-found').hidden, true);
+  assert.equal(find(host, 'cr-model-other').hidden, true);
+  assert.deepEqual([picker.selection(), picker.status()], before, 'the answers do not change');
+  assert.match(find(host, 'cr-model-still').textContent, /^Selected now: your OpenAI API key\./);
+  assert.equal(focusedId(), 'cr-model-back');
+  assert.match(said(host), /are shown\.$/);
+  for (const id of ['have-key', 'no-key', 'plan'])
+    assert.equal(find(host, `cr-model-choice-${id}`).checked, false);
+  assert.deepEqual([state.looks, state.posts], [0, []], 'opening starts nothing');
+
+  choose(host, 'have-key');
+  find(host, 'cr-model-key-gemini').value = 'half-typed';
+  await press(host, 'cr-model-back');
+  assert.equal(connect.hidden, true);
+  assert.deepEqual([picker.selection(), picker.status()], before);
+  assert.equal(focusedId(), 'cr-model-ai-openai');
+  assert.equal(find(host, 'cr-model-key-gemini').value, '', 'no key stays in a hidden field');
+});
+
+test('connecting from there returns to the cards with the new one selected', async () => {
+  const { state, host, picker } = await mountBoth();
+  await press(host, 'cr-model-other');
+  choose(host, 'plan');
+  await settle();
+  let release;
+  state.holdPress = new Promise(resolve => (release = resolve));
+  find(host, 'cr-model-plan-use-claude_code').dispatch('click');
+  // A press of Hire now would use the AI the person is leaving.
+  assert.equal(picker.selection(), null);
+  assert.equal(picker.status().state, 'loading');
+  release();
+  await settle();
+  assert.equal(picker.selection().provider, 'claude_code');
+  assert.equal(find(host, 'cr-model-connect').hidden, true);
+  assert.equal(
+    lead(host),
+    'Connected to Claude Code, on your Claude plan. Choose the one your assistant thinks with.'
+  );
+  assert.equal(said(host), 'Connected to Claude Code, on your Claude plan.');
+  assert.equal(focusedId(), 'cr-model');
+
+  // A key for a company Ori already has one for is not a second card.
+  await press(host, 'cr-model-other');
+  choose(host, 'have-key');
+  find(host, 'cr-model-key-openai').value = 'sk-invented';
+  const count = cards(host).length;
+  await press(host, 'cr-model-save-key');
+  assert.equal(cards(host).length, count);
+  assert.equal(picker.selection().provider, 'openai');
+  assert.match(lead(host), /^Key saved\. Choose/);
+});
+
+test('a plan that is already connected can be used from its choice', async () => {
+  const { host, picker } = await mountBoth();
+  pick(host, 'openai');
+  await settle();
+  await press(host, 'cr-model-other');
+  choose(host, 'plan');
+  await settle();
+  assert.equal(picker.status().state, 'ready', 'a look does not hold up a hire');
+  await press(host, 'cr-model-plan-use-codex');
+  assert.equal(picker.selection().provider, 'codex');
+  assert.equal(cards(host).length, 2);
+});
+
+test('going back while something connects keeps the selection, and its card still comes', async () => {
+  const { state, host, picker } = await mountBoth();
+  await press(host, 'cr-model-other');
+  choose(host, 'plan');
+  await settle();
+  let release;
+  state.holdPress = new Promise(resolve => (release = resolve));
+  find(host, 'cr-model-plan-use-claude_code').dispatch('click');
+  await press(host, 'cr-model-back');
+  assert.equal(picker.selection().provider, 'codex', 'a hire is possible again');
+  release();
+  await settle();
+  assert.equal(picker.selection().provider, 'codex');
+  assert.equal(cards(host).length, 3);
+  assert.match(lead(host), /^Connected to Claude Code/);
+  assert.equal(focusedId(), 'cr-model-ai-codex');
+
+  // The same press, when the tool has gone.
+  state.connected = '';
+  await press(host, 'cr-model-other');
+  choose(host, 'plan');
+  await settle();
+  state.tools = { codex: 'found', claude_code: 'not_installed' };
+  state.holdPress = new Promise(resolve => (release = resolve));
+  find(host, 'cr-model-plan-use-claude_code').dispatch('click');
+  await press(host, 'cr-model-back');
+  release();
+  await settle();
+  assert.match(lead(host), /^Ori could not connect Claude Code\. Choose/);
+  assert.equal(picker.selection().provider, 'codex');
+});
+
+test('a key refused after going back says so above the cards', async () => {
+  let release;
+  const held = new Promise(resolve => (release = resolve));
+  const plan = planFetch({ tools: {} });
+  plan.state.already = 'codex';
+  const { host, picker } = mountConnect(async (url, options) => {
+    if (url !== '/api/api-key') return plan.fetchImpl(url, options);
+    await held;
+    return { ok: false, status: 400, json: async () => ({ code: 'key_refused' }) };
+  });
+  await picker.ready;
+  await press(host, 'cr-model-other');
+  choose(host, 'have-key');
+  find(host, 'cr-model-key-openai').value = 'bad';
+  await press(host, 'cr-model-save-key');
+  assert.equal(picker.status().state, 'loading');
+  await press(host, 'cr-model-back');
+  release();
+  await settle();
+  assert.match(lead(host), /^OpenAI did not accept that key, so nothing was saved\./);
+  assert.equal(picker.status().state, 'ready');
+});
+
+test('going back finds what went meanwhile', async () => {
+  const { state, host, picker } = await mountBoth();
+  await press(host, 'cr-model-other');
+  state.already = '';
+  await press(host, 'cr-model-back');
+  assert.equal(picker.selection().provider, 'openai');
+  assert.equal(lead(host), 'Your ChatGPT plan isn’t available any more.');
+  assert.equal(find(host, 'cr-model-found').hidden, false);
+
+  // The last one: only the ways to connect are left, with no Back.
+  await press(host, 'cr-model-other');
+  state.keySaved = false;
+  await picker.reload();
+  assert.equal(find(host, 'cr-model-connect').hidden, false);
+  assert.equal(find(host, 'cr-model-back').hidden, true);
+  assert.equal(find(host, 'cr-model-still').hidden, true);
+  assert.equal(picker.status().state, 'none');
+  assert.equal(focusedId(), 'cr-model-choice-have-key', 'the focus did not go with Back');
+});
+
+test('a reload while the ways to connect are open leaves them open', async () => {
+  const { state, host, picker } = await mountBoth();
+  await press(host, 'cr-model-other');
+  state.already = '';
+  await picker.reload();
+  assert.equal(find(host, 'cr-model-connect').hidden, false);
+  assert.match(
+    find(host, 'cr-model-still').textContent,
+    /^Your ChatGPT plan isn’t available any more\. Selected now: your OpenAI API key\./
+  );
+  assert.equal(picker.selection().provider, 'openai');
+});
+
+test('a tool that goes before the list is read leaves the choices open beside the rest', async () => {
+  const { state, host, picker } = await mountBoth();
+  await press(host, 'cr-model-other');
+  choose(host, 'plan');
+  await settle();
+  state.goes = true;
+  await press(host, 'cr-model-plan-use-claude_code');
+  assert.equal(find(host, 'cr-model-connect').hidden, false);
+  assert.equal(find(host, 'cr-model-choice-plan-body').hidden, false);
+  assert.match(planStatus(host), /^Ori could not connect Claude Code/);
+  assert.equal(picker.selection().provider, 'codex');
 });
 
 test('a configured Default model wins over the recommendation without an initial', async () => {
@@ -834,4 +1242,193 @@ test('every non-Codex provider sends an empty reasoning level', async () => {
   });
   await picker.ready;
   assert.equal(picker.selection().reasoning_effort, '');
+});
+
+// Codex is connected. `on` answers a URL itself, or undefined to pass it on.
+async function mountHeld(on) {
+  const plan = planFetch({ tools: { codex: 'found', claude_code: 'found' } });
+  plan.state.already = 'codex';
+  const mounted = mountConnect(
+    async (url, options) => (await on(url)) ?? plan.fetchImpl(url, options)
+  );
+  await mounted.picker.ready;
+  return { state: plan.state, ...mounted };
+}
+function gate() {
+  let open;
+  const held = new Promise(resolve => (open = resolve));
+  return { held, open };
+}
+async function saveOpenAIKey(host) {
+  await press(host, 'cr-model-other');
+  choose(host, 'have-key');
+  find(host, 'cr-model-key-openai').value = 'first';
+  await press(host, 'cr-model-save-key');
+}
+
+test('a key saved after going back leaves choices opened since as they are', async () => {
+  const key = gate();
+  const list = gate();
+  let slow = false;
+  const { host, picker } = await mountHeld(async url => {
+    if (url === '/api/api-key') await key.held;
+    if (url === '/api/providers' && slow) await list.held;
+  });
+  await saveOpenAIKey(host);
+  await press(host, 'cr-model-back');
+  slow = true;
+  key.open();
+  await settle();
+  await press(host, 'cr-model-other');
+  assert.equal(picker.status().state, 'ready', 'the selected AI can be hired with');
+  choose(host, 'have-key');
+  find(host, 'cr-model-key-gemini').value = 'second';
+  list.open();
+  await settle();
+  assert.equal(find(host, 'cr-model-connect').hidden, false);
+  assert.equal(find(host, 'cr-model-key-gemini').value, 'second');
+  assert.equal(picker.selection().provider, 'codex');
+  await press(host, 'cr-model-back');
+  assert.equal(cards(host).length, 2);
+  assert.equal(find(host, 'cr-model-key-gemini').value, '');
+});
+
+test('choices opened while a new key’s models load stay open', async () => {
+  const models = gate();
+  const { host, picker } = await mountHeld(async url => {
+    if (url === MODELS('openai')) await models.held;
+  });
+  await saveOpenAIKey(host);
+  await press(host, 'cr-model-other');
+  models.open();
+  await settle();
+  assert.equal(find(host, 'cr-model-connect').hidden, false);
+  assert.equal(focusedId(), 'cr-model-back');
+  assert.equal(picker.selection().provider, 'openai');
+});
+
+test('a plan that connects takes a pasted key out of the page', async () => {
+  const { host } = await mountBoth();
+  await press(host, 'cr-model-other');
+  choose(host, 'have-key');
+  find(host, 'cr-model-key-gemini').value = 'pasted';
+  choose(host, 'plan');
+  await settle();
+  await press(host, 'cr-model-plan-use-claude_code');
+  assert.equal(find(host, 'cr-model-connect').hidden, true);
+  assert.equal(find(host, 'cr-model-key-gemini').value, '');
+});
+
+test('a refusal is seen and heard when the choices were opened again meanwhile', async () => {
+  const key = gate();
+  const { host, picker } = await mountHeld(async url => {
+    if (url !== '/api/api-key') return undefined;
+    await key.held;
+    return { ok: false, status: 400, json: async () => ({ code: 'key_refused' }) };
+  });
+  await saveOpenAIKey(host);
+  await press(host, 'cr-model-back');
+  await press(host, 'cr-model-other');
+  assert.equal(picker.status().state, 'ready');
+  key.open();
+  await settle();
+  const refused = /^OpenAI did not accept that key, so nothing was saved\./;
+  assert.match(find(host, 'cr-model-still').textContent, refused);
+  assert.match(said(host), refused);
+  assert.equal(find(host, 'cr-model-key-error').hidden, true);
+  assert.equal(focusedId(), 'cr-model-back');
+});
+
+test('a plan that connects after its choice was opened again is not left connecting', async () => {
+  const { state, host, picker } = await mountBoth();
+  await press(host, 'cr-model-other');
+  choose(host, 'plan');
+  await settle();
+  const pressed = gate();
+  state.holdPress = pressed.held;
+  await press(host, 'cr-model-plan-use-claude_code');
+  await press(host, 'cr-model-back');
+  await press(host, 'cr-model-other');
+  choose(host, 'plan');
+  pressed.open();
+  await settle();
+  assert.match(planStatus(host), /^Ori found/);
+  assert.match(find(host, 'cr-model-still').textContent, /^Connected to Claude Code/);
+  assert.equal(picker.selection().provider, 'codex');
+});
+
+test('a list that cannot be read after going back takes nothing away', async () => {
+  const key = gate();
+  let down = false;
+  const { host, picker } = await mountHeld(async url => {
+    if (url === '/api/api-key') await key.held;
+    if (url === '/api/providers' && down) throw new Error('down');
+  });
+  await saveOpenAIKey(host);
+  await press(host, 'cr-model-back');
+  down = true;
+  key.open();
+  await settle();
+  assert.equal(picker.status().state, 'ready');
+  assert.equal(picker.selection().provider, 'codex');
+  assert.match(lead(host), /^Key saved\. Its card is not here yet/);
+
+  // Going there and back looks again.
+  down = false;
+  await press(host, 'cr-model-other');
+  await press(host, 'cr-model-back');
+  assert.equal(cards(host).length, 2);
+});
+
+test('an AI that went is said aloud with the one that is selected now', async () => {
+  const { state, host } = await mountBoth();
+  await press(host, 'cr-model-other');
+  state.already = '';
+  await press(host, 'cr-model-back');
+  assert.equal(
+    said(host),
+    'Your ChatGPT plan isn’t available any more. Selected now: your OpenAI API key.'
+  );
+});
+
+test('a local program that stops is kept only for the Default model', async () => {
+  for (const kept of [false, true]) {
+    let ready = true;
+    const { host, picker } = mount({
+      routes: {
+        '/api/providers': () => ({
+          providers: [
+            { name: 'codex', available: true, ready: true },
+            { name: 'ollama', available: true, ready, models: [{}] }
+          ]
+        }),
+        '/api/settings/system-model': kept
+          ? { configured: true, provider: 'ollama', model: 'llama' }
+          : { configured: false },
+        [MODELS('codex')]: { available: true, models: ['gpt'] },
+        [MODELS('ollama')]: { available: true, models: ['llama'] }
+      }
+    });
+    await picker.ready;
+    if (!kept) pick(host, 'ollama');
+    await settle();
+    await press(host, 'cr-model-other');
+    ready = false;
+    await press(host, 'cr-model-back');
+    assert.equal(picker.selection().provider, kept ? 'ollama' : 'codex');
+  }
+});
+
+test('going back while Ori looks for a plan holds up nothing', async () => {
+  const { state, host, picker } = await mountBoth();
+  const look = gate();
+  state.hold = look.held;
+  await press(host, 'cr-model-other');
+  choose(host, 'plan');
+  await press(host, 'cr-model-back');
+  assert.equal(picker.status().state, 'ready');
+  look.open();
+  await settle();
+  assert.equal(find(host, 'cr-model-connect').hidden, true);
+  assert.equal(focusedId(), 'cr-model-ai-codex');
 });

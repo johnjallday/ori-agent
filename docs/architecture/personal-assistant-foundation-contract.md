@@ -279,8 +279,8 @@ Agent** panel opens in a personal-assistant preset
 (`personal-assistant-hire.js`, rendered by `agents-roster.js`): a suggested
 orchestrator face beside the name (default **Assistant**), the six focus areas,
 an optional mandate, a **model block** ("Which AI should {name} think with?":
-provider, model and, for Codex, a reasoning level, with the recommended model
-preselected), and the boundary line directly above one **Hire {name}**
+a card for each AI that is already set up, its models and, for Codex, a reasoning
+level, with the recommended model preselected), and the boundary line directly above one **Hire {name}**
 button, which follows the name as it is typed. Pressing it is the one explicit confirmation; there is no separate
 checkbox. Nothing is sent before it. The name must be non-empty, bounded, plain
 text, and secret-safe. **A hire needs no model.** The button is on with a name
@@ -288,17 +288,23 @@ once the block knows whether there is a model; a line beside it says which AI
 the assistant will think with, or that it can't think yet, and the boundary
 line says that no model is saved. While the block loads, or when it could not
 load, the button stays off: a hire with no model is a person's choice, never an
-accident of timing. With no provider connected the block offers three
-choices, “I have a key” (OpenAI, Anthropic, Gemini), “I don't have one yet” (what
-a key is, how to get one, who bills for it) and “I already pay for ChatGPT or
-Claude”, names the local runtimes, and reloads the providers in place once one is
+accident of timing. A card says in plain words what the AI is and who bills for
+it. With several, a Default model already in place is selected, else a plan, then
+an API key, then a local program. With no provider connected the block offers
+three choices, “Use an API key” (OpenAI, Anthropic, Gemini), “Get an API key” (what
+one is, how to get one, who bills for it; a company's link also opens the place to
+paste its key) and “Use my ChatGPT or Claude plan”, names the local runtimes, and reloads the providers in place once one is
 connected. A key its provider refuses is not saved. The third choice looks for
 Codex and Claude Code signed in on a plan when the person opens it or asks again,
 never on a timer, and by the same rule Ori registers them with at start. A look
 only reads; one press connects a found tool and saves nothing. For any other tool
 it shows the steps as words, commands to copy and a link to the company's page.
 Ori runs no installer, opens no Terminal, and never asks for, keeps or shows a
-password. The button stays off while it looks. The chosen model is **Ori's Default model**, not an assistant-only
+password. The button stays off while it looks. With an AI set up, “Set up
+something else” opens the same choices in place of the cards and “Back to what is
+already set up” returns. The AI that was selected stays selected meanwhile, so the
+line keeps naming it and a press hires on it; while a key or a plan is being
+connected from there the button stays off. The chosen model is **Ori's Default model**, not an assistant-only
 setting: the hire request carries it (`model: {provider, model,
 reasoning_effort}`) and the server saves it, as Settings → Default model does,
 before it creates the assistant. A save that fails hires nothing, a replay of
