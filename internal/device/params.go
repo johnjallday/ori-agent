@@ -107,10 +107,9 @@ type LocalModel struct {
 // localModels is what Ori suggests, the largest last. Each one was tried on
 // what an assistant does first: a daily brief and a question in chat. The memory
 // is what it held after a chat, and 6 GB for everything else that runs, up to
-// the next size computers are sold with. Below the first one's Ori suggests
-// none.
+// the next size computers are sold with. Below 16 GB Ori suggests none: the
+// smaller model tried, qwen3.5:4b, answered one chat question in six.
 var localModels = []LocalModel{
-	{Name: "qwen3.5:4b", MemoryGB: 12, DownloadGB: 4},
 	{Name: "qwen3.5:9b", MemoryGB: 16, DownloadGB: 7.6},
 	{Name: "gemma4:26b", MemoryGB: 32, DownloadGB: 16.1},
 }

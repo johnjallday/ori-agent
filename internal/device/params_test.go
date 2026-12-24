@@ -165,7 +165,7 @@ func TestSuggestLocalModelIsTheLargestTheMemoryAllows(t *testing.T) {
 			t.Errorf("a little under %d GB: got %+v", model.MemoryGB, got)
 		}
 	}
-	for _, memory := range []int64{0, int64(localModels[0].MemoryGB-1) * GB} {
+	for _, memory := range []int64{0, 8 * GB, 12 * GB, 14 * GB} {
 		if got, ok := SuggestLocalModel(memory); ok {
 			t.Errorf("%d bytes: got %+v, want none", memory, got)
 		}
