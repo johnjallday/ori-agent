@@ -26,6 +26,15 @@ import { fileQuestion } from './file-filters.js';
 import { recordScope, routeDesignTurn, routeRecordTurn } from './workspace-app-conversation.js';
 import { reviewFileQuestion } from './file-agent-search.js';
 import { firstQuestionPresentation } from './commander-question-memory.js';
+import {
+  FACE_AWAKE,
+  currentFace,
+  dropHop,
+  holdFace,
+  hopWaiting,
+  modelFace,
+  setFace
+} from './assistant-face.js';
 import { createLeadWelcome } from './personal-assistant-lead-welcome.js';
 import { workspaceUpdates, exposedWelcomeMessages } from './workspace-updates.js';
 import {
@@ -1860,10 +1869,78 @@ function renderModelSetup(who = identity()) {
       model?.status === 'not_configured' ? BANNER_TEXT : BANNER_MODEL_DOWN_TEXT;
 }
 
+/**
+ * The look around the drawer's two faces (assistant-face.js): the hired
+ * assistant's own, from the model availability that also drives the words about
+ * it. '' is the still face: nobody hired, a status not read yet or not readable,
+ * or a workspace's own agent.
+ */
+export function drawerFace(who, view, personalAssistant) {
+  if (!who?.personal || !view?.visible) return '';
+  return modelFace(personalAssistant?.availability?.model);
+}
+
+function renderFace(who) {
+  const { els, view, personalAssistant } = state;
+  const face = drawerFace(who, view, personalAssistant);
+  setFace(els.panelAvatar, face);
+  // The launcher is on every page; the look is on Home's only.
+  setFace(els.launcherAvatar, els.todayBanner ? face : '');
+}
+
+// The hop a hire leaves for the Home it lands on. It waits, up to a minute of
+// this page being looked at, while something covers the launcher: Ori's
+// walkthrough, a dialog, the open drawer. After that the moment has passed.
+// The stored signal is taken as the page loads, so a reload never plays it late.
+const HOP_RETRY_MS = 500;
+const HOP_TRIES = 120;
+const hop = { owed: false, ready: false, timer: 0, tries: 0 };
+
+function tabStorage() {
+  try {
+    return window.sessionStorage;
+  } catch (_) {
+    return null;
+  }
+}
+
+function launcherUncovered() {
+  const box = state.els.launcherAvatar.getBoundingClientRect();
+  const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  return Boolean(top && state.els.launcher.contains(top));
+}
+
+function playHop() {
+  clearTimeout(hop.timer);
+  const face = state.els.launcherAvatar;
+  if (!hop.owed || !hop.ready || document.hidden) return;
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const seen =
+    launcherInView && !state.open && currentFace(face) === FACE_AWAKE && launcherUncovered();
+  if (!reduced && !seen && ++hop.tries < HOP_TRIES) {
+    hop.timer = setTimeout(playHop, HOP_RETRY_MS);
+    return;
+  }
+  hop.owed = false;
+  if (seen && !reduced) face.classList.add('assistant-face-hop');
+}
+
+// The status answers whether there is a hop at all: only an awake face hops,
+// and one that lands asleep, or unread, does not save it for later.
+function settleHop() {
+  const { els, view, personalAssistant } = state;
+  if (!els?.todayBanner) return;
+  hop.ready = view.visible && modelFace(personalAssistant?.availability?.model) === FACE_AWAKE;
+  if (hop.ready) playHop();
+  else hop.owed = false;
+}
+
 function renderIdentity() {
   const { els, view, personalAssistant } = state;
   if (!els) return;
   const who = identity();
+  // Before the question's cue: the two never run on one face.
+  renderFace(who);
   renderWelcomeIndicator();
   els.launcher.hidden = !who.launcherVisible;
   els.launcherName.textContent = who.name;
@@ -2100,6 +2177,7 @@ function applyPersonalAssistant(personalAssistant) {
     });
   }
   renderIdentity();
+  settleHop();
   moveSharedWorkActivity();
   if (state.view.available && window.OriAskRouting?.setPersonalAssistantIdentity) {
     window.OriAskRouting.setPersonalAssistantIdentity(state.view.name);
@@ -3003,7 +3081,19 @@ function init() {
     }).observe(launcher);
   }
   document.addEventListener('visibilitychange', refreshQuestionCue);
-  const stopBob = () => state.els.launcherAvatar.classList.remove('question-bob');
+  document.addEventListener('visibilitychange', playHop);
+  // A hire lands on Home. Any other page, or a reload, is a later visit.
+  hop.owed = Boolean(state.els.todayBanner) && hopWaiting(tabStorage());
+  dropHop(tabStorage());
+  // Each one-time motion ends by its own name: the assistant face's bob ends
+  // here too, sometimes as the question's starts.
+  const stopBob = event => {
+    const once = {
+      'commander-question-bob': 'question-bob',
+      'assistant-face-hop': 'assistant-face-hop'
+    }[event.animationName];
+    if (once) state.els.launcherAvatar.classList.remove(once);
+  };
   state.els.launcherAvatar.addEventListener('animationend', stopBob);
   state.els.launcherAvatar.addEventListener('animationcancel', stopBob);
   launcher.addEventListener('click', () => {
@@ -3094,6 +3184,7 @@ function init() {
   ])
     document.addEventListener(event, dismissRecordChoice);
   state.els.input?.addEventListener('input', () => {
+    holdFace(state.els.panelAvatar);
     dismissRecordChoice();
     if (rejectBridgeSecret(state.els.input.value)) return;
     state.draft = state.els.input.value;

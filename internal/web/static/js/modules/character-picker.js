@@ -8,6 +8,11 @@
  * module offers no voice control, shows no tone facts or sample speech, and
  * resolves no behavioral state (PRD FR-19/FR-23).
  *
+ * One narrow change to that rule (2026-12-23): the page shows whether the hired
+ * assistant can think, with a ring, a dimming and a bob around its face
+ * (assistant-face.js). The character still shows no state of its own: a
+ * Generated face gets the same look, and no other agent ever does.
+ *
  * Two things this module deliberately does not do:
  *
  *   - It never assigns. `open()` resolves with a choice; the caller decides
