@@ -145,7 +145,7 @@ const deviceCapabilities = {
     tierBadgeEl.style.background = tierColors[data.memory_tier] || 'var(--bg-tertiary)';
     tierBadgeEl.style.color = data.memory_tier === 'Professional' ? '#000' : '#fff';
 
-    // Recommended models
+    // The model Ori suggests for this computer's memory, or that there is none
     const modelsEl = document.getElementById('deviceRecommendedModels');
     if (data.recommended_models && data.recommended_models.length > 0) {
       modelsEl.innerHTML = data.recommended_models
@@ -162,8 +162,11 @@ const deviceCapabilities = {
         )
         .join('');
     } else {
-      modelsEl.innerHTML =
-        '<span style="color: var(--text-secondary);">No model recommendations available</span>';
+      modelsEl.innerHTML = `<span style="color: var(--text-secondary);">${
+        data.total_ram_bytes > 0
+          ? 'None: an assistant’s work needs more memory than this computer has.'
+          : 'None: Ori could not read how much memory this computer has.'
+      }</span>`;
     }
 
     // Ollama link

@@ -2,6 +2,8 @@ package device
 
 import (
 	"fmt"
+	"math"
+	"slices"
 
 	"github.com/johnjallday/ori-agent/internal/types"
 )
@@ -92,6 +94,51 @@ func calculateFromBytes(usableBytes int64) ModelParams {
 	}
 }
 
+// LocalModel is one model Ori suggests for running AI on this computer.
+type LocalModel struct {
+	// Name is its name in Ollama's library.
+	Name string `json:"name"`
+	// MemoryGB is the memory a computer needs for it.
+	MemoryGB int `json:"memory_gb"`
+	// DownloadGB is its rough download size, in the units Ollama's library uses.
+	DownloadGB float64 `json:"download_gb"`
+}
+
+// localModels is what Ori suggests, the largest last. Each one was tried on
+// what an assistant does first: a daily brief and a question in chat. The memory
+// is what it held after a chat, and 6 GB for everything else that runs, up to
+// the next size computers are sold with. Below the first one's Ori suggests
+// none.
+var localModels = []LocalModel{
+	{Name: "qwen3.5:4b", MemoryGB: 12, DownloadGB: 4},
+	{Name: "qwen3.5:9b", MemoryGB: 16, DownloadGB: 7.6},
+	{Name: "gemma4:26b", MemoryGB: 32, DownloadGB: 16.1},
+}
+
+// SuggestLocalModel answers with the largest listed model a computer with that
+// much memory can run, or false when there is none.
+func SuggestLocalModel(totalRAM int64) (LocalModel, bool) {
+	// A computer sold with 16 GB reports a little less where part of it is kept
+	// for the hardware, so the number is taken to the nearest whole one.
+	memoryGB := wholeGB(totalRAM)
+	for _, model := range slices.Backward(localModels) {
+		if memoryGB >= model.MemoryGB {
+			return model, true
+		}
+	}
+	return LocalModel{}, false
+}
+
+func wholeGB(bytes int64) int { return int(math.Round(float64(bytes) / float64(GB))) }
+
+// FormatMemory names a computer's memory as it is sold, in whole gigabytes.
+func FormatMemory(totalRAM int64) string {
+	if memoryGB := wholeGB(totalRAM); memoryGB > 0 {
+		return fmt.Sprintf("%d GB", memoryGB)
+	}
+	return FormatBytes(totalRAM)
+}
+
 // FormatBytes formats bytes as a human-readable string (e.g., "16 GB")
 func FormatBytes(bytes int64) string {
 	gb := float64(bytes) / float64(GB)
@@ -125,23 +172,5 @@ func (t MemoryTier) Description() string {
 		return "Suitable for the largest models (70B+ parameters)"
 	default:
 		return "Unknown tier"
-	}
-}
-
-// RecommendedModels returns a list of recommended Ollama models for this tier
-func (t MemoryTier) RecommendedModels() []string {
-	switch t {
-	case TierBasic:
-		return []string{"tinyllama", "phi"}
-	case TierStandard:
-		return []string{"phi3", "gemma:2b", "llama3.2:1b", "qwen2.5:3b"}
-	case TierAdvanced:
-		return []string{"llama3.2", "mistral", "gemma2", "qwen2.5:7b", "codellama:7b"}
-	case TierProfessional:
-		return []string{"llama3.1:8b", "codellama:13b", "qwen2.5:14b", "deepseek-coder:6.7b"}
-	case TierEnterprise:
-		return []string{"llama3.1:70b", "qwen2.5:72b", "codellama:70b", "mixtral:8x7b"}
-	default:
-		return []string{}
 	}
 }
