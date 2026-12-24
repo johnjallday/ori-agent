@@ -12,8 +12,9 @@ import { installLocalCdn } from './helpers/offline-cdn';
 // need their own fresh isolated demo, with the home apart from Ori's data:
 //   LM_STUDIO_BASE_URL=http://127.0.0.1:8942/v1 ORI_DEMO_SPLIT_PROFILE=1 \
 //     ./scripts/e2e-fresh.sh --sandbox-env ORI_QUICK_SCAN_SANDBOX \
-//     tests/quick-setup-looks.spec.ts -- -g 'line'
-// 'restart' runs in the sandbox 'line' left behind: --sandbox <its path>.
+//     tests/quick-setup-looks.spec.ts -- -g 'line:'
+// 'cut' stops its own server mid-look, and 'restart' runs in the sandbox it
+// left behind: --sandbox <its path>. 'real' asks a real model.
 const sandbox = process.env.ORI_QUICK_SCAN_SANDBOX;
 test.skip(!sandbox, 'Needs a fresh isolated demo');
 test.describe.configure({ mode: 'serial', retries: 0, timeout: 180000 });
@@ -41,14 +42,6 @@ function seed(home: string, ...paths: string[]) {
 
 const post = (page: Page, url: string, data: object) =>
   page.request.post(url, { data, headers: { Origin: new URL(page.url()).origin } });
-const defaultModel = async (page: Page, model: string) =>
-  expect(
-    (
-      await page.request.post('/api/settings/system-model', {
-        data: { provider: 'lmstudio', model }
-      })
-    ).ok()
-  ).toBeTruthy();
 
 const saved = (home: string, slug: string) =>
   JSON.parse(readFileSync(join(home, 'Ori Workspaces', slug, 'workspace.json'), 'utf8'));
@@ -79,9 +72,15 @@ function overlaps() {
   return { most, started, open };
 }
 
-async function team(page: Page, home: string, own: Record<string, string> = {}) {
+async function team(
+  page: Page,
+  home: string,
+  own: Record<string, string> = {},
+  model = { provider: 'lmstudio', model: ONE }
+) {
   await freshGuidedHQ(page.request);
-  await defaultModel(page, ONE);
+  const chosen = await page.request.post('/api/settings/system-model', { data: model });
+  expect(chosen.ok(), await chosen.text()).toBeTruthy();
   const penny = await page.request.post('/api/agents', {
     data: { name: 'Penny', model: TWO, llm_provider: 'lmstudio', system_prompt: 'Mine.' }
   });
@@ -89,7 +88,7 @@ async function team(page: Page, home: string, own: Record<string, string> = {}) 
   await arrive(page);
   const at = await open(page);
   await at.button('Allow').click();
-  await expect(at.title).toHaveText('Add folders to your map', { timeout: 30000 });
+  await expect(at.title).toHaveText('Add folders to your map', { timeout: 120000 });
   const more = at.card.locator('details.everyday-more');
   if (await more.count()) await more.evaluate(el => ((el as HTMLDetailsElement).open = true));
   for (const box of await at.card.locator('.everyday-folder input:enabled').all())
@@ -289,7 +288,9 @@ test('line: one question, then one look at a time, and every other look waits', 
     model.step();
     await expect.poll(async () => (await agents(page))[seventh].state).toBe('reported');
 
-    // The rest, in order, and never the place that was left out.
+    // The rest, in order, and never the place that was left out. No look sets
+    // off a model request of any other kind when it ends.
+    const others = model.other.length;
     await again.button('Look at the rest').press('Enter');
     await expect.poll(() => model.open(), { timeout: 20000 }).toBe(1);
     model.release();
@@ -297,6 +298,8 @@ test('line: one question, then one look at a time, and every other look waits', 
     await expect(again.row('Code')).toContainText('Left out');
     await accessible(page);
     await shots(page, '8-done');
+    await page.waitForTimeout(3000);
+    expect(model.other.slice(others)).toEqual([]);
     expect(tickets(home, 'code')).toEqual([]);
     expect((await agents(page))[id.code]).toBeUndefined();
     expect(new Set(tickets(home, ...places)).size).toBe(5);
@@ -501,6 +504,54 @@ test('trouble: places passed over or failed never stop the line, by keyboard', a
   } finally {
     await model.stop();
   }
+});
+
+// One line on a real model, named as <provider>/<model>. It costs that model
+// about five looks, so it runs only when asked for.
+test('real: the acceptance places on a real model', async ({ page }) => {
+  const [provider, model] = (process.env.ORI_TEAM_LOOKS_REAL || '/').split('/');
+  test.skip(!model, 'Needs ORI_TEAM_LOOKS_REAL=<provider>/<model>');
+  test.setTimeout(900000);
+  const home = owned();
+  seed(
+    home,
+    'Documents/Taxes 2025/return.pdf',
+    'Documents/Lease/lease.pdf',
+    'Downloads/installer.dmg',
+    'Downloads/invoice.pdf',
+    'Desktop/shot.png',
+    ...[1, 2, 3, 4, 5].map(n => `Beats/Song ${n}/song.rpp`),
+    'Code/api/go.mod',
+    'Vault/.obsidian/app.json',
+    'Vault/Recipes/Bread.md'
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { title, button, row } = await team(page, home, {}, { provider, model });
+  await button('Have everyone look around').click();
+  await expect(title).toHaveText('Let your team look around?');
+  await row('Code').locator('input').uncheck();
+  const chosen = await page.locator('.everyday-look input:checked').count();
+  await shots(page, `real-${provider}-question`);
+  await button('Allow and start').click();
+  // More than one tile lit at any reading is two looks shown at once.
+  const lit = page.locator('.ws-map-tile.is-agent-working');
+  while (!/looked$/.test((await title.textContent()) || '')) {
+    expect(await lit.count()).toBeLessThanOrEqual(1);
+    await page.waitForTimeout(500);
+  }
+  await shots(page, `real-${provider}-done`);
+  // Long enough for anything a finished look might have set off.
+  await page.waitForTimeout(15000);
+  expect(overlaps()).toEqual({ most: 1, started: chosen, open: 0 });
+  expect(tickets(home, 'code')).toEqual([]);
+  await page.reload();
+  await page.waitForTimeout(4000);
+  await page.screenshot({ path: join(evidence, `real-${provider}-home.png`) });
+  await page.getByRole('button', { name: /^Attention/ }).click();
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: join(evidence, `real-${provider}-needs-you.png`) });
+  const usage = await json(await page.request.get('/api/usage/stats/today'));
+  console.log('usage', JSON.stringify(usage));
 });
 
 // A manager's own model in its workspace, which is the one its look uses.
