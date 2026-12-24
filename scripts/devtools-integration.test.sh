@@ -99,8 +99,20 @@ paired_test "$devtools" ./tools/herdr-devflow/internal/app TestKeepGoingNamesACo
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestKeepGoingNamesAnIntakeThatConflicts
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestKeepGoingFinishesAPRThatMergedWhileItWasNotRunning
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestWtDoneFromMapRunsInItsOwnShell
-# One rerun and one ask for each head commit, written down first and never
-# repeated; the yes covers only what it showed.
+# A failed required check triggers investigation, not a blanket retry. Include
+# implicit skips downstream of Ori's unit guards and the protected download
+# wrapper: a smaller graph with inline downloads missed both cases.
+paired_test "$devtools" ./tools/herdr-devflow/internal/github TestRetryGuardGraphAndMixedEvidence
+paired_test "$devtools" ./tools/herdr-devflow/internal/github TestRetryImplicitDownstreamSkips
+paired_test "$devtools" ./tools/herdr-devflow/internal/github TestRetryDownloadCommand
+paired_test "$devtools" ./tools/herdr-devflow/internal/github TestRetryRecognizesOnlyDeclaredMatrixJobs
+paired_test "$devtools" ./tools/herdr-devflow/internal/github TestTransferLogMustBeTheFailedStep
+paired_test "$devtools" ./tools/herdr-devflow/internal/github TestWrapperLogRequiresVerifiedTransfer
+paired_test "$devtools" ./tools/herdr-devflow/internal/github TestRetryPagesCheckCountsAndAllFailures
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestMarkedRetryRechecksAtTheWriteBoundary
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestActionableFailureSkipsRetryAcrossRestart
+printf 'PASS: paired retry evidence, write-boundary checks, and code-failure handoff\n'
+# At most one retry round and one builder prompt per head, even after a restart.
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestRerunWaitsUntilEveryRunHoldingAFailedCheckHasFinished
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestUnconfirmedRerunIsJudgedFromItsRecord
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestAskWhoseSendIsNotConfirmedIsNeverSentAgain
