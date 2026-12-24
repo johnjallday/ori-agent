@@ -3308,7 +3308,7 @@
       // already suggested for an orchestrator. No upload: the hire takes one
       // request. The name is first in the source, so it is first by keyboard;
       // agents-roster.css stands the editor's preview beside it.
-      '<div class="create-preset__who">' +
+      '<div class="create-preset__who" id="cr-who">' +
       '<div class="create-preset__name">' +
       '<label class="form-label" for="cr-name">Name</label>' +
       '<input id="cr-name" class="modern-input w-100" type="text" value="' +
@@ -3373,6 +3373,7 @@
       if (submit.getAttribute('aria-busy') !== 'true') submit.disabled = !assistantHireReady();
       var model = assistantModelView();
       think.textContent = model.line;
+      showAssistantFace(model);
       document.getElementById('cr-boundary').textContent = model.boundary;
       // What the model is for is said once there is one.
       document.getElementById('cr-model-scope').hidden = !assistantModelSelection();
@@ -3386,6 +3387,11 @@
       syncSubmit();
     };
     nameInput.addEventListener('input', syncName);
+    // A moving face must not pull the eye from the field.
+    nameInput.addEventListener('input', function () {
+      if (window.OriAssistantFace)
+        window.OriAssistantFace.holdFace(document.getElementById('cr-who'));
+    });
     mountAssistantModelPicker(syncSubmit);
     syncSubmit();
     document.getElementById('cr-standard-form').addEventListener('click', openCreateModal);
@@ -3442,6 +3448,16 @@
       val('cr-name'),
       assistantModelPicker ? assistantModelPicker.status() : null
     );
+  }
+
+  // The face says what the line beside the button says. The state goes on the
+  // box around the editor, not on the picture: the editor draws the picture
+  // again on every key and every choice. The box leaves with this form, so the
+  // ordinary form in the same modal keeps nothing of it.
+  function showAssistantFace(model) {
+    var face = window.OriAssistantFace;
+    var who = document.getElementById('cr-who');
+    if (face && who) face.setFace(who, face.hireFormFace(model, face.currentFace(who)));
   }
 
   function assistantHireReady() {

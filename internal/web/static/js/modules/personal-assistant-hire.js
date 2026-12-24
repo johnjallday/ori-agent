@@ -69,12 +69,17 @@ export const HIRE_BOUNDARY_KEPT_MODEL_COPY = `Hiring creates your assistant. Ori
 // A hire with no model is allowed only when there is known to be none. While
 // the picker loads, or when it could not, nobody has chosen that, so Hire
 // waits and the line claims nothing about the assistant.
+//
+// face is the same answer for the face beside the name (assistant-face.js):
+// awake only where the line says it will think with no condition, asleep
+// wherever it cannot think now, '' while nobody knows.
 export function hireModelView(name, status) {
   const who = String(name || '').trim() || 'Your assistant';
   switch (status?.state) {
     case 'ready':
       return {
         settled: true,
+        face: status.notRunning ? 'asleep' : 'awake',
         line: status.notRunning
           ? `${who} will think with ${status.modelLabel} once ${status.notRunning} is running.`
           : `${who} will think with ${status.modelLabel || 'the model you chose'}.`,
@@ -85,6 +90,7 @@ export function hireModelView(name, status) {
       const kept = status.defaultModel?.model;
       return {
         settled: true,
+        face: 'asleep',
         line: kept
           ? `${who} can’t think yet: Ori’s Default model, ${kept}, isn’t available right now.`
           : `${who} can’t think yet. You can connect an AI any time.`,
@@ -92,10 +98,17 @@ export function hireModelView(name, status) {
       };
     }
     case 'loading':
-      return { settled: false, line: 'Checking for a connected AI…', boundary: HIRE_BOUNDARY_COPY };
+      return {
+        settled: false,
+        checking: true,
+        face: '',
+        line: 'Checking for a connected AI…',
+        boundary: HIRE_BOUNDARY_COPY
+      };
     default:
       return {
         settled: false,
+        face: '',
         line: 'Ori could not check for a connected AI. Reload the page to hire.',
         boundary: HIRE_BOUNDARY_COPY
       };

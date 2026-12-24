@@ -1319,6 +1319,149 @@ body.home-command-page .personal-assistant-launcher__status[data-tone="info"] {
   display: none;
 }
 
+/* ---- assistant face: asleep or awake (assistant-face.js) --------------------------- */
+
+/* Whether the hired assistant can think, drawn by the page around the still
+   picture. [data-assistant-face] sits on an element that a redraw of the picture
+   leaves alone, and the motion runs there as two inherited numbers the picture
+   follows, so the bob never starts over. The holder is the hire form's
+   .create-preset__who, or the launcher's and the header's own avatar box. */
+@property --assistant-face-rise {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --assistant-face-snore {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
+.create-preset__who[data-assistant-face] {
+  --assistant-face-size: var(--who-face);
+}
+
+.personal-assistant-launcher__avatar[data-assistant-face],
+.personal-assistant-panel__avatar[data-assistant-face] {
+  --assistant-face-size: 54px;
+}
+
+body.home-command-page .personal-assistant-launcher__avatar[data-assistant-face] {
+  --assistant-face-size: 34px;
+}
+
+.personal-assistant-panel--exploring.personal-assistant-panel--inline-toolbar
+  .personal-assistant-panel__avatar[data-assistant-face] {
+  --assistant-face-size: 40px;
+}
+
+/* A shadow, so the ring takes no room and moves nothing beside it. */
+.personal-assistant-launcher__avatar[data-assistant-face],
+.personal-assistant-panel__avatar[data-assistant-face],
+[data-assistant-face] .appearance-editor__preview-frame {
+  position: relative;
+  border-radius: 12px;
+}
+
+.personal-assistant-launcher__avatar[data-assistant-face="awake"],
+.personal-assistant-panel__avatar[data-assistant-face="awake"],
+[data-assistant-face="awake"] .appearance-editor__preview-frame {
+  box-shadow:
+    0 0 0 2px var(--success-text),
+    0 0 0 5px color-mix(in srgb, var(--success-text) 22%, transparent);
+}
+
+.personal-assistant-launcher__avatar[data-assistant-face="asleep"],
+.personal-assistant-panel__avatar[data-assistant-face="asleep"],
+[data-assistant-face="asleep"] .appearance-editor__preview-frame {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--text-muted) 60%, transparent);
+}
+
+/* The picture moves inside its own tile: the image, or a Generated face's
+   letters. An uploaded photo fills its tile, so it is drawn a little larger and
+   no edge shows. */
+[data-assistant-face="awake"] :is(.agent-avatar__img, .agent-avatar__initials) {
+  transform: translateY(calc(var(--assistant-face-rise) * var(--assistant-face-size)));
+}
+
+[data-assistant-face="awake"] .agent-avatar--image .agent-avatar__img {
+  transform: translateY(calc(var(--assistant-face-rise) * var(--assistant-face-size))) scale(1.08);
+}
+
+[data-assistant-face="asleep"] .agent-avatar {
+  filter: saturate(0.2) brightness(0.78);
+}
+
+/* The letters stay level, to be read. */
+[data-assistant-face="asleep"] .agent-avatar__img {
+  transform: translateY(3%) rotate(-5deg);
+}
+
+[data-assistant-face="asleep"] .agent-avatar--image .agent-avatar__img {
+  transform: translateY(3%) rotate(-5deg) scale(1.18);
+}
+
+.personal-assistant-launcher__avatar[data-assistant-face="asleep"]::after,
+.personal-assistant-panel__avatar[data-assistant-face="asleep"]::after,
+[data-assistant-face="asleep"] .appearance-editor__preview-frame::after {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--assistant-face-size) * 0.06 - 4px);
+  right: calc(var(--assistant-face-size) * 0.1 - 6px);
+  color: var(--warning-text);
+  content: "z z";
+  content: "z z" / "";
+  font:
+    800 max(11px, calc(var(--assistant-face-size) * 0.16)) / 1 ui-monospace,
+    monospace;
+  letter-spacing: -0.12em;
+  /* An edge in the page's own colour, to read over any picture. */
+  text-shadow:
+    1px 1px 0 var(--surface-solid),
+    1px -1px 0 var(--surface-solid),
+    -1px 1px 0 var(--surface-solid),
+    -1px -1px 0 var(--surface-solid),
+    0 0 3px var(--surface-solid);
+  opacity: calc(0.35 + 0.65 * var(--assistant-face-snore));
+  pointer-events: none;
+  transform: translateY(calc((0.5 - var(--assistant-face-snore)) * 4px));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-assistant-face="awake"] {
+    animation: assistant-face-bob 3.4s ease-in-out infinite;
+  }
+
+  [data-assistant-face="asleep"] {
+    animation: assistant-face-snore 2.8s ease-in-out infinite;
+  }
+
+  [data-assistant-face][data-assistant-face-held] {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes assistant-face-bob {
+  0%,
+  100% {
+    --assistant-face-rise: 0;
+  }
+  50% {
+    --assistant-face-rise: -0.035;
+  }
+}
+
+@keyframes assistant-face-snore {
+  0%,
+  100% {
+    --assistant-face-snore: 0;
+  }
+  50% {
+    --assistant-face-snore: 1;
+  }
+}
+
 /* The assistant's greeting on a first visit to the HQ, first thing in an empty
    conversation (personal-assistant-hq-greeting.js). A host-written card, not a
    message: it sits outside the thread. Drawer tokens only, so both themes hold. */

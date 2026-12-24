@@ -555,16 +555,21 @@ test('the Hire button follows the name, and names nobody when there is none', ()
 test('the line beside Hire says what the press does about a model', () => {
   assert.deepEqual(hireModelView(' Atlas ', { state: 'ready', modelLabel: 'Claude Sonnet' }), {
     settled: true,
+    face: 'awake',
     line: 'Atlas will think with Claude Sonnet.',
     boundary: HIRE_BOUNDARY_COPY
   });
-  assert.equal(
-    hireModelView('Atlas', { state: 'ready', modelLabel: 'llama3.2', notRunning: 'Ollama' }).line,
-    'Atlas will think with llama3.2 once Ollama is running.'
-  );
+  const notRunning = hireModelView('Atlas', {
+    state: 'ready',
+    modelLabel: 'llama3.2',
+    notRunning: 'Ollama'
+  });
+  assert.equal(notRunning.line, 'Atlas will think with llama3.2 once Ollama is running.');
+  assert.equal(notRunning.face, 'asleep', 'a condition on the line is a face still asleep');
   for (const state of ['none', 'no-models']) {
     assert.deepEqual(hireModelView('Atlas', { state, modelLabel: '', defaultModel: null }), {
       settled: true,
+      face: 'asleep',
       line: 'Atlas can’t think yet. You can connect an AI any time.',
       boundary: HIRE_BOUNDARY_NO_MODEL_COPY
     });
@@ -577,6 +582,7 @@ test('the line beside Hire says what the press does about a model', () => {
   });
   assert.match(kept.line, /Ori’s Default model, llama3\.2, isn’t available right now\.$/);
   assert.equal(kept.boundary, HIRE_BOUNDARY_KEPT_MODEL_COPY);
+  assert.equal(kept.face, 'asleep');
   assert.doesNotMatch(kept.boundary, /No model is saved/);
 });
 
@@ -584,6 +590,7 @@ test('an unanswered model question is never a hire with no model', () => {
   for (const status of [{ state: 'loading' }, { state: 'failed' }, null, undefined]) {
     const view = hireModelView('Atlas', status);
     assert.equal(view.settled, false, status?.state);
+    assert.equal(view.face, '', 'an unknown answer is never a sleeping face');
     assert.doesNotMatch(view.line, /think/);
   }
 });
