@@ -175,20 +175,25 @@ func (h *Handler) keepPage(w http.ResponseWriter, r *http.Request) {
 	var in savedlinks.Keep
 	h.changeUpTo(maxKeepPage, w, r, &in, func(owner string) error {
 		library, made, err := h.store.KeepPage(r.Context(), owner, in)
-		var full *savedlinks.RoomError
-		if errors.As(err, &full) {
-			_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{"error": "limit", "room": full.Room})
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		_ = orihttp.RespondJSON(w, http.StatusOK, struct {
-			savedlinks.Library
-			Made int `json:"made"`
-		}{library, made})
-		return nil
+		return respondKept(w, library, made, err)
 	})
+}
+
+// respondKept answers a Keep: the whole library, or how many would have fit.
+func respondKept(w http.ResponseWriter, library savedlinks.Library, made int, err error) error {
+	var full *savedlinks.RoomError
+	if errors.As(err, &full) {
+		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{"error": "limit", "room": full.Room})
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_ = orihttp.RespondJSON(w, http.StatusOK, struct {
+		savedlinks.Library
+		Made int `json:"made"`
+	}{library, made})
+	return nil
 }
 
 func (h *Handler) forgetPage(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,19 @@
+[
+  ["https://www.instagram.com/p/Sample-0001/", true],
+  ["https://www.instagram.com/reel/Sample_0002/", true],
+  ["https://www.instagram.com/p/Sample-0003xxxxxxxxxxxxxxxxxxxxxxxxxxxx/", true],
+  ["https://www.instagram.com/made.up/reel/Sample-0004/", true],
+  ["https://www.instagram.com/p/ask-Sample0005/", true],
+  ["https://www.instagram.com/p/SK-Sample05/", true],
+  ["https://www.instagram.com/p/sk-Sample06/", false],
+  ["https://www.instagram.com/p/Sample-sk-Sample0007/", false],
+  ["https://www.instagram.com/p/ghp_Sample08/", false],
+  ["https://www.instagram.com/p/AKIASAMPLE09/", false],
+  ["https://www.instagram.com/p/xoxb-Sample10/", false],
+  ["https://www.instagram.com/p/github_pat_Sample11/", false],
+  ["https://made:up@www.instagram.com/p/Sample-0012/", false],
+  ["https://www.instagram.com/p/Sample 0013/", false],
+  ["https://www.instagram.com/p/Sample-0014/?token=madeup", false],
+  ["javascript:alert(1)", false],
+  ["", false]
+]
