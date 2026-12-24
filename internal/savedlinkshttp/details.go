@@ -18,8 +18,8 @@ import (
 	"github.com/johnjallday/ori-agent/internal/savedlinks"
 )
 
-// Fill in details: the one place where Ori contacts a saved address. A person's
-// press on one link is one read of it. In Saved the press may also ask for the
+// Fill in details: one of the two places where Ori contacts an address in Saved.
+// The other is posted.go. A person's press on one link is one read of it. In Saved the press may also ask for the
 // picture that page names, which is one more request: see pictures.go. The
 // answer goes to the page they pressed it on, and is neither stored nor logged
 // here.

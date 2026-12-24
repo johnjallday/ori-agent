@@ -35,7 +35,19 @@ var (
 	ErrNoDestination = errors.New("saved place has no destination")
 	ErrChanged       = errors.New("saved link changed")
 	ErrLimit         = errors.New("saved link limit reached")
+	ErrPageNotFound  = errors.New("saved page not found")
+	ErrPageLimit     = errors.New("saved page limit reached")
 	ErrUnavailable   = errors.New("saved links unavailable")
+)
+
+// Mark says how a save is the person's. It is set when the save is made and
+// nothing changes it.
+type Mark string
+
+const (
+	MarkMade  Mark = "made"  // kept from a page they handed over as theirs
+	MarkSaved Mark = "saved" // every other way
+	MarkLiked Mark = "liked" // nothing makes one yet
 )
 
 type Collection struct {
@@ -57,6 +69,7 @@ type Item struct {
 	Title       string       `json:"title"`
 	Note        string       `json:"note"`
 	Pinned      bool         `json:"pinned"`
+	Mark        Mark         `json:"mark"`
 	Picture     string       `json:"picture"`
 	Revision    int64        `json:"revision"`
 	CreatedAt   time.Time    `json:"created_at"`
@@ -82,10 +95,11 @@ type Store struct {
 	db         *database.DB
 	limit      int
 	placeLimit int
+	pageLimit  int
 }
 
 func NewStore(db *database.DB) *Store {
-	return &Store{db: db, limit: MaxLinks, placeLimit: MaxPlaces}
+	return &Store{db: db, limit: MaxLinks, placeLimit: MaxPlaces, pageLimit: MaxPages}
 }
 
 // Save keeps a link once. When the owner already has the identical address it
@@ -132,7 +146,7 @@ func (s *Store) insert(ctx context.Context, tx *sql.Tx, owner, id, address, titl
 	if count >= s.limit {
 		return ErrLimit
 	}
-	if err := putLink(ctx, tx, owner, id, address, title, note, time.Now().UnixMilli()); err != nil {
+	if err := putLink(ctx, tx, owner, id, address, title, note, MarkSaved, time.Now().UnixMilli()); err != nil {
 		return err
 	}
 	if collection == "" {
@@ -141,9 +155,9 @@ func (s *Store) insert(ctx context.Context, tx *sql.Tx, owner, id, address, titl
 	return join(ctx, tx, owner, id, collection)
 }
 
-func putLink(ctx context.Context, tx *sql.Tx, owner, id, address, title, note string, now int64) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO saved_links(owner_id,id,url,title,note,revision,created_at_ms,updated_at_ms)
-		VALUES(?,?,?,?,?,1,?,?)`, owner, id, address, title, note, now, now)
+func putLink(ctx context.Context, tx *sql.Tx, owner, id, address, title, note string, mark Mark, now int64) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO saved_links(owner_id,id,url,title,note,mark,revision,created_at_ms,updated_at_ms)
+		VALUES(?,?,?,?,?,?,1,?,?)`, owner, id, address, title, note, mark, now, now)
 	return err
 }
 
@@ -346,7 +360,7 @@ func loadOne(ctx context.Context, tx *sql.Tx, owner, id string) (Item, error) {
 // A pin does not change this order: the page puts pinned saves ahead when it
 // shows Saved, so it can take one off again without asking where it belongs.
 func load(ctx context.Context, tx *sql.Tx, owner, id string) ([]Item, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT l.id,l.url,l.title,l.note,l.pinned,COALESCE(p.version,''),l.revision,l.created_at_ms,
+	rows, err := tx.QueryContext(ctx, `SELECT l.id,l.url,l.title,l.note,l.pinned,l.mark,COALESCE(p.version,''),l.revision,l.created_at_ms,
 		COALESCE(c.id,''),COALESCE(c.name,'')
 		FROM saved_links l
 		LEFT JOIN saved_link_pictures p ON p.owner_id=l.owner_id AND p.link_id=l.id
@@ -363,7 +377,7 @@ func load(ctx context.Context, tx *sql.Tx, owner, id string) ([]Item, error) {
 		var item Item
 		var collection Collection
 		var created int64
-		if err := rows.Scan(&item.ID, &item.URL, &item.Title, &item.Note, &item.Pinned, &item.Picture, &item.Revision, &created, &collection.ID, &collection.Name); err != nil {
+		if err := rows.Scan(&item.ID, &item.URL, &item.Title, &item.Note, &item.Pinned, &item.Mark, &item.Picture, &item.Revision, &created, &collection.ID, &collection.Name); err != nil {
 			return nil, err
 		}
 		if n := len(items); n == 0 || items[n-1].ID != item.ID {

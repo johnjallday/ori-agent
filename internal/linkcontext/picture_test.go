@@ -27,7 +27,7 @@ func TestFetchWithPicture_TakesTheAddressTheHeadNames(t *testing.T) {
 		"an icon or a video":  {`<link rel="icon" href="/i.png"><meta property="og:video" content="/v.mp4"><meta property="og:image:width" content="4">`, ""},
 		"only in the body":    {`<title>T</title>`, ""},
 		"past Fetch's limit":  {"<script>" + strings.Repeat("x", pageMaxBytes) + `</script><title>Far</title><meta property="og:image" content="/far.png">`, "https://www.example.org/far.png"},
-		"past its own limit":  {"<script>" + strings.Repeat("x", pictureHeadMaxBytes) + `</script><meta property="og:image" content="/far.png">`, ""},
+		"past its own limit":  {"<script>" + strings.Repeat("x", longHeadMaxBytes) + `</script><meta property="og:image" content="/far.png">`, ""},
 		"not a web address":   {`<meta property="og:image" content="data:image/png;base64,AAAA">`, "data:image/png;base64,AAAA"},
 		"not even an address": {`<meta property="og:image" content="https://%zz/">`, "https://%zz/"},
 	} {

@@ -29,7 +29,7 @@ func mustPlace(t *testing.T, s *Store, in PlaceSave) (Place, []Item) {
 // dump is everything stored, to show that a refusal changed nothing.
 func dump(t *testing.T, s *Store) string {
 	t.Helper()
-	items, places, err := s.Library(t.Context(), "local")
+	items, places, err := both(s.Library(t.Context(), "local"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestPlaceKeepsItsLinksAcrossRestart(t *testing.T) {
 	if err := s.db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	items, places, err := openStore(t, path).Library(t.Context(), "local")
+	items, places, err := both(openStore(t, path).Library(t.Context(), "local"))
 	if err != nil || len(items) != 2 || !reflect.DeepEqual(places, []Place{bare, place}) {
 		t.Fatalf("after restart = %+v, %+v, %v", items, places, err)
 	}
@@ -88,7 +88,7 @@ func TestARetryIsOnePlaceAndTheSameNameIsTwo(t *testing.T) {
 	}
 	mustPlace(t, s, PlaceSave{Name: "Blue Bottle", Area: "Kyoto"})
 	mustPlace(t, s, PlaceSave{Name: "Blue Bottle", Area: "Kobe"})
-	items, places, _ := s.Library(t.Context(), "local")
+	items, places, _ := both(s.Library(t.Context(), "local"))
 	if made != 1 || len(items) != 1 || len(places) != 3 {
 		t.Fatalf("created %d, %d links, %d places", made, len(items), len(places))
 	}
@@ -188,14 +188,14 @@ func TestRemovingEitherSideLeavesTheOther(t *testing.T) {
 	if err := s.Remove(ctx, "local", links[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	_, places, _ := s.Library(ctx, "local")
+	_, places, _ := both(s.Library(ctx, "local"))
 	if len(places) != 1 || places[0].Destination != "" || len(places[0].Posts) != 1 {
 		t.Fatalf("after removing its destination = %+v", places)
 	}
 	if err := s.RemovePlace(ctx, "local", place.ID); err != nil {
 		t.Fatal(err)
 	}
-	items, places, _ := s.Library(ctx, "local")
+	items, places, _ := both(s.Library(ctx, "local"))
 	if len(places) != 0 || !reflect.DeepEqual(items, []Item{saved}) {
 		t.Fatalf("after removing the place = %+v, %+v", items, places)
 	}
@@ -228,7 +228,7 @@ func TestACollectionStaysWhileALinkOrAPlaceIsInIt(t *testing.T) {
 	if err := s.Remove(ctx, "local", link.ID); err != nil {
 		t.Fatal(err)
 	}
-	_, places, _ := s.Library(ctx, "local")
+	_, places, _ := both(s.Library(ctx, "local"))
 	if placeNames(places[0]) != "Tokyo" {
 		t.Fatal("the list went with its last link although a place is in it")
 	}
@@ -294,7 +294,7 @@ func TestMarksAreSetOneAtATime(t *testing.T) {
 	if _, _, err := s.SetMark(ctx, "local", uuid.NewString(), "visited", true); !errors.Is(err, ErrPlaceNotFound) {
 		t.Fatalf("mark on a missing place = %v", err)
 	}
-	_, places, _ := s.Library(ctx, "local")
+	_, places, _ := both(s.Library(ctx, "local"))
 	if !reflect.DeepEqual(places[0], other) {
 		t.Fatalf("the other place = %+v", places[0])
 	}
@@ -343,7 +343,7 @@ func TestJoiningKeepsWhatBothHeld(t *testing.T) {
 			t.Fatalf("JoinPlaces = %+v, %d links, %v", got, len(links), err)
 		}
 	}
-	items, places, _ := s.Library(ctx, "local")
+	items, places, _ := both(s.Library(ctx, "local"))
 	if len(places) != 1 || len(items) != 3 || !reflect.DeepEqual(items[0], otherLinks[0]) {
 		t.Fatalf("after joining = %+v, %+v", items, places)
 	}
@@ -411,7 +411,7 @@ func TestRefusedPlacesWriteNothing(t *testing.T) {
 	if _, _, _, err := s.CreatePlace(ctx, "local", PlaceSave{ID: uuid.NewString(), Name: "B", Destination: LinkRef{URL: maps}}); !errors.Is(err, ErrLimit) {
 		t.Fatalf("over the link limit = %v", err)
 	}
-	if items, places, _ := s.Library(ctx, "local"); len(items) != 0 || len(places) != 1 {
+	if items, places, _ := both(s.Library(ctx, "local")); len(items) != 0 || len(places) != 1 {
 		t.Fatalf("stored = %+v, %+v", items, places)
 	}
 }
@@ -423,7 +423,7 @@ func TestSearchSendsOnlyTheNameAndArea(t *testing.T) {
 	if want := "https://www.google.com/maps/search/?api=1&query=Caf%C3%A9+%26+%E5%96%AB%E8%8C%B6%231+%C5%8Csaka"; err != nil || got != want {
 		t.Fatalf("SearchAddress = %q, %v; want %q", got, err, want)
 	}
-	_, places, _ := s.Library(t.Context(), "local")
+	_, places, _ := both(s.Library(t.Context(), "local"))
 	if !reflect.DeepEqual(places, []Place{place}) {
 		t.Fatalf("a search changed the place: %+v", places)
 	}
@@ -492,7 +492,7 @@ func TestPlacesOfOneOwnerAreOutOfReachOfAnother(t *testing.T) {
 	if after := dump(t, s); after != before {
 		t.Fatalf("another owner changed mine:\n%s\n%s", before, after)
 	}
-	if _, _, err := s.Library(ctx, ""); !errors.Is(err, ErrUnavailable) {
+	if _, _, err := both(s.Library(ctx, "")); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("no owner = %v", err)
 	}
 }

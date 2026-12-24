@@ -13,7 +13,7 @@ func TestSavedLinkPinsUpgradeResumeAndReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A profile from before this version, with saves, a place and a collection.
-	if _, err := db.ExecContext(ctx, `ALTER TABLE saved_links DROP COLUMN pinned;
+	if _, err := db.ExecContext(ctx, `ALTER TABLE saved_links DROP COLUMN mark; ALTER TABLE saved_links DROP COLUMN pinned;
 		DELETE FROM schema_migrations WHERE version>=129;
 		INSERT INTO saved_links VALUES('local','a','https://example.com/a','t','n',3,1,2),('local','b','https://example.com/b','','',1,1,1);
 		INSERT INTO saved_link_collections VALUES('local','c','Later','later');

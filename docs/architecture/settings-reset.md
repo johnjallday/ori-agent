@@ -114,7 +114,11 @@ copy that Ori encoded itself, with no address in it. It is in the database and
 nowhere else, so no reset target names a file for it. The reset runs with
 `secure_delete` on and empties SQLite's log, so the bytes are gone from the
 files as well as the row. A picture that was found and not kept is only in the
-open page. So are `saved_places`, `saved_place_links` and
+open page. How a save is the person's, `mark`, is a column of `saved_links`
+(migration 131) and goes with its save. The pages of theirs that they kept
+something from are rows of `saved_pages` (migration 131), a domain of the same
+reset: an address and two times. What a page listed and nobody kept is only in
+the open page. Reset domains too are `saved_places`, `saved_place_links` and
 `saved_place_members` (migration 123): the same reset clears My Places and what
 ties a place to its links and collections. They are all device-local, owner-scoped plaintext rows, not workspace
 files, vault records or browser storage. The browser keeps one word about Saved,

@@ -1,5 +1,6 @@
-// Fill in details: the one press after which Ori contacts a saved link. One
-// press asks the server for one read. This page never contacts the site, keeps
+// Fill in details: the press after which Ori contacts a link in Saved. The other
+// one is for a page of yours: see saved-links-pages.js. One press asks the server
+// for one read. This page never contacts the site, keeps
 // nothing of the answer, and changes nothing until the person says so. In Saved
 // the same press also asks for a picture: see saved-links-pictures.js.
 
@@ -55,11 +56,17 @@ const PROBLEMS = {
   too_far: host => `This link is passed on from ${host} more times than Ori follows.`,
   no_title: host => `${host} answered, but nothing there says what this is.`
 };
+/** Why a site's answer gave nothing. */
+export const problemText = (problem, host) => (PROBLEMS[problem] || PROBLEMS.no_title)(host);
+
 const REFUSALS = {
   unsafe_address: 'Ori didn’t contact the site, because this address isn’t safe to read.',
   unreadable_address:
     'Ori didn’t contact the site. This address is too long, or written in a way Ori won’t send.'
 };
+
+/** Why nothing was read, or '' for any other failure. */
+export const refusalText = code => REFUSALS[code] || '';
 
 /**
  * What a read found. `place` is a name out of a Maps address, `name` is that or
@@ -73,9 +80,10 @@ export function findings(reply, url) {
   const name = place || title;
   let why = '';
   if (!reply.ok) {
-    why = REFUSALS[reply.code] || failureText(reply.code, 'Ori couldn’t finish reading this link.');
+    why =
+      refusalText(reply.code) || failureText(reply.code, 'Ori couldn’t finish reading this link.');
   } else if (!name) {
-    why = (PROBLEMS[problem] || PROBLEMS.no_title)(host);
+    why = problemText(problem, host);
   }
   return { host, place, name, address, why: why && `${why} Nothing was changed.` };
 }

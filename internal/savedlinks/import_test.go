@@ -226,7 +226,7 @@ func TestAChangedLibraryRefusesTheWholeImport(t *testing.T) {
 			}
 		},
 		"the offered place was edited": func(s *Store, _ Place) {
-			_, places, _ := s.Library(t.Context(), "local")
+			_, places, _ := both(s.Library(t.Context(), "local"))
 			for _, p := range places {
 				if p.Name == "Asked" {
 					if _, _, err := s.EditPlace(t.Context(), "local", p.ID, PlaceEdit{Name: "Asked", Note: "x", Revision: 1}); err != nil {
@@ -236,7 +236,7 @@ func TestAChangedLibraryRefusesTheWholeImport(t *testing.T) {
 			}
 		},
 		"the offered place got a destination": func(s *Store, _ Place) {
-			_, places, _ := s.Library(t.Context(), "local")
+			_, places, _ := both(s.Library(t.Context(), "local"))
 			for _, p := range places {
 				if p.Name == "Asked" {
 					if _, _, err := s.SetDestination(t.Context(), "local", p.ID, LinkRef{URL: shortLink}, ""); err != nil {
@@ -279,7 +279,7 @@ func TestALimitPassedPartWayWritesNothing(t *testing.T) {
 			if _, _, err := s.Import(t.Context(), "local", expecting(t, s, Import{Lists: []string{"L"}, Rows: rows(4)}, nil)); !errors.Is(err, ErrLimit) {
 				t.Fatalf("Import = %v", err)
 			}
-			if items, places, _ := s.Library(t.Context(), "local"); len(items)+len(places) != 0 {
+			if items, places, _ := both(s.Library(t.Context(), "local")); len(items)+len(places) != 0 {
 				t.Fatalf("left %d links and %d places", len(items), len(places))
 			}
 			mustImport(t, s, expecting(t, s, Import{Lists: []string{"L"}, Rows: rows(3)}, nil))
@@ -338,7 +338,7 @@ func TestALikenessIsAQuestionAndTheAnswerIsRemembered(t *testing.T) {
 	if len(places) != 4 {
 		t.Fatalf("places = %+v", places)
 	}
-	items, places, _ := s.Library(t.Context(), "local")
+	items, places, _ := both(s.Library(t.Context(), "local"))
 	at := func(id string) string {
 		return items[slices.IndexFunc(items, func(i Item) bool { return i.ID == id })].URL
 	}

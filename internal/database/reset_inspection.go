@@ -92,7 +92,7 @@ func ResetRecordTables() []string {
 		// Links a person kept with Save to Ori, the pictures they kept for them,
 		// the collections they sorted them into and the places they named.
 		// Reverse deletion clears what hangs on them before either parent.
-		"saved_links", "saved_link_pictures", "saved_link_collections", "saved_link_members",
+		"saved_links", "saved_link_pictures", "saved_link_collections", "saved_link_members", "saved_pages",
 		"saved_places", "saved_place_links", "saved_place_members",
 		"vaults", "observe_selection", // revoke local Chrome pairing on reset
 	}
