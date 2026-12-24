@@ -14,8 +14,9 @@ const listed = names => [names.slice(0, -1).join(', '), names.at(-1)].filter(Boo
 // The server gives a folder only where two rows share a name.
 const placeName = row => (row.folder ? `${row.name} (${row.folder})` : row.name);
 
-/** What the question says is read, sent and never done, for the ticked rows. */
-export function lookFacts(rows) {
+/** What the question says is read, sent and never done, for the ticked rows. `reader`
+ * is the assistant's model, which reads what the looks found. */
+export function lookFacts(rows, reader) {
   const models = new Map();
   for (const row of rows)
     if (row.model) models.set(row.model, [...(models.get(row.model) || []), placeName(row)]);
@@ -28,13 +29,16 @@ export function lookFacts(rows) {
       'Reads names, structure, sizes and dates in each folder.',
       models.size
         ? `Sends those details to ${to}, one manager at a time, so your model gets one request at a time.`
-        : 'Sends nothing to an AI.',
+        : `${reader ? 'The looks send' : 'Sends'} nothing to an AI.`,
       ...(rows.some(row => row.documents)
         ? [
             'In Documents, lists up to 500 top-level entries, and sends only names: up to 96 folders and files (12 KiB).'
           ]
         : []),
-      'Gives each manager listing tools for its own folder, and opens it a first-look ticket.'
+      'Gives each manager listing tools for its own folder, and opens it a first-look ticket.',
+      reader
+        ? `Then your assistant tells you what they found. If there is more than one to choose from, it sends their reports, and nothing else, to ${reader.model} to pick what comes first.`
+        : 'Then your assistant tells you what they found.'
     ],
     never: [
       'Opens no file. Moves, renames and deletes nothing.',
@@ -57,13 +61,14 @@ export function lookChoices(offer, ticked) {
   );
 }
 
-const MARKS = { looking: '…', done: '✓', waiting: '', ready: '' };
+const MARKS = { looking: '…', reading: '…', done: '✓', waiting: '', ready: '' };
 
 /** A row's mark and its one line. The text is only ever text. */
 export function rowWords(row) {
   const said = {
     waiting: 'Waiting',
     looking: 'Looking around…',
+    reading: 'Reading what your team found…',
     done: row.text || 'Looked.',
     failed: row.text || 'The look didn’t finish.',
     left_out: 'Left out',
@@ -81,6 +86,12 @@ export function lineWords(line) {
   const looked = chosen.filter(row => row.state === 'done').length;
   const over = chosen.filter(row => !['waiting', 'looking', 'not_looked'].includes(row.state));
   const words = { total: chosen.length, past: over.length };
+  if (line.running && line.assistant?.state === 'reading')
+    return {
+      ...words,
+      title: 'Your team is looking around',
+      text: `${line.assistant.manager} is reading what they found. You can leave meanwhile.`
+    };
   if (line.running)
     return {
       ...words,
@@ -164,7 +175,7 @@ export function looksOffer(surface, ask) {
     back();
   }
 
-  function question(offer, why = '') {
+  function question({ offer, reader }, why = '') {
     const drawn = begin('everyday-looks');
     const ready = startable(offer);
     const ticked = new Set(ready.filter(row => row.ticked).map(row => row.workspace_id));
@@ -175,7 +186,7 @@ export function looksOffer(surface, ask) {
     const start = control('Allow and start', () => void allow(), true);
     const update = () => {
       const chosen = ready.filter(row => ticked.has(row.workspace_id));
-      const { does, never } = lookFacts(chosen.length ? chosen : ready);
+      const { does, never } = lookFacts(chosen.length ? chosen : ready, reader);
       const list = (words, className) => {
         const made = node('ul', '', className);
         made.append(...words.map(text => node('li', text)));
@@ -221,14 +232,14 @@ export function looksOffer(surface, ask) {
       for (const field of drawn.querySelectorAll('input')) field.disabled = true;
       start.disabled = true;
       status.textContent = 'Starting with the first folder…';
-      const answer = await send('look', { looks: lookChoices(offer, ticked) });
+      const answer = await send('look', {
+        looks: lookChoices(offer, ticked),
+        ...(reader && { reader: reader.review })
+      });
       if (mine !== turn || !current(drawn)) return;
       if (answer?.line.running) changed(answer);
       if (answer?.ask && startable(answer.offer).length)
-        return question(
-          answer.offer,
-          'Something here changed, so nobody started. Check it once more.'
-        );
+        return question(answer, 'Something here changed, so nobody started. Check it once more.');
       if (answer?.line.places.length) return line(answer);
       if (answer) return leave(); // no place is left to look around
       // Nothing could be read: the question stands, and the same press is safe.
@@ -272,7 +283,7 @@ export function looksOffer(surface, ask) {
       void press('look_stop');
     });
     const rest = control('Look at the rest', () => void press('look_rest'), true);
-    const again = control('Choose again', () => question(latest.offer));
+    const again = control('Choose again', () => question(latest));
     const home = control('Back to setup', leave);
     const found = control(
       'See what they found',
@@ -286,6 +297,29 @@ export function looksOffer(surface, ask) {
     function stopping() {
       stop.setAttribute('aria-disabled', 'true');
       say(stop, 'Stopping after this one…');
+    }
+    // The line's last turn is the assistant's: it reads what the others found.
+    let teller = null;
+    function assistant(row) {
+      if (!row) {
+        teller?.box.remove();
+        teller = null;
+        return;
+      }
+      if (!teller) {
+        teller = { box: node('div', '', 'everyday-look'), mark: node('span'), text: node('small') };
+        teller.mark.setAttribute('aria-hidden', 'true');
+        const copy = node('span');
+        copy.append(node('strong', `${row.manager} · your assistant`), teller.text);
+        teller.box.append(teller.mark, portrait(row.manager, row.character), copy);
+      }
+      teller.box.dataset.state = row.state;
+      say(teller.mark, rowWords(row).mark);
+      say(
+        teller.text,
+        row.state === 'reading' ? rowWords(row).text : 'Then tells you what they found'
+      );
+      if (drawn.lastElementChild !== teller.box) drawn.append(teller.box);
     }
     function draw() {
       const { line: now } = latest;
@@ -316,6 +350,7 @@ export function looksOffer(surface, ask) {
       }
       for (const [id, made] of rows)
         if (!now.places.some(row => row.workspace_id === id)) made.box.remove();
+      assistant(now.assistant);
       const held = actions.contains(document.activeElement) && document.activeElement;
       stop.hidden = !now.running;
       if (now.stopping) stopping();
@@ -330,7 +365,8 @@ export function looksOffer(surface, ask) {
       // The focused button may have gone with the line.
       if (held?.hidden) title.focus({ preventScroll: true });
       // Between two looks the next is a moment away.
-      const between = !now.places.some(row => row.state === 'looking');
+      const between =
+        now.assistant?.state !== 'reading' && !now.places.some(row => row.state === 'looking');
       if (now.running) timer = setTimeout(() => void read(), between ? POLL / 4 : POLL);
     }
     async function take(asked) {
@@ -363,7 +399,7 @@ export function looksOffer(surface, ask) {
 
   function open(answer) {
     if (unfinished(answer.line) || skipped(answer.line)) line(answer);
-    else question(answer.offer);
+    else question(answer);
   }
 
   return {

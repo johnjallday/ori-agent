@@ -189,7 +189,7 @@ test('line: one question, then one look at a time, and every other look waits', 
     await expect(row('Vault')).toContainText(TWO);
     await expect(row('Beats')).toContainText(ONE);
     await expect(card).toContainText(new RegExp(`Sends those details to .*${TWO}.* for Vault`));
-    await expect(card).not.toContainText(/your assistant/i);
+    await expect(card).toContainText(`their reports, and nothing else, to ${ONE} (LM Studio)`);
     await accessible(page);
     await shots(page, '2-question');
     await button('Not now').click();
@@ -281,6 +281,7 @@ test('line: one question, then one look at a time, and every other look waits', 
     await expect(again.title).toHaveText(/ of 5 looked$/);
     await expect(again.card).toContainText('Not looked at');
     await expect(again.button('Look at the rest')).toBeVisible();
+    expect(model.team).toEqual([]); // stopped, so the assistant is not asked
     await expect.poll(async () => (await agents(page))[seventh].waiting ?? false).toBe(false);
     await expect.poll(() => model.looks.at(-1)!.agent, { timeout: 20000 }).toContain('Elsewhere');
     await accessible(page);
@@ -289,7 +290,8 @@ test('line: one question, then one look at a time, and every other look waits', 
     await expect.poll(async () => (await agents(page))[seventh].state).toBe('reported');
 
     // The rest, in order, and never the place that was left out. No look sets
-    // off a model request of any other kind when it ends.
+    // off a model request of another kind when it ends. There is one offer of each
+    // kind, so the assistant has nothing to choose and is not asked.
     const others = model.other.length;
     await again.button('Look at the rest').press('Enter');
     await expect.poll(() => model.open(), { timeout: 20000 }).toBe(1);
@@ -300,6 +302,7 @@ test('line: one question, then one look at a time, and every other look waits', 
     await shots(page, '8-done');
     await page.waitForTimeout(3000);
     expect(model.other.slice(others)).toEqual([]);
+    expect(model.team).toEqual([]);
     expect(tickets(home, 'code')).toEqual([]);
     expect((await agents(page))[id.code]).toBeUndefined();
     expect(new Set(tickets(home, ...places)).size).toBe(5);

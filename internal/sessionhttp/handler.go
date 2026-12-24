@@ -48,6 +48,7 @@ type Handler struct {
 	surveyHome              surveyFunc // nil is folderdigest.SurveyHome; tests hold it back
 	folderNamesReader       func(ctx context.Context, owner string) (FolderNamesReader, bool)
 	namesTurnLimit          time.Duration // 0 is everydayTurnLimit; tests shorten it
+	teamTurnLimit           time.Duration // 0 is teamReadLimit; tests shorten it
 	everydayAllowed         func(*http.Request, string) bool
 	desktopReturn           func(context.Context, string, string) string
 	folderManager           *folderagent.Service

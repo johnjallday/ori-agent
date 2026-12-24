@@ -69,7 +69,8 @@ type everydayRequest struct {
 	// nothing: a found row is only ever confirmed against that held result.
 	Scan string `json:"scan,omitempty"`
 	// Reader is the review of the model the question named. Without it a scan
-	// sends nothing to any model.
+	// sends nothing to any model. With Allow and start it is the assistant's, which
+	// reads what the looks found.
 	Reader string `json:"reader,omitempty"`
 	// Looks are the places of the look-around question, by workspace.
 	Looks map[string]everydayLookChoice `json:"looks,omitempty"`
@@ -83,7 +84,7 @@ type everydayRequest struct {
 
 func (r everydayRequest) valid() bool {
 	if r.HQ == "" || len(r.Scan) > 64 || (r.Scan != "" && r.Action != "setup") ||
-		(r.Reader != "" && (r.Action != "scan" || len(r.Reader) != 64)) || (r.Looks != nil && r.Action != "look") ||
+		(r.Reader != "" && ((r.Action != "scan" && r.Action != "look") || len(r.Reader) != 64)) || (r.Looks != nil && r.Action != "look") ||
 		len(r.Message) > 64 || (r.Message != "") != (r.Action == "report_seen") ||
 		len(r.Workspace) > 64 || (r.Workspace != "") != (r.Action == "report_press") ||
 		(r.Action == "report_press") != (len(r.Press) == 64) || (r.Action != "report_press" && r.Press != "") {

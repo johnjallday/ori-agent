@@ -143,12 +143,13 @@ func (h *Handler) missingTeamReport(ctx context.Context, owner, hq string) error
 	if !errors.Is(err, session.ErrNoTeamReport) {
 		return err
 	}
-	return h.postTeamReport(ctx, owner, hq)
+	return h.postTeamReport(ctx, owner, hq, false)
 }
 
-// postTeamReport puts the assistant's message in its conversation. Ori picks:
-// the first offer of each kind, in Map order.
-func (h *Handler) postTeamReport(ctx context.Context, owner, hq string) error {
+// postTeamReport puts the assistant's message in its conversation. With ask, as
+// the line's last turn, its own model picks what comes first; otherwise, and
+// whenever that comes to nothing, Ori does: the first of each kind, in Map order.
+func (h *Handler) postTeamReport(ctx context.Context, owner, hq string, ask bool) error {
 	deps := h.looks.deps
 	if deps.Reports == nil || deps.Assistant == nil {
 		return nil
@@ -161,12 +162,29 @@ func (h *Handler) postTeamReport(ctx context.Context, owner, hq string) error {
 	if err != nil || len(line.Places) == 0 {
 		return err
 	}
+	offers, by := h.teamOffers(ctx, owner, line.Places), session.PickedByOri
 	var picks []session.TeamPick
-	for _, offer := range firstOfEachKind(h.teamOffers(ctx, owner, line.Places)) {
-		picks = append(picks, offer.pick())
+	if ask {
+		var asked bool
+		if picks, asked = h.askAboutTeam(ctx, owner, hq, offers); asked {
+			if h.looks.closing() || h.folderManager.EverydayHQ(ctx, owner) != hq {
+				return nil
+			}
+			switch {
+			case len(picks) > 0:
+				by = session.PickedByAssistant
+			case !h.looks.over():
+				by = session.PickedInstead
+			}
+			// A place may have gone or changed while the model read.
+			if line, err = h.lookLine(ctx, owner, hq, false); err != nil {
+				return err
+			}
+			offers = h.teamOffers(ctx, owner, line.Places)
+		}
 	}
 	_, err = deps.Reports.PostTeamReport(ctx, session.TeamReportInput{Owner: owner, HQ: hq, Agent: assistant,
-		Title: teamReportTitle, Content: teamReportText, Picks: picks, PickedBy: session.PickedByOri})
+		Title: teamReportTitle, Content: teamReportText, Picks: inOrder(offers, picks), PickedBy: by})
 	return err
 }
 
@@ -210,10 +228,22 @@ func (h *Handler) teamReport(ctx context.Context, owner, hq string, reads teamRe
 		h.presses(ctx, owner, report, reads == readAll)
 	}
 	report.Heading = teamHeading(line.Places, len(report.Rows))
-	if len(report.Rows) > 0 && saved.PickedBy == session.PickedByOri {
-		report.Note = "Ori picked these: the first of each kind, in Map order."
-	}
+	report.Note = teamNote(saved.PickedBy, len(report.Rows), len(report.More))
 	return report, nil
+}
+
+// teamNote says who picked the rows, when there was anything to pick from.
+func teamNote(by string, rows, more int) string {
+	if rows == 0 || more == 0 {
+		return ""
+	}
+	switch by {
+	case session.PickedByAssistant:
+		return "Your assistant picked these from what your team found."
+	case session.PickedInstead:
+		return "Your assistant’s model gave no answer Ori could use, so Ori picked: the first of each kind, in Map order."
+	}
+	return "Ori picked these: the first of each kind, in Map order."
 }
 
 // presses gives each row its press, and each unfinished place its next look.

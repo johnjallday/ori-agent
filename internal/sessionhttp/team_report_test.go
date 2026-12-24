@@ -228,7 +228,7 @@ func TestTeamReportAfterStopAndLookAtTheRest(t *testing.T) {
 		t.Fatalf("after the rest: %+v", rest)
 	}
 	// A new answer covers other places: the report of the last one is over.
-	if err := e.places.Replace(t.Context(), userprofile.LocalUserID, "hq", nil); err != nil {
+	if err := e.places.Replace(t.Context(), userprofile.LocalUserID, "hq", nil, session.EverydayLookReader{}); err != nil {
 		t.Fatal(err)
 	}
 	if e.report(t, everydayRequest{}) != nil {

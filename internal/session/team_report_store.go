@@ -13,6 +13,7 @@ import (
 // Who put a team report's offers in order.
 const (
 	PickedByOri       = "ori"
+	PickedInstead     = "instead" // by Ori, after the assistant was asked and did not
 	PickedByAssistant = "assistant"
 )
 

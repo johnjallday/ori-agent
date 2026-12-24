@@ -2,7 +2,9 @@ package session
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/database"
 )
@@ -53,8 +55,21 @@ func (s *EverydayLookStore) Places(ctx context.Context, owner, hq string) (place
 	return places, rows.Err()
 }
 
+// EverydayLookReader is the model that question named for the assistant, which
+// reads what the looks found. The zero value is a question that named none.
+type EverydayLookReader struct{ Model, ModelPin string }
+
+// Reader is the last answer's.
+func (s *EverydayLookStore) Reader(ctx context.Context, owner, hq string) (r EverydayLookReader, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT reader_model, reader_pin FROM everyday_look_reports WHERE owner_id=? AND hq_id=?`, owner, hq).Scan(&r.Model, &r.ModelPin)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return r, err
+}
+
 // Replace saves a new answer in place of the last one, all of it or none.
-func (s *EverydayLookStore) Replace(ctx context.Context, owner, hq string, places []EverydayLookPlace) error {
+func (s *EverydayLookStore) Replace(ctx context.Context, owner, hq string, places []EverydayLookPlace, reader EverydayLookReader) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -72,8 +87,9 @@ func (s *EverydayLookStore) Replace(ctx context.Context, owner, hq string, place
 	}
 	// The report of the last answer was about other places. Its message stays
 	// in the conversation as text, and the next one goes under it.
-	if _, err := tx.ExecContext(ctx, `UPDATE everyday_look_reports SET message_id='', picks='[]', picked_by='', seen_at=NULL
-		WHERE owner_id=? AND hq_id=?`, owner, hq); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO everyday_look_reports(owner_id,hq_id,session_id,message_id,picks,picked_by,made_at,reader_model,reader_pin)
+		VALUES(?,?,'','','[]','',?,?,?) ON CONFLICT(owner_id,hq_id) DO UPDATE SET message_id='', picks='[]', picked_by='', seen_at=NULL,
+		reader_model=excluded.reader_model, reader_pin=excluded.reader_pin`, owner, hq, time.Now().UTC(), reader.Model, reader.ModelPin); err != nil {
 		return err
 	}
 	return tx.Commit()

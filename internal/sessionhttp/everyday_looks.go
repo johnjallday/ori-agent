@@ -66,6 +66,8 @@ type everydayLooks struct {
 	// where one is under way.
 	presses workspace.LockTable
 	pressed map[string]bool
+	// reading ends the assistant's turn, and is nil outside it.
+	reading context.CancelFunc
 }
 
 func (l *everydayLooks) begin(owner, hq string) {
@@ -86,6 +88,9 @@ func (l *everydayLooks) stopAfterThis(owner, hq string) {
 	defer l.mu.Unlock()
 	if l.owner == owner && l.hq == hq {
 		l.stop = true
+		if l.reading != nil {
+			l.reading()
+		}
 	}
 }
 
@@ -106,6 +111,9 @@ func (l *everydayLooks) close() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.closed = true
+	if l.reading != nil {
+		l.reading()
+	}
 }
 
 // everydayLookChoice is one place of the question as the person left it. Review
@@ -141,6 +149,7 @@ const (
 	lookDone    = "done"
 	lookFailed  = "failed"
 	lookPending = "not_looked"
+	lookReading = "reading" // the assistant's row alone
 )
 
 type everydayLookRow struct {
@@ -171,11 +180,16 @@ type everydayLookLine struct {
 	Stopping bool              `json:"stopping,omitempty"`
 	Pending  int               `json:"pending,omitempty"` // allowed, and not looked at
 	Places   []everydayLookRow `json:"places"`
+	// Assistant is the line's last turn while the line runs: it reads what the
+	// others found.
+	Assistant *everydayLookRow `json:"assistant,omitempty"`
 }
 
 type everydayLooksAnswer struct {
 	Line  everydayLookLine  `json:"line"`
 	Offer []everydayLookRow `json:"offer,omitempty"`
+	// Reader is the assistant's model, named by the question beside the managers'.
+	Reader *everydayReader `json:"reader,omitempty"`
 	// Ask says nothing was started: what the question said no longer holds.
 	Ask bool `json:"ask,omitempty"`
 }
@@ -225,7 +239,7 @@ func (h *Handler) everydayLooksAnswer(ctx context.Context, owner string, req eve
 		defer h.everydayMu.Unlock()
 		switch req.Action {
 		case "look":
-			answer.Ask, err = h.allowLooks(ctx, owner, req.HQ, req.Looks)
+			answer.Ask, err = h.allowLooks(ctx, owner, req.HQ, req.Looks, req.Reader)
 		case "look_rest":
 			err = h.startLooks(ctx, owner, req.HQ)
 		}
@@ -243,12 +257,39 @@ func (h *Handler) everydayLooksAnswer(ctx context.Context, owner string, req eve
 			return answer, err
 		}
 		answer.Offer = h.offerLooks(ctx, owner, req.HQ, places)
+		if slices.ContainsFunc(answer.Offer, func(row everydayLookRow) bool { return row.State == lookReady }) {
+			if _, shown, ok := h.teamReader(ctx, owner, req.HQ); ok {
+				answer.Reader = &shown
+			}
+		}
+	}
+	if answer.Line.Running {
+		answer.Line.Assistant = h.assistantTurn(ctx, owner, req.HQ, answer.Line)
 	}
 	for _, rows := range [][]everydayLookRow{answer.Line.Places, answer.Offer} {
 		h.faces(rows)
 		h.tellApart(rows)
 	}
 	return answer, nil
+}
+
+// assistantTurn is the assistant's own row under the line's, when the question
+// named its model.
+func (h *Handler) assistantTurn(ctx context.Context, owner, hq string, line everydayLookLine) *everydayLookRow {
+	reader, err := h.looks.deps.Places.Reader(ctx, owner, hq)
+	if err != nil || reader.Model == "" || h.looks.deps.Assistant == nil {
+		return nil
+	}
+	row := everydayLookRow{WorkspaceID: hq, Manager: h.looks.deps.Assistant(ctx, owner, hq), Model: reader.Model, State: lookWaiting}
+	if row.Manager == "" || line.Stopping {
+		return nil
+	}
+	if h.looks.isReading() {
+		row.State = lookReading
+	}
+	rows := []everydayLookRow{row}
+	h.faces(rows)
+	return &rows[0]
 }
 
 // tellApart gives rows that share a name their folders, as Your team does.
@@ -285,7 +326,7 @@ func (h *Handler) faces(rows []everydayLookRow) {
 
 // allowLooks saves the person's answer and starts the line. ask is true, with
 // nothing saved or started, when any ticked place is not as the question said.
-func (h *Handler) allowLooks(ctx context.Context, owner, hq string, choices map[string]everydayLookChoice) (ask bool, err error) {
+func (h *Handler) allowLooks(ctx context.Context, owner, hq string, choices map[string]everydayLookChoice, review string) (ask bool, err error) {
 	if h.folderManager.TeamLineRunning() {
 		return false, nil // the first of two presses
 	}
@@ -315,7 +356,11 @@ func (h *Handler) allowLooks(ctx context.Context, owner, hq string, choices map[
 	if allowed != 0 { // one is gone, looked at already, or was never offered
 		return true, nil
 	}
-	if err := h.looks.deps.Places.Replace(ctx, owner, hq, places); err != nil {
+	reader, asked := h.allowedReader(ctx, owner, hq, review)
+	if !asked {
+		return true, nil
+	}
+	if err := h.looks.deps.Places.Replace(ctx, owner, hq, places, reader); err != nil {
 		return false, err
 	}
 	return false, h.startLooks(ctx, owner, hq)
@@ -347,7 +392,7 @@ func (h *Handler) runLooks(owner, hq string, places []session.EverydayLookPlace,
 	if h.looks.closing() || h.folderManager.EverydayHQ(ctx, owner) != hq {
 		return
 	}
-	if err := h.postTeamReport(ctx, owner, hq); err != nil {
+	if err := h.postTeamReport(ctx, owner, hq, true); err != nil {
 		logger.Warn("What the team found was not posted", logger.Fields{"error": err.Error()})
 	}
 }
