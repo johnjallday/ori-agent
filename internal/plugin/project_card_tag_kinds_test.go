@@ -77,7 +77,7 @@ func TestProjectCardTagKindsAreAccepted(t *testing.T) {
 	features := HostFeatures()
 	tail := []string{HostFeatureProjectCardTagKindsV1, HostFeatureHomeProjectTeamsV1,
 		HostFeatureHomeSetupIntroV1, HostFeatureHomeOverviewV1, HostFeatureHomeManagerActionsV1, HostFeatureHomeStudioQuestionsV1,
-		HostFeatureResourceCatalogSurfaceV1}
+		HostFeatureResourceCatalogSurfaceV1, HostFeatureProjectStageV1}
 	if index := slices.Index(features, HostFeatureProjectCardTagKindsV1); index < 0 ||
 		!slices.Equal(features[index:], tail) || !HostSupportsFeatures(contribution.RequiresHostFeatures) {
 		t.Fatalf("expected host feature suffix %v, got %v", tail, features)

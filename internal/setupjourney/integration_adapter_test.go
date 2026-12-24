@@ -305,7 +305,8 @@ func TestReviewedIntegrationBlueprintVersionIsAFloor(t *testing.T) {
 }
 
 // A release may need more of the host than the floor did: REAPER 0.19.0 needs
-// resource_catalog_surface_v1 while the floor stays at 0.15.0.
+// resource_catalog_surface_v1, and 0.22.0 project_stage_v1 too, while the floor
+// stays at 0.15.0.
 func TestReviewedIntegrationAcceptsAReleaseThatNeedsMoreThanTheFloor(t *testing.T) {
 	reviewed, ok := reviewedintegration.ForPlugin("reaper-plugin")
 	if !ok || reviewed.MinimumVersion != "0.15.0" || contains(reviewed.RequiredHostFeatures, plugin.HostFeatureResourceCatalogSurfaceV1) {
@@ -313,7 +314,8 @@ func TestReviewedIntegrationAcceptsAReleaseThatNeedsMoreThanTheFloor(t *testing.
 	}
 	entry, descriptor, _, scope := readyIntegrationFixture(t)
 	release, _ := releaseDescriptor(descriptor, entry.MinimumVersion, entry.FallbackSource())
-	release.WorkspaceSurfaces.RequiresHostFeatures = append(slices.Clone(entry.RequiredHostFeatures), plugin.HostFeatureResourceCatalogSurfaceV1)
+	release.WorkspaceSurfaces.RequiresHostFeatures = append(slices.Clone(entry.RequiredHostFeatures),
+		plugin.HostFeatureResourceCatalogSurfaceV1, plugin.HostFeatureProjectStageV1)
 	manager := &fakeReviewedIntegrationManager{descriptor: release, report: plugin.BuildTrustReport(release)}
 	read, err := newReviewedIntegrationAdapter(manager, integrationResolver(entry), "darwin/arm64").Read(context.Background(), scope)
 	if err != nil || read.BlockedReason != "" {

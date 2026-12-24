@@ -54,7 +54,8 @@
           "home_overview_v1",
           "home_manager_actions_v1",
           "home_studio_questions_v1",
-          "resource_catalog_surface_v1"
+          "resource_catalog_surface_v1",
+          "project_stage_v1"
         ]
       }
     },
@@ -602,6 +603,13 @@
           "type": "array",
           "maxItems": 16,
           "items": { "$ref": "#/$defs/id" }
+        },
+        "host_context": {
+          "description": "What the host tells this operation beyond the context every operation gets. project_stage is the stage the owner gave the workspace's own project in its Base. Requires the project_stage_v1 host feature. The operation must be named by a capability's surface and may not be an agent operation.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": { "enum": ["project_stage"] }
         }
       }
     },

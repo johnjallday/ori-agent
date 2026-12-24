@@ -29,6 +29,7 @@ type catalogPopupServer struct {
 	home     *workspace.Workspace
 	studio   *workspace.Workspace
 	mux      *http.ServeMux
+	builder  *ServerBuilder
 }
 
 func editJSON(t *testing.T, path string, edit func(map[string]any)) {
@@ -135,6 +136,7 @@ func newCatalogPopupServer(t *testing.T) *catalogPopupServer {
 	}
 	builder.wireWorkspaceSurfaces()
 	builder.workspaceSurfaceHandler.Register(s.mux)
+	s.builder = builder
 	return s
 }
 

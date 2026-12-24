@@ -584,6 +584,39 @@ with its own check time.
   ports, URLs, or environment keys are invalid.
 - input/output schemas use the closed v1 JSON Schema subset below.
 - `max_output_bytes` is 1–262144.
+- `host_context` is optional; see the next section.
+
+### The project's stage (`project_stage_v1`)
+
+An operation MAY declare `"host_context": ["project_stage"]`. The host then adds
+one name, `project_stage`, to the context of that operation's calls: the stage
+the owner gave the workspace's own project in its Base, as one of `idea`,
+`writing`, `recording`, `editing`, `mixing` or `mastering`.
+
+- `project_stage` is the only name there is. A manifest that uses the key MUST
+  require `project_stage_v1`; without it the manifest is refused with
+  `host_feature_unsupported`.
+- The operation MUST be named by a surface of a capability of its service, and
+  MUST NOT be one of that service's `agent_operations`
+  (`operation_policy_invalid`). The host therefore sends the stage with no call
+  an assistant makes. A service SHOULD NOT keep it or repeat it in an answer to
+  an agent operation.
+- The name is absent, never empty, when there is nothing to tell: no stage is
+  set, no Base lists the workspace, no record of that Base links to it, it is in
+  the Trash, it is a resource workspace, two records of the Base disagree, or
+  the library could not be read. None of these fails the operation.
+- The Base is the one the workspace's own link names. A record that another Base
+  kept from before the project moved is not read.
+- The host reads the stage for each call and stores it nowhere, so the next call
+  has what the owner set since. Nothing else of the record is sent: not its
+  name, purpose, status, priority, next action or dates, and nothing of another
+  project.
+- Every other operation, and every plugin that does not ask, is sent the context
+  it was always sent. Calls the host makes on its own (a runtime provider's, or
+  one for no workspace) never carry the name. The browser can neither supply nor
+  change it.
+- An Ori without the feature refuses the whole release before anything is
+  replaced, and keeps the installed one.
 
 ### Runtime provider
 
@@ -883,8 +916,9 @@ lists disagree; mismatch fails startup.
 }
 ```
 
-Context is assembled only after ownership/grant/scope checks. The service MUST
-not return it to the browser. Each response is either:
+Context is assembled only after ownership/grant/scope checks. An operation that
+asked for it also gets [`project_stage`](#the-projects-stage-project_stage_v1)
+when there is one. The service MUST not return the context to the browser. Each response is either:
 
 ```json
 {

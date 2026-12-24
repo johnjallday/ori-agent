@@ -32,6 +32,9 @@ type SurfaceLifecycle struct {
 	// outside makes the outside requests a dashboard with declared hosts asks
 	// for. Nil means outside.fetch answers network_error.
 	outside OutsideFetcher
+	// projectStage answers the stage of a workspace's own project. Nil means
+	// that no operation is told one.
+	projectStage ProjectStageReader
 }
 
 func NewSurfaceLifecycle(registry *workspacesurface.Registry, services *workspacesurface.ServiceManager) *SurfaceLifecycle {
@@ -93,6 +96,14 @@ func (l *SurfaceLifecycle) SetDashboardDataRuntime(runtime workspacesurface.Runt
 func (l *SurfaceLifecycle) SetOutsideFetcher(fetcher OutsideFetcher) {
 	if l != nil {
 		l.outside = fetcher
+	}
+}
+
+// SetProjectStageReader installs the lookup behind host_context
+// "project_stage". Set it before Restore.
+func (l *SurfaceLifecycle) SetProjectStageReader(reader ProjectStageReader) {
+	if l != nil {
+		l.projectStage = reader
 	}
 }
 
@@ -348,7 +359,10 @@ func (l *SurfaceLifecycle) registration(installed InstalledPlugin) (workspacesur
 				CapabilityID: capability.ID, SurfaceID: surface.ID,
 				AssetRoot: installed.InstallDir, AssetVersion: installed.ComponentFingerprint,
 				EntryAsset: surface.EntryAsset, Operations: operations, TaskTemplates: taskTemplates,
-				Runtime: &serviceRuntime{manager: l.services, spec: spec, statusOperation: surface.StatusOperation},
+				Runtime: &serviceRuntime{
+					manager: l.services, spec: spec, statusOperation: surface.StatusOperation,
+					projectStage: l.projectStage, stageOperations: stageOperations(service.Operations),
+				},
 			})
 		}
 		registration.Capabilities = append(registration.Capabilities, inert)
@@ -429,6 +443,9 @@ type serviceRuntime struct {
 	manager         *workspacesurface.ServiceManager
 	spec            workspacesurface.ServiceSpec
 	statusOperation string
+	projectStage    ProjectStageReader
+	// stageOperations are the operations whose manifest asks for the stage.
+	stageOperations map[string]bool
 }
 
 func (r *serviceRuntime) Status(ctx context.Context, workspace workspacesurface.WorkspaceContext) (workspacesurface.StationStatus, error) {
@@ -457,17 +474,21 @@ func (r *serviceRuntime) invoke(ctx context.Context, workspace workspacesurface.
 	if err := json.Unmarshal(input, &inputValue); err != nil {
 		return nil, workspacesurface.ErrInputInvalid
 	}
+	hostContext := map[string]any{
+		"workspace_id":     workspace.WorkspaceID,
+		"workspace_root":   workspace.WorkspaceRoot,
+		"project_entry":    workspace.ProjectEntry,
+		"plugin_data_root": workspace.PluginDataRoot,
+		"scopes":           workspace.Scopes,
+	}
+	if stage := r.stageFor(operation, workspace.WorkspaceID); stage != "" {
+		hostContext[HostContextProjectStage] = stage
+	}
 	arguments := map[string]any{
 		"protocol_version": workspacesurface.ProtocolVersion,
 		"operation_id":     operation,
-		"context": map[string]any{
-			"workspace_id":     workspace.WorkspaceID,
-			"workspace_root":   workspace.WorkspaceRoot,
-			"project_entry":    workspace.ProjectEntry,
-			"plugin_data_root": workspace.PluginDataRoot,
-			"scopes":           workspace.Scopes,
-		},
-		"input": inputValue,
+		"context":          hostContext,
+		"input":            inputValue,
 	}
 	return r.manager.Call(ctx, r.spec, workspacesurface.ServiceCall{Operation: operation, Arguments: arguments, Timeout: timeout})
 }
