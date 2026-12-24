@@ -18,15 +18,18 @@ import (
 // that asked, not here. Keep sends it back, and only then is a copy stored,
 // which the store makes itself. Tiles get that copy from Ori, never from a site.
 
-// Pages reads a page for Fill in details, with or without its picture.
+// Pages reads a page for Fill in details, with or without its picture, and a
+// page that was handed over, with the feed it names.
 type Pages interface {
 	linkcontext.PageFetcher
+	FetchHanded(ctx context.Context, target *url.URL) (linkcontext.Handed, error)
+	FetchFeed(ctx context.Context, page linkcontext.Handed) linkcontext.Feed
 	FetchWithPicture(ctx context.Context, target *url.URL) (linkcontext.Page, string, error)
 	FetchPicture(ctx context.Context, address string) linkcontext.Picture
 }
 
-// pressTime holds the read, the fetch and the decoding together, inside the 15
-// seconds the page waits for the answer.
+// pressTime holds both requests of a press and the decoding together, inside the
+// 15 seconds the page waits for the answer.
 const pressTime = 12 * time.Second
 
 // maxKeep is the largest body of Keep: a tile's copy in base64, and its version.

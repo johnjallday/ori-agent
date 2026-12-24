@@ -14,6 +14,11 @@ import (
 
 const reel = "https://www.instagram.com/reel/C8abcDEFghi/?igsh=MzRl#t=3"
 
+// both takes the links and places out of a library.
+func both(library Library, err error) ([]Item, []Place, error) {
+	return library.Items, library.Places, err
+}
+
 func openStore(t *testing.T, path string) *Store {
 	t.Helper()
 	db, err := database.Open(t.Context(), &database.Config{Path: path})
@@ -37,7 +42,7 @@ func mustSave(t *testing.T, s *Store, owner string, in Save) Item {
 
 func list(t *testing.T, s *Store, owner string) []Item {
 	t.Helper()
-	items, _, err := s.Library(t.Context(), owner)
+	items, _, err := both(s.Library(t.Context(), owner))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +305,7 @@ func TestOwnersCannotReachEachOther(t *testing.T) {
 	if got := list(t, s, "other"); !reflect.DeepEqual(got, []Item{theirs}) {
 		t.Fatalf("theirs = %+v", got)
 	}
-	if _, _, err := s.Library(ctx, ""); !errors.Is(err, ErrUnavailable) {
+	if _, _, err := both(s.Library(ctx, "")); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("no owner = %v", err)
 	}
 	if _, _, err := s.Save(ctx, "", Save{URL: reel}); !errors.Is(err, ErrUnavailable) {

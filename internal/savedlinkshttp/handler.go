@@ -1,8 +1,9 @@
 // Package savedlinkshttp exposes the owner's saved links to Ori's own pages.
 // Nothing here is a tool, and no response or log line repeats a rejected value.
-// Nothing here contacts an address either, with one exception: Fill in details,
-// in details.go, reads one link when the person presses it. In Saved it then
-// fetches the one picture that page names, in pictures.go.
+// Nothing here contacts an address either, with two exceptions, each for one
+// press. Fill in details, in details.go, reads one link, and in Saved then
+// fetches the one picture that page names, in pictures.go. A page the person
+// hands over as theirs is read in posted.go, and then the one feed it names.
 package savedlinkshttp
 
 import (
@@ -29,7 +30,8 @@ type Handler struct {
 	pages Pages
 }
 
-// NewHandler takes the page reader for Fill in details; nothing else uses it.
+// NewHandler takes the page reader for Fill in details and a page handed over;
+// nothing else uses it.
 func NewHandler(store *savedlinks.Store, users userprofile.UserProvider, gate *resetstate.WorkGate, pages Pages) *Handler {
 	return &Handler{store: store, users: users, gate: gate, pages: pages}
 }
@@ -48,6 +50,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/saved-links/{id}/picture", h.showPicture)
 	mux.HandleFunc("PUT /api/saved-links/{id}/picture", h.keepPicture)
 	mux.HandleFunc("DELETE /api/saved-links/{id}/picture", h.takeOffPicture)
+	h.registerPages(mux)
 	h.registerPlaces(mux)
 }
 
@@ -103,12 +106,12 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	items, places, err := h.store.Library(r.Context(), owner)
+	library, err := h.store.Library(r.Context(), owner)
 	if err != nil {
 		fail(w, err, nil)
 		return
 	}
-	_ = orihttp.RespondJSON(w, http.StatusOK, map[string]any{"items": items, "places": places})
+	_ = orihttp.RespondJSON(w, http.StatusOK, library)
 }
 
 func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
@@ -228,6 +231,10 @@ func fail(w http.ResponseWriter, err error, current *savedlinks.Item) {
 		status, code = http.StatusNotFound, "not_found"
 	case errors.Is(err, savedlinks.ErrPlaceNotFound):
 		status, code = http.StatusNotFound, "place_not_found"
+	case errors.Is(err, savedlinks.ErrPageNotFound):
+		status, code = http.StatusNotFound, "page_not_found"
+	case errors.Is(err, savedlinks.ErrPageLimit):
+		status, code = http.StatusConflict, "page_limit"
 	case errors.Is(err, savedlinks.ErrChanged):
 		status, code = http.StatusConflict, "changed"
 	case errors.Is(err, savedlinks.ErrLimit):

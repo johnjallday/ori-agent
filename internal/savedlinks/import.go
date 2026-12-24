@@ -460,7 +460,7 @@ func (s *Store) write(ctx context.Context, tx *sql.Tx, owner string, id uuid.UUI
 			if row.Expect.Do == doLink {
 				about = note
 			}
-			if err := putLink(ctx, tx, owner, link, row.URL, title, about, now); err != nil {
+			if err := putLink(ctx, tx, owner, link, row.URL, title, about, MarkSaved, now); err != nil {
 				return err
 			}
 		}

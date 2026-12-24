@@ -66,13 +66,16 @@ func NewHTTPPages(client *http.Client) *HTTPPages {
 	return &HTTPPages{client: &clone}
 }
 
-// checkHop decides every redirect, of a page and of a picture alike.
+// checkHop decides every redirect, of a page, a picture and a feed alike.
 func checkHop(req *http.Request, via []*http.Request) error {
 	if len(via) > pageMaxRedirects {
 		return ErrPageHops
 	}
 	if _, err := publicread.ValidateURL(req.URL.String()); err != nil {
 		return ErrPageRedirect
+	}
+	if asked, ok := req.Context().Value(trailKey{}).(trail); ok && !asked.add(req.URL) {
+		return ErrPageHops // round in a circle, in a press that asks for nothing twice
 	}
 	// No cookies, credentials or referrer survive a hop.
 	clear(req.Header)
@@ -85,21 +88,29 @@ func checkHop(req *http.Request, via []*http.Request) error {
 // about itself is Readable false, not an error; only a refused redirect is an
 // error, because it means the address led somewhere Ori must not go.
 func (p *HTTPPages) Fetch(ctx context.Context, target *url.URL) (Page, error) {
-	page, _, err := p.read(ctx, target, pageMaxBytes)
+	page, _, err := p.read(ctx, target, pageMaxBytes, false)
 	return page, err
 }
 
-// read is the one read of a page. The address of the picture its head names
-// comes beside the Page and never in it, so nothing made from a Page, such as
-// an Observation, can carry it.
-func (p *HTTPPages) read(ctx context.Context, target *url.URL, maxBytes int64) (page Page, picture string, err error) {
+// beside is what a read finds beside the Page and never in it, so nothing made
+// from a Page, such as an Observation, can carry it.
+type beside struct {
+	picture string   // the address of the picture the head names
+	feed    string   // the address of the feed the head names
+	own     *Feed    // what was posted, when the page is itself a feed
+	cut     PageStop // why the head ended before its end, if it did
+}
+
+// read is the one read of a page. Only with orFeed is a page that is itself a
+// feed read as one.
+func (p *HTTPPages) read(ctx context.Context, target *url.URL, maxBytes int64, orFeed bool) (page Page, also beside, err error) {
 	page = Page{URL: target.String(), Kind: kindFromPath(target)}
 	if p == nil || p.client == nil {
-		return page, "", nil
+		return page, also, nil
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
-		return page, "", nil
+		return page, also, nil
 	}
 	req.Header.Set("User-Agent", pageUserAgent)
 	req.Header.Set("Accept", pageAccept)
@@ -108,17 +119,17 @@ func (p *HTTPPages) read(ctx context.Context, target *url.URL, maxBytes int64) (
 		// Bare: the client's error names the refused target, which may be a
 		// signed address that must not reach a log.
 		if errors.Is(err, ErrPageHops) {
-			return Page{}, "", ErrPageHops
+			return Page{}, also, ErrPageHops
 		}
 		if errors.Is(err, ErrPageRedirect) {
-			return Page{}, "", ErrPageRedirect
+			return Page{}, also, ErrPageRedirect
 		}
 		page.Stop = stopFor(err)
 		var failed *url.Error
 		if errors.As(err, &failed) && failed.URL != page.URL {
 			page.StoppedAt = failed.URL
 		}
-		return page, "", nil
+		return page, also, nil
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.Request != nil && resp.Request.URL != nil {
@@ -127,34 +138,47 @@ func (p *HTTPPages) read(ctx context.Context, target *url.URL, maxBytes int64) (
 	}
 	if resp.StatusCode != http.StatusOK {
 		page.Stop = PageRefused
-		return page, "", nil
+		return page, also, nil
 	}
-	body := &headReader{Reader: io.LimitReader(resp.Body, maxBytes)}
 	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	mediaType = strings.ToLower(mediaType)
+	answer := io.Reader(resp.Body)
+	if orFeed && mediaType != "application/pdf" {
+		// The document says what it is. Its header may say anything.
+		var isFeed bool
+		if isFeed, answer = startsFeed(resp.Body); isFeed {
+			feed := feedFrom(answer, resp.Request.URL)
+			also.own = &feed
+			return page, also, nil
+		}
+	}
+	body := &headReader{Reader: io.LimitReader(answer, maxBytes)}
 	switch mediaType {
 	case "application/pdf":
 		// A document is known by its address. It is never downloaded here.
 		page.Kind = KindDocument
 		page.Title = documentTitle(resp.Request.URL)
-		return page, "", nil
+		return page, also, nil
 	case "text/html", "application/xhtml+xml":
 		page.Kind = KindPage
-		page.Title, page.Description, picture = readHead(body)
+		page.Title, page.Description, also = readHead(body)
 	case "text/markdown", "text/x-markdown":
 		page.Kind = KindPage
 		page.Title = markdownTitle(body)
 	case "text/plain":
 		page.Kind = KindPage
 	default:
-		return page, "", nil
+		return page, also, nil
 	}
 	page.Title, page.Description = Text(page.Title), Text(page.Description)
 	page.Readable = page.Title != "" || page.Description != ""
-	if !page.Readable && body.err != nil {
-		page.Stop = stopFor(body.err)
+	if body.err != nil {
+		also.cut = stopFor(body.err)
 	}
-	return page, picture, nil
+	if !page.Readable {
+		page.Stop = also.cut
+	}
+	return page, also, nil
 }
 
 // headReader remembers a failure that the parsers take for the end of the page.
@@ -185,17 +209,18 @@ func stopFor(err error) PageStop {
 }
 
 // readHead tokenizes the document until <body> (or the end of <head>) and
-// keeps the title, the description and the address of the preview picture as the
-// page wrote it, Open Graph before a Twitter card. It never reads text outside
-// <title>.
-func readHead(body io.Reader) (title, description, picture string) {
+// keeps the title, the description and the addresses of the preview picture and
+// the feed as the page wrote them, Open Graph before a Twitter card. It never
+// reads text outside <title>.
+func readHead(body io.Reader) (title, description string, also beside) {
 	tokens := html.NewTokenizer(body)
 	var ogTitle, ogDescription, ogImage, cardImage string
 	inTitle := false
 	var titleText strings.Builder
-	finish := func() (string, string, string) {
+	finish := func() (string, string, beside) {
 		title, description := pickHead(titleText.String(), ogTitle, description, ogDescription)
-		return title, description, cmp.Or(ogImage, cardImage)
+		also.picture = cmp.Or(ogImage, cardImage)
+		return title, description, also
 	}
 	for {
 		switch tokens.Next() {
@@ -208,6 +233,10 @@ func readHead(body io.Reader) (title, description, picture string) {
 				return finish()
 			case "title":
 				inTitle = true
+			case "link":
+				if hasAttr && also.feed == "" {
+					also.feed = feedLink(tokens)
+				}
 			case "meta":
 				if !hasAttr {
 					continue

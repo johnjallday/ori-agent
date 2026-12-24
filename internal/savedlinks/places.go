@@ -106,18 +106,26 @@ type PlaceJoin struct {
 }
 
 // Library returns the owner's links and places as they stood at one moment.
-func (s *Store) Library(ctx context.Context, owner string) (items []Item, places []Place, err error) {
+func (s *Store) Library(ctx context.Context, owner string) (library Library, err error) {
 	err = s.run(ctx, owner, func(tx *sql.Tx) (err error) {
-		if items, err = load(ctx, tx, owner, ""); err != nil {
-			return err
-		}
-		places, err = loadPlaces(ctx, tx, owner, "")
+		library, err = loadLibrary(ctx, tx, owner)
 		return err
 	})
 	if err != nil {
-		return nil, nil, err
+		return Library{}, err
 	}
-	return items, places, nil
+	return library, nil
+}
+
+func loadLibrary(ctx context.Context, tx *sql.Tx, owner string) (library Library, err error) {
+	if library.Items, err = load(ctx, tx, owner, ""); err != nil {
+		return Library{}, err
+	}
+	if library.Places, err = loadPlaces(ctx, tx, owner, ""); err != nil {
+		return Library{}, err
+	}
+	library.Pages, err = loadPages(ctx, tx, owner)
+	return library, err
 }
 
 // CreatePlace keeps a new place with its links, all or nothing. An id that was
