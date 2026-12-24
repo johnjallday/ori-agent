@@ -15,6 +15,8 @@ import (
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/folderagenthttp"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
+	"github.com/johnjallday/ori-agent/internal/session"
+	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -166,6 +168,39 @@ func TestTeamPressBuildsABaseAndAnswersItsQuestionInOnePress(t *testing.T) {
 	done := beatsRow(t, reports[0])
 	if done.Done == "" || done.Press != nil || asked() != folderagent.PremiseConfirmed {
 		t.Fatalf("after: %+v, question %s", done, asked())
+	}
+}
+
+// A press on a folded row answers on that row, as one on a picked row does.
+func TestTeamPressOnAFoldedRowKeepsItsRow(t *testing.T) {
+	e, base, id := musicPlace(t)
+	report := e.report(t, everydayRequest{})
+	all := slices.Concat(report.Rows, report.More)
+	code := slices.IndexFunc(all, func(o teamOffer) bool { return o.Name == "Code" && o.Kind == offerMap })
+	if code < 0 {
+		t.Fatalf("Code offers no Map change: %s", offersIn(all))
+	}
+	post := func(folded ...session.TeamPick) {
+		t.Helper()
+		if _, err := e.h.looks.deps.Reports.PostTeamReport(t.Context(), session.TeamReportInput{Owner: userprofile.LocalUserID, HQ: "hq", Agent: "Ada",
+			Title: teamReportTitle, Content: teamReportText, PickedBy: session.PickedByAssistant,
+			Picks: []session.TeamPick{all[code].pick()}, Folded: folded}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	folded := func(report *teamReport) int {
+		return slices.IndexFunc(report.More, func(o teamOffer) bool { return o.WorkspaceID == id && o.Kind == offerMap })
+	}
+	post(session.TeamPick{WorkspaceID: id, Kind: offerMap})
+	row := beatsRow(t, e.report(t, everydayRequest{}))
+	after, _ := e.press(t, id, row.Press.Ref)
+	if i := folded(after); base.ran != 1 || i < 0 || after.More[i].Done == "" || after.More[i].Press != nil {
+		t.Fatalf("ran %d, folded: %+v", base.ran, after.More)
+	}
+	// A message made after the set-up never offered it, so it has no row.
+	post()
+	if folded(e.report(t, everydayRequest{})) >= 0 {
+		t.Fatal("a row for something the message never offered")
 	}
 }
 

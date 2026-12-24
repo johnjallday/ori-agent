@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { json } from './helpers/downloads-mailroom';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { looksModel } from './helpers/looks-model';
+import { modelRelay } from './helpers/model-relay';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 // What the assistant says when the line of looks has ended, with a stand-in for
@@ -46,14 +47,14 @@ const hqOf = async (page: Page) =>
   (await json(await page.request.get('/api/personal-assistant'))).personal_assistant
     .hq_workspace_id;
 
-async function team(page: Page) {
+async function team(page: Page, chosenModel = { provider: 'lmstudio', model: ONE }) {
   mkdirSync(evidence, { recursive: true });
   page.setDefaultTimeout(10000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await installLocalCdn(page);
   await freshGuidedHQ(page.request);
   const chosen = await page.request.post('/api/settings/system-model', {
-    data: { provider: 'lmstudio', model: ONE }
+    data: chosenModel
   });
   expect(chosen.ok(), await chosen.text()).toBeTruthy();
   await page.goto('/');
@@ -295,6 +296,87 @@ test('press: one press answers the question and builds the Base', async ({ page 
     await page.screenshot({ path: join(evidence, '12-collections.png') });
   } finally {
     await model.stop();
+  }
+});
+
+// The whole journey on a real model, named as <provider>/<model>. It costs that
+// model about eight requests, so it runs only when asked for. With
+// ORI_TEAM_REPORT_RELAY=<port>=<upstream>, and Ori's own base URL set to that
+// port, what the assistant was sent is kept and read here.
+test('real: the acceptance places on a real model', async ({ page }) => {
+  const [provider, model] = (process.env.ORI_TEAM_REPORT_REAL || '/').split('/');
+  test.skip(!model, 'Needs ORI_TEAM_REPORT_REAL=<provider>/<model>');
+  test.setTimeout(900000);
+  const [port, upstream] = (process.env.ORI_TEAM_REPORT_RELAY || '').split('=');
+  const relay = port ? await modelRelay(Number(port), upstream) : undefined;
+  const kept = relay ? 'relay' : 'direct';
+  const home = owned();
+  seed(
+    home,
+    'Documents/Taxes 2024/return.pdf',
+    'Documents/Taxes 2025/return.pdf',
+    'Documents/Lease/lease.pdf',
+    'Downloads/installer.dmg',
+    'Downloads/invoice.pdf',
+    'Desktop/shot.png',
+    ...[1, 2, 3, 4, 5].map(n => `Beats/Song ${n}/song.rpp`),
+    'Code/api/go.mod',
+    'Code/web/package.json',
+    'Vault/.obsidian/app.json',
+    'Vault/Recipes/Bread.md'
+  );
+  try {
+    const { card, title, button } = await team(page, { provider, model });
+    await button('Have everyone look around').click();
+    await expect(card).toContainText('to pick what comes first');
+    await card.screenshot({ path: join(evidence, `real-${kept}-1-question.png`) });
+    const before = relay?.sent.length ?? 0;
+    await button('Allow and start').click();
+    const marker = page.locator(MARKER);
+    await expect(marker).toHaveText('Read new message', { timeout: 420000 });
+    await expect(title).toHaveText(/looked$/);
+    await card.screenshot({ path: join(evidence, `real-${kept}-2-card.png`) });
+    // Long enough for anything the line's end might have set off.
+    await page.waitForTimeout(10000);
+    await button('See what they found').click();
+    const report = page.locator('#teamReportCard');
+    await expect(report.locator('h3')).toHaveText(/^Everyone has looked\./);
+    await shots(page, `real-${kept}-3-message`);
+    if (relay) {
+      const line = relay.sent.slice(before);
+      writeFileSync(join(evidence, 'real-requests.json'), JSON.stringify(line, null, 2));
+      // One after another, whatever Home itself asked before the line began.
+      for (const [i, r] of line.entries())
+        if (i) expect(r.from).toBeGreaterThanOrEqual(line[i - 1].to);
+      const told = line.filter(r =>
+        JSON.stringify(r.body.system).includes('Their team has looked around their folders')
+      );
+      expect(told).toHaveLength(1);
+      expect(line.at(-1)).toBe(told[0]);
+      expect(told[0].body.messages).toHaveLength(1);
+      expect(told[0].body.tools ?? []).toEqual([]);
+      for (const absent of [home, '/workspaces/', '.rpp', 'go.mod'])
+        expect(JSON.stringify(told[0].body)).not.toContain(absent);
+    }
+
+    // The Base, wherever the assistant put it.
+    const beats = report.locator('.team-report-row', { hasText: 'Beats ·' });
+    if (!(await beats.isVisible())) await report.locator('summary').click();
+    const press = beats.getByRole('button', { name: /^Set up Base/ });
+    await expect(press).toBeEnabled({ timeout: 60000 });
+    await expect(beats).toContainText('Nothing is installed or created until you press.');
+    await expect(beats).toContainText('Install Music Project Management');
+    await press.click();
+    await expect(beats.locator('.team-report-done')).toContainText('It’s a Base on the Map now.', {
+      timeout: 240000
+    });
+    await shots(page, `real-${kept}-4-base`);
+    await page.goto('/');
+    await expect(page.locator('#homeCockpit')).toHaveAttribute('data-state', 'ready');
+    await page.waitForTimeout(3000);
+    await page.screenshot({ path: join(evidence, `real-${kept}-5-map.png`) });
+  } finally {
+    await relay?.stop();
   }
 });
 

@@ -139,7 +139,13 @@ func TestTheAssistantsTurnComesToNothing(t *testing.T) {
 		"empty":         {func(context.Context, []sentOffer) (*llm.ChatResponse, error) { return picking(), nil }, session.PickedInstead},
 		"unknown offer": {func(context.Context, []sentOffer) (*llm.ChatResponse, error) { return picking("o1", "Beats"), nil }, session.PickedInstead},
 		"words around it": {func(_ context.Context, o []sentOffer) (*llm.ChatResponse, error) {
-			return &llm.ChatResponse{Content: fmt.Sprintf(`Sure! {"picks":[%q]}`, first(o))}, nil
+			return &llm.ChatResponse{Content: fmt.Sprintf("Sure! {\"picks\":[]} or {one} of these:\n```json\n{\"picks\":[%q]}\n```\nDone.", first(o))}, nil
+		}, session.PickedByAssistant},
+		"only words": {func(_ context.Context, o []sentOffer) (*llm.ChatResponse, error) {
+			return &llm.ChatResponse{Content: "Sure! I pick " + first(o)}, nil
+		}, session.PickedInstead},
+		"cut short": {func(_ context.Context, o []sentOffer) (*llm.ChatResponse, error) {
+			return &llm.ChatResponse{Content: fmt.Sprintf(`{"picks":[%q`, first(o))}, nil
 		}, session.PickedInstead},
 		"another shape": {func(_ context.Context, o []sentOffer) (*llm.ChatResponse, error) {
 			return &llm.ChatResponse{Content: fmt.Sprintf(`{"picks":[{"id":%q,"why":"<b>me</b>"}]}`, first(o))}, nil

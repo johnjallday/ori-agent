@@ -183,8 +183,15 @@ func (h *Handler) postTeamReport(ctx context.Context, owner, hq string, ask bool
 			offers = h.teamOffers(ctx, owner, line.Places)
 		}
 	}
+	picks = inOrder(offers, picks)
+	var folded []session.TeamPick
+	for _, offer := range offers {
+		if !slices.Contains(picks, offer.pick()) {
+			folded = append(folded, offer.pick())
+		}
+	}
 	_, err = deps.Reports.PostTeamReport(ctx, session.TeamReportInput{Owner: owner, HQ: hq, Agent: assistant,
-		Title: teamReportTitle, Content: teamReportText, Picks: inOrder(offers, picks), PickedBy: by})
+		Title: teamReportTitle, Content: teamReportText, Picks: picks, Folded: folded, PickedBy: by})
 	return err
 }
 
@@ -223,7 +230,7 @@ func (h *Handler) teamReport(ctx context.Context, owner, hq string, reads teamRe
 			report.Rows = append(report.Rows, row)
 		}
 	}
-	report.More = offers
+	report.More = h.withSettled(ctx, owner, line.Places, offers, saved.Folded)
 	if reads > readHeading {
 		h.presses(ctx, owner, report, reads == readAll)
 	}
@@ -426,6 +433,25 @@ func (h *Handler) settledOffer(ctx context.Context, owner string, places []every
 		return teamOffer{}, false
 	}
 	return h.settledRow(places[i], view, pick.Kind)
+}
+
+// withSettled is the fold: what is still offered, and what a press on a folded
+// row came to, each where its place stands in Map order.
+func (h *Handler) withSettled(ctx context.Context, owner string, places []everydayLookRow, offers []teamOffer, folded []session.TeamPick) []teamOffer {
+	for _, was := range folded {
+		if slices.ContainsFunc(offers, func(o teamOffer) bool { return o.pick() == was }) {
+			continue
+		}
+		if row, ok := h.settledOffer(ctx, owner, places, was); ok {
+			offers = append(offers, row)
+		}
+	}
+	at := func(o teamOffer) int {
+		place := slices.IndexFunc(places, func(p everydayLookRow) bool { return p.WorkspaceID == o.WorkspaceID })
+		return place*len(offerKinds) + slices.Index(offerKinds, o.Kind)
+	}
+	slices.SortStableFunc(offers, func(a, b teamOffer) int { return at(a) - at(b) })
+	return offers
 }
 
 func (h *Handler) settledRow(place everydayLookRow, view folderagent.View, kind string) (teamOffer, bool) {
