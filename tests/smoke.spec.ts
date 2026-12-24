@@ -380,10 +380,23 @@ test.describe('Onboarding', () => {
     });
   });
 
-  test('with no AI the hire preset offers two ways to connect and still hires', async ({
+  test('with no AI the hire preset offers three ways to connect and still hires', async ({
     page
   }) => {
     const payloads: any[] = [];
+    // What this computer has installed must not decide the test.
+    await page.route('**/api/settings/plan-tools', route =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          tools: [
+            { provider: 'codex', state: 'not_installed' },
+            { provider: 'claude_code', state: 'not_signed_in' }
+          ]
+        })
+      })
+    );
     await openHirePreset(page, [], payloads);
 
     await expect(page.locator('#cr-model-connect')).toBeVisible();
@@ -392,6 +405,13 @@ test.describe('Onboarding', () => {
     const none = page.getByRole('radio', { name: /I don’t have one yet/ });
     await expect(have).not.toBeChecked();
     await expect(none).not.toBeChecked();
+    const plan = page.getByRole('radio', { name: /I already pay for ChatGPT or Claude/ });
+    await expect(plan).not.toBeChecked();
+    await plan.check();
+    await expect(page.locator('#cr-model-plan-status')).toContainText('Ori found no tool');
+    await expect(page.getByRole('link', { name: 'OpenAI’s page about Codex' })).toBeVisible();
+    await page.getByRole('button', { name: 'Look again' }).click();
+    await expect(page.locator('#cr-model-plan-status')).toContainText('Ori looked again');
     await none.check();
     await expect(page.getByRole('link', { name: 'Get a key from OpenAI' })).toBeVisible();
     await have.check();

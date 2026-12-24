@@ -106,6 +106,66 @@
   text-decoration: underline;
 }
 
+/* "I already pay for ChatGPT or Claude": one part for each plan. */
+.default-model-picker__plans {
+  display: grid;
+  gap: 12px;
+}
+
+.default-model-picker__plans:not(:empty) {
+  margin-bottom: 12px;
+}
+
+.default-model-picker__plan {
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-color);
+}
+
+.default-model-picker__plan h4 {
+  margin: 0 0 4px;
+  color: var(--text-primary);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.default-model-picker__plan a {
+  display: inline-block;
+  padding: 4px 0;
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
+.default-model-picker__command {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
+.default-model-picker__command code {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.default-model-picker__command .btn {
+  flex: none;
+}
+
+.default-model-picker [aria-disabled="true"] {
+  opacity: 0.65;
+}
+
+.default-model-picker .default-model-picker__plan-cost {
+  margin: 12px 0 0;
+}
+
 /* The Choose a model dialog on Home: above Bootstrap modals (10100). */
 .choose-model-dialog {
   position: fixed;

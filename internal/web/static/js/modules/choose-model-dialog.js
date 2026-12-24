@@ -37,7 +37,13 @@ export async function saveDefaultModel(selection, { fetchImpl = globalThis.fetch
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     });
-    if (!response.ok) return { ok: false, model: null, error: SAVE_ERROR };
+    if (!response.ok) {
+      // A tool that has gone is not a provider to check: Ori says which.
+      const answer = await response.json?.().catch(() => null);
+      return answer?.code === 'plan_tool_gone'
+        ? { ok: false, model: null, error: answer.error || SAVE_ERROR, gone: true }
+        : { ok: false, model: null, error: SAVE_ERROR };
+    }
     return { ok: true, model: body, error: '' };
   } catch (_) {
     return { ok: false, model: null, error: SAVE_ERROR };
@@ -127,6 +133,8 @@ export function openChooseModelDialog({
       if (!result.ok) {
         error.textContent = result.error;
         error.hidden = false;
+        // The tool is gone, so what is connected has changed: ask again.
+        if (result.gone) await picker.reload?.();
         save.disabled = !picker.selection();
         return;
       }
