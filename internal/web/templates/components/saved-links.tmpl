@@ -69,6 +69,11 @@
         <div class="saved-links-filters" data-filters hidden>
           <input class="modern-input" type="search" data-search aria-label="Search Saved" placeholder="Search Saved" autocomplete="off" spellcheck="false">
           <select class="modern-input" data-filter aria-label="Collection"></select>
+          <!-- The same saves, laid out as rows or as tiles: saved-links-board.js. -->
+          <div class="saved-links-view" role="group" aria-label="View">
+            <button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-view-button="list" aria-pressed="true">List</button>
+            <button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-view-button="board" aria-pressed="false">Board</button>
+          </div>
         </div>
         <div class="saved-links-empty" data-empty hidden>
           <p class="saved-links-title">Nothing saved yet</p>

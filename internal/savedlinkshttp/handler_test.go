@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -120,8 +121,17 @@ func TestSaveEditOrganizeAndRemove(t *testing.T) {
 	if dropped := f.call("DELETE", path+"/collections/"+added.Item.Collections[0].ID, "", 200); len(dropped.Item.Collections) != 1 {
 		t.Fatalf("collections = %+v", dropped.Item.Collections)
 	}
+	for _, on := range []bool{true, true, false, false} {
+		if got := f.call("PUT", path+"/pin", fmt.Sprintf(`{"on":%v}`, on), 200); got.Item.Pinned != on || got.Item.Revision != 2 {
+			t.Fatalf("pin %v = %+v", on, got.Item)
+		}
+	}
+	for _, body := range []string{``, `{}`, `{"on":null}`, `{"on":"yes"}`, `{"on":true,"owner_id":"other"}`} {
+		f.call("PUT", path+"/pin", body, 400)
+	}
 	f.call("DELETE", path, "", 204)
 	f.call("DELETE", path, "", 404)
+	f.call("PUT", path+"/pin", `{"on":true}`, 404)
 }
 
 func TestOpenHandsOverOnlyTheOriginalSafeAddress(t *testing.T) {
@@ -184,6 +194,7 @@ func TestEveryRouteNeedsTheCurrentOwner(t *testing.T) {
 	routes := []struct{ method, path, body string }{
 		{"GET", path + "/open", ""},
 		{"PATCH", path, `{"title":"x","revision":1}`},
+		{"PUT", path + "/pin", `{"on":true}`},
 		{"POST", path + "/details", ""},
 		{"POST", path + "/collections", `{"name":"x"}`},
 		{"DELETE", path + "/collections/" + item.Collections[0].ID, ""},
@@ -213,18 +224,20 @@ func TestEveryRouteNeedsTheCurrentOwner(t *testing.T) {
 		t.Fatalf("a refused request contacted %v", f.site.asked)
 	}
 	*f.user = user{id: "local"}
-	if got := f.call("GET", "/api/saved-links", "", 200); len(got.Items) != 1 || got.Items[0].Revision != 1 || len(got.Items[0].Collections) != 1 {
+	if got := f.call("GET", "/api/saved-links", "", 200); len(got.Items) != 1 || got.Items[0].Revision != 1 || got.Items[0].Pinned || len(got.Items[0].Collections) != 1 {
 		t.Fatalf("owner's library = %+v", got.Items)
 	}
 }
 
 func TestWritesStopAtTheResetFence(t *testing.T) {
 	f := newFixture(t)
+	kept := f.call("POST", "/api/saved-links", `{"url":"https://example.com/kept"}`, 201).Item
 	if err := f.gate.TryFence(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	f.call("POST", "/api/saved-links", `{"url":"`+article+`"}`, 503)
-	if n := f.count(); n != 0 {
-		t.Fatalf("%d rows written after the fence", n)
+	f.call("PUT", "/api/saved-links/"+kept.ID+"/pin", `{"on":true}`, 503)
+	if got := f.call("GET", "/api/saved-links", "", 200); len(got.Items) != 1 || got.Items[0].Pinned {
+		t.Fatalf("written after the fence: %+v", got.Items)
 	}
 }

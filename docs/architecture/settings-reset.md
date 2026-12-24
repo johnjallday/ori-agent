@@ -107,10 +107,14 @@ capacity controls and their verification limits.
 
 `saved_links`, `saved_link_collections` and `saved_link_members` (migration 122)
 are explicit conversation/app-record reset domains: resetting app records
-empties Saved. So are `saved_places`, `saved_place_links` and
+empties Saved. A pin is a column of `saved_links` (migration 129), so it goes
+with its save. So are `saved_places`, `saved_place_links` and
 `saved_place_members` (migration 123): the same reset clears My Places and what
 ties a place to its links and collections. They are all device-local, owner-scoped plaintext rows, not workspace
-files, vault records or browser storage. Writes hold the reset work gate, so a
+files, vault records or browser storage. The browser keeps one word about Saved,
+`list` or `board`, for the view it opens in (`ori:saved-links-view:v1`), and no
+saved value. It is a view preference like the others in the browser inventory
+below, and is cleared with them. Writes hold the reset work gate, so a
 save cannot land behind an accepted reset.
 
 ## Evidence and isolation
@@ -338,6 +342,7 @@ all keys. Other browsers/devices are outside browser-local cleanup.
 | Theme/density/voice/settings, `themeManager`, `settings-page`, `voice-input`, layout head | `ori-theme`, `ori-ui-density`, `voiceSettings`, `note.openBehavior` | F; settings category only when explicitly reviewed as preferences |
 | Chat input/layout, `app`, `resizer`, `sessions` | `enterToSend`, `planBeforeAction`, `chatPanelWidth`, `sidebarWidth`, `sessionSidebarCollapsed`, `sessionSidebarWidth` | F/preferences; not data-only cleanup |
 | Workspace presentation, hub/command | `oriWorkspaceHubLauncherView`, `oriWorkspaceCommandViewMode`, legacy `oriWorkspaceDetailView`, legacy `canvas-bg-color` (the retired canvas no longer writes it; it is still cleared if present); session keys `oriWorkspaceHubOverviewExpanded`, `oriWorkspaceHubLauncherTab` | F/preferences |
+| Saved presentation, `saved-links-board` | `ori:saved-links-view:v1` | F/preferences |
 | Notes presentation | `note.leftRail.tab`, `note.toc.collapsed`, `note.aiAssist.collapsed` | F/preferences |
 | Conversation caches/selections, `app`, `sessions`, `dashboard` | `ori_chat_session_*`, `ori_chat_assistant`, `ori_chat_assistant_*` (including slug variant), `activeSessionId`, session `activeSessionId_*`; `ori.homeAssistant.recentSessions` in local/session storage | R/F |
 | Workspace references, sync and directory explorer | `oriWorkspaceSyncDismissed`, `oriWorkspaceHubSelectedId` (session), `currentWorkspaceId` (session), `sessionFolderCollapsed`, `workspace-directory-explorer:*`, `ori-workspace-command-agent:*` | R/F; agent references also A where affected |

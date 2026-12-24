@@ -39,6 +39,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/saved-links", h.save)
 	mux.HandleFunc("PATCH /api/saved-links/{id}", h.edit)
 	mux.HandleFunc("DELETE /api/saved-links/{id}", h.remove)
+	mux.HandleFunc("PUT /api/saved-links/{id}/pin", h.setPin)
 	mux.HandleFunc("POST /api/saved-links/{id}/collections", h.addCollection)
 	mux.HandleFunc("DELETE /api/saved-links/{id}/collections/{collection}", h.removeCollection)
 	mux.HandleFunc("GET /api/saved-links/{id}/open", h.open)
@@ -131,6 +132,20 @@ func (h *Handler) edit(w http.ResponseWriter, r *http.Request) {
 			fail(w, err, &item)
 			return nil
 		}
+		return respondItem(w, item, err)
+	})
+}
+
+func (h *Handler) setPin(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		// A pointer, so that a body without it is refused, not read as off.
+		On *bool `json:"on"`
+	}
+	h.change(w, r, &in, func(owner string) error {
+		if in.On == nil {
+			return savedlinks.ErrInvalid
+		}
+		item, err := h.store.SetPin(r.Context(), owner, r.PathValue("id"), *in.On)
 		return respondItem(w, item, err)
 	})
 }
