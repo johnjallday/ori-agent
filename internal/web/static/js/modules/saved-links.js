@@ -158,7 +158,7 @@ function bindSavedLinks(modal) {
       : 'Add one by its name. A Google Maps link is optional.';
     shelves.forEach(shelf => shelf.render(failed));
     mine.refresh();
-    posted.refresh();
+    posted.refresh(failed === false); // else it is what was loaded before, and a change here
     fitWidth();
   }
 

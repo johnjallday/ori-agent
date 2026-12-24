@@ -31,8 +31,8 @@ func feedOf(items string) http.HandlerFunc {
 	return bytesAs("text/html", []byte(`<?xml version="1.0"?><rss version="2.0"><channel><title>Mine</title>`+items+`</channel></rss>`))
 }
 
-func posts(from, to int) (items string) {
-	for i := from; i <= to; i++ {
+func posts(count int) (items string) {
+	for i := 1; i <= count; i++ {
 		items += fmt.Sprintf(`<item><title>Post %d</title><link>https://www.example.org/p/%d</link><pubDate>Mon, 21 Dec 2026 10:00:00 GMT</pubDate><description>BODY</description></item>`, i, i)
 	}
 	return items
@@ -87,7 +87,7 @@ func TestAPageHandedOverIsReadOnceAndKeptOnlyOnKeep(t *testing.T) {
 	f.site.pages = map[string]http.HandlerFunc{
 		"http://example.org/me": to(myPage),
 		myPage:                  html(namesIt),
-		myFeed:                  feedOf(posts(1, 12)),
+		myFeed:                  feedOf(posts(12)),
 	}
 	f.call("POST", "/api/saved-links", `{"url":"https://www.example.org/p/2","title":"Mine by hand"}`, 201)
 	f.call("POST", "/api/saved-links", `{"url":"https://example.com/other"}`, 201)
@@ -237,7 +237,7 @@ func TestWhatAFeedHoldsIsOfferedOnlyWhenOriWouldKeepIt(t *testing.T) {
 		t.Errorf("entries = %+v", got.Feed.Entries)
 	}
 	// A press offers at most what one Keep takes. Read again reaches the rest.
-	f.site.pages[myPage] = feedOf(posts(1, 130))
+	f.site.pages[myPage] = feedOf(posts(130))
 	first := f.press(readPage, askPage)
 	if len(first.Feed.Entries) != savedlinks.MaxKeep || !first.Feed.More {
 		t.Fatalf("%d entries, more %v", len(first.Feed.Entries), first.Feed.More)
@@ -254,7 +254,7 @@ func TestWhatAFeedHoldsIsOfferedOnlyWhenOriWouldKeepIt(t *testing.T) {
 
 func TestPageRoutesNeedTheOwnerAndTheFence(t *testing.T) {
 	f := newFixture(t)
-	f.site.pages = map[string]http.HandlerFunc{myPage: feedOf(posts(1, 3))}
+	f.site.pages = map[string]http.HandlerFunc{myPage: feedOf(posts(3))}
 	got := f.press(readPage, askPage)
 	keep := keepOf(got, 0)
 	f.call("POST", "/api/saved-pages", keep, 200)
@@ -291,7 +291,7 @@ func TestPageRoutesNeedTheOwnerAndTheFence(t *testing.T) {
 func TestAResetEmptiesThePagesAndTheSaves(t *testing.T) {
 	f := newFixture(t)
 	path := filepath.Join(t.TempDir(), "profile.db")
-	open := func() *savedlinks.Store {
+	open := func() {
 		db, err := database.Open(t.Context(), &database.Config{Path: path})
 		if err != nil {
 			t.Fatal(err)
@@ -300,10 +300,9 @@ func TestAResetEmptiesThePagesAndTheSaves(t *testing.T) {
 		f.mux = http.NewServeMux()
 		store := savedlinks.NewStore(db)
 		NewHandler(store, f.user, f.gate, linkcontext.NewHTTPPages(&http.Client{Transport: f.site})).Register(f.mux)
-		return store
 	}
 	open()
-	f.site.pages = map[string]http.HandlerFunc{myPage: html(namesIt), myFeed: feedOf(posts(1, 3))}
+	f.site.pages = map[string]http.HandlerFunc{myPage: html(namesIt), myFeed: feedOf(posts(3))}
 	f.call("POST", "/api/saved-pages", keepOf(f.press(readPage, askPage), 0, 1, 2), 200)
 	if library := f.library(); len(library.Items) != 3 || len(library.Pages) != 1 {
 		t.Fatalf("kept %+v", library)

@@ -176,6 +176,11 @@ func feedLink(tokens *html.Tokenizer) string {
 
 // ---- reading a feed ----
 
+// feedMaxAddress is the longest address taken from a feed, in bytes. It holds
+// before a relative one is resolved and after: a short feed with one very long
+// base would otherwise make every one of its links as long.
+const feedMaxAddress = 8000
+
 const (
 	atomSpace    = "http://www.w3.org/2005/Atom"
 	atomOldSpace = "http://purl.org/atom/ns#"
@@ -259,8 +264,10 @@ func (d *draft) value(element xml.StartElement, base *url.URL) *strings.Builder 
 			return &d.link
 		}
 		if rel := attribute(element, "rel"); d.link.Len() == 0 && (rel == "" || rel == "alternate") {
-			d.base = base
-			d.link.WriteString(attribute(element, "href"))
+			if href := attribute(element, "href"); len(href) <= feedMaxAddress {
+				d.base = base
+				d.link.WriteString(href)
+			}
 		}
 	case "guid":
 		if !d.atom && !strings.EqualFold(attribute(element, "isPermaLink"), "false") {
@@ -276,7 +283,7 @@ func (d *draft) value(element xml.StartElement, base *url.URL) *strings.Builder 
 
 func (d *draft) entry() FeedEntry {
 	out := FeedEntry{Title: Text(strings.ToValidUTF8(d.title.String(), ""))}
-	link := strings.TrimSpace(d.link.String())
+	link := shortAddress(strings.TrimSpace(d.link.String()))
 	if link == "" {
 		// An RSS guid is the entry's address unless it says otherwise, but many
 		// that are only a name forget to say so.
@@ -287,13 +294,38 @@ func (d *draft) entry() FeedEntry {
 	if address, err := url.Parse(link); err == nil && link != "" && !address.IsAbs() && d.base != nil {
 		link = d.base.ResolveReference(address).String()
 	}
-	out.Link = link
+	out.Link = shortAddress(link)
 	for _, text := range []*strings.Builder{&d.posted, &d.other, &d.updated} {
 		if out.Date = feedDay(text.String()); out.Date != "" {
 			break
 		}
 	}
 	return out
+}
+
+// shortAddress is the address, or "" when it is over the limit.
+func shortAddress(address string) string {
+	if len(address) > feedMaxAddress {
+		return ""
+	}
+	return address
+}
+
+// movedBase is where an xml:base leads. One over the limit leads nowhere, and
+// nothing under it is resolved.
+func movedBase(base *url.URL, value string) *url.URL {
+	value = strings.TrimSpace(value)
+	if len(value) > feedMaxAddress {
+		return nil
+	}
+	moved, err := base.Parse(value)
+	if err != nil {
+		return base
+	}
+	if len(moved.String()) > feedMaxAddress {
+		return nil
+	}
+	return moved
 }
 
 func attribute(element xml.StartElement, name string) string {
@@ -349,9 +381,7 @@ func parseFeed(data []byte, from *url.URL) Feed {
 			base := bases[len(bases)-1]
 			for _, attr := range token.Attr {
 				if attr.Name.Local == "base" && (attr.Name.Space == "xml" || attr.Name.Space == xmlSpace) && base != nil {
-					if moved, err := base.Parse(strings.TrimSpace(attr.Value)); err == nil {
-						base = moved
-					}
+					base = movedBase(base, attr.Value)
 				}
 			}
 			bases = append(bases, base)

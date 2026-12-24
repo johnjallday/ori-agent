@@ -76,8 +76,17 @@ export function dayText(date, locale) {
   return day.toLocaleDateString(locale, { dateStyle: 'medium', timeZone: 'UTC' });
 }
 
-/** Why Keep kept nothing. */
-export function keepProblem({ code, room }) {
+/** Why Keep kept nothing. `left` is when the list it was pressed in is gone. */
+export function keepProblem({ code, room }, left = false) {
+  if (left) {
+    if (code === 'limit' || code === 'page_limit') {
+      return 'What you ticked was not kept: there is no room for it.';
+    }
+    return failureText(
+      code,
+      'Ori couldn’t confirm that it kept what you ticked. Look in Saved, or read the page again: nothing is kept twice.'
+    );
+  }
   if (code === 'limit' && room > 0) {
     return `Saved has room for ${many(room, 'more save', 'more saves')}. Nothing was kept. Untick some.`;
   }
@@ -333,12 +342,17 @@ export function createPages(node, { reader, items, pages, load, replace, dropPag
       return line;
     }
 
-    // A link can be saved or removed while the list is open.
+    // A link can be saved or removed while the list is open. What the read said
+    // of an entry counts until this page has loaded Saved since, or has seen the
+    // save here itself.
     let first = true;
-    function ready() {
+    const seen = new Set();
+    function ready(whole = false) {
+      loaded ||= whole;
       const have = savedAddresses();
       for (const entry of entries) {
-        const saved = have.has(entry.url) || (!loaded && entry.saved);
+        if (have.has(entry.url)) seen.add(entry.url);
+        const saved = have.has(entry.url) || (!loaded && !seen.has(entry.url) && entry.saved);
         if (!first && saved === entry.saved) continue;
         entry.saved = saved;
         draw(entry);
@@ -373,7 +387,10 @@ export function createPages(node, { reader, items, pages, load, replace, dropPag
     say(message, 'Keeping…');
     const reply = await send('POST', PAGES, { url, read_at: readAt, entries });
     if (!reply.ok) {
-      if (mine !== turn) return;
+      if (mine !== turn) {
+        say(listStatus, keepProblem(reply, true), true);
+        return;
+      }
       say(message, keepProblem(reply), true);
       press.focus({ preventScroll: true });
       return;
@@ -477,10 +494,10 @@ export function createPages(node, { reader, items, pages, load, replace, dropPag
   open.setAttribute('aria-expanded', 'false');
   drawPages();
   return {
-    /** What is loaded has changed. */
-    refresh() {
+    /** What is loaded has changed. `whole` is when the server just gave all of it. */
+    refresh(whole) {
       drawPages();
-      fresh();
+      fresh(whole);
     }
   };
 }

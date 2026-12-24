@@ -451,11 +451,49 @@ test.describe('before restart', () => {
     reply = null;
     await keep.click();
     await expect(panel()).toContainText('Try again: nothing is kept twice.');
+    // Closed while it is under way: it still says that it failed.
     await page.unroute(failing);
+    let answerKeep = () => {};
+    await page.route(failing, async route => {
+      await new Promise<void>(done => (answerKeep = done));
+      await route.fulfill({ status: 409, json: { error: 'limit', room: 2 } });
+    });
+    await keep.click();
+    await expect(panel()).toContainText('Keeping…');
+    await press(panel(), 'Close');
+    answerKeep();
+    await expect(part()).toContainText('What you ticked was not kept: there is no room for it.');
+    await page.unroute(failing);
+    expect(await stored()).toEqual(before);
+    await hand(MINE);
+    await press(panel(), 'Tick all');
     await press(panel(), 'Untick all');
     await expect(keep).toBeHidden();
     await press(panel(), 'Close');
     expect(await stored()).toEqual(before);
+  });
+
+  test('a list shown while Saved could not be loaded still follows a removal', async () => {
+    await elsewhere('post', '/api/saved-links', { url: post(9), title: 'Nine' });
+    await closeSaved();
+    await openSaved();
+    await expect(row('Nine')).toHaveCount(1);
+    answer = listed();
+    (answer as ReturnType<typeof listed>).feed.entries[8].saved = true;
+    (answer as ReturnType<typeof listed>).feed.entries[9].saved = true; // only the read knows
+    const load = /\/api\/saved-links$/;
+    await page.route(load, route => route.abort());
+    await hand(MINE);
+    await expect(entries()).toHaveCount(12);
+    await page.unroute(load);
+    await expect(entries().nth(8)).toContainText('In Saved already');
+    await expect(entries().nth(9)).toContainText('In Saved already');
+    await view('list').click();
+    await press(row('Nine'), 'Remove');
+    await press(row('Nine'), 'Remove');
+    await expect(entries().nth(8).getByRole('checkbox')).toBeVisible();
+    await expect(entries().nth(9)).toContainText('In Saved already');
+    await press(panel(), 'Close');
   });
 
   test('Forget takes the page off the list and leaves every save', async () => {

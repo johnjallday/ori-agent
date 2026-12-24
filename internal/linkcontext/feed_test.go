@@ -160,6 +160,33 @@ func TestParseFeed_RefusesWhatIsNoFeedAndStaysInsideItsLimits(t *testing.T) {
 	}
 }
 
+func TestParseFeed_NeverGrowsAnAddressPastItsLimit(t *testing.T) {
+	long := "https://www.example.org/" + strings.Repeat("a", 1<<20) + "/"
+	atom := func(base, entry string) string {
+		return `<feed xmlns="` + atomSpace + `" xml:base="` + base + `">` + strings.Repeat(entry, 200) + `</feed>`
+	}
+	half := strings.Repeat("a", feedMaxAddress/2+1)
+	for name, document := range map[string]string{
+		"a long base":             atom(long, `<entry><link href="b"/></entry>`),
+		"a long base of an entry": atom("/", `<entry xml:base="/`+half+half+`/"><link href="b"/></entry>`),
+		"bases that add up":       atom("/"+half+"/", `<entry xml:base="`+half+`/"><link href="b"/></entry>`),
+		"a base and a link":       atom("/"+half+"/", `<entry><link href="`+half+`"/></entry>`),
+		"a base that grows":       atom("/"+strings.Repeat("é", feedMaxAddress/3)+"/", `<entry><link href="b"/></entry>`),
+		"a long href":             atom("/", `<entry><link href="`+half+half+`"/></entry>`),
+	} {
+		feed := parsed(t, document)
+		if feed.Stop != "" || len(feed.Entries) != 200 {
+			t.Errorf("%s = %d entries, %q", name, len(feed.Entries), feed.Stop)
+		}
+		for _, entry := range feed.Entries {
+			if strings.HasPrefix(entry.Link, "http") || len(entry.Link) > feedMaxAddress {
+				t.Errorf("%s gave a link of %d bytes", name, len(entry.Link))
+				break
+			}
+		}
+	}
+}
+
 func TestFetchFeed_IsOneCheckedRequest(t *testing.T) {
 	good := rss(`<item><title>a</title><link>/1</link></item>`)
 	serve := func(kind, body, declared string) http.HandlerFunc {

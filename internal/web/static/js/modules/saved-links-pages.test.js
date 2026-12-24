@@ -62,6 +62,10 @@ test('a Keep that would not fit says how many would', () => {
   assert.match(keepProblem({ code: 'limit', room: 0 }), /^Saved is full\. Nothing was saved/);
   assert.match(keepProblem({ code: 'page_limit' }), /Forget a page first/);
   assert.match(keepProblem({ code: 'unconfirmed' }), /nothing is kept twice/);
+  // With the list gone there are no ticks to speak of.
+  for (const code of ['limit', 'page_limit', 'unconfirmed']) {
+    assert.doesNotMatch(keepProblem({ code, room: 2 }, true), /ticks are|Untick/);
+  }
 });
 
 test('every save has a mark in words, and the filters count them', () => {
