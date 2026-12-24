@@ -260,6 +260,21 @@ func TestTeamReportKeepsToWhatTheLineLookedAt(t *testing.T) {
 	}
 }
 
+// Saving rules or a line of memory changes nothing on the Map. Beside a step
+// that does, they are listed with it.
+func TestTeamReportGivesNoRowForRulesAlone(t *testing.T) {
+	rules := folderlook.Step{Kind: folderagent.StepRules, Title: "Keep 2 rules", Chosen: true}
+	group := folderlook.Step{Kind: "group", Title: "Make a group", Chosen: true}
+	for want, steps := range map[string][]folderlook.Step{
+		"": {rules, {Kind: folderagent.StepRemember, Title: "Remember it", Chosen: true}, {Kind: "group", Title: "Not ticked"}},
+		"Sets it up: Make a group · Keep 2 rules": {group, rules},
+	} {
+		if got := planWords(&folderagent.PlanView{Runnable: true, Steps: steps}); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
 // Deleting the conversation is an answer too: nothing waits, and nothing is
 // written again but on a press.
 func TestTeamReportDeletedIsNotOwed(t *testing.T) {

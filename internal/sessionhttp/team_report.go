@@ -415,6 +415,9 @@ func reportFound(view folderagent.View) string {
 	return view.FactsLine
 }
 
+// memoryOnly are the plan steps that only save words or give advice.
+var memoryOnly = []string{folderagent.StepRules, folderagent.StepRemember, folderagent.FolderPlanFilingAdvice}
+
 // planWords names the steps a report's own Set it up would run, "" when it
 // would change nothing on the Map.
 func planWords(plan *folderagent.PlanView) string {
@@ -422,12 +425,14 @@ func planWords(plan *folderagent.PlanView) string {
 		return ""
 	}
 	var steps []string
+	changes := false
 	for _, step := range plan.Steps {
 		if step.Chosen {
 			steps = append(steps, step.Title)
+			changes = changes || !slices.Contains(memoryOnly, step.Kind)
 		}
 	}
-	if len(steps) == 0 {
+	if !changes {
 		return ""
 	}
 	return "Sets it up: " + strings.Join(steps, " · ")
