@@ -1463,16 +1463,19 @@ Proposals may contain `ticket`, `memory`, `note`, and `calendar_event` items. In
 
 Save to Ori and Saved on Home. Links are owner-scoped rows in Ori's own
 database. Ori never requests a saved address to save, list, search or open it.
-The one exception is a press on Fill in details, the two `details` routes below;
-Find pictures on the board is the page calling the first of them, one save at a
-time. The owner comes from the server on every request (`401 owner_unavailable` when
+Two presses do. One is Fill in details, the two `details` routes below; Find
+pictures on the board is the page calling the first of them, one save at a time.
+The other is See what's there, or Read again, on a page of the person's own: the
+two `read` routes under [Pages of yours](#pages-of-yours). The owner comes from the server on every request (`401 owner_unavailable` when
 it cannot be resolved); an item of another owner is `404 not_found`. Changes
 need Ori's own `Origin` and `Content-Type: application/json`. Search is done by
 the page, so no query reaches the server.
 
 An item is `{ "id", "url", "host", "openable", "readable", "title", "note",
-"pinned", "picture", "revision", "created_at", "collections": [{ "id", "name" }]
-}`. `host` is the ASCII host a browser would contact. `openable` is false, and
+"mark", "pinned", "picture", "revision", "created_at", "collections": [{ "id",
+"name" }] }`. `mark` is how the save is the person's: `made`, for what they kept
+from a page of theirs, or `saved`, for every other. `liked` is reserved. Saving
+an address again never changes its mark, and no route sets one. `host` is the ASCII host a browser would contact. `openable` is false, and
 `host` empty, when the stored address no longer passes the address check.
 `readable` is false when a `details` read of it would be refused. `picture` is
 the version of its kept picture, or `""` when it has none; no list carries the
@@ -1482,7 +1485,7 @@ page puts pinned saves first when it shows Saved.
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/saved-links` | `{ "items": [...], "places": [...] }`, each newest first and read at one moment. |
+| `GET` | `/api/saved-links` | `{ "items": [...], "places": [...], "pages": [...] }`, each newest first and read at one moment. |
 | `POST` | `/api/saved-links` | Body `{ "url", "title"?, "note"?, "collection"? }`. `201` with `created: true`; or `200` with `created: false` and the existing item, unchanged, when the identical address is already saved. An unsafe or credential-bearing address is `422 unsafe_address`. Text over a limit is `400 invalid`, never shortened: address 8,000 bytes, title 200 characters, note 4,000, collection 60. |
 | `PATCH` | `/api/saved-links/{id}` | Body `{ "title", "note", "revision" }`. `409 changed` with the current `item` when the revision is stale. |
 | `DELETE` | `/api/saved-links/{id}` | `204`. Removes only that item. A place it was on stays, without it. |
@@ -1517,6 +1520,41 @@ over at most three redirects, up to 5 MiB. Read and fetch together end within 12
 seconds. A picture's `problem` is `none`, `blocked`, `too_large`, `unusable`,
 `timeout`, `refused` or `unreachable`, and never costs the title. Nothing is
 stored, and the picture's address is neither returned nor logged.
+
+### Pages of yours
+
+A public page the owner hands over as theirs, and what was posted there. The
+owner, origin and reset rules above apply.
+
+A page is `{ "id", "url", "host", "read_at" }`. `read_at` is when Ori made the
+read the owner last kept something from. A missing page is `404 page_not_found`.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/saved-pages/read` | Body `{ "url" }`. Reads that page once and, when it names a feed, that feed once. Writes nothing. |
+| `POST` | `/api/saved-pages/{id}/read` | No body. The same read of a listed page, whose stored address is checked again. Writes nothing. |
+| `POST` | `/api/saved-pages` | Keep. Body `{ "url", "read_at", "entries": [{ "url", "title" }] }`, 1 to 100 entries. Requests nothing. Makes a save marked `made` of every entry not in Saved yet, in that order, leaves those that are as they were, and lists the page: all of it or nothing. `200` with `{ "items", "places", "pages", "made" }`. `409 limit` with the `room` left when it would not fit, `409 page_limit` at 200 pages. Harmless twice. |
+| `DELETE` | `/api/saved-pages/{id}` | Forget. `204`. The saves kept from the page stay. |
+
+A read answers `200` with `{ "host", "title"?, "problem"?, "read_at", "feed"? }`.
+The page is read as `details` reads one, to the end of its head and at most 2
+MiB, and `problem` has the same values, with `no_feed` for a page that names no
+feed. Nothing is taken from a page's body, so a site that names its feed only
+there gives `no_feed`; YouTube's channel pages do. When the address given is
+itself a feed, that is the list and nothing more is requested.
+
+`feed` is `{ "host", "problem", "entries": [{ "url", "host", "title", "date",
+"saved" }], "unusable", "more" }`. It is the first RSS or Atom feed the head
+names, leaving out one for comments. Its address passes the same check as any
+other, and is fetched once, with no cookies, no referrer and no retry, up to 4
+MiB. A press asks for no address twice, follows at most three redirects for each
+of the two, and ends within 12 seconds. Entries keep the feed's order. `date` is
+the calendar day the feed wrote, or `""`. `saved` says that the identical
+address is in Saved. `unusable` counts entries without a link Ori would keep, and
+`more` says that there are more than 100 not in Saved, or more than Ori reads. A
+feed's `problem` is `refused`, `timeout`, `unreachable`, `blocked`, `too_far`,
+`too_large`, `unreadable` or `empty`. Nothing is stored, and the feed's address
+is neither returned nor logged.
 
 ### Saved places
 

@@ -286,12 +286,19 @@ export function rowForm(
   return { run, message };
 }
 
+const NO_FILTER = { on: () => false, matches: () => true, clear() {}, fit() {} };
+
 /**
  * A searchable list in one pane. `all` returns what is loaded, or null before
  * the first load; `show` draws one row, and is called again only when what it
  * shows has changed and nobody is typing in it. `drew` runs after every draw.
+ * `narrow` is one more filter beside the search and the collection, if there is
+ * one: it shares their count, their no-match state and Clear.
  */
-export function createShelf(pane, { itemClass, all, matches, show, count, title, drew }) {
+export function createShelf(
+  pane,
+  { itemClass, all, matches: matchesText, show, count, title, drew, narrow = NO_FILTER }
+) {
   const find = selector => pane.querySelector(selector);
   const list = find('[data-list]');
   const search = find('[data-search]');
@@ -302,6 +309,14 @@ export function createShelf(pane, { itemClass, all, matches, show, count, title,
   let shown = PAGE;
   let pointed = ''; // an item being pointed out, drawn however far down it is
   let onScreen = [];
+
+  const matches = (item, collection) =>
+    narrow.matches(item) && matchesText(item, search.value, collection);
+  const clear = () => {
+    search.value = '';
+    filter.value = '';
+    narrow.clear();
+  };
 
   function rowFor(item) {
     let row = rows.get(item.id);
@@ -331,7 +346,9 @@ export function createShelf(pane, { itemClass, all, matches, show, count, title,
     filter.value = chosen;
     filter.hidden = collections.length === 0;
 
-    const matching = items.filter(item => matches(item, search.value, chosen));
+    narrow.fit(items);
+
+    const matching = items.filter(item => matches(item, chosen));
     shown = Math.max(shown, matching.findIndex(item => item.id === pointed) + 1);
     // A row someone is typing in stays, whatever the search now says, and even
     // when the item was removed in another window.
@@ -371,10 +388,13 @@ export function createShelf(pane, { itemClass, all, matches, show, count, title,
 
   const heading = id => rows.get(id)?.node.querySelector('h3');
 
-  /** Clears the search and points one item out. `loading` may bring it in. */
-  async function reveal(id, text, loading) {
-    search.value = '';
-    filter.value = '';
+  /**
+   * Clears the search and points one item out. `loading` may bring it in. With
+   * `gently` a search or filter that shows the item stays.
+   */
+  async function reveal(id, text, loading, gently = false) {
+    const item = gently && all()?.find(other => other.id === id);
+    if (!item || !matches(item, filter.value)) clear();
     shown = PAGE;
     pointed = id;
     render();
@@ -390,16 +410,15 @@ export function createShelf(pane, { itemClass, all, matches, show, count, title,
     pointed = '';
     say(status, '');
     render();
-    const found = (all() || []).filter(item => matches(item, search.value, filter.value)).length;
-    if (search.value.trim() || filter.value) say(status, count(found));
+    const found = (all() || []).filter(item => matches(item, filter.value)).length;
+    if (search.value.trim() || filter.value || narrow.on()) say(status, count(found));
   };
   // The line above the list is about the last change. The next press ends it.
   list.addEventListener('click', () => say(status, ''), true);
   search.addEventListener('input', refilter);
   filter.addEventListener('change', refilter);
   find('[data-clear]').addEventListener('click', () => {
-    search.value = '';
-    filter.value = '';
+    clear();
     render();
     search.focus();
   });
@@ -445,6 +464,7 @@ export function createShelf(pane, { itemClass, all, matches, show, count, title,
     /** The items drawn now, in order: after the search, the filter and Show more. */
     drawn: () => onScreen,
     render,
+    refilter,
     settle,
     reveal,
     focusBeside,

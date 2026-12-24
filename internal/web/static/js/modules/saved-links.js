@@ -4,8 +4,10 @@
 // Search runs over the loaded list, here in the page. A press on Fill in details
 // asks the server to read one link: see saved-links-details.js. Find pictures on
 // the board does that for the saves on screen, one at a time, once the person has
-// seen which: see saved-links-picture-run.js. The one thing
-// kept in the browser is the word list or board: see saved-links-board.js.
+// seen which: see saved-links-picture-run.js. A press on See what's there asks it
+// to read one page of the person's own, and the feed that page names: see
+// saved-links-pages.js. The one thing kept in the browser is the word list or
+// board: see saved-links-board.js.
 
 import {
   LINKS,
@@ -56,6 +58,8 @@ import {
   takeOffPicture
 } from './saved-links-pictures.js';
 import { createPictureRun } from './saved-links-picture-run.js';
+import { createMarkFilter, markName } from './saved-links-marks.js';
+import { createPages } from './saved-links-pages.js';
 import { createMyPlaces, holdsDraft, placeFailure, savedEarlier } from './my-places.js';
 
 const NO_LINK = 'Paste a link first.';
@@ -77,12 +81,15 @@ export function pinnedFirst(links) {
 }
 
 /**
- * Each link with the places it is on, and each place with its links. A pin and a
- * picture are for Saved only, so a place's links do not carry them.
+ * Each link with the places it is on, and each place with its links. A pin, a
+ * picture and a mark are for Saved only, so a place's links do not carry them.
  */
 export function joinRecords(items, places) {
   const byId = new Map(
-    items.map(item => [item.id, { ...item, pinned: undefined, picture: undefined }])
+    items.map(item => [
+      item.id,
+      { ...item, pinned: undefined, picture: undefined, mark: undefined }
+    ])
   );
   const on = new Map();
   for (const place of places) {
@@ -122,6 +129,7 @@ function bindSavedLinks(modal) {
 
   let items = null; // null until the first load succeeds
   let places = [];
+  let pages = []; // the pages of theirs that something was kept from
   let joined = null;
   let loads = 0;
   let saving = false;
@@ -150,6 +158,7 @@ function bindSavedLinks(modal) {
       : 'Add one by its name. A Google Maps link is optional.';
     shelves.forEach(shelf => shelf.render(failed));
     mine.refresh();
+    posted.refresh();
     fitWidth();
   }
 
@@ -163,7 +172,7 @@ function bindSavedLinks(modal) {
       if (shelf.status.textContent === loading) say(shelf.status, '');
     });
     if (turn !== loads) return false;
-    if (reply.ok) ({ items, places } = reply);
+    if (reply.ok) ({ items, places, pages = [] } = reply);
     render(!reply.ok);
     return reply.ok;
   }
@@ -180,10 +189,11 @@ function bindSavedLinks(modal) {
     render();
   }
 
-  // Everything, as the server just answered with it.
+  // Everything, as the server just answered with it. An import says nothing of
+  // pages, because it changes none.
   function replace(reply) {
     loads++;
-    ({ items, places } = reply);
+    ({ items, places, pages = pages } = reply);
     render(false);
   }
 
@@ -205,7 +215,9 @@ function bindSavedLinks(modal) {
   }
 
   const reader = createReader();
+  const marks = createMarkFilter(find('[data-marks]'), () => saved.refilter());
   const saved = createShelf(pane('library'), {
+    narrow: marks,
     itemClass: 'saved-links-row',
     all: () => view()?.saved,
     matches: matchesSaved,
@@ -233,6 +245,23 @@ function bindSavedLinks(modal) {
     reader
   );
   const shelves = [saved, mine.shelf];
+  const posted = createPages(find('[data-posted]'), {
+    reader,
+    items: () => items,
+    pages: () => pages,
+    load,
+    replace,
+    dropPage(id) {
+      loads++;
+      pages = pages.filter(page => page.id !== id);
+      render();
+    },
+    // Shown among the saves, unless the person has gone elsewhere meanwhile.
+    kept(item, text, inHand) {
+      if (inHand) void saved.reveal(item.id, text, undefined, true);
+      else say(saved.status, text);
+    }
+  });
 
   const runBar = find('[data-run]');
   const run = createPictureRun(runBar, {
@@ -369,7 +398,8 @@ function bindSavedLinks(modal) {
     row.more = button('', () => openTile(row, !row.open));
     row.more.classList.add('saved-links-more');
 
-    const parts = [...coverFor(row), heading, row.pinnedMark, address(item)];
+    const mark = el('p', 'saved-links-mark', markName(item.mark));
+    const parts = [...coverFor(row), heading, row.pinnedMark, mark, address(item)];
     if (item.note) parts.push(literal('p', 'saved-links-note', item.note));
     if (item.collections.length) {
       parts.push(
