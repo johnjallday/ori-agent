@@ -26,6 +26,7 @@ import { fileQuestion } from './file-filters.js';
 import { recordScope, routeDesignTurn, routeRecordTurn } from './workspace-app-conversation.js';
 import { reviewFileQuestion } from './file-agent-search.js';
 import { firstQuestionPresentation } from './commander-question-memory.js';
+import { holdFace, modelFace, setFace } from './assistant-face.js';
 import { createLeadWelcome } from './personal-assistant-lead-welcome.js';
 import { workspaceUpdates, exposedWelcomeMessages } from './workspace-updates.js';
 import {
@@ -1860,10 +1861,31 @@ function renderModelSetup(who = identity()) {
       model?.status === 'not_configured' ? BANNER_TEXT : BANNER_MODEL_DOWN_TEXT;
 }
 
+/**
+ * The look around the drawer's two faces (assistant-face.js): the hired
+ * assistant's own, from the model availability that also drives the words about
+ * it. '' is the still face: nobody hired, a status not read yet or not readable,
+ * or a workspace's own agent.
+ */
+export function drawerFace(who, view, personalAssistant) {
+  if (!who?.personal || !view?.visible) return '';
+  return modelFace(personalAssistant?.availability?.model);
+}
+
+function renderFace(who) {
+  const { els, view, personalAssistant } = state;
+  const face = drawerFace(who, view, personalAssistant);
+  setFace(els.panelAvatar, face);
+  // The launcher is on every page; the look is on Home's only.
+  setFace(els.launcherAvatar, els.todayBanner ? face : '');
+}
+
 function renderIdentity() {
   const { els, view, personalAssistant } = state;
   if (!els) return;
   const who = identity();
+  // Before the question's cue: the two never run on one face.
+  renderFace(who);
   renderWelcomeIndicator();
   els.launcher.hidden = !who.launcherVisible;
   els.launcherName.textContent = who.name;
@@ -3003,7 +3025,11 @@ function init() {
     }).observe(launcher);
   }
   document.addEventListener('visibilitychange', refreshQuestionCue);
-  const stopBob = () => state.els.launcherAvatar.classList.remove('question-bob');
+  // The assistant face's own motion ends here too, and is not the question's.
+  const stopBob = event => {
+    if (event.animationName === 'commander-question-bob')
+      state.els.launcherAvatar.classList.remove('question-bob');
+  };
   state.els.launcherAvatar.addEventListener('animationend', stopBob);
   state.els.launcherAvatar.addEventListener('animationcancel', stopBob);
   launcher.addEventListener('click', () => {
@@ -3094,6 +3120,7 @@ function init() {
   ])
     document.addEventListener(event, dismissRecordChoice);
   state.els.input?.addEventListener('input', () => {
+    holdFace(state.els.panelAvatar);
     dismissRecordChoice();
     if (rejectBridgeSecret(state.els.input.value)) return;
     state.draft = state.els.input.value;

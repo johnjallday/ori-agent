@@ -31,6 +31,7 @@ import {
   menuItemsIn,
   DRAWER_EXPANDED_KEY,
   DRAWER_WIDTH_KEY,
+  drawerFace,
   drawerLayoutView,
   drawerWidthBounds,
   drawerWidthForKey,
@@ -376,6 +377,25 @@ test('the Personal Assistant identity is unchanged when it is the recipient', ()
     assert.equal(who.placeholder, view.placeholder);
     assert.equal(who.available, true);
   }
+});
+
+test('only the hired assistant’s own face shows whether it can think', () => {
+  const face = (status, resolution = null) => {
+    const view = personalAssistantPanelView(status);
+    return drawerFace(recipientIdentityView(view, resolution), view, status);
+  };
+  const model = available => ({ availability: { model: { available } } });
+  for (const state of ['needs_hq', 'provisioning_hq', 'active', 'paused', 'repair_needed']) {
+    assert.equal(face({ state, ...model(true) }), 'awake', state);
+    assert.equal(face({ state, ...model(false) }), 'asleep', state);
+  }
+  // Nobody hired, nothing read, or no answer about a model: today's still face.
+  for (const state of ['needs_hire', 'hiring']) assert.equal(face({ state, ...model(false) }), '');
+  assert.equal(face(null), '');
+  assert.equal(face({ state: 'active' }), '');
+  // A workspace's own agent never gets the look.
+  assert.equal(face({ state: 'active', ...model(true) }, resolveRecipient(workspacePage)), '');
+  assert.equal(face({ state: 'active', ...model(false) }, resolveRecipient(workspacePage)), '');
 });
 
 test('the launcher stays for a reachable entry agent when the assistant is not set up (FR6)', () => {
