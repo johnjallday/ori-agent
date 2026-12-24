@@ -6,8 +6,9 @@
 // the board does that for the saves on screen, one at a time, once the person has
 // seen which: see saved-links-picture-run.js. A press on See what's there asks it
 // to read one page of the person's own, and the feed that page names: see
-// saved-links-pages.js. The one thing kept in the browser is the word list or
-// board: see saved-links-board.js.
+// saved-links-pages.js. Bringing in likes reads a file the person chooses, here
+// in the page, and contacts no site: see saved-links-likes.js. The one thing kept
+// in the browser is the word list or board: see saved-links-board.js.
 
 import {
   LINKS,
@@ -60,6 +61,7 @@ import {
 import { createPictureRun } from './saved-links-picture-run.js';
 import { createMarkFilter, markName } from './saved-links-marks.js';
 import { createPages } from './saved-links-pages.js';
+import { createLikes } from './saved-links-likes.js';
 import { createMyPlaces, holdsDraft, placeFailure, savedEarlier } from './my-places.js';
 
 const NO_LINK = 'Paste a link first.';
@@ -88,7 +90,7 @@ export function joinRecords(items, places) {
   const byId = new Map(
     items.map(item => [
       item.id,
-      { ...item, pinned: undefined, picture: undefined, mark: undefined }
+      { ...item, pinned: undefined, picture: undefined, mark: undefined, liked_at: undefined }
     ])
   );
   const on = new Map();
@@ -159,6 +161,7 @@ function bindSavedLinks(modal) {
     shelves.forEach(shelf => shelf.render(failed));
     mine.refresh();
     posted.refresh(failed === false); // else it is what was loaded before, and a change here
+    liked.refresh();
     fitWidth();
   }
 
@@ -245,6 +248,12 @@ function bindSavedLinks(modal) {
     reader
   );
   const shelves = [saved, mine.shelf];
+  // What was just kept is shown among the saves, unless the person has gone
+  // elsewhere meanwhile.
+  function kept(item, text, inHand) {
+    if (inHand) void saved.reveal(item.id, text, undefined, true);
+    else say(saved.status, text);
+  }
   const posted = createPages(find('[data-posted]'), {
     reader,
     items: () => items,
@@ -256,11 +265,14 @@ function bindSavedLinks(modal) {
       pages = pages.filter(page => page.id !== id);
       render();
     },
-    // Shown among the saves, unless the person has gone elsewhere meanwhile.
-    kept(item, text, inHand) {
-      if (inHand) void saved.reveal(item.id, text, undefined, true);
-      else say(saved.status, text);
-    }
+    kept
+  });
+  const liked = createLikes(find('[data-likes]'), {
+    bar: posted.bar,
+    items: () => items,
+    load,
+    replace,
+    kept
   });
 
   const runBar = find('[data-run]');
@@ -398,7 +410,7 @@ function bindSavedLinks(modal) {
     row.more = button('', () => openTile(row, !row.open));
     row.more.classList.add('saved-links-more');
 
-    const mark = el('p', 'saved-links-mark', markName(item.mark));
+    const mark = el('p', 'saved-links-mark', markName(item));
     const parts = [...coverFor(row), heading, row.pinnedMark, mark, address(item)];
     if (item.note) parts.push(literal('p', 'saved-links-note', item.note));
     if (item.collections.length) {

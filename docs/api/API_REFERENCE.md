@@ -1466,16 +1466,22 @@ database. Ori never requests a saved address to save, list, search or open it.
 Two presses do. One is Fill in details, the two `details` routes below; Find
 pictures on the board is the page calling the first of them, one save at a time.
 The other is See what's there, or Read again, on a page of the person's own: the
-two `read` routes under [Pages of yours](#pages-of-yours). The owner comes from the server on every request (`401 owner_unavailable` when
+two `read` routes under [Pages of yours](#pages-of-yours). Bringing in likes
+from a file requests nothing: see [Likes from a file](#likes-from-a-file). The
+owner comes from the server on every request (`401 owner_unavailable` when
 it cannot be resolved); an item of another owner is `404 not_found`. Changes
 need Ori's own `Origin` and `Content-Type: application/json`. Search is done by
 the page, so no query reaches the server.
 
 An item is `{ "id", "url", "host", "openable", "readable", "title", "note",
-"mark", "pinned", "picture", "revision", "created_at", "collections": [{ "id",
-"name" }] }`. `mark` is how the save is the person's: `made`, for what they kept
-from a page of theirs, or `saved`, for every other. `liked` is reserved. Saving
-an address again never changes its mark, and no route sets one. `host` is the ASCII host a browser would contact. `openable` is false, and
+"mark", "liked_at"?, "pinned", "picture", "revision", "created_at",
+"collections": [{ "id", "name" }] }`. `mark` is how the save is the person's:
+`made`, for what they kept from a page of theirs, `liked`, for what they kept
+from a file of their likes, or `saved`, for every other. Saving an address again
+never changes its mark, and no route sets one on a save that exists. `liked_at`
+is when they liked it, and is left out for every other save and for a like whose
+file gave no time that can be believed. `created_at` is when it was kept, for a
+like too. `host` is the ASCII host a browser would contact. `openable` is false, and
 `host` empty, when the stored address no longer passes the address check.
 `readable` is false when a `details` read of it would be refused. `picture` is
 the version of its kept picture, or `""` when it has none; no list carries the
@@ -1555,6 +1561,19 @@ address is in Saved. `unusable` counts entries without a link Ori would keep, an
 feed's `problem` is `refused`, `timeout`, `unreachable`, `blocked`, `too_far`,
 `too_large`, `unreadable` or `empty`. Nothing is stored, and the feed's address
 is neither returned nor logged.
+
+### Likes from a file
+
+The export Instagram gives a person of their own information, as a ZIP. Ori's
+page opens it in the browser and reads one entry of it,
+`your_instagram_activity/likes/liked_posts.json`. The file, its captions and
+hashtags, and the accounts that were not ticked never reach the server, and
+nothing records that a file was read. The owner, origin and reset rules above
+apply.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/saved-likes` | Keep. Body `{ "likes": [{ "url", "title", "liked_at"? }] }`, 1 to 5,000 likes. Requests nothing. Makes a save marked `liked` of every one not in Saved yet, in that order, and leaves those that are as they were, mark included: all of it or nothing. A `liked_at` in the future is not kept, and the like is. `200` with `{ "items", "places", "pages", "made" }`. `409 limit` with the `room` left when it would not fit. Harmless twice. |
 
 ### Saved places
 

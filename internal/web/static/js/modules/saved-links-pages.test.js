@@ -69,22 +69,23 @@ test('a Keep that would not fit says how many would', () => {
 });
 
 test('every save has a mark in words, and the filters count them', () => {
-  assert.deepEqual(countMarks([{ mark: 'made' }, { mark: 'saved' }, { mark: 'saved' }]), {
-    '': 3,
-    made: 1,
-    saved: 2
-  });
-  assert.deepEqual(['made', 'saved', 'liked'].map(markName), [
-    'You made',
-    'You saved',
-    'You liked'
-  ]);
+  const saves = ['made', 'saved', 'saved', 'liked'].map(mark => ({ mark }));
+  assert.deepEqual(countMarks(saves), { '': 4, made: 1, saved: 2, liked: 1 });
+  assert.deepEqual(
+    ['made', 'saved', 'liked'].map(mark => markName({ mark })),
+    ['You made', 'You saved', 'You liked']
+  );
+  const day = new Date(2026, 11, 3, 23, 30).toISOString(); // late on the 3rd, here
+  assert.equal(markName({ mark: 'liked', liked_at: day }, 'en-US'), 'You liked · Dec 3, 2026');
 });
 
 test('a mark is for Saved, and nothing on a place changes with it', () => {
-  const link = mark => ({ id: 'a', mark, collections: [] });
+  const link = more => ({ id: 'a', collections: [], ...more });
   const places = [{ id: 'p', name: 'P', area: '', destination: 'a', posts: [] }];
-  const [made, saved] = ['made', 'saved'].map(mark => joinRecords([link(mark)], places));
-  assert.equal(made.links[0].mark, 'made');
-  assert.equal(JSON.stringify(made.places), JSON.stringify(saved.places));
+  const [liked, saved] = [
+    { mark: 'liked', liked_at: '2026-12-03T10:00:00Z' },
+    { mark: 'saved' }
+  ].map(more => joinRecords([link(more)], places));
+  assert.equal(liked.links[0].mark, 'liked');
+  assert.equal(JSON.stringify(liked.places), JSON.stringify(saved.places));
 });

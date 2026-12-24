@@ -494,6 +494,8 @@ export function createPages(node, { reader, items, pages, load, replace, dropPag
   open.setAttribute('aria-expanded', 'false');
   drawPages();
   return {
+    /** The line of ways in, for another one beside these. */
+    bar,
     /** What is loaded has changed. `whole` is when the server just gave all of it. */
     refresh(whole) {
       drawPages();
