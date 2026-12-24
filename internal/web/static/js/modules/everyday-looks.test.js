@@ -122,7 +122,9 @@ test('the line’s heading counts looks, not skips or what was left out', () => 
   assert.equal(words(['done', 'done']).title, 'Everyone has looked');
   assert.equal(words(['done', 'left_out']).title, 'Everyone you chose has looked');
   assert.equal(words(['done', 'failed', 'not_looked']).title, '1 of 3 looked');
-  assert.match(words(['done']).text, /Needs you.*manager’s chat/);
+  assert.match(words(['done']).text, /one message/);
+  assert.equal(words(['done']).found, true);
+  assert.equal(words(['not_looked']).found, false);
   assert.equal(words(['changed']).text, 'Nothing was changed.');
   // Desktop alone sends nothing, so nothing is said of a model.
   assert.doesNotMatch(lineWords({ running: true, places: [row('looking', '')] }).text, /model/);

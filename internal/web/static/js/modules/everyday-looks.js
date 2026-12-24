@@ -93,8 +93,9 @@ export function lineWords(line) {
     ...words,
     title: looked === chosen.length ? all : `${looked} of ${chosen.length} looked`,
     text: over.some(row => ['done', 'failed'].includes(row.state))
-      ? 'Nothing was changed. Each report is under Needs you, and in its manager’s chat.'
-      : 'Nothing was changed.'
+      ? 'Nothing was changed. Your assistant put what they found in one message.'
+      : 'Nothing was changed.',
+    found: over.length > 0
   };
 }
 
@@ -273,7 +274,12 @@ export function looksOffer(surface, ask) {
     const rest = control('Look at the rest', () => void press('look_rest'), true);
     const again = control('Choose again', () => question(latest.offer));
     const home = control('Back to setup', leave);
-    actions.replaceChildren(stop, rest, again, home);
+    const found = control(
+      'See what they found',
+      () => void window.PersonalAssistantPanel?.openTeamReport?.(found),
+      true
+    );
+    actions.replaceChildren(stop, found, rest, again, home);
     let latest = answer;
 
     // Still focusable, so a keyboard keeps its place.
@@ -317,6 +323,7 @@ export function looksOffer(surface, ask) {
         stop.removeAttribute('aria-disabled');
         say(stop, 'Stop after this one');
       }
+      found.hidden = !words.found;
       rest.hidden = now.running || !now.pending;
       again.hidden =
         now.running || !(now.pending || skipped(now)) || !startable(latest.offer).length;

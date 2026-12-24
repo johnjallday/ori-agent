@@ -39,6 +39,10 @@ type EverydayLooks struct {
 	Hold func(workspaceID, pin string) (release func())
 	// Positions are the saved places of the buildings on the person's Map.
 	Positions func(ctx context.Context, owner string) map[string]LookPoint
+	// Reports keeps the assistant's message about what the team found, and
+	// Assistant names who writes it: this HQ's own, or "".
+	Reports   session.TeamReportStore
+	Assistant func(ctx context.Context, owner, hq string) string
 }
 
 // LookModel is a model as the question names it, and a witness of where a
@@ -83,6 +87,13 @@ func (l *everydayLooks) over() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.stop || l.closed
+}
+
+// closing says the server is stopping, and not that the person stopped the line.
+func (l *everydayLooks) closing() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.closed
 }
 
 func (l *everydayLooks) close() {
@@ -175,6 +186,10 @@ func (h *Handler) handleEverydayLooks(w http.ResponseWriter, r *http.Request, ow
 	}
 	if h.looks.deps.Places == nil || h.looks.deps.Model == nil {
 		_ = orihttp.RespondError(w, http.StatusServiceUnavailable, "Looking around together is unavailable.")
+		return
+	}
+	if req.report() {
+		h.handleTeamReport(w, r, owner, req)
 		return
 	}
 	answer, err := h.everydayLooksAnswer(r.Context(), owner, req)
@@ -320,6 +335,18 @@ func (h *Handler) runLooks(owner, hq string, places []session.EverydayLookPlace,
 	ctx := context.Background()
 	logger.Info("Team looks started", logger.Fields{"places": len(places)})
 	defer logger.Info("Team looks ended", logger.Fields{"places": len(places)})
+	h.lookAround(ctx, owner, hq, places, turn)
+	// Still the line's: whoever reads that it has ended finds the message there.
+	// A line the server cut short has none, and nothing makes one at startup.
+	if h.looks.closing() || h.folderManager.EverydayHQ(ctx, owner) != hq {
+		return
+	}
+	if err := h.postTeamReport(ctx, owner, hq); err != nil {
+		logger.Warn("What the team found was not posted", logger.Fields{"error": err.Error()})
+	}
+}
+
+func (h *Handler) lookAround(ctx context.Context, owner, hq string, places []session.EverydayLookPlace, turn folderagent.TeamTurn) {
 	for _, place := range places {
 		if h.looks.over() {
 			return
@@ -567,6 +594,10 @@ func (h *Handler) standing(ctx context.Context, owner string, row *everydayLookR
 	}
 	if rec.DocumentsLook != nil && rec.DocumentsLook.Advice != nil {
 		problem = rec.DocumentsLook.Advice.Problem
+	}
+	// A look that reached a limit is saved as reported, with Ori's own facts.
+	if problem == "" {
+		problem = folderagent.LookCutShort(rec)
 	}
 	if problem != "" {
 		row.State, row.Text = lookFailed, strings.TrimSpace(problem+" "+row.Text)

@@ -5053,10 +5053,15 @@ export async function readFolderAgents(fetchImpl = globalThis.fetch) {
     });
     const payload = await readJSON(response);
     return response.ok && Array.isArray(payload?.folder_agents)
-      ? { views: payload.folder_agents, teamLooking: payload.team_looking === true }
-      : { views: [], teamLooking: false };
+      ? {
+          views: payload.folder_agents,
+          teamLooking: payload.team_looking === true,
+          // The Personal HQ whose message about what the team found is unread.
+          teamReportHQ: String(payload.team_report_hq || '')
+        }
+      : { views: [], teamLooking: false, teamReportHQ: '' };
   } catch (_) {
-    return { views: [], teamLooking: false };
+    return { views: [], teamLooking: false, teamReportHQ: '' };
   }
 }
 

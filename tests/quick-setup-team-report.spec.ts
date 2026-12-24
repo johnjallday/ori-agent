@@ -1,0 +1,263 @@
+import { expect, test, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { json } from './helpers/downloads-mailroom';
+import { freshGuidedHQ } from './helpers/fresh-guided-hq';
+import { looksModel } from './helpers/looks-model';
+import { installLocalCdn } from './helpers/offline-cdn';
+
+// What the assistant says when the line of looks has ended, with a stand-in for
+// every model. Each test needs its own fresh isolated demo, with the home apart
+// from Ori's data:
+//   LM_STUDIO_BASE_URL=http://127.0.0.1:8942/v1 ORI_DEMO_SPLIT_PROFILE=1 \
+//     ./scripts/e2e-fresh.sh --sandbox-env ORI_QUICK_SCAN_SANDBOX \
+//     tests/quick-setup-team-report.spec.ts -- -g 'message:'
+const sandbox = process.env.ORI_QUICK_SCAN_SANDBOX;
+test.skip(!sandbox, 'Needs a fresh isolated demo');
+test.describe.configure({ mode: 'serial', retries: 0, timeout: 180000 });
+
+const evidence = 'tasks/evidence-team-looks-report';
+const [ONE, TWO] = ['stand-in-one', 'stand-in-two'];
+const URL_PATH = '/api/personal-assistant/everyday-folders';
+// The assistant's own unread welcome may share the building, so by its route.
+const MARKER = '.ws-map-tile.is-hq [data-map-update-route="/?panel=team-report"]';
+const LONG = `A ${'very long folder name that goes on '.repeat(6)}end`;
+
+function owned() {
+  const root = realpathSync(sandbox!);
+  expect(readFileSync(join(root, '.ori-demo-owner'), 'utf8').trim()).toBe(
+    `worktree=${realpathSync('.')}`
+  );
+  return join(root, 'home');
+}
+
+function seed(home: string, ...paths: string[]) {
+  for (const path of paths) {
+    const full = join(home, path);
+    mkdirSync(path.endsWith('/') ? full : dirname(full), { recursive: true });
+    if (!path.endsWith('/')) writeFileSync(full, 'unchanged', { flag: 'wx' });
+  }
+}
+
+const post = (page: Page, data: object) =>
+  page.request.post(URL_PATH, { data, headers: { Origin: new URL(page.url()).origin } });
+const hqOf = async (page: Page) =>
+  (await json(await page.request.get('/api/personal-assistant'))).personal_assistant
+    .hq_workspace_id;
+
+async function team(page: Page) {
+  mkdirSync(evidence, { recursive: true });
+  page.setDefaultTimeout(10000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installLocalCdn(page);
+  await freshGuidedHQ(page.request);
+  const chosen = await page.request.post('/api/settings/system-model', {
+    data: { provider: 'lmstudio', model: ONE }
+  });
+  expect(chosen.ok(), await chosen.text()).toBeTruthy();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Quick setup', exact: true }).press('Enter');
+  const card = page.locator('#everydayFolders');
+  const title = card.locator('h3');
+  const button = (name: string) => card.getByRole('button', { name, exact: true });
+  await button('Allow').click();
+  await expect(title).toHaveText('Add folders to your map', { timeout: 120000 });
+  const more = card.locator('details.everyday-more');
+  if (await more.count()) await more.evaluate(el => ((el as HTMLDetailsElement).open = true));
+  for (const box of await card.locator('.everyday-folder input:enabled').all()) await box.check();
+  await card.getByRole('button', { name: /^Add \d+ workspaces$/ }).click();
+  await expect(title).toHaveText('Meet your team', { timeout: 60000 });
+  await card.getByRole('button', { name: /^Hire \d+ managers$/ }).click();
+  await expect(title).toHaveText('Your team', { timeout: 90000 });
+  const row = (name: string) =>
+    card.locator('.everyday-look', {
+      has: page.locator('strong', { hasText: new RegExp(`^${name} · `) })
+    });
+  return { card, title, button, row };
+}
+
+async function shots(page: Page, name: string) {
+  const card = page.locator('#teamReportCard');
+  const before = page.viewportSize()!;
+  for (const [size, width] of [
+    ['wide', 1440],
+    ['narrow', 320]
+  ] as const)
+    for (const theme of ['light', 'dark']) {
+      await page.setViewportSize({ width, height: 2400 });
+      await page.evaluate(t => document.documentElement.setAttribute('data-bs-theme', t), theme);
+      await page.waitForTimeout(600); // the theme's colours fade in
+      expect(await card.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await accessible(page);
+      await card.screenshot({ path: join(evidence, `${name}-${size}-${theme}.png`) });
+    }
+  await page.setViewportSize(before);
+}
+
+async function accessible(page: Page) {
+  await page.addScriptTag({ url: 'https://cdn.jsdelivr.net/npm/axe-core@4.10.3/axe.min.js' });
+  expect(
+    await page.evaluate(async () =>
+      (
+        await (window as any).axe.run('#teamReportCard', {
+          runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] }
+        })
+      ).violations.map((v: any) => [v.id, v.nodes.map((n: any) => n.html + n.failureSummary)])
+    )
+  ).toEqual([]);
+}
+
+test('missing: a message that was never written is written when it is opened', async ({ page }) => {
+  const home = owned();
+  seed(home, 'Documents/', 'Downloads/file.txt', 'Desktop/shot.png', 'Code/api/go.mod');
+  const model = await looksModel([ONE, TWO]);
+  try {
+    const { title, button } = await team(page);
+    await button('Have everyone look around').click();
+    model.fail(look => look.agent === 'Code Manager');
+    await button('Allow and start').click();
+    await expect(title).toHaveText(/^3 of 4 looked$/, { timeout: 60000 });
+    await button('See what they found').press('Enter');
+    const report = page.locator('#teamReportCard');
+    await expect(report.locator('h3')).toHaveText(/^3 of 4 looked\. /);
+    await expect(report.locator('h3')).toBeFocused();
+    await expect(report).toContainText('Didn’t finish');
+    await expect(report).toContainText('Code · Code Manager');
+    await expect(page.locator(MARKER)).toHaveCount(0, { timeout: 10000 });
+    const asked = model.looks.length + model.other.length;
+
+    // As when Ori stops between the last look and its message.
+    execFileSync('sqlite3', [
+      join(realpathSync(sandbox!), 'data', 'sessions.db'),
+      '.timeout 5000',
+      'DELETE FROM everyday_look_reports'
+    ]);
+    await page.goto('/');
+    await expect(page.locator(MARKER)).toHaveText('Read new message', { timeout: 15000 });
+    await page.locator(MARKER).click();
+    await expect(report.locator('h3')).toHaveText(/^3 of 4 looked\. /);
+    await expect(page.locator(MARKER)).toHaveCount(0, { timeout: 10000 });
+    expect(model.looks.length + model.other.length).toBe(asked);
+  } finally {
+    await model.stop();
+  }
+});
+
+test('message: My HQ has one, and it says three things', async ({ page }) => {
+  const home = owned();
+  seed(
+    home,
+    'Documents/Taxes 2024/a.txt',
+    'Documents/Taxes 2025/a.txt',
+    'Documents/Taxes 2026/a.txt',
+    'Downloads/file.txt',
+    'Desktop/shot.png',
+    ...[1, 2, 3, 4, 5].map(n => `Beats/Song ${n}/song.rpp`),
+    'Code/api/go.mod',
+    'Code/web/go.mod',
+    ...[1, 2, 3, 4, 5].map(n => `${LONG}/Song ${n}/song.rpp`)
+  );
+  const model = await looksModel([ONE, TWO]);
+  model.talk();
+  try {
+    const { card, title, button, row } = await team(page);
+    const marker = page.locator(MARKER);
+    await button('Have everyone look around').click();
+    await expect(title).toHaveText('Let your team look around?');
+    await row('Code').locator('input').uncheck();
+    model.hold();
+    await button('Allow and start').click();
+    await expect.poll(() => model.open(), { timeout: 20000 }).toBe(1);
+    await expect(marker).toHaveCount(0);
+    await expect(button('See what they found')).toBeHidden();
+    model.release();
+    await expect(title).toHaveText('Everyone you chose has looked', { timeout: 60000 });
+    await expect(button('See what they found')).toBeVisible();
+    await card.screenshot({ path: join(evidence, '1-card-ends.png') });
+
+    // The building says so, and a draft is never dropped to open the message.
+    await expect(marker).toHaveText('Read new message', { timeout: 10000 });
+    await page.screenshot({ path: join(evidence, '2-map-chip.png') });
+    const input = page.locator('#personalAssistantInput');
+    await input.fill('half a thought');
+    await button('See what they found').press('Enter');
+    await expect(page.locator('#personalAssistantPanel')).toContainText('Your draft has been kept');
+    await expect(input).toHaveValue('half a thought');
+    await input.fill('');
+
+    // Today: one row, and the places' reports under it.
+    const hq = await hqOf(page);
+    const answer = await json(await page.request.get('/api/personal-assistant/today'));
+    const items = (answer.today || answer).needs_you.items;
+    expect(items.filter((i: any) => i.kind === 'team_report')).toHaveLength(1);
+    expect(items.findIndex((i: any) => i.kind === 'team_report')).toBeLessThan(
+      items.findIndex((i: any) => i.kind === 'folder_agent_report')
+    );
+
+    // The building's own chip opens it in this page's drawer.
+    await marker.click();
+    await expect(page).toHaveURL(/\/$/);
+    const report = page.locator('#teamReportCard');
+    await expect(report.locator('h3')).toHaveText('Everyone you chose has looked. Three things.');
+    await expect(report.locator('h3')).toBeFocused();
+    await expect(report).toContainText('Map order');
+    const rows = report.locator(':scope > .team-report-row');
+    await expect(report.locator('h3')).toBeInViewport();
+    await expect(page.locator('#personalAssistantPanel')).not.toContainText('has been kept');
+    await page.screenshot({ path: join(evidence, '3-opened.png') });
+    await expect(rows.locator('.team-report-kind')).toHaveText([
+      'Changes the Map',
+      'First job',
+      'A question'
+    ]);
+    await expect(report.locator('summary')).toHaveText(/^\d+ more from your team$/);
+    await expect(report).toContainText('Left out: Code');
+    await expect(marker).toHaveCount(0, { timeout: 10000 });
+    await report.locator('summary').press('Enter');
+    await expect(report).toContainText('very long folder name');
+    await shots(page, '3-message');
+
+    // Read here is read everywhere, and the message is there after a reload.
+    const other = await page.context().newPage();
+    await installLocalCdn(other);
+    await other.goto('/?panel=team-report');
+    await expect(other.locator('#teamReportCard h3')).toHaveText(
+      'Everyone you chose has looked. Three things.',
+      { timeout: 20000 }
+    );
+    expect(new URL(other.url()).search).toBe('');
+    await expect(other.locator(MARKER)).toHaveCount(0);
+    await other.close();
+
+    // A row leads to its place's own report.
+    await rows.first().getByRole('link').click();
+    await expect(page).toHaveURL(/\/workspaces\//);
+    await expect(page.locator('.folder-agent-card').first()).toBeVisible({ timeout: 20000 });
+    await page.screenshot({ path: join(evidence, '4-report.png') });
+
+    await page.goto('/');
+    await expect(page.locator('#homeCockpit')).toHaveAttribute('data-state', 'ready');
+    await page.waitForTimeout(3000);
+    await page.screenshot({ path: join(evidence, '5-home-after.png'), fullPage: true });
+    expect((await json(await post(page, { hq, action: 'report' }))).report.unread ?? false).toBe(
+      false
+    );
+    // Today draws the one row, with every place's report under it and none beside it.
+    await page.goto('/?panel=today');
+    const row1 = page.locator('#personalAssistantNeedsYouTeam');
+    await expect(row1).toBeVisible();
+    await expect(row1.locator('.team-report-today')).toContainText('Three things.');
+    await expect(row1.locator('.folder-agent-card').first()).toBeVisible();
+    await expect(page.locator('#personalAssistantNeedsYouFolderAgents > *')).toHaveCount(0);
+    await row1.locator('.team-report-today').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(evidence, '6-today.png') });
+    await row1.getByRole('button', { name: 'See what they found' }).press('Enter');
+    await expect(report.locator('h3')).toBeInViewport();
+
+    // Making the report asked no model: the last request was a look's.
+    expect(model.most()).toBe(1);
+  } finally {
+    await model.stop();
+  }
+});

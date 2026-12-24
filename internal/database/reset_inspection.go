@@ -96,6 +96,8 @@ func ResetRecordTables() []string {
 		"saved_places", "saved_place_links", "saved_place_members",
 		// Which places the person let their team look around.
 		"everyday_look_places",
+		// Which message told them what the team found, and whether it was read.
+		"everyday_look_reports",
 		"vaults", "observe_selection", // revoke local Chrome pairing on reset
 	}
 }

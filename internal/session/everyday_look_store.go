@@ -70,6 +70,12 @@ func (s *EverydayLookStore) Replace(ctx context.Context, owner, hq string, place
 			return err
 		}
 	}
+	// The report of the last answer was about other places. Its message stays
+	// in the conversation as text, and the next one goes under it.
+	if _, err := tx.ExecContext(ctx, `UPDATE everyday_look_reports SET message_id='', picks='[]', picked_by='', seen_at=NULL
+		WHERE owner_id=? AND hq_id=?`, owner, hq); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

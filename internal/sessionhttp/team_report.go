@@ -1,0 +1,408 @@
+package sessionhttp
+
+// What the team found: when the line of looks has ended, the person's assistant
+// posts one message, and under it stands a card with at most three offers, one
+// of each kind, and the rest behind them. The card is read from the places' own
+// reports every time. It lists no folder and asks no model, and only which
+// offers come first is saved.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/johnjallday/ori-agent/internal/folderagent"
+	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/logger"
+	"github.com/johnjallday/ori-agent/internal/session"
+)
+
+// The kinds of offer, in the order the card shows them.
+const (
+	offerMap      = "map"      // changes the Map
+	offerJob      = "job"      // a first job
+	offerQuestion = "question" // the manager asks something
+)
+
+var offerKinds = []string{offerMap, offerJob, offerQuestion}
+
+const teamReportTitle = "What your team found"
+
+// teamReportText is the message as it is saved. It has to stay true after the
+// card has moved on to a later message, so it counts and names nothing.
+const teamReportText = "Your team’s looks have ended. Each report is in its manager’s chat."
+
+// teamOffer is one row: what a place's report says, and what it offers. Found
+// can hold a model's words or a folder's name, and is only ever shown as text.
+type teamOffer struct {
+	WorkspaceID string `json:"workspace_id"`
+	Kind        string `json:"kind"`
+	Name        string `json:"name"`
+	Folder      string `json:"folder,omitempty"`
+	Manager     string `json:"manager"`
+	Character   string `json:"character,omitempty"`
+	Found       string `json:"found,omitempty"`
+	Does        string `json:"does,omitempty"`
+	// Done says what became of an offer that is no longer open.
+	Done string `json:"done,omitempty"`
+	// Route is the page that holds the report's own card.
+	Route string `json:"route"`
+}
+
+func (o teamOffer) pick() session.TeamPick {
+	return session.TeamPick{WorkspaceID: o.WorkspaceID, Kind: o.Kind}
+}
+
+// teamReport is the card. Places are the line's own rows, so the card and Quick
+// setup count and name the same.
+type teamReport struct {
+	SessionID string            `json:"session_id"`
+	MessageID string            `json:"message_id"`
+	MadeAt    time.Time         `json:"made_at"`
+	Unread    bool              `json:"unread,omitempty"`
+	Heading   string            `json:"heading"`
+	Note      string            `json:"note,omitempty"`
+	Rows      []teamOffer       `json:"rows"`
+	More      []teamOffer       `json:"more,omitempty"`
+	Places    []everydayLookRow `json:"places"`
+	Running   bool              `json:"running,omitempty"`
+	Pending   int               `json:"pending,omitempty"`
+}
+
+// handleTeamReport reads the report, makes one the line could not make before a
+// restart, or marks its message read.
+func (h *Handler) handleTeamReport(w http.ResponseWriter, r *http.Request, owner string, req everydayRequest) {
+	ctx := r.Context()
+	reports := h.looks.deps.Reports
+	if reports == nil {
+		_ = orihttp.RespondError(w, http.StatusServiceUnavailable, "What your team found is unavailable.")
+		return
+	}
+	var err error
+	switch req.Action {
+	case "report_seen":
+		err = reports.SeeTeamReport(ctx, owner, req.HQ, req.Message)
+	case "report_make":
+		err = h.missingTeamReport(ctx, owner, req.HQ)
+	}
+	var report *teamReport
+	if err == nil {
+		report, err = h.teamReport(ctx, owner, req.HQ)
+	}
+	if err != nil {
+		logger.Warn("Team report could not be read or saved", logger.Fields{"action": req.Action, "error": err.Error()})
+		_ = orihttp.RespondError(w, http.StatusInternalServerError, "Ori couldn’t open what your team found. Each report is still in its manager’s chat.")
+		return
+	}
+	orihttp.WriteJSON(w, map[string]any{"report": report})
+}
+
+// missingTeamReport makes the report on the person's press when the line ended
+// without one. It asks no model.
+func (h *Handler) missingTeamReport(ctx context.Context, owner, hq string) error {
+	h.everydayMu.Lock()
+	defer h.everydayMu.Unlock()
+	if h.folderManager.TeamLineRunning() {
+		return nil
+	}
+	_, err := h.looks.deps.Reports.TeamReport(ctx, owner, hq)
+	if !errors.Is(err, session.ErrNoTeamReport) {
+		return err
+	}
+	return h.postTeamReport(ctx, owner, hq)
+}
+
+// postTeamReport puts the assistant's message in its conversation. Ori picks:
+// the first offer of each kind, in Map order.
+func (h *Handler) postTeamReport(ctx context.Context, owner, hq string) error {
+	deps := h.looks.deps
+	if deps.Reports == nil || deps.Assistant == nil {
+		return nil
+	}
+	assistant := deps.Assistant(ctx, owner, hq)
+	if assistant == "" {
+		return errors.New("no assistant to tell what the team found")
+	}
+	line, err := h.lookLine(ctx, owner, hq, false)
+	if err != nil || len(line.Places) == 0 {
+		return err
+	}
+	var picks []session.TeamPick
+	for _, offer := range firstOfEachKind(h.teamOffers(ctx, owner, line.Places)) {
+		picks = append(picks, offer.pick())
+	}
+	_, err = deps.Reports.PostTeamReport(ctx, session.TeamReportInput{Owner: owner, HQ: hq, Agent: assistant,
+		Title: teamReportTitle, Content: teamReportText, Picks: picks, PickedBy: session.PickedByOri})
+	return err
+}
+
+func firstOfEachKind(offers []teamOffer) (first []teamOffer) {
+	for _, kind := range offerKinds {
+		if i := slices.IndexFunc(offers, func(o teamOffer) bool { return o.Kind == kind }); i >= 0 {
+			first = append(first, offers[i])
+		}
+	}
+	return first
+}
+
+// teamReport is the report as its places stand now, nil when there is none.
+func (h *Handler) teamReport(ctx context.Context, owner, hq string) (*teamReport, error) {
+	saved, err := h.looks.deps.Reports.TeamReport(ctx, owner, hq)
+	if errors.Is(err, session.ErrNoTeamReport) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	line, err := h.lookLine(ctx, owner, hq, h.folderManager.TeamLineRunning())
+	if err != nil {
+		return nil, err
+	}
+	h.faces(line.Places)
+	h.tellApart(line.Places)
+	report := &teamReport{SessionID: saved.SessionID, MessageID: saved.MessageID, MadeAt: saved.MadeAt, Unread: saved.SeenAt == nil,
+		Places: line.Places, Running: line.Running, Pending: line.Pending, Rows: []teamOffer{}}
+	offers := h.teamOffers(ctx, owner, line.Places)
+	for _, pick := range saved.Picks {
+		if i := slices.IndexFunc(offers, func(o teamOffer) bool { return o.pick() == pick }); i >= 0 {
+			report.Rows = append(report.Rows, offers[i])
+			offers = slices.Delete(offers, i, i+1)
+		} else if row, ok := h.settledOffer(ctx, owner, line.Places, pick); ok {
+			report.Rows = append(report.Rows, row)
+		}
+	}
+	report.More = offers
+	report.Heading = teamHeading(line.Places, len(report.Rows))
+	if len(report.Rows) > 0 && saved.PickedBy == session.PickedByOri {
+		report.Note = "Ori picked these: the first of each kind, in Map order."
+	}
+	return report, nil
+}
+
+// teamHeading counts as Quick setup's card does: of the places the person
+// allowed, how many managers finished looking.
+func teamHeading(places []everydayLookRow, things int) string {
+	allowed, looked := 0, 0
+	for _, place := range places {
+		switch place.State {
+		case session.LookLeftOut:
+			continue
+		case lookDone:
+			looked++
+		}
+		allowed++
+	}
+	heading := fmt.Sprintf("%d of %d looked.", looked, allowed)
+	switch {
+	case looked < allowed:
+	case allowed < len(places):
+		heading = "Everyone you chose has looked."
+	default:
+		heading = "Everyone has looked."
+	}
+	if things == 0 {
+		if looked == 0 {
+			return heading
+		}
+		return heading + " Nothing waits for you."
+	}
+	return heading + " " + []string{"One thing.", "Two things.", "Three things."}[min(things, 3)-1]
+}
+
+// teamOffers is what the reports of the places that were looked at offer now,
+// in the line's order.
+func (h *Handler) teamOffers(ctx context.Context, owner string, places []everydayLookRow) (offers []teamOffer) {
+	for _, place := range places {
+		if place.State != lookDone {
+			continue
+		}
+		view, err := h.folderManager.View(ctx, owner, place.WorkspaceID)
+		if err != nil {
+			continue
+		}
+		for _, offer := range h.offersOf(owner, view) {
+			offers = append(offers, offer.of(place, view))
+		}
+	}
+	return offers
+}
+
+func (o teamOffer) of(place everydayLookRow, view folderagent.View) teamOffer {
+	o.WorkspaceID, o.Name, o.Folder, o.Manager, o.Character = place.WorkspaceID, place.Name, place.Folder, place.Manager, place.Character
+	if o.Route = view.Route; o.Route == "" {
+		o.Route = "/workspaces/" + url.PathEscape(place.WorkspaceID)
+	}
+	if view.DocumentsFirstLook {
+		o.Route += "#documents-first-look"
+	}
+	return o
+}
+
+// offersOf reads one report: at most one offer of each kind. While it still
+// asks its first question, that is all its own card shows, so it is here too.
+func (h *Handler) offersOf(owner string, view folderagent.View) (offers []teamOffer) {
+	switch {
+	case view.DocumentsFirstLook:
+		if summary, err := h.folderManager.DocumentsFirstLook(owner, view.WorkspaceID); err == nil && summary.Pending > 0 {
+			does := "Reviews a suggested collection. Your files stay where they are."
+			if summary.Pending > 1 {
+				does = fmt.Sprintf("Reviews %d suggested collections. Your files stay where they are.", summary.Pending)
+			}
+			offers = append(offers, teamOffer{Kind: offerJob, Found: summary.Observation, Does: does})
+		}
+		return offers
+	case view.DesktopFirstLook:
+		if view.WhatItIs == "" {
+			return nil
+		}
+		return []teamOffer{{Kind: offerJob, Found: view.WhatItIs, Does: "Opens the Desktop workbench. Nothing moves until you say so there."}}
+	}
+	if view.Premise != nil && view.Premise.State == folderagent.PremiseAsked {
+		does := view.Premise.Outcome
+		if does == "" {
+			does = "Asks whether that is right, and then shows the plan."
+		}
+		return []teamOffer{{Kind: offerMap, Found: view.Premise.Sentence, Does: does}}
+	}
+	if view.State == folderagent.StateReported && slices.Contains(view.Actions, folderagent.ActionSetUp) {
+		if does := planWords(view.Plan); does != "" {
+			offers = append(offers, teamOffer{Kind: offerMap, Found: reportFound(view), Does: does})
+		}
+	}
+	if slices.Contains(view.Actions, folderagent.ActionStartNext) && view.NextTicket != nil {
+		offers = append(offers, teamOffer{Kind: offerJob, Found: reportFound(view), Does: "Starts the first ticket: " + view.NextTicket.Title})
+	}
+	if view.Look != nil && view.Look.Case == folderagent.LookQuestion && view.Question != "" {
+		offers = append(offers, teamOffer{Kind: offerQuestion, Found: view.Question, Does: "Opens the report to answer. Your answer starts another look."})
+	}
+	return offers
+}
+
+func reportFound(view folderagent.View) string {
+	if view.WhatItIs != "" {
+		return view.WhatItIs
+	}
+	return view.FactsLine
+}
+
+// planWords names the steps a report's own Set it up would run, "" when it
+// would change nothing on the Map.
+func planWords(plan *folderagent.PlanView) string {
+	if plan == nil || !plan.Runnable {
+		return ""
+	}
+	var steps []string
+	for _, step := range plan.Steps {
+		if step.Chosen {
+			steps = append(steps, step.Title)
+		}
+	}
+	if len(steps) == 0 {
+		return ""
+	}
+	return "Sets it up: " + strings.Join(steps, " · ")
+}
+
+// settledOffer is a row the report put first whose offer is no longer open: it
+// says what became of it, or is not shown.
+func (h *Handler) settledOffer(ctx context.Context, owner string, places []everydayLookRow, pick session.TeamPick) (teamOffer, bool) {
+	i := slices.IndexFunc(places, func(p everydayLookRow) bool { return p.WorkspaceID == pick.WorkspaceID && p.State == lookDone })
+	if i < 0 {
+		return teamOffer{}, false
+	}
+	view, err := h.folderManager.View(ctx, owner, pick.WorkspaceID)
+	if err != nil {
+		return teamOffer{}, false
+	}
+	row := teamOffer{Kind: pick.Kind, Found: reportFound(view)}
+	switch {
+	case pick.Kind == offerMap && view.State == folderagent.StateSettingUp:
+		row.Done = "Setting it up…"
+	case pick.Kind == offerMap && view.State == folderagent.StateSetUp && !slices.Contains(view.Actions, folderagent.ActionSetUp):
+		row.Done = "Set up. Nothing in the folder was moved."
+	case pick.Kind == offerMap && view.State == folderagent.StateSetUp:
+		row.Done = "The set-up stopped part way. Its report has Try again."
+	case pick.Kind == offerJob && view.DocumentsFirstLook:
+		row.Done = "Every suggested collection has your answer."
+	case pick.Kind == offerJob && view.NextTicket != nil && view.NextTicket.Started:
+		row.Done = "Started: " + view.NextTicket.Title
+	default:
+		return teamOffer{}, false
+	}
+	return row.of(places[i], view), true
+}
+
+// TeamReportToday is the report's one row for Today: what it says, whether its
+// message was read, and the places it covers in their order.
+type TeamReportToday struct {
+	HQ         string    `json:"hq"`
+	Heading    string    `json:"heading"`
+	Unread     bool      `json:"unread,omitempty"`
+	MadeAt     time.Time `json:"made_at"`
+	Workspaces []string  `json:"workspaces"`
+	// Assistant is who tells it.
+	Assistant string `json:"-"`
+}
+
+// TeamReportToday reads the active HQ's report. It changes nothing.
+func (h *Handler) TeamReportToday(ctx context.Context, owner string) (TeamReportToday, bool) {
+	if h == nil || h.looks.deps.Reports == nil || h.workspaceStore == nil {
+		return TeamReportToday{}, false
+	}
+	hq := h.folderManager.EverydayHQ(ctx, owner)
+	if hq == "" {
+		return TeamReportToday{}, false
+	}
+	report, err := h.teamReport(ctx, owner, hq)
+	if err != nil || report == nil {
+		return TeamReportToday{}, false
+	}
+	out := TeamReportToday{HQ: hq, Heading: report.Heading, Unread: report.Unread, MadeAt: report.MadeAt}
+	if h.looks.deps.Assistant != nil {
+		out.Assistant = h.looks.deps.Assistant(ctx, owner, hq)
+	}
+	for _, place := range report.Places {
+		if place.State != session.LookLeftOut {
+			out.Workspaces = append(out.Workspaces, place.WorkspaceID)
+		}
+	}
+	return out, true
+}
+
+// TeamReportUnread is the active HQ when its report waits to be read, for the
+// mark on its building.
+func (h *Handler) TeamReportUnread(ctx context.Context, owner string) string {
+	if h == nil || h.looks.deps.Reports == nil {
+		return ""
+	}
+	hq := h.folderManager.EverydayHQ(ctx, owner)
+	if hq == "" {
+		return ""
+	}
+	saved, err := h.looks.deps.Reports.TeamReport(ctx, owner, hq)
+	switch {
+	case err == nil && saved.SeenAt == nil:
+		return hq
+	case errors.Is(err, session.ErrNoTeamReport) && h.teamReportOwed(ctx, owner, hq):
+		return hq
+	}
+	return ""
+}
+
+// teamReportOwed is a line that ended without its message, as when Ori was
+// stopped. Opening it writes it. With no place left to look at, Quick setup is
+// gone from Home, so the building has to lead there.
+func (h *Handler) teamReportOwed(ctx context.Context, owner, hq string) bool {
+	if h.folderManager.TeamLineRunning() {
+		return false
+	}
+	line, err := h.lookLine(ctx, owner, hq, false)
+	return err == nil && slices.ContainsFunc(line.Places, func(place everydayLookRow) bool {
+		return place.State == lookDone || place.State == lookFailed
+	})
+}

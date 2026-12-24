@@ -94,6 +94,7 @@ type View struct {
 
 	// The agent's words (PRD FR24), shown as text, never executed.
 	DocumentsFirstLook bool   `json:"documents_first_look,omitempty"`
+	DesktopFirstLook   bool   `json:"-"` // the team's report reads it; no card does
 	WhatItIs           string `json:"what_it_is,omitempty"`
 	SuggestedGoal      string `json:"suggested_goal,omitempty"`
 	FirstTicket        string `json:"first_ticket,omitempty"`
@@ -363,6 +364,7 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 	}
 	sectionsInto(&v, rec)
 	if rec.DesktopLook != nil {
+		v.DesktopFirstLook = true
 		v.WhatItIs, v.FactsLine, v.ModelSentence = rec.DesktopLook.Observation, desktopNext, ""
 		v.NextFolders, v.ExploreFolder = nil, false
 	}
