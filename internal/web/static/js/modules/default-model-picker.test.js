@@ -1758,14 +1758,59 @@ test('a finished download leaves the focus where someone is typing', async () =>
   assert.equal(focusedId(), 'name');
 });
 
-test('a model that is there already is ready at the press', async () => {
+test('a model that is there already is ready at the first look after the press', async () => {
   const t = await mountLocal({ programs: EMPTY });
   await t.open();
-  t.finish();
-  t.state.onStart = t.state.download;
+  // Ori answers "downloading" to every press, also when Ollama has it all.
   await press(t.host, 'cr-model-local-download');
-  await settle();
+  t.finish();
+  await t.tick();
   assert.equal(t.picker.selection().model, 'small:4b');
+});
+
+test('a choice that is open again when its download ends offers the model', async () => {
+  const t = await mountLocal({ cards: ['openai'], programs: EMPTY });
+  await press(t.host, 'cr-model-other');
+  await t.open();
+  await press(t.host, 'cr-model-local-download');
+  await press(t.host, 'cr-model-back');
+  await press(t.host, 'cr-model-other');
+  await t.open();
+  t.finish();
+  await t.tick();
+  await settle();
+  assert.doesNotMatch(t.results(), /no AI model yet/);
+  assert.equal(find(t.host, 'cr-model-local-download'), null);
+  assert.match(t.results(), /Use Ollama/);
+});
+
+test('an Ollama that opens after going back starts no looking and says nothing', async () => {
+  const t = await mountLocal({
+    cards: ['openai'],
+    programs: [program('ollama', 'closed', { can_open: true })]
+  });
+  await press(t.host, 'cr-model-other');
+  await t.open();
+  let release;
+  t.state.hold = {
+    call: `POST ${LOCAL}/open-ollama`,
+    held: new Promise(done => (release = done))
+  };
+  await press(t.host, 'cr-model-local-open');
+  await press(t.host, 'cr-model-back');
+  release();
+  await settle();
+  assert.equal(t.waiting.size, 0);
+  assert.doesNotMatch(textOf(t.host), /Opening Ollama/);
+});
+
+test('an Ollama that is too old for the model says to update it', async () => {
+  const t = await mountLocal({
+    programs: EMPTY,
+    download: { state: 'failed', model: 'small:4b', completed: 0, total: 0, reason: 'ollama_old' }
+  });
+  await t.open();
+  assert.match(t.results(), /needs a newer Ollama\. Update Ollama/);
 });
 
 test('a download that ends after going back adds a card and moves nothing', async () => {

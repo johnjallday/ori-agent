@@ -12,6 +12,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/johnjallday/ori-agent/internal/environ"
@@ -92,6 +94,11 @@ func (f *Finder) LookAt(ctx context.Context, provider string) Program {
 	if server := f.server(provider); server != nil {
 		if models, running := server.LookNow(ctx); running {
 			program.State = Empty
+			// Models for search cannot answer. Only their names tell them apart:
+			// neither program's list says what a model does.
+			models = slices.DeleteFunc(models, func(name string) bool {
+				return strings.Contains(strings.ToLower(name), "embed")
+			})
 			if len(models) > 0 {
 				program.State, program.Models = Ready, models
 			}

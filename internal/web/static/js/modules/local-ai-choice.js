@@ -34,6 +34,8 @@ const FAILURES = Object.freeze({
     'The download ended: Ollama could not reach its library. Check your internet connection, then continue.',
   no_space:
     'The download ended: there is not enough room on this computer’s disk. Make some room, then continue.',
+  ollama_old:
+    'The download ended: this model needs a newer Ollama. Update Ollama and open it, then continue.',
   // These two are the page's own: Ori did not answer it.
   ori: 'Ori stopped answering, so this page cannot say how far the download is.',
   start: 'Ori could not start the download. Try again.',
@@ -97,6 +99,7 @@ export function createLocalChoice({
   let waitTimer = null;
   let progressTimer = null;
   let misses = 0;
+  let visit = 0; // which stay at the choice this is, until the person goes back
   let turn = 0; // counts the presses, so an older answer is known as one
   let drawn = '';
   let bar = null;
@@ -269,6 +272,7 @@ export function createLocalChoice({
     acting = true;
     trouble = '';
     paintBusy();
+    const mine = visit;
     let opened = null;
     try {
       opened = (await ask('/open-ollama', 'POST'))?.opened === true;
@@ -276,6 +280,11 @@ export function createLocalChoice({
       // Said below.
     }
     acting = false;
+    // Back at the cards: nobody waits for the answer any more.
+    if (mine !== visit) {
+      paintBusy();
+      return;
+    }
     if (opened) {
       wait('open');
     } else {
@@ -324,9 +333,9 @@ export function createLocalChoice({
     if (download.state === 'downloading') return;
     if (download.state === 'failed') hear(failureText());
     onChange();
-    // It ended by itself, or Ori was started again and knows of none. Whether
-    // Ollama is still open decides what can be pressed next.
-    if (download.state !== 'done') void quietLook();
+    // It ended, or Ori was started again and knows of none. What Ollama has now
+    // decides what can be pressed next, in a choice that is still open too.
+    void quietLook();
   }
 
   async function press(method) {
@@ -351,11 +360,7 @@ export function createLocalChoice({
       hear('Ori could not stop the download. Try again.');
       return;
     }
-    if (starts) {
-      onStarted();
-      // One that is done at once still ends as one that ran.
-      if (next) download = { ...next, state: 'downloading' };
-    }
+    if (starts) onStarted();
     take(next || { ...download, state: 'failed', reason: 'start' });
     draw();
     paintBusy();
@@ -656,6 +661,7 @@ export function createLocalChoice({
       notOfferedText(offer, running || active() || (programs || []).some(ready)),
     // Back at the cards: nobody waits for Ollama any more. A download goes on.
     leave() {
+      visit += 1;
       stopWaiting();
       trouble = '';
     }

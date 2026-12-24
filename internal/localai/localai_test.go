@@ -104,9 +104,10 @@ func waitFor(t *testing.T, d *Downloader, state DownloadState) Progress {
 }
 
 func TestLookAsksTheProvidersOwnAddresses(t *testing.T) {
-	ollama := newFakeOllama(t, "one", "two")
+	ollama := newFakeOllama(t, "one", "nomic-embed-text:latest", "two")
+	// Only a model for search: nothing that can answer.
 	lmStudio := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, `{"data":[]}`)
+		_, _ = io.WriteString(w, `{"data":[{"id":"text-embedding-nomic-embed-text-v1.5"}]}`)
 	}))
 	defer lmStudio.Close()
 	finder := finderFor(t, ollama.URL, lmStudio.URL, closedPort(t))
@@ -215,6 +216,18 @@ func TestDownloadCountsEveryPartAndEndsWithTheModelListed(t *testing.T) {
 	}
 }
 
+func TestDownloadOfAModelThatIsThereAlready(t *testing.T) {
+	ollama := newFakeOllama(t, model)
+	ollama.pull = func(w http.ResponseWriter, _ *http.Request, _ int) {
+		say(w, `{"status":"pulling manifest"}`, `{"status":"success"}`)
+	}
+	d := NewDownloader(finderFor(t, ollama.URL, closedPort(t), closedPort(t)))
+	if now := d.Start(model); now.State != Downloading {
+		t.Fatalf("at the press: %+v", now)
+	}
+	waitFor(t, d, Done)
+}
+
 func TestDownloadStopsAndGoesOn(t *testing.T) {
 	ollama := newFakeOllama(t)
 	stopped := make(chan struct{})
@@ -275,6 +288,7 @@ func TestDownloadSaysWhyItFailed(t *testing.T) {
 	}{
 		{"no network", line(`{"error":"max retries exceeded: dial tcp: lookup registry.ollama.ai: no such host"}`), ReasonNetwork},
 		{"disk full", line(`{"error":"write /models/blobs/x: no space left on device"}`), ReasonSpace},
+		{"an old Ollama", line(`{"error":"pull model manifest: 412: The model you are pulling requires a newer version of Ollama."}`), ReasonOld},
 		{"something else", line(`{"error":"file does not exist"}`), ReasonOther},
 		{"Ollama quits", func(w http.ResponseWriter, _ *http.Request, _ int) {
 			say(w, `{"status":"p","digest":"sha256:model","total":100,"completed":60}`)

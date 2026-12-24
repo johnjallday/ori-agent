@@ -118,9 +118,7 @@ var localModels = []LocalModel{
 // SuggestLocalModel answers with the largest listed model a computer with that
 // much memory can run, or false when there is none.
 func SuggestLocalModel(totalRAM int64) (LocalModel, bool) {
-	// A computer sold with 16 GB reports a little less where part of it is kept
-	// for the hardware, so the number is taken to the nearest whole one.
-	memoryGB := wholeGB(totalRAM)
+	memoryGB := soldGB(totalRAM)
 	for _, model := range slices.Backward(localModels) {
 		if memoryGB >= model.MemoryGB {
 			return model, true
@@ -129,11 +127,21 @@ func SuggestLocalModel(totalRAM int64) (LocalModel, bool) {
 	return LocalModel{}, false
 }
 
-func wholeGB(bytes int64) int { return int(math.Round(float64(bytes) / float64(GB))) }
+// soldGB is a computer's memory as it is sold. Linux and Windows leave out what
+// is kept for the hardware, so a little under a common size is that size.
+func soldGB(bytes int64) int {
+	gb := float64(bytes) / float64(GB)
+	for _, size := range []int{4, 8, 12, 16, 18, 24, 32, 36, 48, 64, 96, 128} {
+		if gb <= float64(size) && gb >= float64(size)*0.93 {
+			return size
+		}
+	}
+	return int(math.Round(gb))
+}
 
 // FormatMemory names a computer's memory as it is sold, in whole gigabytes.
 func FormatMemory(totalRAM int64) string {
-	if memoryGB := wholeGB(totalRAM); memoryGB > 0 {
+	if memoryGB := soldGB(totalRAM); memoryGB > 0 {
 		return fmt.Sprintf("%d GB", memoryGB)
 	}
 	return FormatBytes(totalRAM)

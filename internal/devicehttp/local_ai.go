@@ -2,6 +2,7 @@ package devicehttp
 
 import (
 	"net/http"
+	"sync"
 
 	"github.com/johnjallday/ori-agent/internal/device"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
@@ -19,6 +20,7 @@ type localPrograms struct {
 	finder     *localai.Finder
 	downloader *localai.Downloader
 	openApp    func(name string) error
+	detect     sync.Once
 }
 
 // SetLocalPrograms wires the look and the download to the addresses the local
@@ -54,11 +56,15 @@ func (h *Handler) localReady(w http.ResponseWriter, r *http.Request, method stri
 
 func (h *Handler) localOffer() LocalAIOffer {
 	info := h.onboardingManager.GetDeviceInfo()
-	if !info.Detected {
-		if err := h.onboardingManager.DetectAndStoreDevice(); err != nil {
-			// What was read holds; only keeping it failed.
-			logger.Warn("Could not keep what was read of this computer", logger.Fields{"error": err.Error()})
-		}
+	if info.TotalRAMBytes <= 0 {
+		// Never read, or kept by an Ori that did not read the memory yet. A
+		// computer that does not tell is asked once.
+		h.local.detect.Do(func() {
+			if err := h.onboardingManager.RedetectDevice(); err != nil {
+				// What was read holds; only keeping it failed.
+				logger.Warn("Could not keep what was read of this computer", logger.Fields{"error": err.Error()})
+			}
+		})
 		info = h.onboardingManager.GetDeviceInfo()
 	}
 	offer := LocalAIOffer{MemoryKnown: info.TotalRAMBytes > 0, Download: h.local.downloader.Progress()}

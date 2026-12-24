@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/device"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/localai"
 	"github.com/johnjallday/ori-agent/internal/onboarding"
@@ -58,7 +59,7 @@ func TestLocalAIOfferFollowsTheMemory(t *testing.T) {
 		known     bool
 		memory    string
 		suggested bool
-	}{{0, false, "", false}, {8, true, "8 GB", false}, {16, true, "16 GB", true}, {64, true, "64 GB", true}} {
+	}{{8, true, "8 GB", false}, {16, true, "16 GB", true}, {64, true, "64 GB", true}} {
 		var offer LocalAIOffer
 		ask(t, localHandler(t, tt.memoryGB, "http://127.0.0.1:1").GetLocalAI, http.MethodGet, "", &offer)
 		if offer.MemoryKnown != tt.known || offer.Memory != tt.memory || (offer.Suggested != nil) != tt.suggested {
@@ -67,6 +68,16 @@ func TestLocalAIOfferFollowsTheMemory(t *testing.T) {
 		if offer.Download.State != localai.Idle {
 			t.Errorf("a look at the offer started something: %+v", offer.Download)
 		}
+	}
+}
+
+// An older Ori kept the device as detected and without its memory.
+func TestLocalAIOfferReadsMemoryThatWasNeverKept(t *testing.T) {
+	h := localHandler(t, 0, "http://127.0.0.1:1")
+	var offer LocalAIOffer
+	ask(t, h.GetLocalAI, http.MethodGet, "", &offer)
+	if real := device.Detect().TotalRAMBytes; offer.MemoryKnown != (real > 0) {
+		t.Fatalf("got %+v on a computer with %d bytes", offer, real)
 	}
 }
 

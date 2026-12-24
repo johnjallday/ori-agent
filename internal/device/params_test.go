@@ -176,7 +176,11 @@ func TestSuggestLocalModelIsTheLargestTheMemoryAllows(t *testing.T) {
 }
 
 func TestFormatMemory(t *testing.T) {
-	for bytes, want := range map[int64]string{32 * GB: "32 GB", 16*GB - 300*(GB/1024): "16 GB"} {
+	for bytes, want := range map[int64]string{
+		32 * GB: "32 GB", 18 * GB: "18 GB", 20 * GB: "20 GB", 512 * GB: "512 GB",
+		32780000 * 1024: "32 GB", // what a 32 GB Linux PC reports
+		15 * GB:         "16 GB", // 1 GB kept for graphics
+	} {
 		if got := FormatMemory(bytes); got != want {
 			t.Errorf("%d: got %q, want %q", bytes, got, want)
 		}

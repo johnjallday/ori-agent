@@ -1011,7 +1011,7 @@ for apps on Windows and Linux). `can_open` says its app was found.
 says where it stands, `POST` starts it or goes on with it, `DELETE` stops it, and
 each answers `{state, model, completed, total, reason}`. `state` is `idle`,
 `downloading`, `stopped`, `failed` or `done`; `reason`, on a failure, is
-`ollama_closed`, `network`, `no_space` or `other`. The request names no model:
+`ollama_closed`, `ollama_old`, `network`, `no_space` or `other`. The request names no model:
 Ori downloads the one it suggests, and `POST` is refused with `409` when there is
 none. Ori keeps this state in memory, so it is `idle` after a restart, while
 Ollama keeps the parts that finished. Nothing here saves the Default model.

@@ -36,6 +36,7 @@ const (
 	ReasonClosed  = "ollama_closed" // Ollama does not answer, or quit half way
 	ReasonNetwork = "network"       // Ollama could not reach its library
 	ReasonSpace   = "no_space"      // the disk is full
+	ReasonOld     = "ollama_old"    // the model needs a newer Ollama
 	ReasonOther   = "other"
 )
 
@@ -233,6 +234,8 @@ func reason(err error) string {
 	switch {
 	case has("no space left", "not enough space", "disk full", "insufficient disk"):
 		return ReasonSpace
+	case has("newer version of ollama"):
+		return ReasonOld
 	case has("no such host", "dial tcp", "connection re", "network is unreachable", "timeout", "timed out",
 		"max retries", "tls handshake", "unexpected eof", "proxyconnect", "no route to host"):
 		return ReasonNetwork
