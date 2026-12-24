@@ -1,7 +1,8 @@
 // Package savedlinkshttp exposes the owner's saved links to Ori's own pages.
 // Nothing here is a tool, and no response or log line repeats a rejected value.
 // Nothing here contacts an address either, with one exception: Fill in details,
-// in details.go, reads one link when the person presses it.
+// in details.go, reads one link when the person presses it. In Saved it then
+// fetches the one picture that page names, in pictures.go.
 package savedlinkshttp
 
 import (
@@ -12,7 +13,6 @@ import (
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/learningmissionshttp"
-	"github.com/johnjallday/ori-agent/internal/linkcontext"
 	"github.com/johnjallday/ori-agent/internal/resetstate"
 	"github.com/johnjallday/ori-agent/internal/savedlinks"
 	"github.com/johnjallday/ori-agent/internal/userprofile"
@@ -26,11 +26,11 @@ type Handler struct {
 	store *savedlinks.Store
 	users userprofile.UserProvider
 	gate  *resetstate.WorkGate
-	pages linkcontext.PageFetcher
+	pages Pages
 }
 
 // NewHandler takes the page reader for Fill in details; nothing else uses it.
-func NewHandler(store *savedlinks.Store, users userprofile.UserProvider, gate *resetstate.WorkGate, pages linkcontext.PageFetcher) *Handler {
+func NewHandler(store *savedlinks.Store, users userprofile.UserProvider, gate *resetstate.WorkGate, pages Pages) *Handler {
 	return &Handler{store: store, users: users, gate: gate, pages: pages}
 }
 
@@ -45,6 +45,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/saved-links/{id}/open", h.open)
 	mux.HandleFunc("POST /api/saved-links/{id}/details", h.savedDetails)
 	mux.HandleFunc("POST /api/saved-links/details", h.draftDetails)
+	mux.HandleFunc("GET /api/saved-links/{id}/picture", h.showPicture)
+	mux.HandleFunc("PUT /api/saved-links/{id}/picture", h.keepPicture)
+	mux.HandleFunc("DELETE /api/saved-links/{id}/picture", h.takeOffPicture)
 	h.registerPlaces(mux)
 }
 

@@ -3,7 +3,8 @@
   keeps links and places in Ori's own records, so it needs no notebook, assistant or model. This is
   neither Quick note (which writes to a notebook) nor the assistant's Add link
   (which reads a page for one conversation). No link here is contacted, except
-  one, once, when the person presses Fill in details. saved-links.js owns the behaviour
+  one, once, when the person presses Fill in details, or the saves on screen,
+  one at a time, when they press Find pictures. saved-links.js owns the behaviour
   and moves this host to <body> once, so a draft survives every Map/Files
   change.
 -->
@@ -90,6 +91,8 @@
           <p class="saved-links-hint">Your links were not changed.</p>
           <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-retry>Try again</button>
         </div>
+        <!-- Find pictures, on the board only: saved-links-picture-run.js draws it. -->
+        <div class="saved-links-run" role="group" aria-label="Pictures" data-run hidden></div>
         <ul class="saved-links-list" data-list aria-label="Saved links"></ul>
         <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-more hidden>Show more</button>
       </div>

@@ -1,6 +1,7 @@
 // Saved as a board: the view a person chose, and the cover drawn for a tile. A
-// cover comes from what the save already holds. Nothing is requested for it,
-// and what it was drawn as is stored nowhere.
+// drawn cover comes from what the save already holds. Nothing is requested for
+// it, and what it was drawn as is stored nowhere. A picture the person kept
+// stands in its place: see saved-links-pictures.js.
 
 import { isMapsLink } from './maps-links.js';
 import { browserHost, el } from './saved-links-parts.js';

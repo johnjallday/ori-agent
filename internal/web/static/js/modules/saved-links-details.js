@@ -1,6 +1,7 @@
 // Fill in details: the one press after which Ori contacts a saved link. One
 // press asks the server for one read. This page never contacts the site, keeps
-// nothing of the answer, and changes nothing until the person says so.
+// nothing of the answer, and changes nothing until the person says so. In Saved
+// the same press also asks for a picture: see saved-links-pictures.js.
 
 import {
   LINKS,
@@ -98,13 +99,20 @@ export function fact(label, text) {
 
 // ---- a link's own name ----
 
-/** Offers a found name for a link. A name it has is shown beside the new one. */
+/**
+ * Offers a found name for a link. A name it has is shown beside the new one, and
+ * `note` says what else came of the read.
+ */
 export function offerLinkName(row, change) {
-  const { link, found, put, done, cancel, edit } = change;
+  const { link, found, put, done, cancel, edit, note } = change;
   const first = fact(`${found.host} calls it`, found.name);
   return rowForm(row, {
     heading: linkName(link),
-    controls: [first, ...(link.title ? [fact('Its name now', link.title)] : [])],
+    controls: [
+      first,
+      ...(link.title ? [fact('Its name now', link.title)] : []),
+      ...(note ? [hintLine(note)] : [])
+    ],
     label: link.title ? 'Replace the name' : 'Keep',
     more: [button('Edit', () => edit(link, found.name))],
     back: 'Dismiss',

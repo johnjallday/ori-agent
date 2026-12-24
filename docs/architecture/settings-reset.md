@@ -108,7 +108,13 @@ capacity controls and their verification limits.
 `saved_links`, `saved_link_collections` and `saved_link_members` (migration 122)
 are explicit conversation/app-record reset domains: resetting app records
 empties Saved. A pin is a column of `saved_links` (migration 129), so it goes
-with its save. So are `saved_places`, `saved_place_links` and
+with its save. A picture a person kept for a save is a row of
+`saved_link_pictures` (migration 130), a domain of the same reset: one small
+copy that Ori encoded itself, with no address in it. It is in the database and
+nowhere else, so no reset target names a file for it. The reset runs with
+`secure_delete` on and empties SQLite's log, so the bytes are gone from the
+files as well as the row. A picture that was found and not kept is only in the
+open page. So are `saved_places`, `saved_place_links` and
 `saved_place_members` (migration 123): the same reset clears My Places and what
 ties a place to its links and collections. They are all device-local, owner-scoped plaintext rows, not workspace
 files, vault records or browser storage. The browser keeps one word about Saved,

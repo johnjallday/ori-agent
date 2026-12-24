@@ -6,15 +6,15 @@ import (
 )
 
 // shrink lays img on white and scales it down so its longest side is at most
-// Edge. Each output pixel is the average of the area it covers. It works a row
+// edge. Each output pixel is the average of the area it covers. It works a row
 // at a time, so a large picture is never held a second time.
-func shrink(img image.Image) *image.RGBA {
+func shrink(img image.Image, edge int) *image.RGBA {
 	b := img.Bounds()
 	sw, sh := b.Dx(), b.Dy()
 	dw, dh := sw, sh
-	if long := max(sw, sh); long > Edge {
-		dw = max(1, (sw*Edge+long/2)/long)
-		dh = max(1, (sh*Edge+long/2)/long)
+	if long := max(sw, sh); long > edge {
+		dw = max(1, (sw*edge+long/2)/long)
+		dh = max(1, (sh*edge+long/2)/long)
 	}
 	out := image.NewRGBA(image.Rect(0, 0, dw, dh))
 	if dw == sw && dh == sh {
