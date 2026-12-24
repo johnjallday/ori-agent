@@ -711,7 +711,7 @@ export function mountDailyBrief(els, options = {}) {
     return formatMeta(revision, config, relativeTimeFn);
   }
 
-  const contacts = new BriefContacts();
+  const contacts = new BriefContacts({ leave: options.leave });
 
   function placeholder(text) {
     if (bodyEl) bodyEl.innerHTML = `<div class="home-daily-brief-placeholder">${text}</div>`;
@@ -1043,6 +1043,7 @@ export function mountDailyBrief(els, options = {}) {
     els.root.hidden = false;
     // Every load starts on today's brief, whatever was on screen before.
     pinned = null;
+    contacts.clear();
     if (refreshBtn) refreshBtn.hidden = false;
     if (polling) {
       // A refresh from this surface is still running; show what there is.

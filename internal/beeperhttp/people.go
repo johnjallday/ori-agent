@@ -31,6 +31,9 @@ func (r SayHiRefusal) Error() string { return string(r) }
 type MessageCards interface {
 	SayHiReady(ctx context.Context) SayHi
 	SayHi(ctx context.Context, key string) (conversationID string, err error)
+	// BirthdayNote is the same with birthday wishes. early means that the day is
+	// still to come.
+	BirthdayNote(ctx context.Context, key string, early bool) (conversationID string, err error)
 }
 
 // SetMessageCards gives the station its Say hi. Without it there is none.

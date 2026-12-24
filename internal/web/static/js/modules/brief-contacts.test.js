@@ -6,7 +6,13 @@ import { isQuietDay, renderContent } from './home-daily-brief.js';
 
 const rows = [
   { key: 'k1', kind: 'birthday', name: 'Mina <b>Cho</b>', app: 'Signal', day: '2026-12-25' },
-  { key: 'k2', kind: 'quiet', name: 'Jun Park', app: 'WhatsApp', last_talked: '2026-09-14T12:00:00' }
+  {
+    key: 'k2',
+    kind: 'quiet',
+    name: 'Jun Park',
+    app: 'WhatsApp',
+    last_talked: '2026-09-14T12:00:00'
+  }
 ];
 const kept = [
   { key: 'k1', kind: 'birthday', day: '2026-12-25' },
@@ -56,10 +62,7 @@ test('a row names the person and the app as text, with why they are there', () =
   assert.match(html, /Signal/);
   assert.match(html, /Birthday Friday/);
   assert.match(html, /Nothing since Sep 14/);
-  assert.match(
-    briefContactsHTML({ rows: [{ ...rows[1], wrote_today: true }] }),
-    /You wrote today/
-  );
+  assert.match(briefContactsHTML({ rows: [{ ...rows[1], wrote_today: true }] }), /You wrote today/);
   for (const nobody of [null, {}, { rows: [] }, { rows: 'x' }]) {
     assert.equal(briefContactsHTML(nobody), '');
   }
@@ -109,6 +112,91 @@ test('the section is what the server says now, and is gone without an answer', a
       assert.equal(slot.innerHTML, '');
     }
   });
+});
+
+const drafting = async (answers, busy, run) => {
+  const went = [];
+  const before = globalThis.window;
+  globalThis.window = { OriAskRouting: { getState: () => ({ busy }) } };
+  const server = {
+    'GET /api/contacts/brief': { today: '2026-12-22', rows, say_hi: { ready: true } },
+    ...answers
+  };
+  try {
+    await withServer(server, async calls => {
+      const section = new BriefContacts({
+        leave: () => went.push('left'),
+        converse: async id => went.push(id)
+      });
+      const slot = { innerHTML: '' };
+      await section.show(slot);
+      await run(section, { slot, calls, went });
+    });
+  } finally {
+    globalThis.window = before;
+  }
+};
+
+test('a press says which row and which kind, once, and opens the conversation', async () => {
+  const post = 'POST /api/contacts/brief/k1/draft';
+  await drafting({ [post]: { conversation_id: 'c1' } }, false, async (section, page) => {
+    assert.match(page.slot.innerHTML, />Draft a note<\/button>/);
+    assert.match(page.slot.innerHTML, />Say hi<\/button>/);
+    await Promise.all([section.draft('k1', 'birthday'), section.draft('k1', 'birthday')]);
+    assert.deepEqual(
+      page.calls.filter(call => call.startsWith('POST')),
+      [`${post} {"kind":"birthday"}`]
+    );
+    assert.deepEqual(page.went, ['left', 'c1']);
+  });
+});
+
+test('a press without a card says why on its own row, which stays', async () => {
+  const post = 'POST /api/contacts/brief/k2/draft';
+  const refused = { [post]: { status: 409, message: 'Beeper isn’t open.' } };
+  await drafting(refused, false, async (section, page) => {
+    await section.draft('k2', 'quiet');
+    const [first, second] = page.slot.innerHTML.split('<li').slice(1);
+    assert.doesNotMatch(first, /role="alert"/);
+    assert.match(second, /role="alert">Beeper isn’t open\.<.*Say hi<\/button>/);
+    assert.deepEqual(page.went, []);
+  });
+  await drafting({}, true, async (section, page) => {
+    await section.draft('k2', 'quiet');
+    assert.match(page.slot.innerHTML, /is writing a reply/);
+    assert.ok(!page.calls.some(call => call.startsWith('POST')));
+  });
+});
+
+test('opening the brief again starts without the rows of last time', async () => {
+  await drafting({}, false, async (section, page) => {
+    assert.match(page.slot.innerHTML, /Mina/);
+    section.clear();
+    assert.equal(page.slot.innerHTML, '');
+    await section.read(); // a message was sent meanwhile
+    assert.equal(page.slot.innerHTML, '');
+    const slot = { innerHTML: '' };
+    await section.show(slot);
+    assert.match(slot.innerHTML, /Mina/);
+  });
+});
+
+test('no button without an assistant, nor for someone written to today', () => {
+  const hire = {
+    ready: false,
+    line: 'Say hi needs an assistant.',
+    label: 'Hire <one>',
+    href: '/?hire=1'
+  };
+  const without = briefContactsHTML({ today: '2026-12-22', rows, say_hi: hire });
+  assert.doesNotMatch(without, /<button/);
+  assert.equal(without.split('needs an assistant').length, 2, 'one line, not one a row');
+  assert.match(without, /<a href="\/\?hire=1">Hire &lt;one&gt;<\/a>/);
+  const wrote = briefContactsHTML({
+    rows: [{ ...rows[1], wrote_today: true }],
+    say_hi: { ready: true }
+  });
+  assert.doesNotMatch(wrote, /<button/);
 });
 
 test('a slow answer for one brief never lands in another', async () => {

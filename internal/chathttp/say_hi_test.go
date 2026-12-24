@@ -116,6 +116,32 @@ func TestSayHiCard_SentReadsAsToday(t *testing.T) {
 	}
 }
 
+func TestBirthdayCard_WaitsAsItself(t *testing.T) {
+	f := newSendFixture(t)
+	f.allowed(t)
+	f.list(t)
+	_, jun := f.sayHi(t, "Jun Park")
+	if !f.h.WaitingSayHi(f.sid, jun.Chat) || f.h.WaitingBirthday(f.sid, jun.Chat) {
+		t.Fatal("a Say hi waits as a birthday note")
+	}
+	card, err := f.h.SaveMessageCard(t.Context(), agenthttp.MessageCardOwner{
+		WorkspaceID: f.ws, Agent: "cli-agent", SessionID: f.sid, UserID: "robin",
+		Valid: func(context.Context) error { return nil },
+	}, agenthttp.MessageDraft{People: []beeper.Person{jun}, Text: "Happy birthday", Birthday: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.h.WaitingSayHi(f.sid, jun.Chat) || !f.h.WaitingBirthday(f.sid, jun.Chat) {
+		t.Fatal("the birthday note does not wait")
+	}
+	f.sent(t)
+	f.press(t, card, "Jun Park", "Happy birthday")
+	f.sent(t, "Jun Park: Happy birthday")
+	if f.h.WaitingBirthday(f.sid, jun.Chat) {
+		t.Fatal("a card that ended still waits")
+	}
+}
+
 func TestSayHiCard_NotSentMovesNobody(t *testing.T) {
 	for name, c := range map[string]struct {
 		choice string

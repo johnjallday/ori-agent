@@ -403,6 +403,46 @@
   overflow-wrap: anywhere;
 }
 
+.daily-brief-station .home-daily-brief-contact-draft {
+  min-height: 40px;
+  flex: none;
+  padding: 0 14px;
+  border: 1px solid var(--brief-accent-text);
+  border-radius: 10px;
+  background: var(--ori-surface);
+  color: var(--brief-accent-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.daily-brief-station .home-daily-brief-contact-draft:hover {
+  background: var(--ori-paper);
+}
+
+.daily-brief-station .home-daily-brief-contact-draft:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.daily-brief-station .home-daily-brief-contact-problem {
+  margin: 4px 0 0;
+  color: var(--ori-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.daily-brief-station .home-daily-brief-contact-line {
+  margin: 8px 0 0;
+  color: var(--brief-ink-dim);
+  font-size: 12px;
+}
+
+.daily-brief-station .home-daily-brief-contact-line a {
+  color: var(--brief-accent-text);
+  font-weight: 700;
+}
+
 /* ---- Weather: the brief's line ------------------------------------------------------ */
 
 .daily-brief-station .home-daily-brief-weather-line {
