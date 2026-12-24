@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -329,6 +330,10 @@ func TestEverydayLooksPassOverWhatChangedAndGoOnAfterAFailure(t *testing.T) {
 	if e.opened() != 1 {
 		t.Fatalf("a passed-over place has a ticket: %v", e.tickets.opened)
 	}
+	// Home keeps the way back to a place that was passed over, not one looked at.
+	if e.h.looksHQ(e.saved(t, ids["Music"])) != "hq" || e.h.looksHQ(e.saved(t, ids["Code"])) != "" {
+		t.Fatal("Home hides a place that was passed over, or shows one looked at")
+	}
 	// Only a new question covers the model it has now.
 	if e.send(t, everydayRequest{Action: "look_rest"}).Line.Running {
 		t.Fatal("the rest ran on an answer that no longer holds")
@@ -408,6 +413,12 @@ func TestEverydayLooksLeaveEachPlacesOwnPressAlone(t *testing.T) {
 	if got := states(e.looks(t).Line.Places); got != "Code=looking Music=waiting Notes=waiting" {
 		t.Fatalf("held: %s", got)
 	}
+	// Your team's own row says it too.
+	for name, waits := range map[string]bool{"Code": false, "Music": true, "Notes": true} {
+		if state, waiting := e.h.lookState(userprofile.LocalUserID, ids[name]); state != "looking" || waiting != waits {
+			t.Fatalf("%s: %s, waiting %v", name, state, waiting)
+		}
+	}
 	e.step <- struct{}{}
 	e.arrive(t)
 	e.arrive(t) // the line is over, so both run together, as they always did
@@ -416,6 +427,61 @@ func TestEverydayLooksLeaveEachPlacesOwnPressAlone(t *testing.T) {
 	e.service.Wait()
 	if got := states(e.looks(t).Line.Places); got != "Code=done Music=done Notes=done" || e.opened() != 3 || e.h.looksHQ(e.saved(t, ids["Music"])) != "" {
 		t.Fatalf("after: %s, %d tickets", got, e.opened())
+	}
+}
+
+// Documents' own page reads its draft, and a held look is not a running one.
+func TestEverydayLooksDocumentsOwnPageSaysItWaits(t *testing.T) {
+	e, ids := looksFixture(t, "documents", "Music")
+	id := ids["documents"]
+	draft := func() (state string, waiting bool) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		if !e.h.everydayDocumentsDraft(w, e.saved(t, id)) {
+			t.Fatal("no draft")
+		}
+		var got struct {
+			State   string `json:"look_state"`
+			Waiting bool   `json:"look_waiting"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got.State, got.Waiting
+	}
+	offer := e.looks(t).Offer
+	e.allow(t, offer, "Documents")
+	e.arrive(t)
+	for _, row := range offer {
+		if row.Documents != (row.WorkspaceID == id) {
+			t.Fatalf("whose limits: %+v", row)
+		}
+		if row.WorkspaceID == id {
+			if code := e.look(t, id, row.Manager, row.Review); code != http.StatusOK {
+				t.Fatalf("own press: %d", code)
+			}
+		}
+	}
+	if state, waiting := draft(); state != "looking" || !waiting {
+		t.Fatalf("held: %s, waiting %v", state, waiting)
+	}
+	e.next(t) // its turn
+	if state, waiting := draft(); state != "looking" || waiting {
+		t.Fatalf("its turn: %s, waiting %v", state, waiting)
+	}
+	e.step <- struct{}{}
+	e.service.Wait()
+	if state, waiting := draft(); state != "reported" || waiting {
+		t.Fatalf("after the line: %s, waiting %v", state, waiting)
+	}
+}
+
+func TestEverydayLooksTellPlacesOfOneNameApart(t *testing.T) {
+	e, ids := looksFixture(t, "Code", "Music")
+	rows := []everydayLookRow{{WorkspaceID: ids["Code"], Name: "Music"}, {WorkspaceID: ids["Music"], Name: "Music"}, {WorkspaceID: ids["Music"], Name: "Other"}}
+	e.h.tellApart(rows)
+	if rows[0].Folder != filepath.Join(e.home, "Code") || rows[1].Folder != filepath.Join(e.home, "Music") || rows[2].Folder != "" {
+		t.Fatalf("folders: %+v", rows)
 	}
 }
 

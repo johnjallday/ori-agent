@@ -53,9 +53,11 @@ func TestEverydayLookStoreKeepsOneAnswerForEachHQ(t *testing.T) {
 	if other, err := store.Places(ctx, "me", "other"); err != nil || len(other) != 2 || other[0].Outcome != LookAllowed {
 		t.Fatalf("the other HQ's: %+v %v", other, err)
 	}
-	for id, want := range map[string]string{"m": "", "z": "other", "gone": ""} {
-		if hq, err := store.AllowedHQ(ctx, "me", id); err != nil || hq != want {
-			t.Fatalf("%s: %q %v", id, hq, err)
+	// Each HQ answers for itself, whichever was saved first.
+	for at, want := range map[[2]string]bool{{"hq", "z"}: true, {"hq", "a"}: true, {"hq", "m"}: false, {"hq", "gone"}: false,
+		{"other", "z"}: true, {"other", "m"}: false, {"third", "z"}: false} {
+		if chosen, err := store.Chosen(ctx, "me", at[0], at[1]); err != nil || chosen != want {
+			t.Fatalf("%v: %v %v", at, chosen, err)
 		}
 	}
 	if err := db.Close(); err != nil {

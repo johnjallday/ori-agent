@@ -129,9 +129,13 @@ const (
 type everydayLookRow struct {
 	WorkspaceID string `json:"workspace_id"`
 	Name        string `json:"name"`
-	Manager     string `json:"manager"`
-	Character   string `json:"character,omitempty"`
-	State       string `json:"state"`
+	// Folder is the place's path, only where two rows share a name.
+	Folder    string `json:"folder,omitempty"`
+	Manager   string `json:"manager"`
+	Character string `json:"character,omitempty"`
+	// Documents is the look that lists and sends by its own limits.
+	Documents bool   `json:"documents,omitempty"`
+	State     string `json:"state"`
 	// Text is what the look says of itself: host words or, for Documents, a
 	// model's. Always plain text.
 	Text string `json:"text,omitempty"`
@@ -219,9 +223,31 @@ func (h *Handler) everydayLooksAnswer(ctx context.Context, owner string, req eve
 		}
 		answer.Offer = h.offerLooks(ctx, owner, req.HQ, places)
 	}
-	h.faces(answer.Line.Places)
-	h.faces(answer.Offer)
+	for _, rows := range [][]everydayLookRow{answer.Line.Places, answer.Offer} {
+		h.faces(rows)
+		h.tellApart(rows)
+	}
 	return answer, nil
+}
+
+// tellApart gives rows that share a name their folders, as Your team does.
+func (h *Handler) tellApart(rows []everydayLookRow) {
+	named := map[string]int{}
+	for _, row := range rows {
+		named[row.Name]++
+	}
+	for i := range rows {
+		if named[rows[i].Name] < 2 {
+			continue
+		}
+		ws, err := h.workspaceStore.Get(rows[i].WorkspaceID)
+		if err != nil || ws == nil {
+			continue
+		}
+		if ref, err := ws.GetDirectoryReference(ws.AnchorDirectoryReferenceID()); err == nil && ref != nil {
+			rows[i].Folder = ref.Path
+		}
+	}
 }
 
 // faces gives each row its manager's portrait, when it has one.
@@ -368,14 +394,19 @@ func (h *Handler) lookPlaceStands(owner, id string) bool {
 	return err == nil && ws != nil && ws.OwnerUserID == owner && (ws.Status == "" || ws.Status == workspace.StatusActive)
 }
 
-// looksHQ is the Personal HQ whose line still has this place to look around, or
-// is there now. It reads the saved answer and the place's own record.
+// looksHQ is the active Personal HQ when its line still has this place to look
+// around, passed it over, or is there now. It reads the saved answer and the
+// place's own record.
 func (h *Handler) looksHQ(ws *workspace.Workspace) string {
 	if h.looks.deps.Places == nil || (ws.Status != "" && ws.Status != workspace.StatusActive) {
 		return ""
 	}
-	hq, err := h.looks.deps.Places.AllowedHQ(context.Background(), ws.OwnerUserID, ws.ID)
-	if err != nil || hq == "" {
+	ctx := context.Background()
+	hq := h.folderManager.EverydayHQ(ctx, ws.OwnerUserID)
+	if hq == "" {
+		return ""
+	}
+	if chosen, err := h.looks.deps.Places.Chosen(ctx, ws.OwnerUserID, hq, ws.ID); err != nil || !chosen {
 		return ""
 	}
 	if rec, err := h.folderManager.Record(ws.OwnerUserID, ws.ID); !errors.Is(err, folderagent.ErrNoRecord) && (err != nil || rec.State != folderagent.StateLooking) {
@@ -409,7 +440,7 @@ func (h *Handler) offerLooks(ctx context.Context, owner, hq string, last []sessi
 		if err != nil || ws == nil || ws.SharedData[everydayRootKey] == nil {
 			continue
 		}
-		row := everydayLookRow{WorkspaceID: folder.WorkspaceID, Name: folder.Name, Manager: folder.Manager}
+		row := everydayLookRow{WorkspaceID: folder.WorkspaceID, Name: folder.Name, Manager: folder.Manager, Documents: folder.Key == "documents"}
 		if name := names[folder.Key]; name != "" {
 			row.Name = name
 		}

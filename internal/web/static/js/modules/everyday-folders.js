@@ -55,11 +55,11 @@ export function waitingLooks(rows) {
   return rows.filter(row => !folders[row.key] && row.workspace_id && row.look_review);
 }
 
-export function lookLine(state) {
+export function lookLine(state, waiting = false) {
   if (!state) return '';
   return (
     {
-      looking: 'First look in progress.',
+      looking: waiting ? 'Waiting to look.' : 'First look in progress.',
       failed: 'The first look didn’t finish. Open the workspace to see why.'
     }[state] || 'The first look’s report is in the workspace.'
   );
@@ -73,7 +73,7 @@ export function lookOutcome(name, ok, now) {
   if (state === 'failed') return ['The first look didn’t finish', lookLine(state)];
   if (state)
     return [
-      'First look started',
+      now.look_waiting ? 'The first look waits its turn' : 'First look started',
       state === 'looking'
         ? `Its ticket is in the ${name} workspace. The report will be there too.`
         : `Its report is in the ${name} workspace.`
@@ -96,7 +96,7 @@ export function freshRole(row, now) {
   row.look_review = row.look_state = '';
   if (!now?.key) return;
   const fields =
-    'manager character path hire_review manager_name brief existing look_review look_state';
+    'manager character path hire_review manager_name brief existing look_review look_state look_waiting';
   for (const field of fields.split(' ')) row[field] = now[field];
 }
 
@@ -764,7 +764,7 @@ function init() {
     if (row.look_review) {
       line.append(control(`Review ${nameOf(row)} first look`, () => reviewLook(row, back)));
     } else if (row.look_state) {
-      const state = element('small', `${lookLine(row.look_state)} `);
+      const state = element('small', `${lookLine(row.look_state, row.look_waiting)} `);
       const link = element('a', `Open ${nameOf(row)}`);
       link.href = `/workspaces/${encodeURIComponent(row.workspace_id)}`;
       state.append(link);

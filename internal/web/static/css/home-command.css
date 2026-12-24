@@ -1280,6 +1280,7 @@ label.everyday-look {
   cursor: pointer;
 }
 .everyday-look .everyday-face {
+  flex: none;
   width: 2.4rem;
   height: 2.4rem;
 }
@@ -1297,6 +1298,10 @@ label.everyday-look {
 }
 .everyday-look a {
   font-size: 0.8rem;
+}
+.everyday-look-folder,
+.everyday-looks li {
+  overflow-wrap: anywhere;
 }
 .everyday-looks ul {
   margin: 0.7rem 0 0;

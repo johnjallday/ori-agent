@@ -500,7 +500,34 @@ test('trouble: places passed over or failed never stop the line, by keyboard', a
     expect(tickets(home, 'p2', 'p3')).toEqual([]);
     expect(model.most()).toBe(1);
     await expect(button('Look at the rest')).toBeHidden();
+    await expect(button('Choose again')).toBeVisible();
     await accessible(page);
+
+    // Closed and opened again, Your team still leads to what was passed over.
+    await page.reload();
+    const again = await open(page);
+    await again.button('Not now').press('Enter');
+    await again.button('See who has looked').press('Enter');
+    await expect(again.row('P2')).toContainText('Skipped. Its folder or manager changed');
+    await expect(again.row('P3')).toContainText('model is not the one you allowed');
+
+    // Rows the server says share a name show their folders, in full.
+    const where = join(home, long, 'Work', 'Same');
+    await page.route(`**${URL_PATH}`, async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      for (const r of [...(body.line?.places || []), ...(body.offer || [])]) r.folder = where;
+      await route.fulfill({ response, json: body });
+    });
+    await again.button('Back to setup').press('Enter');
+    await again.button('See who has looked').press('Enter');
+    await expect(again.row('P3')).toContainText(where);
+    await again.button('Choose again').press('Enter');
+    await expect(again.title).toHaveText('Let your team look around?');
+    await expect(again.row('P3')).toContainText(where);
+    await accessible(page);
+    await shots(page, '15-same-name');
+    await page.unroute(`**${URL_PATH}`);
   } finally {
     await model.stop();
   }
@@ -547,7 +574,7 @@ test('real: the acceptance places on a real model', async ({ page }) => {
   await page.reload();
   await page.waitForTimeout(4000);
   await page.screenshot({ path: join(evidence, `real-${provider}-home.png`) });
-  await page.getByRole('button', { name: /^Attention/ }).click();
+  await page.getByText('Show', { exact: true }).first().click();
   await page.waitForTimeout(1500);
   await page.screenshot({ path: join(evidence, `real-${provider}-needs-you.png`) });
   const usage = await json(await page.request.get('/api/usage/stats/today'));

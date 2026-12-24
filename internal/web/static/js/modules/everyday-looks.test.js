@@ -38,6 +38,14 @@ test('the button shows only when a press has something to do', () => {
   assert.equal(entryWords({ line: { running: true, places: [] } }), 'See how it’s going');
   // Places left stand before a new question.
   assert.equal(entryWords({ line: { pending: 1 }, offer: [ready('Music')] }), 'See who has looked');
+  // So does a place that was passed over, with or without anything left to ask.
+  for (const state of ['changed', 'no_model', 'model_changed']) {
+    const line = { places: [{ state: 'done' }, { state }] };
+    assert.equal(entryWords({ line, offer: [{ state: 'no_model' }] }), 'See who has looked');
+    assert.equal(entryWords({ line, offer: [ready('Music')] }), 'See who has looked');
+    assert.equal(unfinished(line), false);
+  }
+  assert.equal(entryWords({ line: { places: [{ state: 'done' }, { state: 'left_out' }] } }), '');
   assert.equal(unfinished({ running: true }), true);
   assert.equal(unfinished({ pending: 0 }), false);
   assert.equal(unfinished(undefined), false);
@@ -60,6 +68,25 @@ test('the question names every model, and which place goes to which when they di
   assert.equal(lookFacts([desktop]).does[1], 'Sends nothing to an AI.');
   // PR 2's message is not promised here.
   assert.doesNotMatch(JSON.stringify(lookFacts([ready('Music')])), /assistant/i);
+});
+
+test('the question says no less than each look’s own, and tells folders of one name apart', () => {
+  const said = rows => Object.values(lookFacts(rows)).flat().join(' ');
+  const all = said([ready('Documents', { documents: true }), ready('Music')]);
+  for (const words of [
+    /listing tools/,
+    /first-look ticket/,
+    /not index/,
+    /500 top-level/,
+    /96 fold/
+  ])
+    assert.match(all, words);
+  assert.doesNotMatch(said([ready('Music')]), /Documents|500/);
+  const twins = said([
+    ready('Music', { folder: '/h/Music', model: 'A' }),
+    ready('Music', { folder: '/h/Work/Music', model: 'B' })
+  ]);
+  assert.match(twins, /to A for Music \(\/h\/Music\), and to B for Music \(\/h\/Work\/Music\)/);
 });
 
 test('Allow sends the server’s own reviews back, and which were ticked', () => {

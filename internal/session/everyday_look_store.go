@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 
 	"github.com/johnjallday/ori-agent/internal/database"
@@ -81,13 +80,10 @@ func (s *EverydayLookStore) Skip(ctx context.Context, owner, hq, workspaceID, ou
 	return err
 }
 
-// AllowedHQ is the Personal HQ whose last answer allows this workspace's look,
-// "" when none does.
-func (s *EverydayLookStore) AllowedHQ(ctx context.Context, owner, workspaceID string) (string, error) {
-	var hq string
-	err := s.db.QueryRowContext(ctx, `SELECT hq_id FROM everyday_look_places WHERE owner_id=? AND workspace_id=? AND outcome='' LIMIT 1`, owner, workspaceID).Scan(&hq)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return hq, err
+// Chosen is whether this HQ's last answer ticked the workspace, skipped since
+// or not.
+func (s *EverydayLookStore) Chosen(ctx context.Context, owner, hq, workspaceID string) (chosen bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM everyday_look_places
+		WHERE owner_id=? AND hq_id=? AND workspace_id=? AND outcome<>?)`, owner, hq, workspaceID, LookLeftOut).Scan(&chosen)
+	return chosen, err
 }

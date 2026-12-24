@@ -212,13 +212,14 @@ func (h *Handler) foundLook(owner, hq, id string) (folderagent.EverydayLook, boo
 	return look, true
 }
 
-// lookState is where a found place's look stands once there is one.
-func (h *Handler) lookState(owner, id string) string {
+// lookState is where a found place's look stands once there is one, and whether
+// it waits for other looks to end.
+func (h *Handler) lookState(owner, id string) (state string, waiting bool) {
 	rec, err := h.folderManager.Record(owner, id)
 	if err != nil {
-		return ""
+		return "", false
 	}
-	return string(rec.State)
+	return string(rec.State), h.folderManager.WaitingTurn(rec.Key())
 }
 
 // stillRowsFolder checks, inside the attach commit, that the workspace is still

@@ -45,7 +45,8 @@ type everydayFolder struct {
 	Brief       string `json:"brief,omitempty"`
 	Existing    string `json:"existing,omitempty"`
 	// LookState is where a found place's first look stands, once there is one.
-	LookState string `json:"look_state,omitempty"`
+	LookState   string `json:"look_state,omitempty"`
+	LookWaiting bool   `json:"look_waiting,omitempty"`
 	// Only a scan's rows carry these.
 	Holds  string `json:"holds,omitempty"`
 	Note   string `json:"note,omitempty"`
@@ -222,7 +223,7 @@ func (h *Handler) offerTeam(ctx context.Context, owner, hq string, rows []everyd
 			if look, ok := h.foundLook(owner, hq, row.WorkspaceID); ok {
 				row.LookReview = look.Review()
 			} else {
-				row.LookState = h.lookState(owner, row.WorkspaceID)
+				row.LookState, row.LookWaiting = h.lookState(owner, row.WorkspaceID)
 			}
 		}
 	}

@@ -11,11 +11,14 @@ export const startable = offer => (offer || []).filter(row => row.state === 'rea
 
 const listed = names => [names.slice(0, -1).join(', '), names.at(-1)].filter(Boolean).join(' and ');
 
+// The server gives a folder only where two rows share a name.
+const placeName = row => (row.folder ? `${row.name} (${row.folder})` : row.name);
+
 /** What the question says is read, sent and never done, for the ticked rows. */
 export function lookFacts(rows) {
   const models = new Map();
   for (const row of rows)
-    if (row.model) models.set(row.model, [...(models.get(row.model) || []), row.name]);
+    if (row.model) models.set(row.model, [...(models.get(row.model) || []), placeName(row)]);
   const one = models.size === 1;
   const to = one
     ? [...models.keys()][0]
@@ -25,11 +28,17 @@ export function lookFacts(rows) {
       'Reads names, structure, sizes and dates in each folder.',
       models.size
         ? `Sends those details to ${to}, one manager at a time, so your model gets one request at a time.`
-        : 'Sends nothing to an AI.'
+        : 'Sends nothing to an AI.',
+      ...(rows.some(row => row.documents)
+        ? [
+            'In Documents, lists up to 500 top-level entries, and sends only names: up to 96 folders and files (12 KiB).'
+          ]
+        : []),
+      'Gives each manager listing tools for its own folder, and opens it a first-look ticket.'
     ],
     never: [
       'Opens no file. Moves, renames and deletes nothing.',
-      'Does not keep watching. Each look happens once.'
+      'Does not index or keep watching. Each look happens once.'
     ]
   };
 }
@@ -92,10 +101,14 @@ export function lineWords(line) {
 /** Whether the line has something to show: it runs, or places wait for a press. */
 export const unfinished = line => Boolean(line?.running || line?.pending);
 
+/** Whether an allowed place was passed over, and has not been looked at since. */
+export const skipped = line =>
+  (line?.places || []).some(row => ['changed', 'no_model', 'model_changed'].includes(row.state));
+
 /** The words on the card's button, or none when there is nothing behind it. */
 export function entryWords({ line, offer } = {}) {
   if (line?.running) return 'See how it’s going';
-  if (line?.pending) return 'See who has looked';
+  if (line?.pending || skipped(line)) return 'See who has looked';
   return startable(offer).length ? 'Have everyone look around' : '';
 }
 
@@ -185,6 +198,7 @@ export function looksOffer(surface, ask) {
       }
       const copy = node('span');
       copy.append(node('strong', heading(row)));
+      if (row.folder) copy.append(node('small', row.folder, 'everyday-look-folder'));
       if (row.no_ai && asks) copy.append(node('small', 'uses no AI'));
       else if (several && asks) copy.append(node('small', row.model));
       else if (row.state === 'no_model')
@@ -281,7 +295,9 @@ export function looksOffer(surface, ask) {
           made = { box: node('div', '', 'everyday-look'), mark: node('span'), text: node('small') };
           made.mark.setAttribute('aria-hidden', 'true');
           const copy = node('span');
-          copy.append(node('strong', heading(row)), made.text, (made.link = openLink(row)));
+          copy.append(node('strong', heading(row)));
+          if (row.folder) copy.append(node('small', row.folder, 'everyday-look-folder'));
+          copy.append(made.text, (made.link = openLink(row)));
           made.box.append(made.mark, portrait(row.manager, row.character), copy);
           rows.set(row.workspace_id, made);
           drawn.append(made.box);
@@ -301,8 +317,9 @@ export function looksOffer(surface, ask) {
         stop.removeAttribute('aria-disabled');
         say(stop, 'Stop after this one');
       }
-      rest.hidden = again.hidden = now.running || !now.pending;
-      again.hidden ||= !startable(latest.offer).length;
+      rest.hidden = now.running || !now.pending;
+      again.hidden =
+        now.running || !(now.pending || skipped(now)) || !startable(latest.offer).length;
       // The focused button may have gone with the line.
       if (held?.hidden) title.focus({ preventScroll: true });
       // Between two looks the next is a moment away.
@@ -338,7 +355,7 @@ export function looksOffer(surface, ask) {
   }
 
   function open(answer) {
-    if (unfinished(answer.line)) line(answer);
+    if (unfinished(answer.line) || skipped(answer.line)) line(answer);
     else question(answer.offer);
   }
 

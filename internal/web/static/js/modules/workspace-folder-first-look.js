@@ -146,8 +146,9 @@ export function renderDocumentsLook(host, page, draft, current) {
       return;
     }
     if (draft.everyday_documents && saved === 'looking')
-      status.textContent =
-        'Checking top-level names for a useful starting point. No files will be opened.';
+      status.textContent = draft.look_waiting
+        ? 'Waiting to look. Your manager starts once the other looks end.'
+        : 'Checking top-level names for a useful starting point. No files will be opened.';
     action.textContent = draft.first_look
       ? 'Setup options'
       : savedAction ||
@@ -294,7 +295,9 @@ export function renderDocumentsLook(host, page, draft, current) {
           : saved === 'reported' && !seen
             ? 'Your first look is ready · Review'
             : saved === 'looking'
-              ? 'Looking around Documents…'
+              ? draft.look_waiting
+                ? 'Waiting to look around Documents'
+                : 'Looking around Documents…'
               : saved === 'failed'
                 ? draft.look_failure || 'First look did not finish · Open saved ticket'
                 : '';
