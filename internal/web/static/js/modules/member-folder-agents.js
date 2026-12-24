@@ -17,7 +17,7 @@ import { commanderOneLine } from './commander-speech.js';
 import {
   folderAgentLive,
   folderAgentReportView,
-  folderAgentTileLine
+  folderAgentTileSlot
 } from './folder-agent-card.js';
 
 // While a member is looking, setting up or reading the songs its line moves, so
@@ -94,7 +94,7 @@ export function memberWaits(views) {
 export function memberTileLines(views) {
   const lines = {};
   (Array.isArray(views) ? views : []).forEach(view => {
-    const line = view && view.workspace_id ? folderAgentTileLine(view) : '';
+    const line = view && view.workspace_id ? folderAgentTileSlot(view) : '';
     if (line) lines[view.workspace_id] = line;
   });
   return lines;

@@ -2262,10 +2262,28 @@ test('a tile a folder agent works on wears is-agent-working and the agent’s fa
   assert.doesNotMatch(draw(), /ws-map-tile-face/);
 });
 
+test('a look that waits for its turn says so on its tile, and nothing about the tile lights up', () => {
+  const map = loadOriWorkspaceMap();
+  const face = '<span class="agent-avatar"></span>';
+  map.folderAgentLines.setSnapshot({
+    next: { line: 'Waiting to look', waiting: true },
+    now: 'Looking around…'
+  });
+  map.folderAgentFaces.setSnapshot({ next: face, now: face });
+  const draw = id => map.tileHTML({ ws: { id, name: id, agent_count: 1 }, col: 0, row: 0 });
+  assert.match(draw('next'), /ws-map-tile-status">Waiting to look</);
+  assert.doesNotMatch(draw('next'), /is-agent-working|ws-map-tile-face|ws-map-led is-working/);
+  assert.match(draw('now'), /is-agent-working/);
+  // Its turn comes: the same tile is lit by the line alone.
+  map.folderAgentLines.setSnapshot({ next: 'Looking around…' });
+  assert.match(draw('next'), /is-agent-working/);
+});
+
 test('the working mark survives an in-place status patch and is outline and glow only (visual-hire FR18, FR19)', () => {
   // The tile is redrawn wholesale on each refresh and patched in place between,
   // so both paths carry the mark from the same line.
-  assert.match(source, /el\.classList\.toggle\('is-agent-working', Boolean\(agentLine\)\)/);
+  assert.match(source, /el\.classList\.toggle\('is-agent-working', agentWorks\)/);
+  assert.match(source, /var agentWorks = Boolean\(ws && ws\.id && folderAgentWorks\(ws\.id\)\)/);
   const rule = (css, selector) =>
     css.match(new RegExp(`${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] || '';
   const steady = rule(mapCSS, '.ws-map-tile.is-agent-working');

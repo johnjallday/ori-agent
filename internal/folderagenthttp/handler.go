@@ -312,7 +312,11 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	if views == nil {
 		views = []folderagent.View{}
 	}
-	orihttp.Success(w, map[string]any{"folder_agents": views})
+	answer := map[string]any{"folder_agents": views}
+	if h.service.TeamLineRunning() {
+		answer["team_looking"] = true
+	}
+	orihttp.Success(w, answer)
 }
 
 // key is the record a request addresses: the workspace's own, or under

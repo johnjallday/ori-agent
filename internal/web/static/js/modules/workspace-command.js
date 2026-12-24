@@ -112,7 +112,7 @@ import { rosterURL, songFactsSnapshot } from './home-song-roster.js';
 import { homeAgentPortraitHTML } from './home-agent-portrait.js';
 import {
   folderAgentReportView,
-  listFolderAgents,
+  readFolderAgents,
   postFolderAgentAction,
   renderFolderAgentReport
 } from './folder-agent-card.js';
@@ -16989,8 +16989,11 @@ export class WorkspaceCommandView {
 
   // The listing of every folder agent the user has. A method of its own so a
   // test hands the page views without a network.
-  readFolderAgentListing() {
-    return listFolderAgents();
+  async readFolderAgentListing() {
+    const { views, teamLooking } = await readFolderAgents();
+    // Between two of the team's looks no agent works, and the next is coming.
+    this.teamLooking = teamLooking;
+    return views;
   }
 
   // What the mounted map was last told about its members' agents; nothing until
@@ -17091,7 +17094,11 @@ export class WorkspaceCommandView {
     const setups = memberSetupsFinished(this.memberFolderAgentSetups ?? null, state.views);
     this.memberFolderAgentSetups = setups.next;
     if (setups.finished) void this.handleWorkspacesChanged({});
-    if (state.fast || this.pendingHomeFeeds.some(v => ['looking', 'setting_up'].includes(v.state)))
+    if (
+      this.teamLooking ||
+      state.fast ||
+      this.pendingHomeFeeds.some(v => ['looking', 'setting_up'].includes(v.state))
+    )
       retry();
   }
 

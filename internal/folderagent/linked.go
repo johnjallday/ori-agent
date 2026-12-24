@@ -231,10 +231,11 @@ func (s *Service) Unlinked(workspaceID, link string) {
 	}
 	s.mu.Lock()
 	cancel := s.cancels[key]
-	if s.waiting[key] {
+	if s.waiting[key] || slices.Contains(s.gate.held, key) {
 		// A waiting look leaves the line now, not when its goroutine next
 		// wakes, so nothing reads it as waiting once Unlinked returns. A
 		// running look leaves when it ends, so the next never overlaps it.
+		s.gate.held = slices.DeleteFunc(s.gate.held, func(k RecordKey) bool { return k == key })
 		s.leaveLineLocked(key)
 	}
 	s.mu.Unlock()
@@ -420,9 +421,7 @@ func (s *Service) linkedViewOf(ctx context.Context, rec *Record) View {
 	case StateLooking:
 		v.Receipt = "Looking around…"
 		v.ProgressLine = ProgressLine(rec.Progress)
-		if s.WaitingTurn(rec.Key()) {
-			v.Waiting, v.Receipt, v.ProgressLine = true, "Waiting to look", ""
-		}
+		s.sayWaiting(&v, rec)
 		return v
 	case StateFailed:
 		if rootErr == nil {
