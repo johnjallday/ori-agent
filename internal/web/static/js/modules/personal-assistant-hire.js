@@ -62,6 +62,9 @@ export const HIRE_BOUNDARY_NO_MODEL_COPY = `Hiring creates your assistant. No mo
 // And for one that leaves a Default model in place that cannot be used now.
 export const HIRE_BOUNDARY_KEPT_MODEL_COPY = `Hiring creates your assistant. Ori’s Default model stays as it is, so your assistant cannot answer until that model is available again or you choose another. ${HIRE_BOUNDARY_TAIL}`;
 
+// And for one where the AI chosen has no model to put in the Default model's place.
+export const HIRE_BOUNDARY_UNCHANGED_MODEL_COPY = `Hiring creates your assistant. Ori’s Default model stays as it is. ${HIRE_BOUNDARY_TAIL}`;
+
 // hireModelView says what pressing Hire will do about a model: whether the
 // picker has an answer to hire on, the line beside the button and the promise
 // above it. status is the picker's own status(), or null when it did not load.
@@ -82,11 +85,24 @@ export function hireModelView(name, status) {
         face: status.notRunning ? 'asleep' : 'awake',
         line: status.notRunning
           ? `${who} will think with ${status.modelLabel} once ${status.notRunning} is running.`
-          : `${who} will think with ${status.modelLabel || 'the model you chose'}.`,
+          : `${who} will think with ${status.thinksWith || status.modelLabel || 'the model you chose'}.`,
         boundary: HIRE_BOUNDARY_COPY
       };
-    case 'none':
     case 'no-models': {
+      // An AI is connected and lists no models. That says nothing about the
+      // Default model, which this hire leaves as it is.
+      const ai = status.ai || 'this AI';
+      const kept = status.defaultModel?.model;
+      return {
+        settled: true,
+        face: kept ? '' : 'asleep',
+        line: kept
+          ? `${who} keeps Ori’s Default model, ${kept}: ${ai} has no models right now.`
+          : `${who} can’t think yet: ${ai} has no models right now.`,
+        boundary: kept ? HIRE_BOUNDARY_UNCHANGED_MODEL_COPY : HIRE_BOUNDARY_NO_MODEL_COPY
+      };
+    }
+    case 'none': {
       const kept = status.defaultModel?.model;
       return {
         settled: true,

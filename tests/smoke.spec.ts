@@ -366,7 +366,7 @@ test.describe('Onboarding', () => {
     );
 
     await expect(page.locator('#cr-model-group')).toBeVisible();
-    await expect(page.locator('#cr-model-provider')).toHaveValue('ollama');
+    await expect(page.locator('#cr-model-ai-ollama')).toContainText('Ollama, on this computer');
     await expect(page.locator('#cr-model')).toHaveValue('llama-balanced');
     const hire = page.getByRole('button', { name: 'Hire Assistant', exact: true });
     await expect(hire).toBeEnabled();
@@ -400,7 +400,7 @@ test.describe('Onboarding', () => {
     await openHirePreset(page, [], payloads);
 
     await expect(page.locator('#cr-model-connect')).toBeVisible();
-    await expect(page.locator('#cr-model-provider')).toBeHidden();
+    await expect(page.locator('#cr-model-found')).toBeHidden();
     const have = page.getByRole('radio', { name: /I have a key/ });
     const none = page.getByRole('radio', { name: /I don’t have one yet/ });
     await expect(have).not.toBeChecked();

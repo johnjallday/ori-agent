@@ -209,6 +209,28 @@ test('a tool that went before Save is named, and the picker asks again', async (
   assert.equal((await closed).saved, false);
 });
 
+test('focus goes to the picker’s first control, and to Cancel when it has none', async () => {
+  for (const has of [true, false]) {
+    const doc = fakeDoc();
+    let asked = 0;
+    const closed = openChooseModelDialog({
+      documentImpl: doc,
+      createPicker: options => ({
+        ...fakePicker().create(options),
+        focus: () => {
+          asked += 1;
+          return has;
+        }
+      })
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(asked, 1);
+    assert.equal(find(doc.body, 'chooseModelCancel').focused, !has);
+    doc.press('Escape');
+    await closed;
+  }
+});
+
 test('Cancel and Escape close without saving', async () => {
   for (const how of ['cancel', 'escape']) {
     const doc = fakeDoc();

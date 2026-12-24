@@ -96,7 +96,9 @@ test.describe('the face in the hire form', () => {
 
     await saveKey(page);
     await expect(who).toHaveAttribute('data-assistant-face', 'awake');
-    await expect(page.locator('#cr-think')).toHaveText('Atlas will think with Model A.');
+    await expect(page.locator('#cr-think')).toHaveText(
+      'Atlas will think with Model A, using your OpenAI API key.'
+    );
     await expect(page.locator('#cr-name')).toHaveValue('Atlas');
     await expect(page.locator('#cr-appearance-mode-generated')).toBeChecked();
     await expect(who.locator('.agent-avatar__initials')).toBeVisible();

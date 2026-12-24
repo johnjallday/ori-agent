@@ -566,14 +566,31 @@ test('the line beside Hire says what the press does about a model', () => {
   });
   assert.equal(notRunning.line, 'Atlas will think with llama3.2 once Ollama is running.');
   assert.equal(notRunning.face, 'asleep', 'a condition on the line is a face still asleep');
-  for (const state of ['none', 'no-models']) {
-    assert.deepEqual(hireModelView('Atlas', { state, modelLabel: '', defaultModel: null }), {
-      settled: true,
-      face: 'asleep',
-      line: 'Atlas can’t think yet. You can connect an AI any time.',
-      boundary: HIRE_BOUNDARY_NO_MODEL_COPY
-    });
-  }
+  assert.deepEqual(hireModelView('Atlas', { state: 'none', modelLabel: '', defaultModel: null }), {
+    settled: true,
+    face: 'asleep',
+    line: 'Atlas can’t think yet. You can connect an AI any time.',
+    boundary: HIRE_BOUNDARY_NO_MODEL_COPY
+  });
+  // The AI is named where the picker names it.
+  const plan = { state: 'ready', modelLabel: 'GPT', thinksWith: 'your ChatGPT plan' };
+  assert.equal(hireModelView('Atlas', plan).line, 'Atlas will think with your ChatGPT plan.');
+  // An AI that lists no models is connected all the same, and says nothing
+  // about whether the Default model works.
+  const empty = { state: 'no-models', ai: 'your OpenAI API key', defaultModel: null };
+  assert.deepEqual(hireModelView('Atlas', empty), {
+    settled: true,
+    face: 'asleep',
+    line: 'Atlas can’t think yet: your OpenAI API key has no models right now.',
+    boundary: HIRE_BOUNDARY_NO_MODEL_COPY
+  });
+  const unchanged = hireModelView('Atlas', {
+    ...empty,
+    defaultModel: { provider: 'codex', model: 'gpt-b' }
+  });
+  assert.match(unchanged.line, /^Atlas keeps Ori’s Default model, gpt-b:/);
+  assert.equal(unchanged.face, '', 'nobody knows whether that one can think');
+  assert.doesNotMatch(unchanged.line + unchanged.boundary, /available|cannot answer/);
   assert.match(hireModelView('', { state: 'none' }).line, /^Your assistant can’t think yet\./);
   // A Default model that is set but down stays in place, and both lines say so.
   const kept = hireModelView('Atlas', {
