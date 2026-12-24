@@ -168,6 +168,8 @@ type FixtureTrack = {
   // guess are the assistant's, and the word is the one that a rule would start with.
   assistant?: 'shown' | 'guess' | 'no_kind';
   word?: string;
+  // The place that a guess gets when it is ticked, as the plugin works it out.
+  tickedPlace?: number;
 };
 
 // The group row of one kind: a new group, or the track at an index.
@@ -339,7 +341,7 @@ function writeProposal(
     kind: kinds[track.kindOrder],
     kind_order: track.kindOrder,
     place: index + 1,
-    new_place: order.indexOf(index) + 1,
+    new_place: track.tickedPlace ?? order.indexOf(index) + 1,
     reason: track.reason + joinWords(track)
   }));
   const marker = {
@@ -1265,6 +1267,7 @@ const guessedTracks: FixtureTrack[] = [
     kindOrder: 4,
     newName: 'Serum Lead',
     word: 'Serum',
+    tickedPlace: 2,
     reason: `Keys: ${guessed}`,
     assistant: 'guess'
   },
@@ -1272,6 +1275,7 @@ const guessedTracks: FixtureTrack[] = [
     ...shownTracks[3],
     kindOrder: 1,
     word: 'Shaker Loop',
+    tickedPlace: 2,
     reason: `Drums: ${guessed}`,
     assistant: 'guess'
   },
@@ -1279,6 +1283,7 @@ const guessedTracks: FixtureTrack[] = [
     ...shownTracks[4],
     kindOrder: 4,
     word: 'Pad Wash',
+    tickedPlace: 2,
     reason: `Keys: ${guessed}`,
     assistant: 'guess'
   },
@@ -1295,38 +1300,38 @@ test('a guess of the assistant is marked, starts unticked, and can become a chan
     request,
     `Tidy Guesses ${Date.now().toString(36)}`
   );
-  const projectRoot = workspace.directory_references.find(
-    (item: { id: string }) => item.id === workspace.shared_data.primary_directory_id
-  ).path as string;
-  const projectEntry = path.join(projectRoot, `${path.basename(projectRoot)}.rpp`);
-  const project = readFileSync(projectEntry, 'utf8');
-  mkdirSync(path.join(projectRoot, 'tidy'), { recursive: true, mode: 0o750 });
-  const tracksID = keepTracks(projectRoot, projectEntry, shownTracks);
-  const write = (tracks: FixtureTrack[], answered: boolean) =>
-    writeProposal(
-      projectRoot,
-      projectEntry,
-      'proposal-guess',
-      '2026-12-23T12:00:00Z',
-      tracks,
-      [1, 0, 2, 3, 4, 5],
-      [],
-      3,
-      tracksID,
-      answered
-    );
-  write(shownTracks, false);
-  expect((await request.post('/api/onboarding/skip')).ok()).toBeTruthy();
-  const closeSetup = page.getByRole('button', { name: 'Close setup' });
-  await page.addLocatorHandler(closeSetup, () => closeSetup.click());
-  const evidence = async (name: string) => {
-    const dir = process.env.ORI_MUSIC_REAPER_EVIDENCE_DIR;
-    if (!dir) return;
-    mkdirSync(dir, { recursive: true });
-    await page.screenshot({ path: path.join(dir, `${name}.png`) });
-  };
-
   try {
+    const projectRoot = workspace.directory_references.find(
+      (item: { id: string }) => item.id === workspace.shared_data.primary_directory_id
+    ).path as string;
+    const projectEntry = path.join(projectRoot, `${path.basename(projectRoot)}.rpp`);
+    const project = readFileSync(projectEntry, 'utf8');
+    mkdirSync(path.join(projectRoot, 'tidy'), { recursive: true, mode: 0o750 });
+    const tracksID = keepTracks(projectRoot, projectEntry, shownTracks);
+    const write = (tracks: FixtureTrack[], answered: boolean) =>
+      writeProposal(
+        projectRoot,
+        projectEntry,
+        'proposal-guess',
+        '2026-12-23T12:00:00Z',
+        tracks,
+        [1, 0, 2, 3, 4, 5],
+        [],
+        3,
+        tracksID,
+        answered
+      );
+    write(shownTracks, false);
+    expect((await request.post('/api/onboarding/skip')).ok()).toBeTruthy();
+    const closeSetup = page.getByRole('button', { name: 'Close setup' });
+    await page.addLocatorHandler(closeSetup, () => closeSetup.click());
+    const evidence = async (name: string) => {
+      const dir = process.env.ORI_MUSIC_REAPER_EVIDENCE_DIR;
+      if (!dir) return;
+      mkdirSync(dir, { recursive: true });
+      await page.screenshot({ path: path.join(dir, `${name}.png`) });
+    };
+
     const surface = `/workspaces/${encodeURIComponent(workspace.folder_slug)}?surface=${encodeURIComponent(tidySurfaceKey)}`;
     await page.goto(surface);
     const frame = page.frameLocator('iframe.workspace-surface-frame');
@@ -1342,6 +1347,7 @@ test('a guess of the assistant is marked, starts unticked, and can become a chan
     const said = frame.locator('.fix-said');
     const places = frame.locator('.row-place');
     const marker = frame.locator('.proposal-item').last().locator('input');
+    const count = frame.locator('[data-count]');
 
     // The proposal is whole before the assistant answers, and says what it was shown.
     await expect(note).toContainText('The REAPER Assistant was shown 4 tracks', {
@@ -1360,6 +1366,10 @@ test('a guess of the assistant is marked, starts unticked, and can become a chan
     await expect(mark('Shaker Loop')).toBeVisible({ timeout: 10_000 });
     await expect(note).toContainText('It guessed a kind for 3 tracks.');
     await expect(note).toContainText('It could not place 1 track.');
+    await expect(count).toHaveText('2 of 6 selected');
+    await expect(frame.locator('[data-message]')).toContainText(
+      '3 guesses of the REAPER Assistant start unticked'
+    );
     for (const name of ['Audio 14', 'Shaker Loop', 'Pad Wash']) {
       await expect(mark(name)).toBeVisible();
       await expect(tick(name)).not.toBeChecked();
@@ -1380,6 +1390,7 @@ test('a guess of the assistant is marked, starts unticked, and can become a chan
     await tick('Shaker Loop').focus();
     await page.keyboard.press('Space');
     await expect(tick('Shaker Loop')).toBeChecked();
+    await expect(count).toHaveText('3 of 6 selected');
     await expect(places).toHaveText(['1 → 4', '2 → 1', '3', '4 → 2', '5', '6', '']);
     await page.keyboard.press('Space');
     await expect(places).toHaveText(before);
@@ -1412,13 +1423,16 @@ test('a guess of the assistant is marked, starts unticked, and can become a chan
     const kind = frame.getByRole('combobox', { name: 'Kind of Audio 14' });
     await expect(kind.locator('option:checked')).toHaveText('Keys');
     await kind.selectOption('Bass');
+    await expect(said).toHaveText('"Audio 14" is Bass.');
     await expect(row('Audio 14')).toContainText('You changed its kind.');
     await expect(mark('Audio 14')).toHaveCount(0);
     await expect(tick('Audio 14')).toBeChecked();
     await row('Audio 14').getByRole('button', { name: 'Put it back' }).click();
+    await expect(said).toHaveText('"Audio 14" is as Tidy proposed it.');
     await expect(mark('Audio 14')).toBeVisible();
     await expect(tick('Audio 14')).not.toBeChecked();
     await kind.selectOption('Bass');
+    await expect(said).toHaveText('"Audio 14" is Bass.');
     await expect(row('Audio 14')).toContainText('You changed its kind.');
     await frame.getByRole('button', { name: /^Done with/ }).click();
 
@@ -1431,6 +1445,9 @@ test('a guess of the assistant is marked, starts unticked, and can become a chan
           .evaluate(node => node.clientWidth <= 420 && node.scrollWidth <= node.clientWidth)
       )
       .toBe(true);
+    expect(
+      await frame.locator('[data-items]').evaluate(node => node.scrollWidth - node.clientWidth)
+    ).toBeLessThanOrEqual(0);
     await row('Shaker Loop').scrollIntoViewIfNeeded();
     await evidence('tidy-guess-narrow');
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -1441,15 +1458,23 @@ test('a guess of the assistant is marked, starts unticked, and can become a chan
     await expect(tick('Shaker Loop')).not.toBeChecked();
     await expect(row('Audio 14')).toContainText('You changed its kind.');
 
-    // Apply leaves out the guess that nobody ticked.
+    // Apply leaves out the guess that nobody ticked, and takes it along when it is.
     await marker.uncheck();
-    const ticket = page.waitForRequest(
-      sent => sent.method() === 'POST' && (sent.postData() || '').includes('create_task')
-    );
-    await frame.getByRole('button', { name: 'Apply selected' }).click();
-    expect((await ticket).postDataJSON()).toMatchObject({
+    const applied = async () => {
+      const ticket = page.waitForRequest(
+        sent => sent.method() === 'POST' && (sent.postData() || '').includes('create_task')
+      );
+      await frame.getByRole('button', { name: 'Apply selected' }).click();
+      return (await ticket).postDataJSON();
+    };
+    expect(await applied()).toMatchObject({
       template_id: 'apply',
       variables: { proposal_id: 'proposal-guess', selected_rows: '1-3,5', selected_count: 4 }
+    });
+    await tick('Shaker Loop').check();
+    expect(await applied()).toMatchObject({
+      template_id: 'apply',
+      variables: { proposal_id: 'proposal-guess', selected_rows: '1-5', selected_count: 5 }
     });
 
     // Edit rules shows the word as the person's own.
