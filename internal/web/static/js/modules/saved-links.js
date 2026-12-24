@@ -1,8 +1,9 @@
 // Save to Ori, Saved and My Places, on Home. Links and places live in Ori's own
-// records. This module never contacts a saved address, puts nothing in browser
-// storage or a query string, and writes every saved value as text. Search runs
-// over the loaded list, here in the page. A press on Fill in details asks the
-// server to read one link: see saved-links-details.js.
+// records. This module never contacts a saved address, puts no saved value in
+// browser storage or a query string, and writes every saved value as text.
+// Search runs over the loaded list, here in the page. A press on Fill in details
+// asks the server to read one link: see saved-links-details.js. The one thing
+// kept in the browser is the word list or board: see saved-links-board.js.
 
 import {
   LINKS,
@@ -28,6 +29,7 @@ import {
   say,
   send,
   statusLine,
+  steadyButton,
   tooLong
 } from './saved-links-parts.js';
 import {
@@ -43,6 +45,7 @@ import {
   readButton,
   reading
 } from './saved-links-details.js';
+import { drawCover, keepView, keptView } from './saved-links-board.js';
 import { createMyPlaces, holdsDraft, placeFailure, savedEarlier } from './my-places.js';
 
 const NO_LINK = 'Paste a link first.';
@@ -55,9 +58,20 @@ export function upsert(list, record) {
     : [record, ...list];
 }
 
-/** Each link with the places it is on, and each place with its links. */
+/**
+ * The order Saved is shown in: pinned first, then newest first. What is loaded
+ * stays newest first, so a save whose pin is taken off is back in its place.
+ */
+export function pinnedFirst(links) {
+  return [...links.filter(link => link.pinned), ...links.filter(link => !link.pinned)];
+}
+
+/**
+ * Each link with the places it is on, and each place with its links. A pin is
+ * for Saved only, so a place's links do not carry it.
+ */
 export function joinRecords(items, places) {
-  const byId = new Map(items.map(item => [item.id, item]));
+  const byId = new Map(items.map(item => [item.id, { ...item, pinned: undefined }]));
   const on = new Map();
   for (const place of places) {
     for (const id of [place.destination, ...place.posts]) {
@@ -106,7 +120,10 @@ function bindSavedLinks(modal) {
 
   const view = () => {
     if (!items) return null;
-    joined ||= joinRecords(items, places);
+    if (!joined) {
+      joined = joinRecords(items, places);
+      joined.saved = pinnedFirst(joined.links);
+    }
     return joined;
   };
 
@@ -121,6 +138,7 @@ function bindSavedLinks(modal) {
       : 'Add one by its name. A Google Maps link is optional.';
     shelves.forEach(shelf => shelf.render(failed));
     mine.refresh();
+    fitWidth();
   }
 
   // Says whether what is shown is now what Ori has.
@@ -177,7 +195,7 @@ function bindSavedLinks(modal) {
   const reader = createReader();
   const saved = createShelf(pane('library'), {
     itemClass: 'saved-links-row',
-    all: () => view()?.links,
+    all: () => view()?.saved,
     matches: matchesSaved,
     show: showItem,
     count: n => (n === 1 ? '1 save matches.' : `${n} saves match.`),
@@ -210,6 +228,7 @@ function bindSavedLinks(modal) {
       .querySelectorAll('[data-pane-button]')
       .forEach(node => node.setAttribute('aria-pressed', String(node.dataset.paneButton === name)));
     title.textContent = TITLES[name];
+    fitWidth();
     // Saving needs the list too, to suggest the collections already in use.
     return load();
   }
@@ -227,6 +246,55 @@ function bindSavedLinks(modal) {
     return saved.reveal(item.id, text, showPane('library'));
   }
 
+  // ---- List and Board ----
+
+  // Both views are the same rows, laid out by the stylesheet. Changing the view
+  // draws nothing again, so a form, a read under way, the search and how far
+  // Show more went are all as they were.
+  const library = pane('library');
+  const onBoard = () => library.dataset.view === 'board';
+
+  function setView(name) {
+    library.dataset.view = name;
+    library
+      .querySelectorAll('[data-view-button]')
+      .forEach(node => node.setAttribute('aria-pressed', String(node.dataset.viewButton === name)));
+    fitWidth();
+  }
+
+  // Wide is for tiles. Every other pane, and an empty Saved, reads better narrow.
+  function fitWidth() {
+    modal.toggleAttribute('data-wide', !library.hidden && onBoard() && items?.length !== 0);
+  }
+
+  library.querySelectorAll('[data-view-button]').forEach(node =>
+    node.addEventListener('click', () => {
+      setView(node.dataset.viewButton);
+      keepView(node.dataset.viewButton);
+    })
+  );
+  setView(keptView() || 'list');
+
+  // A tile is short until its More is pressed. Then it shows all a row shows.
+  function openTile(row, open) {
+    row.open = open;
+    row.node.toggleAttribute('data-open', open);
+    row.more.textContent = open ? 'Less' : 'More';
+    row.more.setAttribute('aria-expanded', String(open));
+  }
+
+  // Escape leaves an open tile, and only then the dialog. A form that is open in
+  // it stays for the dialog to put aside, as in the list.
+  library.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !onBoard()) return;
+    const node = event.target.closest('.saved-links-row');
+    const row = [...saved.rows.values()].find(other => other.node === node);
+    if (!row?.open || row.busy) return;
+    event.stopPropagation();
+    openTile(row, false);
+    row.more.focus();
+  });
+
   // ---- one saved link ----
 
   function done(row, reply, focus) {
@@ -240,8 +308,13 @@ function bindSavedLinks(modal) {
     row.message = statusLine();
     const heading = literal('h3', 'saved-links-title', linkName(item));
     heading.tabIndex = -1;
+    row.pinnedMark = el('p', 'saved-links-pinned', 'Pinned');
+    row.pin = steadyButton('Pin', () => setPin(row), 'secondary');
+    drawPin(row);
+    row.more = button('', () => openTile(row, !row.open));
+    row.more.classList.add('saved-links-more');
 
-    const parts = [heading, address(item)];
+    const parts = [drawCover(item), heading, row.pinnedMark, address(item)];
     if (item.note) parts.push(literal('p', 'saved-links-note', item.note));
     if (item.collections.length) {
       parts.push(
@@ -261,17 +334,18 @@ function bindSavedLinks(modal) {
 
     const actions = el('div', 'saved-links-actions');
     const hint = openHint();
-    actions.append(openLink(item, hint));
+    actions.append(openLink(item, hint), row.pin, row.more);
     if (canOpen(item)) actions.append(hint);
+    parts.push(actions);
     const details = readButton(node => fillIn(row, node));
     if (item.openable) {
       const about = contactHint(item.host);
       details.setAttribute('aria-describedby', about.id);
-      const line = el('div', 'saved-links-actions');
+      const line = el('div', 'saved-links-actions saved-links-tools');
       line.append(details, about);
       parts.push(line);
     }
-    const change = el('div', 'saved-links-actions');
+    const change = el('div', 'saved-links-actions saved-links-tools');
     const edit = button('Edit', () => showEdit(row));
     const add = button('Add to collection', () => showAdd(row));
     const connect = button('Add to a place', () => showConnect(row));
@@ -280,11 +354,69 @@ function bindSavedLinks(modal) {
     // A destination is already its place's own link.
     if (!item.places.some(place => place.destination)) change.append(connect);
     change.append(remove);
-    row.node.replaceChildren(...parts, actions, change, row.message);
-    ({ title: heading, details, edit, add, connect, remove })[focus]?.focus({
-      preventScroll: focus !== 'title'
-    });
+    row.node.replaceChildren(...parts, change, row.message);
+    const target = { title: heading, details, edit, add, connect, remove }[focus];
+    // A form begun in the list can end on the board, where its button is put away.
+    openTile(row, row.open || (onBoard() && Boolean(target) && target !== heading));
+    target?.focus({ preventScroll: focus !== 'title' });
   }
+
+  function drawPin(row) {
+    row.pin.setAttribute('aria-pressed', String(row.item.pinned));
+    row.pinnedMark.hidden = !row.item.pinned;
+  }
+
+  // Each press sets the pin to a value. A confirmed pin changes this row where
+  // it stands instead of drawing it again, so a read of Fill in details that is
+  // under way here keeps its button, and its answer.
+  async function setPin(row) {
+    const { id } = row.item;
+    const on = !row.item.pinned;
+    const reply = await send('PUT', linkPath(row.item, '/pin'), { on });
+    const moved = saved.moving(row);
+    const focusPin = () => row.pin.focus({ preventScroll: true });
+    const back = on ? '' : 'The pin is off. The save is back in its place by date.';
+    if (reply.ok) {
+      row.item = { ...row.item, pinned: reply.item.pinned };
+      drawPin(row);
+      put(reply);
+      moved(focusPin, back);
+      return;
+    }
+    // It may have landed all the same, so show what Ori has now.
+    const loaded = await load();
+    const now = loaded && items.find(item => item.id === id);
+    if (loaded && !now) {
+      moved(focusPin, failureText('not_found'));
+      return;
+    }
+    moved(focusPin, back);
+    if (now?.pinned === on) return;
+    say(
+      row.message.isConnected ? row.message : saved.status, // a form may be open by now
+      failureText(
+        reply.code,
+        loaded
+          ? `Ori couldn’t confirm that. This save is ${on ? 'not pinned' : 'still pinned'}. Try again.`
+          : 'Ori couldn’t confirm that. Try again: nothing else changes.'
+      ),
+      true
+    );
+  }
+
+  // A pin moves its row at once, so the second press of a double click can land
+  // on whatever is now under the pointer, even another save. It must not open or
+  // change that, nor take the focus from what was pressed.
+  let pressed = null;
+  function onlyWherePressed(event) {
+    if (event.detail > 1 && event.target !== pressed) {
+      event.preventDefault();
+      event.stopPropagation();
+    } else {
+      pressed = event.target;
+    }
+  }
+  ['mousedown', 'click'].forEach(type => library.addEventListener(type, onlyWherePressed, true));
 
   function placesOf(item) {
     const list = el('ul', 'my-places-on');
@@ -296,6 +428,9 @@ function bindSavedLinks(modal) {
       line.append(place.destination ? 'Destination of ' : 'On the place ', go);
       list.append(line);
     });
+    // A closed tile names two of them, and says how many more there are.
+    const rest = item.places.length - 2;
+    if (rest > 0) list.append(el('li', 'saved-links-hint my-places-rest', `and ${rest} more`));
     return list;
   }
 
@@ -317,6 +452,7 @@ function bindSavedLinks(modal) {
   // answer: its button is gone.
   async function fillIn(row, node) {
     const { item, message } = row;
+    openTile(row, true); // the press stays in sight if the view is changed now
     say(message, reading(item.host));
     const reply = await reader.read(linkPath(item, '/details'));
     say(message, ''); // also in a row that a search has hidden, which comes back
@@ -625,6 +761,7 @@ function bindSavedLinks(modal) {
     trigger.addEventListener('click', () => {
       opener = trigger;
       hush();
+      setView(keptView() || library.dataset.view); // another window may have changed it
       showPane(trigger.dataset.savedLinks);
       dialog()?.show();
     })

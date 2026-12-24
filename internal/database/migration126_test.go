@@ -14,7 +14,8 @@ func TestSavedScanUpgradeFromScanQuestions(t *testing.T) {
 		DROP TABLE away_saved_links; DROP TABLE away_saved_scans;
 		ALTER TABLE away_history DROP COLUMN saved_scan;
 		DELETE FROM schema_migrations WHERE version>=125;
-		INSERT INTO saved_links VALUES('local','l','https://example.com/','t','n',1,1,1);
+		INSERT INTO saved_links(owner_id,id,url,title,note,revision,created_at_ms,updated_at_ms)
+			VALUES('local','l','https://example.com/','t','n',1,1,1);
 		INSERT INTO away_scan_hits VALUES('local','scope','run','invoice.txt',0,'{}')`); err != nil {
 		t.Fatal(err)
 	}

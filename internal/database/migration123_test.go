@@ -15,7 +15,8 @@ func TestSavedPlacesUpgradeRulesAndReset(t *testing.T) {
 	// A profile from before this version, with a link and a collection in it.
 	if _, err := db.ExecContext(ctx, `DROP TABLE saved_place_members; DROP TABLE saved_place_links; DROP TABLE saved_places;
 		DELETE FROM schema_migrations WHERE version>=123;
-		INSERT INTO saved_links VALUES('local','maps','https://example.com/maps','t','n',1,1,1),('local','reel','https://example.com/reel','','',1,1,1),
+		INSERT INTO saved_links(owner_id,id,url,title,note,revision,created_at_ms,updated_at_ms)
+			VALUES('local','maps','https://example.com/maps','t','n',1,1,1),('local','reel','https://example.com/reel','','',1,1,1),
 			('other','maps','https://example.com/maps','','',1,1,1);
 		INSERT INTO saved_link_collections VALUES('local','c','Later','later')`); err != nil {
 		t.Fatal(err)
@@ -33,7 +34,7 @@ func TestSavedPlacesUpgradeRulesAndReset(t *testing.T) {
 		"a second place with the same destination": `INSERT INTO saved_place_links VALUES('local','b','maps','destination')`,
 		"a destination as another place's post":    `INSERT INTO saved_place_links VALUES('local','b','maps','post')`,
 		"another place's post as a destination":    `DELETE FROM saved_place_links WHERE place_id='b'; INSERT INTO saved_place_links VALUES('local','b','reel','destination')`,
-		"a second destination":                     `INSERT INTO saved_links VALUES('local','x','https://example.com/x','','',1,1,1); INSERT INTO saved_place_links VALUES('local','a','x','destination')`,
+		"a second destination":                     `INSERT INTO saved_links(owner_id,id,url,title,note,revision,created_at_ms,updated_at_ms) VALUES('local','x','https://example.com/x','','',1,1,1); INSERT INTO saved_place_links VALUES('local','a','x','destination')`,
 		"a link of another owner":                  `INSERT INTO saved_place_links VALUES('other','a','maps','post')`,
 		"a collection of another owner":            `INSERT INTO saved_place_members VALUES('other','a','c')`,
 	} {
