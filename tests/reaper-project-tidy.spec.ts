@@ -1715,3 +1715,200 @@ test('session rules are edited on a page once for every song, by type of project
     }
   }
 });
+
+// The song list of a Base, on its own page, where the owner gives songs their stage.
+async function openBaseSongs(page: Page) {
+  const { request } = page;
+  // The review of a further song names the Base that the others are in.
+  const reviewed = await request.post('/api/workspaces/group-requirement/home/review', {
+    data: { template_id: templateID }
+  });
+  const homeID = (await reviewed.json()).group_requirement_review?.home_workspace_id;
+  expect(homeID, await reviewed.text()).toBeTruthy();
+  const library = `/api/workspaces/${homeID}/assistant-program/library`;
+  const summary = await request.get(`${library}/summary`);
+  expect(summary.ok(), await summary.text()).toBeTruthy();
+  if (!(await summary.json()).initialized) {
+    const review = await request.post(`${library}/initialize/review`, { data: {} });
+    expect(review.ok(), await review.text()).toBeTruthy();
+    const commit = await request.post(`${library}/initialize/commit`, {
+      data: {
+        review_token: (await review.json()).token,
+        idempotency_key: 'tidy-library',
+        confirm: true
+      }
+    });
+    expect(commit.ok(), await commit.text()).toBeTruthy();
+  }
+  const home = await (await request.get(`/api/workspaces/${homeID}`)).text();
+  const slug = /"folder_slug":\s*"([^"]+)"/.exec(home)?.[1];
+  expect(slug, home).toBeTruthy();
+  await page.goto(`/workspaces/${encodeURIComponent(slug!)}?panel=songs`);
+  return async (name: string, stage: string) => {
+    await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+    await page.locator('#projectLibraryBulkStage').selectOption({ label: stage });
+    await expect(page.locator('#projectLibraryBulkResultText')).toContainText(
+      `Set stage to ${stage}`
+    );
+  };
+}
+
+test('the type question suggests a type from the stage that the song has in its Base', async ({
+  page,
+  request
+}) => {
+  test.setTimeout(150_000);
+  const typesFile = path.join(pluginState, 'tidy-project-types.json');
+  const run = Date.now().toString(36);
+  const names = { a: `Stage Mix ${run}`, b: `Stage Song ${run}`, c: `Stage Plain ${run}` };
+  const a = await createReviewedReaperWorkspace(request, names.a);
+  const b = await createReviewedReaperWorkspace(request, names.b);
+  const c = await createReviewedReaperWorkspace(request, names.c);
+  expect((await request.post('/api/onboarding/skip')).ok()).toBeTruthy();
+  const base = await page.context().newPage();
+  const evidence = async (name: string) => {
+    const dir = process.env.ORI_MUSIC_REAPER_EVIDENCE_DIR;
+    if (!dir) return;
+    mkdirSync(dir, { recursive: true });
+    await page.screenshot({ path: path.join(dir, `${name}.png`) });
+  };
+  const frame = page.frameLocator('iframe.workspace-surface-frame');
+  const survey = frame.getByRole('button', { name: 'Survey project' });
+  const question = frame.locator('[data-type-question]');
+  const reason = question.locator('[data-type-reason]');
+  const chosen = frame.locator('[data-type-name]');
+  const types = question.locator('[data-type-choices] button');
+  const open = async (song: typeof a) => {
+    await page.goto(
+      `/workspaces/${encodeURIComponent(song.folder_slug)}?surface=${encodeURIComponent(tidySurfaceKey)}`
+    );
+    await expect(chosen).toHaveText('not chosen yet', { timeout: 20_000 });
+  };
+  // What a screen reader gets: the mark in the button's name, and the reason as its
+  // description. No type is pressed beforehand.
+  const suggests = async (type: string, others: string[], stage: string) => {
+    const why = `${type} is suggested because this song's stage in the Base is ${stage}.`;
+    await expect(reason).toHaveText(why, { timeout: 15_000 });
+    await expect(reason).toBeVisible();
+    await expect(
+      question.getByRole('button', { name: `${type} Suggested`, exact: true })
+    ).toHaveAccessibleDescription(why);
+    for (const other of others) {
+      await expect(question.getByRole('button', { name: other, exact: true })).toBeVisible();
+    }
+    await expect(types).toHaveCount(others.length + 1);
+    await expect(question.locator('[aria-pressed="true"]')).toHaveCount(0);
+  };
+  const suggestsNothing = async (all: string[]) => {
+    await expect(question).toBeVisible();
+    await expect(reason).toBeHidden({ timeout: 15_000 });
+    await expect(types).toHaveText(all);
+    await expect(question.locator('[aria-describedby]')).toHaveCount(0);
+  };
+
+  try {
+    for (const target of [page, base]) {
+      const closeSetup = target.getByRole('button', { name: 'Close setup' });
+      await target.addLocatorHandler(closeSetup, () => closeSetup.click());
+    }
+    const setStage = await openBaseSongs(base);
+    await setStage(names.a, 'Mixing');
+    await setStage(names.b, 'Writing');
+
+    // Mixing is suggested, and saying no to the question keeps nothing.
+    await open(a);
+    await survey.click();
+    await suggests('Mixing', ['Production'], 'Mixing');
+    await expect(frame.locator('[data-type-title]')).toBeFocused();
+    await evidence('tidy-type-suggested');
+    await page.setViewportSize({ width: 420, height: 900 });
+    await expect
+      .poll(() =>
+        frame
+          .locator('html')
+          .evaluate(node => node.clientWidth <= 420 && node.scrollWidth <= node.clientWidth)
+      )
+      .toBe(true);
+    await evidence('tidy-type-suggested-narrow');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await question.getByRole('button', { name: 'Not now' }).click();
+    await expect(question).toBeHidden();
+    await expect(chosen).toHaveText('not chosen yet');
+    expect(existsSync(typesFile)).toBe(false);
+
+    // The stage moves in the Base while the question is open. The button that has the
+    // focus keeps it.
+    await survey.click();
+    const production = question.getByRole('button', { name: /^Production/ });
+    await production.focus();
+    await setStage(names.a, 'Editing');
+    await suggests('Production', ['Mixing'], 'Editing');
+    await expect(production).toBeFocused();
+    await setStage(names.a, 'Mastering');
+    await suggests('Mixing', ['Production'], 'Mastering');
+    await expect(production).toBeFocused();
+
+    // One press keeps the suggested type, and the survey goes on.
+    await page.bringToFront();
+    await page.keyboard.press('Tab');
+    await expect(question.getByRole('button', { name: /^Mixing/ })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(frame.locator('[data-outcome]')).toContainText('Set up the required workspace');
+    await expect(chosen).toHaveText('Mixing');
+    const kept = readFileSync(typesFile, 'utf8');
+    expect(JSON.parse(kept)).toMatchObject({
+      schema_version: 1,
+      projects: [{ type_id: 'mixing' }]
+    });
+
+    // From here the stage asks, changes and marks nothing.
+    await setStage(names.a, 'Writing');
+    const ticket = page.waitForRequest(
+      sent => sent.method() === 'POST' && (sent.postData() || '').includes('create_task')
+    );
+    await survey.click();
+    await ticket;
+    await expect(question).toBeHidden();
+    await expect(chosen).toHaveText('Mixing');
+    await frame.getByRole('button', { name: 'Change', exact: true }).click();
+    await suggestsNothing(['Production', 'Mixing']);
+    await expect(question.locator('[aria-pressed="true"]')).toHaveText('Mixing');
+    expect(readFileSync(typesFile, 'utf8')).toBe(kept);
+
+    // The press decides, whatever is suggested.
+    await open(b);
+    await survey.click();
+    await suggests('Production', ['Mixing'], 'Writing');
+    await question.getByRole('button', { name: 'Mixing', exact: true }).click();
+    await expect(chosen).toHaveText('Mixing');
+
+    // With no stage the question is what it was before there were suggestions.
+    await open(c);
+    await survey.click();
+    await suggestsNothing(['Production', 'Mixing']);
+    await evidence('tidy-type-no-stage');
+    await question.getByRole('button', { name: 'Not now' }).click();
+
+    // The owner's own type with the stage's name comes before the standard one.
+    await frame.getByRole('button', { name: 'Edit rules' }).click();
+    await frame.getByRole('button', { name: '+ Add a type' }).click();
+    await frame.getByRole('textbox', { name: 'Name of this type' }).fill('Mastering');
+    await frame.getByRole('button', { name: 'Save rules' }).click();
+    await expect(frame.locator('[data-rules-said]')).toContainText('Rules saved');
+    await frame.getByRole('button', { name: '← Project Tidy' }).click();
+    await setStage(names.c, 'Mastering');
+    await survey.click();
+    await suggests('Mastering', ['Production', 'Mixing'], 'Mastering');
+    await evidence('tidy-type-own-suggested');
+    await setStage(names.c, 'Mixing');
+    await suggests('Mixing', ['Production', 'Mastering'], 'Mixing');
+    await setStage(names.c, 'Unknown');
+    await suggestsNothing(['Production', 'Mixing', 'Mastering']);
+  } finally {
+    removeStudioRules();
+    await base.close();
+    for (const workspace of [a, b, c]) {
+      await request.delete(`/api/workspaces/${workspace.id}`).catch(() => {});
+    }
+  }
+});
