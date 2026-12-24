@@ -572,6 +572,14 @@ test('the line beside Hire says what the press does about a model', () => {
     line: 'Atlas can’t think yet. You can connect an AI any time.',
     boundary: HIRE_BOUNDARY_NO_MODEL_COPY
   });
+  // A model on its way is no model yet: the hire goes on without one.
+  const coming = hireModelView('Atlas', { state: 'none', defaultModel: null, downloading: true });
+  assert.deepEqual(coming, {
+    settled: true,
+    face: 'asleep',
+    line: 'Atlas can think once the download finishes.',
+    boundary: HIRE_BOUNDARY_NO_MODEL_COPY
+  });
   // The AI is named where the picker names it.
   const plan = { state: 'ready', modelLabel: 'GPT', thinksWith: 'your ChatGPT plan' };
   assert.equal(hireModelView('Atlas', plan).line, 'Atlas will think with your ChatGPT plan.');

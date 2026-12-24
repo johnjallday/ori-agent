@@ -16,6 +16,7 @@
  * The roster controller is a classic script, so createDefaultModelPicker is
  * also published on window.OriDefaultModelPicker at the end of this file.
  */
+import { createLocalChoice, LOCAL_CHOICE_DETAIL, LOCAL_CHOICE_TITLE } from './local-ai-choice.js';
 
 // The local programs, by the names their makers give them.
 const LOCAL_LABELS = Object.freeze({ ollama: 'Ollama', lmstudio: 'LM Studio', mlx_lm: 'MLX-LM' });
@@ -38,8 +39,6 @@ export const LOADING_AIS_TEXT = 'Looking for an AI that is already set up…';
 export const LOADING_MODELS_TEXT = 'Loading models…';
 export const CONNECT_NOTE_TEXT =
   'Saving a key stores it in Ori’s settings now. Nothing else happens until you press the button below.';
-export const CONNECT_LOCAL_TEXT =
-  'Or run Ollama, LM Studio, or MLX-LM on this computer for local AI.';
 export const KEY_SAVED_TEXT = 'Key saved.';
 // The cloud providers a key can connect: the field POST /api/api-key expects,
 // the name GET /api/providers gives it, and the company's own pages for keys
@@ -146,7 +145,7 @@ export function describeAI(provider = {}, name = 'your assistant') {
     return {
       kind: 'local',
       title: `${local}, on this computer`,
-      detail: `${now} Free and private. Slower, and less capable on bigger jobs.`,
+      detail: `${now} ${LOCAL_CHOICE_DETAIL}`,
       phrase: local
     };
   }
@@ -243,7 +242,7 @@ async function getJSON(fetchImpl, url) {
 // with no model by accident. While something is being connected from there both
 // say "loading", because the answer is about to change.
 //
-//   { state, modelLabel, defaultModel }
+//   { state, modelLabel, defaultModel, downloading }
 //   state        'loading' | 'failed' | 'none' (no provider) | 'no-models'
 //                (this provider lists none) | 'ready' (selection() is set)
 //   modelLabel   the chosen model as the picker names it
@@ -251,6 +250,8 @@ async function getJSON(fetchImpl, url) {
 //   thinksWith   what the assistant would think with, naming that AI
 //   notRunning   the chosen local program, when it is not running
 //   defaultModel { provider, model } already set in Ori, or null
+//   downloading  a model for this computer is on its way. It is no AI yet and
+//                nothing to wait for: state says what holds without it
 export function createDefaultModelPicker({
   host,
   idPrefix = 'default-model',
@@ -258,7 +259,8 @@ export function createDefaultModelPicker({
   initial = null,
   assistantName = '',
   onChange = () => {},
-  documentImpl = globalThis.document
+  documentImpl = globalThis.document,
+  timers = globalThis
 } = {}) {
   const doc = documentImpl;
   const state = {
@@ -303,6 +305,8 @@ export function createDefaultModelPicker({
   // must not close, or write into, the next.
   let opening = 0;
   let connectingFrom = 0;
+  // The opening a download on this computer was last pressed in.
+  let downloadFrom = 0;
 
   const el = (tag, className = '') => {
     const node = doc.createElement(tag);
@@ -546,6 +550,7 @@ export function createDefaultModelPicker({
 
     const keyEntry = buildKeyEntry();
     const plan = buildPlanEntry();
+    const local = buildLocalEntry();
     const choices = [
       {
         id: 'have-key',
@@ -568,17 +573,27 @@ export function createDefaultModelPicker({
         opened: 'Ori is looking for Codex and Claude Code. What it finds is shown below.',
         body: plan.body,
         open: plan.look
+      },
+      {
+        id: 'local',
+        title: LOCAL_CHOICE_TITLE,
+        detail: () => LOCAL_CHOICE_DETAIL,
+        opened: 'Ori is looking for programs that run AI here. What it finds is shown below.',
+        body: local.body,
+        open: local.open
       }
     ];
-    const show = chosen => {
+    const localChoice = choices[choices.length - 1];
+    const chosen = () => choices.find(choice => choice.radio.checked);
+    const show = next => {
       choices.forEach(choice => {
-        const on = choice === chosen;
+        const on = choice === next;
         choice.radio.checked = on;
         choice.wrap.className = `default-model-picker__choice${on ? ' is-chosen' : ''}`;
         choice.body.hidden = !on;
       });
       keyEntry.sayPageOpen('');
-      opened.textContent = chosen ? chosen.opened : '';
+      opened.textContent = next ? next.opened : '';
     };
     choices.forEach(choice => {
       choice.wrap = el('div', 'default-model-picker__choice');
@@ -607,14 +622,18 @@ export function createDefaultModelPicker({
     });
     show(null);
 
-    const local = el('p', 'form-helper');
-    local.textContent = CONNECT_LOCAL_TEXT;
-    [back, still, lead, group, opened, local].forEach(node => panel.appendChild(node));
+    // Why there is no local choice, on a computer with too little memory.
+    const notOffered = el('p', 'form-helper');
+    notOffered.id = `${idPrefix}-local-not-offered`;
+    [back, still, lead, group, opened, notOffered].forEach(node => panel.appendChild(node));
     return {
       panel,
+      local,
+      shown: () => chosen()?.id || '',
       reset() {
         show(null);
         keyEntry.clear();
+        local.leave();
       },
       // beside is true while there are AIs set up to go back to. The
       // walkthrough reads data-beside: then the panel does not mean "no AI".
@@ -631,10 +650,17 @@ export function createDefaultModelPicker({
               .filter(Boolean)
               .join(' ')
           : '';
+        const why = local.notOffered(
+          state.providers.some(({ name, ready }) => LOCAL_LABELS[name] && ready !== false)
+        );
+        notOffered.textContent = why;
+        notOffered.hidden = !why;
+        // Once open it stays, with its way to look again.
+        localChoice.wrap.hidden = chosen() !== localChoice && (!!why || !local.offerRead());
         named.forEach(fill => fill());
       },
       focus() {
-        const radio = (choices.find(choice => choice.radio.checked) || choices[0]).radio;
+        const radio = (chosen() || choices[0]).radio;
         (back.hidden ? radio : back).focus?.();
       },
       // The company's page is open: the place to paste its key opens here.
@@ -1037,7 +1063,7 @@ export function createDefaultModelPicker({
     }
 
     async function connect(tool) {
-      if (state.looking) return;
+      if (state.looking || state.connecting) return;
       if (state.savingKey) {
         says.textContent = 'Ori is still checking your key. Try again when it is done.';
         return;
@@ -1106,6 +1132,100 @@ export function createDefaultModelPicker({
     again.addEventListener('click', () => void look());
     [says, results, again, cost].forEach(node => body.appendChild(node));
     return { body, look };
+  }
+
+  // "Run AI on this computer with local models". What it shows and asks is in
+  // local-ai-choice.js; here is what a press on "Use" and a finished download
+  // do to the cards.
+  function buildLocalEntry() {
+    const local = createLocalChoice({
+      el,
+      link,
+      namedText,
+      idPrefix,
+      fetchImpl,
+      root,
+      doc,
+      timers,
+      preferred: provider => keptModels.get(provider) || '',
+      onUse: use,
+      onStarted: () => {
+        downloadFrom = opening;
+      },
+      onDownloaded: downloaded,
+      onChange: changed,
+      hear: text => {
+        heard.textContent = text;
+      }
+    });
+
+    async function use({ provider, label, model }) {
+      const busy = state.connecting || (state.savingKey ? 'your key' : '');
+      if (busy) {
+        local.say(`Ori is still connecting ${busy}. Try again when it is done.`);
+        return;
+      }
+      state.connecting = label;
+      const from = (connectingFrom = opening);
+      local.setBusy(true);
+      local.say(`Connecting ${label}…`);
+      changed();
+      const there = await local.stillReady(provider);
+      state.connecting = '';
+      local.setBusy(false);
+      const refuse = () => {
+        local.draw();
+        local.say(`${label} is not running with a model any more. Look again when it is ready.`);
+        if (leftSince(from)) {
+          tell(`Ori could not connect ${label}.`);
+          return;
+        }
+        connection.show('local');
+        changed();
+        local.focus();
+      };
+      if (!there) {
+        refuse();
+        return;
+      }
+      const stays = leftSince(from);
+      state.notice = `Connected to ${label}, on this computer.`;
+      state.noticeFor = stays ? '' : provider;
+      if (stays) {
+        await addCard();
+        return;
+      }
+      await loadProviders(provider, from, model);
+      if (!providerNamed(provider) && !state.failed) {
+        refuse();
+        return;
+      }
+      arrived(from);
+    }
+
+    // The model is in Ollama. Someone who went on to something else keeps
+    // that, and Ollama's card comes beside it.
+    async function downloaded(model) {
+      const from = downloadFrom;
+      const shown = connection.shown();
+      const busy =
+        leftSince(from) || state.savingKey || state.connecting || (shown && shown !== 'local');
+      const inside = root.contains?.(doc.activeElement);
+      state.notice = `${model} is downloaded.`;
+      state.noticeFor = '';
+      if (busy) {
+        if (!keptModels.has('ollama')) keptModels.set('ollama', model);
+        // With no AI until now, its card would close what they are doing.
+        if (!state.providers.length) state.choosing = true;
+        await addCard();
+        return;
+      }
+      await loadProviders('ollama', from, model);
+      heard.textContent = state.notice;
+      // Only from inside the picker: a name may be half typed above it.
+      if (inside && from === opening && !state.pressed && selection()) modelField.select.focus?.();
+    }
+    return local;
   }
 
   // "Get an API key": what a key is, how to get one and who bills for
@@ -1184,7 +1304,8 @@ export function createDefaultModelPicker({
     let name = 'no-models';
     // A look is waited for only while nothing is chosen: a key saved meanwhile
     // is an answer already.
-    if (state.loading || moving() || (state.looking && !selection())) name = 'loading';
+    const looking = state.looking || connection.local.looking();
+    if (state.loading || moving() || (looking && !selection())) name = 'loading';
     else if (selection()) name = 'ready';
     else if (state.failed || state.modelsFailed) name = 'failed';
     else if (!state.providers.length) name = 'none';
@@ -1200,7 +1321,8 @@ export function createDefaultModelPicker({
       ...(name === 'ready' && provider?.ready === false ? { notRunning: ai.phrase } : {}),
       defaultModel: state.defaultModel
         ? { provider: state.defaultModel.provider, model: state.defaultModel.model }
-        : null
+        : null,
+      ...(connection.local.downloading() ? { downloading: true } : {})
     };
   }
 
@@ -1309,10 +1431,12 @@ export function createDefaultModelPicker({
   // Reads the AIs again. connected is one the person connected just now, and
   // what they mean to use, unless they left the opening it was connected from;
   // otherwise what was chosen stays while it is there.
-  async function loadProviders(connected = '', from = opening) {
+  async function loadProviders(connected = '', from = opening, model = '') {
     const mine = ++generation;
     listReads += 1;
     if (state.provider && state.model) keptModels.set(state.provider, state.model);
+    // The model chosen while connecting is the one its card starts from.
+    if (connected && model) keptModels.set(connected, model);
     state.loading = true;
     state.listing = true;
     state.pressed = '';
@@ -1438,8 +1562,21 @@ export function createDefaultModelPicker({
     }
   }
 
+  // A picker opened while a model downloads shows it, where nothing is set up.
+  function showDownload() {
+    if (!connection.local.downloading()) return;
+    if (state.loading || state.failed || state.providers.length || connection.shown()) return;
+    connection.local.draw();
+    connection.show('local');
+    changed();
+  }
+
   render();
-  const ready = loadInitial().then(() => loadProviders());
+  const ready = loadInitial()
+    .then(() => loadProviders())
+    .then(showDownload);
+  // This computer's memory, and a download that runs. Nobody waits for it.
+  void connection.local.readOffer().then(showDownload);
 
   return {
     ready,

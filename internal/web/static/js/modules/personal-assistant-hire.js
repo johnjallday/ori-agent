@@ -109,7 +109,9 @@ export function hireModelView(name, status) {
         face: 'asleep',
         line: kept
           ? `${who} can’t think yet: Ori’s Default model, ${kept}, isn’t available right now.`
-          : `${who} can’t think yet. You can connect an AI any time.`,
+          : status.downloading
+            ? `${who} can think once the download finishes.`
+            : `${who} can’t think yet. You can connect an AI any time.`,
         boundary: kept ? HIRE_BOUNDARY_KEPT_MODEL_COPY : HIRE_BOUNDARY_NO_MODEL_COPY
       };
     }

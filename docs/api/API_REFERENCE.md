@@ -978,6 +978,44 @@ the Default model is saved by `POST /api/settings/system-model` or by the hire.
 That save is refused with `400` `{"code": "plan_tool_gone"}` when the tool is no
 longer on this computer.
 
+### Run AI on This Computer
+
+`GET /api/device/local-ai` answers without asking any program:
+
+```json
+{ "memory_known": true, "memory": "16 GB",
+  "suggested": { "name": "qwen3.5:9b", "memory_gb": 16, "download_gb": 7.6 },
+  "download": { "state": "idle", "completed": 0, "total": 0 } }
+```
+
+`suggested` is the largest model on Ori's own list that this memory allows, and
+`null` below the list's first line or when the memory could not be read.
+
+`GET /api/device/local-ai/programs` looks now for Ollama, LM Studio and MLX-LM at
+the addresses their providers use (`OLLAMA_BASE_URL`, `LM_STUDIO_BASE_URL`,
+`MLX_LM_BASE_URL`), and only reads:
+
+```json
+{ "programs": [ { "provider": "ollama", "state": "ready", "models": ["qwen3.5:9b"], "can_open": false } ] }
+```
+
+`state` is `ready` (it answers and has a model), `empty` (it answers and has
+none), `closed` (installed, and it does not answer), `absent`, or `unknown` (it does not
+answer, and Ori cannot tell whether it is installed: always so for MLX-LM, and
+for apps on Windows and Linux). `can_open` says its app was found.
+
+`POST /api/device/local-ai/open-ollama` opens Ollama's app: `{"opened": true}`, or
+`false` when `ORI_NO_DESKTOP_OPEN` skipped it, and `409` when it failed.
+
+`/api/device/local-ai/download` is the one download Ori has Ollama make. `GET`
+says where it stands, `POST` starts it or goes on with it, `DELETE` stops it, and
+each answers `{state, model, completed, total, reason}`. `state` is `idle`,
+`downloading`, `stopped`, `failed` or `done`; `reason`, on a failure, is
+`ollama_closed`, `network`, `no_space` or `other`. The request names no model:
+Ori downloads the one it suggests, and `POST` is refused with `409` when there is
+none. Ori keeps this state in memory, so it is `idle` after a restart, while
+Ollama keeps the parts that finished. Nothing here saves the Default model.
+
 ### Reset: Confirming the Agents Folder
 
 A reset is reviewed first (`GET /api/reset/preview?intent=...&category=...`)
