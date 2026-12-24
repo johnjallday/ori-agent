@@ -99,7 +99,7 @@ func registerLLMProviders(factory *llm.Factory, configMgr *config.Manager) error
 
 	// Keep an expired Codex sign-in fresh. The tools themselves are registered
 	// after it, by the rule the hire form's look uses too.
-	creds, source, err := authdiscovery.DiscoverCodexCredentialsWithSource()
+	creds, source, codexStatus, err := authdiscovery.DiscoverCodexAtStart()
 	if err != nil {
 		if verbose {
 			logger.Debug("Codex credentials not found", logger.Fields{"error": err})
@@ -116,7 +116,7 @@ func registerLLMProviders(factory *llm.Factory, configMgr *config.Manager) error
 			}
 		}
 	}
-	registerPlanTools(factory, plantools.New(), verbose)
+	registerPlanTools(factory, plantools.NewAtStart(codexStatus), verbose)
 
 	// Register Claude provider if API key is available
 	claudeAPIKey := configMgr.GetAnthropicAPIKey()

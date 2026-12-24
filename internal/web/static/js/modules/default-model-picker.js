@@ -212,6 +212,10 @@ export function createDefaultModelPicker({
     looking: false,
     // What connecting left to say, until another provider is chosen.
     notice: '',
+    // The provider the notice is about, when it holds for that one only.
+    noticeFor: '',
+    // The tool being connected, so a key is not saved over it half way.
+    connecting: '',
     defaultModel: initial?.provider && initial?.model ? { ...initial } : null
   };
   let who = String(assistantName || '').trim();
@@ -359,7 +363,12 @@ export function createDefaultModelPicker({
     const local = el('p', 'form-helper');
     local.textContent = CONNECT_LOCAL_TEXT;
     [lead, group, opened, local].forEach(node => panel.appendChild(node));
-    return { panel, reset: () => show(null) };
+    return {
+      panel,
+      reset: () => show(null),
+      // Opens a choice without starting what choosing it starts.
+      show: id => show(choices.find(choice => choice.id === id))
+    };
   }
 
   // "I have a key": a tab for each company, one field, and Save key. Saving
@@ -436,6 +445,10 @@ export function createDefaultModelPicker({
         refuse(tab, 'Enter an API key first.');
         return;
       }
+      if (state.connecting) {
+        refuse(tab, `Ori is still connecting ${state.connecting}. Save the key when it is done.`);
+        return;
+      }
       state.savingKey = true;
       save.disabled = true;
       save.textContent = 'Checking…';
@@ -471,6 +484,7 @@ export function createDefaultModelPicker({
         refuse(tab, failure);
         return;
       }
+      state.noticeFor = '';
       state.notice = unchecked
         ? `${KEY_SAVED_TEXT} Ori could not check it with ${tab.label} right now.`
         : KEY_SAVED_TEXT;
@@ -673,6 +687,11 @@ export function createDefaultModelPicker({
 
     async function connect(tool) {
       if (state.looking) return;
+      if (state.savingKey) {
+        says.textContent = 'Ori is still checking your key. Try again when it is done.';
+        return;
+      }
+      state.connecting = tool.tool;
       busy(true);
       says.textContent = `Connecting ${tool.tool}…`;
       changed();
@@ -687,27 +706,37 @@ export function createDefaultModelPicker({
       } catch (_) {
         // Said below.
       }
+      state.connecting = '';
       busy(false);
+      const gone = `Ori could not connect ${tool.tool}. Look again when it is ready.`;
       if (!answer?.connected) {
         // It is not there any more, or could not be read this time.
         const tools = read([answer]);
         if (tools.length) draw(tools);
-        says.textContent = tools.length
-          ? `Ori could not connect ${tool.tool}. Look again when it is ready.`
-          : PLAN_FAILED_TEXT;
+        says.textContent = tools.length ? gone : PLAN_FAILED_TEXT;
         changed();
         again.focus?.();
         return;
       }
       state.notice = `Connected to ${tool.tool}, on your ${tool.plan} plan.`;
+      state.noticeFor = tool.provider;
       // The tool just pressed is what they mean to use. A Default model already
       // set on it stays the choice.
       initialProvider = tool.provider;
       initialModel = state.defaultModel?.provider === tool.provider ? state.defaultModel.model : '';
       await reloadProviders();
-      if (!state.provider) {
+      if (state.provider !== tool.provider && !state.failed) {
         // It went again before the list was read.
-        state.notice = '';
+        draw([]);
+        says.textContent = gone;
+        if (!state.provider) {
+          connection.show('plan');
+          changed();
+          again.focus?.();
+          return;
+        }
+        state.notice = gone;
+        state.noticeFor = state.provider;
         changed();
       }
       // The panel that held the focus is gone; the model is what comes next.
@@ -780,7 +809,9 @@ export function createDefaultModelPicker({
 
   function pickerStatus() {
     let name = 'no-models';
-    if (state.loading || state.savingKey || state.looking) name = 'loading';
+    // A look is waited for only while nothing is chosen: a key saved meanwhile
+    // is an answer already.
+    if (state.loading || state.savingKey || (state.looking && !selection())) name = 'loading';
     else if (selection()) name = 'ready';
     else if (state.failed || state.modelsFailed) name = 'failed';
     else if (!state.providers.length) name = 'none';
@@ -849,7 +880,8 @@ export function createDefaultModelPicker({
     providerField.wrap.hidden = needsConnection;
     modelField.wrap.hidden = needsConnection;
 
-    const message = [state.loading ? '' : state.notice, state.message].filter(Boolean).join(' ');
+    const holds = !state.loading && (!state.noticeFor || state.noticeFor === state.provider);
+    const message = [holds ? state.notice : '', state.message].filter(Boolean).join(' ');
     status.textContent = message;
     status.hidden = !message;
     root.setAttribute('data-state', state.loading ? 'loading' : selection() ? 'ready' : 'empty');

@@ -529,15 +529,26 @@ test('a refused key says so, leaves the page, and connects nothing', async () =>
 
 // A server where the look answers with `tools`, and a press connects.
 function planFetch({ tools = {}, defaultModel = null } = {}) {
-  const state = { tools, looks: 0, posts: [], connected: '', hold: null, down: false };
+  const state = {
+    tools,
+    looks: 0,
+    posts: [],
+    connected: '',
+    hold: null,
+    holdPress: null,
+    down: false,
+    goes: false,
+    keySaved: false
+  };
   const json = body => ({ ok: true, status: 200, json: async () => body });
   const fetchImpl = async (url, options = {}) => {
     if (url === '/api/settings/plan-tools') {
       if (options.method === 'POST') {
         const { provider } = JSON.parse(options.body);
         state.posts.push(provider);
+        if (state.holdPress) await state.holdPress;
         const found = state.tools[provider] === 'found';
-        if (found) state.connected = provider;
+        if (found && !state.goes) state.connected = provider;
         return json({ provider, state: state.tools[provider], connected: found });
       }
       state.looks += 1;
@@ -548,10 +559,17 @@ function planFetch({ tools = {}, defaultModel = null } = {}) {
       });
     }
     if (url === '/api/settings/system-model' && defaultModel) return json(defaultModel);
+    if (url === '/api/api-key') {
+      state.keySaved = true;
+      return json({ success: true });
+    }
     if (url === '/api/providers')
       return json({
-        providers: state.connected ? [{ name: state.connected, available: true, ready: true }] : []
+        providers: [state.keySaved ? 'openai' : '', state.connected]
+          .filter(Boolean)
+          .map(name => ({ name, available: true, ready: true }))
       });
+    if (url === MODELS('openai')) return json({ available: true, models: ['gpt-key'] });
     if (url === MODELS('claude_code'))
       return json({
         available: true,
@@ -707,6 +725,76 @@ test('a look that fails, or a tool that went before the press, leaves hiring pos
   assert.equal(find(host, 'cr-model-plan-use-codex'), null);
   assert.equal(picker.status().state, 'none');
   assert.equal(picker.selection(), null);
+});
+
+test('a tool that goes after it was connected is not still called connected', async () => {
+  const { state, fetchImpl } = planFetch({ tools: { codex: 'found' } });
+  const { host, picker } = mountConnect(fetchImpl);
+  await picker.ready;
+  choose(host, 'plan');
+  await settle();
+  await press(host, 'cr-model-plan-use-codex');
+  assert.match(find(host, 'cr-model-status').textContent, /^Connected to Codex/);
+
+  // Save was refused because it went, and the dialog reloads the picker.
+  state.connected = '';
+  await picker.reload();
+  assert.equal(find(host, 'cr-model-status').textContent, '');
+  assert.equal(picker.status().state, 'none');
+  assert.equal(find(host, 'cr-model-connect').hidden, false);
+});
+
+test('a tool that goes before the list is read leaves the choice open and says so', async () => {
+  const { state, fetchImpl } = planFetch({ tools: { codex: 'found' } });
+  state.goes = true;
+  const { host, picker } = mountConnect(fetchImpl);
+  await picker.ready;
+  choose(host, 'plan');
+  await settle();
+  await press(host, 'cr-model-plan-use-codex');
+  assert.equal(find(host, 'cr-model-choice-plan').checked, true);
+  assert.equal(find(host, 'cr-model-choice-plan-body').hidden, false);
+  assert.match(planStatus(host), /^Ori could not connect Codex/);
+  assert.equal(find(host, 'cr-model-plan-use-codex'), null);
+  assert.equal(state.looks, 1, 'opening it again did not look by itself');
+});
+
+test('a key is not saved over a plan that is still connecting', async () => {
+  const { state, fetchImpl } = planFetch({ tools: { codex: 'found' } });
+  const { host, picker } = mountConnect(fetchImpl);
+  await picker.ready;
+  choose(host, 'plan');
+  await settle();
+  let release;
+  state.holdPress = new Promise(resolve => (release = resolve));
+  find(host, 'cr-model-plan-use-codex').dispatch('click');
+  choose(host, 'have-key');
+  find(host, 'cr-model-key-openai').value = 'sk-invented';
+  await press(host, 'cr-model-save-key');
+  assert.equal(state.keySaved, false);
+  assert.match(find(host, 'cr-model-key-error').textContent, /^Ori is still connecting Codex/);
+  release();
+  await settle();
+  assert.equal(picker.selection().provider, 'codex');
+  assert.match(find(host, 'cr-model-status').textContent, /^Connected to Codex/);
+});
+
+test('a key saved while Ori looks is ready at once', async () => {
+  const { state, fetchImpl } = planFetch({ tools: { codex: 'found' } });
+  const { host, picker } = mountConnect(fetchImpl);
+  await picker.ready;
+  let release;
+  state.hold = new Promise(resolve => (release = resolve));
+  choose(host, 'plan');
+  choose(host, 'have-key');
+  find(host, 'cr-model-key-openai').value = 'sk-invented';
+  await press(host, 'cr-model-save-key');
+  assert.equal(picker.selection().provider, 'openai');
+  assert.equal(picker.status().state, 'ready');
+  release();
+  await settle();
+  assert.equal(picker.selection().provider, 'openai');
+  assert.doesNotMatch(find(host, 'cr-model-status').textContent, /plan/);
 });
 
 test('a configured Default model wins over the recommendation without an initial', async () => {

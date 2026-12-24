@@ -56,6 +56,10 @@ func TestLookSaysWhichStateEachToolIsIn(t *testing.T) {
 			Codex:    codexLogin(authdiscovery.CodexLoginStatus{SignedIn: true, APIKey: true}, nil),
 			Claude:   claudeLogin("sk-ant-api-invented", nil),
 		}, []State{APIKey, APIKey}},
+		{"Claude Code keeps an API key apart from a plan's sign-in", Sources{
+			LookPath:  installed("claude"),
+			ClaudeKey: func(context.Context) bool { return true },
+		}, []State{NotInstalled, APIKey}},
 		{"a sign-in that cannot be read is not called absent", Sources{
 			LookPath: installed("codex", "claude"),
 			Codex:    codexLogin(authdiscovery.CodexLoginStatus{}, errors.New("private")),
@@ -97,6 +101,31 @@ func TestLookEndsWithinItsLimit(t *testing.T) {
 	finder.limit = 20 * time.Millisecond
 	if got := finder.Look(context.Background(), Codex); got[0].State != Unreadable {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// The limit covers the wait for another look too.
+func TestALookThatNeverGetsItsTurnStillEnds(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	finder := NewWithSources(Sources{
+		LookPath: installed("codex"),
+		Codex: func(context.Context) (authdiscovery.CodexLoginStatus, error) {
+			close(entered)
+			<-release
+			return authdiscovery.CodexLoginStatus{SignedIn: true}, nil
+		},
+	})
+	first := make(chan []Result, 1)
+	go func() { first <- finder.Look(context.Background(), Codex) }()
+	<-entered
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if got := finder.Look(ctx, Codex); got[0].State != Unreadable {
+		t.Fatalf("got %+v", got)
+	}
+	close(release)
+	if got := <-first; got[0].State != Found {
+		t.Fatalf("the first look: %+v", got)
 	}
 }
 

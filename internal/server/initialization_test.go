@@ -88,6 +88,7 @@ func TestCreateLLMFactory(t *testing.T) {
 }
 
 func TestRegisterLLMProviders(t *testing.T) {
+	isolateBuilderPaths(t, t.TempDir(), t.TempDir())
 	// Create a temporary config
 	tempDir := t.TempDir()
 	configPath := filepath.Join(tempDir, "test_settings.json")
@@ -115,6 +116,7 @@ func TestRegisterLLMProviders(t *testing.T) {
 }
 
 func TestRegisterLLMProviders_LegacySettingsJSONStillWorksWithSecretStoreAttached(t *testing.T) {
+	isolateBuilderPaths(t, t.TempDir(), t.TempDir())
 	tempDir := t.TempDir()
 	configPath := filepath.Join(tempDir, "legacy_settings.json")
 	configContent := `{"openai_api_key": "sk-test1234567890abcdefghijklmnopqrstuvwxyz"}`
@@ -141,6 +143,7 @@ func TestRegisterLLMProviders_LegacySettingsJSONStillWorksWithSecretStoreAttache
 }
 
 func TestRegisterLLMProviders_NoAPIKeys(t *testing.T) {
+	isolateBuilderPaths(t, t.TempDir(), t.TempDir())
 	// Test with empty config (no API keys)
 	tempDir := t.TempDir()
 	configPath := filepath.Join(tempDir, "empty_settings.json")

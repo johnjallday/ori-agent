@@ -49,20 +49,22 @@ type Result struct {
 	State    State  `json:"state"`
 }
 
-// lookLimit ends a look. It is long enough for a person to answer the dialog
-// macOS may show before it lets Ori read another program's Keychain entry.
+// lookLimit ends a look, its wait for another look included. It is long enough
+// for a person to answer the dialog macOS may show before it lets Ori read
+// another program's Keychain entry.
 const lookLimit = 25 * time.Second
 
 // Finder looks for the tools. It only reads: it never refreshes, exchanges,
 // writes or copies a sign-in.
 type Finder struct {
 	// One look at a time, so two never ask for the Keychain at once.
-	mu         sync.Mutex
+	turn       chan struct{}
 	limit      time.Duration
 	expandPath func()
 	lookPath   func(string) (string, error)
 	codex      func(context.Context) (authdiscovery.CodexLoginStatus, error)
 	claude     func(context.Context) (authdiscovery.ClaudeOauth, error)
+	claudeKey  func(context.Context) bool
 }
 
 // Sources replaces what a Finder reads, for tests. A nil field finds nothing.
@@ -70,11 +72,14 @@ type Sources struct {
 	LookPath func(string) (string, error)
 	Codex    func(context.Context) (authdiscovery.CodexLoginStatus, error)
 	Claude   func(context.Context) (authdiscovery.ClaudeOauth, error)
+	// ClaudeKey says whether Claude Code holds an API key of its own.
+	ClaudeKey func(context.Context) bool
 }
 
 // New returns a Finder that reads this computer.
 func New() *Finder {
 	return &Finder{
+		turn:  make(chan struct{}, 1),
 		limit: lookLimit,
 		// A tool installed since Ori started can be in a folder that did not
 		// exist then, and that PATH therefore leaves out.
@@ -83,13 +88,28 @@ func New() *Finder {
 		codex: func(ctx context.Context) (authdiscovery.CodexLoginStatus, error) {
 			return authdiscovery.ReadCodexLoginStatus(ctx, authdiscovery.CodexHome())
 		},
-		claude: authdiscovery.DiscoverClaudeOauthContext,
+		claude:    authdiscovery.ReadClaudeLogin,
+		claudeKey: authdiscovery.ClaudeHasAPIKeyLogin,
 	}
+}
+
+// NewAtStart is New for the start, which has read the Codex sign-in already:
+// codex answers from that reading, so macOS is not asked for it twice.
+func NewAtStart(codex func(context.Context) (authdiscovery.CodexLoginStatus, error)) *Finder {
+	f := New()
+	f.codex = codex
+	return f
 }
 
 // NewWithSources returns a Finder that reads only what a test gives it.
 func NewWithSources(s Sources) *Finder {
-	f := &Finder{limit: lookLimit, expandPath: func() {}, lookPath: s.LookPath, codex: s.Codex, claude: s.Claude}
+	f := &Finder{
+		turn: make(chan struct{}, 1), limit: lookLimit, expandPath: func() {},
+		lookPath: s.LookPath, codex: s.Codex, claude: s.Claude, claudeKey: s.ClaudeKey,
+	}
+	if f.claudeKey == nil {
+		f.claudeKey = func(context.Context) bool { return false }
+	}
 	if f.lookPath == nil {
 		f.lookPath = func(string) (string, error) { return "", exec.ErrNotFound }
 	}
@@ -111,12 +131,20 @@ func (f *Finder) Look(ctx context.Context, providers ...string) []Result {
 	if len(providers) == 0 {
 		providers = []string{Codex, ClaudeCode}
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, f.limit)
 	defer cancel()
-	f.expandPath()
 	results := make([]Result, len(providers))
+	select {
+	case f.turn <- struct{}{}:
+		defer func() { <-f.turn }()
+	case <-ctx.Done():
+		// Another look took all of this one's time.
+		for i, provider := range providers {
+			results[i] = Result{Provider: provider, State: Unreadable}
+		}
+		return results
+	}
+	f.expandPath()
 	var wg sync.WaitGroup
 	for i, provider := range providers {
 		wg.Go(func() {
@@ -151,6 +179,9 @@ func (f *Finder) state(ctx context.Context, provider string) State {
 	oauth, err := f.claude(ctx)
 	switch {
 	case errors.Is(err, authdiscovery.ErrNoClaudeLogin) || (err == nil && oauth.AccessToken == ""):
+		if f.claudeKey(ctx) {
+			return APIKey
+		}
 		return NotSignedIn
 	case err != nil:
 		return Unreadable
