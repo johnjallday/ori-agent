@@ -908,6 +908,17 @@ func unstoredConversation(conversation *openConversation) *HomeAssistantConversa
 	return &HomeAssistantConversationState{ID: conversation.id, Title: conversation.title, HistoryTruncated: conversation.truncated, Continuity: conversation.continuity}
 }
 
+// chooseModelText is what a hired assistant with no Default model says wherever
+// it cannot think: the same words as the banner on Home (BANNER_TEXT in
+// choose-model-dialog.js).
+const chooseModelText = "Hired — choose a model to chat."
+
+// chooseModelAction is the one way out of it. The browser opens the picker
+// where the person is; the address is for a client that cannot.
+func chooseModelAction() HomeAction {
+	return HomeAction{ID: "choose-model", Type: HomeActionNavigate, Label: "Choose a model", Href: "/settings#system-model"}
+}
+
 // conversationModelUnavailable is the honest "no answer" for a conversation
 // turn. Nothing is stored and no other provider is tried; the browser keeps
 // the user's text so it can be sent again.
@@ -934,7 +945,7 @@ func (h *HomeAssistantAskHandler) conversationModelUnavailable(ctx context.Conte
 		msg = "The request was cancelled. No answer was saved and nothing was created. Your draft is kept."
 	case errors.Is(err, errHomeModelNotConfigured):
 		reason = "model_not_configured"
-		msg = fmt.Sprintf("%s needs a Default model to answer. Choose one in Settings, or open the workspace form manually without a model.", name)
+		msg = chooseModelText
 	case providerOverloaded(err):
 		reason = "provider_overloaded"
 		msg = fmt.Sprintf("%s could not get an answer: the model is at capacity right now. Your draft is kept; try again in a moment.", name)
@@ -951,8 +962,11 @@ func (h *HomeAssistantAskHandler) conversationModelUnavailable(ctx context.Conte
 	}
 	logger.Info("Home assistant answer unavailable", logger.Fields{"reason": reason})
 	actions := []HomeAction{{ID: "nav-settings", Type: HomeActionNavigate, Label: "Go to Settings", Href: "/settings"}}
-	if reason == "request_refused" {
+	switch reason {
+	case "request_refused":
 		actions = nil // no setting changes a refusal
+	case "model_not_configured":
+		actions = []HomeAction{chooseModelAction()}
 	}
 	h.emitTrace(ctx, HomeAskTrace{Prompt: prompt, Intent: intent, Outcome: "model_unavailable", ActionCount: len(actions)})
 	return HomeAssistantAskResponse{
@@ -1408,19 +1422,16 @@ func (h *HomeAssistantAskHandler) resolveProvider() (llm.Provider, string, error
 func (h *HomeAssistantAskHandler) modelUnavailableResponse(ctx context.Context, prompt, intent string, snapshot HomeSnapshot, workContext *PersonalAssistantWorkContext, err error) HomeAssistantAskResponse {
 	meta := snapshot.Meta
 	msg := "I can't reach the Default model right now, so I can't compose a written summary. "
+	way := HomeAction{ID: "nav-settings", Type: HomeActionNavigate, Label: "Go to Settings", Href: "/settings"}
 	if errors.Is(err, errHomeModelNotConfigured) {
 		msg = "No Default model is configured yet, so I can't answer in writing. Set one up in Settings and try again. "
 		if workContext != nil && workContext.ReadyForWork() {
-			msg = fmt.Sprintf("%s's conversational answers are paused until a Default model is configured. Set one up in Settings and try again. ", workContext.DisplayName)
+			msg = chooseModelText + " "
+			way = chooseModelAction()
 		}
 	}
 	msg += "Here's what I can point you to from your data: " + describeSnapshotBriefly(snapshot)
-	actions := []HomeAction{{
-		ID:    "nav-settings",
-		Type:  HomeActionNavigate,
-		Label: "Go to Settings",
-		Href:  "/settings",
-	}}
+	actions := []HomeAction{way}
 	actions = append(actions, h.buildNextStepActions(intent, "", snapshot)...)
 	h.emitTrace(ctx, HomeAskTrace{Prompt: prompt, Intent: intent, Window: string(meta.Window), Outcome: "model_unavailable", ActionCount: len(actions), Degraded: meta.Degraded})
 	return HomeAssistantAskResponse{Response: msg, Intent: intent, Identity: homeAssistantIdentity(workContext), SnapshotMeta: &meta, Actions: actions, ModelUnavailable: true}

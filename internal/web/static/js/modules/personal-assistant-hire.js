@@ -52,10 +52,62 @@ export const ASSISTANT_MANDATE_MAX_LENGTH = 1000;
 export const MANDATE_PLACEHOLDER =
   'For example: Keep the week realistic and surface anything I may drop.';
 
+const HIRE_BOUNDARY_TAIL =
+  'It does not create a workspace, change any permission, or connect an account. Personal HQ — your assistant’s home base — is the next step, and nothing is created there until you confirm it.';
 // The promise the hire makes, kept verbatim: it sits directly above the one
 // button that confirms the hire.
-export const HIRE_BOUNDARY_COPY =
-  'Hiring creates your assistant and saves the model you chose as Ori’s Default model. It does not create a workspace, change any permission, or connect an account. Personal HQ — your assistant’s home base — is the next step, and nothing is created there until you confirm it.';
+export const HIRE_BOUNDARY_COPY = `Hiring creates your assistant and saves the model you chose as Ori’s Default model. ${HIRE_BOUNDARY_TAIL}`;
+// The same promise for a hire with no model.
+export const HIRE_BOUNDARY_NO_MODEL_COPY = `Hiring creates your assistant. No model is saved, so your assistant cannot answer until you connect an AI. ${HIRE_BOUNDARY_TAIL}`;
+// And for one that leaves a Default model in place that cannot be used now.
+export const HIRE_BOUNDARY_KEPT_MODEL_COPY = `Hiring creates your assistant. Ori’s Default model stays as it is, so your assistant cannot answer until that model is available again or you choose another. ${HIRE_BOUNDARY_TAIL}`;
+
+// hireModelView says what pressing Hire will do about a model: whether the
+// picker has an answer to hire on, the line beside the button and the promise
+// above it. status is the picker's own status(), or null when it did not load.
+//
+// A hire with no model is allowed only when there is known to be none. While
+// the picker loads, or when it could not, nobody has chosen that, so Hire
+// waits and the line claims nothing about the assistant.
+export function hireModelView(name, status) {
+  const who = String(name || '').trim() || 'Your assistant';
+  switch (status?.state) {
+    case 'ready':
+      return {
+        settled: true,
+        line: status.notRunning
+          ? `${who} will think with ${status.modelLabel} once ${status.notRunning} is running.`
+          : `${who} will think with ${status.modelLabel || 'the model you chose'}.`,
+        boundary: HIRE_BOUNDARY_COPY
+      };
+    case 'none':
+    case 'no-models': {
+      const kept = status.defaultModel?.model;
+      return {
+        settled: true,
+        line: kept
+          ? `${who} can’t think yet: Ori’s Default model, ${kept}, isn’t available right now.`
+          : `${who} can’t think yet. You can connect an AI any time.`,
+        boundary: kept ? HIRE_BOUNDARY_KEPT_MODEL_COPY : HIRE_BOUNDARY_NO_MODEL_COPY
+      };
+    }
+    case 'loading':
+      return { settled: false, line: 'Checking for a connected AI…', boundary: HIRE_BOUNDARY_COPY };
+    default:
+      return {
+        settled: false,
+        line: 'Ori could not check for a connected AI. Reload the page to hire.',
+        boundary: HIRE_BOUNDARY_COPY
+      };
+  }
+}
+
+// hireButtonLabel is what the one Hire button says. It follows the name as it
+// is typed; with no name yet the button is off and names nobody.
+export function hireButtonLabel(name) {
+  const typed = String(name || '').trim();
+  return typed ? `Hire ${typed}` : 'Hire your assistant';
+}
 
 // The focus areas a hire offers, with their defaults. The values are the
 // durable payload values the server validates.
@@ -603,7 +655,9 @@ export function presetView(state) {
       title: 'Hire your personal assistant',
       message: 'This is the one agent that owns your ongoing work.',
       detail: '',
-      buttonLabel: 'Hire assistant'
+      buttonLabel: hireButtonLabel(
+        String(state?.display_name || '').trim() || DEFAULT_ASSISTANT_NAME
+      )
     };
   }
   if (relationshipState === 'repair_needed' && String(state?.hire_request_id || '').trim()) {
@@ -631,6 +685,8 @@ if (typeof window !== 'undefined') {
     ASSISTANT_MANDATE_MAX_LENGTH,
     MANDATE_PLACEHOLDER,
     HIRE_BOUNDARY_COPY,
+    hireButtonLabel,
+    hireModelView,
     RECOVERY_BOUNDARY_COPY,
     FOCUS_AREAS: GENERIC_FOCUS_AREAS,
     buildPersonalAssistantHirePayload,

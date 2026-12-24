@@ -12,6 +12,39 @@ function notify(message, type = 'info') {
   }
 }
 
+// Saves one provider's key and says what became of it, in the server's own
+// words when it names what is wrong with the key.
+async function saveApiKey(label, provider, field, inputId, apiKey) {
+  try {
+    const response = await fetch('/api/api-key', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ [field]: apiKey })
+    });
+    const text = await response.text();
+    let answer = {};
+    try {
+      answer = JSON.parse(text) || {};
+    } catch (_) {
+      // Not JSON: the text itself is the message.
+    }
+    if (!response.ok) {
+      const named = answer.code === 'key_refused' || answer.code === 'key_needs_workspace';
+      notify(named ? answer.error : 'Failed to save API key: ' + (answer.error || text), 'error');
+      return;
+    }
+    document.getElementById(inputId).value = '';
+    if (Array.isArray(answer.unchecked) && answer.unchecked.includes(provider)) {
+      notify(`${label} API key saved. Ori could not check it with ${label} right now.`, 'warning');
+    } else {
+      notify(`${label} API key saved successfully!`, 'success');
+    }
+  } catch (error) {
+    console.error('Error saving API key:', error);
+    notify('Error saving API key: ' + error.message, 'error');
+  }
+}
+
 // Toggle password visibility for API keys
 document.getElementById('toggleOpenaiKey')?.addEventListener('click', function () {
   const input = document.getElementById('openaiApiKeyInput');
@@ -42,27 +75,7 @@ document.getElementById('saveOpenaiKey')?.addEventListener('click', async functi
     return;
   }
 
-  try {
-    const response = await fetch('/api/api-key', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ openai_api_key: apiKey })
-    });
-
-    if (response.ok) {
-      console.log('[settings] OpenAI API key updated');
-      notify('OpenAI API key saved successfully!', 'success');
-      document.getElementById('openaiApiKeyInput').value = '';
-    } else {
-      const error = await response.text();
-      notify('Failed to save API key: ' + error, 'error');
-    }
-  } catch (error) {
-    console.error('Error saving API key:', error);
-    notify('Error saving API key: ' + error.message, 'error');
-  }
+  await saveApiKey('OpenAI', 'openai', 'openai_api_key', 'openaiApiKeyInput', apiKey);
 });
 
 // Save Anthropic API Key
@@ -79,29 +92,7 @@ document.getElementById('saveAnthropicKey')?.addEventListener('click', async fun
     return;
   }
 
-  try {
-    const response = await fetch('/api/api-key', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        anthropic_api_key: apiKey
-      })
-    });
-
-    if (response.ok) {
-      console.log('[settings] Anthropic API key updated');
-      notify('Anthropic API key saved successfully!', 'success');
-      document.getElementById('anthropicApiKeyInput').value = '';
-    } else {
-      const error = await response.text();
-      notify('Failed to save API key: ' + error, 'error');
-    }
-  } catch (error) {
-    console.error('Error saving API key:', error);
-    notify('Error saving API key: ' + error.message, 'error');
-  }
+  await saveApiKey('Anthropic', 'claude', 'anthropic_api_key', 'anthropicApiKeyInput', apiKey);
 });
 
 // Show the saved Anthropic workspace ID
@@ -208,27 +199,7 @@ document.getElementById('saveGeminiKey')?.addEventListener('click', async functi
     return;
   }
 
-  try {
-    const response = await fetch('/api/api-key', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ gemini_api_key: apiKey })
-    });
-
-    if (response.ok) {
-      console.log('[settings] Gemini API key updated');
-      notify('Gemini API key saved successfully!', 'success');
-      document.getElementById('geminiApiKeyInput').value = '';
-    } else {
-      const error = await response.text();
-      notify('Failed to save API key: ' + error, 'error');
-    }
-  } catch (error) {
-    console.error('Error saving API key:', error);
-    notify('Error saving API key: ' + error.message, 'error');
-  }
+  await saveApiKey('Gemini', 'gemini', 'gemini_api_key', 'geminiApiKeyInput', apiKey);
 });
 
 // System Diagnostics Button

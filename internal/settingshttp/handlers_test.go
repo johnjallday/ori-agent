@@ -581,6 +581,7 @@ func TestAPIKeyHandler_SecretStoreWritesDoNotPersistPlaintext(t *testing.T) {
 
 	llmFactory := llm.NewFactory()
 	handler := NewHandler(nil, configManager, client.NewFactory(""), llmFactory)
+	handler.checkKey = acceptEveryKey
 
 	body := []byte(`{
 		"openai_api_key":"sk-test1234567890abcdefghijklmnopqrstuvwxyz",
@@ -636,6 +637,7 @@ func TestAPIKeyHandler_SavesTheAnthropicWorkspaceIDAndSendsItWithClaudeRequests(
 	_ = configManager.Load()
 	llmFactory := llm.NewFactory()
 	handler := NewHandler(nil, configManager, client.NewFactory(""), llmFactory)
+	handler.checkKey = acceptEveryKey
 	post := func(body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		handler.APIKeyHandler(rec, httptest.NewRequest(http.MethodPost, "/api/api-key", strings.NewReader(body)))

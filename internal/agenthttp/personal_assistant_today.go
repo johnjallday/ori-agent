@@ -2,6 +2,7 @@ package agenthttp
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 
@@ -128,6 +129,11 @@ func (h *HomeAssistantAskHandler) answerAssistantToday(ctx context.Context, prom
 		reply.Response = "The Default model isn't available for chat. You can still open Needs you on Home."
 		reply.ModelUnavailable = true
 		reply.Actions = []HomeAction{needsYouAction()}
+		if errors.Is(err, errHomeModelNotConfigured) {
+			reply.Response = chooseModelText
+			reply.FailureReason = "model_not_configured"
+			reply.Actions = []HomeAction{chooseModelAction(), needsYouAction()}
+		}
 		return reply
 	}
 	answer := &assistantTodayAnswer{Health: "unavailable", Rows: []assistantTodayRow{}}

@@ -44,6 +44,9 @@ type BriefContent struct {
 	// unavailable, or its entire response failed to parse/validate) and
 	// this content is the fully deterministic rendering (PRD FR87).
 	Degraded bool `json:"degraded,omitempty"`
+	// NoModel is true when Degraded is for want of a chosen model: nothing
+	// failed, there was no AI to ask when this brief was made.
+	NoModel bool `json:"no_model,omitempty"`
 }
 
 // BriefBackupEvidence is compiled from stored evidence, never model prose.
@@ -177,6 +180,7 @@ func (s *Synthesizer) Generate(ctx context.Context, req GenerationRequest, cfg C
 		// Model unavailable or its output was unusable: fall back rather
 		// than fail the whole brief (PRD FR87). Reported as partial so the
 		// caller/UI can distinguish "used the model" from "fell back".
+		deterministic.NoModel = errors.Is(err, llm.ErrSystemModelNotConfigured)
 		deterministic.Weather = snap.Weather
 		return contentToResult(deterministic, GenerationPartial, since, snap.GeneratedAt)
 	}

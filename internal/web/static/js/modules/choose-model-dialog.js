@@ -14,6 +14,8 @@ export const CHOOSE_MODEL_TITLE = 'Choose a model';
 export const CHOOSE_MODEL_LEAD =
   'This is the AI your assistant thinks with. It also becomes Ori’s default for new agents and AI features. You can change it any time in Settings → Default model.';
 export const BANNER_TEXT = 'Hired — choose a model to chat.';
+// A Default model is set, but its AI cannot be reached now.
+export const BANNER_MODEL_DOWN_TEXT = 'Ori’s Default model isn’t available right now.';
 export const BANNER_BUTTON_LABEL = 'Choose a model';
 
 const SAVE_ERROR = 'Ori could not save that model. Check the provider, then try again.';
@@ -48,10 +50,12 @@ export function openChooseModelDialog({
   documentImpl = globalThis.document,
   fetchImpl = globalThis.fetch,
   createPicker = createDefaultModelPicker,
+  assistantName = '',
   onSaved = () => {},
   emit = model => globalThis.EventBus?.emit?.('systemModel:changed', model)
 } = {}) {
   const doc = documentImpl;
+  const opener = doc.activeElement || null;
   const el = (tag, className = '') => {
     const node = doc.createElement(tag);
     if (className) node.className = className;
@@ -92,6 +96,7 @@ export function openChooseModelDialog({
     const picker = createPicker({
       host: pickerHost,
       idPrefix: 'choose-model',
+      assistantName,
       fetchImpl,
       // Save is enabled only while the picker holds a usable selection.
       onChange: selection => {
@@ -109,6 +114,8 @@ export function openChooseModelDialog({
       closed = true;
       doc.removeEventListener('keydown', onKey);
       overlay.remove();
+      // Back to the button that opened it, when it is still there.
+      if (opener?.isConnected) opener.focus?.();
       resolve(result);
     }
 
@@ -130,10 +137,13 @@ export function openChooseModelDialog({
         close({ saved: true, model: result.model });
       }
     });
-    // Focus lands on the first control once the picker has loaded, or on Cancel
-    // when it cannot (no provider), so the keyboard is never left on the page.
+    // Focus lands on the first control once the picker has loaded: the provider,
+    // or the first way to connect one (focused, not chosen). When it could not
+    // load it lands on Cancel, so the keyboard is never left on the page.
     Promise.resolve(picker.ready).then(() => {
-      const first = pickerHost.querySelector?.('select');
+      const first = pickerHost.querySelector?.(
+        picker.status?.().state === 'none' ? 'input[type="radio"]' : 'select'
+      );
       (first && !first.disabled ? first : cancel).focus?.();
     });
   });

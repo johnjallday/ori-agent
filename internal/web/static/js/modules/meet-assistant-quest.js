@@ -161,13 +161,17 @@
 
   /* ---- copy ---------------------------------------------------------------- */
 
+  // The form's own button reads Hire and the name as it is typed, so the note
+  // describes it instead of quoting it.
+  var HIRE_NOTE = 'Nothing is created until you press Hire and their name in the form.';
+
   // Ori speaks as the guide, never as the assistant, and names nobody: the
   // assistant has no name of its own until the hire.
   function stepCopy(step) {
     if (step === STEP_NEW_AGENT) {
       return {
         answer: 'Press Hire. Your assistant starts as an agent like any other.',
-        note: 'Nothing is created until you press Hire assistant.'
+        note: HIRE_NOTE
       };
     }
     if (step === STEP_NAME) {
@@ -176,20 +180,22 @@
     if (step === STEP_FACE) {
       return {
         answer:
-          'A face is already suggested. Keep it, or open Appearance, focus and this week to pick another.',
+          'A face is already suggested. Keep it, or press Change character under the name to pick another.',
         note: ''
       };
     }
     if (step === STEP_FOCUS) {
       return {
         answer:
-          'Three focus areas are already ticked. Keep them, or change them under Appearance, focus and this week.',
+          'Three focus areas are already ticked. Keep them, or change them under Focus and this week.',
         note: ''
       };
     }
     if (step === STEP_MODEL) {
       return {
-        answer: 'Pick the AI they think with. A recommended model is already selected.',
+        answer: noAIConnected()
+          ? 'This is where they get an AI to think with. None is connected yet: connect one here, or hire them now and connect one later.'
+          : 'Pick the AI they think with. A recommended model is already selected.',
         note: ''
       };
     }
@@ -206,23 +212,29 @@
       return {
         title: 'Press Hire',
         body: 'Your assistant starts as an agent like any other.',
-        note: 'Nothing is created until you press Hire assistant.'
+        note: HIRE_NOTE
       };
     }
     if (step === STEP_NAME) return { title: 'Give them a name', body: 'You can change it later.' };
     if (step === STEP_FACE) {
       return {
         title: 'Pick a face',
-        body: 'One is already suggested. Keep it, or pick another under Appearance, focus and this week.'
+        body: 'One is already suggested. Keep it, or press Change character under the name to pick another.'
       };
     }
     if (step === STEP_FOCUS) {
       return {
         title: 'Choose their focus',
-        body: 'Three are already ticked. Keep them, or change them under Appearance, focus and this week.'
+        body: 'Three are already ticked. Keep them, or change them under Focus and this week.'
       };
     }
     if (step === STEP_MODEL) {
+      if (noAIConnected()) {
+        return {
+          title: 'An AI to think with',
+          body: 'None is connected yet. Connect one here, or hire them now and connect one later.'
+        };
+      }
       return {
         title: 'Pick the AI they think with',
         body: 'A recommended model is already selected. Change it if you prefer another.'
@@ -250,8 +262,30 @@
     if (step === STEP_NAME) return [{ id: CHOICE_KEEP_NAME, label: 'Keep this name' }];
     if (step === STEP_FACE) return [{ id: CHOICE_KEEP_FACE, label: 'Keep this face' }];
     if (step === STEP_FOCUS) return [{ id: CHOICE_DONE_CHOOSING, label: 'Done choosing' }];
-    if (step === STEP_MODEL) return [{ id: CHOICE_KEEP_MODEL, label: 'Keep this model' }];
+    if (step === STEP_MODEL) {
+      return [
+        { id: CHOICE_KEEP_MODEL, label: noAIConnected() ? 'Connect later' : 'Keep this model' }
+      ];
+    }
     return [];
+  }
+
+  // Whether the form's model block is offering a connection instead of models
+  // (default-model-picker.js shows this panel only then).
+  function noAIConnected() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') {
+      return false;
+    }
+    var panel = document.getElementById('cr-model-connect');
+    return !!panel && panel.hidden === false;
+  }
+
+  // Connecting an AI in the form changes what the Model step has to say. The
+  // focus stays where the form put it.
+  function onModelSettled() {
+    if (!state.active || state.step !== STEP_MODEL || state.saidNoAI === noAIConnected()) return;
+    state.layerStep = 0;
+    present(STEP_MODEL, false);
   }
 
   /* ---- presentation -------------------------------------------------------- */
@@ -335,10 +369,11 @@
   function present(step, focus) {
     state.step = step;
     if (state.paused || state.detoured) return false;
-    // Face and focus sit behind the preset's optional disclosure. A step that
-    // is about them reveals it, so the mark and the focus land on a control the
-    // user can see. Presentation only: nothing is chosen or changed.
-    if (step === STEP_FACE || step === STEP_FOCUS) revealOptionalSettings();
+    // The focus areas sit behind the preset's optional disclosure. Their step
+    // reveals it, so the mark and the focus land on a control the user can see.
+    // Presentation only: nothing is chosen or changed.
+    if (step === STEP_FOCUS) revealOptionalSettings();
+    if (step === STEP_MODEL) state.saidNoAI = noAIConnected();
     if (state.spotlight && presentInLayer(step, focus)) return true;
     var g = guide();
     if (!g || typeof g.presentQuestStep !== 'function') return false;
@@ -487,9 +522,12 @@
     }
 
     // Choosing a model is the answer to the Model step; it moves on to Hire.
+    // Connecting an AI is not: there is a model to choose after it.
     var inModel = typeof target.closest === 'function' && target.closest('#cr-model-group');
     if (inModel) {
-      if (state.step === STEP_MODEL) advanceTo(STEP_HIRE, false);
+      if (state.step === STEP_MODEL && !target.closest('#cr-model-connect')) {
+        advanceTo(STEP_HIRE, false);
+      }
       return;
     }
 
@@ -530,6 +568,7 @@
       // form even if a future handler on the way does.
       document.addEventListener('change', onFormChange, true);
       document.addEventListener('ori-guide:quest-choice', onQuestChoice);
+      document.addEventListener('ori:assistant-model-settled', onModelSettled);
 
       // Closing Ori's panel pauses the presentation; the form keeps working and
       // the walkthrough keeps count. Reopening resumes at the current step.
