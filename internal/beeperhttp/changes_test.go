@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -284,6 +285,10 @@ func (c *changeRoutes) namesNobody() {
 }
 
 func TestChanges_WhereOriStands(t *testing.T) {
+	noHelper := "none 0" // only a Mac has a Contacts app to say this of
+	if runtime.GOOS == "darwin" {
+		noHelper = "no_helper 0"
+	}
 	for name, c := range map[string]struct {
 		change func(*changeRoutes)
 		want   string
@@ -301,7 +306,7 @@ func TestChanges_WhereOriStands(t *testing.T) {
 		}, "ready 0"},
 		"no helper": {func(c *changeRoutes) {
 			c.h.SetContactChanges(contactchange.NewService(c.h.service, maccontacts.NewHost(false)))
-		}, "no_helper 0"},
+		}, noHelper},
 	} {
 		t.Run(name, func(t *testing.T) {
 			routes := newChangeRoutes(t)
