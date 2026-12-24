@@ -163,6 +163,11 @@ type FixtureTrack = {
   groupOnly?: boolean;
   // It is left out of its kind's group, for the reason given.
   stays?: boolean;
+  instrument?: string;
+  // What came of a track that the assistant was shown. The kind and the new name of a
+  // guess are the assistant's, and the word is the one that a rule would start with.
+  assistant?: 'shown' | 'guess' | 'no_kind';
+  word?: string;
 };
 
 // The group row of one kind: a new group, or the track at an index.
@@ -254,6 +259,29 @@ function groupReason(group: FixtureGroup, names: string[]) {
   return text.replace(/,$/, '.');
 }
 
+// What the assistant was shown and answered, as the record of a proposal holds it.
+function assistantLook(tracks: FixtureTrack[], answered: boolean) {
+  const shown = tracks.flatMap((track, index) => {
+    if (!track.assistant) return [];
+    const guess = track.assistant === 'guess';
+    return [
+      {
+        track_guid: trackGUID(index),
+        answer: answered ? track.assistant : undefined,
+        kind: guess ? kinds[track.kindOrder] : undefined,
+        name: guess ? track.newName : undefined
+      }
+    ];
+  });
+  const asked = new Date().toISOString();
+  return {
+    revision: answered ? 1 : 0,
+    fixes: {
+      assistant: { asked_at: asked, shown, ...(answered ? { answered, revision: 1 } : {}) }
+    }
+  };
+}
+
 // order holds the current index of the track that belongs at each place while no
 // group row is ticked. Schema 2 is what version 0.16.0 wrote, before groups.
 function writeProposal(
@@ -265,7 +293,8 @@ function writeProposal(
   order: number[],
   groups: FixtureGroup[] = [],
   schemaVersion = 3,
-  tracksID?: string
+  tracksID?: string,
+  answered?: boolean
 ) {
   const groupRows = groups.map(group => ({
     item_id: `group-${kinds[group.kindOrder]}`,
@@ -300,6 +329,8 @@ function writeProposal(
     joins: track.joins,
     group_only: track.groupOnly,
     stays: track.stays,
+    assistant: track.assistant,
+    rule_word: track.word,
     type: 'track',
     track_guid: trackGUID(index),
     name: track.name,
@@ -334,7 +365,7 @@ function writeProposal(
         folder_depth: track.depth ?? 0
       })),
       proposed: order.map(trackGUID),
-      movable: placed.map(row => row.track_guid),
+      movable: placed.filter(row => !row.assistant).map(row => row.track_guid),
       groups: schemaVersion < 3 ? undefined : []
     },
     items: [
@@ -372,14 +403,16 @@ function writeProposal(
     ]
   };
   const record = {
-    // The record is a version ahead of the plan since the plugin keeps the tracks.
-    schema_version: tracksID ? 4 : schemaVersion,
+    // The record is a version ahead of the plan since the plugin keeps the tracks, and
+    // one more since it holds what the assistant was shown.
+    schema_version: answered !== undefined ? 5 : tracksID ? 4 : schemaVersion,
+    ...(answered === undefined ? {} : assistantLook(tracks, answered)),
     tracks_id: tracksID,
     proposal_id: id,
     created_at: createdAt,
     status: 'open',
     already_tidy: false,
-    plan_file: `plan-${id}.json`,
+    plan_file: `plan-${id}${answered ? '.r1' : ''}.json`,
     summary_file: `proposal-${id}.md`,
     ...(schemaVersion < 3 ? {} : standardRules),
     unplaced_count: tracks.length - placed.length,
@@ -412,7 +445,7 @@ function keepTracks(projectRoot: string, projectEntry: string, tracks: FixtureTr
       item_count: 0,
       fx_count: 0,
       files: [],
-      instrument: '',
+      instrument: track.instrument ?? '',
       channels: 2,
       send_channels: 2,
       solo_defeat: false,
@@ -500,14 +533,19 @@ function writeAlreadyTidy(projectRoot: string, id: string, createdAt: string) {
   });
 }
 
-function writeProposalFiles(projectRoot: string, id: string, plan: object | null, record: object) {
+function writeProposalFiles(
+  projectRoot: string,
+  id: string,
+  plan: object | null,
+  record: { plan_file?: string }
+) {
   const tidyRoot = path.join(projectRoot, 'tidy');
   mkdirSync(tidyRoot, { recursive: true, mode: 0o750 });
   const files: Array<[string, string]> = [
     [`proposal-${id}.md`, '# REAPER tidy-up proposal\n'],
     [`proposal-${id}.state.json`, JSON.stringify(record, null, 2) + '\n']
   ];
-  if (plan) files.unshift([`plan-${id}.json`, JSON.stringify(plan, null, 2) + '\n']);
+  if (plan) files.unshift([record.plan_file ?? '', JSON.stringify(plan, null, 2) + '\n']);
   for (const [name, contents] of files) {
     const target = path.join(tidyRoot, name);
     writeFileSync(target, contents, { mode: 0o600 });
@@ -1198,6 +1236,225 @@ test('a row of the proposal can be changed, and a change saved as a rule', async
     await expect(frame.locator('.word.is-yours')).toHaveText(/808/);
     await expect(frame.getByRole('button', { name: /^Color of Bass: pink/ })).toBeVisible();
     await evidence('tidy-fix-rules-page');
+    expect(readFileSync(projectEntry, 'utf8')).toBe(project);
+  } finally {
+    removeStudioRules();
+    await request.delete(`/api/workspaces/${workspace.id}`).catch(() => {});
+  }
+});
+
+// A song that Tidy surveyed: no word places four of its tracks, so the assistant is
+// shown them. No model runs here, so its answers are written ones.
+const guessed = 'the REAPER Assistant guessed this kind.';
+const shownTracks: FixtureTrack[] = [
+  { name: 'Vox', kindOrder: 5, reason: 'Vocals: the name says "vox".' },
+  { name: 'Kick', kindOrder: 1, reason: 'Drums: the name says "kick".' },
+  ...['Audio 14', 'Shaker Loop', 'Pad Wash', 'Idea 3'].map(name => ({
+    name,
+    kindOrder: 0,
+    reason: unplaced,
+    instrument: name === 'Audio 14' ? 'VSTi: Serum (Xfer Records)' : '',
+    assistant: 'shown' as const
+  }))
+];
+const guessedTracks: FixtureTrack[] = [
+  shownTracks[0],
+  shownTracks[1],
+  {
+    ...shownTracks[2],
+    kindOrder: 4,
+    newName: 'Serum Lead',
+    word: 'Serum',
+    reason: `Keys: ${guessed}`,
+    assistant: 'guess'
+  },
+  {
+    ...shownTracks[3],
+    kindOrder: 1,
+    word: 'Shaker Loop',
+    reason: `Drums: ${guessed}`,
+    assistant: 'guess'
+  },
+  {
+    ...shownTracks[4],
+    kindOrder: 4,
+    word: 'Pad Wash',
+    reason: `Keys: ${guessed}`,
+    assistant: 'guess'
+  },
+  { ...shownTracks[5], assistant: 'no_kind' }
+];
+
+test('a guess of the assistant is marked, starts unticked, and can become a change or a rule', async ({
+  page,
+  request
+}) => {
+  test.setTimeout(120_000);
+  const rulesFile = path.join(pluginState, 'tidy-rules.json');
+  const workspace = await createReviewedReaperWorkspace(
+    request,
+    `Tidy Guesses ${Date.now().toString(36)}`
+  );
+  const projectRoot = workspace.directory_references.find(
+    (item: { id: string }) => item.id === workspace.shared_data.primary_directory_id
+  ).path as string;
+  const projectEntry = path.join(projectRoot, `${path.basename(projectRoot)}.rpp`);
+  const project = readFileSync(projectEntry, 'utf8');
+  mkdirSync(path.join(projectRoot, 'tidy'), { recursive: true, mode: 0o750 });
+  const tracksID = keepTracks(projectRoot, projectEntry, shownTracks);
+  const write = (tracks: FixtureTrack[], answered: boolean) =>
+    writeProposal(
+      projectRoot,
+      projectEntry,
+      'proposal-guess',
+      '2026-12-23T12:00:00Z',
+      tracks,
+      [1, 0, 2, 3, 4, 5],
+      [],
+      3,
+      tracksID,
+      answered
+    );
+  write(shownTracks, false);
+  expect((await request.post('/api/onboarding/skip')).ok()).toBeTruthy();
+  const closeSetup = page.getByRole('button', { name: 'Close setup' });
+  await page.addLocatorHandler(closeSetup, () => closeSetup.click());
+  const evidence = async (name: string) => {
+    const dir = process.env.ORI_MUSIC_REAPER_EVIDENCE_DIR;
+    if (!dir) return;
+    mkdirSync(dir, { recursive: true });
+    await page.screenshot({ path: path.join(dir, `${name}.png`) });
+  };
+
+  try {
+    const surface = `/workspaces/${encodeURIComponent(workspace.folder_slug)}?surface=${encodeURIComponent(tidySurfaceKey)}`;
+    await page.goto(surface);
+    const frame = page.frameLocator('iframe.workspace-surface-frame');
+    const row = (name: string) =>
+      frame.locator('.proposal-entry').filter({
+        has: page
+          .locator('.row-name > span:not(.row-label, .row-new, .row-guess)')
+          .getByText(name, { exact: true })
+      });
+    const tick = (name: string) => row(name).getByRole('checkbox');
+    const mark = (name: string) => row(name).getByText("Assistant's guess", { exact: true });
+    const note = frame.locator('[data-assistant]');
+    const said = frame.locator('.fix-said');
+    const places = frame.locator('.row-place');
+    const marker = frame.locator('.proposal-item').last().locator('input');
+
+    // The proposal is whole before the assistant answers, and says what it was shown.
+    await expect(note).toContainText('The REAPER Assistant was shown 4 tracks', {
+      timeout: 20_000
+    });
+    await expect(note).toContainText('Its guesses can still arrive, unticked.');
+    await expect(frame.getByText("Assistant's guess", { exact: true })).toHaveCount(0);
+    await expect(row('Shaker Loop')).toContainText('The REAPER Assistant was shown this track.');
+    await expect(row('Kick')).not.toContainText('Assistant');
+    await expect(tick('Kick')).toBeChecked();
+    await expect(row('Shaker Loop').getByRole('checkbox')).toHaveCount(0);
+    await marker.uncheck();
+
+    // The answers arrive while it is open. They start unticked, and the ticks stay.
+    write(guessedTracks, true);
+    await expect(mark('Shaker Loop')).toBeVisible({ timeout: 10_000 });
+    await expect(note).toContainText('It guessed a kind for 3 tracks.');
+    await expect(note).toContainText('It could not place 1 track.');
+    for (const name of ['Audio 14', 'Shaker Loop', 'Pad Wash']) {
+      await expect(mark(name)).toBeVisible();
+      await expect(tick(name)).not.toBeChecked();
+      await expect(row(name)).toContainText('unticked, it changes nothing');
+    }
+    await expect(row('Audio 14')).toContainText('→ Serum Lead');
+    await expect(row('Idea 3')).toContainText('was shown this track and could not place it');
+    await expect(row('Idea 3').getByRole('checkbox')).toHaveCount(0);
+    await expect(tick('Kick')).toBeChecked();
+    await expect(marker).not.toBeChecked();
+    // Only the tracks of a word change places; the guesses keep theirs.
+    const before = ['1 → 2', '2 → 1', '3', '4', '5', '6', ''];
+    await expect(places).toHaveText(before);
+    await expect(row('Shaker Loop')).toContainText('If you tick it, it goes to place 2.');
+    await evidence('tidy-guess-rows');
+
+    // By keyboard: ticked, it goes with the drums, and the tick takes it back.
+    await tick('Shaker Loop').focus();
+    await page.keyboard.press('Space');
+    await expect(tick('Shaker Loop')).toBeChecked();
+    await expect(places).toHaveText(['1 → 4', '2 → 1', '3', '4 → 2', '5', '6', '']);
+    await page.keyboard.press('Space');
+    await expect(places).toHaveText(before);
+
+    // Saved as a rule, the word places the track, and it is a guess no longer.
+    await row('Pad Wash')
+      .getByRole('button', { name: /^Save .*as a rule/ })
+      .press('Enter');
+    const word = frame.getByRole('textbox', { name: 'Word that means Keys' });
+    await expect(word).toBeFocused();
+    await expect(word).toHaveValue('Pad Wash');
+    expect(existsSync(rulesFile)).toBe(false);
+    await word.fill('pad');
+    await evidence('tidy-guess-rule');
+    await word.press('Enter');
+    await expect(said).toHaveText('Rule saved: “pad” is Keys in every session.');
+    await expect(mark('Pad Wash')).toHaveCount(0);
+    await expect(row('Pad Wash')).toContainText('Keys: the name says "pad".');
+    await expect(tick('Pad Wash')).toBeChecked();
+    await expect(mark('Shaker Loop')).toBeVisible();
+    await expect(tick('Shaker Loop')).not.toBeChecked();
+    expect(JSON.parse(readFileSync(rulesFile, 'utf8'))).toMatchObject({
+      schema_version: 1,
+      kinds: [{ id: 'keys', words_added: ['pad'] }]
+    });
+    await frame.getByRole('button', { name: /^Done with/ }).click();
+
+    // Another kind is the person's own change, with a way back to the guess.
+    await frame.getByRole('button', { name: 'Change Audio 14', exact: true }).click();
+    const kind = frame.getByRole('combobox', { name: 'Kind of Audio 14' });
+    await expect(kind.locator('option:checked')).toHaveText('Keys');
+    await kind.selectOption('Bass');
+    await expect(row('Audio 14')).toContainText('You changed its kind.');
+    await expect(mark('Audio 14')).toHaveCount(0);
+    await expect(tick('Audio 14')).toBeChecked();
+    await row('Audio 14').getByRole('button', { name: 'Put it back' }).click();
+    await expect(mark('Audio 14')).toBeVisible();
+    await expect(tick('Audio 14')).not.toBeChecked();
+    await kind.selectOption('Bass');
+    await expect(row('Audio 14')).toContainText('You changed its kind.');
+    await frame.getByRole('button', { name: /^Done with/ }).click();
+
+    // It all fits a narrow pop-up.
+    await page.setViewportSize({ width: 420, height: 900 });
+    await expect
+      .poll(() =>
+        frame
+          .locator('html')
+          .evaluate(node => node.clientWidth <= 420 && node.scrollWidth <= node.clientWidth)
+      )
+      .toBe(true);
+    await row('Shaker Loop').scrollIntoViewIfNeeded();
+    await evidence('tidy-guess-narrow');
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    // The guess is still there, unticked, when the pop-up opens again.
+    await page.goto(surface);
+    await expect(mark('Shaker Loop')).toBeVisible({ timeout: 20_000 });
+    await expect(tick('Shaker Loop')).not.toBeChecked();
+    await expect(row('Audio 14')).toContainText('You changed its kind.');
+
+    // Apply leaves out the guess that nobody ticked.
+    await marker.uncheck();
+    const ticket = page.waitForRequest(
+      sent => sent.method() === 'POST' && (sent.postData() || '').includes('create_task')
+    );
+    await frame.getByRole('button', { name: 'Apply selected' }).click();
+    expect((await ticket).postDataJSON()).toMatchObject({
+      template_id: 'apply',
+      variables: { proposal_id: 'proposal-guess', selected_rows: '1-3,5', selected_count: 4 }
+    });
+
+    // Edit rules shows the word as the person's own.
+    await frame.getByRole('button', { name: 'Edit rules' }).click();
+    await expect(frame.locator('.word.is-yours')).toHaveText(/pad/);
     expect(readFileSync(projectEntry, 'utf8')).toBe(project);
   } finally {
     removeStudioRules();
