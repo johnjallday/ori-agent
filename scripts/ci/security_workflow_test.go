@@ -46,14 +46,14 @@ func TestSecurityWorkflowKeepsComparableBaselineAndFailsOnUploadErrors(t *testin
 	}
 	baseSteps := securitySteps(t, base, []string{"Checkout PR base", "Set up Go", "Scan PR base", "Upload PR base SARIF"})
 	headSteps := securitySteps(t, head, []string{"Require baseline success", "Checkout code", "Set up Go", "Run Gosec Security Scanner", "Upload SARIF file"})
-	if base.If != "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository" {
-		t.Fatal("base uploads must be guarded against forks and non-PR events")
+	if base.Needs != "local-gate" || base.If != "${{ !cancelled() && needs.local-gate.outputs.hosted != 'false' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}" {
+		t.Fatal("base uploads must be guarded against forks and non-PR events, and run even when the local gate job failed")
 	}
 	if baseSteps["Checkout PR base"].With["ref"] != "${{ github.event.pull_request.base.sha }}" {
 		t.Fatal("base checkout must use the exact immutable event SHA")
 	}
-	if head.Needs != "security-baseline" || head.If != "${{ !cancelled() }}" {
-		t.Fatal("head must wait for the baseline, including when it is skipped or fails")
+	if !reflect.DeepEqual(head.Needs, []any{"local-gate", "security-baseline"}) || head.If != hostedTests {
+		t.Fatal("head must wait for the baseline, including when it is skipped or fails, unless the local gate answers for the pull request")
 	}
 	guard := headSteps["Require baseline success"]
 	if guard.If != "needs.security-baseline.result != 'success' && needs.security-baseline.result != 'skipped'" || !strings.Contains(guard.Run, "exit 1") {

@@ -17,9 +17,8 @@
 #               inputs or uncertain changes (make test-release)
 #   lint-new    make lint-new: golangci-lint ratcheted against the base, as CI's Lint
 #   build       make build into a throwaway directory, as CI's macOS job. On a
-#               Mac this, the unit gate and devtools are what that job runs on a
-#               pull request, so wt pr reports the pass to GitHub and the hosted
-#               job is not asked for (skipped by --quick)
+#               Mac wt pr reports a pass of the whole gate to GitHub, and the
+#               pull request then runs no hosted test (skipped by --quick)
 #   pr-unit-tests  wt pr requests CI's dev-PR scope (ORI_CI_LOCAL_PR_UNITS=1):
 #               skip units for reviewed docs/frontend/devtools paths, race-test affected
 #               packages, or fall back to unit-tests. Set 0 to force full units.

@@ -225,15 +225,15 @@ so a failed, interrupted or stale run leaves none.
 succeeds and before it opens the pull request, so the status is there when the
 pull request's checks start. If the line names the checked-out commit, the
 adapter posts the commit status `ci-local/macos` (state `success`) on it through
-GitHub's REST API and removes the line. Ori's CI reads that status, leaves
-its hosted macOS job out of the pull request and runs only the changed unit
-packages on Linux
+GitHub's REST API and removes the line. Ori's CI reads that status and runs
+no hosted test for the pull request; one that changes how GitHub itself builds
+and tests keeps its hosted Linux jobs, without the hosted Mac
 ([CI triage](CI_TRIAGE.md#reading-the-native-checks-and-queues)).
 
 | Status | Meaning | Companion |
 | --- | --- | --- |
 | 0 | Reported (one line on stdout), or nothing to report: no gate ran here, it ran on another commit, or not on a Mac | Continues |
-| 1 | GitHub did not take the status (one line on stderr); the line stays, and running the action again by hand retries | Continues: the hosted macOS job and the full Linux matrix run as before |
+| 1 | GitHub did not take the status (one line on stderr); the line stays, and running the action again by hand retries | Continues: every hosted job runs, as for a commit without the status |
 | 2 | An adapter without the action | Continues silently |
 
 The status is posted as whoever `gh` is signed in as, and CI counts it only

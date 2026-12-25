@@ -59,8 +59,8 @@ function ori_devtools_plugin_worktrees {
 # The local gate on a Mac (docs/devtools.md, Local macOS gate). pre-pr leaves a
 # one-line record of the commit it passed on, in the worktree's own Git
 # directory so the checkout stays clean. Once wt pr has pushed that commit,
-# post-push reports it to GitHub as a commit status, and CI's unit-scope job
-# reads the status to leave the hosted macOS job out of that pull request.
+# post-push reports it to GitHub as a commit status, and CI's local-gate job
+# reads the status and runs no hosted test for that pull request.
 # scripts/ci keeps this name equal to the one .github/workflows/ci.yml reads.
 ORI_LOCAL_GATE_CONTEXT=ci-local/macos
 
@@ -77,7 +77,7 @@ function ori_devtools_local_gate_forget {
   rm -f -- "$record"
 }
 
-# Only a Mac can stand in for the hosted macOS job.
+# Only a Mac can stand in for the hosted jobs: Ori ships for the Mac alone.
 function ori_devtools_local_gate_passed {
   local root="$1" commit="$2" record
   [[ "$(uname -s)" == Darwin ]] || return 0
@@ -87,7 +87,7 @@ function ori_devtools_local_gate_passed {
 
 # Status 0: reported, or nothing to report (no gate ran here, it ran on another
 # commit, or not on a Mac). Status 1: GitHub did not take it, the record stays
-# for another try, and the hosted macOS job runs as it always did. Never 2,
+# for another try, and every hosted job runs as it always did. Never 2,
 # which the companion reads as an adapter without this action.
 function ori_devtools_post_push {
   local root="$1" record version="" commit="" platform="" head

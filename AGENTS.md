@@ -143,15 +143,18 @@ touch it. And a server built by the `internal/server` test fixture leaves out
 the Time Machine reader, because building it hashes the whole test binary
 twice. See
 [what the two heaviest packages spend their time on](scripts/testtiming/README.md#what-the-two-heaviest-packages-spend-their-time-on).
-On a Mac, a gate that passed in `wt pr` stands in for GitHub's macOS job on that
+On a Mac, a gate that passed in `wt pr` stands in for GitHub's tests on that
 pull request. `wt pr` records it on the pushed commit as the `ci-local/macos`
-status, and CI asks for no hosted Mac for that commit. On Linux it then runs
-only the unit packages the pull request changes, not the four shards; the full
-Linux suite runs on the push to `dev`. So a test that depends on the platform
-(file identity, time zone, letter case) is still checked on Linux before the
-merge when its package is in the diff, and only after it otherwise. Deliver
-every later commit through `wt pr` too: a commit pushed any other way carries no
-status and runs the hosted Mac and all four shards. See
+status, and CI then runs no hosted test for that commit: only the small jobs
+that report the required check names, and Dependency Review. The exception is
+a pull request that changes how GitHub itself builds and tests (`.github/`, a
+script under `scripts/` other than a demo, a sandbox or a script test, a
+top-level file that is not prose): it keeps the hosted Linux jobs, without the
+hosted Mac. The whole hosted suite, Linux and Mac, runs on the push to `dev`
+after the merge. So a test that depends on the platform (file identity, time
+zone, letter case) is checked on Linux only after the merge. Deliver every
+later commit through `wt pr` too: a commit pushed any other way carries no
+status and runs every hosted job. See
 [reading the native checks](docs/CI_TRIAGE.md#reading-the-native-checks-and-queues).
 
 **Both static checks have large pre-existing baselines; scope them to the change.**
