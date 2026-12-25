@@ -34,7 +34,7 @@ export class HomeNoteForm {
       field.focus();
     });
   }
-  async check() {
+  async check(projectNote = '') {
     const generation = ++this.generation;
     this.checking = true;
     this.paint();
@@ -50,6 +50,10 @@ export class HomeNoteForm {
     this.checking = false;
     this.view = view;
     this.ref = hqCaptureReference(view);
+    if (projectNote && !this.draft.text && !this.draft.busy) {
+      this.els.captureTitle.value = projectNote;
+      this.draft.edit(projectNote, this.ref);
+    }
     this.paint();
   }
   paint() {

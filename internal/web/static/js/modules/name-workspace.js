@@ -115,6 +115,7 @@ function mount(dialog) {
   // A folder picker can fill the visible name. Only user input should
   // suggest a goal or be remembered after the picker grant is discarded.
   let typedName = '';
+  let previousName = null;
   let privateDesign = false;
   const mission = form.querySelector('#newWorkspaceMission');
   const designSwitch = form.querySelector('[data-design-switch]');
@@ -146,6 +147,7 @@ function mount(dialog) {
     if (discovery) {
       const pa = window.PersonalAssistantPanel?._state?.personalAssistant;
       discovery.hidden =
+        previousName !== null ||
         !document.getElementById('cockpitQuickSetup') ||
         pa?.state !== 'active' ||
         !pa.hq_workspace_id ||
@@ -261,6 +263,12 @@ function mount(dialog) {
     reference = readReference();
     if (reference)
       status.textContent = 'Check the previous request before creating another workspace.';
+    const project = event.relatedTarget?.dataset;
+    if (!blocked && !reference && project?.projectName) {
+      previousName = typedName;
+      name.value = typedName = project.projectName;
+      mission.value = project.projectGoal || '';
+    }
     paint();
   });
   dialog.addEventListener('shown.bs.modal', () =>
@@ -272,6 +280,10 @@ function mount(dialog) {
   dialog.addEventListener('hidden.bs.modal', () => material.reset());
   dialog.addEventListener('hidden.bs.modal', () => {
     privateDesign = goalEdited = false;
+    if (previousName !== null) {
+      if (!finished) typedName = previousName;
+      previousName = null;
+    }
     mission.value = goal.value = '';
     goal.setCustomValidity('');
   });

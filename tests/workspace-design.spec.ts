@@ -95,7 +95,7 @@ test('visible manager discovery and Home handoff', async ({ page: p, request }, 
       console.log('app request', r.status(), (await r.text().catch(() => '')).slice(0, 100));
   });
   await p.goto('/?view=map');
-  await click(p, 'New Workspace');
+  await click(p, 'Add workspace');
   await create('Library');
   await click(p, 'Hire a manager');
   const manager = p.locator('#addAgentModal');
@@ -406,7 +406,7 @@ test('visible manager discovery and Home handoff', async ({ page: p, request }, 
   await p.getByRole('link', { name: '← Workspace' }).click();
   await expect(pane).toContainText(marker, { timeout: 12000 });
   await p.goto('/?view=map');
-  await click(p, 'New Workspace');
+  await click(p, 'Add workspace');
   await create('Fresh');
   await click(p, 'Hire a manager');
   await manager.locator('#createAgentBtn').click();
@@ -444,7 +444,7 @@ test('visible manager discovery and Home handoff', async ({ page: p, request }, 
   await expect(pane.getByLabel('Replay', { exact: true })).toHaveCount(0);
   await snap('older-design');
   await p.goto('/?view=map');
-  await click(p, 'New Workspace');
+  await click(p, 'Add workspace');
   await create('Studio');
   await click(p, 'Hire a manager');
   await manager.locator('#createAgentBtn').click();

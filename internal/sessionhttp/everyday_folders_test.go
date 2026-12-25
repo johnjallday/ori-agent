@@ -113,6 +113,33 @@ func TestEverydaySetupOnlySelectedAndRetryUnresolved(t *testing.T) {
 	}
 }
 
+func TestEverydayOpenRoleAllowsVisitsOnlyWhileVerified(t *testing.T) {
+	h, roots := everydayFixture(t)
+	row := everydaySetup(t, h, map[string]string{"downloads": everydayReview(t, h)[1].Review})[1]
+	ws, err := h.workspaceStore.Get(row.WorkspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(wantGate bool) {
+		t.Helper()
+		if h.NeedsManagerSetupForVisit(ws) != wantGate || h.buildWorkspaceRoster(ws).ManagerSetupRequired != wantGate || !h.NeedsManagerSetup(ws) {
+			t.Fatalf("visit and roster must agree on gate %t without permitting agent work", wantGate)
+		}
+	}
+	check(false)
+	ws.SharedData[workspace.EverydayVacancyKey] = "unverified"
+	check(true)
+	ws.SharedData[workspace.EverydayVacancyKey] = row.HireReview
+	ws.MCPBindings[0].Enabled = true
+	check(true)
+	ws.MCPBindings[0].Enabled = false
+	check(false)
+	if err := os.Rename(roots["downloads"], roots["downloads"]+".away"); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+}
+
 func TestEverydayNoAutomaticMailroomReadsOnHomeOrInWorkspace(t *testing.T) {
 	h, roots := everydayFixture(t)
 	if !h.folderManager.IsDownloads(roots["downloads"]) {

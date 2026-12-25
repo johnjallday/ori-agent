@@ -1,3 +1,4 @@
+import { deferDiscovery } from './project-discovery.js';
 import { playEveryday, walkFromHQ } from './everyday-map.js';
 import { openRoles, portrait, renderTeam, roleOf, teamDraft } from './everyday-team.js';
 
@@ -409,12 +410,16 @@ function init() {
     button(
       'Allow',
       () => {
+        deferDiscovery(hq);
         if (!include.checked) reader = null;
         void look();
       },
       true
     );
-    button('Not now', () => panel.close());
+    button('Not now', () => {
+      deferDiscovery(hq);
+      panel.close();
+    });
     present();
   }
   async function look() {
@@ -507,6 +512,7 @@ function init() {
       if (version !== generation) return;
       review(rows);
       status.textContent = `${failed} ${status.textContent}`;
+      button('Try again', () => question());
     } catch (_) {
       if (version !== generation) return;
       choices.replaceChildren();
@@ -517,6 +523,63 @@ function init() {
       present();
     }
   }
+  // A draft carries only the editable words. Neither the folder grants nor
+  // the scan's review tokens enter the ordinary creation or note dialogs.
+  function previewProject(rows, checked, projects) {
+    choices.replaceChildren();
+    actions.replaceChildren();
+    access.hidden = true;
+    title.textContent = 'Preview a project';
+    status.textContent = 'Use these names as a starting point. No folders will be linked or moved.';
+    for (const project of projects)
+      choices.append(element('small', project.path || nameOf(project)));
+    const field = (tag, label, length, value) => {
+      const wrap = element('label', label, 'everyday-project-field');
+      const input = element(tag);
+      input.className = 'form-control';
+      input.maxLength = length;
+      input.value = value.slice(0, length);
+      wrap.append(input);
+      choices.append(wrap);
+      return input;
+    };
+    const name = field(
+      'input',
+      'Workspace name',
+      120,
+      projects.map(row => row.label || nameOf(row)).join(' & ')
+    );
+    const goal = field('textarea', 'Goal (optional)', 300, '');
+    goal.rows = 2;
+    const reviewDraft = button(
+      'Review workspace',
+      () => {
+        const dialog = window.bootstrap.Modal.getOrCreateInstance(create);
+        panel.close({ restoreFocus: false });
+        dialog.show(reviewDraft);
+      },
+      true
+    );
+    const note = button('Keep as a note', () => {
+      const text = [name.value.trim(), goal.value.trim()].filter(Boolean).join('\n');
+      note.dataset.projectNote = text;
+      if (!window.OriHomeCockpit?.draftProjectNote?.(note)) {
+        status.textContent = 'Finish the note already in Quick note before starting another.';
+        return;
+      }
+      panel.close({ restoreFocus: false });
+    });
+    const update = () => {
+      reviewDraft.disabled = note.disabled = !name.value.trim();
+      reviewDraft.dataset.projectName = name.value.trim();
+      reviewDraft.dataset.projectGoal = goal.value.trim();
+    };
+    for (const field of [name, goal]) field.addEventListener('input', update);
+    update();
+    button('Back to suggestions', () => review(rows, checked));
+    present();
+  }
+
   // `kept` are the folders still chosen when the person looked at Chrome.
   function review(rows, kept) {
     const checked = new Set();
@@ -533,7 +596,7 @@ function init() {
         : 'Add everyday folders to your map';
     status.textContent = scan
       ? open
-        ? 'Tick what you want on Home. Your files stay where they are.'
+        ? 'Check folders to link them to your map, or preview a project without linking. Your files stay where they are.'
         : 'There is nothing new to add.'
       : ready
         ? 'Your managers and permissions are unchanged.'
@@ -541,7 +604,11 @@ function init() {
     const selected = () => selectedReviews(rows, checked);
     const submit = button('', () => void confirm(selected()), true);
     submit.hidden = !open;
+    const projects = () => rows.filter(row => !folders[row.key] && checked.has(row.key));
+    const group =
+      scan && button('Preview as one project', () => previewProject(rows, checked, projects()));
     const update = () => {
+      if (group) group.hidden = projects().length < 2;
       const count = Object.keys(selected()).length;
       submit.textContent = setupLabel(count, scan ? 'Add' : 'Set up');
       submit.disabled = count === 0;
@@ -589,6 +656,12 @@ function init() {
       }
       label.append(box, preview, copy);
       into.append(label);
+      if (scan && !building && !box.disabled) {
+        const draft = control('Preview project', () => previewProject(rows, checked, [row]));
+        draft.classList.add('everyday-preview');
+        draft.setAttribute('aria-label', `Preview project · ${name}`);
+        into.append(draft);
+      }
     };
     if (scan) choices.append(element('h4', 'Everyday folders'));
     for (const row of everyday) add(row, choices);
@@ -1053,7 +1126,8 @@ function init() {
     try {
       if (manual) {
         if (welcome === hq) window.PersonalAssistantHQCard.finishWelcome();
-        if (!panel.isOpen() && !panel.open(launcher, { focus: false, preserveConversation: true }))
+        const trigger = discover ? document.getElementById('cockpitNewWorkspaceBtn') : launcher;
+        if (!panel.isOpen() && !panel.open(trigger, { focus: false, preserveConversation: true }))
           return;
         title.textContent = discover ? 'Find my projects' : 'Quick setup';
         status.textContent = 'Checking your folders…';
@@ -1119,6 +1193,9 @@ function init() {
     relationship(event.detail.personalAssistant)
   );
   launcher?.addEventListener('click', () => void open(true));
+  document
+    .querySelector('#projectInvitation [data-find-projects]')
+    ?.addEventListener('click', () => void open(true, true));
   const create = document.getElementById('nameWorkspaceModal');
   create?.querySelector('[data-find-projects]')?.addEventListener('click', () => {
     const owner = hq;

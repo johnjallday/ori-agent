@@ -50,7 +50,7 @@ test('resume first-use setup without provisioning data or disclosing private val
     const create = async (name: string) => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto('/?view=map');
-      await button('New Workspace').click();
+      await button('Add workspace').click();
       const modal = page.locator('#nameWorkspaceModal');
       await modal.locator('#newWorkspaceName').fill(name);
       await modal.locator('[data-design-switch]').click();

@@ -1,6 +1,7 @@
 package sessionhttp
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -61,7 +62,7 @@ func (h *Handler) buildWorkspaceRoster(current *workspace.Workspace) workspacero
 		in.Roles = workspaceroles.FromTemplateAgents(h.storedBlankWorkspaceTeam(current).Agents)
 		in.Lookup = h.managerLookup(current, legacy)
 		r := workspaceroles.Build(in)
-		r.ManagerSetupRequired = r.FilledCount == 0 && !manualWorkspace(current)
+		r.ManagerSetupRequired = r.FilledCount == 0 && !h.canVisitSolo(current)
 		return r
 	}
 	roles, bindings, groupID := h.declaredWorkspaceRoles(current)
@@ -281,7 +282,32 @@ func manualWorkspace(ws *workspace.Workspace) bool {
 }
 
 func (h *Handler) NeedsManagerSetupForVisit(ws *workspace.Workspace) bool {
-	return !manualWorkspace(ws) && h.NeedsManagerSetup(ws)
+	return !h.canVisitSolo(ws) && h.NeedsManagerSetup(ws)
+}
+
+// Quick setup lets the owner leave a role open. Only the visit and the
+// corresponding roster display use this exception. Agent execution still
+// checks NeedsManagerSetup, and hiring still requires the original review.
+func (h *Handler) canVisitSolo(ws *workspace.Workspace) bool {
+	if manualWorkspace(ws) {
+		return true
+	}
+	if ws.SharedData[workspace.EverydayVacancyKey] == nil || h.folderManager == nil ||
+		ws.ParentID != "" || ws.OwnerUserID != userprofile.LocalUserID || !h.OrdinaryWorkspace(ws) {
+		return false
+	}
+	ref, err := ws.GetDirectoryReference(ws.AnchorDirectoryReferenceID())
+	if err != nil || ref == nil || ref.WorkspaceID != ws.ID || ref.Purpose != "" {
+		return false
+	}
+	key := h.knownAnchorKind(ws, ref)
+	if key == "" {
+		return h.openPlaceRole(ws, ws.OwnerUserID)
+	}
+	identity, _ := ws.SharedData[everydayRootKey].(string)
+	row := everydayFolder{Key: key, Path: ref.Path, identity: identity}
+	hq := h.folderManager.EverydayHQ(context.Background(), ws.OwnerUserID)
+	return identity != "" && row.vacancy(ws, ws.OwnerUserID, hq) != ""
 }
 
 // NeedsManagerSetup checks the manager requirement for agent work.

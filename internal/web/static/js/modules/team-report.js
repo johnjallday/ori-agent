@@ -1,6 +1,7 @@
 // What your team found: the card under the assistant's message once the line of
 // looks has ended. The server reads it from the places' own reports each time;
 // this module draws it, and every word from a report is only ever text.
+import { readEverydayReport } from './project-discovery.js';
 import { portrait } from './everyday-team.js';
 import { rowWords } from './everyday-looks.js';
 
@@ -301,11 +302,17 @@ export function exposeTeamReport(viewport) {
   if (!card || !latest?.unread) return;
   const bounds = card.getBoundingClientRect();
   if (bounds.bottom <= viewport.top || bounds.top >= viewport.bottom) return;
-  latest.unread = false;
-  void teamReport('report_seen', { message: latest.message_id })
-    .then(() => window.dispatchEvent(new CustomEvent('ori:team-report-seen')))
+  const hq = reportHQ();
+  const visible = latest;
+  visible.unread = false;
+  void teamReport('report_seen', { message: visible.message_id })
+    .then(() => {
+      if (!hq || hq !== reportHQ()) return;
+      readEverydayReport(hq, visible.places);
+      window.dispatchEvent(new CustomEvent('ori:team-report-seen'));
+    })
     .catch(() => {
-      if (latest) latest.unread = true;
+      visible.unread = true;
     });
 }
 

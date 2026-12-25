@@ -102,7 +102,7 @@ test('customize the guided design on Overview', async ({ page, request, baseURL 
       }
     });
     await page.goto('/?view=map');
-    await button('New Workspace').click();
+    await button('Add workspace').click();
     const modal = page.locator('#nameWorkspaceModal');
     await modal.locator('#newWorkspaceName').fill('Personal Finance');
     await modal.locator('[data-design-switch]').click();
@@ -265,7 +265,7 @@ test('customize the guided design on Overview', async ({ page, request, baseURL 
       ['music', 'Music projects']
     ]) {
       await page.goto('/?view=map');
-      await button('New Workspace').click();
+      await button('Add workspace').click();
       await modal.locator('#newWorkspaceName').fill(name);
       await modal.locator('[data-design-switch]').click();
       await modal.getByRole('button', { name: 'Create with manager' }).click();
