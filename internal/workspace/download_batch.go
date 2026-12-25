@@ -477,7 +477,7 @@ func (h *HTTPHandler) inboxItem(ref DirectoryReference, root *os.Root, id string
 	}
 	if c.Decision == "trash" {
 		if !commit.current() {
-			return errors.New(managerChanged)
+			return refuse(http.StatusConflict, managerChanged)
 		}
 		trash, trashID, err := openInboxTrash(true)
 		if err != nil || !sameDisk(id, trashID) {
@@ -546,7 +546,7 @@ func (c *inboxCommit) rename(root, dest *os.Root, e *inboxEntry) error {
 		return errSuggestionStale
 	}
 	if !c.current() {
-		return errors.New(managerChanged)
+		return refuse(http.StatusConflict, managerChanged)
 	}
 	if c.keeper != nil && !c.keeper() {
 		return errSuggestionStale
