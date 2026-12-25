@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"errors"
 	"fmt"
@@ -20,12 +21,14 @@ import (
 // Files' signed selection. A new leaf is separate and needs an explicit tick.
 type inboxChoice struct {
 	linkedMoveBodyItem
-	Decision    string `json:"decision,omitempty"`
-	Into        string `json:"into,omitempty"`
-	Folder      string `json:"folder,omitempty"`
-	Destination string `json:"destination,omitempty"`
-	NewFolder   string `json:"new_folder,omitempty"`
-	Create      bool   `json:"create,omitempty"`
+	Decision string `json:"decision,omitempty"`
+	// A duplicate cleanup signs the retained file alongside each copy.
+	CopyOf      *linkedMoveBodyItem `json:"copy_of,omitempty"`
+	Into        string              `json:"into,omitempty"`
+	Folder      string              `json:"folder,omitempty"`
+	Destination string              `json:"destination,omitempty"`
+	NewFolder   string              `json:"new_folder,omitempty"`
+	Create      bool                `json:"create,omitempty"`
 }
 type inboxRequest struct {
 	Action       string             `json:"action"`
@@ -65,7 +68,7 @@ func (h *HTTPHandler) DownloadBatch(w http.ResponseWriter, r *http.Request) {
 		writeMoveRefusal(w, refuse(http.StatusForbidden, "Check Downloads access on this Mac."))
 		return
 	}
-	answer, err := h.runInbox(ref, req)
+	answer, err := h.runInbox(r.Context(), ref, req)
 	// The model never runs while a Files move lock or folder handle is held.
 	if turn, ok := answer.(*inboxTurn); ok && err == nil {
 		answer, err = h.askInboxLead(r.Context(), ref, turn)
@@ -100,7 +103,7 @@ func (h *HTTPHandler) lockInbox(ref DirectoryReference) (func(), error) {
 	}, nil
 }
 
-func (h *HTTPHandler) runInbox(ref DirectoryReference, req inboxRequest) (any, error) {
+func (h *HTTPHandler) runInbox(ctx context.Context, ref DirectoryReference, req inboxRequest) (any, error) {
 	unlock, err := h.lockInbox(ref)
 	if err != nil {
 		return nil, err
@@ -158,6 +161,9 @@ func (h *HTTPHandler) runInbox(ref DirectoryReference, req inboxRequest) (any, e
 	if err != nil || parent != "" {
 		return nil, refuse(http.StatusBadRequest, "Select 1–200 different loose files in Downloads.")
 	}
+	if req.Action == "duplicates" {
+		return h.findDownloadCopies(ctx, ref, root, id, sources)
+	}
 	if req.Action == "compare" {
 		return h.compareDownloads(ref, root, id, sources)
 	}
@@ -196,6 +202,9 @@ func (h *HTTPHandler) runInbox(ref DirectoryReference, req inboxRequest) (any, e
 	if err != nil {
 		return nil, errInboxStore
 	}
+	if err := h.validateCopyBatch(ref, root, id, req.Items); err != nil {
+		return nil, err
+	}
 	batch := inboxBatch{ID: req.ID, Confirmation: token, At: time.Now().UTC()}
 	for _, c := range req.Items {
 		e := inboxEntry{Name: c.Path, Action: c.Decision, Result: "not attempted"}
@@ -233,7 +242,7 @@ func (h *HTTPHandler) runInbox(ref DirectoryReference, req inboxRequest) (any, e
 			continue
 		}
 		e := &batch.Entries[i]
-		if err := h.inboxItem(ref, root, id, c, e, seen, &inboxCommit{batch.Entries[:i], save}); err != nil {
+		if err := h.inboxItem(ref, root, id, c, e, seen, &inboxCommit{prior: batch.Entries[:i], save: save}); err != nil {
 			if errors.Is(err, errInboxStore) {
 				return nil, err
 			}
@@ -253,8 +262,9 @@ func (h *HTTPHandler) runInbox(ref DirectoryReference, req inboxRequest) (any, e
 }
 
 type inboxCommit struct {
-	prior []inboxEntry
-	save  func() error
+	prior  []inboxEntry
+	save   func() error
+	keeper func() bool
 }
 
 func (h *HTTPHandler) checkedInboxFile(ref DirectoryReference, root *os.Root, id string, src linkedMoveBodyItem) (linkedMovePlanItem, bool) {
@@ -263,7 +273,7 @@ func (h *HTTPHandler) checkedInboxFile(ref DirectoryReference, root *os.Root, id
 	return item, valid && ok && !item.folder && item.downloadID != ""
 }
 
-func (h *HTTPHandler) compareDownloads(ref DirectoryReference, root *os.Root, id string, items []linkedMoveBodyItem) (any, error) {
+func (h *HTTPHandler) compareDownloads(ref DirectoryReference, root *os.Root, id string, items []linkedMoveBodyItem) (map[string]string, error) {
 	if len(items) != 2 {
 		return nil, refuse(http.StatusBadRequest, "Choose exactly two files to compare.")
 	}
@@ -274,7 +284,7 @@ func (h *HTTPHandler) compareDownloads(ref DirectoryReference, root *os.Root, id
 		if !ok {
 			return result, nil
 		}
-		file, err := ReadVersionedFile(ref.Path, src.Path, 32<<20, id, item.version)
+		file, err := ReadVersionedFile(ref.Path, src.Path, copyFileLimit, id, item.version)
 		if err != nil {
 			return result, nil
 		}
@@ -403,6 +413,13 @@ func (h *HTTPHandler) inboxItem(ref DirectoryReference, root *os.Root, id string
 	if len(plan.review.Songs) > 0 {
 		return refuse(http.StatusConflict, "This file belongs to a song. Review it in Files.")
 	}
+	if c.CopyOf != nil {
+		// Compare again on preview and on the final press. A missing or
+		// edited keeper must never turn the other file into the last copy.
+		if !h.stillCopies(ref, root, id, c.linkedMoveBodyItem, *c.CopyOf) {
+			return errSuggestionStale
+		}
+	}
 	if commit == nil {
 		return nil
 	}
@@ -429,6 +446,12 @@ func (h *HTTPHandler) inboxItem(ref DirectoryReference, root *os.Root, id string
 		}
 		if e.Leaf == "" {
 			return refuse(http.StatusConflict, "No available name in Trash.")
+		}
+		if c.CopyOf != nil {
+			commit.keeper = func() bool {
+				_, ok := h.checkedInboxFile(ref, root, id, *c.CopyOf)
+				return ok && linkedParentStillHere(ref.Path, id, c.CopyOf.Path, root)
+			}
 		}
 		return commit.rename(root, trash, e)
 	}
@@ -465,6 +488,9 @@ func (c *inboxCommit) rename(root, dest *os.Root, e *inboxEntry) error {
 		return err
 	}
 	if e.Into != nil && !linkedParentStillHere(e.Into.LinkPath, e.RootID, filepath.Join(e.Folder, e.Leaf), dest) {
+		return errSuggestionStale
+	}
+	if c.keeper != nil && !c.keeper() {
 		return errSuggestionStale
 	}
 	if err := moveLinkedAs(root, e.Name, dest, e.Leaf, e.Version, false); err != nil {
