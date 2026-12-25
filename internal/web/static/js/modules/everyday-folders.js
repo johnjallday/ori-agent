@@ -223,6 +223,19 @@ async function send(hq, action, extra = {}, signal) {
   return response;
 }
 
+// First steps asks for local evidence only. Never supply a reader review or
+// pass folder rows, scan tokens or paths on to the interview.
+export async function scanWorkspaceHints(hq, signal, progress) {
+  let result;
+  await readLines(await send(hq, 'scan', {}, signal), line => {
+    if (line.progress) progress(line.progress);
+    if (line.scan) result = line.scan;
+  });
+  if (!result || (result.hints != null && !Array.isArray(result.hints)))
+    throw new Error('No scan result');
+  return { end: result.end, ideas: workspaceIdeas(result.hints) };
+}
+
 function rowsOf(result) {
   if (!Array.isArray(result?.folders)) throw new Error('Could not check folders');
   return result.folders.map(row => ({

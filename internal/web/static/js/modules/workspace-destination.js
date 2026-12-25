@@ -69,17 +69,29 @@ async function read(url) {
   return res.json();
 }
 
-export async function checkDestination(idea, hq) {
+export async function checkDestinations(ideas, hq) {
+  const music = ideas.some(idea => idea.id === 'audio');
   const [list, catalog] = await Promise.all([
     read('/api/workspaces'),
-    idea.id === 'audio' ? read('/api/workspaces/group-templates') : undefined
+    music ? read('/api/workspaces/group-templates').catch(() => null) : undefined
   ]);
-  if (
-    !Array.isArray(list.workspaces) ||
-    (idea.id === 'audio' && !Array.isArray(catalog?.group_templates))
-  )
+  if (!Array.isArray(list.workspaces))
     throw new Error('Couldn’t check your workspaces. Try again.');
-  return destination(idea, hq, list.workspaces, catalog);
+  return ideas.map(idea => {
+    try {
+      if (idea.id === 'audio' && !Array.isArray(catalog?.group_templates))
+        throw new Error('Couldn’t check the Music Production Base. Try again.');
+      return { idea, target: destination(idea, hq, list.workspaces, catalog) };
+    } catch (error) {
+      return { idea, problem: error.message };
+    }
+  });
+}
+
+export async function checkDestination(idea, hq) {
+  const [row] = await checkDestinations([idea], hq);
+  if (row.problem) throw new Error(row.problem);
+  return row.target;
 }
 
 export function reviewBase(base, invoker) {

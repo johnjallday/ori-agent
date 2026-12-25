@@ -3,7 +3,7 @@ import { home, progress, remember, setup, refreshBuilding, viewedVault } from '.
 function finish(hq, deferred = false) {
   remember(hq, { deferred });
   window.PersonalAssistantHQCard?.finishWelcome();
-  // The new HQ leads to everyday folders. First steps can still resume the interview.
+  // First steps owns the welcome. Folder setup is available from Organize my files.
   const delay = deferred || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 840;
   setTimeout(() => {
     const panel = window.PersonalAssistantPanel;
@@ -17,9 +17,7 @@ function finish(hq, deferred = false) {
       document.getElementById('personalAssistantInput')?.value
     )
       return;
-    const quick = document.getElementById('cockpitQuickSetup');
-    if (quick) quick.click();
-    else void launch(hq);
+    void launch(hq);
   }, delay);
 }
 async function launch(hq) {

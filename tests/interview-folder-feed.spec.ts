@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test';
 import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { openNeedsYou } from './helpers/folder-protection';
 
 // The interview's folder feed: question 1 ("What's the main thing you're working
 // on right now?") can be answered by showing the assistant a folder. The scan
@@ -344,14 +345,8 @@ test('showing a folder fills question 1, and only Save stores it', async ({ page
     expect(digest.offer.subject.name).toBe('Thesis');
     expect(await workspaceNames()).toEqual(workspacesBefore);
 
-    await page.goto('/');
-    // The app polls, so the network never goes idle; wait for the panel instead.
-    await page.waitForFunction(() => Boolean((window as any).PersonalAssistantPanel?.open));
-    await page.evaluate(() =>
-      (window as any).PersonalAssistantPanel?.open?.(
-        document.getElementById('personalAssistantLauncher')
-      )
-    );
+    // Home keeps pending offers behind the collapsed Needs you strip.
+    await openNeedsYou(page);
     const card = page.locator('#personalAssistantFolderOffer');
     await expect(card).toBeVisible();
     await expect(card).toContainText('Thesis');

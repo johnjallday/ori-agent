@@ -28,13 +28,12 @@ test('deferral, cancellation, existing storage and cross-tab lock', async ({ pag
   });
   const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
   await page.goto('/');
-  await page.getByRole('button', { name: 'Build My HQ', exact: true }).first().click();
+  await page.locator('#cockpitWelcome [data-home-welcome-action="primary"]').click();
   await page.locator('#personalAssistantHQBuild').click();
   await expect(page.locator('[data-private-site]')).toHaveCount(1);
   await press('Maybe later');
-  await expect(page.locator('#everydayTitle')).toHaveText('Add everyday folders to your map');
-  await expect(page.locator('#everydayChoices .everyday-folder')).toHaveCount(3);
-  await press('Choose a first activity');
+  await expect(page.getByRole('button', { name: /^Discover on my/ })).toBeVisible();
+  await expect(page.locator('#everydayFolders')).toBeHidden();
   await press('Skip interview');
   await expect(
     page

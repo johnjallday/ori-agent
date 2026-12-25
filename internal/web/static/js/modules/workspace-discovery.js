@@ -110,7 +110,7 @@ export function activeIdeas(ideas, saved) {
   ];
 }
 
-function icon(id) {
+export function interestIcon(id) {
   const glyph = document.createElement('i');
   glyph.className = 'bi bi-' + (interests.get(id)?.[1] || 'stars') + ' discovery-icon';
   glyph.setAttribute('aria-hidden', 'true');
@@ -165,7 +165,7 @@ export function discoveryView({
     screen('Set up ' + idea.name + '?', 'Checking your map…');
     const line = element('div', '', 'discovery-idea');
     const body = element('div');
-    line.append(icon(idea.id), body);
+    line.append(interestIcon(idea.id), body);
     choices.append(line);
     const current = () => owner() === hq && choices.isConnected && choices.contains(line);
     const start = button(
@@ -318,7 +318,7 @@ export function discoveryView({
 
   function choose(back, draft = '') {
     screen(
-      'What interests you?',
+      'Choose a workspace to preview',
       'Pick an area or name your own. You can review it before creating anything.'
     );
     const grid = element('div', '', 'discovery-interests');
@@ -328,7 +328,7 @@ export function discoveryView({
       const pref = saved.find(item => item.id === id);
       const item = control(name, () => preview({ id, name }, again));
       if (pref?.remembered) item.append(element('small', 'Remembered'));
-      item.prepend(icon(id));
+      item.prepend(interestIcon(id));
       grid.append(item);
     }
     const form = element('form', '', 'discovery-custom');
@@ -407,7 +407,7 @@ export function discoveryView({
       action('Not now', () => save(idea, { disposition: 'later' }, back), true);
       action('Not relevant', () => save(idea, { disposition: 'hidden' }, back), true);
       body.append(element('strong', idea.name), element('small', idea.evidence), controls);
-      card.append(icon(idea.id), body);
+      card.append(interestIcon(idea.id), body);
       choices.append(card);
     }
     if (away) {
