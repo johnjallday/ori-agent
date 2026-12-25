@@ -227,6 +227,7 @@ export function fileRequests({
     const choices = [];
     const setup = (who, model) =>
       offerInboxModel(who, {
+        manager,
         workspaceId,
         slug,
         request,

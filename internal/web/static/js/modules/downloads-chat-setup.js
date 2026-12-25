@@ -39,6 +39,7 @@ export function offerInboxModel(
   setup,
   {
     workspaceId,
+    manager,
     slug,
     request,
     node,
@@ -133,7 +134,11 @@ export function offerInboxModel(
         save.disabled = back.disabled = select.disabled = true;
         try {
           const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/agents/${encodeURIComponent(lead)}`;
-          await request(url, { model: choice.model, llm_provider: choice.provider }, 'PATCH');
+          await request(
+            url,
+            { model: choice.model, llm_provider: choice.provider, ...(manager ? { manager } : {}) },
+            'PATCH'
+          );
           if (active())
             void check(
               chat

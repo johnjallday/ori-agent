@@ -73,6 +73,7 @@ export function reviewIdea(idea, text, { hq, team, current, thread, drafting, re
   const hire = team.get(idea.area);
   const manager = hire && {
     hq,
+    link: hire.shared_data.anchor_directory_reference_id,
     name: hire.entry_agent_name,
     instance: hire.quick_setup_manager_id,
     idea: idea.id

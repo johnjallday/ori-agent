@@ -168,7 +168,18 @@ func (h *HTTPHandler) downloadRequest(ctx context.Context, ref DirectoryReferenc
 	if err != nil {
 		return nil, errDownloadRequestChanged
 	}
+	// Model setup can change the recipient's settings. Protect it just
+	// like reading a file, even when no model has been configured.
+	if req.Manager != nil && (req.currentManager == nil || !req.currentManager(rootID)) {
+		return nil, errDownloadRequestChanged
+	}
 	lead, model, err := h.inboxRecipient(ref.WorkspaceID)
+	if req.Manager != nil && !req.currentManager(rootID) {
+		return nil, errDownloadRequestChanged
+	}
+	if setup, ok := err.(*InboxModelSetup); ok && req.Manager != nil && setup.Lead != req.Manager.Name {
+		return nil, errDownloadRequestChanged
+	}
 	if err != nil {
 		if req.ID != "" {
 			return nil, errDownloadRequestChanged
@@ -176,7 +187,7 @@ func (h *HTTPHandler) downloadRequest(ctx context.Context, ref DirectoryReferenc
 		return nil, err
 	}
 	// Recheck the exact hire before reading, and again before delivery.
-	if req.Manager != nil && (lead != req.Manager.Name || req.currentManager == nil || !req.currentManager(rootID)) {
+	if req.Manager != nil && lead != req.Manager.Name {
 		return nil, errDownloadRequestChanged
 	}
 	sign := func(lead string, m InboxModel, p downloadPermission) string {

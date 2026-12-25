@@ -14,6 +14,7 @@ import (
 // carries no path, prompt, approval or permission to run arbitrary tools.
 type ManagerAssignment struct {
 	HQ       string `json:"hq"`
+	Link     string `json:"link"`
 	Name     string `json:"name"`
 	Instance string `json:"instance"`
 	Idea     string `json:"idea"`
@@ -49,7 +50,7 @@ type ManagerReviewHost interface {
 func (h *HTTPHandler) SetManagerReviews(host ManagerReviewHost) { h.managerReviews = host }
 
 func (h *HTTPHandler) assignedManager(r *http.Request, a ManagerAssignment) (ReviewManager, bool) {
-	if h.managerReviews == nil || a.Area() == "" || a.Name == "" || a.Instance == "" || a.HQ == "" {
+	if h.managerReviews == nil || a.Link == "" || a.Link != r.PathValue("dirId") || a.Area() == "" || a.Name == "" || a.Instance == "" || a.HQ == "" {
 		return ReviewManager{}, false
 	}
 	m, ok := h.managerReviews.ResolveManager(r, r.PathValue("workspaceID"), r.PathValue("dirId"), a)

@@ -125,9 +125,15 @@ func (h *HTTPHandler) runInbox(r *http.Request, ref DirectoryReference, req inbo
 		unlockRoot := lockLinkedMoveKey("", id)
 		defer unlockRoot()
 	}
-	if req.Manager != nil {
+	current := func() bool {
+		if req.Manager == nil {
+			return true
+		}
 		m, ok := h.assignedManager(r, *req.Manager)
-		if !ok || m.Root != id || req.Manager.Idea != "tidy" || !slices.Contains([]string{"preview", "confirm", "undo"}, req.Action) {
+		return ok && m.Root == id
+	}
+	if req.Manager != nil {
+		if !current() || req.Manager.Idea != "tidy" || !slices.Contains([]string{"preview", "confirm", "undo"}, req.Action) {
 			return nil, errSuggestionStale
 		}
 		for _, item := range req.Items {
@@ -167,7 +173,7 @@ func (h *HTTPHandler) runInbox(r *http.Request, ref DirectoryReference, req inbo
 			return nil, errSuggestionStale
 		}
 		if req.Action == "undo" {
-			return h.undoInbox(ref, root, id, b)
+			return h.undoInbox(ref, root, id, b, current)
 		}
 		if req.Action == "confirm" && req.Confirmation == b.Confirmation {
 			return b.receipt(), nil
@@ -252,13 +258,16 @@ func (h *HTTPHandler) runInbox(r *http.Request, ref DirectoryReference, req inbo
 			if c.Decision == "later" {
 				continue
 			}
+			if !current() {
+				return nil, errSuggestionStale
+			}
 			if err := h.inboxItem(ref, root, id, c, &batch.Entries[i], seen, nil); err != nil {
 				return nil, refuse(http.StatusConflict, c.Path+": "+err.Error())
 			}
 		}
 		return map[string]any{"confirmation": token, "review": batch.receipt()}, nil
 	}
-	if req.Manager != nil && !h.stillAssigned(r, req.Manager, "tidy") {
+	if !current() {
 		return nil, errSuggestionStale
 	}
 	save := func() error { return h.linkedMoves.saveInbox(ref, id, batch) }
@@ -273,7 +282,16 @@ func (h *HTTPHandler) runInbox(r *http.Request, ref DirectoryReference, req inbo
 			continue
 		}
 		e := &batch.Entries[i]
-		if err := h.inboxItem(ref, root, id, c, e, seen, &inboxCommit{prior: batch.Entries[:i], save: save}); err != nil {
+		// A large batch can outlive a hire. Preserve what already happened,
+		// stop before reading the next pair and keep the receipt usable.
+		if !current() {
+			e.Message = managerChanged
+			if err := save(); err != nil {
+				return nil, err
+			}
+			break
+		}
+		if err := h.inboxItem(ref, root, id, c, e, seen, &inboxCommit{prior: batch.Entries[:i], save: save, current: current}); err != nil {
 			if errors.Is(err, errInboxStore) {
 				return nil, err
 			}
@@ -292,10 +310,13 @@ func (h *HTTPHandler) runInbox(r *http.Request, ref DirectoryReference, req inbo
 	return receipt, nil
 }
 
+const managerChanged = "The manager changed. Check Mailroom history to continue."
+
 type inboxCommit struct {
-	prior  []inboxEntry
-	save   func() error
-	keeper func() bool
+	current func() bool
+	prior   []inboxEntry
+	save    func() error
+	keeper  func() bool
 }
 
 func (h *HTTPHandler) checkedInboxFile(ref DirectoryReference, root *os.Root, id string, src linkedMoveBodyItem) (linkedMovePlanItem, bool) {
@@ -455,6 +476,9 @@ func (h *HTTPHandler) inboxItem(ref DirectoryReference, root *os.Root, id string
 		return nil
 	}
 	if c.Decision == "trash" {
+		if !commit.current() {
+			return errors.New(managerChanged)
+		}
 		trash, trashID, err := openInboxTrash(true)
 		if err != nil || !sameDisk(id, trashID) {
 			if trash != nil {
@@ -520,6 +544,9 @@ func (c *inboxCommit) rename(root, dest *os.Root, e *inboxEntry) error {
 	}
 	if e.Into != nil && !linkedParentStillHere(e.Into.LinkPath, e.RootID, filepath.Join(e.Folder, e.Leaf), dest) {
 		return errSuggestionStale
+	}
+	if !c.current() {
+		return errors.New(managerChanged)
 	}
 	if c.keeper != nil && !c.keeper() {
 		return errSuggestionStale

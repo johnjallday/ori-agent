@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/session"
+	"github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -22,7 +23,7 @@ func TestManagerReviewRequiresCurrentHireInActiveHQ(t *testing.T) {
 			}
 			home := session.ConvertAgentWorkspace(ws)
 			h.projectHomeAnchor(home, ws)
-			a := workspace.ManagerAssignment{HQ: "hq", Name: row.Manager, Instance: home.QuickSetupManagerID, Idea: idea}
+			a := workspace.ManagerAssignment{HQ: "hq", Link: ws.AnchorDirectoryReferenceID(), Name: row.Manager, Instance: home.QuickSetupManagerID, Idea: idea}
 			r := httptest.NewRequest("POST", "/", nil)
 			link := ws.AnchorDirectoryReferenceID()
 			m, ok := h.ResolveManager(r, ws.ID, link, a)
@@ -53,6 +54,44 @@ func TestManagerReviewRequiresCurrentHireInActiveHQ(t *testing.T) {
 			reject(link, change)
 			local = false
 			reject(link, a)
+			local = true
+			// Simulate an interrupted SQLite -> file sync after a removal.
+			db, err := h.store.GetWorkspace(t.Context(), ws.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.AgentInstances = []session.AgentInstance{{Name: row.Manager, ID: "replacement", EntryPoint: true}}
+			if err := h.store.UpdateWorkspace(t.Context(), db); err != nil {
+				t.Fatal(err)
+			}
+			reject(link, a)
+			h.hydrateWorkspaceMetadataInto(db)
+			if db.QuickSetupManagerID != "" {
+				t.Fatal("stale roster offered an idea")
+			}
 		})
+	}
+}
+
+func TestManagerReviewHomeOmitsAnAssignedAgentWithoutManagerProfile(t *testing.T) {
+	h, _ := everydayFixture(t)
+	row := everydaySetup(t, h, map[string]string{"downloads": everydayReview(t, h)[1].Review})[1]
+	ws, err := h.anchorStore().Get(row.WorkspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.agentStore.CreateAgent("Guest", &store.CreateAgentConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.fillOrdinaryWorkspaceRole(ws, roleStaffingInput{RoleID: blankManagerRoleID, Mode: roleStaffingModeAssign, Name: "Guest"}); err != nil {
+		t.Fatal(err)
+	}
+	db, err := h.store.GetWorkspace(t.Context(), ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.hydrateWorkspaceMetadataInto(db)
+	if db.EntryAgentName != "Guest" || db.QuickSetupManagerID != "" {
+		t.Fatal("ordinary assigned agents must stay visible without offering a manager review")
 	}
 }

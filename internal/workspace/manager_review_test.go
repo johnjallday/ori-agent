@@ -10,18 +10,20 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/directoryid"
 )
 
 type testReviewHost struct {
-	hire  ManagerAssignment
-	root  string
-	calls int
+	active func() bool
+	hire   ManagerAssignment
+	root   string
+	calls  int
 }
 
 func (f *testReviewHost) ResolveManager(_ *http.Request, _, _ string, a ManagerAssignment) (ReviewManager, bool) {
 	f.calls++
-	return ReviewManager{Root: f.root, Name: f.hire.Name, Instance: f.hire.Instance, Area: f.hire.Area()}, a == f.hire
+	return ReviewManager{Root: f.root, Name: f.hire.Name, Instance: f.hire.Instance, Area: f.hire.Area()}, a == f.hire && (f.active == nil || f.active())
 }
 
 func TestManagerReviewSelectsOnlyVerifiedConventionalCopies(t *testing.T) {
@@ -85,7 +87,7 @@ func TestManagerReviewDownloadHandoffAndConfirmation(t *testing.T) {
 	file := filepath.Join(f.root, "brief (1).pdf")
 	putDownload(t, file, "private review example")
 	putDownload(t, filepath.Join(f.root, "brief.pdf"), "private review example")
-	hire := ManagerAssignment{HQ: "home", Name: "Rae", Instance: "one", Idea: "tidy"}
+	hire := ManagerAssignment{HQ: "home", Link: "project", Name: "Rae", Instance: "one", Idea: "tidy"}
 	host := &testReviewHost{hire: hire, root: directoryid.At(f.root)}
 	f.h.SetManagerReviews(host)
 	wrong := hire
@@ -154,7 +156,7 @@ func TestManagerReviewPDFPermissionCannotTransfer(t *testing.T) {
 	f := newDownloadRequest(t)
 	putDownload(t, filepath.Join(f.root, "request.pdf"), "not opened")
 	f.relist(t)
-	hire := ManagerAssignment{HQ: "home", Name: "Avery", Instance: "one", Idea: "summarize"}
+	hire := ManagerAssignment{HQ: "home", Link: "project", Name: "Avery", Instance: "one", Idea: "summarize"}
 	host := &testReviewHost{hire: hire, root: directoryid.At(f.root)}
 	f.h.SetManagerReviews(host)
 	out, _ := proposalCall(t, f.linkedOpenFixture, f.h.ManagerReview, "", hire)
@@ -184,7 +186,7 @@ func TestManagerReviewPinBelongsToOnlyThatHire(t *testing.T) {
 	requireMacMove(t)
 	f := desktopFixture(t)
 	desktopFile(t, f.root, "notes.txt", "keep")
-	hire := ManagerAssignment{HQ: "home", Name: "Pat", Instance: "one", Idea: "pin"}
+	hire := ManagerAssignment{HQ: "home", Link: "project", Name: "Pat", Instance: "one", Idea: "pin"}
 	host := &testReviewHost{hire: hire, root: directoryid.At(f.root)}
 	f.h.SetManagerReviews(host)
 	out, _ := proposalCall(t, f, f.h.ManagerReview, "", hire)
@@ -207,5 +209,87 @@ func TestManagerReviewPinBelongsToOnlyThatHire(t *testing.T) {
 	sendDesk(t, f, q, 200)
 	if !desktopRead(t, f, 200).Rows[0].Kept {
 		t.Fatal("current pin was not applied")
+	}
+}
+
+func TestManagerReviewProtectsModelSetup(t *testing.T) {
+	f := newDownloadRequest(t)
+	putDownload(t, filepath.Join(f.root, "example.pdf"), "sample")
+	f.relist(t)
+	hire := ManagerAssignment{HQ: "home", Link: "project", Name: "Avery", Instance: "one", Idea: "summarize"}
+	host := &testReviewHost{hire: hire, root: directoryid.At(f.root)}
+	f.h.SetManagerReviews(host)
+	f.model.Setup = &InboxModelSetup{DownloadLead: DownloadLead{Lead: "Avery"}, Reason: "no model"}
+	body := downloadRequestBody{Item: f.items["example.pdf"], Manager: &hire, Task: downloadAnswer, Request: "Summarize"}
+	if err := f.h.store.SaveWorkspaceAgent(f.id, "Avery", &agent.Agent{}); err != nil {
+		t.Fatal(err)
+	}
+	host.hire.Instance = "two"
+	f.ask(t, body, 409)
+	patch := func(w http.ResponseWriter, r *http.Request) {
+		r.Method = http.MethodPatch
+		r.SetPathValue("name", "Avery")
+		f.h.UpdateWorkspaceAgentModel(w, r)
+	}
+	save := UpdateWorkspaceAgentModelRequest{Manager: &hire, Model: "new", LLMProvider: "local"}
+	out, _ := proposalCall(t, f.linkedOpenFixture, patch, "", save)
+	if out.Code != 409 {
+		t.Fatalf("stale save: %d %s", out.Code, out.Body.String())
+	}
+	a, ok, err := f.h.store.GetWorkspaceAgent(f.id, "Avery")
+	if err != nil || !ok || a.Settings.Model == "new" {
+		t.Fatal("changed a replacement agent")
+	}
+	host.hire = hire
+	out, _ = proposalCall(t, f.linkedOpenFixture, patch, "", save)
+	if out.Code != 200 {
+		t.Fatalf("valid model edit refused: %d %s", out.Code, out.Body.String())
+	}
+}
+
+func TestManagerReviewStopsBetweenCleanupItemsAndPreservesManualUndo(t *testing.T) {
+	requireMacMove(t)
+	for _, action := range []string{"confirm", "undo"} {
+		t.Run(action, func(t *testing.T) {
+			f, _, _ := mailroomFixture(t)
+			t.Setenv("HOME", t.TempDir())
+			hire := ManagerAssignment{HQ: "home", Link: "project", Name: "Avery", Instance: "one", Idea: "tidy"}
+			host := &testReviewHost{hire: hire, root: directoryid.At(f.root)}
+			f.h.SetManagerReviews(host)
+			names := []string{"report.pdf", "report (1).pdf", "report (2).pdf"}
+			for _, name := range names {
+				putDownload(t, filepath.Join(f.root, name), "equal")
+			}
+			rows, _ := f.listAt(t)
+			file := func(i int) linkedMoveBodyItem { return linkedMoveBodyItem{names[i], rows[names[i]].MoveSelection} }
+			keeper := file(0)
+			req := inboxRequest{ID: uuid.NewString(), Action: "preview", Manager: &hire}
+			for i := 1; i <= 2; i++ {
+				req.Items = append(req.Items, inboxChoice{linkedMoveBodyItem: file(i), CopyOf: &keeper, Decision: "trash"})
+			}
+			var review struct{ Confirmation string }
+			f.inbox(t, req, &review)
+			req.Action, req.Confirmation = "confirm", review.Confirmation
+			var receipt inboxReceipt
+			present := func(i int) bool { return exists(t, filepath.Join(f.root, names[i])) }
+			if action == "confirm" {
+				host.active = func() bool { return present(1) }
+			}
+			f.inbox(t, req, &receipt)
+			if action == "undo" {
+				if present(1) || present(2) {
+					t.Fatal("fixture did not move both files")
+				}
+				host.active = func() bool { return !present(2) }
+				f.inbox(t, inboxRequest{ID: req.ID, Action: "undo", Manager: &hire}, &receipt)
+			}
+			if !present(0) || present(1) || !present(2) || !receipt.CanUndo {
+				t.Fatal("did not stop after one operation", receipt)
+			}
+			f.inbox(t, inboxRequest{ID: req.ID, Action: "undo"}, &receipt)
+			if !present(0) || !present(1) || !present(2) || receipt.CanUndo {
+				t.Fatal("incomplete manual recovery", receipt)
+			}
+		})
 	}
 }

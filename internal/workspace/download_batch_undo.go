@@ -25,7 +25,7 @@ func openInboxTrash(create bool) (*os.Root, string, error) {
 // Work backwards: the first item filed in a new folder owns its cleanup.
 // Claim each rename durably. A second press returns the same outcomes, never
 // a fresh attempt on a file someone might have placed there in the meantime.
-func (h *HTTPHandler) undoInbox(ref DirectoryReference, root *os.Root, id string, b inboxBatch) (inboxReceipt, error) {
+func (h *HTTPHandler) undoInbox(ref DirectoryReference, root *os.Root, id string, b inboxBatch, current func() bool) (inboxReceipt, error) {
 	save := func() error { return h.linkedMoves.saveInbox(ref, id, b) }
 	for i := len(b.Entries) - 1; i >= 0; i-- {
 		e := &b.Entries[i]
@@ -38,6 +38,15 @@ func (h *HTTPHandler) undoInbox(ref DirectoryReference, root *os.Root, id string
 			e.Undo = "Undo interrupted. Check both folders."
 			if err := save(); err != nil {
 				return inboxReceipt{}, err
+			}
+			// The durable claim can take time. Leave this item eligible for a
+			// manual retry when the original hire no longer owns the review.
+			if !current() {
+				e.Undo, e.Message = "", managerChanged
+				if err := save(); err != nil {
+					return inboxReceipt{}, err
+				}
+				break
 			}
 			e.Undo = h.restoreInboxEntry(ref, root, id, e)
 			if e.Undo == "back" {
