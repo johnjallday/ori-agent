@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
-import { findMyProjects } from './helpers/project-discovery';
+import { findMyProjects, reviewScanFolders } from './helpers/project-discovery';
 
 const sandbox = process.env.ORI_EVERYDAY_SANDBOX;
 const evidence = 'tasks/evidence-everyday-first-discovery';
@@ -119,6 +119,7 @@ test('explore a place before discovery, defer, review and create without linking
   expect(reads).toEqual([]);
   expect(setups).toHaveLength(1);
   await button('Allow').click();
+  await reviewScanFolders(card);
   await expect(card).toContainText('Beats', { timeout: 20000 });
   expect(scans).toHaveLength(1);
   expect(scans[0].reader).toBeUndefined();
@@ -164,6 +165,7 @@ test('explore a place before discovery, defer, review and create without linking
   await expect(invite).toBeHidden();
   await findMyProjects(page);
   await button('Allow').click();
+  await reviewScanFolders(card);
   await button('Preview project · Code').click();
   const check = '**/api/personal-assistant/second-brain?view=connection';
   let resume = () => {};

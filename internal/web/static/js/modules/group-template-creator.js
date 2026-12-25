@@ -944,6 +944,7 @@
     if (!state || (!force && state.status !== 'idle')) return;
     const token = ++state.loadToken;
     const previous = selectedManaged(context);
+    const choice = state.choiceRevision;
     state.status = 'loading';
     render(manager);
     try {
@@ -980,7 +981,35 @@
       } else state.selectedId = GENERAL_ID;
       state.error = error?.message || 'Group templates could not be loaded.';
     }
+    // A launcher may suggest a Base from a previous catalog read. Select
+    // only a current, selectable entry and never replace a restored request.
+    const initial = context.initialGroupTemplate;
+    context.initialGroupTemplate = null;
     await restoreSharedReview(manager);
+    if (
+      initial &&
+      manager.workspaceCreatorContext === context &&
+      chooserMode(manager) === 'full' &&
+      state.status === 'ready' &&
+      manager.wizardStep === 1 &&
+      state.choiceRevision === choice &&
+      !currentName() &&
+      !previous &&
+      state.selectedId === GENERAL_ID &&
+      !state.sharedReview
+    ) {
+      const entry = state.items.find(item => item.id === initial.id);
+      if (
+        !isManaged(entry) ||
+        state.catalogUnavailable ||
+        !initial.revision ||
+        entry.revision !== initial.revision ||
+        entry.availability?.state !== 'creatable' ||
+        entry.home?.state !== 'absent' ||
+        !select(manager, initial.id)
+      )
+        state.error = 'The suggested Base changed. Review available templates.';
+    }
     if (manager.workspaceCreatorContext === context) manager.refreshWizardChrome?.();
   }
 
@@ -1179,7 +1208,7 @@
             ? `${state.error} General is still available.`
             : state.catalogUnavailable
               ? 'Some group templates could not be checked. General is still available.'
-              : '';
+              : state.error || '';
       status.textContent = message;
       status.hidden = !message;
     }

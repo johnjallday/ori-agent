@@ -1,4 +1,4 @@
-import { findMyProjects } from './helpers/project-discovery';
+import { findMyProjects, reviewScanFolders } from './helpers/project-discovery';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   chmodSync,
@@ -69,7 +69,7 @@ async function open(page: Page) {
 }
 
 const listed = (card: Locator) =>
-  expect(card.locator('h3')).toHaveText('Add folders to your map', { timeout: 30000 });
+  reviewScanFolders(card);
 
 async function shots(page: Page, name: string) {
   const card = page.locator('#everydayFolders');

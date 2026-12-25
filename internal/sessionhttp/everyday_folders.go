@@ -56,6 +56,7 @@ type everydayFolder struct {
 	Suggested bool   `json:"suggested,omitempty"`
 	Label     string `json:"label,omitempty"`
 	Why       string `json:"why,omitempty"`
+	Interest  string `json:"interest,omitempty"`
 	identity  string
 	found     bool
 }

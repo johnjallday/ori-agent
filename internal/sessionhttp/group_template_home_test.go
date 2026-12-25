@@ -198,6 +198,9 @@ func TestGroupTemplateHome_IndependentProviderCreatesExactHomeWithoutProject(t *
 		t.Fatal(err)
 	}
 	managed := getGroupTemplates(t, handler).GroupTemplates[1]
+	if managed.ProgramID != home.ID {
+		t.Fatalf("catalog program %q, want %q", managed.ProgramID, home.ID)
+	}
 	if managed.Availability.State == groupTemplateAvailabilityReusable || managed.Home.WorkspaceID == legacy.ID {
 		t.Fatalf("legacy same-name Home was offered for independent reuse: %+v %+v", managed.Availability, managed.Home)
 	}

@@ -1,4 +1,5 @@
 import { assistantIdeas } from './assistant-ideas.js';
+import { discoveryView, openWorkspaceDraft, workspaceIdeas } from './workspace-discovery.js';
 import { deferDiscovery } from './project-discovery.js';
 import { playEveryday, walkFromHQ } from './everyday-map.js';
 import { openRoles, portrait, renderTeam, roleOf, teamDraft } from './everyday-team.js';
@@ -385,9 +386,37 @@ function init() {
     if (className) made.className = className;
     return made;
   }
+  const discovery = discoveryView({
+    title,
+    status,
+    choices,
+    actions,
+    access,
+    element,
+    control,
+    button,
+    present,
+    close: later,
+    owner: () => hq,
+    finish: () => panel.close({ restoreFocus: false })
+  });
+  function discover(rows, selected) {
+    const details = scanLines(scan);
+    const note = suggestionsLine(scan.suggestions);
+    if (note) details.push(note);
+    discovery.results({
+      ideas: workspaceIdeas(scan.hints, rows),
+      notice: [scan.end && details[0], scan.suggestions === 'unavailable' && note]
+        .filter(Boolean)
+        .join(' '),
+      details,
+      folders: () => review(rows, selected),
+      again: () => void look()
+    });
+  }
   // Only an explicit Find my projects opens this question. No consent
   // survives the card. A changed reader must be reviewed again.
-  function question(again = '') {
+  function question(again = '', includeReader = Boolean(reader)) {
     scan = null;
     places = [];
     choices.replaceChildren();
@@ -396,10 +425,10 @@ function init() {
     title.textContent = `Let Ori look at your ${computer}?`;
     status.textContent =
       again ||
-      'This one-time search checks your home folder and installed apps. You choose what to add to your map.';
+      'This one-time search checks your home folder and installed apps to suggest workspaces. It won’t link folders or save interests.';
     const include = element('input');
     include.type = 'checkbox';
-    include.checked = Boolean(reader);
+    include.checked = includeReader && Boolean(reader);
     if (reader) {
       const choice = element('label', '', 'everyday-include');
       choice.append(include, 'Include suggestions from my assistant');
@@ -432,13 +461,17 @@ function init() {
       },
       true
     );
+    button('Choose interests instead', () => {
+      deferDiscovery(hq);
+      discovery.choose(() => question(again, include.checked));
+    });
     button('Not now', () => {
       deferDiscovery(hq);
       panel.close();
     });
     present();
   }
-  async function look() {
+  async function look(foldersOnly = false) {
     stopLooking();
     const version = ++generation;
     pending = false; // whatever was under way answers to an older generation
@@ -514,7 +547,8 @@ function init() {
       scan = answer.scan;
       places = rows.filter(row => !folders[row.key]);
       looking = null;
-      review(rows);
+      if (foldersOnly) review(rows);
+      else discover(rows);
     } catch (_) {
       if (version === generation) await fallBack(version);
     }
@@ -529,11 +563,13 @@ function init() {
       review(rows);
       status.textContent = `${failed} ${status.textContent}`;
       button('Try again', () => question());
+      button('Choose interests instead', () => discovery.choose(() => question()));
     } catch (_) {
       if (version !== generation) return;
       choices.replaceChildren();
       actions.replaceChildren();
       status.textContent = `${failed} Open Quick setup on the computer running Ori.`;
+      button('Choose interests instead', () => discovery.choose(later));
       button('Retry', () => void look(), true);
       button('Close', later);
       present();
@@ -570,13 +606,7 @@ function init() {
     const reviewDraft = button(
       'Review workspace',
       () => {
-        const dialog = window.bootstrap.Modal.getOrCreateInstance(create);
-        let opening;
-        const onShow = event => (opening = event);
-        create.addEventListener('show.bs.modal', onShow);
-        dialog.show(reviewDraft);
-        create.removeEventListener('show.bs.modal', onShow);
-        if (opening && !opening.defaultPrevented) panel.close({ restoreFocus: false });
+        if (openWorkspaceDraft(reviewDraft)) panel.close({ restoreFocus: false });
         else
           status.textContent =
             'Your draft is still here. Check for a previous request in Add workspace, or keep this as a note.';
@@ -725,7 +755,10 @@ function init() {
     offerLooks(rows, () => review(rows, checked));
     if (ready) offerNext(rows, () => review(rows, checked));
     else offerChrome(rows, () => review(rows, checked));
-    if (scan) button('Look again', () => void look());
+    if (scan) {
+      button('Back to workspace ideas', () => discover(rows, checked));
+      button('Look again', () => void look(true));
+    }
     button(ready && !open ? 'Done' : 'Maybe later', later);
     if (!scan && document.querySelector('[data-first-activity]'))
       button('Choose a first activity', () => {
@@ -1218,6 +1251,7 @@ function init() {
       if (manual && version === generation) {
         status.textContent =
           'Couldn’t check folders. Open Quick setup on the computer running Ori.';
+        if (discover) button('Choose interests instead', () => discovery.choose(later), true);
         button('Retry', () => void open(true, discover));
         button('Close', later);
       }

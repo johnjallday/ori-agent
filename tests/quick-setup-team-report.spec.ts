@@ -1,4 +1,4 @@
-import { findMyProjects } from './helpers/project-discovery';
+import { findMyProjects, reviewScanFolders } from './helpers/project-discovery';
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -64,7 +64,7 @@ async function team(page: Page, chosenModel = { provider: 'lmstudio', model: ONE
   const title = card.locator('h3');
   const button = (name: string) => card.getByRole('button', { name, exact: true });
   await button('Allow').click();
-  await expect(title).toHaveText('Add folders to your map', { timeout: 120000 });
+  await reviewScanFolders(card, 120000);
   const more = card.locator('details.everyday-more');
   if (await more.count()) await more.evaluate(el => ((el as HTMLDetailsElement).open = true));
   for (const box of await card.locator('.everyday-folder input:enabled').all()) await box.check();

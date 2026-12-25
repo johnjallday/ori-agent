@@ -148,10 +148,21 @@ func (s *Service) Close() {
 	s.retireChosen(func(*chosenScan) bool { return true })
 }
 
-func (s *Service) beginRead(ctx context.Context, owner string, run session) (chan error, context.CancelFunc) {
+type reviewResult struct {
+	err   error
+	ideas map[string][]int64
+}
+
+func (s *Service) beginRead(ctx context.Context, owner string, run session) (chan reviewResult, context.CancelFunc) {
 	work, cancel := context.WithCancel(ctx)
-	done := make(chan error, 1)
-	go func() { done <- s.review(work, owner, run) }()
+	done := make(chan reviewResult, 1)
+	go func() {
+		result := reviewResult{err: s.review(work, owner, run)}
+		if result.err == nil && len(run.WorkspaceIdeas) > 0 {
+			result.ideas, result.err = s.collectIdeaRows(work, owner, run)
+		}
+		done <- result
+	}()
 	return done, cancel
 }
 
@@ -178,7 +189,7 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 		}
 	}()
 	cpu := window{manual: run.KeepRunning}
-	var done chan error
+	var done chan reviewResult
 	var cancel context.CancelFunc
 	var release func()
 	stop := func() error {
@@ -186,7 +197,7 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 			return nil
 		}
 		cancel()
-		err := <-done // Join the canceled read before releasing the reset permit.
+		err := (<-done).err // Join the canceled read before releasing the reset permit.
 		release()
 		done = nil
 		return err
@@ -197,7 +208,8 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 		select {
 		case <-ctx.Done():
 			return
-		case err := <-done:
+		case result := <-done:
+			err := result.err
 			cancel()
 			done = nil
 			if errors.Is(err, errPriority) {
@@ -205,6 +217,7 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 			} else if err != nil {
 				w.set("paused", "Review interrupted. Check access and resume.")
 			} else {
+				run.IdeaRows = result.ideas
 				run.State, run.Reason = "complete", "Review complete. No files changed."
 				if s.transition(ctx, owner, &run) != nil {
 					w.set("paused", "Couldn’t save progress. Resume to check again.")

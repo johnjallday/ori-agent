@@ -43,8 +43,8 @@ type everydayPlace struct {
 	// likely says the place may be recommended; ticked, that it is.
 	refused, likely, ticked bool
 	// The assistant's suggestion, in its words. It is never ticked.
-	suggested  bool
-	label, why string
+	suggested            bool
+	label, why, interest string
 }
 
 // everydayScan is one scan's result. Token tells this result's ticks from an
@@ -52,10 +52,11 @@ type everydayPlace struct {
 type everydayScan struct {
 	Token string `json:"token"`
 	// End is "", "stopped" or "limit".
-	End     string   `json:"end,omitempty"`
-	Nothing int      `json:"nothing"`
-	LeftOut []string `json:"left_out,omitempty"`
-	Apps    []string `json:"apps,omitempty"`
+	End     string                       `json:"end,omitempty"`
+	Nothing int                          `json:"nothing"`
+	LeftOut []string                     `json:"left_out,omitempty"`
+	Apps    []string                     `json:"apps,omitempty"`
+	Hints   []folderdigest.WorkspaceHint `json:"hints,omitempty"`
 	// More counts found places that did not fit the list.
 	More int `json:"more,omitempty"`
 	// Suggestions is what came of the assistant's turn, "" when there was none.
@@ -300,7 +301,7 @@ func (h *Handler) everydayGuards() folderpath.RootGuards {
 func newEverydayScan(survey folderdigest.Survey) everydayScan {
 	scan := everydayScan{
 		Token: rand.Text(), End: string(survey.End), Nothing: survey.Nothing,
-		LeftOut: everydayLeftOut(survey), everyday: map[string]everydayPlace{},
+		Hints: survey.WorkspaceHints(), LeftOut: everydayLeftOut(survey), everyday: map[string]everydayPlace{},
 	}
 	for _, app := range survey.Apps {
 		scan.Apps = append(scan.Apps, app.Name)
@@ -491,6 +492,7 @@ func (h *Handler) everydayRows(owner, hq string, scan *everydayScan) []everydayF
 // seen adds what the scan saw. A folder that could not be listed says so.
 func (row *everydayFolder) seen(place everydayPlace) {
 	row.Holds, row.Note, row.Ticked = place.holds, place.note, place.ticked
+	row.Interest = place.interest
 	row.Suggested, row.Label, row.Why = place.suggested, place.label, place.why
 	if place.refused && row.WorkspaceID == "" {
 		row.Problem = folderpath.PermissionGuidance(filepath.Base(place.path))

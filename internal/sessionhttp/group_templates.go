@@ -68,6 +68,7 @@ type groupTemplateHomeView struct {
 
 type groupTemplateView struct {
 	projecttemplates.GroupTemplate
+	ProgramID         string                                     `json:"program_id,omitempty"`
 	Availability      *groupTemplateAvailability                 `json:"availability,omitempty"`
 	Home              *groupTemplateHomeView                     `json:"home,omitempty"`
 	RequiredHomeRoles *templateGroupRequirementRequiredRolesPlan `json:"required_home_roles,omitempty"`
@@ -159,6 +160,7 @@ func (h *Handler) groupTemplateView(ownerUserID string, template projecttemplate
 		return view
 	}
 	view.programKey = &key
+	view.ProgramID = key.ProgramID
 	home, homeState := h.resolveGroupTemplateHome(key, representative.AssistantProgram)
 	view.Home = &groupTemplateHomeView{State: homeState}
 

@@ -832,3 +832,30 @@ func TestFolderSetup_RunStateStaysBoundedAndPathFree(t *testing.T) {
 		}
 	}
 }
+
+// A poll can read a running offer just before the worker saves its
+// terminal reason and releases the in-process claim.
+func TestFolderSetup_PollKeepsTheStopReasonWhenTheRunnerFinishes(t *testing.T) {
+	f := newOneCardFixture(t)
+	f.setup.hold = make(chan struct{})
+	f.setup.finish = func() FolderSetupUpdate {
+		return FolderSetupUpdate{Status: FolderSetupStopped, StopReason: FolderStopMemberFailed, RunID: "new-run"}
+	}
+	ctx := t.Context()
+	if _, err := f.service.StartSetup(ctx, "local", f.offer.ID, FolderSetupInput{RequestID: "poll", PlanDigest: f.offer.Plan.Digest}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := f.stored(t)
+	close(f.setup.hold)
+	if snapshot.Setup == nil || snapshot.Setup.Status != FolderSetupRunning {
+		t.Fatalf("expected a running snapshot, got %+v", snapshot.Setup)
+	}
+	waitFor(t, "the runner to leave", func() bool { return !f.service.isRunning(f.offer.ID) })
+	if got := f.stored(t).Setup.StopReason; got != FolderStopMemberFailed {
+		t.Fatalf("stored reason = %q", got)
+	}
+	got := f.service.viewFor(ctx, "local", snapshot, false)
+	if got.Setup == nil || got.Setup.Status != FolderSetupStopped || got.Setup.StopReason != FolderStopMemberFailed {
+		t.Fatalf("poll lost the stored reason: %+v", got.Setup)
+	}
+}

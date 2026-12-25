@@ -95,7 +95,7 @@ func (h *Handler) reviewedReader(ctx context.Context, owner, hq, review string) 
 	return reader, ok && hmac.Equal([]byte(reader.review(owner, hq)), []byte(review))
 }
 
-const everydayNamesPrompt = `You are the person's assistant. They are choosing which folders of their home folder should get a workspace: a place where an agent helps with what is kept in that folder. Projects of known kinds are already on their list. You suggest what that list misses.
+const everydayNamesPrompt = `You are the person's assistant. They are choosing broad interests for blank workspaces. The person can also choose to link a specific folder separately. Projects of known kinds are already on their list. You suggest what that list misses.
 
 The message is one block of folders between two boundary lines, one JSON object a line:
 - "folder" is the folder's name, and "in" the folder it is in. Without "in" it is directly in the home folder.
@@ -109,7 +109,8 @@ Do not suggest a folder whose name says nothing about its subject, or that is on
 Suggest at most 5, best first. Suggesting nothing is a good answer when no name is clear.
 
 Answer with one JSON object and nothing else, no Markdown:
-{"suggestions": [{"id": "<an id from the block>", "label": "<what it is, 1 to 3 words>", "reason": "<why, one plain sentence of at most 15 words>"}]}
+{"suggestions": [{"id": "<an id from the block>", "label": "<what it is, 1 to 3 words>", "reason": "<why, one plain sentence of at most 15 words>", "interest": "<optional broad interest ID>"}]}
+Choose an interest only when clear, from audio, code, notes, manuscript, corpus, finance, learning, travel. Omit it otherwise.
 The label is shown beside the folder's name: say what kind of thing it is, such as Coursework for a folder named Biology, and never repeat the name. Write the label and the reason from the name alone, and never claim to know what is inside. With nothing to suggest, answer {"suggestions": []}.`
 
 // askAboutNames runs the one turn that reads the folder names of a scan, and
@@ -257,9 +258,10 @@ func readSuggestions(content string, places map[string]folderdigest.SurveyPlace)
 	}
 	var answer struct {
 		Suggestions *[]struct {
-			ID     string `json:"id"`
-			Label  string `json:"label"`
-			Reason string `json:"reason"`
+			ID       string `json:"id"`
+			Label    string `json:"label"`
+			Reason   string `json:"reason"`
+			Interest string `json:"interest"`
 		} `json:"suggestions"`
 	}
 	if json.Unmarshal([]byte(text), &answer) != nil || answer.Suggestions == nil {
@@ -283,6 +285,7 @@ func readSuggestions(content string, places map[string]folderdigest.SurveyPlace)
 		}
 		found := newEverydayPlace(place)
 		found.suggested, found.label, found.why = true, label, why
+		found.interest = knownInterest(said.Interest)
 		if suggested = append(suggested, found); len(suggested) == everydaySuggested {
 			break
 		}
@@ -328,4 +331,12 @@ func (scan *everydayScan) suggest(suggested []everydayPlace, state string, room 
 	default:
 		scan.places = append(scan.places, suggested[:room]...)
 	}
+}
+
+func knownInterest(id string) string {
+	switch id {
+	case "audio", "code", "notes", "manuscript", "corpus", "finance", "learning", "travel":
+		return id
+	}
+	return ""
 }

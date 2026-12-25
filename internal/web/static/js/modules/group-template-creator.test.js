@@ -1558,3 +1558,61 @@ test('shared new-Home review does not staff or adopt a concurrently reused Home 
   assert.match(completed.notice.message, /roster and position were left unchanged/);
   assert.equal(env.window.location.href, '');
 });
+
+test('a suggested Base is selected from the current catalog without creating or staffing', async () => {
+  const template = managed();
+  const { api, element } = environment({
+    fetch: async () => ({ ok: true, json: async () => ({ group_templates: [template] }) })
+  });
+  const creator = manager(api);
+  const ctx = creator.workspaceCreatorContext;
+  creator.wizardStep = 1;
+  ctx.initialGroupTemplate = { id: template.id, revision: template.revision };
+  ctx.groupTemplates = undefined;
+  await api.load(creator);
+  assert.equal(api.selectedManaged(ctx)?.id, template.id);
+  assert.equal(element('folderNameInput').value, template.proposed_group_name);
+  assert.equal(ctx.initialGroupTemplate, null);
+  assert.equal(ctx.groupTemplates.review, null);
+  assert.deepEqual(asData(ctx.groupTemplates.fills), {});
+});
+
+test('a stale suggestion cannot preselect a changed or newly occupied Base', async () => {
+  for (const template of [
+    managed({ revision: 'changed' }),
+    managed({
+      home: { state: 'exists', workspace_id: 'other' },
+      availability: { state: 'reusable' }
+    })
+  ]) {
+    const { api } = environment({
+      fetch: async () => ({ ok: true, json: async () => ({ group_templates: [template] }) })
+    });
+    const creator = manager(api);
+    const ctx = creator.workspaceCreatorContext;
+    creator.wizardStep = 1;
+    ctx.initialGroupTemplate = { id: template.id, revision: 'r1' };
+    ctx.groupTemplates = undefined;
+    await api.load(creator);
+    assert.equal(api.selectedManaged(ctx), null);
+    assert.match(ctx.groupTemplates.error, /Base changed/);
+  }
+});
+
+test('late catalog loading cannot replace a General draft on Details', async () => {
+  const template = managed();
+  const { api, element } = environment({
+    fetch: async () => ({ ok: true, json: async () => ({ group_templates: [template] }) })
+  });
+  const creator = manager(api);
+  creator.wizardStep = 1;
+  const ctx = creator.workspaceCreatorContext;
+  ctx.initialGroupTemplate = { id: template.id, revision: 'r1' };
+  ctx.groupTemplates = undefined;
+  const loading = api.load(creator);
+  creator.wizardStep = 2;
+  element('folderNameInput').value = 'Studio';
+  await loading;
+  assert.equal(api.selectedManaged(ctx), null);
+  assert.equal(element('folderNameInput').value, 'Studio');
+});

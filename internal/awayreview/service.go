@@ -41,26 +41,27 @@ type Selection struct {
 }
 
 type Request struct {
-	Collection  *CollectionRequest `json:"collection,omitempty"`
-	Definition  *Definition        `json:"definition,omitempty"`
-	SavedScan   *ScanRef           `json:"saved_scan,omitempty"`
-	Choice      *FolderChoice      `json:"choice,omitempty"`
-	Criteria    *Criteria          `json:"criteria,omitempty"`
-	Citation    *FileRef           `json:"citation,omitempty"`
-	Approval    string             `json:"approval,omitempty"`
-	MatchOffset int                `json:"match_offset,omitempty"`
-	References  *ReferenceFilter   `json:"references,omitempty"`
-	Connection  *ConnectionEdit    `json:"connection,omitempty"`
-	Sharing     *Sharing           `json:"sharing,omitempty"`
-	Withdraw    string             `json:"withdraw,omitempty"`
-	AI          *AIConsent         `json:"ai,omitempty"`
-	Action      string             `json:"action"`
-	KeepRunning bool               `json:"keep_running,omitempty"`
-	Revision    string             `json:"revision,omitempty"`
-	Selected    []Selection        `json:"selected,omitempty"`
-	Offsets     map[string]int     `json:"offsets,omitempty"`
-	File        *FileRequest       `json:"file,omitempty"`
-	Review      string             `json:"review,omitempty"`
+	WorkspaceIdeas []string           `json:"workspace_ideas,omitempty"`
+	Collection     *CollectionRequest `json:"collection,omitempty"`
+	Definition     *Definition        `json:"definition,omitempty"`
+	SavedScan      *ScanRef           `json:"saved_scan,omitempty"`
+	Choice         *FolderChoice      `json:"choice,omitempty"`
+	Criteria       *Criteria          `json:"criteria,omitempty"`
+	Citation       *FileRef           `json:"citation,omitempty"`
+	Approval       string             `json:"approval,omitempty"`
+	MatchOffset    int                `json:"match_offset,omitempty"`
+	References     *ReferenceFilter   `json:"references,omitempty"`
+	Connection     *ConnectionEdit    `json:"connection,omitempty"`
+	Sharing        *Sharing           `json:"sharing,omitempty"`
+	Withdraw       string             `json:"withdraw,omitempty"`
+	AI             *AIConsent         `json:"ai,omitempty"`
+	Action         string             `json:"action"`
+	KeepRunning    bool               `json:"keep_running,omitempty"`
+	Revision       string             `json:"revision,omitempty"`
+	Selected       []Selection        `json:"selected,omitempty"`
+	Offsets        map[string]int     `json:"offsets,omitempty"`
+	File           *FileRequest       `json:"file,omitempty"`
+	Review         string             `json:"review,omitempty"`
 }
 
 type Folder struct {
@@ -82,35 +83,39 @@ type Folder struct {
 }
 
 type View struct {
-	Collections []Collection    `json:"collections,omitempty"`
-	Collection  *CollectionView `json:"collection,omitempty"`
-	SavedScans  []Definition    `json:"saved_scans,omitempty"`
-	Choice      *FolderPreview  `json:"choice,omitempty"`
-	Matches     *ScanMatches    `json:"matches,omitempty"`
-	Help        *ScanHelp       `json:"help,omitempty"`
-	Scan        bool            `json:"scan,omitempty"`
-	LastScan    string          `json:"last_scan,omitempty"`
-	References  *ReferenceIndex `json:"references,omitempty"`
-	Discovery   *Discovery      `json:"discovery,omitempty"`
-	History     []Review        `json:"history,omitempty"`
-	Pending     int             `json:"pending,omitempty"`
-	Review      string          `json:"review,omitempty"`
-	AI          *AIView         `json:"ai,omitempty"`
-	Revision    string          `json:"revision"`
-	Folders     []Folder        `json:"folders"`
-	State       string          `json:"state,omitempty"`
-	Reason      string          `json:"reason,omitempty"`
-	Saved       bool            `json:"saved,omitempty"`
-	Records     bool            `json:"records,omitempty"`
-	KeepRunning bool            `json:"keep_running,omitempty"`
+	WorkspaceIdeas []WorkspaceIdea `json:"workspace_ideas,omitempty"`
+	Suggesting     bool            `json:"suggesting,omitempty"`
+	Collections    []Collection    `json:"collections,omitempty"`
+	Collection     *CollectionView `json:"collection,omitempty"`
+	SavedScans     []Definition    `json:"saved_scans,omitempty"`
+	Choice         *FolderPreview  `json:"choice,omitempty"`
+	Matches        *ScanMatches    `json:"matches,omitempty"`
+	Help           *ScanHelp       `json:"help,omitempty"`
+	Scan           bool            `json:"scan,omitempty"`
+	LastScan       string          `json:"last_scan,omitempty"`
+	References     *ReferenceIndex `json:"references,omitempty"`
+	Discovery      *Discovery      `json:"discovery,omitempty"`
+	History        []Review        `json:"history,omitempty"`
+	Pending        int             `json:"pending,omitempty"`
+	Review         string          `json:"review,omitempty"`
+	AI             *AIView         `json:"ai,omitempty"`
+	Revision       string          `json:"revision"`
+	Folders        []Folder        `json:"folders"`
+	State          string          `json:"state,omitempty"`
+	Reason         string          `json:"reason,omitempty"`
+	Saved          bool            `json:"saved,omitempty"`
+	Records        bool            `json:"records,omitempty"`
+	KeepRunning    bool            `json:"keep_running,omitempty"`
 }
 
 type session struct {
-	persisted         string      // last durable snapshot for compare-and-swap across workers
-	Saved             *savedVisit `json:",omitempty"`
-	Claim             string      `json:",omitempty"` // rotates on resume even when every setting stays the same
-	Criteria          *Criteria   `json:",omitempty"`
-	AI                *AIView     `json:",omitempty"`
+	IdeaRows          map[string][]int64 `json:",omitempty"`
+	WorkspaceIdeas    []string           `json:",omitempty"`
+	persisted         string             // last durable snapshot for compare-and-swap across workers
+	Saved             *savedVisit        `json:",omitempty"`
+	Claim             string             `json:",omitempty"` // rotates on resume even when every setting stays the same
+	Criteria          *Criteria          `json:",omitempty"`
+	AI                *AIView            `json:",omitempty"`
 	ID, State, Reason string
 	Started, Ended    string
 	Selected          []Selection
@@ -264,6 +269,9 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 // Chat starts and their one-use decisions share the ordinary review lock.
 func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirmed time.Time) (View, error) {
 	var v View
+	if r.WorkspaceIdeas != nil && (r.Action != "activate" || r.SavedScan != nil || len(r.WorkspaceIdeas) > len(keys)) {
+		return v, ErrChanged
+	}
 	if s.closed || owner == "" || (r.Action != "activate" && r.Action != "scan" && r.Selected != nil) || (r.Action != "activate" && r.AI != nil) || (r.File != nil) != (r.Action == "file") {
 		return v, ErrChanged
 	}
@@ -301,7 +309,7 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 	if (r.References != nil) != (r.Action == "references") || (r.References != nil && !r.References.valid()) || (explorer && r.Review == "") {
 		return v, ErrChanged
 	}
-	if (r.Connection != nil) != (r.Action == "connection") || (r.Review != "" && !scanCommand && r.Action != "history" && !explorer && r.Action != "share" && r.Action != "connection") {
+	if (r.Connection != nil) != (r.Action == "connection") || (r.Review != "" && !scanCommand && r.Action != "history" && !explorer && r.Action != "stop-discovery" && r.Action != "share" && r.Action != "connection") {
 		return v, ErrChanged
 	}
 	if (r.Collection != nil) != (r.Action == "collection") {
@@ -427,6 +435,14 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 			}
 			seen[sel.Key] = true
 		}
+		// A discovery choice can narrow this activation, never add a folder
+		// or grant contents, AI access, or sharing on a saved scan.
+		for _, key := range r.WorkspaceIdeas {
+			if !seen[key] {
+				return v, ErrChanged
+			}
+			delete(seen, key)
+		}
 		var picked pendingFolder
 		if chosenStart {
 			picked, err = s.takeChoice(ctx, owner, r, true)
@@ -442,7 +458,7 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 			s.worker.stop()
 		}
 		previous := run.persisted
-		run = session{ID: uuid.NewString(), State: "waiting", Reason: "Checking this Mac.", Selected: r.Selected, KeepRunning: scan || r.KeepRunning, AI: ai}
+		run = session{ID: uuid.NewString(), State: "waiting", Reason: "Checking this Mac.", Selected: r.Selected, WorkspaceIdeas: slices.Clone(r.WorkspaceIdeas), KeepRunning: scan || r.KeepRunning, AI: ai}
 		if scan {
 			run.ID = scanPrefix + run.ID
 			run.Criteria = r.Criteria
@@ -549,6 +565,30 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		}
 		s.start(owner, run, confirmed)
 		s.revision = uuid.NewString()
+	case "stop-discovery":
+		if r.Review == "" || r.Review != run.ID || len(run.WorkspaceIdeas) == 0 || v.Scan {
+			return v, ErrChanged
+		}
+		// Never let a joining worker publish ideas after a withdrawal.
+		// A restart also presents an unfinished review as paused.
+		if s.worker != nil && s.worker.id == run.ID {
+			s.worker.stop()
+			s.worker = nil
+		}
+		latest, err := s.load(ctx, owner)
+		if err != nil || latest.ID != run.ID || len(latest.WorkspaceIdeas) == 0 {
+			return v, ErrChanged
+		}
+		run = latest
+		if run.State != "complete" {
+			run.State, run.Reason = "paused", "Workspace ideas off. Resume the review when you’re ready."
+		}
+		run.WorkspaceIdeas, run.IdeaRows = nil, nil
+		if err := s.transition(ctx, owner, &run); err != nil {
+			return v, err
+		}
+		s.revision = uuid.NewString()
+		return View{Revision: s.revision}, nil
 	case "forget":
 		if s.worker != nil && s.worker.id == run.ID {
 			s.worker.stop()

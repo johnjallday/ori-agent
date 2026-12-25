@@ -49,7 +49,7 @@ export async function settleTypedFolder(material, withManager) {
   return null;
 }
 
-async function reviewName(name, id, folder, startFresh, withManager, mission) {
+async function reviewName(name, id, folder, startFresh, withManager, mission, interest) {
   const response = await fetch('/api/workspaces/template-agent-plan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -67,6 +67,7 @@ async function reviewName(name, id, folder, startFresh, withManager, mission) {
     ...(mission && !withManager ? { mission } : {}),
     name,
     entry_point: 'new_workspace',
+    ...(interest ? { discovery_interest: interest } : {}),
     blank: true,
     create_template_agents: Boolean(withManager),
     team_intent: {
@@ -116,6 +117,10 @@ function mount(dialog) {
   // suggest a goal or be remembered after the picker grant is discarded.
   let typedName = '';
   let previousName = null;
+  // A broad interest starts empty. Ask about projects and goals in the
+  // workspace, after its owner has chosen solo or reviewed a manager.
+  let emptyStart = false;
+  let discoveryInterest = '';
   let privateDesign = false;
   const mission = form.querySelector('#newWorkspaceMission');
   const designSwitch = form.querySelector('[data-design-switch]');
@@ -163,11 +168,11 @@ function mount(dialog) {
         !!mission.value;
     }
     name.disabled = busy || reviewing;
-    field.hidden = mission.parentElement.hidden = reviewing || privateDesign;
+    field.hidden = mission.parentElement.hidden = reviewing || privateDesign || emptyStart;
     field.disabled = mission.disabled = busy || field.hidden;
     goalField.hidden = manager.hidden = managerHelp.hidden = reviewing || !privateDesign;
     goal.disabled = busy || goalField.hidden;
-    designSwitch.hidden = reviewing || hasMaterial || !!mission.value.trim();
+    designSwitch.hidden = emptyStart || reviewing || hasMaterial || !!mission.value.trim();
     designSwitch.disabled = busy || material.picking || !!material.typedPath;
     designSwitch.textContent = privateDesign ? 'Back to workspace' : 'Design a private app instead';
     if (!goalEdited) goal.value = suggestedDesignGoal(typedName);
@@ -267,12 +272,16 @@ function mount(dialog) {
     if (reference)
       status.textContent = 'Check the previous request before creating another workspace.';
     const project = event.relatedTarget?.dataset;
+    emptyStart = false;
+    discoveryInterest = '';
     if (project?.projectName) {
       // Leave the editable project with its caller until we can accept it.
       if (blocked || reference) return event.preventDefault();
       previousName = typedName;
       name.value = typedName = project.projectName;
-      mission.value = project.projectGoal || '';
+      emptyStart = project.discovery === 'blank';
+      if (emptyStart) discoveryInterest = project.discoveryInterest || '';
+      mission.value = emptyStart ? '' : project.projectGoal || '';
     }
     paint();
   });
@@ -284,7 +293,7 @@ function mount(dialog) {
   });
   dialog.addEventListener('hidden.bs.modal', () => material.reset());
   dialog.addEventListener('hidden.bs.modal', () => {
-    privateDesign = goalEdited = false;
+    emptyStart = privateDesign = goalEdited = false;
     if (previousName !== null) {
       if (!finished) typedName = previousName;
       previousName = null;
@@ -399,7 +408,8 @@ function mount(dialog) {
             material.folder,
             twin.action === 'fresh',
             designing,
-            mission.value.trim()
+            mission.value.trim(),
+            discoveryInterest
           );
           checkOtherOwner();
           outcome = await confirmCreationOperation(fetch, localStorage, reviewed);

@@ -1,4 +1,4 @@
-import { findMyProjects } from './helpers/project-discovery';
+import { findMyProjects, reviewScanFolders } from './helpers/project-discovery';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -85,7 +85,7 @@ async function open(page: Page) {
 }
 
 const listed = (card: Locator) =>
-  expect(card.locator('h3')).toHaveText('Add folders to your map', { timeout: 30000 });
+  reviewScanFolders(card);
 
 async function shots(page: Page, name: string) {
   const card = page.locator('#everydayFolders');
@@ -160,6 +160,9 @@ test('acceptance: the question, the turn, the suggestion, a stopped model, and t
     await findMyProjects(page);
     await card.getByRole('checkbox', { name: 'Include suggestions from my assistant' }).uncheck();
     await expect(card).toContainText('Local search only');
+    await button('Choose interests instead').click();
+    await button('Back').click();
+    await expect(card.getByRole('checkbox', { name: 'Include suggestions from my assistant' })).not.toBeChecked();
     await button('Allow').click();
     await listed(card);
     expect(posted.find(p => p.action === 'scan')).not.toHaveProperty('reader');

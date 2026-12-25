@@ -398,5 +398,16 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			v.Pending++
 		}
 	}
+	// Ideas are private to the current owner's live Away report. Never
+	// attach them to history selections, connection or reference responses.
+	if req.Review == "" && live.ID == v.Review && !v.Scan && len(live.WorkspaceIdeas) > 0 {
+		v.Suggesting = true
+		if live.State == "complete" {
+			v.WorkspaceIdeas, err = s.workspaceIdeas(ctx, owner, live, v.Folders)
+		}
+		if err != nil {
+			return View{}, err
+		}
+	}
 	return v, nil
 }

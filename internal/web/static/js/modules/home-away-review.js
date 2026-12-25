@@ -1,5 +1,6 @@
 import { node, button, post, depth, openAwayFiles, onAwayChange } from './away-file.js';
 import { historyPicker, reportLead, coverage, decisionSection, roomLink } from './away-report.js';
+import { discoveryView, interestPreferences, workspaceIdeas } from './workspace-discovery.js';
 import { rooms } from './away-links.js';
 import { referenceEntry } from './away-references.js';
 import { openScanner } from './file-scanner.js';
@@ -155,6 +156,77 @@ function inputPolicy(checked) {
   return { label, input };
 }
 
+function activeHQ() {
+  const pa = window.PersonalAssistantPanel?._state?.personalAssistant;
+  return pa?.state === 'active' ? pa.hq_workspace_id : '';
+}
+
+// Keep recognition in the owner's private report. Only an explicitly
+// selected interest can open the same empty workspace review as a Mac scan.
+function ideaSection(view, refresh, stop) {
+  const section = node('section');
+  section.className = 'away-section pa-everyday away-ideas';
+  section.setAttribute('aria-label', 'Workspace ideas');
+  const title = node('h3');
+  title.tabIndex = -1;
+  const status = node('p');
+  status.setAttribute('role', 'status');
+  const choices = node('div');
+  const actions = node('div');
+  actions.className = 'discovery-controls';
+  section.append(title, status, choices, actions);
+  const card = discoveryView({
+    title,
+    status,
+    choices,
+    actions,
+    element(tag, text, cls = '') {
+      const el = node(tag, text);
+      el.className = cls;
+      return el;
+    },
+    control: button,
+    button(...args) {
+      const el = button(...args);
+      actions.append(el);
+      return el;
+    },
+    present: () => title.focus(),
+    owner: activeHQ,
+    async verify(idea) {
+      // A report can stay open while the file changes, or while another tab
+      // ends the review. Recheck the selected evidence before acting on it.
+      const original = view.workspace_ideas?.find(hint => hint.interest === idea.id);
+      try {
+        const now = await post({ action: 'history' });
+        if (
+          section.isConnected &&
+          now.review === view.review &&
+          now.suggesting &&
+          now.workspace_ideas?.some(
+            hint =>
+              hint.interest === idea.id &&
+              hint.folder === original?.folder &&
+              hint.evidence === original.evidence
+          )
+        )
+          return true;
+      } catch {
+        // The ordinary refresh will offer recovery if access is unavailable.
+      }
+      if (section.isConnected) await refresh();
+      return false;
+    },
+    finish: () => document.querySelector('#homeHeadingOut [data-close]')?.click()
+  });
+  const hints = (view.workspace_ideas || []).map(hint => ({
+    interest: hint.interest,
+    evidence: folders[hint.folder][0] + ' · ' + hint.evidence
+  }));
+  card.results({ ideas: workspaceIdeas(hints), away: { refresh, stop } });
+  return section;
+}
+
 export function awayPanel(host, control) {
   let generation = 0;
   let timer;
@@ -268,7 +340,16 @@ export function awayPanel(host, control) {
   async function request(
     action = 'report',
     revision,
-    { selected, offsets, keepRunning, ai, savedScan, review: target, update } = {}
+    {
+      selected,
+      offsets,
+      keepRunning,
+      ai,
+      savedScan,
+      review: target,
+      update,
+      workspaceIdeas: ideas
+    } = {}
   ) {
     clearTimeout(timer);
     const run = ++generation;
@@ -283,6 +364,16 @@ export function awayPanel(host, control) {
     message = null;
     host.replaceChildren(node('p', 'Checking Away Mode…'));
     try {
+      // Disarm the default before sending. The server may forget the
+      // records even if its response is lost on the way back.
+      if (
+        action === 'forget' &&
+        activeHQ() &&
+        !interestPreferences(activeHQ()).setDuringAway(false)
+      )
+        window.Toast?.error?.(
+          'Suggestions are off for this visit. Clear the saved Away default in this browser before your next visit.'
+        );
       if (update) {
         await post({ ...update, revision });
         if (seq !== sequence) return;
@@ -294,6 +385,7 @@ export function awayPanel(host, control) {
         selected,
         ai,
         saved_scan: savedScan,
+        workspace_ideas: ideas?.length ? ideas : undefined,
         offsets,
         keep_running: action === 'activate' || action === 'resume' ? keepRunning : undefined
       });
@@ -410,6 +502,23 @@ export function awayPanel(host, control) {
   }
   function confirmScope(view, selected, keepRunning, savedScan) {
     const policy = inputPolicy(keepRunning);
+    const ideas = node('fieldset');
+    const options = new Map();
+    if (activeHQ() && !savedScan) {
+      ideas.append(
+        node('strong', 'Workspace ideas'),
+        node(
+          'small',
+          'Use project types and file categories in this private report. No extra reads or sharing. Ends with this review.'
+        )
+      );
+      const enabled = interestPreferences(activeHQ()).duringAway();
+      for (const f of selected) {
+        const input = choice(ideas, 'Suggest workspaces from ' + folders[f.key][0]);
+        input.checked = enabled;
+        options.set(f.key, input);
+      }
+    }
     const start = button(
       'Confirm this review',
       () =>
@@ -420,6 +529,7 @@ export function awayPanel(host, control) {
             contents,
             share
           })),
+          workspaceIdeas: [...options].filter(([, input]) => input.checked).map(([key]) => key),
           ai: analysis.consent(),
           savedScan: savedScan && scanRef(savedScan),
           keepRunning: policy.input.checked
@@ -436,6 +546,7 @@ export function awayPanel(host, control) {
         'p',
         'Includes subfolders, except protected and excluded items. Ori saves local findings, short excerpts from approved text and progress until you forget them.'
       ),
+      ...(options.size ? [ideas] : []),
       analysis.row,
       policy.label,
       node(
@@ -566,10 +677,24 @@ export function awayPanel(host, control) {
     }
     const select = value => request('history', undefined, { review: value || undefined });
     const submit = update => request('history', view.revision, { review, update });
+    const stop = () => submit({ action: 'stop-discovery', review: view.review });
+    const suggesting = !review && view.suggesting;
+    const showIdeas = suggesting && view.state === 'complete' && activeHQ();
+    if (suggesting && !showIdeas) {
+      if (enabled(view.state))
+        actions.push(
+          node(
+            'small',
+            'Stopping workspace suggestions pauses this review. You can resume without suggestions.'
+          )
+        );
+      actions.push(button('Stop suggestions for this review', stop));
+    }
     host.replaceChildren(
       reportLead(view),
       reason,
       ...actions,
+      ...(showIdeas ? [ideaSection(view, refresh, stop)] : []),
       historyPicker(view, review, select),
       referenceEntry(view, host, refresh, openScanner),
       ...(view.references.chosen

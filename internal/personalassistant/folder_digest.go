@@ -2783,6 +2783,19 @@ func (s *FolderDigestService) describeOffer(ctx context.Context, offer FolderOff
 // pending project offer's Set up would carry out, which can depend on the user.
 func (s *FolderDigestService) viewFor(ctx context.Context, userID string, offer FolderOffer, paused bool) FolderOfferView {
 	v := s.view(ctx, userID, offer, paused)
+	// The run may have settled between loading the offer and checking its
+	// in-process claim. Before showing a restart, recheck the same request
+	// once for its actual stop reason or receipt.
+	if offer.Setup != nil && offer.Setup.Status == FolderSetupRunning &&
+		v.Setup != nil && v.Setup.StopReason == FolderStopInterrupted && s.store != nil {
+		if doc, err := s.store.Read(ctx, userID); err == nil {
+			if latest := doc.Offer(offer.ID); latest != nil && latest.RequestID == offer.RequestID &&
+				latest.Setup != nil && latest.Setup.Status != FolderSetupRunning {
+				offer = *latest
+				v = s.view(ctx, userID, offer, paused)
+			}
+		}
+	}
 	s.attachHomeResult(ctx, userID, offer, &v)
 	if review := offer.ConversationReview; review != nil {
 		v.Operation = review.Operation
