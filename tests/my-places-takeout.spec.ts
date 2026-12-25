@@ -268,7 +268,7 @@ test.describe('before restart', () => {
     await expect(cards()).toHaveCount(1);
     await opener().click();
     for (const text of [
-      'choose Saved only, and export it as ZIP',
+      'choose Saved for lists, Maps (your places) for Starred places, or both',
       'reads only the file you choose, on this device, and contacts no site',
       'keeps no copy, and changes neither the file nor your lists',
       'This is a snapshot',
@@ -507,7 +507,7 @@ test.describe('before restart', () => {
       [zip(Buffer.from([0x1f, 0x8b, 8, 0, 0]), 'takeout.tgz'), 'doesn’t read .tgz'],
       [zip(lists().subarray(0, -9)), 'damaged or incomplete'],
       [
-        zip(makeZip([{ name: 'Takeout/Maps/Saved Places.json', text: '{}' }])),
+        zip(makeZip([{ name: 'Takeout/Maps/Reviews.json', text: '{}' }])),
         'found no Saved list'
       ],
       [zip(makeZip([{ name: 'Takeout/Gespeichert/Orte.csv', text: HEADER }])), 'made in English'],
