@@ -546,6 +546,43 @@
   min-width: 0;
 }
 
+/* Keep export help next to the chooser, out of the picker and review. */
+.my-places-import:not(:has(input[type="file"])) + .my-places-export-help,
+[data-pane="places"]:has([data-import]:not(:empty)) > .saved-links-actions,
+[data-pane="places"]:has([data-import]:not(:empty)) > [data-empty] {
+  display: none;
+}
+
+.my-places-export-help {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--hc-line);
+  border-radius: 10px;
+  background: var(--hc-panel-deep);
+  color: var(--hc-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.my-places-export-help summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.my-places-export-help ol {
+  margin: 10px 0 0;
+  padding-inline-start: 20px;
+}
+
+.my-places-export-help li + li {
+  margin-top: 6px;
+}
+
+.my-places-export-help a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
 .my-places-import fieldset {
   margin: 0;
   padding: 0;
