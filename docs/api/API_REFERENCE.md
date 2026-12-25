@@ -988,8 +988,18 @@ longer on this computer.
   "download": { "state": "idle", "completed": 0, "total": 0 } }
 ```
 
-`suggested` is the largest model on Ori's own list that this memory allows, and
+`suggested` is the largest model on Ori's list that this memory allows, and
 `null` below the list's first line or when the memory could not be read.
+
+The list is `internal/device/local_models.json`. Ori carries a copy, and
+`POST /api/device/local-ai/opened`, sent when the person opens the local choice,
+can bring a newer one: Ori fetches that file from `main` of this repository on
+GitHub, at one fixed address, at most once in 24 hours, and says nothing about the
+person, the computer or its version. It answers as the `GET` does, whether or not
+that worked. A fetched list holds for those 24 hours, also after a restart and in
+`GET /api/device/capabilities`. A list that is not well formed, is of another
+format version or did not arrive leaves the one Ori carries. A failed attempt
+counts too. `local_model_suggestions.json` in the data directory keeps both.
 
 `GET /api/device/local-ai/programs` looks now for Ollama, LM Studio and MLX-LM at
 the addresses their providers use (`OLLAMA_BASE_URL`, `LM_STUDIO_BASE_URL`,
@@ -1011,9 +1021,11 @@ for apps on Windows and Linux). `can_open` says its app was found.
 says where it stands, `POST` starts it or goes on with it, `DELETE` stops it, and
 each answers `{state, model, completed, total, reason}`. `state` is `idle`,
 `downloading`, `stopped`, `failed` or `done`; `reason`, on a failure, is
-`ollama_closed`, `ollama_old`, `network`, `no_space` or `other`. The request names no model:
-Ori downloads the one it suggests, and `POST` is refused with `409` when there is
-none. Ori keeps this state in memory, so it is `idle` after a restart, while
+`ollama_closed`, `ollama_old`, `network`, `no_space` or `other`. Ori chooses the model:
+the one that was stopped or failed, or else the one it suggests. `POST` needs
+`?shown=<name>`, the model the page named, and is refused with `409` when Ori would
+download another one or none, so a suggestion that changed never starts under an
+older name. Ori keeps this state in memory, so it is `idle` after a restart, while
 Ollama keeps the parts that finished. Nothing here saves the Default model.
 
 ### Reset: Confirming the Agents Folder

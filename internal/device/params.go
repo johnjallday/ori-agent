@@ -3,7 +3,6 @@ package device
 import (
 	"fmt"
 	"math"
-	"slices"
 
 	"github.com/johnjallday/ori-agent/internal/types"
 )
@@ -92,38 +91,6 @@ func calculateFromBytes(usableBytes int64) ModelParams {
 		Tier:        tier,
 		UsableBytes: usableBytes,
 	}
-}
-
-// LocalModel is one model Ori suggests for running AI on this computer.
-type LocalModel struct {
-	// Name is its name in Ollama's library.
-	Name string `json:"name"`
-	// MemoryGB is the memory a computer needs for it.
-	MemoryGB int `json:"memory_gb"`
-	// DownloadGB is its rough download size, in the units Ollama's library uses.
-	DownloadGB float64 `json:"download_gb"`
-}
-
-// localModels is what Ori suggests, the largest last. Each one was tried on
-// what an assistant does first: a daily brief and a question in chat. The memory
-// is what it held after a chat, and 6 GB for everything else that runs, up to
-// the next size computers are sold with. Below 16 GB Ori suggests none: the
-// smaller model tried, qwen3.5:4b, answered one chat question in six.
-var localModels = []LocalModel{
-	{Name: "qwen3.5:9b", MemoryGB: 16, DownloadGB: 7.6},
-	{Name: "gemma4:26b", MemoryGB: 32, DownloadGB: 16.1},
-}
-
-// SuggestLocalModel answers with the largest listed model a computer with that
-// much memory can run, or false when there is none.
-func SuggestLocalModel(totalRAM int64) (LocalModel, bool) {
-	memoryGB := soldGB(totalRAM)
-	for _, model := range slices.Backward(localModels) {
-		if memoryGB >= model.MemoryGB {
-			return model, true
-		}
-	}
-	return LocalModel{}, false
 }
 
 // soldGB is a computer's memory as it is sold. Linux and Windows leave out what

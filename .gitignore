@@ -172,6 +172,7 @@ ori-agent
 settings.json
 !.claude/settings.json
 app_state.json
+local_model_suggestions.json
 location.json
 mcp_registry.json
 mcp_servers.json

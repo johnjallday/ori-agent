@@ -707,6 +707,7 @@ func registerDeviceRoutes(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("/api/device/wifi/current", s.Handlers.Device.GetCurrentWiFi)
 	mux.HandleFunc("/api/device/ollama", s.Handlers.Device.GetOllamaStatus)
 	mux.HandleFunc("/api/device/local-ai", s.Handlers.Device.GetLocalAI)
+	mux.HandleFunc("/api/device/local-ai/opened", s.Handlers.Device.OpenLocalAI)
 	mux.HandleFunc("/api/device/local-ai/programs", s.Handlers.Device.LookForLocalPrograms)
 	mux.HandleFunc("/api/device/local-ai/open-ollama", s.Handlers.Device.OpenOllama)
 	mux.HandleFunc("/api/device/local-ai/download", s.Handlers.Device.ModelDownload)

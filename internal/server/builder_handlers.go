@@ -38,6 +38,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/followup"
 	"github.com/johnjallday/ori-agent/internal/githubhttp"
 	"github.com/johnjallday/ori-agent/internal/llm"
+	"github.com/johnjallday/ori-agent/internal/localai"
 	"github.com/johnjallday/ori-agent/internal/locationhttp"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/macwake"
@@ -157,7 +158,7 @@ func (b *ServerBuilder) initializeHandlers() {
 	}
 	b.onboardingHandler = onboardinghttp.NewHandler(b.onboardingMgr)
 	b.deviceHandler = devicehttp.NewHandler(b.onboardingMgr)
-	b.deviceHandler.SetLocalPrograms(b.llmFactory)
+	b.deviceHandler.SetLocalPrograms(b.llmFactory, localai.NewSuggestions(config.DefaultDataDir(), nil))
 	b.resetHandler = settingshttp.NewResetHandler(b.onboardingMgr, b.st, config.DefaultDataDir())
 	b.resetPlanner = settingsreset.NewPlanner(b.resetPreviewOwners)
 	b.resetHandler.SetPreviewPlanner(b.resetPlanner)
