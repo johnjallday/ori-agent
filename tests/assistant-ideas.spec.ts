@@ -69,10 +69,26 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     };
     const actions: string[] = [];
     const reads: string[] = [];
+    const handoffs: {
+      url: string;
+      data: { hq: string; name: string; instance: string; idea: string };
+    }[] = [];
+    const followups: string[] = [];
     page.on('request', req => {
       const path = new URL(req.url()).pathname;
+      if (path.endsWith('/manager-review'))
+        handoffs.push({ url: req.url(), data: req.postDataJSON() });
       if (
-        /\/(asking-files|entries|folder-manager-look|scan|monitor|index)$/.test(path) ||
+        req.method() === 'POST' &&
+        /\/(download-batch|download-request|desktop|documents-first-look)$/.test(path)
+      ) {
+        const data = req.postDataJSON();
+        if (data.manager) followups.push(data.manager.name + ' ' + (data.action || data.task));
+      }
+      if (
+        /\/(manager-review|asking-files|entries|folder-manager-look|scan|monitor|index)$/.test(
+          path
+        ) ||
         /\/directories\/[^/]+\/(desktop|preview|files)$/.test(path)
       )
         reads.push(path);
@@ -221,6 +237,8 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await send();
     await expect(cta('Open Downloads mailroom')).toBeVisible();
     await expect(cta('Find duplicates')).toBeVisible();
+    await expect(page.getByText(/I’ll ask Finn to compare/).last()).toBeVisible();
+    expect(handoffs).toEqual([]);
     await shot('review-downloads');
     await draft.fill('/find confidential.pdf');
     await cta('Find duplicates').click();
@@ -255,6 +273,7 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     const downloads = join(home, 'Downloads');
     const file = (name: string) => join(downloads, name);
     const result = page.locator('.pa-idea-result:visible').last();
+    const author = result.locator('.pa-idea-manager');
     const scan = () => cta('Find duplicates').click();
     const cleanupCalls: string[] = [];
     page.on('request', r => {
@@ -262,6 +281,19 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     });
     await scan();
     await expect(result).toContainText('No exact copies');
+    await expect(author).toContainText('Finn');
+    await expect(author).toContainText('Downloads Manager');
+    await expect(author.locator('.everyday-face')).toBeVisible();
+    const first = handoffs[0];
+    expect(first.data).toMatchObject({ name: 'Finn', idea: 'tidy' });
+    expect(first.data.instance).toBeTruthy();
+    for (const change of [{ instance: 'replacement' }, { idea: 'pin' }, { hq: 'another' }]) {
+      const wrong = await page.request.post(first.url, {
+        headers: { Origin: new URL(first.url).origin },
+        data: { ...first.data, ...change }
+      });
+      expect(wrong.status()).toBe(409);
+    }
     await expect(page.locator('#personalAssistantPanelStatus')).not.toContainText(
       'remove the attachment'
     );
@@ -284,14 +316,28 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
       .toBeLessThanOrEqual(1);
     await expect(result.locator('h4')).toBeFocused();
     await expect(result.getByLabel('Move to Trash · brief (1).pdf')).toBeInViewport();
+    await expect(author).toBeInViewport({ ratio: 1 });
     await expect(cta('Review cleanup')).toBeInViewport({ ratio: 1 });
     await shot('duplicate-suggestions');
+    // A different hire with the same name cannot act on an open review.
+    await page.route(tree, async route => {
+      const response = await route.fetch();
+      const json = JSON.parse(await response.text(), (key, value) =>
+        key === 'quick_setup_manager_id' && value === first.data.instance ? 'replacement' : value
+      );
+      await route.fulfill({ response, json });
+    });
+    await cta('Review cleanup').click();
+    await expect(page.locator('.pa-idea-review').last()).toContainText('verify the same folder');
+    expect(cleanupCalls).toEqual([]);
+    await page.unroute(tree);
+    await refresh();
     await cta('Review cleanup').click();
     await expect(result).toContainText('Keep · brief.pdf');
     await cta('Edit selection').click();
     await cta('Keep everything').click();
     await expect(result).toContainText('Everything stayed');
-    expect(cleanupCalls).toEqual(['duplicates', 'preview']);
+    expect(cleanupCalls).toEqual(['preview']);
     await cta('Close review').click();
     await page.setViewportSize({ width: 1440, height: 900 });
     await scan();
@@ -343,10 +389,15 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     expect(readFileSync(file('brief.pdf'), 'utf8')).toBe('example');
     expect(readFileSync(file('brief (2).pdf'), 'utf8')).toBe('changed');
     expect(existsSync(file('renamed.pdf'))).toBe(true);
+    await expect(author).toContainText('Finn');
     await shot('copies-receipt');
     await cta('Undo').click();
     await expect(result).toContainText('1 copy restored');
     expect(readFileSync(file('brief (1).pdf'), 'utf8')).toBe('example');
+    await expect(author).toContainText('Finn');
+    expect(followups).toEqual(
+      expect.arrayContaining(['Finn preview', 'Finn confirm', 'Finn undo'])
+    );
     await shot('copies-restored');
     await draft.fill('Summarize a PDF for me');
     await cta('Done').click();
@@ -361,6 +412,7 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await cta('Find PDFs').click();
     await expect(result).toContainText('Which PDF');
     await expect(page.locator('.pa-idea-review')).not.toContainText(['verify the same folder']);
+    await expect(author).toContainText('Finn');
     await shot('pdf-choices');
     await result.getByRole('button', { name: /^brief[.]pdf/ }).click();
     await expect(inbox).toContainText('brief.pdf');
@@ -369,6 +421,7 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await inbox.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(inbox).toHaveCount(0);
     expect(reads.filter(path => path.endsWith('/preview'))).toHaveLength(previews);
+    expect(followups).toContain('Finn answer');
     expect(permissions.length).toBeGreaterThan(0);
     expect(permissions.every(req => !req.read && !req.id)).toBe(true);
     // Do not silently switch versions when the chosen path is replaced.
@@ -401,6 +454,7 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await fromDesk('What was I working on?', 'Find recent work');
     await expect(result).toContainText('Poster draft.txt');
     await expect(result).toContainText('Poster final.txt');
+    await expect(author).toContainText('Luna');
     await shot('recent-work');
     await cta('Review group').click();
     await expect(bench.getByRole('heading', { name: 'Review group' })).toBeVisible();
@@ -410,6 +464,7 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await expect(result).toContainText('Screenshot 2026-01-01');
     await expect(result).not.toContainText('Screenshot 2024-01-01');
     await result.locator('summary').first().click();
+    await expect(author).toContainText('Luna');
     await shot('older-screenshots');
     await cta('Review captures').click();
     await expect(bench).toContainText('Older screenshots · by last change');
@@ -422,6 +477,8 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await result.getByRole('button', { name: /Notes.txt/ }).click();
     await cta('Keep visible').click();
     await expect(result).toContainText('Kept visible');
+    await expect(author).toContainText('Luna');
+    expect(followups).toContain('Luna keep');
     await shot('pinned');
     await cta('Review pin').click();
     await bench.getByRole('button', { name: 'Stop keeping' }).click();
@@ -492,6 +549,9 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
       else await marker.click();
       await ideas.getByText('Find related folders in Documents').click();
       await send();
+      await cta('Suggest a collection').click();
+      await expect(result).toContainText('Review Documents first');
+      await expect(author).toContainText('Mabel');
       await cta('Review Documents').click();
       await expect(
         page.locator('#workspaceDocumentsLook').getByText('Start first look')
@@ -521,11 +581,16 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await cta('Suggest a collection').click();
     await expect(result.getByLabel('Collection name')).toBeVisible();
     await result.getByLabel('Collection name').fill('Studio sessions');
+    await expect(author).toContainText('Mabel');
     await shot('collection-in-chat');
     await cta('Save collection').click();
     await expect(result).toContainText('Studio sessions saved');
     await cta('Undo').click();
     await expect(result).toContainText('Collection undone');
+    await expect(author).toContainText('Mabel');
+    expect(followups).toEqual(
+      expect.arrayContaining(['Mabel save_collection', 'Mabel undo_collection'])
+    );
     await cta('Review Documents').click();
     await expect(page).toHaveURL(/#documents-first-look$/);
     const report = page.locator('#workspaceDocumentsLook');

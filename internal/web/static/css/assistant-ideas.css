@@ -210,6 +210,24 @@
   font-size: 0.92rem;
   overflow-wrap: anywhere;
 }
+.pa-idea-manager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+  line-height: 1.2;
+}
+.pa-idea-manager .everyday-face {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  color: var(--ori-ink);
+  background: var(--ori-surface);
+}
+.pa-idea-manager b {
+  max-width: 100%;
+}
 .pa-idea-result h4 {
   margin: 0 0 8px;
   font:
@@ -268,4 +286,18 @@
 .pa-idea-result ul {
   margin: 8px 0;
   padding-left: 1.25rem;
+}
+@media (max-width: 480px) {
+  .pa-idea-result {
+    padding: 10px 12px;
+  }
+  .pa-idea-result :is(section, details) {
+    padding: 5px 0;
+  }
+  .pa-idea-result select {
+    margin-bottom: 7px;
+  }
+  .pa-idea-manager {
+    margin-bottom: 5px;
+  }
 }

@@ -2733,6 +2733,7 @@ func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) {
 	workspace.DownloadsDirectoryID = ""
 	workspace.EverydayFolder = ""
 	workspace.QuickSetupReadyFolder = ""
+	workspace.QuickSetupManagerID = ""
 	workspace.QuickSetupOpenRole = false
 	workspace.QuickSetupLooksHQ = ""
 	if h.workspaceStore == nil {

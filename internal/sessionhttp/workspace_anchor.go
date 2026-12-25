@@ -286,6 +286,11 @@ func (h *Handler) projectHomeAnchor(out *session.Workspace, ws *agentworkspace.W
 	if ready != "" && ws.ParentID == "" && (ws.Status == "" || ws.Status == agentworkspace.StatusActive) &&
 		LinkedLookOwner(ws) == userprofile.LocalUserID && h.OrdinaryWorkspace(ws) {
 		out.QuickSetupReadyFolder = ready
+		if out.EverydayFolder != "" {
+			if lead, ok := ws.FindUniqueAgentInstance(ws.EntryAgentName(), ""); ok && lead.EntryPoint {
+				out.QuickSetupManagerID = lead.ID
+			}
+		}
 	}
 }
 

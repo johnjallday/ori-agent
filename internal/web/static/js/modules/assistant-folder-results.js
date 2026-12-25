@@ -4,7 +4,6 @@ import {
   captureDays,
   olderCaptures,
   openDesktopWorkbench,
-  readDesktop,
   keepDesktopFile
 } from './desktop-workbench.js';
 
@@ -26,27 +25,27 @@ export function pendingCollection(report) {
   return suggestion;
 }
 
-export async function reviewCollection(ws, { button, show, current, workspace }) {
-  const { folderStaffingDraft } = await import('./workspace-folder-first-look.js');
-  if (!current()) return;
-  const draft = await folderStaffingDraft(ws.id);
-  if (!current()) return;
-  const data = pendingCollection(draft?.first_look);
-  // The full review knows how to ask for first-look consent or recover
-  // an unavailable manager. Never start a new read from an old suggestion.
-  if (
-    !draft?.everyday_documents ||
-    draft.workspace_id !== ws.id ||
-    draft.manager?.name !== ws.entry_agent_name ||
-    draft.library_unavailable ||
-    !data
-  )
-    return workspace(ws);
+export function reviewCollection(ws, { button, show, manager, result }) {
+  const data = pendingCollection(result);
+  if (!data) {
+    show(
+      node('h4', result?.revision ? 'No pending collection' : 'Review Documents first'),
+      node(
+        'p',
+        result?.revision
+          ? 'There are no new collections in the last approved review.'
+          : 'Choose Review Documents to decide what I can check. I haven’t scanned your folders.'
+      ),
+      button('Close review')
+    );
+    return;
+  }
   const done = button('Close review');
   async function choose(action, fields, revision) {
     try {
       const changed = await documentsChoice(ws.id, {
         revision,
+        manager,
         action,
         suggestion_id: data.suggestion?.id,
         ...fields
@@ -110,10 +109,8 @@ export function recentWork(view) {
   return { groups, loose: byDate(loose.filter(r => !r.capture)) };
 }
 
-export async function reviewDesktop(id, ws, { button, show, current }) {
+export function reviewDesktop(id, ws, { button, show, manager, result: view }) {
   const link = ws.shared_data.anchor_directory_reference_id;
-  const view = await readDesktop(ws.id, link);
-  if (!current()) return;
   if (view.status === 'Unavailable' || !Array.isArray(view.rows))
     throw Error('Desktop unavailable');
   const done = button('Close review');
@@ -215,14 +212,13 @@ export async function reviewDesktop(id, ws, { button, show, current }) {
     );
     return;
   }
-  const rows = byDate(deskSections(view).loose).filter(r => r.selection);
-  const picks = rows.slice(0, 8).map(row => {
+  const picks = view.rows.map(row => {
     const pick = button(row.name, () => {
       const pin = button(
         'Keep visible',
         async () => {
           try {
-            await keepDesktopFile(ws.id, link, row);
+            await keepDesktopFile(ws.id, link, row, manager);
             show(
               node('h4', 'Kept visible'),
               node(

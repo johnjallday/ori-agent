@@ -89,9 +89,13 @@ async function post(path, body, signal) {
   return json;
 }
 
-// The Assistant uses the same one-file, signed Keep choice as the board.
-export function keepDesktopFile(workspace, link, row) {
-  return post(base(workspace, link) + '/desktop', { action: 'keep', items: itemsOf([row]) });
+// The Desktop manager uses the same one-file, signed Keep choice as the board.
+export function keepDesktopFile(workspace, link, row, manager) {
+  return post(base(workspace, link) + '/desktop', {
+    action: 'keep',
+    manager,
+    items: itemsOf([row])
+  });
 }
 
 // Desktop's current cleanup preference and project membership are

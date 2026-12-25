@@ -111,6 +111,7 @@ func RegisterRoutes(mux *http.ServeMux, h *HTTPHandler) {
 	mux.HandleFunc("GET /api/workspaces/{workspaceID}/tickets/{ticketID}/move", h.GetTicketMove)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/tickets/{ticketID}/move", h.RunTicketMove)
 	mux.HandleFunc("GET /api/workspaces/{workspaceID}/directories/{dirId}/entries", h.ListLinkedFilePage)
+	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/manager-review", h.ManagerReview)
 	mux.HandleFunc("GET /api/workspaces/{workspaceID}/directories/{dirId}/desktop", h.DesktopWorkbench)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/desktop", h.DesktopAction)
 	mux.HandleFunc("GET /api/workspaces/{workspaceID}/directories/{dirId}/desktop-destinations", h.DesktopDestinations)

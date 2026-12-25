@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"bytes"
-	"context"
 	"crypto/hmac"
 	"errors"
 	"fmt"
@@ -31,6 +30,7 @@ type inboxChoice struct {
 	Create      bool                `json:"create,omitempty"`
 }
 type inboxRequest struct {
+	Manager      *ManagerAssignment `json:"manager,omitempty"`
 	Action       string             `json:"action"`
 	ID           string             `json:"id,omitempty"`
 	Items        []inboxChoice      `json:"items,omitempty"`
@@ -68,7 +68,7 @@ func (h *HTTPHandler) DownloadBatch(w http.ResponseWriter, r *http.Request) {
 		writeMoveRefusal(w, refuse(http.StatusForbidden, "Check Downloads access on this Mac."))
 		return
 	}
-	answer, err := h.runInbox(r.Context(), ref, req)
+	answer, err := h.runInbox(r, ref, req)
 	// The model never runs while a Files move lock or folder handle is held.
 	if turn, ok := answer.(*inboxTurn); ok && err == nil {
 		answer, err = h.askInboxLead(r.Context(), ref, turn)
@@ -103,7 +103,7 @@ func (h *HTTPHandler) lockInbox(ref DirectoryReference) (func(), error) {
 	}, nil
 }
 
-func (h *HTTPHandler) runInbox(ctx context.Context, ref DirectoryReference, req inboxRequest) (any, error) {
+func (h *HTTPHandler) runInbox(r *http.Request, ref DirectoryReference, req inboxRequest) (any, error) {
 	unlock, err := h.lockInbox(ref)
 	if err != nil {
 		return nil, err
@@ -124,6 +124,17 @@ func (h *HTTPHandler) runInbox(ctx context.Context, ref DirectoryReference, req 
 	if req.Action == "confirm" || req.Action == "undo" {
 		unlockRoot := lockLinkedMoveKey("", id)
 		defer unlockRoot()
+	}
+	if req.Manager != nil {
+		m, ok := h.assignedManager(r, *req.Manager)
+		if !ok || m.Root != id || req.Manager.Idea != "tidy" || !slices.Contains([]string{"preview", "confirm", "undo"}, req.Action) {
+			return nil, errSuggestionStale
+		}
+		for _, item := range req.Items {
+			if item.CopyOf == nil || item.Decision != "trash" {
+				return nil, errSuggestionStale
+			}
+		}
 	}
 	if req.Action == "destinations" {
 		return h.inboxDestinations(ref, id, req.Scope, placeProbe(time.Now()))
@@ -152,6 +163,9 @@ func (h *HTTPHandler) runInbox(ctx context.Context, ref DirectoryReference, req 
 		if b.ID != req.ID {
 			continue
 		}
+		if req.Manager != nil && b.ManagerID != req.Manager.Instance {
+			return nil, errSuggestionStale
+		}
 		if req.Action == "undo" {
 			return h.undoInbox(ref, root, id, b)
 		}
@@ -169,7 +183,7 @@ func (h *HTTPHandler) runInbox(ctx context.Context, ref DirectoryReference, req 
 		return nil, refuse(http.StatusBadRequest, "Select 1–200 different loose files in Downloads.")
 	}
 	if req.Action == "duplicates" {
-		return h.findDownloadCopies(ctx, ref, root, id, sources)
+		return h.findDownloadCopies(r.Context(), ref, root, id, sources)
 	}
 	if req.Action == "compare" {
 		return h.compareDownloads(ref, root, id, sources)
@@ -197,7 +211,11 @@ func (h *HTTPHandler) runInbox(ctx context.Context, ref DirectoryReference, req 
 	if !ok {
 		return nil, errSuggestionStale
 	}
-	token := h.signLinked(ref, id, req.ID, "inbox", []any{previous, req.Items}, expires)
+	proof := []any{previous, req.Items}
+	if req.Manager != nil {
+		proof = append(proof, req.Manager)
+	}
+	token := h.signLinked(ref, id, req.ID, "inbox", proof, expires)
 	if token == "" || req.Action == "confirm" && !hmac.Equal([]byte(token), []byte(req.Confirmation)) {
 		return nil, errSuggestionStale
 	}
@@ -213,6 +231,9 @@ func (h *HTTPHandler) runInbox(ctx context.Context, ref DirectoryReference, req 
 		return nil, err
 	}
 	batch := inboxBatch{ID: req.ID, Confirmation: token, At: time.Now().UTC()}
+	if req.Manager != nil {
+		batch.ManagerID = req.Manager.Instance
+	}
 	for _, c := range req.Items {
 		e := inboxEntry{Name: c.Path, Action: c.Decision, Result: "not attempted"}
 		if c.Decision != "move" && c.Decision != "keep" && c.Decision != "later" && c.Decision != "trash" {
@@ -236,6 +257,9 @@ func (h *HTTPHandler) runInbox(ctx context.Context, ref DirectoryReference, req 
 			}
 		}
 		return map[string]any{"confirmation": token, "review": batch.receipt()}, nil
+	}
+	if req.Manager != nil && !h.stillAssigned(r, req.Manager, "tidy") {
+		return nil, errSuggestionStale
 	}
 	save := func() error { return h.linkedMoves.saveInbox(ref, id, batch) }
 	if err := save(); err != nil {

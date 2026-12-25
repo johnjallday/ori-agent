@@ -31,9 +31,11 @@ const (
 )
 
 type downloadRequestBody struct {
-	Item    linkedMoveBodyItem `json:"item"`
-	Task    string             `json:"task"`
-	Request string             `json:"request"`
+	Manager        *ManagerAssignment `json:"manager,omitempty"`
+	currentManager func(string) bool
+	Item           linkedMoveBodyItem `json:"item"`
+	Task           string             `json:"task"`
+	Request        string             `json:"request"`
 	// Summary is what a draft uses in place of the file.
 	Summary string `json:"summary,omitempty"`
 	// Partial says that the summary was written from a partial read.
@@ -125,6 +127,12 @@ func (h *HTTPHandler) DownloadRequest(w http.ResponseWriter, r *http.Request) {
 		writeMoveRefusal(w, err)
 		return
 	}
+	if req.Manager != nil {
+		req.currentManager = func(root string) bool {
+			m, ok := h.assignedManager(r, *req.Manager)
+			return ok && m.Root == root && req.Manager.Idea == "summarize" && strings.EqualFold(filepath.Ext(req.Item.Path), ".pdf")
+		}
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	progress := inboxProgress{w: w, cancel: cancel, enabled: req.ID != "" && r.Header.Get("Accept") == "application/x-ndjson"}
@@ -167,8 +175,12 @@ func (h *HTTPHandler) downloadRequest(ctx context.Context, ref DirectoryReferenc
 		}
 		return nil, err
 	}
+	// Recheck the exact hire before reading, and again before delivery.
+	if req.Manager != nil && (lead != req.Manager.Name || req.currentManager == nil || !req.currentManager(rootID)) {
+		return nil, errDownloadRequestChanged
+	}
 	sign := func(lead string, m InboxModel, p downloadPermission) string {
-		return h.signLinked(ref, rootID, p.ID, "download-request", []any{lead, m.Provider, m.Model, m.Pin, m.AppDefault, m.CodexCLI, req.Item, p}, expires)
+		return h.signLinked(ref, rootID, p.ID, "download-request", []any{lead, m.Provider, m.Model, m.Pin, m.AppDefault, m.CodexCLI, req.Item, p, req.Manager}, expires)
 	}
 	file := inboxEvidence{Name: req.Item.Path, Bytes: versions[0].Bytes, Modified: time.Unix(0, versions[0].Modified).UTC(), Status: "Not read"}
 	reply := &downloadRequestReply{
@@ -230,7 +242,7 @@ func (h *HTTPHandler) downloadRequest(ctx context.Context, ref DirectoryReferenc
 	if err != nil || !hmac.Equal([]byte(req.Token), []byte(sign(currentLead, current, permission))) {
 		return nil, errDownloadRequestChanged
 	}
-	if _, _, _, err := h.inboxChatVersions(ref, items); err != nil || ctx.Err() != nil {
+	if _, _, _, err := h.inboxChatVersions(ref, items); err != nil || ctx.Err() != nil || (req.Manager != nil && !req.currentManager(rootID)) {
 		return nil, errDownloadRequestChanged
 	}
 	if req.Read && !readable {

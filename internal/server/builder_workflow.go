@@ -1074,6 +1074,7 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 		b.workspaceHandler.SetFolderProposalChat(chat)
 	}
 	if b.sessionHandler != nil {
+		b.workspaceHandler.SetManagerReviews(b.sessionHandler)
 		b.workspaceHandler.SetDesktopProjects(b.sessionHandler, projectconnection.LockAttachCommit)
 		b.sessionHandler.SetDesktopReturn(b.workspaceHandler.DesktopReturn)
 		b.workspaceHandler.SetLinkedMoveSongs(projectlibrary.NewLinkedMoves(

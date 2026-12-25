@@ -6,6 +6,9 @@ import { readyTeam, justHired, ideasFor, matchIdea, recentIdeas } from './assist
 const workspaces = ['documents', 'downloads', 'desktop'].map(key => ({
   id: key + '-id',
   everyday_folder: key,
+  entry_agent_name: 'Manager ' + key + '-id',
+  quick_setup_manager_id: key + '-hire',
+  shared_data: { anchor_directory_reference_id: key + '-link' },
   quick_setup_ready_folder: key
 }));
 const hired = workspaces.map(w => ({
@@ -98,6 +101,7 @@ test('review revalidates the original anchor, manager and id before routing', ()
   const ws = {
     id: 'id',
     entry_agent_name: 'A',
+    quick_setup_manager_id: 'hire',
     folder_slug: 'documents',
     shared_data: { anchor_directory_reference_id: 'one' }
   };
@@ -105,6 +109,8 @@ test('review revalidates the original anchor, manager and id before routing', ()
   for (const change of [
     { id: 'other' },
     { entry_agent_name: 'B' },
+    { quick_setup_manager_id: 'new-hire' },
+    { quick_setup_manager_id: '' },
     { shared_data: { anchor_directory_reference_id: 'two' } },
     { folder_slug: '' }
   ])

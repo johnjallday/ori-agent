@@ -11,7 +11,14 @@ export function readyTeam(workspaces = []) {
     const matches = workspaces.filter(
       w => w.id && w.everyday_folder === area && w.quick_setup_ready_folder === area
     );
-    if (matches.length === 1) team.set(area, matches[0]);
+    const [ws] = matches;
+    if (
+      matches.length === 1 &&
+      ws.entry_agent_name &&
+      ws.quick_setup_manager_id &&
+      ws.shared_data?.anchor_directory_reference_id
+    )
+      team.set(area, ws);
   }
   return team;
 }
@@ -140,6 +147,7 @@ function teamKey(team) {
       key,
       ws.id,
       ws.entry_agent_name,
+      ws.quick_setup_manager_id,
       ws.shared_data?.anchor_directory_reference_id
     ])
   );
@@ -416,6 +424,7 @@ export function assistantIdeas({
           // New threads acquire their first saved ID in place. Switching threads
           // detaches the review row, which is checked again after each await.
           reviewIdea(idea, text, {
+            hq,
             team,
             current,
             thread,

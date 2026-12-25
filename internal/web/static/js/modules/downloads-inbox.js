@@ -316,6 +316,7 @@ export function openInbox({
       // Ideas can prepare one summary review. Never transfer consent or
       // silently pick a newer version of the same name.
       if (summaryRow) {
+        const manager = summaryRow.manager;
         const [pdf] = renewSelection([summaryRow], askingRows(listing.rows));
         summaryRow = null;
         if (!pdf || listing.readOnly)
@@ -323,7 +324,7 @@ export function openInbox({
         // A normal file card previews its contents. Go straight to the
         // permission screen and return to chat on Cancel without a read.
         const back = note => (note ? list(note) : room());
-        const requests = requestsFor(back, batches({ back }), 'chat');
+        const requests = requestsFor(back, batches({ back }), 'chat', manager);
         return requests.ask(pdf, 'summary', requestFor('summary', ''));
       }
       // Straight from the notice, once: its one file, or a choice of several.
@@ -482,8 +483,9 @@ export function openInbox({
     return { ...found, readOnly: page.readOnly === true };
   }
 
-  function requestsFor(back, reviews, origin = 'file') {
+  function requestsFor(back, reviews, origin = 'file', manager) {
     return fileRequests({
+      manager,
       base,
       workspaceId,
       slug,

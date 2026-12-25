@@ -1,3 +1,4 @@
+import { portrait } from './everyday-team.js';
 import { workspaceRootURL } from './workspace-routes.js';
 
 // A sent starter offers a local action. Picking or sending it never
@@ -5,27 +6,27 @@ import { workspaceRootURL } from './workspace-routes.js';
 const replies = {
   tidy: [
     'Find duplicates',
-    'I can compare unreviewed files at the top of Downloads on this Mac. I’ll read only files of matching sizes, up to 32 MiB each. Nothing goes to a model. You’ll choose what moves to Trash.'
+    'compare unreviewed files at the top of Downloads on this Mac. Only files of matching sizes up to 32 MiB each will be read. Nothing goes to a model. You choose what moves to Trash.'
   ],
   summarize: [
     'Find PDFs',
-    'I can list recent PDFs in your Downloads inbox by name and date. Choose one to review what the model would receive before I read it.'
+    'list recent PDFs in Downloads by name and date. Choose one to review what the model would receive before any file is opened.'
   ],
   library: [
     'Suggest a collection',
-    'I’ll look for a collection in the last approved Documents review. If you haven’t run one, you can decide what to share first.'
+    'suggest a collection from your last approved Documents review. You can decide what to share if this is your first review.'
   ],
   resume: [
     'Find recent work',
-    'I can check Desktop names, dates and your groups locally to find recent work. I won’t open any files.'
+    'look for recent work using Desktop names, dates and groups on this Mac. No files will be opened.'
   ],
   shots: [
     'Group screenshots',
-    'I can group older, unpinned screenshots outside Desktop projects by date on this Mac. No images will be opened or moved.'
+    'group older, unpinned screenshots outside Desktop projects by date on this Mac. No images will be opened or moved.'
   ],
   pin: [
     'Find files to pin',
-    'I can check recent ungrouped filenames on your Desktop. Choose one to keep visible before I pin it.'
+    'check recent ungrouped filenames on your Desktop. You choose which file to pin.'
   ],
   together: [
     'Choose folders',
@@ -40,19 +41,47 @@ export function samePlace(before, now) {
     link &&
     before.id &&
     before.entry_agent_name &&
+    before.quick_setup_manager_id &&
     before.id === now?.id &&
     before.entry_agent_name === now.entry_agent_name &&
+    before.quick_setup_manager_id === now.quick_setup_manager_id &&
     link === now.shared_data?.anchor_directory_reference_id &&
     now.folder_slug
   );
 }
 
-export function reviewIdea(idea, text, { team, current, thread, drafting, reviewTeam }) {
+function byline(manager) {
+  const header = document.createElement('div');
+  header.className = 'pa-idea-manager';
+  const role = document.createElement('span');
+  role.textContent = {
+    downloads: 'Downloads Manager',
+    documents: 'Documents Manager',
+    desktop: 'Desktop Manager'
+  }[manager.area];
+  const name = document.createElement('b');
+  name.textContent = manager.name;
+  header.append(portrait(manager.name, manager.character), name, role);
+  return header;
+}
+
+export function reviewIdea(idea, text, { hq, team, current, thread, drafting, reviewTeam }) {
   const [label, explanation] = replies[idea.id];
   const transcript = window.PersonalAssistantTranscript;
   transcript?.send?.();
   window.OriAskRouting.appendMessage('user', text);
-  window.OriAskRouting.appendMessage('assistant', explanation);
+  const hire = team.get(idea.area);
+  const manager = hire && {
+    hq,
+    name: hire.entry_agent_name,
+    instance: hire.quick_setup_manager_id,
+    idea: idea.id
+  };
+  let author;
+  window.OriAskRouting.appendMessage(
+    'assistant',
+    manager ? 'I’ll ask ' + manager.name + ' to ' + explanation : explanation
+  );
   const row = document.createElement('div');
   row.className = 'pa-idea-review';
   const panel = document.createElement('fieldset');
@@ -138,7 +167,7 @@ export function reviewIdea(idea, text, { team, current, thread, drafting, review
           const focus = panel.hidden ? entry : panel.querySelector('h4') || panel;
           if (focus !== entry) focus.tabIndex = -1;
           focus.focus({ preventScroll: true });
-          transcript?.revealControl(focus, !panel.hidden);
+          transcript?.revealControl(panel.hidden ? entry : panel, !panel.hidden);
         }
       }
     };
@@ -147,6 +176,7 @@ export function reviewIdea(idea, text, { team, current, thread, drafting, review
   function show(...children) {
     const teamNow = row.isConnected && thread();
     if (children.length && !samePlace(team.get(idea.area), teamNow?.get?.(idea.area))) return;
+    if (children.length && author) children.unshift(author);
     panel.replaceChildren(...children);
     panel.hidden = !children.length;
     entry.hidden = !panel.hidden;
@@ -161,30 +191,56 @@ export function reviewIdea(idea, text, { team, current, thread, drafting, review
       slug: ws.folder_slug,
       anchored: true,
       opener: () => opener,
-      summaryRow,
+      summaryRow: summaryRow && { ...summaryRow, manager },
       backLabel: '← Back to chat',
       openFiles: () =>
         window.location.assign(workspaceRootURL(ws.folder_slug, { search: 'mode=files' }))
     });
   }
   async function start(ws) {
+    const link = ws.shared_data.anchor_directory_reference_id;
+    const base =
+      '/api/workspaces/' + encodeURIComponent(ws.id) + '/directories/' + encodeURIComponent(link);
+    notice.textContent =
+      manager.name + (idea.id === 'tidy' ? ' is comparing files on this Mac…' : ' is checking…');
+    const response = await fetch(base + '/manager-review', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(manager)
+    });
+    if (!response.ok) {
+      notice.textContent =
+        'I couldn’t verify the same folder and manager. Reopen Ideas to check access.';
+      return;
+    }
+    const answer = await response.json();
+    notice.textContent = '';
+    if (!matches(ws)) return;
+    if (
+      answer.manager?.name !== manager.name ||
+      answer.manager.instance !== manager.instance ||
+      answer.manager.area !== idea.area ||
+      answer.idea !== idea.id
+    )
+      throw Error('Manager changed');
+    author = byline(answer.manager);
+    const review = {
+      manager,
+      result: answer.result,
+      button,
+      show,
+      workspace,
+      current: () => matches(ws)
+    };
     if (idea.area === 'downloads') {
       const { reviewDownloads } = await import('./assistant-downloads.js');
-      if (matches(ws))
-        await reviewDownloads(idea.id, ws, {
-          button,
-          show,
-          notice,
-          mailroom,
-          current: () => matches(ws)
-        });
+      if (matches(ws)) reviewDownloads(idea.id, base, { ...review, notice, mailroom });
       return;
     }
     const { reviewDesktop, reviewCollection } = await import('./assistant-folder-results.js');
     if (!matches(ws)) return;
-    const review = { button, show, workspace, current: () => matches(ws) };
     if (idea.area === 'documents') return reviewCollection(ws, review);
-    await reviewDesktop(idea.id, ws, review);
+    reviewDesktop(idea.id, ws, review);
   }
   function workspace(ws) {
     const hash = idea.area === 'documents' ? 'documents-first-look' : 'desktop-workbench';

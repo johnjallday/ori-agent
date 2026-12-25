@@ -1,13 +1,7 @@
-import { loadLinkedPage } from './home-tree-sources.js';
-import { askingRows } from './downloads-answer.js';
 import { downloadRequest } from './downloads-inbox.js';
 import { details, inboxGroups, sizeText } from './downloads-list.js';
 
 const source = row => ({ path: row.meta.path, selection: row.meta.moveSelection });
-const copySuffix = /(?:\s*\([1-9]\d{0,2}\)|[ _-]+copy(?:[ _-]*\d+)?)(?=\.[^.]+$|$)/i;
-const nameOf = row => row.label.normalize('NFKC').toLowerCase();
-const oldest = (a, b) =>
-  Date.parse(a.meta.modified) - Date.parse(b.meta.modified) || a.label.localeCompare(b.label);
 const count = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
 const copies = n => count(n, 'copy', 'copies');
 
@@ -17,54 +11,13 @@ function el(tag, text = '') {
   return e;
 }
 
-// Only a conventional copy name earns a preselected suggestion. Two files
-// with unrelated names may be intentionally distinct even with the same bytes.
-export function copyProposal(rows) {
-  const roots = new Set(
-    rows
-      .map(nameOf)
-      .filter(name => copySuffix.test(name))
-      .map(name => name.replace(copySuffix, ''))
-  );
-  const rank = name => (roots.has(name) ? 0 : copySuffix.test(name) ? 2 : 1);
-  const ordered = [...rows].sort((a, b) => rank(nameOf(a)) - rank(nameOf(b)) || oldest(a, b));
-  const keeper = ordered[0];
-  const base = nameOf(keeper).replace(copySuffix, '');
-  const selected = new Set(
-    ordered
-      .slice(1)
-      .filter(r => copySuffix.test(nameOf(r)) && nameOf(r).replace(copySuffix, '') === base)
-  );
-  return { rows: ordered, keeper, selected };
-}
-
-// Compare across names, even when one has been renamed. Omit whole
-// size buckets at the limit so a partial group can't look complete.
-export function comparisonSet(rows) {
-  const sizes = new Map();
-  let skipped = 0;
-  for (const row of rows) {
-    const n = row.meta.size;
-    if (!row.meta.moveSelection || n <= 0 || n > 32 * 1024 ** 2) {
-      skipped++;
-      continue;
-    }
-    if (!sizes.has(n)) sizes.set(n, []);
-    sizes.get(n).push(row);
-  }
-  const candidates = [];
-  let bytes = 0;
-  for (const [size, group] of sizes) {
-    if (group.length < 2) continue;
-    const cost = size * group.length;
-    if (candidates.length + group.length > 200 || bytes + cost > 128 * 1024 ** 2) {
-      skipped += group.length;
-      continue;
-    }
-    candidates.push(...group);
-    bytes += cost;
-  }
-  return { candidates, skipped };
+// Keep the manager’s recommendation editable within this one chat row.
+export function copyGroups(rows, suggestions = []) {
+  return suggestions.map(group => ({
+    rows: group.rows.map(i => rows[i]),
+    keeper: rows[group.rows[0]],
+    selected: new Set(group.selected.map(i => rows[i]))
+  }));
 }
 
 export function copyChoices(groups) {
@@ -79,40 +32,34 @@ export function copyChoices(groups) {
   );
 }
 
-export async function reviewDownloads(id, ws, ui) {
-  const { button, show, notice, mailroom, current } = ui;
-  const link = ws.shared_data.anchor_directory_reference_id;
-  const workspaceId = ws.id;
-  const base =
-    '/api/workspaces/' +
-    encodeURIComponent(workspaceId) +
-    '/directories/' +
-    encodeURIComponent(link);
-  const batch = (action, body) => downloadRequest(base + '/download-batch', { action, ...body });
+export function reviewDownloads(id, base, ui) {
+  const { button, show, notice, mailroom, current, manager, result: page } = ui;
+  const batch = (action, body) =>
+    downloadRequest(base + '/download-batch', { action, manager, ...body });
   const cancel = button('Close review');
-  notice.textContent = 'Checking Downloads…';
-  const page = await loadLinkedPage(
-    { workspaceId, meta: { dirId: link, path: '' } },
-    { asking: true }
-  );
-  notice.textContent = '';
-  if (!current()) return;
-  const rows = askingRows(page.rows);
+  const rows = page.entries.map(f => ({
+    label: f.name,
+    meta: {
+      asks: true,
+      path: f.name,
+      size: f.size,
+      modified: f.modified,
+      chatVersion: f.chat_version,
+      moveSelection: f.move_selection
+    }
+  }));
   const partial = page.partial ? ' The listing is incomplete.' : '';
   if (id === 'summarize') {
-    const pdfs = rows
-      .filter(r => /\.pdf$/i.test(r.label) && r.meta.chatVersion)
-      .sort((a, b) => oldest(b, a));
-    const choices = pdfs.slice(0, 6).map(row => {
+    const choices = rows.map(row => {
       const review = button(row.label, (now, opener) => mailroom(now, opener, row));
       review.append(el('small', details(row)));
       return review;
     });
     show(
-      el('h4', pdfs.length ? 'Which PDF should I summarize?' : 'No unreviewed PDFs here'),
+      el('h4', rows.length ? 'Which PDF should I summarize?' : 'No unreviewed PDFs here'),
       el(
         'p',
-        (pdfs.length
+        (rows.length
           ? 'Most recent first. Choose a file to review the summary request.'
           : 'I checked the Downloads inbox. No file was opened.') + partial
       ),
@@ -121,7 +68,7 @@ export async function reviewDownloads(id, ws, ui) {
     );
     return;
   }
-  if (page.readOnly) {
+  if (page.read_only) {
     show(
       el('h4', 'Downloads is read only'),
       el('p', 'I can’t verify copies here. Check access on this Mac.'),
@@ -129,22 +76,15 @@ export async function reviewDownloads(id, ws, ui) {
     );
     return;
   }
-  const { candidates, skipped } = comparisonSet(rows);
-  notice.textContent = 'Comparing ' + count(candidates.length, 'file') + ' on this Mac…';
-  const result =
-    candidates.length > 1
-      ? await batch('duplicates', { items: candidates.map(source) })
-      : { groups: [], skipped: [] };
-  notice.textContent = '';
-  if (!current()) return;
-  const groups = result.groups.map(set => copyProposal(set.map(i => candidates[i])));
+  const groups = copyGroups(rows, page.groups);
   const extra = groups.reduce((n, g) => n + g.rows.length - 1, 0);
   const bytes = groups.reduce((n, g) => n + (g.rows.length - 1) * g.keeper.meta.size, 0);
-  const omitted = skipped + result.skipped.length;
+  const omitted = page.skipped;
   const checked = el(
     'p',
     count(rows.length, 'unreviewed file') +
       ' listed. ' +
+      (extra ? 'I favored original names, then older files. ' : '') +
       (omitted ? count(omitted, 'file') + ' skipped because of limits, access or changes. ' : '') +
       partial
   );
@@ -179,9 +119,8 @@ export async function reviewDownloads(id, ws, ui) {
       show(el('h4', 'Everything stayed in Downloads.'), cancel)
     );
     show(
-      el('h4', count(extra, 'exact copy', 'exact copies') + ' · ' + sizeText(bytes)),
+      el('h4', 'I found ' + count(extra, 'exact copy', 'exact copies') + ' · ' + sizeText(bytes)),
       checked,
-      el('p', 'I’d keep the original name, then favor the oldest file.'),
       total,
       ...cards,
       ...similar,

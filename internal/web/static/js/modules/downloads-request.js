@@ -76,6 +76,7 @@ export function requestBox({ node, lead, text, typed, go }) {
  * still holds the request, and `finished` tells it what that request became.
  */
 export function fileRequests({
+  manager,
   base,
   workspaceId,
   slug,
@@ -244,6 +245,7 @@ export function fileRequests({
       });
     const drafting = intent === 'draft';
     const asks = () => ({
+      ...(manager ? { manager } : {}),
       item: itemOf(row),
       task: drafting ? 'draft' : 'answer',
       request: said,
@@ -460,7 +462,13 @@ export function fileRequests({
         sending = true;
         const { id, token, request: words } = result.draft_from;
         try {
-          const body = { item: itemOf(row), task: 'draft', request: words, ...given(source) };
+          const body = {
+            ...(manager ? { manager } : {}),
+            item: itemOf(row),
+            task: 'draft',
+            request: words,
+            ...given(source)
+          };
           const made = await send(screen, { ...body, id, token }, 'Checking the file…');
           if (current()) drafted({ row, said: words, result: made, source });
         } catch (error) {

@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { comparisonSet, copyChoices, copyProposal } from './assistant-downloads.js';
+import { copyGroups, copyChoices } from './assistant-downloads.js';
 
 const file = (label, size = 120, year = 2025) => ({
   label,
   meta: { path: label, size, modified: year + '-01-01', moveSelection: 'version-of-' + label }
 });
 
-test('suggest only verified copies with conventional suffixes and always protect the keeper', () => {
+test('keep the manager’s proposed selection editable and always protect the chosen keeper', () => {
   const original = file('bill.pdf');
   const renamed = file('paid.pdf', 120, 2020);
   const olderCopy = file('bill (2).pdf', 120, 2022);
-  const group = copyProposal([renamed, olderCopy, original, file('bill copy.pdf')]);
+  const [group] = copyGroups(
+    [renamed, olderCopy, original, file('bill copy.pdf')],
+    [{ rows: [2, 0, 1, 3], selected: [1, 3] }]
+  );
   assert.equal(group.keeper, original);
   assert.deepEqual(
     [...group.selected].map(r => r.label),
@@ -26,31 +29,7 @@ test('suggest only verified copies with conventional suffixes and always protect
   group.selected.clear();
   assert.deepEqual(copyChoices([group]), []);
 });
-test('equally sized downloads can have unrelated names and must start unchecked', () => {
-  const group = copyProposal([file('a.pdf'), file('renamed.pdf', 120, 2023)]);
-  assert.equal(group.keeper.label, 'renamed.pdf');
-  assert.equal(copyChoices([group]).length, 0);
-});
-test('a year in parentheses alone is not a reason to suggest Trash', () => {
-  const group = copyProposal([file('budget.pdf'), file('budget (2026).pdf')]);
-  assert.equal(copyChoices([group]).length, 0);
-});
-test('group sizes before reading contents and disclose skipped files', () => {
-  const choices = comparisonSet([
-    file('big', 33 * 1024 ** 2),
-    file('empty', 0),
-    file('solo', 10),
-    file('example'),
-    file('other')
-  ]);
-  assert.deepEqual(
-    choices.candidates.map(r => r.label),
-    ['example', 'other']
-  );
-  assert.equal(choices.skipped, 2);
-  assert.equal(comparisonSet(Array.from({ length: 201 }, (_, i) => file(String(i)))).skipped, 201);
-  assert.equal(
-    comparisonSet(Array.from({ length: 5 }, (_, i) => file(String(i), 32 * 1024 ** 2))).skipped,
-    5
-  );
+test('unselected files stay unchecked even with conventional names', () => {
+  const [group] = copyGroups([file('a.pdf'), file('a (1).pdf')], [{ rows: [0, 1], selected: [] }]);
+  assert.deepEqual(copyChoices([group]), []);
 });
