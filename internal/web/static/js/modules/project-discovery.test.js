@@ -71,6 +71,17 @@ test('a completed everyday result in the current HQ qualifies when read', t => {
   assert.equal(inviteToDiscover('next', places), true);
 });
 
+test('an early report read waits for the correct HQ and real workspace list', t => {
+  storage(t);
+  readEverydayReport('slow', [{ state: 'done', workspace_id: 'd' }]);
+  assert.equal(inviteToDiscover('different', places), false);
+  assert.equal(inviteToDiscover('slow', places.slice(1)), false);
+  assert.equal(inviteToDiscover('slow', places), true);
+  assert.equal(inviteToDiscover('slow', places), true);
+  assert.equal(inviteToDiscover('slow', places.slice(1)), false);
+  assert.equal(inviteToDiscover('slow', places), false);
+});
+
 test('unavailable storage never prompts or stops a visit', t => {
   storage(t);
   sessionStorage.getItem = localStorage.setItem = () => {

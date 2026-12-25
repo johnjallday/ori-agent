@@ -151,7 +151,10 @@ function mount(dialog) {
         !document.getElementById('cockpitQuickSetup') ||
         pa?.state !== 'active' ||
         !pa.hq_workspace_id ||
-        reviewing ||
+        // Local discovery uses its own review. A blocked creation reference
+        // still prevents submitting the workspace form.
+        !!reference ||
+        finished ||
         busy ||
         privateDesign ||
         hasMaterial ||
@@ -264,7 +267,9 @@ function mount(dialog) {
     if (reference)
       status.textContent = 'Check the previous request before creating another workspace.';
     const project = event.relatedTarget?.dataset;
-    if (!blocked && !reference && project?.projectName) {
+    if (project?.projectName) {
+      // Leave the editable project with its caller until we can accept it.
+      if (blocked || reference) return event.preventDefault();
       previousName = typedName;
       name.value = typedName = project.projectName;
       mission.value = project.projectGoal || '';

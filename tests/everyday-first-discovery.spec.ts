@@ -101,9 +101,19 @@ test('explore a place before discovery, defer, review and create without linking
   await page.reload();
   await expect(tile).toBeVisible();
   await expect(invite).toBeHidden();
+  // Recovery storage can be unavailable even after Home has loaded.
+  await page.evaluate(() => {
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('Storage unavailable', 'SecurityError');
+      }
+    });
+  });
   await findMyProjects(page);
   await button('Not now').click();
   await expect(card).toBeHidden();
+  await page.reload();
   await findMyProjects(page);
   expect(scans).toEqual([]);
   expect(reads).toEqual([]);
@@ -119,8 +129,27 @@ test('explore a place before discovery, defer, review and create without linking
   await card.getByLabel('Workspace name').fill('Spring sessions');
   await card.getByLabel('Goal (optional)').fill('Plan the recording weekend');
   await page.screenshot({ path: join(evidence, 'preview.png') });
-  await button('Review workspace').click();
+  // A creation started in another tab while the project was edited.
+  const key = 'ori.workspaceCreationOperation.v1';
+  await page.evaluate(
+    key =>
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          id: crypto.randomUUID(),
+          digest: 'a'.repeat(64)
+        })
+      ),
+    key
+  );
   const editor = page.locator('#nameWorkspaceModal');
+  await button('Review workspace').click();
+  await expect(editor).toBeHidden();
+  await expect(card).toContainText('Your draft is still here');
+  await expect(card.getByLabel('Workspace name')).toHaveValue('Spring sessions');
+  await expect(card.getByLabel('Goal (optional)')).toHaveValue('Plan the recording weekend');
+  await page.evaluate(key => localStorage.removeItem(key), key);
+  await button('Review workspace').click();
   await expect(editor.locator('#newWorkspaceName')).toHaveValue('Spring sessions');
   await expect(editor.locator('#newWorkspaceMission')).toHaveValue('Plan the recording weekend');
   await expect(editor.locator('[data-lot-detail]')).toHaveText('No files yet');
@@ -136,7 +165,23 @@ test('explore a place before discovery, defer, review and create without linking
   await findMyProjects(page);
   await button('Allow').click();
   await button('Preview project · Code').click();
-  await button('Keep as a note').click();
+  const check = '**/api/personal-assistant/second-brain?view=connection';
+  let resume = () => {};
+  const held = new Promise<void>(resolve => (resume = resolve));
+  let checks = 0;
+  await page.route(check, async route => {
+    if (++checks === 1) await held;
+    await route.continue();
+  });
+  try {
+    await button('Keep as a note').click();
+    await expect.poll(() => checks).toBe(1);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect.poll(() => checks).toBeGreaterThan(1);
+    await expect(page.locator('#cockpitCaptureTitle')).toHaveValue('Code');
+  } finally {
+    resume();
+  }
   await expect(page.locator('#cockpitCaptureTitle')).toHaveValue('Code');
   await expect(page.getByRole('button', { name: 'Save to Inbox' })).toBeEnabled();
   await page.keyboard.press('Escape');

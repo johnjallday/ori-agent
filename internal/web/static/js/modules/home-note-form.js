@@ -35,6 +35,9 @@ export class HomeNoteForm {
     });
   }
   async check(projectNote = '') {
+    // Focus and notebook changes can supersede a connection check. Keep the
+    // incoming text until the winning check can hand it to the draft.
+    if (projectNote) this.pendingProjectNote = projectNote;
     const generation = ++this.generation;
     this.checking = true;
     this.paint();
@@ -50,10 +53,11 @@ export class HomeNoteForm {
     this.checking = false;
     this.view = view;
     this.ref = hqCaptureReference(view);
-    if (projectNote && !this.draft.text && !this.draft.busy) {
-      this.els.captureTitle.value = projectNote;
-      this.draft.edit(projectNote, this.ref);
+    if (this.pendingProjectNote && !this.draft.text && !this.draft.busy) {
+      this.els.captureTitle.value = this.pendingProjectNote;
+      this.draft.edit(this.pendingProjectNote, this.ref);
     }
+    this.pendingProjectNote = '';
     this.paint();
   }
   paint() {

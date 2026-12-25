@@ -555,8 +555,15 @@ function init() {
       'Review workspace',
       () => {
         const dialog = window.bootstrap.Modal.getOrCreateInstance(create);
-        panel.close({ restoreFocus: false });
+        let opening;
+        const onShow = event => (opening = event);
+        create.addEventListener('show.bs.modal', onShow);
         dialog.show(reviewDraft);
+        create.removeEventListener('show.bs.modal', onShow);
+        if (opening && !opening.defaultPrevented) panel.close({ restoreFocus: false });
+        else
+          status.textContent =
+            'Your draft is still here. Check for a previous request in Add workspace, or keep this as a note.';
       },
       true
     );
