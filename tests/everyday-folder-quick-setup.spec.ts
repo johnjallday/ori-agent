@@ -79,12 +79,11 @@ test(`everyday folders: ${journey} owner can decline all exploration`, async ({
   const card = page.locator('#everydayFolders');
   const button = (name: string) => card.getByRole('button', { name, exact: true });
   const quick = page.getByRole('button', { name: 'Quick setup', exact: true });
-  // Quick setup asks first, every time. Not now is the three folders alone.
-  const notNow = async () => {
-    await expect(card.locator('h3')).toHaveText(/^Let Ori look at your (Mac|computer)\?$/, {
+  const everydayOnly = async () => {
+    await expect(card.locator('h3')).toHaveText(/^(Add everyday folders|All three workspaces)/, {
       timeout: 15000
     });
-    await button('Not now').click();
+    await expect(card.getByRole('button', { name: /^Look at my|^Find my projects/ })).toHaveCount(0);
   };
   const shot = async (state: string) =>
     page.screenshot({ path: `tasks/evidence-everyday-folder-quick-setup/${journey}-${state}.png` });
@@ -98,7 +97,7 @@ test(`everyday folders: ${journey} owner can decline all exploration`, async ({
   await page.getByRole('button', { name: 'Dismiss HQ welcome' }).click();
   await page.reload();
   await quick.click();
-  await notNow();
+  await everydayOnly();
   await expect(button('Set up 3 workspaces')).toBeVisible({ timeout: 15000 });
   await expect(card.locator('input:checked')).toHaveCount(3);
   await shot('welcome');
@@ -129,8 +128,6 @@ test(`everyday folders: ${journey} owner can decline all exploration`, async ({
     }
     await expect(button('Set up 0 workspaces')).toBeDisabled();
     await page.keyboard.press('Tab');
-    await expect(card.getByRole('button', { name: /^Look at my (Mac|computer)$/ })).toBeFocused();
-    await page.keyboard.press('Tab');
     await expect(button('Maybe later')).toBeFocused();
     await page.keyboard.press('Enter');
     await page.reload();
@@ -139,7 +136,7 @@ test(`everyday folders: ${journey} owner can decline all exploration`, async ({
     await expect(card).toBeHidden();
     expect(writes).toEqual([]);
     await quick.press('Enter');
-    await notNow();
+    await everydayOnly();
     await card.locator('input[value="downloads"]').uncheck();
     await card.locator('input[value="desktop"]').uncheck();
     // Drop the response AFTER the server has committed the single selection.
@@ -161,7 +158,7 @@ test(`everyday folders: ${journey} owner can decline all exploration`, async ({
     await button('Explore my map').click();
     const first = await positions();
     await quick.click();
-    await notNow();
+    await everydayOnly();
     await expect(card.locator('input[value="documents"]')).toBeDisabled();
     await expect(card).toContainText('Already connected · Open role');
     const desktop = join(home, 'Desktop');
@@ -227,7 +224,7 @@ test(`everyday folders: ${journey} owner can decline all exploration`, async ({
   await firstSteps.click();
   await page.getByRole('button', { name: 'Skip interview' }).click();
   await page.getByRole('button', { name: 'Organize my files' }).click();
-  await notNow();
+  await everydayOnly();
   await expect(card).toContainText('All three workspaces are ready');
   await expect(card.locator('input:disabled')).toHaveCount(3);
   await shot('ready');

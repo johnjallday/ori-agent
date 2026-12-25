@@ -368,9 +368,9 @@ function init() {
     if (className) made.className = className;
     return made;
   }
-  // Every opening starts here. The answer is kept nowhere, and nothing is
-  // listed before Allow. `again` says why it is asked once more.
-  function question(rows, again = '') {
+  // Only an explicit Find my projects opens this question. No consent
+  // survives the card. A changed reader must be reviewed again.
+  function question(again = '') {
     scan = null;
     places = [];
     choices.replaceChildren();
@@ -379,16 +379,42 @@ function init() {
     title.textContent = `Let Ori look at your ${computer}?`;
     status.textContent =
       again ||
-      'Ori looks through your home folder and your apps, then lists what you could add to your map.';
-    for (const [heading, lines] of questionParts(reader?.model)) {
-      const list = element('ul');
-      list.append(...lines.map(line => element('li', line)));
-      choices.append(element('h4', heading), list);
+      'This one-time search checks your home folder and installed apps. You choose what to add to your map.';
+    const include = element('input');
+    include.type = 'checkbox';
+    include.checked = Boolean(reader);
+    if (reader) {
+      const choice = element('label', '', 'everyday-include');
+      choice.append(include, 'Include suggestions from my assistant');
+      choices.append(choice);
     }
+    const scope = element('div');
+    const explain = () => {
+      scope.replaceChildren();
+      for (const [heading, lines] of questionParts(include.checked && reader?.model)) {
+        const list = element('ul');
+        list.append(...lines.map(line => element('li', line)));
+        scope.append(element('h4', heading), list);
+      }
+      if (reader && !include.checked)
+        scope.append(
+          element('small', 'Local search only. No folder names or project counts go to a model.')
+        );
+    };
+    include.addEventListener('change', explain);
+    explain();
+    choices.append(scope);
     if (computer === 'Mac')
       choices.append(element('small', 'macOS may ask you about Desktop, Documents and Downloads.'));
-    button('Allow', () => void look(), true);
-    button('Not now', () => review(rows));
+    button(
+      'Allow',
+      () => {
+        if (!include.checked) reader = null;
+        void look();
+      },
+      true
+    );
+    button('Not now', () => panel.close());
     present();
   }
   async function look() {
@@ -461,7 +487,7 @@ function init() {
         looking = null;
         const why = askedAgain(reader?.model, now.reader?.model);
         reader = now.reader;
-        return question(now.rows, why);
+        return question(why);
       }
       const rows = rowsOf(answer);
       scan = answer.scan;
@@ -472,7 +498,7 @@ function init() {
       if (version === generation) await fallBack(version);
     }
   }
-  // A scan that failed leaves the three folders, as Not now does.
+  // A scan failure still leaves the everyday folders available.
   async function fallBack(version) {
     looking = null;
     const failed = `Ori couldn’t look at your ${computer}.`;
@@ -604,8 +630,12 @@ function init() {
     if (ready) offerNext(rows, () => review(rows, checked));
     else offerChrome(rows, () => review(rows, checked));
     if (scan) button('Look again', () => void look());
-    else button(`Look at my ${computer}`, () => question(rows));
     button(ready && !open ? 'Done' : 'Maybe later', later);
+    if (!scan && document.querySelector('[data-first-activity]'))
+      button('Choose a first activity', () => {
+        panel.close({ restoreFocus: false });
+        document.querySelector('[data-first-activity]').click();
+      });
     button('Show me a project folder', () => {
       close();
       window.PersonalAssistantFolder?.openChooser?.();
@@ -740,8 +770,9 @@ function init() {
           press.setAttribute('aria-describedby', where.id);
       choices.append(line);
     }
+    exploreMap(rows, true);
     offerTeamLooks(
-      button('Have everyone look around', null, true),
+      button('Have everyone look around', null),
       rows,
       () => summary(rows),
       () => choices.append(element('small', 'Nobody has looked inside a folder yet.'))
@@ -755,7 +786,7 @@ function init() {
         await introduce(rows);
         if (!card.hidden) present();
       });
-    offerNext(rows, () => summary(rows));
+    offerNext(rows, () => summary(rows), false);
     button('Done', later);
     present();
   }
@@ -806,18 +837,25 @@ function init() {
         );
     draw();
   }
-  function offerNext(rows, back) {
+  function offerNext(rows, back, explore = true) {
     const downloads = rows.find(row => row.key === 'downloads' && row.look_review);
     if (downloads) button('Review Downloads first look', () => reviewLook(downloads, back));
     offerChrome(rows, back);
+    if (explore) exploreMap(rows);
+  }
+  function exploreMap(rows, primary = false) {
     const ids = rows.map(row => row.workspace_id).filter(Boolean);
     if (ids.length)
-      button('Explore my map', () => {
-        panel.close({ restoreFocus: false });
-        window.OriHomeCockpit.setView('map');
-        window.OriWorkspaceMap.framePlaced(ids);
-        document.getElementById('cockpitMap')?.focus();
-      });
+      button(
+        'Explore my map',
+        () => {
+          panel.close({ restoreFocus: false });
+          window.OriHomeCockpit.setView('map');
+          window.OriWorkspaceMap.framePlaced(ids);
+          document.getElementById('cockpitMap')?.focus();
+        },
+        primary
+      );
   }
   // Chrome is offered as soon as Downloads has its workspace, hired manager or
   // not. The button waits, hidden, for Ori to say there is something to offer.
@@ -1002,10 +1040,14 @@ function init() {
       if (version === generation) pending = false;
     }
   }
-  async function open(manual = false) {
+  async function open(manual = false, discover = false) {
     if (pending || !hq || otherPresentation() || (!manual && !allowed())) return;
     void window.CharacterCatalog?.load();
     stopLooking();
+    scan = null;
+    places = [];
+    drafted = [];
+    reader = null;
     const version = ++generation;
     pending = true;
     try {
@@ -1013,7 +1055,7 @@ function init() {
         if (welcome === hq) window.PersonalAssistantHQCard.finishWelcome();
         if (!panel.isOpen() && !panel.open(launcher, { focus: false, preserveConversation: true }))
           return;
-        title.textContent = 'Quick setup';
+        title.textContent = discover ? 'Find my projects' : 'Quick setup';
         status.textContent = 'Checking your folders…';
         choices.replaceChildren();
         actions.replaceChildren();
@@ -1033,18 +1075,20 @@ function init() {
       )
         return;
       // A line of looks that runs, or has places left, is where the person was.
-      const view = manual && staffed(now.rows) && (await looksView());
-      const line = view && (await view.resume(() => question(now.rows)));
+      const view = manual && !discover && staffed(now.rows) && (await looksView());
+      if (version !== generation) return;
+      const line = view && (await view.resume(() => review(now.rows)));
       if (version !== generation) return;
       seen(hq, true);
-      if (line) line();
-      else question(now.rows);
+      if (discover) question();
+      else if (line) line();
+      else review(now.rows);
     } catch (_) {
       // The existing HQ welcome remains usable when the review is unavailable.
       if (manual && version === generation) {
         status.textContent =
           'Couldn’t check folders. Open Quick setup on the computer running Ori.';
-        button('Retry', () => void open(true));
+        button('Retry', () => void open(true, discover));
         button('Close', later);
       }
     } finally {
@@ -1075,6 +1119,20 @@ function init() {
     relationship(event.detail.personalAssistant)
   );
   launcher?.addEventListener('click', () => void open(true));
+  const create = document.getElementById('nameWorkspaceModal');
+  create?.querySelector('[data-find-projects]')?.addEventListener('click', () => {
+    const owner = hq;
+    const dialog = window.bootstrap.Modal.getInstance(create);
+    if (!owner || !dialog || pending || otherPresentation()) return;
+    create.addEventListener(
+      'hidden.bs.modal',
+      () => {
+        if (owner === hq) void open(true, true);
+      },
+      { once: true }
+    );
+    dialog.hide();
+  });
   for (const event of [
     'personal-assistant:conversation-loading',
     'personal-assistant:sent',

@@ -3,9 +3,24 @@ import { home, progress, remember, setup, refreshBuilding, viewedVault } from '.
 function finish(hq, deferred = false) {
   remember(hq, { deferred });
   window.PersonalAssistantHQCard?.finishWelcome();
-  // Let the assembled building settle before presenting the optional interview.
+  // The new HQ leads to everyday folders. First steps can still resume the interview.
   const delay = deferred || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 840;
-  setTimeout(() => void launch(hq), delay);
+  setTimeout(() => {
+    const panel = window.PersonalAssistantPanel;
+    const pa = panel?._state?.personalAssistant;
+    if (pa?.state !== 'active' || pa.hq_workspace_id !== hq) return;
+    if (
+      document.hidden ||
+      document.querySelector('.modal.show, dialog[open]') ||
+      panel.conversationLocked?.() ||
+      panel._state.draft ||
+      document.getElementById('personalAssistantInput')?.value
+    )
+      return;
+    const quick = document.getElementById('cockpitQuickSetup');
+    if (quick) quick.click();
+    else void launch(hq);
+  }, delay);
 }
 async function launch(hq) {
   const { firstActivity } = await import('./first-activity.js');

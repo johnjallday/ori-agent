@@ -6993,3 +6993,12 @@ button.folder-agent-card__hire-face:focus-visible {
 .folder-agent-card--line[data-folder-agent-chat-line] .folder-agent-card__line-action {
   white-space: nowrap;
 }
+
+.pa-everyday .everyday-include {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.5rem 0;
+  font-weight: 600;
+  cursor: pointer;
+}

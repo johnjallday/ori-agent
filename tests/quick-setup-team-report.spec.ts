@@ -1,3 +1,4 @@
+import { findMyProjects } from './helpers/project-discovery';
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -58,7 +59,7 @@ async function team(page: Page, chosenModel = { provider: 'lmstudio', model: ONE
   });
   expect(chosen.ok(), await chosen.text()).toBeTruthy();
   await page.goto('/');
-  await page.getByRole('button', { name: 'Quick setup', exact: true }).press('Enter');
+  await findMyProjects(page);
   const card = page.locator('#everydayFolders');
   const title = card.locator('h3');
   const button = (name: string) => card.getByRole('button', { name, exact: true });

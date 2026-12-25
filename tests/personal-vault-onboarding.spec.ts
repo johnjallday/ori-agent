@@ -32,6 +32,9 @@ test('deferral, cancellation, existing storage and cross-tab lock', async ({ pag
   await page.locator('#personalAssistantHQBuild').click();
   await expect(page.locator('[data-private-site]')).toHaveCount(1);
   await press('Maybe later');
+  await expect(page.locator('#everydayTitle')).toHaveText('Add everyday folders to your map');
+  await expect(page.locator('#everydayChoices .everyday-folder')).toHaveCount(3);
+  await press('Choose a first activity');
   await press('Skip interview');
   await expect(
     page

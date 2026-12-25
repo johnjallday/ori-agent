@@ -1,3 +1,4 @@
+import { findMyProjects } from './helpers/project-discovery';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   existsSync,
@@ -68,10 +69,11 @@ async function arrive(page: Page) {
   await page.goto('/');
 }
 
-async function open(page: Page) {
-  await page.getByRole('button', { name: 'Quick setup', exact: true }).press('Enter');
+async function open(page: Page, discover = false) {
+  if (discover) await findMyProjects(page);
+  else await page.getByRole('button', { name: 'Quick setup', exact: true }).press('Enter');
   const card = page.locator('#everydayFolders');
-  await expect(card.locator('h3')).toHaveText(/^Let Ori look at your/);
+  if (!discover) await expect(card.locator('h3')).toHaveText('All three workspaces are ready');
   const button = (name: string) => card.getByRole('button', { name, exact: true });
   const tick = (name: string) =>
     card
@@ -152,7 +154,7 @@ test('acceptance: hire for the places added, then one manager’s first look', a
     await hired(page, home);
     await arrive(page);
     const sent = actions(page);
-    const { card, button, tick, role } = await open(page);
+    const { card, button, tick, role } = await open(page, true);
     await button('Allow').click();
     await listed(card);
     await tick('Taxes 2025').check();
@@ -217,9 +219,8 @@ test('acceptance: hire for the places added, then one manager’s first look', a
     await page.reload();
     await expect(page.getByRole('button', { name: 'Quick setup', exact: true })).toBeVisible();
 
-    // Not now, then the looks from the saved workspaces.
+    // Resume the saved workspaces without asking for a search.
     const again = await open(page);
-    await again.button('Not now').click();
     await expect(card.locator('.everyday-folder')).toHaveCount(3);
     await again.button('Review first looks').click();
     await again.button('Review Taxes 2025 first look').click();
@@ -293,7 +294,6 @@ test('restart: the open role comes back with no scan and no model', async ({ pag
     await arrive(page);
     const sent = actions(page);
     const { card, button, role } = await open(page);
-    await button('Not now').click();
     await expect(card.locator('.everyday-folder')).toHaveCount(3);
     await expect(card).toContainText('All three workspaces are ready');
     await button('Meet your team').click();
@@ -360,7 +360,7 @@ test('recovery: shared and long names, a replaced folder, and refused requests, 
     await page.setViewportSize({ width: 360, height: 780 });
     await arrive(page);
     const sent = actions(page);
-    const { card, button, role } = await open(page);
+    const { card, button, role } = await open(page, true);
     await button('Allow').press('Enter');
     await listed(card);
     const more = card.locator('details.everyday-more');

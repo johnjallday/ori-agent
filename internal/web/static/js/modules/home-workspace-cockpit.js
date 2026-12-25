@@ -2513,6 +2513,11 @@ import {
       els.primaryActionBtn.hidden = !primary.visible;
     }
     if (els.quickSetup) els.quickSetup.hidden = !cockpitQuickSetupVisible(state);
+    const create = document.getElementById('cockpitNewWorkspaceBtn');
+    const active =
+      state.personalAssistant?.state === 'active' && state.personalAssistant.hq_workspace_id;
+    const label = active ? 'Add workspace' : 'New Workspace';
+    if (create && create.textContent !== label) create.textContent = label;
     if (!els.welcomeHost) return welcome;
     const html = welcomeCardHTML(welcome, {
       assistantName: state.personalAssistant?.display_name || ''

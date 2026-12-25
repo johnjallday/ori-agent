@@ -142,6 +142,21 @@ function mount(dialog) {
   function paint() {
     const reviewing = blocked || !!reference || finished;
     const hasMaterial = !!material.folder || material.files.length > 0;
+    const discovery = form.querySelector('[data-discovery-choices]');
+    if (discovery) {
+      const pa = window.PersonalAssistantPanel?._state?.personalAssistant;
+      discovery.hidden =
+        !document.getElementById('cockpitQuickSetup') ||
+        pa?.state !== 'active' ||
+        !pa.hq_workspace_id ||
+        reviewing ||
+        busy ||
+        privateDesign ||
+        hasMaterial ||
+        material.picking ||
+        !!material.typedPath ||
+        !!mission.value;
+    }
     name.disabled = busy || reviewing;
     field.hidden = mission.parentElement.hidden = reviewing || privateDesign;
     field.disabled = mission.disabled = busy || field.hidden;
