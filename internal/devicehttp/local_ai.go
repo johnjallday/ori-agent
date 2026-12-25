@@ -17,19 +17,29 @@ const ollamaApp = "Ollama"
 
 // localPrograms is what the "Run AI on this computer" choice asks and presses.
 type localPrograms struct {
-	finder     *localai.Finder
-	downloader *localai.Downloader
-	openApp    func(name string) error
-	detect     sync.Once
+	finder      *localai.Finder
+	downloader  *localai.Downloader
+	suggestions *localai.Suggestions
+	openApp     func(name string) error
+	detect      sync.Once
 }
 
 // SetLocalPrograms wires the look and the download to the addresses the local
-// providers are registered with.
-func (h *Handler) SetLocalPrograms(factory *llm.Factory) {
+// providers are registered with, and both to one list of suggestions.
+func (h *Handler) SetLocalPrograms(factory *llm.Factory, suggestions *localai.Suggestions) {
 	finder := localai.NewFinder(factory)
 	h.local = &localPrograms{
-		finder: finder, downloader: localai.NewDownloader(finder), openApp: platform.OpenApplication,
+		finder: finder, downloader: localai.NewDownloader(finder), suggestions: suggestions,
+		openApp: platform.OpenApplication,
 	}
+}
+
+// localModels is the one list the offer, the download and Settings go by.
+func (h *Handler) localModels() device.LocalModels {
+	if h.local == nil {
+		return device.CarriedLocalModels()
+	}
+	return h.local.suggestions.Current()
 }
 
 // LocalAIOffer says what Ori knows before anybody looks: this computer's
@@ -70,7 +80,7 @@ func (h *Handler) localOffer() LocalAIOffer {
 	offer := LocalAIOffer{MemoryKnown: info.TotalRAMBytes > 0, Download: h.local.downloader.Progress()}
 	if offer.MemoryKnown {
 		offer.Memory = device.FormatMemory(info.TotalRAMBytes)
-		if model, ok := device.CarriedLocalModels().For(info.TotalRAMBytes); ok {
+		if model, ok := h.localModels().For(info.TotalRAMBytes); ok {
 			offer.Suggested = &model
 		}
 	}
@@ -81,6 +91,17 @@ func (h *Handler) localOffer() LocalAIOffer {
 // GET /api/device/local-ai
 func (h *Handler) GetLocalAI(w http.ResponseWriter, r *http.Request) {
 	if h.localReady(w, r, http.MethodGet) {
+		orihttp.WriteJSON(w, h.localOffer())
+	}
+}
+
+// OpenLocalAI is for a person who just opened the local choice, and for nothing
+// else: it is the one request that can have Ori fetch newer suggestions, once a
+// day at most. It answers as GetLocalAI does, whether or not that worked.
+// POST /api/device/local-ai/opened
+func (h *Handler) OpenLocalAI(w http.ResponseWriter, r *http.Request) {
+	if h.localReady(w, r, http.MethodPost) {
+		h.local.suggestions.Refresh(r.Context())
 		orihttp.WriteJSON(w, h.localOffer())
 	}
 }
@@ -112,7 +133,9 @@ func (h *Handler) OpenOllama(w http.ResponseWriter, r *http.Request) {
 
 // ModelDownload has Ollama download the model Ori suggests for this computer.
 // GET says where it stands, POST starts it or goes on with it, DELETE stops
-// it. The request names no model, and one it brings is not read.
+// it. Ori chooses the model. POST says in ?shown= which one the page named, and
+// is refused when that is not the one Ori would download: a suggestion that
+// changed since must not start under another name. A body is not read.
 // /api/device/local-ai/download
 func (h *Handler) ModelDownload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -127,12 +150,16 @@ func (h *Handler) ModelDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodPost:
-		offer := h.localOffer()
-		if offer.Suggested == nil {
-			orihttp.Conflict(w, "Ori suggests no model for this computer.")
+		suggested := ""
+		if offer := h.localOffer(); offer.Suggested != nil {
+			suggested = offer.Suggested.Name
+		}
+		now, ok := h.local.downloader.Start(r.URL.Query().Get("shown"), suggested)
+		if !ok {
+			orihttp.Conflict(w, "Ori would not download that model now.")
 			return
 		}
-		orihttp.WriteJSON(w, h.local.downloader.Start(offer.Suggested.Name))
+		orihttp.WriteJSON(w, now)
 	case http.MethodDelete:
 		orihttp.WriteJSON(w, h.local.downloader.Stop())
 	default:

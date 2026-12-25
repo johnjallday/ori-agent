@@ -6,6 +6,10 @@
  * MLX-LM. A program that runs a model is one press. Ollama is walked: get it,
  * open it, download the model Ori suggests for this computer's memory.
  *
+ * Only opening the choice tells Ori so (POST …/opened), and only that can have
+ * Ori fetch newer suggestions. A picker that is drawn, or "Look again", reads
+ * what Ori has.
+ *
  * The download belongs to Ori's server. This module only shows where it
  * stands, so a form that closes or a page that reloads changes nothing, and a
  * picker opened later shows the same one. Nothing here saves anything, and
@@ -21,6 +25,8 @@ const LABELS = Object.freeze({ ollama: 'Ollama', lmstudio: 'LM Studio', mlx_lm: 
 const LOOKING_TEXT = 'Looking for Ollama, LM Studio and MLX-LM…';
 const LOOK_FAILED_TEXT =
   'Ori could not look right now. You can look again, or connect an AI later.';
+const CHANGED_TEXT =
+  'Your press started nothing: what Ori suggests here has changed. This is what it says now.';
 const PROGRESS_MS = 1000;
 const WAIT_MS = 2500;
 // How long Ori waits for an app it opened before it says so.
@@ -157,7 +163,11 @@ export function createLocalChoice({
       method,
       headers: { Accept: 'application/json' }
     });
-    if (!response.ok) throw new Error(`local-ai${path} answered ${response.status}`);
+    if (!response.ok) {
+      const error = new Error(`local-ai${path} answered ${response.status}`);
+      error.status = response.status;
+      throw error;
+    }
     return response.json();
   }
 
@@ -170,10 +180,11 @@ export function createLocalChoice({
   }
 
   // What Ori knows without a look: the memory, its suggestion and a download.
-  async function readOffer() {
+  // opened is true when the person just opened the choice.
+  async function readOffer(opened = false) {
     const mine = turn;
     try {
-      const answer = await ask('');
+      const answer = opened ? await ask('/opened', 'POST') : await ask('');
       offer = answer;
       if (answer?.download?.state && mine === turn) take(answer.download);
     } catch (_) {
@@ -195,7 +206,7 @@ export function createLocalChoice({
     return 'Ori looked for Ollama, LM Studio and MLX-LM. None is running with a model yet.';
   }
 
-  async function look() {
+  async function look(opened = false) {
     if (looking || acting) return;
     trouble = '';
     says.textContent = LOOKING_TEXT;
@@ -204,7 +215,7 @@ export function createLocalChoice({
     onChange();
     let answered = true;
     await Promise.all([
-      readOffer(),
+      readOffer(opened),
       readPrograms().catch(() => {
         answered = false;
         programs = null;
@@ -338,7 +349,9 @@ export function createLocalChoice({
     void quietLook();
   }
 
-  async function press(method) {
+  // shown is the model the pressed button is about. Ori chooses the model, and
+  // refuses the press when that is another one by now.
+  async function press(method, shown = '') {
     if (looking || acting) return;
     const starts = method === 'POST';
     turn += 1;
@@ -346,13 +359,23 @@ export function createLocalChoice({
     acting = true;
     paintBusy();
     let next = null;
+    let changed = false;
     try {
-      next = await ask('/download', method);
-    } catch (_) {
+      next = await ask(`/download${starts ? `?shown=${encodeURIComponent(shown)}` : ''}`, method);
+    } catch (error) {
       // Said below.
+      changed = starts && error.status === 409;
     }
+    if (changed) await readOffer();
     acting = false;
     misses = 0;
+    if (changed) {
+      says.textContent = CHANGED_TEXT;
+      draw();
+      paintBusy();
+      onChange();
+      return;
+    }
     if (!next && !starts) {
       // It may well go on: nothing here says that it stopped.
       take(download);
@@ -361,7 +384,7 @@ export function createLocalChoice({
       return;
     }
     if (starts) onStarted();
-    take(next || { ...download, state: 'failed', reason: 'start' });
+    take(next || { ...download, model: shown, state: 'failed', reason: 'start' });
     draw();
     paintBusy();
     if (download.state === 'downloading') hear(`Downloading ${download.model}.`);
@@ -419,7 +442,7 @@ export function createLocalChoice({
       );
     control(
       row,
-      button('download', 'Continue', () => void press('POST'), !closed)
+      button('download', 'Continue', () => void press('POST', download.model), !closed)
     );
   }
 
@@ -494,7 +517,7 @@ export function createLocalChoice({
       );
       control(
         row,
-        button('download', `Download ${name}`, () => void press('POST'))
+        button('download', `Download ${name}`, () => void press('POST', name))
       );
       return;
     }
@@ -634,8 +657,8 @@ export function createLocalChoice({
 
   return {
     body,
-    open: look,
-    readOffer,
+    open: () => look(true),
+    readOffer: () => readOffer(),
     draw,
     // Reads the programs once more for a press: one can close after a look.
     async stillReady(provider) {

@@ -76,14 +76,30 @@ func (d *Downloader) Progress() Progress {
 	return d.now
 }
 
-// Start has Ollama download model, or go on with it. While one runs it only
-// answers with that one. model must come from Ori's own list.
-func (d *Downloader) Start(model string) Progress {
+// Start has Ollama download the suggested model, or go on with the one that was
+// stopped or failed. While one runs it only answers with that one.
+//
+// shown is what the page named when the person pressed. It chooses nothing: it
+// only has to match, and when it does not, false says that nothing was started.
+// suggested must come from Ori's own list, and is empty when there is none.
+func (d *Downloader) Start(shown, suggested string) (Progress, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.now.State == Downloading {
-		return d.now
+	kept := d.now.State == Stopped || d.now.State == Failed
+	switch {
+	case shown == "":
+		return d.now, false
+	case d.now.State == Downloading:
+		return d.now, shown == d.now.Model
+	case kept && shown == d.now.Model:
+		return d.start(d.now.Model), true
+	case shown == suggested:
+		return d.start(suggested), true
 	}
+	return d.now, false
+}
+
+func (d *Downloader) start(model string) Progress {
 	server := d.finder.server(Ollama)
 	if server == nil {
 		d.now = Progress{State: Failed, Model: model, Reason: ReasonClosed}

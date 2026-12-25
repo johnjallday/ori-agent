@@ -189,7 +189,7 @@ func TestDownloadCountsEveryPartAndEndsWithTheModelListed(t *testing.T) {
 	if state := d.Progress().State; state != Idle {
 		t.Fatalf("at first: %s", state)
 	}
-	d.Start(model)
+	d.Start(model, model)
 	deadline := time.Now().Add(5 * time.Second)
 	for d.Progress().Completed != 120 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
@@ -222,7 +222,7 @@ func TestDownloadOfAModelThatIsThereAlready(t *testing.T) {
 		say(w, `{"status":"pulling manifest"}`, `{"status":"success"}`)
 	}
 	d := NewDownloader(finderFor(t, ollama.URL, closedPort(t), closedPort(t)))
-	if now := d.Start(model); now.State != Downloading {
+	if now, ok := d.Start(model, model); !ok || now.State != Downloading {
 		t.Fatalf("at the press: %+v", now)
 	}
 	waitFor(t, d, Done)
@@ -247,13 +247,22 @@ func TestDownloadStopsAndGoesOn(t *testing.T) {
 	if now := d.Stop(); now.State != Idle {
 		t.Fatalf("Stop with nothing running: %+v", now)
 	}
-	d.Start(model)
+	const newer = "another:1b"
+	for _, shown := range []string{"", newer} {
+		if now, ok := d.Start(shown, model); ok || now.State != Idle {
+			t.Fatalf("a page that showed %q: %+v", shown, now)
+		}
+	}
+	d.Start(model, model)
 	for deadline := time.Now().Add(5 * time.Second); d.Progress().Completed != 60 && time.Now().Before(deadline); {
 		time.Sleep(time.Millisecond)
 	}
-	// A second press joins the one that runs, whatever it asks for.
-	if now := d.Start("another:1b"); now.Model != model {
+	// A second press joins the one that runs, unless its page showed another.
+	if now, ok := d.Start(model, newer); !ok || now.Model != model {
 		t.Fatalf("second start: %+v", now)
+	}
+	if now, ok := d.Start(newer, newer); ok || now.Model != model {
+		t.Fatalf("a press on another model: %+v", now)
 	}
 	for range 2 {
 		if now := d.Stop(); now.State != Stopped || now.Completed != 60 || now.Total != 100 {
@@ -265,7 +274,9 @@ func TestDownloadStopsAndGoesOn(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Ollama was not told to stop")
 	}
-	if now := d.Start(model); now.State != Downloading || now.Completed != 60 {
+	// The suggestion changed meanwhile, or is gone. Continue goes on with what
+	// was stopped.
+	if now, ok := d.Start(model, newer); !ok || now.State != Downloading || now.Model != model || now.Completed != 60 {
 		t.Fatalf("go on: %+v", now)
 	}
 	close(release)
@@ -301,7 +312,7 @@ func TestDownloadSaysWhyItFailed(t *testing.T) {
 			ollama := newFakeOllama(t)
 			ollama.pull = tt.pull
 			d := NewDownloader(finderFor(t, ollama.URL, closedPort(t), closedPort(t)))
-			d.Start(model)
+			d.Start(model, model)
 			if now := waitFor(t, d, Failed); now.Reason != tt.reason || now.Completed != 60 {
 				t.Fatalf("got %+v", now)
 			}
@@ -310,7 +321,7 @@ func TestDownloadSaysWhyItFailed(t *testing.T) {
 	t.Run("Ollama is closed", func(t *testing.T) {
 		down := closedPort(t)
 		d := NewDownloader(finderFor(t, down, down, down))
-		d.Start(model)
+		d.Start(model, model)
 		if now := waitFor(t, d, Failed); now.Reason != ReasonClosed {
 			t.Fatalf("got %+v", now)
 		}

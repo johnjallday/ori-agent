@@ -1460,30 +1460,53 @@ async function mountLocal({
   download = { state: 'idle' },
   defaultModel = null
 } = {}) {
-  const state = { programs, cards, download, opened: true, fail: {}, calls: [], hold: null };
-  const answer = (body, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => body });
+  const state = {
+    programs,
+    cards,
+    suggested,
+    download,
+    opened: true,
+    fail: {},
+    calls: [],
+    hold: null
+  };
+  const answer = (body, ok = true, status = 500) => ({
+    ok,
+    status: ok ? 200 : status,
+    json: async () => body
+  });
   const fetchImpl = async (url, options = {}) => {
     const call = `${options.method || 'GET'} ${url}`;
     state.calls.push(call);
+    const offer = {
+      memory_known: !!memory,
+      memory,
+      suggested: state.suggested,
+      download: state.download
+    };
     if (state.hold && call === state.hold.call) await state.hold.held;
     if (state.fail[call]) return answer({}, false);
-    if (url === LOCAL)
-      return answer({
-        memory_known: !!memory,
-        memory,
-        suggested,
-        download: state.download
-      });
+    if (url === LOCAL) return answer(offer);
+    if (call === `POST ${LOCAL}/opened`) {
+      if (state.newer !== undefined) state.suggested = state.newer;
+      return answer({ ...offer, suggested: state.suggested });
+    }
     if (url === `${LOCAL}/programs`) return answer({ programs: state.programs });
     if (url === `${LOCAL}/open-ollama`) return answer({ opened: state.opened });
-    if (url === `${LOCAL}/download`) {
-      if (options.method === 'POST')
-        state.download = state.onStart || {
+    if (url.startsWith(`${LOCAL}/download`)) {
+      if (options.method === 'POST') {
+        // As Ori does: it goes on with what was stopped, or starts what it
+        // suggests, and only when the page named that one.
+        const shown = new URL(url, 'http://ori').searchParams.get('shown');
+        const kept = ['stopped', 'failed'].includes(state.download.state) && state.download.model;
+        if (!shown || ![kept, state.suggested?.name].includes(shown)) return answer({}, false, 409);
+        state.download = {
           state: 'downloading',
-          model: SUGGESTED.name,
+          model: shown,
           completed: state.download.completed || 0,
           total: state.download.total || 0
         };
+      }
       if (options.method === 'DELETE') state.download = { ...state.download, state: 'stopped' };
       return answer(state.download);
     }
@@ -1539,7 +1562,10 @@ async function mountLocal({
       choose(host, 'local');
       await settle();
     },
-    writes: () => state.calls.filter(call => !call.startsWith('GET ')),
+    // What a press asked for. That the choice was opened is told apart.
+    writes: () =>
+      state.calls.filter(call => !call.startsWith('GET ') && call !== `POST ${LOCAL}/opened`),
+    openings: () => state.calls.filter(call => call === `POST ${LOCAL}/opened`).length,
     finish(model = SUGGESTED.name) {
       state.programs = [running('ollama', model)];
       state.download = { state: 'done', model, completed: 4e9, total: 4e9 };
@@ -1570,6 +1596,61 @@ test('the local choice looks only when it is opened, and a look writes nothing',
   await press(t.host, 'cr-model-local-look');
   assert.equal(t.state.calls.filter(call => call === `GET ${LOCAL}/programs`).length, 2);
   assert.deepEqual(t.writes(), []);
+});
+
+const NEWER = { name: 'better:7b', memory_gb: 12, download_gb: 5.5 };
+
+test('only opening the choice tells Ori so, and what it suggests then is shown', async () => {
+  const t = await mountLocal({ cards: ['openai'], programs: EMPTY });
+  t.state.newer = NEWER;
+  await press(t.host, 'cr-model-other');
+  choose(t.host, 'have-key');
+  await settle();
+  assert.equal(t.openings(), 0, 'drawing the picker, or another choice, is no opening');
+  await t.open();
+  assert.equal(t.openings(), 1);
+  assert.match(t.results(), /Ori suggests better:7b, a 5\.5 GB download\./);
+  assert.deepEqual(t.writes(), [], 'and nothing is downloaded');
+  await press(t.host, 'cr-model-local-look');
+  assert.equal(t.openings(), 1, 'Look again is no opening');
+  assert.match(t.results(), /better:7b/);
+  await press(t.host, 'cr-model-local-download');
+  assert.deepEqual(t.writes(), [`POST ${LOCAL}/download?shown=better%3A7b`]);
+});
+
+test('a suggestion that changed since it was shown is shown before it can start', async () => {
+  const t = await mountLocal({ programs: EMPTY });
+  await t.open();
+  t.state.suggested = NEWER; // another picker was opened
+  await press(t.host, 'cr-model-local-download');
+  await settle();
+  assert.equal(t.state.download.state, 'idle', 'nothing started');
+  assert.match(t.says(), /^Your press started nothing: what Ori suggests here has changed\./);
+  assert.match(t.results(), /Ori suggests better:7b, a 5\.5 GB download\./);
+  await press(t.host, 'cr-model-local-download');
+  assert.match(t.results(), /Downloading better:7b\./);
+});
+
+test('Continue goes on with the model that was stopped, whatever is suggested by then', async () => {
+  const t = await mountLocal({ programs: EMPTY });
+  await t.open();
+  await press(t.host, 'cr-model-local-download');
+  await press(t.host, 'cr-model-local-stop');
+  t.state.newer = NEWER;
+  choose(t.host, 'have-key');
+  await t.open();
+  assert.equal(t.state.suggested, NEWER);
+  assert.equal(find(t.host, 'cr-model-local-download').textContent, 'Continue');
+  await press(t.host, 'cr-model-local-download');
+  assert.match(t.results(), /Downloading small:4b\./);
+});
+
+test('newer suggestions with none for this computer leave nothing to download', async () => {
+  const t = await mountLocal({ programs: EMPTY });
+  t.state.newer = null;
+  await t.open();
+  assert.equal(find(t.host, 'cr-model-local-download'), null);
+  assert.match(find(t.host, 'cr-model-local-not-offered').textContent, /it has 16 GB of memory/);
 });
 
 test('a running program is one press, with the model chosen there', async () => {
@@ -1738,9 +1819,9 @@ test('a download shows its amount, stops, goes on, and ends on the selected card
   );
   assert.equal(t.picker.status().thinksWith, 'small:4b in Ollama, on this computer');
   assert.deepEqual(t.writes(), [
-    `POST ${LOCAL}/download`,
+    `POST ${LOCAL}/download?shown=small%3A4b`,
     `DELETE ${LOCAL}/download`,
-    `POST ${LOCAL}/download`
+    `POST ${LOCAL}/download?shown=small%3A4b`
   ]);
 });
 
