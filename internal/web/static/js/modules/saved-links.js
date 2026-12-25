@@ -127,7 +127,6 @@ function bindSavedLinks(modal) {
   const isPlace = find('#savedLinksPlace');
   const status = find('#savedLinksStatus');
   const title = find('#savedLinksTitle');
-  const triggers = document.querySelectorAll('[data-saved-links]');
 
   let items = null; // null until the first load succeeds
   let places = [];
@@ -879,15 +878,16 @@ function bindSavedLinks(modal) {
     if (opening && event.key === 'Escape') close();
   });
   find('[data-bs-dismiss]').addEventListener('click', close);
-  triggers.forEach(trigger =>
-    trigger.addEventListener('click', () => {
-      opener = trigger;
-      hush();
-      setView(keptView() || library.dataset.view); // another window may have changed it
-      showPane(trigger.dataset.savedLinks);
-      dialog()?.show();
-    })
-  );
+  // The welcome card is rendered after the toolbar and can be redrawn.
+  document.addEventListener('click', event => {
+    const trigger = event.target.closest?.('button[data-saved-links]');
+    if (!trigger || !Object.hasOwn(TITLES, trigger.dataset.savedLinks)) return;
+    opener = trigger;
+    hush();
+    setView(keptView() || library.dataset.view); // another window may have changed it
+    showPane(trigger.dataset.savedLinks);
+    dialog()?.show();
+  });
   // Cancel throws the draft away. Escape and Close only put it aside.
   find('[data-cancel]').addEventListener('click', () => {
     resetForm();
@@ -903,12 +903,23 @@ function bindSavedLinks(modal) {
   modal.addEventListener('shown.bs.modal', () => {
     opening = false;
     if (closeOnceShown) close();
-    else focusPane();
+    else if (opener?.dataset.savedLinks === 'places' && !pane('places').hidden) {
+      // Wait for Bootstrap's focus trap before the importer focuses its heading.
+      find('[data-import-button]').click();
+    } else focusPane();
   });
   modal.addEventListener('hide.bs.modal', reader.stop);
   modal.addEventListener('hide.bs.modal', run.leave);
   modal.addEventListener('hide.bs.modal', mine.leave);
-  modal.addEventListener('hidden.bs.modal', () => opener?.focus({ preventScroll: true }));
+  modal.addEventListener('hidden.bs.modal', () => {
+    // An assistant status refresh can replace the welcome card during import.
+    const target =
+      opener?.isConnected && opener.getClientRects().length
+        ? opener
+        : document.querySelector('[data-home-welcome] [data-saved-links="places"]') ||
+          document.querySelector('[data-saved-links="library"]');
+    target?.focus({ preventScroll: true });
+  });
   modal.querySelectorAll('[data-pane-button]').forEach(node =>
     node.addEventListener('click', () => {
       hush();

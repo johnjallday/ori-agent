@@ -337,6 +337,11 @@ export function welcomeCardHTML(view, { assistantName = '' } = {}) {
     `data-home-welcome-action="primary">${escapeHtml(copy.primary)} <span aria-hidden="true">→</span></button>` +
     '<button type="button" class="modern-btn home-welcome-explore" data-home-welcome-action="explore">Explore first</button>' +
     '</div>' +
+    (view.action === 'meet'
+      ? '<button type="button" class="modern-btn home-welcome-explore home-welcome-places" ' +
+        'data-saved-links="places" aria-haspopup="dialog" aria-controls="savedLinksModal">' +
+        '<i class="bi bi-geo-alt" aria-hidden="true"></i> Bring over my Google Maps lists</button>'
+      : '') +
     `<ol class="home-welcome-journey" aria-label="Getting started">${steps}</ol>` +
     '</section>'
   );
