@@ -27,6 +27,8 @@ func TestAPullRequestTheLocalGateAnswersForRunsNoHostedTest(t *testing.T) {
 		macosRun     = "${{ !cancelled() && needs.local-gate.outputs.passed != 'true' }}"
 		baseline     = "${{ !cancelled() && needs.local-gate.outputs.hosted != 'false' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}"
 		macosAdapter = "${{ always() && (needs.unit-scope.result != 'success' || needs.unit-scope.outputs.macos_adapter != 'false') }}"
+		// A condition another contract pins, so two tests never disagree about it.
+		ownCondition = "pinned by the job's own contract"
 	)
 	reporter := []any{"local-gate", "unit-scope", "macos-run"}
 	want := map[string]struct {
@@ -55,9 +57,11 @@ func TestAPullRequestTheLocalGateAnswersForRunsNoHostedTest(t *testing.T) {
 		"build-macos":             {reporter, "${{ always() }}"},
 		"devtools-contract-macos": {reporter, macosAdapter},
 		"test-unit":               {[]any{"local-gate", "unit-scope", "test-unit-run", "macos-run"}, "${{ always() }}"},
-		// Not tests: pushes prune caches, and every pull request is asked what
-		// its dependency changes bring in, which the local gate has nothing for.
-		pruneJob:            {[]any{"test-unit-run", "macos-run"}, "${{ github.event_name == 'push' && !cancelled() }}"},
+		// Not tests: caches are pruned where they are published, and every pull
+		// request is asked what its dependency changes bring in, which the local
+		// gate has nothing for. The pruning job's own contract owns when it runs
+		// (cache_prune_workflow_test.go); here it only must not read the local gate.
+		pruneJob:            {[]any{"test-unit-run", "macos-run"}, ownCondition},
 		"dependency-review": {nil, "github.event_name == 'pull_request'"},
 	}
 	for id, job := range jobs {
@@ -65,6 +69,12 @@ func TestAPullRequestTheLocalGateAnswersForRunsNoHostedTest(t *testing.T) {
 		if !known {
 			t.Errorf("%s: a new job must say what it does for a pull request the local gate answers for", id)
 			continue
+		}
+		if expected.when == ownCondition {
+			if strings.Contains(job.If, "local-gate") {
+				t.Errorf("%s: if=%q reads the local gate", id, job.If)
+			}
+			expected.when = job.If
 		}
 		if !reflect.DeepEqual(job.Needs, expected.needs) || job.If != expected.when {
 			t.Errorf("%s: needs=%#v if=%q; want needs=%#v if=%q", id, job.Needs, job.If, expected.needs, expected.when)
