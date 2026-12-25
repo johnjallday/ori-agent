@@ -4085,6 +4085,19 @@ a.workspace-update-signal:focus-visible {
   color: var(--hc-ink-dim);
 }
 
+.home-welcome .home-welcome-places {
+  gap: 6px;
+  max-width: 100%;
+  padding-inline: 8px;
+  white-space: normal;
+  font-size: 14px;
+  color: var(--hc-ink);
+}
+
+.home-welcome .home-welcome-places i {
+  color: var(--hc-signal);
+}
+
 .home-welcome .home-welcome-explore:hover {
   color: var(--hc-ink);
   text-decoration: underline;

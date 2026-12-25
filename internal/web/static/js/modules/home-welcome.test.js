@@ -209,6 +209,15 @@ test('the card renders one primary, Explore first, and a journey marking the cur
   assert.equal(welcomeCardHTML({ show: false }), '');
 });
 
+test('only a fresh welcome offers the optional Maps import alongside the regular actions', () => {
+  const card = relationshipState =>
+    welcomeCardHTML(homeWelcomeView({ relationshipState, ...EMPTY }));
+  assert.match(card('needs_hire'), /data-saved-links="places".*aria-controls="savedLinksModal"/);
+  for (const state of ['hiring', 'needs_hq', 'provisioning_hq', 'active']) {
+    assert.doesNotMatch(card(state), /data-saved-links/);
+  }
+});
+
 test('the overlay floats the card above the HQ site, pointing down at it', () => {
   const body = { left: 0, top: 100, width: 1400, height: 800 };
   const site = { left: 640, top: 480, right: 760, bottom: 590 }; // centre x 700
