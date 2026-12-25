@@ -101,3 +101,9 @@ footer button {
 #message {
   color: var(--ink);
 }
+
+#place:not([hidden]) + #lists {
+  margin-top: 8px;
+  background: transparent;
+  color: var(--accent);
+}

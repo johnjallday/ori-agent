@@ -92,7 +92,7 @@ async function toolbar(cdp: CDPSession, id: string, page: Page) {
   };
 }
 
-test('a user-chosen local tab opens import without receiving any Maps address', async ({
+test('a chosen Home receives only the requested import or sanitized place draft', async ({
   baseURL,
   request
 }) => {
@@ -143,6 +143,7 @@ test('a user-chosen local tab opens import without receiving any Maps address', 
     await maps.goto('https://www.google.com/maps/@41,-72,10z?authuser=TEST_SECRET');
     const lists = await toolbar(cdp, id, maps);
     await expect.poll(lists.text).toContain('Bring over my lists');
+    expect(await lists.text()).not.toContain('Save this place');
     await lists.shot('lists');
     await lists.click('#lists');
     const dialog = home.locator('#savedLinksModal');
@@ -152,6 +153,60 @@ test('a user-chosen local tab opens import without receiving any Maps address', 
     await expect(dialog).toBeHidden();
     expect(await snapshot()).toHaveLength(0);
     expect(requests.join(' ')).not.toContain('TEST_SECRET');
+    await maps.goto(
+      'https://www.google.com/maps/u/3/place/June+Caf%C3%A9/@40.102,38.15,16z/data=!4m2!1s0x4a:0xbc?authuser=TEST_SECRET#PRIVATE'
+    );
+    const single = async () => {
+      const place = await toolbar(cdp, id, maps);
+      await expect.poll(place.text).toContain('June Café');
+      await place.shot('place');
+      await place.click('#place');
+      await expect(dialog.locator('#savedLinksPlace')).toBeChecked();
+      await expect(dialog.locator('#savedLinksUrl')).toHaveValue(
+        'https://www.google.com/maps?cid=188'
+      );
+      await expect(dialog.locator('#savedLinksName')).toHaveValue('June Café');
+    };
+    await single();
+    await home.screenshot({ path: join(evidence, 'draft.png') });
+    await dialog.locator('[data-cancel]').click();
+    await expect(dialog).toBeHidden();
+    expect(await snapshot()).toHaveLength(0);
+    await single();
+    await dialog.locator('#savedLinksNote').fill('Keep my note');
+    await home.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    const blocked = await toolbar(cdp, id, maps);
+    await blocked.click('#place');
+    await expect.poll(blocked.text).toContain('have a draft');
+    await blocked.close();
+    await home.bringToFront();
+    await home.locator('[data-saved-links="save"]').click();
+    await expect(dialog.locator('#savedLinksNote')).toHaveValue('Keep my note');
+    await dialog.locator('[data-save]').click();
+    await expect(dialog.locator('.my-places-item')).toHaveCount(1);
+    await home.screenshot({ path: join(evidence, 'saved.png') });
+    await home.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await single();
+    await dialog.locator('[data-save]').click();
+    await expect(dialog.locator('[data-existing-show]')).toBeVisible();
+    const kept = await snapshot();
+    expect(kept).toHaveLength(1);
+    expect(kept[0].note).toBe('Keep my note');
+    expect(requests.join(' ')).not.toMatch(/TEST_SECRET|PRIVATE|40\.102|authuser/);
+    const forget = await toolbar(cdp, id, maps);
+    await forget.click('#forget');
+    await expect.poll(forget.text).toContain('Disconnected.');
+    expect(await forget.text()).not.toContain('Save this place');
+    await forget.close();
+    await home.bringToFront();
+    await home.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    const again = await toolbar(cdp, id, home);
+    await again.click('#connect');
+    await expect.poll(again.text).toContain('Connected.');
+    await again.close();
     await home.reload();
     const stale = await toolbar(cdp, id, maps);
     await stale.click('#lists');

@@ -1,4 +1,4 @@
-import { onHome, pageKind } from './actions.js';
+import { onHome, pageKind, placeDraft } from './actions.js';
 
 const $ = selector => document.querySelector(selector);
 const say = text => {
@@ -15,19 +15,23 @@ async function display() {
   const canImport = Boolean(home && page.maps);
   $('#connect').hidden = !here;
   $('#lists').hidden = !canImport;
+  const place = canImport && placeDraft(tab.url);
+  $('#place').hidden = !place;
   $('footer').hidden = !home;
   $('#destination').textContent = home?.origin || '';
   $('#title').textContent = here
     ? 'Connect Ori Home'
     : canImport
-      ? 'Your Google Maps lists'
+      ? place?.name || 'Your Google Maps lists'
       : home
         ? 'Open Google Maps'
         : 'Choose your Ori tab';
   $('#hint').textContent = here
     ? `Use ${page.home} to review places. Keep this tab open. Reloading it ends the connection.`
     : canImport
-      ? 'Choose a Google Takeout file in Ori. Review the lists before saving. This page stays private.'
+      ? place
+        ? 'Review the name and Maps link in Ori before saving. Or bring over lists from Google Takeout.'
+        : 'Choose a Google Takeout file in Ori. Review the lists before saving. This page stays private.'
       : home
         ? 'On Google Maps, click Ori again to bring over your lists.'
         : 'Open Ori Home on this computer, click the extension there and choose “Use this Ori tab”.';
@@ -60,12 +64,14 @@ async function send(action) {
   const check = (await chrome.storage.session.get('home')).home;
   if (!check || check.documentId !== home.documentId)
     return say('Your Ori tab changed. Reopen this popup.');
+  const draft = action === 'place' ? placeDraft(tab.url) : null;
+  if (action === 'place' && !draft) return say('Open one place in Google Maps first.');
   let result;
   try {
     [result] = await chrome.scripting.executeScript({
       target: { tabId: home.tabId, documentIds: [home.documentId] },
       func: onHome,
-      args: [home.origin, action]
+      args: [home.origin, action, draft]
     });
   } catch {
     // Chrome revokes the grant on navigation. Never try another tab.
@@ -74,6 +80,8 @@ async function send(action) {
     await disconnect();
     return say('That Ori tab is no longer available. Connect again on Ori Home.');
   }
+  if (result.result === 'draft')
+    return say('You have a draft in Save to Ori. Save or cancel it first.');
   if (result.result !== 'opened') return say('Finish the open dialog in Ori, then try again.');
   const target = await chrome.tabs.update(home.tabId, { active: true });
   if (target.windowId !== tab.windowId)
@@ -103,5 +111,6 @@ function bind(id, run) {
 
 bind('#forget', disconnect);
 bind('#connect', connect);
+bind('#place', () => send('place'));
 bind('#lists', () => send('lists'));
 display().catch(() => say('Open a regular Chrome window to use Ori.'));
