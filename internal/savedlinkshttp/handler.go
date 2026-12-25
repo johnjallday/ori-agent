@@ -9,6 +9,9 @@
 package savedlinkshttp
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -26,19 +29,21 @@ import (
 const maxBody = 64 << 10
 
 type Handler struct {
-	store *savedlinks.Store
-	users userprofile.UserProvider
-	gate  *resetstate.WorkGate
-	pages Pages
+	instance string
+	store    *savedlinks.Store
+	users    userprofile.UserProvider
+	gate     *resetstate.WorkGate
+	pages    Pages
 }
 
 // NewHandler takes the page reader for Fill in details and a page handed over;
 // nothing else uses it.
 func NewHandler(store *savedlinks.Store, users userprofile.UserProvider, gate *resetstate.WorkGate, pages Pages) *Handler {
-	return &Handler{store: store, users: users, gate: gate, pages: pages}
+	return &Handler{instance: rand.Text(), store: store, users: users, gate: gate, pages: pages}
 }
 
 func (h *Handler) Register(mux *http.ServeMux) {
+	mux.HandleFunc("HEAD /api/saved-links/connection", h.connection)
 	mux.HandleFunc("GET /api/saved-links", h.list)
 	mux.HandleFunc("POST /api/saved-links", h.save)
 	mux.HandleFunc("PATCH /api/saved-links/{id}", h.edit)
@@ -57,6 +62,25 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerPlaces(mux)
 }
 
+const sessionHeader = "X-Ori-Saved-Session"
+
+// A tab which received an extension handoff can outlive the server on its
+// port. Bind it to this handler and local owner without exposing that owner.
+// This value is only a precondition. It never grants access.
+func (h *Handler) session(owner string) string {
+	id := sha256.Sum256([]byte(h.instance + owner))
+	return hex.EncodeToString(id[:])
+}
+
+func (h *Handler) connection(w http.ResponseWriter, r *http.Request) {
+	owner, ok := h.owner(w, r, false)
+	if !ok {
+		return
+	}
+	w.Header().Set(sessionHeader, h.session(owner))
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // owner resolves who is asking on every request, from the server and never the
 // request body, and refuses when that is unavailable.
 func (h *Handler) owner(w http.ResponseWriter, r *http.Request, mutation bool) (string, bool) {
@@ -64,6 +88,10 @@ func (h *Handler) owner(w http.ResponseWriter, r *http.Request, mutation bool) (
 	owner, err := learningmissionshttp.LocalOwner(r, h.users, mutation)
 	switch {
 	case err == nil:
+		if session := r.Header.Get(sessionHeader); session != "" && session != h.session(owner) {
+			reply(w, http.StatusPreconditionFailed, "session_changed", nil)
+			return "", false
+		}
 		return owner, true
 	case errors.Is(err, learningmissionshttp.ErrOwnerUnavailable):
 		reply(w, http.StatusUnauthorized, "owner_unavailable", nil)

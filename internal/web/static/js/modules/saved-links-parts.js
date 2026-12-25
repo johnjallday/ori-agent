@@ -13,6 +13,8 @@ export const REFUSED =
 
 const FAILURES = {
   unsafe_address: REFUSED,
+  session_changed:
+    'Ori has changed. Copy any notes before you reload Home and reconnect. Nothing was saved.',
   invalid: 'Something here is too long or can’t be saved as text. Nothing was saved.',
   limit: 'Saved is full. Nothing was saved. Remove something you no longer need first.',
   owner_unavailable: 'Ori can’t tell whose Saved this is right now. Nothing was changed.',
@@ -97,10 +99,16 @@ export const linkName = item => item.title || item.host || 'Saved link';
 export async function send(method, path, body, stop) {
   const limit = AbortSignal.timeout(TIMEOUT);
   try {
+    // The extension binds this Home to a single running Ori. Keep this
+    // precondition even for a draft set aside and saved after a restart.
+    const session = globalThis.document?.getElementById?.('savedLinksModal')?.dataset?.oriSession;
+    const headers = method === 'GET' ? {} : { 'Content-Type': 'application/json' };
+    if (session) headers['X-Ori-Saved-Session'] = session;
     const response = await fetch(path, {
       method,
       cache: 'no-store',
-      headers: method === 'GET' ? {} : { 'Content-Type': 'application/json' },
+      headers,
+      redirect: 'error',
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: stop ? AbortSignal.any([limit, stop]) : limit
     });
