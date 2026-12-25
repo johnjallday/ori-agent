@@ -11,7 +11,9 @@ name: Auto Release
 # merge commit once that PR's own CI run is green, and requests promotion once
 # an RC has every automated check green. A merge-back that was squashed anyway
 # is repaired by the scheduled run: the repair job opens a zero-diff merge-commit
-# PR that lands itself. Holds only a person can clear turn the scheduled run red.
+# PR that lands itself. Holds only a person can clear turn the scheduled run red,
+# and so does a red CI run on dev's newest commit, which the scheduled run starts
+# itself when no merge did.
 # Publishing stable still needs a person to approve the `release` environment
 # review on the dispatched Promote Release run.
 on:
@@ -40,23 +42,28 @@ permissions:
 # whose only job is skipped would still enter a workflow-level group and cancel
 # the scheduled evaluation queued behind a promotion waiting for approval.
 jobs:
-  # A merge shortly before the evaluation leaves ci.yml running for the exact
-  # commit, and evaluate would HOLD until the next day. This job only waits
-  # (up to RELEASE_CI_WAIT_SECONDS) and decides nothing. It holds no lifecycle
-  # lock, so the react and promotion jobs are never queued behind it.
+  # A merge into dev need not start CI, so this job starts a run on dev's newest
+  # commit when it has none: the one full hosted run of the day. It waits for
+  # that run, or for the one a merge started (up to RELEASE_CI_WAIT_SECONDS),
+  # and has the failed jobs run once more when the only loss was a hosted Mac
+  # GitHub never assigned. A dev run that ends red turns this job red, whatever
+  # the PR count and whether or not a release is being tested. It decides
+  # nothing about a release and holds no lifecycle lock, so the react and
+  # promotion jobs are never queued behind it. Starting and rerunning a run is
+  # what actions: write is for; GITHUB_TOKEN may start a workflow_dispatch run.
   await-ci:
-    name: Wait for CI on the candidate commit
+    name: Start or wait for CI on the candidate commit
     if: github.ref == 'refs/heads/main' && github.event_name != 'workflow_run'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 120
     permissions:
       contents: read
-      actions: read
+      actions: write
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - name: Wait for ci.yml
+      - name: Start or wait for ci.yml
         env:
           GH_TOKEN: ${{ github.token }}
           AUTO_RELEASE_HOLD: ${{ vars.AUTO_RELEASE_HOLD }}
@@ -66,8 +73,8 @@ jobs:
   evaluate:
     name: Evaluate candidate readiness
     needs: await-ci
-    # Evaluate even when the wait failed for an infrastructure reason: it is the
-    # gate, and it re-reads CI itself.
+    # Evaluate even when the wait failed, for an infrastructure reason or
+    # because dev's run is red: it is the gate, and it re-reads CI itself.
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'workflow_run' }}
     runs-on: ubuntu-24.04
     concurrency:
@@ -154,10 +161,12 @@ jobs:
   react:
     name: React to ${{ github.event.workflow_run.name }} on ${{ github.event.workflow_run.head_branch }}
     # Successful runs only; failures belong to the release watcher routine. Push
-    # runs on dev, a release branch or an RC tag drive the lifecycle. The one
-    # pull_request run that authorizes a step is a shipped release's merge-back
-    # into dev, from its release branch or from the repair branch of a squashed
-    # one: react lands that PR with a merge commit once its CI run is green.
+    # runs on dev, a release branch or an RC tag drive the lifecycle, and so
+    # does the CI run on dev that the await-ci job starts in place of a push.
+    # The one pull_request run that authorizes a step is a shipped release's
+    # merge-back into dev, from its release branch or from the repair branch of
+    # a squashed one: react lands that PR with a merge commit once its CI run
+    # is green.
     if: >-
       github.event_name == 'workflow_run'
       && github.ref == 'refs/heads/main'
@@ -166,6 +175,9 @@ jobs:
            && (github.event.workflow_run.head_branch == 'dev'
                || startsWith(github.event.workflow_run.head_branch, 'release/')
                || contains(github.event.workflow_run.head_branch, '-rc.')))
+          || (github.event.workflow_run.event == 'workflow_dispatch'
+              && github.event.workflow_run.name == 'CI'
+              && github.event.workflow_run.head_branch == 'dev')
           || (github.event.workflow_run.event == 'pull_request'
               && github.event.workflow_run.head_repository.full_name == github.repository
               && (startsWith(github.event.workflow_run.head_branch, 'release/')

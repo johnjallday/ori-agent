@@ -274,6 +274,9 @@ PR into `dev` with a merge commit once that PR's own CI run is green, and
 dispatches Promote Release once every automated check is green. A merge-back
 that was squashed anyway is repaired by the scheduled run through a zero-diff
 `release-merge-back/*` PR; holds only a person can clear turn that run red. The
+scheduled run also starts CI on `dev`'s newest commit when no merge did, has
+its failed jobs run once more when the only loss was a hosted Mac GitHub never
+assigned, and turns red when that run is red. The
 one human step is approving the `release` environment review on the promotion
 run. `./scripts/release.sh status` is
 the shared read-only view of where the lifecycle stands; `docs/CI_TRIAGE.md` is

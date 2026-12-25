@@ -50,8 +50,13 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 	if err := yaml.Unmarshal(data, &workflow); err != nil {
 		t.Fatal(err)
 	}
-	if len(workflow.On) != 2 || workflow.On["push"] == nil || workflow.On["pull_request"] == nil {
-		t.Fatal("unit cache must not add privileged triggers/promotion")
+	// The third trigger is the run the release gate starts on dev in place of a
+	// push. Only someone who may write to the repository can start one, it runs
+	// the chosen ref's own workflow, and it takes no input that could change
+	// what a run tests.
+	requested, startable := workflow.On["workflow_dispatch"]
+	if len(workflow.On) != 3 || workflow.On["push"] == nil || workflow.On["pull_request"] == nil || !startable || requested != nil {
+		t.Fatal("unit cache must not add privileged triggers/promotion, and a requested run takes no input")
 	}
 	gate := workflow.Jobs["test-unit"]
 	// Both required gates only read the executions' result (and the Ubuntu one
@@ -190,9 +195,11 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 	if build.With["key"] != wantKey {
 		t.Fatal("immutable build key cannot refresh each successful source/run attempt")
 	}
-	// Pushes publish; pull requests only restore from their base. A PR's
-	// archives are readable by that PR alone and crowded the quota.
-	const publisher = " && github.event_name == 'push'"
+	// Pushes publish, and so does the run the release gate starts on dev in
+	// place of a push; pull requests only restore from their base. A PR's
+	// archives are readable by that PR alone and crowded the quota, and so
+	// would those of a run started by hand on any other branch.
+	const publisher = " && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'))"
 	for _, pair := range [][2]string{{"Save unit modules", "unit_modules"}, {"Save unit build cache", "unit_build"}} {
 		save := steps[pair[0]]
 		if save.Uses != "actions/cache/save@v4" || save.If != "success() && steps.unit.outcome == 'success' && steps."+pair[1]+".outcome == 'success' && steps."+pair[1]+".outputs.cache-hit != 'true'"+publisher || save.ContinueOnError != true {

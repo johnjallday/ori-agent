@@ -32,8 +32,9 @@ func loadCIJobs(t *testing.T) map[string]unitJob {
 // Unit keys are unique per run, so without pruning every run adds archives
 // until GitHub evicts something, which was dev's module cache: every shard
 // then downloaded from the module proxy at once. The pruning job may delete
-// caches, so it is the only job that does, it runs only on pushes (the only
-// runs that publish, so no pull request run holds a deleting token), it runs
+// caches, so it is the only job that does, it runs only where a run publishes
+// (a push, or the run the release gate starts on dev, so no pull request run
+// holds a deleting token), it runs
 // no repository code, and it touches only the unit namespaces on its own ref.
 func TestUnitCachePruneIsTheOnlyDeleterAndRunsNoRepositoryCode(t *testing.T) {
 	jobs := loadCIJobs(t)
@@ -42,7 +43,7 @@ func TestUnitCachePruneIsTheOnlyDeleterAndRunsNoRepositoryCode(t *testing.T) {
 		t.Fatalf("job %s missing", pruneJob)
 	}
 	if job.Name != "Prune superseded unit caches" || job.RunsOn != "ubuntu-24.04" || !reflect.DeepEqual(job.Needs, []any{"test-unit-run", "macos-run"}) ||
-		job.If != "${{ github.event_name == 'push' && !cancelled() }}" || job.ContinueOnError != nil {
+		job.If != "${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev')) && !cancelled() }}" || job.ContinueOnError != nil {
 		t.Fatalf("prune job identity, dependency or failure handling changed: %#v", job)
 	}
 	if !reflect.DeepEqual(job.Permissions, map[string]string{"actions": "write"}) {
