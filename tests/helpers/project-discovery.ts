@@ -8,3 +8,13 @@ export async function findMyProjects(page: Page) {
   await expect(modal).toBeHidden();
   await expect(page.locator('#everydayTitle')).toHaveText(/^Let Ori look at your/);
 }
+
+// A scan first offers blank workspaces. Folder grants have their own review.
+export async function reviewScanFolders(card: import('@playwright/test').Locator, timeout = 30000) {
+  const title = card.locator('h3');
+  await expect(title).toHaveText(/^(Workspaces for you|Add folders to your map)$/, { timeout });
+  if ((await title.textContent()) === 'Workspaces for you') {
+    await card.getByRole('button', { name: 'Review folders', exact: true }).click();
+  }
+  await expect(title).toHaveText('Add folders to your map');
+}

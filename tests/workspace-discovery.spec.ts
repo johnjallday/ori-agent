@@ -1,0 +1,87 @@
+import { expect, test } from '@playwright/test';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { freshGuidedHQ } from './helpers/fresh-guided-hq';
+import { installLocalCdn } from './helpers/offline-cdn';
+import { findMyProjects, reviewScanFolders } from './helpers/project-discovery';
+
+// Run on a fresh split-profile wt demo, with the sandbox set to its printed path.
+const sandbox = process.env.ORI_WORKSPACE_DISCOVERY_SANDBOX;
+const evidence = 'tasks/evidence-workspace-discovery';
+test.skip(!sandbox, 'Requires an isolated split-profile demo');
+test.describe.configure({ retries: 0, timeout: 90000 });
+
+test('an interview and a one-time scan suggest interests before any folder grants', async ({
+  page,
+  request,
+  baseURL
+}) => {
+  expect(baseURL).toMatch(/^http:\/\/localhost:\d+$/);
+  const root = realpathSync(sandbox!);
+  expect(readFileSync(join(root, '.ori-demo-owner'), 'utf8').trim()).toBe(
+    'worktree=' + realpathSync('.')
+  );
+  const home = join(root, 'home');
+  const settings = await (await request.get('/api/settings/workspace-root')).json();
+  expect(settings.default_workspace_root).toBe(join(home, 'Ori Workspaces'));
+  for (const path of [
+    'Music/a.rpp',
+    'Documents/Songs/b.rpp',
+    'sdk/go.mod',
+    'Projects/package.json',
+    'Notes/.obsidian/config.json',
+    'Downloads/item.txt',
+    'Desktop/item.txt'
+  ]) {
+    const file = join(home, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, 'unchanged', { flag: 'wx' });
+  }
+  await freshGuidedHQ(request);
+  await installLocalCdn(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const actions: string[] = [];
+  page.on('request', req => {
+    if (req.url().endsWith('/everyday-folders') && req.method() === 'POST')
+      actions.push(req.postDataJSON().action);
+  });
+  await page.setViewportSize({ width: 1366, height: 1650 });
+  await page.goto('/');
+  const card = page.locator('#everydayFolders');
+  const button = (name: string) => card.getByRole('button', { name, exact: true });
+  const shot = async (name: string) => {
+    await expect(card).toBeVisible();
+    expect(await card.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await card.screenshot({ path: join(evidence, name + '.png') });
+  };
+  await findMyProjects(page);
+  await shot('permission');
+  await button('Choose interests instead').click();
+  await shot('interview');
+  await card.getByLabel('Something else?').fill('Gardening');
+  await button('Preview').click();
+  await expect(card.locator('h3')).toHaveText('Set up Gardening?');
+  expect(actions).not.toContain('scan');
+  await button('Back').click();
+  await button('Back').click();
+  await button('Allow').click();
+  await expect(button('Set up Music Production')).toHaveCount(1, { timeout: 30000 });
+  await expect(card).toContainText('I found 2 REAPER projects.');
+  await expect(card).toContainText('I found 2 software projects.');
+  await expect(button('Set up Personal Knowledge')).toBeVisible();
+  await expect(card.locator('input:checked')).toHaveCount(0);
+  await expect(card).not.toContainText('sdk');
+  await shot('suggestions');
+  await page.setViewportSize({ width: 360, height: 1800 });
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+  await shot('suggestions-mobile-dark');
+  await page.setViewportSize({ width: 1366, height: 920 });
+  await button('Set up Music Production').click();
+  await shot('preview');
+  await button('Back').click();
+  await reviewScanFolders(card);
+  await expect(card).toContainText('sdk');
+  await button('Back to workspace ideas').click();
+  expect(actions.filter(a => a === 'scan')).toHaveLength(1);
+  expect(actions).not.toContain('setup');
+});

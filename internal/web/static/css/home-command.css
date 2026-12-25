@@ -7010,3 +7010,64 @@ button.folder-agent-card__hire-face:focus-visible {
   font-weight: 600;
   cursor: pointer;
 }
+
+/* One broad choice per interest. The folder review has its own list. */
+.discovery-idea {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  padding: 0.85rem;
+  gap: 0.75rem;
+  border-radius: 14px;
+  border: 1px solid var(--hc-line);
+  margin-bottom: 0.7rem;
+  background: var(--hc-panel);
+}
+.discovery-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 12px;
+  font-size: 1.3rem;
+  color: var(--hc-signal);
+  background: color-mix(in srgb, var(--hc-signal) 10%, transparent);
+}
+.discovery-idea .bi-music-note-beamed {
+  color: light-dark(#7543a0, #d9afff);
+  background: color-mix(in srgb, #a875d1 15%, transparent);
+}
+.discovery-idea .bi-code-slash {
+  color: light-dark(#215899, #9dc1ff);
+  background: color-mix(in srgb, #639ae7 14%, transparent);
+}
+.discovery-idea strong {
+  font-size: 0.96rem;
+}
+.discovery-idea small {
+  margin: 0.15rem 0 0.6rem;
+}
+.discovery-interests {
+  display: grid;
+  gap: 0.55rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+}
+.discovery-interests button {
+  flex-direction: column;
+  white-space: normal;
+  text-align: center;
+  gap: 0.4rem;
+  padding-block: 0.7rem;
+}
+.discovery-custom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+  margin: 0.8rem 0;
+}
+.discovery-custom .everyday-project-field {
+  flex: 1 1 8rem;
+  min-width: 0;
+  margin: 0;
+}

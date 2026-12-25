@@ -140,6 +140,9 @@ func TestEverydayScanListsWhatItFoundAndCreatesNothing(t *testing.T) {
 	}
 	before := len(h.agentStore.ListAgents())
 	got := everydayLookAcross(t, h)
+	if len(got.Scan.Hints) < 3 || got.Scan.Hints[0].Evidence != "I found 3 REAPER projects." {
+		t.Fatalf("unexpected workspace hints: %+v", got.Scan.Hints)
+	}
 	for i, key := range everydayKeys {
 		if got.Folders[i].Key != key || got.Folders[i].Review == "" {
 			t.Fatalf("the three come first: %+v", got.Folders[i])
