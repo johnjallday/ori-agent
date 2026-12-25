@@ -1,3 +1,4 @@
+import { assistantIdeas } from './assistant-ideas.js';
 import { deferDiscovery } from './project-discovery.js';
 import { playEveryday, walkFromHQ } from './everyday-map.js';
 import { openRoles, portrait, renderTeam, roleOf, teamDraft } from './everyday-team.js';
@@ -261,6 +262,7 @@ function init() {
   const transition = window.OriCreationTransition;
   const input = document.getElementById('personalAssistantInput');
   let hq = '';
+  const ideas = assistantIdeas({ panel, input, owner: () => hq, returnToMap });
   let welcome = '';
   let pending = false;
   let generation = 0;
@@ -321,6 +323,7 @@ function init() {
     looking = null;
   }
   function close() {
+    ideas.hide();
     generation++;
     stopLooking();
     scan = null;
@@ -349,6 +352,7 @@ function init() {
     input.focus();
   }
   function present() {
+    ideas.hide();
     card.hidden = false;
     // Let the drawer own scrolling. Following the conversation tail would
     // hide the heading or the first refused hire on short screens.
@@ -766,7 +770,10 @@ function init() {
       await introduce(rows, true);
       if (generation !== version || !panel.isOpen()) return;
       if (rows.some(row => row.hire_problem) && openRoles(rows).length) team(rows, hires);
-      else summary(rows);
+      else {
+        summary(rows);
+        ideas.show(rows);
+      }
     } catch (_) {
       if (generation !== version) return;
       status.textContent = 'Couldn’t confirm the hires. Retry to check the same roles.';
@@ -925,17 +932,13 @@ function init() {
   }
   function exploreMap(rows, primary = false) {
     const ids = rows.map(row => row.workspace_id).filter(Boolean);
-    if (ids.length)
-      button(
-        'Explore my map',
-        () => {
-          panel.close({ restoreFocus: false });
-          window.OriHomeCockpit.setView('map');
-          window.OriWorkspaceMap.framePlaced(ids);
-          document.getElementById('cockpitMap')?.focus();
-        },
-        primary
-      );
+    if (ids.length) button('Explore my map', () => returnToMap(ids), primary);
+  }
+  function returnToMap(ids) {
+    panel.close({ restoreFocus: false });
+    window.OriHomeCockpit.setView('map');
+    window.OriWorkspaceMap.framePlaced(ids);
+    document.getElementById('cockpitMap')?.focus();
   }
   // Chrome is offered as soon as Downloads has its workspace, hired manager or
   // not. The button waits, hidden, for Ori to say there is something to offer.

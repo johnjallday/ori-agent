@@ -186,20 +186,29 @@ export function renderWorkspaceUpdateSignals(view, { tabIndex = 0 } = {}) {
 // Map labels live inside its existing tile button, so they must not introduce
 // nested links/buttons. Pointer activation and the existing Shift+F10 menu
 // expose the same exact routes; the tile's accessible name announces the menu.
-export function renderWorkspaceUpdateMapMarkers(view) {
-  if (!view?.signals?.length)
-    return view?.state === 'unavailable'
-      ? '<span class="ws-map-update-markers"><span class="workspace-update-signal is-stale">Updates unavailable</span></span>'
+export function renderWorkspaceUpdateMapMarkers(view, { ideas = false } = {}) {
+  const signals = view?.signals || [];
+  if (!signals.length && view?.state === 'unavailable')
+    return '<span class="ws-map-update-markers"><span class="workspace-update-signal is-stale">Updates unavailable</span></span>';
+  if (!signals.length && !ideas) return '';
+  // With an unread message there is room for the bulb alone. A full strip
+  // keeps both messages and the tile's menu still offers Ideas.
+  const shortcut =
+    ideas && signals.length < 2
+      ? '<span class="workspace-update-signal" data-map-ideas title="Ideas for you"><i class="bi bi-lightbulb" aria-hidden="true"></i>' +
+        (signals.length ? '' : 'Ideas for you') +
+        '</span>'
       : '';
   return (
     '<span class="ws-map-update-markers">' +
-    view.signals
+    signals
       .map(signal => {
         const route = safeSignalRoute(view, signal);
         const label = route && MESSAGES.includes(signal.kind) ? 'Read new message' : signal.text;
         return `<span class="workspace-update-signal${route ? '' : ' is-stale'}"${route ? ` data-map-update-route="${escape(route)}"` : ''} title="${escape(signal.label)}"><span class="ws-map-update-text">${escape(label)}</span></span>`;
       })
       .join('') +
+    shortcut +
     '</span>'
   );
 }

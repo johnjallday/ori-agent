@@ -764,20 +764,27 @@
 
   function workspaceUpdateLabel(id) {
     var view = workspaceUpdateBadges[id];
-    if (!view) return '';
-    var labels = (view.signals || []).map(function (signal) {
+    var ideas = window.OriAssistantIdeas?.home(id);
+    if (!view && !ideas) return '';
+    var labels = (view?.signals || []).map(function (signal) {
       return signal.text;
     });
-    if (!labels.length && view.state === 'unavailable') labels.push('Updates unavailable');
-    var hint = Object.keys(workspaceUpdateRoutes(id)).length
-      ? '. Use Shift+F10 for update actions'
-      : '. Refresh Updates to confirm';
+    if (!labels.length && view?.state === 'unavailable') labels.push('Updates unavailable');
+    if (ideas) labels.push('Ideas for you');
+    var hint =
+      ideas || Object.keys(workspaceUpdateRoutes(id)).length
+        ? '. Use Shift+F10 for update actions'
+        : '. Refresh Updates to confirm';
     return labels.length ? '. Workspace updates: ' + labels.join('; ') + hint : '';
   }
 
   function workspaceUpdateMarkers(id) {
     var presenter = window.OriWorkspaceUpdateSignals;
-    return presenter && presenter.renderMap ? presenter.renderMap(workspaceUpdateBadges[id]) : '';
+    return presenter && presenter.renderMap
+      ? presenter.renderMap(workspaceUpdateBadges[id], {
+          ideas: window.OriAssistantIdeas?.home(id)
+        })
+      : '';
   }
 
   function workspaceUpdateRoutes(id) {
@@ -6046,6 +6053,8 @@
       { label: 'Open workspace', action: 'open' },
       { label: 'Open → Backlog', action: 'open-backlog' }
     ];
+    if (!scoped && window.OriAssistantIdeas?.home(id))
+      items.push({ label: 'Ideas for you', action: 'assistant-ideas' });
     var updateView = workspaceUpdateBadges[id];
     var updateRoutes = workspaceUpdateRoutes(id);
     if (updateView)
@@ -6578,6 +6587,9 @@
         if (options && typeof options.onOpen === 'function') options.onOpen(id);
         else openWorkspace(id);
         break;
+      case 'assistant-ideas':
+        window.OriAssistantIdeas?.open(id, context.element);
+        break;
       case 'workspace-update-welcome':
         var updateRoute = context.updateRoutes && context.updateRoutes.welcome;
         if (updateRoute) window.location.assign(updateRoute);
@@ -7027,6 +7039,11 @@
         if (isTile && chatWork[id] && e.target?.closest?.('.ws-map-tile-flag')) {
           e.stopPropagation();
           window.OriChatDelegation?.openWork(id, el);
+          return;
+        }
+        if (isTile && e.target?.closest?.('[data-map-ideas]')) {
+          e.stopPropagation();
+          window.OriAssistantIdeas?.open(id, el);
           return;
         }
         var onUpdate = e.target && e.target.closest && e.target.closest('[data-map-update-route]');
@@ -10285,6 +10302,7 @@
         // never start a spatial move (FR-76).
         if (event.metaKey || event.ctrlKey || event.shiftKey) return;
         if (event.target && event.target.closest && event.target.closest('[data-ws-check]')) return;
+        if (event.target?.closest?.('[data-map-ideas]')) return;
         if (event.target && event.target.closest && event.target.closest('[data-map-update-route]'))
           return;
         // Same for the harvest pile: pressing it opens the popover, and a press

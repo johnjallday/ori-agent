@@ -1,0 +1,109 @@
+.pa-ideas {
+  min-width: 0;
+  color: var(--ori-ink);
+  overflow-wrap: anywhere;
+  padding: 3px;
+}
+.pa-ideas h3 {
+  font:
+    700 1.7rem/1.14 Georgia,
+    serif;
+  letter-spacing: -0.03em;
+  margin: 0 0 0.45rem;
+}
+.pa-ideas p {
+  color: var(--pa-ink-dim);
+  font-size: 0.93rem;
+  line-height: 1.45;
+  margin: 0 0 1rem;
+}
+.pa-ideas h4 {
+  color: var(--pa-accent-text);
+  font-size: 1rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 0.65rem;
+}
+.pa-ideas-list {
+  border: 1px solid var(--ori-line);
+  border-radius: 17px;
+  background: color-mix(in srgb, var(--ori-ink) 4%, var(--ori-surface));
+  overflow: hidden;
+}
+.pa-ideas button {
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+}
+.pa-ideas button:focus-visible {
+  outline: 2px solid var(--pa-accent-text);
+  outline-offset: -3px;
+}
+.pa-ideas-list button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  line-height: 1.35;
+}
+.pa-ideas-list button + button {
+  border-top: 1px solid var(--ori-line);
+}
+.pa-ideas-list button:is(:hover, :focus-visible, .chosen) {
+  background: color-mix(in srgb, var(--pa-accent-text) 9%, transparent);
+}
+.pa-ideas-list :is(small, strong) {
+  display: block;
+}
+.pa-ideas-list strong {
+  font-size: 0.95rem;
+}
+.pa-ideas-list small {
+  color: var(--pa-ink-dim);
+  margin-top: 3px;
+  font-size: 0.84rem;
+}
+.pa-ideas-list i {
+  color: var(--pa-ink-dim);
+}
+.pa-ideas-list .chosen i::before {
+  content: "\f26e";
+  color: var(--pa-accent-text);
+}
+.pa-ideas-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--pa-ink-dim);
+}
+.pa-ideas-actions button {
+  min-height: 44px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  padding: 4px 2px;
+}
+.pa-ideas-actions button:last-child {
+  margin-left: auto;
+}
+.pa-ideas-actions button:hover {
+  text-decoration: underline;
+}
+.ws-map-update-markers .workspace-update-signal[data-map-ideas] {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  align-items: center;
+  border-radius: 20px;
+  color: #ffe1a3;
+  background: #332c1d;
+  border: 1px solid #967a45;
+  font: 600 11px/1.3 var(--bs-body-font-family);
+  padding: 3px 9px;
+}
