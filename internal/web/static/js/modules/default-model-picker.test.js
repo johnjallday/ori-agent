@@ -524,7 +524,7 @@ function mountConnect(fetchImpl, onChange = () => {}) {
 
 const choose = (host, id) => find(host, `cr-model-choice-${id}`).dispatch('change');
 
-test('with no AI connected the picker offers three choices and chooses none', async () => {
+test('with no AI connected the picker offers four choices and chooses none', async () => {
   const { host, picker } = mountConnect(connectFetch().fetchImpl);
   await picker.ready;
   assert.equal(picker.selection(), null);
@@ -554,8 +554,12 @@ test('with no AI connected the picker offers three choices and chooses none', as
   );
   assert.match(textOf(connect), /Use an API key Paste it, and your assistant can think/);
   assert.match(textOf(connect), /Get an API key See what one is and where to get it\./);
-  // Local AI stays named under both.
-  assert.match(connect.children.at(-1).textContent, /Ollama, LM Studio, or MLX-LM/);
+  assert.match(
+    textOf(connect),
+    /Run AI on this computer with local models Free and private\. Slower, and less capable on bigger jobs\./
+  );
+  assert.equal(find(host, 'cr-model-choice-local').checked, false);
+  assert.equal(find(host, 'cr-model-choice-local-body').hidden, true);
 
   choose(host, 'no-key');
   assert.deepEqual(
@@ -1431,4 +1435,490 @@ test('going back while Ori looks for a plan holds up nothing', async () => {
   await settle();
   assert.equal(find(host, 'cr-model-connect').hidden, true);
   assert.equal(focusedId(), 'cr-model-ai-codex');
+});
+
+// ---- "Run AI on this computer with local models" ----
+
+const LOCAL = '/api/device/local-ai';
+const SUGGESTED = { name: 'small:4b', memory_gb: 8, download_gb: 4 };
+const program = (provider, state = 'unknown', more = {}) => ({
+  provider,
+  state,
+  models: [],
+  can_open: false,
+  ...more
+});
+const running = (provider, ...models) => program(provider, 'ready', { models });
+
+// A computer with its local programs, an Ori that downloads, and a clock that
+// moves only when a test says so.
+async function mountLocal({
+  programs = [],
+  cards = [],
+  memory = '16 GB',
+  suggested = SUGGESTED,
+  download = { state: 'idle' },
+  defaultModel = null
+} = {}) {
+  const state = { programs, cards, download, opened: true, fail: {}, calls: [], hold: null };
+  const answer = (body, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => body });
+  const fetchImpl = async (url, options = {}) => {
+    const call = `${options.method || 'GET'} ${url}`;
+    state.calls.push(call);
+    if (state.hold && call === state.hold.call) await state.hold.held;
+    if (state.fail[call]) return answer({}, false);
+    if (url === LOCAL)
+      return answer({
+        memory_known: !!memory,
+        memory,
+        suggested,
+        download: state.download
+      });
+    if (url === `${LOCAL}/programs`) return answer({ programs: state.programs });
+    if (url === `${LOCAL}/open-ollama`) return answer({ opened: state.opened });
+    if (url === `${LOCAL}/download`) {
+      if (options.method === 'POST')
+        state.download = state.onStart || {
+          state: 'downloading',
+          model: SUGGESTED.name,
+          completed: state.download.completed || 0,
+          total: state.download.total || 0
+        };
+      if (options.method === 'DELETE') state.download = { ...state.download, state: 'stopped' };
+      return answer(state.download);
+    }
+    if (url === '/api/settings/system-model' && defaultModel) return answer(defaultModel);
+    if (url === '/api/providers')
+      return answer({
+        providers: [
+          ...state.cards.map(name => ({ name, available: true })),
+          ...state.programs.map(({ provider, state: now, models }) => ({
+            name: provider,
+            available: true,
+            ready: now === 'ready' && !state.hidden,
+            models
+          }))
+        ]
+      });
+    const provider = new URL(url, 'http://ori').searchParams.get('provider');
+    const local = state.programs.find(item => item.provider === provider);
+    if (url.startsWith('/api/settings/available-models'))
+      return answer({ available: true, models: local ? local.models : ['cloud-model'] });
+    return answer({}, false);
+  };
+  const waiting = new Map();
+  let ids = 0;
+  const timers = {
+    setTimeout: run => (waiting.set(++ids, run), ids),
+    clearTimeout: id => waiting.delete(id)
+  };
+  const host = new FakeElement('div');
+  const picker = createDefaultModelPicker({
+    host,
+    idPrefix: 'cr-model',
+    fetchImpl,
+    documentImpl: fakeDocument,
+    timers
+  });
+  await picker.ready;
+  await settle();
+  return {
+    host,
+    picker,
+    state,
+    waiting,
+    results: () => textOf(find(host, 'cr-model-local-results')),
+    says: () => find(host, 'cr-model-local-status').textContent,
+    async tick() {
+      const due = [...waiting.values()];
+      waiting.clear();
+      due.forEach(run => run());
+      await settle();
+    },
+    async open() {
+      choose(host, 'local');
+      await settle();
+    },
+    writes: () => state.calls.filter(call => !call.startsWith('GET ')),
+    finish(model = SUGGESTED.name) {
+      state.programs = [running('ollama', model)];
+      state.download = { state: 'done', model, completed: 4e9, total: 4e9 };
+    }
+  };
+}
+
+const NOTHING = [program('ollama', 'absent'), program('lmstudio', 'absent'), program('mlx_lm')];
+const EMPTY = [program('ollama', 'empty'), program('lmstudio', 'absent'), program('mlx_lm')];
+
+test('the local choice looks only when it is opened, and a look writes nothing', async () => {
+  const t = await mountLocal({ programs: NOTHING });
+  assert.ok(!t.state.calls.includes(`GET ${LOCAL}/programs`), 'nobody asked yet');
+  const look = gate();
+  t.state.hold = { call: `GET ${LOCAL}/programs`, held: look.held };
+  choose(t.host, 'local');
+  assert.match(t.says(), /^Looking for Ollama, LM Studio and MLX-LM/);
+  assert.equal(t.picker.status().state, 'loading', 'a hire waits for the answer');
+  look.open();
+  await settle();
+  assert.equal(t.picker.status().state, 'none');
+  assert.match(t.says(), /None is running with a model yet\.$/);
+  assert.match(t.results(), /It is not on this computer yet\. Get Ollama/);
+  assert.match(t.results(), /Ori also works with LM Studio and MLX-LM\./);
+  const get = find(t.host, 'cr-model-local-get');
+  assert.equal(get.href, 'https://ollama.com/download');
+  assert.equal(get.target, '_blank');
+  await press(t.host, 'cr-model-local-look');
+  assert.equal(t.state.calls.filter(call => call === `GET ${LOCAL}/programs`).length, 2);
+  assert.deepEqual(t.writes(), []);
+});
+
+test('a running program is one press, with the model chosen there', async () => {
+  const t = await mountLocal({ cards: ['openai'], programs: [running('lmstudio', 'a', 'b')] });
+  await press(t.host, 'cr-model-other');
+  await t.open();
+  assert.equal(t.says(), 'Ori found LM Studio running.');
+  assert.match(t.results(), /LM Studio is running on this computer with 2 models\./);
+  find(t.host, 'cr-model-local-model-lmstudio').value = 'b';
+  await press(t.host, 'cr-model-local-use-lmstudio');
+  assert.deepEqual([t.picker.selection().provider, t.picker.selection().model], ['lmstudio', 'b']);
+  assert.equal(find(t.host, 'cr-model-connect').hidden, true, 'back at the cards');
+  assert.equal(focusedId(), 'cr-model');
+  assert.deepEqual(t.writes(), [], 'Hire and Save are what save it');
+});
+
+test('a program that closes before the press is said to have', async () => {
+  const t = await mountLocal({ cards: ['openai'], programs: [running('lmstudio', 'a')] });
+  await press(t.host, 'cr-model-other');
+  await t.open();
+  t.state.programs = [program('lmstudio', 'closed', { can_open: true })];
+  await press(t.host, 'cr-model-local-use-lmstudio');
+  assert.match(t.says(), /^LM Studio is not running with a model any more\./);
+  assert.match(t.results(), /its local server is off\. Turn the server on in LM Studio/);
+  assert.equal(find(t.host, 'cr-model-local-use-lmstudio'), null);
+  assert.equal(t.picker.selection().provider, 'openai');
+  assert.equal(focusedId(), 'cr-model-local-look');
+});
+
+test('a press that answers after going back moves nothing', async () => {
+  const t = await mountLocal({ cards: ['openai'], programs: [running('lmstudio', 'a')] });
+  await press(t.host, 'cr-model-other');
+  await t.open();
+  const look = gate();
+  t.state.hold = { call: `GET ${LOCAL}/programs`, held: look.held };
+  await press(t.host, 'cr-model-local-use-lmstudio');
+  await press(t.host, 'cr-model-back');
+  look.open();
+  await settle();
+  assert.equal(t.picker.selection().provider, 'openai');
+  assert.match(lead(t.host), /Connected to LM Studio, on this computer\./);
+});
+
+test('a failed look says so and leaves the choice to look again', async () => {
+  const t = await mountLocal({ programs: NOTHING });
+  t.state.fail[`GET ${LOCAL}/programs`] = true;
+  await t.open();
+  assert.match(t.says(), /^Ori could not look right now\./);
+  assert.equal(t.picker.status().state, 'none');
+  t.state.fail = {};
+  await press(t.host, 'cr-model-local-look');
+  assert.match(t.results(), /Get Ollama/);
+});
+
+test('under the memory line the choice is not there, and one sentence says why', async () => {
+  const under = { memory: '4 GB', suggested: null };
+  const none = await mountLocal({ ...under, programs: NOTHING });
+  assert.equal(find(none.host, 'cr-model-choice-local').parent.parent.hidden, true);
+  const why = find(none.host, 'cr-model-local-not-offered');
+  assert.equal(why.hidden, false);
+  assert.match(why.textContent, /^Local models are not offered .* it has 4 GB of memory/);
+
+  // With a program that runs a model it is there, with no walk for Ollama.
+  const some = await mountLocal({
+    ...under,
+    programs: [program('ollama', 'empty'), running('lmstudio', 'a')]
+  });
+  await press(some.host, 'cr-model-other');
+  assert.equal(find(some.host, 'cr-model-choice-local').parent.parent.hidden, false);
+  assert.equal(find(some.host, 'cr-model-local-not-offered').hidden, true);
+  await some.open();
+  assert.ok(find(some.host, 'cr-model-local-use-lmstudio'));
+  assert.equal(find(some.host, 'cr-model-local-download'), null);
+});
+
+test('memory Ori could not read leaves the choice, and suggests no model', async () => {
+  const t = await mountLocal({ memory: '', suggested: null, programs: EMPTY });
+  assert.equal(find(t.host, 'cr-model-local-not-offered').hidden, true);
+  await t.open();
+  assert.match(t.results(), /Ori could not read how much memory this computer has/);
+  assert.equal(find(t.host, 'cr-model-local-download'), null);
+});
+
+test('after Get Ollama Ori keeps looking, until it answers or is told to stop', async () => {
+  const t = await mountLocal({ programs: NOTHING });
+  await t.open();
+  await press(t.host, 'cr-model-local-get');
+  assert.match(t.results(), /Ori is looking for it and goes on by itself\. Stop looking/);
+  await press(t.host, 'cr-model-local-stop-looking');
+  assert.equal(t.waiting.size, 0);
+  assert.match(t.results(), /Get Ollama/);
+  await press(t.host, 'cr-model-local-get');
+  await t.tick();
+  assert.equal(t.waiting.size, 1, 'still looking');
+  t.state.programs = EMPTY;
+  await t.tick();
+  assert.match(
+    t.results(),
+    /This computer has 16 GB of memory\. Ori suggests small:4b, a 4 GB download\./
+  );
+  assert.equal(t.waiting.size, 0);
+});
+
+test('whatever repeats ends when the picker leaves the page', async () => {
+  const waits = await mountLocal({ programs: NOTHING });
+  await waits.open();
+  await press(waits.host, 'cr-model-local-get');
+  waits.picker.element.isConnected = false;
+  await waits.tick();
+  assert.equal(waits.waiting.size, 0);
+
+  const loads = await mountLocal({ programs: EMPTY });
+  await loads.open();
+  await press(loads.host, 'cr-model-local-download');
+  assert.equal(loads.waiting.size, 1);
+  loads.picker.element.isConnected = false;
+  await loads.tick();
+  assert.equal(loads.waiting.size, 0);
+});
+
+test('Open Ollama says when it was not opened, and keeps the button', async () => {
+  const closed = [program('ollama', 'closed', { can_open: true })];
+  const t = await mountLocal({ programs: closed });
+  await t.open();
+  t.state.opened = false;
+  await press(t.host, 'cr-model-local-open');
+  assert.match(t.results(), /may not open apps\. Open Ollama yourself/);
+  assert.ok(find(t.host, 'cr-model-local-open'));
+  t.state.fail[`POST ${LOCAL}/open-ollama`] = true;
+  await press(t.host, 'cr-model-local-open');
+  assert.match(t.results(), /Ori could not open Ollama\./);
+  t.state.fail = {};
+  t.state.opened = true;
+  await press(t.host, 'cr-model-local-open');
+  assert.match(t.results(), /Opening Ollama…/);
+  t.state.programs = EMPTY;
+  await t.tick();
+  assert.ok(find(t.host, 'cr-model-local-download'));
+});
+
+test('a download shows its amount, stops, goes on, and ends on the selected card', async () => {
+  const t = await mountLocal({ programs: EMPTY });
+  await t.open();
+  await press(t.host, 'cr-model-local-download');
+  const status = t.picker.status();
+  assert.deepEqual([status.state, status.downloading, status.modelLabel], ['none', true, '']);
+  assert.equal(t.picker.selection(), null, 'no model can answer yet');
+  t.state.download = { ...t.state.download, completed: 1.2e9, total: 4e9 };
+  const heard = find(t.host, 'cr-model-heard').textContent;
+  await t.tick();
+  assert.match(t.results(), /1\.2 of 4\.0 GB/);
+  assert.equal(find(t.host, 'cr-model-heard').textContent, heard, 'progress is not read aloud');
+
+  await press(t.host, 'cr-model-local-stop');
+  assert.match(t.results(), /Stopped at 1\.2 of 4\.0 GB\. Ollama keeps the parts that finished\./);
+  assert.equal(t.waiting.size, 0);
+  assert.equal(t.picker.status().downloading, undefined);
+  await press(t.host, 'cr-model-local-download');
+  assert.match(t.results(), /1\.2 of 4\.0 GB/);
+  t.finish();
+  await t.tick();
+  await settle();
+  assert.deepEqual(
+    [t.picker.selection().provider, t.picker.selection().model],
+    ['ollama', 'small:4b']
+  );
+  assert.equal(t.picker.status().thinksWith, 'small:4b in Ollama, on this computer');
+  assert.deepEqual(t.writes(), [
+    `POST ${LOCAL}/download`,
+    `DELETE ${LOCAL}/download`,
+    `POST ${LOCAL}/download`
+  ]);
+});
+
+test('a finished download leaves the focus where someone is typing', async () => {
+  const t = await mountLocal({ programs: EMPTY });
+  await t.open();
+  await press(t.host, 'cr-model-local-download');
+  const name = new FakeElement('input');
+  name.id = 'name';
+  name.focus();
+  t.finish();
+  await t.tick();
+  await settle();
+  assert.equal(t.picker.selection().provider, 'ollama');
+  assert.equal(focusedId(), 'name');
+});
+
+test('a model that is there already is ready at the first look after the press', async () => {
+  const t = await mountLocal({ programs: EMPTY });
+  await t.open();
+  // Ori answers "downloading" to every press, also when Ollama has it all.
+  await press(t.host, 'cr-model-local-download');
+  t.finish();
+  await t.tick();
+  assert.equal(t.picker.selection().model, 'small:4b');
+});
+
+test('a choice that is open again when its download ends offers the model', async () => {
+  const t = await mountLocal({ cards: ['openai'], programs: EMPTY });
+  await press(t.host, 'cr-model-other');
+  await t.open();
+  await press(t.host, 'cr-model-local-download');
+  await press(t.host, 'cr-model-back');
+  await press(t.host, 'cr-model-other');
+  await t.open();
+  t.finish();
+  await t.tick();
+  await settle();
+  assert.doesNotMatch(t.results(), /no AI model yet/);
+  assert.equal(find(t.host, 'cr-model-local-download'), null);
+  assert.match(t.results(), /Use Ollama/);
+});
+
+test('an Ollama that opens after going back starts no looking and says nothing', async () => {
+  const t = await mountLocal({
+    cards: ['openai'],
+    programs: [program('ollama', 'closed', { can_open: true })]
+  });
+  await press(t.host, 'cr-model-other');
+  await t.open();
+  let release;
+  t.state.hold = {
+    call: `POST ${LOCAL}/open-ollama`,
+    held: new Promise(done => (release = done))
+  };
+  await press(t.host, 'cr-model-local-open');
+  await press(t.host, 'cr-model-back');
+  release();
+  await settle();
+  assert.equal(t.waiting.size, 0);
+  assert.doesNotMatch(textOf(t.host), /Opening Ollama/);
+});
+
+test('an Ollama that is too old for the model says to update it', async () => {
+  const t = await mountLocal({
+    programs: EMPTY,
+    download: { state: 'failed', model: 'small:4b', completed: 0, total: 0, reason: 'ollama_old' }
+  });
+  await t.open();
+  assert.match(t.results(), /needs a newer Ollama\. Update Ollama/);
+});
+
+test('a download that ends after going back adds a card and moves nothing', async () => {
+  const t = await mountLocal({ cards: ['openai'], programs: EMPTY });
+  await press(t.host, 'cr-model-other');
+  await t.open();
+  await press(t.host, 'cr-model-local-download');
+  await press(t.host, 'cr-model-back');
+  t.finish();
+  await t.tick();
+  await settle();
+  assert.equal(t.picker.selection().provider, 'openai');
+  assert.deepEqual(cards(t.host), ['Your OpenAI API key', 'Ollama, on this computer']);
+  assert.match(lead(t.host), /small:4b is downloaded\./);
+});
+
+test('a download that ends while a key is pasted leaves the key', async () => {
+  const t = await mountLocal({ programs: EMPTY });
+  await t.open();
+  await press(t.host, 'cr-model-local-download');
+  choose(t.host, 'have-key');
+  find(t.host, 'cr-model-key-openai').value = 'sk-half';
+  t.finish();
+  await t.tick();
+  await settle();
+  assert.equal(find(t.host, 'cr-model-key-openai').value, 'sk-half');
+  assert.equal(find(t.host, 'cr-model-connect').hidden, false);
+  assert.equal(t.picker.selection().provider, 'ollama', 'the only AI there is');
+});
+
+test('a failed download says why, keeps the amount and selects nothing', async () => {
+  const words = {
+    network: /could not reach its library/,
+    no_space: /not enough room on this computer’s disk/,
+    ollama_closed: /Ollama stopped answering/,
+    other: /ended before it was done/
+  };
+  for (const [reason, said] of Object.entries(words)) {
+    const t = await mountLocal({ programs: EMPTY });
+    await t.open();
+    await press(t.host, 'cr-model-local-download');
+    t.state.download = {
+      state: 'failed',
+      reason,
+      model: 'small:4b',
+      completed: 1e9,
+      total: 4e9
+    };
+    if (reason === 'ollama_closed')
+      t.state.programs = [program('ollama', 'closed', { can_open: true })];
+    await t.tick();
+    await settle();
+    assert.match(t.results(), said);
+    assert.match(t.results(), /It got to 1\.0 of 4\.0 GB/);
+    assert.equal(find(t.host, 'cr-model-local-download').textContent, 'Continue');
+    assert.equal(!!find(t.host, 'cr-model-local-open'), reason === 'ollama_closed');
+    assert.equal(t.picker.selection(), null);
+    assert.match(find(t.host, 'cr-model-heard').textContent, said, 'heard once');
+  }
+});
+
+test('Ori started again claims no progress, and one that is gone says so', async () => {
+  const again = await mountLocal({ programs: EMPTY });
+  await again.open();
+  await press(again.host, 'cr-model-local-download');
+  again.state.download = { state: 'idle' };
+  await again.tick();
+  await settle();
+  assert.equal(find(again.host, 'cr-model-local-download').textContent, 'Download small:4b');
+
+  const gone = await mountLocal({ programs: EMPTY });
+  await gone.open();
+  await press(gone.host, 'cr-model-local-download');
+  gone.state.fail[`GET ${LOCAL}/download`] = true;
+  for (let i = 0; i < 4; i += 1) await gone.tick();
+  assert.match(gone.results(), /Ori stopped answering/);
+  assert.equal(gone.waiting.size, 0);
+});
+
+test('a stop Ori did not take is not called stopped', async () => {
+  const t = await mountLocal({ programs: EMPTY });
+  await t.open();
+  await press(t.host, 'cr-model-local-download');
+  t.state.fail[`DELETE ${LOCAL}/download`] = true;
+  await press(t.host, 'cr-model-local-stop');
+  assert.match(t.results(), /Downloading small:4b\./);
+  assert.equal(t.picker.status().downloading, true);
+  assert.equal(t.waiting.size, 1, 'and it is still followed');
+});
+
+test('a picker opened during a download shows it and can stop it', async () => {
+  const t = await mountLocal({
+    programs: EMPTY,
+    download: { state: 'downloading', model: 'small:4b', completed: 2e9, total: 4e9 }
+  });
+  assert.equal(find(t.host, 'cr-model-choice-local').checked, true);
+  assert.match(t.results(), /2\.0 of 4\.0 GB Stop/);
+  assert.ok(!t.state.calls.includes(`GET ${LOCAL}/programs`), 'showing it is not a look');
+  await press(t.host, 'cr-model-local-stop');
+  assert.deepEqual(t.writes(), [`DELETE ${LOCAL}/download`]);
+  assert.match(t.results(), /Continue/);
+
+  // Beside AIs that are set up, the cards stay.
+  const beside = await mountLocal({
+    cards: ['openai'],
+    programs: EMPTY,
+    download: { state: 'downloading', model: 'small:4b', completed: 2e9, total: 4e9 }
+  });
+  assert.equal(find(beside.host, 'cr-model-connect').hidden, true);
+  assert.equal(beside.picker.status().state, 'ready');
 });

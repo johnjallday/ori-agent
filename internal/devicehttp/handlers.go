@@ -18,6 +18,7 @@ import (
 // Handler handles device-related HTTP requests
 type Handler struct {
 	onboardingManager *onboarding.Manager
+	local             *localPrograms // nil until SetLocalPrograms
 }
 
 // NewHandler creates a new device HTTP handler
@@ -235,7 +236,7 @@ type DeviceCapabilities struct {
 	MaxModelParams    string         `json:"max_model_params"`
 	MemoryTier        string         `json:"memory_tier"`
 	TierDescription   string         `json:"tier_description"`
-	RecommendedModels []string       `json:"recommended_models"`
+	RecommendedModels []string       `json:"recommended_models"` // the one Ori suggests for this memory; empty when there is none
 	OllamaLibraryURL  string         `json:"ollama_library_url"`
 	MachineName       string         `json:"machine_name,omitempty"` // Machine/model name (e.g., "MacBook Pro")
 	ChipType          string         `json:"chip_type,omitempty"`    // Chip/processor type (e.g., "Apple M5")
@@ -277,7 +278,10 @@ func (h *Handler) buildCapabilities(deviceInfo types.DeviceInfo) DeviceCapabilit
 	if deviceInfo.MemoryTier != "" {
 		tier := device.MemoryTier(deviceInfo.MemoryTier)
 		caps.TierDescription = tier.Description()
-		caps.RecommendedModels = tier.RecommendedModels()
+	}
+	caps.RecommendedModels = []string{}
+	if model, ok := device.SuggestLocalModel(deviceInfo.TotalRAMBytes); ok {
+		caps.RecommendedModels = []string{model.Name}
 	}
 
 	return caps

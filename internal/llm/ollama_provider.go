@@ -198,7 +198,7 @@ func (p *OllamaProvider) fetchAvailableModels() ([]string, error) {
 		return cached, nil
 	}
 
-	models, err := p.fetchAvailableModelsUncached()
+	models, err := p.fetchAvailableModelsUncached(context.Background())
 	if err != nil {
 		return nil, err
 	}
@@ -212,8 +212,8 @@ func (p *OllamaProvider) fetchAvailableModels() ([]string, error) {
 }
 
 // fetchAvailableModelsUncached performs the live /api/tags query.
-func (p *OllamaProvider) fetchAvailableModelsUncached() ([]string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), DefaultModelFetchTimeout)
+func (p *OllamaProvider) fetchAvailableModelsUncached(ctx context.Context) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, DefaultModelFetchTimeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, "GET", p.baseURL+"/api/tags", nil)
@@ -244,7 +244,7 @@ func (p *OllamaProvider) fetchAvailableModelsUncached() ([]string, error) {
 
 	// If no models found, return error to trigger fallback
 	if len(models) == 0 {
-		return nil, fmt.Errorf("no models found in Ollama")
+		return nil, fmt.Errorf("%w in Ollama", errNoLocalModels)
 	}
 
 	return models, nil
@@ -310,6 +310,9 @@ type ollamaRequest struct {
 	// decoding) or the string "json" (older servers). omitempty leaves it unset
 	// for unconstrained requests.
 	Format json.RawMessage `json:"format,omitempty"`
+	// Think is sent only to switch thinking off (see buildRequest); nil leaves
+	// the model its own default.
+	Think *bool `json:"think,omitempty"`
 }
 
 // ollamaJSONFormat is the plain-"json" format value used as a graceful fallback
@@ -449,6 +452,14 @@ func (p *OllamaProvider) buildRequest(req ChatRequest, stream bool) ollamaReques
 		Stream:   stream,
 		Options:  p.buildOptions(req),
 		Tools:    toOllamaTools(req.Tools),
+	}
+	// A model that thinks spends the answer's own budget on it. A daily brief
+	// came back empty after two minutes and all of its 4000 tokens, and in chat
+	// small models left the whole reply inside the thought. Without it the same
+	// models answered, faster and right at least as often in all but the smallest.
+	if req.MaxTokens > 0 {
+		off := false
+		out.Think = &off
 	}
 	if len(req.ResponseSchema) > 0 {
 		if b, err := json.Marshal(req.ResponseSchema); err == nil {

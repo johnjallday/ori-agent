@@ -175,11 +175,34 @@
   font-weight: 600;
 }
 
-.default-model-picker__plan a {
+.default-model-picker__plan a:not(.btn) {
   display: inline-block;
   padding: 4px 0;
   color: var(--text-primary);
   text-decoration: underline;
+}
+
+/* "Run AI on this computer": a program's models, and a download. */
+.default-model-picker__plan .form-select {
+  margin-bottom: 8px;
+}
+
+.default-model-picker__plan .btn {
+  margin: 0 8px 8px 0;
+}
+
+.default-model-picker__progress {
+  height: 8px;
+  margin: 0 0 8px;
+  overflow: hidden;
+  border: 1px solid var(--text-muted);
+  border-radius: 4px;
+}
+
+.default-model-picker__progress-fill {
+  width: 0;
+  height: 100%;
+  background: var(--primary-color);
 }
 
 .default-model-picker__command {

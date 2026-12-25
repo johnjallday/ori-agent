@@ -291,16 +291,27 @@ load, the button stays off: a hire with no model is a person's choice, never an
 accident of timing. A card says in plain words what the AI is and who bills for
 it. With several, a Default model already in place is selected, else a plan, then
 an API key, then a local program. With no provider connected the block offers
-three choices, “Use an API key” (OpenAI, Anthropic, Gemini), “Get an API key” (what
+four choices, “Use an API key” (OpenAI, Anthropic, Gemini), “Get an API key” (what
 one is, how to get one, who bills for it; a company's link also opens the place to
-paste its key) and “Use my ChatGPT or Claude plan”, names the local runtimes, and reloads the providers in place once one is
+paste its key), “Use my ChatGPT or Claude plan” and “Run AI on this computer with
+local models”, and reloads the providers in place once one is
 connected. A key its provider refuses is not saved. The third choice looks for
 Codex and Claude Code signed in on a plan when the person opens it or asks again,
 never on a timer, and by the same rule Ori registers them with at start. A look
 only reads; one press connects a found tool and saves nothing. For any other tool
 it shows the steps as words, commands to copy and a link to the company's page.
 Ori runs no installer, opens no Terminal, and never asks for, keeps or shows a
-password. The button stays off while it looks. With an AI set up, “Set up
+password. The button stays off while it looks. The fourth choice looks, by the
+same two presses only, for Ollama, LM Studio and MLX-LM at the addresses their
+providers use, and one press uses one that runs a model. Ollama is walked: its own
+download page, Ori opening its app, and one download of the model Ori suggests
+for this computer's memory (`internal/device/params.go`). Under the lowest memory
+on that list, with no program running a model, one sentence stands in its place.
+The download belongs to Ori's server: it outlives the form and the page, one runs
+at a time, a stop keeps what Ollama finished, and Ori never deletes a model. While
+it runs the hire goes on with no model, and the line says the assistant can think
+once it finishes; when it ends nothing is saved. The card of a finished download
+is selected, unless the person went on to something else. With an AI set up, “Set up
 something else” opens the same choices in place of the cards and “Back to what is
 already set up” returns. The AI that was selected stays selected meanwhile, so the
 line keeps naming it and a press hires on it; while a key or a plan is being

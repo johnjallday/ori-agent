@@ -157,6 +157,7 @@ func (b *ServerBuilder) initializeHandlers() {
 	}
 	b.onboardingHandler = onboardinghttp.NewHandler(b.onboardingMgr)
 	b.deviceHandler = devicehttp.NewHandler(b.onboardingMgr)
+	b.deviceHandler.SetLocalPrograms(b.llmFactory)
 	b.resetHandler = settingshttp.NewResetHandler(b.onboardingMgr, b.st, config.DefaultDataDir())
 	b.resetPlanner = settingsreset.NewPlanner(b.resetPreviewOwners)
 	b.resetHandler.SetPreviewPlanner(b.resetPlanner)
