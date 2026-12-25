@@ -7090,3 +7090,19 @@ button.folder-agent-card__hire-face:focus-visible {
 .discovery-controls strong {
   margin-inline-end: auto;
 }
+.discovery-setting {
+  margin: 0 0 0.9rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--hc-line);
+}
+.discovery-setting .everyday-project-field {
+  margin: 0 0 0.35rem;
+  font-weight: 600;
+}
+.heading-out-panel [data-away] .away-ideas small {
+  padding-inline-start: 0;
+}
+.away-ideas .discovery-idea {
+  padding: 0.58rem;
+  gap: 0.5rem;
+}

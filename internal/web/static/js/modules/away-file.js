@@ -48,6 +48,7 @@ export async function post(body) {
     [
       'share',
       'withdraw',
+      'stop-discovery',
       'connection',
       'activate',
       'forget',

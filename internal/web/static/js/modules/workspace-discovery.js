@@ -59,6 +59,11 @@ export function interestPreferences(hq, storage) {
     }
   };
   return {
+    duringAway: () => read().duringAway === true,
+    setDuringAway: value =>
+      write(state => {
+        state.duringAway = value === true;
+      }),
     saved() {
       const state = read();
       return [...interests].map(([id, [name]]) => ({
@@ -130,7 +135,7 @@ export function discoveryView({
   function screen(heading, description) {
     choices.replaceChildren();
     actions.replaceChildren();
-    access.hidden = true;
+    if (access) access.hidden = true;
     title.textContent = heading;
     status.textContent = description;
   }
@@ -149,7 +154,7 @@ export function discoveryView({
     const body = element('div');
     line.append(icon(idea.id), body);
     choices.append(line);
-    const current = () => owner() === hq && choices.contains(line);
+    const current = () => owner() === hq && choices.isConnected && choices.contains(line);
     const start = button(
       'Review workspace',
       async () => {
@@ -268,6 +273,28 @@ export function discoveryView({
     }
   }
 
+  function keepDiscovering() {
+    const box = element('div', '', 'discovery-setting');
+    const label = element('label', 'Keep discovering?', 'everyday-project-field');
+    const select = element('select', '', 'form-select form-select-sm');
+    select.add(new Option('Only when I ask', 'ask'));
+    select.add(new Option('When I enable Away Mode', 'away'));
+    select.value = preferences().duringAway() ? 'away' : 'ask';
+    const help = element(
+      'small',
+      'This sets the default on this device. Every Away review still asks you to confirm the folders. No automatic scans.'
+    );
+    select.onchange = () => {
+      if (!preferences().setDuringAway(select.value === 'away')) {
+        select.value = preferences().duringAway() ? 'away' : 'ask';
+        help.textContent = 'Browser storage unavailable. The default is unchanged.';
+      }
+    };
+    label.append(select);
+    box.append(label, help);
+    choices.append(box);
+  }
+
   function choose(back) {
     screen(
       'What interests you?',
@@ -303,26 +330,34 @@ export function discoveryView({
     form.append(label, submit);
     choices.append(grid, form);
     tray(again);
+    keepDiscovering();
     button('Back', back);
     present();
   }
 
   function results(options) {
-    const { ideas, details, folders, again, notice } = options;
+    const { ideas, details, folders, again, notice, away } = options;
     const saved = preferences().saved();
-    const visible = activeIdeas(ideas, saved);
+    // A private report shows only fresh ideas from the opted-in scope.
+    const visible = away
+      ? ideas.filter(idea => saved.some(item => item.id === idea.id && !item.disposition))
+      : activeIdeas(ideas, saved);
     screen(
-      'Workspaces for you',
+      away ? 'Workspace ideas' : 'Workspaces for you',
       [
         notice,
-        visible.length
-          ? 'Which of these would you like on your map? Each new workspace starts empty.'
-          : 'No other suggestions right now. You can choose an interest yourself.'
+        away
+          ? visible.length
+            ? 'Based on this review. Your files stay private.'
+            : 'No new workspace ideas from this review.'
+          : visible.length
+            ? 'Which of these would you like on your map? Each new workspace starts empty.'
+            : 'No other suggestions right now. You can choose an interest yourself.'
       ]
         .filter(Boolean)
         .join(' ')
     );
-    const back = () => results(options);
+    const back = away?.refresh || (() => results(options));
     for (const idea of visible) {
       const card = element('article', '', 'discovery-idea');
       const body = element('div');
@@ -346,7 +381,12 @@ export function discoveryView({
       card.append(icon(idea.id), body);
       choices.append(card);
     }
+    if (away) {
+      button('Stop suggestions for this review', away.stop);
+      return;
+    }
     tray(back);
+    keepDiscovering();
     if (details.length) {
       const more = element('details', '', 'everyday-more everyday-scan');
       more.append(

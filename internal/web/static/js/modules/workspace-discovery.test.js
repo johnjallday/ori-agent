@@ -102,3 +102,16 @@ test('only an exact Music program can provide the Base, including after rename',
   assert.throws(() => find([ws, { ...ws, id: 'second' }]), /Several/);
   assert.throws(() => destination(idea, 'gone', [hq]), /Home changed/);
 });
+
+test('Away suggestions start off and stay specific to this HQ on this device', () => {
+  const store = new Map();
+  const storage = { getItem: k => store.get(k), setItem: (k, v) => store.set(k, v) };
+  const preferences = interestPreferences('hq', storage);
+  assert.equal(preferences.duringAway(), false);
+  assert.ok(preferences.setDuringAway(true));
+  assert.equal(interestPreferences('hq', storage).duringAway(), true);
+  assert.equal(interestPreferences('other', storage).duringAway(), false);
+  assert.deepEqual(activeIdeas([], preferences.saved()), []);
+  assert.ok(preferences.setDuringAway(false));
+  assert.equal(preferences.duringAway(), false);
+});
