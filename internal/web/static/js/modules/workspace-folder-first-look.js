@@ -17,6 +17,14 @@ export async function folderStaffingDraft(id) {
   }
 }
 
+// A saved look can have progress or a recovery action without a new consent link.
+export function hasDocumentsReview(draft) {
+  return Boolean(
+    draft.first_look ||
+    (draft.everyday_documents && (draft.look_link || draft.look_state || draft.look_failure))
+  );
+}
+
 // One dialog serves the marker, the folded balloon, and the header (even
 // off the map). Its controls survive background map redraws.
 export function renderDocumentsLook(host, page, draft, current) {
@@ -380,11 +388,11 @@ export async function showAssignedFolderLook(page) {
     );
     if (
       location.hash === '#documents-first-look' &&
-      draft.first_look &&
+      hasDocumentsReview(draft) &&
       !page.openedDocumentsLook
     ) {
       page.openedDocumentsLook = true;
-      page.documentsManager.open();
+      page.documentsManager.open(!draft.first_look && Boolean(draft.look_link));
     }
     if (
       location.hash === '#documents-library' &&

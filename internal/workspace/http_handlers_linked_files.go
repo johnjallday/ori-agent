@@ -185,7 +185,7 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 		}
 		if local && len(entries) < pageLength && (entry.Kind == "file" && entry.mode.IsRegular() || entry.Kind == "folder" && entry.folderVerified) {
 			item.linkedActions = h.linkedActions(source, listing.rootIdentity, entry, expires)
-			item.Asks = asking && item.SuggestFolders && item.MoveSelection != "" && !seen[entry.downloadID]
+			item.Asks = asking && item.awaitsReview(entry, seen)
 			if item.Asks {
 				item.Arrival = arrivals[entry.downloadID]
 			}
@@ -209,7 +209,7 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 				item.ChatSelection = h.signLinked(source, listing.rootIdentity, entry.RelativePath, "inbox-chat-file", entry.Version, expires)
 				// Equality only: a distinct purpose and zero expiry make this
 				// useless as a capability, even after the selection expires.
-				item.ChatVersion = h.signLinked(source, listing.rootIdentity, entry.RelativePath, "inbox-chat-version", []any{entry.downloadID, entry.Version}, 0)
+				item.ChatVersion = h.inboxChatVersion(source, listing.rootIdentity, entry)
 			}
 			if item.Asks && entry.downloadID != "" && h.downloadOwner != nil {
 				item.Ticket = h.downloadTicketReference(source, listing.rootIdentity, entry.downloadID, expires)

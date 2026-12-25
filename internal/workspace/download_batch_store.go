@@ -9,6 +9,7 @@ import (
 // Inbox batches are independent of Files' one replaceable move and Filing's
 // scan history. Only the projection below leaves the private move document.
 type inboxBatch struct {
+	ManagerID    string `json:",omitempty"`
 	ID           string
 	At           time.Time
 	Confirmation string

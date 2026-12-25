@@ -2493,12 +2493,12 @@ export function suggestedReplyDraft({
   };
 }
 
-// Unlike prefill(), a contextual shortcut never replaces an existing draft,
-// appends text, opens a second draft, or transmits a message.
-function suggestReply(text) {
+// A contextual shortcut never appends or sends. Ideas may replace only
+// the exact draft the person explicitly agreed to replace.
+function suggestReply(text, confirmedDraft) {
   if (!state.els?.input || !state.open) return false;
   const result = suggestedReplyDraft({
-    current: state.els.input.value,
+    current: state.els.input.value === confirmedDraft ? '' : state.els.input.value,
     text,
     maxLength: state.els.input.maxLength > 0 ? state.els.input.maxLength : 2000,
     available: identity().available,
@@ -2869,6 +2869,21 @@ async function deliver({
     return false;
   }
   if (!who.personal && !entry) return false;
+  // A starter is a local request for a review. It never calls a model,
+  // borrows an attachment or runs from another agent's prepared turn.
+  const idea = who.personal && !prepared && !chatOnly && window.OriAssistantIdeas?.request(typed);
+  if (idea) {
+    if (idea.notice) {
+      state.suggestionNotice = idea.notice;
+      setStatus(idea.notice);
+      return false;
+    }
+    clearComposer();
+    setStatus('');
+    idea.present();
+    window.PersonalAssistantConversation?.refresh?.();
+    return true;
+  }
   const search = !prepared && fileQuestion(typed);
   if (search && document.getElementById('searchPaletteFiles')) {
     if (
@@ -3234,6 +3249,12 @@ function init() {
     dismissRecordChoice();
     if (rejectBridgeSecret(state.els.input.value)) return;
     state.draft = state.els.input.value;
+    if (
+      !state.draft &&
+      state.suggestionNotice &&
+      state.els.status?.textContent === state.suggestionNotice
+    )
+      setStatus('');
     saveTabValue(PANEL_DRAFT_KEY, state.draft);
     syncComposerHeight();
   });

@@ -422,6 +422,24 @@ export function looksOffer(surface, ask) {
       if (!answer.line.places.length && (answer.offer || []).every(row => row.state === 'ready'))
         none?.();
     },
+    async review(returns) {
+      const answer = await send('looks');
+      if (!answer) throw new Error('Unable to check first looks');
+      if (!entryWords(answer)) {
+        const missing = answer.offer?.find(row => row.state === 'no_model');
+        return {
+          notice: missing
+            ? `Choose a model for ${missing.manager} before starting a first look. Nothing was read.`
+            : 'No new first looks are available. Check your managers’ workspaces for their current status.'
+        };
+      }
+      return {
+        open() {
+          back = returns;
+          open(answer);
+        }
+      };
+    },
     async resume(returns) {
       const answer = await send('looks');
       if (!unfinished(answer?.line)) return false;

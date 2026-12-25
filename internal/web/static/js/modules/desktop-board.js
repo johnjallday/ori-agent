@@ -275,4 +275,21 @@ export function paintBoard({
     update();
     button(actions, 'Cancel', cancel);
   }
+
+  // Re-resolve a request from chat against the freshly opened workbench.
+  // Only navigate. The workbench still owns all selection and consent.
+  return target => {
+    const group = active.find(g => g.id === target.group && target.group);
+    const pin = kept.find(r => r.name === target.kept && target.kept);
+    if (group) detail(group);
+    else if (pin) keptItem(pin);
+    else if (
+      target.members?.length &&
+      insight?.members?.length === target.members.length &&
+      target.members.every((n, i) => n === insight.members[i])
+    )
+      edit(null, insight.members, insight.name);
+    else return false;
+    return true;
+  };
 }

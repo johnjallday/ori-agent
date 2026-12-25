@@ -128,11 +128,19 @@ func (h *Handler) handleDocumentsFirstLook(w http.ResponseWriter, r *http.Reques
 	}
 	var choice struct {
 		folderagent.DocumentsChoice
-		Approval     string `json:"approval,omitempty"`
-		CollectionID string `json:"collection_id,omitempty"`
+		Manager      *workspace.ManagerAssignment `json:"manager,omitempty"`
+		Approval     string                       `json:"approval,omitempty"`
+		CollectionID string                       `json:"collection_id,omitempty"`
 	}
 	if !decodeBuildBody(w, r, &choice) {
 		return
+	}
+	if choice.Manager != nil {
+		_, ok := h.ResolveManager(r, id, ws.AnchorDirectoryReferenceID(), *choice.Manager)
+		if !ok || choice.Manager.Idea != "library" || (choice.Action != "save_collection" && choice.Action != "undo_collection") {
+			_ = orihttp.RespondForbidden(w, "Check the Documents manager and collection.")
+			return
+		}
 	}
 	if choice.Action != "collection" && choice.CollectionID != "" || choice.SuggestionID != "" && (choice.Action == "collection" || choice.Action == "review_read" || choice.Action == "read_once") {
 		_ = orihttp.RespondBadRequest(w, "Choose one action.")

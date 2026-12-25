@@ -292,8 +292,9 @@ func (h *HTTPHandler) ListWorkspaceAgentProfiles(w http.ResponseWriter, r *http.
 // /api/workspaces/:id/agents/:name. Only model + provider are editable here; all
 // other agent settings are intentionally left untouched.
 type UpdateWorkspaceAgentModelRequest struct {
-	Model       string `json:"model"`
-	LLMProvider string `json:"llm_provider"`
+	Manager     *ManagerAssignment `json:"manager,omitempty"`
+	Model       string             `json:"model"`
+	LLMProvider string             `json:"llm_provider"`
 }
 
 // UpdateWorkspaceAgentModel handles PATCH /api/workspaces/:id/agents/:name and
@@ -342,6 +343,18 @@ func (h *HTTPHandler) UpdateWorkspaceAgentModel(w http.ResponseWriter, r *http.R
 	if !ok || ag == nil {
 		orihttp.NotFound(w, fmt.Sprintf("Workspace agent %q not found", agentName))
 		return
+	}
+
+	// A model editor opened by a PDF handoff may outlive its manager.
+	if a := req.Manager; a != nil {
+		if !ExactLocalOrigin(r) || a.Name != agentName || a.Idea != "summarize" || h.managerReviews == nil {
+			writeMoveRefusal(w, errDownloadRequestChanged)
+			return
+		}
+		if _, ok := h.managerReviews.ResolveManager(r, workspaceID, a.Link, *a); !ok {
+			writeMoveRefusal(w, errDownloadRequestChanged)
+			return
+		}
 	}
 
 	// Update only model + provider; leave every other field intact.

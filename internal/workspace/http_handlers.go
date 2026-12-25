@@ -85,6 +85,7 @@ type HTTPHandler struct {
 	downloadOwner   func(context.Context) (string, error)
 	ownDownloads    func(string) bool // host-known Downloads identity, not the link name
 	ownDesktop      func(string) bool
+	managerReviews  ManagerReviewHost
 	desktopProjects DesktopProjects
 	desktopLock     func() func()
 	// proposals are Files' folder proposals in memory; proposalChat posts

@@ -12,6 +12,23 @@ import {
   renderWorkspaceUpdateMapMarkers
 } from './workspace-update-signals.js';
 
+test('HQ keeps messages ahead of Ideas, compacting the shortcut only when needed', () => {
+  const view = workspaceUpdateSignals(fixture());
+  const marker = renderWorkspaceUpdateMapMarkers(view, { ideas: true });
+  assert.match(marker, /Read new message/);
+  assert.match(marker, /data-map-ideas/);
+  assert.doesNotMatch(marker, />Ideas for you</);
+  assert.match(renderWorkspaceUpdateMapMarkers(null, { ideas: true }), />Ideas for you</);
+  assert.doesNotMatch(
+    renderWorkspaceUpdateMapMarkers(
+      { ...view, signals: [...view.signals, ...view.signals] },
+      { ideas: true }
+    ),
+    /data-map-ideas/
+  );
+  assert.doesNotMatch(renderWorkspaceUpdateMapMarkers(view), /data-map-ideas/);
+});
+
 function fixture() {
   return {
     state: 'ready',

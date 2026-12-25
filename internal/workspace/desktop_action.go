@@ -43,6 +43,7 @@ func (s *LinkedMoveStore) keepDesktop(v desktopView, rows []desktopRow, keep boo
 }
 
 type desktopRequest struct {
+	Manager  *ManagerAssignment   `json:"manager,omitempty"`
 	Days     int                  `json:"days,omitempty"`
 	Link     *deskDestination     `json:"link,omitempty"`
 	Revision string               `json:"revision,omitempty"`
@@ -105,6 +106,10 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 		writeMoveRefusal(w, refuse(http.StatusBadRequest, "Choose up to 200 items from Desktop."))
 		return
 	}
+	if req.Manager != nil && (req.Action != "keep" || len(req.Items) != 1 || !h.stillAssigned(r, req.Manager, "pin")) {
+		writeMoveRefusal(w, errDesktopChanged)
+		return
+	}
 	proof := req.Revision
 	if proof == "" {
 		proof = req.Items[0].Selection
@@ -140,7 +145,7 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"visited": true})
 		return
 	}
-	view, err := h.desktopSnapshot(r.Context(), ref, id, expires)
+	view, err := h.desktopListing(r.Context(), ref, id, expires, req.Manager)
 	if err != nil {
 		writeMoveRefusal(w, errDesktopChanged)
 		return
@@ -150,6 +155,13 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 	if err != nil || check != nil || fresh != ref || witness != id || h.desktopOwner(r.Context(), ref.WorkspaceID) != view.owner || r.Context().Err() != nil || time.Now().Unix() >= expires {
 		writeMoveRefusal(w, errDesktopChanged)
 		return
+	}
+	if req.Manager != nil {
+		m, ok := h.assignedManager(r, *req.Manager)
+		if !ok || m.Root != id || len(rows) != 1 || rows[0].Folder != nil {
+			writeMoveRefusal(w, errDesktopChanged)
+			return
+		}
 	}
 	if req.Action == "link" {
 		answer, err := h.deskLink(ref, id, view, req, rows, expires)

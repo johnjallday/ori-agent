@@ -376,6 +376,7 @@
         </div>
         {{template "personal-assistant-folder.tmpl" .}}
         {{if eq .CurrentPage "index"}}
+        <section id="assistantIdeas" class="pa-thread pa-ideas" aria-label="Assistant ideas" hidden></section>
         <section id="everydayFolders" class="pa-thread pa-everyday" aria-labelledby="everydayTitle" hidden>
           <h3 id="everydayTitle" tabindex="-1">Quick setup</h3>
           <p id="everydayStatus" role="status"></p>
@@ -510,6 +511,9 @@
               <button type="button" id="personalAssistantReviewFolderSetup" class="btn btn-sm btn-link personal-assistant-panel__menu-item" role="menuitem" tabindex="-1" aria-label="Review workspace setup" aria-controls="personalAssistantFolderSetupChoices" aria-expanded="false" hidden>Review setup</button>
             </div>
           </div>
+          {{if eq .CurrentPage "index"}}
+          <button type="button" id="assistantIdeasButton" aria-controls="assistantIdeas" aria-expanded="false" hidden><i class="bi bi-lightbulb" aria-hidden="true"></i>Ideas</button>
+          {{end}}
           <span id="personalAssistantActiveFolder" class="personal-assistant-folder-context__chip" hidden>
             <span id="personalAssistantActiveFolderName"></span>
             <button type="button" id="personalAssistantRemoveFolder" aria-label="Remove folder context">×</button>

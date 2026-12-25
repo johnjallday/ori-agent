@@ -101,6 +101,13 @@ func (h *HTTPHandler) DesktopWorkbench(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *HTTPHandler) desktopSnapshot(ctx context.Context, ref DirectoryReference, witness string, expires int64) (desktopView, error) {
+	return h.desktopListing(ctx, ref, witness, expires, nil)
+}
+
+// Single-folder chat reviews need only top-level files. Keep folder inspection,
+// shortcut resolution and destination discovery in the full Workbench.
+func (h *HTTPHandler) desktopListing(ctx context.Context, ref DirectoryReference, witness string, expires int64, manager *ManagerAssignment) (desktopView, error) {
+	filesOnly := manager != nil
 	view := desktopView{Status: "Clear", Rows: []desktopRow{}, owner: h.desktopOwner(ctx, ref.WorkspaceID)}
 	if view.owner == "" {
 		return view, ErrSourceMissing
@@ -124,27 +131,29 @@ func (h *HTTPHandler) desktopSnapshot(ctx context.Context, ref DirectoryReferenc
 	groups := h.loadBoard(ctx, &view, doc, ref, witness)
 	view.Preference = h.deskPreference(ref.WorkspaceID, view.scope)
 	view.Writable = h.desktopWritable(ref)
-	if view.Writable {
+	if view.Writable && !filesOnly {
 		view.Places, view.Undo = h.desktopPlaces(ref, id, view.scope, expires)
 	}
 	archives := map[string]bool{}
 	var protected map[string]bool
-	for _, entry := range listing.Entries {
-		if entry.Kind == "folder" && protected == nil {
-			protected, err = h.desktopProtected(ref.Path)
-			if err != nil {
-				return view, err
+	if !filesOnly {
+		for _, entry := range listing.Entries {
+			if entry.Kind == "folder" && protected == nil {
+				protected, err = h.desktopProtected(ref.Path)
+				if err != nil {
+					return view, err
+				}
 			}
-		}
-		ext := strings.ToLower(filepath.Ext(entry.Name))
-		if entry.Kind == "file" && (ext == ".zip" || ext == ".rar" || ext == ".7z") {
-			archives[strings.TrimSuffix(strings.ToLower(entry.Name), ext)] = true
+			ext := strings.ToLower(filepath.Ext(entry.Name))
+			if entry.Kind == "file" && (ext == ".zip" || ext == ".rar" || ext == ".7z") {
+				archives[strings.TrimSuffix(strings.ToLower(entry.Name), ext)] = true
+			}
 		}
 	}
 	remaining := 2000
 	cutoff := time.Now().Add(-time.Duration(view.Preference.Days) * 24 * time.Hour)
 	for _, entry := range listing.Entries {
-		if entry.Kind != "folder" && (entry.Kind != "file" || !entry.mode.IsRegular()) {
+		if (filesOnly || entry.Kind != "folder") && (entry.Kind != "file" || !entry.mode.IsRegular()) {
 			continue
 		}
 		if entry.Version.Placeholder || entry.Version.Identity == "" {
@@ -192,7 +201,11 @@ func (h *HTTPHandler) desktopSnapshot(ctx context.Context, ref DirectoryReferenc
 		actions := h.linkedActions(ref, witness, entry, expires)
 		if h.linkedDesktop && actions.TrashSelection != "" {
 			if row.keepKey != "" && h.linkedMoves != nil {
-				row.Selection = h.signLinked(ref, witness, entry.Name, "desktop-review", []any{view.scope, view.board.Revision, view.Preference, entry.Version, row.Group, row.Kept, row.keepKey, row.Folder, row.WorkID, row.active}, expires)
+				proof := []any{view.scope, view.board.Revision, view.Preference, entry.Version, row.Group, row.Kept, row.keepKey, row.Folder, row.WorkID, row.active}
+				if manager != nil {
+					proof = append(proof, manager)
+				}
+				row.Selection = h.signLinked(ref, witness, entry.Name, "desktop-review", proof, expires)
 			}
 			if linkedRaster(row.Name) != "" {
 				row.Preview = actions.PreviewSelection
@@ -204,7 +217,9 @@ func (h *HTTPHandler) desktopSnapshot(ctx context.Context, ref DirectoryReferenc
 		view.Rows = append(view.Rows, row)
 	}
 	h.projectDesk(&view, ref, witness, expires)
-	h.deskShortcuts(&view, ref)
+	if !filesOnly {
+		h.deskShortcuts(&view, ref)
+	}
 	if view.Suggestions > 0 {
 		view.Status = "Needs attention"
 	}

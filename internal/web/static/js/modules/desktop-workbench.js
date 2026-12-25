@@ -89,6 +89,21 @@ async function post(path, body, signal) {
   return json;
 }
 
+// The Desktop manager uses the same one-file, signed Keep choice as the board.
+export function keepDesktopFile(workspace, link, row, manager) {
+  return post(base(workspace, link) + '/desktop', {
+    action: 'keep',
+    manager,
+    items: itemsOf([row])
+  });
+}
+
+// Desktop's current cleanup preference and project membership are
+// checked on the server. Don't infer age from a screenshot's name.
+export function olderCaptures(rows) {
+  return rows.filter(r => r.capture && r.group === 'Screenshots' && !r.kept && !r.work_id);
+}
+
 export function captureDays(rows) {
   const days = new Map();
   for (const row of rows
@@ -185,6 +200,7 @@ export function openDesktopWorkbench({
   report,
   back,
   screenshots,
+  initial,
   overview
 }) {
   const endpoint = base(workspace, dir.id);
@@ -227,7 +243,13 @@ export function openDesktopWorkbench({
   if (report) button(footer, 'Folder report', () => exit(report));
   button(
     footer,
-    screenshots ? 'Return to review' : overview ? 'Back to Overview' : 'Back to map',
+    initial
+      ? 'Back to chat'
+      : screenshots
+        ? 'Return to review'
+        : overview
+          ? 'Back to Overview'
+          : 'Back to map',
     () => exit(),
     'desktop-back'
   ).autofocus = true;
@@ -269,7 +291,7 @@ export function openDesktopWorkbench({
       button(line, 'Undo', () => apply({ move_id: view.undo.move_id }, 'undo-move'));
     }
     if (!screenshots && view.revision) {
-      paintBoard({
+      const openTarget = paintBoard({
         view,
         panel,
         actions,
@@ -280,9 +302,19 @@ export function openDesktopWorkbench({
         apply,
         confirm,
         choosePlace,
-        captures,
+        captures: () => captures(),
         linkTo
       });
+      if (initial) {
+        const target = initial;
+        initial = null;
+        if (target.older && olderCaptures(view.rows).length) return captures(true);
+        if (openTarget(target)) return;
+        add(panel, 'p', 'That selection changed. Check the refreshed workbench.').setAttribute(
+          'role',
+          'status'
+        );
+      }
     }
     for (const { group, rows } of groups) {
       const line = add(
@@ -361,9 +393,11 @@ export function openDesktopWorkbench({
     button(actions, pair ? 'Keep both' : 'Back', back, 'desktop-primary').focus();
   }
 
-  function captures() {
+  function captures(older = false) {
+    // Keep the same scope for Select all, previews and returning to the list.
+    const back = () => captures(older);
     reset();
-    add(panel, 'h3', 'Screenshots · by last change');
+    add(panel, 'h3', older ? 'Older screenshots · by last change' : 'Screenshots · by last change');
     add(
       panel,
       'p',
@@ -384,9 +418,9 @@ export function openDesktopWorkbench({
     const checks = [];
     const files = [];
     const rows = () => files.filter((_, i) => checks[i].checked);
-    const show = button(actions, 'Preview locally', () => inspectImages(rows(), captures));
-    const link = button(actions, 'Link to…', () => linkTo(rows(), captures));
-    const choices = controls(rows, captures);
+    const show = button(actions, 'Preview locally', () => inspectImages(rows(), back));
+    const link = button(actions, 'Link to…', () => linkTo(rows(), back));
+    const choices = controls(rows, back);
     button(actions, 'Back', () => summary());
     function update() {
       const selected = rows();
@@ -401,7 +435,7 @@ export function openDesktopWorkbench({
       const protectedItems = selected.some(r => r.kept || r.work_id);
       for (const choice of choices) choice.disabled = link.disabled || protectedItems;
     }
-    for (const [date, day] of captureDays(view.rows)) {
+    for (const [date, day] of captureDays(older ? olderCaptures(view.rows) : view.rows)) {
       add(list, 'h4', date, 'desktop-note');
       for (const row of day) {
         const line = add(list, 'label', null, 'desktop-row');

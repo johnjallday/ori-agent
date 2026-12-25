@@ -2514,6 +2514,7 @@ import {
       els.primaryActionBtn.hidden = !primary.visible;
     }
     if (els.quickSetup) els.quickSetup.hidden = !cockpitQuickSetupVisible(state);
+    window.OriAssistantIdeas?.refresh();
     const create = document.getElementById('cockpitNewWorkspaceBtn');
     const active =
       state.personalAssistant?.state === 'active' && state.personalAssistant.hq_workspace_id;

@@ -1,3 +1,4 @@
+import { assistantIdeas } from './assistant-ideas.js';
 import { deferDiscovery } from './project-discovery.js';
 import { playEveryday, walkFromHQ } from './everyday-map.js';
 import { openRoles, portrait, renderTeam, roleOf, teamDraft } from './everyday-team.js';
@@ -261,6 +262,18 @@ function init() {
   const transition = window.OriCreationTransition;
   const input = document.getElementById('personalAssistantInput');
   let hq = '';
+  let receipt = false;
+  const ideas = assistantIdeas({
+    panel,
+    input,
+    owner: () => hq,
+    returnToMap,
+    canReview: () => !pending && (card.hidden || receipt),
+    dismissReceipt: () => {
+      if (!card.hidden && receipt) close();
+    },
+    reviewTeam
+  });
   let welcome = '';
   let pending = false;
   let generation = 0;
@@ -321,6 +334,7 @@ function init() {
     looking = null;
   }
   function close() {
+    ideas.hide();
     generation++;
     stopLooking();
     scan = null;
@@ -348,7 +362,9 @@ function init() {
     close();
     input.focus();
   }
-  function present() {
+  function present(isReceipt = false) {
+    receipt = isReceipt;
+    ideas.hide();
     card.hidden = false;
     // Let the drawer own scrolling. Following the conversation tail would
     // hide the heading or the first refused hire on short screens.
@@ -766,7 +782,10 @@ function init() {
       await introduce(rows, true);
       if (generation !== version || !panel.isOpen()) return;
       if (rows.some(row => row.hire_problem) && openRoles(rows).length) team(rows, hires);
-      else summary(rows);
+      else {
+        summary(rows);
+        ideas.show(rows);
+      }
     } catch (_) {
       if (generation !== version) return;
       status.textContent = 'Couldn’t confirm the hires. Retry to check the same roles.';
@@ -864,11 +883,11 @@ function init() {
     )
       button('Replay introductions', async () => {
         await introduce(rows);
-        if (!card.hidden) present();
+        if (!card.hidden) present(true);
       });
     offerNext(rows, () => summary(rows), false);
     button('Done', later);
-    present();
+    present(true);
   }
   // Each place offers its own manager's look, whatever became of another's.
   function lookOffer(row, line, back) {
@@ -898,6 +917,40 @@ function init() {
     );
     return teamLooks.catch(() => (teamLooks = null)); // the next card tries again
   }
+  // Reuse Quick setup's live consent question. A request from chat only
+  // opens the review, even when every manager was already hired.
+  async function reviewTeam() {
+    if (pending || !hq || otherPresentation()) return;
+    close();
+    const version = generation;
+    pending = true;
+    title.textContent = 'Choose folders';
+    status.textContent = 'Checking who can take a first look…';
+    access.hidden = true;
+    present();
+    try {
+      const view = await looksView();
+      if (version !== generation) return;
+      if (!view) throw new Error('First looks unavailable');
+      const review = await view.review(() => {
+        later();
+        ideas.show();
+      });
+      if (version !== generation) return;
+      if (review.open) review.open();
+      else {
+        status.textContent = review.notice;
+        button('Back to chat', later);
+      }
+    } catch {
+      if (version !== generation) return;
+      status.textContent = 'Couldn’t check first looks. Nothing started.';
+      button('Try again', reviewTeam);
+      button('Back to chat', later);
+    } finally {
+      if (version === generation) pending = false;
+    }
+  }
   const staffed = rows => rows.some(row => row.workspace_id && row.manager);
   function offerTeamLooks(entry, rows, back, none) {
     entry.hidden = true;
@@ -925,17 +978,13 @@ function init() {
   }
   function exploreMap(rows, primary = false) {
     const ids = rows.map(row => row.workspace_id).filter(Boolean);
-    if (ids.length)
-      button(
-        'Explore my map',
-        () => {
-          panel.close({ restoreFocus: false });
-          window.OriHomeCockpit.setView('map');
-          window.OriWorkspaceMap.framePlaced(ids);
-          document.getElementById('cockpitMap')?.focus();
-        },
-        primary
-      );
+    if (ids.length) button('Explore my map', () => returnToMap(ids), primary);
+  }
+  function returnToMap(ids) {
+    panel.close({ restoreFocus: false });
+    window.OriHomeCockpit.setView('map');
+    window.OriWorkspaceMap.framePlaced(ids);
+    document.getElementById('cockpitMap')?.focus();
   }
   // Chrome is offered as soon as Downloads has its workspace, hired manager or
   // not. The button waits, hidden, for Ori to say there is something to offer.
@@ -1190,6 +1239,7 @@ function init() {
     const next = pa?.state === 'active' ? pa.hq_workspace_id : '';
     if (next !== hq) close();
     hq = next;
+    ideas.refresh();
     schedule();
   }
   document.addEventListener('personal-assistant:hq-receipt', event => {
@@ -1218,6 +1268,7 @@ function init() {
     dialog.hide();
   });
   for (const event of [
+    'personal-assistant:new-conversation',
     'personal-assistant:conversation-loading',
     'personal-assistant:sent',
     'personal-assistant:folder-started',
