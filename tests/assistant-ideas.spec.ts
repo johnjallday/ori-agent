@@ -1,6 +1,13 @@
 import { looksModel } from './helpers/looks-model';
 import { expect, test } from '@playwright/test';
-import { mkdirSync, readFileSync, realpathSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  readdirSync,
+  writeFileSync
+} from 'node:fs';
 import { join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -212,9 +219,10 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await refresh();
     await send();
     await expect(cta('Open Downloads mailroom')).toBeVisible();
+    await expect(cta('Find duplicates')).toBeVisible();
     await shot('review-downloads');
     await draft.fill('/find confidential.pdf');
-    await cta('Open Downloads mailroom').click();
+    await cta('Find duplicates').click();
     await expect(page.locator('.pa-idea-review').last()).toContainText('Finish your draft');
     await expect(draft).toHaveValue('/find confidential.pdf');
     await draft.fill('');
@@ -243,6 +251,149 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await shot('mailroom');
     await page.keyboard.press('Escape');
     await expect(inbox).toHaveCount(0);
+    const downloads = join(home, 'Downloads');
+    const file = (name: string) => join(downloads, name);
+    const result = page.locator('.pa-idea-result:visible').last();
+    const scan = () => cta('Find duplicates').click();
+    const cleanupCalls: string[] = [];
+    page.on('request', r => {
+      if (r.url().endsWith('/download-batch')) cleanupCalls.push(r.postDataJSON().action);
+    });
+    await scan();
+    await expect(result).toContainText('No exact copies');
+    await expect(page.locator('#personalAssistantPanelStatus')).not.toContainText(
+      'remove the attachment'
+    );
+    await expect(page.locator('#personalAssistantContextStatus')).not.toContainText(
+      'Folder removed'
+    );
+    await cta('Close review').click();
+    for (const name of ['brief (1).pdf', 'renamed.pdf'])
+      writeFileSync(file(name), 'example', { flag: 'wx' });
+    writeFileSync(file('brief (2).pdf'), 'changed', { flag: 'wx' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await scan();
+    await expect(result).toContainText('2 exact copies');
+    await expect(result.getByLabel('Move to Trash · brief (1).pdf')).toBeChecked();
+    await expect(result.getByLabel('Move to Trash · renamed.pdf')).not.toBeChecked();
+    await expect(result).toContainText('Similar names left alone');
+    await expect(result.locator('select')).toHaveValue('0');
+    await expect
+      .poll(() => result.evaluate(el => el.scrollWidth - el.clientWidth))
+      .toBeLessThanOrEqual(1);
+    await expect(result.locator('h4')).toBeFocused();
+    await expect(result.getByLabel('Move to Trash · brief (1).pdf')).toBeInViewport();
+    await expect(cta('Review cleanup')).toBeInViewport({ ratio: 1 });
+    await shot('duplicate-suggestions');
+    await cta('Review cleanup').click();
+    await expect(result).toContainText('Keep · brief.pdf');
+    await cta('Edit selection').click();
+    await cta('Keep everything').click();
+    await expect(result).toContainText('Everything stayed');
+    expect(cleanupCalls).toEqual(['duplicates', 'preview']);
+    await cta('Close review').click();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await scan();
+    await expect(result.getByLabel('Move to Trash · brief (1).pdf')).toBeChecked();
+    await shot('duplicate-review');
+    await cta('Review cleanup').click();
+    await expect(result).toContainText('Keep · brief.pdf');
+    expect(existsSync(file('brief (1).pdf'))).toBe(true);
+    await shot('duplicate-confirm');
+    writeFileSync(file('brief.pdf'), 'edited original');
+    await cta('Move 1 copy to Trash').click();
+    await expect(result).toContainText('Check Downloads again');
+    expect(existsSync(file('brief (1).pdf'))).toBe(true);
+    writeFileSync(file('brief.pdf'), 'example');
+    await cta('Close review').click();
+    await scan();
+    await cta('Review cleanup').click();
+    await expect(cta('Move 1 copy to Trash')).toBeVisible();
+    // An in-flight receipt must survive typing. Wait to deliver the real
+    // server response until the user has started a new draft.
+    await page.route(
+      '**/download-batch',
+      async route => {
+        expect(route.request().postDataJSON().action).toBe('confirm');
+        const response = await route.fetch();
+        await draft.fill('My next question');
+        await route.fulfill({ response });
+      },
+      { times: 1 }
+    );
+    await cta('Move 1 copy to Trash').click();
+    await expect(result).toContainText('1 copy moved to Trash');
+    await expect(draft).toBeFocused();
+    await expect(draft).toHaveValue('My next question');
+    await draft.fill('');
+    expect(readFileSync(join(home, '.Trash', 'brief (1).pdf'), 'utf8')).toBe('example');
+    expect(readFileSync(file('brief.pdf'), 'utf8')).toBe('example');
+    expect(readFileSync(file('brief (2).pdf'), 'utf8')).toBe('changed');
+    expect(existsSync(file('renamed.pdf'))).toBe(true);
+    await shot('copies-receipt');
+    await cta('Undo').click();
+    await expect(result).toContainText('1 copy restored');
+    expect(readFileSync(file('brief (1).pdf'), 'utf8')).toBe('example');
+    await shot('copies-restored');
+    await draft.fill('Summarize a PDF for me');
+    await cta('Done').click();
+    await expect(result).toHaveCount(0);
+    await expect(draft).toHaveValue('Summarize a PDF for me');
+    await send();
+    await cta('Find PDFs').click();
+    await expect(result).toContainText('Which PDF');
+    await expect(page.locator('.pa-idea-review')).not.toContainText(['verify the same folder']);
+    await shot('pdf-choices');
+    await result.getByRole('button', { name: /^brief[.]pdf/ }).click();
+    await expect(inbox).toContainText('brief.pdf');
+    await expect(inbox).toContainText(/Summarize|model/i);
+    await shot('pdf-permission');
+    if (await inbox.isVisible()) await page.keyboard.press('Escape');
+    if (await inbox.isVisible()) await page.keyboard.press('Escape');
+    await expect(inbox).toHaveCount(0);
+    noIdeasCalls();
+    const desktop = join(home, 'Desktop');
+    for (const name of [
+      'Poster draft.txt',
+      'Poster final.txt',
+      'Notes.txt',
+      'Screenshot 2026-01-01 at 12.00.00.png'
+    ]) {
+      writeFileSync(join(desktop, name), 'any', { flag: 'wx' });
+    }
+    const bench = page.locator('dialog.desktop-bench');
+    const fromDesk = async (title: string, action: string) => {
+      await draft.fill(title);
+      await send();
+      await cta(action).click();
+    };
+    await fromDesk('What was I working on?', 'Find recent work');
+    await expect(result).toContainText('Poster draft.txt');
+    await expect(result).toContainText('Poster final.txt');
+    await shot('recent-work');
+    await cta('Review group').click();
+    await expect(bench.getByRole('heading', { name: 'Review group' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(bench).toHaveCount(0);
+    await fromDesk('Help me sort my screenshots', 'Group screenshots');
+    await expect(result).toContainText('Screenshot 2026-01-01');
+    await cta('Review captures').click();
+    await expect(bench).toContainText('Screenshots · by last change');
+    await page.keyboard.press('Escape');
+    await expect(bench).toHaveCount(0);
+    await fromDesk('Keep a file in sight', 'Find files to pin');
+    await result.getByRole('button', { name: /Notes.txt/ }).click();
+    await cta('Keep visible').click();
+    await expect(result).toContainText('Kept visible');
+    await shot('pinned');
+    await cta('Review pin').click();
+    await bench.getByRole('button', { name: 'Stop keeping' }).click();
+    await bench.getByRole('button', { name: 'Confirm: Stop keeping' }).click();
+    await expect(bench).toContainText('Choice saved');
+    await page.keyboard.press('Escape');
+    await expect(bench).toHaveCount(0);
+    expect(readFileSync(join(desktop, 'Notes.txt'), 'utf8')).toBe('any');
+    noIdeasCalls();
     await newConversation();
     await expect(cta('Open Downloads mailroom')).toHaveCount(0);
     await draft.fill('Find ideas across my folders');
@@ -261,7 +412,12 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     expect(actions).not.toContain('look');
     noIdeasCalls();
     await ideas.getByText('Recent', { exact: true }).click();
-    await expect(ideas).toContainText('Help me clean up Downloads');
+    await expect(ideas.locator('.pa-ideas-list [data-idea]')).toHaveCount(5);
+    expect(
+      await ideas
+        .locator('.pa-ideas-list [data-idea]')
+        .evaluateAll(rows => rows.map(row => row.getAttribute('data-idea')))
+    ).toEqual(['together', 'pin', 'shots', 'resume', 'summarize']);
     await expect(ideas).not.toContainText('Only look at PDFs');
     await ideas.getByText('Find ideas across my folders').click();
     await send();
@@ -287,7 +443,7 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
       await press('Not now');
       await ideas.getByText('Help me sort my screenshots').click();
       await send();
-      await cta('Review Desktop screenshots').click();
+      await cta('Open Desktop workbench').click();
       const bench = page.locator('dialog.desktop-bench');
       await expect(bench).toBeVisible();
       await expect(bench.getByText('Browse locally')).toBeVisible();
@@ -325,6 +481,14 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     expect(actions).not.toContain('report_seen');
     await library.click();
     await send();
+    await cta('Suggest a collection').click();
+    await expect(result.getByLabel('Collection name')).toBeVisible();
+    await result.getByLabel('Collection name').fill('Studio sessions');
+    await shot('collection-in-chat');
+    await cta('Save collection').click();
+    await expect(result).toContainText('Studio sessions saved');
+    await cta('Undo').click();
+    await expect(result).toContainText('Collection undone');
     await cta('Review Documents').click();
     await expect(page).toHaveURL(/#documents-first-look$/);
     const report = page.locator('#workspaceDocumentsLook');

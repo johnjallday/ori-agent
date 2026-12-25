@@ -106,6 +106,7 @@ export function openInbox({
   report,
   files,
   answers,
+  summaryRow,
   arrivals = false, // opened from the notice: go straight to its files
   onChange
 }) {
@@ -312,6 +313,15 @@ export function openInbox({
       returnTo = null;
       places = destinations || [];
       const missing = destinations ? '' : 'Linked destinations are unavailable.';
+      // Ideas can prepare one summary review. Never transfer consent or
+      // silently pick a newer version of the same name.
+      if (summaryRow) {
+        const [pdf] = renewSelection([summaryRow], askingRows(listing.rows));
+        summaryRow = null;
+        if (!pdf || listing.readOnly)
+          return list('That PDF changed or is unavailable. Choose again.');
+        return void card([pdf], 0, { back: room, listed: true, summary: true });
+      }
       // Straight from the notice, once: its one file, or a choice of several.
       if (arrivals) {
         arrivals = false;
@@ -475,7 +485,7 @@ export function openInbox({
   async function card(
     rows,
     index,
-    { back = list, backText, listed = false, relink = false, message = '' } = {}
+    { back = list, backText, listed = false, relink = false, message = '', summary = false } = {}
   ) {
     const asked = rows[index];
     const screen = view(asked.label, back, backText);
@@ -669,6 +679,7 @@ export function openInbox({
       if (held) (box || heading).focus({ preventScroll: true });
       if (box) box.setSelectionRange(held.selectionStart, held.selectionEnd);
     };
+    if (summary && lead !== null && !readOnly) return ask('summary', requestFor('summary', ''));
     staffed();
     footer.firstChild.replaceWith(helpButton(again));
     if (!row.meta.arrival) return;

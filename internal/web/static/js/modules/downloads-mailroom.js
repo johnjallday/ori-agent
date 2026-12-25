@@ -49,6 +49,7 @@ export function openMailroom({
   report,
   answers,
   arrivals,
+  summaryRow,
   backLabel,
   onOverviewReturn
 }) {
@@ -87,6 +88,7 @@ export function openMailroom({
     report: report && (() => leave(report)),
     answers,
     arrivals,
+    summaryRow,
     onChange(answer) {
       lastRead.set(workspaceId, answer);
       for (const sign of signs) sign(workspaceId, answer);

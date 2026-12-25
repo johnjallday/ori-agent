@@ -21,6 +21,7 @@ import {
 } from './personal-assistant-proposal.js';
 export { observationSummary, coverageSummary } from './personal-assistant-folder-presentation.js';
 
+const removedNotice = 'Folder removed. Your draft is unchanged.';
 const ENDPOINT = '/api/home-assistant/folder-context';
 // Ask again: undoes one folder's No thanks by the key its decline carried.
 const FORGET_ENDPOINT = '/api/personal-assistant/folder-digest/forget';
@@ -350,7 +351,7 @@ export function createFolderContextController({
         observation: null,
         preview: false
       });
-      notify('Folder removed. Your draft is unchanged.');
+      notify(removedNotice);
       return true;
     }
     const generation = ++state.generation;
@@ -1573,6 +1574,9 @@ const api = {
   snapshot: () => controller?.snapshot(),
   restore: saved => controller?.restore(saved),
   refreshRecommendation: () => controller?.refreshRecommendation(),
+  clearRemovalNotice() {
+    if (controller?.state.notice === removedNotice) controller.notify('');
+  },
   notify: message => controller?.notify(message),
   resetEvents: () => {
     lastEventKey = undefined;

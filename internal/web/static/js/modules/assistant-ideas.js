@@ -38,7 +38,7 @@ const starters = [
     id: 'tidy',
     area: 'downloads',
     label: 'Help me clean up Downloads',
-    hint: 'Find possible duplicate files.',
+    hint: 'Compare copies locally and review a cleanup.',
     prompt:
       'Help me clean up my Downloads. Show me files that might be duplicates and let me review them before changing anything.'
   },
@@ -416,7 +416,8 @@ export function assistantIdeas({
           // detaches the review row, which is checked again after each await.
           reviewIdea(idea, text, {
             team,
-            current: () => (input.value ? null : current()),
+            current,
+            drafting: () => Boolean(input.value),
             reviewTeam
           });
           recentIdeas(hq, idea.id);

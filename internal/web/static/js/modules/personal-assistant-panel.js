@@ -2874,6 +2874,7 @@ async function deliver({
   const idea = who.personal && !prepared && !chatOnly && window.OriAssistantIdeas?.request(typed);
   if (idea) {
     if (idea.notice) {
+      state.suggestionNotice = idea.notice;
       setStatus(idea.notice);
       return false;
     }

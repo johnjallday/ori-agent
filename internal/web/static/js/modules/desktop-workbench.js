@@ -89,6 +89,11 @@ async function post(path, body, signal) {
   return json;
 }
 
+// The Assistant uses the same one-file, signed Keep choice as the board.
+export function keepDesktopFile(workspace, link, row) {
+  return post(base(workspace, link) + '/desktop', { action: 'keep', items: itemsOf([row]) });
+}
+
 export function captureDays(rows) {
   const days = new Map();
   for (const row of rows
@@ -185,6 +190,7 @@ export function openDesktopWorkbench({
   report,
   back,
   screenshots,
+  initial,
   overview
 }) {
   const endpoint = base(workspace, dir.id);
@@ -227,7 +233,13 @@ export function openDesktopWorkbench({
   if (report) button(footer, 'Folder report', () => exit(report));
   button(
     footer,
-    screenshots ? 'Return to review' : overview ? 'Back to Overview' : 'Back to map',
+    initial
+      ? 'Back to chat'
+      : screenshots
+        ? 'Return to review'
+        : overview
+          ? 'Back to Overview'
+          : 'Back to map',
     () => exit(),
     'desktop-back'
   ).autofocus = true;
@@ -269,7 +281,7 @@ export function openDesktopWorkbench({
       button(line, 'Undo', () => apply({ move_id: view.undo.move_id }, 'undo-move'));
     }
     if (!screenshots && view.revision) {
-      paintBoard({
+      const openTarget = paintBoard({
         view,
         panel,
         actions,
@@ -283,6 +295,15 @@ export function openDesktopWorkbench({
         captures,
         linkTo
       });
+      if (initial) {
+        const target = initial;
+        initial = null;
+        if (openTarget(target)) return;
+        add(panel, 'p', 'That selection changed. Check the refreshed workbench.').setAttribute(
+          'role',
+          'status'
+        );
+      }
     }
     for (const { group, rows } of groups) {
       const line = add(

@@ -191,3 +191,81 @@
 [data-bs-theme="dark"] :is(.pa-ideas, #assistantIdeasButton) {
   --pa-accent-text: #ffcf7b;
 }
+
+.pa-idea-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.pa-idea-result {
+  flex: 1 0 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--ori-line);
+  border-radius: 16px;
+  color: var(--ori-ink);
+  background: var(--ori-surface);
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+.pa-idea-result h4 {
+  margin: 0 0 8px;
+  font:
+    bold 1.22rem/1.2 Georgia,
+    serif;
+}
+.pa-idea-result :is(small, p) {
+  color: var(--pa-ink-dim);
+  line-height: 1.4;
+  display: block;
+  margin: 3px 0 8px;
+}
+.pa-idea-result :is(section, details) {
+  border-top: 1px solid var(--ori-line);
+  padding: 8px 0;
+}
+.pa-idea-result label,
+.pa-idea-result strong {
+  display: block;
+  margin: 0 0 5px;
+}
+.pa-idea-result label:has(input) {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  cursor: pointer;
+}
+.pa-idea-result input[type="checkbox"] {
+  margin-top: 3px;
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+.pa-idea-result select {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--ori-line);
+  color: var(--ori-ink);
+  background: var(--ori-surface);
+  border-radius: 7px;
+  font: inherit;
+  padding: 6px 4px;
+  margin: 4px 0 12px;
+}
+.pa-idea-result button {
+  margin: 4px 4px 0 0;
+  white-space: normal;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.pa-idea-result button:has(small) {
+  display: block;
+  text-align: left;
+  width: 100%;
+}
+.pa-idea-result ul {
+  margin: 8px 0;
+  padding-left: 1.25rem;
+}
