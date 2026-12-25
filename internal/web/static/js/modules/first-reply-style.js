@@ -1,5 +1,4 @@
 import { api, button, node } from './personal-vault.js';
-import { interestIcon } from './workspace-discovery.js';
 
 export const replyStyles = [
   { title: 'Keep it short', line: 'Give me a brief, direct answer with one clear next step.' },
@@ -10,75 +9,38 @@ export const replyStyles = [
     line: 'Start with one focused question to help me decide what to do.'
   }
 ];
-const examples = {
-  audio: [
-    'I have 20 minutes to work on a song. Where should I start?',
-    'Record a rough chorus. Mix later.',
-    'Warm up for 5 minutes, record for 10, then spend 5 picking your best take.',
-    'Tighten the drums or try a new vocal. I’d sing while the melody’s fresh.',
-    'Which part feels unfinished to you, the lyrics or the sound?'
-  ],
-  general: [
-    'My to-do list is getting out of hand. Where do I start?',
-    'Pick one thing due today and give it ten minutes.',
-    'Mark what’s due today, pick the most important item, then set a ten-minute timer.',
-    'You could start with a quick win or tackle the biggest deadline. I’d start with the deadline.',
-    'Is the hard part deciding what matters or finding time to do it?'
-  ],
-  code: [
-    'I want to improve my app this afternoon. Where do I start?',
-    'Try signing up as a new user and fix the first thing that slows you down.',
-    'Create a test account, walk through signup, then simplify the most confusing step.',
-    'You could fix a bug or simplify signup. I’d improve signup so more people get started.',
-    'What’s the biggest complaint you’ve heard from someone using your app?'
-  ],
-  travel: [
-    'I have one free afternoon in a new city. What should I do?',
-    'Pick one neighborhood and explore it on foot.',
-    'Choose a neighborhood, mark a café and a park, then plan a walk between them.',
-    'You could visit a museum or take a food walk. I’d take the walk to see more of the city.',
-    'Would you rather explore local food, art, or somewhere quiet outdoors?'
-  ],
-  manuscript: [
-    'I’m stuck on the first paragraph. How do I get going?',
-    'Skip the opening and write the scene you can picture.',
-    'Jot down the key moment, describe it in three sentences, then write a lead-in.',
-    'Start with a scene or a question. I’d try a scene so the reader has something to picture.',
-    'What’s the one thing you want the reader to feel at the end?'
-  ],
-  notes: [
-    'My notes are scattered everywhere. How do I find things again?',
-    'Start with a single index for your most useful notes.',
-    'Pick five notes, give each a clear title, then link them from one index.',
-    'Try tags or an index. I’d start with an index so you can browse a short list.',
-    'When you look for a note, do you usually remember the topic or the project?'
-  ],
-  corpus: [
-    'I have a pile of papers to read. Where should I start?',
-    'Read the abstract of the paper closest to your question.',
-    'Write down your question, skim the abstracts, then pick two papers to compare.',
-    'Read a survey or go straight to an experiment. I’d start with a survey for context.',
-    'What question do you want these papers to answer?'
-  ],
-  learning: [
-    'I have ten minutes a day to learn a language. How should I practice?',
-    'Say three useful phrases out loud each day.',
-    'Review yesterday’s phrases, learn one new phrase, then use it in a sentence.',
-    'Try a short recording or flashcards. I’d use a recording to practice pronunciation.',
-    'Do you most want to understand conversations or feel comfortable speaking?'
-  ],
-  finance: [
-    'What’s a simple way to keep track of receipts?',
-    'Keep this month’s receipts in one place.',
-    'Gather the receipts, sort them by month, then label each group.',
-    'Group by month or by shop. I’d start with months so you can find recent purchases.',
-    'What do you usually need a receipt for when you go looking for one?'
-  ]
-};
-export function sampleTopics(selected) {
-  const related = selected.map(idea => idea.id).filter(id => Object.hasOwn(examples, id));
-  return [...new Set([...related, 'general', ...Object.keys(examples)])];
-}
+
+// The assistant's default reply style applies across topics. Keep the same
+// examples for everyone, independent of the workspaces explored in Discovery.
+export const replyExamples = [
+  {
+    question: 'My to-do list is too long. Where do I start?',
+    replies: [
+      'Start with the one thing that can’t wait until tomorrow.',
+      'Mark what’s due today, pick the most important item, then give it ten minutes.',
+      'You could do the easiest thing first or tackle the closest deadline. I’d start with the deadline.',
+      'What would you feel most relieved to cross off today?'
+    ]
+  },
+  {
+    question: 'I’m running ten minutes late. What should I say?',
+    replies: [
+      '“Sorry, I’m running about ten minutes late. Thanks for waiting!”',
+      'Start with a quick apology, say when you’ll arrive, then check if that still works.',
+      'I’d ask, “Can you wait ten minutes?” If they’re in a rush, offer to reschedule.',
+      'Who’s waiting for you?'
+    ]
+  },
+  {
+    question: 'I keep losing focus. What can I try?',
+    replies: [
+      'Put your phone out of reach until you finish one thing.',
+      'Clear your desk, silence notifications, then work on one thing for 15 minutes.',
+      'Try a short break or a quieter spot. I’d take a break first to clear your head.',
+      'What usually pulls your attention away?'
+    ]
+  }
+];
 
 // The interview records one reviewed preference for Personal HQ. The example,
 // activity names and scan evidence never become rows or global preferences.
@@ -132,19 +94,22 @@ export function styleDraft(hq) {
 
 export function replyPicker(
   { body, actions, summary, run },
-  { name, selected, draft, state, version, active, finish, back, skip }
+  { name, draft, state, version, active, finish, back, skip }
 ) {
-  const topics = sampleTopics(selected);
   let example = 0;
   const section = node('div', '', 'first-sample');
   const header = node('div', '', 'first-between');
   const another = button('Try another', () => {
-    example = (example + 1) % topics.length;
+    example = (example + 1) % replyExamples.length;
     display();
   });
   header.append(node('strong', 'Sample question'), another);
   const question = node('div', '', 'first-question');
   question.setAttribute('aria-live', 'polite');
+  const icon = node('i', '', 'bi bi-chat-dots discovery-icon');
+  icon.setAttribute('aria-hidden', 'true');
+  const prompt = node('span');
+  question.append(icon, prompt);
   section.append(header, question);
   const list = node('fieldset', '', 'first-replies');
   list.append(node('legend', 'Pick a reply style', 'visually-hidden'));
@@ -199,10 +164,9 @@ export function replyPicker(
     return response;
   });
   function display() {
-    const id = topics[example];
-    const [prompt, ...answers] = examples[id];
-    question.replaceChildren(interestIcon(id), node('span', prompt));
-    replies.forEach((entry, i) => (entry.textContent = answers[i]));
+    const sample = replyExamples[example];
+    prompt.textContent = sample.question;
+    replies.forEach((entry, i) => (entry.textContent = sample.replies[i]));
   }
   display();
   preview();

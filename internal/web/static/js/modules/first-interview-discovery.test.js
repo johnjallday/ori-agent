@@ -4,7 +4,7 @@ import { activityOptions } from './first-checklist.js';
 import { scanWorkspaceHints } from './everyday-folders.js';
 import { interestPreferences } from './workspace-discovery.js';
 import { blanks, createReviewed } from './first-workspaces.js';
-import { replyStyles, sampleTopics, styleDraft, styleRequest } from './first-reply-style.js';
+import { replyExamples, replyStyles, styleDraft, styleRequest } from './first-reply-style.js';
 
 test('interview scan is local and exposes only host-defined interests with evidence', async t => {
   const controller = new AbortController();
@@ -87,16 +87,16 @@ test('an owner change prevents the first submission and every later one', async 
   assert.match(result.problem, /assistant changed/);
 });
 
-test('fresh sample questions follow chosen topics without inventing a custom example', () => {
-  assert.equal(sampleTopics([])[0], 'general');
-  assert.deepEqual(
-    sampleTopics([{ id: 'travel' }, { name: 'custom' }, { id: 'audio' }, { id: 'travel' }]).slice(
-      0,
-      3
-    ),
-    ['travel', 'audio', 'general']
-  );
-  assert.equal(sampleTopics([]).length, 9);
+test('each everyday question has a distinct reply for every style', () => {
+  const questions = new Set(replyExamples.map(example => example.question));
+  assert.ok(questions.size > 1);
+  assert.equal(questions.size, replyExamples.length);
+  for (const { question, replies } of replyExamples) {
+    assert.ok(question.trim());
+    assert.equal(replies.length, replyStyles.length);
+    assert.equal(new Set(replies).size, replies.length);
+    assert.ok(replies.every(reply => reply.trim()));
+  }
 });
 
 test('only the reviewed reply goes to Personal HQ and skipping cannot build a request', () => {

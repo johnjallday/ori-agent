@@ -150,12 +150,15 @@ export function discoveryStep(surface, hq, info, finish) {
     pick();
   }
   function style(back = pick) {
-    screen('style', 'Which reply do you prefer?', 'Choose how you’d like me to reply by default.');
+    screen(
+      'style',
+      'Which reply do you prefer?',
+      'Pick how you’d like me to respond, whatever the topic.'
+    );
     replyPicker(
       { ...surface, summary, run },
       {
         name,
-        selected: [...chosen.values()],
         draft,
         state,
         version: info.state_version,

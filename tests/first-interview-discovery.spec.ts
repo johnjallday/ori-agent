@@ -189,10 +189,10 @@ test('multiple activities and custom names can be reviewed without creating or s
   await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(3);
   await button(panel, 'Review 3 workspaces').click();
   await button(panel, 'Continue without creating').click();
-  await expect(panel).toContainText('improve my app');
+  await expect(panel.locator('.first-question')).toContainText('to-do list');
   await panel.getByRole('radio').nth(2).check();
   await button(panel, 'Try another').click();
-  await expect(panel).toContainText('new city');
+  await expect(panel.locator('.first-question')).toContainText('running ten minutes late');
   await expect(panel.getByRole('radio').nth(2)).toBeChecked();
   await screenshot(page, '09-phone-replies');
   await checkAccessibility(page);
@@ -238,7 +238,7 @@ test('closing a scan cancels it and a cancelled workspace still lets me finish t
   await button(panel, 'Review 1 workspace').click();
   await button(panel, 'Leave out Music Production').click();
   await button(panel, 'Working style').click();
-  await expect(panel).toContainText('work on a song');
+  await expect(panel.locator('.first-question')).toContainText('to-do list');
   await panel.getByRole('radio').last().check();
   await expect(button(panel, 'Save style')).toBeEnabled();
   await button(panel, 'Skip for now').click();
@@ -370,11 +370,21 @@ test('a real scan, two blank workspaces and only one reviewed style answer', asy
   await expect(panel).toContainText('Already on your map');
   await expect(panel.getByRole('button', { name: /Create/ })).toHaveCount(0);
   await button(panel, 'Working style').click();
-  await expect(panel).toContainText('work on a song');
+  await expect(panel.locator('.first-question')).toHaveText(
+    'My to-do list is too long. Where do I start?'
+  );
   await expect(panel).not.toContainText(/priority|person or routine/i);
   await screenshot(page, '15-samples');
-  await panel.getByRole('radio').nth(1).check();
+  const choice = panel.getByRole('radio', { name: /Walk me through it/ });
+  await choice.check();
   await screenshot(page, '16-chosen');
+  for (const prompt of ['running ten minutes late', 'losing focus', 'to-do list']) {
+    await button(panel, 'Try another').click();
+    await expect(panel.locator('.first-question')).toContainText(prompt);
+    await expect(panel).not.toContainText(/music|song|REAPER/i);
+    await expect(choice).toBeChecked();
+    await expect(panel.locator('.first-summary')).toContainText('Break the work into small steps');
+  }
   await checkAccessibility(page);
   expect(saves).toEqual([]);
   await page.route(
