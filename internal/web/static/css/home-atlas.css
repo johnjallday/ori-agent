@@ -40,6 +40,61 @@ body.home-command-page .home-command-main {
   padding: 0;
   gap: 12px;
 }
+.atlas-discovery:not([hidden]) {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 16px;
+  border: 1px solid var(--atlas-edge);
+  border-radius: 12px;
+  color: var(--hc-ink);
+  background: color-mix(in srgb, var(--atlas-accent) 6%, var(--atlas-paper));
+}
+.atlas-discovery svg {
+  flex: none;
+  width: 38px;
+  color: var(--atlas-accent);
+}
+.atlas-discovery h3 {
+  font:
+    20px/1.2 Georgia,
+    serif;
+  letter-spacing: -0.02em;
+  margin: 0 0 3px;
+}
+.atlas-discovery p {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+.atlas-discovery-actions {
+  display: flex;
+  margin-inline-start: auto;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.atlas-discovery-actions .modern-btn-primary {
+  background: var(--atlas-accent);
+  border-color: var(--atlas-accent);
+  color: var(--atlas-on-accent);
+}
+@media (max-width: 760px) {
+  .atlas-discovery:not([hidden]) {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: start;
+    gap: 8px;
+    padding: 12px;
+  }
+  .atlas-discovery svg {
+    width: 24px;
+  }
+  .atlas-discovery-actions {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+}
 .map-desk-shell .cockpit-area-title {
   font:
     normal clamp(32px, 3.5vw, 54px)/1.08 Georgia,

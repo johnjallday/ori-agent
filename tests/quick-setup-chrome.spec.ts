@@ -72,7 +72,7 @@ async function quickSetup(page: Page) {
   await page.getByRole('button', { name: 'Quick setup', exact: true }).press('Enter');
   const card = page.locator('#everydayFolders');
   const button = (name: string) => card.getByRole('button', { name, exact: true });
-  await button('Not now').click(); // the question about looking at the Mac
+  await expect(card.locator('h3')).toHaveText(/^(Add everyday folders|All three workspaces)/);
   await expect(card.locator('input[value="downloads"]')).toBeVisible();
   return { card, button };
 }

@@ -41,7 +41,7 @@ test('calendar and evidence stay inside the private workspace', async ({
     await prepareWorkspaceDemo(page, request, model);
     await page.clock.setFixedTime(new Date(2030, 11, 15, 12));
     await page.goto('/?view=map');
-    await button('New Workspace').click();
+    await button('Add workspace').click();
     const modal = page.locator('#nameWorkspaceModal');
     await modal.locator('#newWorkspaceName').fill('Personal Finance');
     await modal.locator('[data-design-switch]').click();

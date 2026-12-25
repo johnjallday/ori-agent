@@ -1596,7 +1596,7 @@ test.describe('Header hierarchy', () => {
     await routeAssistant(page, 'active');
     await page.evaluate(() => (window as any).PersonalAssistantPanel.refresh());
     await expect(primary).toBeHidden();
-    await expect(page.getByRole('button', { name: 'New Workspace', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add workspace', exact: true })).toBeVisible();
     await goToFiles(page);
     await expect(primary).toBeVisible();
     await expect(primary).toHaveText('Set up a folder');

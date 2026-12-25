@@ -186,7 +186,7 @@ test('Album Release: verified map arrival, pause, retry just the layout and reac
   const before = await listWorkspaces(request);
   await page.goto('/?view=map');
   await expect(page.locator('.ws-map-tile.is-hq')).toBeVisible();
-  await page.getByRole('button', { name: 'New Workspace', exact: true }).click();
+  await page.getByRole('button', { name: 'Add workspace', exact: true }).click();
   const form = page.locator('#nameWorkspaceModal');
   await form.locator('#newWorkspaceName').fill('Album Release');
   await form.getByLabel('Goal').fill('Release my debut album in June');
@@ -394,7 +394,7 @@ if (process.env.ORI_JOURNEY_LIVE === '1' || codexModel) {
       if (body.action !== 'preview') sends.push(body.codex_cli === true);
     });
     await page.goto('/?view=map');
-    await page.getByRole('button', { name: 'New Workspace', exact: true }).click();
+    await page.getByRole('button', { name: 'Add workspace', exact: true }).click();
     const form = page.locator('#nameWorkspaceModal');
     await form.locator('#newWorkspaceName').fill('Neighborhood seed swap');
     await form.getByLabel('Goal').fill('Run a free neighborhood seed exchange next March');
@@ -452,7 +452,7 @@ test('a changed saved selection cannot create; re-review and skip the arrival', 
   expect(agent?.revision).toBeTruthy();
   await page.goto('/?view=map');
   await expect(page.locator('.ws-map-tile.is-hq')).toBeVisible();
-  await page.getByRole('button', { name: 'New Workspace', exact: true }).click();
+  await page.getByRole('button', { name: 'Add workspace', exact: true }).click();
   const form = page.locator('#nameWorkspaceModal');
   await form.locator('#newWorkspaceName').fill('Shared references');
   const meet = form.getByText('Meet a manager');

@@ -1,3 +1,4 @@
+import { findMyProjects } from './helpers/project-discovery';
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -58,7 +59,7 @@ async function team(page: Page, chosenModel = { provider: 'lmstudio', model: ONE
   });
   expect(chosen.ok(), await chosen.text()).toBeTruthy();
   await page.goto('/');
-  await page.getByRole('button', { name: 'Quick setup', exact: true }).press('Enter');
+  await findMyProjects(page);
   const card = page.locator('#everydayFolders');
   const title = card.locator('h3');
   const button = (name: string) => card.getByRole('button', { name, exact: true });
@@ -111,6 +112,57 @@ async function accessibleIn(page: Page, part: string) {
     )
   ).toEqual([]);
 }
+
+test('everyday: a read first-look report offers discovery without starting a scan', async ({
+  page
+}) => {
+  const home = owned();
+  seed(home, 'Documents/Plans/a.txt', 'Downloads/file.txt', 'Desktop/shot.png');
+  const model = await looksModel([ONE, TWO]);
+  const scans: object[] = [];
+  try {
+    await installLocalCdn(page);
+    await freshGuidedHQ(page.request);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    expect(
+      (
+        await page.request.post('/api/settings/system-model', {
+          data: { provider: 'lmstudio', model: ONE }
+        })
+      ).ok()
+    ).toBeTruthy();
+    page.on('request', r => {
+      if (r.url().endsWith(URL_PATH) && r.postDataJSON().action === 'scan')
+        scans.push(r.postDataJSON());
+    });
+    await page.goto('/?view=map');
+    await page.locator('#cockpitQuickSetup').click();
+    const card = page.locator('#everydayFolders');
+    const button = (name: string) => card.getByRole('button', { name, exact: true });
+    await button('Set up 3 workspaces').click();
+    await button('Hire 3 managers').click();
+    await button('Have everyone look around').click();
+    await button('Allow and start').click();
+    await expect(button('See what they found')).toBeVisible({ timeout: 60000 });
+    await expect(page.locator(MARKER)).toHaveText('Read new message', { timeout: 10000 });
+    await page.keyboard.press('Escape');
+    const invite = page.locator('#projectInvitation');
+    await expect(invite).toBeHidden();
+    await page.locator(MARKER).click();
+    await expect(page.locator('#teamReportCard h3')).toBeInViewport();
+    await expect(page.locator(MARKER)).toHaveCount(0, { timeout: 10000 });
+    await expect(invite).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(invite).toBeVisible();
+    await invite.getByText('Find my projects').click();
+    await expect(card.locator('h3')).toHaveText(/^Let Ori look at your/);
+    await button('Not now').click();
+    await expect(invite).toBeHidden();
+    expect(scans).toEqual([]);
+  } finally {
+    await model.stop();
+  }
+});
 
 test('missing: a message that was never written is written when it is opened', async ({ page }) => {
   const home = owned();

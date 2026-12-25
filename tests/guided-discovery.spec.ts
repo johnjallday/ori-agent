@@ -240,7 +240,7 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await button('Close personal assistant').click();
     await expect(app.getByRole('button', { name: 'Add statement' })).toBeVisible();
     await page.goto('/?view=map');
-    await button('New Workspace').click();
+    await button('Add workspace').click();
     const plain = dialog.getByRole('button', { name: 'Create solo', exact: true });
     const privateApp = dialog.locator('[data-design-switch]');
     await expect(name).toBeFocused();
@@ -298,7 +298,7 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await discard();
     await button('Close personal assistant').click();
     await page.goto('/?view=map');
-    await button('New Workspace').click();
+    await button('Add workspace').click();
     await name.fill('Card reviews');
     await privateApp.click();
     await expect(description).toHaveValue('');
@@ -315,7 +315,7 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await discard();
     await button('Close personal assistant').click();
     await page.goto('/?view=map');
-    await button('New Workspace').click();
+    await button('Add workspace').click();
     await name.fill('Projects');
     await dialog.locator('[data-create-files]').setInputFiles({
       name: 'example.txt',
@@ -329,7 +329,7 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await expect(plain).toBeEnabled();
     await expect(dialog.getByRole('button', { name: 'Remove example.txt' })).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await button('New Workspace').click();
+    await button('Add workspace').click();
     await expect(name).toHaveValue('Projects');
     await expect(dialog.getByLabel('Goal')).toHaveValue('');
     await expect(dialog.locator('[data-creation-material]')).toBeVisible();

@@ -1,3 +1,4 @@
+import { findMyProjects } from './helpers/project-discovery';
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
@@ -86,7 +87,7 @@ async function team(
   });
   expect(penny.ok(), await penny.text()).toBeTruthy();
   await arrive(page);
-  const at = await open(page);
+  const at = await open(page, /^Let Ori look at your/, true);
   await at.button('Allow').click();
   await expect(at.title).toHaveText('Add folders to your map', { timeout: 120000 });
   const more = at.card.locator('details.everyday-more');
@@ -110,8 +111,9 @@ async function arrive(page: Page) {
   await page.goto('/');
 }
 
-async function open(page: Page, title = /^Let Ori look at your/) {
-  await page.getByRole('button', { name: 'Quick setup', exact: true }).press('Enter');
+async function open(page: Page, title = /^(All three workspaces are ready|Add everyday folders)/, discover = false) {
+  if (discover) await findMyProjects(page);
+  else await page.getByRole('button', { name: 'Quick setup', exact: true }).press('Enter');
   const card = page.locator('#everydayFolders');
   const at = {
     card,
@@ -325,8 +327,7 @@ test('line: one question, then one look at a time, and every other look waits', 
 
     // The left-out place keeps its own offer, and one place can still be asked.
     await again.button('Back to setup').press('Enter');
-    await expect(again.title).toHaveText(/^Let Ori look at your/);
-    await again.button('Not now').click();
+    await expect(again.title).toHaveText(/^(All three workspaces are ready|Add everyday folders)/);
     await expect(again.button('Have everyone look around')).toBeVisible();
     await again.button('Review first looks').click();
     await expect(again.button('Review Code first look')).toBeVisible();
@@ -509,7 +510,6 @@ test('trouble: places passed over or failed never stop the line, by keyboard', a
     // Closed and opened again, Your team still leads to what was passed over.
     await page.reload();
     const again = await open(page);
-    await again.button('Not now').press('Enter');
     await again.button('See who has looked').press('Enter');
     await expect(again.row('P2')).toContainText('Skipped. Its folder or manager changed');
     await expect(again.row('P3')).toContainText('model is not the one you allowed');

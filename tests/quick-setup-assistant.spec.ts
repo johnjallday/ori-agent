@@ -1,3 +1,4 @@
+import { findMyProjects } from './helpers/project-discovery';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -74,7 +75,7 @@ async function hired(page: Page, home: string) {
 }
 
 async function open(page: Page) {
-  await page.getByRole('button', { name: 'Quick setup', exact: true }).press('Enter');
+  await findMyProjects(page);
   const card = page.locator('#everydayFolders');
   await expect(card.locator('h3')).toHaveText(/^Let Ori look at your/);
   const button = (name: string) => card.getByRole('button', { name, exact: true });
@@ -153,12 +154,19 @@ test('acceptance: the question, the turn, the suggestion, a stopped model, and t
     await accessible(page);
     await shots(page, '1-question');
 
-    // Not now: today's three rows, and nothing is sent.
+    // Refusal and a local-only search never send names to a model.
     await button('Not now').click();
-    await expect(card.locator('input:checked')).toHaveCount(3);
+    await expect(card).toBeHidden();
+    await findMyProjects(page);
+    await card.getByRole('checkbox', { name: 'Include suggestions from my assistant' }).uncheck();
+    await expect(card).toContainText('Local search only');
+    await button('Allow').click();
+    await listed(card);
+    expect(posted.find(p => p.action === 'scan')).not.toHaveProperty('reader');
     await expect(card).not.toContainText('Suggested by your assistant');
     expect(model.requests).toHaveLength(0);
-    await card.getByRole('button', { name: /^Look at my/ }).click();
+    await page.locator('#personalAssistantClose').click();
+    await findMyProjects(page);
 
     // Allow: the step is shown while the one turn runs.
     model.hold();
@@ -228,7 +236,7 @@ test('acceptance: the question, the turn, the suggestion, a stopped model, and t
 
     // Started again: the suggestion is back, still without a tick.
     await model.start();
-    const { hq, reader } = posted.find(p => p.action === 'scan');
+    const { hq, reader } = posted.find(p => p.action === 'scan' && p.reader);
     const headers = { Origin: new URL(page.url()).origin };
     const post = (data: object) => page.request.post(URL_PATH, { data, headers });
     const lines = (await (await post({ hq, action: 'scan', reader })).text()).trim().split('\n');
@@ -310,6 +318,8 @@ test('states: names written like instructions, Stop, another model, nothing, and
     await hired(page, home);
     const before = (await workspaces(page)).length;
     const { card, button, row, tick } = await open(page);
+    await page.keyboard.press('Tab');
+    await expect(card.getByRole('checkbox')).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(button('Allow')).toBeFocused();
     await page.keyboard.press('Enter');

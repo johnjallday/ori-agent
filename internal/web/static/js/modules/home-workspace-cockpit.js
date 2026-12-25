@@ -128,6 +128,7 @@ import {
   welcomeCardHTML,
   welcomeOverlayPlacement
 } from './home-welcome.js';
+import { inviteToDiscover, deferDiscovery, discoveryPreference } from './project-discovery.js';
 import { workspacePageURL } from './workspace-routes.js';
 import {
   createMapFolderSelection,
@@ -2513,6 +2514,20 @@ import {
       els.primaryActionBtn.hidden = !primary.visible;
     }
     if (els.quickSetup) els.quickSetup.hidden = !cockpitQuickSetupVisible(state);
+    const create = document.getElementById('cockpitNewWorkspaceBtn');
+    const active =
+      state.personalAssistant?.state === 'active' && state.personalAssistant.hq_workspace_id;
+    const label = active ? 'Add workspace' : 'New Workspace';
+    if (create && create.textContent !== label) create.textContent = label;
+    const invite = document.getElementById('projectInvitation');
+    if (invite) {
+      invite.hidden =
+        (areaStatus || currentAreaState()).state !== 'ready' ||
+        !inviteToDiscover(active, state.flattened) ||
+        state.view !== VIEW_MAP ||
+        welcome.show ||
+        !!window.PersonalAssistantPanel?.isOpen?.();
+    }
     if (!els.welcomeHost) return welcome;
     const html = welcomeCardHTML(welcome, {
       assistantName: state.personalAssistant?.display_name || ''
@@ -5647,7 +5662,7 @@ import {
   }
 
   /** Open Quick Capture (window.OriHomeCockpit.openCapture and the header). */
-  function showCaptureModal() {
+  function showCaptureModal(trigger = els.captureBtn) {
     const modal = getCaptureModalInstance();
     // Already opening or open: nothing to do — and a close queued during the
     // fade-in must survive a second activation of the trigger.
@@ -5655,7 +5670,7 @@ import {
     hideCaptureAfterShow = false;
     // Bootstrap does not stack blocking dialogs. A visible context modal is
     // settled first by the document-level show.bs.modal handoff below.
-    modal.show(els.captureBtn || undefined);
+    modal.show(trigger || undefined);
   }
 
   function hideCaptureModal() {
@@ -5763,7 +5778,7 @@ import {
         closePanel({ focus: false });
         hideEconomyHelp({ restoreFocus: false });
         hideCaptureReceipt();
-        void capture.check();
+        void capture.check(event.relatedTarget?.dataset?.projectNote);
         els.captureBtn?.setAttribute('aria-expanded', 'true');
       });
     });
@@ -6446,7 +6461,22 @@ import {
   window.addEventListener('ori:folder-agent-started', onFolderAgentChange);
   window.addEventListener('ori:folder-agent-changed', onFolderAgentChange);
   window.addEventListener('ori:map-build-changed', () => void refreshFolderAgentLines());
-  window.addEventListener('ori:team-report-seen', () => void refreshFolderAgentLines());
+  document.querySelector('[data-defer-discovery]')?.addEventListener('click', () => {
+    deferDiscovery(state.personalAssistant?.hq_workspace_id);
+    renderWelcome();
+    document.getElementById('cockpitNewWorkspaceBtn')?.focus({ preventScroll: true });
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) renderWelcome();
+  });
+  window.addEventListener('storage', event => {
+    if (event.key === discoveryPreference(state.personalAssistant?.hq_workspace_id))
+      renderWelcome();
+  });
+  window.addEventListener('ori:team-report-seen', () => {
+    renderWelcome();
+    void refreshFolderAgentLines();
+  });
 
   async function refreshLibraryBadges({ force = false } = {}) {
     if (!canHydrateWorkspaceData()) return;
@@ -7067,6 +7097,19 @@ import {
     showSummary,
     leaveSummary,
     openCapture: () => showCaptureModal(),
+    draftProjectNote(trigger) {
+      if (
+        !trigger?.dataset.projectNote ||
+        !getCaptureModalInstance() ||
+        captureIsActive() ||
+        capture.draft.busy ||
+        capture.draft.text ||
+        els.captureTitle?.value
+      )
+        return false;
+      showCaptureModal(trigger);
+      return true;
+    },
     // Narrow seam for progression-widget.js's own "Collapse" control to close
     // whichever header disclosure (Updates/Quests) is open, without either
     // module importing the other (Issue #334).

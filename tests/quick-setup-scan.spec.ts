@@ -1,3 +1,4 @@
+import { findMyProjects } from './helpers/project-discovery';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   chmodSync,
@@ -26,7 +27,6 @@ test.describe.configure({ mode: 'serial', retries: 0, timeout: 120000 });
 const evidence = 'tasks/evidence-mac-look-workspaces';
 const mac = process.platform === 'darwin';
 const QUESTION = mac ? 'Let Ori look at your Mac?' : 'Let Ori look at your computer?';
-const BACK = mac ? 'Look at my Mac' : 'Look at my computer';
 
 function owned() {
   const root = realpathSync(sandbox!);
@@ -59,7 +59,7 @@ async function quickSetup(page: Page) {
 }
 
 async function open(page: Page) {
-  await page.getByRole('button', { name: 'Quick setup', exact: true }).press('Enter');
+  await findMyProjects(page);
   const card = page.locator('#everydayFolders');
   await expect(card.locator('h3')).toHaveText(QUESTION);
   const button = (name: string) => card.getByRole('button', { name, exact: true });
@@ -141,15 +141,15 @@ test('acceptance: the question, the list, the adds, and Already connected', asyn
   await expect(card.locator('input')).toHaveCount(0);
   await accessible(page);
   await shots(page, '1-question');
-  // Not now: the three rows as they were, and the way back.
+  // Refusal returns to Home. Quick setup still opens the three by themselves.
   await button('Not now').click();
+  await expect(card).toBeHidden();
+  await page.getByRole('button', { name: 'Quick setup', exact: true }).press('Enter');
   await expect(card.locator('input:checked')).toHaveCount(3);
   await expect(button('Set up 3 workspaces')).toBeVisible();
   await expect(card).not.toContainText('Found on this');
   await shots(page, '2-not-now');
-  await button(BACK).click();
-  await expect(card.locator('h3')).toHaveText(QUESTION);
-  await button('Not now').click();
+  await expect(card.getByRole('button', { name: /^Look at my/ })).toHaveCount(0);
   // The home folder itself is still refused through the ordinary chooser.
   await button('Show me a project folder').click();
   const count = (await workspaces(page)).length;
@@ -160,7 +160,7 @@ test('acceptance: the question, the list, the adds, and Already connected', asyn
   await expect(typed).toContainText('That is your whole home folder.');
   await page.screenshot({ path: join(evidence, '2b-home-folder-refused.png') });
   expect(await workspaces(page)).toHaveLength(count);
-  expect(sent.map(s => s.action)).toEqual(['review']);
+  expect(sent.map(s => s.action)).toEqual(['review', 'review']);
 
   // Allow.
   await page.reload();

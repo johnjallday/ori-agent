@@ -115,6 +115,7 @@ function mount(dialog) {
   // A folder picker can fill the visible name. Only user input should
   // suggest a goal or be remembered after the picker grant is discarded.
   let typedName = '';
+  let previousName = null;
   let privateDesign = false;
   const mission = form.querySelector('#newWorkspaceMission');
   const designSwitch = form.querySelector('[data-design-switch]');
@@ -142,6 +143,25 @@ function mount(dialog) {
   function paint() {
     const reviewing = blocked || !!reference || finished;
     const hasMaterial = !!material.folder || material.files.length > 0;
+    const discovery = form.querySelector('[data-discovery-choices]');
+    if (discovery) {
+      const pa = window.PersonalAssistantPanel?._state?.personalAssistant;
+      discovery.hidden =
+        previousName !== null ||
+        !document.getElementById('cockpitQuickSetup') ||
+        pa?.state !== 'active' ||
+        !pa.hq_workspace_id ||
+        // Local discovery uses its own review. A blocked creation reference
+        // still prevents submitting the workspace form.
+        !!reference ||
+        finished ||
+        busy ||
+        privateDesign ||
+        hasMaterial ||
+        material.picking ||
+        !!material.typedPath ||
+        !!mission.value;
+    }
     name.disabled = busy || reviewing;
     field.hidden = mission.parentElement.hidden = reviewing || privateDesign;
     field.disabled = mission.disabled = busy || field.hidden;
@@ -246,6 +266,14 @@ function mount(dialog) {
     reference = readReference();
     if (reference)
       status.textContent = 'Check the previous request before creating another workspace.';
+    const project = event.relatedTarget?.dataset;
+    if (project?.projectName) {
+      // Leave the editable project with its caller until we can accept it.
+      if (blocked || reference) return event.preventDefault();
+      previousName = typedName;
+      name.value = typedName = project.projectName;
+      mission.value = project.projectGoal || '';
+    }
     paint();
   });
   dialog.addEventListener('shown.bs.modal', () =>
@@ -257,6 +285,10 @@ function mount(dialog) {
   dialog.addEventListener('hidden.bs.modal', () => material.reset());
   dialog.addEventListener('hidden.bs.modal', () => {
     privateDesign = goalEdited = false;
+    if (previousName !== null) {
+      if (!finished) typedName = previousName;
+      previousName = null;
+    }
     mission.value = goal.value = '';
     goal.setCustomValidity('');
   });

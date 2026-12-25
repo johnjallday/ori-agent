@@ -55,7 +55,7 @@ test('teach and review private WebKit readings', async ({ page, request, baseURL
   const create = async (name: string) => {
     await page.setViewportSize({ width: 1280, height: 840 });
     await page.goto('/?view=map');
-    await button('New Workspace').click();
+    await button('Add workspace').click();
     const modal = page.locator('#nameWorkspaceModal');
     await modal.locator('#newWorkspaceName').fill(name);
     await modal.locator('[data-design-switch]').click();
