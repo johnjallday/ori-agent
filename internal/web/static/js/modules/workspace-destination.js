@@ -11,7 +11,7 @@ const isMusicBase = row =>
 // workspace is only a navigation suggestion, with no changes to its role.
 export function destination(idea, hq, workspaces, catalog = {}) {
   const home = workspaces.find(ws => ws.id === hq);
-  if (!home) throw new Error('Home changed. Reopen discovery.');
+  if (!hq || !home?.owner_user_id) throw new Error('Home changed. Reopen discovery.');
   const owned = workspaces.filter(
     ws =>
       ws.id !== hq &&
@@ -82,14 +82,24 @@ export function reviewBase(base, invoker) {
     savedGroupedCreationReference(localStorage)
   )
     return false;
-  manager.showAddWorkspaceModal({
-    kind: 'group',
-    entryPoint: 'workspace_discovery',
-    invoker,
-    initialGroupTemplate: base.id
-  });
-  return (
-    manager.workspaceCreatorContext?.entryPoint === 'workspace_discovery' &&
-    modal.classList.contains('show')
+  // The backdrop fades in after show() returns. Use the cancellable event,
+  // not the delayed CSS class, to tell whether the creator took the draft.
+  let opening;
+  const onShow = event => (opening = event);
+  modal.addEventListener('show.bs.modal', onShow);
+  try {
+    manager.showAddWorkspaceModal({
+      kind: 'group',
+      entryPoint: 'workspace_discovery',
+      invoker,
+      initialGroupTemplate: { id: base.id, revision: base.revision }
+    });
+  } finally {
+    modal.removeEventListener('show.bs.modal', onShow);
+  }
+  return Boolean(
+    opening &&
+    !opening.defaultPrevented &&
+    manager.workspaceCreatorContext?.entryPoint === 'workspace_discovery'
   );
 }

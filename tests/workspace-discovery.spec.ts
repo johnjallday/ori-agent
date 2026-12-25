@@ -63,7 +63,34 @@ test('an interview and a one-time scan suggest interests before any folder grant
   await expect(card.locator('h3')).toHaveText('Set up Gardening?');
   expect(actions).not.toContain('scan');
   await button('Back').click();
-  await button('Back').click();
+
+  // Exercise the real creator with a simulated provider listing, then cancel
+  // before any provider operation. The ordinary path below uses the real list.
+  const catalog = '**/api/workspaces/group-templates';
+  const base = {
+    id: 'group-template:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    revision: 'first',
+    name: 'Music Production Base',
+    proposed_group_name: 'Music Production',
+    provider: { kind: 'plugin', plugin_id: 'music-project-management' },
+    program_id: 'music-producer-assistant',
+    kind: 'managed_home',
+    availability: { state: 'creatable', actions: ['review_create_group'] },
+    home: { state: 'absent' }
+  };
+  await page.route(catalog, route => route.fulfill({ json: { group_templates: [base] } }));
+  await button('Music Production').click();
+  await button('Review Music Production Base').click();
+  const group = page.locator('#addFolderModal');
+  await expect(group).toBeVisible();
+  await expect(card).toBeHidden();
+  await expect(group.locator('[name=workspace-group-template]:checked')).toHaveValue(base.id);
+  await expect(group.locator('#folderNameInput')).toHaveValue('Music Production');
+  await group.screenshot({ path: join(evidence, 'base-preview.png') });
+  await page.keyboard.press('Escape');
+  await expect(group).toBeHidden();
+  await page.unroute(catalog);
+  await findMyProjects(page);
   await button('Allow').click();
   await expect(button('Set up Music Production')).toHaveCount(1, { timeout: 30000 });
   await expect(card).toContainText('I found 2 REAPER projects.');

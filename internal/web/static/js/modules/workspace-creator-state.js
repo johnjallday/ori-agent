@@ -93,7 +93,9 @@
       kind: fixedKind || requestedKind,
       fixedKind,
       entryPoint: String(options.entryPoint || '').trim(),
-      initialGroupTemplate: String(options.initialGroupTemplate || '').trim(),
+      initialGroupTemplate: options.initialGroupTemplate?.id
+        ? { ...options.initialGroupTemplate }
+        : null,
       // Only the owner-scoped from-inbox response supplies this in-process handoff.
       inboxPlacement: options.inboxPlacement || null,
       blueprint: String(options.blueprint || '').trim(),

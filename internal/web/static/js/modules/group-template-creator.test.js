@@ -1566,12 +1566,33 @@ test('a suggested Base is selected from the current catalog without creating or 
   });
   const creator = manager(api);
   const ctx = creator.workspaceCreatorContext;
-  ctx.initialGroupTemplate = template.id;
+  ctx.initialGroupTemplate = { id: template.id, revision: template.revision };
   ctx.groupTemplates = undefined;
   await api.load(creator);
   assert.equal(api.selectedManaged(ctx)?.id, template.id);
   assert.equal(element('folderNameInput').value, template.proposed_group_name);
-  assert.equal(ctx.initialGroupTemplate, '');
+  assert.equal(ctx.initialGroupTemplate, null);
   assert.equal(ctx.groupTemplates.review, null);
   assert.deepEqual(asData(ctx.groupTemplates.fills), {});
+});
+
+test('a stale suggestion cannot preselect a changed or newly occupied Base', async () => {
+  for (const template of [
+    managed({ revision: 'changed' }),
+    managed({
+      home: { state: 'exists', workspace_id: 'other' },
+      availability: { state: 'reusable' }
+    })
+  ]) {
+    const { api } = environment({
+      fetch: async () => ({ ok: true, json: async () => ({ group_templates: [template] }) })
+    });
+    const creator = manager(api);
+    const ctx = creator.workspaceCreatorContext;
+    ctx.initialGroupTemplate = { id: template.id, revision: 'r1' };
+    ctx.groupTemplates = undefined;
+    await api.load(creator);
+    assert.equal(api.selectedManaged(ctx), null);
+    assert.match(ctx.groupTemplates.error, /Base changed/);
+  }
 });

@@ -101,6 +101,10 @@ test('only an exact Music program can provide the Base, including after rename',
   assert.equal(find([group]).url, '/workspaces/studio');
   assert.throws(() => find([ws, { ...ws, id: 'second' }]), /Several/);
   assert.throws(() => destination(idea, 'gone', [hq]), /Home changed/);
+  assert.throws(
+    () => destination(idea, 'hq', [{ id: 'hq' }, { ...ws, owner_user_id: undefined }]),
+    /Home changed/
+  );
 });
 
 test('Away suggestions start off and stay specific to this HQ on this device', () => {

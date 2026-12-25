@@ -983,7 +983,7 @@
     // A launcher may suggest a Base from a previous catalog read. Select
     // only a current, selectable entry and never replace a restored request.
     const initial = context.initialGroupTemplate;
-    context.initialGroupTemplate = '';
+    context.initialGroupTemplate = null;
     await restoreSharedReview(manager);
     if (
       initial &&
@@ -994,7 +994,16 @@
       state.selectedId === GENERAL_ID &&
       !state.sharedReview
     ) {
-      if (!select(manager, initial))
+      const entry = state.items.find(item => item.id === initial.id);
+      if (
+        !isManaged(entry) ||
+        state.catalogUnavailable ||
+        !initial.revision ||
+        entry.revision !== initial.revision ||
+        entry.availability?.state !== 'creatable' ||
+        entry.home?.state !== 'absent' ||
+        !select(manager, initial.id)
+      )
         state.error = 'The suggested Base changed. Review available templates.';
     }
     if (manager.workspaceCreatorContext === context) manager.refreshWizardChrome?.();
