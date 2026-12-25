@@ -156,6 +156,29 @@ test('a chosen Home receives only the requested import or sanitized place draft'
     await maps.goto(
       'https://www.google.com/maps/u/3/place/June+Caf%C3%A9/@40.102,38.15,16z/data=!4m2!1s0x4a:0xbc?authuser=TEST_SECRET#PRIVATE'
     );
+    // Stop the popup while the target tab is waiting. After the live
+    // server responds the abandoned press must not populate a draft.
+    const probe = '**/api/saved-links/connection';
+    const interrupted = await toolbar(cdp, id, maps);
+    const pending = home.waitForRequest(probe);
+    let resume!: () => void;
+    const wait = new Promise<void>(resolve => {
+      resume = resolve;
+    });
+    await home.route(
+      probe,
+      async route => {
+        await wait;
+        await route.continue();
+      },
+      { times: 1 }
+    );
+    await interrupted.click('#place');
+    await pending;
+    await interrupted.close();
+    const probeDone = home.waitForResponse(probe);
+    resume();
+    expect((await probeDone).status()).toBe(204);
     const single = async () => {
       const place = await toolbar(cdp, id, maps);
       await expect.poll(place.text).toContain('June Café');
@@ -167,7 +190,13 @@ test('a chosen Home receives only the requested import or sanitized place draft'
       );
       await expect(dialog.locator('#savedLinksName')).toHaveValue('June Café');
     };
+    await home.emulateMedia({ colorScheme: 'dark' });
+    await home.setViewportSize({ width: 390, height: 844 });
     await single();
+    await expect(dialog.locator('#savedLinksName')).toBeFocused();
+    await home.screenshot({ path: join(evidence, 'draft-narrow-dark.png') });
+    await home.emulateMedia({ colorScheme: 'light' });
+    await home.setViewportSize({ width: 1320, height: 840 });
     await home.screenshot({ path: join(evidence, 'draft.png') });
     await dialog.locator('[data-cancel]').click();
     await expect(dialog).toBeHidden();
@@ -183,7 +212,11 @@ test('a chosen Home receives only the requested import or sanitized place draft'
     await home.bringToFront();
     await home.locator('[data-saved-links="save"]').click();
     await expect(dialog.locator('#savedLinksNote')).toHaveValue('Keep my note');
+    const confirmed = home.waitForRequest(
+      r => r.method() === 'POST' && r.url() === baseURL + '/api/saved-places'
+    );
     await dialog.locator('[data-save]').click();
+    expect((await confirmed).headers()['x-ori-saved-session']).toMatch(/^[a-f0-9]{64}$/);
     await expect(dialog.locator('.my-places-item')).toHaveCount(1);
     await home.screenshot({ path: join(evidence, 'saved.png') });
     await home.keyboard.press('Escape');
@@ -207,6 +240,20 @@ test('a chosen Home receives only the requested import or sanitized place draft'
     await again.click('#connect');
     await expect.poll(again.text).toContain('Connected.');
     await again.close();
+    await home.route(
+      probe,
+      route => route.fulfill({ status: 204, headers: { 'X-Ori-Saved-Session': 'a'.repeat(64) } }),
+      { times: 1 }
+    );
+    const replaced = await toolbar(cdp, id, maps);
+    await replaced.click('#place');
+    await expect.poll(replaced.text).toContain('no longer available');
+    await expect(dialog).toBeHidden();
+    await replaced.close();
+    const reset = await toolbar(cdp, id, home);
+    await reset.click('#connect');
+    await expect.poll(reset.text).toContain('Connected.');
+    await reset.close();
     await home.reload();
     const stale = await toolbar(cdp, id, maps);
     await stale.click('#lists');

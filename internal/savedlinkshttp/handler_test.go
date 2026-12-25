@@ -241,3 +241,44 @@ func TestWritesStopAtTheResetFence(t *testing.T) {
 		t.Fatalf("written after the fence: %+v", got.Items)
 	}
 }
+
+func TestSavedSessionPinsAnOptionalHandoffToTheSameOwnerAndServer(t *testing.T) {
+	f := newFixture(t)
+	const route = "/api/saved-links/connection"
+	probe := func(f *fixture) string {
+		t.Helper()
+		w := f.send("HEAD", route, "", nil)
+		id := w.Header().Get(sessionHeader)
+		if w.Code != 204 || len(id) != 64 || w.Body.Len() != 0 || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("expected a non-cacheable, opaque session and no response body")
+		}
+		return id
+	}
+	id := probe(f)
+	if id != probe(f) {
+		t.Fatal("changed within one session")
+	}
+	bind := func(r *http.Request) { r.Header.Set(sessionHeader, id) }
+	const body = `{"url":"` + article + `"}`
+	replacement := newFixture(t)
+	f.user.id = "other"
+	for _, dest := range []*fixture{f, replacement} {
+		if id == probe(dest) {
+			t.Fatal("reused after changing owner or handler")
+		}
+		if w := dest.send("POST", "/api/saved-links", body, bind); w.Code != 412 || !strings.Contains(w.Body.String(), "session_changed") || dest.count() != 0 {
+			t.Fatalf("stale session accepted: %d %s", w.Code, w.Body)
+		}
+	}
+	f.user.id = "local"
+	if w := f.send("HEAD", route, "", func(r *http.Request) {
+		bind(r)
+		r.Header.Set("Origin", "https://example.org")
+	}); w.Code != 403 || w.Header().Get(sessionHeader) != "" {
+		t.Fatal("session bypassed origin guard")
+	}
+	if w := f.send("POST", "/api/saved-links", body, bind); w.Code != 201 || f.count() != 1 {
+		t.Fatalf("matching owner and handler refused: %d %s", w.Code, w.Body)
+	}
+	replacement.call("POST", "/api/saved-links", body, 201)
+}
