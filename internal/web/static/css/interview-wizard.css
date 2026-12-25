@@ -255,3 +255,40 @@
   display: flex;
   gap: 0.5rem;
 }
+
+/* Match the opening sheet in First steps. Keep the Profile editor independent. */
+.first-interview .modal-dialog {
+  --bs-modal-width: 36rem;
+  margin-inline: auto;
+  width: min(94vw, 36rem);
+}
+.first-interview .interview-wizard-content {
+  border-radius: 1.35rem;
+  background: var(--bg-primary);
+}
+.first-interview :is(.modal-header, .modal-footer) {
+  padding-inline: 1.25rem;
+  background: color-mix(in srgb, var(--text-primary) 5%, var(--bg-primary));
+}
+.first-interview .interview-wizard-status:empty {
+  display: none;
+}
+.first-interview .interview-wizard-prompt {
+  font-size: 1.4rem;
+  line-height: 1.22;
+  text-wrap: balance;
+}
+.first-interview .interview-wizard-actions {
+  flex-wrap: wrap;
+}
+.first-interview .interview-wizard-footer button[hidden] {
+  display: none;
+}
+.first-interview .interview-wizard-footer > button {
+  border-color: transparent;
+  background: transparent;
+}
+.first-interview .interview-wizard-footer > button:hover {
+  color: var(--text-primary);
+  border-color: currentColor;
+}

@@ -26,6 +26,8 @@ export const activities = [
   ['other', 'Something else', 'Start a conversation with your assistant.', 'chats']
 ];
 const interview = '/api/personal-assistant/knowledge/interview';
+// A storage-restricted tab can still return from the blank creator in place.
+let pendingPriority;
 const read = path => api(path).catch(() => null);
 export function privateRoute(hq, id) {
   return '/workspace-app#' + encodeURIComponent(hq) + '::' + encodeURIComponent(id) + ':first';
@@ -174,7 +176,7 @@ export function onboardingQuestions(questions) {
   );
 }
 export async function firstActivity(hq) {
-  if (document.querySelector('.pv-sheet[open]')) return;
+  if (document.querySelector('.pv-sheet[open], #personalHQInterviewWizard')) return;
   const { step } = progress(hq);
   if (step === 'private')
     return setup(hq, id => {
@@ -182,36 +184,50 @@ export async function firstActivity(hq) {
       location.assign(privateRoute(hq, id));
     });
   if (step === 'choices') return choices(hq);
-  const { dialog, body, actions, run } = sheet('What should I remember?', 'Optional interview');
-  body.append(
-    node(
-      'p',
-      'Three short questions help me tailor my replies. Skip any question, then review and edit each answer before saving. Assistant memory and profile preferences are separate from encrypted Vault records.'
-    )
-  );
+  const surface = sheet('First steps', 'Optional interview');
+  const { dialog, body, actions } = surface;
   const skip = () => {
     dialog.close();
     choices(hq);
   };
-  const info = await read(interview);
+  const [info, wizard, discovery] = await Promise.all([
+    read(interview),
+    import('./personal-assistant-interview-wizard.js'),
+    import('./first-interview-discovery.js')
+  ]).catch(() => []);
   if (!dialog.open) return;
   if (info?.status === 'completed' || info?.status === 'deferred') return skip();
-  if (info?.questions?.length) {
-    actions.append(
-      button(
-        'Start interview',
-        () =>
-          run(async () => {
-            const { openInterviewWizard } =
-              await import('./personal-assistant-interview-wizard.js');
-            dialog.close();
-            await openInterviewWizard({ ...info, questions: onboardingQuestions(info.questions) });
-            const latest = await read(interview);
-            if (latest?.status === 'completed' || latest?.status === 'deferred') choices(hq);
-          }),
-        true
-      )
-    );
-  } else body.append(node('p', 'Interview unavailable. You can return to it in Profile.'));
-  actions.append(button('Skip interview', skip));
+  if (info?.questions?.[0]?.id !== 'priority') {
+    body.append(node('p', 'Interview unavailable. You can return to it in Profile.'));
+    actions.append(button('Skip interview', skip));
+    return;
+  }
+
+  const snapshot = { ...info, questions: onboardingQuestions(info.questions) };
+  const storage = wizard.browserStorage();
+  const draft = wizard.loadInterviewDraft(storage, hq);
+  const pending = pendingPriority;
+  pendingPriority = undefined;
+  async function open(answer) {
+    dialog.close();
+    const result = await wizard.openInterviewWizard(snapshot, { hq, answer });
+    if (result === 'skipped') return choices(hq);
+    if (result === 'discovery') return firstActivity(hq);
+    const latest = await read(interview);
+    if (latest?.status === 'completed' || latest?.status === 'deferred') choices(hq);
+  }
+
+  // A draft or a partial save takes precedence over starting discovery again.
+  if (draft || info.saved_rows?.length) return open();
+  if (pending?.hq === hq) return open(pending.text);
+  discovery.discoveryStep(surface, hq, {
+    interview: open,
+    skip,
+    handoff(answer) {
+      // A creator may navigate away. Resume at Working style via First steps.
+      const priority = wizard.confirmedPriority(hq, answer);
+      if (!wizard.saveInterviewDraft(storage, priority)) pendingPriority = { hq, text: answer };
+      dialog.close();
+    }
+  });
 }

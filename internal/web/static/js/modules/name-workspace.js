@@ -10,7 +10,7 @@ import {
 } from './workspace-creation-operation.js';
 import { workspaceRootURL } from './workspace-routes.js';
 import { suggestedDesignGoal } from './workspace-app-starters.js';
-import { hireManager, reviewManager } from './workspace-welcome.js';
+import { hireManager, reviewManager, welcomeSheet } from './workspace-welcome.js';
 import { showArrival } from './workspace-arrival.js';
 import {
   TRASH_TWIN_START_FRESH,
@@ -99,6 +99,35 @@ async function currentRoute(folder, reference) {
   return workspaceRootURL(current.folder_slug);
 }
 
+// Only the blank creator launched from First steps has an interview to resume.
+// The workspace is already confirmed. Neither choice creates or hires again.
+async function openAfterInterviewCreation(folder, agent, hq) {
+  const { dialog, content, back, confirm, form } = welcomeSheet(folder.name + ' is ready');
+  content.textContent = agent
+    ? agent.name +
+      ' can help you set up this empty workspace. No projects or folders are connected.'
+    : 'Your workspace starts empty. You can invite a manager whenever you’re ready.';
+  back.textContent = 'Continue interview';
+  back.onclick = () => dialog.close('interview');
+  confirm.textContent = 'Open workspace';
+  confirm.disabled = false;
+  form.onsubmit = event => {
+    event.preventDefault();
+    dialog.close('open');
+  };
+  await new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+  if (dialog.returnValue === 'open') return true;
+  void window.OriHomeCockpit?.refreshQuietly?.();
+  if (dialog.returnValue === 'interview') resumeFirstSteps(hq);
+  return false;
+}
+
+function resumeFirstSteps(hq) {
+  const pa = window.PersonalAssistantPanel?._state?.personalAssistant;
+  if (pa?.state === 'active' && pa.hq_workspace_id === hq)
+    document.querySelector('[data-first-activity]')?.click();
+}
+
 function mount(dialog) {
   const form = dialog.querySelector('form');
   const name = form.querySelector('input');
@@ -121,6 +150,7 @@ function mount(dialog) {
   // workspace, after its owner has chosen solo or reviewed a manager.
   let emptyStart = false;
   let discoveryInterest = '';
+  let interviewHQ = '';
   let privateDesign = false;
   const mission = form.querySelector('#newWorkspaceMission');
   const designSwitch = form.querySelector('[data-design-switch]');
@@ -228,6 +258,7 @@ function mount(dialog) {
   }
   let arriving = false;
   async function openWelcome(folder, agent, receipt) {
+    const resume = interviewHQ;
     arriving = true;
     busy = false;
     window.bootstrap.Modal.getInstance(dialog)?.hide();
@@ -238,6 +269,7 @@ function mount(dialog) {
     } finally {
       arriving = false;
     }
+    if (resume && !(await openAfterInterviewCreation(folder, agent, resume))) return;
     // A pause can last indefinitely. Never navigate using a slug another
     // workspace could have claimed while the arrival was on screen.
     try {
@@ -274,13 +306,17 @@ function mount(dialog) {
     const project = event.relatedTarget?.dataset;
     emptyStart = false;
     discoveryInterest = '';
+    interviewHQ = '';
     if (project?.projectName) {
       // Leave the editable project with its caller until we can accept it.
       if (blocked || reference) return event.preventDefault();
       previousName = typedName;
       name.value = typedName = project.projectName;
       emptyStart = project.discovery === 'blank';
-      if (emptyStart) discoveryInterest = project.discoveryInterest || '';
+      if (emptyStart) {
+        discoveryInterest = project.discoveryInterest || '';
+        interviewHQ = project.interviewHq || '';
+      }
       mission.value = emptyStart ? '' : project.projectGoal || '';
     }
     paint();
@@ -300,6 +336,8 @@ function mount(dialog) {
     }
     mission.value = goal.value = '';
     goal.setCustomValidity('');
+    if (interviewHQ && !finished && !reference && !blocked) resumeFirstSteps(interviewHQ);
+    interviewHQ = '';
   });
   review.addEventListener('click', () => {
     dialog.addEventListener(

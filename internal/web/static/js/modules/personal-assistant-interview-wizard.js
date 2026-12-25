@@ -121,11 +121,20 @@ export function browserStorage() {
   }
 }
 
-export function loadInterviewDraft(storage) {
+// Store the confirmed sentence only. Scans, evidence and grants stay outside
+// the wizard. An interview resumed from Home belongs to that same HQ.
+export function confirmedPriority(hq, text) {
+  return { hq, stepIndex: 1, answers: [{ id: 'priority', text }] };
+}
+
+export function loadInterviewDraft(storage, hq) {
   try {
     const raw = storage?.getItem(DRAFT_KEY);
     if (!raw) return null;
     const draft = JSON.parse(raw);
+    const owner =
+      hq || globalThis.PersonalAssistantPanel?._state?.personalAssistant?.hq_workspace_id;
+    if (draft?.hq && draft.hq !== owner) return null;
     return draft && Array.isArray(draft.answers) ? draft : null;
   } catch {
     return null;
@@ -442,14 +451,31 @@ function buildModal() {
 }
 
 // Opens the wizard. Resolves once the modal has closed and its DOM is gone.
-export function openInterviewWizard(initialSnapshot) {
+export function openInterviewWizard(initialSnapshot, { hq, answer: confirmed } = {}) {
   document.getElementById(MODAL_ID)?.remove();
   const opener = document.activeElement;
   const storage = browserStorage();
   let snapshot = initialSnapshot;
-  const draft = loadInterviewDraft(storage);
-  const state = createInterviewWizardState(snapshot.questions, draft, snapshot);
+  const draft = loadInterviewDraft(storage, hq);
+  const priority = confirmed && !draft ? confirmedPriority(hq, confirmed) : null;
+  const state = createInterviewWizardState(snapshot.questions, draft || priority, snapshot);
   const ui = buildModal();
+  let outcome;
+  const exit = node('button', 'Skip interview', 'modern-btn modern-btn-secondary');
+  if (hq) {
+    ui.modal.classList.add('first-interview');
+    ui.modal.querySelector('.modal-title').textContent = 'First steps';
+    ui.modal.querySelector('.interview-wizard-note').textContent =
+      'Review your answers before saving. Assistant memory is separate from your Vault.';
+    exit.type = 'button';
+    ui.footer.append(exit);
+    exit.addEventListener('click', () => {
+      if (busy) return;
+      clearInterviewDraft(storage);
+      outcome = 'skipped';
+      close();
+    });
+  }
   let prepared;
   let retry;
   let resetPartial = false;
@@ -459,7 +485,9 @@ export function openInterviewWizard(initialSnapshot) {
   let folderChooserLoad; // the one read of the chooser, shared by every render
 
   function persist() {
-    saveInterviewDraft(storage, state.toDraft());
+    const next = state.toDraft();
+    if (hq || draft?.hq) next.hq = hq || draft.hq;
+    saveInterviewDraft(storage, next);
   }
 
   function message(text, warning = false) {
@@ -799,6 +827,7 @@ export function openInterviewWizard(initialSnapshot) {
       input.removeAttribute('aria-invalid');
       counter.textContent = answerCounterText(input.value);
       options.hidden = input.value.trim() === '';
+      if (hq && state.index === 0) renderButtons();
       persist();
     });
     input.addEventListener('keydown', event => {
@@ -871,7 +900,11 @@ export function openInterviewWizard(initialSnapshot) {
     });
     ui.stage.append(list);
     if (!savedRowIds)
-      message('Review the exact wording and destination. Nothing has been saved yet.');
+      message(
+        hq
+          ? 'You can edit each answer or skip it. Any workspace you created stays on your map.'
+          : 'Review the exact wording and destination. Nothing has been saved yet.'
+      );
   }
 
   function renderButtons() {
@@ -879,6 +912,18 @@ export function openInterviewWizard(initialSnapshot) {
     ui.back.textContent = state.index === 0 ? 'Not now' : 'Back';
     ui.back.disabled = busy;
     ui.skip.hidden = review;
+    if (hq) {
+      ui.back.textContent = 'Back';
+      ui.back.hidden =
+        !state.index &&
+        Boolean(
+          draft || priority || snapshot.saved_rows?.length || state.toAnswers().some(a => a.text)
+        );
+      exit.textContent = review ? 'Finish without saving' : 'Skip interview';
+      exit.hidden =
+        Boolean(resetPartial || snapshot.saved_rows?.length) || (review && !prepared?.length);
+      exit.disabled = busy;
+    }
     // A scan can keep the wizard busy for as long as a native dialog is open,
     // so every control that does nothing meanwhile says so, the chooser included.
     ui.skip.disabled = busy;
@@ -1032,7 +1077,11 @@ export function openInterviewWizard(initialSnapshot) {
   ui.back.addEventListener('click', () => {
     if (busy) return;
     if (state.index === 0) {
-      void notNow();
+      if (hq) {
+        clearInterviewDraft(storage);
+        outcome = 'discovery';
+        close();
+      } else void notNow();
       return;
     }
     savedRowIds = null;
@@ -1062,10 +1111,12 @@ export function openInterviewWizard(initialSnapshot) {
       ui.modal.remove();
       if (opener?.isConnected && !opener.hidden) opener.focus();
       document.dispatchEvent(new CustomEvent('personal-assistant-interview-closed'));
-      resolve();
+      resolve(outcome);
     });
+    if (priority) persist();
     render();
-    if (hasInterviewDraft(storage)) message('Restored your earlier answers.');
+    if (priority) message('You can edit or remove your answer at Review.');
+    else if (draft?.answers.some(item => item?.text)) message('Restored your earlier answers.');
     bootstrap.Modal.getOrCreateInstance(ui.modal).show();
   });
 }

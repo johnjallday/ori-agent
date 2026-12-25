@@ -110,7 +110,7 @@ export function activeIdeas(ideas, saved) {
   ];
 }
 
-function icon(id) {
+export function interestIcon(id) {
   const glyph = document.createElement('i');
   glyph.className = 'bi bi-' + (interests.get(id)?.[1] || 'stars') + ' discovery-icon';
   glyph.setAttribute('aria-hidden', 'true');
@@ -160,12 +160,12 @@ export function discoveryView({
     if (preferences().change(idea.id, change)) after();
     else status.textContent = 'Browser storage is unavailable. Your preference was not saved.';
   }
-  function preview(idea, back) {
+  function preview(idea, back, continueInterview) {
     const hq = owner();
     screen('Set up ' + idea.name + '?', 'Checking your map…');
     const line = element('div', '', 'discovery-idea');
     const body = element('div');
-    line.append(icon(idea.id), body);
+    line.append(interestIcon(idea.id), body);
     choices.append(line);
     const current = () => owner() === hq && choices.isConnected && choices.contains(line);
     const start = button(
@@ -176,6 +176,7 @@ export function discoveryView({
           const latest = await resolve();
           if (!current() || !latest) return;
           if (latest.url) {
+            if (continueInterview) finish();
             window.location.assign(latest.url);
             return;
           }
@@ -199,7 +200,12 @@ export function discoveryView({
     if (idea.id) start.dataset.discoveryInterest = idea.id;
     start.disabled = true;
     button('Back', back);
-    if (idea.id) {
+    if (continueInterview) {
+      // The interview has its own explicit memory review. Do not offer
+      // another preference or carry any scan evidence into the creator.
+      start.dataset.interviewHq = hq;
+      button('Continue interview', continueInterview);
+    } else if (idea.id) {
       const label = element('label', '', 'everyday-include');
       const remember = element('input');
       remember.type = 'checkbox';
@@ -318,7 +324,7 @@ export function discoveryView({
 
   function choose(back, draft = '') {
     screen(
-      'What interests you?',
+      'Choose a workspace to preview',
       'Pick an area or name your own. You can review it before creating anything.'
     );
     const grid = element('div', '', 'discovery-interests');
@@ -328,7 +334,7 @@ export function discoveryView({
       const pref = saved.find(item => item.id === id);
       const item = control(name, () => preview({ id, name }, again));
       if (pref?.remembered) item.append(element('small', 'Remembered'));
-      item.prepend(icon(id));
+      item.prepend(interestIcon(id));
       grid.append(item);
     }
     const form = element('form', '', 'discovery-custom');
@@ -407,7 +413,7 @@ export function discoveryView({
       action('Not now', () => save(idea, { disposition: 'later' }, back), true);
       action('Not relevant', () => save(idea, { disposition: 'hidden' }, back), true);
       body.append(element('strong', idea.name), element('small', idea.evidence), controls);
-      card.append(icon(idea.id), body);
+      card.append(interestIcon(idea.id), body);
       choices.append(card);
     }
     if (away) {
