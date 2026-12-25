@@ -5,6 +5,10 @@ import { join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
 
+// One fresh ORI_DEMO_SPLIT_PROFILE=1 ORI_DEMO_NO_CODEX=1 wt demo per run.
+// Pass the printed root as ORI_IDEAS_SANDBOX. For the Documents collection
+// journey also set LM_STUDIO_BASE_URL to a free loopback port on the server
+// and pass the same port as ORI_IDEAS_MODEL_PORT to the test.
 const sandbox = process.env.ORI_IDEAS_SANDBOX;
 const evidence = 'tasks/evidence-assistant-ideas';
 test.skip(!sandbox, 'Needs a fresh split-profile wt demo');
@@ -13,6 +17,7 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
   request
 }) => {
   test.setTimeout(90000);
+  page.setDefaultTimeout(12000);
   const root = realpathSync(sandbox!);
   const home = join(root, 'home');
   expect(readFileSync(join(root, '.ori-demo-owner'), 'utf8').trim()).toBe(
@@ -44,7 +49,14 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const actions: string[] = [];
+    const reads: string[] = [];
     page.on('request', req => {
+      const path = new URL(req.url()).pathname;
+      if (
+        /\/(asking-files|entries|folder-manager-look|scan|monitor|index)$/.test(path) ||
+        /\/directories\/[^/]+\/(desktop|preview|files)$/.test(path)
+      )
+        reads.push(path);
       if (req.url().endsWith('/api/personal-assistant/everyday-folders'))
         actions.push(req.postDataJSON().action);
     });
@@ -53,15 +65,47 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await page.locator('#cockpitQuickSetup').click();
     const setup = page.locator('#everydayFolders');
     const press = (name: string) => setup.getByRole('button', { name, exact: true }).click();
-    await press('Set up 3 workspaces');
-    await setup.locator('.everyday-role input[type=text]').first().fill('Mabel');
-    await press('Hire 3 managers');
     const ideas = page.locator('#assistantIdeas');
+    if (!standIn) {
+      await setup.locator('input[value=downloads]').uncheck();
+      await setup.locator('input[value=desktop]').uncheck();
+      await press('Set up 1 workspace');
+    } else await press('Set up 3 workspaces');
+    await setup.locator('.everyday-role input[type=text]').first().fill('Mabel');
+    await press(standIn ? 'Hire 3 managers' : 'Hire 1 manager');
+    if (!standIn) {
+      await expect(setup.locator('h3')).toHaveText('Your team');
+      await expect(ideas).toBeHidden();
+      await page.locator('#assistantIdeasButton').click();
+      await expect(ideas.locator('[data-idea]')).toHaveCount(1);
+      await expect(ideas).toContainText('Find related folders in Documents');
+      await shot('partial');
+      await page.locator('#personalAssistantClose').click();
+      await page.locator('#cockpitQuickSetup').click();
+      await press('Set up 2 workspaces');
+      await press('Hire 2 managers');
+    }
     await expect(ideas.locator('h3')).toHaveText('Your team is ready!', { timeout: 15000 });
     await expect(ideas).toContainText('Mabel');
     await expect(ideas.locator('.pa-ideas-list button')).toHaveCount(4);
     await expect(setup.getByText('Explore my map')).toBeVisible();
     await shot('welcome');
+    await page.addScriptTag({ url: 'https://cdn.jsdelivr.net/npm/axe-core@4.10.3/axe.min.js' });
+    const checkPicker = async () => {
+      expect(await ideas.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      const failures = await page.evaluate(async () =>
+        (
+          await (window as any).axe.run(
+            { include: [['#assistantIdeas'], ['#assistantIdeasButton']] },
+            {
+              runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] }
+            }
+          )
+        ).violations.map((v: any) => [v.id, v.nodes.map((n: any) => n.failureSummary)])
+      );
+      expect(failures).toEqual([]);
+    };
+    await checkPicker();
     await ideas.getByText('Maybe later').click();
     await expect(ideas).toBeHidden();
     const marker = page.locator('.ws-map-tile.is-hq [data-map-ideas]');
@@ -75,6 +119,11 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await ideas.getByText('What was I working on?').click();
     await expect(draft).toHaveValue('Only look at PDFs');
     await shot('draft');
+    await draft.fill('Newer draft');
+    await ideas.getByText('Replace draft').click();
+    await expect(draft).toHaveValue('Newer draft');
+    await draft.fill('Only look at PDFs');
+    await ideas.getByText('What was I working on?').click();
     await ideas.getByText('Keep mine').click();
     await expect(draft).toHaveValue('Only look at PDFs');
     await ideas.getByText('What was I working on?').click();
@@ -96,19 +145,24 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await page.keyboard.press('Escape');
     await expect(ideas).toBeHidden();
     await trigger.click();
+    await page.setViewportSize({ width: 320, height: 760 });
+    await checkPicker();
+    await shot('narrow-light');
     await page.setViewportSize({ width: 390, height: 800 });
     await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
     await ideas.getByText('Try something new').click();
     await page.waitForTimeout(500);
     await shot('mobile');
-    expect(await ideas.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await checkPicker();
     expect(
       actions.filter(action => ['look', 'scan', 'report_seen', 'report_press'].includes(action))
     ).toEqual([]);
     expect(readdirSync(join(home, 'Downloads'))).toEqual(['brief.pdf']);
     await page.setViewportSize({ width: 1440, height: 900 });
     await ideas.getByText('For you', { exact: true }).click();
+    await checkPicker();
     await ideas.getByText('Help me clean up Downloads').click();
+    expect(reads).toEqual([]);
     const send = () => page.locator('#personalAssistantSend').click();
     const cta = (name: string) =>
       page.locator('.pa-idea-review').getByRole('button', { name, exact: true }).last();
@@ -121,6 +175,9 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await shot('mailroom');
     await page.keyboard.press('Escape');
     await expect(inbox).toHaveCount(0);
+    await page.locator('#personalAssistantConversationMenu').click();
+    await page.locator('#personalAssistantConversationNew').click();
+    await expect(cta('Open Downloads mailroom')).toHaveCount(0);
     await draft.fill('Find ideas across my folders');
     await send();
     await cta('Choose folders').click();

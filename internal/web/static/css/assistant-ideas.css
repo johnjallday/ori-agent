@@ -185,6 +185,9 @@
 .pa-ideas-list .has-finding small {
   color: var(--pa-accent-text);
 }
+:is(.pa-ideas, #assistantIdeasButton) {
+  --pa-accent-text: #754709;
+}
 [data-bs-theme="dark"] :is(.pa-ideas, #assistantIdeasButton) {
   --pa-accent-text: #ffcf7b;
 }

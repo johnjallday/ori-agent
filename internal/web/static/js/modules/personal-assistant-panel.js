@@ -2880,6 +2880,7 @@ async function deliver({
     clearComposer();
     setStatus('');
     idea.present();
+    window.PersonalAssistantConversation?.refresh?.();
     return true;
   }
   const search = !prepared && fileQuestion(typed);
@@ -3247,6 +3248,12 @@ function init() {
     dismissRecordChoice();
     if (rejectBridgeSecret(state.els.input.value)) return;
     state.draft = state.els.input.value;
+    if (
+      !state.draft &&
+      state.suggestionNotice &&
+      state.els.status?.textContent === state.suggestionNotice
+    )
+      setStatus('');
     saveTabValue(PANEL_DRAFT_KEY, state.draft);
     syncComposerHeight();
   });
