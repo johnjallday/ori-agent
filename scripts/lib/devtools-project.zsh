@@ -106,7 +106,7 @@ function ori_devtools_post_push {
     return 1
   fi
   rm -f -- "$record"
-  print -r -- "Recorded the local macOS gate on ${commit[1,9]}: GitHub leaves its own macOS job out for this commit."
+  print -r -- "Recorded the local macOS gate on ${commit[1,9]}: GitHub runs no hosted test for this commit, or only its Linux jobs when the change touches how GitHub builds and tests."
 }
 
 # The legacy function name is retained only here for the product-owned tests.
