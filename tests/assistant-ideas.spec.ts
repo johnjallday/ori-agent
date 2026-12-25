@@ -48,6 +48,17 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     mkdirSync(evidence, { recursive: true });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    // HQ can generate a Daily Brief independently when the system model is set.
+    const noIdeasCalls = () => {
+      if (!standIn) return;
+      expect(
+        standIn.other.filter(
+          s => !s.startsWith('You write a concise daily brief for a user from grounded facts')
+        )
+      ).toEqual([]);
+      expect(standIn.looks).toEqual([]);
+      expect(standIn.team).toEqual([]);
+    };
     const actions: string[] = [];
     const reads: string[] = [];
     page.on('request', req => {
@@ -66,6 +77,14 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     const setup = page.locator('#everydayFolders');
     const press = (name: string) => setup.getByRole('button', { name, exact: true }).click();
     const ideas = page.locator('#assistantIdeas');
+    const draft = page.locator('#personalAssistantInput');
+    const send = () => page.locator('#personalAssistantSend').click();
+    const cta = (name: string) =>
+      page.locator('.pa-idea-review').getByRole('button', { name, exact: true }).last();
+    const newConversation = async () => {
+      await page.locator('#personalAssistantConversationMenu').click();
+      await page.locator('#personalAssistantConversationNew').click();
+    };
     if (!standIn) {
       await setup.locator('input[value=downloads]').uncheck();
       await setup.locator('input[value=desktop]').uncheck();
@@ -80,6 +99,12 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
       await expect(ideas.locator('[data-idea]')).toHaveCount(1);
       await expect(ideas).toContainText('Find related folders in Documents');
       await shot('partial');
+      await ideas.getByText('Try something new').click();
+      await ideas.getByText('Find ideas across my folders').click();
+      await send();
+      await cta('Choose folders').click();
+      await expect(setup).toContainText('Choose a model for Mabel');
+      await press('Back to chat');
       await page.locator('#personalAssistantClose').click();
       await page.locator('#cockpitQuickSetup').click();
       await press('Set up 2 workspaces');
@@ -113,7 +138,6 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await shot('hq');
     await marker.click();
     await ideas.getByText('Help me clean up Downloads').click();
-    const draft = page.locator('#personalAssistantInput');
     await expect(draft).toHaveValue(/might be duplicates/);
     await draft.fill('Only look at PDFs');
     await ideas.getByText('What was I working on?').click();
@@ -129,6 +153,8 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await ideas.getByText('What was I working on?').click();
     await ideas.getByText('Replace draft').click();
     await expect(draft).toHaveValue(/recently changed files/);
+    // Leave the row so its hover highlight doesn't mask draft selection.
+    await page.mouse.move(1, 1);
     await expect(page.locator('.ws-map-tile.is-idea-target')).toHaveCount(1);
     await draft.fill('');
     await expect(page.locator('.ws-map-tile.is-idea-target')).toHaveCount(0);
@@ -136,7 +162,8 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await expect(ideas.getByText('Summarize a PDF for me')).toBeVisible();
     await shot('more');
     await ideas.getByText('Recent', { exact: true }).click();
-    await expect(ideas).toContainText('Ideas you send');
+    if (standIn) await expect(ideas).toContainText('Ideas you send');
+    else await expect(ideas).toContainText('Find ideas across my folders');
     await ideas.getByText('For you', { exact: true }).click();
     await ideas.getByText('Back to chat', { exact: false }).click();
     const trigger = page.locator('#assistantIdeasButton');
@@ -163,21 +190,68 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await checkPicker();
     await ideas.getByText('Help me clean up Downloads').click();
     expect(reads).toEqual([]);
-    const send = () => page.locator('#personalAssistantSend').click();
-    const cta = (name: string) =>
-      page.locator('.pa-idea-review').getByRole('button', { name, exact: true }).last();
+    // A saved draft can survive a change in access. Simulate a tree refresh
+    // without modifying the actual workspace.
+    const tree = '**/api/workspaces?tree=true';
+    await page.route(tree, async route => {
+      const response = await route.fetch();
+      const json = JSON.parse(await response.text(), (key, value) =>
+        key === 'quick_setup_ready_folder' && value === 'downloads' ? '' : value
+      );
+      await route.fulfill({ response, json });
+    });
+    const refresh = () => page.evaluate(() => (window as any).OriHomeCockpit.refreshQuietly());
+    await refresh();
+    await expect(ideas).toBeHidden();
+    await send();
+    await expect(page.locator('#personalAssistantPanelStatus')).toContainText(
+      'no longer available'
+    );
+    await expect(draft).toHaveValue(/might be duplicates/);
+    await page.unroute(tree);
+    await refresh();
     await send();
     await expect(cta('Open Downloads mailroom')).toBeVisible();
     await shot('review-downloads');
+    await draft.fill('/find confidential.pdf');
+    await cta('Open Downloads mailroom').click();
+    await expect(page.locator('.pa-idea-review').last()).toContainText('Finish your draft');
+    await expect(draft).toHaveValue('/find confidential.pdf');
+    await draft.fill('');
+    // Stand in only for the OS chooser, with a pick still awaiting consent.
+    const pick = '**/folder-context/attachment';
+    await page.route(pick, route => route.fulfill({ json: { id: 'awaiting', label: 'Projects' } }));
+    await page.evaluate(() => (window as any).PersonalAssistantFolderContext.pick('folder'));
+    await page.unroute(pick);
+    const picked = page.locator('#personalAssistantPickedFolder');
+    await expect(picked).toContainText('Look at names and counts');
+    await draft.fill('Find ideas across my folders');
+    await send();
+    await expect(draft).toHaveValue('Find ideas across my folders');
+    await expect(page.locator('#personalAssistantPanelStatus')).toContainText(
+      'remove the attachment'
+    );
+    await draft.fill('');
+    await cta('Open Downloads mailroom').click();
+    await expect(picked).toBeVisible();
+    await expect(page.locator('dialog.dm-room')).toHaveCount(0);
+    await page.locator('#personalAssistantActiveFolder button').click();
+    noIdeasCalls();
     await cta('Open Downloads mailroom').click();
     const inbox = page.locator('dialog.dm-room');
     await expect(inbox).toContainText('brief.pdf');
     await shot('mailroom');
     await page.keyboard.press('Escape');
     await expect(inbox).toHaveCount(0);
-    await page.locator('#personalAssistantConversationMenu').click();
-    await page.locator('#personalAssistantConversationNew').click();
+    await newConversation();
     await expect(cta('Open Downloads mailroom')).toHaveCount(0);
+    await draft.fill('Find ideas across my folders');
+    await send();
+    await cta('Choose folders').click();
+    await expect(setup.locator('h3')).toHaveText('Let your team look around?');
+    await newConversation();
+    await expect(setup).toBeHidden();
+    await expect(cta('Choose folders')).toHaveCount(0);
     await draft.fill('Find ideas across my folders');
     await send();
     await cta('Choose folders').click();
@@ -185,12 +259,23 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await shot(standIn ? 'permission' : 'no-model');
     await press('Not now');
     expect(actions).not.toContain('look');
-    expect(standIn?.looks || []).toEqual([]);
+    noIdeasCalls();
     await ideas.getByText('Recent', { exact: true }).click();
     await expect(ideas).toContainText('Help me clean up Downloads');
     await expect(ideas).not.toContainText('Only look at PDFs');
     await ideas.getByText('Find ideas across my folders').click();
     await send();
+    if (standIn) {
+      // A real chat turn gives the local conversation its first saved ID.
+      await draft.fill('Say hello in one sentence.');
+      await send();
+      await expect
+        .poll(() => page.evaluate(() => (window as any).PersonalAssistantConversation.currentId()))
+        .toBeTruthy();
+      await expect
+        .poll(() => page.evaluate(() => (window as any).OriAskRouting.getState().busy))
+        .toBeFalsy();
+    }
     await cta('Choose folders').click();
     if (!standIn) {
       await expect(setup.locator('.everyday-look', { hasText: 'Documents' })).toContainText(
@@ -259,8 +344,16 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     ]);
     await page.goto('/?view=map');
     await expect(marker).toBeVisible();
+    const loaded = page.waitForResponse(
+      r =>
+        r.url().endsWith('/api/personal-assistant/everyday-folders') &&
+        r.request().postDataJSON().action === 'report'
+    );
     await marker.click();
-    await expect(ideas).toBeVisible();
+    await (await loaded).finished();
+    await expect(library).toBeVisible();
+    await expect(library).not.toHaveClass(/has-finding/);
+    await expect(library).toContainText('Save a collection without moving files.');
     await ideas.getByText('Recent', { exact: true }).click();
     await expect(ideas.locator('.pa-ideas-list button').first()).toContainText(
       'Find related folders in Documents'

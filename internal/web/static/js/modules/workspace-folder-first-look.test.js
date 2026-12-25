@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { renderDocumentsLook } from './workspace-folder-first-look.js';
+import { hasDocumentsReview, renderDocumentsLook } from './workspace-folder-first-look.js';
 
 function fixture(t, draft = {}) {
   const elements = new Map();
@@ -68,6 +68,25 @@ function fixture(t, draft = {}) {
     setReply: r => (reply = r)
   };
 }
+
+test('Documents links can open progress and recovery even without an offer or report', t => {
+  const f = fixture(t);
+  for (const [state, action] of [
+    [{ look_link: 'new' }, 'Start first look'],
+    [{ look_state: 'looking' }, 'View progress'],
+    [{ look_state: 'failed', look_ticket: 'a' }, 'Open saved ticket'],
+    [{ look_state: 'failed', look_failure: 'Ticket unavailable' }, 'Reload status']
+  ]) {
+    const draft = { everyday_documents: true, look_link: undefined, ...state };
+    assert.equal(hasDocumentsReview(draft), true);
+    f.paint(draft).open(Boolean(draft.look_link));
+    assert.equal(f.get('action').textContent, action);
+  }
+  assert.equal(hasDocumentsReview({ look_state: 'looking' }), false);
+  assert.equal(hasDocumentsReview({ everyday_documents: true }), false);
+  assert.equal(hasDocumentsReview({ first_look: {} }), true);
+  assert.equal(f.calls.length, 0);
+});
 
 test('dismissal is scoped by owner and workspace, never hides a saved look, and does not send a request', t => {
   const f = fixture(t);

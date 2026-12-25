@@ -134,6 +134,17 @@ export function matchIdea(text, team) {
   );
 }
 
+function teamKey(team) {
+  return JSON.stringify(
+    [...team].map(([key, ws]) => [
+      key,
+      ws.id,
+      ws.entry_agent_name,
+      ws.shared_data?.anchor_directory_reference_id
+    ])
+  );
+}
+
 // Store only known, sent idea IDs, never free text, filenames or model responses.
 export function recentIdeas(hq, id) {
   const key = 'ori.ideas.' + hq;
@@ -177,11 +188,14 @@ export function assistantIdeas({
     personal() &&
     !panel.conversationLocked() &&
     !window.PersonalAssistantFolderContext?.hasFolder?.() &&
+    !window.PersonalAssistantFolderContext?.current?.()?.picked &&
     !window.PersonalAssistantFolderContext?.isPending?.() &&
     !window.PersonalAssistantLink?.hasLink?.() &&
     !window.PersonalAssistantLink?.isPending?.();
 
+  let shownTeam;
   function hide() {
+    shownTeam = null;
     highlight();
     trigger.setAttribute('aria-expanded', 'false');
     card.hidden = true;
@@ -192,8 +206,9 @@ export function assistantIdeas({
     input.focus();
   }
   function refresh() {
-    trigger.hidden = !personal() || !currentTeam().size;
-    if (trigger.hidden && !card.hidden) hide();
+    const team = currentTeam();
+    trigger.hidden = !personal() || !team.size;
+    if (!card.hidden && (trigger.hidden || shownTeam !== teamKey(team))) hide();
   }
   function updateSelection() {
     if (card.hidden) return;
@@ -317,6 +332,7 @@ export function assistantIdeas({
       notice,
       actions
     );
+    shownTeam = teamKey(team);
     card.hidden = false;
     trigger.setAttribute('aria-expanded', 'true');
     updateSelection();
@@ -367,7 +383,16 @@ export function assistantIdeas({
     request(text) {
       const team = currentTeam();
       const idea = matchIdea(text, team);
-      if (!idea) return null;
+      if (!idea) {
+        // An exact draft can outlive the workspace that offered it, even across reload.
+        // Keep free-form questions (including short labels) on the normal chat path.
+        if (catalog.some(item => item.prompt === text.trim()))
+          return {
+            notice:
+              'That idea is no longer available. Your draft is safe. Reopen Ideas to see what’s available.'
+          };
+        return null;
+      }
       const hq = owner();
       const session = window.PersonalAssistantConversation?.currentId?.();
       const current = () =>
@@ -375,7 +400,7 @@ export function assistantIdeas({
         owner() === hq &&
         available() &&
         canReview() &&
-        session === window.PersonalAssistantConversation?.currentId?.()
+        (!session || session === window.PersonalAssistantConversation?.currentId?.())
           ? currentTeam()
           : null;
       if (!current())
@@ -387,7 +412,13 @@ export function assistantIdeas({
         present() {
           hide();
           dismissReceipt();
-          reviewIdea(idea, text, { team, current, reviewTeam });
+          // New threads acquire their first saved ID in place. Switching threads
+          // detaches the review row, which is checked again after each await.
+          reviewIdea(idea, text, {
+            team,
+            current: () => (input.value ? null : current()),
+            reviewTeam
+          });
           recentIdeas(hq, idea.id);
         }
       };

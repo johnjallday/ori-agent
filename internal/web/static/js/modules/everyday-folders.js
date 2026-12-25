@@ -932,15 +932,14 @@ function init() {
       const view = await looksView();
       if (version !== generation) return;
       if (!view) throw new Error('First looks unavailable');
-      const ready = await view.review(() => {
+      const review = await view.review(() => {
         later();
         ideas.show();
       });
       if (version !== generation) return;
-      if (ready) ready();
+      if (review.open) review.open();
       else {
-        status.textContent =
-          'No new first looks are available. You can check each manager’s report in its workspace.';
+        status.textContent = review.notice;
         button('Back to chat', later);
       }
     } catch {
@@ -1269,6 +1268,7 @@ function init() {
     dialog.hide();
   });
   for (const event of [
+    'personal-assistant:new-conversation',
     'personal-assistant:conversation-loading',
     'personal-assistant:sent',
     'personal-assistant:folder-started',

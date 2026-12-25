@@ -429,6 +429,8 @@ function startNew(options = {}) {
   closeReviews();
   leaveSavedDraft();
   closeList();
+  // Even two unsaved threads have separate local reviews.
+  document.dispatchEvent(new CustomEvent('personal-assistant:new-conversation'));
   setCurrent('', '');
   window.PersonalAssistantFolderContext?.reset?.();
   if (!options.reviewVisit) {

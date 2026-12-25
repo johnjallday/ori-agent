@@ -68,8 +68,9 @@ export function reviewIdea(idea, text, { team, current, reviewTeam }) {
   entry.onclick = async () => {
     if (entry.disabled || !entry.isConnected) return;
     const ready = () => (entry.isConnected ? current() : null);
+    const busy = 'Finish your draft, attachment or current review before opening this one.';
     if (!ready()) {
-      notice.textContent = 'Finish the current review and return to this conversation first.';
+      notice.textContent = busy;
       return;
     }
     entry.disabled = true;
@@ -80,15 +81,23 @@ export function reviewIdea(idea, text, { team, current, reviewTeam }) {
         return;
       }
       const ok = await window.OriHomeCockpit.refreshQuietly();
-      const ws = ready()?.get(idea.area);
-      if (!ok || !samePlace(team.get(idea.area), ws)) {
+      const check = () => {
+        const now = ready();
+        if (!now) {
+          notice.textContent = busy;
+          return null;
+        }
+        const ws = now.get(idea.area);
+        if (ok && samePlace(team.get(idea.area), ws)) return ws;
         notice.textContent =
           'I couldn’t verify the same folder and manager. Reopen Ideas to check what’s available.';
-        return;
-      }
+        return null;
+      };
+      const ws = check();
+      if (!ws) return;
       if (idea.area === 'downloads') {
         const { openMailroom } = await import('./downloads-mailroom.js');
-        if (!samePlace(ws, ready()?.get(idea.area))) return;
+        if (!check()) return;
         openMailroom({
           workspaceId: ws.id,
           link: ws.shared_data.anchor_directory_reference_id,
