@@ -422,6 +422,15 @@ export function looksOffer(surface, ask) {
       if (!answer.line.places.length && (answer.offer || []).every(row => row.state === 'ready'))
         none?.();
     },
+    async review(returns) {
+      const answer = await send('looks');
+      if (!answer) throw new Error('Unable to check first looks');
+      if (!entryWords(answer)) return null;
+      return () => {
+        back = returns;
+        open(answer);
+      };
+    },
     async resume(returns) {
       const answer = await send('looks');
       if (!unfinished(answer?.line)) return false;

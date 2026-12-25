@@ -262,7 +262,18 @@ function init() {
   const transition = window.OriCreationTransition;
   const input = document.getElementById('personalAssistantInput');
   let hq = '';
-  const ideas = assistantIdeas({ panel, input, owner: () => hq, returnToMap });
+  let receipt = false;
+  const ideas = assistantIdeas({
+    panel,
+    input,
+    owner: () => hq,
+    returnToMap,
+    canReview: () => !pending && (card.hidden || receipt),
+    dismissReceipt: () => {
+      if (!card.hidden && receipt) close();
+    },
+    reviewTeam
+  });
   let welcome = '';
   let pending = false;
   let generation = 0;
@@ -351,7 +362,8 @@ function init() {
     close();
     input.focus();
   }
-  function present() {
+  function present(isReceipt = false) {
+    receipt = isReceipt;
     ideas.hide();
     card.hidden = false;
     // Let the drawer own scrolling. Following the conversation tail would
@@ -871,11 +883,11 @@ function init() {
     )
       button('Replay introductions', async () => {
         await introduce(rows);
-        if (!card.hidden) present();
+        if (!card.hidden) present(true);
       });
     offerNext(rows, () => summary(rows), false);
     button('Done', later);
-    present();
+    present(true);
   }
   // Each place offers its own manager's look, whatever became of another's.
   function lookOffer(row, line, back) {
@@ -904,6 +916,41 @@ function init() {
       )
     );
     return teamLooks.catch(() => (teamLooks = null)); // the next card tries again
+  }
+  // Reuse Quick setup's live consent question. A request from chat only
+  // opens the review, even when every manager was already hired.
+  async function reviewTeam() {
+    if (pending || !hq || otherPresentation()) return;
+    close();
+    const version = generation;
+    pending = true;
+    title.textContent = 'Choose folders';
+    status.textContent = 'Checking who can take a first look…';
+    access.hidden = true;
+    present();
+    try {
+      const view = await looksView();
+      if (version !== generation) return;
+      if (!view) throw new Error('First looks unavailable');
+      const ready = await view.review(() => {
+        later();
+        ideas.show();
+      });
+      if (version !== generation) return;
+      if (ready) ready();
+      else {
+        status.textContent =
+          'No new first looks are available. You can check each manager’s report in its workspace.';
+        button('Back to chat', later);
+      }
+    } catch {
+      if (version !== generation) return;
+      status.textContent = 'Couldn’t check first looks. Nothing started.';
+      button('Try again', reviewTeam);
+      button('Back to chat', later);
+    } finally {
+      if (version === generation) pending = false;
+    }
   }
   const staffed = rows => rows.some(row => row.workspace_id && row.manager);
   function offerTeamLooks(entry, rows, back, none) {

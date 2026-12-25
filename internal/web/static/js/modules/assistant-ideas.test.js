@@ -1,3 +1,4 @@
+import { ideaFinding, samePlace } from './assistant-ideas-reviews.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readyTeam, justHired, ideasFor, matchIdea, recentIdeas } from './assistant-ideas.js';
@@ -91,4 +92,59 @@ test('recent ideas are bounded, deduplicated catalog IDs within the current HQ',
     throw Error('blocked');
   };
   assert.deepEqual(recentIdeas('a'), []);
+});
+
+test('review revalidates the original anchor, manager and id before routing', () => {
+  const ws = {
+    id: 'id',
+    entry_agent_name: 'A',
+    folder_slug: 'documents',
+    shared_data: { anchor_directory_reference_id: 'one' }
+  };
+  assert.equal(samePlace(ws, { ...ws, folder_slug: 'renamed' }), true);
+  for (const change of [
+    { id: 'other' },
+    { entry_agent_name: 'B' },
+    { shared_data: { anchor_directory_reference_id: 'two' } },
+    { folder_slug: '' }
+  ])
+    assert.equal(samePlace(ws, { ...ws, ...change }), false);
+  assert.equal(samePlace(ws, null), false);
+  assert.equal(samePlace(undefined, ws), false);
+});
+
+test('only live offers for completed, included work and the current manager personalize hints', () => {
+  const team = readyTeam(workspaces.map(ws => ({ ...ws, entry_agent_name: 'A' })));
+  const [tidy, library, resume, shots] = ideasFor(team);
+  const place = { workspace_id: 'documents-id', manager: 'A', state: 'done' };
+  const row = {
+    ...place,
+    kind: 'job',
+    route: '/workspaces/docs#documents-first-look',
+    found: 'Studio looks related.'
+  };
+  const report = { places: [place], more: [row] };
+  assert.match(ideaFinding(library, team, report), /Studio looks related/);
+  for (const change of [
+    null,
+    {},
+    { ...report, running: true },
+    { ...report, places: [{ ...place, state: 'left_out' }] },
+    { ...report, places: [{ ...place, state: 'looking' }] }
+  ])
+    assert.equal(ideaFinding(library, team, change), '');
+  for (const change of [
+    { manager: 'other' },
+    { done: 'Saved' },
+    { busy: true },
+    { route: '/workspaces/wrong' },
+    { found: '' },
+    { workspace_id: 'elsewhere' }
+  ])
+    assert.equal(ideaFinding(library, team, { ...report, more: [{ ...row, ...change }] }), '');
+  const desktop = { ...row, workspace_id: 'desktop-id', route: '/workspaces/d#desktop-workbench' };
+  const seen = { places: [desktop], rows: [desktop] };
+  assert.match(ideaFinding(resume, team, seen), /Studio/);
+  assert.equal(ideaFinding(shots, team, seen), '');
+  assert.equal(ideaFinding(tidy, team, seen), '');
 });

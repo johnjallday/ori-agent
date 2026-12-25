@@ -380,11 +380,11 @@ export async function showAssignedFolderLook(page) {
     );
     if (
       location.hash === '#documents-first-look' &&
-      draft.first_look &&
+      (draft.first_look || (draft.everyday_documents && draft.look_link)) &&
       !page.openedDocumentsLook
     ) {
       page.openedDocumentsLook = true;
-      page.documentsManager.open();
+      page.documentsManager.open(!draft.first_look);
     }
     if (
       location.hash === '#documents-library' &&

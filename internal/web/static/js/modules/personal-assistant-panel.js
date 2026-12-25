@@ -2869,6 +2869,19 @@ async function deliver({
     return false;
   }
   if (!who.personal && !entry) return false;
+  // A starter is a local request for a review. It never calls a model,
+  // borrows an attachment or runs from another agent's prepared turn.
+  const idea = who.personal && !prepared && !chatOnly && window.OriAssistantIdeas?.request(typed);
+  if (idea) {
+    if (idea.notice) {
+      setStatus(idea.notice);
+      return false;
+    }
+    clearComposer();
+    setStatus('');
+    idea.present();
+    return true;
+  }
   const search = !prepared && fileQuestion(typed);
   if (search && document.getElementById('searchPaletteFiles')) {
     if (
@@ -2955,7 +2968,6 @@ async function deliver({
   if (who.personal && window.OriAskRouting.setPersonalAssistantIdentity) {
     window.OriAskRouting.setPersonalAssistantIdentity(state.view.name);
   }
-  if (who.personal && !prepared && !chatOnly) window.OriAssistantIdeas?.remember(typed);
   window.PersonalAssistantTranscript?.send?.();
   state.pending = true;
   // Disabling a focused button drops focus to the page at once, even when it is

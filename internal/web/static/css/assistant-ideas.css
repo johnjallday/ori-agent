@@ -170,3 +170,21 @@
     font-size: 0.78rem;
   }
 }
+
+.pa-idea-review {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0 0 0.75rem;
+}
+.pa-idea-review span {
+  font-size: 0.86rem;
+  color: var(--pa-ink-dim);
+}
+.pa-ideas-list .has-finding small {
+  color: var(--pa-accent-text);
+}
+[data-bs-theme="dark"] :is(.pa-ideas, #assistantIdeasButton) {
+  --pa-accent-text: #ffcf7b;
+}

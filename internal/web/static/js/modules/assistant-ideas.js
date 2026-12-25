@@ -1,3 +1,6 @@
+import { teamReport } from './team-report.js';
+import { ideaFinding, reviewIdea } from './assistant-ideas-reviews.js';
+
 // Only a saved, staffed Quick Setup workspace can supply a starter. Home's
 // projection is a display hint. The receiving review checks access again.
 const areas = ['documents', 'downloads', 'desktop'];
@@ -155,7 +158,15 @@ function highlight(id) {
       ?.classList.add('is-idea-target');
 }
 
-export function assistantIdeas({ panel, input, owner, returnToMap }) {
+export function assistantIdeas({
+  panel,
+  input,
+  owner,
+  returnToMap,
+  canReview,
+  dismissReceipt,
+  reviewTeam
+}) {
   const card = document.getElementById('assistantIdeas');
   const trigger = document.getElementById('assistantIdeasButton');
   const currentTeam = () => readyTeam(window.OriHomeCockpit?.getState()?.flattened);
@@ -288,6 +299,7 @@ export function assistantIdeas({ panel, input, owner, returnToMap }) {
       row.onmouseleave = row.onblur = updateSelection;
       list.append(row);
     }
+    if (!welcome && tab === 'for') void personalize(list, team);
     const actions = node('div', '', 'pa-ideas-actions');
     if (welcome)
       actions.append(
@@ -310,6 +322,20 @@ export function assistantIdeas({ panel, input, owner, returnToMap }) {
     updateSelection();
     (card.querySelector('[aria-pressed="true"]') || heading).focus({ preventScroll: true });
     window.PersonalAssistantTranscript?.revealControl(card, true);
+  }
+
+  async function personalize(list, team) {
+    const hq = owner();
+    const report = await teamReport().catch(() => null);
+    if (!report || !list.isConnected || hq !== owner() || !personal()) return;
+    const current = currentTeam();
+    for (const idea of ideasFor(team)) {
+      const hint = ideaFinding(idea, current, report);
+      if (!hint || team.get(idea.area)?.id !== current.get(idea.area)?.id) continue;
+      const row = list.querySelector('[data-idea="' + idea.id + '"]');
+      row.querySelector('small').textContent = hint;
+      row.classList.add('has-finding');
+    }
   }
 
   function open(id, tile) {
@@ -338,10 +364,33 @@ export function assistantIdeas({ panel, input, owner, returnToMap }) {
     home,
     open,
     refresh,
-    remember(text) {
-      if (!available()) return;
-      const idea = matchIdea(text, currentTeam());
-      if (idea) recentIdeas(owner(), idea.id);
+    request(text) {
+      const team = currentTeam();
+      const idea = matchIdea(text, team);
+      if (!idea) return null;
+      const hq = owner();
+      const session = window.PersonalAssistantConversation?.currentId?.();
+      const current = () =>
+        panel.isOpen() &&
+        owner() === hq &&
+        available() &&
+        canReview() &&
+        session === window.PersonalAssistantConversation?.currentId?.()
+          ? currentTeam()
+          : null;
+      if (!current())
+        return {
+          notice:
+            'Finish the current review or remove the attachment before sending an idea. Your draft is safe.'
+        };
+      return {
+        present() {
+          hide();
+          dismissReceipt();
+          reviewIdea(idea, text, { team, current, reviewTeam });
+          recentIdeas(hq, idea.id);
+        }
+      };
     }
   };
   return { show, hide, refresh };
