@@ -1558,3 +1558,20 @@ test('shared new-Home review does not staff or adopt a concurrently reused Home 
   assert.match(completed.notice.message, /roster and position were left unchanged/);
   assert.equal(env.window.location.href, '');
 });
+
+test('a suggested Base is selected from the current catalog without creating or staffing', async () => {
+  const template = managed();
+  const { api, element } = environment({
+    fetch: async () => ({ ok: true, json: async () => ({ group_templates: [template] }) })
+  });
+  const creator = manager(api);
+  const ctx = creator.workspaceCreatorContext;
+  ctx.initialGroupTemplate = template.id;
+  ctx.groupTemplates = undefined;
+  await api.load(creator);
+  assert.equal(api.selectedManaged(ctx)?.id, template.id);
+  assert.equal(element('folderNameInput').value, template.proposed_group_name);
+  assert.equal(ctx.initialGroupTemplate, '');
+  assert.equal(ctx.groupTemplates.review, null);
+  assert.deepEqual(asData(ctx.groupTemplates.fills), {});
+});

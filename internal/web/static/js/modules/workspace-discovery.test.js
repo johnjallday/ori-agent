@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { workspaceIdeas, namedInterest } from './workspace-discovery.js';
+import { destination } from './workspace-destination.js';
+import {
+  activeIdeas,
+  interestPreferences,
+  workspaceIdeas,
+  namedInterest
+} from './workspace-discovery.js';
 
 test('suggest one broad workspace per interest, favoring local evidence', () => {
   const hints = [
@@ -30,4 +36,69 @@ test('manual interests collapse known names and reject blank or overlong choices
   assert.deepEqual(namedInterest(' My Garden '), { name: 'My Garden' });
   assert.equal(namedInterest('  '), null);
   assert.equal(namedInterest('x'.repeat(61)), null);
+});
+
+test('deferrals, hidden interests and opt-in memory are separate per HQ without scan evidence', () => {
+  const store = new Map();
+  const storage = { getItem: k => store.get(k), setItem: (k, v) => store.set(k, v) };
+  const prefs = interestPreferences('hq', storage);
+  const scan = [{ id: 'code', name: 'Software Development', evidence: 'Private folder' }];
+  assert.deepEqual(activeIdeas([], prefs.saved()), []);
+  assert.ok(prefs.change('code', { disposition: 'later' }));
+  assert.ok(prefs.change('notes', { remembered: true }));
+  assert.deepEqual(
+    activeIdeas(scan, prefs.saved()).map(i => i.id),
+    ['notes']
+  );
+  assert.equal(activeIdeas(scan, interestPreferences('other', storage).saved())[0].id, 'code');
+  assert.ok(prefs.change('notes', { disposition: 'hidden' }));
+  assert.deepEqual(activeIdeas(scan, prefs.saved()), []);
+  assert.ok(prefs.change('code', { disposition: '' }));
+  assert.deepEqual(activeIdeas(scan, prefs.saved()), scan);
+  assert.ok(prefs.change('notes', { disposition: '', remembered: false }));
+  assert.deepEqual(activeIdeas([], prefs.saved()), []);
+  assert.ok(!JSON.stringify([...store]).includes('Private'));
+  assert.equal(interestPreferences('hq', {}).change('audio', { remembered: true }), false);
+});
+
+test('only an exact Music program can provide the Base, including after rename', () => {
+  const idea = namedInterest('Music Production');
+  const hq = { id: 'home', owner_user_id: 'me' };
+  const provider = { plugin_id: 'music-project-management' };
+  const template = {
+    id: 'tpl',
+    kind: 'managed_home',
+    provider,
+    program_id: 'music-producer-assistant',
+    availability: { state: 'creatable' },
+    home: { state: 'absent' }
+  };
+  const find = (list = [], tpl = template) =>
+    destination(idea, hq.id, [hq, ...list], { group_templates: [tpl] });
+  assert.deepEqual(find(), { base: template });
+  assert.deepEqual(find([], { ...template, program_id: 'other' }), {});
+  const ws = {
+    id: 'studio',
+    owner_user_id: 'me',
+    kind: 'workspace',
+    shape: 'managed',
+    name: idea.name,
+    folder_slug: 'studio'
+  };
+  assert.deepEqual(find([ws]), { url: '/workspaces/studio', name: idea.name });
+  for (const other of [
+    { shape: 'anchored' },
+    { status: 'trashed' },
+    { owner_user_id: 'someone else' }
+  ])
+    assert.deepEqual(find([{ ...ws, ...other }]), { base: template });
+  const group = {
+    ...ws,
+    kind: 'group',
+    name: 'Renamed',
+    group_template: { ...provider, kind: template.kind, program_id: template.program_id }
+  };
+  assert.equal(find([group]).url, '/workspaces/studio');
+  assert.throws(() => find([ws, { ...ws, id: 'second' }]), /Several/);
+  assert.throws(() => destination(idea, 'gone', [hq]), /Home changed/);
 });

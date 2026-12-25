@@ -7071,3 +7071,22 @@ button.folder-agent-card__hire-face:focus-visible {
   min-width: 0;
   margin: 0;
 }
+.discovery-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+.discovery-controls .discovery-quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--hc-ink-dim);
+  box-shadow: none;
+}
+.discovery-controls .discovery-quiet:hover {
+  color: var(--hc-ink);
+  text-decoration: underline;
+}
+.discovery-controls strong {
+  margin-inline-end: auto;
+}

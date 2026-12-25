@@ -397,6 +397,7 @@ function init() {
     button,
     present,
     close: later,
+    owner: () => hq,
     finish: () => panel.close({ restoreFocus: false })
   });
   function discover(rows) {
@@ -405,18 +406,13 @@ function init() {
     if (note) details.push(note);
     discovery.results({
       ideas: workspaceIdeas(scan.hints, rows),
+      notice: [scan.end && details[0], scan.suggestions === 'unavailable' && note]
+        .filter(Boolean)
+        .join(' '),
       details,
       folders: () => review(rows),
       again: () => void look()
     });
-    if (scan.end || scan.suggestions === 'unavailable')
-      status.textContent = [
-        scan.end && details[0],
-        scan.suggestions === 'unavailable' && note,
-        status.textContent
-      ]
-        .filter(Boolean)
-        .join(' ');
   }
   // Only an explicit Find my projects opens this question. No consent
   // survives the card. A changed reader must be reviewed again.

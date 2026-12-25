@@ -13,6 +13,7 @@ import (
 
 type groupTemplateListResponse struct {
 	GroupTemplates []struct {
+		ProgramID         string                                     `json:"program_id"`
 		ID                string                                     `json:"id"`
 		Kind              string                                     `json:"kind"`
 		Name              string                                     `json:"name"`

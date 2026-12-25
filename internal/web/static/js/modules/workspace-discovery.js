@@ -1,3 +1,5 @@
+import { checkDestination, reviewBase, destination } from './workspace-destination.js';
+
 // The survey and optional assistant supply evidence, never a workspace name,
 // path, grant or creation payload. Keep all suggested destinations host-owned.
 const interests = new Map([
@@ -34,6 +36,63 @@ export function namedInterest(value) {
   return { name };
 }
 
+// Store only explicit choices in this browser, scoped to the current HQ.
+// Rebuild display names from the catalogue. Never persist paths or evidence.
+export function interestPreferences(hq, storage) {
+  const key = 'ori.interests.v1.' + hq;
+  const read = () => {
+    try {
+      return hq ? JSON.parse((storage || window.localStorage).getItem(key)) || {} : {};
+    } catch {
+      return {};
+    }
+  };
+  const write = fn => {
+    if (!hq) return false;
+    try {
+      const choices = read();
+      fn(choices);
+      (storage || window.localStorage).setItem(key, JSON.stringify(choices));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return {
+    saved() {
+      const state = read();
+      return [...interests].map(([id, [name]]) => ({
+        id,
+        name,
+        remembered: state[id]?.remembered === true,
+        disposition: ['later', 'hidden'].includes(state[id]?.disposition)
+          ? state[id].disposition
+          : ''
+      }));
+    },
+    change(id, changes) {
+      if (!interests.has(id)) return false;
+      return write(state => {
+        const old = state[id];
+        const remembered = changes.remembered ?? old?.remembered === true;
+        const disposition = changes.disposition ?? old?.disposition;
+        if (!remembered && !disposition) delete state[id];
+        else state[id] = { remembered, disposition };
+      });
+    }
+  };
+}
+
+export function activeIdeas(ideas, saved) {
+  const visible = saved.filter(item => !item.disposition);
+  return [
+    ...ideas.filter(idea => visible.some(item => item.id === idea.id)),
+    ...visible
+      .filter(item => item.remembered && !ideas.some(idea => idea.id === item.id))
+      .map(item => ({ ...item, evidence: 'An interest you saved on this device.' }))
+  ];
+}
+
 function icon(id) {
   const glyph = document.createElement('i');
   glyph.className = 'bi bi-' + (interests.get(id)?.[1] || 'stars') + ' discovery-icon';
@@ -65,6 +124,7 @@ export function discoveryView({
   button,
   present,
   close,
+  owner,
   finish
 }) {
   function screen(heading, description) {
@@ -75,32 +135,137 @@ export function discoveryView({
     status.textContent = description;
   }
 
+  function preferences() {
+    return interestPreferences(owner());
+  }
+  function save(idea, change, after) {
+    if (preferences().change(idea.id, change)) after();
+    else status.textContent = 'Browser storage is unavailable. Your preference was not saved.';
+  }
   function preview(idea, back) {
-    screen('Set up ' + idea.name + '?', 'Start with an empty workspace on your map.');
+    const hq = owner();
+    screen('Set up ' + idea.name + '?', 'Checking your map…');
     const line = element('div', '', 'discovery-idea');
     const body = element('div');
-    body.append(
-      element('strong', 'Nothing linked'),
-      element(
-        'small',
-        'No folders, projects or goals. You can add them with a workspace agent later.'
-      )
-    );
     line.append(icon(idea.id), body);
     choices.append(line);
+    const current = () => owner() === hq && choices.contains(line);
     const start = button(
       'Review workspace',
-      () => {
-        if (openWorkspaceDraft(start)) finish();
-        else
-          status.textContent =
-            'Check the previous request in Add workspace first. Nothing was created.';
+      async () => {
+        start.disabled = true;
+        try {
+          const latest = await resolve();
+          if (!current() || !latest) return;
+          if (latest.url) {
+            window.location.assign(latest.url);
+            return;
+          }
+          const accepted = latest.base ? reviewBase(latest.base, start) : openWorkspaceDraft(start);
+          if (accepted) finish();
+          else
+            status.textContent =
+              'Check the previous request in Add workspace first. Nothing was created.';
+        } catch {
+          if (current())
+            status.textContent =
+              'Couldn’t open setup. Check your current request in Add workspace.';
+        } finally {
+          start.disabled = false;
+        }
       },
       true
     );
     start.dataset.projectName = idea.name;
+    start.dataset.discovery = 'blank';
+    start.disabled = true;
     button('Back', back);
+    if (idea.id) {
+      const label = element('label', '', 'everyday-include');
+      const remember = element('input');
+      remember.type = 'checkbox';
+      remember.checked = preferences()
+        .saved()
+        .find(item => item.id === idea.id)?.remembered;
+      remember.onchange = () => {
+        if (!preferences().change(idea.id, { remembered: remember.checked, disposition: '' })) {
+          remember.checked = !remember.checked;
+          status.textContent = 'Browser storage is unavailable. Your preference was not saved.';
+        }
+      };
+      label.append(remember, 'Remember this interest on this device');
+      choices.append(label);
+    }
+    let shown;
+    async function resolve() {
+      try {
+        const target = await checkDestination(idea, hq);
+        if (!current()) return;
+        const key = target.url || target.base?.revision || 'blank';
+        if (key === shown) return target;
+        shown = key;
+        const existing = Boolean(target.url);
+        title.textContent = existing ? target.name : 'Set up ' + idea.name + '?';
+        status.textContent = existing
+          ? 'Already on your map.'
+          : 'Start with an empty workspace on your map.';
+        const heading = existing
+          ? 'Continue in your workspace'
+          : target.base
+            ? 'Music Production Base'
+            : 'Nothing linked';
+        const copy = existing
+          ? 'Open it to work with your team. No folders will be added.'
+          : target.base
+            ? 'Review the empty Base and choose whether to invite a manager. No songs or folders will be connected.'
+            : 'Create solo or meet a manager. Add projects, folders and goals later inside your workspace.';
+        body.replaceChildren(element('strong', heading), element('small', copy));
+        start.textContent = existing
+          ? 'Open workspace'
+          : target.base
+            ? 'Review Music Production Base'
+            : 'Review workspace';
+        // If the map changed between preview and confirmation, let the person
+        // see the new destination before taking any action.
+      } catch (error) {
+        if (!current()) return;
+        shown = undefined;
+        body.replaceChildren(element('small', 'No changes made.'));
+        status.textContent = error.message || 'Couldn’t check your map.';
+        start.textContent = 'Retry';
+      } finally {
+        if (current()) start.disabled = false;
+      }
+    }
     present();
+    void resolve();
+  }
+
+  function tray(back) {
+    for (const [key, label] of [
+      ['later', 'For later'],
+      ['hidden', 'Hidden']
+    ]) {
+      const saved = preferences()
+        .saved()
+        .filter(idea => idea.disposition === key);
+      if (!saved.length) continue;
+      const section = element('details', '', 'everyday-more');
+      section.append(element('summary', label + ' (' + saved.length + ')'));
+      for (const idea of saved) {
+        const row = element('div', '', 'discovery-controls');
+        row.append(element('strong', idea.name));
+        if (key === 'later')
+          row.append(
+            control('Set up', () => save(idea, { disposition: '' }, () => preview(idea, back)))
+          );
+        const restore = control('Restore', () => save(idea, { disposition: '' }, back));
+        restore.setAttribute('aria-label', 'Restore ' + idea.name);
+        row.append(restore);
+        section.append(row);
+      }
+      choices.append(section);
+    }
   }
 
   function choose(back) {
@@ -110,8 +275,11 @@ export function discoveryView({
     );
     const grid = element('div', '', 'discovery-interests');
     const again = () => choose(back);
+    const saved = preferences().saved();
     for (const [id, [name]] of interests) {
+      const pref = saved.find(item => item.id === id);
       const item = control(name, () => preview({ id, name }, again));
+      if (pref?.remembered) item.append(element('small', 'Remembered'));
       item.prepend(icon(id));
       grid.append(item);
     }
@@ -134,27 +302,51 @@ export function discoveryView({
     });
     form.append(label, submit);
     choices.append(grid, form);
+    tray(again);
     button('Back', back);
     present();
   }
 
-  function results({ ideas, details, folders, again }) {
+  function results(options) {
+    const { ideas, details, folders, again, notice } = options;
+    const saved = preferences().saved();
+    const visible = activeIdeas(ideas, saved);
     screen(
       'Workspaces for you',
-      ideas.length
-        ? 'Which of these would you like on your map? Each starts empty.'
-        : 'No clear matches this time. You can choose an interest yourself.'
+      [
+        notice,
+        visible.length
+          ? 'Which of these would you like on your map? Each new workspace starts empty.'
+          : 'No other suggestions right now. You can choose an interest yourself.'
+      ]
+        .filter(Boolean)
+        .join(' ')
     );
-    const back = () => results({ ideas, details, folders, again });
-    for (const idea of ideas) {
+    const back = () => results(options);
+    for (const idea of visible) {
       const card = element('article', '', 'discovery-idea');
       const body = element('div');
-      const action = control('Set up', () => preview(idea, back));
-      action.setAttribute('aria-label', 'Set up ' + idea.name);
-      body.append(element('strong', idea.name), element('small', idea.evidence), action);
+      const controls = element('div', '', 'discovery-controls');
+      const action = (label, run, quiet = false) => {
+        const btn = control(label, run);
+        btn.setAttribute('aria-label', label + ' ' + idea.name);
+        if (quiet) btn.classList.add('discovery-quiet');
+        controls.append(btn);
+      };
+      let onMap;
+      try {
+        onMap = destination(idea, owner(), window.OriHomeCockpit?.getState()?.flattened || []).url;
+      } catch {
+        // The map may still be loading. The preview always checks live data.
+      }
+      action(onMap ? 'View workspace' : 'Set up', () => preview(idea, back));
+      action('Not now', () => save(idea, { disposition: 'later' }, back), true);
+      action('Not relevant', () => save(idea, { disposition: 'hidden' }, back), true);
+      body.append(element('strong', idea.name), element('small', idea.evidence), controls);
       card.append(icon(idea.id), body);
       choices.append(card);
     }
+    tray(back);
     if (details.length) {
       const more = element('details', '', 'everyday-more everyday-scan');
       more.append(
@@ -164,14 +356,14 @@ export function discoveryView({
       choices.append(more);
     }
     button(
-      ideas.length ? 'Add another interest' : 'Choose interests',
+      visible.length ? 'Add another interest' : 'Choose interests',
       () => choose(back),
-      !ideas.length
+      !visible.length
     );
     button('Review folders', folders);
     button('Look again', again);
     button('Done', close);
     present();
   }
-  return { choose, results };
+  return { choose, results, preview };
 }
