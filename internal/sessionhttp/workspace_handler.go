@@ -327,6 +327,8 @@ func splitWorkspaceBootstrapValues(raw string) []string {
 
 // createWorkspaceRequest is the JSON body of POST /api/workspaces.
 type createWorkspaceRequest struct {
+	// An explicitly chosen workspace category, independent of name and folder.
+	DiscoveryInterest string `json:"discovery_interest,omitempty"`
 	// Only ordinary reviewed creation accepts a volatile host selection.
 	FolderSelection     string `json:"folder_selection,omitempty"`
 	AllowFilenameSearch bool   `json:"allow_filename_search,omitempty"`
@@ -1120,6 +1122,11 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		// A goal on the manual path is context, not consent to run work.
 		op.deferFirstGoal = true
 		ws.SharedData[manualWorkspaceKey] = true
+		// This labels the empty workspace, never the user. Do not persist
+		// scan reasons, folder keys, or a custom name as a profile interest.
+		if id := knownInterest(req.DiscoveryInterest); id != "" && req.Blank && req.ReadOnlyFolderToken == "" && req.FolderSelection == "" && !wantsProject {
+			ws.SharedData["discovery_interest"] = id
+		}
 	}
 
 	seed, ok := h.selectCreateWorkspaceEntryAgent(r.Context(), w, ws, req, kind, teamTemplate, teamResolved, strictTemplate, strictFreshTemplate)

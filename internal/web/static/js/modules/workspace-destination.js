@@ -28,19 +28,25 @@ export function destination(idea, hq, workspaces, catalog = {}) {
           (base?.home?.state === 'exists' && ws.id === base.home.workspace_id)
       )
     : [];
-  const same = owned.filter(
-    ws =>
-      ws.kind === 'workspace' &&
-      ws.shape === 'managed' &&
-      ws.name?.trim().toLowerCase() === idea.name.toLowerCase()
-  );
-  const matches = existing.length ? existing : same;
+  const ordinary = owned.filter(ws => ws.kind === 'workspace' && ws.shape === 'managed');
+  const marked = idea.id
+    ? ordinary.filter(ws => ws.shared_data?.discovery_interest === idea.id)
+    : [];
+  const same = ordinary.filter(ws => ws.name?.trim().toLowerCase() === idea.name.toLowerCase());
+  const matches = existing.length ? existing : marked.length ? marked : same;
+  if (base?.home?.state === 'unreadable')
+    throw new Error('Couldn’t verify the Music Production Base. Check your map or retry.');
   if (matches.length > 1 || bases.length > 1 || base?.availability?.state === 'ambiguous')
     throw new Error('Several workspaces could match. Check your map before creating another.');
   if (matches.length) {
     const row = matches[0];
-    if (!row.folder_slug) throw new Error('Check this workspace on your map first.');
-    return { url: workspaceRootURL(row.folder_slug), name: row.name };
+    if (!row.id || !row.folder_slug) throw new Error('Check this workspace on your map first.');
+    return {
+      id: row.id,
+      url: workspaceRootURL(row.folder_slug),
+      name: row.name,
+      sameName: matches === same
+    };
   }
   if (
     base?.home?.workspace_id ||
@@ -48,6 +54,13 @@ export function destination(idea, hq, workspaces, catalog = {}) {
   )
     throw new Error('Couldn’t verify the Music Production Base. Check your map or retry.');
   return base?.availability?.state === 'creatable' && base.home?.state === 'absent' ? { base } : {};
+}
+
+// A route can be reused after a rename. Compare stable identities as well
+// as what the person actually saw before accepting a second click.
+export function destinationKey(target) {
+  if (target.url) return JSON.stringify([target.id, target.url, target.name, target.sameName]);
+  return target.base ? JSON.stringify([target.base.id, target.base.revision]) : 'blank';
 }
 
 async function read(url) {

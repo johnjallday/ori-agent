@@ -49,7 +49,7 @@ export async function settleTypedFolder(material, withManager) {
   return null;
 }
 
-async function reviewName(name, id, folder, startFresh, withManager, mission) {
+async function reviewName(name, id, folder, startFresh, withManager, mission, interest) {
   const response = await fetch('/api/workspaces/template-agent-plan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -67,6 +67,7 @@ async function reviewName(name, id, folder, startFresh, withManager, mission) {
     ...(mission && !withManager ? { mission } : {}),
     name,
     entry_point: 'new_workspace',
+    ...(interest ? { discovery_interest: interest } : {}),
     blank: true,
     create_template_agents: Boolean(withManager),
     team_intent: {
@@ -119,6 +120,7 @@ function mount(dialog) {
   // A broad interest starts empty. Ask about projects and goals in the
   // workspace, after its owner has chosen solo or reviewed a manager.
   let emptyStart = false;
+  let discoveryInterest = '';
   let privateDesign = false;
   const mission = form.querySelector('#newWorkspaceMission');
   const designSwitch = form.querySelector('[data-design-switch]');
@@ -271,12 +273,14 @@ function mount(dialog) {
       status.textContent = 'Check the previous request before creating another workspace.';
     const project = event.relatedTarget?.dataset;
     emptyStart = false;
+    discoveryInterest = '';
     if (project?.projectName) {
       // Leave the editable project with its caller until we can accept it.
       if (blocked || reference) return event.preventDefault();
       previousName = typedName;
       name.value = typedName = project.projectName;
       emptyStart = project.discovery === 'blank';
+      if (emptyStart) discoveryInterest = project.discoveryInterest || '';
       mission.value = emptyStart ? '' : project.projectGoal || '';
     }
     paint();
@@ -404,7 +408,8 @@ function mount(dialog) {
             material.folder,
             twin.action === 'fresh',
             designing,
-            mission.value.trim()
+            mission.value.trim(),
+            discoveryInterest
           );
           checkOtherOwner();
           outcome = await confirmCreationOperation(fetch, localStorage, reviewed);

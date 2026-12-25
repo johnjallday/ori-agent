@@ -1,4 +1,9 @@
-import { checkDestination, reviewBase, destination } from './workspace-destination.js';
+import {
+  checkDestination,
+  reviewBase,
+  destination,
+  destinationKey
+} from './workspace-destination.js';
 
 // The survey and optional assistant supply evidence, never a workspace name,
 // path, grant or creation payload. Keep all suggested destinations host-owned.
@@ -183,6 +188,7 @@ export function discoveryView({
     );
     start.dataset.projectName = idea.name;
     start.dataset.discovery = 'blank';
+    if (idea.id) start.dataset.discoveryInterest = idea.id;
     start.disabled = true;
     button('Back', back);
     if (idea.id) {
@@ -193,7 +199,7 @@ export function discoveryView({
         .saved()
         .find(item => item.id === idea.id)?.remembered;
       remember.onchange = () => {
-        if (!preferences().change(idea.id, { remembered: remember.checked, disposition: '' })) {
+        if (!preferences().change(idea.id, { remembered: remember.checked })) {
           remember.checked = !remember.checked;
           status.textContent = 'Browser storage is unavailable. Your preference was not saved.';
         }
@@ -206,16 +212,20 @@ export function discoveryView({
       try {
         const target = await checkDestination(idea, hq);
         if (!current()) return;
-        const key = target.url || target.base?.revision || 'blank';
+        const key = destinationKey(target);
         if (key === shown) return target;
         shown = key;
         const existing = Boolean(target.url);
         title.textContent = existing ? target.name : 'Set up ' + idea.name + '?';
         status.textContent = existing
-          ? 'Already on your map.'
+          ? target.sameName
+            ? 'A workspace on your map already uses this name.'
+            : 'Already on your map.'
           : 'Start with an empty workspace on your map.';
         const heading = existing
-          ? 'Continue in your workspace'
+          ? target.sameName
+            ? 'Check this workspace'
+            : 'Continue in your workspace'
           : target.base
             ? 'Music Production Base'
             : 'Nothing linked';
@@ -260,10 +270,7 @@ export function discoveryView({
       for (const idea of saved) {
         const row = element('div', '', 'discovery-controls');
         row.append(element('strong', idea.name));
-        if (key === 'later')
-          row.append(
-            control('Set up', () => save(idea, { disposition: '' }, () => preview(idea, back)))
-          );
+        if (key === 'later') row.append(control('Set up', () => preview(idea, back)));
         const restore = control('Restore', () => save(idea, { disposition: '' }, back));
         restore.setAttribute('aria-label', 'Restore ' + idea.name);
         row.append(restore);
@@ -295,13 +302,13 @@ export function discoveryView({
     choices.append(box);
   }
 
-  function choose(back) {
+  function choose(back, draft = '') {
     screen(
       'What interests you?',
       'Pick an area or name your own. You can review it before creating anything.'
     );
     const grid = element('div', '', 'discovery-interests');
-    const again = () => choose(back);
+    const again = () => choose(back, input.value);
     const saved = preferences().saved();
     for (const [id, [name]] of interests) {
       const pref = saved.find(item => item.id === id);
@@ -315,10 +322,11 @@ export function discoveryView({
     const input = element('input', '', 'form-control form-control-sm');
     input.placeholder = 'e.g. Gardening';
     input.maxLength = 60;
+    input.value = draft;
     label.append(input);
     const submit = control('Preview', null, true);
     submit.type = 'submit';
-    submit.disabled = true;
+    submit.disabled = !namedInterest(draft);
     input.addEventListener('input', () => {
       submit.disabled = !namedInterest(input.value);
     });

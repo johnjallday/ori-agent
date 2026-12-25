@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { destination } from './workspace-destination.js';
+import { destination, destinationKey } from './workspace-destination.js';
 import {
   activeIdeas,
   interestPreferences,
@@ -85,7 +85,25 @@ test('only an exact Music program can provide the Base, including after rename',
     name: idea.name,
     folder_slug: 'studio'
   };
-  assert.deepEqual(find([ws]), { url: '/workspaces/studio', name: idea.name });
+  const byName = find([ws]);
+  assert.equal(byName.sameName, true);
+  assert.notEqual(destinationKey(byName), destinationKey(find([{ ...ws, id: 'other' }])));
+  const renamed = {
+    ...ws,
+    id: 'renamed',
+    name: 'Studio',
+    shared_data: { discovery_interest: 'audio' }
+  };
+  assert.equal(find([ws, renamed]).id, 'renamed');
+  assert.throws(
+    () =>
+      find([], {
+        ...template,
+        availability: { state: 'unavailable' },
+        home: { state: 'unreadable' }
+      }),
+    /Couldn’t verify/
+  );
   for (const other of [
     { shape: 'anchored' },
     { status: 'trashed' },

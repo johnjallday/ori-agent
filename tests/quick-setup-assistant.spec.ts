@@ -160,6 +160,9 @@ test('acceptance: the question, the turn, the suggestion, a stopped model, and t
     await findMyProjects(page);
     await card.getByRole('checkbox', { name: 'Include suggestions from my assistant' }).uncheck();
     await expect(card).toContainText('Local search only');
+    await button('Choose interests instead').click();
+    await button('Back').click();
+    await expect(card.getByRole('checkbox', { name: 'Include suggestions from my assistant' })).not.toBeChecked();
     await button('Allow').click();
     await listed(card);
     expect(posted.find(p => p.action === 'scan')).not.toHaveProperty('reader');

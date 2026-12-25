@@ -54,6 +54,21 @@ test('an interview and a one-time scan suggest interests before any folder grant
     expect(await card.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await card.screenshot({ path: join(evidence, name + '.png') });
   };
+  page.setDefaultTimeout(12000);
+  await page.route(
+    '**/api/personal-assistant/everyday-folders',
+    route => route.fulfill({ status: 403 }),
+    { times: 1 }
+  );
+  await page.getByRole('button', { name: 'Add workspace', exact: true }).press('Enter');
+  await page
+    .locator('#nameWorkspaceModal')
+    .getByRole('button', { name: 'Find my projects', exact: true })
+    .press('Enter');
+  await expect(card).toContainText('Couldn’t check folders.');
+  await button('Choose interests instead').click();
+  await expect(button('Writing')).toBeVisible();
+  await button('Back').click();
   await findMyProjects(page);
   await shot('permission');
   await button('Choose interests instead').click();
@@ -64,6 +79,7 @@ test('an interview and a one-time scan suggest interests before any folder grant
   expect(actions).not.toContain('scan');
   await button('Back').click();
 
+  await expect(card.getByLabel('Something else?')).toHaveValue('Gardening');
   // Exercise the real creator with a simulated provider listing, then cancel
   // before any provider operation. The ordinary path below uses the real list.
   const catalog = '**/api/workspaces/group-templates';
@@ -109,6 +125,11 @@ test('an interview and a one-time scan suggest interests before any folder grant
   await button('Back').click();
   await reviewScanFolders(card);
   await expect(card).toContainText('sdk');
+  const documents = card.locator('[value=documents]');
+  await documents.uncheck();
+  await button('Back to workspace ideas').click();
+  await reviewScanFolders(card);
+  await expect(documents).not.toBeChecked();
   await button('Back to workspace ideas').click();
   expect(actions.filter(a => a === 'scan')).toHaveLength(1);
   expect(actions).not.toContain('setup');
@@ -120,7 +141,17 @@ test('an interview and a one-time scan suggest interests before any folder grant
   await expect(card).toContainText('Hidden (1)');
   await shot('deferred');
   await card.getByText('For later (1)').click();
+  await button('Set up').click();
+  await expect(button('Review workspace')).toBeEnabled();
+  await button('Back').click();
+  await card.getByText('For later (1)').click();
   await button('Restore Software Development').click();
+  await button('Add another interest').click();
+  await button('Personal Knowledge').click();
+  await card.getByLabel('Remember this interest on this device').check();
+  await button('Back').click();
+  await expect(card).toContainText('Hidden (1)');
+  await button('Back').click();
   await expect(button('Set up Software Development')).toBeVisible();
   await button('Set up Music Production').click();
   await card.getByLabel('Remember this interest on this device').check();
@@ -140,10 +171,16 @@ test('an interview and a one-time scan suggest interests before any folder grant
   expect(ws.directory_references.map((r: any) => r.path)).toEqual([
     join(home, 'Ori Workspaces', ws.folder_slug)
   ]);
-  expect(ws.shared_data?.mission || '').toBe('');
+  const details = JSON.parse(
+    readFileSync(join(home, 'Ori Workspaces', ws.folder_slug, 'workspace.json'), 'utf8')
+  );
+  expect(details.id).toBe(ws.id);
+  expect(details.mission || '').toBe('');
+  expect(ws.shared_data.discovery_interest).toBe('audio');
+  expect(ws.open_task_count).toBe(0);
   expect(readFileSync(join(home, 'Music/a.rpp'), 'utf8')).toBe('unchanged');
   await page.goto('/?view=map');
-  await expect(page.locator('#cockpitNewWorkspaceBtn')).toBeVisible();
+  await expect(page.locator(`.ws-map-tile[data-ws-id="${ws.id}"]`)).toBeVisible();
   await page.screenshot({ path: join(evidence, 'map.png') });
   await findMyProjects(page);
   await button('Allow').click();
@@ -162,4 +199,18 @@ test('an interview and a one-time scan suggest interests before any folder grant
   await button('Open workspace').click();
   await expect(page).toHaveURL(/\/workspaces\/music-production/);
   expect((await list()).filter((w: any) => w.name === 'Music Production')).toHaveLength(1);
+  await page.goto('/?view=map');
+  await findMyProjects(page);
+  await button('Choose interests instead').click();
+  await button('Software Development').click();
+  await button('Review workspace').click();
+  await form.locator('#newWorkspaceName').fill('Studio');
+  await form.getByRole('button', { name: 'Create solo' }).click();
+  await expect(page).toHaveURL(/\/workspaces\/studio/, { timeout: 20000 });
+  await page.goto('/?view=map');
+  await findMyProjects(page);
+  await button('Choose interests instead').click();
+  await button('Software Development').click();
+  await expect(button('Open workspace')).toBeEnabled();
+  await expect(card.locator('h3')).toHaveText('Studio');
 });

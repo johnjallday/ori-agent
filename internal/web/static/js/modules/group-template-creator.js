@@ -944,6 +944,7 @@
     if (!state || (!force && state.status !== 'idle')) return;
     const token = ++state.loadToken;
     const previous = selectedManaged(context);
+    const choice = state.choiceRevision;
     state.status = 'loading';
     render(manager);
     try {
@@ -990,6 +991,9 @@
       manager.workspaceCreatorContext === context &&
       chooserMode(manager) === 'full' &&
       state.status === 'ready' &&
+      manager.wizardStep === 1 &&
+      state.choiceRevision === choice &&
+      !currentName() &&
       !previous &&
       state.selectedId === GENERAL_ID &&
       !state.sharedReview

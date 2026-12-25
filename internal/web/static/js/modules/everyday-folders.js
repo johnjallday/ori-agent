@@ -400,7 +400,7 @@ function init() {
     owner: () => hq,
     finish: () => panel.close({ restoreFocus: false })
   });
-  function discover(rows) {
+  function discover(rows, selected) {
     const details = scanLines(scan);
     const note = suggestionsLine(scan.suggestions);
     if (note) details.push(note);
@@ -410,13 +410,13 @@ function init() {
         .filter(Boolean)
         .join(' '),
       details,
-      folders: () => review(rows),
+      folders: () => review(rows, selected),
       again: () => void look()
     });
   }
   // Only an explicit Find my projects opens this question. No consent
   // survives the card. A changed reader must be reviewed again.
-  function question(again = '') {
+  function question(again = '', includeReader = Boolean(reader)) {
     scan = null;
     places = [];
     choices.replaceChildren();
@@ -428,7 +428,7 @@ function init() {
       'This one-time search checks your home folder and installed apps to suggest workspaces. It won’t link folders or save interests.';
     const include = element('input');
     include.type = 'checkbox';
-    include.checked = Boolean(reader);
+    include.checked = includeReader && Boolean(reader);
     if (reader) {
       const choice = element('label', '', 'everyday-include');
       choice.append(include, 'Include suggestions from my assistant');
@@ -463,7 +463,7 @@ function init() {
     );
     button('Choose interests instead', () => {
       deferDiscovery(hq);
-      discovery.choose(() => question());
+      discovery.choose(() => question(again, include.checked));
     });
     button('Not now', () => {
       deferDiscovery(hq);
@@ -569,6 +569,7 @@ function init() {
       choices.replaceChildren();
       actions.replaceChildren();
       status.textContent = `${failed} Open Quick setup on the computer running Ori.`;
+      button('Choose interests instead', () => discovery.choose(later));
       button('Retry', () => void look(), true);
       button('Close', later);
       present();
@@ -755,7 +756,7 @@ function init() {
     if (ready) offerNext(rows, () => review(rows, checked));
     else offerChrome(rows, () => review(rows, checked));
     if (scan) {
-      button('Back to workspace ideas', () => discover(rows));
+      button('Back to workspace ideas', () => discover(rows, checked));
       button('Look again', () => void look(true));
     }
     button(ready && !open ? 'Done' : 'Maybe later', later);
@@ -1250,6 +1251,7 @@ function init() {
       if (manual && version === generation) {
         status.textContent =
           'Couldn’t check folders. Open Quick setup on the computer running Ori.';
+        if (discover) button('Choose interests instead', () => discovery.choose(later), true);
         button('Retry', () => void open(true, discover));
         button('Close', later);
       }

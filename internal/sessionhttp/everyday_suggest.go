@@ -285,10 +285,7 @@ func readSuggestions(content string, places map[string]folderdigest.SurveyPlace)
 		}
 		found := newEverydayPlace(place)
 		found.suggested, found.label, found.why = true, label, why
-		switch said.Interest {
-		case "audio", "code", "notes", "manuscript", "corpus", "finance", "learning", "travel":
-			found.interest = said.Interest
-		}
+		found.interest = knownInterest(said.Interest)
 		if suggested = append(suggested, found); len(suggested) == everydaySuggested {
 			break
 		}
@@ -334,4 +331,12 @@ func (scan *everydayScan) suggest(suggested []everydayPlace, state string, room 
 	default:
 		scan.places = append(scan.places, suggested[:room]...)
 	}
+}
+
+func knownInterest(id string) string {
+	switch id {
+	case "audio", "code", "notes", "manuscript", "corpus", "finance", "learning", "travel":
+		return id
+	}
+	return ""
 }
