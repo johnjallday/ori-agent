@@ -1,10 +1,22 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import { installLocalCdn } from './helpers/offline-cdn';
 import { makeZip } from './helpers/make-zip.mjs';
 import { skipOnboarding } from './helpers/onboarding';
 
-// MY_PLACES_WELCOME_DEMO=1 PLAYWRIGHT_BASE_URL=http://localhost:<wt demo port>
-test.skip(process.env.MY_PLACES_WELCOME_DEMO !== '1', 'Only on a fresh isolated demo.');
+// Set ORI_UI_SANDBOX and PLAYWRIGHT_BASE_URL to the values printed by wt demo.
+const sandbox = process.env.ORI_UI_SANDBOX;
+test.skip(!sandbox, 'Only on a fresh isolated demo.');
+test.beforeEach(async ({ request, baseURL }) => {
+  expect(process.env.PLAYWRIGHT_BASE_URL).toBe(baseURL);
+  expect(new URL(baseURL!).hostname).toBe('localhost');
+  expect(readFileSync(join(sandbox!, '.ori-demo-owner'), 'utf8').trim()).toBe(
+    `worktree=${realpathSync('.')}`
+  );
+  const settings = await (await request.get('/api/settings/workspace-root')).json();
+  expect(settings.default_workspace_root).toBe(join(realpathSync(sandbox!), 'Ori Workspaces'));
+});
 
 test('welcome opens the importer without starting a hire or writing a place', async ({ page }) => {
   await installLocalCdn(page);
@@ -48,7 +60,15 @@ test('welcome opens the importer without starting a hire or writing a place', as
     await expect(link).toHaveAttribute('href', 'https://takeout.google.com/');
     await link.scrollIntoViewIfNeeded();
     await page.screenshot({ path: `tasks/evidence-my-places-welcome/guide-${theme}.png` });
+    await expect(guide.getByText(/Saved → My Places → Bring over Google Maps lists/)).toBeVisible();
     await guide.locator('summary').click();
+    if (theme === 'light') {
+      await shortcut.evaluate(node => node.replaceWith(node.cloneNode(true)));
+      const add = modal.locator('[data-add-place-button]');
+      await add.click();
+      await modal.locator('[data-add-place]').getByRole('button', { name: 'Cancel' }).click();
+      await expect(add).toBeFocused();
+    }
     await panel.getByRole('button', { name: 'Cancel' }).click();
     await expect(guide).toBeHidden();
     await expect(modal.locator('[data-import-button]')).toBeFocused();

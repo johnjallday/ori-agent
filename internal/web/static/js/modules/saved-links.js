@@ -911,7 +911,15 @@ function bindSavedLinks(modal) {
   modal.addEventListener('hide.bs.modal', reader.stop);
   modal.addEventListener('hide.bs.modal', run.leave);
   modal.addEventListener('hide.bs.modal', mine.leave);
-  modal.addEventListener('hidden.bs.modal', () => opener?.focus({ preventScroll: true }));
+  modal.addEventListener('hidden.bs.modal', () => {
+    // An assistant status refresh can replace the welcome card during import.
+    const target =
+      opener?.isConnected && opener.getClientRects().length
+        ? opener
+        : document.querySelector('[data-home-welcome] [data-saved-links="places"]') ||
+          document.querySelector('[data-saved-links="library"]');
+    target?.focus({ preventScroll: true });
+  });
   modal.querySelectorAll('[data-pane-button]').forEach(node =>
     node.addEventListener('click', () => {
       hush();
