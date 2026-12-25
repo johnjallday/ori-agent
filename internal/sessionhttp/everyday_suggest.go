@@ -47,10 +47,12 @@ const (
 )
 
 // FolderNamesReader is the assistant's own model, for the one turn that reads
-// folder names. Model is worded for a person. Pin tells this destination from
-// any other, and Ask can reach only that one.
+// folder names. Model is worded for a person, and Label as the looks' question words
+// the managers' models. Pin tells this destination from any other, and Ask can
+// reach only that one.
 type FolderNamesReader struct {
 	Model string
+	Label string
 	Pin   string
 	Ask   func(ctx context.Context, prompt, payload string) (*llm.ChatResponse, error)
 }

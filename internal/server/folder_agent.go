@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -149,13 +150,14 @@ func (b *ServerBuilder) wireFolderAgent() {
 	}
 	service := folderagent.NewService(deps)
 	b.folderAgentService = service
+	choices := &musicHomeChoices{b: b}
 	if b.chatHandler != nil {
 		b.chatHandler.SetDocumentsContext(service.DocumentsChatContext)
 	}
 	if b.sessionHandler != nil {
 		b.sessionHandler.SetFolderManagerService(service)
 		b.sessionHandler.SetFolderNamesReader(b.folderNamesReader)
-		b.wireEverydayLooks()
+		b.wireEverydayLooks(choices)
 		// A hire's look request is honoured only from Ori's own page: the same
 		// check Look around makes (hire-starts-look).
 		b.sessionHandler.SetHireLookCheck(func(r *http.Request) bool {
@@ -168,7 +170,7 @@ func (b *ServerBuilder) wireFolderAgent() {
 		}
 		return b.userProvider.CurrentUserID(ctx)
 	})
-	choices := &musicHomeChoices{b: b}
+	b.folderAgentHandler.SetUnreadTeamReport(b.sessionHandler.TeamReportUnread)
 	b.folderAgentHandler.SetHomeChoices(choices)
 	if b.sessionHandler != nil && b.personalAssistantFolderDigest != nil {
 		choices.fallback = b.personalAssistantFolderDigest
@@ -230,7 +232,36 @@ func (b *ServerBuilder) folderAgentTodayItems(ctx context.Context, userID string
 			}
 		}
 	}
+	if report, ok := b.sessionHandler.TeamReportToday(ctx, userID); ok {
+		needs = teamReportFirst(report, needs)
+	}
 	return needs, working, done
+}
+
+// teamReportFirst puts the team's report before the reports of its own places,
+// one row for all of them. It goes once its message was read and none of those
+// places waits any more.
+func teamReportFirst(report sessionhttp.TeamReportToday, needs []personalassistant.TodayItem) []personalassistant.TodayItem {
+	place := func(item personalassistant.TodayItem) int {
+		return slices.Index(report.Workspaces, item.Ref.WorkspaceID)
+	}
+	var mine, others []personalassistant.TodayItem
+	for _, item := range needs {
+		if place(item) >= 0 {
+			mine = append(mine, item)
+		} else {
+			others = append(others, item)
+		}
+	}
+	if !report.Unread && len(mine) == 0 {
+		return needs
+	}
+	slices.SortStableFunc(mine, func(a, b personalassistant.TodayItem) int { return place(a) - place(b) })
+	row := personalassistant.TodayItem{ID: "team-report-" + report.HQ, Kind: "team_report", State: "finished",
+		Title: report.Heading, Detail: "What your team found", Attribution: report.Assistant,
+		Route: "/?panel=team-report", SourceAt: report.MadeAt, TeamReport: report}
+	row.Ref.WorkspaceID, row.Ref.EntityType, row.Ref.EntityID = report.HQ, "workspace", report.HQ
+	return slices.Concat([]personalassistant.TodayItem{row}, mine, others)
 }
 
 func folderAgentCompletedTitle(view folderagent.View) string {

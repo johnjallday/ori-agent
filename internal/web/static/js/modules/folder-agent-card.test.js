@@ -2337,15 +2337,21 @@ test('the listing says whether the team is looking around, and a lost answer say
     text: async () => JSON.stringify(body)
   });
   const views = [{ workspace_id: 'a' }];
-  assert.deepEqual(await readFolderAgents(answer({ folder_agents: views, team_looking: true })), {
-    views,
-    teamLooking: true
-  });
+  assert.deepEqual(
+    await readFolderAgents(
+      answer({ folder_agents: views, team_looking: true, team_report_hq: 'hq' })
+    ),
+    { views, teamLooking: true, teamReportHQ: 'hq' }
+  );
   assert.equal((await readFolderAgents(answer({ folder_agents: views }))).teamLooking, false);
   const lost = async () => {
     throw new Error('offline');
   };
-  assert.deepEqual(await readFolderAgents(lost), { views: [], teamLooking: false });
+  assert.deepEqual(await readFolderAgents(lost), {
+    views: [],
+    teamLooking: false,
+    teamReportHQ: ''
+  });
 });
 
 test('without the plan that follows it, becoming the work folder is one picture: the workspace now and after, with the rename tick under it', () => {

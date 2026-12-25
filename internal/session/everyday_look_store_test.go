@@ -21,15 +21,15 @@ func TestEverydayLookStoreKeepsOneAnswerForEachHQ(t *testing.T) {
 		{WorkspaceID: "m", Name: "Code", Manager: "Cody", Review: "r3", Model: "m", ModelPin: "p", Outcome: LookLeftOut},
 	}
 	for _, hq := range []string{"hq", "other"} {
-		if err := store.Replace(ctx, "me", hq, answer[:2]); err != nil {
+		if err := store.Replace(ctx, "me", hq, answer[:2], EverydayLookReader{Model: "m", ModelPin: "pin"}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := store.Replace(ctx, "me", "hq", answer); err != nil {
+	if err := store.Replace(ctx, "me", "hq", answer, EverydayLookReader{Model: "m", ModelPin: "pin"}); err != nil {
 		t.Fatal(err)
 	}
 	// Half an answer is never saved over a whole one.
-	if store.Replace(ctx, "me", "hq", []EverydayLookPlace{{WorkspaceID: "new"}, {WorkspaceID: "z", Outcome: "invented"}}) == nil {
+	if store.Replace(ctx, "me", "hq", []EverydayLookPlace{{WorkspaceID: "new"}, {WorkspaceID: "z", Outcome: "invented"}}, EverydayLookReader{Model: "two"}) == nil {
 		t.Fatal("accepted an outcome nobody knows")
 	}
 	if err := store.Skip(ctx, "me", "hq", "z", LookNoModel); err != nil {
@@ -46,6 +46,9 @@ func TestEverydayLookStoreKeepsOneAnswerForEachHQ(t *testing.T) {
 	}
 	store = NewEverydayLookStore(db)
 	answer[0].Outcome = LookNoModel
+	if reader, err := store.Reader(ctx, "me", "hq"); err != nil || reader != (EverydayLookReader{Model: "m", ModelPin: "pin"}) {
+		t.Fatalf("reader: %+v %v", reader, err)
+	}
 	got, err := store.Places(ctx, "me", "hq")
 	if err != nil || len(got) != 3 || got[0] != answer[0] || got[1] != answer[1] || got[2] != answer[2] {
 		t.Fatalf("after a restart: %+v %v", got, err)

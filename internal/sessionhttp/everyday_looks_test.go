@@ -37,6 +37,7 @@ type looksEnv struct {
 	asked   []string // workspaces whose look asked its model
 	holds   map[string]string
 	broken  map[string]bool // workspaces whose provider fails
+	replies map[string]string
 }
 
 func (e *looksEnv) Readiness(context.Context, string) folderlook.Readiness {
@@ -58,7 +59,11 @@ func (e *looksEnv) Model(_ context.Context, id, _ string) (folderlook.Chat, fold
 		if e.broken[id] {
 			return nil, errors.New("provider down")
 		}
-		return &llm.ChatResponse{Content: "What it is: songs.", FinishReason: llm.FinishReasonStop}, nil
+		reply := e.replies[id]
+		if reply == "" {
+			reply = "What it is: songs."
+		}
+		return &llm.ChatResponse{Content: reply, FinishReason: llm.FinishReasonStop}, nil
 	}, folderlook.ModelRef{Provider: "Fixture", Model: e.models[id].Model}, nil
 }
 func (e *looksEnv) Pin(string, string, bool) error { return nil }
@@ -97,6 +102,13 @@ func looksFixture(t *testing.T, names ...string) (*looksEnv, map[string]string) 
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	e.places = session.NewEverydayLookStore(db)
+	for _, hq := range []string{"hq", "other"} {
+		if _, err := db.ExecContext(t.Context(), `INSERT INTO workspaces(id,name,owner_user_id,created_at,updated_at)
+			VALUES(?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`, hq, hq, userprofile.LocalUserID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reports := session.NewHybridStoreWithDB(db, 10).(session.TeamReportStore)
 	e.deps.Setups, e.deps.Turns, e.deps.Pins = e, e, e
 	e.deps.EverydayListing = func(_, id string) (folderagent.EverydayLook, bool) {
 		e.mu.Lock()
@@ -105,7 +117,8 @@ func looksFixture(t *testing.T, names ...string) (*looksEnv, map[string]string) 
 		return look, ok
 	}
 	e.h.SetEverydayLooks(EverydayLooks{
-		Places: e.places,
+		Places: e.places, Reports: reports,
+		Assistant: func(context.Context, string, string) string { return "Ada" },
 		Model: func(id, _ string, _ bool) (LookModel, bool) {
 			e.mu.Lock()
 			defer e.mu.Unlock()

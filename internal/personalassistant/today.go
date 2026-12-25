@@ -84,6 +84,9 @@ type TodayItem struct {
 	// FolderAgent is a folder agent's whole report view, for the item kinds
 	// folder_agent_look and folder_agent_report (package folderagent).
 	FolderAgent any `json:"folder_agent,omitempty"`
+	// TeamReport is what a team_report item covers: the workspaces whose own
+	// items stand under it.
+	TeamReport any `json:"team_report,omitempty"`
 }
 
 // FolderAgentItems lists a user's folder agent items for Today: the looks

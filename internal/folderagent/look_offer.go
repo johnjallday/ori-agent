@@ -157,6 +157,29 @@ func askLeadLine(rec *Record, agent string) string {
 	return ""
 }
 
+// LookCutShort says why the lead's own look does not count as finished although
+// its report was saved, "" when it does. A turn that ran out of time never
+// counts. One that reached another limit does once the lead has said what the
+// folder is, the part its card shows first.
+func LookCutShort(rec *Record) string {
+	if rec == nil || rec.Turn == nil {
+		return ""
+	}
+	agent := strings.TrimSpace(rec.AgentName)
+	if agent == "" {
+		agent = "the agent"
+	}
+	switch rec.Turn.Reason {
+	case folderlook.ReasonTimeLimit:
+		return capitalize(agent) + " ran out of time."
+	case folderlook.ReasonStepLimit, folderlook.ReasonTokenLimit:
+		if rec.Sections == nil || strings.TrimSpace(rec.Sections.WhatItIs) == "" {
+			return capitalize(agent) + " reached its limit for one look."
+		}
+	}
+	return ""
+}
+
 // lookLabel is the button's name for rec, "" when the report draws none.
 func lookLabel(rec *Record) string {
 	if offer := lookOffer(rec); offer != nil {

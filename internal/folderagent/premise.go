@@ -81,6 +81,25 @@ func premiseOwed(rec *Record) bool {
 	return premiseApplies(rec) && currentPremise(rec) == nil
 }
 
+// asIfConfirmed is rec as it reads once its first question has its Yes. The
+// record itself is not touched.
+func asIfConfirmed(rec *Record) *Record {
+	if !premiseOwed(rec) {
+		return rec
+	}
+	confirmed := *rec
+	confirmed.Premise = &PremiseAnswer{Answer: PremiseConfirmed, Provider: premiseProvider(rec)}
+	return &confirmed
+}
+
+// confirmPremise answers a first question that is still asked, inside the
+// write that runs the set-up it was asked for.
+func (s *Service) confirmPremise(r *Record) {
+	if current := s.effectiveRecord(r); premiseOwed(current) {
+		r.Premise = &PremiseAnswer{Answer: PremiseConfirmed, Provider: premiseProvider(current), At: s.deps.Now().UTC()}
+	}
+}
+
 // premiseWithdrawn reports whether the owner said "something else" and no
 // look has followed: nothing is recommended until one does (PRD FR6).
 func premiseWithdrawn(rec *Record) bool {

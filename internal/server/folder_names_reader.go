@@ -59,6 +59,7 @@ func (b *ServerBuilder) folderNamesReader(ctx context.Context, owner string) (se
 	}
 	return sessionhttp.FolderNamesReader{
 		Model: model + " (" + name + ")",
+		Label: lookModelLabel(providerDisplayName(name, name), model),
 		Pin:   name + "\x00" + model + "\x00" + req.ProviderConfiguration,
 		Ask: func(ctx context.Context, prompt, payload string) (*llm.ChatResponse, error) {
 			ask := req

@@ -324,8 +324,9 @@ func (c *musicHomeChoices) savedLook(name string) (string, any) {
 	return string(saved.Role), saved.Appearance
 }
 
-// press is one press of the card's button, confirmed by its digest.
-func (c *musicHomeChoices) press(ctx context.Context, owner string, key folderagent.RecordKey, confirm folderagenthttp.HomeConfirm) (folderagenthttp.HomeChoice, error) {
+// press is one press of the card's button, confirmed by its digest. yes is the
+// team report's press, which answers the report's first question with it.
+func (c *musicHomeChoices) press(ctx context.Context, owner string, key folderagent.RecordKey, confirm folderagenthttp.HomeConfirm, yes bool) (folderagenthttp.HomeChoice, error) {
 	var v folderagenthttp.HomeChoice
 	b := c.b
 	if b == nil || b.workspaceStore == nil {
@@ -342,12 +343,15 @@ func (c *musicHomeChoices) press(ctx context.Context, owner string, key folderag
 			return folderagenthttp.HomeChoice{Route: c.setupRoute(ws)}, nil
 		}
 	}
-	p, _, err := c.intent(ctx, owner, key)
+	p, _, err := c.intentWith(ctx, owner, key, yes)
 	if err != nil {
 		return v, err
 	}
 	switch p.Action {
 	case "choose-model", "settings-model":
+		if yes {
+			return v, homeChoiceRefusal("Ori has no default model that can run now, so nothing was set up. Your workspace has not changed.")
+		}
 		if p.Action == "choose-model" && confirm.Digest == p.modelDigest() {
 			return c.confirmModel(ctx, owner, key, p, confirm)
 		}
@@ -449,7 +453,7 @@ func (c *musicHomeChoices) setUp(ctx context.Context, owner string, key folderag
 		return v, homeChoiceRefusal(done + "The installed plugin is not the release this review showed, so nothing else was set up. Your workspace has not changed. Review Base setup again.")
 	}
 	pin := *tpl.ProgramHomeOwner
-	err = b.folderAgentService.FinishHomeChoice(owner, key, p.Revision, func() (*folderagent.WorkspaceRef, error) {
+	err = b.folderAgentService.FinishHomeChoice(owner, key, p.Revision, p.Yes, func() (*folderagent.WorkspaceRef, error) {
 		unlock := projectconnection.LockAttachCommit()
 		defer unlock()
 		var home *workspace.Workspace

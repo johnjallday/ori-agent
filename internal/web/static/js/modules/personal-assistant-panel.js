@@ -74,6 +74,7 @@ const panelArrivalSearch = typeof window !== 'undefined' ? window.location?.sear
 
 const PANEL_DRAFT_KEY = 'ori.personalAssistant.panelDraft';
 import { chooserOwnsArrival } from './hq-guided-entry.js';
+import { exposeTeamReport, placeTeamReport, teamReport } from './team-report.js';
 
 const PANEL_OPEN_KEY = 'ori.personalAssistant.panelOpen';
 const HQ_PLAN_SEEN_KEY = 'ori.personalAssistant.hqPlanSeen';
@@ -414,9 +415,11 @@ export function assistantPanelOpenIntent(search, hasToday, pathname = '') {
   // `?panel=assistant` on a workspace page opens the drawer on its entry agent
   // (a song's hand-off lands on its Home this way).
   const assistant = panel === 'assistant' && WORKSPACE_PAGE_PATH.test(String(pathname || ''));
+  // `/?panel=team-report` is My HQ's Read new message: what the team found.
+  const team = Boolean(hasToday) && panel === 'team-report';
   const updateArrival = parseWorkspaceUpdateIntent(search) !== null;
   return {
-    requestedOpen: !updateArrival && (today || assistant),
+    requestedOpen: !updateArrival && (today || assistant || team),
     restoreAllowed:
       !updateArrival &&
       panel !== 'backup-recovery' &&
@@ -426,7 +429,7 @@ export function assistantPanelOpenIntent(search, hasToday, pathname = '') {
     // line, the HQ card, a locked mission), so it opens Today's strip too.
     // `&folder=show` is the way to the folder flow in the conversation.
     revealToday: !updateArrival && today && !params.has('folder'),
-    consumes: !updateArrival && (today || assistant) ? panel : ''
+    consumes: !updateArrival && (today || assistant || team) ? panel : ''
   };
 }
 
@@ -1142,12 +1145,9 @@ function welcomeBlockedByModal() {
   );
 }
 
-// exposeFolderReport marks the report seen once its message has been in view
-// in the open, focused drawer, like a welcome message (workspace chat sync).
-function exposeFolderReport(pane, transcript) {
-  const report = waitingFolderReport();
-  if (!report) return;
-  const ready =
+// readingNow says the person can be reading what the drawer shows.
+function readingNow() {
+  return (
     state.open &&
     !state.suspended &&
     state.els.panel.hidden === false &&
@@ -1155,8 +1155,53 @@ function exposeFolderReport(pane, transcript) {
     document.hasFocus() &&
     window.PersonalAssistantTranscript?.isSettled?.() !== false &&
     !switchLock() &&
-    !welcomeBlockedByModal();
-  if (!ready) return;
+    !welcomeBlockedByModal()
+  );
+}
+
+// openTeamReport opens the assistant's message about what the team found, and
+// brings its card into view. The server writes the message first when a restart
+// kept it from writing one. No turn is sent and no draft is discarded.
+async function openTeamReport(trigger) {
+  const report = await teamReport('report_make').catch(() => null);
+  if (creationTransition.blocksReveal()) return false;
+  if (!report) {
+    open(trigger, { preserveConversation: true });
+    setStatus('That message can’t be opened now. Each report is in its manager’s chat.');
+    return false;
+  }
+  const conversation = window.PersonalAssistantConversation;
+  const changing = conversation?.currentId?.() !== report.session_id;
+  const lock = switchLock();
+  if (lock || (changing && (state.draft || state.els?.input?.value))) {
+    open(trigger, { preserveConversation: true });
+    setStatus(
+      lock || 'Finish or clear your draft before opening this message. Your draft has been kept.'
+    );
+    return false;
+  }
+  if (!choosePersonal()) {
+    open(trigger, { preserveConversation: true });
+    return false;
+  }
+  open(trigger, { preserveConversation: true });
+  if (!placeTeamReport(report)) await conversation?.resume?.(report.session_id);
+  const card = placeTeamReport(report);
+  if (!card) return false;
+  setStatus('');
+  // From its top: the transcript follows its end after a load, and the card is
+  // taller than the drawer.
+  window.PersonalAssistantTranscript?.revealControl?.(card, true);
+  card.querySelector('h3')?.focus({ preventScroll: true });
+  scheduleWelcomeExposure();
+  return true;
+}
+
+// exposeFolderReport marks the report seen once its message has been in view
+// in the open, focused drawer, like a welcome message (workspace chat sync).
+function exposeFolderReport(pane, transcript) {
+  const report = waitingFolderReport();
+  if (!report || !readingNow()) return;
   const row = Array.from(transcript.querySelectorAll('[data-lead-message-id]')).find(
     node => node.dataset.leadMessageId === report.messageID
   );
@@ -1180,6 +1225,7 @@ function scheduleWelcomeExposure() {
     const transcript = document.getElementById('homeAssistantConversation');
     const current = recipients()?.current?.();
     if (pane && transcript) exposeFolderReport(pane, transcript);
+    if (pane && readingNow()) exposeTeamReport(pane.getBoundingClientRect());
     if (!pane || !transcript || !source || state.welcomeView?.state !== 'ready' || source.stale)
       return;
     const messages = exposedWelcomeMessages({
@@ -3398,10 +3444,12 @@ function init() {
       url.searchParams.delete('panel');
       window.history.replaceState(null, '', url.pathname + url.search + url.hash);
     }
+    if (intent.consumes === 'team-report') void openTeamReport(launcher);
   });
 }
 
 const api = {
+  openTeamReport,
   init,
   open,
   refreshQuestionCue,

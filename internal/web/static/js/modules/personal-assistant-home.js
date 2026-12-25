@@ -19,6 +19,7 @@ import { loadOnboardingStatus, onboardingGateDecision } from './onboarding-gate.
 import { isFirstLookReportKind, mountFirstLookReports } from './first-look-report.js';
 import { FOLDER_AGENT_REPORT_KIND, mountFolderAgentReports } from './folder-agent-card.js';
 import { reportRevealKey, takeNeedsReveal } from './personal-assistant-needs-reveal.js';
+import { TEAM_REPORT_KIND } from './team-report.js';
 import { resumeWorkspaceBuild } from './workspace-build-resume.js';
 
 // The drawer's shared link check lives with the drawer, and build resume with
@@ -757,9 +758,54 @@ function renderFirstLookReports(els, items) {
     agents.id = 'personalAssistantNeedsYouFolderAgents';
     agents.className = 'personal-assistant-today__reports';
   }
-  if (list.nextElementSibling !== agents) list.after(agents);
-  mountFolderAgentReports(agents, items, { onDone: () => void loadToday() });
+  // What the team found is one row, and its places' reports stand under it.
+  let team = document.getElementById('personalAssistantNeedsYouTeam');
+  if (!team) {
+    team = document.createElement('section');
+    team.id = 'personalAssistantNeedsYouTeam';
+    team.className = 'personal-assistant-today__reports';
+    team.setAttribute('aria-label', 'What your team found');
+    team.append(document.createElement('div'), document.createElement('div'));
+    team.lastElementChild.className = 'personal-assistant-today__reports';
+  }
+  if (list.nextElementSibling !== team) list.after(team);
+  if (team.nextElementSibling !== agents) team.after(agents);
+  const { row, covered, others } = teamReportItems(items);
+  team.hidden = !row;
+  renderTeamReportRow(team.firstElementChild, row);
+  mountFolderAgentReports(team.lastElementChild, covered, { onDone: () => void loadToday() });
+  mountFolderAgentReports(agents, others, { onDone: () => void loadToday() });
   revealOwnReports(list);
+}
+
+/** The team's report among Today's items, and the items of the places it covers. */
+export function teamReportItems(items) {
+  const all = Array.isArray(items) ? items : [];
+  const row = all.find(item => item?.kind === TEAM_REPORT_KIND) || null;
+  const places = new Set(row?.team_report?.workspaces || []);
+  const under = item => places.has(item?.folder_agent?.workspace_id);
+  return { row, covered: all.filter(under), others: all.filter(item => !under(item)) };
+}
+
+function renderTeamReportRow(host, item) {
+  if (!item) return void host.replaceChildren();
+  let title = host.querySelector('strong');
+  if (!title) {
+    host.className = 'team-report-today';
+    title = document.createElement('strong');
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'modern-btn modern-btn-secondary modern-btn-sm';
+    open.addEventListener(
+      'click',
+      () => void window.PersonalAssistantPanel?.openTeamReport?.(open)
+    );
+    host.append(title, open);
+  }
+  const words = item.team_report?.unread ? 'Read new message' : 'See what they found';
+  const open = host.querySelector('button');
+  if (open.textContent !== words) open.textContent = words;
+  if (title.textContent !== item.title) title.textContent = String(item.title || '');
 }
 
 // placeFirstLookReports keeps the report cards at the top of Needs you, after
@@ -1311,6 +1357,7 @@ function renderToday(today) {
       row =>
         row.kind !== 'workspace_build' &&
         !isFirstLookReportKind(row.kind) &&
+        row.kind !== TEAM_REPORT_KIND &&
         row.kind !== FOLDER_AGENT_REPORT_KIND
     ),
     true

@@ -69,15 +69,25 @@ type everydayRequest struct {
 	// nothing: a found row is only ever confirmed against that held result.
 	Scan string `json:"scan,omitempty"`
 	// Reader is the review of the model the question named. Without it a scan
-	// sends nothing to any model.
+	// sends nothing to any model. With Allow and start it is the assistant's, which
+	// reads what the looks found.
 	Reader string `json:"reader,omitempty"`
 	// Looks are the places of the look-around question, by workspace.
 	Looks map[string]everydayLookChoice `json:"looks,omitempty"`
+	// Message is the assistant's message a person has read.
+	Message string `json:"message,omitempty"`
+	// Workspace and Press are one row's press in what the team found: its place,
+	// and the reference the server gave that row.
+	Workspace string `json:"workspace,omitempty"`
+	Press     string `json:"press,omitempty"`
 }
 
 func (r everydayRequest) valid() bool {
 	if r.HQ == "" || len(r.Scan) > 64 || (r.Scan != "" && r.Action != "setup") ||
-		(r.Reader != "" && (r.Action != "scan" || len(r.Reader) != 64)) || (r.Looks != nil && r.Action != "look") {
+		(r.Reader != "" && ((r.Action != "scan" && r.Action != "look") || len(r.Reader) != 64)) || (r.Looks != nil && r.Action != "look") ||
+		len(r.Message) > 64 || (r.Message != "") != (r.Action == "report_seen") ||
+		len(r.Workspace) > 64 || (r.Workspace != "") != (r.Action == "report_press") ||
+		(r.Action == "report_press") != (len(r.Press) == 64) || (r.Action != "report_press" && r.Press != "") {
 		return false
 	}
 	if r.looks() {
@@ -109,9 +119,15 @@ func (r everydayRequest) valid() bool {
 }
 
 // looks says the request is about the line of looks: read it, answer its
-// question, look at the rest, or stop after the look under way.
+// question, look at the rest, stop after the look under way, or anything about
+// what it found.
 func (r everydayRequest) looks() bool {
-	return slices.Contains([]string{"looks", "look", "look_rest", "look_stop"}, r.Action)
+	return r.report() || slices.Contains([]string{"looks", "look", "look_rest", "look_stop"}, r.Action)
+}
+
+// report says the request is about the assistant's message.
+func (r everydayRequest) report() bool {
+	return slices.Contains([]string{"report", "report_make", "report_seen", "report_press"}, r.Action)
 }
 
 const (

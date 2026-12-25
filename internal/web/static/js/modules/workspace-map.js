@@ -792,6 +792,15 @@
     return routes;
   }
 
+  // The assistant's own message is in the drawer of this page; a lead's is on
+  // its workspace's.
+  function openUpdateRoute(route, trigger) {
+    var panel = window.PersonalAssistantPanel;
+    if (route === '/?panel=team-report' && panel && panel.openTeamReport)
+      void panel.openTeamReport(trigger);
+    else window.location.assign(route);
+  }
+
   // Patch labels only: a source refresh must not remount the world, lose a
   // selection/menu, move the camera or interrupt a drag. Menu routes are frozen
   // when opened; the destination revalidates that exact navigation intent.
@@ -6573,6 +6582,10 @@
         var updateRoute = context.updateRoutes && context.updateRoutes.welcome;
         if (updateRoute) window.location.assign(updateRoute);
         break;
+      case 'workspace-update-team_report':
+        var reportRoute = context.updateRoutes && context.updateRoutes.team_report;
+        if (reportRoute) openUpdateRoute(reportRoute, null);
+        break;
       case 'open-unit':
         if (context.unit) openUnit(container, context.unit, options);
         break;
@@ -7027,7 +7040,7 @@
               return allowedRoutes[kind] === updateRoute;
             })
           )
-            window.location.assign(updateRoute);
+            openUpdateRoute(updateRoute, el);
           return;
         }
         var onCheck = e.target && e.target.closest && e.target.closest('[data-ws-check]');

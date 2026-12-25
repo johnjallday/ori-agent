@@ -71,6 +71,9 @@ func (p placeAnchors) AnchorRoot(id string) (string, error) {
 	}
 	return ref.Path, nil
 }
+func (p placeAnchors) AnchorOwners([]string, string) map[string]folderagent.WorkspaceRef {
+	return nil // no project in these folders has a workspace of its own
+}
 func (p placeAnchors) Route(id string) string { return "/workspaces/" + id }
 func (p placeAnchors) Exists(id string) bool  { _, err := p.h.anchorStore().Get(id); return err == nil }
 

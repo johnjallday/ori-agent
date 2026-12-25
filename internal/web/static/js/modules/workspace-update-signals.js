@@ -129,10 +129,33 @@ export function workspaceUpdateSignals(view, { stale = false } = {}) {
   };
 }
 
+const TEAM_REPORT_ROUTE = '/?panel=team-report';
+const MESSAGES = ['welcome', 'team_report'];
+
+// My HQ's own message: what the person's team found. It is not a lead's welcome,
+// and the HQ is not in the workspace updates, so the view is made here.
+export function teamReportSignal(hq, name = 'My HQ') {
+  return {
+    workspaceId: hq,
+    name,
+    state: 'ready',
+    signals: [
+      {
+        kind: 'team_report',
+        text: 'New message',
+        label: `${name}: your assistant has a message about what your team found. Open it.`,
+        route: TEAM_REPORT_ROUTE,
+        stale: false
+      }
+    ]
+  };
+}
+
 // Hosts place this outside existing buttons (Map) or inside a non-button row
 // (Tree). Text-only stale observations never carry a destination. Keyed hosts
 // can preserve focused controls and avoid repainting unchanged labels.
 export function safeSignalRoute(view, signal) {
+  if (signal.kind === 'team_report') return signal.route === TEAM_REPORT_ROUTE ? signal.route : '';
   if (typeof signal.route !== 'string' || !/^\/workspaces\/[^/?#]+\?/.test(signal.route)) return '';
   const parsed = new URL(signal.route, 'https://ori.invalid');
   const intent = parseWorkspaceUpdateIntent(parsed.search);
@@ -173,7 +196,7 @@ export function renderWorkspaceUpdateMapMarkers(view) {
     view.signals
       .map(signal => {
         const route = safeSignalRoute(view, signal);
-        const label = route && signal.kind === 'welcome' ? 'Read new message' : signal.text;
+        const label = route && MESSAGES.includes(signal.kind) ? 'Read new message' : signal.text;
         return `<span class="workspace-update-signal${route ? '' : ' is-stale'}"${route ? ` data-map-update-route="${escape(route)}"` : ''} title="${escape(signal.label)}"><span class="ws-map-update-text">${escape(label)}</span></span>`;
       })
       .join('') +
@@ -183,7 +206,7 @@ export function renderWorkspaceUpdateMapMarkers(view) {
 
 export function workspaceUpdateBadgeText(page, views = []) {
   const signals = views.flatMap(view => view.signals);
-  const message = signals.some(signal => signal.kind === 'welcome' && !signal.stale);
+  const message = signals.some(signal => MESSAGES.includes(signal.kind) && !signal.stale);
   const label = [
     message ? 'New message' : '',
     signals.some(signal => signal.stale) ? 'Last known updates' : ''

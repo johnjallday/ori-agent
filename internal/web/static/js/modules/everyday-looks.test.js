@@ -66,8 +66,12 @@ test('the question names every model, and which place goes to which when they di
   );
   assert.doesNotMatch(two, /Desktop/);
   assert.equal(lookFacts([desktop]).does[1], 'Sends nothing to an AI.');
-  // PR 2's message is not promised here.
-  assert.doesNotMatch(JSON.stringify(lookFacts([ready('Music')])), /assistant/i);
+  // The assistant's turn is named with its own model, beside the managers'.
+  const told = lookFacts([ready('Music')], { model: 'opus (Claude)' }).does;
+  assert.match(told[1], /gpt-5 \(OpenAI\)/);
+  assert.match(told.at(-1), /their reports, and nothing else, to opus \(Claude\)/);
+  assert.match(lookFacts([desktop], { model: 'opus (Claude)' }).does[1], /^The looks send nothing/);
+  assert.equal(lookFacts([desktop]).does.at(-1), 'Then your assistant tells you what they found.');
 });
 
 test('the question says no less than each look’s own, and tells folders of one name apart', () => {
@@ -118,11 +122,18 @@ test('the line’s heading counts looks, not skips or what was left out', () => 
   const running = words(['done', 'changed', 'looking', 'waiting', 'left_out'], { running: true });
   assert.deepEqual([running.past, running.total], [2, 4]);
   assert.equal(running.title, 'Your team is looking around');
+  const reading = words(['done'], {
+    running: true,
+    assistant: { state: 'reading', manager: 'Atlas' }
+  });
+  assert.match(reading.text, /^Atlas is reading what they found/);
   assert.match(running.text, /one request at a time\. You can leave/);
   assert.equal(words(['done', 'done']).title, 'Everyone has looked');
   assert.equal(words(['done', 'left_out']).title, 'Everyone you chose has looked');
   assert.equal(words(['done', 'failed', 'not_looked']).title, '1 of 3 looked');
-  assert.match(words(['done']).text, /Needs you.*manager’s chat/);
+  assert.match(words(['done']).text, /one message/);
+  assert.equal(words(['done']).found, true);
+  assert.equal(words(['not_looked']).found, false);
   assert.equal(words(['changed']).text, 'Nothing was changed.');
   // Desktop alone sends nothing, so nothing is said of a model.
   assert.doesNotMatch(lineWords({ running: true, places: [row('looking', '')] }).text, /model/);

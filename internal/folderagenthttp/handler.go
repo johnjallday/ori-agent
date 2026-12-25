@@ -32,6 +32,13 @@ type Handler struct {
 	homeChoices HomeChoices
 	service     *folderagent.Service
 	currentUser func(ctx context.Context) (string, error)
+	unreadTeam  func(ctx context.Context, owner string) string
+}
+
+// SetUnreadTeamReport wires which Personal HQ has a team's report to read, so
+// Home learns of it with the list it already follows.
+func (h *Handler) SetUnreadTeamReport(find func(ctx context.Context, owner string) string) {
+	h.unreadTeam = find
 }
 
 // New builds the handler.
@@ -315,6 +322,11 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	answer := map[string]any{"folder_agents": views}
 	if h.service.TeamLineRunning() {
 		answer["team_looking"] = true
+	}
+	if h.unreadTeam != nil {
+		if hq := h.unreadTeam(r.Context(), userID); hq != "" {
+			answer["team_report_hq"] = hq
+		}
 	}
 	orihttp.Success(w, answer)
 }

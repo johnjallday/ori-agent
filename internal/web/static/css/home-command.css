@@ -1330,6 +1330,83 @@ label.everyday-look {
 .pa-everyday .everyday-looks [hidden] {
   display: none;
 }
+/* What the team found: the card under the assistant's message, and Today's
+   one row for it. */
+.team-report {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+  margin-block: 0.6rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--hc-line-bright);
+  border-radius: 10px;
+  background: var(--hc-panel);
+  overflow-wrap: anywhere;
+}
+.team-report > *,
+.team-report-row > div > * {
+  margin: 0;
+}
+.team-report h3 {
+  font-size: 1.1rem;
+}
+.team-report h4 {
+  font-size: 0.85rem;
+}
+.team-report ul {
+  padding-inline-start: 1.1rem;
+  font-size: 0.85rem;
+}
+.team-report-row {
+  display: grid;
+  grid-template-columns: 2.4rem minmax(0, 1fr);
+  gap: 0.65rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--hc-line);
+}
+.team-report-row > div {
+  display: grid;
+  gap: 0.3rem;
+}
+.team-report-row p {
+  font-size: 0.88rem;
+}
+.team-report-row .everyday-face {
+  width: 2.4rem;
+  height: 2.4rem;
+}
+.team-report-kind {
+  font-weight: 700;
+}
+.team-report-does {
+  color: var(--hc-muted, inherit);
+}
+.team-report-plan {
+  font-weight: 700;
+}
+.team-report-notice:empty {
+  display: none;
+}
+.team-report button[aria-disabled="true"] {
+  cursor: progress;
+}
+.team-report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+}
+.team-report details > .team-report-row {
+  margin-top: 0.6rem;
+}
+.team-report-today {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
 /* The offer of Chrome. Its two pieces and their .dm-chrome-* rules are the
    Mailroom's (downloads-mailroom.css), here in this card's own colors. */
 .everyday-chrome {

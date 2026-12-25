@@ -113,6 +113,7 @@ export function watchedRunsToOpen(watched, previous, views) {
 import { renderInteractiveSongCard, songCardURL, songCardView } from './song-card.js';
 import { workspaceUpdates, watchWorkspaceUpdatePage } from './workspace-updates.js';
 import {
+  teamReportSignal,
   workspaceUpdateSignals,
   workspaceUpdateBadgeText,
   renderWorkspaceUpdateSection
@@ -5469,6 +5470,10 @@ import {
       if (view.workspaceId === id && (view.signals.length || view.state === 'unavailable'))
         badges[id] = view;
     }
+    // One chip for the building: the newest message first. An unread welcome of
+    // the assistant's shows again once this one is read.
+    const hq = state.teamReportHQ;
+    if (hq) badges[hq] = teamReportSignal(hq, state.flattened.find(ws => ws.id === hq)?.name);
     const signature = JSON.stringify(badges);
     if (signature !== updateSignalSignature) {
       const previous = updateSignalSignature;
@@ -6318,8 +6323,14 @@ import {
     if (folderAgentTimer) clearTimeout(folderAgentTimer);
     folderAgentTimer = 0;
     if (!canHydrateWorkspaceData()) return;
-    const { views, teamLooking } = await readFolderAgents();
+    const { views, teamLooking, teamReportHQ } = await readFolderAgents();
     lastFolderAgentViews = views;
+    if ((state.teamReportHQ || '') !== teamReportHQ) {
+      state.teamReportHQ = teamReportHQ;
+      renderSavedWorkspaceUpdates();
+      // Today lists the same message, and what became of it.
+      void window.PersonalAssistantToday?.refresh?.();
+    }
     const next = {};
     views.forEach(view => {
       const line = folderAgentTileSlot(view);
@@ -6435,6 +6446,7 @@ import {
   window.addEventListener('ori:folder-agent-started', onFolderAgentChange);
   window.addEventListener('ori:folder-agent-changed', onFolderAgentChange);
   window.addEventListener('ori:map-build-changed', () => void refreshFolderAgentLines());
+  window.addEventListener('ori:team-report-seen', () => void refreshFolderAgentLines());
 
   async function refreshLibraryBadges({ force = false } = {}) {
     if (!canHydrateWorkspaceData()) return;

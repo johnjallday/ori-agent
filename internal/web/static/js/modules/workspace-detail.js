@@ -614,6 +614,20 @@ export class WorkspaceDetailPage {
     void this.checkTaskScheduleDeepLink();
     if (!this.suppressSetupPrompts && window.location.hash === '#documents-library')
       openQuickLibraryLink(this);
+    // The way in from what the team found: the Desktop station's own bench.
+    const desk =
+      window.location.hash === '#desktop-workbench' &&
+      this.directories.find(item => item.desktop && !item.missing);
+    if (desk) {
+      const { openDesktopWorkbench } = await import('./desktop-workbench.js');
+      if (this._destroyed) return;
+      openDesktopWorkbench({
+        workspace: this.workspaceId,
+        dir: desk,
+        files: () => window.workspaceCommand?.openFilesAtFolder?.(desk.id),
+        back: (_status, leave) => leave?.()
+      });
+    }
     if (reviewArrival.get('from_review') === '1') {
       const { arriveForReview } = await import('./hq-review.js');
       if (this._destroyed) return;

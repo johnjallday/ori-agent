@@ -8,6 +8,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/folderlook"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/logger"
+	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/sessionhttp"
 )
@@ -50,14 +51,27 @@ func (l *lookModelHolds) allows(id, pin string) bool {
 var errLookModelChanged = &folderlook.ModelError{Cause: folderlook.Cause{Kind: folderlook.CauseModelChanged},
 	Err: folderlook.ErrModelChanged}
 
-func (b *ServerBuilder) wireEverydayLooks() {
+func (b *ServerBuilder) wireEverydayLooks(base sessionhttp.TeamBase) {
 	if b.sessionHandler == nil || b.sessionStore == nil || b.sessionStore.DB() == nil {
 		return
 	}
+	reports, _ := b.sessionStore.(session.TeamReportStore)
 	b.sessionHandler.SetEverydayLooks(sessionhttp.EverydayLooks{
-		Places: session.NewEverydayLookStore(b.sessionStore.DB()),
-		Model:  b.everydayLookModel,
-		Hold:   b.lookModels.hold,
+		Places:  session.NewEverydayLookStore(b.sessionStore.DB()),
+		Reports: reports,
+		Base:    base,
+		Assistant: func(ctx context.Context, owner, hq string) string {
+			if b.personalAssistantStore == nil {
+				return ""
+			}
+			state, err := b.personalAssistantStore.GetState(ctx, owner)
+			if err != nil || state == nil || state.Status != personalassistant.StatusActive || state.HQWorkspaceID != hq {
+				return ""
+			}
+			return state.GlobalAgentProfileName
+		},
+		Model: b.everydayLookModel,
+		Hold:  b.lookModels.hold,
 		Positions: func(ctx context.Context, owner string) map[string]sessionhttp.LookPoint {
 			if b.workspaceMapService == nil {
 				return nil
