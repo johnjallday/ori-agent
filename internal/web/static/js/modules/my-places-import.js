@@ -20,6 +20,7 @@ import {
   tooLong
 } from './saved-links-parts.js';
 import { isMapsLink } from './maps-links.js';
+import { STARRED, isStarredFile, readStarred } from './takeout-starred.js';
 import { ArchiveError, openArchive } from './zip-entries.js';
 import {
   LIST_LIMITS,
@@ -36,7 +37,7 @@ const ANOTHER = 'another';
 const ORDER = ['ask', 'new', 'place', 'link', 'out', 'done'];
 
 const EXPORT_AGAIN =
-  'In Google Takeout, export only Saved, as ZIP, in one file. Nothing was read or saved.';
+  'In Google Takeout, export Saved or Maps (your places) as one ZIP. Nothing was read or saved.';
 const ARCHIVE_PROBLEMS = {
   too_big: `This archive, or a list in it, is bigger than Ori reads or than it says it is. ${EXPORT_AGAIN}`,
   parts: `This is one part of an export that was split. ${EXPORT_AGAIN}`,
@@ -47,13 +48,14 @@ const ARCHIVE_PROBLEMS = {
   changed: 'This file was moved or changed since you chose it. Nothing was saved. Choose it again.'
 };
 const NO_LISTS =
-  'Ori found no Saved list in this archive. The lists are in the Takeout product called Saved. The one called Maps doesn’t have them, and Ori doesn’t read Starred places. Ori only knows an export made in English.';
+  'Ori found no Saved list or Starred places here. In Google Takeout, choose Saved for lists or Maps (your places) for stars. Ori needs an export made in English.';
 const LIST_PROBLEMS = {
   too_big: 'it is bigger than Ori reads',
   too_many: `it has more than ${LIST_LIMITS.rows.toLocaleString('en')} rows`,
   encoding: 'its text isn’t UTF-8',
   empty: 'it is empty',
   malformed: 'too many of its rows can’t be read',
+  not_stars: 'it isn’t a Starred places export with named Google Maps links',
   not_a_list:
     'it isn’t a Saved list from Google Takeout. Ori looks for the columns Title, Note and URL, as an export made in English has them',
   name: 'its name is longer than the 60 characters a collection can have, or isn’t plain text. Rename the CSV and choose it by itself'
@@ -78,6 +80,36 @@ const many = (n, one, more) => `${n.toLocaleString('en')} ${n === 1 ? one : more
 const titled = place => `“${place.name}”${place.area ? ` · ${place.area}` : ''}`;
 const refused = list => `“${list.name}” can’t be read: ${LIST_PROBLEMS[list.code]}.`;
 
+// Match the hints in savedlinks.featureOf for new destinations in this
+// same review. Different links never authorize a merge or an automatic tick.
+export function flagPossibleDuplicates(rows, outcomes) {
+  const seen = new Map();
+  rows.forEach((row, index) => {
+    row.possibleDuplicate = '';
+    if (outcomes[index].do !== 'new') return;
+    let raw = row.url;
+    try {
+      raw = decodeURIComponent(raw);
+    } catch {
+      // As on the server, keep the original address if decoding fails.
+    }
+    const ids = new Set();
+    for (const hit of raw.matchAll(/(?:!1s|[?&]ftid=)0x[0-9a-f]{1,16}:(0x[0-9a-f]{1,16})\b/gi)) {
+      ids.add(BigInt(hit[1]));
+    }
+    for (const hit of raw.matchAll(/[?&]cid=(\d{1,20})\b/gi)) ids.add(BigInt(hit[1]));
+    ids.delete(0n);
+    if (ids.size !== 1) return;
+    const [key] = ids;
+    const other = seen.get(key);
+    if (!other) seen.set(key, row);
+    else {
+      other.possibleDuplicate = row.title;
+      row.possibleDuplicate = other.title;
+    }
+  });
+}
+
 /** Whether a row will be saved, as the person has it now. */
 export const isChosen = row =>
   row.outcome.do === 'ask' ? row.answer !== '' : row.ticked && canTick(row);
@@ -92,7 +124,12 @@ const canTick = row => ['new', 'place', 'link'].includes(row.outcome.do);
 export function withOutcome(row, outcome) {
   const before = row.outcome;
   if (!before || !(canTick(row) || before.do === 'ask')) {
-    return { ...row, outcome, ticked: ['new', 'place'].includes(outcome.do), answer: '' };
+    return {
+      ...row,
+      outcome,
+      ticked: !row.possibleDuplicate && ['new', 'place'].includes(outcome.do),
+      answer: ''
+    };
   }
   const same = JSON.stringify(outcome) === JSON.stringify(before);
   const meant =
@@ -208,22 +245,22 @@ export function createImport(pane, library, finished) {
     const message = statusLine();
     const input = el('input', 'modern-input');
     input.type = 'file';
-    input.accept = '.csv,.zip';
+    input.accept = '.csv,.zip,.json,.geojson';
     const label = el('label', 'saved-links-field');
     label.append(
-      el('span', 'cockpit-capture-label', 'Takeout file (ZIP), or one list (CSV)'),
+      el('span', 'cockpit-capture-label', 'Takeout ZIP, one list (CSV) or Starred places (JSON)'),
       input
     );
     show(
       'Bring over Google Maps lists',
       hint(
-        'In Google Takeout, choose Saved only, and export it as ZIP. Then choose that file here. You pick the lists, and see every row before anything is saved.'
+        'In Google Takeout, choose Saved for lists, Maps (your places) for Starred places, or both. Export as a ZIP in English. For stars alone, you can also choose Saved Places.json.'
       ),
       hint(
-        'Ori reads only the file you choose, on this device, and contacts no site. It keeps no copy, and changes neither the file nor your lists in Google Maps.'
+        'Ori reads only the file you choose, on this device, and contacts no site. It keeps no copy, and changes neither the file nor your lists. Review the places before saving.'
       ),
       hint(
-        'This is a snapshot: later changes in Google Maps don’t arrive here. To refresh, export and bring the lists over again. That adds what is new, keeps what you edited and removes nothing.'
+        'This is a snapshot. Importing again adds new places, keeps what you edited and removes nothing.'
       ),
       label,
       message,
@@ -265,15 +302,22 @@ export function createImport(pane, library, finished) {
       if (isLaterPart(file.name)) throw new ArchiveError('parts');
       const { entries } = await openArchive(file);
       const lists = entries
-        .map(entry => ({ entry, name: savedListName(entry.name) }))
+        .map(entry =>
+          isStarredFile(entry.name, true)
+            ? { entry, name: STARRED, starred: true }
+            : { entry, name: savedListName(entry.name) }
+        )
         .filter(list => list.name);
       return () => (lists.length ? chooseLists(lists) : start(NO_LISTS));
     }
-    const name = csvListName(file.name);
-    if (!name) return () => start('Choose the ZIP from Google Takeout, or the CSV of one list.');
+    const starred = isStarredFile(file.name);
+    const name = starred ? STARRED : csvListName(file.name);
+    if (!name)
+      return () => start('Choose the ZIP from Google Takeout, a list CSV or Saved Places.json.');
     if (badName(name)) throw new ListError('name');
     if (file.size > LIST_LIMITS.file) throw new ListError('too_big');
-    const list = { name, ...readList(new Uint8Array(await file.arrayBuffer())) };
+    const read = starred ? readStarred : readList;
+    const list = { name, ...read(new Uint8Array(await file.arrayBuffer())) };
     return () => review([list], []);
   }
 
@@ -286,12 +330,12 @@ export function createImport(pane, library, finished) {
     const message = statusLine();
     const items = el('ul', 'my-places-import-lists');
     items.setAttribute('aria-label', 'Saved lists in this file');
-    const boxes = lists.map(({ name }) => {
+    const boxes = lists.map(({ name, starred }) => {
       const box = el('input');
       box.type = 'checkbox';
       box.disabled = badName(name);
       const label = el('label', 'saved-links-check');
-      label.append(box, literal('span', '', name));
+      label.append(box, literal('span', '', starred ? 'Starred places · Maps export' : name));
       const item = el('li');
       item.append(label);
       if (box.disabled)
@@ -345,11 +389,11 @@ export function createImport(pane, library, finished) {
       }
       const good = [];
       const failed = [];
-      for (const { entry, name } of ticked) {
+      for (const { entry, name, starred } of ticked) {
         try {
           const data = await entry.read();
           if (now !== turn) return;
-          good.push({ name, ...readList(data) });
+          good.push({ name, ...(starred ? readStarred(data) : readList(data)) });
         } catch (error) {
           if (now !== turn) return;
           if (!(error instanceof ListError)) {
@@ -375,8 +419,9 @@ export function createImport(pane, library, finished) {
     const { rows, bare } = mergeLists(lists);
     const draft = {
       id: '',
-      lists: lists.map(({ name, malformed, described, more }) => ({
+      lists: lists.map(({ name, malformed, described, more, starred }) => ({
         name,
+        starred,
         malformed,
         described,
         more
@@ -420,6 +465,7 @@ export function createImport(pane, library, finished) {
     // One look at the library is one import, however often its save is sent.
     draft.id = crypto.randomUUID();
     draft.room = { places: reply.places_left, links: reply.links_left };
+    if (draft.lists.some(list => list.starred)) flagPossibleDuplicates(draft.rows, reply.rows);
     draft.rows = draft.rows.map((row, i) => withOutcome(row, reply.rows[i]));
     library.replace(reply);
     return '';
@@ -549,6 +595,13 @@ export function createImport(pane, library, finished) {
     heading.tabIndex = -1;
     node.setAttribute('aria-labelledby', heading.id);
     node.append(heading);
+    if (list.starred) {
+      node.append(
+        hint(
+          'Only names and Maps links come over. Stars become a collection. Your Favorite and Visited marks stay as they are.'
+        )
+      );
+    }
     const rows = draft.rows
       .map((row, at) => ({ row, at }))
       .filter(({ row }) => row.lists[0] === index)
@@ -578,7 +631,10 @@ export function createImport(pane, library, finished) {
             lineNode(row.title || `Line ${row.line}`, `Line ${row.line} has no link. Left out.`)
         ),
       ...list.malformed.map(
-        line => () => lineNode(`Line ${line}`, 'Ori can’t read this row, so it is left out.')
+        line => () =>
+          list.starred
+            ? lineNode(`Entry ${line}`, 'Missing or invalid name, point or Maps link. Left out.')
+            : lineNode(`Line ${line}`, 'Ori can’t read this row, so it is left out.')
       )
     ];
     const items = el('ul', 'saved-links-list');
@@ -598,7 +654,9 @@ export function createImport(pane, library, finished) {
       more.hidden = items.children.length >= draws.length;
       more.textContent = `Show more of ${draws.length.toLocaleString('en')}`;
     }
-    const tickable = rows.filter(({ row }) => ['new', 'place'].includes(row.outcome.do));
+    const tickable = rows.filter(
+      ({ row }) => !row.possibleDuplicate && ['new', 'place'].includes(row.outcome.do)
+    );
     if (tickable.length > 1) {
       const word = () =>
         tickable.every(({ at }) => draft.rows[at].ticked) ? 'Untick all places' : 'Tick all places';
@@ -673,6 +731,15 @@ export function createImport(pane, library, finished) {
           'p',
           'saved-links-hint',
           `Another of the lists has a second note for it. The two are longer than one note can be, so this one isn’t brought over: “${other.trim()}”`
+        )
+      );
+    }
+    if (row.possibleDuplicate) {
+      node.append(
+        literal(
+          'p',
+          'saved-links-hint',
+          `Also listed as “${row.possibleDuplicate}” under another link with the same Google ID. Choose which to keep. To attach the other list to the same place, save one now and review the other on a second import.`
         )
       );
     }
