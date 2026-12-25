@@ -1629,6 +1629,41 @@ test('a suggestion that changed since it was shown is shown before it can start'
   assert.match(t.results(), /Ori suggests better:7b, a 5\.5 GB download\./);
   await press(t.host, 'cr-model-local-download');
   assert.match(t.results(), /Downloading better:7b\./);
+  assert.doesNotMatch(t.says(), /started nothing/, 'it did start now');
+});
+
+test('a refused press finds a model another page downloaded meanwhile', async () => {
+  const t = await mountLocal({ programs: EMPTY });
+  await t.open();
+  t.finish();
+  t.state.suggested = NEWER;
+  await press(t.host, 'cr-model-local-download');
+  await settle();
+  assert.match(t.results(), /Use Ollama/);
+  assert.doesNotMatch(t.results(), /no AI model yet/);
+});
+
+test('a refused press whose offer cannot be read again claims nothing new', async () => {
+  const t = await mountLocal({ programs: EMPTY });
+  await t.open();
+  t.state.suggested = NEWER;
+  t.state.fail[`GET ${LOCAL}`] = true;
+  await press(t.host, 'cr-model-local-download');
+  await settle();
+  assert.equal(t.says(), 'Ori could not start the download. Try again.');
+});
+
+test('a download that failed leaves a way to the model suggested since', async () => {
+  const t = await mountLocal({
+    programs: EMPTY,
+    download: { state: 'failed', model: 'gone:4b', completed: 0, total: 0, reason: 'other' }
+  });
+  t.state.newer = NEWER;
+  await t.open();
+  assert.equal(find(t.host, 'cr-model-local-download').textContent, 'Continue gone:4b');
+  assert.match(t.results(), /Ori suggests better:7b now, a 5\.5 GB download\./);
+  await press(t.host, 'cr-model-local-download-newer');
+  assert.match(t.results(), /Downloading better:7b\./);
 });
 
 test('Continue goes on with the model that was stopped, whatever is suggested by then', async () => {
@@ -1640,7 +1675,7 @@ test('Continue goes on with the model that was stopped, whatever is suggested by
   choose(t.host, 'have-key');
   await t.open();
   assert.equal(t.state.suggested, NEWER);
-  assert.equal(find(t.host, 'cr-model-local-download').textContent, 'Continue');
+  assert.equal(find(t.host, 'cr-model-local-download').textContent, 'Continue small:4b');
   await press(t.host, 'cr-model-local-download');
   assert.match(t.results(), /Downloading small:4b\./);
 });

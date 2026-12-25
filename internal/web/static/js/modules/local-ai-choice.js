@@ -180,18 +180,21 @@ export function createLocalChoice({
   }
 
   // What Ori knows without a look: the memory, its suggestion and a download.
-  // opened is true when the person just opened the choice.
+  // opened is true when the person just opened the choice. Answers whether Ori did.
   async function readOffer(opened = false) {
     const mine = turn;
+    let failed = false;
     try {
       const answer = opened ? await ask('/opened', 'POST') : await ask('');
       offer = answer;
       if (answer?.download?.state && mine === turn) take(answer.download);
     } catch (_) {
       // Nothing is claimed about the memory, and the choice is offered.
+      failed = true;
     }
     offerRead = true;
     onChange();
+    return !failed;
   }
 
   function paintBusy() {
@@ -366,11 +369,16 @@ export function createLocalChoice({
       // Said below.
       changed = starts && error.status === 409;
     }
-    if (changed) await readOffer();
+    // Another page may have downloaded something too, so the programs are read
+    // again with the offer.
+    const [reread] = changed
+      ? await Promise.all([readOffer(), readPrograms().catch(() => {})])
+      : [];
     acting = false;
     misses = 0;
+    if (says.textContent === CHANGED_TEXT) says.textContent = '';
     if (changed) {
-      says.textContent = CHANGED_TEXT;
+      says.textContent = reread ? CHANGED_TEXT : FAILURES.start;
       draw();
       paintBusy();
       onChange();
@@ -440,10 +448,26 @@ export function createLocalChoice({
         row,
         button('open', 'Open Ollama', () => void openOllama())
       );
+    // What ended may never work, and the suggestion can be another by now. Each
+    // button then names its model.
+    const { name, download_gb: size } = offer?.suggested || {};
+    const other = name && download.model && name !== download.model;
     control(
       row,
-      button('download', 'Continue', () => void press('POST', download.model), !closed)
+      button(
+        'download',
+        other ? `Continue ${download.model}` : 'Continue',
+        () => void press('POST', download.model),
+        !closed
+      )
     );
+    if (other) {
+      row.appendChild(paragraph(`Ori suggests ${name} now, a ${size} GB download.`));
+      control(
+        row,
+        button('download-newer', `Download ${name}`, () => void press('POST', name), false)
+      );
+    }
   }
 
   function paintBar() {
