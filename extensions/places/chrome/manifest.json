@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Ori in Chrome",
+  "description": "Bring your Google Maps lists into My Places or review one place on your local Ori Home.",
+  "version": "1.0.0",
+  "minimum_chrome_version": "116",
+  "incognito": "not_allowed",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "action": { "default_title": "Ori in Chrome", "default_popup": "popup.html" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'; frame-ancestors 'none'"
+  }
+}
