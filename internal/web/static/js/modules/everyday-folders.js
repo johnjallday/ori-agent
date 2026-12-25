@@ -1193,6 +1193,7 @@ function init() {
     const next = pa?.state === 'active' ? pa.hq_workspace_id : '';
     if (next !== hq) close();
     hq = next;
+    ideas.refresh();
     schedule();
   }
   document.addEventListener('personal-assistant:hq-receipt', event => {

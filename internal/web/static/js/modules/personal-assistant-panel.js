@@ -2493,12 +2493,12 @@ export function suggestedReplyDraft({
   };
 }
 
-// Unlike prefill(), a contextual shortcut never replaces an existing draft,
-// appends text, opens a second draft, or transmits a message.
-function suggestReply(text) {
+// A contextual shortcut never appends or sends. Ideas may replace only
+// the exact draft the person explicitly agreed to replace.
+function suggestReply(text, confirmedDraft) {
   if (!state.els?.input || !state.open) return false;
   const result = suggestedReplyDraft({
-    current: state.els.input.value,
+    current: state.els.input.value === confirmedDraft ? '' : state.els.input.value,
     text,
     maxLength: state.els.input.maxLength > 0 ? state.els.input.maxLength : 2000,
     available: identity().available,
@@ -2955,6 +2955,7 @@ async function deliver({
   if (who.personal && window.OriAskRouting.setPersonalAssistantIdentity) {
     window.OriAskRouting.setPersonalAssistantIdentity(state.view.name);
   }
+  if (who.personal && !prepared && !chatOnly) window.OriAssistantIdeas?.remember(typed);
   window.PersonalAssistantTranscript?.send?.();
   state.pending = true;
   // Disabling a focused button drops focus to the page at once, even when it is

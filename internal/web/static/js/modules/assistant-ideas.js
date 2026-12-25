@@ -64,7 +64,36 @@ const starters = [
   }
 ];
 
+const more = [
+  {
+    id: 'together',
+    label: 'Find ideas across my folders',
+    hint: 'Choose which managers take a first look.',
+    prompt:
+      'Have my team take a first look and suggest what I could do next. Let me choose the folders to check.'
+  },
+  {
+    id: 'summarize',
+    area: 'downloads',
+    label: 'Summarize a PDF for me',
+    hint: 'Choose a download and get the key points.',
+    prompt:
+      'Help me choose a PDF in Downloads and summarize the key points. Ask me before reading it.'
+  },
+  {
+    id: 'pin',
+    area: 'desktop',
+    label: 'Keep a file in sight',
+    hint: 'Pin something to your Desktop workbench.',
+    prompt:
+      'Help me pin a file to my Desktop workbench so I can find it quickly. Leave the original where it is.'
+  }
+];
+
 const illustrations = {
+  summarize: `<g transform="rotate(-6 24 24)"><path d="M9 9a4 4 0 0 1 4-4h16l10 10v24a4 4 0 0 1-4 4H13a4 4 0 0 1-4-4Z" fill="#ffebbf"/><path d="M29 5v10h10" fill="#e5a85a"/><path stroke="#926537" stroke-width="2.5" stroke-linecap="round" d="M16 17h7M16 23h15M16 29h11M16 35h7"/></g><path fill="#ffd477" d="M39 22q0 10-10 10 10 2 10 11 1-10 10-11-9 0-10-10Z"/>`,
+  pin: `<rect x="5" y="9" width="34" height="32" rx="5" fill="#ffe1a1" transform="rotate(-5 22 25)"/><path d="M12 15h15m-15 6h8" stroke="#ae7647" stroke-width="2.2" stroke-linecap="round"/><path stroke="#6d5140" stroke-width="2.7" d="M19 33 33 17"/><path transform="rotate(41 32 15)" fill="#df7856" d="M23 5h18v4l-3 1v9l5 5v2H21v-2l5-5v-9l-3-1z"/>`,
+  together: `<g fill="#ffcf74"><path d="M27 2Q27 20 45 20 27 20 27 38 27 20 9 20 27 20 27 2Z"/><path d="M10 22Q10 32 20 32 10 32 10 42 10 32 0 32 10 32 10 22Z"/><path d="M41 31Q41 38 48 38 41 38 41 45 41 38 34 38 41 38 41 31Z"/></g>`,
   tidy: `<g transform="rotate(-5 24 24)"><rect x="9" y="6" width="25" height="31" rx="4" fill="#72bfb9"/><rect x="16" y="4" width="24" height="31" rx="4" fill="#d1faf4"/><path d="M22 11h12m-12 5h8m-8 5h10" fill="none" stroke="#58a69c" stroke-width="2.2" stroke-linecap="round"/></g><path fill="#2f9f91" d="M3 26l5-10 3 10h25l4-9 5 10v11a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><path fill="#7be0c9" d="M3 25h13l3 5h10l3-5h13v12q0 4-5 4H8q-5 0-5-4Z"/><rect x="18" y="34" width="12" height="2.8" rx="1.4" fill="#236453"/>`,
   library: `<path fill="#9776d4" d="M4 12q0-4 4-4h11l5 5h15q4 0 4 4v19H4z"/><rect x="9" y="15" width="30" height="20" rx="2" fill="#ece7ff" transform="rotate(-8 24 28)"/><path fill="#c5b0fb" d="M4 19h40l-2 18q-.3 4-4 4H8q-4 0-4-4z"/><path d="M21 24h15m-15 5h11" stroke="#7559ae" stroke-linecap="round" stroke-width="2.2"/><path fill="#8263b7" d="M9 19h7v15l-3.5-3.5L9 34Z"/>`,
   resume: `<path fill="#c8704b" d="m5 14 5-8h27l6 8v20H5Z"/><rect x="4" y="10" width="39" height="28" rx="4" fill="#ffa979"/><path d="M4 17h39" stroke="#fff4cb" stroke-width="2"/><circle cx="9" cy="13.5" r="1.4" fill="#915133"/><circle cx="14" cy="13.5" r="1.4" fill="#915133"/><path d="M10 24h13m-13 5h7" stroke="#914a2f" stroke-width="2" stroke-linecap="round"/><circle cx="33" cy="32" r="12.5" fill="#fff2cf" stroke="#a35936" stroke-width="2"/><path d="M33 24v8l5 3" fill="none" stroke="#a35936" stroke-width="2.8" stroke-linecap="round"/>`,
@@ -81,78 +110,239 @@ function button(label, action, cls = '') {
   return b;
 }
 
+const catalog = [...starters, ...more];
+
+export function ideasFor(team, tab = 'for', recent = []) {
+  const choices =
+    tab === 'recent'
+      ? recent.map(id => catalog.find(item => item.id === id))
+      : tab === 'more'
+        ? more
+        : starters;
+  return choices.filter(item => item && (item.area ? team.has(item.area) : team.size > 0));
+}
+
+export function matchIdea(text, team) {
+  const normalized = text.trim().toLowerCase();
+  return catalog.find(
+    item =>
+      (item.prompt.toLowerCase() === normalized || item.label.toLowerCase() === normalized) &&
+      (item.area ? team.has(item.area) : team.size > 0)
+  );
+}
+
+// Store only known, sent idea IDs, never free text, filenames or model responses.
+export function recentIdeas(hq, id) {
+  const key = 'ori.ideas.' + hq;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key) || '[]');
+    const known = new Set(catalog.map(i => i.id));
+    const ids = Array.isArray(saved) ? saved.filter(item => known.has(item)) : [];
+    if (!known.has(id)) return ids;
+    const updated = [id, ...ids.filter(item => item !== id)].slice(0, 5);
+    sessionStorage.setItem(key, JSON.stringify(updated));
+    return updated;
+  } catch {
+    return [];
+  }
+}
+
+function highlight(id) {
+  document.querySelector('#cockpitMap .is-idea-target')?.classList.remove('is-idea-target');
+  if (id)
+    document
+      .querySelector('#cockpitMap .ws-map-tile[data-ws-id="' + CSS.escape(id) + '"]')
+      ?.classList.add('is-idea-target');
+}
+
 export function assistantIdeas({ panel, input, owner, returnToMap }) {
   const card = document.getElementById('assistantIdeas');
+  const trigger = document.getElementById('assistantIdeasButton');
   const currentTeam = () => readyTeam(window.OriHomeCockpit?.getState()?.flattened);
   const home = id => Boolean(id && id === owner() && currentTeam().size === areas.length);
+  const personal = () =>
+    owner() && window.PersonalAssistantRecipient?.current()?.kind === 'personal';
   const available = () =>
-    owner() &&
-    window.PersonalAssistantRecipient?.current()?.kind === 'personal' &&
+    personal() &&
     !panel.conversationLocked() &&
     !window.PersonalAssistantFolderContext?.hasFolder?.() &&
+    !window.PersonalAssistantFolderContext?.isPending?.() &&
     !window.PersonalAssistantLink?.hasLink?.() &&
     !window.PersonalAssistantLink?.isPending?.();
+
   function hide() {
+    highlight();
+    trigger.setAttribute('aria-expanded', 'false');
     card.hidden = true;
     card.replaceChildren();
   }
-  function show(rows) {
-    const team = currentTeam();
-    if (!available() || (rows && (!justHired(rows, team) || input.value))) return;
-    const heading = node('h3', rows ? 'Your team is ready!' : 'Ideas for you');
-    heading.tabIndex = -1;
-    const names = areas
-      .map(key => rows?.find(row => row.key === key)?.manager || team.get(key)?.entry_agent_name)
-      .filter(Boolean);
-    const intro =
-      names.length === 3
-        ? names[0] + ', ' + names[1] + ' and ' + names[2] + ' are here to help. '
-        : '';
-    card.replaceChildren(
-      heading,
-      node('p', intro + 'Pick an idea and edit the message before you send it.')
+  function back() {
+    hide();
+    input.focus();
+  }
+  function refresh() {
+    trigger.hidden = !personal() || !currentTeam().size;
+    if (trigger.hidden && !card.hidden) hide();
+  }
+  function updateSelection() {
+    if (card.hidden) return;
+    const selected = matchIdea(input.value, currentTeam());
+    for (const row of card.querySelectorAll('[data-idea]')) {
+      const active = selected?.id === row.dataset.idea;
+      row.classList.toggle('chosen', active);
+      row.querySelector('i').className = active ? 'bi bi-check-lg' : 'bi bi-arrow-up-right';
+    }
+    highlight(selected && currentTeam().get(selected.area)?.id);
+  }
+  function choose(idea, team, row) {
+    const valid = () =>
+      available() &&
+      row.isConnected &&
+      (idea.area
+        ? currentTeam().get(idea.area)?.id === team.get(idea.area).id
+        : currentTeam().size > 0);
+    const notice = card.querySelector('.pa-ideas-notice');
+    notice.replaceChildren();
+    if (!valid()) {
+      notice.textContent =
+        'Finish the current review or remove the attachment, then reopen Ideas. Your draft is safe.';
+      return;
+    }
+    if (input.value === idea.prompt) return input.focus();
+    if (!input.value) return panel.suggestReply(idea.prompt);
+    const before = input.value;
+    const keep = () => {
+      notice.replaceChildren();
+      input.focus();
+    };
+    const replace = button('Replace draft', () => {
+      if (valid() && input.value === before && panel.suggestReply(idea.prompt, before))
+        notice.replaceChildren();
+      else notice.textContent = 'Things changed. Your draft is safe. Choose the idea again.';
+    });
+    const cancel = button('Keep mine', keep);
+    notice.append(
+      node('strong', 'Replace your draft with this idea?'),
+      node('p', idea.prompt),
+      cancel,
+      replace
     );
-    if (rows) {
+    cancel.focus();
+  }
+
+  function show(rows, tab = 'for') {
+    const team = currentTeam();
+    const welcome = Boolean(rows);
+    if (
+      !team.size ||
+      !personal() ||
+      (welcome && (!available() || !justHired(rows, team) || input.value))
+    )
+      return;
+    const heading = node('h3', welcome ? 'Your team is ready!' : 'Ideas');
+    heading.tabIndex = -1;
+    card.replaceChildren(heading);
+    if (welcome) {
+      const names = areas.map(key => rows.find(row => row.key === key).manager);
       const title = node('h4', 'Ideas for you');
       title.prepend(node('i', '', 'bi bi-lightbulb'));
-      card.append(title);
+      card.append(
+        node(
+          'p',
+          names[0] +
+            ', ' +
+            names[1] +
+            ' and ' +
+            names[2] +
+            ' are here to help. Pick an idea and edit the message before you send it.'
+        ),
+        title
+      );
+    } else {
+      const tabs = node('div', '', 'pa-ideas-tabs');
+      tabs.setAttribute('role', 'group');
+      tabs.setAttribute('aria-label', 'Choose ideas');
+      for (const [key, label] of [
+        ['for', 'For you'],
+        ['more', 'Try something new'],
+        ['recent', 'Recent']
+      ]) {
+        const b = button(label, () => show(null, key));
+        b.setAttribute('aria-pressed', String(tab === key));
+        tabs.append(b);
+      }
+      card.append(tabs);
     }
     const list = node('div', '', 'pa-ideas-list');
-    for (const idea of starters.filter(i => team.has(i.area))) {
-      const row = button('', () => {
-        if (!available() || currentTeam().get(idea.area)?.id !== team.get(idea.area).id)
-          return hide();
-        if (panel.suggestReply(idea.prompt)) {
-          for (const b of list.children) b.classList.toggle('chosen', b === row);
-        }
-      });
+    for (const idea of ideasFor(team, tab, recentIdeas(owner()))) {
+      const row = button('', () => choose(idea, team, row));
+      row.dataset.idea = idea.id;
       const art = node('span');
       // Static illustrations only. Manager and report text never enter markup.
       art.innerHTML =
         '<svg viewBox="0 0 48 48" aria-hidden="true">' + illustrations[idea.id] + '</svg>';
       const copy = node('span');
       copy.append(node('strong', idea.label), node('small', idea.hint));
-      row.append(art, copy, node('i', '', 'bi bi-arrow-up-right'));
+      row.append(art, copy, node('i'));
+      row.onmouseenter = row.onfocus = () => highlight(team.get(idea.area)?.id);
+      row.onmouseleave = row.onblur = updateSelection;
       list.append(row);
     }
     const actions = node('div', '', 'pa-ideas-actions');
-    actions.append(
-      button('Maybe later', () => {
-        hide();
-        returnToMap([...team.values()].map(w => w.id));
-      })
+    if (welcome)
+      actions.append(
+        button('More ideas →', () => show(null, 'more')),
+        button('Maybe later', () => {
+          hide();
+          returnToMap([owner(), ...[...team.values()].map(w => w.id)]);
+        })
+      );
+    else actions.append(button('← Back to chat', back));
+    const notice = node('div', '', 'pa-ideas-notice');
+    notice.setAttribute('role', 'status');
+    card.append(
+      list.childElementCount ? list : node('p', 'Ideas you send in this tab will appear here.'),
+      notice,
+      actions
     );
-    card.append(list, actions);
     card.hidden = false;
-    heading.focus({ preventScroll: true });
+    trigger.setAttribute('aria-expanded', 'true');
+    updateSelection();
+    (card.querySelector('[aria-pressed="true"]') || heading).focus({ preventScroll: true });
     window.PersonalAssistantTranscript?.revealControl(card, true);
   }
-  function open(id, trigger) {
+
+  function open(id, tile) {
     if (!home(id)) return;
-    if (!panel.isOpen() && !panel.open(trigger, { focus: false, preserveConversation: true }))
-      return;
+    if (!panel.isOpen() && !panel.open(tile, { focus: false, preserveConversation: true })) return;
     show();
   }
-  window.OriAssistantIdeas = { home, open };
-  return { show, hide };
+
+  trigger.onclick = () => (card.hidden ? show() : back());
+  input.addEventListener('input', updateSelection);
+  document.getElementById('personalAssistantAttachMenu').addEventListener('click', hide);
+  document.getElementById('personalAssistantPanel').addEventListener('keydown', event => {
+    if (
+      !card.hidden &&
+      event.key === 'Escape' &&
+      !event.defaultPrevented &&
+      (card.contains(event.target) || event.target === trigger)
+    ) {
+      event.preventDefault();
+      back();
+    }
+  });
+  document.addEventListener('personal-assistant:recipient', refresh);
+  document.addEventListener('personal-assistant:conversation', hide);
+  window.OriAssistantIdeas = {
+    home,
+    open,
+    refresh,
+    remember(text) {
+      if (!available()) return;
+      const idea = matchIdea(text, currentTeam());
+      if (idea) recentIdeas(owner(), idea.id);
+    }
+  };
+  return { show, hide, refresh };
 }

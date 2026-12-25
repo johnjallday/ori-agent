@@ -60,6 +60,33 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
   await ideas.getByText('What was I working on?').click();
   await expect(draft).toHaveValue('Only look at PDFs');
   await shot('draft');
+  await ideas.getByText('Keep mine').click();
+  await expect(draft).toHaveValue('Only look at PDFs');
+  await ideas.getByText('What was I working on?').click();
+  await ideas.getByText('Replace draft').click();
+  await expect(draft).toHaveValue(/recently changed files/);
+  await expect(page.locator('.ws-map-tile.is-idea-target')).toHaveCount(1);
+  await draft.fill('');
+  await expect(page.locator('.ws-map-tile.is-idea-target')).toHaveCount(0);
+  await ideas.getByText('Try something new').click();
+  await expect(ideas.getByText('Summarize a PDF for me')).toBeVisible();
+  await shot('more');
+  await ideas.getByText('Recent', { exact: true }).click();
+  await expect(ideas).toContainText('Ideas you send');
+  await ideas.getByText('For you', { exact: true }).click();
+  await ideas.getByText('Back to chat', { exact: false }).click();
+  const trigger = page.locator('#assistantIdeasButton');
+  await trigger.click();
+  await expect(ideas.getByText('For you', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(ideas).toBeHidden();
+  await trigger.click();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+  await ideas.getByText('Try something new').click();
+  await page.waitForTimeout(500);
+  await shot('mobile');
+  expect(await ideas.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   expect(
     actions.filter(action => ['look', 'scan', 'report_seen', 'report_press'].includes(action))
   ).toEqual([]);

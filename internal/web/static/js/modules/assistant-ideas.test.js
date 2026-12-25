@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readyTeam, justHired } from './assistant-ideas.js';
+import { readyTeam, justHired, ideasFor, matchIdea, recentIdeas } from './assistant-ideas.js';
 
 const workspaces = ['documents', 'downloads', 'desktop'].map(key => ({
   id: key + '-id',
@@ -40,4 +40,55 @@ test('welcome only on a fresh completion with all three managers', () => {
   assert.equal(justHired([...hired, { hire_review: 'vacant' }], team), false);
   assert.equal(justHired(hired, readyTeam(workspaces.slice(1))), false);
   assert.equal(justHired([{ ...hired[0], workspace_id: 'moved' }, ...hired.slice(1)], team), false);
+});
+
+test('only relevant ideas can be picked or matched and edits stay ordinary chat', () => {
+  const team = readyTeam(workspaces);
+  assert.deepEqual(
+    ideasFor(team).map(i => i.id),
+    ['tidy', 'library', 'resume', 'shots']
+  );
+  assert.deepEqual(
+    ideasFor(team, 'more').map(i => i.id),
+    ['together', 'summarize', 'pin']
+  );
+  const partial = readyTeam([workspaces[0]]);
+  assert.deepEqual(
+    ideasFor(partial).map(i => i.id),
+    ['library']
+  );
+  assert.deepEqual(
+    ideasFor(partial, 'more').map(i => i.id),
+    ['together']
+  );
+  assert.equal(ideasFor(new Map(), 'more').length, 0);
+  for (const i of [...ideasFor(team), ...ideasFor(team, 'more')]) {
+    assert.equal(matchIdea(i.label, team), i);
+    assert.equal(matchIdea(i.prompt, team), i);
+    assert.equal(matchIdea(i.prompt + ' Actually stop.', team), undefined);
+  }
+  assert.equal(matchIdea('Help me clean up Downloads', partial), undefined);
+});
+
+test('recent ideas are bounded, deduplicated catalog IDs within the current HQ', t => {
+  const store = new Map();
+  globalThis.sessionStorage = { getItem: k => store.get(k), setItem: (k, v) => store.set(k, v) };
+  t.after(() => {
+    delete globalThis.sessionStorage;
+  });
+  for (const i of [...ideasFor(readyTeam(workspaces)), ...ideasFor(readyTeam(workspaces), 'more')])
+    recentIdeas('a', i.id);
+  recentIdeas('a', 'together');
+  recentIdeas('a', 'free text');
+  assert.deepEqual(recentIdeas('a'), ['together', 'pin', 'summarize', 'shots', 'resume']);
+  assert.deepEqual(recentIdeas('b'), []);
+  assert.deepEqual(
+    ideasFor(readyTeam([workspaces[1]]), 'recent', recentIdeas('a')).map(i => i.id),
+    ['together', 'summarize']
+  );
+  assert.doesNotMatch([...store.values()].join(''), /free text/);
+  globalThis.sessionStorage.getItem = () => {
+    throw Error('blocked');
+  };
+  assert.deepEqual(recentIdeas('a'), []);
 });
