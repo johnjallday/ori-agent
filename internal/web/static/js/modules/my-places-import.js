@@ -80,6 +80,36 @@ const many = (n, one, more) => `${n.toLocaleString('en')} ${n === 1 ? one : more
 const titled = place => `“${place.name}”${place.area ? ` · ${place.area}` : ''}`;
 const refused = list => `“${list.name}” can’t be read: ${LIST_PROBLEMS[list.code]}.`;
 
+// Match the hints in savedlinks.featureOf for new destinations in this
+// same review. Different links never authorize a merge or an automatic tick.
+export function flagPossibleDuplicates(rows, outcomes) {
+  const seen = new Map();
+  rows.forEach((row, index) => {
+    row.possibleDuplicate = '';
+    if (outcomes[index].do !== 'new') return;
+    let raw = row.url;
+    try {
+      raw = decodeURIComponent(raw);
+    } catch {
+      // As on the server, keep the original address if decoding fails.
+    }
+    const ids = new Set();
+    for (const hit of raw.matchAll(/(?:!1s|[?&]ftid=)0x[0-9a-f]{1,16}:(0x[0-9a-f]{1,16})\b/gi)) {
+      ids.add(BigInt(hit[1]));
+    }
+    for (const hit of raw.matchAll(/[?&]cid=(\d{1,20})\b/gi)) ids.add(BigInt(hit[1]));
+    ids.delete(0n);
+    if (ids.size !== 1) return;
+    const [key] = ids;
+    const other = seen.get(key);
+    if (!other) seen.set(key, row);
+    else {
+      other.possibleDuplicate = row.title;
+      row.possibleDuplicate = other.title;
+    }
+  });
+}
+
 /** Whether a row will be saved, as the person has it now. */
 export const isChosen = row =>
   row.outcome.do === 'ask' ? row.answer !== '' : row.ticked && canTick(row);
@@ -94,7 +124,12 @@ const canTick = row => ['new', 'place', 'link'].includes(row.outcome.do);
 export function withOutcome(row, outcome) {
   const before = row.outcome;
   if (!before || !(canTick(row) || before.do === 'ask')) {
-    return { ...row, outcome, ticked: ['new', 'place'].includes(outcome.do), answer: '' };
+    return {
+      ...row,
+      outcome,
+      ticked: !row.possibleDuplicate && ['new', 'place'].includes(outcome.do),
+      answer: ''
+    };
   }
   const same = JSON.stringify(outcome) === JSON.stringify(before);
   const meant =
@@ -430,6 +465,7 @@ export function createImport(pane, library, finished) {
     // One look at the library is one import, however often its save is sent.
     draft.id = crypto.randomUUID();
     draft.room = { places: reply.places_left, links: reply.links_left };
+    if (draft.lists.some(list => list.starred)) flagPossibleDuplicates(draft.rows, reply.rows);
     draft.rows = draft.rows.map((row, i) => withOutcome(row, reply.rows[i]));
     library.replace(reply);
     return '';
@@ -618,7 +654,9 @@ export function createImport(pane, library, finished) {
       more.hidden = items.children.length >= draws.length;
       more.textContent = `Show more of ${draws.length.toLocaleString('en')}`;
     }
-    const tickable = rows.filter(({ row }) => ['new', 'place'].includes(row.outcome.do));
+    const tickable = rows.filter(
+      ({ row }) => !row.possibleDuplicate && ['new', 'place'].includes(row.outcome.do)
+    );
     if (tickable.length > 1) {
       const word = () =>
         tickable.every(({ at }) => draft.rows[at].ticked) ? 'Untick all places' : 'Tick all places';
@@ -693,6 +731,15 @@ export function createImport(pane, library, finished) {
           'p',
           'saved-links-hint',
           `Another of the lists has a second note for it. The two are longer than one note can be, so this one isn’t brought over: “${other.trim()}”`
+        )
+      );
+    }
+    if (row.possibleDuplicate) {
+      node.append(
+        literal(
+          'p',
+          'saved-links-hint',
+          `Also listed as “${row.possibleDuplicate}” under another link with the same Google ID. Choose which to keep. To attach the other list to the same place, save one now and review the other on a second import.`
         )
       );
     }

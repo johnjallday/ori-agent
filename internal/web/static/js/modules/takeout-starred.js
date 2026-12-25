@@ -14,7 +14,21 @@ export function isStarredFile(name, inArchive = false) {
   return /^(?:Saved|Starred) Places\.(?:geo)?json$/i.test(name);
 }
 
-function readFeature(feature) {
+// A file renamed by hand may contain reviews rather than bookmarks.
+// Inspect keys without recursion, including metadata nested in Location.
+function rejectOtherExports(value) {
+  const pending = [value];
+  while (pending.length) {
+    const next = pending.pop();
+    for (const key of Object.keys(next)) {
+      if (/review|rating|question|answer|label/i.test(key)) throw new ListError('not_stars');
+      const child = next[key];
+      if (child && typeof child === 'object') pending.push(child);
+    }
+  }
+}
+
+function readFeature(feature, limit) {
   const p = feature?.properties;
   if (
     feature?.type !== 'Feature' ||
@@ -26,17 +40,24 @@ function readFeature(feature) {
   }
   // Some older exports use English labels, newer schema examples use snake case.
   // Project just these fields. No coordinates, addresses, history or free text.
-  if (Object.keys(p).some(key => /review|rating|question|answer|label/i.test(key))) {
-    throw new ListError('not_stars');
-  }
+  const xy = feature.geometry.coordinates;
+  if (
+    !Array.isArray(xy) ||
+    xy.length !== 2 ||
+    !xy.every(Number.isFinite) ||
+    Math.abs(xy[0]) > 180 ||
+    Math.abs(xy[1]) > 90
+  )
+    return null;
+  rejectOtherExports(p);
   const url = p['Google Maps URL'] ?? p.google_maps_url;
-  if (typeof url !== 'string' || !isMapsLink(url)) return null;
+  if (typeof url !== 'string' || url.length > limit || !isMapsLink(url)) return null;
   const location = p.Location ?? p.location;
   const first = Array.isArray(location) ? location[0] : location;
   const title = [p.Title, first?.['Business Name'], first?.Name, first?.name].find(
     value => typeof value === 'string' && value.trim()
   );
-  if (!title) return null;
+  if (!title || title.length > limit) return null;
   return { title, url, note: '' };
 }
 
@@ -62,7 +83,7 @@ export function readStarred(data, limits = LIST_LIMITS) {
   const rows = [];
   const malformed = [];
   for (const [index, feature] of collection.features.entries()) {
-    const row = readFeature(feature);
+    const row = readFeature(feature, limits.cell);
     if (row) rows.push({ line: index + 1, ...row });
     else malformed.push(index + 1);
     if (malformed.length > limits.malformed) throw new ListError('malformed');

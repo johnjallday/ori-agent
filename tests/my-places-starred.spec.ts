@@ -26,6 +26,7 @@ test('only selected stars reach the same review and library as Saved', async ({
   await skipOnboarding(page);
   const sent: string[] = [];
   page.on('request', req => {
+    sent.push(req.url());
     if (req.postData()) sent.push(req.postData()!);
   });
   const coffee = 'https://www.google.com/maps?cid=12345';
@@ -78,7 +79,7 @@ test('only selected stars reach the same review and library as Saved', async ({
   await expect(panel.getByText(/Missing or invalid/)).toBeVisible();
   await cancel.click();
   expect(await snapshot()).toHaveLength(0);
-  const choose = async () => {
+  const choose = async (stage: string) => {
     await open.click();
     await chooser.setInputFiles({
       name: 'Saved.zip',
@@ -90,11 +91,14 @@ test('only selected stars reach the same review and library as Saved', async ({
     await expect(stars).not.toBeChecked();
     await stars.press('Space');
     await panel.getByRole('checkbox', { name: 'Coffee' }).check();
-    await shot('lists');
+    await shot(stage);
     await panel.getByRole('button', { name: 'Read the ticked lists' }).click();
     await expect(panel.getByText('Check what comes over')).toBeVisible();
   };
-  await choose();
+  await choose('lists');
+  await cancel.click();
+  expect(await snapshot()).toHaveLength(0);
+  await choose('selected');
   await expect(panel.getByText(/also in a list above/)).toBeVisible();
   await shot('review');
   await panel.getByRole('button', { name: 'Save 2' }).click();
@@ -111,11 +115,14 @@ test('only selected stars reach the same review and library as Saved', async ({
   expect(cafe.favorite).toBeFalsy();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => (document.documentElement.dataset.bsTheme = 'dark'));
-  await choose();
+  await choose('lists-dark');
   await expect(panel.getByText(/Nothing to save/).first()).toBeVisible();
   await shot('repeat');
   await cancel.click();
   expect(await snapshot()).toEqual(kept);
+  expect(sent.filter(value => /^https?:\/\/(?:www\.|maps\.)?google\.com\//.test(value))).toEqual(
+    []
+  );
   expect(sent.join(' ')).not.toMatch(
     /PRIVATE_|BAD_URL|11\.122|FeatureCollection|Saved Places\.json/
   );

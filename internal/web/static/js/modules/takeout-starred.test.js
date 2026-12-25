@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { flagPossibleDuplicates, withOutcome } from './my-places-import.js';
 import { isStarredFile, readStarred } from './takeout-starred.js';
 import { LIST_LIMITS, mergeLists } from './takeout-lists.js';
 
@@ -89,4 +90,32 @@ test('file, count and malformed bounds reject whole inputs', () => {
   ]) {
     assert.throws(() => readStarred(file(coffee, null), { ...LIST_LIMITS, [key]: 0 }), { code });
   }
+});
+
+test('invalid points, nested reviews and oversized values never reach a merged row', () => {
+  for (const coordinates of [undefined, '0,0', [181, 0], [0, -91], [1], [1, '2']]) {
+    const invalid = { ...coffee, geometry: { type: 'Point', coordinates } };
+    assert.deepEqual(readStarred(file(coffee, invalid)).malformed, [2]);
+  }
+  const note = point({ ...coffee.properties, Location: [{ 'Business Name': 'Cafe', Rating: 5 }] });
+  assert.throws(() => readStarred(file(coffee, note)), { code: 'not_stars' });
+  const oversized = point({ ...coffee.properties, Title: 'A'.repeat(LIST_LIMITS.cell + 1) });
+  const stars = readStarred(file(oversized, coffee));
+  assert.deepEqual(stars.malformed, [1]);
+  assert.equal(stars.rows[0].title, 'Coffee');
+});
+
+test('a CID under two different links in one review requires individual choices', () => {
+  const rows = [
+    url,
+    'https://www.google.com/maps?cid=12345',
+    'https://www.google.com/maps/place/A/data=!1s0x1:0x3039',
+    'https://www.google.com/maps?cid=5'
+  ].map((url, i) => ({ url, title: 'Place ' + i }));
+  const outcomes = rows.map(() => ({ do: 'new' }));
+  flagPossibleDuplicates(rows, outcomes);
+  assert.deepEqual(
+    rows.map((r, i) => withOutcome(r, outcomes[i]).ticked),
+    [false, false, false, true]
+  );
 });
