@@ -389,15 +389,6 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 		v.History, v.Folders = nil, nil
 		return v, nil // no assistant lookup or cross-workspace comparison
 	}
-	// Ideas are private to the current owner's completed Away report. Never
-	// attach them to history selections, connection or reference responses.
-	if req.Review == "" && live.ID == v.Review && live.State == "complete" && !v.Scan && len(live.WorkspaceIdeas) > 0 {
-		v.Suggesting = true
-		v.WorkspaceIdeas, err = s.workspaceIdeas(ctx, owner, live, v.Folders)
-		if err != nil {
-			return View{}, err
-		}
-	}
 	v.Discovery, err = s.discovery(ctx, owner, live, v.Review)
 	if err != nil {
 		return View{}, err
@@ -405,6 +396,17 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	for _, card := range v.Discovery.Connections {
 		if !card.Confirmed {
 			v.Pending++
+		}
+	}
+	// Ideas are private to the current owner's live Away report. Never
+	// attach them to history selections, connection or reference responses.
+	if req.Review == "" && live.ID == v.Review && !v.Scan && len(live.WorkspaceIdeas) > 0 {
+		v.Suggesting = true
+		if live.State == "complete" {
+			v.WorkspaceIdeas, err = s.workspaceIdeas(ctx, owner, live, v.Folders)
+		}
+		if err != nil {
+			return View{}, err
 		}
 	}
 	return v, nil

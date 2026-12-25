@@ -109,12 +109,13 @@ type View struct {
 }
 
 type session struct {
-	WorkspaceIdeas    []string    `json:",omitempty"`
-	persisted         string      // last durable snapshot for compare-and-swap across workers
-	Saved             *savedVisit `json:",omitempty"`
-	Claim             string      `json:",omitempty"` // rotates on resume even when every setting stays the same
-	Criteria          *Criteria   `json:",omitempty"`
-	AI                *AIView     `json:",omitempty"`
+	IdeaRows          map[string][]int64 `json:",omitempty"`
+	WorkspaceIdeas    []string           `json:",omitempty"`
+	persisted         string             // last durable snapshot for compare-and-swap across workers
+	Saved             *savedVisit        `json:",omitempty"`
+	Claim             string             `json:",omitempty"` // rotates on resume even when every setting stays the same
+	Criteria          *Criteria          `json:",omitempty"`
+	AI                *AIView            `json:",omitempty"`
 	ID, State, Reason string
 	Started, Ended    string
 	Selected          []Selection
@@ -308,7 +309,7 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 	if (r.References != nil) != (r.Action == "references") || (r.References != nil && !r.References.valid()) || (explorer && r.Review == "") {
 		return v, ErrChanged
 	}
-	if (r.Connection != nil) != (r.Action == "connection") || (r.Review != "" && !scanCommand && r.Action != "history" && !explorer && r.Action != "share" && r.Action != "connection") {
+	if (r.Connection != nil) != (r.Action == "connection") || (r.Review != "" && !scanCommand && r.Action != "history" && !explorer && r.Action != "stop-discovery" && r.Action != "share" && r.Action != "connection") {
 		return v, ErrChanged
 	}
 	if (r.Collection != nil) != (r.Action == "collection") {
@@ -565,10 +566,24 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		s.start(owner, run, confirmed)
 		s.revision = uuid.NewString()
 	case "stop-discovery":
-		if run.State != "complete" || len(run.WorkspaceIdeas) == 0 || v.Scan {
+		if r.Review == "" || r.Review != run.ID || len(run.WorkspaceIdeas) == 0 || v.Scan {
 			return v, ErrChanged
 		}
-		run.WorkspaceIdeas = nil
+		// Never let a joining worker publish ideas after a withdrawal.
+		// A restart also presents an unfinished review as paused.
+		if s.worker != nil && s.worker.id == run.ID {
+			s.worker.stop()
+			s.worker = nil
+		}
+		latest, err := s.load(ctx, owner)
+		if err != nil || latest.ID != run.ID || len(latest.WorkspaceIdeas) == 0 {
+			return v, ErrChanged
+		}
+		run = latest
+		if run.State != "complete" {
+			run.State, run.Reason = "paused", "Workspace ideas off. Resume the review when you’re ready."
+		}
+		run.WorkspaceIdeas, run.IdeaRows = nil, nil
 		if err := s.transition(ctx, owner, &run); err != nil {
 			return v, err
 		}

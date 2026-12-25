@@ -1,5 +1,13 @@
 import { expect, test } from '@playwright/test';
-import { mkdirSync, readFileSync, realpathSync, writeFileSync, renameSync } from 'node:fs';
+import {
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+  openSync,
+  writeSync,
+  closeSync
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -129,26 +137,55 @@ test('only selected Away folders suggest private workspaces and old evidence exp
   await expect(report).toContainText('No new workspace ideas');
   await button('End review').click();
   await expect(button('Activate Away Mode')).toBeVisible();
-  put('Documents/writing/main.tex');
+  mkdirSync(join(home, 'Documents/writing'));
+  const writing = openSync(join(home, 'Documents/writing/main.tex'), 'wx');
+  try {
+    writeSync(writing, 'first version');
+    await confirm();
+    await downloads.uncheck();
+    await start();
+    await expect(report).toContainText('Writing');
+    await expect(report).not.toContainText('Music Production');
+    await expect(panel).toContainText('reused');
+    await page.setViewportSize({ width: 390, height: 880 });
+    await report.scrollIntoViewIfNeeded();
+    await shot('away-new');
+    // Change the file in place without a refresh. Clicking the stale card
+    // must recheck it before offering to save an interest or create anything.
+    writeSync(writing, ' revised');
+    await button('Set up Writing').click();
+    await expect(report).toContainText('No new workspace ideas');
+    await expect(button('Review workspace')).toHaveCount(0);
+  } finally {
+    closeSync(writing);
+  }
+  await button('End review').click();
+  await expect(button('Activate Away Mode')).toBeVisible();
   await confirm();
   await downloads.uncheck();
   await start();
+  await expect(panel).toContainText('1 changed');
   await expect(report).toContainText('Writing');
-  await expect(report).not.toContainText('Music Production');
-  await expect(panel).toContainText('reused');
-  await page.setViewportSize({ width: 390, height: 880 });
-  await report.scrollIntoViewIfNeeded();
-  await shot('away-new');
-  renameSync(join(home, 'Documents/writing/main.tex'), join(home, 'Documents/writing/removed.tex'));
-  await button('Refresh').click();
-  await expect(report).toContainText('No new workspace ideas');
   await button('Stop suggestions for this review').click();
   await expect(panel).toContainText('Review complete');
   await expect(report).toHaveCount(0);
   await shot('away-stopped');
+  await button('Refresh').click();
+  await expect(panel).toContainText('Review complete');
+  await expect(report).toHaveCount(0);
   await button('Forget Away records').click();
+  const url = '**/heading-out/review';
+  await page.route(url, async route => {
+    if (route.request().postDataJSON().action !== 'forget') return route.continue();
+    expect((await route.fetch()).ok()).toBe(true);
+    await route.abort();
+  });
   await button('Forget all records').click();
-  await expect(button('Activate Away Mode')).toBeVisible();
+  await expect(button('Check again')).toBeVisible();
+  await page.unroute(url);
+  await confirm();
+  await expect(documents).not.toBeChecked();
+  await expect(downloads).not.toBeChecked();
   await expect(button('While you were away')).toHaveCount(0);
   expect(readFileSync(join(home, 'Documents/a.rpp'), 'utf8')).toBe('unchanged');
 });

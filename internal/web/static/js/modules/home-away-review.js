@@ -193,6 +193,30 @@ function ideaSection(view, refresh, stop) {
     },
     present: () => title.focus(),
     owner: activeHQ,
+    async verify(idea) {
+      // A report can stay open while the file changes, or while another tab
+      // ends the review. Recheck the selected evidence before acting on it.
+      const original = view.workspace_ideas?.find(hint => hint.interest === idea.id);
+      try {
+        const now = await post({ action: 'history' });
+        if (
+          section.isConnected &&
+          now.review === view.review &&
+          now.suggesting &&
+          now.workspace_ideas?.some(
+            hint =>
+              hint.interest === idea.id &&
+              hint.folder === original?.folder &&
+              hint.evidence === original.evidence
+          )
+        )
+          return true;
+      } catch {
+        // The ordinary refresh will offer recovery if access is unavailable.
+      }
+      if (section.isConnected) await refresh();
+      return false;
+    },
     finish: () => document.querySelector('#homeHeadingOut [data-close]')?.click()
   });
   const hints = (view.workspace_ideas || []).map(hint => ({
@@ -340,6 +364,16 @@ export function awayPanel(host, control) {
     message = null;
     host.replaceChildren(node('p', 'Checking Away Mode…'));
     try {
+      // Disarm the default before sending. The server may forget the
+      // records even if its response is lost on the way back.
+      if (
+        action === 'forget' &&
+        activeHQ() &&
+        !interestPreferences(activeHQ()).setDuringAway(false)
+      )
+        window.Toast?.error?.(
+          'Suggestions are off for this visit. Clear the saved Away default in this browser before your next visit.'
+        );
       if (update) {
         await post({ ...update, revision });
         if (seq !== sequence) return;
@@ -356,7 +390,6 @@ export function awayPanel(host, control) {
         keep_running: action === 'activate' || action === 'resume' ? keepRunning : undefined
       });
       if (seq !== sequence) return;
-      if (action === 'forget') interestPreferences(activeHQ()).setDuringAway(false);
       if (view.state && !view.history && run === generation)
         view = await post({ action: 'history' });
       if (seq !== sequence) return;
@@ -644,13 +677,24 @@ export function awayPanel(host, control) {
     }
     const select = value => request('history', undefined, { review: value || undefined });
     const submit = update => request('history', view.revision, { review, update });
+    const stop = () => submit({ action: 'stop-discovery', review: view.review });
+    const suggesting = !review && view.suggesting;
+    const showIdeas = suggesting && view.state === 'complete' && activeHQ();
+    if (suggesting && !showIdeas) {
+      if (enabled(view.state))
+        actions.push(
+          node(
+            'small',
+            'Stopping workspace suggestions pauses this review. You can resume without suggestions.'
+          )
+        );
+      actions.push(button('Stop suggestions for this review', stop));
+    }
     host.replaceChildren(
       reportLead(view),
       reason,
       ...actions,
-      ...(!review && view.suggesting && activeHQ()
-        ? [ideaSection(view, refresh, () => submit({ action: 'stop-discovery' }))]
-        : []),
+      ...(showIdeas ? [ideaSection(view, refresh, stop)] : []),
       historyPicker(view, review, select),
       referenceEntry(view, host, refresh, openScanner),
       ...(view.references.chosen

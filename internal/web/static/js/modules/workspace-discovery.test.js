@@ -137,3 +137,16 @@ test('Away suggestions start off and stay specific to this HQ on this device', (
   assert.ok(preferences.setDuringAway(false));
   assert.equal(preferences.duringAway(), false);
 });
+
+test('a failed browser write disarms the Away default for this visit', () => {
+  const storage = {
+    getItem: () => '{"duringAway":true}',
+    setItem: () => {
+      throw new Error('quota');
+    }
+  };
+  const prefs = interestPreferences('unwritable', storage);
+  assert.equal(prefs.duringAway(), true);
+  assert.equal(prefs.setDuringAway(false), false);
+  assert.equal(interestPreferences('unwritable', storage).duringAway(), false);
+});

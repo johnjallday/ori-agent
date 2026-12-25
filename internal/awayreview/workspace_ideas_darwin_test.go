@@ -1,6 +1,7 @@
 package awayreview
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,6 +72,11 @@ func TestWorkspaceIdeasRespectCurrentVersionsDepthCorrectionsAndWithdrawal(t *te
 		if err := s.reviewFiles(ctx, "me", r); err != nil {
 			t.Fatal(err)
 		}
+		var err error
+		r.IdeaRows, err = s.collectIdeaRows(ctx, "me", r)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if err := s.save(ctx, "me", r); err != nil {
 			t.Fatal(err)
 		}
@@ -126,7 +132,7 @@ func TestWorkspaceIdeasRespectCurrentVersionsDepthCorrectionsAndWithdrawal(t *te
 	scope.Instance = "replacement"
 	check()
 	scope.Instance = "seat"
-	if _, err := s.Do(ctx, "me", Request{Action: "stop-discovery", Revision: s.revision}); err != nil {
+	if _, err := s.Do(ctx, "me", Request{Action: "stop-discovery", Review: "deep", Revision: s.revision}); err != nil {
 		t.Fatal(err)
 	}
 	check()
@@ -135,5 +141,85 @@ func TestWorkspaceIdeasRespectCurrentVersionsDepthCorrectionsAndWithdrawal(t *te
 	}
 	if _, err := s.Do(ctx, "me", Request{Action: "history"}); !errors.Is(err, ErrChanged) {
 		t.Fatal(err)
+	}
+}
+
+func TestWorkspaceIdeasWithdrawalBindsReviewAndSurvivesResume(t *testing.T) {
+	s, scope, _ := folderFixture(t)
+	ctx := t.Context()
+	sel := Selection{Key: "documents", Proof: scope.proof("me", "documents")}
+	run := session{ID: "current", State: "waiting", Selected: []Selection{sel}, WorkspaceIdeas: []string{"documents"}}
+	if err := s.save(ctx, "me", run); err != nil {
+		t.Fatal(err)
+	}
+	paused := historyView(t, s, "")
+	if paused.State != "paused" || !paused.Suggesting || len(paused.WorkspaceIdeas) > 0 {
+		t.Fatal(paused)
+	}
+	stop := Request{Action: "stop-discovery", Revision: paused.Revision}
+	for _, wrong := range []string{"", "previous"} {
+		stop.Review = wrong
+		if _, err := s.Do(ctx, "me", stop); !errors.Is(err, ErrChanged) {
+			t.Fatal(err)
+		}
+	}
+	stop.Review = paused.Review
+	if _, err := s.Do(ctx, "me", stop); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Do(ctx, "me", Request{Action: "resume", Revision: s.revision}); err != nil {
+		t.Fatal(err)
+	}
+	live, err := s.load(ctx, "me")
+	if err != nil || live.ID != run.ID || len(live.WorkspaceIdeas) != 0 || len(live.Selected) != 1 {
+		t.Fatal(err, live)
+	}
+}
+
+func TestWorkspaceIdeaWitnessesBoundedAndRecheckedAcrossFolders(t *testing.T) {
+	s, scopes, _ := connectionFixture(t)
+	ctx := t.Context()
+	docs := scopes["documents"].Root.Path
+	for i := range 20 {
+		if err := os.WriteFile(filepath.Join(docs, fmt.Sprintf("note-%d.md", i)), []byte("Private"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(docs, "project.rpp"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	run := session{ID: "bounded", State: "complete", WorkspaceIdeas: []string{"documents", "downloads"}}
+	for _, key := range run.WorkspaceIdeas {
+		run.Selected = append(run.Selected, s.offer(ctx, "me", key).Selection)
+	}
+	if err := s.reviewFiles(ctx, "me", run); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	run.IdeaRows, err = s.collectIdeaRows(ctx, "me", run)
+	if err != nil || len(run.IdeaRows["documents"]) != witnessesPerIdea+1 {
+		t.Fatal(err, run.IdeaRows)
+	}
+	if err := s.save(ctx, "me", run); err != nil {
+		t.Fatal(err)
+	}
+	live, err := s.load(ctx, "me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := historyView(t, s, "")
+	if len(v.WorkspaceIdeas) != 2 || !strings.Contains(fmt.Sprint(v.WorkspaceIdeas), "notes") {
+		t.Fatal(v.WorkspaceIdeas)
+	}
+	resolve := s.resolve
+	s.resolve = func(ctx context.Context, owner, key string) (Scope, error) {
+		if key == "downloads" {
+			scopes["documents"].Instance = "replacement"
+		}
+		return resolve(ctx, owner, key)
+	}
+	ideas, err := s.workspaceIdeas(ctx, "me", live, v.Folders)
+	if err != nil || len(ideas) != 0 || scopes["documents"].Instance != "replacement" {
+		t.Fatal(err, ideas)
 	}
 }

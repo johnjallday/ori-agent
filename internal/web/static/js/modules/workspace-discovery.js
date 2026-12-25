@@ -43,6 +43,8 @@ export function namedInterest(value) {
 
 // Store only explicit choices in this browser, scoped to the current HQ.
 // Rebuild display names from the catalogue. Never persist paths or evidence.
+const disabledAway = new Set();
+
 export function interestPreferences(hq, storage) {
   const key = 'ori.interests.v1.' + hq;
   const read = () => {
@@ -64,11 +66,16 @@ export function interestPreferences(hq, storage) {
     }
   };
   return {
-    duringAway: () => read().duringAway === true,
-    setDuringAway: value =>
-      write(state => {
-        state.duringAway = value === true;
-      }),
+    duringAway: () => !disabledAway.has(key) && read().duringAway === true,
+    setDuringAway(value) {
+      if (!value) disabledAway.add(key);
+      const ok = write(state => {
+        if (value) state.duringAway = true;
+        else delete state.duringAway;
+      });
+      if (ok) disabledAway.delete(key);
+      return ok;
+    },
     saved() {
       const state = read();
       return [...interests].map(([id, [name]]) => ({
@@ -135,6 +142,7 @@ export function discoveryView({
   present,
   close,
   owner,
+  verify,
   finish
 }) {
   function screen(heading, description) {
@@ -198,7 +206,12 @@ export function discoveryView({
       remember.checked = preferences()
         .saved()
         .find(item => item.id === idea.id)?.remembered;
-      remember.onchange = () => {
+      remember.onchange = async () => {
+        if (verify) {
+          remember.disabled = true;
+          if (!(await verify(idea)) || !current()) return;
+          remember.disabled = false;
+        }
         if (!preferences().change(idea.id, { remembered: remember.checked })) {
           remember.checked = !remember.checked;
           status.textContent = 'Browser storage is unavailable. Your preference was not saved.';
@@ -211,6 +224,7 @@ export function discoveryView({
     async function resolve() {
       try {
         const target = await checkDestination(idea, hq);
+        if (verify && !(await verify(idea))) return;
         if (!current()) return;
         const key = destinationKey(target);
         if (key === shown) return target;
@@ -371,7 +385,14 @@ export function discoveryView({
       const body = element('div');
       const controls = element('div', '', 'discovery-controls');
       const action = (label, run, quiet = false) => {
-        const btn = control(label, run);
+        const btn = control(label, async () => {
+          if (verify) {
+            btn.disabled = true;
+            if (!(await verify(idea)) || !choices.contains(card)) return;
+            btn.disabled = false;
+          }
+          run();
+        });
         btn.setAttribute('aria-label', label + ' ' + idea.name);
         if (quiet) btn.classList.add('discovery-quiet');
         controls.append(btn);
