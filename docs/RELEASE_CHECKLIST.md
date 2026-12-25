@@ -86,8 +86,25 @@ and immediately before publication. It does not cancel jobs already running.
 
 The daily **Auto Release** workflow counts the PRs landed on `dev` since the last
 stable tag: a squash merge's `(#N)` subject or a merge commit's
-`Merge pull request #N`. The release merge-back is not counted. It requires the exact source commit's successful **CI** push
-run, not merely an unrelated successful check. Fetch/API failures fail closed.
+`Merge pull request #N`. The release merge-back is not counted. It requires the exact source commit's successful **CI**
+run on `dev`, not merely an unrelated successful check. Fetch/API failures fail closed.
+
+That run is the one a merge's push started, or the one the workflow starts
+itself. Each day its first job looks at `dev`'s newest commit: if CI has not
+run on it, and no run appears within two minutes, the job starts one
+(`gh workflow run ci.yml --ref dev`). Either way it waits for the run to
+finish, up to `RELEASE_CI_WAIT_SECONDS` (100 minutes by default). A run whose
+only loss was a hosted Mac that GitHub never assigned has its failed jobs run
+once more, on the evidence
+[CI_TRIAGE.md](CI_TRIAGE.md#marked-map-retry-evidence) asks for. A `dev` run
+that ends red turns that job red, whatever the PR count and whether or not a
+release is being tested; `AUTO_RELEASE_HOLD=1` stops the job from starting or
+waiting for anything.
+
+`dev` may move on while the run works. The gate then judges the newest commit
+on `dev`'s own line that CI has run on, and cuts the candidate from that
+commit: the PRs counted and listed are the ones it holds, and a PR merged
+after it waits for the next batch.
 
 ```bash
 # Where the lifecycle stands, as JSON with a one-line next step (reads only):
@@ -250,8 +267,9 @@ commit would change no files and opens `release-merge-back/vX.Y.Z`, a zero-diff
 merge-commit PR with auto-merge armed. react lands it after its CI run, and the
 run after that cuts the batch. Holds only a person can clear turn the scheduled
 run red instead of leaving it quietly green: dev is missing release content, a
-merge-back PR finished its CI run without landing, or dev CI is red at the
-minimum PR count. Feature PRs continue throughout. The cadence and DevOps
+merge-back PR finished its CI run without landing, CI is red on the newest
+`dev` commit it has run on, or that run could not be started. Feature PRs
+continue throughout. The cadence and DevOps
 dashboard compare the stable tag's ancestry rather than publication time, so
 work merged while you were testing is correctly included in the next batch.
 

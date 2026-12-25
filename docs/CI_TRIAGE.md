@@ -127,7 +127,10 @@ outcomes. Do not retry assertions or races into a pass.
 On dev, different push SHAs can queue for runners independently. Measure time
 from workflow creation, including time before the first job, and separate
 runner wait from execution. Out-of-order completion is possible. Always check
-the push run for the exact commit required by the release operation.
+the run for the exact commit required by the release operation. On `dev` that
+is the run a merge's push started or the one the daily Auto Release run
+started itself (event `workflow_dispatch`), whichever is newer; on a release
+branch or a tag only a push run counts.
 
 ## Marked-map retry evidence
 
@@ -196,9 +199,13 @@ checks are triggers, not the complete list of jobs a retry would repeat.
 - Active release branches: `git ls-remote --heads origin 'release/*'` (at most
   one) and their heads. Newest RC for that version: `git ls-remote --tags origin
   'v*'`. `status` already lists these.
-- For `dev` HEAD and each release head, the latest **push** run of the CI
-  workflow for that exact SHA:
+- For each release head, the latest **push** run of the CI workflow for that
+  exact SHA:
   `gh run list --workflow CI --branch <branch> --event push --json headSha,status,conclusion,databaseId,url`.
+  For `dev`, the newest commit CI has run on and its latest run, started by a
+  push or by the daily Auto Release run: drop `--event push` and add `event`
+  to the fields, then ignore `pull_request` runs. `status` reports that commit
+  as `dev.tested` and the run as `dev.ci`.
   In progress is not red; stop and let the next fire decide.
 - For the newest RC tag, the latest run of the Release workflow:
   `gh run list --workflow Release --branch <tag> --json status,conclusion,databaseId,url`.
@@ -218,7 +225,10 @@ and assertion lines, or the failing step. Classify:
   by concurrency. If the run has a single attempt, is still needed, and every
   failure is infrastructure or its dependent guard, rerun its failed jobs once
   (`gh run rerun <id> --failed`) and stop with a report. If it was already
-  rerun, treat it as code.
+  rerun, treat it as code. The daily Auto Release run makes that one rerun
+  itself for a `dev` run whose only loss was a hosted Mac that GitHub never
+  assigned, so a `dev` run it reports red has either had its rerun or failed
+  for another reason.
 - **Code**: a test, lint or build failure in the repository's own code or
   tests. Continue.
 - **Unknown**: continue; reproduction decides.

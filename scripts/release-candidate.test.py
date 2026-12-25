@@ -61,6 +61,8 @@ class GitFixture(unittest.TestCase):
         self.source = rc.git("rev-parse", "HEAD")
         self.releases = {"v1.2.3": {"isDraft": False, "isPrerelease": False}}
         self.runs = {}
+        self.jobs = {}
+        self.annotations = {}
         self.prs = [{"number": 1, "url": "https://example.invalid/merge-back",
                      "headRefName": "release/v1.2.4", "headRefOid": "0" * 40}]
         self.promote_runs = []
@@ -82,6 +84,10 @@ class GitFixture(unittest.TestCase):
             url = args[-1]
             if "/releases?" in url:
                 return [[{"tag_name": tag, "draft": release["isDraft"]} for tag, release in self.releases.items()]]
+            if "/attempts/1/jobs" in url:
+                return [{"jobs": self.jobs[int(url.split("/actions/runs/")[1].split("/")[0])]}]
+            if url.endswith("/annotations"):
+                return self.annotations[int(url.split("/check-runs/")[1].split("/")[0])]
             workflow = url.split("/workflows/")[1].split("/")[0]
             sha = parse_qs(urlparse(url).query)["head_sha"][0]
             if (workflow, sha) in self.runs:
@@ -101,9 +107,30 @@ class GitFixture(unittest.TestCase):
         raise AssertionError(args)
 
     @staticmethod
-    def workflow_run(sha, branch, conclusion="success", status="completed", number=1, event="push"):
-        return {"id": number, "head_sha": sha, "head_branch": branch, "status": status,
+    def workflow_run(sha, branch, conclusion="success", status="completed", number=1, event="push", attempt=1):
+        return {"id": number, "head_sha": sha, "head_branch": branch, "status": status, "run_attempt": attempt,
                 "conclusion": conclusion, "event": event, "html_url": "https://example.invalid/run"}
+
+    def lose_the_mac(self, run, mac=70):
+        """Give a run the jobs of one whose hosted Mac GitHub never assigned, as run 51721807611 had them."""
+        def guard(name, step):
+            return {"id": mac + len(jobs), "name": name, "conclusion": "failure", "runner_id": 1000048727,
+                    "runner_name": "GitHub Actions 1000048727",
+                    "steps": [{"name": "Set up job", "conclusion": "success"}, {"name": step, "conclusion": "failure"},
+                              {"name": "Complete job", "conclusion": "success"}]}
+
+        jobs = [{"id": 60, "name": "Lint", "conclusion": "success", "runner_id": 7, "runner_name": "r", "steps": []},
+                {"id": 61, "name": "E2E Tests", "conclusion": "skipped", "runner_id": 0, "runner_name": "", "steps": []},
+                {"id": mac, "name": rc.MAC_EXECUTOR, "conclusion": "cancelled", "runner_id": 0, "runner_name": "",
+                 "steps": []}]
+        for name, step in rc.MAC_GUARDS.items():
+            jobs.append(guard(name, step))
+        self.jobs[run] = jobs
+        self.annotations[mac] = [
+            {"path": ".github", "annotation_level": "failure", "message": rc.NOT_ACQUIRED},
+            {"path": ".github", "annotation_level": "notice",
+             "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."}]
+        return jobs
 
     def commit(self, subject, file="product"):
         with Path(file).open("a") as target:
@@ -219,22 +246,182 @@ class LifecycleTests(GitFixture):
             rc.evaluate(rc.Repository())
         self.assertEqual(self.outputs()["ready"], "false")
 
-    def test_await_ci_does_not_wait_on_a_finished_red_run_or_a_hold(self):
-        self.runs["ci.yml", self.source] = [self.workflow_run(self.source, "dev", conclusion="failure")]
+    def test_await_ci_does_not_wait_on_a_green_run_or_a_hold(self):
         self.assertEqual(self.wait_for_ci([]), [])
         running = [self.workflow_run(self.source, "dev", conclusion=None, status="in_progress")]
         self.runs["ci.yml", self.source] = running
         with patch.dict(os.environ, {"AUTO_RELEASE_HOLD": "true"}):
             self.assertEqual(self.wait_for_ci([]), [])
 
-    def test_await_ci_waits_a_bounded_time_for_a_run_that_does_not_exist_yet(self):
-        self.runs["ci.yml", self.source] = []
-        self.assertEqual(len(self.wait_for_ci([])), 10)
+    START_DEV_CI = ("gh", "workflow", "run", "ci.yml", "--ref", "dev")
 
-    def test_await_ci_skips_when_a_release_branch_is_already_active(self):
-        self.prepare()
-        self.runs["ci.yml", self.source] = [self.workflow_run(self.source, "dev", conclusion=None, status="in_progress")]
-        self.assertEqual(self.wait_for_ci([]), [])
+    def test_await_ci_starts_the_run_dev_has_not_had_and_evaluate_accepts_it(self):
+        # A merge into dev need not start CI: the daily gate starts the run itself, once.
+        self.runs["ci.yml", self.source] = []
+        with self.assertRaisesRegex(rc.NotReady, "No ci.yml run for dev"):
+            rc.evaluate(rc.Repository())
+        started = self.workflow_run(self.source, "dev", None, "queued", event="workflow_dispatch")
+        green = self.workflow_run(self.source, "dev", event="workflow_dispatch")
+        with self.gh_writes() as calls:
+            # A merge's own run may lag its push: the head gets two minutes to show it before one is started.
+            self.assertEqual(len(self.wait_for_ci([[], [], [self.workflow_run(self.source, "dev")]])), 3)
+            self.assertEqual(calls, [])
+            self.runs["ci.yml", self.source] = []
+            self.assertEqual(len(self.wait_for_ci([[], [], [], [], [], [started], [green]])), 7)
+            self.assertEqual(calls, [self.START_DEV_CI])
+            # A head that already has a run, whoever started it, is not started again.
+            self.assertEqual(self.wait_for_ci([]), [])
+            self.assertEqual(calls, [self.START_DEV_CI])
+        rc.evaluate(rc.Repository())
+        self.assertEqual((self.outputs()["ready"], self.outputs()["sha"]), ("true", self.source))
+        # The same run authorizes the cut itself.
+        rc.prepare(rc.Repository(), "v1.2.4", self.source)
+        self.assertIn("v1.2.4-rc.1", rc.Repository().tags)
+
+    def test_await_ci_waits_a_bounded_time_for_a_run_that_never_appears(self):
+        self.runs["ci.yml", self.source] = []
+        with self.gh_writes() as calls:
+            # Two minutes for a run of its own, then five for the one that was started.
+            self.assertEqual(len(self.wait_for_ci([])), 4 + 10)
+            self.assertEqual(calls, [self.START_DEV_CI])
+
+    def test_a_run_that_cannot_be_started_turns_the_wait_red(self):
+        self.runs["ci.yml", self.source] = []
+        with self.gh_writes(refuse=(self.START_DEV_CI,)):
+            with self.assertRaisesRegex(rc.Stuck, "could not start CI on dev"):
+                self.wait_for_ci([])
+
+    def test_a_requested_run_counts_for_ci_on_dev_and_nowhere_else(self):
+        sha = self.prepare()
+        repo = rc.Repository()
+        self.runs["ci.yml", sha] = [self.workflow_run(sha, "release/v1.2.4", event="workflow_dispatch")]
+        self.assertIsNone(repo.workflow_state("ci.yml", sha, "release/v1.2.4"))
+        self.runs["release.yml", sha] = [self.workflow_run(sha, self.tag, event="workflow_dispatch")]
+        with self.assertRaisesRegex(rc.NotReady, "No release.yml run"):
+            repo.successful_workflow("release.yml", sha, self.tag)
+        self.runs["release.yml", self.source] = [self.workflow_run(self.source, "dev", event="workflow_dispatch")]
+        self.assertIsNone(repo.workflow_state("release.yml", self.source, "dev"))
+        # On dev the newer of the two decides, whichever kind it is.
+        self.runs["ci.yml", self.source] = [self.workflow_run(self.source, "dev", number=1),
+                                            self.workflow_run(self.source, "dev", "failure", number=2,
+                                                              event="workflow_dispatch"),
+                                            self.workflow_run(self.source, "dev", number=3, event="pull_request")]
+        self.assertEqual(repo.workflow_state("ci.yml", self.source, "dev")["conclusion"], "failure")
+
+    def test_the_gate_cuts_the_commit_ci_ran_on_when_dev_moved_on_meanwhile(self):
+        self.runs["ci.yml", self.source] = [self.workflow_run(self.source, "dev", event="workflow_dispatch")]
+        newer = self.commit("feat: landed while CI ran (#11)")
+        rc.git("push", "-q", "origin", "dev")
+        self.runs["ci.yml", newer] = []
+        rc.evaluate(rc.Repository())
+        self.assertEqual((self.outputs()["ready"], self.outputs()["sha"]), ("true", self.source))
+        report = self.status()
+        self.assertEqual((report["dev"]["sha"], report["dev"]["tested"]), (newer, self.source))
+        self.assertIn(f"gate cuts v1.2.4 from dev {self.source[:7]}", report["next"])
+        # The count is the tested commit's own: the newer PR is not in that candidate.
+        with patch.dict(os.environ, {"RELEASE_MIN_PRS": "11"}):
+            self.clear_outputs()
+            rc.evaluate(rc.Repository())
+            self.assertEqual(self.outputs(), {"ready": "false"})
+        # A newer run that is still working is the one that decides, and a red one is somebody's to fix.
+        self.runs["ci.yml", newer] = [self.workflow_run(newer, "dev", None, "in_progress", event="workflow_dispatch")]
+        with self.assertRaisesRegex(rc.NotReady, "not green"):
+            rc.evaluate(rc.Repository())
+        self.runs["ci.yml", self.source] = [self.workflow_run(self.source, "dev", "failure")]
+        self.runs["ci.yml", newer] = []
+        with self.assertRaisesRegex(rc.Stuck, f"dev CI failed for dev@{self.source[:7]}"):
+            rc.evaluate(rc.Repository())
+        # Nothing within reach has a run: the gate holds and the daily wait starts one.
+        self.runs["ci.yml", self.source] = []
+        with patch.object(rc, "DEV_CI_REACH", 1):
+            self.assertEqual(rc.tested_on_dev(rc.Repository(), "v1.2.3"), (None, None))
+        self.assertIn("the daily gate starts it", self.status()["next"])
+
+    def test_a_tested_commit_older_than_the_merge_back_is_not_cut(self):
+        sha = self.ship()
+        rc.git("checkout", "-q", "dev")
+        before = self.commit("feat: landed before the merge-back (#11)")
+        rc.git("merge", "-q", "--no-ff", "-m", "Merge pull request #12 from owner/release/v1.2.4", sha)
+        rc.git("push", "-q", "origin", "dev")
+        merged = rc.git("rev-parse", "HEAD")
+        self.runs["ci.yml", merged] = []
+        self.runs["ci.yml", before] = [self.workflow_run(before, "dev", event="workflow_dispatch")]
+        with patch.dict(os.environ, {"RELEASE_MIN_PRS": "1"}):
+            with self.assertRaisesRegex(rc.NotReady, "older than the merge-back of v1.2.4"):
+                rc.evaluate(rc.Repository())
+        self.assertEqual(self.outputs()["ready"], "false")
+
+    def test_a_red_run_on_dev_turns_the_wait_red_whatever_the_release_is_doing(self):
+        red = [self.workflow_run(self.source, "dev", conclusion="failure", number=5)]
+        self.runs["ci.yml", self.source] = red
+        self.jobs[5] = [{"id": 60, "name": "Lint", "conclusion": "failure", "runner_id": 7, "runner_name": "r",
+                         "steps": [{"name": "golangci-lint", "conclusion": "failure"}]}]
+        with self.gh_writes() as calls:
+            # Below the minimum the release gate holds quietly, and dev is still broken.
+            with patch.dict(os.environ, {"RELEASE_MIN_PRS": "11"}):
+                with self.assertRaisesRegex(rc.Stuck, "dev CI failed for dev@.* run ci-triage"):
+                    self.wait_for_ci([])
+            # So it is while a release is being tested.
+            self.runs.pop(("ci.yml", self.source))
+            candidate = self.prepare()
+            self.runs["ci.yml", self.source] = red
+            with self.assertRaises(rc.Stuck):
+                self.wait_for_ci([])
+            # A red release branch stays the watcher's: this job only waits for that one.
+            self.runs["ci.yml", candidate] = [self.workflow_run(candidate, "release/v1.2.4", "failure", number=6)]
+            self.assertEqual(self.wait_for_ci([], candidate="v1.2.4"), [])
+            self.assertEqual(calls, [])
+
+    def test_await_ci_reruns_once_a_dev_run_that_only_lost_its_hosted_mac(self):
+        rerun = ("gh", "run", "rerun", "5", "--failed")
+        lost = [self.workflow_run(self.source, "dev", "failure", number=5)]
+        again = [self.workflow_run(self.source, "dev", None, "in_progress", number=5, attempt=2)]
+        green = [self.workflow_run(self.source, "dev", number=5, attempt=2)]
+        self.lose_the_mac(5)
+        self.runs["ci.yml", self.source] = lost
+        with self.gh_writes() as calls:
+            # GitHub may show the failed first attempt for a moment after the request.
+            self.assertEqual(self.wait_for_ci([lost, again, green]), [30, 30, 30])
+            self.assertEqual(calls, [rerun])
+        # Once: a second attempt that fails the same way is somebody's to read.
+        self.runs["ci.yml", self.source] = [self.workflow_run(self.source, "dev", "failure", number=5, attempt=2)]
+        with self.gh_writes() as calls:
+            with self.assertRaises(rc.Stuck):
+                self.wait_for_ci([])
+            self.runs["ci.yml", self.source] = lost
+            with self.assertRaises(rc.Stuck):
+                self.wait_for_ci([[self.workflow_run(self.source, "dev", "failure", number=5, attempt=2)]])
+            self.assertEqual(calls, [rerun])
+        # A refused rerun is red too, and says so.
+        self.runs["ci.yml", self.source] = lost
+        with self.gh_writes(refuse=(rerun,)):
+            with self.assertRaisesRegex(rc.Stuck, "lost its hosted Mac .* could not be rerun"):
+                self.wait_for_ci([])
+
+    def test_only_the_whole_lost_mac_evidence_earns_the_rerun(self):
+        def spoil(change):
+            jobs = self.lose_the_mac(5)
+            change(jobs)
+            return rc.lost_only_the_mac(5)
+
+        mac, guard = 2, 3
+        self.assertTrue(spoil(lambda jobs: None))
+        # A failed test beside the lost runner is evidence, not a retry.
+        self.assertFalse(spoil(lambda jobs: jobs.append({"id": 90, "name": "Unit execution (ubuntu-latest, 1)",
+                                                         "conclusion": "failure", "runner_id": 7, "runner_name": "r",
+                                                         "steps": [{"name": "Run unit tests", "conclusion": "failure"}]})))
+        # A Mac that ran, was only cancelled, or lacks GitHub's own note proves nothing.
+        self.assertFalse(spoil(lambda jobs: jobs[mac].update(runner_id=9, runner_name="GitHub Actions 9")))
+        self.assertFalse(spoil(lambda jobs: jobs[mac].update(steps=[{"name": "Set up job", "conclusion": "cancelled"}])))
+        self.assertFalse(spoil(lambda jobs: jobs[mac].update(conclusion="failure")))
+        self.assertFalse(spoil(lambda jobs: self.annotations.update({70: self.annotations[70][1:]})))
+        self.assertFalse(spoil(lambda jobs: jobs.pop(mac)))
+        # A guard that failed anywhere but its one reading step is its own failure.
+        self.assertFalse(spoil(lambda jobs: jobs[guard]["steps"].append({"name": "Merge coverage", "conclusion": "failure"})))
+        self.assertFalse(spoil(lambda jobs: jobs[guard].update(conclusion="cancelled")))
+        # What cannot be read is not proven.
+        self.assertFalse(spoil(lambda jobs: self.annotations.pop(70)))
+        self.assertFalse(rc.lost_only_the_mac(404))
 
     def test_below_threshold_and_force_only_bypasses_cadence(self):
         with patch.dict(os.environ, {"RELEASE_MIN_PRS": "11"}):
@@ -594,6 +781,14 @@ class LifecycleTests(GitFixture):
                 self.react("CI", "dev", "f" * 40)  # a commit nobody knows
             self.react("CI", "dev", dev)
             self.assertEqual(calls, [("gh", "pr", "merge", "7", "--merge")])
+            # The run the daily gate starts on dev stands in for a push run, there and nowhere else.
+            calls.clear()
+            self.react("CI", "release/v1.2.4", dev, event="workflow_dispatch")
+            self.react("Release", "dev", dev, event="workflow_dispatch")
+            self.react("CI", "dev", dev, event="schedule")
+            self.assertEqual(calls, [])
+            self.react("CI", "dev", dev, event="workflow_dispatch")
+            self.assertEqual(calls, [("gh", "pr", "merge", "7", "--merge")])
 
     def test_react_leaves_stable_builds_to_the_merge_back_and_respects_the_hold(self):
         sha = self.prepare()
@@ -854,6 +1049,18 @@ class EntryPointTests(unittest.TestCase):
                 self.assertEqual(rc.main(), code, error)
             self.assertIn(f"{verdict} — {error}", out.getvalue())
 
+    def test_the_wait_goes_red_only_for_dev_itself(self):
+        for error, code, said in ((rc.Stuck("dev CI failed for dev@abc1234"), 1, "HOLD — dev CI failed"),
+                                  (rc.NotReady("AUTO_RELEASE_HOLD is set"), 0, "Not waiting for CI — AUTO_RELEASE_HOLD"),
+                                  (rc.Refusal("gh api failed"), 0, "Not waiting for CI — gh api failed"),
+                                  (KeyError("workflow_runs"), 0, "Not waiting for CI — 'workflow_runs'")):
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": "", "GITHUB_OUTPUT": ""}), \
+                    patch.object(rc, "Repository"), patch.object(rc, "await_ci", side_effect=error), \
+                    patch.object(sys, "argv", ["release-candidate.py", "await-ci"]), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(rc.main(), code, error)
+            self.assertIn(said, out.getvalue())
+
     def test_confirmation_and_dispatch_are_exact_without_local_git_mutation(self):
         with tempfile.TemporaryDirectory(prefix="ori-rc-cli-") as temp:
             root = Path(temp)
@@ -925,11 +1132,27 @@ class EntryPointTests(unittest.TestCase):
         self.assertIn("head_repository.full_name == github.repository", react_job)
         for prefix in ("release/", "release-merge-back/"):
             self.assertIn(f"startsWith(github.event.workflow_run.head_branch, '{prefix}')", react_job)
+        # The run the wait starts on dev counts like a push run there, and nowhere else.
+        self.assertIn("|| (github.event.workflow_run.event == 'workflow_dispatch'\n"
+                      "              && github.event.workflow_run.name == 'CI'\n"
+                      "              && github.event.workflow_run.head_branch == 'dev')", react_job)
+        self.assertEqual(react_job.count("workflow_dispatch"), 1)
         # The CI wait must not hold that lock, or it queues react and promotion behind it.
         wait_job = auto.split("  await-ci:", 1)[1].split("\n  evaluate:", 1)[0]
         self.assertNotIn("concurrency:", wait_job)
         self.assertIn("await-ci --candidate", wait_job)
         self.assertIn("needs: await-ci", auto)
+        # It starts and reruns CI on dev with the run's own token, which can do that
+        # and cannot push; a full run and one more round of its Mac jobs fit its time.
+        self.assertIn("permissions:\n      contents: read\n      actions: write\n", wait_job)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", wait_job)
+        self.assertNotIn("RELEASE_PAT", wait_job)
+        self.assertIn("timeout-minutes: 120\n", wait_job)
+        # A red wait must not stop the gate, which reads CI itself.
+        evaluate_job = auto.split("\n  evaluate:", 1)[1].split("\n  candidate:", 1)[0]
+        self.assertIn("if: ${{ !cancelled() && ", evaluate_job)
+        ci = (ROOT / ".github/workflows/ci.yml").read_text()
+        self.assertIn("\n  workflow_dispatch:\n\n", ci.split("\njobs:", 1)[0])
         self.assertIn("needs: [verify, smoke]", release)
         self.assertIn('gh release create "$TAG" --verify-tag --draft', release)
         self.assertIn('--notes-start-tag "$PREVIOUS_TAG"', release)

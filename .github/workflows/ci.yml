@@ -5,6 +5,10 @@ on:
     branches: [ main, dev, develop, 'release/**' ]
   pull_request:
     branches: [ main, dev, develop, 'epic/**', 'release/**' ]
+  # The daily release gate starts a run on dev's newest commit when no push did
+  # (scripts/release-candidate.py await-ci). It takes no input and runs
+  # everything a push runs; release automation counts it only on dev.
+  workflow_dispatch:
 
 # Cancel an in-flight run when the same ref is pushed again. Without this, a
 # quick follow-up push left the previous full matrix running to completion: 59
@@ -366,7 +370,9 @@ jobs:
       # no privileged workflow_run promotion or cross-workflow restore prefix.
       # Only successful tests AND reporting publish newly compiled work.
       #
-      # Pushes publish; pull requests only restore their base branch's caches.
+      # Pushes publish, and so does the run the release gate starts on dev in
+      # place of a push; pull requests only restore their base branch's caches,
+      # and a run someone starts by hand on another branch publishes nothing.
       # A PR's archives can only ever be read by that PR, yet each push to one
       # stored ~5 GB of Linux build caches, which pushed the repository past
       # its 10 GB quota and evicted dev's module cache: every shard then
@@ -376,7 +382,7 @@ jobs:
       # the 1.7 GB archive each open PR would keep.
       - &save_modules
         name: Save unit modules
-        if: success() && steps.unit.outcome == 'success' && steps.unit_modules.outcome == 'success' && steps.unit_modules.outputs.cache-hit != 'true' && github.event_name == 'push'
+        if: success() && steps.unit.outcome == 'success' && steps.unit_modules.outcome == 'success' && steps.unit_modules.outputs.cache-hit != 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'))
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.unit_cache_identity.outputs.modules }}
@@ -388,7 +394,7 @@ jobs:
       # of superseded compilation. Keep only what this run used.
       - &trim_build
         name: Trim unused build cache entries
-        if: success() && steps.unit.outcome == 'success' && steps.unit_build.outcome == 'success' && steps.unit_build.outputs.cache-hit != 'true' && github.event_name == 'push'
+        if: success() && steps.unit.outcome == 'success' && steps.unit_build.outcome == 'success' && steps.unit_build.outputs.cache-hit != 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'))
         shell: bash
         env:
           GO_BUILD_CACHE: ${{ steps.unit_cache_identity.outputs.build }}
@@ -398,7 +404,7 @@ jobs:
 
       - &save_build
         name: Save unit build cache
-        if: success() && steps.unit.outcome == 'success' && steps.unit_build.outcome == 'success' && steps.unit_build.outputs.cache-hit != 'true' && github.event_name == 'push'
+        if: success() && steps.unit.outcome == 'success' && steps.unit_build.outcome == 'success' && steps.unit_build.outputs.cache-hit != 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'))
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.unit_cache_identity.outputs.build }}
@@ -522,13 +528,14 @@ jobs:
   # archive (0.3-2 GB per shard), and a dependency change starts new module and
   # build keys. The superseded ones stayed until GitHub evicted something, often
   # a cache still in use. Keep the newest archive of each kind on this branch
-  # and delete the older ones. Only pushes publish, so only pushes prune, and a
-  # pull request run never holds a token that can delete caches. It checks out
+  # and delete the older ones. Only the runs that publish prune (a push, or the
+  # run the release gate starts on dev), and a pull request run never holds a
+  # token that can delete caches. It checks out
   # nothing and runs no repository code; a refused delete is a warning.
   prune-unit-caches:
     name: Prune superseded unit caches
     needs: [test-unit-run, macos-run]
-    if: ${{ github.event_name == 'push' && !cancelled() }}
+    if: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev')) && !cancelled() }}
     runs-on: ubuntu-24.04
     permissions:
       actions: write

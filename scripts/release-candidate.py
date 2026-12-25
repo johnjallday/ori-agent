@@ -27,6 +27,19 @@ PENDING = {"requested", "queued", "waiting", "pending", "in_progress"}
 DEFAULT_MIN_PRS = 15
 # The repair branch for a squashed merge-back: a zero-diff merge commit that restores release ancestry on dev.
 MERGE_BACK = "release-merge-back"
+# What starts a ci.yml run that tests all of dev: a merge's own push, or the daily gate (await_ci).
+DEV_CI_EVENTS = ("push", "workflow_dispatch")
+# How far back along dev's own line the gate looks for the newest commit CI has run on.
+DEV_CI_REACH = 30
+# The one loss the gate reruns by itself: GitHub never assigned the hosted Mac
+# (docs/CI_TRIAGE.md). The guards only read the Mac's result, each in one step.
+MAC_EXECUTOR = "macOS execution"
+MAC_GUARDS = {
+    "Build (macos-latest, go.mod)": "Require native build",
+    "Ori workflow adapter contract (macos-latest)": "Require native adapter contract",
+    "Unit Tests (macos-latest, go.mod)": "Require selected unit executions",
+}
+NOT_ACQUIRED = "The job was not acquired by Runner of type hosted even after multiple attempts"
 
 
 class Refusal(Exception):
@@ -171,25 +184,31 @@ class Repository:
             raise Refusal(f"Multiple active candidates: {', '.join(active)}")
         return active
 
-    def workflow_state(self, workflow, sha, branch, event="push"):
-        """The latest run of a workflow for this exact commit and branch/tag (a push run unless told otherwise), or None."""
+    def workflow_state(self, workflow, sha, branch, event=None):
+        """The latest run of a workflow for this exact commit and branch/tag, or None.
+
+        A push run unless told otherwise. CI on dev also counts the run the
+        daily gate starts itself, so a merge into dev need not start one.
+        """
+        events = (event,) if event else DEV_CI_EVENTS if (workflow, branch) == ("ci.yml", "dev") else ("push",)
         # Match the event, exact SHA AND branch/tag. An unrelated green check or
         # an older successful attempt must not authorize this candidate.
         pages = gh("api", "--paginate", "--slurp",
                    f"repos/{{owner}}/{{repo}}/actions/workflows/{workflow}/runs"
-                   f"?head_sha={sha}&event={event}&per_page=100")
+                   f"?head_sha={sha}&per_page=100")
         runs = [item for page in pages for item in page["workflow_runs"]
                 if item["head_sha"] == sha and item["head_branch"] == branch
-                and item["event"] == event]
+                and item["event"] in events]
         if not runs:
             return None
         latest = max(runs, key=lambda item: item["id"])
-        return {"status": latest["status"], "conclusion": latest["conclusion"], "url": latest["html_url"]}
+        return {"status": latest["status"], "conclusion": latest["conclusion"], "url": latest["html_url"],
+                "id": latest["id"], "attempt": latest.get("run_attempt", 1)}
 
     def successful_workflow(self, workflow, sha, branch):
         state = self.workflow_state(workflow, sha, branch)
         if state is None:
-            raise NotReady(f"No {workflow} push run for {branch}@{sha[:7]}")
+            raise NotReady(f"No {workflow} run for {branch}@{sha[:7]}")
         if state["status"] != "completed" or state["conclusion"] != "success":
             raise NotReady(f"{workflow} is not green for {branch}@{sha[:7]}: {state['url']}")
 
@@ -250,49 +269,137 @@ def landed(since, sha):
     return subjects, [subject for subject in subjects if landed_pr(subject)]
 
 
-def await_ci(repo, candidate="", sleep=time.sleep, clock=time.monotonic):
-    """Wait for CI on the commit evaluate is about to judge, without deciding anything.
+def tested_on_dev(repo, since):
+    """The newest commit on dev's own line since a stable tag that CI has run on, and that run.
 
-    A merge a few minutes before the scheduled evaluation leaves ci.yml still
-    running for that exact commit, and evaluate would HOLD until the next day.
-    This only waits; evaluate stays the one place that decides, so a timeout,
-    a hold or an unreadable repository simply falls through to it. It runs in a
-    job without the lifecycle lock so the react and promotion jobs are not
-    queued behind it.
+    A merge into dev need not start CI: the daily gate starts a run on dev's
+    head when it has none, and dev may move on while that run works. So the
+    gate judges the newest commit that has a run, which is the head whenever
+    the head has one. (None, None) when nothing within reach has a run.
+    """
+    line = git("rev-list", "--first-parent", f"--max-count={DEV_CI_REACH}", f"{since}..{repo.branches['dev']}")
+    for sha in line.splitlines():
+        state = repo.workflow_state("ci.yml", sha, "dev")
+        if state is not None:
+            return sha, state
+    return None, None
+
+
+def lost_only_the_mac(run_id):
+    """Whether a run's first attempt failed for one proven reason: GitHub never assigned its hosted Mac.
+
+    The whole combination from docs/CI_TRIAGE.md or nothing: the Mac job
+    cancelled with no runner and no step, GitHub's own note that no runner took
+    it, and no other unsuccessful job than the guards that only read the Mac's
+    result. A failed test beside a lost runner is evidence, never a retry, and
+    so is anything that cannot be read.
+    """
+    try:
+        pages = gh("api", "--paginate", "--slurp",
+                   f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/attempts/1/jobs?per_page=100")
+        unsuccessful = [job for page in pages for job in page["jobs"]
+                        if job["conclusion"] not in ("success", "skipped")]
+        macs = [job for job in unsuccessful if job["name"] == MAC_EXECUTOR]
+        if len(macs) != 1:
+            return False
+        mac = macs[0]
+        if mac["conclusion"] != "cancelled" or mac["runner_id"] or mac["runner_name"] or mac["steps"]:
+            return False
+        for job in unsuccessful:
+            if job is mac:
+                continue
+            failed_steps = [step["name"] for step in job["steps"] if step["conclusion"] not in ("success", "skipped")]
+            if job["conclusion"] != "failure" or failed_steps != [MAC_GUARDS.get(job["name"])]:
+                return False
+        notes = gh("api", f"repos/{{owner}}/{{repo}}/check-runs/{mac['id']}/annotations")
+        return any(note["path"] == ".github" and note["annotation_level"] == "failure"
+                   and note["message"] == NOT_ACQUIRED for note in notes)
+    except (Refusal, KeyError, TypeError):
+        return False
+
+
+def await_ci(repo, candidate="", sleep=time.sleep, clock=time.monotonic):
+    """Wait for CI on the commit evaluate is about to judge; on dev, start that run when there is none.
+
+    A merge into dev need not start CI, so dev's head may have no run: this
+    starts one, the one full hosted run of the day. A merge a few minutes
+    before the scheduled evaluation leaves ci.yml still running for that exact
+    commit, and evaluate would HOLD until the next day: this waits for it. A
+    dev run whose only loss was a hosted Mac GitHub never assigned has its
+    failed jobs run once more.
+
+    Nothing about a release is decided here; evaluate stays the one place that
+    does, so a timeout, a hold or an unreadable repository simply falls through
+    to it. The one verdict is on dev itself: a dev run that ends red, or one
+    that cannot be started, raises Stuck, so the scheduled run goes red on the
+    day dev is broken, whatever the PR count and whether or not a release is
+    being tested. It runs in a job without the lifecycle lock so the react and
+    promotion jobs are not queued behind it.
     """
     if os.environ.get("AUTO_RELEASE_HOLD", "").lower() in HOLD:
         return
-    wait = int(os.environ.get("RELEASE_CI_WAIT_SECONDS", "1800"))
+    # A full run takes up to an hour, and one more round of its Mac jobs most of another.
+    wait = int(os.environ.get("RELEASE_CI_WAIT_SECONDS", "6000"))
     interval = max(int(os.environ.get("RELEASE_CI_POLL_SECONDS", "30")), 1)
-    # A push run can lag the push by a minute or two before it exists at all.
+    # A run can lag its push or its request by a minute or two before it exists at all.
     appear = min(wait, 300)
+    # So dev's head gets two minutes to show a run of its own before one is started for it.
+    grace = min(wait, 120)
     if candidate:
         if not STABLE.fullmatch(candidate):
             return
         branch = f"release/{candidate}"
     else:
-        if repo.active():
-            return
         branch = "dev"
     sha = repo.branches.get(branch)
     if not sha:
         return
     started = clock()
+    asked = reran = False
+    said = None
     while True:
         state = repo.workflow_state("ci.yml", sha, branch)
         waited = clock() - started
+        limit = wait
         if state is None:
-            if waited >= appear:
-                return
-            reason = "has no run yet"
+            if branch == "dev" and not asked and waited >= grace:
+                try:
+                    run("gh", "workflow", "run", "ci.yml", "--ref", "dev")
+                except Refusal as error:
+                    raise Stuck(f"could not start CI on dev@{sha[:7]}: {error}") from error
+                asked = True
+                # The run tests dev's head as it is now, which may be newer than the one read above,
+                # and its time to appear and to finish counts from here.
+                sha = git("ls-remote", "origin", "refs/heads/dev").split()[0]
+                started, waited = clock(), 0
+                reason = "was started"
+            else:
+                limit, reason = appear, "has no run yet"
         elif state["status"] in PENDING:
-            if waited >= wait:
-                summary(f"ci.yml is still running for {branch}@{sha[:7]} after {int(waited)}s: {state['url']}")
-                return
             reason = f"is {state['status']}"
+        elif branch == "dev" and failed(state):
+            if reran and state["attempt"] == 1:
+                reason = "is starting its one rerun"  # GitHub still shows the failed first attempt.
+            elif not reran and state["attempt"] == 1 and lost_only_the_mac(state["id"]):
+                try:
+                    run("gh", "run", "rerun", str(state["id"]), "--failed")
+                except Refusal as error:
+                    raise Stuck(f"dev CI lost its hosted Mac for dev@{sha[:7]} ({state['url']}) "
+                                f"and could not be rerun: {error}") from error
+                reran = True
+                reason = "lost its hosted Mac, so its failed jobs run once more,"
+            else:
+                raise Stuck(f"dev CI failed for dev@{sha[:7]} ({state['url']}); run ci-triage")
         else:
             return
-        summary(f"Waiting: ci.yml {reason} for {branch}@{sha[:7]}")
+        if waited >= limit:
+            if state is not None:
+                summary(f"Gave up after {int(waited)}s: ci.yml {reason} for {branch}@{sha[:7]}: {state['url']}")
+            return
+        waiting = f"Waiting: ci.yml {reason} for {branch}@{sha[:7]}"
+        # A full run is some two hundred polls: the summary gets each change, the log every poll.
+        (print if waiting == said else summary)(waiting)
+        said = waiting
         sleep(interval)
 
 
@@ -314,22 +421,41 @@ def evaluate(repo, candidate=""):
         release = repo.release(latest)
         if release["isDraft"] or release["isPrerelease"]:
             raise Refusal(f"Stable release {latest} has not finished publishing")
-        sha = repo.branches["dev"]
-        if not repo.ancestor(repo.branches["main"], sha) or not repo.ancestor(repo.tags[latest], sha):
+        dev, stable = repo.branches["dev"], repo.tags[latest]
+        if not repo.ancestor(repo.branches["main"], dev) or not repo.ancestor(stable, dev):
             hold_for_merge_back(repo, latest)
             return
-        subjects, prs = landed(repo.tags[latest], sha)
         minimum = int(os.environ.get("RELEASE_MIN_PRS", DEFAULT_MIN_PRS))
         if minimum < 1:
             raise Refusal("RELEASE_MIN_PRS must be positive")
-        if not subjects or (len(prs) < minimum and os.environ.get("FORCE_RELEASE") != "true"):
-            summary(f"HOLD — {len(prs)}/{minimum} unreleased PRs; dev remains open.")
+
+        def too_few(sha, where=""):
+            subjects, prs = landed(stable, sha)
+            if subjects and (len(prs) >= minimum or os.environ.get("FORCE_RELEASE") == "true"):
+                return None, prs
+            return f"HOLD — {len(prs)}/{minimum} unreleased PRs{where}; dev remains open.", prs
+
+        hold, prs = too_few(dev)
+        if hold:
+            summary(hold)
             return
-        state = repo.workflow_state("ci.yml", sha, "dev")
+        sha, state = tested_on_dev(repo, stable)
         if failed(state):
             # Red dev CI is the one thing a person or ci-triage must act on, so the run goes red too.
             raise Stuck(f"dev CI failed for dev@{sha[:7]} ({state['url']}); run ci-triage")
-        repo.successful_workflow("ci.yml", sha, "dev")
+        if state is None:
+            raise NotReady(f"No ci.yml run for dev@{dev[:7]} or the commits before it")
+        if conclusion(state) != "success":
+            raise NotReady(f"ci.yml is not green for dev@{sha[:7]}: {state['url']}")
+        if sha != dev:
+            # dev moved on while its run worked. The candidate is the commit CI
+            # ran on, so it must itself hold the last release and enough PRs.
+            if not repo.ancestor(repo.branches["main"], sha) or not repo.ancestor(stable, sha):
+                raise NotReady(f"dev@{sha[:7]}, the newest commit CI has run on, is older than the merge-back of {latest}")
+            hold, prs = too_few(sha, f" at dev@{sha[:7]}, the newest commit CI has run on")
+            if hold:
+                summary(hold)
+                return
         version = repo.next_version()
         # PR titles are displayed as inert prose, never shell input.
         summary("Included PRs:\n" + "\n".join(f"- {subject}" for subject in prs))
@@ -750,8 +876,12 @@ def react(repo, workflow, event, branch, sha, conclusion):
     Failures are left alone; the release watcher routine investigates those.
     """
     check_hold()
-    if conclusion != "success" or event not in ("push", "pull_request"):
+    if conclusion != "success" or event not in ("push", "pull_request", "workflow_dispatch"):
         summary(f"Nothing to do: {workflow} ({event}) on {branch} ended {conclusion}.")
+        return
+    if event == "workflow_dispatch" and (workflow, branch) != ("CI", "dev"):
+        # The one requested run that counts is CI on dev, which the daily gate starts in place of a push.
+        summary(f"Nothing to do: {workflow} ({event}) on {branch}.")
         return
     if not SHA.fullmatch(sha):
         raise Refusal("Invalid full commit SHA")
@@ -814,14 +944,18 @@ def describe(report):
             return prefix + (f"Merge {report['latest_stable']} back into dev with a merge commit (no PR is open); "
                              "the daily gate repairs a squashed merge-back itself.")
         count = f"{dev['unreleased_prs']}/{dev['minimum_prs']} PRs toward {report['next_version']}"
+        # The commit CI ran on: dev's head, or an older one when the head has no run yet.
+        tested = (dev["tested"] or dev["sha"])[:7]
         if failed(dev["ci"]):
             # Red dev CI blocks the cut whatever the count; it is the one thing a person or ci-triage must act on.
-            return prefix + f"dev CI failed for {dev['sha'][:7]} ({dev['ci']['url']}); run ci-triage. {count}."
+            return prefix + f"dev CI failed for {tested} ({dev['ci']['url']}); run ci-triage. {count}."
         if dev["unreleased_prs"] < dev["minimum_prs"]:
             return prefix + f"{count}; the daily gate cuts it at the minimum, or ./scripts/release.sh candidate --force."
+        if dev["ci"] is None:
+            return prefix + f"dev CI has not run on {tested} or the commits before it; the daily gate starts it."
         if conclusion(dev["ci"]) != "success":
-            return prefix + f"dev CI is {conclusion(dev['ci'])} for {dev['sha'][:7]}; the gate waits for it."
-        return prefix + (f"Ready: the daily gate cuts {report['next_version']} from dev {dev['sha'][:7]}, "
+            return prefix + f"dev CI is {conclusion(dev['ci'])} for {tested}; the gate waits for it."
+        return prefix + (f"Ready: the daily gate cuts {report['next_version']} from dev {tested}, "
                          "or ./scripts/release.sh candidate.")
     suffix = f" Sync PR waiting for green dev CI: {', '.join(release['sync_prs'])}." if release["sync_prs"] else ""
     tag = release["latest_candidate"]
@@ -849,13 +983,16 @@ def status(repo):
     latest = repo.latest_stable()
     dev = repo.branches["dev"]
     _, prs = landed(repo.tags[latest], dev)
+    tested, ci = tested_on_dev(repo, repo.tags[latest])
     report = {
         "hold": hold_active(),
         "latest_stable": latest,
         "next_version": repo.next_version(),
         "dev": {
             "sha": dev,
-            "ci": repo.workflow_state("ci.yml", dev, "dev"),
+            # The newest commit on dev that CI has run on (its head when the head has a run), and that run.
+            "tested": tested,
+            "ci": ci,
             "unreleased_prs": len(prs),
             "minimum_prs": int(os.environ.get("RELEASE_MIN_PRS", DEFAULT_MIN_PRS)),
             "merged_back": repo.ancestor(repo.tags[latest], dev) and repo.ancestor(repo.branches["main"], dev),
@@ -948,8 +1085,11 @@ def main():
         elif args.command == "await-ci":
             try:
                 await_ci(repo, args.candidate)
+            except Stuck:
+                # dev's own run is red, or could not be started: the one verdict this command gives.
+                raise
             except (Refusal, ValueError, KeyError) as error:
-                # Never fail the run here: evaluate decides, and reports the same fault.
+                # Never fail the run for anything else: evaluate decides, and reports the same fault.
                 summary(f"Not waiting for CI — {error}")
         elif args.command == "prepare":
             prepare(repo, args.version, args.sha)
