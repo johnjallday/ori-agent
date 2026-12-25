@@ -160,7 +160,7 @@ export function discoveryView({
     if (preferences().change(idea.id, change)) after();
     else status.textContent = 'Browser storage is unavailable. Your preference was not saved.';
   }
-  function preview(idea, back, continueInterview) {
+  function preview(idea, back) {
     const hq = owner();
     screen('Set up ' + idea.name + '?', 'Checking your map…');
     const line = element('div', '', 'discovery-idea');
@@ -176,7 +176,6 @@ export function discoveryView({
           const latest = await resolve();
           if (!current() || !latest) return;
           if (latest.url) {
-            if (continueInterview) finish();
             window.location.assign(latest.url);
             return;
           }
@@ -200,12 +199,7 @@ export function discoveryView({
     if (idea.id) start.dataset.discoveryInterest = idea.id;
     start.disabled = true;
     button('Back', back);
-    if (continueInterview) {
-      // The interview has its own explicit memory review. Do not offer
-      // another preference or carry any scan evidence into the creator.
-      start.dataset.interviewHq = hq;
-      button('Continue interview', continueInterview);
-    } else if (idea.id) {
+    if (idea.id) {
       const label = element('label', '', 'everyday-include');
       const remember = element('input');
       remember.type = 'checkbox';

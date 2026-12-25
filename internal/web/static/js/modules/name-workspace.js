@@ -5,18 +5,13 @@ import {
   creationRecoveryTitle,
   observeCreationOperation,
   releaseCreationReference,
-  reviewCreationOperation,
   savedCreationReference
 } from './workspace-creation-operation.js';
-import { workspaceRootURL } from './workspace-routes.js';
+import { reviewName, currentRoute } from './blank-workspace.js';
 import { suggestedDesignGoal } from './workspace-app-starters.js';
-import { hireManager, reviewManager, welcomeSheet } from './workspace-welcome.js';
+import { hireManager, reviewManager } from './workspace-welcome.js';
 import { showArrival } from './workspace-arrival.js';
-import {
-  TRASH_TWIN_START_FRESH,
-  resolveTrashTwin,
-  restoredWorkspaceRoute
-} from './trash-twin-choice.js';
+import { resolveTrashTwin, restoredWorkspaceRoute } from './trash-twin-choice.js';
 
 /**
  * The name the dialog shows when it opens again in the same visit: what was
@@ -49,85 +44,6 @@ export async function settleTypedFolder(material, withManager) {
   return null;
 }
 
-async function reviewName(name, id, folder, startFresh, withManager, mission, interest) {
-  const response = await fetch('/api/workspaces/template-agent-plan', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ blank: true, workspace_name: name })
-  });
-  const plan = response.ok && (await response.json());
-  if (!plan?.revision) throw new Error('Could not verify the team. Nothing was created.');
-  if (withManager && (!plan.entry_agent_name || !plan.system_model_configured || folder)) {
-    throw new Error(
-      'Check the default model and create without a linked folder. Nothing was created.'
-    );
-  }
-  return reviewCreationOperation(fetch, id, {
-    ...(folder ? { read_only_folder_token: folder.token } : {}),
-    ...(mission && !withManager ? { mission } : {}),
-    name,
-    entry_point: 'new_workspace',
-    ...(interest ? { discovery_interest: interest } : {}),
-    blank: true,
-    create_template_agents: Boolean(withManager),
-    team_intent: {
-      version: 1,
-      mode: withManager ? 'staffed' : 'agentless',
-      plan_revision: plan.revision
-    },
-    role_staffing: withManager
-      ? [{ role_id: 'manager', mode: 'create', name: plan.entry_agent_name }]
-      : [],
-    ...(startFresh ? { trash_twin: TRASH_TWIN_START_FRESH } : {})
-  });
-}
-
-// A receipt proves creation, not that its old slug is still this workspace's route.
-async function currentRoute(folder, reference) {
-  const response = await fetch(`/api/workspaces/${encodeURIComponent(folder.id)}`, {
-    cache: 'no-store'
-  });
-  const current = response.ok && (await response.json());
-  if (
-    current?.id !== folder.id ||
-    !current.folder_slug ||
-    ['missing', 'trashed'].includes(current.status) ||
-    current.shared_data?.workspace_creation_operation_id !== reference.id ||
-    current.shared_data?.workspace_creation_operation_digest !== reference.digest
-  )
-    throw new Error('Could not verify the created workspace. Check its status again.');
-  return workspaceRootURL(current.folder_slug);
-}
-
-// Only the blank creator launched from First steps has an interview to resume.
-// The workspace is already confirmed. Neither choice creates or hires again.
-async function openAfterInterviewCreation(folder, agent, hq) {
-  const { dialog, content, back, confirm, form } = welcomeSheet(folder.name + ' is ready');
-  content.textContent = agent
-    ? agent.name +
-      ' can help you set up this empty workspace. No projects or folders are connected.'
-    : 'Your workspace starts empty. You can invite a manager whenever you’re ready.';
-  back.textContent = 'Continue interview';
-  back.onclick = () => dialog.close('interview');
-  confirm.textContent = 'Open workspace';
-  confirm.disabled = false;
-  form.onsubmit = event => {
-    event.preventDefault();
-    dialog.close('open');
-  };
-  await new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
-  if (dialog.returnValue === 'open') return true;
-  void window.OriHomeCockpit?.refreshQuietly?.();
-  if (dialog.returnValue === 'interview') resumeFirstSteps(hq);
-  return false;
-}
-
-function resumeFirstSteps(hq) {
-  const pa = window.PersonalAssistantPanel?._state?.personalAssistant;
-  if (pa?.state === 'active' && pa.hq_workspace_id === hq)
-    document.querySelector('[data-first-activity]')?.click();
-}
-
 function mount(dialog) {
   const form = dialog.querySelector('form');
   const name = form.querySelector('input');
@@ -150,7 +66,6 @@ function mount(dialog) {
   // workspace, after its owner has chosen solo or reviewed a manager.
   let emptyStart = false;
   let discoveryInterest = '';
-  let interviewHQ = '';
   let privateDesign = false;
   const mission = form.querySelector('#newWorkspaceMission');
   const designSwitch = form.querySelector('[data-design-switch]');
@@ -258,7 +173,6 @@ function mount(dialog) {
   }
   let arriving = false;
   async function openWelcome(folder, agent, receipt) {
-    const resume = interviewHQ;
     arriving = true;
     busy = false;
     window.bootstrap.Modal.getInstance(dialog)?.hide();
@@ -269,7 +183,6 @@ function mount(dialog) {
     } finally {
       arriving = false;
     }
-    if (resume && !(await openAfterInterviewCreation(folder, agent, resume))) return;
     // A pause can last indefinitely. Never navigate using a slug another
     // workspace could have claimed while the arrival was on screen.
     try {
@@ -306,17 +219,13 @@ function mount(dialog) {
     const project = event.relatedTarget?.dataset;
     emptyStart = false;
     discoveryInterest = '';
-    interviewHQ = '';
     if (project?.projectName) {
       // Leave the editable project with its caller until we can accept it.
       if (blocked || reference) return event.preventDefault();
       previousName = typedName;
       name.value = typedName = project.projectName;
       emptyStart = project.discovery === 'blank';
-      if (emptyStart) {
-        discoveryInterest = project.discoveryInterest || '';
-        interviewHQ = project.interviewHq || '';
-      }
+      if (emptyStart) discoveryInterest = project.discoveryInterest || '';
       mission.value = emptyStart ? '' : project.projectGoal || '';
     }
     paint();
@@ -336,8 +245,6 @@ function mount(dialog) {
     }
     mission.value = goal.value = '';
     goal.setCustomValidity('');
-    if (interviewHQ && !finished && !reference && !blocked) resumeFirstSteps(interviewHQ);
-    interviewHQ = '';
   });
   review.addEventListener('click', () => {
     dialog.addEventListener(

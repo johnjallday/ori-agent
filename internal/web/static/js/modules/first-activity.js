@@ -26,8 +26,6 @@ export const activities = [
   ['other', 'Something else', 'Start a conversation with your assistant.', 'chats']
 ];
 const interview = '/api/personal-assistant/knowledge/interview';
-// A storage-restricted tab can still return from the blank creator in place.
-let pendingPriority;
 const read = path => api(path).catch(() => null);
 export function privateRoute(hq, id) {
   return '/workspace-app#' + encodeURIComponent(hq) + '::' + encodeURIComponent(id) + ':first';
@@ -197,37 +195,21 @@ export async function firstActivity(hq) {
   ]).catch(() => []);
   if (!dialog.open) return;
   if (info?.status === 'completed' || info?.status === 'deferred') return skip();
-  if (info?.questions?.[0]?.id !== 'priority') {
+  if (!info?.questions?.some(q => q.id === 'communication' && q.category === 'how_you_work')) {
     body.append(node('p', 'Interview unavailable. You can return to it in Profile.'));
     actions.append(button('Skip interview', skip));
     return;
   }
 
-  const snapshot = { ...info, questions: onboardingQuestions(info.questions) };
-  const storage = wizard.browserStorage();
-  const draft = wizard.loadInterviewDraft(storage, hq);
-  const pending = pendingPriority;
-  pendingPriority = undefined;
-  async function open(answer) {
+  // Preserve a started Profile interview or an interrupted save. A fresh
+  // First steps interview never drafts answers to the Profile questions.
+  const draft = wizard.loadInterviewDraft(wizard.browserStorage());
+  if ((draft && (!draft.hq || draft.hq === hq)) || info.saved_rows?.length) {
     dialog.close();
-    const result = await wizard.openInterviewWizard(snapshot, { hq, answer });
-    if (result === 'skipped') return choices(hq);
-    if (result === 'discovery') return firstActivity(hq);
+    await wizard.openInterviewWizard({ ...info, questions: onboardingQuestions(info.questions) });
     const latest = await read(interview);
     if (latest?.status === 'completed' || latest?.status === 'deferred') choices(hq);
+    return;
   }
-
-  // A draft or a partial save takes precedence over starting discovery again.
-  if (draft || info.saved_rows?.length) return open();
-  if (pending?.hq === hq) return open(pending.text);
-  discovery.discoveryStep(surface, hq, {
-    interview: open,
-    skip,
-    handoff(answer) {
-      // A creator may navigate away. Resume at Working style via First steps.
-      const priority = wizard.confirmedPriority(hq, answer);
-      if (!wizard.saveInterviewDraft(storage, priority)) pendingPriority = { hq, text: answer };
-      dialog.close();
-    }
-  });
+  discovery.discoveryStep(surface, hq, info, skip);
 }

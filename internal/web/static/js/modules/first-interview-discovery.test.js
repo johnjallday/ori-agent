@@ -1,14 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { discoveryQuestions } from './first-interview-discovery.js';
+import { activityOptions } from './first-checklist.js';
 import { scanWorkspaceHints } from './everyday-folders.js';
-import {
-  confirmedPriority,
-  createInterviewWizardState,
-  loadInterviewDraft,
-  reviewedInterviewRows,
-  saveInterviewDraft
-} from './personal-assistant-interview-wizard.js';
+import { interestPreferences } from './workspace-discovery.js';
+import { blanks, createReviewed } from './first-workspaces.js';
+import { replyStyles, sampleTopics, styleDraft, styleRequest } from './first-reply-style.js';
 
 test('interview scan is local and exposes only host-defined interests with evidence', async t => {
   const controller = new AbortController();
@@ -54,57 +50,100 @@ test('an interrupted survey is distinct from a successful scan without evidence'
   assert.deepEqual((await scanWorkspaceHints('home')).ideas, []);
 });
 
-test('ask only about current signals and respect hidden and later choices', () => {
-  const ideas = ['audio', 'code', 'notes', 'corpus', 'manuscript', 'other'].map(id => ({
-    id,
-    evidence: 'An app is installed.'
-  }));
-  const saved = [
-    { id: 'code', disposition: 'hidden' },
-    { id: 'notes', disposition: 'later' },
-    { id: 'travel', remembered: true }
-  ];
-  const questions = discoveryQuestions(ideas, saved);
-  assert.deepEqual(
-    questions.map(q => q.idea.id),
-    ['audio', 'corpus', 'manuscript']
+test('the unscanned checklist has eight options and no inferred selections', () => {
+  const all = interestPreferences('home', { getItem: () => null }).saved();
+  const options = activityOptions([], all);
+  assert.equal(options.length, 8);
+  assert.ok(options.every(o => !o.evidence && o.label && o.name));
+  const hints = all.map(item => ({ id: item.id, evidence: 'App installed' }));
+  all.find(item => item.id === 'notes').disposition = 'hidden';
+  all.find(item => item.id === 'code').disposition = 'later';
+  const visible = activityOptions(hints, all);
+  assert.equal(visible.length, 6);
+  assert.ok(
+    visible.every(item => item.evidence === 'App installed' && !['notes', 'code'].includes(item.id))
   );
-  assert.deepEqual(discoveryQuestions([], saved), []);
-  assert.equal(questions[0].idea.evidence, 'An app is installed.');
-  assert.equal(questions[0].question, 'Are you making music these days?');
-  assert.equal(questions[0].answer, 'I’m making music.');
 });
 
-test('only a confirmed activity becomes an editable priority, scoped to the same HQ', () => {
-  let raw;
-  const storage = {
-    getItem: () => raw,
-    setItem: (_, value) => {
-      raw = value;
-    }
-  };
-  const questions = [
-    { id: 'priority', category: 'projects' },
-    { id: 'communication', category: 'how_you_work' },
-    { id: 'person_or_routine', category: 'routines' }
-  ];
-  const draft = confirmedPriority('hq', 'I’m making music.');
-  assert.equal(saveInterviewDraft(storage, draft), true);
-  assert.equal(loadInterviewDraft(storage, 'other'), null);
-  const state = createInterviewWizardState(questions, loadInterviewDraft(storage, 'hq'), {
-    suggestion: { text: 'Another project', folder: 'Unrelated' }
-  });
-  assert.equal(state.currentAnswer().id, 'communication');
-  assert.equal(state.answer('priority').text, 'I’m making music.');
-  state.setAnswer('priority', { text: 'Producing a podcast.' });
-  assert.deepEqual(reviewedInterviewRows(state.toAnswers()), [
-    {
-      row_id: 'priority',
-      text: 'Producing a podcast.',
-      category: 'projects',
-      destination: 'personal_hq'
-    }
-  ]);
-  state.setAnswer('priority', { text: '' });
-  assert.deepEqual(reviewedInterviewRows(state.toAnswers()), []);
+test('only included, new blank workspaces are candidates for the batch', () => {
+  const rows = [{}, { url: '/already' }, { base: { id: 'music' } }, undefined, {}].map(
+    (target, i) => ({ idea: { name: String(i) }, target })
+  );
+  assert.deepEqual(blanks(rows, new Set(['4'])), [{ name: '0' }]);
+});
+
+test('an owner change prevents the first submission and every later one', async () => {
+  const attempted = [];
+  const rows = ['A', 'B'].map(name => ({ idea: { name }, target: {} }));
+  const result = await createReviewed(
+    rows,
+    new Set(),
+    'hq',
+    () => false,
+    name => attempted.push(name)
+  );
+  assert.deepEqual(attempted, ['A']);
+  assert.deepEqual(result.added, []);
+  assert.match(result.problem, /assistant changed/);
+});
+
+test('fresh sample questions follow chosen topics without inventing a custom example', () => {
+  assert.equal(sampleTopics([])[0], 'general');
+  assert.deepEqual(
+    sampleTopics([{ id: 'travel' }, { name: 'custom' }, { id: 'audio' }, { id: 'travel' }]).slice(
+      0,
+      3
+    ),
+    ['travel', 'audio', 'general']
+  );
+  assert.equal(sampleTopics([]).length, 9);
+});
+
+test('only the reviewed reply goes to Personal HQ and skipping cannot build a request', () => {
+  assert.throws(() => styleRequest(null, 45), /Select/);
+  assert.equal(replyStyles.length, 4);
+  for (const [index, style] of replyStyles.entries()) {
+    const request = styleRequest(index, 45);
+    assert.equal(request.state_version, 45);
+    assert.ok(request.request_id);
+    assert.deepEqual(request.rows, [
+      {
+        row_id: 'communication',
+        destination: 'personal_hq',
+        category: 'how_you_work',
+        text: style.line
+      }
+    ]);
+    assert.doesNotMatch(
+      JSON.stringify(request.rows),
+      /REAPER|song|routine|priority|personal finance|travel/i
+    );
+  }
+});
+
+test('resume is confined to one HQ and keeps only the choice index', () => {
+  const store = new Map();
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  try {
+    Object.defineProperty(globalThis, 'sessionStorage', {
+      configurable: true,
+      value: {
+        getItem: key => store.get(key) ?? null,
+        setItem: (key, value) => store.set(key, value),
+        removeItem: key => store.delete(key)
+      }
+    });
+    const draft = styleDraft('hq');
+    draft.save(null);
+    assert.deepEqual(draft.read(), { index: null });
+    draft.save(2);
+    assert.deepEqual([...store.values()], ['2']);
+    assert.deepEqual(draft.read(), { index: 2 });
+    assert.equal(styleDraft('another').read(), null);
+    draft.clear();
+    assert.equal(draft.read(), null);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'sessionStorage', original);
+    else delete globalThis.sessionStorage;
+  }
 });

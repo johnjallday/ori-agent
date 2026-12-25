@@ -6,7 +6,7 @@ import { installLocalCdn } from './helpers/offline-cdn';
 
 // One fresh ORI_DEMO_SPLIT_PROFILE=1 wt demo. Never seed a normal home.
 const sandbox = process.env.ORI_FIRST_INTERVIEW_SANDBOX;
-const evidence = 'tasks/evidence-first-interview-discovery';
+const evidence = 'tasks/evidence-first-interview-discovery/two-steps';
 const endpoint = '**/api/personal-assistant/everyday-folders';
 const draftKey = 'ori.personalHQInterview.draft.v1';
 const wizard = '#personalHQInterviewWizard';
@@ -68,7 +68,7 @@ test.beforeEach(async ({ page }) => {
   expect(scans).toEqual([]);
 });
 
-test('manual answers resume, skip clears the draft and folder setup stays optional', async ({
+test('sample selection resumes without typing and folder setup stays optional', async ({
   page
 }) => {
   const calls: string[] = [];
@@ -76,23 +76,28 @@ test('manual answers resume, skip clears the draft and folder setup stays option
     if (r.url().endsWith('/everyday-folders')) calls.push(r.postDataJSON().action);
     if (r.url().endsWith('/interview/save')) calls.push('save');
   });
-  const form = page.locator(wizard);
+  const panel = step(page);
   await checkAccessibility(page);
   await screenshot(page, '01-welcome');
-  await button(step(page), 'I’ll tell you').press('Enter');
-  await button(form, 'Back').click();
-  await discover(page).waitFor();
-  await button(step(page), 'I’ll tell you').press('Enter');
-  await form.locator('textarea').fill('Write a field guide');
-  await button(form, 'Next').click();
-  await expect(form.locator('#interview-answer-communication')).toBeVisible();
+  await button(panel, 'Choose without scanning').press('Enter');
+  await expect(panel.getByRole('checkbox')).toHaveCount(8);
+  await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await expect(panel.getByText('Found on your computer')).toHaveCount(0);
+  await button(panel, 'Back').click();
+  await button(panel, 'Choose without scanning').press('Enter');
+  await button(panel, 'Skip to working style').click();
+  await expect(button(panel, 'Save style')).toBeDisabled();
+  await expect(panel.getByRole('radio')).toHaveCount(4);
+  await expect(panel.locator('textarea')).toHaveCount(0);
+  await expect(panel).toContainText('to-do list');
+  await panel.getByRole('radio').first().press('Space');
+  await page.keyboard.press('ArrowDown');
+  await expect(panel).toContainText('Break the work into small steps');
   await screenshot(page, '02-working-style');
-  await form.getByRole('button', { name: 'Close', exact: true }).click();
+  await button(panel, 'Close').click();
   await button(page, 'First steps').click();
-  await button(form, 'Back').click();
-  await expect(form.locator('textarea')).toHaveValue('Write a field guide');
-  await screenshot(page, '03-manual');
-  await button(form, 'Skip interview').click();
+  await expect(panel.getByRole('radio').nth(1)).toBeChecked();
+  await button(panel, 'Skip for now').click();
   await expect(page.locator('.pv-choices button')).toHaveCount(7);
   expect(await draft(page)).toBeNull();
   expect(calls).not.toContain('scan');
@@ -135,8 +140,7 @@ test('stop ignores a late scan and denied or empty scans offer a manual answer',
   await discover(page).click();
   await expect(panel).toContainText('didn’t find');
   await screenshot(page, '06-no-results');
-  await button(panel, 'I’ll tell you').click();
-  await expect(page.locator('#interview-answer-priority')).toHaveValue('');
+  await expect(panel.getByRole('checkbox')).toHaveCount(8);
   expect(await draft(page)).toBeNull();
 });
 
@@ -158,39 +162,45 @@ test('an interrupted save resumes the ordinary interview without another discove
   await expect(button(page.locator(wizard), 'Skip interview')).toBeHidden();
 });
 
-test('old projects lead to another question, with no creation or saved interest', async ({
+test('multiple activities and custom names can be reviewed without creating or saving', async ({
   page,
   request
 }) => {
   const panel = step(page);
-  await page.setViewportSize({ width: 375, height: 812 });
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
-  await screenshot(page, '07-mobile-welcome');
-  await discover(page).click();
-  await expect(panel).toContainText('Are you making music', { timeout: 20000 });
-  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await button(panel, 'Choose without scanning').click();
+  await panel.getByRole('checkbox', { name: 'Building software' }).check();
+  await panel.getByRole('checkbox', { name: 'Planning travel' }).check();
+  for (const text of ['Photography', ' photography ', 'software development']) {
+    await button(panel, '+ Add your own').click();
+    const field = panel.getByLabel('Another activity');
+    await field.fill(text);
+    await field.press('Enter');
+  }
+  await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(3);
+  await screenshot(page, '07-phone-activities');
   await checkAccessibility(page);
-  await screenshot(page, '08-mobile-music');
-  await button(panel, 'Not right now').click();
-  await expect(panel).toContainText('working on software');
-  await screenshot(page, '09-next-question');
-  await button(panel, 'Yes, I am').click();
-  await expect(button(panel, 'Review workspace')).toBeEnabled();
-  await screenshot(page, '10-mobile-preview');
+  await button(panel, 'Review 3 workspaces').click();
+  await button(panel, 'Leave out Travel').click();
+  await expect(button(panel, 'Create 2 workspaces')).toBeVisible();
+  await screenshot(page, '08-phone-review');
   await button(panel, 'Back').click();
-  expect(await draft(page)).toBeNull();
-  await button(panel, 'Yes, I am').click();
-  await button(panel, 'Continue interview').click();
-  const form = page.locator(wizard);
-  await button(form, 'Skip').click();
-  await button(form, 'Skip').click();
-  await expect(form).toContainText('I’m working on software.');
-  await screenshot(page, '11-mobile-review');
-  await button(form, 'Finish without saving').click();
-  await expect(page.locator('.pv-choices')).toBeVisible();
-  expect(await draft(page)).toBeNull();
+  await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(3);
+  await button(panel, 'Review 3 workspaces').click();
+  await button(panel, 'Continue without creating').click();
+  await expect(panel).toContainText('improve my app');
+  await panel.getByRole('radio').nth(2).check();
+  await button(panel, 'Try another').click();
+  await expect(panel).toContainText('new city');
+  await expect(panel.getByRole('radio').nth(2)).toBeChecked();
+  await screenshot(page, '09-phone-replies');
+  await checkAccessibility(page);
+  await button(panel, 'Skip for now').click();
   const list = (await (await request.get('/api/workspaces')).json()).workspaces;
-  expect(list.some((ws: any) => ws.shared_data?.discovery_interest)).toBe(false);
+  expect(
+    list.some((ws: any) => ws.shared_data?.discovery_interest || ws.name === 'Photography')
+  ).toBe(false);
   expect(
     await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('ori.interests.')))
   ).toEqual([]);
@@ -217,102 +227,175 @@ test('closing a scan cancels it and a cancelled workspace still lets me finish t
   await interrupted;
   await button(page, 'First steps').click();
   await discover(page).click();
-  await button(panel, 'Yes, I am').click({ timeout: 20000 });
-  // A blocked session write must not restart discovery after cancellation.
-  await page.evaluate(key => {
-    const original = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (k, value) {
-      if (k === key) throw new Error('Storage blocked');
-      original.call(this, k, value);
+  await panel.getByRole('checkbox', { name: /Making music/ }).check({ timeout: 20000 });
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      if (k.startsWith('ori.firstSteps.style.')) throw new Error('Storage blocked');
+      write.call(this, k, v);
     };
-  }, draftKey);
-  await button(panel, 'Review workspace').click();
-  await button(page.locator('#nameWorkspaceModal'), 'Cancel').click();
-  await expect(page.locator('#interview-answer-communication')).toBeVisible();
-  await button(page.locator(wizard), 'Skip interview').click();
-  await expect(page.locator('.pv-choices button')).toHaveCount(7);
-  expect(await draft(page)).toBeNull();
+  });
+  await button(panel, 'Review 1 workspace').click();
+  await button(panel, 'Leave out Music Production').click();
+  await button(panel, 'Working style').click();
+  await expect(panel).toContainText('work on a song');
+  await panel.getByRole('radio').last().check();
+  await expect(button(panel, 'Save style')).toBeEnabled();
+  await button(panel, 'Skip for now').click();
+  await expect(page.locator('.pv-choices')).toBeVisible();
 });
 
-test('a real scan, empty Music Production workspace and separately reviewed answer', async ({
+test('a Music Base appearing after review pauses the blank batch and needs its own confirmation', async ({
+  page
+}) => {
+  const panel = step(page);
+  await button(panel, 'Choose without scanning').click();
+  await panel.getByRole('checkbox', { name: 'Making music' }).check();
+  await button(panel, 'Review 1 workspace').click();
+  await expect(button(panel, 'Create 1 workspace')).toBeVisible();
+  const base = {
+    id: 'group-template:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    revision: 'first',
+    name: 'Music Production Base',
+    proposed_group_name: 'Music Production',
+    provider: { kind: 'plugin', plugin_id: 'music-project-management' },
+    program_id: 'music-producer-assistant',
+    kind: 'managed_home',
+    availability: { state: 'creatable', actions: ['review_create_group'] },
+    home: { state: 'absent' }
+  };
+  const confirms: string[] = [];
+  page.on('request', r => {
+    if (r.url().endsWith('/confirm')) confirms.push(r.url());
+  });
+  await page.route('**/api/workspaces/group-templates', route =>
+    route.fulfill({ json: { group_templates: [base] } })
+  );
+  await button(panel, 'Create 1 workspace').click();
+  await expect(panel).toContainText('Your map changed');
+  await expect(button(panel, 'Create 1 workspace')).toHaveCount(0);
+  await button(panel, 'Review Music Base').click();
+  const group = page.locator('#addFolderModal');
+  await expect(group).toBeVisible();
+  await expect(group.locator('[name=workspace-group-template]:checked')).toHaveValue(base.id);
+  await page.keyboard.press('Escape');
+  await expect(group).toBeHidden();
+  await button(page, 'First steps').click();
+  await expect(panel.getByRole('radio')).toHaveCount(4);
+  expect(confirms).toEqual([]);
+});
+
+test('a partial batch stops at a failed review and preserves verified workspaces', async ({
   page,
   request
 }) => {
   const panel = step(page);
-  const form = page.locator(wizard);
-  const requests: any[] = [],
-    saves: any[] = [];
-  page.on('request', req => {
-    if (req.url().endsWith('/everyday-folders') && req.method() === 'POST')
-      requests.push(req.postDataJSON());
-    if (req.url().endsWith('/interview/save')) saves.push(req.postDataJSON());
+  await button(panel, 'Choose without scanning').click();
+  for (const name of ['Learning a skill', 'Writing', 'Doing research'])
+    await panel.getByRole('checkbox', { name }).check();
+  const reviewed: string[] = [];
+  await page.route('**/api/workspaces/create-operations', async route => {
+    const name = route.request().postDataJSON().request.name;
+    reviewed.push(name);
+    if (name === 'Writing')
+      return route.fulfill({ status: 409, json: { error: 'Review refused' } });
+    return route.continue();
   });
-  await discover(page).press('Enter');
-  await expect(panel).toContainText('I found 2 REAPER projects.', { timeout: 20000 });
-  await expect(panel).not.toContainText('Private mixes');
-  await screenshot(page, '12-music');
-  expect(await draft(page)).toBeNull();
-  await button(panel, 'Yes, I am').press('Enter');
-  await expect(button(panel, 'Review workspace')).toBeEnabled();
-  await expect(panel).toContainText('Set up Music Production?');
-  await expect(panel.locator('input')).toHaveCount(0);
-  await screenshot(page, '13-preview');
-  await button(panel, 'Review workspace').click();
-  const creator = page.locator('#nameWorkspaceModal');
-  await expect(creator.locator('#newWorkspaceName')).toHaveValue('Music Production');
-  await expect(creator.locator('[data-creation-material]')).toBeHidden();
-  await expect(creator.locator('#newWorkspaceMission')).toBeHidden();
-  await expect(button(creator, 'Meet a manager')).toBeVisible();
-  await screenshot(page, '14-creator');
-  await button(creator, 'Create solo').click();
-  const ready = page.locator('.journey-sheet');
-  await expect(ready).toContainText('Music Production is ready', { timeout: 20000 });
-  await screenshot(page, '15-ready');
-  await button(ready, 'Continue interview').click();
-  await expect(form.locator('#interview-answer-communication')).toBeVisible();
-  const savedDraft = await draft(page);
-  expect(savedDraft.answers[0].text).toBe('I’m making music.');
-  expect(JSON.stringify(savedDraft)).not.toMatch(/Private mixes|REAPER|\.rpp|token|folder/i);
-  expect(requests.filter(r => r.action === 'scan')).toEqual([
-    { hq: savedDraft.hq, action: 'scan' }
-  ]);
-  expect(requests.some(r => r.action === 'setup')).toBe(false);
+  await button(panel, 'Review 3 workspaces').click();
+  await button(panel, 'Create 3 workspaces').click();
+  await expect(panel).toContainText('Review refused', { timeout: 20000 });
+  await expect(panel).toContainText('Already on your map');
+  await expect(button(panel, 'Create 2 workspaces')).toBeVisible();
+  expect(reviewed).toEqual(['Learning', 'Writing']);
   const list = (await (await request.get('/api/workspaces')).json()).workspaces;
-  const music = list.filter((ws: any) => ws.shared_data?.discovery_interest === 'audio');
-  expect(music).toHaveLength(1);
-  expect(music[0]).toMatchObject({
-    name: 'Music Production',
-    agent_count: 0,
-    open_task_count: 0,
-    shape: 'managed'
+  expect(
+    list.filter((ws: any) => ws.shared_data?.discovery_interest).map((ws: any) => ws.name)
+  ).toEqual(['Learning']);
+  await screenshot(page, '10-paused');
+  await button(panel, 'Skip interview').click();
+});
+
+test('a real scan, two blank workspaces and only one reviewed style answer', async ({
+  page,
+  request
+}) => {
+  const panel = step(page);
+  const saves: any[] = [],
+    scans: any[] = [];
+  page.on('request', r => {
+    if (r.url().endsWith('/interview/save')) saves.push(r.postDataJSON());
+    if (r.url().endsWith('/everyday-folders')) scans.push(r.postDataJSON());
   });
-  expect(music[0].directory_references.map((ref: any) => ref.path)).toEqual([
-    join(sandbox!, 'home/Ori Workspaces', music[0].folder_slug)
-  ]);
+  await discover(page).click();
+  await expect(panel).toContainText('2 REAPER projects', { timeout: 20000 });
+  await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await screenshot(page, '11-scan');
+  await checkAccessibility(page);
+  for (const name of [/Making music/, /Building software/, /Planning travel/])
+    await panel.getByRole('checkbox', { name }).check();
+  await screenshot(page, '12-checklist');
+  await button(panel, 'Review 3 workspaces').click();
+  await button(panel, 'Leave out Travel').click();
+  await screenshot(page, '13-workspaces');
+  await button(panel, 'Create 2 workspaces').click();
+  await expect(panel).toContainText('Your workspaces are ready', { timeout: 20000 });
+  await screenshot(page, '14-added');
+  await button(panel, 'View map').click();
+  await button(page, 'First steps').click();
+  await expect(panel.getByRole('radio')).toHaveCount(4);
+  expect(scans).toEqual([{ hq: expect.any(String), action: 'scan' }]);
+  const list = (await (await request.get('/api/workspaces')).json()).workspaces;
+  expect(list.filter((ws: any) => ws.shared_data?.discovery_interest === 'travel')).toHaveLength(0);
+  for (const [id, name] of [
+    ['audio', 'Music Production'],
+    ['code', 'Software Development']
+  ]) {
+    const matches = list.filter((ws: any) => ws.shared_data?.discovery_interest === id);
+    expect(matches).toHaveLength(1);
+    expect(matches[0]).toMatchObject({
+      name,
+      agent_count: 0,
+      open_task_count: 0,
+      shape: 'managed'
+    });
+    expect(matches[0].directory_references.map((ref: any) => ref.path)).toEqual([
+      join(sandbox!, 'home/Ori Workspaces', matches[0].folder_slug)
+    ]);
+  }
   expect(readFileSync(join(sandbox!, 'home/Music/take.rpp'), 'utf8')).toBe('unchanged');
-  await button(form, 'Skip').click();
-  await button(form, 'Skip').click();
-  await expect(form).toContainText('I’m making music.');
-  await button(form, 'Edit Priority').click();
-  await form.locator('textarea').fill('I produce music on weekends.');
-  await button(form, 'Next').click();
-  await button(form, 'Next').click();
-  await button(form, 'Next').click();
-  await expect(form).toContainText('I produce music on weekends.');
-  await screenshot(page, '16-review');
+  expect(await draft(page)).toBeNull();
+  await button(panel, 'Back').click();
+  await panel.getByRole('checkbox', { name: 'Making music' }).check();
+  await button(panel, 'Review 1 workspace').click();
+  await expect(panel).toContainText('Already on your map');
+  await expect(panel.getByRole('button', { name: /Create/ })).toHaveCount(0);
+  await button(panel, 'Working style').click();
+  await expect(panel).toContainText('work on a song');
+  await expect(panel).not.toContainText(/priority|person or routine/i);
+  await screenshot(page, '15-samples');
+  await panel.getByRole('radio').nth(1).check();
+  await screenshot(page, '16-chosen');
+  await checkAccessibility(page);
   expect(saves).toEqual([]);
-  await button(form, 'Save 1 fact').click();
-  await expect(form).toContainText('Saved 1 fact.');
-  expect(saves).toHaveLength(1);
-  expect(saves[0].rows).toEqual([
+  await page.route(
+    '**/api/personal-assistant/knowledge/interview/save',
+    route => route.fulfill({ status: 503, json: { error: 'Cannot save yet' } }),
+    { times: 1 }
+  );
+  await button(panel, 'Save style').click();
+  await expect(panel).toContainText('Cannot save yet');
+  await button(panel, 'Save style').click();
+  await expect(page.locator('.pv-choices')).toBeVisible();
+  expect(saves).toHaveLength(2);
+  expect(saves[0]).toEqual(saves[1]);
+  expect(saves[1].rows).toEqual([
     {
-      row_id: 'priority',
+      row_id: 'communication',
+      category: 'how_you_work',
       destination: 'personal_hq',
-      category: 'projects',
-      text: 'I produce music on weekends.'
+      text: 'Break the work into small steps I can follow in order.'
     }
   ]);
-  await button(form, 'Done').click();
-  await expect(page.locator('.pv-choices')).toBeVisible();
+  expect(JSON.stringify(saves[1])).not.toMatch(/REAPER|song|travel|music|priority|routine/i);
   await screenshot(page, '17-activities');
 });
