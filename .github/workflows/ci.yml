@@ -27,8 +27,88 @@ concurrency:
 # The unit gate keeps its legacy matrix.os labels for required-check names.
 # A single macOS executor owns the build, platform tests and eligible adapter checks.
 jobs:
+  # `wt pr` runs make ci-local on a Mac before it pushes: format, vet, the
+  # ratcheted lint, the server build, the unit scope with the race detector,
+  # the adapter contract, the frontend checks and the scoped security scan. It
+  # then records the pass on the pushed commit as the ci-local/macos status.
+  # Ori ships for the Mac alone, so a pull request whose head carries that
+  # status runs no hosted test: every job that tests is skipped, and the gates
+  # that report the required check names read this job in their place.
+  # GitHub lists a commit's statuses newest first. The newest ci-local/macos
+  # one decides, and only a success posted by the repository owner counts. A
+  # commit pushed any other way has none and runs everything, as does a failed
+  # lookup. Release pull requests are not asked, and pushes run everything.
+  # What the local gate cannot answer is how GitHub itself builds and tests.
+  # The base's selector says whether the diff changes that: a workflow, a
+  # script the jobs run, a top-level build file (scripts/pr-unit-scope.py).
+  # Such a pull request keeps its hosted Linux jobs, and so does one the
+  # selector cannot answer for (an older base has no such stage); only the
+  # hosted Mac is left out of those.
+  local-gate:
+    name: Local gate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      statuses: read
+    outputs:
+      passed: ${{ steps.local.outputs.verified }}
+      hosted: ${{ steps.hosted.outputs.hosted }}
+    env:
+      MERGE_BASE_PARENT: HEAD^1
+    steps:
+      - name: Look for the local gate on the head commit
+        id: local
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'release-')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ATTESTOR: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/statuses?per_page=100" |
+            jq -r --arg who "$ATTESTOR" '[.[] | select(.context == "ci-local/macos")][0]
+              | select(.state == "success" and .creator.login == $who) | "passed " + (.description // "")')"
+          if [[ "$passed" == passed\ * ]]; then
+            echo "verified=true" >> "$GITHUB_OUTPUT"
+            echo "Local gate — passed on $HEAD_SHA: ${passed#passed }." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Local gate — no result on $HEAD_SHA; every hosted job runs." >> "$GITHUB_STEP_SUMMARY"
+          fi
+        continue-on-error: true
+
+      # The tested merge's first parent is its exact base, even if the PR event's
+      # base SHA is older and not fetched. Nothing from the checkout is executed
+      # here: the selector comes from the base and only reads the diff's paths.
+      - uses: actions/checkout@v5
+        if: steps.local.outputs.verified == 'true'
+        with:
+          fetch-depth: 2
+        continue-on-error: true
+      - name: Ask whether this pull request changes how GitHub builds and tests
+        id: hosted
+        if: steps.local.outputs.verified == 'true'
+        shell: bash
+        run: git show "$MERGE_BASE_PARENT:scripts/pr-unit-scope.py" | python3 - hosted "$MERGE_BASE_PARENT"
+        continue-on-error: true
+      - name: Report what GitHub runs
+        if: steps.local.outputs.verified == 'true'
+        shell: bash
+        env:
+          HOSTED: ${{ steps.hosted.outputs.hosted }}
+        run: |
+          if [[ "$HOSTED" == false ]]; then
+            echo "Hosted tests — none. This pull request changes nothing that only GitHub can run." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Hosted tests — the Linux jobs run, without a hosted Mac. This pull request changes how GitHub builds and tests, or the selector could not say." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   devtools-contract:
     name: Ori workflow adapter contract (ubuntu-latest)
+    needs: local-gate
+    # Skipped only where the local gate answers for the pull request. A gate
+    # that failed or said nothing leaves every job running.
+    if: &hosted_tests ${{ !cancelled() && needs.local-gate.outputs.hosted != 'false' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -41,6 +121,8 @@ jobs:
 
   release-contract:
     name: Release lifecycle contract
+    needs: local-gate
+    if: *hosted_tests
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -54,6 +136,8 @@ jobs:
 
   lint:
     name: Lint
+    needs: local-gate
+    if: *hosted_tests
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -119,6 +203,8 @@ jobs:
 
   frontend-lint:
     name: Frontend Lint
+    needs: local-gate
+    if: *hosted_tests
     runs-on: ubuntu-24.04
 
     steps:
@@ -162,57 +248,25 @@ jobs:
 
   unit-scope:
     name: Select and run PR unit scope
+    needs: local-gate
+    if: *hosted_tests
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      statuses: read
     outputs:
-      mode: ${{ steps.changed.outputs.mode || steps.affected.outputs.mode || steps.paths.outputs.mode || 'full' }}
+      mode: ${{ steps.affected.outputs.mode || steps.paths.outputs.mode || 'full' }}
       macos_adapter: ${{ steps.paths.outputs.macos_adapter }}
-      macos_local: ${{ steps.local.outputs.verified }}
     env: *pr_scope_env
     steps:
-      # `wt pr` runs make ci-local on a Mac before it pushes: the server build,
-      # the unit scope with -race and the adapter contract, which is everything
-      # the hosted Mac runs on a pull request. It then records that on the
-      # pushed commit as the ci-local/macos status, and such a commit asks for
-      # no hosted Mac: about one request in seven never got one, and each loss
-      # turned three required checks red with nothing wrong in the diff.
-      # GitHub lists a commit's statuses newest first. The newest ci-local/macos
-      # one decides, and only a success posted by the repository owner counts.
-      # A commit pushed any other way has none and runs the hosted Mac, as does
-      # a failed lookup. Release pull requests are not asked, and pushes always
-      # run it, with the race detector.
-      - name: Look for the local macOS gate on the head commit
-        id: local
-        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'release-')
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          ATTESTOR: ${{ github.repository_owner }}
-        run: |
-          set -euo pipefail
-          passed="$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/statuses?per_page=100" |
-            jq -r --arg who "$ATTESTOR" '[.[] | select(.context == "ci-local/macos")][0]
-              | select(.state == "success" and .creator.login == $who) | "passed " + (.description // "")')"
-          if [[ "$passed" == passed\ * ]]; then
-            echo "verified=true" >> "$GITHUB_OUTPUT"
-            echo "macOS — local gate on $HEAD_SHA: ${passed#passed }. No hosted macOS job." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "macOS — no local gate result on $HEAD_SHA; the hosted macOS job runs." >> "$GITHUB_STEP_SUMMARY"
-          fi
-        continue-on-error: true
-
       # The tested merge's first parent is its exact base, even if the PR event's
       # base SHA is older and not fetched.
       - uses: actions/checkout@v5
-        if: env.FAST_PR == 'true' || steps.local.outputs.verified == 'true'
+        if: env.FAST_PR == 'true'
         with:
           fetch-depth: 2
       - *classify_pr_paths
       - uses: actions/setup-go@v6
-        if: steps.paths.outputs.mode == 'candidate' || (steps.local.outputs.verified == 'true' && (steps.paths.outputs.mode || 'full') == 'full')
+        if: steps.paths.outputs.mode == 'candidate'
         with:
           go-version-file: go.mod
       - name: Run affected packages or request the full matrix
@@ -221,42 +275,11 @@ jobs:
         shell: bash
         run: git show "$MERGE_BASE_PARENT:scripts/pr-unit-scope.py" | python3 - test "$MERGE_BASE_PARENT"
 
-      # A head commit with the local gate's result has had its whole unit scope
-      # run on a Mac with the race detector, so the four Linux shards would
-      # repeat it. What a Mac cannot answer is whether the changed code behaves
-      # differently on Linux; in the two weeks measured every Linux-only failure
-      # was in a package its own pull request changed. So where the scope would
-      # be the full matrix, Linux runs the packages this pull request changes,
-      # here, and the matrix runs once, on the push. Changes to the runner's own
-      # scripts, the workflows or go.mod keep the matrix (scripts/pr-unit-scope.py).
-      # Selecting may fail, and then the matrix runs: an older base's selector
-      # has no such stage. The tests are a step of their own, so they may not.
-      - name: Select the packages this pull request changes
-        id: changed
-        if: steps.local.outputs.verified == 'true' && (steps.affected.outputs.mode || steps.paths.outputs.mode || 'full') == 'full'
-        shell: bash
-        run: git show "$MERGE_BASE_PARENT:scripts/pr-unit-scope.py" | python3 - changed "$MERGE_BASE_PARENT"
-        continue-on-error: true
-      - name: Run the changed packages on Linux
-        if: steps.changed.outputs.packages != ''
-        shell: bash
-        env:
-          PACKAGES: ${{ steps.changed.outputs.packages }}
-        run: |
-          read -r -a packages <<< "$PACKAGES"
-          go test -short -race -count=1 -timeout 30m "${packages[@]}"
-
       - name: Report selected unit scope
         shell: bash
         env:
-          MODE: ${{ steps.changed.outputs.mode || steps.affected.outputs.mode || steps.paths.outputs.mode || 'full' }}
-          CHANGED: ${{ steps.changed.outputs.mode }}
-          PACKAGES: ${{ steps.changed.outputs.packages }}
-        run: |
-          echo "Unit test scope — $MODE" >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$CHANGED" == affected ]]; then
-            echo "Linux — the local gate passed on this commit, so only what this pull request changes ran here: ${PACKAGES:-no unit package}. The full Linux suite runs on the push." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          MODE: ${{ steps.affected.outputs.mode || steps.paths.outputs.mode || 'full' }}
+        run: echo "Unit test scope — $MODE" >> "$GITHUB_STEP_SUMMARY"
 
   test-unit-run:
     needs: unit-scope
@@ -425,11 +448,13 @@ jobs:
   # so the other checks still run. Each required gate reads the raw outcome
   # (before continue-on-error) AND requires the executor to have finished.
   # The one accepted skip is a pull request whose head commit carries the local
-  # gate's result (unit-scope, above): the gates below then read that instead.
+  # gate's result (local-gate, above): the gates below then read that instead.
+  # About one request in seven for a hosted Mac never got one, and each loss
+  # turned three required checks red with nothing wrong in the diff.
   macos-run:
     name: macOS execution
-    needs: unit-scope
-    if: ${{ !cancelled() && needs.unit-scope.outputs.macos_local != 'true' }}
+    needs: [local-gate, unit-scope]
+    if: ${{ !cancelled() && needs.local-gate.outputs.passed != 'true' }}
     runs-on: macos-latest
     permissions:
       contents: read
@@ -479,7 +504,7 @@ jobs:
 
   build-macos:
     name: Build (macos-latest, go.mod)
-    needs: [unit-scope, macos-run]
+    needs: [local-gate, unit-scope, macos-run]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     permissions:
@@ -490,7 +515,7 @@ jobs:
         env:
           EXECUTOR: ${{ needs.macos-run.result }}
           OUTCOME: ${{ needs.macos-run.outputs.build }}
-          LOCAL: ${{ needs.unit-scope.outputs.macos_local }}
+          LOCAL: ${{ needs.local-gate.outputs.passed }}
         run: &require_native |
           if [[ "$LOCAL:$EXECUTOR" == true:skipped ]]; then
             echo "The local gate passed on this pull request's head commit (ci-local/macos), so no hosted macOS job ran."
@@ -503,7 +528,7 @@ jobs:
 
   devtools-contract-macos:
     name: Ori workflow adapter contract (macos-latest)
-    needs: [unit-scope, macos-run]
+    needs: [local-gate, unit-scope, macos-run]
     # Only a successful classification of an unrelated ordinary PR may skip.
     if: ${{ always() && (needs.unit-scope.result != 'success' || needs.unit-scope.outputs.macos_adapter != 'false') }}
     runs-on: ubuntu-24.04
@@ -515,7 +540,7 @@ jobs:
         env:
           EXECUTOR: ${{ needs.macos-run.result }}
           OUTCOME: ${{ needs.macos-run.outputs.adapter }}
-          LOCAL: ${{ needs.unit-scope.outputs.macos_local }}
+          LOCAL: ${{ needs.local-gate.outputs.passed }}
         run: *require_native
 
   # Unit build keys are unique per run, so every successful push adds an
@@ -557,9 +582,11 @@ jobs:
   # label owns shard verification. The Mac label requires a live executor and
   # the platform outcome, or a successful build on an explicit fast path. A Mac
   # that was skipped counts only with the local gate's result on the head commit.
+  # Where the local gate answers for the whole pull request no unit job was
+  # asked for, and both labels pass only if none of them ran.
   test-unit:
     name: Unit Tests
-    needs: [unit-scope, test-unit-run, macos-run]
+    needs: [local-gate, unit-scope, test-unit-run, macos-run]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     permissions:
@@ -581,9 +608,15 @@ jobs:
           MACOS: ${{ needs.macos-run.result }}
           PLATFORM: ${{ needs.macos-run.outputs.platform }}
           BUILD: ${{ needs.macos-run.outputs.build }}
-          LOCAL: ${{ needs.unit-scope.outputs.macos_local }}
+          LOCAL: ${{ needs.local-gate.outputs.passed }}
+          HOSTED: ${{ needs.local-gate.outputs.hosted }}
         run: |
-          echo "scope=$SCOPE_RESULT/$MODE linux=$LINUX macOS=$MACOS platform=$PLATFORM build=$BUILD local=$LOCAL"
+          echo "scope=$SCOPE_RESULT/$MODE linux=$LINUX macOS=$MACOS platform=$PLATFORM build=$BUILD local=$LOCAL hosted=$HOSTED"
+          if [[ "$LOCAL:$HOSTED" == true:false ]]; then
+            [[ "$SCOPE_RESULT:$LINUX:$MACOS" == skipped:skipped:skipped ]] || exit 1
+            echo "The local gate passed on this pull request's head commit (ci-local/macos), so no hosted unit job ran."
+            exit 0
+          fi
           [[ "$SCOPE_RESULT" == success ]] || exit 1
           mac_local=false
           if [[ "$LOCAL:$MACOS" == true:skipped ]]; then mac_local=true; fi
@@ -640,10 +673,13 @@ jobs:
           name: codecov-${{ matrix.os }}
         continue-on-error: true
 
+  # The unit gates pass without a hosted run where the local gate answers for
+  # the pull request, so the provider suites ask the local gate themselves.
   test-integration:
     name: Integration Tests
     runs-on: ubuntu-24.04
-    needs: test-unit
+    needs: [local-gate, test-unit]
+    if: &provider_tests needs.local-gate.outputs.hosted != 'false'
 
     steps:
       # Decide first, from booleans only, whether a provider key exists. Without
@@ -711,7 +747,8 @@ jobs:
   test-e2e:
     name: E2E Tests
     runs-on: ubuntu-24.04
-    needs: test-unit
+    needs: [local-gate, test-unit]
+    if: *provider_tests
 
     steps:
       # Same eligibility decision as the integration job: the server build below
@@ -785,7 +822,8 @@ jobs:
   # under a base ref: upload-sarif ignores ref/sha overrides for forks.
   security-baseline:
     name: Security Baseline
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: local-gate
+    if: ${{ !cancelled() && needs.local-gate.outputs.hosted != 'false' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -827,9 +865,9 @@ jobs:
 
   security:
     name: Security Scan
-    needs: security-baseline
+    needs: [local-gate, security-baseline]
     # Pushes and forks skip the baseline job but must still scan the event.
-    if: ${{ !cancelled() }}
+    if: *hosted_tests
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -868,6 +906,8 @@ jobs:
           sarif_file: results.sarif
           category: .github/workflows/ci.yml:security
 
+  # Not a test, and the local gate has nothing like it: every pull request is
+  # still asked what its dependency changes bring in.
   dependency-review:
     name: Dependency Review
     runs-on: ubuntu-24.04

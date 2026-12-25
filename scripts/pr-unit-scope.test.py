@@ -103,131 +103,39 @@ class PRScope(unittest.TestCase):
             self.assertIsNone(scope.affected(['internal/a/prod.go'], packages, ROOT))
         self.assertIsNone(scope.affected(['internal/a/deleted.go'], [pkg('a')], ROOT))
 
-    def test_after_the_local_gate_linux_runs_what_the_pull_request_changes(self):
-        # agent holds the source audit that reads every package's files.
-        packages = [pkg('a'), pkg('b', Imports=['a']), pkg('c', TestImports=['a']), pkg('web'),
-                    pkg('agent'), pkg('personalassistant')]
-        # Importers ran on the Mac; only the changed package's own Linux behaviour is asked.
-        for paths in [['internal/a/prod.go'], ['internal/a/unit_test.go', 'README.md', 'docs/architecture/contract.md'],
-                      ['internal/a/testdata/deep/input.json'], ['internal/a/removed/old.go'], ['internal/a/SKILL.md']]:
-            self.assertEqual(scope.changed(paths, packages, ROOT), ['a', 'agent'], paths)
-        self.assertEqual(scope.changed(['internal/web/static/js/modules/personal-hq-knowledge.js',
-                                        'internal/web/templates/page.tmpl'], packages, ROOT),
-                         ['agent', 'personalassistant', 'web'])
-        # Prose, browser specs, data, the agents' own settings and an extension
-        # Ori does not carry: narrowed, with nothing for Linux to run and
-        # nothing to look up.
-        with patch.object(scope, 'named_in_go', side_effect=AssertionError('nothing here is looked up')):
-            self.assertEqual(scope.changed(['docs/architecture/contract.md', '.agents/skills/x/SKILL.md',
-                                            '.claude/skills/x/SKILL.md', '.claude/settings.json', 'AGENTS.md',
-                                            'tests/journey.spec.ts', 'playwright.config.ts',
-                                            'workspace_templates/music.json', 'scripts/README.md',
-                                            'scripts/testtiming/README.md', 'extensions/observe/worker.js'],
-                                           packages, ROOT), [])
-
-    def test_after_the_local_gate_a_carried_extension_runs_its_package_and_its_reader(self):
-        # The package embeds the files; workspace reads two of them where they
-        # lie. The source audit stops at internal/ and cmd/, so agent stays out.
-        carried = dict(pkg('downloads'), Dir=str(ROOT / 'extensions' / 'downloads'))
-        packages = [carried, pkg('workspace'), pkg('agent')]
-        for path in ['extensions/downloads/bridge.js', 'extensions/downloads/README.md',
-                     'extensions/downloads/carried.go', 'extensions/downloads/options.test.mjs']:
-            self.assertEqual(scope.changed([path], packages, ROOT), ['downloads', 'workspace'], path)
-
-    def test_after_the_local_gate_a_file_outside_the_unit_list_runs_whoever_names_it(self):
-        packages = [pkg('a'), pkg('beeper'), pkg('llm'), pkg('agent'), dict(pkg('ci'), Dir=str(ROOT / 'scripts' / 'ci'))]
-        namers = {'demo-server.sh': ['internal/beeper'],
-                  'run-unit-tests.test.sh': ['scripts/ci'],
-                  # A file below a package counts for it; one in the trees the
-                  # lister leaves out runs nothing.
-                  'tests/fixtures/double/standin': ['internal/beeper/deep', 'tests/fixtures/double'],
-                  '"env-report"': ['internal/llm']}
-        asked = []
-
-        def named(names, root):
-            asked.append((sorted(names), root))
-            return {folder for name in names for folder in namers.get(name, [])}
-
-        by_hand = ['scripts/demo-beeper.sh', 'scripts/music-home-first-demo.sh', 'scripts/e2e-away-review.sh',
-                   'scripts/branch-server.test.sh', 'scripts/devtools-project.test.py', 'scripts/e2e-fresh.test.mjs',
-                   'scripts/readme/propose.mjs', 'scripts/readme/propose.test.mjs']
-        with patch.object(scope, 'named_in_go', side_effect=named):
-            for paths, names, want in [
-                    # A demo, a test of the scripts, the README tooling: asked by file name.
-                    (by_hand, sorted(path.rsplit('/', 1)[1] for path in by_hand), []),
-                    (['scripts/demo-server.sh'], ['demo-server.sh'], ['beeper']),
-                    (['internal/a/prod.go', 'scripts/run-unit-tests.test.sh'], ['run-unit-tests.test.sh'],
-                     ['a', 'agent', 'ci']),
-                    # Go in the trees the lister leaves out: asked by its
-                    # folder, as an import or a built path spells it and as the
-                    # last quoted part of a joined one.
-                    (['tests/fixtures/double/standin/chats.go', 'tests/fixtures/double/standin/state.go'],
-                     ['"standin"', 'tests/fixtures/double/standin'], ['beeper']),
-                    (['test/smoke/env-report/main.go'], ['"env-report"', 'test/smoke/env-report'], ['llm']),
-                    (['tests/helpers/model_helper.go'], ['"helpers"', 'tests/helpers'], [])]:
-                asked.clear()
-                self.assertEqual(scope.changed(paths, packages, ROOT), want, paths)
-                self.assertEqual(asked, [(names, ROOT)], paths)
-        # A name that more packages use than one runner takes is no selection.
-        wide = [pkg(str(i)) for i in range(scope.MAX_PACKAGES + 1)]
-        with patch.object(scope, 'named_in_go', return_value={f'internal/{i}' for i in range(scope.MAX_PACKAGES + 1)}):
-            self.assertIsNone(scope.changed(['tests/integration/api_test.go'], wide, ROOT))
-
-    def test_who_names_a_file_is_read_from_the_tracked_go_code(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            for name, body in [
-                    ('internal/reads/unit_test.go', 'package reads\n\nvar script = "../../scripts/demo-thing.sh"\n'),
-                    ('internal/joins/unit_test.go', 'package joins\n\nvar parts = []string{"tests", "fixtures", "double"}\n'),
-                    ('internal/says/unit_test.go', 'package says\n\n\t// scripts/demo-thing.sh feeds this fixture.\n'),
-                    ('tests/fixtures/double/main.go', 'package main\n\nconst usage = "demo-thing.sh builds this"\n'),
-                    ('docs/demo-thing.md', 'demo-thing.sh\n')]:
-                (root / name).parent.mkdir(parents=True, exist_ok=True)
-                (root / name).write_text(body)
-            subprocess.run(['git', 'init', '-q'], cwd=root, check=True)
-            subprocess.run(['git', 'add', '.'], cwd=root, check=True)
-            # Code, not a comment and not prose. Mapping a folder to a unit
-            # package is the caller's.
-            self.assertEqual(scope.named_in_go({'demo-thing.sh'}, root), {'internal/reads', 'tests/fixtures/double'})
-            self.assertEqual(scope.named_in_go({'"double"', 'tests/fixtures/double'}, root), {'internal/joins'})
-            self.assertEqual(scope.named_in_go({'absent.sh'}, root), set())
-        # A search that could not run is not an answer of "nobody".
-        refused = subprocess.CompletedProcess(['git', 'grep'], 128, '')
-        with patch.object(scope.subprocess, 'run', return_value=refused), \
-                self.assertRaises(subprocess.CalledProcessError):
-            scope.named_in_go({'demo-thing.sh'}, ROOT)
-
-    def test_after_the_local_gate_the_matrix_stays_for_what_changes_how_linux_runs(self):
-        packages = [pkg('a'), pkg('agent')]
-        # Near misses of the hand-run names stay with the runner's scripts.
-        with patch.object(scope, 'named_in_go', side_effect=AssertionError('nothing here is looked up')):
-            for path in ['go.mod', 'go.sum', 'Makefile', 'package.json', '.golangci-lint-version', '.gitattributes',
-                         'scripts/run-unit-tests.sh', 'scripts/pr-unit-scope.py', 'scripts/ci/unit_workflow_test.go',
-                         'scripts/testtiming/main.go', 'scripts/unit-shard-weights.json',
-                         'scripts/lib/devtools-project.zsh', 'scripts/lib/wrapper.test.sh', 'scripts/demo-shot.mjs',
-                         'scripts/demo-supervised-reader.zsh', 'scripts/e2e-fresh/run.sh', 'scripts/nested/a-demo.sh',
-                         'scripts/readme-refresh.sh', 'scripts/readme/settings.json', 'scripts/readme/deep/tool.mjs',
-                         '.github/workflows/ci.yml', 'new-top-level/input', 'internal/unlisted/prod.go',
-                         'cmd/unlisted/main.go', 'examples/plugin/main.go', 'extensions/unlisted/carried.go']:
-                self.assertIsNone(scope.changed(['internal/a/prod.go', path], packages, ROOT), path)
-        # An empty diff is not evidence, and one runner is not the matrix.
-        self.assertIsNone(scope.changed([], packages, ROOT))
-        wide = [pkg(str(i)) for i in range(scope.MAX_PACKAGES + 1)]
-        self.assertIsNone(scope.changed([f'internal/{i}/prod.go' for i in range(scope.MAX_PACKAGES + 1)], wide, ROOT))
-        self.assertEqual(len(scope.changed([f'internal/{i}/prod.go' for i in range(scope.MAX_PACKAGES)], wide, ROOT)),
-                         scope.MAX_PACKAGES)
-        for failure in [ValueError('incomplete package graph'), subprocess.CalledProcessError(2, 'go list'),
-                        OSError('no lister')]:
-            with patch.object(scope, 'package_graph', side_effect=failure):
-                self.assertIsNone(scope.changed_packages(['internal/a/prod.go']))
-        with patch.object(scope, 'package_graph', return_value=({'a', 'agent'}, packages)) as graph, \
-                patch.object(scope.Path, 'cwd', return_value=ROOT):
-            self.assertEqual(scope.changed_packages(['internal/a/prod.go']), ['a', 'agent'])
-            graph.assert_called_once_with('linux', 'amd64')
-            # Nor is a search for who names a file that could not run.
-            for failure in [subprocess.CalledProcessError(128, 'git grep'), OSError('no git')]:
-                with patch.object(scope, 'named_in_go', side_effect=failure):
-                    self.assertIsNone(scope.changed_packages(['scripts/demo-beeper.sh']))
+    def test_after_the_local_gate_only_what_github_alone_runs_keeps_the_hosted_jobs(self):
+        # Product code and its fixtures, wherever Go lists them, prose, the
+        # agents' own settings, browser specs and the scripts a person starts:
+        # the Mac built, linted and tested all of it.
+        answered = ['internal/a/prod.go', 'internal/a/testdata/deep/input.json', 'internal/a/removed/old.go',
+                    'internal/unlisted/prod.go', 'internal/web/templates/page.tmpl', 'cmd/server/main.go',
+                    'examples/plugin/main.go', 'extensions/downloads/bridge.js', 'assets/icon.png',
+                    'tests/integration/api_test.go', 'tests/fixtures/double/standin/chats.go',
+                    'test/smoke/env-report/main.go', 'workspace_templates/music.json',
+                    'docs/architecture/contract.md', 'docs/config.json', 'README.md', 'AGENTS.md',
+                    '.agents/skills/x/SKILL.md', '.claude/skills/x/SKILL.md', '.claude/settings.json',
+                    'tests/journey.spec.ts', 'playwright.config.ts', 'eslint.config.js',
+                    'scripts/README.md', 'scripts/testtiming/README.md',
+                    'scripts/demo-beeper.sh', 'scripts/music-home-first-demo.sh', 'scripts/e2e-away-review.sh',
+                    'scripts/branch-server.test.sh', 'scripts/devtools-project.test.py', 'scripts/e2e-fresh.test.mjs',
+                    'scripts/readme/propose.mjs', 'scripts/readme/propose.test.mjs']
+        self.assertEqual(scope.github_inputs(answered), [])
+        # However many packages: no runner is asked to take them.
+        self.assertEqual(scope.github_inputs([f'internal/{i}/prod.go' for i in range(scope.MAX_PACKAGES + 1)]), [])
+        # The workflows, the scripts their jobs run and the top-level files that
+        # pin the tools. Near misses of the hand-run names stay with them.
+        github = ['go.mod', 'go.sum', 'Makefile', 'package.json', 'package-lock.json', '.golangci-lint-version',
+                  '.gitattributes', 'scripts/run-unit-tests.sh', 'scripts/pr-unit-scope.py', 'scripts/ci-local.sh',
+                  'scripts/ci/unit_workflow_test.go', 'scripts/testtiming/main.go', 'scripts/unit-shard-weights.json',
+                  'scripts/lib/devtools-project.zsh', 'scripts/lib/wrapper.test.sh', 'scripts/demo-shot.mjs',
+                  'scripts/demo-supervised-reader.zsh', 'scripts/e2e-fresh/run.sh', 'scripts/nested/a-demo.sh',
+                  'scripts/readme-refresh.sh', 'scripts/readme/settings.json', 'scripts/readme/deep/tool.mjs',
+                  '.github/workflows/ci.yml', '.github/dependabot.yml', 'new-top-level/input']
+        for path in github:
+            self.assertEqual(scope.github_inputs([*answered, path]), [path], path)
+        # Every one of them is named, in the diff's order.
+        self.assertEqual(scope.github_inputs([github[0], *answered, github[-1]]), [github[0], github[-1]])
+        self.assertEqual(scope.github_inputs([]), [])
 
     def test_real_diff_and_scoped_execution(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -278,6 +186,13 @@ class PRScope(unittest.TestCase):
             commit()
             run(sys.executable, script, 'paths', base)
             self.assertIn('mode=frontend', output.read_text().splitlines())
+            # After the local gate: a browser spec is nothing only GitHub can
+            # run, and a diff without a path is no evidence of that.
+            for against, hosted, said in [(base, 'false', 'Hosted tests: not needed'),
+                                          ('HEAD', 'true', 'Hosted tests: needed, the diff is empty')]:
+                result = run(sys.executable, script, 'hosted', against)
+                self.assertEqual(output.read_text().splitlines()[-1], 'hosted=' + hosted, result.stdout)
+                self.assertIn(said, result.stdout)
             log = local_gate()
             self.assertIn('unit scope frontend', log)
             self.assertNotIn('FULL', log)
@@ -303,12 +218,11 @@ class PRScope(unittest.TestCase):
             self.assertIn(scoped + 'example.org/prscope/internal/example', local_gate())
             env.update(ORI_UNIT_RACE_SQLITE='0', ORI_UNIT_TRIMPATH='1')
             self.assertNotIn('FULL', log)
-            # After the local gate: the changed package is named for the
-            # workflow to run, and this stage runs nothing itself.
+            # After the local gate: product code is the Mac's to answer for,
+            # and this stage publishes one word and runs nothing.
             output.unlink()
-            result = run(sys.executable, script, 'changed', base)
-            self.assertEqual(output.read_text().splitlines(),
-                             ['packages=example.org/prscope/internal/example', 'mode=affected'], result.stdout)
+            result = run(sys.executable, script, 'hosted', base)
+            self.assertEqual(output.read_text().splitlines(), ['hosted=false'], result.stdout)
             self.assertNotIn('ok ', result.stdout)
             test.write_text(test.read_text().replace('{}', '{ t.Fatal("must fail") }'))
             commit()
@@ -327,8 +241,8 @@ class PRScope(unittest.TestCase):
             self.assertIn('unit scope docs', log)
             self.assertNotIn('FULL', log)
             self.assertNotIn('SCOPED', log)
-            run(sys.executable, script, 'changed', previous)
-            self.assertEqual(output.read_text().splitlines()[-2:], ['packages=', 'mode=affected'])
+            run(sys.executable, script, 'hosted', previous)
+            self.assertEqual(output.read_text().splitlines()[-1], 'hosted=false')
             (root / 'new.go').touch()
             self.assertIn('FULL', local_gate())
             (root / 'new.go').unlink()
@@ -353,11 +267,15 @@ class PRScope(unittest.TestCase):
             (root / 'scripts/pr-unit-scope.py').write_text('print("docs")\n')
             commit()
             self.assertIn('FULL', local_gate())
-            # Nor, after the local gate, the narrowed Linux run: no mode is
-            # published, so the workflow keeps the matrix.
-            published = output.read_text()
-            self.assertIn('Unit scope: full', run(sys.executable, script, 'changed', 'HEAD^1').stdout)
-            self.assertEqual(output.read_text(), published)
+            # Nor, after the local gate, a pull request without hosted jobs:
+            # the workflow asks the base's selector, and that one names the
+            # script. A path is printed quoted and never published.
+            result = run('sh', '-c', 'git show "$1:scripts/pr-unit-scope.py" | "$2" - hosted "$1"', 'sh', 'HEAD^1',
+                         sys.executable)
+            self.assertEqual(output.read_text().splitlines()[-1], 'hosted=true', result.stdout)
+            self.assertIn("needed. These change how GitHub builds and tests:\n'scripts/pr-unit-scope.py'",
+                          result.stdout)
+            self.assertNotIn('pr-unit-scope.py', output.read_text())
 
             # Moving a script out of scope still changes an adapter input.
             run('git', 'mv', 'scripts/list-unit-packages.sh', 'internal/old-script.sh')

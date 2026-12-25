@@ -66,8 +66,8 @@ func TestCIRunnerPinsPreserveCheckNames(t *testing.T) {
 		t.Fatal("standalone Linux/Windows build matrix is retired; the native executor owns the macOS build")
 	}
 	linux, mac := workflow.Jobs["devtools-contract"], workflow.Jobs["devtools-contract-macos"]
-	if linux.If != "" || linux.Needs != nil || !reflect.DeepEqual(mac.Needs, []any{"unit-scope", "macos-run"}) || mac.If != "${{ always() && (needs.unit-scope.result != 'success' || needs.unit-scope.outputs.macos_adapter != 'false') }}" {
-		t.Fatal("only an explicit unrelated PR classification may omit native adapter coverage; Linux always runs")
+	if linux.If != hostedTests || linux.Needs != "local-gate" || !reflect.DeepEqual(mac.Needs, []any{"local-gate", "unit-scope", "macos-run"}) || mac.If != "${{ always() && (needs.unit-scope.result != 'success' || needs.unit-scope.outputs.macos_adapter != 'false') }}" {
+		t.Fatal("only an explicit unrelated PR classification may omit native adapter coverage; Linux runs unless the local gate answers for the pull request")
 	}
 	for _, test := range []struct {
 		id     string
@@ -104,7 +104,7 @@ func TestNativeExecutionRequiresIndependentOutcomes(t *testing.T) {
 		}
 	}
 	native := jobs["macos-run"]
-	if native.RunsOn != "macos-latest" || native.Needs != "unit-scope" || native.If != "${{ !cancelled() && needs.unit-scope.outputs.macos_local != 'true' }}" || native.Strategy.FailFast != nil || !reflect.DeepEqual(native.Strategy.Matrix, unitMatrix{}) {
+	if native.RunsOn != "macos-latest" || !reflect.DeepEqual(native.Needs, []any{"local-gate", "unit-scope"}) || native.If != "${{ !cancelled() && needs.local-gate.outputs.passed != 'true' }}" || native.Strategy.FailFast != nil || !reflect.DeepEqual(native.Strategy.Matrix, unitMatrix{}) {
 		t.Fatal("the single Mac must run for every scope, even after a scope failure, unless the local gate passed on the head commit")
 	}
 	if native.Env["ORI_UNIT_RACE"] != "${{ github.event_name == 'pull_request' && '0' || '1' }}" || native.Env["ORI_UNIT_SHARD"] != "" || native.Env["ORI_UNIT_SHARD_COUNT"] != "" || native.Env["ORI_SKIP_CACHE_PRUNE"] != "1" {
@@ -137,7 +137,7 @@ func TestNativeExecutionRequiresIndependentOutcomes(t *testing.T) {
 			t.Fatalf("%s must let siblings report", s.Name)
 		}
 	}
-	if jobs["build-macos"].If != "${{ always() }}" || !reflect.DeepEqual(jobs["build-macos"].Needs, []any{"unit-scope", "macos-run"}) {
+	if jobs["build-macos"].If != "${{ always() }}" || !reflect.DeepEqual(jobs["build-macos"].Needs, []any{"local-gate", "unit-scope", "macos-run"}) {
 		t.Fatal("always report the required build, even if the Mac never started")
 	}
 	for gate, output := range map[string]string{"build-macos": "build", "devtools-contract-macos": "adapter"} {
@@ -147,7 +147,7 @@ func TestNativeExecutionRequiresIndependentOutcomes(t *testing.T) {
 		}
 		step := job.Steps[0]
 		if step.If != "" || step.ContinueOnError != nil || step.Env["EXECUTOR"] != "${{ needs.macos-run.result }}" || step.Env["OUTCOME"] != "${{ needs.macos-run.outputs."+output+" }}" ||
-			step.Env["LOCAL"] != "${{ needs.unit-scope.outputs.macos_local }}" {
+			step.Env["LOCAL"] != "${{ needs.local-gate.outputs.passed }}" {
 			t.Fatalf("%s is not checking its own native result", gate)
 		}
 		// A Mac that did not run counts only when it was skipped for the local
@@ -168,20 +168,20 @@ func TestNativeExecutionRequiresIndependentOutcomes(t *testing.T) {
 // head. The newest ci-local/macos status decides, and only the repository
 // owner's success leaves the hosted Mac out.
 func TestHostedMacIsLeftOutOnlyForTheOwnersLocalGate(t *testing.T) {
-	scope := loadCIJobs(t)["unit-scope"]
-	if !reflect.DeepEqual(scope.Permissions, map[string]string{"contents": "read", "statuses": "read"}) {
-		t.Fatalf("scope permissions = %#v; reading the status needs statuses: read and nothing may write", scope.Permissions)
+	gate := loadCIJobs(t)["local-gate"]
+	if !reflect.DeepEqual(gate.Permissions, map[string]string{"contents": "read", "statuses": "read"}) {
+		t.Fatalf("local gate permissions = %#v; reading the status needs statuses: read and nothing may write", gate.Permissions)
 	}
-	if scope.Outputs["macos_local"] != "${{ steps.local.outputs.verified }}" {
-		t.Fatal("the scope job must publish the local gate's result")
+	if gate.Outputs["passed"] != "${{ steps.local.outputs.verified }}" {
+		t.Fatal("the local gate job must publish the local gate's result")
 	}
-	step := scope.Steps[0]
+	step := gate.Steps[0]
 	wantEnv := map[string]string{
 		"GH_TOKEN": "${{ github.token }}", "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
 		"ATTESTOR": "${{ github.repository_owner }}",
 	}
 	// Pushes and release pull requests keep the hosted Mac whatever the commit
-	// carries. A failed lookup must not fail the scope: the hosted Mac then runs.
+	// carries. A failed lookup must not fail the job: the hosted Mac then runs.
 	if step.ID != "local" || step.If != "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'release-')" ||
 		step.Shell != "bash" || step.ContinueOnError != true || !reflect.DeepEqual(step.Env, wantEnv) {
 		t.Fatalf("local gate lookup changed: %#v", step)

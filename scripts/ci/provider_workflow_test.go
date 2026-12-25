@@ -94,7 +94,9 @@ func TestProviderJobsDecideEligibilityBeforeAnySetup(t *testing.T) {
 	for _, spec := range providerSpecs {
 		t.Run(spec.id, func(t *testing.T) {
 			job := loadProviderJob(t, spec.id)
-			if job.Name != spec.name || job.RunsOn != "ubuntu-24.04" || job.Needs != "test-unit" || job.If != "" {
+			// The unit gates pass without a hosted run where the local gate answers
+			// for the pull request, so the suite asks the local gate itself.
+			if job.Name != spec.name || job.RunsOn != "ubuntu-24.04" || fmt.Sprint(job.Needs) != "[local-gate test-unit]" || job.If != providerTests {
 				t.Fatalf("required check identity, runner, dependency or condition changed: %#v", job)
 			}
 			var names []string

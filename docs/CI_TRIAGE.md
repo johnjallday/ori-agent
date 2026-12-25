@@ -31,7 +31,10 @@ that; `./scripts/release.sh status` shows where they stand.
    - `release-sync/vX.Y.Z-<7-char dev sha>`, pinned at a `dev` commit, with a PR
      into `release/vX.Y.Z`. `auto-release.yml` merges it once dev CI is green
      for that exact commit, then re-cuts the RC when the release branch is green.
-4. On ordinary PRs into `dev`, **Select and run PR unit scope** reports the
+4. A pull request delivered by `wt pr` normally runs no hosted test at all
+   ([reading the native checks](#reading-the-native-checks-and-queues)). Where
+   the hosted jobs do run on an ordinary PR into `dev`, **Select and run PR
+   unit scope** reports the
    unit gate used. `docs` omits Go units for Markdown under `docs/` or the root
    README (architecture contracts are an exception). `frontend` omits Go units
    for independent browser specs, TypeScript helpers, Playwright configuration
@@ -78,45 +81,51 @@ the original step outcomes. The executor can finish green while a required
 check is red. A cancelled or missing executor cannot pass a required native
 check. The separately triggered installer build keeps its own runner.
 
-A pull request can show **macOS execution** as skipped with all three native
-checks green. `wt pr` runs `make ci-local` on a Mac before it pushes, then
-records the pass on the pushed commit as the `ci-local/macos` status. The
-`Look for the local macOS gate on the head commit` step of the scope job reads
-the head commit's statuses, and the job summary says which way it went. Only
-the newest `ci-local/macos` status counts, and only as a success posted by the
-repository owner. A commit pushed any other way has none, so the hosted Mac
-runs for it: a later hand push, Dependabot, a release PR, `wt pr --skip-checks`.
-The local gate reads the branch head, not its merge into the base; the push to
-`dev` that follows the merge always runs the hosted Mac, with the race detector.
-A Mac failure on that push with a green pull request is therefore a real
-finding about the merge, not a lost runner: read the executor's steps.
+A pull request can show every test job as skipped with its checks green.
+`wt pr` runs `make ci-local` on a Mac before it pushes, then records the pass
+on the pushed commit as the `ci-local/macos` status. The **Local gate** job
+runs first: its step `Look for the local gate on the head commit` reads the
+head commit's statuses, and the job summary says which way it went. Only the
+newest `ci-local/macos` status counts, and only as a success posted by the
+repository owner. A commit pushed any other way has none, so every hosted job
+runs for it, the hosted Mac included: a later hand push, Dependabot, a release
+PR, `wt pr --skip-checks`.
 
-The same status narrows Linux, on a pull request into `dev` or into an epic.
-Where the unit scope would be `full`, the scope job reports `affected` and its
-summary has a second line naming what ran. The steps `Select the packages this
-pull request changes` and `Run the changed packages on Linux` run, with the
-race detector, only the unit packages that hold a changed file (a fixture counts
-for the nearest package above it) and the source audits. Importers are not run
-there: the Mac ran the whole scope. What Linux adds is whether the changed code
-behaves differently on it, such as file identity, time zone or letter case.
-The four shards stay for a change outside product code and prose (the runner's
-own scripts, the workflows, `go.mod`, any other top-level file), for more than
-12 selected packages and for a selection that fails. Product code includes the
-browser extensions (`extensions/`) and the agents' own files (`.agents/`,
-`.claude/`). A script the unit runner never starts does not count as such a
-change, and neither does a README beside the scripts: a demo or end-to-end
-sandbox (`scripts/*-demo.sh`, `scripts/demo-*.sh`, `scripts/e2e-*.sh`), a test
-of the scripts (`scripts/*.test.sh`, `.py`, `.mjs`) and the README tooling
-(`scripts/readme/*.mjs`). For such a script, and for Go under `tests/` or
-`test/`, the scope job searches the Go code for whoever names the file or its
-folder and runs those packages: `internal/beeper` reads three of the sandbox
-scripts, `scripts/ci` runs four of the script tests, and the tests of three
-packages import the Beeper stand-in. A comment does not count, and a test that
-lists a folder without naming anything in it is not found. A narrowed
-pull request publishes no unit coverage. The full Linux suite runs on the push to `dev`, so
-a Linux unit failure there after a green pull request is either a Linux-only
-failure in a package the pull request did not change or a failure of the merge.
-Reproduce it as step 5 says before calling it a flake.
+With that status a pull request into `dev` or into an epic runs no hosted
+test: Ori ships for the Mac alone, and a Mac has built, linted and tested that
+commit. Lint, Frontend Lint, both contracts, the unit scope, the security scan
+and the provider suites are skipped. The required checks stay green: GitHub
+counts a job skipped by its own condition as passed, and Build, both Unit
+Tests labels and the native adapter contract still run as small jobs that read
+the local gate and fail if a job they stand for ran anyway and did not pass.
+Dependency Review runs on every pull request, since the local gate has
+nothing like it.
+
+One kind of pull request keeps its hosted Linux jobs with the status: one that
+changes how GitHub itself builds and tests, which a Mac cannot answer for.
+That is anything under `.github/`, a script under `scripts/`, or a top-level
+file that is not prose (`Makefile`, `go.mod`, `go.sum`, `package.json`, the tool
+pins). The step `Ask whether this pull request changes how GitHub builds and
+tests` asks the base's `scripts/pr-unit-scope.py`; its log names the paths, and
+the job summary reads `Hosted tests — none` or says that the Linux jobs run.
+A script that no hosted job's own steps start does not count, and neither does
+a README beside the scripts: a demo or end-to-end sandbox
+(`scripts/*-demo.sh`, `scripts/demo-*.sh`, `scripts/e2e-*.sh`), a test of the
+scripts (`scripts/*.test.sh`, `.py`, `.mjs`) and the README tooling
+(`scripts/readme/*.mjs`). Such a pull request still has no hosted Mac. A
+selector that cannot answer, as on a base older than this rule, keeps the
+Linux jobs too.
+
+The local gate reads the branch head, not its merge into the base, and it
+runs on a Mac only. The push to `dev` that follows the merge runs everything:
+the four Linux shards, the hosted Mac with the race detector, the provider
+suites. A failure on that push after a pull request without hosted tests is
+therefore a real finding until shown otherwise: a Linux-only failure (file
+identity, time zone, letter case, a platform constant), a failure of the merge,
+or a check the local gate does not make (`gofmt` and `go vet` over the whole
+tree, `actionlint`, the provider suites). Read the failing job's steps and
+reproduce it as step 5 says before calling it a flake. A lost hosted Mac on
+that push is still only a lost runner.
 
 For a runner that never started, confirm the missing runner assignment and
 empty execution steps, then inspect every other failure before applying the

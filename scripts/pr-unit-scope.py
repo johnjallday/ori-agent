@@ -126,97 +126,37 @@ def affected(paths, packages, root):
 
 
 # A head commit that carries the local gate's result (ci-local/macos) has had
-# its whole scope run on a Mac, with the race detector. Linux then has one
-# question left: does the code this pull request changes behave differently
-# there (file identity, time zone, case, a platform constant)? Product code,
-# its fixtures and prose are the only inputs that question covers. The
-# runner's own scripts, workflows and go.mod change how Linux builds and
-# tests, so they keep the full matrix.
+# its whole scope built, linted and tested on a Mac, with the race detector,
+# and Ori ships for the Mac alone. GitHub then runs no test for it. What the
+# local gate cannot answer is how GitHub itself builds and tests: the
+# workflows, the scripts their jobs run and the top-level files that pin the
+# tools. Product code, its fixtures, the agents' own settings and prose are
+# the trees the local gate does answer for.
 GATED_PREFIXES = ('.agents/', '.claude/', 'assets/', 'cmd/', 'docs/', 'examples/', 'extensions/', 'internal/',
                   'test/', 'tests/', 'workspace_templates/')
 
 
 def hand_run(path):
-    # A script the unit runner never starts: a demo or end-to-end sandbox, a
+    # A script no hosted job's own steps start: a demo or end-to-end sandbox, a
     # test of the scripts, the README tooling. A person, an agent, a make
-    # target or npm starts it. It reaches a unit test only where Go code names
-    # it, which named_in_go answers.
+    # target or npm starts it, on the Mac as on GitHub.
     return bool(re.fullmatch(r'scripts/(?:[\w-]+-demo|demo-[\w-]+|e2e-[\w-]+)\.sh|'
                              r'scripts/[\w-]+\.test\.(?:sh|py|mjs)|scripts/readme/[\w.-]+\.mjs', path))
 
 
-def named_in_go(names, root):
-    """Folders of the Go files whose code, comments aside, names one of these."""
-    patterns = [arg for name in sorted(names) for arg in ('-e', name)]
-    found = subprocess.run(['git', 'grep', '-I', '-n', '--no-color', '-F', *patterns, '--', '*.go'],
-                           cwd=root, stdout=subprocess.PIPE, text=True)
-    if found.returncode not in (0, 1):  # 1: nothing names them.
-        raise subprocess.CalledProcessError(found.returncode, found.args)
-    folders = set()
-    for line in found.stdout.splitlines():
-        path, _, code = line.split(':', 2)
-        # A comment that says which demo a fixture feeds reads nothing.
-        if not code.lstrip().startswith('//'):
-            folders.add(path.rpartition('/')[0])
-    return folders
-
-
-def changed(paths, packages, root):
-    """Unit packages holding a changed file. None: the full matrix is still owed."""
-    by_dir = {Path(p['Dir']).relative_to(root).as_posix(): p['ImportPath'] for p in packages}
-
-    def package_above(directory):
-        # A fixture, or a file of a removed directory, belongs to the nearest
-        # package above it.
-        while directory and directory not in by_dir:
-            directory = directory.rpartition('/')[0]
-        return directory
-
-    selected, named = set(), set()
+def github_inputs(paths):
+    """The changed paths that decide how GitHub builds and tests, which only a hosted run can answer for."""
+    found = []
     for path in paths:
-        if path.startswith('docs/') or frontend_only(path):
+        if path.startswith('docs/') or frontend_only(path) or hand_run(path):
             continue
-        if hand_run(path):
-            named.add(path.rsplit('/', 1)[1])
-            continue
-        if path.endswith('.md') and path.startswith('scripts/'):
-            continue  # Prose beside the scripts; the scripts themselves follow.
-        if '/' not in path:
-            if not path.endswith('.md'):
-                return None  # Makefile, go.mod, package.json, dotfiles.
-            continue
-        if not path.startswith(GATED_PREFIXES):
-            return None  # scripts/ (the runner and its pins), .github/, a new top-level input.
-        embedded = path.startswith(('internal/web/static/', 'internal/web/templates/'))
-        directory = package_above('internal/web' if embedded else path.rsplit('/', 1)[0])
-        if directory:
-            selected.add(by_dir[directory])
-            selected.update(by_dir[d] for d in source_readers(path) if d in by_dir)
-        elif path.endswith('.go'):
-            if not path.startswith(('tests/', 'test/')):
-                return None  # Go source outside every Linux unit package.
-            # The lister keeps these trees out of the unit list. Their Go
-            # reaches a unit test as a helper one imports or a stand-in one
-            # builds, and that test names the folder: as a path, or as the
-            # last of the quoted parts it joins.
-            folder = path.rsplit('/', 1)[0]
-            named.update((folder, '"' + folder.rsplit('/', 1)[-1] + '"'))
-    if named:
-        # A name that many packages use selects them all, and past the limit
-        # the matrix runs. A test that lists a folder and names nothing in it
-        # is not seen.
-        selected.update(by_dir[d] for d in map(package_above, named_in_go(named, root)) if d)
-    return sorted(selected) if paths and len(selected) <= MAX_PACKAGES else None
-
-
-def changed_packages(paths):
-    # Only Linux runs these, so only its graph is asked.
-    try:
-        _, packages = package_graph('linux', 'amd64')
-        return changed(paths, packages, Path.cwd())
-    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
-        print(f'Cannot determine the changed packages: {error}', file=sys.stderr)
-        return None
+        if path.endswith('.md') and (path.startswith('scripts/') or '/' not in path):
+            continue  # Prose at the top and beside the scripts.
+        if '/' not in path or not path.startswith(GATED_PREFIXES):
+            # Makefile, go.mod, package.json, dotfiles; scripts/ (the runner
+            # and its pins), .github/, a new top-level input.
+            found.append(path)
+    return found
 
 
 def changed_paths(base):
@@ -298,22 +238,23 @@ def main():
         print(f'ci-local: unit scope {plan[0]} — {reason}', file=sys.stderr)
         print(*plan, sep='\n')
         return
-    if stage not in ('paths', 'test', 'changed'):
-        sys.exit('expected paths, test, changed or local-plan')
+    if stage not in ('paths', 'test', 'hosted'):
+        sys.exit('expected paths, test, hosted or local-plan')
     paths = changed_paths(base)
-    if stage == 'changed':
-        # Asked only for a head commit with the local gate's result, and only
-        # when the scope would otherwise be the full matrix. This selects; the
-        # workflow runs the packages in a step of its own, so that a selection
-        # that fails falls back to the matrix and a test that fails is red.
-        names = changed_packages(paths)
-        if names is None:
-            print('Unit scope: full')
-            return
-        print('Unit scope: affected, the packages this pull request changes:', *names or ['(none)'], sep='\n')
+    if stage == 'hosted':
+        # Asked only for a head commit with the local gate's result. The
+        # answer is one word: a path is printed for the log and never
+        # published, since a file name may hold a line break. An empty diff is
+        # not evidence, and a stage that fails publishes nothing, which the
+        # workflow reads as hosted jobs still owed.
+        inputs = github_inputs(paths)
+        needed = bool(inputs) or not paths
+        if inputs:
+            print('Hosted tests: needed. These change how GitHub builds and tests:', *map(repr, inputs), sep='\n')
+        else:
+            print('Hosted tests:', 'needed, the diff is empty' if needed else 'not needed')
         with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
-            print('packages=' + ' '.join(names), file=out)
-            print('mode=affected', file=out)
+            print('hosted=' + str(needed).lower(), file=out)
         return
     mode = path_mode(paths)
     if stage == 'test':
