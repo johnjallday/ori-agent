@@ -70,7 +70,7 @@ func (h *Handler) localOffer() LocalAIOffer {
 	offer := LocalAIOffer{MemoryKnown: info.TotalRAMBytes > 0, Download: h.local.downloader.Progress()}
 	if offer.MemoryKnown {
 		offer.Memory = device.FormatMemory(info.TotalRAMBytes)
-		if model, ok := device.SuggestLocalModel(info.TotalRAMBytes); ok {
+		if model, ok := device.CarriedLocalModels().For(info.TotalRAMBytes); ok {
 			offer.Suggested = &model
 		}
 	}

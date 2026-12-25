@@ -280,7 +280,7 @@ func (h *Handler) buildCapabilities(deviceInfo types.DeviceInfo) DeviceCapabilit
 		caps.TierDescription = tier.Description()
 	}
 	caps.RecommendedModels = []string{}
-	if model, ok := device.SuggestLocalModel(deviceInfo.TotalRAMBytes); ok {
+	if model, ok := device.CarriedLocalModels().For(deviceInfo.TotalRAMBytes); ok {
 		caps.RecommendedModels = []string{model.Name}
 	}
 

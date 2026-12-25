@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "models": [
+    { "name": "qwen3.5:9b", "memory_gb": 16, "download_gb": 7.6 },
+    { "name": "gemma4:26b", "memory_gb": 32, "download_gb": 16.1 }
+  ]
+}
