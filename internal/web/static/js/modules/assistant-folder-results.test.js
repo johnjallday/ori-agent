@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { olderCaptures } from './desktop-workbench.js';
 import { pendingCollection, recentWork } from './assistant-folder-results.js';
 
 test('offer only an unsaved collection from a versioned first look', () => {
@@ -55,4 +56,13 @@ test('resume the newest active project and keep pinned files and captures out of
     ['latest', 'draft']
   );
   assert.equal(rows[0].name, 'old');
+});
+
+test('older captures follow the saved Desktop cutoff and exclude pins and project members', () => {
+  const recent = { capture: true, name: 'Screenshot 2020-01-01.png' };
+  const older = { capture: true, name: 'Screenshot.png', group: 'Screenshots' };
+  assert.deepEqual(
+    olderCaptures([recent, { ...older, kept: true }, { ...older, work_id: 'active' }, older]),
+    [older]
+  );
 });

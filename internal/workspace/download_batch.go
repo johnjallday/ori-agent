@@ -118,6 +118,13 @@ func (h *HTTPHandler) runInbox(ctx context.Context, ref DirectoryReference, req 
 		return nil, errSuggestionStale
 	}
 	defer func() { _ = root.Close() }()
+	// Two workspaces may both point at the user's Downloads folder. Take
+	// the physical-root lock last, before reading history or validating a
+	// keeper. Opposite cleanup decisions must never both pass validation.
+	if req.Action == "confirm" || req.Action == "undo" {
+		unlockRoot := lockLinkedMoveKey("", id)
+		defer unlockRoot()
+	}
 	if req.Action == "destinations" {
 		return h.inboxDestinations(ref, id, req.Scope, placeProbe(time.Now()))
 	}

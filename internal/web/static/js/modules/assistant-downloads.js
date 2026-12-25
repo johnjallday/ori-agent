@@ -233,7 +233,7 @@ export async function reviewDownloads(id, ws, ui) {
       list,
       el(
         'p',
-        'You can undo this from the Mailroom history while the files remain unchanged in Trash.'
+        'Mailroom keeps the last 8 batches. Undo works while the receipt is there, the copy is unchanged in Trash and its old name is free.'
       ),
       move,
       button('Edit selection', edit),
@@ -263,9 +263,15 @@ export async function reviewDownloads(id, ws, ui) {
     ).length;
     const restored = answer.outcomes.filter(o => o.undo === 'back').length;
     const heading = undo ? copies(restored) + ' restored' : copies(countMoved) + ' moved to Trash';
-    const lines = answer.outcomes.map(o =>
-      el('li', o.name + ' · ' + (o.undo === 'back' ? 'restored' : o.undo || o.message || o.result))
-    );
+    const lines = answer.outcomes.map(o => {
+      const line = el(
+        'li',
+        o.name + ' · ' + (o.undo === 'back' ? 'restored' : o.undo || o.message || o.result)
+      );
+      if (o.result === 'trashed' && o.undo !== 'back' && o.destination)
+        line.append(el('small', o.destination));
+      return line;
+    });
     const list = el('ul');
     list.append(...lines);
     const actions = [];

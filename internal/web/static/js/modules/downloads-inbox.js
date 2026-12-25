@@ -306,7 +306,7 @@ export function openInbox({
       ]);
       if (!current()) return;
       message = [...sends.lines, typeof message === 'string' && message].filter(Boolean).join(' ');
-      sends.seen();
+      if (!summaryRow) sends.seen();
       page = listing;
       learned = learnedNow;
       state = { selected: new Set(), expanded: new Set() };
@@ -320,7 +320,11 @@ export function openInbox({
         summaryRow = null;
         if (!pdf || listing.readOnly)
           return list('That PDF changed or is unavailable. Choose again.');
-        return void card([pdf], 0, { back: room, listed: true, summary: true });
+        // A normal file card previews its contents. Go straight to the
+        // permission screen and return to chat on Cancel without a read.
+        const back = note => (note ? list(note) : room());
+        const requests = requestsFor(back, batches({ back }), 'chat');
+        return requests.ask(pdf, 'summary', requestFor('summary', ''));
       }
       // Straight from the notice, once: its one file, or a choice of several.
       if (arrivals) {
@@ -478,6 +482,28 @@ export function openInbox({
     return { ...found, readOnly: page.readOnly === true };
   }
 
+  function requestsFor(back, reviews, origin = 'file') {
+    return fileRequests({
+      base,
+      workspaceId,
+      slug,
+      node,
+      button,
+      view,
+      atDesk,
+      request: downloadRequest,
+      find,
+      back,
+      origin,
+      finished: ({ meta }, intent, said) => done.set(meta.path, { intent, said }),
+      onStaff: redraw => {
+        staffed = redraw;
+      },
+      ticket: actions.ticket,
+      organize: found => void reviews.organize([found])
+    });
+  }
+
   // One file's card, the same from the Inbox and from the notice. Unless its
   // rows were listed just now it lists Downloads first: selections expire, and
   // the file may have moved, changed or been replaced since. After a review the
@@ -485,7 +511,7 @@ export function openInbox({
   async function card(
     rows,
     index,
-    { back = list, backText, listed = false, relink = false, message = '', summary = false } = {}
+    { back = list, backText, listed = false, relink = false, message = '' } = {}
   ) {
     const asked = rows[index];
     const screen = view(asked.label, back, backText);
@@ -587,24 +613,7 @@ export function openInbox({
       void latest(([row]) => actions.preview(row, place, () => reviewed(), toFile));
     const toTicket = () =>
       void latest(([row]) => actions.ticket(row, { back: () => reviewed(), from: toFile }));
-    const requests = fileRequests({
-      base,
-      workspaceId,
-      slug,
-      node,
-      button,
-      view,
-      atDesk,
-      request: downloadRequest,
-      find,
-      back: again,
-      finished: ({ meta }, intent, said) => done.set(meta.path, { intent, said }),
-      onStaff: redraw => {
-        staffed = redraw;
-      },
-      ticket: actions.ticket,
-      organize: found => void reviews.organize([found])
-    });
+    const requests = requestsFor(again, reviews);
     const ask = (intent, text, extra) => requests.ask(row, intent, text, extra);
     // Draft an email as its button asks it, with To filled in or not.
     const draftEmail = extra => {
@@ -679,7 +688,6 @@ export function openInbox({
       if (held) (box || heading).focus({ preventScroll: true });
       if (box) box.setSelectionRange(held.selectionStart, held.selectionEnd);
     };
-    if (summary && lead !== null && !readOnly) return ask('summary', requestFor('summary', ''));
     staffed();
     footer.firstChild.replaceWith(helpButton(again));
     if (!row.meta.arrival) return;

@@ -2,6 +2,7 @@ import { collectionEditor, documentsChoice, focusSuggestion } from './documents-
 import { deskSections } from './desktop-board.js';
 import {
   captureDays,
+  olderCaptures,
   openDesktopWorkbench,
   readDesktop,
   keepDesktopFile
@@ -149,7 +150,9 @@ export async function reviewDesktop(id, ws, { button, show, current }) {
     return ul;
   };
   if (id === 'shots') {
-    const days = captureDays(view.rows);
+    if (view.preference?.unavailable)
+      return show(node('h4', 'I couldn’t check your screenshot preferences.'), done);
+    const days = captureDays(olderCaptures(view.rows));
     const summaries = [];
     for (const [date, rows] of [...days].slice(0, 6)) {
       const day = node('details', '');
@@ -157,16 +160,21 @@ export async function reviewDesktop(id, ws, { button, show, current }) {
       summaries.push(day);
     }
     show(
-      node('h4', days.size ? 'Screenshots by day' : 'No screenshots found'),
+      node('h4', days.size ? 'Older screenshots by day' : 'No older screenshots to review'),
+      node(
+        'p',
+        'I checked ungrouped, unpinned screenshots last changed more than ' +
+          (view.preference?.days || 7) +
+          ' days ago. No images opened.'
+      ),
       ...partial,
       ...(days.size
         ? [
-            node(
-              'p',
-              'Grouped by last change. No images opened. Select the ones you want to keep or move in the review.'
-            ),
             ...summaries,
-            showDesk('Review captures', { captures: true })
+            ...(days.size > summaries.length
+              ? [node('p', 'See all ' + days.size + ' days in the review.')]
+              : []),
+            showDesk('Review captures', { older: true })
           ]
         : []),
       done

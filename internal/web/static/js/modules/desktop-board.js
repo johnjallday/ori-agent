@@ -283,7 +283,6 @@ export function paintBoard({
     const pin = kept.find(r => r.name === target.kept && target.kept);
     if (group) detail(group);
     else if (pin) keptItem(pin);
-    else if (target.captures && shots.length) captures();
     else if (
       target.members?.length &&
       insight?.members?.length === target.members.length &&

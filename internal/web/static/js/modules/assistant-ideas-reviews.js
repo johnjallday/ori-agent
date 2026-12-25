@@ -21,7 +21,7 @@ const replies = {
   ],
   shots: [
     'Group screenshots',
-    'I can group Desktop screenshots by date on this Mac using filenames and dates. No images will be opened or moved.'
+    'I can group older, unpinned screenshots outside Desktop projects by date on this Mac. No images will be opened or moved.'
   ],
   pin: [
     'Find files to pin',
@@ -47,7 +47,7 @@ export function samePlace(before, now) {
   );
 }
 
-export function reviewIdea(idea, text, { team, current, drafting, reviewTeam }) {
+export function reviewIdea(idea, text, { team, current, thread, drafting, reviewTeam }) {
   const [label, explanation] = replies[idea.id];
   const transcript = window.PersonalAssistantTranscript;
   transcript?.send?.();
@@ -145,12 +145,12 @@ export function reviewIdea(idea, text, { team, current, drafting, reviewTeam }) 
     return btn;
   }
   function show(...children) {
-    const teamNow = row.isConnected && current();
+    const teamNow = row.isConnected && thread();
     if (children.length && !samePlace(team.get(idea.area), teamNow?.get?.(idea.area))) return;
     panel.replaceChildren(...children);
     panel.hidden = !children.length;
     entry.hidden = !panel.hidden;
-    if (!drafting()) transcript?.revealControl(panel.hidden ? entry : panel, !panel.hidden);
+    if (live()) transcript?.revealControl(panel.hidden ? entry : panel, !panel.hidden);
   }
   async function mailroom(ws, opener, summaryRow) {
     const { openMailroom } = await import('./downloads-mailroom.js');

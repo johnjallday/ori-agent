@@ -1,11 +1,13 @@
 package workspace
 
 import (
-	"github.com/google/uuid"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func TestDownloadCopiesOnlyIdenticalLocalFiles(t *testing.T) {
@@ -99,5 +101,58 @@ func TestDownloadCopiesProtectKeeperAtPreviewConfirmAndUndo(t *testing.T) {
 				t.Fatalf("unsafe commit %d", out.Code)
 			}
 		})
+	}
+}
+
+func TestDownloadCopiesOppositeKeepersAcrossWorkspaces(t *testing.T) {
+	requireMacMove(t)
+	first, _, _ := mailroomFixture(t)
+	second := newLinkedOpenFixture(t, "other-downloads")
+	second.root = first.root
+	second.h.typedFolderPaths = first.h.typedFolderPaths
+	second.h.linkedMoves = first.h.linkedMoves
+	second.h.SetOwnDownloads(func(p string) bool { return p == first.root })
+	if err := second.store.Update(second.id, func(w *Workspace) error {
+		ref, err := w.GetDirectoryReference("project")
+		if err != nil {
+			return err
+		}
+		ref.Path, ref.Name = first.root, "Downloads"
+		return w.UpdateDirectoryReference(*ref)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", t.TempDir())
+	a, b := "a.txt", "b.txt"
+	putDownload(t, filepath.Join(first.root, a), "same")
+	putDownload(t, filepath.Join(first.root, b), "same")
+	preview := func(f *linkedOpenFixture, target, keeper string) inboxRequest {
+		rows, _ := f.listAt(t)
+		return f.inboxPreview(t, inboxChoice{
+			linkedMoveBodyItem: linkedMoveBodyItem{target, rows[target].MoveSelection},
+			CopyOf:             &linkedMoveBodyItem{keeper, rows[keeper].MoveSelection},
+			Decision:           "trash",
+		})
+	}
+	start := make(chan struct{})
+	results := make(chan int, 2)
+	confirm := func(f *linkedOpenFixture, req inboxRequest) {
+		<-start
+		out, _ := proposalCall(t, f, f.h.DownloadBatch, "", req)
+		var receipt inboxReceipt
+		if out.Code == 200 && (json.Unmarshal(out.Body.Bytes(), &receipt) != nil || !receipt.CanUndo) {
+			results <- 0
+			return
+		}
+		results <- out.Code
+	}
+	left, right := preview(first, a, b), preview(second, b, a)
+	go confirm(first, left)
+	go confirm(second, right)
+	close(start)
+	codes := []int{<-results, <-results}
+	slices.Sort(codes)
+	if !slices.Equal(codes, []int{200, 409}) || exists(t, filepath.Join(first.root, a)) == exists(t, filepath.Join(first.root, b)) {
+		t.Fatalf("expected one confirmed cleanup and one refusal: %v", codes)
 	}
 }

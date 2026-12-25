@@ -86,6 +86,7 @@ export function fileRequests({
   request,
   find,
   back,
+  origin = 'file',
   finished,
   onStaff,
   ticket,
@@ -95,7 +96,7 @@ export function fileRequests({
   const quote = text => node('blockquote', `“${text}”`, 'dm-quote');
   const itemOf = row => ({ path: row.meta.path, selection: row.meta.chatSelection });
 
-  function open(title, leave, from = 'file') {
+  function open(title, leave, from = origin) {
     const screen = view(title, leave, `← Back to ${from}`);
     atDesk(screen, 'Downloads');
     screen.footer.className = 'dm-split';
@@ -199,6 +200,15 @@ export function fileRequests({
     status.textContent = 'Checking the file…';
     const found = await find(last, current);
     if (!current()) return;
+    if (
+      origin === 'chat' &&
+      (!found?.row ||
+        found.unlisted ||
+        found.row.meta.path !== last.meta.path ||
+        found.row.meta.chatVersion !== last.meta.chatVersion ||
+        !found.row.meta.asks)
+    )
+      return home('That PDF changed or is unavailable. Choose again.');
     const since = found ? sinceThen(found, last.label) : '';
     // The server asks nothing about a folder that can no longer be changed.
     if (found?.readOnly) return home('Nothing was sent. Downloads is read-only now.');
@@ -367,7 +377,7 @@ export function fileRequests({
         const receipt = read && !nothing && error.files?.[0]?.status;
         if (receipt) terms.append(node('p', `This file: ${receipt}.`, 'dm-note'));
         footer.replaceChildren(
-          button(`Back to ${source?.word || 'file'}`, () => screen.leave()),
+          button(`Back to ${source?.word || origin}`, () => screen.leave()),
           ...(nothing ? [] : [button('Ask again', () => again(), 'dm-primary')])
         );
         footer.lastChild.focus();

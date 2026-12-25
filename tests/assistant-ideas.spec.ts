@@ -6,6 +6,7 @@ import {
   readFileSync,
   realpathSync,
   readdirSync,
+  utimesSync,
   writeFileSync
 } from 'node:fs';
 import { join } from 'node:path';
@@ -309,24 +310,36 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await scan();
     await cta('Review cleanup').click();
     await expect(cta('Move 1 copy to Trash')).toBeVisible();
-    // An in-flight receipt must survive typing. Wait to deliver the real
-    // server response until the user has started a new draft.
+    // The existing file in Trash is unrelated. Test collision-safe naming.
+    const trash = join(home, '.Trash');
+    mkdirSync(trash, { recursive: true });
+    writeFileSync(join(trash, 'brief (1).pdf'), 'unrelated', { flag: 'wx' });
+    // Hold the real receipt until the user starts typing or closes the drawer.
     await page.route(
       '**/download-batch',
       async route => {
         expect(route.request().postDataJSON().action).toBe('confirm');
         const response = await route.fetch();
-        await draft.fill('My next question');
+        if (standIn) await draft.fill('My next question');
+        else await page.locator('#personalAssistantClose').click();
         await route.fulfill({ response });
       },
       { times: 1 }
     );
     await cta('Move 1 copy to Trash').click();
-    await expect(result).toContainText('1 copy moved to Trash');
-    await expect(draft).toBeFocused();
-    await expect(draft).toHaveValue('My next question');
-    await draft.fill('');
-    expect(readFileSync(join(home, '.Trash', 'brief (1).pdf'), 'utf8')).toBe('example');
+    await expect(page.locator('.pa-idea-result').last()).toContainText('1 copy moved to Trash');
+    if (standIn) {
+      await expect(draft).toBeFocused();
+      await expect(draft).toHaveValue('My next question');
+      await draft.fill('');
+    } else {
+      await expect(draft).toBeHidden();
+      await marker.click();
+      if (await ideas.isVisible()) await ideas.getByText('Back to chat').click();
+    }
+    await expect(result).toContainText('Trash / brief (1) (1).pdf');
+    expect(readFileSync(join(trash, 'brief (1).pdf'), 'utf8')).toBe('unrelated');
+    expect(readFileSync(join(trash, 'brief (1) (1).pdf'), 'utf8')).toBe('example');
     expect(readFileSync(file('brief.pdf'), 'utf8')).toBe('example');
     expect(readFileSync(file('brief (2).pdf'), 'utf8')).toBe('changed');
     expect(existsSync(file('renamed.pdf'))).toBe(true);
@@ -340,27 +353,45 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await expect(result).toHaveCount(0);
     await expect(draft).toHaveValue('Summarize a PDF for me');
     await send();
+    const previews = reads.filter(path => path.endsWith('/preview')).length;
+    const permissions: { id?: string; read?: boolean }[] = [];
+    page.on('request', req => {
+      if (req.url().endsWith('/download-request')) permissions.push(req.postDataJSON());
+    });
     await cta('Find PDFs').click();
     await expect(result).toContainText('Which PDF');
     await expect(page.locator('.pa-idea-review')).not.toContainText(['verify the same folder']);
     await shot('pdf-choices');
     await result.getByRole('button', { name: /^brief[.]pdf/ }).click();
     await expect(inbox).toContainText('brief.pdf');
-    await expect(inbox).toContainText(/Summarize|model/i);
+    await expect(inbox).toContainText(standIn ? 'Allow once' : 'needs a model');
     await shot('pdf-permission');
-    if (await inbox.isVisible()) await page.keyboard.press('Escape');
-    if (await inbox.isVisible()) await page.keyboard.press('Escape');
+    await inbox.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(inbox).toHaveCount(0);
+    expect(reads.filter(path => path.endsWith('/preview'))).toHaveLength(previews);
+    expect(permissions.length).toBeGreaterThan(0);
+    expect(permissions.every(req => !req.read && !req.id)).toBe(true);
+    // Do not silently switch versions when the chosen path is replaced.
+    writeFileSync(file('renamed.pdf'), 'another version');
+    await result.getByRole('button', { name: /^renamed[.]pdf/ }).click();
+    await expect(inbox).toContainText('That PDF changed');
+    await expect(inbox.getByText('Allow once')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(inbox).toHaveCount(0);
+    expect(reads.filter(path => path.endsWith('/preview'))).toHaveLength(previews);
     noIdeasCalls();
     const desktop = join(home, 'Desktop');
     for (const name of [
       'Poster draft.txt',
       'Poster final.txt',
       'Notes.txt',
-      'Screenshot 2026-01-01 at 12.00.00.png'
+      'Screenshot 2026-01-01 at 12.00.00.png',
+      'Screenshot 2024-01-01 at 12.00.00.png'
     ]) {
       writeFileSync(join(desktop, name), 'any', { flag: 'wx' });
     }
+    const oldChange = new Date(Date.now() - 40 * 86400000);
+    utimesSync(join(desktop, 'Screenshot 2026-01-01 at 12.00.00.png'), oldChange, oldChange);
     const bench = page.locator('dialog.desktop-bench');
     const fromDesk = async (title: string, action: string) => {
       await draft.fill(title);
@@ -377,8 +408,14 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await expect(bench).toHaveCount(0);
     await fromDesk('Help me sort my screenshots', 'Group screenshots');
     await expect(result).toContainText('Screenshot 2026-01-01');
+    await expect(result).not.toContainText('Screenshot 2024-01-01');
+    await result.locator('summary').first().click();
+    await shot('older-screenshots');
     await cta('Review captures').click();
-    await expect(bench).toContainText('Screenshots · by last change');
+    await expect(bench).toContainText('Older screenshots · by last change');
+    await expect(bench).not.toContainText('Screenshot 2024-01-01');
+    await bench.getByRole('button', { name: 'Select all' }).click();
+    await expect(bench).toContainText('1 selected');
     await page.keyboard.press('Escape');
     await expect(bench).toHaveCount(0);
     await fromDesk('Keep a file in sight', 'Find files to pin');

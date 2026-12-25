@@ -22,7 +22,8 @@ type downloadCopies struct {
 
 func (h *HTTPHandler) copyCandidate(ref DirectoryReference, root *os.Root, id string, src linkedMoveBodyItem) (linkedMovePlanItem, bool) {
 	file, ok := h.checkedInboxFile(ref, root, id, src)
-	return file, ok && file.version.Bytes > 0 && file.version.Bytes <= copyFileLimit && !filewatcher.IsPartialDownload(src.Path)
+	return file, ok && file.version.Bytes > 0 && file.version.Bytes <= copyFileLimit &&
+		!filewatcher.IsPartialDownload(src.Path) && plainDownload(root, src.Path, file.version)
 }
 
 func (h *HTTPHandler) findDownloadCopies(ctx context.Context, ref DirectoryReference, root *os.Root, id string, sources []linkedMoveBodyItem) (downloadCopies, error) {

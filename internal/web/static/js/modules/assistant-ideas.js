@@ -395,14 +395,15 @@ export function assistantIdeas({
       }
       const hq = owner();
       const session = window.PersonalAssistantConversation?.currentId?.();
-      const current = () =>
-        panel.isOpen() &&
+      // Display receipts in the same thread even when the drawer is closed.
+      // A new action still needs an open, idle composer without attachments.
+      const thread = () =>
         owner() === hq &&
-        available() &&
-        canReview() &&
+        personal() &&
         (!session || session === window.PersonalAssistantConversation?.currentId?.())
           ? currentTeam()
           : null;
+      const current = () => (panel.isOpen() && available() && canReview() ? thread() : null);
       if (!current())
         return {
           notice:
@@ -417,6 +418,7 @@ export function assistantIdeas({
           reviewIdea(idea, text, {
             team,
             current,
+            thread,
             drafting: () => Boolean(input.value),
             reviewTeam
           });
