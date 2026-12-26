@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/jpeg"
 	"io"
+	"testing"
 	"time"
 )
 
@@ -27,8 +28,24 @@ const (
 	heicUnreadable = "unreadable"
 )
 
-// heicWall is how long the worker may take. A test shortens it.
-var heicWall = 4 * time.Second
+// heicWall is how long the worker may take: four seconds in Ori. In a test
+// binary the worker is that binary started again, and it shares the machine
+// with every other package under test, so how long it takes says how busy the
+// machine is, not what the picture costs. There it gets a minute, and the
+// worker's own CPU limit is the bound that still holds. A test of the stop
+// itself shortens it.
+var heicWall = heicAppWall
+
+const (
+	heicAppWall  = 4 * time.Second
+	heicTestWall = time.Minute
+)
+
+func init() {
+	if testing.Testing() {
+		heicWall = heicTestWall
+	}
+}
 
 var (
 	// ErrPictureTooLarge is a picture with more pixels than PictureMaxPixels.

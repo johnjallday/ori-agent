@@ -38,6 +38,14 @@ const (
 	PDFTimeout     = "PDF read timed out"
 )
 
+// workerEnv is all a worker is told. Only a binary built with the race detector
+// reads GORACE, and under go test -race the worker is one: the test binary,
+// started again. Its detector otherwise sleeps a second as the worker exits,
+// after the answer is written and inside the worker's wall.
+func workerEnv() []string {
+	return []string{"GOMEMLIMIT=48MiB", "GOMAXPROCS=1", "GOTRACEBACK=none", "GORACE=atexit_sleep_ms=0"}
+}
+
 func runPDFWorker(ctx context.Context, data []byte, wall time.Duration, args ...string) ([]byte, string) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -46,7 +54,7 @@ func runPDFWorker(ctx context.Context, data []byte, wall time.Duration, args ...
 	ctx, cancel := context.WithTimeout(ctx, wall)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, args...) // #nosec G204 G702 -- this binary, fixed private mode and numeric page only; approved bytes on stdin.
-	cmd.Env = []string{"GOMEMLIMIT=48MiB", "GOMAXPROCS=1", "GOTRACEBACK=none"}
+	cmd.Env = workerEnv()
 	var limit int64 = 3 << 20
 	if args[0] == libraryPDFMode {
 		limit = 4 << 20 // existing ceiling for the optional legacy PNG path
