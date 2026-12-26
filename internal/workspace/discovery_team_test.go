@@ -22,3 +22,18 @@ func TestDiscoveryFocusIsLocalAndAllowlisted(t *testing.T) {
 		}
 	}
 }
+
+func TestDiscoveryFocusInSavedPromptPreview(t *testing.T) {
+	f := newOwnershipFixture(t)
+	if err := f.store.Store.Update("ws-tracked", func(ws *Workspace) error {
+		ws.SetSharedData("discovery_interest", "audio")
+		ws.SetSharedData(FocusKey, []string{"Recording"})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out := project(t, f, SettingsOwnershipRequest{Agent: "Writer", WorkspaceID: "ws-tracked"})
+	if !strings.Contains(out.Prompt.Preview, "Recording") || len(out.Prompt.Layers) != 2 || out.Prompt.Layers[1].Key != FocusKey {
+		t.Fatalf("focus missing: %+v", out.Prompt)
+	}
+}

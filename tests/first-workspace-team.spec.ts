@@ -163,6 +163,13 @@ test('choose only two managers, see both walks, save and edit a local focus, the
   await shot(page, '13-focus-mobile');
   await button('Skip for now').click();
   await expect(welcome).toContainText('Travel');
+  await page.goto('/?view=map');
+  await button('First steps').click();
+  const travel = page.locator('.first-start').filter({ hasText: 'Travel' });
+  await expect(travel).toContainText('Open');
+  await travel.click();
+  await expect(button('Meet Rowan')).toBeVisible();
+  await expect(sheet).toHaveCount(0);
   expect(hires).toEqual(['Luna', 'Ada', 'Rowan']);
   expect(unexpected).toEqual([]);
 });
@@ -240,4 +247,62 @@ test('custom workspaces have distinct proposals and can stay solo', async ({ pag
       agent_count: 0,
       open_task_count: 0
     });
+});
+
+test('reload between creations keeps the first workspace and a name collision can be resolved', async ({
+  page,
+  request
+}) => {
+  await installLocalCdn(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const panel = page.locator('dialog.first-discovery');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto('/?view=map');
+  await button('First steps').click();
+  await button('Choose without scanning').click();
+  for (const name of ['Doing research', 'Managing money'])
+    await panel.getByRole('checkbox', { name }).check();
+  let entered!: () => void;
+  const second = new Promise<void>(resolve => {
+    entered = resolve;
+  });
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/workspaces/create-operations', async route => {
+    if (route.request().postDataJSON().request.name !== 'Personal Finance') return route.continue();
+    entered();
+    await wait;
+    await route.abort().catch(() => {});
+  });
+  await button('Review 2 workspaces').click();
+  await button('Create 2 workspaces').click();
+  await second;
+  await page.reload();
+  release();
+  await button('First steps').click();
+  await expect(panel.getByRole('checkbox')).toHaveCount(1);
+  await expect(button('Hire Arthur')).toBeEnabled();
+  const taken = await request.post('/api/agents', {
+    data: {
+      name: 'Arthur',
+      model: 'stand-in-one',
+      llm_provider: 'lmstudio',
+      system_prompt: 'Existing agent'
+    }
+  });
+  expect(taken.ok(), await taken.text()).toBeTruthy();
+  await button('Hire Arthur').click();
+  await expect(button('Use Arthur 2')).toBeVisible();
+  await shot(page, '15-collision');
+  await page.reload();
+  await button('First steps').click();
+  await expect(button('Hire Arthur')).toBeVisible();
+  await button('Use Arthur 2').click();
+  await button('Hire Arthur 2').click();
+  await expect(panel).toContainText('One manager joined');
+  await button('Skip for now').click();
+  await expect(page.locator('.first-start')).toHaveCount(1);
+  await expect(page.locator('.first-start')).toContainText('Meet Arthur 2');
 });

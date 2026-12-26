@@ -253,11 +253,17 @@ export function discoveryStep(surface, hq, info, finish) {
       'Create',
       () =>
         run(async () => {
-          const { added, problem } = await createReviewed(rows, excluded, hq, active, title => {
-            status.textContent = 'Creating ' + title + '…';
-          });
+          const { added, problem } = await createReviewed(
+            rows,
+            excluded,
+            hq,
+            active,
+            title => {
+              status.textContent = 'Creating ' + title + '…';
+            },
+            created => team.save('team', [created])
+          );
           if (added.length) {
-            team.save('team', added);
             void window.OriHomeCockpit?.refreshQuietly?.();
           }
           if (!active()) return;

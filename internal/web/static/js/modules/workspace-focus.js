@@ -1,6 +1,17 @@
 import { chromeText as text } from './workspace-command-chrome.js';
 import { welcomeSheet, reviewManager, confirmHire } from './workspace-welcome.js';
 
+// A pause affects only the automatic introduction in this tab. The Meet
+// button in Overview is always available, including after a pause.
+const pauseKey = review => 'ori.firstSteps.pause.' + review.operation;
+export function focusPaused(review) {
+  try {
+    return sessionStorage.getItem(pauseKey(review)) === '1';
+  } catch {
+    return false;
+  }
+}
+
 function editFocus(ws, review, role, focus) {
   const { dialog, content, confirm, back, form, error, lock } = welcomeSheet(role.greeting);
   const selected = new Set(focus);
@@ -36,7 +47,16 @@ function editFocus(ws, review, role, focus) {
       field.append(label);
     }
     back.textContent = focus.length ? 'Cancel' : 'Skip for now';
-    back.onclick = () => dialog.close();
+    back.onclick = () => {
+      if (!focus.length) {
+        try {
+          sessionStorage.setItem(pauseKey(review), '1');
+        } catch {
+          /* The sheet can still close. */
+        }
+      }
+      dialog.close();
+    };
     confirm.textContent = 'Review focus';
     confirm.disabled = !selected.size;
     form.onsubmit = e => {
@@ -142,6 +162,6 @@ export function bindFocus(root, ws, reference, data) {
   }
   if (location.hash === '#meet-manager' && !document.querySelector('dialog[open],.modal.show')) {
     history.replaceState(history.state, '', location.pathname + location.search);
-    if (!focus.length) edit.click();
+    if (!focus.length && !focusPaused(review)) edit.click();
   }
 }

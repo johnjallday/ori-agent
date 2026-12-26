@@ -269,6 +269,12 @@ func TestWelcomeDiscoveryFocusAndSeparateInvitation(t *testing.T) {
 	}
 	ws, _ = h.workspaceTaskStore.Get(id)
 	data["offer"] = focusSuggestion(ws)
+	// Pause the invitation after it reads the focus. A second tab must not
+	// change that revision while the new profile is being prepared.
+	h.SetJourneyModels(func(context.Context) []folderagent.HireModel {
+		submit(false, 409)
+		return []folderagent.HireModel{{Provider: "test", Model: "ready"}}
+	})
 	receipt := submit(true, 200)
 	submit(true, 409)
 	ws, _ = h.workspaceTaskStore.Get(id)

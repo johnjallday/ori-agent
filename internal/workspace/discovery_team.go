@@ -79,6 +79,9 @@ var DiscoveryRoles = map[string]DiscoveryRole{
 const FocusKey = "workspace_focus"
 
 func (w *Workspace) DiscoveryRole() (DiscoveryRole, bool) {
+	if w == nil {
+		return DiscoveryRole{}, false
+	}
 	raw, _ := w.GetSharedData("discovery_interest")
 	id, _ := raw.(string)
 	role, ok := DiscoveryRoles[id]

@@ -147,3 +147,23 @@ func TestGetWorkspaceAgentEffectivePrompt(t *testing.T) {
 		t.Errorf("effective_prompt should layer base + refinement, got %q", body.EffectivePrompt)
 	}
 }
+
+func TestDiscoveryFocusInEffectivePrompt(t *testing.T) {
+	h, cleanup := createTestHandler(t)
+	defer cleanup()
+	ws := &session.Workspace{ID: "recording", Name: "Studio", SharedData: map[string]any{"discovery_interest": "audio", "workspace_focus": []string{"Recording"}}, AgentInstances: []session.AgentInstance{{ID: "lead", Name: "Luna", InstanceNumber: 1, NodeID: "Luna-1", EntryPoint: true}}}
+	if err := h.store.CreateWorkspace(t.Context(), ws); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.SetPathValue("workspaceID", ws.ID)
+	req.SetPathValue("name", "Luna")
+	rr := httptest.NewRecorder()
+	h.GetWorkspaceAgentEffectivePrompt(rr, req)
+	var result struct {
+		Effective string `json:"effective_prompt"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil || !strings.Contains(result.Effective, "Recording") {
+		t.Fatal(rr.Body.String())
+	}
+}

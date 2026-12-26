@@ -155,7 +155,8 @@ func (h *Handler) GetWorkspaceAgentEffectivePrompt(w http.ResponseWriter, r *htt
 	}
 
 	// Share the renderer with the prompt paths so the inspector matches runtime.
-	refinement := agentworkspace.RenderAgentRefinement(agentworkspace.AgentInstance{
+	scope := &agentworkspace.Workspace{SharedData: workspace.SharedData}
+	refinement := scope.AgentRefinement(agentworkspace.AgentInstance{
 		Role:               inst.Role,
 		Description:        inst.Description,
 		CustomInstructions: inst.CustomInstructions,

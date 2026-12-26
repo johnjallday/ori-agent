@@ -26,9 +26,26 @@ func (v focusReview) current(ws *workspace.Workspace) bool {
 	return v.matches(ws) && interest == v.Interest && saved == v.Revision && v.Manager != "" && v.Manager == ws.EntryAgentName() && currentRoleHolder(ws, blankManagerRoleID) == v.Manager
 }
 
+// Reserve the workspace before reading its revision. A simultaneous focus
+// save cannot invalidate an invitation between profile creation and binding.
+// Keep the ordinary workspace write checks for changes from other sources.
+func (h *Handler) beginFocusWrite(w http.ResponseWriter, r *http.Request) func() {
+	id := r.PathValue("workspaceID")
+	if _, busy := h.focusWrites.LoadOrStore(id, true); busy {
+		_ = orihttp.RespondConflict(w, "A focus change or invitation is in progress. Check Overview again.")
+		return nil
+	}
+	return func() { h.focusWrites.Delete(id) }
+}
+
 // Focus changes only the current workspace. Keeping a separate revision lets
 // a second tab detect an edit even if the manager hasn't changed.
 func (h *Handler) WelcomeFocus(w http.ResponseWriter, r *http.Request) {
+	release := h.beginFocusWrite(w, r)
+	if release == nil {
+		return
+	}
+	defer release()
 	var body struct {
 		focusReview
 		Focus []string `json:"focus"`
@@ -83,6 +100,11 @@ func focusSuggestion(ws *workspace.Workspace) *workspace.FocusSpecialist {
 }
 
 func (h *Handler) WelcomeFocusSpecialist(w http.ResponseWriter, r *http.Request) {
+	release := h.beginFocusWrite(w, r)
+	if release == nil {
+		return
+	}
+	defer release()
 	var body struct {
 		focusReview
 		Offer workspace.FocusSpecialist `json:"offer"`

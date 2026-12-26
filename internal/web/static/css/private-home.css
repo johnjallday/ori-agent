@@ -873,3 +873,11 @@
     font-size: 0.81rem;
   }
 }
+
+.first-name-conflict {
+  padding: 0.35rem 0.5rem 0.75rem;
+  align-items: center;
+}
+.first-name-conflict button {
+  flex: none;
+}

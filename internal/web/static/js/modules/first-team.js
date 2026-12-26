@@ -1,6 +1,7 @@
 import { button, node, api } from './personal-vault.js';
 import { welcomeReference, hireManager, teamOptions, proposedName } from './workspace-welcome.js';
 import { interestIcon } from './workspace-discovery.js';
+import { focusPaused } from './workspace-focus.js';
 import { arrival, walkTeam, overview } from './first-team-arrival.js';
 
 const session = new Map();
@@ -133,7 +134,15 @@ export async function reviewTeam(
       const interest = ws.shared_data.discovery_interest;
       const role = options.discovery_roles?.[interest];
       if (!role) continue;
-      const draft = drafts.get(ws.id) || { selected: true, name: proposedName(role.name, taken) };
+      const receipt = team.data.refs.find(ref => ref.id === ws.id);
+      const draft = drafts.get(ws.id) || {
+        selected: true,
+        name: receipt.pending || proposedName(role.name, taken)
+      };
+      const conflict = taken.some(name => name.toLowerCase() === draft.name.toLowerCase());
+      // Keep the exact submitted name available after an interruption. Only
+      // the server can prove whether a profile belongs to this same hire.
+      if (conflict && !receipt.pending) draft.name = proposedName(role.name, taken);
       drafts.set(ws.id, draft);
       const open = !!model && fresh.includes(ws);
       if (fresh.includes(ws)) taken.push(draft.name);
@@ -156,11 +165,34 @@ export async function reviewTeam(
           update();
         };
         inputs.push(input);
-        available.push({ ws, draft, role });
+        available.push({ ws, draft, role, receipt });
         card.append(input);
       } else
         card.append(node('b', ws.manager ? 'Hired' : fresh.includes(ws) ? 'Solo' : 'Check team'));
       body.append(card);
+      if (open && conflict && receipt.pending) {
+        const hint = node('div', '', 'first-between first-name-conflict');
+        const alternate = proposedName(role.name, taken);
+        hint.append(
+          node(
+            'small',
+            draft.name + ' exists. Retry to finish the same hire or choose a new name.'
+          ),
+          button('Use ' + alternate, () =>
+            run(async () => {
+              delete receipt.pending;
+              team.save('team');
+              draft.name = alternate;
+              await load();
+            })
+          )
+        );
+        body.append(hint);
+      }
+      if (ws.manager && receipt.pending) {
+        delete receipt.pending;
+        team.save('team');
+      }
     }
     const selected = () => available.filter(row => row.draft.selected);
     const hire = button(
@@ -169,7 +201,7 @@ export async function reviewTeam(
         run(async () => {
           const arrivals = [];
           const failures = [];
-          for (const { ws, draft, role } of selected()) {
+          for (const { ws, draft, role, receipt } of selected()) {
             if (!active()) break;
             status.textContent = 'Hiring ' + draft.name + '…';
             try {
@@ -180,7 +212,11 @@ export async function reviewTeam(
                 model: model.model,
                 appearance: { mode: 'character', character: { catalog_id: role.character } }
               };
+              receipt.pending = draft.name;
+              team.save('team');
               const agent = await hireManager(ws.id, welcomeReference(ws), { choice });
+              delete receipt.pending;
+              team.save('team');
               arrivals.push(arrival(ws, agent, role));
             } catch (e) {
               failures.push(draft.name + ' · ' + e.message);
@@ -237,7 +273,8 @@ export async function workspaceStarts(hq, body) {
   const others = node('details');
   others.append(node('summary', 'Other ways to start'), ...body.children);
   const buttons = rows.map(ws => {
-    const meet = ws.manager && !ws.shared_data.workspace_focus?.length;
+    const meet =
+      ws.manager && !ws.shared_data.workspace_focus?.length && !focusPaused(welcomeReference(ws));
     const label = meet ? 'Meet ' + ws.manager : ws.manager ? 'Open' : 'Open solo';
     const start = button('', async () => {
       if (start.disabled) return;
