@@ -771,14 +771,41 @@
   font-weight: 400;
   line-height: 1.4;
 }
-.first-discovery label.first-candidate {
+.first-candidate {
+  position: relative;
+}
+.first-discovery .first-who label {
+  margin: 0;
   cursor: pointer;
+}
+.first-who label::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.first-discovery .first-who .first-manager-name {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  width: 9rem;
+  min-height: 2.25rem;
+  padding: 0.3rem 0.55rem;
+  font-weight: 650;
+  border-color: color-mix(in srgb, var(--pv-ink) 32%, var(--pv-paper));
+}
+.first-discovery .first-who .first-manager-name[aria-invalid="true"] {
+  border-color: var(--bs-danger-text-emphasis, #a42b28);
+}
+.first-discovery .first-candidate .first-name-error {
+  color: var(--bs-danger-text-emphasis, #a42b28);
+  font-weight: 600;
 }
 .first-discovery .first-candidate:has(:checked) {
   background: color-mix(in srgb, var(--pv-accent) 7%, var(--pv-paper));
   border-color: var(--pv-accent);
 }
-.first-discovery .first-candidate input {
+.first-discovery .first-candidate input[type="checkbox"] {
+  position: relative;
   width: 1.25rem;
   height: 1.25rem;
   min-height: 0;
@@ -795,14 +822,14 @@
 .first-who {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 0.55rem;
-  align-items: baseline;
+  gap: 0.2rem 0.55rem;
+  align-items: center;
   overflow-wrap: anywhere;
 }
 .first-who b {
   font-size: 1.08rem;
 }
-.first-who span,
+.first-who :is(span, label),
 .first-candidate > b,
 .first-joined,
 .pv-choices .first-start small {
@@ -868,6 +895,9 @@
   .first-face {
     width: 2.7rem;
     height: 2.7rem;
+  }
+  .first-discovery .first-who .first-manager-name {
+    width: 100%;
   }
   .first-candidate small {
     font-size: 0.81rem;

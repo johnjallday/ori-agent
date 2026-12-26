@@ -67,7 +67,29 @@ test('choose only two managers, see both walks, save and edit a local focus, the
   expect(chosen.ok(), await chosen.text()).toBeTruthy();
   await button('Check again').click();
   await expect(panel).toContainText('3 of 3 selected');
+  const musicName = panel.getByRole('textbox', { name: 'Music Production Manager name' });
+  const softwareName = panel.getByRole('textbox', { name: 'Engineering Manager name' });
+  await expect(musicName).toHaveValue('Lyra');
+  await expect(softwareName).toHaveValue('Ada');
+  const roles = (await (await request.get('/api/workspace-team-options')).json()).discovery_roles;
+  expect(roles.finance.name).toBe('Quinn');
+  expect(roles.corpus.name).toBe('Iris');
+  const defaults = Object.values(roles).map((role: any) => role.name.toLowerCase());
+  expect(new Set([...defaults, 'luna', 'arthur', 'finn']).size).toBe(defaults.length + 3);
   await shot(page, '02-team');
+  await musicName.click();
+  await musicName.fill(' ada ');
+  await expect(button('Hire 3 managers')).toBeDisabled();
+  await expect(softwareName).toHaveAttribute('aria-invalid', 'true');
+  await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(3);
+  await shot(page, '16-duplicate-name');
+  await musicName.fill('');
+  await expect(panel).toContainText('Enter a manager name');
+  await musicName.fill('River');
+  await expect(button('Hire 3 managers')).toBeEnabled();
+  await button('I’ll decide later').click();
+  await panel.getByRole('button', { name: 'Back' }).click();
+  await expect(musicName).toHaveValue('River');
   await button('Clear all').click();
   await expect(button('Hire managers')).toBeDisabled();
   await button('Select all').click();
@@ -75,6 +97,9 @@ test('choose only two managers, see both walks, save and edit a local focus, the
   await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
   await panel.getByRole('checkbox', { name: /Rowan/ }).uncheck();
   await expect(panel).toContainText('2 of 3 selected');
+  await musicName.fill('  River  ');
+  await musicName.press('Tab');
+  await expect(button('Hire 2 managers')).toBeEnabled();
   await shot(page, '03-team-mobile-dark');
   expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await page.addScriptTag({ url: 'https://cdn.jsdelivr.net/npm/axe-core@4.10.3/axe.min.js' });
@@ -90,10 +115,10 @@ test('choose only two managers, see both walks, save and edit a local focus, the
   await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'light'));
   await page.setViewportSize({ width: 1366, height: 900 });
   await button('Hire 2 managers').click();
-  await expect(status).toContainText('1 of 2 · Luna', { timeout: 15000 });
+  await expect(status).toContainText('1 of 2 · River', { timeout: 15000 });
   await status.getByText('Pause').click();
   await expect(page.locator('.everyday-walker')).toBeVisible();
-  await shot(page, '04-walk-luna');
+  await shot(page, '04-walk-river');
   await status.getByText('Resume').click();
   await expect(status).toContainText('2 of 2 · Ada');
   await shot(page, '05-walk-ada');
@@ -104,11 +129,12 @@ test('choose only two managers, see both walks, save and edit a local focus, the
   await panel.getByRole('button', { name: 'Back' }).click();
   await expect(panel.getByText('Hired', { exact: true })).toHaveCount(2);
   await expect(panel.getByRole('checkbox')).toHaveCount(1);
+  await expect(panel.getByRole('textbox')).toHaveCount(1);
   await button('I’ll decide later').click();
   await button('Skip for now').click();
   await expect(page.locator('.first-start')).toHaveCount(3);
   await shot(page, '07-handoff');
-  expect(hires).toEqual(['Luna', 'Ada']);
+  expect(hires).toEqual(['River', 'Ada']);
   const rows = await list();
   expect(rows).toHaveLength(3);
   for (const row of rows) {
@@ -116,8 +142,9 @@ test('choose only two managers, see both walks, save and edit a local focus, the
     expect(row.open_task_count).toBe(0);
     expect(row.directory_references).toHaveLength(1);
   }
-  await page.locator('.first-start').filter({ hasText: 'Meet Luna' }).click();
+  await page.locator('.first-start').filter({ hasText: 'Meet River' }).click();
   await expect(sheet).toContainText('Welcome to your studio');
+  await expect(sheet).toContainText('River · Music Production Manager');
   await shot(page, '08-focus');
   await sheet.getByRole('checkbox', { name: 'Recording' }).check();
   await sheet.getByRole('checkbox', { name: 'Songwriting' }).check();
@@ -170,7 +197,7 @@ test('choose only two managers, see both walks, save and edit a local focus, the
   await travel.click();
   await expect(button('Meet Rowan')).toBeVisible();
   await expect(sheet).toHaveCount(0);
-  expect(hires).toEqual(['Luna', 'Ada', 'Rowan']);
+  expect(hires).toEqual(['River', 'Ada', 'Rowan']);
   expect(unexpected).toEqual([]);
 });
 
@@ -236,6 +263,13 @@ test('custom workspaces have distinct proposals and can stay solo', async ({ pag
   await button('Create 2 workspaces').click();
   await expect(panel.getByRole('checkbox', { name: /Sam · .*Woodworking/ })).toBeChecked();
   await expect(panel.getByRole('checkbox', { name: /Sam 2 · .*Gardening/ })).toBeChecked();
+  const gardening = panel.getByRole('textbox', { name: /Gardening/ });
+  await gardening.fill('RIVER');
+  await expect(panel).toContainText('That name is already in use.');
+  await expect(button('Hire 2 managers')).toBeDisabled();
+  await panel.getByRole('checkbox', { name: /Gardening/ }).uncheck();
+  await expect(button('Hire Sam')).toBeEnabled();
+  await expect(gardening).toHaveValue('RIVER');
   await button('I’ll decide later').click();
   await button('Skip for now').click();
   await expect(page.locator('.first-start')).toHaveCount(2);
@@ -283,26 +317,28 @@ test('reload between creations keeps the first workspace and a name collision ca
   release();
   await button('First steps').click();
   await expect(panel.getByRole('checkbox')).toHaveCount(1);
-  await expect(button('Hire Arthur')).toBeEnabled();
+  await expect(button('Hire Iris')).toBeEnabled();
   const taken = await request.post('/api/agents', {
     data: {
-      name: 'Arthur',
+      name: 'Iris',
       model: 'stand-in-one',
       llm_provider: 'lmstudio',
       system_prompt: 'Existing agent'
     }
   });
   expect(taken.ok(), await taken.text()).toBeTruthy();
-  await button('Hire Arthur').click();
-  await expect(button('Use Arthur 2')).toBeVisible();
+  await button('Hire Iris').click();
+  await expect(button('Use Iris 2')).toBeVisible();
+  await expect(panel).not.toContainText('Check Overview');
   await shot(page, '15-collision');
   await page.reload();
   await button('First steps').click();
-  await expect(button('Hire Arthur')).toBeVisible();
-  await button('Use Arthur 2').click();
-  await button('Hire Arthur 2').click();
+  await expect(button('Hire Iris')).toBeVisible();
+  await button('Use Iris 2').click();
+  await expect(panel.getByRole('textbox')).toHaveValue('Iris 2');
+  await button('Hire Iris 2').click();
   await expect(panel).toContainText('One manager joined');
   await button('Skip for now').click();
   await expect(page.locator('.first-start')).toHaveCount(1);
-  await expect(page.locator('.first-start')).toContainText('Meet Arthur 2');
+  await expect(page.locator('.first-start')).toContainText('Meet Iris 2');
 });

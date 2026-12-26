@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { verifiedWorkspaces, firstTeam } from './first-team.js';
+import { verifiedWorkspaces, firstTeam, managerNameErrors } from './first-team.js';
 import { proposedName } from './workspace-welcome.js';
 import { overview } from './first-team-arrival.js';
 
@@ -55,4 +55,24 @@ test('the resume marker keeps only distinct creation references, scoped to HQ', 
   assert.deepEqual(flow.data, { stage: 'team', refs: [receipt] });
   assert.deepEqual(firstTeam('other').data.refs, []);
   assert.equal(proposedName('Luna', ['luna', 'LUNA 2']), 'Luna 3');
+});
+
+test('manager names are checked across selected hires and existing agents, except an exact retry', () => {
+  const a = { draft: { name: ' Lyra ', selected: true }, receipt: {} };
+  const b = { draft: { name: 'lyra', selected: true }, receipt: {} };
+  const check = () => managerNameErrors([a, b], ['River']);
+  assert.equal(check().size, 2);
+  b.draft.selected = false;
+  assert.equal(check().size, 0);
+  for (const name of [' ', 'A/B', 'rIvEr', 'X'.repeat(61)]) {
+    a.draft.name = name;
+    assert.ok(check().has(a.draft));
+  }
+  a.draft.name = 'River';
+  a.receipt.pending = 'River';
+  assert.equal(check().size, 0);
+  a.draft.name = 'RIVER';
+  assert.ok(check().has(a.draft));
+  a.draft.name = ' My_Studio-2 ';
+  assert.equal(check().size, 0);
 });

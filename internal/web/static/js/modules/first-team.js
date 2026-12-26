@@ -78,6 +78,31 @@ function portrait(id, interest) {
   return holder;
 }
 
+// Validate only the selected hires. A submitted name can refer to an
+// interrupted hire. The server checks its original profile before binding it.
+export function managerNameErrors(rows, taken) {
+  const existing = new Set(taken.map(name => name.toLowerCase()));
+  const seen = new Map();
+  const errors = new Map();
+  for (const { draft, receipt } of rows) {
+    if (!draft.selected) continue;
+    const name = draft.name.trim();
+    const key = name.toLowerCase();
+    if (!name) errors.set(draft, 'Enter a manager name.');
+    else if (name.length > 60 || !/^[a-zA-Z0-9 _-]+$/.test(name))
+      errors.set(draft, 'Use up to 60 letters (A–Z), numbers, spaces, hyphens or underscores.');
+    else if (existing.has(key) && receipt.pending !== name)
+      errors.set(draft, 'That name is already in use.');
+    else if (seen.has(key)) {
+      const message = 'Choose a different name for each manager.';
+      errors.set(seen.get(key), message);
+      errors.set(draft, message);
+    }
+    seen.set(key, draft);
+  }
+  return errors;
+}
+
 export async function reviewTeam(
   { body, actions, error, status, summary, run, dialog },
   hq,
@@ -90,7 +115,7 @@ export async function reviewTeam(
   const ready = () => proceed(joined);
   const again = button('Try again', () => run(load));
   const later = button('I’ll decide later', ready);
-  async function load() {
+  async function load(failures = new Map()) {
     body.replaceChildren();
     summary.hidden = true;
     summary.replaceChildren();
@@ -108,12 +133,14 @@ export async function reviewTeam(
     } catch (e) {
       if (!active()) return;
       status.textContent = e.message || 'Couldn’t load the team. You can hire later.';
+      error.textContent = [...failures.values()].join(' ');
       actions.append(later, again);
       return;
     }
     if (!active()) return;
     const model = options.models?.find(m => m.default);
-    const taken = [...(options.taken || [])];
+    const existing = options.taken || [];
+    const taken = [...existing];
     const fresh = rows.filter(ws => !ws.manager && ws.agent_count === 0);
     const available = [];
     const inputs = [];
@@ -139,96 +166,111 @@ export async function reviewTeam(
         selected: true,
         name: receipt.pending || proposedName(role.name, taken)
       };
-      const conflict = taken.some(name => name.toLowerCase() === draft.name.toLowerCase());
-      // Keep the exact submitted name available after an interruption. Only
-      // the server can prove whether a profile belongs to this same hire.
-      if (conflict && !receipt.pending) draft.name = proposedName(role.name, taken);
       drafts.set(ws.id, draft);
       const open = !!model && fresh.includes(ws);
-      if (fresh.includes(ws)) taken.push(draft.name);
-      const card = node(open ? 'label' : 'div', '', 'first-candidate');
-      const copy = node('span');
-      const who = node('span', '', 'first-who');
-      who.append(
-        node('b', ws.manager || draft.name),
-        node('span', role.role + (interest === 'custom' ? ' · ' + ws.name : ''))
-      );
+      if (fresh.includes(ws)) taken.push(draft.name.trim());
+      const card = node('div', '', 'first-candidate');
+      const copy = node('div');
+      const who = node('div', '', 'first-who');
+      const title = role.role + (interest === 'custom' ? ' · ' + ws.name : '');
       copy.append(who, node('small', ws.manager ? 'Joined ' + ws.name : role.pitch));
       card.append(portrait(role.character, interest), copy);
+      body.append(card);
       if (open) {
         const input = node('input');
         input.type = 'checkbox';
+        input.id = 'first-hire-' + inputs.length;
         input.checked = draft.selected;
-        input.setAttribute('aria-label', draft.name + ' · ' + role.role + ' · ' + ws.name);
         input.onchange = () => {
           draft.selected = input.checked;
           update();
         };
-        inputs.push(input);
-        available.push({ ws, draft, role, receipt });
+        const label = node('label', title);
+        label.htmlFor = input.id;
+        const field = node('input', '', 'first-manager-name');
+        field.type = 'text';
+        field.autocomplete = 'off';
+        field.maxLength = 60;
+        field.value = draft.name;
+        field.setAttribute('aria-label', title + ' name');
+        const note = node('small', '', 'first-name-error');
+        note.id = input.id + '-error';
+        note.setAttribute('aria-live', 'polite');
+        field.setAttribute('aria-describedby', note.id);
+        field.oninput = () => {
+          draft.name = field.value;
+          update();
+        };
+        who.append(field, label);
+        copy.append(note);
         card.append(input);
-      } else
-        card.append(node('b', ws.manager ? 'Hired' : fresh.includes(ws) ? 'Solo' : 'Check team'));
-      body.append(card);
-      if (open && conflict && receipt.pending) {
-        const hint = node('div', '', 'first-between first-name-conflict');
-        const alternate = proposedName(role.name, taken);
-        hint.append(
-          node(
-            'small',
-            draft.name + ' exists. Retry to finish the same hire or choose a new name.'
-          ),
-          button('Use ' + alternate, () =>
-            run(async () => {
-              delete receipt.pending;
-              team.save('team');
-              draft.name = alternate;
-              await load();
+        inputs.push(input);
+        const row = { ws, draft, role, receipt, input, field, note };
+        available.push(row);
+        if (
+          receipt.pending &&
+          existing.some(name => name.toLowerCase() === receipt.pending.toLowerCase())
+        ) {
+          row.hint = node('div', '', 'first-between first-name-conflict');
+          const alternate = proposedName(role.name, taken);
+          row.hint.append(
+            node(
+              'small',
+              receipt.pending + ' exists. Retry to finish the same hire or choose a new name.'
+            ),
+            button('Use ' + alternate, () => {
+              field.value = alternate;
+              field.oninput();
+              field.focus();
             })
-          )
-        );
-        body.append(hint);
+          );
+          // The retry or rename controls explain this conflict in place.
+          failures.delete(ws.id);
+          row.hint.setAttribute('role', 'status');
+          body.append(row.hint);
+        }
+      } else {
+        who.append(node('b', ws.manager || draft.name), node('span', title));
+        card.append(node('b', ws.manager ? 'Hired' : fresh.includes(ws) ? 'Solo' : 'Check team'));
       }
       if (ws.manager && receipt.pending) {
         delete receipt.pending;
         team.save('team');
       }
     }
+    error.textContent = [...failures.values()].join(' ');
     const selected = () => available.filter(row => row.draft.selected);
     const hire = button(
       'Hire managers',
       () =>
         run(async () => {
           const arrivals = [];
-          const failures = [];
+          const failures = new Map();
           for (const { ws, draft, role, receipt } of selected()) {
             if (!active()) break;
-            status.textContent = 'Hiring ' + draft.name + '…';
+            const name = draft.name.trim();
+            status.textContent = 'Hiring ' + name + '…';
             try {
               const choice = {
                 mode: 'create',
-                name: draft.name,
+                name,
                 provider: model.provider,
                 model: model.model,
                 appearance: { mode: 'character', character: { catalog_id: role.character } }
               };
-              receipt.pending = draft.name;
+              receipt.pending = name;
               team.save('team');
               const agent = await hireManager(ws.id, welcomeReference(ws), { choice });
               delete receipt.pending;
               team.save('team');
               arrivals.push(arrival(ws, agent, role));
             } catch (e) {
-              failures.push(draft.name + ' · ' + e.message);
+              failures.set(ws.id, name + ' · ' + e.message);
             }
           }
           if (active()) await walkTeam(hq, arrivals, active, dialog);
           if (!active()) return;
-          if (failures.length) {
-            await load();
-            error.textContent = failures.join(' ');
-            return;
-          }
+          if (failures.size) return load(failures);
           proceed(joined + arrivals.length);
         }),
       true
@@ -238,12 +280,26 @@ export async function reviewTeam(
       total.textContent = inputs.length ? picks.length + ' of ' + inputs.length + ' selected' : '';
       all.hidden = inputs.length < 2;
       all.textContent = picks.length === inputs.length ? 'Clear all' : 'Select all';
-      hire.disabled = !picks.length;
-      hire.textContent = !picks.length
-        ? 'Hire managers'
-        : picks.length === 1
-          ? 'Hire ' + picks[0].draft.name
-          : 'Hire ' + picks.length + ' managers';
+      const errors = managerNameErrors(available, existing);
+      for (const { draft, receipt, field, input, note, hint, role, ws } of available) {
+        const name = draft.name.trim();
+        input.setAttribute('aria-label', [name, role.role, ws.name].filter(Boolean).join(' · '));
+        const message = errors.get(draft) || '';
+        field.setAttribute('aria-invalid', String(Boolean(message)));
+        note.textContent = message;
+        note.hidden = !message;
+        if (hint) hint.hidden = !draft.selected || name !== receipt.pending;
+      }
+      hire.disabled = !picks.length || errors.size > 0;
+      const single = picks.length === 1 && picks[0].draft.name.trim();
+      hire.textContent =
+        picks.length === 1
+          ? single && single.length <= 16 && !errors.size
+            ? 'Hire ' + single
+            : 'Hire manager'
+          : picks.length
+            ? 'Hire ' + picks.length + ' managers'
+            : 'Hire managers';
     }
     update();
     const missing = !model && fresh.length;
@@ -252,7 +308,7 @@ export async function reviewTeam(
       (missing
         ? 'Choose a default model in Settings before hiring.'
         : inputs.length
-          ? 'Choose who you’d like to hire.'
+          ? 'Edit the names and choose who you’d like to hire.'
           : 'Open a workspace to meet its team.');
     summary.hidden = false;
     summary.textContent =

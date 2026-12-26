@@ -26,7 +26,7 @@ type DiscoveryRole struct {
 // name or scanned filename never supplies instructions to a new agent.
 var DiscoveryRoles = map[string]DiscoveryRole{
 	"audio": {
-		Name: "Luna", Role: "Music Production Manager", Character: "insight-researcher", Pitch: "I’ll help you take a song from a rough idea to a finished mix.",
+		Name: "Lyra", Role: "Music Production Manager", Character: "insight-researcher", Pitch: "I’ll help you take a song from a rough idea to a finished mix.",
 		Greeting: "Welcome to your studio.", Question: "What would you like to focus on?", Choices: []string{"Songwriting", "Recording", "Mixing and mastering", "Learning songs", "Organizing existing projects"},
 		Specialists: []FocusSpecialist{{"Tess", "Songwriting Coach", "Try a second version of your chorus and compare the phrasing."},
 			{"Ben", "Recording Engineer", "Plan a short soundcheck and a list of takes for your next session."},
@@ -55,12 +55,12 @@ var DiscoveryRoles = map[string]DiscoveryRole{
 		Specialists: []FocusSpecialist{{"Grace", "Editor", "Suggest a revision that keeps your voice and sharpens your point."}},
 	},
 	"corpus": {
-		Name: "Arthur", Role: "Research Assistant", Character: "research-archivist", Pitch: "I’ll help you frame questions and compare evidence across sources.",
+		Name: "Iris", Role: "Research Assistant", Character: "research-archivist", Pitch: "I’ll help you frame questions and compare evidence across sources.",
 		Greeting: "Let’s narrow the question.", Question: "What would you like to explore?", Choices: []string{"Defining the question", "Keeping a bibliography", "Comparing sources", "Summarizing findings"},
 		Specialists: []FocusSpecialist{{"Eli", "Source Reviewer", "Compare two sources and highlight where they disagree."}},
 	},
 	"finance": {
-		Name: "Finn", Role: "Finance Manager", Character: "operations-keeper", Pitch: "I’ll help you keep track of bills and plan monthly reviews.",
+		Name: "Quinn", Role: "Finance Manager", Character: "operations-keeper", Pitch: "I’ll help you keep track of bills and plan monthly reviews.",
 		Greeting: "Let’s get your records in order.", Question: "What would you like to keep track of?", Choices: []string{"Monthly bills", "Statements", "Receipts", "Household spending"},
 		Specialists: []FocusSpecialist{{"Lou", "Records Organizer", "Design a monthly checklist to review your records."}},
 	},
