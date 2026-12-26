@@ -28,23 +28,19 @@ const (
 	heicUnreadable = "unreadable"
 )
 
-// heicWall is how long the worker may take: four seconds in Ori. In a test
-// binary the worker is that binary started again, and it shares the machine
-// with every other package under test, so how long it takes says how busy the
-// machine is, not what the picture costs. There it gets a minute, and the
-// worker's own CPU limit is the bound that still holds. A test of the stop
-// itself shortens it.
-var heicWall = heicAppWall
+// heicWall is how long the worker may take. Only a test changes it.
+var heicWall = 4 * time.Second
 
-const (
-	heicAppWall  = 4 * time.Second
-	heicTestWall = time.Minute
-)
-
-func init() {
-	if testing.Testing() {
-		heicWall = heicTestWall
-	}
+// LengthenHEICWall gives one test's HEIC workers d, and puts Ori's own limit
+// back when that test ends. It is for a test of what a large photo becomes: on
+// a machine busy with other tests, how long its worker takes says how busy the
+// machine is, not what the picture costs. Only a test has a testing.TB, so Ori
+// cannot call it. Not for tests that run in parallel.
+func LengthenHEICWall(t testing.TB, d time.Duration) {
+	t.Helper()
+	wall := heicWall
+	heicWall = d
+	t.Cleanup(func() { heicWall = wall })
 }
 
 var (

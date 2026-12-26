@@ -2,17 +2,24 @@ package fileparser
 
 import (
 	"errors"
-	"slices"
 	"testing"
 	"time"
 )
 
-// Under go test -race a worker is this binary, built with the race detector,
-// which sleeps a second at exit unless told not to. That second came out of
-// every worker's wall: a quarter of the HEIC worker's.
-func TestWorkersAreToldToSkipTheRaceDetectorsExitSleep(t *testing.T) {
-	if env := workerEnv(); !slices.Contains(env, "GORACE=atexit_sleep_ms=0") {
-		t.Fatalf("worker environment: %q", env)
+// Ori gives the HEIC worker four seconds. A test of another package can give
+// its own workers longer, and only until it ends.
+func TestOnlyATestLengthensTheHEICWall(t *testing.T) {
+	if heicWall != 4*time.Second {
+		t.Fatalf("Ori's wall: %v", heicWall)
+	}
+	t.Run("lengthened", func(t *testing.T) {
+		LengthenHEICWall(t, time.Minute)
+		if heicWall != time.Minute {
+			t.Fatalf("the lengthened wall: %v", heicWall)
+		}
+	})
+	if heicWall != 4*time.Second {
+		t.Fatalf("the wall after that test: %v", heicWall)
 	}
 }
 

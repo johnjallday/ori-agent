@@ -11,7 +11,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/johnjallday/ori-agent/internal/fileparser"
 )
+
+// largePhoto gives a test of a phone-sized photo a minute for each worker. The
+// worker here is this test binary, on a machine that is testing other packages
+// too, so Ori's four seconds would time the machine. A small picture keeps them.
+func largePhoto(t *testing.T) { fileparser.LengthenHEICWall(t, time.Minute) }
 
 // encodeHEIC has macOS make the HEIC, so no photo is kept in the repository.
 func encodeHEIC(t *testing.T, m image.Image, turn int) []byte {
@@ -35,6 +43,7 @@ func encodeHEIC(t *testing.T, m image.Image, turn int) []byte {
 }
 
 func TestHEICCopyIsUprightSmallAndCarriesNoLocation(t *testing.T) {
+	largePhoto(t)
 	stored := encodeHEIC(t, quarters(4032, 3024), 6)
 	if !bytes.Contains(stored, []byte(gpsMark)) {
 		t.Fatal("the fixture carries no location")
@@ -56,6 +65,7 @@ func TestLargestIPhonePhotoPassesAndALargerOneIsNamedTooLarge(t *testing.T) {
 	if testing.Short() {
 		t.Skip("makes two very large pictures")
 	}
+	largePhoto(t)
 	if s := prepared(t, encodeHEIC(t, quarters(8064, 6048), 0)).Bounds().Size(); s != image.Pt(Edge, Edge*3/4) {
 		t.Fatalf("48 megapixels: %v", s)
 	}
