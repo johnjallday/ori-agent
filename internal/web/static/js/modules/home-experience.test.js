@@ -43,6 +43,34 @@ test('only a writable Music Base offers folder links and only a fresh tools offe
   model.read_only = true;
   assert.doesNotMatch(draw(), /music-folders|Review REAPER plugin/);
 });
+test('one Music invitation supports self-guided setup and resumes without displacing recovery or songs', () => {
+  const c = view();
+  c.groupTemplateStatus.provider = { plugin_id: 'music-project-management' };
+  c.groupTemplateStatus.program_id = 'music-producer-assistant';
+  const v = c.homeExperience;
+  v.studio_setup = 'start';
+  v.library = { total: 0 };
+  delete v.details;
+  const draw = () => experienceHTML(c, () => 'Team');
+  assert.match(
+    draw(),
+    /data-music-overview[\s\S]*No manager required[\s\S]*Set up my studio[\s\S]*Start a song idea/
+  );
+  assert.doesNotMatch(draw(), /music-folders|home-experience-panel/);
+  v.studio_setup = 'resume';
+  assert.match(draw(), /Continue setup/);
+  v.library.total = 2;
+  v.manual = { choose_active: 'Choose active songs' };
+  assert.match(draw(), /Choose active songs[\s\S]*Continue setup[\s\S]*home-experience-panel/);
+  v.setup = 'listing';
+  assert.doesNotMatch(draw(), /music-setup|music-folders/);
+  v.setup = 'result';
+  v.studio_setup = 'edit';
+  assert.doesNotMatch(draw(), /music-setup/);
+  v.read_only = true;
+  assert.doesNotMatch(draw(), /music-setup|music-idea/);
+});
+
 function view() {
   const project = { id: 'chapter-1', name: '<draft>', stage: 'writing' };
   return {

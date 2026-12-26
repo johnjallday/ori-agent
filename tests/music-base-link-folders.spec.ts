@@ -46,7 +46,7 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   const shot = (name: string) =>
     page.screenshot({
       path: join(
-        'tasks/evidence-music-base-link-folders',
+        'tasks/evidence-music-studio-onboarding',
         (manual ? 'manual-' : '') + name + '.png'
       ),
       animations: 'disabled'
@@ -111,18 +111,18 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await button('Skip for now').click();
   await page.locator('.first-start').filter({ hasText: 'Open Base' }).click();
   await page.waitForURL('**/workspaces/' + encodeURIComponent(base.folder_slug) + '?mode=details');
-  await expect(button('Link folders')).toBeVisible();
+  await expect(button('Set up my studio')).toBeVisible();
+  await expect(button('Start a song idea')).toBeEnabled();
+  await expect(button('Link folders')).toHaveCount(0);
+  await expect(page.locator('[data-studio-overview]')).not.toBeVisible();
+  await expect(page.locator('.home-experience')).not.toContainText('Recently saved');
   await shot('03-empty');
   if (manual) {
     expect(workspaces).toHaveLength(3);
     await expect(page.locator('.home-experience-lead')).toHaveCount(0);
-    await button('Link folders').click();
-    const dialog = page.locator('dialog.music-links[open]');
-    await expect(dialog).toContainText('Workspaces');
-    await expect(dialog.getByRole('button', { name: 'Suggested' })).toHaveCount(0);
-    await dialog.getByRole('button', { name: /^This (Mac|computer)/ }).click();
-    await shot('04-picker');
-    await dialog.getByRole('button', { name: 'Maybe later' }).click();
+    await button('Set up my studio').click();
+    await expect(page.locator('dialog.studio-interview[open]')).toBeVisible();
+    await page.keyboard.press('Escape');
     expect(scans).toEqual([]);
     expect((await roots()).total_roots).toBe(0);
     expect(errors).toEqual([]);

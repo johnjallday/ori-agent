@@ -121,7 +121,7 @@ test('six workspaces go up together and six managers walk from HQ, including the
     await page.waitForURL(
       '**/workspaces/' + encodeURIComponent(base.folder_slug) + '?mode=details'
     );
-    await expect(button('Link folders')).toBeVisible();
+    await expect(button('Set up my studio')).toBeVisible();
     expect(errors).toEqual([]);
   } finally {
     await model.stop();

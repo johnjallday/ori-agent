@@ -295,7 +295,20 @@ function musicActions(c, view) {
       : 'Link folders') +
     '</button>';
   const idea = '<button type="button" data-home-press="music-idea">Start a song idea</button>';
-  const controls = '<div class="home-experience-actions music-actions">' + link + idea + '</div>';
+  const resume = view.studio_setup === 'resume';
+  const first = !view.library.total && !view.library.linked_folders;
+  const setup =
+    view.studio_setup && view.studio_setup !== 'edit'
+      ? '<button type="button" data-home-press="music-setup">' +
+        (resume ? 'Continue setup' : 'Set up my studio') +
+        ' <span aria-hidden="true">→</span></button>'
+      : '';
+  const controls =
+    '<div class="home-experience-actions music-actions">' +
+    (setup && first ? setup : link + setup) +
+    idea +
+    '</div>' +
+    (setup && first ? '<small class="music-setup-hint">You can finish later.</small>' : '');
   const tools = view.music_tools;
   if (
     c.musicOffer !== view.workspace_id ||
@@ -316,12 +329,22 @@ export function experienceHTML(c, teamHTML, more = '') {
   const { overview, library, lead } = view;
   const pending = view.setup && view.setup !== 'result';
   const offer = view.read_only || pending ? null : actions(view)[0];
-  const heading = pending ? 'Finish setting up your Base' : offer?.title || overview.welcome;
+  const music = canLinkMusic(c, view);
+  const welcome = music && !library.total && !library.linked_folders && view.studio_setup;
+  const heading = pending
+    ? 'Finish setting up your Base'
+    : welcome === 'resume'
+      ? 'Pick up where you left off'
+      : offer?.title || overview.welcome;
   const lines =
     canLinkMusic(c, view) && !library.total
       ? library.linked_folders
         ? 'Your folders are linked. List songs from Linked folders whenever you’re ready.'
-        : 'Link folders to list your projects where they are, or start with a song idea.'
+        : welcome && welcome !== 'edit'
+          ? lead
+            ? 'Link your project folders and tell me how you make music. I’ll help you plan your next session.'
+            : 'Link project folders and choose your studio preferences at your own pace. No manager required.'
+          : 'Link folders to list your projects where they are, or start with a song idea.'
       : heroLines(view, offer).filter(Boolean).map(text).join(' · ');
   const face = lead
     ? c.agentCharacterHTML({ name: lead.name, tone: 'idle', appearance: lead.appearance }, 'roster')
@@ -332,10 +355,12 @@ export function experienceHTML(c, teamHTML, more = '') {
   // Before any song is active the reading line belongs to the question; after,
   // it moves under the active songs.
   const details = pending || view.read_only || count(library.active) ? '' : detailsHTML(view);
+  const emptyMusic = music && !library.total;
   const panels = overview.panels
+    .filter(kind => !(emptyMusic && kind === 'projects'))
     .map(kind => (kind === 'projects' ? projectPanel(view) : teamHTML(overview.team)))
     .join('');
-  return `<div class="ws-cmd-layout ws-cmd-overview home-experience" data-first="${text(overview.panels[0])}">
+  return `<div class="ws-cmd-layout ws-cmd-overview home-experience" ${view.studio_setup ? 'data-music-overview' : ''} ${emptyMusic ? 'data-empty-music' : ''} data-first="${text(overview.panels[0])}">
     <section class="home-experience-hero"><div>${who}<h2>${text(heading)}</h2><p>${lines}</p>${details}${offersHTML(view)}${musicActions(c, view)}<p role="status" class="home-experience-status"></p></div>
     <img src="${png(view.artwork)}" alt="${text(view.alt)}"></section>
     ${panels}${more}</div>`;
@@ -385,7 +410,9 @@ export function bindExperience(c, root) {
         const focus =
           prompt ||
           c.container.querySelector('[data-home-press="details"]') ||
-          c.container.querySelector('[data-home-press="music-folders"]');
+          c.container.querySelector(
+            '[data-home-press="music-setup"], [data-home-press="music-folders"]'
+          );
         focus?.focus({ preventScroll: true });
         prompt?.closest('.music-tools')?.scrollIntoView({ block: 'nearest' });
       };
@@ -404,6 +431,17 @@ export function bindExperience(c, root) {
           c.experienceChecking = false;
         }
       };
+      if (press === 'music-setup' && fresh.studio_setup) {
+        const { HomeProfilePanel } = await import('./home-profile.js');
+        if (!current()) return;
+        try {
+          const profile = new HomeProfilePanel({ workspaceId });
+          await profile.openStudio();
+          await done('');
+        } catch {
+          await done('Studio setup is unavailable. Try again.');
+        }
+      }
       if (press === 'music-idea')
         links.startIdea({
           id: workspaceId,

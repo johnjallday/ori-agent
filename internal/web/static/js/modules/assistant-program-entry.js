@@ -128,6 +128,8 @@ export class AssistantProgramEntry {
   // button. Other views keep their shortcut only while setup is unfinished.
   renderStudio(nav) {
     const overview = document.querySelector('[data-studio-overview]');
+    // The verified Music experience owns this invitation, including Map recovery.
+    if (overview && document.querySelector('[data-music-overview]')) return;
     const { studio_setup: state, studio_manager: manager } = this.program;
     const editing = state === 'edit';
     if (!overview && (editing || document.querySelector('.ws-cmd-overview'))) return;

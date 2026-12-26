@@ -965,3 +965,15 @@ body:has(.ws-cmd .home-experience) #personalAssistantLauncher .personal-assistan
     scroll-margin-block: 5rem;
   }
 }
+
+.ws-cmd .home-experience[data-empty-music] > .ws-cmd-team {
+  grid-column: 1 / -1;
+}
+.ws-cmd .home-experience-hero .music-setup-hint {
+  margin-top: 0.7rem;
+  font-size: 0.85rem;
+}
+.ws-cmd .home-experience-actions + .music-actions button[data-home-press="music-setup"] {
+  background: transparent;
+  color: var(--ws-faction);
+}
