@@ -102,6 +102,17 @@ type FileStore struct {
 	// and the folder's own version is informational, because legacy handlers
 	// also write the folder directly without touching the primary.
 	mirrored atomic.Bool
+	// changes counts what this store itself did to its cache and folder map:
+	// every save, rename, move, import, removal and reload. Get reads
+	// workspace.json with no lock held, so by the time it has the record a
+	// writer may have cached a newer one or moved the folder. Get notes the
+	// count before it reads and, when the count has moved, neither caches what
+	// it read nor forgets a folder it did not find. Guarded by mu.
+	changes uint64
+	// readForGet, when set, is what Get reads workspace.json with in place of
+	// readNativeWorkspaceFile; tests set it to run a write just before or just
+	// after that read.
+	readForGet func(folder string) ([]byte, error)
 }
 
 // Lock acquires a per-workspace write lock used to serialize Update calls.
@@ -807,6 +818,25 @@ func (s *FileStore) GetFolderWorkspace(id string) (*Workspace, error) {
 // from a lean cache entry; it refreshes the metadata cache as a side effect. Returns
 // a deep clone so callers may safely mutate the result.
 func (s *FileStore) Get(id string) (*Workspace, error) {
+	for lookup := 1; ; lookup++ {
+		ws, moved, err := s.getOnce(id)
+		if !moved || lookup == getLookups {
+			return ws, err
+		}
+	}
+}
+
+// getLookups bounds how often Get looks a workspace's folder up again after a
+// writer moved the folder between the lookup and the read.
+const getLookups = 3
+
+// getOnce is one lookup and one read for Get. The read holds no lock, so a
+// writer can overtake it: the record read may be older than the one a Save
+// cached meanwhile, and a folder that is not there may have been renamed
+// rather than removed. s.changes says whether any writer ran in between. When
+// one did, the cache is left as that writer set it, and a folder that was not
+// found is reported as moved, for Get to look up again, not forgotten.
+func (s *FileStore) getOnce(id string) (found *Workspace, moved bool, err error) {
 	// Resolve the folder under the same lock that produced the mapping: a
 	// concurrent SetBasePath must never pair a previous-root cache entry with
 	// the new root.
@@ -816,37 +846,43 @@ func (s *FileStore) Get(id string) (*Workspace, error) {
 	if ok {
 		folder = s.resolveFolder(slug)
 	}
+	seen := s.changes
 	s.mu.RUnlock()
 	if !ok {
-		return nil, fmt.Errorf("workspace %s not found", id)
+		return nil, false, fmt.Errorf("workspace %s not found", id)
 	}
 
 	configPath := filepath.Join(folder, WorkspaceConfigFile)
 	var data []byte
-	var err error
 	if s.localConfig != nil && s.localConfig.native(context.Background(), id) != nil {
 		data, err = readLiveWorkspaceFile(func() ([]byte, error) {
 			return workspacecontinuity.ReadCanonicalFile(context.Background(), folder, WorkspaceConfigFile, maxNativeWorkspaceBytes)
 		})
+	} else if s.readForGet != nil {
+		data, err = s.readForGet(folder)
 	} else {
 		data, err = readNativeWorkspaceFile(folder)
 	}
 	if err != nil {
 		if os.IsNotExist(err) || errors.Is(err, workspacecontinuity.ErrIncomplete) {
-			// Folder was removed externally — clean up mappings.
 			s.mu.Lock()
-			s.removeSlugMappingLocked(id)
-			delete(s.idToPath, id)
-			delete(s.cache, id)
+			moved = s.changes != seen
+			if !moved {
+				// Folder was removed externally — clean up mappings.
+				s.removeSlugMappingLocked(id)
+				delete(s.idToPath, id)
+				delete(s.cache, id)
+				s.changes++
+			}
 			s.mu.Unlock()
-			return nil, fmt.Errorf("workspace %s not found", id)
+			return nil, moved, fmt.Errorf("workspace %s not found", id)
 		}
-		return nil, fmt.Errorf("failed to read workspace file: %w", err)
+		return nil, false, fmt.Errorf("failed to read workspace file: %w", err)
 	}
 
 	ws, err := s.workspaceForRead(folder, data, id)
 	if err != nil {
-		return nil, fmt.Errorf("failed to deserialize workspace: %w", err)
+		return nil, false, fmt.Errorf("failed to deserialize workspace: %w", err)
 	}
 
 	// Ensure slug is set
@@ -859,12 +895,17 @@ func (s *FileStore) Get(id string) (*Workspace, error) {
 	// Get is a read, and boot loadCache / Reload / Save own writing migrations to
 	// disk. Persisting on every read would rewrite workspace.json on each access.
 	s.migrateIfNeeded(ws, configPath)
-	// Keep the metadata cache fresh; cacheMeta detaches the heavy fields for the
-	// cached copy only, leaving ws intact for the full clone returned below.
-	s.cacheMeta(ws)
+	// Keep the metadata cache fresh, unless a writer ran since the lookup: what
+	// was read may then be older than what that writer cached. The copy detaches
+	// the heavy fields for the cache only, leaving ws intact for the full clone
+	// returned below.
+	if s.changes == seen {
+		s.cacheRead(ws)
+	}
 	s.mu.Unlock()
 
-	return cloneWorkspaceForRebind(ws)
+	found, err = cloneWorkspaceForRebind(ws)
+	return found, false, err
 }
 
 // cacheMeta stores a metadata-only copy of ws in the cache, keyed by ws.ID. The
@@ -873,7 +914,18 @@ func (s *FileStore) Get(id string) (*Workspace, error) {
 // for every workspace is wasted memory (item 2.0). Best-effort: on the (practically
 // impossible) clone failure it logs and skips, leaving the entry to be lazily
 // reloaded by Get. Callers must hold s.mu.
+//
+// It is the writers' entry point and counts as a change of this store's. Get,
+// which only read the record, uses cacheRead.
 func (s *FileStore) cacheMeta(ws *Workspace) {
+	s.changes++
+	s.cacheRead(ws)
+}
+
+// cacheRead is cacheMeta without the count: for a record that was read, not
+// written, so one Get never makes another leave the cache alone. Callers must
+// hold s.mu.
+func (s *FileStore) cacheRead(ws *Workspace) {
 	lean, err := metadataCacheCopy(ws)
 	if err != nil {
 		logger.Warn("failed to build metadata cache copy", logger.Fields{"workspace_id": ws.ID, "error": err.Error()})
@@ -1349,6 +1401,7 @@ func (s *FileStore) removeFromCacheRecursive(id string) {
 	s.removeSlugMappingLocked(id)
 	delete(s.cache, id)
 	delete(s.idToPath, id)
+	s.changes++
 
 	if s.index != nil {
 		_ = s.index.Unregister(id)
@@ -1864,6 +1917,7 @@ func (s *FileStore) ClearAll() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.changes++
 	s.cache = make(map[string]*Workspace)
 	s.idToPath = make(map[string]string)
 	s.slugToID = make(map[string]string)
@@ -2291,6 +2345,7 @@ func (s *FileStore) Reload() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.changes++
 	s.cache = make(map[string]*Workspace)
 	s.idToPath = make(map[string]string)
 	s.slugToID = make(map[string]string)
@@ -2416,6 +2471,7 @@ func (s *FileStore) SetBasePath(newBasePath string) (RootChange, error) {
 		Switched:        true,
 	}
 	previousIndex := s.index
+	s.changes++
 	s.basePath = staged.basePath
 	s.cache = staged.cache
 	s.idToPath = staged.idToPath
