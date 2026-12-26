@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { installLocalCdn } from './helpers/offline-cdn';
 import {
+  changedFiles,
   client,
   findBase,
   rememberScan,
@@ -335,4 +336,226 @@ test('ideas and references are saved, related to a song and read again', async (
   await noSideScroll(page);
   await shot(page, '16-overview-collected-narrow');
   expect(reached).toEqual([]);
+
+  // Leave three stars for the next part, which may follow a server restart.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await button(page, /^All 48/).click();
+  await songs(page).locator('#projectLibrarySearch').fill('Studio 12');
+  await expect(songs(page).locator('#projectLibraryRows tr')).toHaveCount(1);
+  if (await star(page, 'Studio 12').isVisible()) await star(page, 'Studio 12').click();
+  await expect(unstar(page, 'Studio 12')).toBeVisible();
+  await closeSongs(page);
+  await expect(shortlist(page)).toContainText('Shortlist (3)');
+});
+
+// Stop and start the server on the same data before this part to see a restart.
+test('the same Base is there in a new browser', async ({ page, request }) => {
+  const base = await findBase(request);
+  const { get } = client(request);
+  await openBase(page, base.slug);
+  await expect(shortlist(page)).toContainText('Shortlist (3)');
+  await expect(collected(page)).toContainText('Ideas & references (3)');
+  await expect(collected(page)).toContainText('About Studio 12');
+  await expect(collected(page)).toContainText('example.com');
+  await expect(library(page)).toContainText('4 folders linked · 48 songs listed');
+  await expect(library(page)).not.toContainText('Song details are on');
+  await expect(workspaces(page)).toContainText('(0)');
+  await shot(page, '17-after-restart');
+  await unstar(page, 'Archive 01').click();
+  await expect(shortlist(page)).toContainText('Shortlist (2)');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(shortlist(page)).toContainText('Shortlist (2)', { timeout: 30_000 });
+
+  // Listing took names only: no song has details, and no file changed.
+  const url = `/api/workspaces/${base.id}/assistant-program/library/projects?folder_sections=1&page_size=50`;
+  const { rows } = await get(url);
+  expect(rows).toHaveLength(48);
+  expect(rows.filter((row: any) => row.facts)).toEqual([]);
+  expect(changedFiles(await sandboxHome(request, sandbox!))).toEqual([]);
+});
+
+test('a populated Base keeps its work when a folder is unlinked', async ({ page, request }) => {
+  const base = await findBase(request);
+  const { get, post } = client(request);
+  const api = `/api/workspaces/${base.id}/assistant-program`;
+  const row = async (name: string) =>
+    (await get(`${api}/library/projects?folder_sections=1&text=${encodeURIComponent(name)}`))
+      .rows[0];
+  const active = page.locator('dialog.home-active-songs[open]');
+  const pick = (name: string) => active.getByRole('checkbox', { name, exact: true });
+  const members = async () =>
+    (await get('/api/workspaces')).folders.filter((f: any) => /^Archive 0/.test(f.name));
+
+  // Two active songs with a workspace each; then one goes on hold.
+  await openBase(page, base.slug);
+  await button(page, /^Choose active songs/).click();
+  await pick('Archive 03').check();
+  await pick('Archive 05').check();
+  await active.locator('.active-songs-create input').first().check();
+  await button(page, 'Review changes').click();
+  await shot(page, '18-active-review');
+  await active.locator('button[type="submit"]').click();
+  await expect(active).toBeHidden({ timeout: 60_000 });
+  await button(page, /^Change active songs/).click();
+  await pick('Archive 05').uncheck();
+  await button(page, 'Review changes').click();
+  await active.locator('button[type="submit"]').click();
+  await expect(active).toBeHidden({ timeout: 60_000 });
+  expect(await members()).toHaveLength(2);
+
+  // A session plan for the active one.
+  await expect(page.locator('.home-experience-status')).toContainText('1 active song');
+  await button(page, /^Plan a session/).click();
+  const plan = page.locator('dialog.home-review[open]');
+  const choice = plan.getByRole('button', { name: /^Archive 03/ });
+  await expect(plan.getByLabel('Session goal').or(choice).first()).toBeVisible();
+  if (await choice.isVisible()) await choice.click();
+  await plan.getByLabel('Session goal').fill('Balance the drums');
+  await button(page, 'Review plan').click();
+  await button(page, 'Save session plan').click();
+  await expect(plan).toBeHidden();
+
+  // Star, unstar and star the active song; star one with no workspace.
+  await button(page, /^All 48/).click();
+  for (const name of ['Archive 03', 'Archive 04']) {
+    await songs(page).locator('#projectLibrarySearch').fill(name);
+    await expect(songs(page).locator('#projectLibraryRows tr')).toHaveCount(1);
+    await star(page, name).click();
+    await unstar(page, name).click();
+    await star(page, name).click();
+    await expect(unstar(page, name)).toBeVisible();
+  }
+  await closeSongs(page);
+  await expect(shortlist(page)).toContainText('Shortlist (4)');
+  const ids = { kept: (await row('Archive 03')).id, gone: (await row('Archive 04')).id };
+  const notes = (await get(`${api}/collected`)).collected.items;
+  const drums = notes.find((n: any) => n.title === 'Drum sound');
+  await post(`${api}/collected/${drums.id}/song`, { entry_id: ids.gone });
+
+  const state = async () => {
+    const work = [];
+    for (const name of ['Archive 03', 'Archive 05']) {
+      const { id, status, connection, workspace_id } = await row(name);
+      const { fields } = await get(`${api}/library/projects/${id}`);
+      const { rows: sessions } = await get(`${api}/library/projects/${id}/sessions`);
+      work.push({ id, status, connection, workspace_id, fields, sessions });
+    }
+    const details = [];
+    for (const { id } of await members()) {
+      const full = await get('/api/workspaces/' + id);
+      // Only the clock may differ.
+      const { updated_at: _, workspace_progress: __, ...rest } = full.workspace || full;
+      details.push(rest);
+    }
+    return { work, details };
+  };
+  const before = await state();
+  expect(before.work.map(w => w.status)).toEqual(['active', 'on_hold']);
+  expect(JSON.stringify(before.work[0].sessions)).toContain('Balance the drums');
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await button(page, 'Manage folders').click({ timeout: 30_000 });
+  await links(page)
+    .locator('.music-link-row')
+    .filter({ hasText: 'Archive' })
+    .getByRole('button', { name: 'Unlink' })
+    .click();
+  await button(page, 'Unlink folder').click();
+  await expect(library(page)).toContainText('3 folders linked · 36 songs listed');
+
+  // The connected song stays picked; the one only that folder held leaves.
+  await expect(shortlist(page)).toContainText('Shortlist (3)');
+  await expect(shortlist(page)).toContainText('Archive 03');
+  await expect(shortlist(page)).not.toContainText('Archive 04');
+  expect(await state()).toEqual(before);
+  expect(await row('Archive 04')).toMatchObject({ starred: true });
+  expect((await row('Archive 04')).can_star).toBeFalsy();
+  await collected(page)
+    .getByRole('button', { name: /^Drum sound/ })
+    .click();
+  const sheet = page.locator('dialog.music-collected[open]');
+  await expect(sheet).toContainText('The room in the second verse');
+  await expect(sheet).toContainText('About Archive 04. It is not in a linked folder now');
+  await expect(sheet.getByRole('button', { name: /^Open/ })).toHaveCount(0);
+  await shot(page, '19-song-unavailable');
+  await button(page, 'Change song').click();
+  await sheet.getByRole('searchbox').fill('Archive 04');
+  await expect(sheet).toContainText('No song in your linked folders has this name.');
+  await page.keyboard.press('Escape');
+  await shot(page, '20-after-unlink');
+  // Ori no longer reads through that folder.
+  const files = await request.get(`${api}/library/projects/${ids.gone}/files`);
+  expect(files.ok()).toBe(false);
+  expect(changedFiles(await sandboxHome(request, sandbox!))).toEqual([]);
+});
+
+test('without its plugin the Base is readable and refuses changes', async ({ page, request }) => {
+  const base = await findBase(request);
+  const { get, post } = client(request);
+  const api = `/api/workspaces/${base.id}/assistant-program`;
+  const song = (await get(`${api}/library/projects?folder_sections=1&text=Studio%2012`)).rows[0];
+  await openBase(page, base.slug);
+  await add(page, /^Song idea/);
+  await page.getByLabel('Working title').fill('Too late');
+  await post('/api/plugins/music-project-management/disable', {});
+  try {
+    // A form opened before the plugin went away saves nothing.
+    await button(page, 'Save idea').click();
+    await expect(page.locator('dialog.music-collected[open]').getByRole('alert')).toContainText(
+      'read-only'
+    );
+    const refused = await request.post(`${api}/library/projects/${song.id}/star`, {
+      data: { starred: false },
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    });
+    expect(refused.status()).toBe(409);
+    expect((await get(`${api}/collected`)).collected.total).toBe(3);
+    // The Base's own Overview is the plugin's, so the ordinary page stands in.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('its plugin is disabled')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.music-add')).toHaveCount(0);
+    await shot(page, '21-plugin-off');
+  } finally {
+    await post('/api/plugins/music-project-management/enable', {});
+  }
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(shortlist(page)).toContainText('Shortlist (3)', { timeout: 30_000 });
+  await expect(collected(page)).toContainText('Ideas & references (3)');
+});
+
+test('an ordinary group with the same name gets none of it', async ({ page, request }) => {
+  const { get, post } = client(request);
+  const base = await findBase(request);
+  const name = 'Shortlist Base';
+  const plan = await post('/api/workspaces/template-agent-plan', {
+    group_roster: true,
+    group_name: name
+  });
+  await post('/api/workspaces', {
+    name,
+    kind: 'group',
+    group_roster: true,
+    create_template_agents: true,
+    template_agent_review: {
+      version: 1,
+      plan_revision: plan.revision,
+      expectations: [{ index: 0, name: plan.agents[0].name, action: plan.agents[0].action }]
+    }
+  });
+  const group = (await get('/api/workspaces')).folders.find(
+    (f: any) => f.name === name && f.id !== base.id
+  );
+  expect(group).toBeTruthy();
+  const api = `/api/workspaces/${group.id}/assistant-program`;
+  expect((await request.get(`${api}/collected`)).status()).toBe(404);
+  await page.goto(`/workspaces/${encodeURIComponent(group.folder_slug)}?mode=details`, {
+    waitUntil: 'domcontentloaded'
+  });
+  await expect(page.getByRole('heading', { name: 'Shortlist Base' }).first()).toBeVisible({
+    timeout: 30_000
+  });
+  await expect(page.getByText('Shortlist Base Manager').first()).toBeVisible();
+  await expect(page.locator('.music-add')).toHaveCount(0);
+  await expect(shortlist(page)).toHaveCount(0);
+  await expect(collected(page)).toHaveCount(0);
 });

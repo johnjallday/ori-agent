@@ -112,6 +112,29 @@ test('a press stars one song and leaves picks, rows and filters alone', async t 
   assert.match(panel.said.at(-1), /Night is on the shortlist/);
 });
 
+test('rows read while a star was being saved are read again, not drawn', async t => {
+  let release;
+  const { panel } = songsPanel(t, () => new Promise(resolve => (release = resolve)));
+  const row = { id: 's1', name: 'Night', can_star: true };
+  let reads = 0;
+  let pressed;
+  let saved = false;
+  const read = async () => {
+    // The press lands while the first answer is on its way.
+    if (++reads === 1) pressed = panel.toggleStar(row, panel.starNode(row));
+    return { starred: saved };
+  };
+  const answer = panel.readWithStars(() => true, read);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 1, 'the second read waits for the save');
+  saved = true;
+  release({ ok: true });
+  assert.deepEqual(await answer, { starred: true });
+  await pressed;
+  assert.equal(reads, 2);
+  assert.equal(panel.starSaves.size, 0);
+});
+
 test('a refused star changes nothing shown', async t => {
   const { panel } = songsPanel(t, answer(false));
   const row = { id: 's1', name: 'Night', can_star: true };

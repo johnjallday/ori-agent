@@ -213,7 +213,9 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     await button('Confirm studio').click();
     await expect(button('Link folders')).toBeVisible();
     await expect(button('Explore REAPER plugin')).toHaveCount(0);
-    expect((await profile()).studio_answers.daws.no_preference).toBe(true);
+    await expect
+      .poll(async () => (await profile()).studio_answers?.daws?.no_preference, { timeout: 15000 })
+      .toBe(true);
     expect(scans).toEqual([]);
     expect((await roots()).total_roots).toBe(0);
     expect(errors).toEqual([]);
@@ -435,6 +437,8 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     expect(readFileSync(join(home, song, 'mix.rpp'), 'utf8')).toBe('unchanged');
   expect(errors).toEqual([]);
   const modal = page.locator('#specialistSetupJourneyModal');
+  // Overview reads itself again after the plan; a press before that is dropped.
+  await expect(button(/^Write recap/)).toBeVisible();
   await button(/^Change active songs/).click();
   const night = active
     .locator('[data-song]')

@@ -1,5 +1,5 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { freshGuidedHQ } from './fresh-guided-hq';
 
@@ -27,6 +27,15 @@ export async function sandboxHome(request: APIRequestContext, sandbox: string) {
 
 export const songName = (folder: string, i: number) =>
   `${folder} ${String(i + 1).padStart(2, '0')}`;
+
+/** The seeded project files whose bytes are not the ones the seed wrote. */
+export const changedFiles = (home: string) =>
+  FOLDERS.flatMap(folder =>
+    Array.from({ length: PER_FOLDER }, (_, i) => songName(folder, i))
+      .map(name => [name, join(home, folder, name, name + '.rpp')])
+      .filter(([name, path]) => readFileSync(path, 'utf8') !== 'unchanged ' + name)
+      .map(([name]) => name)
+  );
 
 /** Four folders of twelve projects, an HQ to scan from, and one empty Base. */
 export async function seedMusicBase(request: APIRequestContext, sandbox: string) {

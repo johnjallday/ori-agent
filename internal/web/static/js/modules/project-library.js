@@ -1266,6 +1266,9 @@ export class ProjectLibraryPanel {
     this.ranges = {};
     // How many songs are on the Base's shortlist; null on a Base without one.
     this.shortlist = null;
+    // Star saves under way, and how many were ever started.
+    this.starSaves = new Set();
+    this.starTurn = 0;
     this.program = program || {};
     this.fetchImpl = (...args) => fetchImpl(...args);
     this.state = null;
@@ -4525,16 +4528,15 @@ export class ProjectLibraryPanel {
       let page;
       let list = null;
       if (grouping) {
-        const read = await this.readGrouped(base, grouping, {
-          signal: turn.signal,
-          current,
-          song,
-          headings
-        });
+        const read = await this.readWithStars(current, () =>
+          this.readGrouped(base, grouping, { signal: turn.signal, current, song, headings })
+        );
         if (!read) return;
         ({ page, list } = read);
       } else {
-        page = await this.request(`/projects?${params}`, { signal: turn.signal });
+        page = await this.readWithStars(current, () =>
+          this.request(`/projects?${params}`, { signal: turn.signal })
+        );
       }
       if (!current()) return;
       if (this.state) this.state.provider_read_only = page.provider_read_only;
@@ -4572,7 +4574,12 @@ export class ProjectLibraryPanel {
         this.rows.push(...(page.rows || []));
         this.cursor = page.next_cursor || '';
       }
+      const onStar = document.activeElement?.dataset?.libraryStar;
       this.renderRows();
+      if (onStar)
+        [...tbody.querySelectorAll('[data-library-star]')]
+          .find(star => star.dataset.libraryStar === onStar)
+          ?.focus();
       this.renderQueueControls();
       moreButton.hidden = !this.cursor;
       const empty = document.getElementById('projectLibraryEmpty');
@@ -4743,14 +4750,16 @@ export class ProjectLibraryPanel {
       ?.setAttribute('aria-busy', 'true');
     let answer = null;
     try {
-      answer = await this.request(
-        `/projects?${libraryQuery({
-          ...list.base,
-          grouping: list.by,
-          heading: id,
-          timeZone: viewerTimeZone(),
-          cursor: more ? list.cursor(id) : ''
-        })}`
+      const params = libraryQuery({
+        ...list.base,
+        grouping: list.by,
+        heading: id,
+        timeZone: viewerTimeZone(),
+        cursor: more ? list.cursor(id) : ''
+      });
+      answer = await this.readWithStars(
+        () => list === this.grouped,
+        () => this.request(`/projects?${params}`)
       );
     } catch (error) {
       if (list !== this.grouped) return;
@@ -5050,6 +5059,17 @@ export class ProjectLibraryPanel {
     return button;
   }
 
+  // Reads rows with the stars as last saved: an answer that a star's save
+  // overlapped may hold the old star, so it is read again, never drawn.
+  async readWithStars(current, read) {
+    for (;;) {
+      if (this.starSaves.size) await Promise.allSettled([...this.starSaves]);
+      const turn = this.starTurn;
+      const answer = await read();
+      if (turn === this.starTurn || !current()) return answer;
+    }
+  }
+
   // Saves one star. The picks for a bulk edit, the filters and the loaded
   // pages stay as they are: a song unstarred in the Shortlist view keeps its
   // row, so the press can be taken back, until the list is next read.
@@ -5058,8 +5078,11 @@ export class ProjectLibraryPanel {
     button.setAttribute('aria-busy', 'true');
     const starred = !row.starred;
     const generation = this.searchGeneration;
+    const saving = saveStar(this.workspaceId, row.id, starred, this.fetchImpl);
+    this.starSaves.add(saving);
+    this.starTurn++;
     try {
-      await saveStar(this.workspaceId, row.id, starred, this.fetchImpl);
+      await saving.finally(() => this.starSaves.delete(saving));
     } catch (error) {
       button.removeAttribute('aria-busy');
       this.status(error.message);

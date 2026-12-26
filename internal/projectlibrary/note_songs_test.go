@@ -7,13 +7,13 @@ import (
 	"time"
 )
 
-func relatedSong(t *testing.T, s *Store, scope Scope, note string) RelatedSong {
+func relatedSong(t *testing.T, s *Store, scope Scope) RelatedSong {
 	t.Helper()
-	related, err := s.RelatedSongs(scope, []string{note})
+	related, err := s.RelatedSongs(scope, []string{"n1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return related[note]
+	return related["n1"]
 }
 
 func TestNoteSong_FollowsTheSongsIDAndStarsNothing(t *testing.T) {
@@ -28,16 +28,16 @@ func TestNoteSong_FollowsTheSongsIDAndStarsNothing(t *testing.T) {
 	if len(doc.NoteSongs) != 1 || doc.Revision != before.Revision || catalogEntry(doc, "song 01").StarredAt != nil {
 		t.Fatalf("relation: %+v", doc.NoteSongs)
 	}
-	if got := relatedSong(t, s, scope, "n1"); got.EntryID != "song 01" || got.Name == "" {
+	if got := relatedSong(t, s, scope); got.EntryID != "song 01" || got.Name == "" {
 		t.Fatalf("read back: %+v", got)
 	}
 	if err := s.SetNoteSong(scope, "n1", "missing", nil); !errors.Is(err, ErrNotCurrent) {
 		t.Fatalf("an unknown song was related: %v", err)
 	}
-	if got := relatedSong(t, s, scope, "n1"); got.EntryID != "song 01" {
+	if got := relatedSong(t, s, scope); got.EntryID != "song 01" {
 		t.Fatalf("a refused change moved the relation: %+v", got)
 	}
-	if err := s.SetNoteSong(scope, "n1", "", nil); err != nil || relatedSong(t, s, scope, "n1") != (RelatedSong{}) {
+	if err := s.SetNoteSong(scope, "n1", "", nil); err != nil || relatedSong(t, s, scope) != (RelatedSong{}) {
 		t.Fatalf("relation not removed: %v", err)
 	}
 }
@@ -47,7 +47,7 @@ func TestNoteSong_KeepsTheNameOfASongThatIsGone(t *testing.T) {
 	if err := s.SetNoteSong(scope, "n1", "song 01", nil); err != nil {
 		t.Fatal(err)
 	}
-	name := relatedSong(t, s, scope, "n1").Name
+	name := relatedSong(t, s, scope).Name
 	doc, _ := s.Read(scope)
 	if dropped := droppedOnSplit(doc, *catalogEntry(doc, "song 01"), ""); !slices.ContainsFunc(dropped, func(d SplitDrop) bool { return d.Field == "note_songs" }) {
 		t.Fatalf("a split hid the relation: %+v", dropped)
@@ -60,7 +60,7 @@ func TestNoteSong_KeepsTheNameOfASongThatIsGone(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := relatedSong(t, s, scope, "n1"); got != (RelatedSong{Name: name}) {
+	if got := relatedSong(t, s, scope); got != (RelatedSong{Name: name}) {
 		t.Fatalf("the relation moved or was lost: %+v", got)
 	}
 }
