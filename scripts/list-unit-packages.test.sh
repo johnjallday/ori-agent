@@ -63,7 +63,7 @@ assert_excluded 'ori-devtools'
 # carries per-GOOS source (derived from the files the toolchain excludes for
 # the host) plus the packages whose darwin-only tests `go list` cannot see,
 # and it must stay narrow: the moment a platform-neutral package like
-# internal/sessionhttp leaks back in, the leg is re-running the ubuntu suite
+# internal/chathttp leaks back in, the leg is re-running the ubuntu suite
 # at 10x the cost, which is the whole thing this scope exists to stop.
 assert_platform_included 'ori-agent/internal/platform$'
 assert_platform_included 'ori-agent/internal/location$'          # wifi_darwin.go vs wifi_linux.go
@@ -73,7 +73,8 @@ assert_platform_included 'ori-agent/internal/backuprecovery$'      # _darwin_arm
 assert_platform_included 'ori-agent/internal/workspacecontinuity$' # rename_darwin.go vs rename_linux.go
 assert_platform_excluded 'ori-agent/tools/herdr-devflow/'
 assert_platform_excluded 'ori-devtools'
-assert_platform_excluded 'ori-agent/internal/sessionhttp$'
+assert_platform_included 'ori-agent/internal/sessionhttp$'       # Darwin-only Documents tests
+assert_platform_excluded 'ori-agent/internal/chathttp$'
 assert_platform_excluded 'ori-agent/internal/llm$'
 assert_platform_excluded 'node_modules'
 # Variants that exist only for Windows (or behind opt-in tags) compile to the
