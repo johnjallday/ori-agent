@@ -191,9 +191,9 @@ and queueing. They overlap in CI, so measure hosted duration separately.
 
 `awayreview.fixture`, which every other fixture in that package builds on, took
 a fresh in-memory database for each test. On the hosted Mac's push run, which
-keeps the race detector, that was 186 migration runs of 6 to 8 seconds each:
-1,157 of the package's 1,294 seconds in one run and 1,534 of 1,761 in another,
-and the package reached the 30-minute test timeout on a slower runner
+keeps the race detector, that was 186 migration runs: 1,157 of the package's
+1,294 seconds in one run (6.2 seconds a run) and 1,534 of 1,761 in another
+(8.3), and the package reached the 30-minute test timeout on a slower runner
 ([run 51885647845](https://github.com/johnjallday/ori-agent/actions/runs/51885647845)).
 The fixture now borrows a private clone through `OpenWithCleanup`. No test in
 the package is about opening a database: the restart tests make a second
