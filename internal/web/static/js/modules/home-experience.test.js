@@ -75,10 +75,20 @@ test('only completed studios with a current compatible offer see a separate, dis
     { setup: 'listing' },
     { details: { state: 'on' } },
     { library: { total: 0 } },
-    { music_tools: { ...offer, format: 'logic' } },
+    { music_tools: { ...offer, format: '' } },
+    { music_tools: { ...offer, quest_id: 'install_different' } },
     { music_tools: null }
   ])
     assert.equal(musicPlugin({ ...model, ...patch }), null);
+  model.music_tools = {
+    ...offer,
+    key: 'test_plugin',
+    quest_id: 'install_test_plugin',
+    display_name: 'Example <Studio>'
+  };
+  assert.match(draw(), /Explore your Example &lt;Studio&gt; projects/);
+  assert.match(draw(), /Explore Example &lt;Studio&gt; plugin/);
+  model.music_tools = offer;
   deferPlugin(model);
   assert.equal(showPlugin(model), false);
   assert.equal(musicPlugin(model), offer);

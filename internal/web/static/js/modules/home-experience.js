@@ -346,12 +346,13 @@ function musicActions(c, view) {
 
 function pluginCard(view) {
   if (!showPlugin(view)) return '';
+  const name = text(view.music_tools.display_name);
   return `<section class="music-tools music-plugin-card"><div>
     <small>Optional plugin</small>
-    <h3>Explore your REAPER projects</h3>
+    <h3>Explore your ${name} projects</h3>
     <p>See tempo and track details with your permission. Your songs stay listed either way.</p>
     </div><div class="home-experience-actions">
-    <button type="button" data-home-press="music-tools">Explore REAPER plugin</button>
+    <button type="button" data-home-press="music-tools">Explore ${name} plugin</button>
     <button type="button" data-home-press="music-names">Maybe later</button>
     </div></section>`;
 }

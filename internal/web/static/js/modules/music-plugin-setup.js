@@ -3,6 +3,8 @@ import { workspaceRootURL } from './workspace-routes.js';
 
 const hidden = new Set();
 const key = view => 'ori.music.later.' + view.workspace_id + '.' + view.music_tools.key;
+// The authenticated experience checks the complete set of listed formats,
+// installed providers and platform. The UI has only a bounded song preview.
 export function musicPlugin(view) {
   const offer = view?.music_tools;
   if (
@@ -11,9 +13,9 @@ export function musicPlugin(view) {
     view.details ||
     (view.setup && view.setup !== 'result') ||
     !view.library?.total ||
-    offer?.key !== 'ori_reaper' ||
-    offer.quest_id !== 'install_ori_reaper' ||
-    offer.format !== 'reaper' ||
+    !offer?.key ||
+    offer.quest_id !== `install_${offer.key}` ||
+    !offer.format ||
     !offer.display_name ||
     !offer.plugin_name
   )
