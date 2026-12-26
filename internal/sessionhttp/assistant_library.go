@@ -494,6 +494,7 @@ func (h *Handler) ListAssistantLibraryRoots(w http.ResponseWriter, r *http.Reque
 		IncludeSubfolders bool      `json:"include_subfolders,omitempty"`
 		ID                string    `json:"id"`
 		Status            string    `json:"status"`
+		CutOff            bool      `json:"cut_off,omitempty"` // still "running", but Ori stopped meanwhile
 		StartedAt         time.Time `json:"started_at"`
 		Scope             string    `json:"scope,omitempty"`
 		PartialReason     string    `json:"partial_reason,omitempty"`
@@ -532,7 +533,7 @@ func (h *Handler) ListAssistantLibraryRoots(w http.ResponseWriter, r *http.Reque
 				continue
 			}
 			scan := doc.Scans[j]
-			row.LastScan = &scanCard{IncludeSubfolders: scan.IncludeSubfolders, ID: scan.ID, Status: scan.Status, StartedAt: scan.StartedAt, Scope: scan.Scope, PartialReason: scan.PartialReason, Entries: scan.EntriesSeen, Skipped: scan.SkippedLinks + scan.SkippedOther}
+			row.LastScan = &scanCard{IncludeSubfolders: scan.IncludeSubfolders, ID: scan.ID, Status: scan.Status, CutOff: scan.CutOff(time.Now()), StartedAt: scan.StartedAt, Scope: scan.Scope, PartialReason: scan.PartialReason, Entries: scan.EntriesSeen, Skipped: scan.SkippedLinks + scan.SkippedOther}
 			if doc.Digest != nil && doc.Digest.ScanID == scan.ID {
 				found := doc.Digest.Projects + doc.Digest.LeftOut
 				row.LastScan.Projects = &found

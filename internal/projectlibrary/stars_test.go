@@ -88,6 +88,31 @@ func TestSetStar_IsAValueThatChangesNothingElse(t *testing.T) {
 	}
 }
 
+// A review to forget a song and a request for its tags stay good over a star.
+func TestSetStar_MakesNoOpenReviewStale(t *testing.T) {
+	s, scope := starLibrary(t, 1)
+	read := func() (string, [32]byte) {
+		doc, err := s.Read(scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := &workspace.AssistantProgramState{ProjectLibraryInactiveRoots: []string{doc.Roots[0].ID}}
+		_, digest, err := forgetImpact(doc, state, "song 00")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return digest, tagSongStamp(catalogEntry(doc, "song 00"))
+	}
+	digest, stamp := read()
+	setStars(t, s, scope, true, "song 00")
+	if d, st := read(); d != digest || st != stamp {
+		t.Fatalf("a star changed the review (%v) or the tag request (%v)", d != digest, st != stamp)
+	}
+	if tagSongStamp(nil) == stamp {
+		t.Fatal("a missing song has the stamp of a real one")
+	}
+}
+
 func TestShortlist_PagesSearchesAndGroupsWhileStarsChange(t *testing.T) {
 	s, scope := starLibrary(t, 7)
 	setStars(t, s, scope, true, "song 00", "song 02", "song 03", "song 05", "song 06")
@@ -173,7 +198,7 @@ func TestShortlist_DropsSongsBackedOnlyByAnUnlinkedFolder(t *testing.T) {
 		doc.Roots = append(doc.Roots, other)
 		entry := catalogEntry(*doc, "song 01")
 		second := entry.Observations[0]
-		second.RootID, second.RelativeFolder, second.Availability = "nested", "01", "unavailable"
+		second.RootID, second.RelativeFolder = "nested", "01"
 		entry.Observations = append(entry.Observations, second)
 		revoked := roundNow
 		doc.Roots[0].RevokedAt = &revoked
@@ -189,6 +214,13 @@ func TestShortlist_DropsSongsBackedOnlyByAnUnlinkedFolder(t *testing.T) {
 	all := starPage(t, s, scope, Search{})
 	if i := slices.IndexFunc(all.Rows, func(r SearchRow) bool { return r.ID == "song 00" }); !all.Rows[i].Starred || all.Rows[i].CanStar {
 		t.Fatalf("history row %+v", all.Rows[i])
+	}
+	// The song chooser asks for current songs, so history never fills its page.
+	if page := starPage(t, s, scope, Search{View: "current", PageSize: 1}); starIDs(page) != "song 01" || page.Total != 1 {
+		t.Fatalf("current songs: %s of %d", starIDs(page), page.Total)
+	}
+	if _, err := s.Query(scope, Search{View: "current", Stars: true}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("an agent asked for current songs: %v", err)
 	}
 	if err := s.SetStar(scope, "song 00", true); !errors.Is(err, ErrNotCurrent) {
 		t.Fatalf("starred through an unlinked folder: %v", err)

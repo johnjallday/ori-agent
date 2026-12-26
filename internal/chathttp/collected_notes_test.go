@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/session"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 // An idea or reference the owner collected is not told to the workspace's
@@ -15,7 +16,7 @@ func TestWorkspaceNotes_LeaveOutCollectedIdeas(t *testing.T) {
 	createWorkspaceNoteForTest(t, fixture, "plan", "Session plan", "Tuesday", time.Now().Add(-time.Hour))
 	for id, tag := range map[string]string{"idea": "song-idea", "reference": "song-reference"} {
 		if err := fixture.sessionStore.CreateNote(fixture.ctx, &session.WorkspaceNote{
-			ID: id, WorkspaceID: fixture.workspaceID, Name: "Blue " + id, Content: "private", Tags: []string{tag}, UpdatedAt: time.Now(),
+			ID: id, WorkspaceID: fixture.workspaceID, Name: "Blue " + id, Content: "private", Tags: []string{tag, workspace.NoteTagOwnerOnly}, UpdatedAt: time.Now(),
 		}); err != nil {
 			t.Fatal(err)
 		}

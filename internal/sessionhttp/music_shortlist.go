@@ -42,7 +42,7 @@ func (h *Handler) SetAssistantLibraryStar(w http.ResponseWriter, r *http.Request
 	err := h.assistantLibraryStore().SetStar(scope, id, *request.Starred)
 	if errors.Is(err, projectlibrary.ErrNotCurrent) {
 		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
-			"error": "This song is not in a linked folder now. Link its folder to star it.", "reason": "not_current",
+			"error": "This song is not in a linked folder now. Link its folder or list its songs again to star it.", "reason": "not_current",
 		})
 		return
 	}

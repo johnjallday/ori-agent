@@ -478,7 +478,12 @@ test('a populated Base keeps its work when a folder is unlinked', async ({ page,
   await expect(sheet).toContainText('About Archive 04. It is not in a linked folder now');
   await expect(sheet.getByRole('button', { name: /^Open/ })).toHaveCount(0);
   await shot(page, '19-song-unavailable');
+  // Saving with nothing changed keeps the name; only Remove would take it off.
   await button(page, 'Change song').click();
+  await button(page, 'Save song').click();
+  await expect(sheet).toContainText('About Archive 04. It is not in a linked folder now');
+  await button(page, 'Change song').click();
+  await button(page, 'Remove Archive 04').click();
   await sheet.getByRole('searchbox').fill('Archive 04');
   await expect(sheet).toContainText('No song in your linked folders has this name.');
   await page.keyboard.press('Escape');

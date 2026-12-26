@@ -208,13 +208,13 @@ func (c collectedRequest) note(homeID string) (*session.WorkspaceNote, string, s
 	note := &session.WorkspaceNote{ID: c.ID, WorkspaceID: homeID, Name: title, Content: text, CreatedAt: now, UpdatedAt: now}
 	switch {
 	case c.Kind == collectedIdea && c.Address == "":
-		note.Tags = []string{session.NoteTagSongIdea}
+		note.Tags = []string{session.NoteTagSongIdea, workspace.NoteTagOwnerOnly}
 	case c.Kind == collectedReference:
 		address := strings.TrimSpace(c.Address)
 		if _, err := savedlinks.CheckAddress(address); err != nil {
 			return nil, "address", "Ori can’t save this address. Use a public web address with no sign-in details in it."
 		}
-		note.Tags = []string{session.NoteTagSongReference}
+		note.Tags = []string{session.NoteTagSongReference, workspace.NoteTagOwnerOnly}
 		note.Content = strings.TrimSpace(address + "\n\n" + text)
 	default:
 		return nil, "invalid", "This could not be saved. Close it and try again."
@@ -261,7 +261,7 @@ func (h *Handler) SaveMusicCollected(w http.ResponseWriter, r *http.Request) {
 		_ = orihttp.RespondInternalError(w, "This was not saved. Try again.")
 		return
 	}
-	h.syncNoteToFile(note)
+	// No file in the notes folder: the Base's agents may read that folder.
 	h.publishNoteCreated(note.WorkspaceID, note.ID)
 	h.respondCollectedItem(w, scope, note)
 }

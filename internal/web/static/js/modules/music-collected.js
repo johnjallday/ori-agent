@@ -54,7 +54,12 @@ export async function readCollected(id, offset = 0, fetchImpl) {
 
 /** Songs whose name matches and that a linked folder or workspace holds now. */
 export async function findSongs(id, words, fetchImpl) {
-  const query = new URLSearchParams({ folder_sections: '1', text: words, sort: 'name' });
+  const query = new URLSearchParams({
+    folder_sections: '1',
+    view: 'current',
+    text: words,
+    sort: 'name'
+  });
   const page = await ask(
     base(id) + '/library/projects?' + query,
     null,
@@ -98,6 +103,7 @@ function songPicker(id, chosen = null) {
   const status = node('small');
   status.setAttribute('role', 'status');
   const picked = node('p', '', 'music-song-picked');
+  const first = chosen;
   let asked = 0;
   let timer;
   const draw = () => {
@@ -162,6 +168,7 @@ function songPicker(id, chosen = null) {
   return {
     el,
     value: () => chosen?.id || '',
+    changed: () => chosen !== first,
     focus: () => (chosen ? picked.querySelector('button') : search).focus()
   };
 }
@@ -220,7 +227,7 @@ export function openCollectedForm({ id, kind, songs, trigger, active, done }) {
     title,
     node(
       'p',
-      'Saved as a note in this Base. It is not shared with your assistants.' +
+      'Saved as a note in this Base, for you only. Remove its owner-only tag to share it with your assistants.' +
         (reference ? ' Ori keeps the address and never opens it.' : '')
     ),
     ...(reference ? [field('Web address', address)] : []),
@@ -390,11 +397,13 @@ export async function openCollected({
 
   const showSong = item => {
     title.textContent = 'Song for ' + item.title;
-    const current = item.song?.entry_id ? { id: item.song.entry_id, name: item.song.name } : null;
+    // A song that is gone is shown too: only Remove takes its name off.
+    const current = item.song ? { id: item.song.entry_id || '', name: item.song.name } : null;
     const picker = songPicker(id, current);
     const status = say('');
     const save = button('Save song', async () => {
       if (state.busy) return;
+      if (!picker.changed()) return showItem(item);
       state.busy = body.inert = footer.inert = true;
       status.textContent = 'Saving…';
       try {

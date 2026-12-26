@@ -123,7 +123,6 @@ func TestBaseSetupStageFollowsTheSetUpsRoot(t *testing.T) {
 		{"its root needs review", doc(), "r1", map[string]bool{"r1": true}, baseSetupConnect, -1, false},
 		{"connected, not listed", doc(), "r1", nil, baseSetupList, -1, false},
 		{"listing now", doc(scan("running", now)), "r1", nil, baseSetupListing, -1, false},
-		{"cut off by a restart", doc(scan("running", processStartedAt.Add(-time.Minute))), "r1", nil, baseSetupInterrupted, -1, false},
 		{"running far too long", doc(scan("running", now.Add(-time.Hour))), "r1", nil, baseSetupInterrupted, -1, false},
 		{"the last listing failed", doc(scan("complete", now.Add(-time.Hour)), scan("failed", now)), "r1", nil, baseSetupList, -1, false},
 		{"listed", doc(scan("complete", now)), "r1", nil, baseSetupResult, 2, false},

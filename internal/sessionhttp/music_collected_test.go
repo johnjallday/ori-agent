@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -88,6 +89,11 @@ func TestMusicCollected_SavesAnIdeaAndAReferenceAsBaseNotes(t *testing.T) {
 	code, item, _ := postCollected(t, handler, station.ID, link)
 	if code != http.StatusOK || item.Address != link["address"] || item.Host != "example.com" || item.Text != link["text"] || item.Song != nil {
 		t.Fatalf("reference: %d %+v", code, item)
+	}
+	for _, id := range []string{idea["id"], link["id"]} {
+		if note, err := handler.store.GetNote(t.Context(), id); err != nil || !slices.Contains(note.Tags, workspace.NoteTagOwnerOnly) {
+			t.Fatalf("agents would be told of it: %+v %v", note, err)
+		}
 	}
 	view := listCollected(t, handler, station.ID, "")
 	if view.Total != 2 || len(view.Items) != 2 {

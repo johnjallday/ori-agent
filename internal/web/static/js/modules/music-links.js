@@ -29,7 +29,8 @@ export async function loadLinkedRoots(client) {
 
 // A link is its own durable grant. Even in a multi-folder review every
 // mutation uses its own fresh token, and each scan checks the actual scope
-// shown before the press. Never silently split rows or interrupt a scan.
+// shown before the press. Never silently split rows or interrupt a scan: only
+// one Ori itself cut off by stopping may be marked interrupted by the next.
 export async function listMusicRoot(client, root, shown, current) {
   const path = rootURL(root.id) + '/scans';
   const state = await client.request('/roots');
@@ -51,7 +52,7 @@ export async function listMusicRoot(client, root, shown, current) {
     review.root_path !== root.path ||
     review.scope_id ||
     review.includes_scan !== true ||
-    review.interrupts_prior_scan !== false ||
+    review.interrupts_prior_scan !== !!root.last_scan?.cut_off ||
     review.splits?.length ||
     review.scope !== shown.tree_scan_scope ||
     review.max_entries !== shown.tree_scan_limit ||
@@ -133,7 +134,9 @@ export function listingLine(root) {
     case 'partial':
       return 'Partly listed · Some locations could not be checked';
     case 'running':
-      return 'Listing songs now';
+      if (!root.last_scan.cut_off) return 'Listing songs now';
+    // falls through: Ori stopped during it, so it never ends
+
     default:
       return 'Last listing did not finish · List songs to try again';
   }

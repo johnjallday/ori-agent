@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -229,6 +230,9 @@ func overviewFolders(doc Document, inactive map[string]bool) (int, OverviewFolde
 	newest := map[string]string{}
 	for _, scan := range doc.Scans {
 		newest[scan.RootID] = scan.Status
+		if scan.CutOff(time.Now()) {
+			newest[scan.RootID] = "interrupted"
+		}
 	}
 	linked, folders := 0, OverviewFolders{}
 	for _, root := range doc.Roots {
@@ -256,13 +260,28 @@ func overviewFolders(doc Document, inactive map[string]bool) (int, OverviewFolde
 }
 
 // onLiveRoot reports whether a folder the Base still links lists this song. A
-// folder that is only out of reach now (an unplugged drive) still counts; one
-// the owner unlinked, or whose permission waits for a review, does not.
+// folder that is only out of reach now (an unplugged drive) still counts: its
+// listing fails and changes no song. One the owner unlinked, or whose
+// permission waits for a review, does not, nor does a song the folder's own
+// later listing went through in full and did not find.
 func (e Entry) onLiveRoot(roots map[string]Root, inactive map[string]bool) bool {
 	return slices.ContainsFunc(e.Observations, func(observed Observation) bool {
 		root, known := roots[observed.RootID]
-		return known && root.RevokedAt == nil && !inactive[root.ID]
+		return known && root.RevokedAt == nil && !inactive[root.ID] && observed.Availability != "unavailable"
 	})
+}
+
+// processStartedAt tells a listing this process is running from one a restart
+// cut off: a scan record still "running" from before it never ends.
+var processStartedAt = time.Now()
+
+// listingStale is how long a running listing can last at most; a tree scan
+// stops at its time budget, so one running longer than this was cut off.
+const listingStale = folderdigest.DefaultBudget + 2*time.Minute
+
+// CutOff reports a listing still recorded as running that no longer runs.
+func (s Scan) CutOff(now time.Time) bool {
+	return s.Status == "running" && (!s.StartedAt.After(processStartedAt) || now.Sub(s.StartedAt) >= listingStale)
 }
 
 func compareOverviewNames(a, b OverviewProject) int {

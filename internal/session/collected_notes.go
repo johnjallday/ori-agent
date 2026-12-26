@@ -1,11 +1,15 @@
 package session
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/johnjallday/ori-agent/internal/workspace"
+)
 
 // Ideas and web references an owner collects in a Music Base are ordinary
-// notes with one of these tags. They are the owner's own until shared: no
-// agent's prompt, note list or name lookup carries them. Taking the tag off
-// the note, naming its exact ID, or giving an agent the folder shares it.
+// notes with one of these tags. What keeps one from agents is a second tag,
+// workspace.NoteTagOwnerOnly, which the save adds: a person's own "song-idea"
+// tag on any other note changes nothing.
 const (
 	NoteTagSongIdea      = "song-idea"
 	NoteTagSongReference = "song-reference"
@@ -21,11 +25,13 @@ func CollectedNoteTag(tags []string) string {
 	return ""
 }
 
-// NotesForAgents is a workspace's note list as an agent may be told of it.
+// NotesForAgents is a workspace's note list as an agent may be told of it: no
+// prompt, list or name lookup carries an owner-only note. Taking the tag off,
+// or naming the note's exact ID, shares it.
 func NotesForAgents(notes []WorkspaceNoteListItem) []WorkspaceNoteListItem {
 	shared := make([]WorkspaceNoteListItem, 0, len(notes))
 	for _, note := range notes {
-		if CollectedNoteTag(note.Tags) == "" {
+		if !slices.Contains(note.Tags, workspace.NoteTagOwnerOnly) {
 			shared = append(shared, note)
 		}
 	}

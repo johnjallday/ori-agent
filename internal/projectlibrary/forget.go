@@ -92,12 +92,14 @@ func forgetImpact(doc Document, state *workspace.AssistantProgramState, entryID 
 			rows = append(rows, session)
 		}
 	}
+	kept := *entry
+	kept.StarredAt = nil // A star makes no review stale (SetStar).
 	encoded, err := json.Marshal(struct {
 		Entry        Entry               `json:"entry"`
 		Sessions     []StudioSession     `json:"sessions"`
 		Arrangements []Arrangement       `json:"arrangements,omitempty"`
 		Collections  []LogicalCollection `json:"collections,omitempty"`
-	}{*entry, rows, doc.Arrangements, doc.Collections})
+	}{kept, rows, doc.Arrangements, doc.Collections})
 	if err != nil {
 		return ForgetReview{}, "", ErrCorrupt
 	}

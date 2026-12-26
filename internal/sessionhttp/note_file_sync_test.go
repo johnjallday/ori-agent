@@ -66,6 +66,19 @@ func TestSyncNoteToFile(t *testing.T) {
 		UpdatedAt:   now,
 	}
 
+	// The workspace's agents may read this folder, so an owner-only note is
+	// not in it, and the tag takes away a file written before.
+	private := *note
+	private.ID, private.Name = "note-private", "Blue hour"
+	h.syncNoteToFile(&private)
+	private.Tags = []string{workspace.NoteTagOwnerOnly}
+	h.syncNoteToFile(&private)
+	if folder, err := store.GetFolderPath("ws-test-123"); err != nil {
+		t.Fatal(err)
+	} else if files, _ := os.ReadDir(filepath.Join(folder, workspace.NotesDir)); len(files) != 0 {
+		t.Fatalf("an owner-only note has a file: %v", files)
+	}
+
 	h.syncNoteToFile(note)
 
 	// Verify the file was created

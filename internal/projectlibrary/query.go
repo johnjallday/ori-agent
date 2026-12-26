@@ -502,7 +502,7 @@ func (q *Search) normalize(doc Document) error {
 		q.View = ""
 	case "recently_saved":
 		q.Sort, q.Direction = "last_saved", "desc"
-	case "needs_attention", "archived", "shortlist":
+	case "needs_attention", "archived", "shortlist", "current":
 	default:
 		return ErrConflict
 	}
@@ -625,7 +625,7 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 	}
 	// Nor does it learn of a star: the shortlist is the owner's own read.
 	query.Stars = query.Stars && withSections
-	if query.View == "shortlist" && !query.Stars {
+	if (query.View == "shortlist" || query.View == "current") && !query.Stars {
 		return SearchPage{}, ErrConflict
 	}
 	digestOf := func(q Search) string {
@@ -1007,6 +1007,10 @@ func (s *Store) matchesCatalogProject(scope Scope, child *workspace.Workspace, e
 
 func (q Search) matches(row SearchRow, entry Entry) bool {
 	if q.View == "shortlist" && (!row.Starred || !row.CanStar) {
+		return false
+	}
+	// The songs a star or a note may be given now, without the Base's history.
+	if q.View == "current" && !row.CanStar {
 		return false
 	}
 	if q.View == "archived" && row.Status != "archived" {

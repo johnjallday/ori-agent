@@ -157,7 +157,7 @@ test('a star without a linked folder can only come off, and is not counted', asy
   assert.equal(button.removed, true);
   assert.equal(globalThis.document.activeElement, button.inspect);
   assert.equal(panel.shortlist, 1);
-  assert.match(STAR_HELD, /not linked now/);
+  assert.match(STAR_HELD, /no linked folder lists it now/);
   panel.state.provider_read_only = true;
   assert.equal(panel.starNode({ id: 's1', starred: true, can_star: true }).tag, 'span');
   panel.shortlist = null;

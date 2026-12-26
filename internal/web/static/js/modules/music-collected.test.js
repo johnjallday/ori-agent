@@ -53,7 +53,7 @@ test('only songs that are current now can be chosen, by their ID', async () => {
     ...Array.from({ length: 9 }, (_, i) => ({ id: 'x' + i, name: 'Night', can_star: true }))
   ];
   const found = await findSongs('b', 'night & day', answer(true, { rows }, sent));
-  assert.match(sent[0][0], /folder_sections=1&text=night\+%26\+day/);
+  assert.match(sent[0][0], /folder_sections=1&view=current&text=night\+%26\+day/);
   assert.equal(found.rows.length, 8);
   assert.equal(found.more, true);
   assert.ok(!found.rows.some(row => row.id === 's2'));

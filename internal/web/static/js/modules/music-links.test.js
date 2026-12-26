@@ -110,7 +110,16 @@ test('unlisted, partial and failed listings each have their own words', () => {
   assert.equal(lines[0], 'Not listed yet');
   assert.equal(new Set(lines).size, 5);
   assert.equal(lines[4], lines[5]);
+  assert.equal(listingLine({ last_scan: { status: 'running', cut_off: true } }), lines[4]);
   assert.equal(listingLine({ needs_review: true }), 'Needs review');
+});
+test('only a listing that Ori cut off by stopping is taken over by the next one', async () => {
+  const root = { id: 'r', path: row.path, last_scan: { status: 'running', cut_off: true } };
+  const { client, calls } = fixture({ ...scan, interrupts_prior_scan: true });
+  await listMusicRoot(client, root, shown, yes);
+  assert.equal(calls.at(-1)[0], '/roots/r/scans/commit');
+  const live = { ...root, last_scan: { status: 'running' } };
+  await assert.rejects(listMusicRoot(client, live, shown, yes), /new review/);
 });
 test('a changed source or stale dialog has no authority', async () => {
   const { client, calls } = fixture();
