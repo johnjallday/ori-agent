@@ -1,4 +1,4 @@
-import { playEveryday, walkFromHQ } from './everyday-map.js';
+import { departureLanes, playEveryday, walkFromHQ } from './everyday-map.js';
 import { workspaceRootURL } from './workspace-routes.js';
 
 export function overview(ws, meet = false) {
@@ -6,6 +6,130 @@ export function overview(ws, meet = false) {
     search: '?mode=details',
     hash: meet ? '#meet-manager' : ''
   });
+}
+
+// A non-modal, hidden sheet keeps its owner and draft alive without the
+// backdrop or focus trap swallowing the map's playback controls.
+function stepAside(dialog) {
+  dialog.dataset.presenting = '';
+  dialog.close();
+  dialog.show();
+}
+
+function restoreSheet(dialog) {
+  if (!dialog?.open || !dialog.hasAttribute('data-presenting')) return;
+  dialog.close();
+  delete dialog.dataset.presenting;
+  if (!document.querySelector('dialog[open], .modal.show')) dialog.showModal();
+}
+
+// Start showing the map at confirmation. Only verified additions from this
+// press enter the animation. Presentation never owns a setup or retry request.
+export function beginBuild(hq, dialog, active) {
+  const home = window.OriHomeCockpit;
+  const map = window.OriWorkspaceMap;
+  const transition = window.OriCreationTransition;
+  const ids = [];
+  let handle;
+  const current = () =>
+    active() && !document.hidden && home.getState().view === 'map' && map.canPresentHQCreation();
+  // Rendering must never interrupt the creation receipt or its recovery slot.
+  function queue(waiting) {
+    try {
+      map.queueBuildings(waiting);
+    } catch {
+      // The map may have unmounted while this batch was being saved.
+    }
+  }
+  try {
+    if (
+      home &&
+      map?.queueBuildings &&
+      map.canPresentHQCreation?.() &&
+      transition &&
+      !transition.blocksReveal() &&
+      !document.hidden &&
+      !matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      home.setView('map', { pushUrl: false, transient: true });
+      handle = transition.enter({ owner: 'first-steps', token: crypto.randomUUID() });
+      if (handle) {
+        transition.dispatch(handle);
+        transition.showStatus(handle, {
+          title: 'Setting up your map…',
+          detail: 'Preparing your workspaces.'
+        });
+        stepAside(dialog);
+      }
+    }
+  } catch {
+    // Keep the ordinary review available if Home cannot present the map.
+    if (handle) transition.release(handle);
+    handle = null;
+    restoreSheet(dialog);
+  }
+
+  return {
+    added(id) {
+      if (ids.includes(id)) return;
+      ids.push(id);
+      if (handle && transition.isCurrent(handle)) queue(ids);
+    },
+    async finish() {
+      try {
+        if (!ids.length || !home || !active()) return;
+        await home.getState().inFlight;
+        if (
+          !active() ||
+          !(await home.refreshQuietly()) ||
+          !handle ||
+          !transition.isCurrent(handle) ||
+          !current()
+        )
+          return;
+        const saved = home.getState().flattened;
+        const steps = ids
+          .map(id => saved.find(ws => ws.id === id))
+          .filter(Boolean)
+          .map(row => ({
+            name: row.name,
+            workspace_id: row.id,
+            title: 'Building ' + row.name,
+            detail: 'Adding a workspace to your map.'
+          }));
+        const placed = steps.map(step => step.workspace_id);
+        const placing = () => transition.isCurrent(handle) && current();
+        if (!placed.length || !(await map.placeAdditions(placed, placing)) || !placing()) return;
+        transition.release(handle);
+        await playEveryday({
+          steps,
+          version: crypto.randomUUID(),
+          current,
+          group: {
+            title: `Building ${steps.length} workspaces`,
+            detail:
+              steps.length <= 3
+                ? steps.map(row => row.name).join(' · ')
+                : 'Adding your workspaces to the map.'
+          },
+          frame: () => {
+            if (map.framePlaced([hq, ...placed]) < placed.length) return false;
+            queue([]);
+            return true;
+          },
+          start: row => map.playAssembly(row.workspace_id)
+        });
+      } catch {
+        // A layout failure never undoes a confirmed workspace.
+      } finally {
+        if (handle) {
+          transition.release(handle);
+          queue([]);
+          restoreSheet(dialog);
+        }
+      }
+    }
+  };
 }
 
 // A confirmed hire is already durable. The map is presentation only.
@@ -45,31 +169,27 @@ export async function walkTeam(hq, hires, active, dialog) {
     if (!current()) return;
     if (dialog && !(await map.placeAdditions(placed, current))) return;
     if (!current()) return;
-    // Leave the modal top layer so the status controls on the map can take focus.
-    if (dialog) {
-      dialog.dataset.walking = '';
-      dialog.close();
-      dialog.show();
-    }
+    if (dialog) stepAside(dialog);
+    const lanes = departureLanes(steps);
     await playEveryday({
       steps,
       version: crypto.randomUUID(),
       current,
+      group: {
+        title: `${steps.length} managers are on their way`,
+        detail:
+          steps.length <= 3
+            ? steps.map(row => row.manager).join(' · ')
+            : 'From HQ to their new workspaces.'
+      },
       frame: () => map.framePlaced([hq, ...placed]) === placed.length + 1,
-      start: (row, index) => {
-        if (index) map.queueManagers(placed.slice(index));
-        return walkFromHQ(hq, row);
-      }
+      start: row => walkFromHQ(hq, row, lanes.get(row))
     });
   } catch {
     // The receipt also covers unavailable layouts and interrupted playback.
   } finally {
     if (animate) map.queueManagers([]);
-    if (dialog?.open && dialog.hasAttribute('data-walking')) {
-      dialog.close();
-      delete dialog.dataset.walking;
-      if (!document.querySelector('dialog[open], .modal.show')) dialog.showModal();
-    }
+    restoreSheet(dialog);
   }
 }
 

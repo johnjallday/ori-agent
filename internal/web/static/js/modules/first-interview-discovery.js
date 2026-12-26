@@ -1,13 +1,21 @@
-import { button, node } from './personal-vault.js';
+import { button, icon, node } from './personal-vault.js';
 import { scanWorkspaceHints } from './everyday-folders.js';
-import { interestPreferences, interestIcon } from './workspace-discovery.js';
+import { interestPreferences } from './workspace-discovery.js';
 import {
   checkDestination,
   checkDestinations,
   destinationKey,
   reviewBase
 } from './workspace-destination.js';
-import { activityOptions, checklist } from './first-checklist.js';
+import { folderIdeas, reviewFolders, linkReviewed, links } from './first-folders.js';
+import {
+  activityOptions,
+  checklist,
+  building,
+  applySuggestions,
+  recommended
+} from './first-checklist.js';
+import { beginBuild } from './first-team-arrival.js';
 import { blanks, createReviewed } from './first-workspaces.js';
 import { firstTeam, reviewTeam } from './first-team.js';
 import { replyPicker, styleDraft } from './first-reply-style.js';
@@ -15,30 +23,27 @@ import { replyPicker, styleDraft } from './first-reply-style.js';
 function assistant() {
   return window.PersonalAssistantPanel?._state?.personalAssistant;
 }
-const artwork = {
-  audio: 'recording',
-  code: 'github',
-  notes: 'notebook',
-  manuscript: 'documents',
-  corpus: 'research',
-  finance: 'depot',
-  learning: 'briefing',
-  travel: 'travel'
-};
-const count = n => n + ' workspace' + (n === 1 ? '' : 's');
+const count = (n, kind = 'workspace') => n + ' ' + kind + (n === 1 ? '' : 's');
 
-export function discoveryStep(surface, hq, info, finish) {
+export function discoveryStep(surface, hq, info, finish, prior) {
+  const adding = !!prior;
   const { dialog, heading, body, actions, error } = surface;
   const computer = /Mac/.test(navigator.platform) ? 'Mac' : 'computer';
   const pa = assistant();
   const name = pa?.display_name || 'Your assistant';
-  const team = firstTeam(hq);
+  const team = adding ? firstTeam(hq).additions() : firstTeam(hq);
   const drafts = new Map();
-  const draft = styleDraft(hq);
-  const resumed = draft.read();
+  const draft = adding ? null : styleDraft(hq);
+  const resumed = draft?.read();
   const state = resumed || { index: null };
-  const chosen = new Map(),
-    excluded = new Set(),
+  // Defaults belong to an approved result. Manual choices and opted-out
+  // suggestions survive Back independently until this dialog closes.
+  const manualChoices = new Map(),
+    scanChoices = new Map();
+  const omitted = new Set();
+  let roots,
+    chosen = manualChoices;
+  const excluded = new Set(),
     custom = [];
   let hints = [],
     notice = '',
@@ -88,7 +93,7 @@ export function discoveryStep(surface, hq, info, finish) {
   summary.setAttribute('aria-live', 'polite');
   const footer = node('div', '', 'first-footer');
   const left = node('span');
-  footer.append(left, button('Skip interview', done));
+  footer.append(left, button(adding ? 'Back to activities' : 'Skip interview', done));
   // sheet.run locks the body and the main actions. Keep the secondary actions
   // out of keyboard reach for the same interval, including during confirmation.
   function run(operation) {
@@ -107,20 +112,19 @@ export function discoveryStep(surface, hq, info, finish) {
   function done() {
     if (!active()) return;
     stop();
-    draft.clear();
+    draft?.clear();
     team.save('choices');
     finish();
   }
   function screen(kind, title, description) {
     stop();
     dialog.dataset.step = kind;
-    step.textContent =
-      kind === 'style'
-        ? '3 of 3 · Working style'
-        : kind === 'team'
-          ? '2 of 3 · Team'
-          : '1 of 3 · Discovery';
-    art.hidden = kind !== 'welcome';
+    const stages = ['Discovery', 'Workspaces', 'Your team', 'Working style'];
+    const index =
+      kind === 'style' ? 3 : kind === 'team' ? 2 : ['check', 'preview'].includes(kind) ? 1 : 0;
+    step.textContent = adding ? stages[index] : index + 1 + ' of 4 · ' + stages[index];
+    art.replaceChildren();
+    art.hidden = !['welcome', 'approval', 'scanning'].includes(kind);
     heading.textContent = title;
     status.textContent = description;
     body.replaceChildren();
@@ -128,7 +132,7 @@ export function discoveryStep(surface, hq, info, finish) {
     summary.replaceChildren();
     summary.hidden = true;
     footer.hidden = kind === 'style';
-    left.textContent = 'Optional interview';
+    left.textContent = adding ? 'Add workspaces' : 'Optional interview';
     error.textContent = '';
     content.scrollTop = 0;
     heading.focus({ preventScroll: true });
@@ -136,26 +140,62 @@ export function discoveryStep(surface, hq, info, finish) {
   function welcome() {
     screen(
       'welcome',
-      'Let’s find a starting point.',
-      'I can look for projects on your ' + computer + ', then you can pick the workspaces you want.'
+      'Let’s make Ori yours.',
+      'I can look for projects on your ' +
+        computer +
+        ' and help with Downloads, Documents and Desktop. You choose what goes on your map.'
     );
-    const scope = node('p', '', 'first-scope');
-    scope.append(
-      node('strong', 'One local scan. '),
-      'I’ll check folder names, file types and familiar apps. I won’t read file contents, send data to a model, link folders or save interests.'
-    );
-    body.append(scope);
+    const note = node('p', 'I’ll ask for permission before scanning.', 'first-reassure');
+    note.prepend(icon('shield'));
+    body.append(note);
     actions.append(
-      button('Discover on my ' + computer, scan, true),
-      button('Choose without scanning', manual)
+      button('Choose without scanning', manual),
+      button('Discover on my ' + computer, approval, true)
     );
   }
+  function approval() {
+    screen(
+      'approval',
+      'Allow one scan of your ' + computer + '?',
+      'I’ll use what I find to suggest workspaces. You’ll review them before anything is added.'
+    );
+    art.append(...folderIdeas().map(building), icon('shield'));
+    const scope = node('div', '', 'first-scope');
+    function detail(symbol, title, text) {
+      const line = node('div'),
+        copy = node('div');
+      copy.append(node('strong', title), node('p', text));
+      line.append(icon(symbol), copy);
+      scope.append(line);
+    }
+    detail(
+      'folder',
+      'What I’ll check',
+      'Names and file types in your home folder, including Downloads, Documents and Desktop, plus installed apps.'
+    );
+    detail(
+      'locked',
+      'On this ' + computer + ' only',
+      'I won’t read file contents, send anything to a model, save interests, link folders or keep scanning in the background.'
+    );
+    body.append(scope);
+    if (computer === 'Mac')
+      body.append(
+        node('p', 'macOS may also ask for access to individual folders.', 'first-reassure')
+      );
+    actions.append(button('Choose without scanning', manual), button('Allow one scan', scan, true));
+    left.replaceChildren(button('Back', welcome));
+  }
   function manual() {
+    roots = undefined;
+    chosen = manualChoices;
+    excluded.clear();
     hints = [];
     notice = '';
     pick();
   }
   function style(back = pick, joined = 0) {
+    if (adding) return done();
     if (team.data.refs.length) team.save('style');
     screen(
       'style',
@@ -185,42 +225,73 @@ export function discoveryStep(surface, hq, info, finish) {
     );
   }
   function pick() {
-    draft.clear();
+    for (const key of excluded) {
+      chosen.delete(key);
+      if (roots) omitted.add(key);
+    }
+    excluded.clear();
+    draft?.clear();
     screen(
       'check',
-      'Which workspaces would help?',
+      roots ? 'Here’s what I found.' : 'What belongs on your map?',
       notice ||
-        'Pick any activities you want a space for. You’ll review the suggestions before I create anything.'
+        (roots
+          ? 'Uncheck anything you’d like to leave off your map. You’ll review your choices next.'
+          : 'Choose any that would help. You can add more from Home later.')
     );
-    const options = activityOptions(hints, interestPreferences(hq).saved());
+    const options = [
+      ...folderIdeas(roots),
+      ...activityOptions(hints, interestPreferences(hq).saved())
+    ];
+    if (adding)
+      for (const idea of options) {
+        if (
+          prior.some(ws =>
+            idea.folder
+              ? ws.root?.key === idea.folder
+              : ws.shared_data?.discovery_interest === idea.id
+          )
+        )
+          idea.unavailable = 'Already on your map';
+      }
+    if (roots) {
+      chosen = scanChoices;
+      applySuggestions(chosen, options, custom, omitted);
+    }
     const next = button('Review workspaces', () => run(() => preview()), true);
     const total = node('span');
     total.setAttribute('aria-live', 'polite');
     const skip = button('Skip to working style', () => style());
     function update() {
       const n = chosen.size;
-      total.textContent = n ? n + ' selected' : '';
-      skip.hidden = Boolean(n);
+      const linked = [...chosen.values()].filter(item => item.folder).length;
+      total.textContent = linked
+        ? [
+            linked + ' folder' + (linked === 1 ? '' : 's') + ' to link',
+            n > linked ? count(n - linked, 'empty workspace') : ''
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : n
+          ? n + ' selected'
+          : '';
+      skip.hidden = adding || Boolean(n);
       next.disabled = !n;
       next.textContent = n ? 'Review ' + count(n) : 'Review workspaces';
-      for (const key of excluded) if (!chosen.has(key)) excluded.delete(key);
+      if (roots)
+        for (const { name } of recommended(options)) {
+          if (chosen.has(name)) omitted.delete(name);
+          else omitted.add(name);
+        }
     }
-    checklist(body, options, custom, chosen, update);
-    update();
+    checklist(body, options, custom, chosen, update, !!roots);
     actions.append(total, skip, next);
-    left.replaceChildren(button('Back', welcome));
+    if (!adding) left.replaceChildren(button('Back', welcome));
   }
 
-  function row(name, text, id) {
+  function row(name, text, idea) {
     const entry = node('div', '', 'first-workspace');
-    const artKit = window.OriWorkspaceBuildingArt;
-    const icon = node('span');
-    icon.setAttribute('aria-hidden', 'true');
-    if (artKit)
-      icon.innerHTML = artKit.svgForVariant(artwork[id] || artKit.journeyVariant(name), {
-        context: 'catalog'
-      });
-    else icon.append(interestIcon());
+    const icon = building(idea);
     const copy = node('div');
     copy.append(node('b', name), node('span', text));
     entry.append(icon, copy);
@@ -229,11 +300,17 @@ export function discoveryStep(surface, hq, info, finish) {
   }
 
   async function preview(message = '') {
-    screen('preview', 'Your workspace ideas', 'Checking your map…');
+    screen('preview', 'Here’s the plan for your map.', 'Checking your map…');
     const entries = [...chosen.values()];
+    const places = entries.filter(item => item.folder);
+    const interests = entries.filter(item => !item.folder);
     let rows;
     try {
-      rows = await checkDestinations(entries, hq);
+      const [folders, spaces] = await Promise.all([
+        reviewFolders(hq, places),
+        interests.length ? checkDestinations(interests, hq) : []
+      ]);
+      rows = [...folders, ...spaces];
     } catch (e) {
       if (!active()) return;
       error.textContent = message;
@@ -253,53 +330,86 @@ export function discoveryStep(surface, hq, info, finish) {
       'Create',
       () =>
         run(async () => {
-          const { added, problem } = await createReviewed(
-            rows,
-            excluded,
-            hq,
-            active,
-            title => {
-              status.textContent = 'Creating ' + title + '…';
-            },
-            created => team.save('team', [created])
-          );
-          if (added.length) {
-            void window.OriHomeCockpit?.refreshQuietly?.();
+          if (!active()) return;
+          const build = beginBuild(hq, dialog, active);
+          const record = ref => {
+            const known = team.data.refs.some(previous => previous.id === ref.id);
+            team.save('team', [ref]);
+            if (!known) build.added(ref.id);
+          };
+          let issue;
+          try {
+            const folders = links(rows, excluded);
+            if (folders.length) {
+              status.textContent = 'Linking your folders…';
+              try {
+                issue = await linkReviewed(hq, folders, record);
+              } catch {
+                status.textContent =
+                  'Couldn’t confirm folder setup. Retry with these same folders or check your map.';
+                return;
+              }
+              if (!active()) return;
+            }
+            if (!issue) {
+              const { added, problem } = await createReviewed(
+                rows,
+                excluded,
+                hq,
+                active,
+                title => {
+                  status.textContent = 'Creating ' + title + '…';
+                },
+                record
+              );
+              if (problem)
+                issue =
+                  (added.length ? 'Added ' + added.map(ws => ws.name).join(', ') + '. ' : '') +
+                  problem;
+            }
+          } finally {
+            await build.finish();
           }
           if (!active()) return;
-          if (problem)
-            return preview(
-              (added.length ? 'Added ' + added.map(ws => ws.name).join(', ') + '. ' : '') + problem
-            );
+          if (issue) return preview(issue);
           await ready();
         }),
       true
     );
     const nextStep = () => (team.data.refs.length ? run(ready) : style(() => run(() => preview())));
-    const next = button(team.data.refs.length ? 'Meet your team' : 'Working style', nextStep, true);
+    const next = button(
+      team.data.refs.length ? 'Meet your team' : adding ? 'Done' : 'Working style',
+      nextStep,
+      true
+    );
     actions.append(button('Back', pick), create, next);
     const alone = button('Continue without creating', nextStep);
     left.replaceChildren(alone);
     const update = () => {
-      const n = blanks(rows, excluded).length;
-      create.textContent = 'Create ' + count(n);
+      const linked = links(rows, excluded).length;
+      const n = blanks(rows, excluded).length + linked;
+      create.textContent = (linked ? 'Set up ' : 'Create ') + count(n);
       create.hidden = alone.hidden = n === 0;
       next.hidden = n > 0;
     };
-    for (const { idea, target, problem } of rows) {
+    for (const { idea, target, problem, folder, existing } of rows) {
       if (problem) {
-        row(idea.name, problem, idea.id).append(button('Retry', () => run(() => preview())));
+        row(idea.name, problem, idea).append(button('Retry', () => run(() => preview())));
         continue;
       }
-      if (target.url) {
+      if (existing) {
+        row(idea.name, 'Already on your map', idea);
+        continue;
+      }
+      if (target?.url) {
         row(
           target.name,
           target.sameName ? 'A workspace already uses this name' : 'Already on your map',
-          idea.id
+          idea
         );
         continue;
       }
-      if (target.base) {
+      if (target?.base) {
         const review = button('Review Music Base', () =>
           run(async () => {
             const fresh = await checkDestination(idea, hq);
@@ -308,14 +418,14 @@ export function discoveryStep(surface, hq, info, finish) {
               return preview('Your map changed. Review the updated choices.');
             if (!reviewBase(fresh.base, review))
               throw new Error('Check the previous request in Add workspace first.');
-            draft.save(state.index);
+            draft?.save(state.index);
             dialog.close();
           })
         );
-        row(idea.name, 'Music Base requires a separate review.', idea.id).append(review);
+        row(idea.name, 'Music Base requires a separate review.', idea).append(review);
         continue;
       }
-      const entry = row(idea.name, '', idea.id);
+      const entry = row(idea.name, '', idea);
       const toggle = button('', () => {
         if (excluded.has(idea.name)) excluded.delete(idea.name);
         else excluded.add(idea.name);
@@ -329,7 +439,9 @@ export function discoveryStep(surface, hq, info, finish) {
         entry.classList.toggle('first-held', held);
         entry.querySelector(':scope > div > span').textContent = held
           ? 'Left off the map'
-          : 'New empty workspace';
+          : folder
+            ? 'Link ' + folder.path
+            : 'New empty workspace';
       }
       entry.append(toggle);
       paint();
@@ -337,7 +449,9 @@ export function discoveryStep(surface, hq, info, finish) {
     body.append(
       node(
         'p',
-        'Each new workspace starts empty. Invite agents and add projects or folders later.',
+        places.length
+          ? 'Linked files stay in place. Managers need separate permission to explore a folder. Other new workspaces start empty.'
+          : 'Each new workspace starts empty. Invite agents and add projects or folders later.',
         'first-scope'
       )
     );
@@ -347,7 +461,7 @@ export function discoveryStep(surface, hq, info, finish) {
     return run(ready);
   }
   async function ready() {
-    draft.save(state.index);
+    draft?.save(state.index);
     team.save('team');
     screen(
       'team',
@@ -355,12 +469,18 @@ export function discoveryStep(surface, hq, info, finish) {
       'Checking your workspaces…'
     );
     left.replaceChildren(button('View map', () => dialog.close()));
-    await reviewTeam({ ...surface, summary, status, run }, hq, team, drafts, active, joined =>
-      style(backToTeam, joined)
+    await reviewTeam(
+      { ...surface, summary, status, run },
+      hq,
+      team,
+      drafts,
+      active,
+      joined => style(backToTeam, joined),
+      adding ? 'Done' : 'Working style'
     );
   }
   async function scan() {
-    if (controller || !active()) return;
+    if (controller || !active() || dialog.dataset.step !== 'approval') return;
     screen(
       'scanning',
       'Looking at your ' + computer + '…',
@@ -385,6 +505,8 @@ export function discoveryStep(surface, hq, info, finish) {
           : 'Checking names and project types locally.';
       });
       if (!current()) return;
+      roots = result.end === 'stopped' ? undefined : result.roots;
+      if (!roots) chosen = manualChoices;
       hints = result.end === 'stopped' ? [] : result.ideas;
       notice =
         result.end === 'limit'
@@ -392,16 +514,19 @@ export function discoveryStep(surface, hq, info, finish) {
           : result.end === 'stopped'
             ? 'The scan stopped. You can still choose activities.'
             : !hints.length
-              ? 'I didn’t find any projects. You can choose activities below.'
+              ? 'I didn’t find any projects. Uncheck any folders you don’t want, or start an empty workspace.'
               : '';
     } catch {
       if (!current()) return;
+      roots = undefined;
+      chosen = manualChoices;
       hints = [];
       notice = 'I couldn’t finish the scan. You can still choose activities.';
     }
     pick();
   }
-  if (team.data.stage === 'team') void run(ready);
+  if (adding) manual();
+  else if (team.data.stage === 'team') void run(ready);
   else if (resumed) style(team.data.refs.length ? backToTeam : pick);
   else welcome();
 }

@@ -80,7 +80,7 @@ test('sample selection resumes without typing and folder setup stays optional', 
   await checkAccessibility(page);
   await screenshot(page, '01-welcome');
   await button(panel, 'Choose without scanning').press('Enter');
-  await expect(panel.getByRole('checkbox')).toHaveCount(8);
+  await expect(panel.getByRole('checkbox')).toHaveCount(11);
   await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(0);
   await expect(panel.getByText('Found on your computer')).toHaveCount(0);
   await button(panel, 'Back').click();
@@ -125,6 +125,7 @@ test('stop ignores a late scan and denied or empty scans offer a manual answer',
     req => req.url().endsWith('/everyday-folders') && req.postDataJSON().action === 'scan'
   );
   await discover(page).click();
+  await button(panel, 'Allow one scan').click();
   await started;
   await screenshot(page, '04-scanning');
   await button(panel, 'Stop').click();
@@ -133,15 +134,50 @@ test('stop ignores a late scan and denied or empty scans offer a manual answer',
   await expect(discover(page)).toBeVisible();
   await page.route(endpoint, route => route.fulfill({ status: 403 }), { times: 1 });
   await discover(page).click();
+  await button(panel, 'Allow one scan').click();
   await expect(panel).toContainText('couldn’t finish');
   await screenshot(page, '05-unavailable');
   await button(panel, 'Back').click();
   await page.route(endpoint, route => route.fulfill({ json: { scan: {} } }), { times: 1 });
   await discover(page).click();
+  await button(panel, 'Allow one scan').click();
   await expect(panel).toContainText('didn’t find');
   await screenshot(page, '06-no-results');
-  await expect(panel.getByRole('checkbox')).toHaveCount(8);
+  await expect(panel.getByRole('checkbox')).toHaveCount(11);
   expect(await draft(page)).toBeNull();
+});
+
+test('a temporarily unavailable folder retains the opt-out and the next scan shows its warning', async ({
+  page
+}) => {
+  const panel = step(page);
+  let scans = 0;
+  await page.route(endpoint, async route => {
+    expect(route.request().postDataJSON().action).toBe('scan');
+    scans++;
+    const row =
+      scans === 2
+        ? { problem: 'Unavailable' }
+        : { review: 'the-same', note: 'This folder didn’t open in time.' };
+    await route.fulfill({ json: { scan: {}, folders: [{ key: 'documents', ...row }] } });
+  });
+  const documents = panel.getByRole('checkbox', { name: /^Documents/ });
+  for (let n = 1; n <= 3; n++) {
+    await discover(page).click();
+    expect(scans).toBe(n - 1);
+    await button(panel, 'Allow one scan').click();
+    if (n === 2) await expect(documents).toBeDisabled();
+    else {
+      await expect(panel).toContainText('didn’t open in time');
+      await expect(documents).toBeEnabled();
+      if (n === 1) {
+        await expect(documents).toBeChecked();
+        await documents.uncheck();
+      } else await expect(documents).not.toBeChecked();
+    }
+    await button(panel, 'Back').click();
+  }
+  expect(scans).toBe(3);
 });
 
 test('an interrupted save resumes the ordinary interview without another discovery', async ({
@@ -186,8 +222,8 @@ test('multiple activities and custom names can be reviewed without creating or s
   await expect(button(panel, 'Create 2 workspaces')).toBeVisible();
   await screenshot(page, '08-phone-review');
   await button(panel, 'Back').click();
-  await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(3);
-  await button(panel, 'Review 3 workspaces').click();
+  await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  await button(panel, 'Review 2 workspaces').click();
   await button(panel, 'Continue without creating').click();
   await expect(panel.locator('.first-question')).toContainText('to-do list');
   await panel.getByRole('radio').nth(2).check();
@@ -223,11 +259,14 @@ test('closing a scan cancels it and a cancelled workspace still lets me finish t
     { times: 1 }
   );
   await discover(page).click();
+  await button(panel, 'Allow one scan').click();
   await button(panel, 'Close').click();
   await interrupted;
   await button(page, 'First steps').click();
   await discover(page).click();
-  await panel.getByRole('checkbox', { name: /Making music/ }).check({ timeout: 20000 });
+  await button(panel, 'Allow one scan').click();
+  await button(panel, 'Clear all').click({ timeout: 20000 });
+  await panel.getByRole('checkbox', { name: /Music Production/ }).check();
   await page.evaluate(() => {
     const write = Storage.prototype.setItem;
     Storage.prototype.setItem = function (k, v) {
@@ -327,11 +366,15 @@ test('a real scan, two blank workspaces and only one reviewed style answer', asy
     if (r.url().endsWith('/everyday-folders')) scans.push(r.postDataJSON());
   });
   await discover(page).click();
+  await button(panel, 'Allow one scan').click();
   await expect(panel).toContainText('2 REAPER projects', { timeout: 20000 });
-  await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  for (const name of [/Music Production/, /Software Development/, /Documents/])
+    await expect(panel.getByRole('checkbox', { name })).toBeChecked();
   await screenshot(page, '11-scan');
   await checkAccessibility(page);
-  for (const name of [/Making music/, /Building software/, /Planning travel/])
+  await button(panel, 'Clear all').click();
+  await panel.getByText('More workspaces').click();
+  for (const name of [/Music Production/, /Software Development/, /Planning travel/])
     await panel.getByRole('checkbox', { name }).check();
   await screenshot(page, '12-checklist');
   await button(panel, 'Review 3 workspaces').click();

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { verifiedWorkspaces, firstTeam, managerNameErrors } from './first-team.js';
 import { proposedName } from './workspace-welcome.js';
-import { overview } from './first-team-arrival.js';
+import { beginBuild, overview } from './first-team-arrival.js';
 
 const hq = { id: 'hq', owner_user_id: 'owner' };
 const receipt = { id: 'new', operation: 'submitted', digest: 'reviewed' };
@@ -55,6 +55,74 @@ test('the resume marker keeps only distinct creation references, scoped to HQ', 
   assert.deepEqual(flow.data, { stage: 'team', refs: [receipt] });
   assert.deepEqual(firstTeam('other').data.refs, []);
   assert.equal(proposedName('Luna', ['luna', 'LUNA 2']), 'Luna 3');
+});
+
+test('a failed placement never replays creation or leaves the setup sheet hidden', async t => {
+  const prior = {
+    window: globalThis.window,
+    document: globalThis.document,
+    matchMedia: globalThis.matchMedia
+  };
+  t.after(() => Object.assign(globalThis, prior));
+  let current;
+  const dialog = {
+    open: true,
+    dataset: {},
+    modal: true,
+    hasAttribute: () => Object.hasOwn(dialog.dataset, 'presenting'),
+    close() {
+      this.open = this.modal = false;
+    },
+    show() {
+      this.open = true;
+    },
+    showModal() {
+      this.open = this.modal = true;
+    }
+  };
+  const placed = [];
+  let queued = [];
+  globalThis.document = { hidden: false, querySelector: () => null };
+  globalThis.matchMedia = () => ({ matches: false });
+  globalThis.window = {
+    OriCreationTransition: {
+      blocksReveal: () => false,
+      enter: opts => (current = opts),
+      dispatch() {},
+      showStatus() {},
+      isCurrent: h => current === h,
+      release() {
+        current = null;
+      }
+    },
+    OriHomeCockpit: {
+      setView() {},
+      refreshQuietly: async () => true,
+      getState: () => ({ view: 'map', flattened: [hq, created] })
+    },
+    OriWorkspaceMap: {
+      canPresentHQCreation: () => true,
+      queueBuildings: ids => {
+        queued = [...ids];
+      },
+      placeAdditions: async ids => {
+        placed.push(ids);
+        throw Error('layout failed');
+      }
+    }
+  };
+  const build = beginBuild('hq', dialog, () => dialog.open);
+  assert.equal(dialog.modal, false);
+  build.added('new');
+  build.added('new');
+  build.added('gone');
+  assert.deepEqual(queued, ['new', 'gone']);
+  await build.finish();
+  assert.deepEqual(placed, [['new']]);
+  assert.deepEqual(queued, []);
+  assert.equal(current, null);
+  assert.equal(dialog.modal, true);
+  assert.equal(dialog.hasAttribute('data-presenting'), false);
 });
 
 test('manager names are checked across selected hires and existing agents, except an exact retry', () => {

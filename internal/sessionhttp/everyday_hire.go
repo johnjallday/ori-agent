@@ -138,6 +138,10 @@ func (h *Handler) hireEveryday(ctx context.Context, owner string, req everydayRe
 			continue
 		}
 		if source.Name != "" {
+			if req.FirstSteps && source.Name != choice.Name {
+				row.HireProblem = "An earlier hire is unfinished. Check its saved name before continuing."
+				continue
+			}
 			chosen[row.Key] = source
 			continue
 		}
