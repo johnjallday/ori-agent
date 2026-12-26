@@ -1,9 +1,25 @@
 import { portrait } from './everyday-team.js';
 
+const tile = id => document.querySelector(`.ws-map-tile[data-ws-id="${CSS.escape(id)}"]`);
+
+// Line up at HQ in the same order as the destinations. A shared starting
+// point would hide managers headed in the same direction behind one another.
+export function departureLanes(team) {
+  if (team.length < 2) return new Map();
+  const destinations = team
+    .map(row => ({
+      row,
+      rect: tile(row.workspace_id)?.getBoundingClientRect()
+    }))
+    .filter(({ rect }) => rect?.width);
+  destinations.sort((a, b) => a.rect.left - b.rect.left || a.rect.top - b.rect.top);
+  const middle = (destinations.length - 1) / 2;
+  return new Map(destinations.map(({ row }, i) => [row, (i - middle) / Math.max(1, middle / 2)]));
+}
+
 // Use the two rendered tiles, not guessed map coordinates. A missing endpoint
 // falls back to the textual introduction in the receipt.
-export function walkFromHQ(hq, row) {
-  const tile = id => document.querySelector(`.ws-map-tile[data-ws-id="${CSS.escape(id)}"]`);
+export function walkFromHQ(hq, row, lane) {
   const from = tile(hq)?.querySelector('.ws-map-struct')?.getBoundingClientRect();
   const destination = tile(row.workspace_id);
   const to = destination?.querySelector('.ws-map-struct')?.getBoundingClientRect();
@@ -21,9 +37,9 @@ export function walkFromHQ(hq, row) {
   // Leave on the nearer side of HQ and bow around its label and message.
   const center = from.left + from.width / 2;
   const side = endX < center ? -1 : 1;
-  const startX = center + (side * from.width) / 4;
+  const startX = center + (lane == null ? (side * from.width) / 4 : lane * size * 1.1);
   const startY = from.bottom - size / 4;
-  const bend = side * Math.min(size, from.width * 0.6);
+  const bend = (lane == null ? side : lane) * Math.min(size, from.width * 0.6);
   // Ease the last stride into the real portrait at the current map zoom.
   const steps = Array.from({ length: 13 }, (_, i) => {
     const t = i / 12;
@@ -50,8 +66,34 @@ export function walkFromHQ(hq, row) {
   };
 }
 
+// Start the whole group in this frame. Keep a single set of controls until
+// the last animation finishes, even if a tile disappears during playback.
+function startTogether(steps, start) {
+  const motions = [];
+  const skip = () => motions.forEach(motion => motion.skip());
+  try {
+    for (const step of steps) {
+      const motion = start(step);
+      if (motion) motions.push(motion);
+    }
+  } catch (error) {
+    skip();
+    throw error;
+  }
+  if (!motions.length) return null;
+  return {
+    done: Promise.all(motions.map(motion => motion.done)),
+    skip,
+    paused: false,
+    pause(value) {
+      this.paused = value;
+      motions.forEach(motion => motion.pause(value));
+    }
+  };
+}
+
 // Presentation only: even Replay has no access to creation, layout or hire writes.
-export async function playEveryday({ steps, version, current, frame, start }) {
+export async function playEveryday({ steps, version, current, frame, start, group }) {
   const transition = window.OriCreationTransition;
   if (
     !steps.length ||
@@ -86,13 +128,15 @@ export async function playEveryday({ steps, version, current, frame, start }) {
       if (event.key === 'Escape') skip();
     });
     if (!frame()) return;
-    for (const [index, step] of steps.entries()) {
+    const together = group && steps.length > 1;
+    const scenes = together ? [group] : steps;
+    for (const [index, step] of scenes.entries()) {
       if (stopped || !current() || !transition.isCurrent(handle)) break;
-      motion = start(step, index);
+      motion = together ? startTogether(steps, start) : start(step, index);
       if (!motion) continue;
       const show = () =>
         transition.showStatus(handle, {
-          title: `${index + 1} of ${steps.length} · ${step.title}`,
+          title: together ? step.title : `${index + 1} of ${steps.length} · ${step.title}`,
           detail: step.detail,
           actions: [
             {

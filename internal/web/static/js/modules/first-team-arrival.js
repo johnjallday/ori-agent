@@ -1,4 +1,4 @@
-import { playEveryday, walkFromHQ } from './everyday-map.js';
+import { departureLanes, playEveryday, walkFromHQ } from './everyday-map.js';
 import { workspaceRootURL } from './workspace-routes.js';
 
 export function overview(ws, meet = false) {
@@ -92,6 +92,7 @@ export function beginBuild(hq, dialog, active) {
           .map(id => saved.find(ws => ws.id === id))
           .filter(Boolean)
           .map(row => ({
+            name: row.name,
             workspace_id: row.id,
             title: 'Building ' + row.name,
             detail: 'Adding a workspace to your map.'
@@ -104,11 +105,19 @@ export function beginBuild(hq, dialog, active) {
           steps,
           version: crypto.randomUUID(),
           current,
-          frame: () => map.framePlaced([hq, ...placed]) >= placed.length,
-          start: (row, index) => {
-            queue(placed.slice(index + 1));
-            return map.playAssembly(row.workspace_id);
-          }
+          group: {
+            title: `Building ${steps.length} workspaces`,
+            detail:
+              steps.length <= 3
+                ? steps.map(row => row.name).join(' · ')
+                : 'Adding your workspaces to the map.'
+          },
+          frame: () => {
+            if (map.framePlaced([hq, ...placed]) < placed.length) return false;
+            queue([]);
+            return true;
+          },
+          start: row => map.playAssembly(row.workspace_id)
         });
       } catch {
         // A layout failure never undoes a confirmed workspace.
@@ -161,15 +170,20 @@ export async function walkTeam(hq, hires, active, dialog) {
     if (dialog && !(await map.placeAdditions(placed, current))) return;
     if (!current()) return;
     if (dialog) stepAside(dialog);
+    const lanes = departureLanes(steps);
     await playEveryday({
       steps,
       version: crypto.randomUUID(),
       current,
+      group: {
+        title: `${steps.length} managers are on their way`,
+        detail:
+          steps.length <= 3
+            ? steps.map(row => row.manager).join(' · ')
+            : 'From HQ to their new workspaces.'
+      },
       frame: () => map.framePlaced([hq, ...placed]) === placed.length + 1,
-      start: (row, index) => {
-        if (index) map.queueManagers(placed.slice(index));
-        return walkFromHQ(hq, row);
-      }
+      start: row => walkFromHQ(hq, row, lanes.get(row))
     });
   } catch {
     // The receipt also covers unavailable layouts and interrupted playback.

@@ -156,25 +156,24 @@ test('one approved scan, an editable map and team, then a separate first look', 
   await shot(page, '05-retry');
   await button('Set up 3 workspaces').click();
   const assembling = page.locator('.ws-map-struct.is-assembling');
-  await expect(status).toContainText('1 of 3 · Building Downloads', { timeout: 20000 });
+  await expect(status).toContainText('Building 3 workspaces', { timeout: 20000 });
+  await status.getByText('Pause').click();
+  await expect(status).toContainText('Downloads · Desktop · Music Production');
   await expect(panel).toBeHidden();
   await expect(page.locator('dialog:modal')).toHaveCount(0);
-  await expect(assembling).toBeVisible();
-  await expect(page.locator('.ws-map-tile.is-awaiting-build')).toHaveCount(2);
-  await status.getByText('Pause').click();
-  await expect(page.locator('.ws-map-struct.is-assembling.is-paused')).toBeVisible();
+  await expect(assembling).toHaveCount(3);
+  await expect(page.locator('.is-assembling.is-paused:visible')).toHaveCount(3);
+  await expect(page.locator('.ws-map-tile.is-awaiting-build')).toHaveCount(0);
   await status.getByText('Resume').click();
-  await expect(status).toContainText('2 of 3 · Building Desktop');
-  await expect(panel).toBeHidden();
-  await expect(status).toContainText('3 of 3 · Building Music Production');
-  await expect(assembling).toBeVisible();
-  await expect(panel).toBeHidden();
-  await page.waitForFunction(() =>
-    document
-      .querySelector('.is-assembling [data-build-part="walls"]')
-      ?.getAnimations()
-      .some(animation => Number(animation.currentTime) > 850)
-  );
+  await page.waitForFunction(() => {
+    const walls = document.querySelectorAll('.is-assembling [data-build-part="walls"]');
+    return (
+      walls.length >= 3 &&
+      Array.from(walls).every(wall =>
+        wall.getAnimations().some(animation => Number(animation.currentTime) > 850)
+      )
+    );
+  });
   await shot(page, '05-construction');
   await expect(panel).toContainText('3 of 3 selected', { timeout: 20000 });
   await expect(panel).toBeVisible();
@@ -215,14 +214,33 @@ test('one approved scan, an editable map and team, then a separate first look', 
   await clerk.fill('Finley');
   await pick(/Luna/).uncheck();
   await button('Hire 2 managers').click();
-  await expect(status).toContainText('1 of 2 · Finley', { timeout: 15000 });
+  await expect(status).toContainText('2 managers are on their way', { timeout: 15000 });
+  await expect(status).toContainText('Finley · Lyra');
+  await expect(panel).toBeHidden();
+  const walkers = page.locator('.everyday-walker');
+  await expect(walkers).toHaveCount(2);
+  await page.waitForFunction(() => {
+    const walkers = document.querySelectorAll('.everyday-walker');
+    return (
+      walkers.length === 2 &&
+      Array.from(walkers).every(walker =>
+        walker.getAnimations().some(animation => Number(animation.currentTime) > 650)
+      )
+    );
+  });
   await status.getByText('Pause').click();
-  await expect(page.locator('.everyday-walker')).toBeVisible();
+  await expect
+    .poll(() => walkers.evaluateAll(nodes => nodes.map(node => node.getAnimations()[0]?.playState)))
+    .toEqual(['paused', 'paused']);
+  const [a, b] = await walkers.evaluateAll(nodes =>
+    nodes.map(node => node.getBoundingClientRect().left)
+  );
+  expect(Math.abs(a - b)).toBeGreaterThan(50);
   await shot(page, '07-walk');
   await status.getByText('Resume').click();
-  await expect(status).toContainText('2 of 2 · Lyra');
-  await status.getByText('Skip animation').click();
   await expect(panel).toContainText('2 managers joined');
+  await expect(walkers).toHaveCount(0);
+  await expect(page.locator('.is-awaiting-manager')).toHaveCount(0);
   await shot(page, '08-style');
   await denyReview();
   await button('Skip for now').click();
