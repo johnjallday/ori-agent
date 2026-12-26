@@ -7,9 +7,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 )
 
 // SetDesktopCheck installs the folder manager's live known-folder policy.
@@ -26,6 +27,7 @@ type desktopView struct {
 	History                []deskEvent        `json:"history,omitempty"`
 	owner, scope, evidence string
 	board                  deskBoard
+	GroupedCaptures        int             `json:"grouped_captures,omitempty"`
 	ScreenshotRevision     string          `json:"screenshot_revision,omitempty"`
 	Status                 string          `json:"status"`
 	Suggestions            int             `json:"suggestions"`
@@ -73,7 +75,8 @@ func (h *HTTPHandler) desktopSource(owner, id string) (DirectoryReference, strin
 
 func (h *HTTPHandler) DesktopWorkbench(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !localProposalRead(r) || r.URL.RawQuery != "" {
+	captures := r.URL.RawQuery == "view=screenshots"
+	if !localProposalRead(r) || (r.URL.RawQuery != "" && !captures) {
 		writeMoveRefusal(w, refuse(http.StatusForbidden, "Check Desktop on this computer."))
 		return
 	}
@@ -82,9 +85,14 @@ func (h *HTTPHandler) DesktopWorkbench(w http.ResponseWriter, r *http.Request) {
 		writeMoveRefusal(w, refuse(http.StatusConflict, "Desktop is unavailable. Check its link in Files."))
 		return
 	}
-	view, err := h.desktopSnapshot(r.Context(), ref, witness, time.Now().Add(linkedSelectionTTL).Unix())
+	view, err := h.desktopListing(r.Context(), ref, witness, time.Now().Add(linkedSelectionTTL).Unix(), nil, captures)
 	if err != nil {
 		writeMoveRefusal(w, refuse(http.StatusConflict, "Could not read Desktop. Check folder permissions."))
+		return
+	}
+	if captures {
+		// No unrelated history, board, shortcuts, visit or undo from the full desk.
+		writeJSON(w, http.StatusOK, view)
 		return
 	}
 	// Workbench selection tokens expire and are reissued on every read.
@@ -101,18 +109,35 @@ func (h *HTTPHandler) DesktopWorkbench(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *HTTPHandler) desktopSnapshot(ctx context.Context, ref DirectoryReference, witness string, expires int64) (desktopView, error) {
-	return h.desktopListing(ctx, ref, witness, expires, nil)
+	return h.desktopListing(ctx, ref, witness, expires, nil, false)
 }
 
-// Single-folder chat reviews need only top-level files. Keep folder inspection,
-// shortcut resolution and destination discovery in the full Workbench.
-func (h *HTTPHandler) desktopListing(ctx context.Context, ref DirectoryReference, witness string, expires int64, manager *ManagerAssignment) (desktopView, error) {
-	filesOnly := manager != nil
+// Both chat and guided screenshot review stop at the top level. Only the
+// owner's workbench (including its screenshot view) offers move destinations.
+func (h *HTTPHandler) desktopListing(ctx context.Context, ref DirectoryReference, witness string, expires int64, manager *ManagerAssignment, captures bool) (desktopView, error) {
+	filesOnly := manager != nil || captures
 	view := desktopView{Status: "Clear", Rows: []desktopRow{}, owner: h.desktopOwner(ctx, ref.WorkspaceID)}
 	if view.owner == "" {
 		return view, ErrSourceMissing
 	}
-	listing, err := ListWitnessedPage(ref.Path, "", witness, witness)
+	if witness == "" {
+		return view, ErrSourceChanged
+	}
+	var files func(string) bool
+	if captures {
+		// The original Desktop, even for a solo workspace. The link and system
+		// path may both still match after the folder itself has been replaced.
+		ws, err := h.store.Get(ref.WorkspaceID)
+		if err != nil || ws == nil || ws.AnchorDirectoryReferenceID() != ref.ID {
+			return view, ErrSourceChanged
+		}
+		saved, ok := ws.GetSharedData(EverydayRootKey)
+		if !ok || saved != witness {
+			return view, ErrSourceChanged
+		}
+		files = folderdigest.IsScreenshotName
+	}
+	listing, err := listContainedEntries(ref.Path, "", 1, true, witness, witness, nil, files)
 	if err != nil {
 		return view, err
 	}
@@ -131,8 +156,11 @@ func (h *HTTPHandler) desktopListing(ctx context.Context, ref DirectoryReference
 	groups := h.loadBoard(ctx, &view, doc, ref, witness)
 	view.Preference = h.deskPreference(ref.WorkspaceID, view.scope)
 	view.Writable = h.desktopWritable(ref)
-	if view.Writable && !filesOnly {
+	if view.Writable && manager == nil {
 		view.Places, view.Undo = h.desktopPlaces(ref, id, view.scope, expires)
+	}
+	if captures {
+		view.History, view.LastVisit, view.Undo = nil, "", nil
 	}
 	archives := map[string]bool{}
 	var protected map[string]bool
@@ -188,11 +216,15 @@ func (h *HTTPHandler) desktopListing(ctx context.Context, ref DirectoryReference
 		}
 		row.Kept = doc.DesktopKeeps[row.pinKey]
 		row.Modified = entry.ModTime.UTC()
-		row.Capture = entry.Kind == "file" && desktopCapture.MatchString(entry.Name)
+		row.Capture = entry.Kind == "file" && folderdigest.IsScreenshotName(entry.Name)
 		if row.Capture && view.Preference.Unavailable {
 			row.Group = ""
 		}
 		if g, ok := groups[row.keepKey]; ok {
+			if captures {
+				view.GroupedCaptures++ // Count only. Work group names and files stay off the review.
+				continue
+			}
 			row.Group, row.WorkID, row.active = "", g.ID, !g.Finished
 		}
 		if !row.Kept && row.Group == "" && !entry.ModTime.Before(cutoff) {
@@ -216,7 +248,9 @@ func (h *HTTPHandler) desktopListing(ctx context.Context, ref DirectoryReference
 		}
 		view.Rows = append(view.Rows, row)
 	}
-	h.projectDesk(&view, ref, witness, expires)
+	if !captures {
+		h.projectDesk(&view, ref, witness, expires)
+	}
 	if !filesOnly {
 		h.deskShortcuts(&view, ref)
 	}
@@ -243,12 +277,8 @@ func desktopKeepKey(root *os.Root, info os.FileInfo) string {
 	return a + "/" + b
 }
 
-// Require a timestamp-shaped capture name, not just an image extension, the
-// word "screenshot" or an old modification date. Never inspect image content.
-var desktopCapture = regexp.MustCompile(`(?i)^(screenshot|screen shot)[ _-]\d{4}[-_](0[1-9]|1[0-2])[-_](0[1-9]|[12]\d|3[01])( at |[ _-])([01]?\d|2[0-3])[.:_-][0-5]\d[.:_-][0-5]\d([ \x{202F}]?[ap]m)?( \(\d+\))?\.(png|jpe?g|heic)$`)
-
 func desktopFileGroup(entry DirectoryEntry, cutoff time.Time) string {
-	if desktopCapture.MatchString(entry.Name) {
+	if folderdigest.IsScreenshotName(entry.Name) {
 		if entry.ModTime.Before(cutoff) {
 			return "Screenshots"
 		}

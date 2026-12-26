@@ -20,6 +20,7 @@ import {
 } from './first-checklist.js';
 import { beginBuild } from './first-team-arrival.js';
 import { blanks, createReviewed } from './first-workspaces.js';
+import { goalAction } from './first-suggestion.js';
 import { firstTeam, reviewTeam } from './first-team.js';
 import { replyPicker, styleDraft } from './first-reply-style.js';
 
@@ -28,7 +29,7 @@ function assistant() {
 }
 const count = (n, kind = 'workspace') => n + ' ' + kind + (n === 1 ? '' : 's');
 
-export function discoveryStep(surface, hq, info, finish, prior, resume = false) {
+export function discoveryStep(surface, hq, info, finish, prior, resume = false, styleOnly = false) {
   const adding = !!prior;
   const { dialog, heading, body, actions, error } = surface;
   const computer = /Mac/.test(navigator.platform) ? 'Mac' : 'computer';
@@ -82,9 +83,10 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false) 
     );
   const byline = node('div');
   byline.append(node('strong', name), node('small', 'Personal assistant'));
-  const progress = node('span', 'First steps', 'pv-eyebrow');
+  const progress = node('span', '', 'pv-eyebrow');
+  const caption = document.createTextNode('First steps');
   const step = node('span');
-  progress.append(step);
+  progress.append(caption, step);
   banner.append(avatar, byline, progress);
   dialog.classList.add('first-discovery');
   dialog.querySelector('.pv-eyebrow').replaceWith(banner);
@@ -123,10 +125,15 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false) 
   function screen(kind, title, description) {
     stop();
     dialog.dataset.step = kind;
+    caption.textContent =
+      surface.justSelectedVault && kind === 'welcome' ? 'Personal Vault ready' : 'First steps';
     const stages = ['Discovery', 'Workspaces', 'Your team', 'Working style'];
     const index =
       kind === 'style' ? 3 : kind === 'team' ? 2 : ['check', 'preview'].includes(kind) ? 1 : 0;
-    step.textContent = adding ? stages[index] : index + 1 + ' of 4 · ' + stages[index];
+    step.textContent =
+      adding || styleOnly || kind === 'style'
+        ? stages[index]
+        : index + 1 + ' of 3 · ' + stages[index];
     art.replaceChildren();
     art.hidden = !['welcome', 'approval', 'scanning'].includes(kind);
     heading.textContent = title;
@@ -144,24 +151,27 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false) 
   function welcome() {
     screen(
       'welcome',
-      'Let’s make Ori yours.',
-      'I can look for projects on your ' +
-        computer +
-        ' and help with Downloads, Documents and Desktop. You choose what goes on your map.'
+      'Let’s find your first step.',
+      pa?.mandate?.trim()
+        ? 'You gave me a goal when you hired me. We can start there without scanning, or I can look for a place to start on your ' +
+            computer +
+            '.'
+        : 'I can look for patterns in your files and suggest a place to start. You choose what goes on your map.'
     );
     const note = node('p', 'I’ll ask for permission before scanning.', 'first-reassure');
     note.prepend(icon('shield'));
     body.append(note);
+    if (pa?.mandate?.trim()) body.append(goalAction(hq, dialog, name));
     actions.append(
       button('Choose without scanning', manual),
-      button('Discover on my ' + computer, approval, true)
+      button('Discover on my ' + computer, approval, !pa?.mandate?.trim())
     );
   }
   function approval() {
     screen(
       'approval',
       'Allow one scan of your ' + computer + '?',
-      'I’ll use what I find to suggest workspaces. You’ll review them before anything is added.'
+      'I’ll use what I find to suggest workspaces and a first step. You’ll review them before anything is added.'
     );
     art.append(...folderIdeas().map(building), icon('shield'));
     const scope = node('div', '', 'first-scope');
@@ -355,6 +365,8 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false) 
           const record = ref => {
             const known = team.data.refs.some(previous => previous.id === ref.id);
             team.save('team', [ref]);
+            const signal = roots?.find(row => row.key === ref.folder)?.observation;
+            if (signal && !known) firstTeam(hq).observations.set(ref.id, signal);
             if (!known) build.added(ref.id);
           };
           let issue;
@@ -508,8 +520,12 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false) 
       team,
       drafts,
       active,
-      joined => style(backToTeam, joined),
-      adding ? 'Done' : 'Working style'
+      joined => (team.data.refs.some(ref => ref.folder) ? done() : style(backToTeam, joined)),
+      adding
+        ? 'Done'
+        : team.data.refs.some(ref => ref.folder)
+          ? 'See my first step'
+          : 'Working style'
     );
   }
   async function scan() {
@@ -566,7 +582,8 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false) 
     }
     pick();
   }
-  if (adding && resume) {
+  if (styleOnly) style(done);
+  else if (adding && resume) {
     const idea = { id: 'audio', name: 'Music Production' };
     chosen.set(idea.name, idea);
     void run(() => preview());

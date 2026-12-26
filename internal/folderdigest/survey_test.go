@@ -448,3 +448,16 @@ func TestRankPlaces_IsStable(t *testing.T) {
 		t.Fatalf("order depends on the listing: %v", got)
 	}
 }
+
+func TestSurveyRootActivityCountsOnlyVisibleLooseFiles(t *testing.T) {
+	const shot = "Screenshot 2026-12-09 at 10.21.30 AM.png"
+	home := surveyHome(t, "Desktop/"+shot, "Desktop/other.png", "Desktop/.hidden", "Desktop/file.icloud", "Desktop/Sub/"+shot, "Downloads/"+shot, "Downloads/new.pdf")
+	if err := os.Symlink(filepath.Join(home, "Desktop", shot), filepath.Join(home, "Desktop", "Screenshot 2026-10-18 at 21.03.02.png")); err != nil {
+		t.Fatal(err)
+	}
+	result := survey(t, home, SurveyOptions{})
+	desktop, downloads := placeNamed(t, result, "Desktop"), placeNamed(t, result, "Downloads")
+	if desktop.LooseFiles != 2 || desktop.Screenshots != 1 || downloads.LooseFiles != 2 || downloads.Screenshots != 0 {
+		t.Fatalf("Desktop %+v, Downloads %+v", desktop, downloads)
+	}
+}

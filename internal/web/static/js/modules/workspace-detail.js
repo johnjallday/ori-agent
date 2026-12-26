@@ -568,6 +568,17 @@ export class WorkspaceDetailPage {
     // a result card's "Open full result".
     this.arrivalSearch = typeof window !== 'undefined' ? window.location.search : '';
     const reviewArrival = new URLSearchParams(this.arrivalSearch);
+    let firstDesktop;
+    if (window.location.hash === '#first-screenshots') {
+      const { takeTransition } = await import('./first-desktop.js');
+      if (this._destroyed) return;
+      firstDesktop = takeTransition('open');
+      history.replaceState(null, '', location.pathname + location.search);
+      if (firstDesktop) {
+        this.suppressSetupPrompts = true;
+        this.reviewingScreenshots = true;
+      }
+    }
     if (reviewArrival.get('from_review') === '1') this.suppressSetupPrompts = true;
     this.cacheElements();
     this.ensureScrollablePanelAccessibility();
@@ -615,6 +626,17 @@ export class WorkspaceDetailPage {
     void this.checkTaskScheduleDeepLink();
     if (!this.suppressSetupPrompts && window.location.hash === '#documents-library')
       openQuickLibraryLink(this);
+    if (firstDesktop) {
+      const { arriveScreenshots } = await import('./first-desktop.js');
+      if (this._destroyed) return;
+      const opened = await arriveScreenshots(this, firstDesktop).catch(() => false);
+      if (this._destroyed) return;
+      if (!opened) this.reviewingScreenshots = false;
+      if (!opened)
+        window.Toast?.warning?.(
+          'Desktop changed. Reopen First steps from Home to review screenshots.'
+        );
+    }
     // The way in from what the team found: the Desktop station's own bench.
     const desk =
       window.location.hash === '#desktop-workbench' &&
@@ -17088,7 +17110,7 @@ export class WorkspaceDetailPage {
       this.directories.push(dir);
     });
     for (const dir of this.directories.filter(
-      item => item.desktop && !item.desktopManual && !item.on_map
+      item => !this.reviewingScreenshots && item.desktop && !item.desktopManual && !item.on_map
     )) {
       const reading = readDesktop(request.workspaceId, dir.id, request.controller.signal);
       if (dir.overview_room?.kind === 'desktop')

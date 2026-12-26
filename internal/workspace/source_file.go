@@ -302,7 +302,7 @@ func CurrentTopLevelFile(root, witness, name string, version SourceVersion) bool
 // skips hidden entries and Ori's own record files. It reads names, sizes and
 // times only; no file is opened.
 func ListContainedEntries(root, relativePath string, depth int) (DirectoryListing, error) {
-	return listContainedEntries(root, relativePath, depth, false, "", "", nil)
+	return listContainedEntries(root, relativePath, depth, false, "", "", nil, nil)
 }
 
 // listContainedPage bounds the directory read itself, including names that are
@@ -313,7 +313,7 @@ func listContainedPage(root, relativePath string) (DirectoryListing, error) {
 			return DirectoryListing{}, ErrSourceExcluded
 		}
 	}
-	return listContainedEntries(root, relativePath, 1, true, "", "", nil)
+	return listContainedEntries(root, relativePath, 1, true, "", "", nil, nil)
 }
 
 // ListWitnessedPage lists one bounded level only after verifying the opened
@@ -322,7 +322,7 @@ func ListWitnessedPage(root, relativePath, rootWitness, folderWitness string) (D
 	if rootWitness == "" || folderWitness == "" {
 		return DirectoryListing{}, ErrSourceChanged
 	}
-	return listContainedEntries(root, relativePath, 1, true, rootWitness, folderWitness, nil)
+	return listContainedEntries(root, relativePath, 1, true, rootWitness, folderWitness, nil, nil)
 }
 
 // WitnessedFolderChain resolves one explicitly named folder beyond a bounded
@@ -387,14 +387,16 @@ func ListWitnessedRootPage(root, witness string, cursor DirectoryCursor) (Direct
 	if witness == "" || cursor.Offset < 0 || cursor.Offset >= DirectoryContinuationLimit || cursor.Offset%DirectoryListMaxEntries != 0 {
 		return DirectoryListing{}, DirectoryCursor{}, ErrSourceChanged
 	}
-	listing, err := listContainedEntries(root, "", 1, true, witness, witness, &cursor)
+	listing, err := listContainedEntries(root, "", 1, true, witness, witness, &cursor, nil)
 	if err != nil {
 		return DirectoryListing{}, DirectoryCursor{}, err
 	}
 	return listing, cursor, nil
 }
 
-func listContainedEntries(root, relativePath string, depth int, page bool, witness, folderWitness string, cursor *DirectoryCursor) (DirectoryListing, error) {
+// A non-nil files filter restricts a listing to matching loose files. Apply it
+// before looking up metadata or opening directories, keeping the same raw page cap.
+func listContainedEntries(root, relativePath string, depth int, page bool, witness, folderWitness string, cursor *DirectoryCursor, files func(string) bool) (DirectoryListing, error) {
 	start := "."
 	if strings.TrimSpace(relativePath) != "" && strings.TrimSpace(relativePath) != "." {
 		rel, err := ContainedRelativePath(relativePath)
@@ -457,7 +459,7 @@ func listContainedEntries(root, relativePath string, depth int, page bool, witne
 		}
 		for _, entry := range entries {
 			name := entry.Name()
-			if ContainedEntryExcluded(name) {
+			if ContainedEntryExcluded(name) || (files != nil && (!entry.Type().IsRegular() || !files(name))) {
 				continue
 			}
 			if len(listing.Entries) >= DirectoryListMaxEntries {

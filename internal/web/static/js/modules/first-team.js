@@ -1,3 +1,5 @@
+import { firstSuggestion, screenshotAction, suggestionCard } from './first-suggestion.js';
+import { startScreenshots, desktopIdentity } from './first-desktop.js';
 import { musicTeam, hireMusicManager, resumeMusic } from './first-music.js';
 import { button, node, api, sheet } from './personal-vault.js';
 import { welcomeReference, hireManager, teamOptions, proposedName } from './workspace-welcome.js';
@@ -20,6 +22,8 @@ export function firstTeam(hq) {
     /* No persistence needed to review in this tab. */
   }
   const team = {
+    // The tab keeps creation receipts. Scan observations live only on this page.
+    observations: new Map(),
     data,
     save(stage, added = []) {
       data.stage = stage;
@@ -401,10 +405,16 @@ export async function reviewTeam(
   await load();
 }
 
-export async function workspaceStarts(hq, body, dialog, back) {
+export async function workspaceStarts(hq, body, dialog, { back, activityButtons, result, style }) {
   const team = firstTeam(hq);
-  const rows = await team.rows();
-  if (!dialog.open) return;
+  // A receipt describes completed decisions. Workspace verification gates new
+  // actions, never the person's ability to see the outcome of those decisions.
+  const rows = await team.rows().catch(() => []);
+  const assistant = () => window.PersonalAssistantPanel?._state?.personalAssistant;
+  const active = () =>
+    dialog.open && assistant()?.state === 'active' && assistant().hq_workspace_id === hq;
+  if (!active()) return;
+  const pa = assistant();
   async function addWorkspaces(resume = false) {
     const { discoveryStep } = await import('./first-interview-discovery.js');
     if (!dialog.open) return;
@@ -435,13 +445,10 @@ export async function workspaceStarts(hq, body, dialog, back) {
     rows.length !== team.data.refs.length
       ? node('small', 'Some workspaces couldn’t be verified. Reopen First steps to check again.')
       : null;
-  if (!rows.length) {
-    if (warning) body.prepend(warning);
-    dialog.querySelector('.pv-actions').prepend(...later, add, map);
-    return;
-  }
+  const pick = result ? null : firstSuggestion(pa, rows, team.observations);
   const others = node('details');
   others.append(node('summary', 'Other ways to start'), ...body.children);
+  others.open = !rows.length;
   const primary = [],
     extra = [];
   const recent = new Set(team.data.refs.slice(team.data.latest).map(ref => ref.id));
@@ -451,8 +458,11 @@ export async function workspaceStarts(hq, body, dialog, back) {
     const group = fresh.length ? fresh : candidates;
     return group.find(ws => ws.manager) || group[0];
   }
-  const folder = first(true);
+  const folder = pick?.ws || first(true);
   const blank = first(false);
+  let featured;
+  let screenshots;
+  const actions = dialog.querySelector('.pv-actions');
   for (const ws of rows) {
     const look = ws.manager && ws.root?.look_review;
     const meet =
@@ -470,7 +480,7 @@ export async function workspaceStarts(hq, body, dialog, back) {
           : ws.manager
             ? 'Open'
             : 'Open solo';
-    const start = button('', async () => {
+    async function open(cleanup = false) {
       if (start.disabled) return;
       start.disabled = true;
       try {
@@ -478,17 +488,25 @@ export async function workspaceStarts(hq, body, dialog, back) {
         if (
           !current ||
           current.manager !== ws.manager ||
-          (look && current.root?.look_review !== look)
+          (cleanup &&
+            (current.root?.key !== 'desktop' ||
+              desktopIdentity(current)?.link !== desktopIdentity(ws)?.link ||
+              current.quick_setup_manager_id !== ws.quick_setup_manager_id)) ||
+          (!cleanup && look && current.root?.look_review !== look)
         )
           throw Error();
-        if (!dialog.open) return;
+        if (!active()) return;
+        if (cleanup) return await startScreenshots(hq, current, dialog);
         if (look) return reviewFirstLook(hq, current, dialog, back);
         location.assign(overview(current, meet));
       } catch {
+        if (!dialog.open) return;
         start.disabled = false;
-        start.querySelector('small').textContent = 'Check the map and try again';
+        dialog.querySelector('.pv-error').textContent =
+          'This workspace changed or can’t be opened. Check your map and try again.';
       }
-    });
+    }
+    const start = button('', () => open());
     start.className = 'first-start';
     start.append(
       building({
@@ -499,10 +517,52 @@ export async function workspaceStarts(hq, body, dialog, back) {
       node('strong', look ? 'What’s in ' + ws.name + '?' : meet ? label : ws.name),
       node('small', (meet ? ws.name + ' · Choose a focus' : label) + ' →')
     );
-    if (ws.music || !folder || ws === folder || ws === blank) primary.push(start);
+    if (ws.root?.key === 'desktop' && desktopIdentity(ws)) {
+      screenshots = screenshotAction(ws, () => open(true), result?.remaining);
+      if (look) {
+        start.querySelector('strong').textContent = 'Request a separate first look';
+        start.querySelector('small').textContent =
+          'Review access with ' + ws.manager + ' · May share names with a model';
+      }
+      if (pick?.ws === ws) featured = screenshots;
+    }
+    if (pick?.ws === ws && !featured) featured = start;
+    else if (ws.music || !folder || ws === folder || ws === blank) primary.push(start);
     else extra.push(start);
   }
-  primary.push(...later, map);
+  if (pick && !featured && !pick.ws) {
+    featured = activityButtons.get(pick.kind);
+  }
+  if (pick && (pick.kind === 'goal' || featured))
+    primary.unshift(suggestionCard(hq, pa, pick, featured, dialog));
+  if (result) {
+    dialog.classList.add('first-guided');
+    dialog.querySelector('.pv-eyebrow').textContent =
+      'Desktop · ' + (pa.display_name || 'Personal HQ');
+    dialog.querySelector('.pv-activity-title').textContent = 'Welcome back.';
+    const recap = node('div', '', 'first-receipt');
+    for (const [key, label] of [
+      ['kept', 'Marked to keep'],
+      ['moved', 'Moved to linked folders'],
+      ['trashed', 'Sent to Trash'],
+      ['left', 'Still on Desktop']
+    ]) {
+      if (!Number.isSafeInteger(result[key]) || (key !== 'left' && !result[key])) continue;
+      const line = node('div', label);
+      line.append(node('b', String(result[key])));
+      recap.append(line);
+    }
+    if (!recap.childElementCount)
+      recap.textContent = 'You can return to your Desktop review anytime.';
+    primary.unshift(recap);
+  }
+  if (screenshots && screenshots !== featured) {
+    if (result) primary.splice(1, 0, screenshots);
+    else primary.push(screenshots);
+  }
+  if (rows.some(ws => ws.root)) void style();
+  if (rows.length) primary.push(...later, map);
+  else actions.prepend(...later, map);
   if (extra.length) {
     const more = node('details');
     more.append(
@@ -511,7 +571,7 @@ export async function workspaceStarts(hq, body, dialog, back) {
     );
     primary.push(more);
   }
-  if (warning) primary.unshift(warning);
+  if (warning) primary.splice(result ? 1 : 0, 0, warning);
   body.replaceChildren(...primary, others);
-  dialog.querySelector('.pv-actions').prepend(add);
+  actions.prepend(add);
 }

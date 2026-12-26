@@ -110,8 +110,7 @@ test('six workspaces go up together and six managers walk from HQ, including the
     await expect(studio.locator('.ws-map-tile-team')).toBeVisible();
     await expect(studio).toContainText('Lyra');
     await expect(page.locator('.everyday-walker,.is-awaiting-manager')).toHaveCount(0);
-    await expect(wizard).toContainText('6 managers joined');
-    await button('Skip for now').click();
+    await expect(page.locator('.pv-choices')).toBeVisible();
     await button('Explore my map').click();
     await shot('12-arrivals');
     const list = (await (await request.get('/api/workspaces')).json()).workspaces;

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/directoryid"
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 )
 
 type AwayDeskChoice struct {
@@ -61,7 +62,7 @@ func (h *HTTPHandler) AwayDesktop(ctx context.Context, owner, id, link, path str
 			}
 			return AwayDeskChoice{Title: "Finished work", Reason: "You marked this group finished in Workbench."}
 		}
-		if desktopCapture.MatchString(name) {
+		if folderdigest.IsScreenshotName(name) {
 			if pref.Unavailable || !info.ModTime().Before(time.Now().Add(-time.Duration(pref.Days)*24*time.Hour)) {
 				return AwayDeskChoice{}
 			}

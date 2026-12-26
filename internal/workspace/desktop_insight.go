@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 )
 
 // DesktopInsight names a possible working set, never an instruction or a
@@ -36,7 +38,7 @@ func SuggestDesktop(entries []DirectoryEntry, now time.Time) DesktopInsight {
 		if e.Kind != "file" || e.ModTime.After(now) || e.Version.Placeholder {
 			continue
 		}
-		if desktopCapture.MatchString(e.Name) {
+		if folderdigest.IsScreenshotName(e.Name) {
 			captures++
 			continue
 		}

@@ -50,9 +50,12 @@ type everydayFolder struct {
 	LookState   string `json:"look_state,omitempty"`
 	LookWaiting bool   `json:"look_waiting,omitempty"`
 	// Only a scan's rows carry these.
-	Holds  string `json:"holds,omitempty"`
-	Note   string `json:"note,omitempty"`
-	Ticked bool   `json:"ticked,omitempty"`
+	LooseFiles  int    `json:"loose_files,omitempty"`
+	Screenshots int    `json:"screenshots,omitempty"`
+	Projects    int    `json:"projects,omitempty"`
+	Holds       string `json:"holds,omitempty"`
+	Note        string `json:"note,omitempty"`
+	Ticked      bool   `json:"ticked,omitempty"`
 	// A suggested folder is one the scan recognized nothing in and the person's
 	// assistant pointed at. Label and Why are the model's words, as plain text.
 	Suggested bool   `json:"suggested,omitempty"`

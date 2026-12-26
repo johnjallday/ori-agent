@@ -34,13 +34,10 @@ test('deferral, cancellation, existing storage and cross-tab lock', async ({ pag
   await press('Maybe later');
   await expect(page.getByRole('button', { name: /^Discover on my/ })).toBeVisible();
   await expect(page.locator('#everydayFolders')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Start with Mira', exact: true })).toBeVisible();
   await press('Skip interview');
-  await expect(
-    page
-      .getByRole('heading', { name: 'Where would you like to start?' })
-      .locator('svg[aria-hidden="true"]')
-  ).toBeVisible();
-  await expect(page.locator('.pv-choices button')).toHaveCount(7);
+  await expect(page.getByRole('heading', { name: 'Let’s start with your goal.' })).toBeVisible();
+  await expect(page.locator('.pv-choices details button')).toHaveCount(7);
   await expect(page.locator('.pv-choices button:has(svg[aria-hidden="true"])')).toHaveCount(7);
   await press('Organize my thoughts');
   await expect(page).toHaveURL(/\/my-notes/);
@@ -48,6 +45,7 @@ test('deferral, cancellation, existing storage and cross-tab lock', async ({ pag
   await press('First steps');
   await press('Manage my finances');
   await expect(page.getByLabel('Vault name', { exact: true })).toHaveValue('Personal');
+  await expect(page.locator('dialog.pv-setup[open]')).not.toHaveAttribute('aria-busy', 'true');
   await page.keyboard.press('Escape');
   await expect(page.locator('.pv-sheet')).toHaveCount(0);
   expect(await list()).toHaveLength(0);

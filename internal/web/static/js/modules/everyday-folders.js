@@ -241,7 +241,23 @@ export async function scanWorkspaceHints(hq, signal, progress, onScan) {
     const row = result.folders?.find(item => item.key === key);
     if (!row) return [];
     return [
-      { key, review: row.review, problem: row.problem, note: row.note, linked: !!row.workspace_id }
+      {
+        key,
+        review: row.review,
+        problem: row.problem,
+        note: row.note,
+        linked: !!row.workspace_id,
+        ...(!result.end && row.review && !row.problem && !row.workspace_id
+          ? {
+              observation: {
+                key,
+                files: row.loose_files || 0,
+                shots: row.screenshots || 0,
+                projects: row.projects || 0
+              }
+            }
+          : {})
+      }
     ];
   });
   if (result.end !== 'stopped' && result.token) onScan?.(result.token);

@@ -122,7 +122,7 @@ async function start(hq, key, dialog) {
   dialog.close();
   panel.open(document.getElementById('personalAssistantLauncher'));
 }
-export function choices(hq) {
+export function choices(hq, result) {
   remember(hq, { step: 'choices' });
   const { dialog, heading, body, actions, run } = sheet(
     'Where would you like to start?',
@@ -132,15 +132,33 @@ export function choices(hq) {
   heading.classList.add('pv-activity-title');
   heading.insertAdjacentHTML('afterbegin', icon('compass'));
   body.classList.add('pv-choices');
+  const activityButtons = new Map();
   for (const [key, label, hint, symbol] of activities) {
     const option = button('', () => run(() => start(hq, key, dialog)));
     option.setAttribute('aria-label', label);
     option.insertAdjacentHTML('afterbegin', icon(symbol));
     option.append(node('strong', label), node('small', hint));
+    activityButtons.set(key, option);
     body.append(option);
   }
   void import('./first-team.js')
-    .then(({ workspaceStarts }) => workspaceStarts(hq, body, dialog, () => choices(hq)))
+    .then(({ workspaceStarts }) =>
+      workspaceStarts(hq, body, dialog, {
+        back: () => choices(hq, result),
+        activityButtons,
+        result,
+        style: async () => {
+          const info = await read(interview);
+          if (!dialog.open || ['completed', 'deferred'].includes(info?.status)) return;
+          actions.append(
+            button('Choose reply style', () => {
+              dialog.close();
+              void firstActivity(hq, { styleOnly: true, result });
+            })
+          );
+        }
+      })
+    )
     .catch(() => {
       /* Keep the original activities available offline. */
     });
@@ -178,7 +196,7 @@ export function onboardingQuestions(questions) {
       : question
   );
 }
-export async function firstActivity(hq) {
+export async function firstActivity(hq, { styleOnly = false, result, automatic = false } = {}) {
   if (document.querySelector('.pv-sheet[open], #personalHQInterviewWizard')) return;
   const { step } = progress(hq);
   if (step === 'private')
@@ -186,12 +204,13 @@ export async function firstActivity(hq) {
       remember(hq, { step: 'choices' });
       location.assign(privateRoute(hq, id));
     });
-  if (step === 'choices') return choices(hq);
+  if (!styleOnly && (step === 'choices' || result)) return choices(hq, result);
   const surface = sheet('First steps', 'Optional interview');
   const { dialog, body, actions } = surface;
+  if (automatic && progress(hq).id) surface.justSelectedVault = true;
   const skip = () => {
     dialog.close();
-    choices(hq);
+    choices(hq, result);
   };
   const [info, wizard, discovery] = await Promise.all([
     read(interview),
@@ -216,5 +235,5 @@ export async function firstActivity(hq) {
     if (latest?.status === 'completed' || latest?.status === 'deferred') choices(hq);
     return;
   }
-  discovery.discoveryStep(surface, hq, info, skip);
+  discovery.discoveryStep(surface, hq, info, skip, undefined, false, styleOnly);
 }

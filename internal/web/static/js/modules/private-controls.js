@@ -175,7 +175,7 @@ async function outside(panel, signal) {
 }
 
 // Settings owns a full page. The map uses just the named vault and shortcuts.
-export function controls(hq, page) {
+export function controls(hq, page, firstSetup) {
   if (document.querySelector('.pv-sheet[open]') || (page && !page.hidden)) return;
   const quick = page ? null : sheet('Personal Vault', 'Workspace map');
   const host = page || quick.dialog;
@@ -232,7 +232,7 @@ export function controls(hq, page) {
   }
   function choose(id) {
     if (quick) quick.dialog.close();
-    setup(hq, null, id);
+    setup(hq, quick && !chosen ? firstSetup : null, id);
     const form = document.querySelector('#pv-form')?.closest('dialog');
     form?.addEventListener(
       'close',
