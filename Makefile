@@ -13,6 +13,16 @@ COVERAGE_DIR=coverage
 GO=go
 GOTEST=$(GO) test
 GOBUILD=$(GO) build
+SERVER_BUILD=$(GOBUILD)
+# Only local Mac entrypoints use the managed cache. Hosted builds, release
+# scripts and other platforms keep their existing toolchain requirements.
+ifeq ($(shell uname -s),Darwin)
+ifneq ($(CI),true)
+LOCAL_CACHE=python3 scripts/local_cache.py run
+SERVER_BUILD=$(LOCAL_CACHE) $(GOBUILD) -trimpath
+GOTEST=$(LOCAL_CACHE) $(GO) test
+endif
+endif
 GORUN=$(GO) run
 GOVET=$(GO) vet
 GOFMT=$(GO) fmt
@@ -84,7 +94,7 @@ merge-dependabot: ## Merge Dependabot PRs with green checks (requires gh)
 build: ## Build the server binary
 	@echo "$(BLUE)Building server...$(NC)"
 	@echo "$(BLUE)Version: $(VERSION) | Commit: $(GIT_COMMIT) | Date: $(BUILD_DATE)$(NC)"
-	$(GOBUILD) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME) ./cmd/server
+	$(SERVER_BUILD) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME) ./cmd/server
 	@echo "$(GREEN)✓ Build complete: $(BUILD_DIR)/$(BINARY_NAME)$(NC)"
 
 menubar: ## Build the menu bar app
@@ -137,11 +147,11 @@ clean: ## Clean build artifacts
 clean-test-artifacts: ## Delete Ori test artifacts from the system temp directory
 	@./scripts/clean-test-artifacts.sh --delete
 
-prune-test-cache: ## Explicitly prune stale Ori artifacts and an oversized Go build cache; verify the cache is idle first
-	@./scripts/prune-test-cache.sh
+prune-test-cache: ## Trim only idle, managed Ori caches and expired sandboxes
+	@python3 -B scripts/local_cache.py prune
 
-cache-report: ## Report stale Ori artifacts and Go build cache size without deleting anything
-	@./scripts/prune-test-cache.sh --dry-run
+cache-report: ## Show disk headroom, Ori cleanup candidates and external Go cache size
+	@python3 -B scripts/local_cache.py report
 
 reset-dev: ## Archive, recreate, and launch a fresh development profile
 	@./scripts/reset-dev.sh $(RESET_DEV_ARGS)
@@ -203,6 +213,7 @@ test: ## Run all tests (unit + integration; excludes node_modules)
 .PHONY: test-release test-devtools test-macos-signing
 # Application-owned contracts: fake tools only, never fetch/install a companion.
 test-devtools: ## Test workflow wrappers and Ori project adapters offline
+	@python3 -B scripts/local_cache.test.py
 	@python3 scripts/devtools-wrappers.test.py
 	@python3 scripts/devtools-project.test.py
 	@python3 scripts/paired-plugin-source.test.py
@@ -371,7 +382,7 @@ ci-local: ## Run CI's gates locally, in CI's order, with CI's pins (wt pr runs t
 
 .PHONY: ci-local-focus
 ci-local-focus: ## Test one Go package/file (optional RUN regex) or JS module/test: FOCUS=path
-	@python3 scripts/ci-feedback.py focus
+	@$(LOCAL_CACHE) python3 scripts/ci-feedback.py focus
 
 ci-local-quick: ## Check branch and working changes, including new files, with affected or full short units
 	@bash scripts/ci-local.sh --quick $(CI_LOCAL_ARGS)

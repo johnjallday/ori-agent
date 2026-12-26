@@ -7,6 +7,7 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -52,6 +53,12 @@ function fixture(t) {
           ...process.env,
           PATH: `${bin}:${process.env.PATH}`,
           TMPDIR: temp,
+          XDG_CACHE_HOME: join(root, 'cache'),
+          GOCACHE: '',
+          GOCACHEPROG: '',
+          CI: '',
+          GITHUB_ACTIONS: '',
+          ORI_SKIP_CACHE_PRUNE: '0',
           E2E_TEST_REPO: repo,
           E2E_TEST_LAUNCH: String(++launch),
           XDG_CONFIG_HOME: join(root, 'unrelated-user-config')
@@ -78,6 +85,16 @@ test('explicit reuse starts and stops a new server in the same owned HOME', t =>
     return pid;
   });
   assert.notEqual(pids[0], pids[1]);
+});
+
+test('explicit reuse protects an expired sandbox before the build runs maintenance', t => {
+  const { owned, run } = fixture(t);
+  const marker = join(owned, '.ori-expire-v1');
+  writeFileSync(marker, 'ori-disposable-v1\n', { mode: 0o600 });
+  utimesSync(marker, 1, 1);
+  const result = run('--sandbox', owned);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(readFileSync(marker, 'utf8'), 'ori-disposable-v1\n');
 });
 
 test('default fresh sandboxes gain a canonical worktree ownership marker', t => {

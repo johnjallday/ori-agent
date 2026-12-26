@@ -35,7 +35,7 @@ class DeliveryFixture(unittest.TestCase):
             self.env.pop(key, None)
         self.cmd('git', 'init', '-qb', 'dev')
         self.cmd('git', 'remote', 'add', 'origin', self.repo)
-        for name in ('ci-local.sh', 'ci-feedback.py', 'ci-unit-queue.py', 'ci_host.py', 'pr-unit-scope.py', 'list-unit-packages.sh',
+        for name in ('ci-local.sh', 'local_cache.py', 'ci-feedback.py', 'ci-unit-queue.py', 'ci_host.py', 'pr-unit-scope.py', 'list-unit-packages.sh',
                      'run-test-command.sh', 'devtools-project.sh', 'lib/devtools-selector.sh',
                      'lib/devtools-project.zsh'):
             dest = self.repo / 'scripts' / name
@@ -303,6 +303,28 @@ class Feedback(DeliveryFixture):
                 self.assertIn('superseded', log.read_text())
             self.assertEqual(os.readlink(link), record)
         self.assertEqual(self.effects.read_text().splitlines(), ['validation'] * 3)
+
+    def test_low_space_before_start_and_after_queue_prevents_delivery(self):
+        self.put('broad-change', 'full')
+        # Only this disposable checkout simulates disk space. Use the actual
+        # queue, runner boundary and pre-push adapter without a production bypass.
+        guard = self.repo / 'scripts/local_cache.py'
+        guard.rename(guard.with_name('cache_impl.py'))
+        self.put('scripts/local_cache.py', """import os, sys
+import cache_impl
+free = 19 if sys.argv[1] == os.environ.get('LOW_STAGE') else 100
+cache_impl.headroom = lambda path: (free * cache_impl.GIB, '/fixture')
+cache_impl.main(sys.argv[1:])
+""")
+        self.commit()
+        for stage in ('gate', 'units', 'readme'):
+            result = self.deliver(success=False, LOW_STAGE=stage, CI='', GITHUB_ACTIONS='',
+                                  CI_LOCAL_ARGS='--readme')
+            self.assertIn('less than 20 GiB', result)
+            if stage == 'units':
+                self.assertIn('for the unit-test lock', result)
+            self.assertNotIn('push', self.effects.read_text().splitlines())
+        self.assertEqual(self.effects.read_text().splitlines().count('full'), 1)
 
     def test_missing_entry_point_cannot_authorize_delivery(self):
         self.put('scripts/ci-local.sh', '# missing gate\n')

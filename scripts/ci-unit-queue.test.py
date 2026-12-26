@@ -146,9 +146,14 @@ class Queue(unittest.TestCase):
                 self.fail('timed out: ' + '\n'.join(Path(log.name).read_text() for _, _, log in self.jobs))
             time.sleep(0.02)
 
-    def start(self, name, kind='full', tz='UTC'):
+    def start(self, name, kind='full', tz='UTC', arrival=None):
         log = (self.root / f'{len(self.jobs)}.log').open('w')
-        job = subprocess.Popen([sys.executable, '-u', QUEUE, kind, '', sys.executable, '-c', RUNNER, name],
+        args = [sys.executable, '-u']
+        if arrival is not None:
+            args.extend(['-c', 'import sys, runpy, time; sys.argv.pop(0); '
+                         f'time.monotonic_ns = lambda: {arrival}; '
+                         'runpy.run_path(sys.argv[0], run_name="__main__")'])
+        job = subprocess.Popen([*args, QUEUE, kind, '', sys.executable, '-c', RUNNER, name],
                                cwd=self.root, env=dict(self.env, TZ=tz), stdout=log, stderr=subprocess.STDOUT)
         self.jobs.append((name, job, log))
         return job
@@ -417,6 +422,20 @@ class Queue(unittest.TestCase):
         (directory / 'suite').mkdir()
         self.assertNotEqual(self.shared('unsafe').wait(timeout=5), 0)
         self.assertEqual(self.order(), [])
+
+    def test_waiters_keep_fifo_with_process_relative_clocks(self):
+        first = self.start('active', arrival=100)
+        self.until(lambda: self.order() == ['active'])
+        earlier = self.start('earlier', arrival=200)
+        self.queued()
+        later = self.start('later', arrival=1)
+        self.queued()
+        self.release('earlier')
+        self.release('later')
+        self.release('active')
+        for job in (first, earlier, later):
+            self.assertEqual(job.wait(timeout=10), 0)
+        self.assertEqual(self.order(), ['active', 'earlier', 'later'])
 
     def test_short_turns_and_bounded_full_wait(self):
         first = self.start('active')
