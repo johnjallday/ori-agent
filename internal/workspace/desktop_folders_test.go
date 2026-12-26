@@ -3,6 +3,7 @@ package workspace
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -114,7 +115,7 @@ func TestDesktopFolderReviewDetectsProjectsCopiesAndUnregisteredWorkspaces(t *te
 	copyDir := desktopFolderAt(t, f.root, "Bundle/nested")
 	desktopFile(t, copyDir, "workspace.json", "{}")
 	view := desktopRead(t, f, 200)
-	if len(view.Rows) != 3 || !view.Rows[0].Folder.Suggest || view.Rows[1].Name != "Bundle.zip" || view.Rows[1].Group != "" || view.Rows[2].Folder.Project == "" {
+	if len(view.Rows) != 3 || !strings.Contains(view.Rows[0].Folder.Note, "extracted copy") || view.Rows[0].Suggest || view.Rows[1].Name != "Bundle.zip" || view.Rows[1].Group != "" || view.Rows[2].Folder.Project == "" {
 		t.Fatal(view)
 	}
 	root, err := os.OpenRoot(f.root)

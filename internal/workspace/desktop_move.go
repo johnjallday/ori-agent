@@ -26,7 +26,7 @@ type desktopPlace struct {
 var errDesktopDestination = refuse(http.StatusConflict, "The destination changed or is disconnected. Review Desktop again.")
 
 func (req desktopRequest) valid() bool {
-	if req.Minutes != 0 && req.Action != "preference" {
+	if (req.Minutes != 0 || req.Style != "") && req.Action != "preference" {
 		return false
 	}
 	if req.Action != "project" && req.Target != (DesktopTarget{}) {
@@ -41,7 +41,10 @@ func (req desktopRequest) valid() bool {
 		}
 		switch req.Action {
 		case "preference":
-			return len(req.Items) == 0 && req.WorkID == "" && req.Title == "" && desktopWaitLabel(req.Minutes) != ""
+			return len(req.Items) == 0 && req.WorkID == "" && req.Title == "" &&
+				(req.Minutes != 0 || req.Style != "") &&
+				(req.Minutes == 0 || desktopWaitLabel(req.Minutes) != "") &&
+				(req.Style == "" || desktopStyleOf(req.Style).id != "")
 		case "visit", "dismiss":
 			return len(req.Items) == 0 && req.WorkID == "" && req.Title == ""
 		case "finish", "resume", "dissolve", "unlink":

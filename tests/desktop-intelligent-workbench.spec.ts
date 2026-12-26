@@ -244,6 +244,12 @@ test('Desktop manager: a first look, a corrected group and reversible move', asy
   await button('Save in Memory').press('Enter');
   await expect(line).toContainText('screenshot after 7 days');
   await expect(bench).toContainText('Screenshots older than 7 days');
+  // The two choices are saved apart: changing the style leaves the wait alone.
+  await expect(line).toContainText('Keeping only what you’re on now');
+  await change.click();
+  await bench.getByRole('radio', { name: 'It’s my pile' }).check();
+  await button('Save in Memory').click();
+  await expect(line).toContainText('Keeping your pile · done with a screenshot after 7 days');
   await button('Recording session').click();
   await button('Mark finished').click();
   await expect(bench.locator('.desk-lanes > div').last()).toContainText('Recording session');

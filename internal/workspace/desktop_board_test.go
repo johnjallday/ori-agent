@@ -46,6 +46,7 @@ func TestDesktopBoardFollowsOriginalsExcludesCleanupAndRejectsReplay(t *testing.
 	q.Title = "Sessions"
 	sendDesk(t, f, q, 200)
 	sendDesk(t, f, q, 409)
+	desktopAge(t, f.root, note, 60*day)
 	f.h.linkedMoves = NewLinkedMoveStore(filepath.Dir(f.h.linkedMoves.path))
 	v = desktopRead(t, f, 200)
 	if v.LastVisit == "" || len(v.Work) != 1 || v.Work[0].Title != "Sessions" || v.Suggestions != 1 || len(v.Insight.Members) != 0 {
@@ -87,7 +88,7 @@ func TestDesktopScopedGroupsAndRelink(t *testing.T) {
 	requireMacMove(t)
 	f := desktopFixture(t)
 	const file = "Notes.pdf"
-	desktopFile(t, f.root, file, "notes")
+	desktopOldFile(t, f.root, file, "notes")
 	desktopFile(t, f.root, "Mix.wav", "audio")
 	v := desktopRead(t, f, 200)
 	loose := deskRequest(v, "trash", "Mix.wav")

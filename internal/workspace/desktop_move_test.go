@@ -36,6 +36,13 @@ func desktopFile(t *testing.T, root, name, text string) {
 		t.Fatal(err)
 	}
 }
+
+// desktopOldFile is old enough for a suggestion under the starting style.
+func desktopOldFile(t *testing.T, root, name, text string) {
+	t.Helper()
+	desktopFile(t, root, name, text)
+	desktopAge(t, root, name, 60*day)
+}
 func desktopExpect(t *testing.T, root, name, text string) {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(root, name)) // #nosec G304 G703 -- test fixtures
@@ -49,8 +56,8 @@ func TestDesktopPreviewBindsDestinationAndOnlySuccessfulMovesUndo(t *testing.T) 
 	f := desktopFixture(t)
 	docs := t.TempDir()
 	f.link(t, "docs", "Documents", docs)
-	desktopFile(t, f.root, "A.pdf", "approved")
-	desktopFile(t, f.root, "B.pdf", "blocked")
+	desktopOldFile(t, f.root, "A.pdf", "approved")
+	desktopOldFile(t, f.root, "B.pdf", "blocked")
 	req := desktopPreview(t, f, "move")
 	desktopExpect(t, f.root, "A.pdf", "approved")
 	tampered := req
@@ -83,7 +90,7 @@ func TestDesktopUndoRequiresTheOriginalDestination(t *testing.T) {
 	f := desktopFixture(t)
 	docs := desktopFolderAt(t, t.TempDir(), "Documents")
 	f.link(t, "docs", "Documents", docs)
-	desktopFile(t, f.root, "Record.pdf", "original")
+	desktopOldFile(t, f.root, "Record.pdf", "original")
 	req := desktopPreview(t, f, "move")
 	res, body := f.send(t, f.h.DesktopAction, req)
 	if res.Code != 200 || desktopRead(t, f, 200).Undo == nil {
@@ -109,7 +116,7 @@ func TestDesktopRechecksSourceAndDestinationAccess(t *testing.T) {
 	f := desktopFixture(t)
 	docs := t.TempDir()
 	f.link(t, "docs", "Documents", docs)
-	desktopFile(t, f.root, "A.pdf", "unchanged")
+	desktopOldFile(t, f.root, "A.pdf", "unchanged")
 	req := desktopPreview(t, f, "move")
 	if err := os.Chmod(docs, 0500); err != nil {
 		t.Fatal(err)
@@ -134,9 +141,9 @@ func TestDesktopRechecksSourceAndDestinationAccess(t *testing.T) {
 func TestDesktopTrashRejectsReplacementAndRecoversFromSystemTrash(t *testing.T) {
 	requireMacMove(t)
 	f := desktopFixture(t)
-	desktopFile(t, f.root, "A.pdf", "old")
+	desktopOldFile(t, f.root, "A.pdf", "old")
 	req := desktopPreview(t, f, "trash")
-	desktopFile(t, f.root, "A.pdf", "replacement")
+	desktopOldFile(t, f.root, "A.pdf", "replacement")
 	if res, _ := f.send(t, f.h.DesktopAction, req); res.Code != 409 {
 		t.Fatal(res.Body)
 	}

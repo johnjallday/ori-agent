@@ -40,7 +40,10 @@ type desktopFolder struct {
 	Protected  bool     `json:"protected,omitempty"`
 	Incomplete bool     `json:"incomplete,omitempty"`
 	Project    string   `json:"project,omitempty"`
-	Suggest    bool     `json:"suggest,omitempty"`
+	// Changed is the newest of the folder's own date, which moves when an entry
+	// is added or removed, and its immediate entries' dates, which move when a
+	// file there is edited. An edit deeper than that is not seen.
+	Changed time.Time `json:"changed,omitzero"`
 }
 
 // Include managed, imported, anchored and linked roots and filesystem
@@ -113,8 +116,16 @@ func inspectDesktopFolder(root *os.Root, entry DirectoryEntry, protected bool, a
 	if err != nil || partial {
 		return incomplete
 	}
-	f := &desktopFolder{Count: len(entries), Empty: len(entries) == 0}
+	f := &desktopFolder{Count: len(entries), Empty: len(entries) == 0, Changed: entry.ModTime.UTC()}
 	for _, item := range entries {
+		info, err := sub.Lstat(item.Name())
+		if err != nil {
+			return incomplete
+		}
+		// Finder rewrites its own view file when the folder is only looked at.
+		if info.ModTime().After(f.Changed) && item.Name() != ".DS_Store" {
+			f.Changed = info.ModTime().UTC()
+		}
 		if ContainedEntryExcluded(item.Name()) {
 			continue
 		}
@@ -133,11 +144,11 @@ func inspectDesktopFolder(root *os.Root, entry DirectoryEntry, protected bool, a
 	case f.Project != "":
 		f.Note = "Project · " + f.Project
 	case f.Empty:
-		f.Note, f.Suggest = "Empty · review before sending to Trash", true
+		f.Note = "Empty · review before sending to Trash"
 	case name == "exports" || strings.HasPrefix(name, "exports ") || strings.HasPrefix(name, "exports-"):
-		f.Note, f.Suggest = "Move exports together, keeping the folder intact", true
+		f.Note = "Move exports together, keeping the folder intact"
 	case archives[name]:
-		f.Note, f.Suggest = "Possible extracted copy · compare with the archive in Files", true
+		f.Note = "Possible extracted copy · compare with the archive in Files"
 	default:
 		f.Note = "Use this folder often? Keep it on Desktop."
 	}

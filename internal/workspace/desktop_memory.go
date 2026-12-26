@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -14,6 +15,10 @@ type desktopPreference struct {
 	Wait        string `json:"wait,omitempty"` // Minutes in words, for every surface that states it
 	Saved       bool   `json:"saved"`
 	Unavailable bool   `json:"unavailable,omitempty"`
+	// The style is a second line, verified by itself.
+	Style            string `json:"style,omitempty"`
+	StyleSaved       bool   `json:"style_saved"`
+	StyleUnavailable bool   `json:"style_unavailable,omitempty"`
 	// Unreadable means Memory itself could not be read, so no save can put it
 	// right. A damaged or repeated line can be replaced by a new choice.
 	Unreadable bool `json:"unreadable,omitempty"`
@@ -52,9 +57,17 @@ var errDesktopChoice = refuse(http.StatusConflict, "Memory or Desktop changed wh
 func (h *HTTPHandler) deskPreference(id, scope string) desktopPreference {
 	snap, err := NewMemoryStore(h.folderResolver).SnapshotExact(id)
 	if err != nil {
-		return desktopPreference{Unavailable: true, Unreadable: true}
+		return desktopPreference{Unavailable: true, StyleUnavailable: true, Unreadable: true}
 	}
-	pref := desktopPreference{fileHash: snap.FileHash, Minutes: desktopWaits[0].minutes}
+	pref := desktopPreference{fileHash: snap.FileHash, Minutes: desktopWaits[0].minutes, Style: desktopStyles[0].id}
+	if lines := managedLines(snap, "desktop-style:"+scope); len(lines) > 0 {
+		i := slices.IndexFunc(desktopStyles, func(s desktopStyle) bool { return exactChoice(lines, s.line) })
+		if i < 0 {
+			pref.StyleUnavailable, pref.Style = true, ""
+		} else {
+			pref.StyleSaved, pref.Style = true, desktopStyles[i].id
+		}
+	}
 	if lines := managedLines(snap, "desktop-review:"+scope); len(lines) > 0 {
 		i := slices.IndexFunc(desktopWaits, func(w desktopWait) bool { return exactChoice(lines, desktopPreferenceText(w.minutes)) })
 		if i < 0 {
@@ -95,19 +108,33 @@ func (h *HTTPHandler) DesktopWait(ctx context.Context, id, link string) string {
 	return h.deskPreference(id, deskScope(owner, ref, witness)).Wait
 }
 
+// Both choices go to Memory in one write, so a Save never lands by halves. A
+// choice left out of the request is left alone, even one that is damaged.
 func (h *HTTPHandler) saveDeskPreference(id string, v desktopView, q desktopRequest) (string, error) {
 	p := v.Preference
 	if p.Unreadable {
 		return "", refuse(http.StatusConflict, "This workspace’s Memory could not be read, so nothing was saved.")
 	}
-	if p.Saved && p.Minutes == q.Minutes {
+	var entries []MemoryEntry
+	var said []string
+	add := func(text, provenance, words string) {
+		entries = append(entries, MemoryEntry{Type: MemoryTypeFeedback, Date: time.Now().UTC().Format("2006-01-02"), Text: text, Provenance: provenance})
+		said = append(said, words)
+	}
+	if q.Style != "" && (!p.StyleSaved || p.Style != q.Style) {
+		style := desktopStyleOf(q.Style)
+		add(style.line, "desktop-style:"+v.scope, style.said)
+	}
+	if q.Minutes != 0 && (!p.Saved || p.Minutes != q.Minutes) {
+		add(desktopPreferenceText(q.Minutes), "desktop-review:"+v.scope, "done with a screenshot after "+desktopWaitLabel(q.Minutes))
+	}
+	if len(entries) == 0 {
 		return "That is already saved in Memory.", nil
 	}
-	entry := MemoryEntry{Type: MemoryTypeFeedback, Date: time.Now().UTC().Format("2006-01-02"), Text: desktopPreferenceText(q.Minutes), Provenance: "desktop-review:" + v.scope}
-	if err := NewMemoryStore(h.folderResolver).ReplaceManagedExact(id, p.fileHash, []MemoryEntry{entry}); err != nil {
+	if err := NewMemoryStore(h.folderResolver).ReplaceManagedExact(id, p.fileHash, entries); err != nil {
 		return "", errDesktopChoice
 	}
-	message := "Saved in Memory: done with a screenshot after " + desktopWaitLabel(q.Minutes) + "."
+	message := "Saved in Memory: " + strings.Join(said, " · ") + "."
 	if h.linkedMoves.recordDesk(v, message, nil) != nil {
 		message += " Decision history could not be saved."
 	}

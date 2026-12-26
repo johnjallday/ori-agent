@@ -489,7 +489,7 @@ func TestTicketMove_ADesktopMoveTellsTheTicketFirst(t *testing.T) {
 	f.press(t, token)
 	f.rewrite(t, func(r *LinkedMoveRecord) { r.Ticket.Settled = false })
 	f.unheard(t)
-	desktopFile(t, f.root, "Loose.pdf", "loose")
+	desktopOldFile(t, f.root, "Loose.pdf", "loose")
 	desk := desktopRead(t, f.linkedOpenFixture, 200)
 	req := desktopRequest{Action: "move", Place: &desk.Places[0]}
 	for _, row := range desk.Rows {

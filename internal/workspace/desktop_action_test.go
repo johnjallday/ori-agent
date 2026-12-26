@@ -8,23 +8,23 @@ import (
 )
 
 func TestDesktopClassification(t *testing.T) {
-	cutoff := time.Now().Add(-7 * 24 * time.Hour)
-	for name, want := range map[string]string{
-		"Screen Shot 2025-02-18 at 1.02.03\u202fPM.png": "Screenshots",
-		"Screenshot 2025-02-18 at 17.56.59.png":         "Screenshots",
-		"screenshot of the team.jpg":                    "", "photo.png": "", "Screenshot 2025-02-18 at 17.56.59.png.exe": "",
-		"export-data.pdf": "Temporary exports", "notes.PDF": "Loose documents",
-		"Screenshot 2025-18-95 at 63.41.02.png": "",
+	now := time.Now()
+	pref := desktopPreference{Minutes: 30, Wait: "30 minutes", Style: "pile"}
+	cutoff := pref.screenshotCutoff(now)
+	for name, want := range map[string]bool{
+		"Screen Shot 2025-02-18 at 1.02.03\u202fPM.png": true,
+		"Screenshot 2025-02-18 at 17.56.59.png":         true,
+		"screenshot of the team.jpg":                    false, "photo.png": false, "Screenshot 2025-02-18 at 17.56.59.png.exe": false,
+		"export-data.pdf": false, "notes.PDF": false,
+		"Screenshot 2025-18-95 at 63.41.02.png": false,
 	} {
-		entry := DirectoryEntry{Name: name, ModTime: cutoff.Add(-time.Second)}
-		if got := desktopFileGroup(entry, cutoff); got != want {
-			t.Errorf("%s: %q", name, got)
+		row := desktopRow{Name: name, Capture: desktopCapture.MatchString(name), entry: DirectoryEntry{Name: name, ModTime: cutoff.Add(-time.Second)}}
+		if pref.suggest(&row, now); row.Suggest != want || (row.Group == "Screenshots") != want {
+			t.Errorf("%s: %q", name, row.Group)
 		}
-		if want == "Screenshots" {
-			entry.ModTime = cutoff
-			if desktopFileGroup(entry, cutoff) != "" {
-				t.Error("recent screenshot suggested")
-			}
+		row.entry.ModTime = cutoff
+		if pref.suggest(&row, now); row.Suggest {
+			t.Error("recent screenshot suggested")
 		}
 	}
 }
@@ -36,6 +36,7 @@ func TestDesktopKeepSurvivesRestartAndRenameNotReplacement(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(f.root, name), []byte("file"), 0600); err != nil {
 			t.Fatal(err)
 		}
+		desktopAge(t, f.root, name, 60*day)
 	}
 	put("one.pdf")
 	put("two.pdf")

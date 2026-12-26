@@ -139,9 +139,13 @@ test('Desktop cleanup, disconnection, Undo and retained choices', async ({
     writeFileSync(path, png);
     utimesSync(path, 1000000000, 1000000000);
   }
-  for (const name of pdfs) writeFileSync(join(desk, name), name);
+  for (const name of pdfs) {
+    writeFileSync(join(desk, name), name);
+    utimesSync(join(desk, name), 1000000000, 1000000000);
+  }
   mkdirSync(join(desk, 'Exports'));
   writeFileSync(mix(desk), 'mix fixture');
+  for (const path of [mix(desk), join(desk, 'Exports')]) utimesSync(path, 1000000000, 1000000000);
   mkdirSync(join(desk, 'Night Drive'));
   writeFileSync(song, 'song fixture');
   await create('Night Drive', join(desk, 'Night Drive'));
@@ -176,8 +180,8 @@ test('Desktop cleanup, disconnection, Undo and retained choices', async ({
   expect(start[3]).toBeGreaterThan(0);
   await enter();
   await expect(bench.locator('.desktop-manager')).toHaveCSS('animation-name', 'desk-check');
-  await expect(bench).toContainText('Screenshots older than 7 days15');
-  await expect(bench).toContainText('Loose documents2');
+  await expect(bench).toContainText('Screenshots older than 30 minutes15');
+  await expect(bench).toContainText('Untouched for two weeks3');
   await shot('acceptance-summary');
   await button('Later').click();
   await expect(station).toBeFocused();
@@ -200,7 +204,7 @@ test('Desktop cleanup, disconnection, Undo and retained choices', async ({
   await expect(bench).toContainText('Moved 14 items');
   expect(readdirSync(join(root, '.Trash')).sort()).toEqual(shots.slice(1));
   await button('Review cleanup').click();
-  await button('Select all Loose documents').click();
+  await button('Select all Untouched for two weeks').click();
   await button('Move to…').click();
   await button('Documents').click();
   await button('Confirm: Move to Documents').click();

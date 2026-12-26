@@ -26,12 +26,10 @@ export async function readDesktop(workspace, link, signal) {
   return { status: 'Unavailable', rows: [] };
 }
 
+// The server decides what gets a suggestion and why. Only show it, by group.
 export function desktopGroups(view) {
-  return ['Screenshots', 'Loose documents', 'Temporary exports']
-    .map(group => ({
-      group,
-      rows: view.rows.filter(row => !row.kept && !row.folder && row.group === group)
-    }))
+  return ['Screenshots', 'Untouched for two weeks', 'Everything else', 'Empty folders']
+    .map(group => ({ group, rows: view.rows.filter(row => row.suggest && row.group === group) }))
     .filter(({ rows }) => rows.length);
 }
 
@@ -46,7 +44,7 @@ export function desktopOverview(view) {
     groupTitle(group, view),
     String(rows.length)
   ]);
-  const folders = view.rows.filter(row => row.folder && !row.kept).length;
+  const folders = view.rows.filter(row => row.folder && !row.kept && !row.suggest).length;
   const kept = view.rows.filter(row => row.kept).length;
   if (folders) rows.push(['Folders · review separately', String(folders)]);
   if (kept) rows.push(['Kept on Desktop', String(kept)]);
@@ -552,9 +550,11 @@ export function openDesktopWorkbench({
       const title = add(panel, 'div', null, 'desktop-count');
       add(title, 'h3', `${group} (${rows.length})`);
       const reason = {
-        Screenshots: `Timestamped capture names, unchanged for more than ${view.preference?.wait} (${view.preference?.saved ? 'your choice in Memory' : 'where everyone starts'}).`,
-        'Loose documents': 'Loose document extensions at the top of Desktop, outside saved groups.',
-        'Temporary exports': 'Names starting with “Export” may be temporary. Check before removing.'
+        Screenshots: 'Names with a capture date and time, older than your wait.',
+        'Untouched for two weeks':
+          'A folder is dated by the newest change at its top level, not deeper inside.',
+        'Everything else': 'You like your Desktop empty, so whatever you have not kept is here.',
+        'Empty folders': 'Checked for hidden files too.'
       }[group];
       add(panel, 'p', reason, 'desktop-note');
       const checks = [];
@@ -567,6 +567,11 @@ export function openDesktopWorkbench({
       });
       all.setAttribute('aria-label', `Select all ${group}`);
       for (const row of rows) {
+        // A folder is reviewed one at a time, never as part of a selection.
+        if (row.folder) {
+          folderLine(row, review);
+          continue;
+        }
         const line = add(panel, 'label', null, 'desktop-row');
         const input = add(line, 'input');
         input.type = 'checkbox';
@@ -583,38 +588,45 @@ export function openDesktopWorkbench({
           update();
         };
         if (row.selection) checks.push(input);
-        add(line, 'bdi', row.name);
+        const words = add(line, 'span');
+        add(words, 'bdi', row.name);
+        add(words, 'span', row.reason, 'desktop-note desktop-reason');
         if (!row.selection) add(line, 'span', 'Read only');
       }
+      if (rows.every(row => row.folder)) all.remove();
       all.disabled = !checks.length;
     }
     button(actions, 'Back', () => summary());
     update();
   }
 
+  function folderLine(row, back) {
+    const line = add(panel, 'div', null, 'desktop-count');
+    const label = add(line, 'div');
+    add(label, 'bdi', row.name);
+    if (row.reason) add(label, 'div', row.reason, 'desktop-note');
+    add(label, 'div', row.folder.note, 'desktop-note');
+    if (row.selection)
+      button(line, 'Review', () => inspect(row, back)).setAttribute(
+        'aria-label',
+        `Review ${row.name}`
+      );
+  }
+
   function folderList(folders) {
     reset();
     add(panel, 'h3', 'Folders on Desktop');
     add(panel, 'p', 'Review one folder at a time. Files inside move together.');
-    for (const row of folders) {
-      const line = add(panel, 'div', null, 'desktop-count');
-      const label = add(line, 'div');
-      add(label, 'bdi', row.name);
-      add(label, 'div', row.folder.note, 'desktop-note');
-      if (row.selection)
-        button(line, 'Review', () => inspect(row, folders)).setAttribute(
-          'aria-label',
-          `Review ${row.name}`
-        );
-    }
+    for (const row of folders) folderLine(row, () => folderList(folders));
     button(actions, 'Back', () => summary());
   }
 
-  function inspect(row, folders) {
+  function inspect(row, back) {
     reset();
     const folder = row.folder;
-    const again = () => inspect(row, folders);
+    const again = () => inspect(row, back);
     add(panel, 'h3', row.name);
+    if (row.reason) add(panel, 'p', row.reason);
     add(panel, 'p', folder.note);
     add(
       panel,
@@ -646,7 +658,7 @@ export function openDesktopWorkbench({
         });
     }
     controls(() => [row], again, folder);
-    button(actions, 'Back', () => folderList(folders));
+    button(actions, 'Back', back);
   }
 
   function controls(selected, cancel, folder) {

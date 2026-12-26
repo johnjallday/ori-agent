@@ -44,6 +44,8 @@ type desktopRow struct {
 	active    bool
 	Name      string         `json:"name"`
 	Group     string         `json:"group"`
+	Suggest   bool           `json:"suggest,omitempty"`
+	Reason    string         `json:"reason,omitempty"`
 	Selection string         `json:"selection,omitempty"`
 	Preview   string         `json:"preview,omitempty"`
 	Kept      bool           `json:"kept,omitempty"`
@@ -92,7 +94,7 @@ func (h *HTTPHandler) DesktopWorkbench(w http.ResponseWriter, r *http.Request) {
 	digest := sha256.New()
 	_, _ = fmt.Fprintln(digest, view.scope)
 	for _, row := range view.Rows {
-		if row.Group == "Screenshots" && !row.Kept && row.Folder == nil {
+		if row.Group == desktopShots {
 			_, _ = fmt.Fprintf(digest, "%q:%v\n", row.Name, row.entry.Version)
 		}
 	}
@@ -151,7 +153,7 @@ func (h *HTTPHandler) desktopListing(ctx context.Context, ref DirectoryReference
 		}
 	}
 	remaining := 2000
-	cutoff := view.Preference.screenshotCutoff(time.Now())
+	now := time.Now()
 	for _, entry := range listing.Entries {
 		if (filesOnly || entry.Kind != "folder") && (entry.Kind != "file" || !entry.mode.IsRegular()) {
 			continue
@@ -160,12 +162,12 @@ func (h *HTTPHandler) desktopListing(ctx context.Context, ref DirectoryReference
 			listing.Incomplete = true
 			continue
 		}
-		row := desktopRow{Name: entry.Name, entry: entry, Group: desktopFileGroup(entry, cutoff)}
+		row := desktopRow{Name: entry.Name, entry: entry}
 		if entry.Kind == "folder" {
-			row.Group = "Folders"
 			row.Folder = inspectDesktopFolder(root, entry, protected[strings.ToLower(entry.Name)], archives, &remaining)
 			if row.Folder.Protected || row.Folder.Incomplete {
 				listing.Incomplete = listing.Incomplete || row.Folder.Incomplete
+				view.Preference.suggest(&row, now)
 				view.Rows = append(view.Rows, row)
 				continue
 			}
@@ -189,13 +191,11 @@ func (h *HTTPHandler) desktopListing(ctx context.Context, ref DirectoryReference
 		row.Kept = doc.DesktopKeeps[row.pinKey]
 		row.Modified = entry.ModTime.UTC()
 		row.Capture = entry.Kind == "file" && desktopCapture.MatchString(entry.Name)
-		if row.Capture && view.Preference.Unavailable {
-			row.Group = ""
-		}
 		if g, ok := groups[row.keepKey]; ok {
-			row.Group, row.WorkID, row.active = "", g.ID, !g.Finished
+			row.WorkID, row.active = g.ID, !g.Finished
 		}
-		if !row.Kept && row.Group == "" && !entry.ModTime.Before(cutoff) {
+		view.Preference.suggest(&row, now)
+		if view.Preference.inUse(&row, now) {
 			view.Status = "In use"
 		}
 		actions := h.linkedActions(ref, witness, entry, expires)
@@ -211,7 +211,7 @@ func (h *HTTPHandler) desktopListing(ctx context.Context, ref DirectoryReference
 				row.Preview = actions.PreviewSelection
 			}
 		}
-		if !row.Kept && row.Group != "" && (row.Folder == nil || row.Folder.Suggest) {
+		if row.Suggest {
 			view.Suggestions++
 		}
 		view.Rows = append(view.Rows, row)
@@ -246,21 +246,3 @@ func desktopKeepKey(root *os.Root, info os.FileInfo) string {
 // Require a timestamp-shaped capture name, not just an image extension, the
 // word "screenshot" or an old modification date. Never inspect image content.
 var desktopCapture = regexp.MustCompile(`(?i)^(screenshot|screen shot)[ _-]\d{4}[-_](0[1-9]|1[0-2])[-_](0[1-9]|[12]\d|3[01])( at |[ _-])([01]?\d|2[0-3])[.:_-][0-5]\d[.:_-][0-5]\d([ \x{202F}]?[ap]m)?( \(\d+\))?\.(png|jpe?g|heic)$`)
-
-func desktopFileGroup(entry DirectoryEntry, cutoff time.Time) string {
-	if desktopCapture.MatchString(entry.Name) {
-		if entry.ModTime.Before(cutoff) {
-			return "Screenshots"
-		}
-		return ""
-	}
-	name := strings.ToLower(entry.Name)
-	if strings.HasPrefix(name, "export-") || strings.HasPrefix(name, "export ") || strings.HasPrefix(name, "export_") {
-		return "Temporary exports"
-	}
-	switch filepath.Ext(name) {
-	case ".pdf", ".doc", ".docx", ".xlsx", ".pptx", ".pages", ".numbers", ".txt", ".rtf", ".csv":
-		return "Loose documents"
-	}
-	return ""
-}

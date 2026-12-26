@@ -45,6 +45,7 @@ func (s *LinkedMoveStore) keepDesktop(v desktopView, rows []desktopRow, keep boo
 type desktopRequest struct {
 	Manager  *ManagerAssignment   `json:"manager,omitempty"`
 	Minutes  int                  `json:"minutes,omitempty"`
+	Style    string               `json:"style,omitempty"`
 	Link     *deskDestination     `json:"link,omitempty"`
 	Revision string               `json:"revision,omitempty"`
 	WorkID   string               `json:"work_id,omitempty"`
@@ -82,7 +83,9 @@ func desktopSelection(view desktopView, req desktopRequest) ([]desktopRow, error
 		}
 		switch req.Action {
 		case "move", "trash":
-			// Listing a recent loose file for grouping is not cleanup eligibility.
+			// Listing a loose file for grouping is not cleanup eligibility: the
+			// group comes from desktopPreference.suggest. A folder or a recent
+			// screenshot can also be picked by hand, as before.
 			finishedMove := row.WorkID != "" && req.Action == "move"
 			if row.active || (row.Group == "" && !row.Capture && !finishedMove) {
 				return nil, errDesktopChanged

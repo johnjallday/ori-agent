@@ -82,6 +82,7 @@
 }
 .desk-option {
   display: flex;
+  width: 100%;
   align-items: center;
   gap: 0.7rem;
   min-height: 44px;
@@ -106,6 +107,10 @@
   height: 1.1rem;
   accent-color: var(--accent-text);
 }
+.desktop-reason {
+  display: block;
+  font-weight: 400;
+}
 .desk-option .desktop-note {
   display: block;
   font-weight: 400;
@@ -119,6 +124,7 @@
   width: 100%;
 }
 .desk-waits .desk-option {
+  width: auto;
   margin: 0;
   border-radius: 999px;
 }
@@ -280,9 +286,6 @@
   font-size: 0.9rem;
   font-variant-numeric: tabular-nums;
 }
-.desktop-bench section:has(.desk-captures) + .desktop-actions {
-  flex-shrink: 0;
-}
 .desk-captures {
   -webkit-user-select: none;
   user-select: none;
@@ -309,6 +312,7 @@
   margin: 1.5rem 0 0.35rem;
 }
 .desktop-actions {
+  flex-shrink: 0;
   flex-wrap: wrap;
   max-height: 30dvh;
   overflow-y: auto;

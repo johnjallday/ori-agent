@@ -36,10 +36,16 @@ Set up My HQ, then Home → Quick setup → Not now → select Desktop only → 
    row clears the range. No images should load yet. Compare two → Keep both. Select just one →
    Link to… → reminder. Check the exact name, cancel, then repeat and confirm.
    Shortcuts opens the ticket; it receives no attachment or new access.
-4. Cleanup preferences → 30 days → Save in Memory. The 14-day capture drops
-   out of cleanup, not out of Screenshots. Correct to 7 days, then forget.
-   Review returns to the default of seven days. HQ cleanup offers only older,
-   unprotected captures.
+4. The line under the title reads “Keeping only what you’re on now · done with
+   a screenshot after 30 minutes”. Change → 30 days → Save in Memory. The
+   14-day capture drops out of cleanup, not out of Screenshots. Change to 7
+   days: it is suggested again. Change to It’s my pile: only old screenshots
+   and empty folders are suggested. Change to Keep it empty: everything you
+   have not kept or put in a set is. Memory holds one line for the style and
+   one for the wait; removing a line returns that choice to its start value.
+   HQ cleanup offers only older, unprotected captures, names the saved wait
+   and has no Change. `ORI_STYLE_SANDBOX` runs these choices as
+   `tests/desktop-style-line.spec.ts` on another fresh demo.
 5. Mark the group finished. Both files stay on Desktop. In a workspace with
    an **already authorized writable, same-disk** Documents link, choose Move
    to… → Documents, cancel and check both paths. Repeat, confirm, inspect the

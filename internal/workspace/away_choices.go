@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -15,6 +16,8 @@ type AwayDeskChoice struct {
 	Title, Reason    string
 	Pinned, CanGroup bool
 }
+
+var desktopExport = regexp.MustCompile(`(?i)^export[-_ ]| export$`)
 
 // AwayDesktop snapshots the journal once per report, without listing any
 // children or issuing action tokens. Each lookup checks the live item. An
@@ -67,7 +70,7 @@ func (h *HTTPHandler) AwayDesktop(ctx context.Context, owner, id, link, path str
 			}
 			return AwayDeskChoice{Title: "Review temporary clutter", Reason: fmt.Sprintf("Timestamped screenshot unchanged for more than %s (Workbench threshold).", pref.Wait)}
 		}
-		if desktopFileGroup(DirectoryEntry{Name: name}, time.Time{}) == "Temporary exports" || strings.HasSuffix(strings.ToLower(strings.TrimSuffix(name, filepath.Ext(name))), " export") {
+		if desktopExport.MatchString(strings.TrimSuffix(name, filepath.Ext(name))) {
 			return AwayDeskChoice{Title: "Review temporary clutter", Reason: "The filename looks like an export. Check whether it is still in use."}
 		}
 		return AwayDeskChoice{CanGroup: true}

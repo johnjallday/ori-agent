@@ -57,6 +57,10 @@ func TestDesktopRequiresLiveIdentityAndShowsCurrentState(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(f.root, "letter.pdf"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
+	if view := desktopRead(t, f, 200); view.Status != "In use" || view.Suggestions != 0 {
+		t.Fatal(view)
+	}
+	desktopAge(t, f.root, "letter.pdf", 60*day)
 	if view := desktopRead(t, f, 200); view.Status != "Needs attention" || view.Suggestions != 1 {
 		t.Fatal(view)
 	}
