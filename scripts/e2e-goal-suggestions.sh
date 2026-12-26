@@ -39,7 +39,7 @@
 # No real model is called: CODEX_HOME is dropped so no signed-in provider is
 # registered. Both ports must be free: nothing already listening is stopped.
 # The sandbox is left under $TMPDIR (its path is printed) so a failure can be
-# read.
+# read. Marked folders expire after 72 idle hours.
 
 set -euo pipefail
 
@@ -147,7 +147,9 @@ if [[ -e "$sandbox" ]]; then
 	echo "$sandbox already exists" >&2
 	exit 2
 fi
-mkdir -p "$sandbox"
+mkdir -m 700 "$sandbox"
+source "$repo_root/scripts/lib/local-scratch.sh"
+ori_hold_scratch "$sandbox" new "$repo_root/scripts/local_cache.py"
 # An empty or missing sandbox would start the server in the worktree itself.
 [[ -n "$sandbox" && -d "$sandbox" ]] || {
 	echo "could not create a sandbox under $tmp_root" >&2
@@ -197,7 +199,7 @@ seed_backup() {
 status=0
 if [[ "$backup_check" == "1" ]]; then
 	export ORI_DISABLE_NATIVE_SECRET_STORE=1 ORI_VAULT_PASSPHRASE=fixture-only
-	go test -c -o "$sandbox/seed.test" ./internal/backuprecovery
+	python3 -B scripts/local_cache.py run go test -trimpath -c -o "$sandbox/seed.test" ./internal/backuprecovery
 	spec="$backup_spec"
 	run_phase before "$spec" && seed_backup fresh && run_phase covered "$spec" &&
 		seed_backup overdue && run_phase overdue "$spec" || status=$?

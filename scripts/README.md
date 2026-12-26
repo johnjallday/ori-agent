@@ -113,18 +113,16 @@ The supervisor won't stop an unrelated port owner or retry a failed launch.
   exit the wrapper cleans stale Ori-owned temp artifacts older than 24 hours
   (`ORI_STALE_ARTIFACT_HOURS` overrides the age), not the Go build cache.
   `ORI_SKIP_CACHE_PRUNE=1` skips the stale scan, not run-owned sandbox cleanup.
-- `make cache-report` (`prune-test-cache.sh --dry-run`): preview stale artifact
-  cleanup and report whether the selected Go build cache exceeds the limit,
-  without deleting anything.
-- `make prune-test-cache`: explicitly remove stale Ori-owned temp artifacts and
-  clear the selected Go build cache only above 60 GiB (`ORI_GO_CACHE_MAX_KIB`
-  or the helper's `--max-go-cache-kib` overrides the limit). Before running it,
-  verify no build or test in any worktree is using that cache; the command does
-  not enforce machine-wide idleness. It leaves module/browser caches alone.
-  `ORI_SKIP_CACHE_PRUNE=1` also skips explicit maintenance.
-- `clean-test-artifacts.sh`: dry-run by default; `--delete` or
-  `make clean-test-artifacts` cleans known Ori-owned prefixes. Manual cleanup
-  has no age guard unless `--older-than-hours` is set.
+- `make cache-report` previews managed Go cleanup and expired scratch folders.
+  It measures the separate default Go cache last. This read-only step can take
+  minutes on a machine with millions of files.
+- `make prune-test-cache` requests an immediate maintenance pass. A busy cache
+  refuses the request. See [local disk limits](testtiming/README.md#local-disk-limits).
+- `clean-test-artifacts.sh` defaults to a dry run. Manual `--delete` or
+  `make clean-test-artifacts` has no age guard unless `--older-than-hours`
+  is set. It skips leased sandbox markers. Check for active runs first.
+- The older `scripts/prune-test-cache.sh` is an explicit **full reset** above its
+  limit. It cannot establish idleness. Neither Make target invokes it.
 - `list-unit-packages.sh`: application package/platform selection shared by CI
   and local tests. External tool packages are not part of this module.
 - `check-cross-platform.sh`, `check-go-version.sh`: app build/toolchain checks.

@@ -93,6 +93,7 @@ unit_sandbox="$(mktemp -d "${TMPDIR:-/tmp}/ori-ci-unit-contract.XXXXXX")"
 holder=""
 trap '[[ -z "$holder" ]] || kill "$holder" 2>/dev/null || true; rm -rf "$unit_sandbox"' EXIT
 mkdir "$unit_sandbox/scripts" "$unit_sandbox/locks"
+export XDG_CACHE_HOME="$unit_sandbox/cache" TMPDIR="$unit_sandbox"
 cat > "$unit_sandbox/scripts/run-unit-tests.sh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail

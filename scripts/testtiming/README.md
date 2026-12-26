@@ -196,6 +196,50 @@ local unit wrapper removes only `CODEX_TOOL_CALL_ID`, `CODEX_SESSION_ID` and
 `CODEX_THREAD_ID` before testing. It never edits Go's input log or reuses a
 test directory. A test depending on one of these IDs should set it explicitly.
 
+### Local disk limits
+
+Run `make cache-report` to see available space, the managed cache size, how
+much the next pass could reclaim and the expired temporary folders. Run
+`make prune-test-cache` for an immediate idle pass. Neither command deletes
+from the user-wide Go cache, module downloads, browser installations or model
+folders. A pre-existing default Go cache can still take considerable space.
+Go normally ages its unused entries out after about five days of inactivity,
+on a subsequent Go command.
+
+Local CI, the main demo launchers and the Mac's `make build`, Go test and
+focus targets share one cache across worktrees. Its directory is
+`ori-agent-go-v1` under `$XDG_CACHE_HOME`, falling back to `~/Library/Caches`
+on macOS or `~/.cache` elsewhere. A shell-supplied `GOCACHE` or
+`GOCACHEPROG` keeps its own policy. Hosted jobs keep their existing caches.
+For a manual Go command use `python3 -B scripts/local_cache.py run go test ./internal/version`
+to take the same lease. Do not point a bare Go command at the managed cache.
+Raw Go commands otherwise continue to use Go's normal settings.
+
+- A managed command holds a shared lock through execution. At most once per
+  30 minutes under normal conditions, the next idle command takes the exclusive
+  lock and measures the cache. At 120 GiB it removes the oldest entries toward
+  80 GiB. The previous 12 hours of use plus an hour for Go's timestamp precision
+  are protected, so this is a soft limit. Other worktrees can keep building
+  together. A queued request holds no cache lock.
+- Below 50 GiB free, maintenance is attempted immediately, even for a smaller
+  cache. CI checks the checkout, cache and temporary volumes before the gates,
+  after unit queue admission and before README capture. Below 20 GiB after
+  maintenance it exits unsuccessfully. Free space and retry the original
+  command. No test count, worker limit or delivery requirement changes.
+  `ORI_SKIP_CACHE_PRUNE=1` disables cleanup but leaves disk checks in place.
+- Each pass also expires idle, marked revision binaries, abandoned `wt demo`
+  folders, fresh spec sandboxes and goal test folders after 72 hours. Each
+  launcher holds its own marker lock. Older unmarked folders, explicitly
+  kept demos, standalone demo profiles, numbered CI slots and third-party
+  scratch directories stay outside this sweep. The revision build discards its
+  exported source after linking. Reusing a marked spec folder renews its age.
+
+Go stores test input logs alongside compiled packages. In one local sample,
+a 254 MiB `internal/sessionhttp` package log recorded 2.85 million file
+status checks. Each fresh run can record new fixture paths. Treat these
+logs as cache entries during idle maintenance and preserve Go's input
+tracking while running tests.
+
 ### Local package parallelism
 
 Use `ORI_UNIT_TEST_PARALLEL=N` for an explicit positive concurrency limit.

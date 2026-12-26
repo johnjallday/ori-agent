@@ -36,13 +36,15 @@
 #   3. prints one PASS/FAIL line per spec with Playwright's own summary.
 #
 # The port must be free: nothing already listening is ever stopped. Sandboxes
-# are left under $TMPDIR (their paths are printed) so a failure can be read.
+# remain under $TMPDIR for diagnosis. Marked folders expire after 72 idle hours.
 #
 # Example:
 #   ./scripts/e2e-fresh.sh tests/personal-assistant-foundation.spec.ts \
 #     tests/starter-missions.spec.ts -- --workers=1
 
 set -euo pipefail
+cache_tool="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/local_cache.py"
+source "${cache_tool%/*}/lib/local-scratch.sh"
 
 port=8947
 tail_lines=40
@@ -135,6 +137,10 @@ if [[ -n "$sandbox_arg" ]]; then
 	}
 	owner="$(<"$sandbox_arg/.ori-demo-owner")"
 	[[ "$owner" == "worktree=$repo_root" ]] || { echo "--sandbox belongs to another worktree" >&2; exit 2; }
+	# Renew an enrolled folder before the build can trigger idle cleanup.
+	if [[ -f "$sandbox_arg/.ori-expire-v1" ]]; then
+		ori_hold_scratch "$sandbox_arg" reuse "$cache_tool"
+	fi
 fi
 if [[ -n "$rev" ]]; then
 	# The same cached build scripts/demo-server.sh --rev uses; the specs still
@@ -144,16 +150,12 @@ if [[ -n "$rev" ]]; then
 		echo "unknown commit: $rev" >&2
 		exit 2
 	}
-	build_root="$tmp_root/ori-rev-${sha:0:12}"
+	build_root="$tmp_root/ori-rev-v2-${sha:0:12}"
 	binary="$build_root/ori-agent"
-	if [[ ! -x "$binary" ]]; then
-		mkdir -p "$build_root/src"
-		git archive "$sha" | tar -x -C "$build_root/src"
-		(cd "$build_root/src" && go build -o "$binary" ./cmd/server)
-	fi
+	ori_revision_binary "$build_root" "$sha" "$cache_tool"
 	echo "server: rev ${sha:0:12}"
 else
-	go build -o bin/ori-agent ./cmd/server
+	python3 -B "$cache_tool" run go build -trimpath -o bin/ori-agent ./cmd/server
 	binary="$repo_root/bin/ori-agent"
 fi
 
@@ -178,6 +180,7 @@ for spec in "${specs[@]}"; do
 		sandbox="$(mktemp -d "$tmp_root/ori-e2e.XXXXXX")"
 		printf 'worktree=%s\n' "$repo_root" >"$sandbox/.ori-demo-owner"
 		chmod 600 "$sandbox/.ori-demo-owner"
+		ori_hold_scratch "$sandbox" new "$cache_tool"
 	fi
 	# An empty path would point HOME and the data dir at the working tree.
 	[[ -n "$sandbox" && -d "$sandbox" ]] || {

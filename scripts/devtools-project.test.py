@@ -40,7 +40,7 @@ class ProjectTests(unittest.TestCase):
         (self.dev / ".gitignore").write_text("/.env\n/.claude/\n/bin/\n")
         (self.dev / "scripts/lib").mkdir(parents=True)
         for name in ("devtools-project.sh", "lib/devtools-selector.sh", "lib/devtools-project.zsh",
-                     "lib/feature-claude-profile.py", "lib/plugin-worktrees.py", "demo-server.sh"):
+                     "lib/feature-claude-profile.py", "lib/plugin-worktrees.py", "demo-server.sh", "local_cache.py", "lib/local-scratch.sh"):
             shutil.copy(ROOT / "scripts" / name, self.dev / "scripts" / name)
         (self.dev / "scripts/ci-local.sh").write_text("# fixture target CI marker\n")
         (self.dev / "Makefile").write_text("ci-local:\n\t@bash scripts/ci-local.sh\n")
@@ -700,7 +700,7 @@ raise SystemExit(int(os.environ.get('SERVER_EXIT', '0')))
             self.assertEqual(record["CODEX_HOME"], None if extra.get("ORI_DEMO_NO_CODEX") else str(codex))
             self.assertFalse(sandbox.exists(), "demo did not clean its own sandbox")
         self.assertTrue(codex.is_dir())
-        self.assertIn(f"go:{self.feature}:build -o bin/ori-agent ./cmd/server", (self.root / "events").read_text())
+        self.assertIn(f"go:{self.feature}:build -trimpath -o bin/ori-agent ./cmd/server", (self.root / "events").read_text())
 
     def test_demo_search_profile_separates_app_records_from_documents(self):
         self.adapter("demo", env={"ORI_DEMO_SPLIT_PROFILE": "1", "WORKSPACE_DIR": str(self.home)}, status=2)

@@ -128,7 +128,11 @@ for candidate in "${candidates[@]-}"; do
 	# Other gates can still be in their Go phase when this gate reaches
 	# Node. Even a dead shell PID cannot prove all its children exited.
 	# Only an explicit operator cleanup can remove numbered CI slots.
-	if [[ "${ORI_AUTOMATIC_TEST_CLEANUP:-0}" == 1 && "$candidate_name" == ori-test-ci.* ]]; then
+	# Enrolled sandboxes require an exclusive lease, even for manual sweeps.
+	if [[ -e "$candidate/.ori-expire-v1" || -L "$candidate/.ori-expire-v1" ]]; then
+		continue
+	fi
+	if [[ "${ORI_AUTOMATIC_TEST_CLEANUP:-0}" == 1 && ( "$candidate_name" == ori-test-ci.* || "$candidate_name" == ori-test-run.* || "$candidate_name" == ori-e2e.* ) ]]; then
 		continue
 	fi
 	case "$candidate_name" in

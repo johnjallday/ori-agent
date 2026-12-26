@@ -228,7 +228,7 @@ function ori_devtools_demo_sandboxes {
 function ori_devtools_demo {
   local demo_root="$1" demo_port="${2:-8931}"
   echo "Building $demo_root ..."
-  (cd "$demo_root" && go build -o bin/ori-agent ./cmd/server) || return 1
+  (cd "$demo_root" && python3 -B scripts/local_cache.py run go build -trimpath -o bin/ori-agent ./cmd/server) || return 1
   if [[ "${ORI_DEMO_SPLIT_PROFILE:-0}" == 1 && -n "${WORKSPACE_DIR:-}" ]]; then
     echo "Split profile requires no WORKSPACE_DIR." >&2
     return 2
@@ -240,6 +240,10 @@ function ori_devtools_demo {
   }
   local demo_dir
   demo_dir="$(mktemp -d "$demo_parent/ori-demo.XXXXXX")" || return 1
+  if [[ "${ORI_KEEP_DEMO_SANDBOX:-0}" != 1 ]]; then
+    source "$demo_root/scripts/lib/local-scratch.sh" || return 1
+    ori_hold_scratch "$demo_dir" new "$demo_root/scripts/local_cache.py" || return 1
+  fi
   ori_devtools_mark_demo_sandbox "$demo_dir" "$demo_root" ||
     echo "Warning: could not record this worktree in $demo_dir; wt done will not offer to remove it."
   echo "Demo sandbox: $demo_dir   (removed automatically on exit)"

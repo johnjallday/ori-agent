@@ -153,7 +153,7 @@ ci_local_gosec_bin() {
   if [[ ! -x "$bin" ]]; then
     echo "Installing gosec ${GOSEC_VERSION} (CI's pin) into $dir …" >&2
     mkdir -p "$dir"
-    if ! GOBIN="$dir" GOFLAGS=-mod=mod go install "github.com/securego/gosec/v2/cmd/gosec@v${GOSEC_VERSION}" >&2; then
+    if ! GOBIN="$dir" GOFLAGS=-mod=mod python3 -B "$CI_LOCAL_SCRIPT_DIR/local_cache.py" run go install "github.com/securego/gosec/v2/cmd/gosec@v${GOSEC_VERSION}" >&2; then
       echo "Could not install gosec ${GOSEC_VERSION}. Install it by hand: GOBIN=$dir go install github.com/securego/gosec/v2/cmd/gosec@v${GOSEC_VERSION}" >&2
       return 1
     fi
@@ -164,6 +164,9 @@ ci_local_gosec_bin() {
 # Let the queue own its ticket, lock and child process group. A foreground
 # command would defer Bash's traps until the entire wait or suite finished.
 ci_local_with_unit_lock() {
+  # Inside the queued command, after admission (also for the unqueued mode).
+  # Waiting worktrees must not hold cache leases and prevent idle maintenance.
+  set -- python3 -B "$CI_LOCAL_SCRIPT_DIR/local_cache.py" units "$@"
   if [[ "${ORI_CI_LOCAL_LOCK:-1}" == 0 ]]; then
     if [[ -n "${queue_workers:-}" ]]; then ORI_UNIT_TEST_PARALLEL="$queue_workers" "$@"; else "$@"; fi
     return
@@ -280,6 +283,7 @@ ci_local_main() {
   cd "$repo_root"
 
   if (( ! dry_run )); then
+    python3 -B "$CI_LOCAL_SCRIPT_DIR/local_cache.py" gate || return 1
     unit_snapshot="$(python3 "$CI_LOCAL_SCRIPT_DIR/ci-unit-queue.py" snapshot)" || return 1
   fi
 
@@ -472,6 +476,7 @@ ci_local_main() {
 # "--", changed Go packages….
 ci_local_run_gate() {
   local gate="$1" base="$2"
+  local -a managed=(python3 -B "$CI_LOCAL_SCRIPT_DIR/local_cache.py" run)
   shift 2
   local -a go_files go_packages
   go_files=()
@@ -509,10 +514,10 @@ ci_local_run_gate() {
         echo "no Go packages changed"
         return 0
       fi
-      go vet "${go_packages[@]}"
+      "${managed[@]}" go vet "${go_packages[@]}"
       ;;
     wails-modes)
-      make check-wails-modes
+      "${managed[@]}" make check-wails-modes
       ;;
     test-release)
       make test-release
@@ -526,7 +531,7 @@ ci_local_run_gate() {
         echo "golangci-lint is not installed: https://golangci-lint.run/usage/install/" >&2
         return 1
       }
-      make lint-new LINT_BASE="$base"
+      "${managed[@]}" make lint-new LINT_BASE="$base"
       ;;
     build)
       # CI's target and flags. The binary goes to a throwaway directory, so a
@@ -636,9 +641,10 @@ ci_local_run_gate() {
     gosec-new)
       local gosec_bin
       gosec_bin="$(ci_local_gosec_bin)" || return 1
-      GOSEC_BIN="$gosec_bin" ./scripts/smoke.sh gosec-new "$base"
+      GOSEC_BIN="$gosec_bin" "${managed[@]}" ./scripts/smoke.sh gosec-new "$base"
       ;;
     readme)
+      python3 -B "$CI_LOCAL_SCRIPT_DIR/local_cache.py" readme || return 1
       [[ -d node_modules ]] || npm ci || return 1
       if ! npx --no-install playwright --version >/dev/null 2>&1; then
         echo "Playwright is not installed; the README capture needs it: npm ci && npx playwright install chromium" >&2
