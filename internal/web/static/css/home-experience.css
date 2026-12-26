@@ -702,7 +702,11 @@ dialog.home-review {
 .ws-cmd .music-plugin-card .home-experience-actions {
   margin: 0;
 }
-.ws-cmd .home-experience .music-plugin-card .home-experience-actions > button[data-home-press="music-names"] {
+.ws-cmd
+  .home-experience
+  .music-plugin-card
+  .home-experience-actions
+  > button[data-home-press="music-names"] {
   background: none;
   color: var(--ws-faction);
 }
