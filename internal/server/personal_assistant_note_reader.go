@@ -45,6 +45,7 @@ func (a personalAssistantNoteAdapter) Notes(ctx context.Context, workspaceID str
 	if err != nil {
 		return nil, errors.New("note listing failed")
 	}
+	listed = session.NotesForAgents(listed)
 	notes := make([]agenthttp.AssistantNoteSummary, 0, len(listed))
 	for _, note := range listed {
 		notes = append(notes, agenthttp.AssistantNoteSummary{ID: note.ID, WorkspaceID: note.WorkspaceID, Name: note.Name, UpdatedAt: note.UpdatedAt})

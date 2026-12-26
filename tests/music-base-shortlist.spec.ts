@@ -27,6 +27,7 @@ const add = async (page: Page, item: RegExp) => {
 const library = (page: Page) => page.getByRole('region', { name: 'Song library' });
 const workspaces = (page: Page) =>
   page.getByRole('region', { name: 'Linked workspaces', exact: true });
+const collected = (page: Page) => page.getByRole('region', { name: /^Ideas & references/ });
 const links = (page: Page) => page.locator('dialog.music-links[open]');
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `${shots}/${name}.png`, animations: 'disabled', fullPage: true });
@@ -69,6 +70,16 @@ test('an owner links folders now and later, with no project workspace', async ({
   await button(page, /^Link folders\s*List/).focus();
   await page.keyboard.press('Escape');
   await expect(summary).toBeFocused();
+
+  // An idea needs no folder and no list; without songs there is none to choose.
+  await add(page, /^Song idea/);
+  await expect(links(page).getByRole('searchbox')).toHaveCount(0);
+  await expect(button(page, 'Save idea')).toBeDisabled();
+  await page.getByLabel('Working title').fill('Blue hour');
+  await page.getByLabel('First idea (optional)').fill('Record a scratch vocal');
+  await button(page, 'Save idea').click();
+  await expect(collected(page)).toContainText('Ideas & references (1)');
+  await expect(collected(page).getByRole('button', { name: /^Blue hour/ })).toBeFocused();
 
   // Cancelling a review links nothing.
   await rememberScan(page, request, base.id);
@@ -226,4 +237,102 @@ test('stars are kept across pages, search, grouping and a reload', async ({ page
   await page.setViewportSize({ width: 390, height: 844 });
   await noSideScroll(page);
   await shot(page, '10-overview-narrow');
+});
+
+test('ideas and references are saved, related to a song and read again', async ({
+  page,
+  request
+}) => {
+  const base = await findBase(request);
+  const { get } = client(request);
+  // Any request to the saved address, from this page or a new one, is a fault.
+  const reached: string[] = [];
+  await page.context().route(/example\.com/, route => {
+    reached.push(route.request().url());
+    return route.abort();
+  });
+  const sheet = page.locator('dialog.music-collected[open]');
+  // A second run on the same server starts from the one idea part 1 saved.
+  const saved = (await get(`/api/workspaces/${base.id}/assistant-program/collected`)).collected;
+  for (const item of saved.items.filter((i: any) => i.title !== 'Blue hour'))
+    expect((await request.delete('/api/notes/' + item.id)).ok()).toBe(true);
+  const starred = async () =>
+    (await get(`/api/workspaces/${base.id}/assistant-program/experience`)).experience.library
+      .shortlist.total;
+  await openBase(page, base.slug);
+  const stars = await starred();
+
+  await add(page, /^Song idea/);
+  await page.getByLabel('Working title').fill('Night bus');
+  await page
+    .getByLabel('First idea (optional)')
+    .fill('Tape hiss\n<img src="https://example.com/x">');
+  await sheet.getByRole('searchbox').fill('Studio 1');
+  await expect(sheet.getByRole('listitem')).not.toHaveCount(0);
+  await expect(sheet.getByRole('listitem').last()).toContainText('Studio / Studio 12');
+  await shot(page, '11-idea-song');
+  await sheet.getByRole('button', { name: /^Studio 12/ }).click();
+  await expect(sheet.getByRole('button', { name: 'Remove Studio 12' })).toBeFocused();
+  // The answer is lost once: the same press again keeps one note.
+  let lost = 0;
+  await page.route('**/assistant-program/collected', async route => {
+    if (route.request().method() === 'POST' && !lost++) {
+      await route.fetch();
+      return route.abort();
+    }
+    return route.continue();
+  });
+  await button(page, 'Save idea').click();
+  await expect(sheet.getByRole('alert')).toContainText('could not confirm');
+  await button(page, 'Save idea').click();
+  await expect(collected(page)).toContainText('Ideas & references (2)');
+  await expect(collected(page)).toContainText('About Studio 12');
+
+  await add(page, /^Web reference/);
+  await page.getByLabel('Web address').fill('http://127.0.0.1/admin');
+  await sheet.getByLabel('Title').fill('Drum sound');
+  await button(page, 'Save reference').click();
+  await expect(sheet.getByRole('alert')).toContainText('can’t save this address');
+  await page.getByLabel('Web address').fill('https://example.com/drums?take=2');
+  await page.getByLabel('What to remember (optional)').fill('The room in the second verse');
+  await shot(page, '12-reference');
+  await button(page, 'Save reference').click();
+  await expect(collected(page)).toContainText('Ideas & references (3)');
+  await expect(collected(page).getByRole('status')).toContainText('Drum sound is saved');
+  await expect(collected(page).getByRole('button', { name: /^Drum sound/ })).toBeFocused();
+  expect(await starred()).toBe(stars);
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(collected(page)).toContainText('Ideas & references (3)', { timeout: 30_000 });
+  await shot(page, '13-overview-collected');
+  await collected(page)
+    .getByRole('button', { name: /^Drum sound/ })
+    .click();
+  const link = sheet.getByRole('link', { name: 'https://example.com/drums?take=2' });
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(sheet).toContainText('The room in the second verse');
+  await shot(page, '14-reference-open');
+  await button(page, 'Choose a song').click();
+  await sheet.getByRole('searchbox').fill('Archive 03');
+  await sheet.getByRole('button', { name: /^Archive 03/ }).click();
+  await button(page, 'Save song').click();
+  await expect(button(page, 'Open Archive 03')).toBeVisible();
+  await button(page, 'All ideas & references').click();
+  await expect(sheet.getByRole('listitem')).toHaveCount(3);
+  await expect(sheet.getByRole('button', { name: /^Drum sound/ })).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot(page, '15-collected-narrow');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await sheet.getByRole('button', { name: /^Night bus/ }).click();
+  await expect(sheet).toContainText('<img src="https://example.com/x">');
+  await button(page, 'Open Studio 12').click();
+  await expect(songs(page)).toBeVisible();
+  await expect(songs(page)).toContainText('Studio 12');
+  await closeSongs(page);
+  await expect(collected(page)).toContainText('About Archive 03');
+  await expect(workspaces(page)).toContainText('(0)');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noSideScroll(page);
+  await shot(page, '16-overview-collected-narrow');
+  expect(reached).toEqual([]);
 });

@@ -23,6 +23,7 @@ func (a *WorkspaceTaskContextAdapter) ListNotesByWorkspace(ctx context.Context, 
 		return nil, err
 	}
 
+	notes = NotesForAgents(notes)
 	items := make([]workspace.TaskPromptNoteSummary, len(notes))
 	for i, note := range notes {
 		items[i] = workspace.TaskPromptNoteSummary{

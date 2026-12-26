@@ -9,6 +9,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/homeprofile"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
@@ -44,6 +45,9 @@ type homeExperienceView struct {
 	// DetailsOn discloses the owner's standing yes to reading song details, so
 	// a Base with one never reads as if listing took names only.
 	DetailsOn bool `json:"details_on,omitempty"`
+	// Collected is the Music Base's newest ideas and references, titles only;
+	// nil when they could not be read, which is not the same as none.
+	Collected *collectedView `json:"collected,omitempty"`
 }
 
 type musicToolsOffer struct {
@@ -264,6 +268,16 @@ func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
 	if err != nil && !errors.Is(err, projectlibrary.ErrNotInitialized) {
 		respondLibraryReadError(w, err)
 		return
+	}
+	if music && h.store != nil {
+		if collected, err := h.collected(r.Context(), scope, 0, collectedOverview); err != nil {
+			logger.Warn("Failed to read ideas and references for the Overview", logger.Fields{"error": err})
+		} else {
+			for i := range collected.Items {
+				collected.Items[i].Text, collected.Items[i].Clipped = "", false
+			}
+			view.Collected = &collected
+		}
 	}
 	if !view.ReadOnly && (!setup.Open || setup.Stage == baseSetupResult) && view.Details == nil {
 		view.MusicTools = h.musicToolsForHome(scope, home, view.Library.ListedFormats)

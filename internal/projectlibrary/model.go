@@ -137,6 +137,9 @@ type Document struct {
 	// kind (tags-by-kind); nil until the first change. Only the owner's
 	// presses write it.
 	TagList *TagList `json:"tag_list,omitempty"`
+	// NoteSongs relate the Base's ideas and references to its songs. Only the
+	// owner's presses write them, and only the owner's reads show them.
+	NoteSongs []NoteSong `json:"note_songs,omitempty"`
 }
 
 type Root struct {
@@ -660,7 +663,7 @@ func (d Document) valid(scope Scope) bool {
 		d.ProviderID != scope.ProviderID || d.ProgramID != scope.ProgramID ||
 		len(d.Roots) > maxRoots || len(d.Entries) > maxEntries || len(d.Scans) > maxScans ||
 		len(d.Sessions) > maxSessions || len(d.Proposals) > maxProposals || len(d.QueueHistory) > maxQueueOutcomes ||
-		len(d.Reviews) > maxReviews || len(d.Operations) > maxOperations || !d.TagList.valid() {
+		len(d.Reviews) > maxReviews || len(d.Operations) > maxOperations || !d.TagList.valid() || !noteSongsValid(d.NoteSongs) {
 		return false
 	}
 	roots := make(map[string]bool, len(d.Roots))

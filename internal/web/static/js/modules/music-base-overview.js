@@ -4,6 +4,7 @@
 import { chromeText as text } from './workspace-command-chrome.js';
 import { lowerNoun } from './library-open.js';
 import { starLabel } from './library-stars.js';
+import { kindLine } from './music-collected.js';
 
 const count = n => (Number.isInteger(n) && n > 0 ? n : 0);
 const songs = (words, n) => n + ' ' + lowerNoun(words, { plural: n !== 1 });
@@ -93,6 +94,29 @@ export function libraryPanel(view, writable) {
     ${summary}${lines.length ? '<ul class="music-base-states">' + lines.map(line => '<li>' + text(line) + '</li>').join('') + '</ul>' : ''}${kept}${reading}${manage}</section>`;
 }
 
+/**
+ * collectedPanel is the newest ideas and web references. Notes that could not
+ * be read are told as that, never as none.
+ */
+export function collectedPanel(view) {
+  const { collected } = view;
+  const total = count(collected?.total);
+  const rows = (collected?.items || [])
+    .map(item => {
+      const line = [kindLine(item), item.song && 'About ' + item.song.name];
+      return `<li><button type="button" data-home-press="collected-${text(item.id)}"><span><strong>${text(item.title)}</strong><small>${text(line.filter(Boolean).join(' · '))}</small></span></button></li>`;
+    })
+    .join('');
+  const none = collected
+    ? '<p>Keep a first idea or a web page here. Neither needs a folder or a workspace.</p>'
+    : '<p>Your ideas and references could not be read. Reload to try again.</p>';
+  const more = total
+    ? '<button type="button" data-home-press="collected">View all <span aria-hidden="true">→</span></button>'
+    : '';
+  return `<section class="home-experience-panel music-base-collected" aria-labelledby="musicBaseCollected"><header><h3 id="musicBaseCollected" tabindex="-1">Ideas &amp; references${collected ? ` (${total})` : ''}</h3>${more}</header>
+    ${rows ? '<ul>' + rows + '</ul>' : none}<p role="status" class="music-collected-status"></p></section>`;
+}
+
 /** addMenu is every way to add something to the Base, folders or not. */
 export function addMenu() {
   const item = (name, label, hint) =>
@@ -101,6 +125,7 @@ export function addMenu() {
     '<details class="music-add"><summary>Add to Base</summary><div>' +
     item('music-add-folders', 'Link folders', 'List songs where they are') +
     item('music-idea', 'Song idea', 'A title and a first thought') +
+    item('music-reference', 'Web reference', 'An address worth coming back to') +
     item('music-workspace', 'New workspace', 'For a project with its own goal and files') +
     '</div></details>'
   );

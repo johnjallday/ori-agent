@@ -248,6 +248,10 @@ func droppedOnSplit(doc Document, entry Entry, tagsField string) []SplitDrop {
 	if collections > 0 {
 		add("collections", "its place in "+plural(collections, "collection", "collections"))
 	}
+	if slices.ContainsFunc(doc.NoteSongs, func(r NoteSong) bool { return r.EntryID == entry.ID }) {
+		// The notes stay and keep the song's name; they lead to no song.
+		add("note_songs", "its link to your ideas and references")
+	}
 	if doc.Queue != nil && doc.Queue.Status == "active" && slices.Contains(doc.Queue.IDs[doc.Queue.Index:], entry.ID) {
 		add("queue", "its place in the setup queue")
 	}

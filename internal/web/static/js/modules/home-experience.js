@@ -8,7 +8,13 @@ import { deferPlugin, explainPlugin, musicPlugin, showPlugin } from './music-plu
 import { startStudioJourney, studioStep } from './music-studio-journey.js';
 import { OPEN_FILL_EVENT } from './base-fill-events.js';
 import { saveStar } from './library-stars.js';
-import { addMenu, isMusicBase, libraryPanel, shortlistPanel } from './music-base-overview.js';
+import {
+  addMenu,
+  collectedPanel,
+  isMusicBase,
+  libraryPanel,
+  shortlistPanel
+} from './music-base-overview.js';
 
 function png(bytes) {
   return typeof bytes === 'string' &&
@@ -398,7 +404,7 @@ export function experienceHTML(c, teamHTML, more = '', workspaces = '') {
     .map(kind => (kind === 'projects' ? projectPanel(view, !own) : teamHTML(overview.team)))
     .join('');
   const base = own
-    ? `<div class="music-base"><div>${shortlistPanel(view, music)}${libraryPanel(view, music)}</div><div>${workspaces}</div></div>`
+    ? `<div class="music-base"><div>${shortlistPanel(view, music)}${libraryPanel(view, music)}</div><div>${workspaces}${collectedPanel(view)}</div></div>`
     : '';
   return `<div class="ws-cmd-layout ws-cmd-overview home-experience" ${view.studio_setup ? `data-music-overview="${text(view.studio_setup)}"` : ''} ${emptyMusic ? 'data-empty-music' : ''} data-first="${text(overview.panels[0])}">
     <section class="home-experience-hero"><div>${who}<h2>${text(heading)}</h2><p>${lines}</p>${details}${offersHTML(view)}${musicActions(c, view)}<p role="status" class="home-experience-status"></p></div>
@@ -479,6 +485,21 @@ async function unstar(c, project) {
   });
 }
 
+// After an idea or reference was saved or changed: the panel is read again and
+// the item takes the focus.
+async function finishCollected(c, id, message, itemId) {
+  const current = () => eligible(c) && c.active && c.workspaceId() === id;
+  if (!current()) return;
+  await refreshExperience(c);
+  const panel = c.container.querySelector('.music-base-collected');
+  if (!current() || !panel) return;
+  panel.querySelector('.music-collected-status').textContent = message;
+  const rows = [...panel.querySelectorAll('li [data-home-press]')];
+  const row = rows.find(b => b.dataset.homePress === 'collected-' + itemId);
+  (row || panel.querySelector('h3')).focus({ preventScroll: true });
+  (row || panel).scrollIntoView({ block: 'nearest' });
+}
+
 // A choice from Add to Base closes the menu; its button is where focus returns.
 function closeAddMenu(button) {
   const menu = button.closest('.music-add');
@@ -537,8 +558,39 @@ export function bindExperience(c, root) {
       c.openGroupCreator({ entryPoint: 'group_overview', invoker: closeAddMenu(button) });
       return;
     }
+    const current = () => eligible(c) && c.active && c.workspaceId() === workspaceId;
+    const adds = { 'music-idea': 'idea', 'music-reference': 'reference' };
+    if (adds[press] && fresh && canLinkMusic(c, fresh)) {
+      const { openCollectedForm } = await import('./music-collected.js');
+      if (!current() || !root.isConnected) return;
+      openCollectedForm({
+        id: workspaceId,
+        kind: adds[press],
+        songs: count(fresh.library.total) > 0,
+        trigger: closeAddMenu(button),
+        active: current,
+        done: (message, itemId) => finishCollected(c, workspaceId, message, itemId)
+      });
+      return;
+    }
+    // A read-only Base still shows what was saved in it.
+    if (/^collected(-|$)/.test(press) && fresh?.collected) {
+      const { openCollected } = await import('./music-collected.js');
+      if (!current() || !root.isConnected) return;
+      await openCollected({
+        id: workspaceId,
+        slug: c.workspaceSlug(),
+        itemId: press.slice('collected-'.length),
+        writable: canLinkMusic(c, fresh) && count(fresh.library.total) > 0,
+        trigger: button,
+        active: current,
+        openSong: song =>
+          root.ownerDocument.dispatchEvent(new CustomEvent(OPEN_SONGS_EVENT, { detail: { song } })),
+        done: (message, itemId) => finishCollected(c, workspaceId, message, itemId)
+      });
+      return;
+    }
     if (press.startsWith('music-') && fresh && canLinkMusic(c, fresh)) {
-      const current = () => eligible(c) && c.active && c.workspaceId() === workspaceId;
       const links = await import('./music-links.js');
       if (!current() || !root.isConnected) return;
       const trigger = closeAddMenu(button);
@@ -572,13 +624,6 @@ export function bindExperience(c, root) {
           }
         });
       }
-      if (press === 'music-idea')
-        links.startIdea({
-          id: workspaceId,
-          slug: c.workspaceSlug(),
-          trigger,
-          active: current
-        });
       if (folders)
         links.openMusicLinks({
           id: workspaceId,

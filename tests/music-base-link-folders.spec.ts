@@ -227,15 +227,15 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await page.getByLabel('First idea (optional)').fill('Record a scratch vocal');
   await shot('03a-idea');
   await button('Save idea').click();
-  await page.waitForURL('**/notes/*', { timeout: 15000 });
-  const noteID = new URL(page.url()).pathname.split('/').at(-1);
+  const idea = page.getByRole('button', { name: /^Blue hour/ });
+  await expect(idea).toBeFocused({ timeout: 15000 });
+  const noteID = (await idea.getAttribute('data-home-press'))!.replace('collected-', '');
   const note = await (await request.get('/api/notes/' + noteID)).json();
   expect(note.note || note).toMatchObject({
     workspace_id: base.id,
     name: 'Blue hour',
     content: 'Record a scratch vocal'
   });
-  await page.goto('/workspaces/' + encodeURIComponent(base.folder_slug) + '?mode=details');
   expect((await roots()).total_roots).toBe(0);
   await button('Set up my studio').click();
   const links = page.locator('dialog.music-links[open]');

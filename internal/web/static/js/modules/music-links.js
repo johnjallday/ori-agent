@@ -1,6 +1,5 @@
 import { createLibraryClient } from './library-setup.js';
-import { node, button, api } from './personal-vault.js';
-import { workspaceNotePath } from './note-routes.js';
+import { node, button } from './personal-vault.js';
 
 const plural = n => n + ' folder' + (n === 1 ? '' : 's');
 const rootURL = id => '/roots/' + encodeURIComponent(id);
@@ -117,78 +116,6 @@ export async function reviewMusicTools(shown, offer, active) {
     throw Error('The plugin status changed. Check your songs again.');
   const { reviewSongWorkspaceTools } = await import('./setup-journey.js');
   if (active()) return reviewSongWorkspaceTools(offer, { fromBase: true });
-}
-
-// A first idea belongs to this Base's own notes, never to a linked folder.
-export function startIdea({ id, slug, trigger, active }) {
-  const doc = trigger.ownerDocument;
-  if (!active() || !slug || doc.querySelector('dialog.home-review[open]')) return;
-  const dialog = node('dialog', '', 'home-review music-links');
-  const form = node('form'),
-    body = node('section'),
-    footer = node('footer');
-  const title = node('h2', 'Start a song idea');
-  title.id = 'music-idea-heading';
-  dialog.setAttribute('aria-labelledby', title.id);
-  const name = node('input'),
-    idea = node('textarea');
-  name.required = true;
-  name.maxLength = 120;
-  idea.rows = 4;
-  idea.maxLength = 8000;
-  const nameLabel = node('label', 'Working title'),
-    ideaLabel = node('label', 'First idea (optional)');
-  nameLabel.append(name);
-  ideaLabel.append(idea);
-  const status = node('p');
-  status.setAttribute('role', 'alert');
-  body.append(
-    title,
-    node('p', 'Save a note in Music Production. Your project folders stay untouched.'),
-    nameLabel,
-    ideaLabel,
-    status
-  );
-  const cancel = button('Cancel', () => dialog.close());
-  const save = node('button', 'Save idea');
-  save.type = 'submit';
-  save.disabled = true;
-  name.oninput = () => {
-    save.disabled = !name.value.trim();
-  };
-  footer.append(cancel, save);
-  form.append(body, footer);
-  dialog.append(form);
-  let saving = false;
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (saving || !active() || !name.value.trim()) return;
-    saving = form.inert = true;
-    status.textContent = 'Saving idea…';
-    try {
-      const { note } = await api('/api/workspaces/' + encodeURIComponent(id) + '/notes', {
-        name: name.value.trim(),
-        content: idea.value.trim(),
-        tags: ['song-idea']
-      });
-      if (!note?.id || note.workspace_id !== id) throw Error();
-      if (active()) window.location.assign(workspaceNotePath(slug, note.id));
-      dialog.close();
-    } catch {
-      saving = form.inert = false;
-      status.textContent = 'Couldn’t confirm the save. Check your Base notes before trying again.';
-    }
-  };
-  dialog.oncancel = e => {
-    if (saving) e.preventDefault();
-  };
-  dialog.onclose = () => {
-    dialog.remove();
-    if (active()) trigger.focus();
-  };
-  doc.body.append(dialog);
-  dialog.showModal();
-  name.focus();
 }
 
 /**
