@@ -289,7 +289,8 @@
   text-align: left;
   gap: 0.65rem;
   background:
-    linear-gradient(to right, var(--pv-accent) 25%, var(--pv-rule) 25%) bottom / 100% 3px no-repeat,
+    linear-gradient(to right, var(--pv-accent) 33.333%, var(--pv-rule) 33.333%) bottom / 100% 3px
+      no-repeat,
     var(--first-shade);
   padding: 1rem 5.6rem 1rem var(--first-inset);
   min-height: 4.8rem;
@@ -380,7 +381,7 @@
 .first-discovery:not([data-step="welcome"]) .first-content {
   text-align: left;
 }
-.first-discovery[data-step="style"] .first-banner {
+.first-discovery:is([data-step="style"], [data-step="team"]) .first-banner {
   background:
     linear-gradient(var(--pv-accent), var(--pv-accent)) bottom/100% 3px no-repeat,
     var(--first-shade);
@@ -689,7 +690,8 @@
 }
 .first-discovery:is([data-step="check"], [data-step="preview"]) .first-banner {
   background:
-    linear-gradient(to right, var(--pv-accent) 50%, var(--pv-rule) 50%) bottom/100% 3px no-repeat,
+    linear-gradient(to right, var(--pv-accent) 66.667%, var(--pv-rule) 66.667%) bottom/100% 3px
+      no-repeat,
     var(--first-shade);
 }
 .first-discovery[data-step="approval"] .first-art {
@@ -888,11 +890,6 @@
 .pv-sheet.first-discovery[open][data-presenting] {
   display: none;
 }
-.first-discovery[data-step="team"] .first-banner {
-  background:
-    linear-gradient(to right, var(--pv-accent) 75%, var(--pv-rule) 75%) bottom/100% 3px no-repeat,
-    var(--first-shade);
-}
 .first-discovery[data-step="team"] .first-summary {
   overflow-wrap: anywhere;
   max-height: 15vh;
@@ -1067,4 +1064,99 @@
 }
 .first-name-conflict button {
   flex: none;
+}
+
+/* Let the map and its newly built destinations stay in view. */
+.pv-sheet.first-guided {
+  width: min(30rem, 94vw);
+  border-top-color: var(--pv-accent);
+}
+@media (min-width: 64rem) {
+  .pv-sheet.first-guided {
+    margin-inline: auto clamp(1rem, 4vw, 5rem);
+  }
+  .pv-sheet.first-guided::backdrop {
+    background: linear-gradient(90deg, #091d2410, #091d2455);
+  }
+}
+.first-guided .pv-activity-title {
+  font-size: clamp(1.5rem, 2.1vw, 2.05rem);
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+.first-pick,
+.first-capture,
+.first-receipt {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.3rem 0 0.6rem;
+}
+.first-pick p {
+  margin: 0;
+  font-size: 1rem;
+}
+.first-pick-art {
+  display: grid;
+  place-items: center;
+  background:
+    url("/icons/atlas-contours.svg") center / cover,
+    color-mix(in srgb, var(--pv-accent) 12%, var(--pv-paper));
+  border-radius: 14px;
+  padding: 0.5rem;
+}
+.first-pick-art .first-building {
+  width: 7rem;
+}
+.first-pick-art svg {
+  width: 100%;
+  display: block;
+}
+.first-capture,
+.first-receipt {
+  background: color-mix(in srgb, var(--pv-accent) 7%, var(--pv-paper));
+  border: 1px solid var(--pv-rule);
+  border-radius: 14px;
+  padding: 0.9rem;
+  margin: 0;
+}
+.first-guide,
+.first-receipt > div {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  justify-content: space-between;
+}
+.first-guide .everyday-face,
+.first-guide .first-building {
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+}
+.first-guide img,
+.first-guide svg {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.first-guide small {
+  display: block;
+  font-size: 0.84rem;
+  margin-top: 0.2rem;
+}
+.first-pick details summary {
+  margin: 0;
+  font-size: 0.86rem;
+}
+.first-pick details p {
+  margin-top: 0.35rem;
+  font-size: 0.86rem;
+}
+.pv-choices .pv-primary {
+  display: flex;
+  justify-content: center;
+  text-align: center;
+  font-weight: 680;
+}
+.pv-choices .pv-primary:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--pv-accent) 91%, var(--pv-paper));
 }

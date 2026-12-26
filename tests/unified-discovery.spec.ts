@@ -68,6 +68,17 @@ test('one approved scan, an editable map and team, then a separate first look', 
   await button('First steps').click();
   await expect(panel).toContainText('I’ll ask for permission');
   await shot(page, '01-welcome');
+  await button('Start with Atlas').click();
+  const draft = page.locator('#personalAssistantInput');
+  await expect(draft).toHaveValue(/Keep my week moving\./);
+  // HQ can independently refresh its Daily Brief at startup.
+  expect(
+    model.other.filter(prompt => !prompt.startsWith('You write a concise daily brief'))
+  ).toEqual([]);
+  expect(requests.filter(r => r.action === 'scan')).toHaveLength(0);
+  await draft.fill('');
+  await page.locator('#personalAssistantClose').click();
+  await button('First steps').click();
   await start();
   await expect(panel).toContainText('Allow one scan');
   await page.addScriptTag({ url: 'https://cdn.jsdelivr.net/npm/axe-core@4.10.3/axe.min.js' });
@@ -87,7 +98,7 @@ test('one approved scan, an editable map and team, then a separate first look', 
   await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(0);
   await button('Back').click();
   await start();
-  expect(requests).toEqual([]);
+  expect(requests.filter(r => r.action === 'scan')).toHaveLength(0);
   await button('Allow one scan').click();
   await expect(panel).toContainText('REAPER', { timeout: 20000 });
   expect(requests).toEqual([{ hq: expect.any(String), action: 'scan' }]);
@@ -238,13 +249,12 @@ test('one approved scan, an editable map and team, then a separate first look', 
   );
   expect(Math.abs(a - b)).toBeGreaterThan(50);
   await shot(page, '07-walk');
+  await denyReview();
   await status.getByText('Resume').click();
-  await expect(panel).toContainText('2 managers joined');
+  await expect(page.locator('.pv-choices')).toBeVisible();
   await expect(walkers).toHaveCount(0);
   await expect(page.locator('.is-awaiting-manager')).toHaveCount(0);
-  await shot(page, '08-style');
-  await denyReview();
-  await button('Skip for now').click();
+  await shot(page, '08-suggestion');
   await expect(page.locator('.first-start')).toContainText('Meet Ada');
   await expect(page.getByText(/Some workspaces couldn’t be verified/)).toBeVisible();
   await expect(button('Add workspaces')).toBeEnabled();

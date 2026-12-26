@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -30,7 +31,12 @@ func desktopFixture(t *testing.T) *linkedOpenFixture {
 
 func desktopRead(t *testing.T, f *linkedOpenFixture, want int) desktopView {
 	t.Helper()
-	r := httptest.NewRequest("GET", "http://localhost/desktop", nil)
+	return desktopReadQuery(t, f, want, "")
+}
+
+func desktopReadQuery(t *testing.T, f *linkedOpenFixture, want int, query string) desktopView {
+	t.Helper()
+	r := httptest.NewRequest("GET", "http://localhost/desktop"+query, nil)
 	r.RemoteAddr = "127.0.0.1:5678"
 	r.SetPathValue("workspaceID", f.id)
 	r.SetPathValue("dirId", "project")
@@ -62,4 +68,78 @@ func TestDesktopRequiresLiveIdentityAndShowsCurrentState(t *testing.T) {
 	}
 	f.h.SetDesktopCheck(func(string) bool { return false })
 	desktopRead(t, f, 409)
+}
+
+func TestDesktopScreenshotReviewIsNarrowAndRechecksChoices(t *testing.T) {
+	f := desktopFixture(t)
+	const shot = "Screenshot 2026-06-01 at 11.52.05 AM.png"
+	desktopFile(t, f.root, shot, "one")
+	desktopFile(t, f.root, "other.pdf", "two")
+	if err := os.Mkdir(filepath.Join(f.root, "Private"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	const filter = "view=screenshots"
+	desktopReadQuery(t, f, 403, "?"+filter+"&more=1")
+	v := desktopReadQuery(t, f, 200, "?"+filter)
+	if len(v.Rows) != 1 || v.Rows[0].Name != shot || !v.Rows[0].Capture || v.Revision != "" || v.Visit != "" || len(v.History) > 0 || len(v.Work) > 0 || len(v.Shortcuts) > 0 || v.Undo != nil {
+		t.Fatalf("unexpected projection: %+v", v)
+	}
+	requireMacMove(t)
+	keep := func(row desktopRow, want int) {
+		req := desktopRequest{Action: "keep", Items: []linkedMoveBodyItem{{row.Name, row.Selection}}}
+		res, _ := f.send(t, func(w http.ResponseWriter, r *http.Request) { r.URL.RawQuery = filter; f.h.DesktopAction(w, r) }, req)
+		if res.Code != want {
+			t.Fatalf("keep %s: %d %s", row.Name, res.Code, res.Body)
+		}
+	}
+	for _, row := range desktopRead(t, f, 200).Rows {
+		if row.Name == "other.pdf" {
+			keep(row, 409)
+		}
+	}
+	keep(v.Rows[0], 200)
+	keep(v.Rows[0], 409)
+	again := desktopReadQuery(t, f, 200, "?"+filter)
+	if len(again.Rows) != 1 || !again.Rows[0].Kept || len(again.History) != 0 {
+		t.Fatalf("stale or broad projection: %+v", again)
+	}
+}
+
+func TestDesktopGuidedMoveRespectsWorkGroupsAndUndo(t *testing.T) {
+	requireMacMove(t)
+	f := desktopFixture(t)
+	docs := t.TempDir()
+	f.link(t, "docs", "Documents", docs)
+	const shot = "Screenshot 2026-06-01 at 12.10.05.png"
+	const grouped = "Screenshot 2026-06-01 at 12.10.06.png"
+	desktopFile(t, f.root, shot, "one")
+	desktopFile(t, f.root, grouped, "two")
+	desktopFile(t, f.root, "note.txt", "other")
+	group := deskRequest(desktopRead(t, f, 200), "group", grouped, "note.txt")
+	group.Title = "In progress"
+	sendDesk(t, f, group, 200)
+	const filter = "view=screenshots"
+	handler := func(w http.ResponseWriter, r *http.Request) { r.URL.RawQuery = filter; f.h.DesktopAction(w, r) }
+	v := desktopReadQuery(t, f, 200, "?"+filter)
+	if len(v.Rows) != 1 || v.Rows[0].Name != shot || len(v.Places) != 1 {
+		t.Fatalf("unexpected items or destinations: %+v", v)
+	}
+	req := deskRequest(v, "move", shot)
+	req.Place = &v.Places[0]
+	res, reply := f.send(t, handler, req)
+	if res.Code != 200 || reply["approval"] == nil {
+		t.Fatal(res.Body)
+	}
+	desktopExpect(t, f.root, shot, "one")
+	req.Approval = reply["approval"].(string)
+	res, reply = f.send(t, handler, req)
+	if res.Code != 200 || reply["undo"] == nil {
+		t.Fatal(res.Body)
+	}
+	desktopExpect(t, docs, shot, "one")
+	desktopExpect(t, f.root, grouped, "two")
+	if _, answer := undo(t, f, reply["move_id"].(string)); answer.Back != 1 {
+		t.Fatal(answer)
+	}
+	desktopExpect(t, f.root, shot, "one")
 }

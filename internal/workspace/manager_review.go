@@ -112,7 +112,7 @@ func (m ReviewManager) review(ctx context.Context, h *HTTPHandler, id, link stri
 		if witness != m.Root {
 			return nil, ErrSourceChanged
 		}
-		view, err := h.desktopListing(ctx, ref, witness, time.Now().Add(linkedSelectionTTL).Unix(), &a)
+		view, err := h.desktopListing(ctx, ref, witness, time.Now().Add(linkedSelectionTTL).Unix(), &a, false)
 		if err != nil {
 			return nil, err
 		}

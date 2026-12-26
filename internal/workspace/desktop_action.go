@@ -102,8 +102,13 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
 	d.DisallowUnknownFields()
-	if err != nil || kind != "application/json" || r.URL.RawQuery != "" || d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF || len(req.Items) > maxLinkedMoveItems || !req.valid() {
+	captures := r.URL.RawQuery == "view=screenshots"
+	if err != nil || kind != "application/json" || (r.URL.RawQuery != "" && !captures) || d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF || len(req.Items) > maxLinkedMoveItems || !req.valid() {
 		writeMoveRefusal(w, refuse(http.StatusBadRequest, "Choose up to 200 items from Desktop."))
+		return
+	}
+	if captures && (req.Manager != nil || (req.Action != "keep" && req.Action != "unkeep" && req.Action != "move" && req.Action != "trash")) {
+		writeMoveRefusal(w, errDesktopChanged)
 		return
 	}
 	if req.Manager != nil && (req.Action != "keep" || len(req.Items) != 1 || !h.stillAssigned(r, req.Manager, "pin")) {
@@ -145,7 +150,7 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"visited": true})
 		return
 	}
-	view, err := h.desktopListing(r.Context(), ref, id, expires, req.Manager)
+	view, err := h.desktopListing(r.Context(), ref, id, expires, req.Manager, captures)
 	if err != nil {
 		writeMoveRefusal(w, errDesktopChanged)
 		return

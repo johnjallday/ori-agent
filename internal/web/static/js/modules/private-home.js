@@ -1,28 +1,67 @@
 import { home, progress, remember, setup, refreshBuilding, viewedVault } from './personal-vault.js';
+import { takeTransition } from './first-desktop.js';
 
+let pending;
 function finish(hq, deferred = false) {
   remember(hq, { deferred });
   window.PersonalAssistantHQCard?.finishWelcome();
-  // First steps owns the welcome. Folder setup is available from Organize my files.
-  const delay = deferred || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 840;
-  setTimeout(() => {
+  continueWithAssistant(
+    hq,
+    deferred || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 840
+  );
+}
+
+// Only the explicit Vault decision or a return from Desktop queues this.
+// Wait for Home without interrupting new input, another route or another HQ.
+function continueWithAssistant(hq, delay, result) {
+  pending?.abort();
+  const controller = new AbortController();
+  pending = controller;
+  const { signal } = controller;
+  const cancel = () => controller.abort();
+  const until = Date.now() + delay + 12000;
+  const address = location.href;
+  let timer;
+  signal.addEventListener('abort', () => clearTimeout(timer));
+  for (const event of ['pagehide', 'popstate', 'hashchange', 'pointerdown', 'keydown']) {
+    window.addEventListener(event, cancel, { signal, once: true });
+  }
+  function ready() {
+    if (signal.aborted) return;
     const panel = window.PersonalAssistantPanel;
     const pa = panel?._state?.personalAssistant;
-    if (pa?.state !== 'active' || pa.hq_workspace_id !== hq) return;
+    if (
+      Date.now() >= until ||
+      location.href !== address ||
+      (pa?.hq_workspace_id && pa.hq_workspace_id !== hq) ||
+      panel?._state?.draft ||
+      document.getElementById('personalAssistantInput')?.value ||
+      document.querySelector('.pv-sheet[open], #personalHQInterviewWizard')
+    )
+      return cancel();
     if (
       document.hidden ||
-      document.querySelector('.modal.show, dialog[open]') ||
+      pa?.state !== 'active' ||
+      pa.hq_workspace_id !== hq ||
       panel.conversationLocked?.() ||
-      panel._state.draft ||
-      document.getElementById('personalAssistantInput')?.value
-    )
+      document.querySelector('.modal.show, dialog[open]')
+    ) {
+      timer = setTimeout(ready, 180);
       return;
-    void launch(hq);
-  }, delay);
+    }
+    cancel();
+    void launch(hq, result, true);
+  }
+  void import('./first-activity.js')
+    .then(() => {
+      if (!signal.aborted) timer = setTimeout(ready, delay);
+    })
+    .catch(cancel);
 }
-async function launch(hq) {
+async function launch(hq, result, automatic = false) {
+  pending?.abort();
   const { firstActivity } = await import('./first-activity.js');
-  return firstActivity(hq);
+  return firstActivity(hq, { result, automatic });
 }
 async function open(control) {
   const settings = control.matches('[data-private-controls]');
@@ -33,7 +72,13 @@ async function open(control) {
   if (settings || control.matches('[data-private-site]')) {
     const { controls } = await import('./private-controls.js');
     if (settings && location.hash !== '#privacy-controls') return;
-    controls(hq, settings ? document.getElementById('privacyOverview') : null);
+    const state = progress(hq);
+    const initial = !settings && hq && !state.id && !state.step && !state.deferred;
+    controls(
+      hq,
+      settings ? document.getElementById('privacyOverview') : null,
+      initial ? () => finish(hq) : null
+    );
     return;
   }
   if (!hq) return;
@@ -63,6 +108,11 @@ if (resume) {
       resume.hidden = !hq;
     })
     .catch(() => {});
+}
+if (location.hash === '#first-steps' && resume) {
+  const saved = takeTransition('return');
+  history.replaceState(null, '', location.pathname + location.search);
+  if (saved) continueWithAssistant(saved.hq, 0, saved.totals);
 }
 if (location.hash === '#manager-arrival' && resume) {
   void home()

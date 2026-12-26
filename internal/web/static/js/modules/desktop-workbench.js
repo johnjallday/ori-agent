@@ -15,9 +15,12 @@ export async function desktopDraft(workspace, link, signal) {
   return draft.workspace_id === workspace && draft.desktop_link === link ? draft : null;
 }
 
-export async function readDesktop(workspace, link, signal) {
+export async function readDesktop(workspace, link, signal, capturesOnly = false) {
   try {
-    const res = await fetch(`${base(workspace, link)}/desktop`, { cache: 'no-store', signal });
+    const res = await fetch(
+      `${base(workspace, link)}/desktop${capturesOnly ? '?view=screenshots' : ''}`,
+      { cache: 'no-store', signal }
+    );
     if (res.ok) return await res.json();
   } catch {
     // Failed and cancelled checks must never look like an empty Desktop.
@@ -102,6 +105,57 @@ export function keepDesktopFile(workspace, link, row, manager) {
 // checked on the server. Don't infer age from a screenshot's name.
 export function olderCaptures(rows) {
   return rows.filter(r => r.capture && r.group === 'Screenshots' && !r.kept && !r.work_id);
+}
+
+export function screenshotTabs(rows) {
+  const loose = rows.filter(row => row.capture && !row.work_id);
+  return {
+    Older: olderCaptures(loose),
+    Recent: loose.filter(row => !row.kept && row.group !== 'Screenshots'),
+    Kept: loose.filter(row => row.kept)
+  };
+}
+
+// Count actual outcomes only. A refused move, cancel or preview contributes
+// nothing. A successful Undo can be partial.
+export function screenshotReceipt() {
+  const kept = new Set();
+  let moved = 0,
+    trashed = 0,
+    undo;
+  return {
+    record(body, receipt) {
+      if (body.action === 'keep' || body.action === 'unkeep') {
+        for (const item of body.items) {
+          if (body.action === 'keep') kept.add(item.path);
+          else kept.delete(item.path);
+        }
+        return;
+      }
+      const successes = receipt.outcomes?.filter(row => row.result === 'moved').length || 0;
+      if (body.action === 'trash') trashed += successes;
+      if (body.action === 'move') moved += successes;
+      if (body.move_id && body.move_id === undo?.move_id) {
+        moved = Math.max(
+          0,
+          moved - (receipt.outcomes?.filter(row => row.result === 'back').length || 0)
+        );
+      }
+      undo = body.action === 'move' ? receipt.undo : null;
+    },
+    get undo() {
+      return undo;
+    },
+    totals(view) {
+      const complete = !['Unavailable', 'Check incomplete', 'Checking…'].includes(view.status);
+      return {
+        kept: kept.size,
+        moved,
+        trashed,
+        left: complete ? view.rows.filter(row => row.capture).length : null
+      };
+    }
+  };
 }
 
 export function captureDays(rows) {
@@ -200,10 +254,15 @@ export function openDesktopWorkbench({
   report,
   back,
   screenshots,
+  guided,
   initial,
   overview
 }) {
   const endpoint = base(workspace, dir.id);
+  const surface = endpoint + '/desktop' + (guided ? '?view=screenshots' : '');
+  const reviewLog = guided ? screenshotReceipt() : null;
+  let tab = 'Older';
+  const selectedNames = new Set();
   const dialog = document.createElement('dialog');
   dialog.className = 'desktop-bench';
   dialog.setAttribute('aria-labelledby', 'desktop-bench-title');
@@ -211,15 +270,23 @@ export function openDesktopWorkbench({
     <div><small>Desktop Manager</small><h2 id="desktop-bench-title">Desktop workbench</h2>
     <strong role="status">Checking…</strong></div></header>
     <section tabindex="-1"></section><div class="desktop-actions"></div><footer></footer>`;
-  const manager = dir.overview_room?.manager;
+  const manager = guided ? guided.manager : dir.overview_room?.manager;
   if (manager) dialog.querySelector('small').textContent = `${manager} · Desktop Manager`;
+  if (guided) {
+    dialog.classList.add('desktop-guided');
+    dialog.querySelector('h2').textContent = 'Screenshot cleanup';
+    dialog.querySelector('small').textContent = manager
+      ? manager + ' · Desktop organizer'
+      : 'Desktop · Local review';
+    if (!manager) dialog.querySelector('.desktop-desk').remove();
+  }
   const panel = dialog.querySelector('section');
   const actions = dialog.querySelector('.desktop-actions');
   const footer = dialog.querySelector('footer');
   const controller = new AbortController();
   const { signal } = controller;
   let previewController;
-  let view = { status: dir.desktopStatus || 'Checking…', rows: [] };
+  let view = { status: guided ? 'Checking…' : dir.desktopStatus || 'Checking…', rows: [] };
   let previousVisit;
   let leave;
   let busy = false;
@@ -238,21 +305,32 @@ export function openDesktopWorkbench({
     back(view.status, leave);
   });
   const findings = ref => openAwayFiles('desktop', workspace, ref, null, { keep: reviewKeep });
-  if (!screenshots) button(footer, 'Away findings', () => findings());
+  if (guided) {
+    button(footer, 'Stay in Desktop', () => exit());
+    button(footer, 'Back to ' + guided.name, () =>
+      exit(() => {
+        const totals = reviewLog.totals(view);
+        if (totals.left != null && !view.preference?.unavailable)
+          totals.remaining = olderCaptures(view.rows).length;
+        guided.returnToHQ(totals);
+      })
+    );
+  } else if (!screenshots) button(footer, 'Away findings', () => findings());
   if (files) button(footer, 'Open Files', () => exit(files));
   if (report) button(footer, 'Folder report', () => exit(report));
-  button(
-    footer,
-    initial
-      ? 'Back to chat'
-      : screenshots
-        ? 'Return to review'
-        : overview
-          ? 'Back to Overview'
-          : 'Back to map',
-    () => exit(),
-    'desktop-back'
-  ).autofocus = true;
+  if (!guided)
+    button(
+      footer,
+      initial
+        ? 'Back to chat'
+        : screenshots
+          ? 'Return to review'
+          : overview
+            ? 'Back to Overview'
+            : 'Back to map',
+      () => exit(),
+      'desktop-back'
+    ).autofocus = true;
   document.body.append(dialog);
   dialog.showModal();
 
@@ -390,18 +468,72 @@ export function openDesktopWorkbench({
           fallback.textContent = 'Preview unavailable or file changed. Use the filename instead.';
         });
     }
-    button(actions, pair ? 'Keep both' : 'Back', back, 'desktop-primary').focus();
+    button(
+      actions,
+      guided ? 'Back to review' : pair ? 'Keep both' : 'Back',
+      back,
+      'desktop-primary'
+    ).focus();
   }
 
   function captures(older = false) {
     // Keep the same scope for Select all, previews and returning to the list.
     const back = () => captures(older);
     reset();
-    add(panel, 'h3', older ? 'Older screenshots · by last change' : 'Screenshots · by last change');
+    const tabs = guided && screenshotTabs(view.rows);
+    if (guided) {
+      const nav = add(panel, 'div', null, 'desk-tabs');
+      for (const [name, items] of Object.entries(tabs)) {
+        const option = button(nav, `${name} · ${items.length}`, () => {
+          if (name === tab) return;
+          selectedNames.clear();
+          tab = name;
+          captures();
+          panel.querySelector('[aria-pressed=true]').focus({ preventScroll: true });
+        });
+        option.setAttribute('aria-pressed', String(tab === name));
+      }
+      add(
+        panel,
+        'h3',
+        tab === 'Older'
+          ? `Unchanged for more than ${view.preference.days} days`
+          : tab === 'Recent'
+            ? 'Recent screenshots'
+            : 'Kept on Desktop'
+      );
+      if (view.status === 'Check incomplete')
+        add(
+          panel,
+          'p',
+          'Only part of Desktop could be checked. Counts here cover that part only.',
+          'desktop-message'
+        );
+      if (!view.writable) add(panel, 'p', 'Read only. Moving and Trash are unavailable.');
+      if (!tabs[tab].length) {
+        add(
+          panel,
+          'p',
+          tab === 'Older'
+            ? 'No older screenshots to review here. You can leave recent work in place.'
+            : tab === 'Kept'
+              ? 'Nothing kept yet.'
+              : 'No recent screenshots here.'
+        );
+        return;
+      }
+    } else
+      add(
+        panel,
+        'h3',
+        older ? 'Older screenshots · by last change' : 'Screenshots · by last change'
+      );
     add(
       panel,
       'p',
-      'Select one for a local preview or two to compare. No images are opened automatically.'
+      guided
+        ? 'Grouped by last change. Preview one or compare two. Kept screenshots stay on Desktop and skip future suggestions.'
+        : 'Select one for a local preview or two to compare. No images are opened automatically.'
     );
     const tools = add(panel, 'div', null, 'desktop-count desk-capture-tools');
     const all = button(tools, 'Select all', () => selectAll(true));
@@ -419,9 +551,13 @@ export function openDesktopWorkbench({
     const files = [];
     const rows = () => files.filter((_, i) => checks[i].checked);
     const show = button(actions, 'Preview locally', () => inspectImages(rows(), back));
-    const link = button(actions, 'Link to…', () => linkTo(rows(), back));
-    const choices = controls(rows, back);
-    button(actions, 'Back', () => summary());
+    const link = !guided && button(actions, 'Link to…', () => linkTo(rows(), back));
+    const kept = guided && tab === 'Kept';
+    const choices = kept
+      ? [button(actions, 'Stop keeping', () => confirm('unkeep', rows(), back))]
+      : controls(rows, back);
+    if (!guided) button(actions, 'Back', () => summary());
+    const daily = [];
     function update() {
       const selected = rows();
       const n = selected.length;
@@ -431,18 +567,43 @@ export function openDesktopWorkbench({
       count.textContent = `${n} selected${n > 200 ? ' · Select up to 200 at a time' : ''}`;
       show.textContent = n === 2 ? 'Compare two' : 'Preview locally';
       show.disabled = n !== 1 && n !== 2;
-      link.disabled = !n || n > 200 || selected.some(r => !r.selection);
-      const protectedItems = selected.some(r => r.kept || r.work_id);
-      for (const choice of choices) choice.disabled = link.disabled || protectedItems;
+      const unavailable = !n || n > 200 || selected.some(r => !r.selection);
+      if (link) link.disabled = unavailable;
+      const protectedItems = selected.some(r => (!kept && r.kept) || r.work_id);
+      for (const choice of choices) choice.disabled = unavailable || protectedItems;
+      if (guided) {
+        selectedNames.clear();
+        selected.forEach(row => selectedNames.add(row.name));
+        daily.forEach(({ input, group }) => {
+          const n = group.filter(box => box.checked).length;
+          input.checked = n === group.length;
+          input.indeterminate = n > 0 && n < group.length;
+        });
+      }
     }
-    for (const [date, day] of captureDays(older ? olderCaptures(view.rows) : view.rows)) {
-      add(list, 'h4', date, 'desktop-note');
+    const visible = guided ? tabs[tab] : older ? olderCaptures(view.rows) : view.rows;
+    for (const [date, day] of captureDays(visible)) {
+      if (guided) {
+        const label = add(list, 'label', null, 'desk-day');
+        const input = add(label, 'input');
+        input.type = 'checkbox';
+        add(label, 'b', date);
+        add(label, 'span', String(day.length));
+        const group = [];
+        input.onclick = e => e.stopPropagation();
+        input.onchange = () => {
+          for (const box of group) box.checked = input.checked;
+        };
+        daily.push({ input, group });
+      } else add(list, 'h4', date, 'desktop-note');
       for (const row of day) {
         const line = add(list, 'label', null, 'desktop-row');
         const input = add(line, 'input');
         input.type = 'checkbox';
         input.setAttribute('aria-label', row.name);
+        if (guided) input.checked = selectedNames.has(row.name);
         checks.push(input);
+        if (guided) daily.at(-1).group.push(input);
         files.push(row);
         add(line, 'bdi', row.name);
         add(
@@ -620,7 +781,11 @@ export function openDesktopWorkbench({
     reset();
     add(panel, 'h3', 'Move to a linked folder');
     if (!view.places?.length)
-      add(panel, 'p', 'Link a writable folder on the same disk in Files, then review again.');
+      add(
+        panel,
+        'p',
+        'In Desktop → Files, link a writable folder on the same disk, then review again. Folders in separate workspaces stay separate.'
+      );
     for (const place of view.places || []) {
       const line = add(panel, 'div', null, 'desktop-count');
       button(line, place.name, () => preview('move', rows, cancel, place));
@@ -638,7 +803,7 @@ export function openDesktopWorkbench({
     const items = itemsOf(rows);
     const body = { action, items, place, target, link, revision: link ? view.revision : undefined };
     try {
-      const { approval } = await post(`${endpoint}/desktop`, body, signal);
+      const { approval } = await post(surface, body, signal);
       if (!approval) throw new Error('Check the selection again.');
       progress.remove();
       if (link) {
@@ -770,12 +935,13 @@ export function openDesktopWorkbench({
     try {
       if (current && !(await current().catch(() => false)))
         throw new Error('The finding changed. Check Desktop again.');
-      receipt = await post(`${endpoint}/${route}`, body, signal);
+      receipt = await post(route === 'desktop' ? surface : `${endpoint}/${route}`, body, signal);
       message = receipt.message;
+      reviewLog?.record(body, receipt);
     } catch (err) {
       message = err.message;
     }
-    await refresh(message);
+    await refresh(message, receipt);
     if (dialog.open && receipt?.outcomes?.length) {
       const details = document.createElement('details');
       add(details, 'summary', `Receipt · ${receipt.outcomes.length} items`);
@@ -787,9 +953,66 @@ export function openDesktopWorkbench({
     busy = false;
   }
 
-  async function refresh(message) {
-    view = await readDesktop(workspace, dir.id, signal);
+  async function refresh(message, receipt) {
+    view = await readDesktop(workspace, dir.id, signal, !!guided);
     if (!dialog.open) return;
+    if (guided) {
+      selectedNames.clear();
+      const unavailable = view.status === 'Unavailable' || view.preference?.unavailable;
+      const totals = reviewLog.totals(view);
+      dialog.querySelector('strong').textContent =
+        totals.left == null ? view.status : `${totals.left} screenshots on Desktop`;
+      if (unavailable || receipt) {
+        reset();
+        if (receipt) {
+          add(panel, 'h3', 'Cleanup summary');
+          for (const [n, label] of [
+            [totals.kept, 'Marked to keep'],
+            [totals.moved, 'Moved to linked folders'],
+            [totals.trashed, 'Sent to Trash'],
+            [totals.left, 'Still on Desktop']
+          ]) {
+            if (n != null) add(add(panel, 'div', label, 'desktop-count'), 'b', String(n));
+          }
+          if (reviewLog.undo) {
+            const undo = reviewLog.undo;
+            const notice = add(panel, 'div', undo.text, 'desktop-count');
+            button(notice, 'Undo last move', () => apply({ move_id: undo.move_id }, 'undo-move'));
+          }
+        }
+        if (unavailable) {
+          add(
+            panel,
+            'p',
+            view.preference?.unavailable
+              ? 'Your screenshot preference couldn’t be verified. Check Desktop again before continuing.'
+              : 'Desktop is unavailable. Check the link and permissions in Files.'
+          );
+          button(actions, 'Try again', () => refresh());
+        } else {
+          if (view.status === 'Check incomplete')
+            add(panel, 'p', 'Only part of Desktop could be checked.');
+          const remaining = olderCaptures(view.rows).length;
+          button(
+            actions,
+            remaining
+              ? `Review ${remaining} more older screenshot${remaining === 1 ? '' : 's'}`
+              : 'Review screenshots',
+            () => {
+              tab = 'Older';
+              captures();
+            },
+            'desktop-primary'
+          );
+        }
+      } else captures();
+      if (message) {
+        const note = add(panel, 'p', message, 'desktop-message');
+        note.setAttribute('role', 'status');
+        panel.prepend(note);
+      }
+      return;
+    }
     if (!screenshots && view.visit) {
       if (previousVisit === undefined) {
         previousVisit = view.last_visit || '';
@@ -819,7 +1042,7 @@ export function openDesktopWorkbench({
     else summary(message);
   }
   async function enter() {
-    if (!dir.desktopManual || screenshots) return refresh();
+    if (guided || !dir.desktopManual || screenshots) return refresh();
     const draft = await desktopDraft(workspace, dir.id, signal).catch(() => null);
     if (!dialog.open) return;
     if (draft?.look_state && !['looking', 'failed'].includes(draft.look_state)) return refresh();

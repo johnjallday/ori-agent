@@ -38,9 +38,10 @@ var everydayFoundKey = regexp.MustCompile(`^found-[0-9a-f]{24}$`)
 // everydayPlace is a folder a scan found, as the server holds it. Everything a
 // request may confirm comes from here, never from the request.
 type everydayPlace struct {
-	key, path, identity string
-	songs               int
-	holds, note         string
+	key, path, identity               string
+	songs                             int
+	holds, note                       string
+	looseFiles, screenshots, projects int
 	// likely says the place may be recommended; ticked, that it is.
 	refused, likely, ticked bool
 	// The assistant's suggestion, in its words. It is never ticked.
@@ -400,6 +401,9 @@ func newEverydayPlace(place folderdigest.SurveyPlace) everydayPlace {
 		path: place.Path, identity: place.Identity,
 		holds: folderdigest.SurveyWords(place.Holds), refused: place.State == folderdigest.SurveyRefused,
 	}
+	if place.Key != "" && place.State == folderdigest.SurveyRead && !place.Unlisted {
+		found.looseFiles, found.screenshots, found.projects = place.LooseFiles, place.Screenshots, place.Projects()
+	}
 	found.key = everydayPlaceKey(found.path, found.identity)
 	switch place.State {
 	case folderdigest.SurveyPartial:
@@ -495,6 +499,7 @@ func (h *Handler) everydayRows(owner, hq string, scan *everydayScan) []everydayF
 func (row *everydayFolder) seen(place everydayPlace) {
 	row.Holds, row.Note, row.Ticked = place.holds, place.note, place.ticked
 	row.Interest = place.interest
+	row.LooseFiles, row.Screenshots, row.Projects = place.looseFiles, place.screenshots, place.projects
 	row.Suggested, row.Label, row.Why = place.suggested, place.label, place.why
 	if place.refused && row.WorkspaceID == "" {
 		row.Problem = folderpath.PermissionGuidance(filepath.Base(place.path))

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -127,6 +128,9 @@ type SurveyPlace struct {
 	// another disk or deeper down, or it is the home folder itself.
 	Elsewhere bool
 	Holds     []Holding
+	// Counts from the existing root listing only. These are filename hints,
+	// never an eligibility check or a request to open the files.
+	LooseFiles, Screenshots int
 	// Inside are the folders directly inside a place in the home folder, without
 	// those that could not be listed. A root's are places of their own.
 	Inside []SurveyFolder
@@ -432,6 +436,18 @@ func (v *surveyor) root(root SurveyRoot, info os.FileInfo) {
 		return
 	}
 	place.Empty = !anyVisible(entries)
+	if root.Key == "desktop" || root.Key == "downloads" {
+		for _, entry := range entries {
+			name := entry.Name()
+			if !entry.Type().IsRegular() || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".icloud") {
+				continue
+			}
+			place.LooseFiles++
+			if root.Key == "desktop" && IsScreenshotName(name) {
+				place.Screenshots++
+			}
+		}
+	}
 	// A root is a place to keep things in, whatever lies loose in it: one stray
 	// package.json does not close Documents as a project of its own.
 	t.enter(place.Name, entries)
@@ -744,3 +760,9 @@ func RankPlaces(places []SurveyPlace) []SurveyPlace {
 	}
 	return out
 }
+
+var desktopCapture = regexp.MustCompile(`(?i)^(screenshot|screen shot)[ _-]\d{4}[-_](0[1-9]|1[0-2])[-_](0[1-9]|[12]\d|3[01])( at |[ _-])([01]?\d|2[0-3])[.:_-][0-5]\d[.:_-][0-5]\d([ \x{202F}]?[ap]m)?( \(\d+\))?\.(png|jpe?g|heic)$`)
+
+// IsScreenshotName matches the timestamped capture names the Desktop workbench
+// recognizes. Age, file type and protection checks belong to the live review.
+func IsScreenshotName(name string) bool { return desktopCapture.MatchString(name) }
