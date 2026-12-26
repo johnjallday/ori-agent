@@ -17,6 +17,13 @@ test('capture browser includes protected and new captures without widening clean
   assert.deepEqual(desktopGroups({ rows })[0].rows, [rows[0]]);
 });
 
+test('Overview never calls a Desktop sorted when a choice could not be verified', () => {
+  const clear = { status: 'Clear', writable: true, rows: [] };
+  assert.match(desktopOverview({ ...clear, preference: {} }).note, /Nothing needs sorting/);
+  for (const preference of [{ unavailable: true }, { style_unavailable: true }])
+    assert.match(desktopOverview({ ...clear, preference }).note, /not checked/);
+});
+
 test('Overview has disjoint workbench counts, never picks, previews, names or receipts', () => {
   const view = {
     status: 'Check incomplete',

@@ -56,6 +56,7 @@ test('entry nudges once per decision and only repeats for escalation or a remind
 
 test('only explicit HQ cleanup counts eligible older captures using the saved age', async t => {
   const calls = [];
+  let preference = { minutes: 1440, wait: '1 day' };
   const desktop = { kind: 'desktop', id: 'desk', workspace: 'studio' };
   const rows = [
     { group: 'Screenshots', kept: true },
@@ -68,7 +69,7 @@ test('only explicit HQ cleanup counts eligible older captures using the saved ag
     const data = url.startsWith('/api/personal-hq/review?')
       ? { hq: 'personal', rows: [{ ...desktop }] }
       : {
-          preference: { minutes: 1440, wait: '1 day' },
+          preference,
           screenshot_revision: 'revision',
           writable: true,
           rows
@@ -83,6 +84,11 @@ test('only explicit HQ cleanup counts eligible older captures using the saved ag
   assert.equal(calls.at(-1), '/api/workspaces/studio/directories/desk/desktop');
   assert.equal(review.rows[0].title, '1 screenshot older than 1 day');
   assert.equal(review.rows[0].screenshots, 'revision');
+  // An unverified wait is a gap, never "no suggestions".
+  assert.ok(!review.partial);
+  preference = { unavailable: true };
+  rows.pop();
+  assert.equal((await readReview('personal', 'cleanup')).partial, true);
 });
 
 test('only an unchanged optional screenshot group can stay dismissed', () => {

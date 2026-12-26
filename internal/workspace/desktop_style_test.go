@@ -279,6 +279,29 @@ func TestDesktopChoicesAreVerifiedApartAndSavedTogether(t *testing.T) {
 	}
 }
 
+// The Memory station marks what it saves as the person's own words. An edited
+// choice must still be seen as edited, and a save must put it right.
+func TestDesktopChoicesEditedInTheMemoryStationAreNotForgotten(t *testing.T) {
+	requireMacMove(t)
+	f := styledDesktop(t)
+	saveDeskStyle(t, f, "pile", 30*24*60)
+	memory := NewMemoryStore(f.h.folderResolver)
+	for i, text := range []string{"My own words.", "More of them."} {
+		if err := memory.EditAt(f.id, i, MemoryEntry{Type: MemoryTypeDecision, Date: "2026-12-26", Provenance: "user", Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v := expectSuggested(t, f)
+	if !v.Preference.Unavailable || !v.Preference.StyleUnavailable {
+		t.Fatal(v.Preference)
+	}
+	saveDeskStyle(t, f, "pile", 30)
+	expectSuggested(t, f, deskShot)
+	if raw, err := memory.ReadRaw(f.id); err != nil || strings.Contains(raw, "own words") || strings.Contains(raw, "More of them") {
+		t.Fatal(raw, err)
+	}
+}
+
 // Only the screenshot surfaces outside the workbench follow the wait. None of
 // them gains a style.
 func TestDesktopStyleStaysInTheWorkbench(t *testing.T) {

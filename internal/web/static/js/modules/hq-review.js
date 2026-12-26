@@ -56,7 +56,8 @@ export async function readReview(hq, mode = '') {
     data.rows = [];
     if (desktop) {
       const view = await readDesktop(desktop.workspace, desktop.id);
-      if (['Unavailable', 'Check incomplete'].includes(view.status)) data.partial = true;
+      if (['Unavailable', 'Check incomplete'].includes(view.status) || view.preference?.unavailable)
+        data.partial = true;
       const count = view.rows.filter(
         row => row.group === 'Screenshots' && !row.kept && !row.folder
       ).length;

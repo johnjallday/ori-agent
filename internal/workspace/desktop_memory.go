@@ -8,6 +8,12 @@ import (
 	"time"
 )
 
+// Each choice is found by the mark on its Memory line, for one linked Desktop.
+const (
+	desktopStylePrefix = "desktop-style:"
+	desktopWaitPrefix  = "desktop-review:"
+)
+
 // Only an exact, owner-confirmed Memory line is a preference. Never turn
 // arbitrary Memory text, a folder report or a past choice into a filing rule.
 type desktopPreference struct {
@@ -60,7 +66,7 @@ func (h *HTTPHandler) deskPreference(id, scope string) desktopPreference {
 		return desktopPreference{Unavailable: true, StyleUnavailable: true, Unreadable: true}
 	}
 	pref := desktopPreference{fileHash: snap.FileHash, Minutes: desktopWaits[0].minutes, Style: desktopStyles[0].id}
-	if lines := managedLines(snap, "desktop-style:"+scope); len(lines) > 0 {
+	if lines := managedLines(snap, desktopStylePrefix+scope); len(lines) > 0 {
 		i := slices.IndexFunc(desktopStyles, func(s desktopStyle) bool { return exactChoice(lines, s.line) })
 		if i < 0 {
 			pref.StyleUnavailable, pref.Style = true, ""
@@ -68,7 +74,7 @@ func (h *HTTPHandler) deskPreference(id, scope string) desktopPreference {
 			pref.StyleSaved, pref.Style = true, desktopStyles[i].id
 		}
 	}
-	if lines := managedLines(snap, "desktop-review:"+scope); len(lines) > 0 {
+	if lines := managedLines(snap, desktopWaitPrefix+scope); len(lines) > 0 {
 		i := slices.IndexFunc(desktopWaits, func(w desktopWait) bool { return exactChoice(lines, desktopPreferenceText(w.minutes)) })
 		if i < 0 {
 			pref.Unavailable, pref.Minutes = true, 0
@@ -123,10 +129,10 @@ func (h *HTTPHandler) saveDeskPreference(id string, v desktopView, q desktopRequ
 	}
 	if q.Style != "" && (!p.StyleSaved || p.Style != q.Style) {
 		style := desktopStyleOf(q.Style)
-		add(style.line, "desktop-style:"+v.scope, style.said)
+		add(style.line, desktopStylePrefix+v.scope, style.said)
 	}
 	if q.Minutes != 0 && (!p.Saved || p.Minutes != q.Minutes) {
-		add(desktopPreferenceText(q.Minutes), "desktop-review:"+v.scope, "done with a screenshot after "+desktopWaitLabel(q.Minutes))
+		add(desktopPreferenceText(q.Minutes), desktopWaitPrefix+v.scope, "done with a screenshot after "+desktopWaitLabel(q.Minutes))
 	}
 	if len(entries) == 0 {
 		return "That is already saved in Memory.", nil

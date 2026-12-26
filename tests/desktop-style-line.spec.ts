@@ -194,6 +194,25 @@ test('Desktop style and wait decide the suggestions, and survive a restart', asy
 
   await open();
   await suggested(folder, doc);
+
+  // Edited in the Memory station, neither choice is guessed at. Save repairs both.
+  for (const index of [0, 1]) {
+    const edited = await request.put(`${endpoint}/memory/entries/${index}`, {
+      headers,
+      data: { type: 'feedback', text: `My own words ${index}.` }
+    });
+    expect(edited.ok(), await edited.text()).toBeTruthy();
+  }
+  await open();
+  await expect(line).toContainText('Can’t verify your choices in Memory');
+  await suggested();
+  await change.click();
+  await expect(bench.locator('input:checked')).toHaveCount(0);
+  await expect(button('Save in Memory')).toBeDisabled();
+  await shot('unverified');
+  await button('Cancel').click();
+  await choose('Keep it empty', '1 day');
+  await suggested(folder, doc);
   expect((await readdir(desk)).sort()).toEqual(before);
   expect(await readdir(join(desk, folder))).toEqual(['index.html']);
 });

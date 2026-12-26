@@ -36,6 +36,9 @@ export function desktopGroups(view) {
 const groupTitle = (group, view) =>
   group === 'Screenshots' && view.preference?.wait ? olderThan(group, view.preference) : group;
 
+// An unverified choice suggests nothing, which is not the same as nothing to do.
+const unverified = preference => preference?.unavailable || preference?.style_unavailable;
+
 // Display only counts. Neither preview nor selection tokens belong on the
 // page; the dialog reopens the source and builds its own fresh selection.
 export function desktopOverview(view) {
@@ -60,7 +63,9 @@ export function desktopOverview(view) {
       note.join(' ') ||
       (view.suggestions
         ? 'Choose what to keep, move or send to Trash.'
-        : 'Nothing needs sorting right now.')
+        : unverified(view.preference)
+          ? 'Some things were not checked: a choice in Memory can’t be verified.'
+          : 'Nothing needs sorting right now.')
   };
 }
 
@@ -261,6 +266,7 @@ export function openDesktopWorkbench({
   // What the suggestions follow, always in sight. The screenshots-only review
   // is pinned to one set, so a new choice would end it: there it is only said.
   function paintLine() {
+    dialog.querySelector('strong').textContent = view.status;
     const line = dialog.querySelector('.desktop-style');
     line.replaceChildren();
     line.hidden = !view.preference;
@@ -331,7 +337,9 @@ export function openDesktopWorkbench({
       'Check incomplete': 'Only part of Desktop could be checked. Open Files to see more.',
       Unavailable: 'Check the link and folder permissions in Files.',
       'In use': 'Recent work can stay right where it is.',
-      Clear: 'Nothing needs sorting. Kept items can stay here.'
+      Clear: unverified(view.preference)
+        ? 'Some things were not checked, because a choice above can’t be verified.'
+        : 'Nothing needs sorting. Kept items can stay here.'
     }[view.status];
     if (note) add(panel, 'p', note);
     if (view.status !== 'Unavailable' && !view.writable)
@@ -502,7 +510,9 @@ export function openDesktopWorkbench({
               ? 'Grouped'
               : row.group === 'Screenshots'
                 ? 'Older'
-                : 'Recent',
+                : view.preference?.unavailable
+                  ? 'Not checked'
+                  : 'Recent',
           'desktop-note'
         );
       }
@@ -553,7 +563,8 @@ export function openDesktopWorkbench({
         Screenshots: 'Names with a capture date and time, older than your wait.',
         'Untouched for two weeks':
           'A folder is dated by the newest change at its top level, not deeper inside.',
-        'Everything else': 'You like your Desktop empty, so whatever you have not kept is here.',
+        'Everything else':
+          'You like your Desktop empty. Kept things, working sets, folders a workspace uses and newer screenshots are left out.',
         'Empty folders': 'Checked for hidden files too.'
       }[group];
       add(panel, 'p', reason, 'desktop-note');
@@ -786,6 +797,7 @@ export function openDesktopWorkbench({
     };
     try {
       view = await readDesktop(workspace, dir.id, signal);
+      paintLine();
       const row = view.rows.find(
         r => r.name === finding.path && r.selection && !r.folder && !r.kept && !r.work_id
       );
@@ -876,7 +888,6 @@ export function openDesktopWorkbench({
         message ||= 'Desktop is read only, changed or unavailable. Request a new review.';
       }
     }
-    dialog.querySelector('strong').textContent = view.status;
     paintLine();
     if (screenshots && view.rows.length && !message) review();
     else summary(message);

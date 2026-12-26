@@ -606,7 +606,10 @@ func (s *MemoryStore) EditAt(workspaceID string, index int, entry MemoryEntry) e
 	if err != nil {
 		return err
 	}
-	if entry.Type == MemoryTypeFeedback && strings.HasPrefix(line.entry.Provenance, DocumentsConventionPrefix) {
+	// A Desktop choice stays marked, so an edited one is seen as edited and is
+	// not mistaken for never having chosen.
+	if (entry.Type == MemoryTypeFeedback && strings.HasPrefix(line.entry.Provenance, DocumentsConventionPrefix)) ||
+		strings.HasPrefix(line.entry.Provenance, desktopStylePrefix) || strings.HasPrefix(line.entry.Provenance, desktopWaitPrefix) {
 		entry.Provenance = line.entry.Provenance
 	}
 	result := make([]byte, 0, len(raw)+len(entry.Render()))
