@@ -8,7 +8,13 @@ import {
   reviewBase
 } from './workspace-destination.js';
 import { folderIdeas, reviewFolders, linkReviewed, links } from './first-folders.js';
-import { activityOptions, checklist, building, applySuggestions } from './first-checklist.js';
+import {
+  activityOptions,
+  checklist,
+  building,
+  applySuggestions,
+  recommended
+} from './first-checklist.js';
 import { blanks, createReviewed } from './first-workspaces.js';
 import { firstTeam, reviewTeam } from './first-team.js';
 import { replyPicker, styleDraft } from './first-reply-style.js';
@@ -33,9 +39,9 @@ export function discoveryStep(surface, hq, info, finish, prior) {
   // suggestions survive Back independently until this dialog closes.
   const manualChoices = new Map(),
     scanChoices = new Map();
+  const omitted = new Set();
   let roots,
-    chosen = manualChoices,
-    previous;
+    chosen = manualChoices;
   const excluded = new Set(),
     custom = [];
   let hints = [],
@@ -218,7 +224,10 @@ export function discoveryStep(surface, hq, info, finish, prior) {
     );
   }
   function pick() {
-    for (const key of excluded) chosen.delete(key);
+    for (const key of excluded) {
+      chosen.delete(key);
+      if (roots) omitted.add(key);
+    }
     excluded.clear();
     draft?.clear();
     screen(
@@ -246,7 +255,7 @@ export function discoveryStep(surface, hq, info, finish, prior) {
       }
     if (roots) {
       chosen = scanChoices;
-      previous = applySuggestions(chosen, options, custom, previous);
+      applySuggestions(chosen, options, custom, omitted);
     }
     const next = button('Review workspaces', () => run(() => preview()), true);
     const total = node('span');
@@ -268,7 +277,11 @@ export function discoveryStep(surface, hq, info, finish, prior) {
       skip.hidden = adding || Boolean(n);
       next.disabled = !n;
       next.textContent = n ? 'Review ' + count(n) : 'Review workspaces';
-      for (const key of excluded) if (!chosen.has(key)) excluded.delete(key);
+      if (roots)
+        for (const { name } of recommended(options)) {
+          if (chosen.has(name)) omitted.delete(name);
+          else omitted.add(name);
+        }
     }
     checklist(body, options, custom, chosen, update, !!roots);
     actions.append(total, skip, next);

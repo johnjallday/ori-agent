@@ -16,7 +16,7 @@ export function folderIdeas(roots) {
       name: nameOf({ key }),
       review: root?.review,
       unavailable,
-      purpose: roles[key].purpose
+      purpose: root?.note || roles[key].purpose
     };
   });
 }
@@ -97,7 +97,7 @@ export async function hireFolder(hq, root, name, model) {
   Object.assign(draft.choice, { name, provider: model.provider, model: model.model });
   const { hires, errors } = selectedHires([draft]);
   if (errors[root.key]) throw Error(errors[root.key]);
-  const rows = await everydayRequest(hq, 'hire', { hires });
+  const rows = await everydayRequest(hq, 'hire', { first_steps: true, hires });
   const saved = rows.find(row => row.key === root.key && row.workspace_id === root.workspace_id);
   if (
     !saved?.hired ||
@@ -111,18 +111,16 @@ export async function hireFolder(hq, root, name, model) {
 
 // Only the workspace's own offer can start a single ticket. Leave any
 // ongoing Quick setup queue alone, and never replay an uncertain press.
-export async function reviewFirstLook(hq, ws, previous, back) {
+export function reviewFirstLook(hq, ws, previous, back) {
   const base = '/api/workspaces/' + encodeURIComponent(ws.id) + '/folder-manager-';
   const current = () => {
     const pa = window.PersonalAssistantPanel?._state?.personalAssistant;
     return pa?.state === 'active' && pa.hq_workspace_id === hq;
   };
-  const draft = await api(base + 'draft');
+  const link = ws.root.look_review;
   if (!previous.open) return;
   if (!current()) return previous.close();
-  if (draft.workspace_id !== ws.id || (draft.manager?.name || draft.name) !== ws.manager)
-    throw Error('The manager changed.');
-  if (!draft.look_link?.startsWith('everyday:')) return location.assign(overview(ws));
+  if (!link?.startsWith('everyday:')) throw Error('The offer changed.');
   previous.close();
   const { body, dialog, actions, run, error } = sheet(
     'Let ' + ws.manager + ' look in ' + ws.name + '?',
@@ -158,7 +156,7 @@ export async function reviewFirstLook(hq, ws, previous, back) {
         if (!current()) return dialog.close();
         allow.disabled = true;
         try {
-          const result = await api(base + 'look', { link: draft.look_link, agent: ws.manager });
+          const result = await api(base + 'look', { link, agent: ws.manager });
           if (result.workspace_id !== ws.id) throw Error();
           if (dialog.open) open();
         } catch {

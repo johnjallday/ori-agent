@@ -239,7 +239,9 @@ export async function scanWorkspaceHints(hq, signal, progress) {
   const roots = everydayKeys.flatMap(key => {
     const row = result.folders?.find(item => item.key === key);
     if (!row) return [];
-    return [{ key, review: row.review, problem: row.problem, linked: !!row.workspace_id }];
+    return [
+      { key, review: row.review, problem: row.problem, note: row.note, linked: !!row.workspace_id }
+    ];
   });
   return { end: result.end, ideas: workspaceIdeas(result.hints), roots };
 }

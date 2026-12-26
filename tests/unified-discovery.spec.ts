@@ -148,7 +148,24 @@ test('one approved scan, an editable map and team, then a separate first look', 
   expect(setup[0].scan).toBeUndefined();
   await button('View map').click();
   await page.reload();
+  const denyReview = () =>
+    page.route(
+      '**/api/personal-assistant/everyday-folders',
+      async route => {
+        expect(route.request().postDataJSON()).toMatchObject({
+          action: 'review',
+          first_steps: true
+        });
+        await route.fulfill({ status: 403 });
+      },
+      { times: 1 }
+    );
+  await denyReview();
   await button('First steps').click();
+  await expect(panel).toContainText('couldn’t be verified');
+  await expect(button('Hire Lyra')).toBeEnabled();
+  await shot(page, '06-unavailable');
+  await button('Try again').click();
   await expect(panel).toContainText('3 of 3 selected');
   await shot(page, '06-team');
   const clerk = panel.getByRole('textbox', { name: 'Downloads mail clerk name' });
@@ -169,7 +186,13 @@ test('one approved scan, an editable map and team, then a separate first look', 
   await status.getByText('Skip animation').click();
   await expect(panel).toContainText('2 managers joined');
   await shot(page, '08-style');
+  await denyReview();
   await button('Skip for now').click();
+  await expect(page.locator('.first-start')).toContainText('Meet Lyra');
+  await expect(page.getByText(/Some workspaces couldn’t be verified/)).toBeVisible();
+  await expect(button('Add workspaces')).toBeEnabled();
+  await button('Explore my map').click();
+  await button('First steps').click();
   const first = page.locator('.first-start').filter({ hasText: 'Review access with Finley' });
   await expect(first).toBeVisible();
   await expect(page.locator('.first-start').filter({ hasText: 'Meet Lyra' })).toBeVisible();
@@ -225,8 +248,16 @@ test('one approved scan, an editable map and team, then a separate first look', 
   await page.locator('.first-start').filter({ hasText: 'Review access with Arthur' }).click();
   await expect(page.locator('.pv-sheet[open]')).toContainText('96 file and folder names');
   await shot(page, '11-documents');
-  await button('Maybe later').click();
   expect(looks).toEqual(['Finley']);
+  const approved = page.waitForResponse(r => r.url().endsWith('/folder-manager-look'));
+  await button('Allow and start first look').click();
+  expect((await approved).ok()).toBeTruthy();
+  await expect(page).toHaveURL(/\/workspaces\//);
+  await page.goto('/?view=map');
+  await button('First steps').click();
+  await expect(page.locator('.first-start').filter({ hasText: 'Documents' })).toContainText('Open');
+  await expect(page.locator('.first-start').filter({ hasText: 'Review access' })).toHaveCount(0);
+  expect(looks).toEqual(['Finley', 'Arthur']);
   expect(requests.filter(r => r.action === 'scan')).toHaveLength(1);
   await page.locator('.first-start').filter({ hasText: 'Meet Lyra' }).click();
   await expect(page.locator('.journey-sheet[open]')).toContainText('Welcome to your studio');

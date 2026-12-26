@@ -20,7 +20,7 @@ test('interview scan is local and exposes only host-defined interests with evide
       scan: { hints, token: 'private', end: 'limit' },
       folders: [
         { key: 'desktop', workspace_id: 'hidden' },
-        { key: 'downloads', path: '/user', review: 'witness' },
+        { key: 'downloads', path: '/user', review: 'witness', note: 'Only in the cloud.' },
         { name: 'Private', suggested: true, why: 'Ignored', interest: 'code' }
       ]
     }
@@ -40,8 +40,14 @@ test('interview scan is local and exposes only host-defined interests with evide
   assert.deepEqual(result, {
     end: 'limit',
     roots: [
-      { key: 'downloads', review: 'witness', problem: undefined, linked: false },
-      { key: 'desktop', review: undefined, problem: undefined, linked: true }
+      {
+        key: 'downloads',
+        review: 'witness',
+        problem: undefined,
+        note: 'Only in the cloud.',
+        linked: false
+      },
+      { key: 'desktop', review: undefined, problem: undefined, note: undefined, linked: true }
     ],
     ideas: [{ id: 'audio', name: 'Music Production', evidence: hints[0].evidence }]
   });

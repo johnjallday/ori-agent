@@ -23,11 +23,15 @@ test('only eligible scanned folders and evidenced interests default on, includin
   assert.deepEqual(recommended(folderIdeas()), []);
   const options = [...folderIdeas(roots), audio, { name: 'Travel' }];
   const chosen = new Map();
-  const shown = applySuggestions(chosen, options, []);
+  const omitted = new Set();
+  applySuggestions(chosen, options, [], omitted);
   assert.deepEqual([...chosen.keys()], ['Downloads', 'Music Production']);
   chosen.delete('Downloads');
-  applySuggestions(chosen, options, [], shown);
+  omitted.add('Downloads');
+  applySuggestions(chosen, folderIdeas([]), [], omitted);
+  applySuggestions(chosen, options, [], omitted);
   assert.deepEqual([...chosen.keys()], ['Music Production']);
+  omitted.delete('Downloads');
   chosen.set('Downloads', options[0]);
   const custom = { name: 'Photography' };
   chosen.set(custom.name, custom);
@@ -38,7 +42,7 @@ test('only eligible scanned folders and evidenced interests default on, includin
     ]),
     { ...audio, evidence: undefined }
   ];
-  applySuggestions(chosen, later, [custom], shown);
+  applySuggestions(chosen, later, [custom], omitted);
   assert.deepEqual([...chosen.keys()], ['Photography', 'Desktop']);
 });
 
@@ -148,6 +152,7 @@ test('folder hiring uses the reviewed vacancy without first-look permission and 
     assert.deepEqual(request, {
       hq: 'hq',
       action: 'hire',
+      first_steps: true,
       hires: {
         downloads: {
           workspace_id: 'dl',

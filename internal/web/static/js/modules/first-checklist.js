@@ -53,7 +53,7 @@ export function recommended(options) {
 
 // A second scan can return different locations and suggestions. Preserve
 // explicit choices, but drop any selection whose evidence went away.
-export function applySuggestions(chosen, options, custom, previous) {
+export function applySuggestions(chosen, options, custom, omitted) {
   const current = new Set(recommended(options).map(idea => idea.name));
   for (const key of chosen.keys()) {
     if (!options.some(item => item.name === key) && !custom.some(item => item.name === key))
@@ -67,10 +67,9 @@ export function applySuggestions(chosen, options, custom, previous) {
       (last?.evidence && !idea.evidence)
     )
       chosen.delete(idea.name);
-    else if (last || (!previous?.has(idea.name) && current.has(idea.name)))
+    else if (last || (!omitted.has(idea.name) && current.has(idea.name)))
       chosen.set(idea.name, idea);
   }
-  return current;
 }
 
 export function checklist(body, options, custom, chosen, changed, scanned) {

@@ -53,7 +53,9 @@ export function firstTeam(hq) {
       if (!refs.length) return [];
       const [{ workspaces }, roots] = await Promise.all([
         api('/api/workspaces'),
-        refs.some(ref => ref.folder) ? everydayRequest(hq, 'review') : []
+        refs.some(ref => ref.folder)
+          ? everydayRequest(hq, 'review', { first_steps: true }).catch(() => [])
+          : []
       ]);
       return [
         ...verifiedFolders(hq, refs, workspaces, roots),
@@ -157,8 +159,7 @@ export async function reviewTeam(
         teamOptions(),
         window.CharacterCatalog?.load()
       ]);
-      if (rows.length !== team.data.refs.length)
-        throw Error('Your map changed. Review your workspaces on the map.');
+      if (!rows.length) throw Error('Your map changed. Review your workspaces on the map.');
     } catch (e) {
       if (!active()) return;
       status.textContent = e.message || 'Couldn’t load the team. You can hire later.';
@@ -167,6 +168,14 @@ export async function reviewTeam(
       return;
     }
     if (!active()) return;
+    if (rows.length !== team.data.refs.length) {
+      const warning = node('div', '', 'first-between');
+      warning.append(
+        node('small', 'Some workspaces couldn’t be verified. You can continue with the others.'),
+        again
+      );
+      body.append(warning);
+    }
     const model = options.models?.find(m => m.default);
     const existing = options.taken || [];
     const taken = [...existing];
@@ -197,6 +206,13 @@ export async function reviewTeam(
         selected: true,
         name: receipt.pending || proposedName(role.name, taken)
       };
+      // A profile may already be saved for this exact vacancy. The
+      // server can finish attaching it, but a retry cannot rename it.
+      const pending = ws.root?.pending_name;
+      if (pending) {
+        draft.name = pending;
+        receipt.pending = pending;
+      }
       drafts.set(ws.id, draft);
       const open = !!model && fresh.includes(ws);
       if (fresh.includes(ws)) taken.push(draft.name.trim());
@@ -223,6 +239,7 @@ export async function reviewTeam(
         field.autocomplete = 'off';
         field.maxLength = 60;
         field.value = draft.name;
+        field.readOnly = !!pending;
         field.setAttribute('aria-label', title + ' name');
         const note = node('small', '', 'first-name-error');
         note.id = input.id + '-error';
@@ -238,7 +255,11 @@ export async function reviewTeam(
         inputs.push(input);
         const row = { ws, draft, role, receipt, input, field, note };
         available.push(row);
-        if (
+        if (pending) {
+          copy.append(
+            node('small', 'Finish the earlier hire with this saved name, or uncheck to skip.')
+          );
+        } else if (
           receipt.pending &&
           existing.some(name => name.toLowerCase() === receipt.pending.toLowerCase())
         ) {
@@ -380,7 +401,12 @@ export async function workspaceStarts(hq, body, dialog, back) {
     dialog.close();
     window.OriHomeCockpit?.setView('map');
   });
+  const warning =
+    rows.length !== team.data.refs.length
+      ? node('small', 'Some workspaces couldn’t be verified. Reopen First steps to check again.')
+      : null;
   if (!rows.length) {
+    if (warning) body.prepend(warning);
     dialog.querySelector('.pv-actions').prepend(add, map);
     return;
   }
@@ -398,7 +424,7 @@ export async function workspaceStarts(hq, body, dialog, back) {
   const folder = first(true);
   const blank = first(false);
   for (const ws of rows) {
-    const look = ws.root && ws.manager && (ws.root.key !== 'downloads' || ws.root.look_review);
+    const look = ws.manager && ws.root?.look_review;
     const meet =
       !ws.root &&
       ws.manager &&
@@ -416,9 +442,14 @@ export async function workspaceStarts(hq, body, dialog, back) {
       start.disabled = true;
       try {
         const current = (await firstTeam(hq).rows()).find(row => row.id === ws.id);
-        if (!current || current.manager !== ws.manager) throw Error();
+        if (
+          !current ||
+          current.manager !== ws.manager ||
+          (look && current.root?.look_review !== look)
+        )
+          throw Error();
         if (!dialog.open) return;
-        if (look) return await reviewFirstLook(hq, current, dialog, back);
+        if (look) return reviewFirstLook(hq, current, dialog, back);
         location.assign(overview(current, meet));
       } catch {
         start.disabled = false;
@@ -443,6 +474,7 @@ export async function workspaceStarts(hq, body, dialog, back) {
     );
     primary.push(more);
   }
+  if (warning) primary.unshift(warning);
   body.replaceChildren(...primary, others);
   dialog.querySelector('.pv-actions').prepend(add);
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/folderpath"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/projectconnection"
+	"github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -36,6 +37,7 @@ type everydayFolder struct {
 	LookReview  string `json:"look_review,omitempty"`
 	HireReview  string `json:"hire_review,omitempty"`
 	HireProblem string `json:"hire_problem,omitempty"`
+	PendingName string `json:"pending_name,omitempty"`
 	Hired       bool   `json:"hired,omitempty"`
 	Character   string `json:"character,omitempty"`
 	// Name is a found folder's own. While its role is open, ManagerName and Brief
@@ -62,10 +64,13 @@ type everydayFolder struct {
 }
 
 type everydayRequest struct {
-	HQ       string                  `json:"hq"`
-	Action   string                  `json:"action"`
-	Selected map[string]string       `json:"selected,omitempty"`
-	Hires    map[string]everydayHire `json:"hires,omitempty"`
+	// First steps reviews one role or one first look at a time. Its hire
+	// must match the saved profile name shown on the combined roster.
+	FirstSteps bool                    `json:"first_steps,omitempty"`
+	HQ         string                  `json:"hq"`
+	Action     string                  `json:"action"`
+	Selected   map[string]string       `json:"selected,omitempty"`
+	Hires      map[string]everydayHire `json:"hires,omitempty"`
 	// Scan is the token of the result the selection was made from. It names
 	// nothing: a found row is only ever confirmed against that held result.
 	Scan string `json:"scan,omitempty"`
@@ -84,6 +89,9 @@ type everydayRequest struct {
 }
 
 func (r everydayRequest) valid() bool {
+	if r.FirstSteps && r.Action != "review" && r.Action != "hire" {
+		return false
+	}
 	if r.HQ == "" || len(r.Scan) > 64 || (r.Scan != "" && r.Action != "setup") ||
 		(r.Reader != "" && ((r.Action != "scan" && r.Action != "look") || len(r.Reader) != 64)) || (r.Looks != nil && r.Action != "look") ||
 		len(r.Message) > 64 || (r.Message != "") != (r.Action == "report_seen") ||
@@ -215,10 +223,41 @@ func (h *Handler) HandleEverydayFolders(w http.ResponseWriter, r *http.Request, 
 	if agents := h.offerTeam(r.Context(), owner, req.HQ, rows); len(agents) > 0 {
 		answer["agents"] = agents
 	}
+	if req.FirstSteps && req.Action == "review" {
+		h.firstTeamOffers(r.Context(), owner, rows)
+	}
 	if reader != nil {
 		answer["reader"] = reader
 	}
 	orihttp.WriteJSON(w, answer)
+}
+
+// Quick setup uses a separate group offer. First steps instead needs to
+// know which everyday managers still have an individual first look.
+func (h *Handler) firstTeamOffers(ctx context.Context, owner string, rows []everydayFolder) {
+	var profiles store.StaffingSnapshot
+	loaded := false
+	for i := range rows {
+		row := &rows[i]
+		if row.found || row.Problem != "" || row.WorkspaceID == "" {
+			continue
+		}
+		if row.HireReview != "" {
+			if !loaded {
+				profiles = store.ReadStaffingSnapshot(ctx, h.agentStore)
+				loaded = true
+			}
+			if profiles.Complete {
+				if pending, ok := h.pendingEverydayProfile(*row, profiles); ok {
+					row.PendingName = pending.Name
+				}
+			}
+		} else if row.Manager != "" && row.Key != "downloads" {
+			if look, ok := h.everydayLook(owner, row.WorkspaceID); ok && look.Identity == row.identity && look.Agent == row.Manager {
+				row.LookReview = look.Review()
+			}
+		}
+	}
 }
 
 // offerTeam adds what the card opens each role on, and each manager's first look

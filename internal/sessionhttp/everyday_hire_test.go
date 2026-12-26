@@ -162,6 +162,47 @@ func TestEverydayPartialWriteRetryOnlyFillsRemainingVacancy(t *testing.T) {
 	}
 }
 
+func TestFirstStepsReviewsInterruptedHireAndOnlyAttachesShownName(t *testing.T) {
+	h, _ := everydayFixture(t)
+	row := buildEveryday(t, h)[0]
+	creator := h.agentStore.(store.StaffingProfileCreator)
+	if _, err := creator.CreateStaffingProfile(t.Context(), "Arthur", &store.CreateAgentConfig{WorkspaceManager: &agent.WorkspaceManagerProvenance{WorkspaceID: row.WorkspaceID, EverydayReview: row.HireReview}}); err != nil {
+		t.Fatal(err)
+	}
+	post := func(action, name string) everydayFolder {
+		t.Helper()
+		req := everydayRequest{HQ: "hq", Action: action, FirstSteps: true}
+		if name != "" {
+			req.Hires = map[string]everydayHire{"documents": hireRequest(row, name)}
+		}
+		body, err := json.Marshal(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := everydayPost(h, string(body))
+		var result struct{ Folders []everydayFolder }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Folders) != 3 {
+			t.Fatalf("%s: %d %s", action, w.Code, w.Body)
+		}
+		return result.Folders[0]
+	}
+	if got := post("review", ""); got.PendingName != "Arthur" || got.Manager != "" {
+		t.Fatalf("missing pending profile: %+v", got)
+	}
+	if got := post("hire", "Arthur 2"); got.Manager != "" || got.HireProblem == "" {
+		t.Fatalf("attached different profile: %+v", got)
+	}
+	if got := post("hire", "Arthur"); got.Manager != "Arthur" || !got.Hired {
+		t.Fatalf("failed retry: %+v", got)
+	}
+	if got := post("review", ""); got.PendingName != "" || got.LookReview == "" {
+		t.Fatalf("expected a separate offer: %+v", got)
+	}
+	if got := everydayReview(t, h)[0]; got.LookReview != "" {
+		t.Fatal("changed Quick setup offer")
+	}
+}
+
 func TestEverydayInterruptedHireFollowsRenamedProfile(t *testing.T) {
 	h, _ := everydayFixture(t)
 	row := buildEveryday(t, h)[0]

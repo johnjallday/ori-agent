@@ -147,6 +147,39 @@ test('stop ignores a late scan and denied or empty scans offer a manual answer',
   expect(await draft(page)).toBeNull();
 });
 
+test('a temporarily unavailable folder retains the opt-out and the next scan shows its warning', async ({
+  page
+}) => {
+  const panel = step(page);
+  let scans = 0;
+  await page.route(endpoint, async route => {
+    expect(route.request().postDataJSON().action).toBe('scan');
+    scans++;
+    const row =
+      scans === 2
+        ? { problem: 'Unavailable' }
+        : { review: 'the-same', note: 'This folder didn’t open in time.' };
+    await route.fulfill({ json: { scan: {}, folders: [{ key: 'documents', ...row }] } });
+  });
+  const documents = panel.getByRole('checkbox', { name: /^Documents/ });
+  for (let n = 1; n <= 3; n++) {
+    await discover(page).click();
+    expect(scans).toBe(n - 1);
+    await button(panel, 'Allow one scan').click();
+    if (n === 2) await expect(documents).toBeDisabled();
+    else {
+      await expect(panel).toContainText('didn’t open in time');
+      await expect(documents).toBeEnabled();
+      if (n === 1) {
+        await expect(documents).toBeChecked();
+        await documents.uncheck();
+      } else await expect(documents).not.toBeChecked();
+    }
+    await button(panel, 'Back').click();
+  }
+  expect(scans).toBe(3);
+});
+
 test('an interrupted save resumes the ordinary interview without another discovery', async ({
   page
 }) => {
