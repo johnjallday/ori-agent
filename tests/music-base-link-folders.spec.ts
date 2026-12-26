@@ -130,11 +130,13 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await shot('03-empty');
   if (dark) {
     await page.setViewportSize({ width: 390, height: 844 });
+    await button('Set up my studio').scrollIntoViewIfNeeded();
     await shot('03-mobile');
   }
   if (manual) {
     expect(workspaces).toHaveLength(3);
     await expect(page.locator('.home-experience-lead')).toHaveCount(0);
+    await expect(page.locator('.home-experience [data-cmd-group-template-setup]')).toBeVisible();
     await button('Set up my studio').focus();
     await page.keyboard.press('Enter');
     const dialog = page.locator('dialog.music-links[open]');
@@ -350,6 +352,13 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await links.getByRole('button', { name: 'Done' }).click();
   await page.locator('[data-assistant-program-entry]').click();
   const settings = page.getByRole('link', { name: 'Explore REAPER plugin' });
+  await expect(page.locator('#studioSetup')).toContainText(finalGoal);
+  await page.locator('#studioSetup').getByRole('button', { name: 'Edit studio setup' }).click();
+  await expect(page.locator('dialog.studio-interview[open]')).toContainText(finalGoal);
+  await page
+    .locator('dialog.studio-interview[open]')
+    .getByRole('button', { name: 'Close' })
+    .click();
   await settings.scrollIntoViewIfNeeded();
   await shot('07a-settings');
   await settings.click();

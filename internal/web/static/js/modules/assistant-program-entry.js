@@ -129,7 +129,12 @@ export class AssistantProgramEntry {
   renderStudio(nav) {
     const overview = document.querySelector('[data-studio-overview]');
     // The verified Music experience owns this invitation, including Map recovery.
-    if (overview && document.querySelector('[data-music-overview]')) return;
+    const music = overview && document.querySelector('[data-music-overview]');
+    if (music) {
+      // The profile may have been confirmed since this page first loaded.
+      this.program.studio_setup = music.dataset.musicOverview;
+      return;
+    }
     const { studio_setup: state, studio_manager: manager } = this.program;
     const editing = state === 'edit';
     if (!overview && (editing || document.querySelector('.ws-cmd-overview'))) return;

@@ -7,7 +7,8 @@ import {
   experienceHTML,
   heroLines,
   refreshExperience,
-  setupIntroElement
+  setupIntroElement,
+  studioVacancy
 } from './home-experience.js';
 
 const artwork = 'iVBORw0KGgoAAAAB';
@@ -84,6 +85,29 @@ test('only completed studios with a current compatible offer see a separate, dis
   assert.equal(showPlugin({ ...model, workspace_id: 'other' }), true);
   assert.doesNotMatch(draw(), /Explore REAPER/);
   assert.match(draw(), /music-folders/);
+});
+
+test('only a verified vacancy follows the self-guided welcome and keeps its management action', () => {
+  const c = view();
+  Object.assign(c.groupTemplateStatus, {
+    provider: { plugin_id: 'music-project-management' },
+    program_id: 'music-producer-assistant',
+    team: { state: 'incomplete', required_home_roles: { verification: 'verified' } },
+    integration: { state: 'available' }
+  });
+  c.homeExperience.studio_setup = 'start';
+  delete c.homeExperience.lead;
+  c.groupTemplateStatusHTML = () => '<button>Hire a manager</button>';
+  assert.equal(studioVacancy(c), true);
+  assert.match(
+    experienceHTML(c, () => ''),
+    /Set up my studio[\s\S]+Hire a manager/
+  );
+  c.groupTemplateStatus.integration.state = 'unavailable';
+  assert.equal(studioVacancy(c), false);
+  c.groupTemplateStatus.integration.state = 'available';
+  c.viewMode = 'map';
+  assert.equal(studioVacancy(c), false);
 });
 
 test('one Music invitation supports self-guided setup and resumes without displacing recovery or songs', () => {

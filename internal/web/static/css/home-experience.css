@@ -1127,6 +1127,7 @@ body:has(.ws-cmd .home-experience) #personalAssistantLauncher .personal-assistan
   }
 }
 
+.ws-cmd .home-experience > .ws-cmd-group-template,
 .ws-cmd .home-experience[data-empty-music] > .ws-cmd-team {
   grid-column: 1 / -1;
 }

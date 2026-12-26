@@ -288,6 +288,24 @@ function canLinkMusic(c, view) {
     group?.provider?.plugin_id === 'music-project-management'
   );
 }
+// A verified manager vacancy is actionable even when the owner chose to
+// work alone. Keep it with the team, below the welcome. Provider problems,
+// migration and incomplete Map setup stay in the header.
+export function studioVacancy(c) {
+  const view = c.homeExperience;
+  const status = c.groupTemplateStatus;
+  return Boolean(
+    view?.studio_setup &&
+    !view.lead &&
+    eligible(c) &&
+    view.workspace_id === c.workspaceId() &&
+    canLinkMusic(c, view) &&
+    status.integration?.state === 'available' &&
+    status.team?.state === 'incomplete' &&
+    status.team.required_home_roles?.verification === 'verified'
+  );
+}
+
 function musicActions(c, view) {
   if (!canLinkMusic(c, view)) return '';
   const link =
@@ -375,10 +393,10 @@ export function experienceHTML(c, teamHTML, more = '') {
     .filter(kind => !(emptyMusic && kind === 'projects'))
     .map(kind => (kind === 'projects' ? projectPanel(view) : teamHTML(overview.team)))
     .join('');
-  return `<div class="ws-cmd-layout ws-cmd-overview home-experience" ${view.studio_setup ? 'data-music-overview' : ''} ${emptyMusic ? 'data-empty-music' : ''} data-first="${text(overview.panels[0])}">
+  return `<div class="ws-cmd-layout ws-cmd-overview home-experience" ${view.studio_setup ? `data-music-overview="${text(view.studio_setup)}"` : ''} ${emptyMusic ? 'data-empty-music' : ''} data-first="${text(overview.panels[0])}">
     <section class="home-experience-hero"><div>${who}<h2>${text(heading)}</h2><p>${lines}</p>${details}${offersHTML(view)}${musicActions(c, view)}<p role="status" class="home-experience-status"></p></div>
     <img src="${png(view.artwork)}" alt="${text(view.alt)}"></section>
-    ${music ? pluginCard(view) : ''}${panels}${more}</div>`;
+    ${music ? pluginCard(view) : ''}${panels}${studioVacancy(c) ? c.groupTemplateStatusHTML() : ''}${more}</div>`;
 }
 
 async function finishMusic(c, workspaceId, message, listed = false) {
