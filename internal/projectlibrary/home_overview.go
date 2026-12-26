@@ -18,6 +18,13 @@ type HomeOverview struct {
 	Total         int   `json:"total"`
 	Active        int   `json:"active"`
 	LinkedFolders int   `json:"linked_folders"`
+	// Listed counts the songs a linked folder shows now. Total also keeps the
+	// history of songs whose folders were unlinked.
+	Listed int `json:"listed"`
+	// Folders is how the newest listing of each linked folder ended, so a
+	// folder nobody listed, one listed in part and one whose listing failed
+	// never all read as "no songs".
+	Folders OverviewFolders `json:"folders"`
 	// Formats with an accessible, listed source, for host-owned tool suggestions.
 	ListedFormats map[string]bool `json:"-"`
 	// Held counts the songs the owner put on hold. A Base with none active and
@@ -25,6 +32,17 @@ type HomeOverview struct {
 	Held     int               `json:"held"`
 	Projects []OverviewProject `json:"projects"`
 	Offers   []OverviewOffer   `json:"offers"`
+}
+
+// OverviewFolders counts the Base's folders by what their newest listing left.
+// A folder whose listing completed is in none of them. NeedsReview folders are
+// not linked: their permission waits for the owner's review.
+type OverviewFolders struct {
+	Unlisted    int `json:"unlisted,omitempty"`
+	Listing     int `json:"listing,omitempty"`
+	Partial     int `json:"partial,omitempty"`
+	Failed      int `json:"failed,omitempty"`
+	NeedsReview int `json:"needs_review,omitempty"`
 }
 
 type OverviewProject struct {
@@ -102,11 +120,7 @@ func homeOverview(doc Document, state *workspace.AssistantProgramState, suggesti
 		}
 	}
 	result := HomeOverview{Revision: doc.Revision, Projects: []OverviewProject{}, Offers: []OverviewOffer{}, ListedFormats: map[string]bool{}}
-	for _, root := range roots {
-		if root.RevokedAt == nil && !inactive[root.ID] {
-			result.LinkedFolders++
-		}
-	}
+	result.LinkedFolders, result.Folders = overviewFolders(doc, inactive)
 	var active, recent []OverviewProject
 	var goal *OverviewProject
 	var open *StudioSession
@@ -120,6 +134,9 @@ func homeOverview(doc Document, state *workspace.AssistantProgramState, suggesti
 			OnMap: row.Connection == "connected",
 		}
 		result.Total++
+		if entry.onLiveRoot(roots, inactive) {
+			result.Listed++
+		}
 		if row.Connection == "catalog_only" && row.Availability == "available" && row.Format != "" {
 			result.ListedFormats[row.Format] = true
 		}
@@ -190,6 +207,49 @@ func homeOverview(doc Document, state *workspace.AssistantProgramState, suggesti
 		}
 	}
 	return result
+}
+
+// overviewFolders counts the linked folders and how each one's newest listing
+// ended. A listing that stopped, was cancelled or was interrupted counts as
+// failed: its folder still has to be listed again.
+func overviewFolders(doc Document, inactive map[string]bool) (int, OverviewFolders) {
+	newest := map[string]string{}
+	for _, scan := range doc.Scans {
+		newest[scan.RootID] = scan.Status
+	}
+	linked, folders := 0, OverviewFolders{}
+	for _, root := range doc.Roots {
+		if root.RevokedAt != nil {
+			continue
+		}
+		if inactive[root.ID] {
+			folders.NeedsReview++
+			continue
+		}
+		linked++
+		switch newest[root.ID] {
+		case "":
+			folders.Unlisted++
+		case "complete":
+		case "running":
+			folders.Listing++
+		case "partial":
+			folders.Partial++
+		default:
+			folders.Failed++
+		}
+	}
+	return linked, folders
+}
+
+// onLiveRoot reports whether a folder the Base still links lists this song. A
+// folder that is only out of reach now (an unplugged drive) still counts; one
+// the owner unlinked, or whose permission waits for a review, does not.
+func (e Entry) onLiveRoot(roots map[string]Root, inactive map[string]bool) bool {
+	return slices.ContainsFunc(e.Observations, func(observed Observation) bool {
+		root, known := roots[observed.RootID]
+		return known && root.RevokedAt == nil && !inactive[root.ID]
+	})
 }
 
 func compareOverviewNames(a, b OverviewProject) int {

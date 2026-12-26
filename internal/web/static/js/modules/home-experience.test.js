@@ -11,6 +11,8 @@ import {
   studioVacancy
 } from './home-experience.js';
 
+import { folderLines } from './music-base-overview.js';
+
 const artwork = 'iVBORw0KGgoAAAAB';
 test('only a writable Music Base offers folder links and only a fresh tools offer invites a review', () => {
   const c = view();
@@ -21,9 +23,10 @@ test('only a writable Music Base offers folder links and only a fresh tools offe
   c.groupTemplateStatus.program_id = 'music-producer-assistant';
   model.library.total = 0;
   delete model.details;
-  assert.match(draw(), />Link folders</);
+  assert.match(draw(), /data-home-press="music-folders">Link folders</);
+  assert.match(draw(), /No folders linked yet/);
   model.library.linked_folders = 1;
-  assert.match(draw(), />Linked folders <span aria-hidden="true">· 1</);
+  assert.match(draw(), /1 folder linked[\s\S]*data-home-press="music-folders">Manage folders</);
   model.library.total = 1;
   c.musicOffer = 'base';
   assert.doesNotMatch(draw(), /Review REAPER plugin/);
@@ -40,10 +43,11 @@ test('only a writable Music Base offers folder links and only a fresh tools offe
   assert.match(draw(), /Review Studio &lt;Pro&gt; plugin/);
   model.music_tools.display_name = 'REAPER';
   model.setup = 'listing';
-  assert.doesNotMatch(draw(), /music-folders|Review REAPER plugin/);
+  assert.doesNotMatch(draw(), /music-folders|music-add|Review REAPER plugin/);
   model.setup = 'result';
   model.read_only = true;
-  assert.doesNotMatch(draw(), /music-folders|Review REAPER plugin/);
+  assert.doesNotMatch(draw(), /music-folders|music-add|Review REAPER plugin/);
+  assert.match(draw(), /Song library/, 'a read-only Base still shows what it holds');
 });
 test('only completed studios with a current compatible offer see a separate, dismissible plugin introduction', () => {
   const c = view();
@@ -131,9 +135,9 @@ test('one Music invitation supports self-guided setup and resumes without displa
   const draw = () => experienceHTML(c, () => 'Team');
   assert.match(
     draw(),
-    /data-music-overview[\s\S]*No manager required[\s\S]*Set up my studio[\s\S]*Start a song idea/
+    /data-music-overview[\s\S]*No manager required[\s\S]*Set up my studio[\s\S]*Add to Base[\s\S]*Song idea[\s\S]*No folders linked yet/
   );
-  assert.doesNotMatch(draw(), /music-folders|home-experience-panel/);
+  assert.doesNotMatch(draw(), /Recently saved|Active drafts/);
   v.studio_setup = 'resume';
   assert.match(draw(), /Continue setup/);
   v.library.total = 2;
@@ -146,6 +150,76 @@ test('one Music invitation supports self-guided setup and resumes without displa
   assert.doesNotMatch(draw(), /music-setup/);
   v.read_only = true;
   assert.doesNotMatch(draw(), /music-setup|music-idea/);
+});
+
+test('the Music Base keeps songs, folders and workspaces as separate facts', () => {
+  const c = view();
+  const v = c.homeExperience;
+  c.groupTemplateStatus.provider = { plugin_id: 'music-project-management' };
+  c.groupTemplateStatus.program_id = 'music-producer-assistant';
+  v.words = { noun: 'Song', noun_plural: 'Songs', roster_title: 'Songs' };
+  v.library = { total: 48, listed: 36, linked_folders: 4, folders: { unlisted: 1 } };
+  const draw = () =>
+    experienceHTML(c, () => '', '', '<section>Workspaces<b>&nbsp;</b></section>').replace(
+      /\s+/g,
+      ' '
+    );
+  const html = draw();
+  assert.match(html, /4 folders linked<\/strong> · 36 songs listed/);
+  assert.match(html, /1 folder is not listed yet/);
+  assert.match(html, /12 songs in the full list are not in a linked folder/);
+  assert.equal(html.match(/All 48 songs/g).length, 1, 'one way to the full list');
+  assert.match(html, /Song library[\s\S]*<section>Workspaces/);
+  assert.doesNotMatch(html, /Song details are on/);
+  v.details_on = true;
+  assert.match(draw(), /Song details are on, so listing also reads them/);
+  assert.deepEqual(folderLines({ listing: 1, partial: 2, failed: 1, needs_review: 3 }), [
+    '1 folder is being listed now',
+    '2 folders were only partly listed',
+    '1 folder did not finish listing',
+    '3 folders need a review'
+  ]);
+  assert.deepEqual(folderLines(undefined), []);
+  // Any other Base keeps its own layout.
+  c.groupTemplateStatus.program_id = 'writing';
+  assert.doesNotMatch(draw(), /Song library|music-base/);
+});
+
+test('New workspace opens the same creator, and only for a current writable Base', async t => {
+  for (const readOnly of [false, true]) {
+    const c = view();
+    const v = c.homeExperience;
+    c.groupTemplateStatus.provider = { plugin_id: 'music-project-management' };
+    c.groupTemplateStatus.program_id = 'music-producer-assistant';
+    c.container = { querySelector: () => null };
+    c.render = () => {};
+    let opened = null;
+    c.openGroupCreator = options => (opened = options);
+    const prior = globalThis.fetch;
+    t.after(() => (globalThis.fetch = prior));
+    globalThis.fetch = async () => ({
+      ok: true,
+      json: async () => ({ experience: { ...v, read_only: readOnly } })
+    });
+    let click;
+    const summary = {};
+    const menu = { open: true, querySelector: () => summary };
+    const root = {
+      isConnected: true,
+      matches: () => true,
+      addEventListener: (type, fn) => type === 'click' && (click = fn),
+      querySelector: () => null
+    };
+    bindExperience(c, root);
+    const button = {
+      dataset: { homePress: 'music-workspace' },
+      setAttribute() {},
+      removeAttribute() {},
+      closest: () => menu
+    };
+    await click({ target: { closest: () => button } });
+    assert.equal(opened?.invoker, readOnly ? undefined : summary);
+  }
 });
 
 function view() {

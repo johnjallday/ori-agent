@@ -1,5 +1,6 @@
 import { chromeText as text } from './workspace-command-chrome.js';
-import { experienceHTML, bindExperience } from './home-experience.js';
+import { experienceHTML, musicOverview, bindExperience } from './home-experience.js';
+import { directMembers } from './workspace-detail-members.js';
 import { linkedAgents, placesLine } from './linked-agents.js';
 import { interiorHTML, bindInterior } from './workspace-interior.js';
 import { welcomeHTML, bindWelcome } from './workspace-welcome.js';
@@ -256,10 +257,16 @@ export function setupProjectsChipHTML(state, memberCount) {
   );
 }
 
-export function linkedWorkspacesHTML(c) {
+export function linkedWorkspacesHTML(c, title = 'Linked workspaces') {
   if (!c.isGroupWorkspace()) return '';
+  // Unread or unreadable membership has no count; it is never "0".
+  const group = c.page?.membersPanel?.group;
   return (
-    '<section class="ws-cmd-linked-workspaces" aria-label="Linked workspaces"><header><h3>Linked workspaces</h3>' +
+    '<section class="ws-cmd-linked-workspaces" aria-label="Linked workspaces"><header><h3>' +
+    text(title) +
+    ' <span data-members-count>' +
+    (group ? '(' + directMembers(group).length + ')' : '') +
+    '</span></h3>' +
     '<div class="ws-cmd-linked-actions"><button type="button" class="ws-cmd-agent-action" data-cmd-member-inventory>Member inventory</button>' +
     addWorkspaceMenuHTML(c) +
     '</div>' +
@@ -348,6 +355,8 @@ export function capabilityAccessHTML(c) {
 }
 
 export function overviewHTML(c) {
+  // The Music Base shows its workspaces beside its songs, once.
+  const music = musicOverview(c);
   const main =
     '<main class="ws-cmd-main">' +
     welcomeHTML(c) +
@@ -355,7 +364,7 @@ export function overviewHTML(c) {
     c.firstFolderHTML() +
     c.renderMissionPanel() +
     c.renderFollowUpsHost() +
-    linkedWorkspacesHTML(c) +
+    (music ? '' : linkedWorkspacesHTML(c)) +
     '</main>';
   const context = conversationsHTML(c) + capabilityAccessHTML(c);
   // Keep the workspace's canonical controls mounted with their usual owners.
@@ -366,7 +375,8 @@ export function overviewHTML(c) {
       main +
       '<aside class="ws-cmd-context">' +
       context +
-      '</aside></div>'
+      '</aside></div>',
+    music ? linkedWorkspacesHTML(c, 'Workspaces') : ''
   );
   if (experience) return experience;
   return (

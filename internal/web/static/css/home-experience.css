@@ -1205,3 +1205,71 @@ body:has(.ws-cmd .home-experience) #personalAssistantLauncher .personal-assistan
   background: transparent;
   color: var(--ws-faction);
 }
+
+/* The Music Base: what is collected, beside the workspaces that exist. */
+.ws-cmd .music-base {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: start;
+  min-width: 0;
+}
+.ws-cmd .music-base > div {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  .ws-cmd .music-base {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.ws-cmd .music-base .home-experience-panel p {
+  margin: 0.6rem 0 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ws-cmd .music-base .ws-cmd-linked-workspaces {
+  border-radius: 1rem;
+  padding: 1rem 1.4rem;
+}
+.ws-cmd .music-base .ws-cmd-linked-workspaces h3 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+.ws-cmd .home-experience-panel .music-base-states li {
+  border: 0;
+  margin-top: 0.4rem;
+  color: var(--ws-ink-dim);
+}
+.ws-cmd .home-experience .music-base-foot button[data-home-press] {
+  padding-inline: 0;
+}
+.ws-cmd .music-add > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-inline: 1rem;
+  border: 1px solid var(--ws-faction);
+  list-style: none;
+}
+.ws-cmd .music-add > summary::after {
+  content: "\25BE";
+}
+.ws-cmd .music-add > summary::-webkit-details-marker {
+  display: none;
+}
+.ws-cmd .music-add > div {
+  display: grid;
+  max-width: 24rem;
+  margin-top: 0.5rem;
+  padding: 0.4rem;
+  border: 1px solid var(--ws-line);
+  border-radius: 0.8rem;
+  background: var(--ws-panel);
+}
+.ws-cmd .home-experience .music-add button[data-home-press] {
+  width: 100%;
+  padding: 0.55rem 0.8rem;
+}

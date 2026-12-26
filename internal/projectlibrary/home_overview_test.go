@@ -29,6 +29,35 @@ func TestHomeOverviewReportsLinkedFoldersBeforeListingAndOnlyOffersLiveFormats(t
 	}
 }
 
+// Linked, listed and kept are three counts, and a folder that was never
+// listed, listed in part or failed to list is never told as an empty one.
+func TestHomeOverviewCountsListedSongsAndHowEachFolderWasListed(t *testing.T) {
+	now := time.Now()
+	doc := Document{
+		Roots: []Root{{ID: "done"}, {ID: "new"}, {ID: "part"}, {ID: "stopped"}, {ID: "busy"}, {ID: "review"}, {ID: "gone", RevokedAt: &now}},
+		Scans: []Scan{
+			{RootID: "done", Status: "failed"}, {RootID: "done", Status: "complete"},
+			{RootID: "part", Status: "partial"}, {RootID: "stopped", Status: "complete"},
+			{RootID: "stopped", Status: "interrupted"}, {RootID: "busy", Status: "running"},
+			{RootID: "gone", Status: "failed"},
+		},
+		Entries: []Entry{
+			{ID: "live", Observations: []Observation{{RootID: "done", Availability: "unavailable"}}},
+			{ID: "both", Observations: []Observation{{RootID: "gone"}, {RootID: "part"}}},
+			{ID: "kept", Observations: []Observation{{RootID: "gone"}}},
+			{ID: "waiting", Observations: []Observation{{RootID: "review"}}},
+		},
+	}
+	state := &workspace.AssistantProgramState{ProjectLibraryInactiveRoots: []string{"review"}}
+	v := homeOverview(doc, state, nil, false, nil)
+	if v.LinkedFolders != 5 || v.Total != 4 || v.Listed != 2 {
+		t.Fatalf("counts %+v", v)
+	}
+	if want := (OverviewFolders{Unlisted: 1, Listing: 1, Partial: 1, Failed: 1, NeedsReview: 1}); v.Folders != want {
+		t.Fatalf("folders %+v, want %+v", v.Folders, want)
+	}
+}
+
 func TestHomeOverviewRanksOnlyOwnerEvidenceAndKeepsFocusSeparate(t *testing.T) {
 	state := &workspace.AssistantProgramState{}
 	choices := []projecttemplates.HomeSuggestion{

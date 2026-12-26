@@ -291,6 +291,7 @@ test('the plus button opens the shared wizard with this group locked as the pare
 test('an empty Home member list offers the setup sheet when projects wait (folder-to-map-handoff FR-7)', () => {
   assert.match(membersEmptyHTML(null), /No members yet\. Add an existing workspace/);
   assert.match(membersEmptyHTML({ shelf: 6, toSetUp: 0 }), /No members yet/);
+  assert.match(membersEmptyHTML(null, { one: 'song', many: 'songs' }), /No workspaces yet/);
   const html = membersEmptyHTML({ shelf: 6, toSetUp: 5 });
   assert.match(html, /6 projects on the shelf · <b>5<\/b> to set up/);
   assert.match(html, /data-members-setup-projects>Set up projects…<\/button>/);

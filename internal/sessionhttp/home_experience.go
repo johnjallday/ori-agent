@@ -41,6 +41,9 @@ type homeExperienceView struct {
 	// when there is nothing to say: never asked and nothing to read, the owner
 	// said Not now, or the Base is read-only.
 	Details *homeDetailsView `json:"details,omitempty"`
+	// DetailsOn discloses the owner's standing yes to reading song details, so
+	// a Base with one never reads as if listing took names only.
+	DetailsOn bool `json:"details_on,omitempty"`
 }
 
 type musicToolsOffer struct {
@@ -210,6 +213,7 @@ func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
 	music := scope.ProviderID == musicProviderID && scope.ProgramID == musicProgramID
 	if music {
 		view.Lead = h.studioManager(home)
+		view.DetailsOn = librarySongDetails(home).State == workspace.SongDetailsOn
 	} else {
 		view.Lead = h.libraryLead(home)
 	}

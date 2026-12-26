@@ -65,7 +65,17 @@ export async function listMusicRoot(client, root, shown, current) {
   return result.status === 'partial';
 }
 
-export async function linkMusicRoots(client, choices, shown, list, current, progress) {
+// onLinked hears of each saved link, so a retry offers only the folders that
+// are left.
+export async function linkMusicRoots(
+  client,
+  choices,
+  shown,
+  list,
+  current,
+  progress,
+  onLinked = () => {}
+) {
   let partial = false;
   for (const row of choices) {
     if (!current()) throw Error(changed);
@@ -83,6 +93,7 @@ export async function linkMusicRoots(client, choices, shown, list, current, prog
       throw Error(changed);
     const result = await client.post('/roots/commit', commit(review));
     if (!result.root_id) throw Error(changed);
+    onLinked(row);
     if (list) {
       progress('Listing songs in ' + row.name + '…');
       if (await listMusicRoot(client, { id: result.root_id, path: row.path }, shown, current))
@@ -180,6 +191,30 @@ export function startIdea({ id, slug, trigger, active }) {
   name.focus();
 }
 
+/**
+ * listingLine words how a linked folder's newest listing ended. A folder never
+ * listed, one listed in part and one whose listing failed are three different
+ * things, and none of them says the folder has no songs. Pure.
+ */
+export function listingLine(root) {
+  if (root?.needs_review) return 'Needs review';
+  switch (root?.last_scan?.status) {
+    case undefined:
+      return 'Not listed yet';
+    case 'complete':
+      return 'Songs listed';
+    case 'partial':
+      return 'Partly listed · Some locations could not be checked';
+    case 'running':
+      return 'Listing songs now';
+    default:
+      return 'Last listing did not finish · List songs to try again';
+  }
+}
+
+const detailsNotice =
+  'Song details are on for this Base, so listing also reads them from your project files. You can turn them off in Team and settings.';
+
 function surveyToken(id) {
   try {
     return sessionStorage.getItem('ori.music.scan.' + id);
@@ -255,7 +290,13 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer, 
         'Check linked folders',
         error.message || 'Connection interrupted. Check which folders were saved.'
       );
-      body.append(node('p', 'Any completed links are kept. Your original files stay in place.'));
+      body.append(
+        node(
+          'p',
+          'Any completed links are kept. Your original files stay in place.' +
+            (selected.size ? ' ' + plural(selected.size) + ' still selected to link.' : '')
+        )
+      );
       footer.append(
         journey ? skipFolders() : action('Close', () => dialog.close()),
         action('Check folders', start, true)
@@ -272,11 +313,12 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer, 
     return copy;
   }
   async function start() {
-    selected.clear();
     visits.clear();
     status.textContent = 'Checking linked folders…';
     state = await loadLinkedRoots(client);
     if (!current()) return;
+    // A link whose answer was lost is saved all the same.
+    for (const root of state.roots) if (!root.needs_review) selected.delete(root.path);
     if (!state.initialized) {
       const review = await client.post('/initialize/review');
       if (!current()) return;
@@ -314,13 +356,7 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer, 
     );
     for (const root of state.roots) {
       const row = node('div', '', 'music-link-row');
-      const info = root.needs_review
-        ? 'Needs review'
-        : root.last_scan?.status === 'complete'
-          ? 'Songs listed'
-          : root.last_scan
-            ? 'Last listing · ' + root.last_scan.status
-            : 'Not listed yet';
+      const info = listingLine(root);
       const name = root.path.split(/[\\/]/).pop();
       row.append(description(name, root.path, info));
       if (!root.needs_review)
@@ -328,6 +364,7 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer, 
           action('List songs', () => {
             screen('List songs in ' + name + '?', scanLine(state));
             body.append(node('p', root.path));
+            if (state.song_details?.state === 'on') body.append(node('p', detailsNotice));
             footer.append(
               action('Back', manage),
               action(
@@ -524,15 +561,25 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer, 
         'You can unlink folders or list songs later. Linking alone does not open project files or audio.'
       )
     );
+    // An earlier yes to song details applies to every listing from now on.
+    if (state.song_details?.state === 'on') body.append(node('p', detailsNotice));
     const accept = action(
       '',
       async () => {
         const list = now.checked;
         // If the network drops after a commit, closing still refreshes the Base.
-        message = 'Check Linked folders to see which changes were saved.';
-        const partial = await linkMusicRoots(client, choices, state, list, current, text => {
-          status.textContent = text;
-        });
+        message = 'Check Manage folders to see which changes were saved.';
+        const partial = await linkMusicRoots(
+          client,
+          choices,
+          state,
+          list,
+          current,
+          text => {
+            status.textContent = text;
+          },
+          row => selected.delete(row.path)
+        );
         change(
           plural(choices.length) +
             ' linked.' +
@@ -540,7 +587,7 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer, 
               ? partial
                 ? ' Some locations could not be checked.'
                 : ' Song list updated.'
-              : ' List songs later from Linked folders.'),
+              : ' List songs later from Manage folders.'),
           list
         );
       },

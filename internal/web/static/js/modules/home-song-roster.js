@@ -139,7 +139,10 @@ export function rosterView(
     // A Base whose Overview asks says where songs go, not a badge
     // (music-base-active-songs); the same sheet opens either way.
     const label = quiet?.many ? `Add ${quiet.many} to the Map.` : EMPTY_ACTION_TEXT;
-    view.empty = { text: emptyText(resolvedWords), action: { label, href } };
+    // Such a Base may list many songs already; this list is of the ones with a
+    // workspace.
+    const none = quiet?.many ? `No ${quiet.many} have a workspace yet.` : emptyText(resolvedWords);
+    view.empty = { text: none, action: { label, href } };
   }
   return view;
 }
