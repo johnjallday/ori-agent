@@ -1,5 +1,8 @@
-import { button, node, api } from './personal-vault.js';
+import { button, node, api, sheet } from './personal-vault.js';
 import { welcomeReference, hireManager, teamOptions, proposedName } from './workspace-welcome.js';
+import { everydayRequest } from './everyday-folders.js';
+import { verifiedFolders, folderRole, hireFolder, reviewFirstLook } from './first-folders.js';
+import { building } from './first-checklist.js';
 import { interestIcon } from './workspace-discovery.js';
 import { focusPaused } from './workspace-focus.js';
 import { arrival, walkTeam, overview } from './first-team-arrival.js';
@@ -19,8 +22,9 @@ export function firstTeam(hq) {
     data,
     save(stage, added = []) {
       data.stage = stage;
-      for (const { id, operation, digest } of added) {
-        if (!data.refs.some(row => row.id === id)) data.refs.push({ id, operation, digest });
+      for (const { id, operation, digest, folder, vacancy } of added) {
+        if (!data.refs.some(row => row.id === id))
+          data.refs.push(folder ? { id, folder, vacancy } : { id, operation, digest });
       }
       try {
         sessionStorage.setItem(key, JSON.stringify(data));
@@ -28,10 +32,33 @@ export function firstTeam(hq) {
         /* Keep the in-memory copy. */
       }
     },
-    async rows() {
-      if (!data.refs.length) return [];
-      const { workspaces } = await api('/api/workspaces');
-      return verifiedWorkspaces(hq, data.refs, workspaces);
+    // Returning from First activity offers roles only for this new batch.
+    // Keep earlier receipts for the map without reopening the style interview.
+    additions() {
+      const first = data.refs.length;
+      return {
+        get data() {
+          return { refs: data.refs.slice(first) };
+        },
+        save(stage, added) {
+          if (added?.length) data.latest = first;
+          team.save('choices', added);
+        },
+        rows() {
+          return team.rows(this.data.refs);
+        }
+      };
+    },
+    async rows(refs = data.refs) {
+      if (!refs.length) return [];
+      const [{ workspaces }, roots] = await Promise.all([
+        api('/api/workspaces'),
+        refs.some(ref => ref.folder) ? everydayRequest(hq, 'review') : []
+      ]);
+      return [
+        ...verifiedFolders(hq, refs, workspaces, roots),
+        ...verifiedWorkspaces(hq, refs, workspaces)
+      ];
     }
   };
   session.set(key, team);
@@ -44,6 +71,7 @@ export function verifiedWorkspaces(hq, refs, list) {
   if (!owner) return [];
   const rows = [];
   for (const ref of refs) {
+    if (ref.folder) continue;
     const ws = list.find(row => row.id === ref.id);
     const receipt = welcomeReference(ws);
     if (
@@ -86,7 +114,7 @@ export function managerNameErrors(rows, taken) {
   const errors = new Map();
   for (const { draft, receipt } of rows) {
     if (!draft.selected) continue;
-    const name = draft.name.trim();
+    const name = draft.name.trim().replace(/\s+/g, ' ');
     const key = name.toLowerCase();
     if (!name) errors.set(draft, 'Enter a manager name.');
     else if (name.length > 60 || !/^[a-zA-Z0-9 _-]+$/.test(name))
@@ -109,7 +137,8 @@ export async function reviewTeam(
   team,
   drafts,
   active,
-  proceed
+  proceed,
+  onward = 'Working style'
 ) {
   let joined = 0;
   const ready = () => proceed(joined);
@@ -141,7 +170,9 @@ export async function reviewTeam(
     const model = options.models?.find(m => m.default);
     const existing = options.taken || [];
     const taken = [...existing];
-    const fresh = rows.filter(ws => !ws.manager && ws.agent_count === 0);
+    const fresh = rows.filter(
+      ws => !ws.manager && (ws.root ? ws.root.hire_review : ws.agent_count === 0)
+    );
     const available = [];
     const inputs = [];
     joined = rows.filter(ws => ws.manager).length;
@@ -158,8 +189,8 @@ export async function reviewTeam(
     bar.append(total, all);
     body.append(bar);
     for (const ws of rows) {
-      const interest = ws.shared_data.discovery_interest;
-      const role = options.discovery_roles?.[interest];
+      const interest = ws.shared_data?.discovery_interest;
+      const role = ws.root ? folderRole(ws.root) : options.discovery_roles?.[interest];
       if (!role) continue;
       const receipt = team.data.refs.find(ref => ref.id === ws.id);
       const draft = drafts.get(ws.id) || {
@@ -248,7 +279,7 @@ export async function reviewTeam(
           const failures = new Map();
           for (const { ws, draft, role, receipt } of selected()) {
             if (!active()) break;
-            const name = draft.name.trim();
+            const name = draft.name.trim().replace(/\s+/g, ' ');
             status.textContent = 'Hiring ' + name + '…';
             try {
               const choice = {
@@ -260,7 +291,9 @@ export async function reviewTeam(
               };
               receipt.pending = name;
               team.save('team');
-              const agent = await hireManager(ws.id, welcomeReference(ws), { choice });
+              const agent = ws.root
+                ? await hireFolder(hq, ws.root, name, model)
+                : await hireManager(ws.id, welcomeReference(ws), { choice });
               delete receipt.pending;
               team.save('team');
               arrivals.push(arrival(ws, agent, role));
@@ -282,7 +315,7 @@ export async function reviewTeam(
       all.textContent = picks.length === inputs.length ? 'Clear all' : 'Select all';
       const errors = managerNameErrors(available, existing);
       for (const { draft, receipt, field, input, note, hint, role, ws } of available) {
-        const name = draft.name.trim();
+        const name = draft.name.trim().replace(/\s+/g, ' ');
         input.setAttribute('aria-label', [name, role.role, ws.name].filter(Boolean).join(' · '));
         const message = errors.get(draft) || '';
         field.setAttribute('aria-invalid', String(Boolean(message)));
@@ -317,29 +350,76 @@ export async function reviewTeam(
     if (inputs.length) actions.append(later, hire);
     else {
       if (missing) actions.append(button('Check again', () => run(load)));
-      actions.append(button('Working style', ready, true));
+      actions.append(button(onward, ready, true));
     }
   }
   await load();
 }
 
-export async function workspaceStarts(hq, body) {
-  const rows = await firstTeam(hq).rows();
-  if (!rows.length || !body.isConnected) return;
+export async function workspaceStarts(hq, body, dialog, back) {
+  const team = firstTeam(hq);
+  const rows = await team.rows();
+  if (!dialog.open) return;
+  const add = button(rows.length ? 'Add workspaces' : 'Choose workspaces', async () => {
+    const { discoveryStep } = await import('./first-interview-discovery.js');
+    if (!dialog.open) return;
+    dialog.close();
+    const surface = sheet('Add workspaces');
+    discoveryStep(
+      surface,
+      hq,
+      null,
+      () => {
+        surface.dialog.close();
+        back();
+      },
+      rows
+    );
+  });
+  const map = button('Explore my map', () => {
+    dialog.close();
+    window.OriHomeCockpit?.setView('map');
+  });
+  if (!rows.length) {
+    dialog.querySelector('.pv-actions').prepend(add, map);
+    return;
+  }
   const others = node('details');
   others.append(node('summary', 'Other ways to start'), ...body.children);
-  const buttons = rows.map(ws => {
+  const primary = [],
+    extra = [];
+  const recent = new Set(team.data.refs.slice(team.data.latest).map(ref => ref.id));
+  function first(folder) {
+    const candidates = rows.filter(ws => Boolean(ws.root) === folder);
+    const fresh = candidates.filter(ws => recent.has(ws.id));
+    const group = fresh.length ? fresh : candidates;
+    return group.find(ws => ws.manager) || group[0];
+  }
+  const folder = first(true);
+  const blank = first(false);
+  for (const ws of rows) {
+    const look = ws.root && ws.manager && (ws.root.key !== 'downloads' || ws.root.look_review);
     const meet =
-      ws.manager && !ws.shared_data.workspace_focus?.length && !focusPaused(welcomeReference(ws));
-    const label = meet ? 'Meet ' + ws.manager : ws.manager ? 'Open' : 'Open solo';
+      !ws.root &&
+      ws.manager &&
+      !ws.shared_data?.workspace_focus?.length &&
+      !focusPaused(welcomeReference(ws));
+    const label = look
+      ? 'Review access with ' + ws.manager
+      : meet
+        ? 'Meet ' + ws.manager
+        : ws.manager
+          ? 'Open'
+          : 'Open solo';
     const start = button('', async () => {
       if (start.disabled) return;
       start.disabled = true;
       try {
         const current = (await firstTeam(hq).rows()).find(row => row.id === ws.id);
-        if (!current) throw Error();
-        if (body.isConnected)
-          location.assign(overview(current, meet && current.manager === ws.manager));
+        if (!current || current.manager !== ws.manager) throw Error();
+        if (!dialog.open) return;
+        if (look) return await reviewFirstLook(hq, current, dialog, back);
+        location.assign(overview(current, meet));
       } catch {
         start.disabled = false;
         start.querySelector('small').textContent = 'Check the map and try again';
@@ -347,11 +427,22 @@ export async function workspaceStarts(hq, body) {
     });
     start.className = 'first-start';
     start.append(
-      interestIcon(ws.shared_data.discovery_interest),
-      node('strong', ws.name),
-      node('small', label + ' →')
+      building({ folder: ws.root?.key, id: ws.shared_data?.discovery_interest, name: ws.name }),
+      node('strong', look ? 'What’s in ' + ws.name + '?' : meet ? label : ws.name),
+      node('small', (meet ? ws.name + ' · Choose a focus' : label) + ' →')
     );
-    return start;
-  });
-  body.replaceChildren(...buttons, others);
+    if (!folder || ws === folder || ws === blank) primary.push(start);
+    else extra.push(start);
+  }
+  primary.push(map);
+  if (extra.length) {
+    const more = node('details');
+    more.append(
+      node('summary', extra.length + ' more workspace' + (extra.length > 1 ? 's' : '')),
+      ...extra
+    );
+    primary.push(more);
+  }
+  body.replaceChildren(...primary, others);
+  dialog.querySelector('.pv-actions').prepend(add);
 }

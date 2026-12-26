@@ -1,4 +1,4 @@
-import { button, node } from './personal-vault.js';
+import { button, icon, node } from './personal-vault.js';
 import { interestIcon, namedInterest } from './workspace-discovery.js';
 
 const labels = new Map([
@@ -24,39 +24,134 @@ export function activityOptions(hints, saved) {
     .map(([id, label]) => ({ id, label, name: visible.get(id), evidence: evidence.get(id) }));
 }
 
-export function checklist(body, options, custom, chosen, changed) {
+const artwork = {
+  audio: 'recording',
+  code: 'github',
+  notes: 'notebook',
+  manuscript: 'documents',
+  corpus: 'research',
+  finance: 'depot',
+  learning: 'briefing',
+  travel: 'travel'
+};
+export function building(idea) {
+  const art = window.OriWorkspaceBuildingArt;
+  const holder = node('span', '', 'first-building');
+  holder.setAttribute('aria-hidden', 'true');
+  if (art)
+    holder.innerHTML = art.svgForVariant(
+      idea.folder || artwork[idea.id] || art.journeyVariant(idea.name),
+      { context: 'catalog' }
+    );
+  else holder.append(interestIcon(idea.id));
+  return holder;
+}
+
+export function recommended(options) {
+  return options.filter(idea => !idea.unavailable && (idea.review || idea.evidence));
+}
+
+// A second scan can return different locations and suggestions. Preserve
+// explicit choices, but drop any selection whose evidence went away.
+export function applySuggestions(chosen, options, custom, previous) {
+  const current = new Set(recommended(options).map(idea => idea.name));
+  for (const key of chosen.keys()) {
+    if (!options.some(item => item.name === key) && !custom.some(item => item.name === key))
+      chosen.delete(key);
+  }
+  for (const idea of options) {
+    const last = chosen.get(idea.name);
+    if (
+      idea.unavailable ||
+      (idea.folder && last && idea.review !== last.review) ||
+      (last?.evidence && !idea.evidence)
+    )
+      chosen.delete(idea.name);
+    else if (last || (!previous?.has(idea.name) && current.has(idea.name)))
+      chosen.set(idea.name, idea);
+  }
+  return current;
+}
+
+export function checklist(body, options, custom, chosen, changed, scanned) {
   const inputs = new Map();
+  const grid = node('div', '', 'first-grid');
+  const folderList = node('div', '', 'first-found');
   const found = node('div', '', 'first-found');
   const others = node('div', '', 'first-more');
+  const picks = recommended(options);
+  const toggle = button('Clear all', () => {
+    const clear = chosen.size > 0;
+    chosen.clear();
+    if (!clear) for (const idea of picks) chosen.set(idea.name, idea);
+    for (const [idea, input] of inputs) input.checked = chosen.has(idea.name);
+    update();
+  });
+  function update() {
+    toggle.textContent = chosen.size ? 'Clear all' : 'Select all';
+    changed();
+  }
+  function section(title, subtitle, symbol, list) {
+    const section = node('section');
+    const label = node('h3', title);
+    label.prepend(icon(symbol));
+    section.append(label, node('p', subtitle), list);
+    grid.append(section);
+    return section;
+  }
   function line(idea) {
     const row = node('label', '', 'first-option');
     const input = node('input');
-    inputs.set(idea, input);
     input.type = 'checkbox';
+    input.disabled = !!idea.unavailable;
     input.checked = chosen.has(idea.name);
+    inputs.set(idea, input);
     input.onchange = () => {
-      if (input.checked) chosen.set(idea.name, { id: idea.id, name: idea.name });
+      if (input.checked) chosen.set(idea.name, idea);
       else chosen.delete(idea.name);
-      changed();
+      update();
     };
     const copy = node('span');
-    copy.append(node('b', idea.label || idea.name));
-    if (idea.evidence) {
-      copy.append(node('span', idea.evidence));
-      row.append(interestIcon(idea.id), copy, input);
-      found.append(row);
+    const large = idea.evidence || idea.folder;
+    copy.append(node('b', large ? idea.name : idea.label || idea.name));
+    if (!large && idea.unavailable) copy.append(node('span', idea.unavailable));
+    if (large) {
+      copy.append(node('span', idea.unavailable || idea.evidence || idea.purpose));
+      row.append(building(idea), copy, input);
+      (idea.folder ? folderList : found).append(row);
     } else {
       row.append(input, copy);
       others.append(row);
     }
   }
   [...options, ...custom].forEach(line);
-  if (found.childElementCount)
-    body.append(node('h3', 'Found on your computer', 'first-label'), found);
-  body.append(
-    node('h3', found.childElementCount ? 'Anything else?' : 'Activities', 'first-label'),
-    others
+  if (scanned && picks.length) {
+    const bar = node('div', '', 'first-between first-selection');
+    bar.append(node('strong', 'Workspace selection'), toggle);
+    body.append(bar);
+  }
+  body.append(grid);
+  section(
+    'Your everyday folders',
+    'Link a folder to your map. Files stay in place.',
+    'link',
+    folderList
   );
+  const suggested = found.childElementCount > 0;
+  const target = section(
+    suggested ? 'Suggested workspaces' : 'New workspaces',
+    'Start empty. No folders or projects are linked.',
+    'box',
+    suggested ? found : others
+  );
+  const details = node('details', '', 'first-additional');
+  if (suggested) {
+    details.open = [...options, ...custom].some(
+      item => !item.folder && !item.evidence && chosen.has(item.name)
+    );
+    details.append(node('summary', 'More workspaces'), others);
+    body.append(details);
+  }
   const form = node('form', '', 'first-custom');
   form.hidden = true;
   const field = node('input');
@@ -78,12 +173,19 @@ export function checklist(body, options, custom, chosen, changed) {
       more.focus();
     })
   );
-  body.append(form);
+  (suggested ? details : target).append(form);
+  update();
+  field.oninput = () => field.setCustomValidity('');
   form.onsubmit = e => {
     e.preventDefault();
     const typed = namedInterest(field.value);
     if (!typed) return field.focus();
     const same = value => value?.toLowerCase() === typed.name.toLowerCase();
+    if (options.some(item => item.folder && same(item.name))) {
+      field.setCustomValidity('Choose that folder above, or use another workspace name.');
+      field.reportValidity();
+      return;
+    }
     let idea = [...options, ...custom].find(item => same(item.label) || same(item.name));
     if (!idea) {
       idea = typed;
@@ -92,6 +194,11 @@ export function checklist(body, options, custom, chosen, changed) {
       others.append(more);
     }
     const input = inputs.get(idea);
+    if (input.disabled) {
+      field.setCustomValidity('That workspace is already on your map.');
+      field.reportValidity();
+      return;
+    }
     if (!input.checked) input.click();
     field.value = '';
     form.hidden = true;

@@ -223,17 +223,25 @@ async function send(hq, action, extra = {}, signal) {
   return response;
 }
 
-// First steps asks for local evidence only. Never supply a reader review or
-// pass folder rows, scan tokens or paths on to the interview.
+// First steps never supplies a reader. Keep only the three known roots'
+// availability and identity checks, never scanned paths or other places.
+export const everydayKeys = ['downloads', 'documents', 'desktop'];
+export { request as everydayRequest };
+
 export async function scanWorkspaceHints(hq, signal, progress) {
   let result;
   await readLines(await send(hq, 'scan', {}, signal), line => {
     if (line.progress) progress(line.progress);
-    if (line.scan) result = line.scan;
+    if (line.scan) result = { ...line.scan, folders: line.folders };
   });
   if (!result || (result.hints != null && !Array.isArray(result.hints)))
     throw new Error('No scan result');
-  return { end: result.end, ideas: workspaceIdeas(result.hints) };
+  const roots = everydayKeys.flatMap(key => {
+    const row = result.folders?.find(item => item.key === key);
+    if (!row) return [];
+    return [{ key, review: row.review, problem: row.problem, linked: !!row.workspace_id }];
+  });
+  return { end: result.end, ideas: workspaceIdeas(result.hints), roots };
 }
 
 function rowsOf(result) {

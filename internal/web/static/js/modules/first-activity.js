@@ -140,7 +140,7 @@ export function choices(hq) {
     body.append(option);
   }
   void import('./first-team.js')
-    .then(({ workspaceStarts }) => workspaceStarts(hq, body))
+    .then(({ workspaceStarts }) => workspaceStarts(hq, body, dialog, () => choices(hq)))
     .catch(() => {
       /* Keep the original activities available offline. */
     });
