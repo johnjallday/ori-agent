@@ -12,7 +12,7 @@ const commit = (review, extra = {}) => ({
 });
 const changed = 'The list changed. Check your linked folders and review again.';
 
-async function allRoots(client) {
+export async function loadLinkedRoots(client) {
   const state = await client.request('/roots');
   if (state.provider_read_only !== false)
     throw Error('This Base is read-only. Check its plugin in Team and settings.');
@@ -275,7 +275,7 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer, 
     selected.clear();
     visits.clear();
     status.textContent = 'Checking linked folders…';
-    state = await allRoots(client);
+    state = await loadLinkedRoots(client);
     if (!current()) return;
     if (!state.initialized) {
       const review = await client.post('/initialize/review');

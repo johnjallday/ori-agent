@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"testing"
 )
 
@@ -76,6 +77,18 @@ func TestOwnerSectionPageOnlyOnExplicitQuery(t *testing.T) {
 	if err != nil || len(page.Rows) != 1 || page.Rows[0].FolderSection == nil || page.Rows[0].FolderLabel != page.Rows[0].FolderSection.RootLabel+" / Albums / One" || page.NextCursor == "" {
 		t.Fatalf("page: %+v %v", page, err)
 	}
+	want := ProjectLocation{RootID: root.ID, RelativePath: filepath.Join("Albums", "One", "One.rpp")}
+	if got := page.Rows[0].ProjectLocation; got == nil || *got != want {
+		t.Fatalf("owner list location = %+v, want %+v", got, want)
+	}
+	detail, err := r.library.DetailWithWords(scope, page.Rows[0].ID, Words{})
+	if err != nil || detail.Row.ProjectLocation == nil || *detail.Row.ProjectLocation != want {
+		t.Fatalf("owner review location = %+v, err = %v", detail.Row.ProjectLocation, err)
+	}
+	agent, err := r.library.Detail(scope, page.Rows[0].ID)
+	if err != nil || agent.Row.ProjectLocation != nil {
+		t.Fatalf("agent detail location = %+v, err = %v", agent.Row.ProjectLocation, err)
+	}
 	query.Cursor = page.NextCursor
 	next, err := r.library.QueryFolderSections(scope, query)
 	if err != nil || len(next.Rows) != 1 || next.Rows[0].ID == page.Rows[0].ID || next.Rows[0].FolderSection.ID != page.Rows[0].FolderSection.ID {
@@ -86,7 +99,32 @@ func TestOwnerSectionPageOnlyOnExplicitQuery(t *testing.T) {
 	}
 	query.Cursor = ""
 	normal, err := r.library.Query(scope, query)
-	if err != nil || len(normal.Rows) != 1 || normal.Rows[0].FolderSection != nil || normal.Rows[0].FolderLabel != "" {
+	if err != nil || len(normal.Rows) != 1 || normal.Rows[0].FolderSection != nil || normal.Rows[0].FolderLabel != "" || normal.Rows[0].ProjectLocation != nil {
 		t.Fatal(normal, err)
+	}
+}
+
+func TestOwnerProjectLocationUsesOnlyASingleUsableSource(t *testing.T) {
+	roots := map[string]Root{"a": {ID: "a", Path: "/private/music"}, "b": {ID: "b", Path: "/else/music"}}
+	source := Observation{RootID: "a", RelativeFolder: "Sessions", Availability: "available", Alternates: []string{"First.rpp", "Second.rpp"}}
+	location := func(entry Entry, inactive map[string]bool) *ProjectLocation {
+		return ownerProjectLocation(uniqueFolderSource(entry, roots, inactive, ""))
+	}
+	if got := location(Entry{Observations: []Observation{source}}, nil); got == nil || got.RelativePath != "Sessions" {
+		t.Fatalf("multiple versions should name the containing folder: %+v", got)
+	}
+	source.Alternates = []string{"Take.logicx"}
+	source.Project = &ObservedProject{Name: "Take.logicx"}
+	entry := Entry{Observations: []Observation{source}}
+	if got := location(entry, nil); got == nil || got.RelativePath != filepath.Join("Sessions", "Take.logicx") {
+		t.Fatalf("bundle should appear exactly once: %+v", got)
+	}
+	if got := location(entry, map[string]bool{"a": true}); got != nil {
+		t.Fatalf("inactive root exposed: %+v", got)
+	}
+	source.RootID = "b"
+	entry.Observations = append(entry.Observations, source)
+	if got := location(entry, nil); got != nil {
+		t.Fatalf("overlapping roots exposed: %+v", got)
 	}
 }

@@ -310,13 +310,61 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await expect(page.locator('.home-experience')).toContainText('2 songs');
   await expect(button('Review REAPER plugin')).toHaveCount(0);
   await page.reload();
+  // Exercise real cursors with the two files, interrupting the first attempt.
+  const pages = '**/assistant-program/library/projects?*';
+  let interrupted = false;
+  await page.route(pages, async route => {
+    const url = new URL(route.request().url());
+    if (!url.searchParams.has('folder_sections') || url.searchParams.has('status'))
+      return route.continue();
+    if (!interrupted && url.searchParams.has('cursor')) {
+      interrupted = true;
+      return route.fulfill({ status: 503, json: { message: 'Interrupted listing' } });
+    }
+    url.searchParams.set('page_size', '1');
+    return route.continue({ url: url.href });
+  });
+  const writesBeforePicking = changes.length;
   await button('Continue setup').click();
-  await active.getByLabel('Filter loaded songs').fill('Dawn');
+  const all = active.getByRole('checkbox', { name: 'Select all', exact: true });
+  const picks = active.locator('input[data-pick]');
+  await expect(picks).toHaveCount(1);
+  await all.click();
+  await expect(active.locator('.active-songs-count [role="alert"]')).not.toBeEmpty();
+  await expect(picks).not.toBeChecked();
+  await expect(button('Review changes')).toBeDisabled();
+  await all.click();
+  await expect(active.locator('input[data-pick]:checked')).toHaveCount(2);
+  await page.unroute(pages);
+  await expect(all).toBeChecked();
+  for (const song of files)
+    await expect(active.getByText(join(home, song, 'mix.rpp'), { exact: true })).toBeVisible();
+  await shot('06-all');
+  await all.uncheck();
+  await expect(button('Review changes')).toBeDisabled();
   await selected.check();
-  await active.getByLabel('Filter loaded songs').clear();
+  await expect(all).toHaveJSProperty('indeterminate', true);
+  const filter = active.getByLabel('Filter loaded songs');
+  await filter.fill('no such path');
+  const matches = active.getByRole('checkbox', { name: /^Select matches/ });
+  await expect(matches).toBeDisabled();
+  await filter.fill('music/night/');
+  await expect(active.locator('[data-song]:visible')).toHaveCount(1);
+  await matches.check();
+  await expect(active).toContainText('2 of 2 selected');
+  await matches.uncheck();
+  await filter.clear();
+  await expect(selected).toBeChecked();
+  await expect(active).toContainText('1 of 2 selected');
   await shot('06-songs');
   await button('Review changes').click();
+  await expect(active.locator('.active-songs-review')).toContainText(
+    join(home, 'Studio/Dawn/mix.rpp')
+  );
+  await expect(active.locator('.active-songs-review')).not.toContainText('Night');
   await expect(active).not.toContainText('Create workspace');
+  await shot('06-song-review');
+  expect(changes).toHaveLength(writesBeforePicking);
   await button('Save changes').click();
   await expect(studio).toBeVisible();
   await expect(studio.getByLabel(/main DAW/)).toHaveValue('');
@@ -391,7 +439,9 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     .locator('[data-song]')
     .filter({ hasText: 'Night' })
     .locator('input[data-pick]');
-  await night.check();
+  await expect(all).toHaveJSProperty('indeterminate', true);
+  await all.check();
+  await expect(night).toBeChecked();
   await active.locator('.active-songs-create input').check();
   await button('Review changes').click();
   await active.getByRole('button', { name: 'Review REAPER plugin' }).click({ timeout: 10000 });

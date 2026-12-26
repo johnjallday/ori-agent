@@ -844,13 +844,43 @@ dialog.home-review {
 /* Choose active songs (music-base-active-songs): one list, one review. */
 dialog.home-review.home-active-songs {
   width: min(40rem, 96vw);
+  scroll-padding-block: 3.5rem 5rem;
+}
+.home-active-songs input[type="search"]::placeholder {
+  color: color-mix(in srgb, var(--hr-text) 72%, var(--hr-card));
+  opacity: 1;
+  font-size: 0.9rem;
 }
 .home-active-songs .active-songs-count {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.25rem 0.75rem;
+  padding: 0.3rem calc(0.9rem + 1px);
+  background: var(--hr-card);
   font-size: 0.89rem;
-  margin: 0.4rem 0 0.5rem;
+}
+.home-active-songs .active-songs-count label {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.65rem;
+  margin: 0;
+  cursor: pointer;
+}
+.home-active-songs .active-songs-count input {
+  margin: 0;
+}
+.home-active-songs .active-songs-count small {
+  flex-basis: 100%;
+}
+.home-active-songs .active-songs-count small:empty,
+.home-active-songs .active-song__path:empty {
+  display: none;
 }
 .home-active-songs .active-songs-count b {
   color: var(--hr-accent);
@@ -866,7 +896,7 @@ dialog.home-review.home-active-songs {
 }
 .home-active-songs .active-song > label {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto minmax(4.5rem, auto);
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 0.75rem;
   margin: 0;
@@ -1061,9 +1091,41 @@ dialog.home-review.home-active-songs {
 }
 .home-active-songs .active-song__name {
   min-width: 0;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+.home-active-songs .active-song__name small:not(.active-song__path):not(:empty) {
+  display: inline;
+  margin-inline-start: 0.55rem;
+}
+.home-active-songs .active-song__path {
+  margin-top: 0.15rem;
+  color: color-mix(in srgb, var(--hr-text) 82%, var(--hr-card));
+  font:
+    0.79rem/1.45 ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+  user-select: text;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.home-active-songs .active-songs-what {
+  flex-shrink: 0;
+  max-width: 45%;
 }
 @media (max-width: 640px) {
+  dialog.home-review.home-active-songs {
+    scroll-padding-block: 5rem 7.5rem;
+  }
+  .home-active-songs .active-songs-line {
+    flex-direction: column;
+    align-items: start;
+    gap: 0.25rem;
+  }
+  .home-active-songs .active-songs-what {
+    max-width: 100%;
+    justify-items: start;
+    text-align: start;
+  }
   /* The name keeps the row's width; facts and stage go under it. */
   .home-active-songs .active-song > label {
     grid-template-columns: auto minmax(0, 1fr);

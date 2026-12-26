@@ -67,6 +67,16 @@ test('a details refresh is not a changed choice; fields, the Map or a missing so
   assert.equal(rowChanged(before, null), true);
 });
 
+test('a changed project path must be checked again before review', () => {
+  const at = (root_id, relative_path) =>
+    song('a', { project_location: { root_id, relative_path } });
+  const before = at('a', 'Demo/one');
+  assert.equal(rowChanged(before, at('a', 'Demo/one')), false);
+  assert.equal(rowChanged(before, at('b', 'Demo/one')), true);
+  assert.equal(rowChanged(before, at('a', 'Demo/two')), true);
+  assert.equal(rowChanged(before, song('a')), true);
+});
+
 test('the draft changes only the songs the person changed, never the rest of the library', () => {
   const rows = [
     song('kept', { status: 'active', connection: 'connected' }),

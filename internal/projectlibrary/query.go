@@ -85,8 +85,30 @@ type SongApp struct {
 	Format string `json:"format"`
 }
 
+// ProjectLocation is display metadata for the owner's list and review. Only
+// the owner's linked-folder list has the absolute path. No action accepts
+// this location as a source of authority.
+type ProjectLocation struct {
+	RootID       string `json:"root_id"`
+	RelativePath string `json:"relative_path"`
+}
+
+// A folder with several versions represents one song. Name a file or project
+// bundle only when it is the sole choice, including side-by-side bundles.
+func ownerProjectLocation(source *Observation) *ProjectLocation {
+	if source == nil {
+		return nil
+	}
+	place := source.RelativeFolder
+	if len(source.Alternates) == 1 {
+		place = filepath.Join(place, source.Alternates[0])
+	}
+	return &ProjectLocation{RootID: source.RootID, RelativePath: filepath.FromSlash(place)}
+}
+
 type SearchRow struct {
-	FolderSection *FolderSection `json:"folder_section,omitempty"`
+	ProjectLocation *ProjectLocation `json:"project_location,omitempty"`
+	FolderSection   *FolderSection   `json:"folder_section,omitempty"`
 	// Group is the name of the folder a confirmed reading marks as the row's
 	// group: the owner's own folder name, as data. Empty without one.
 	Group          string    `json:"group,omitempty"`
@@ -312,7 +334,11 @@ func (s *Store) detail(scope Scope, entryID string, words Words, withLearned boo
 		}
 		factsOn := state.GetSongDetailsConsent().Active()
 		row := s.projectSearchRow(scope, entry, roots, linked, inactive, factsOn)
-		row.setGroup(uniqueFolderSource(entry, roots, inactive, ""), index)
+		source := uniqueFolderSource(entry, roots, inactive, "")
+		row.setGroup(source, index)
+		if withLearned {
+			row.ProjectLocation = ownerProjectLocation(source)
+		}
 		row.applySessionActivity(latestSessionActivity(doc.Sessions)[entry.ID])
 		row.Moved = moveNote(entry, newestCompleteScans(doc), roots, inactive, "")
 		result := Detail{Row: row,
@@ -722,6 +748,7 @@ func pageOf(rows []SearchRow, query Search, cursor pageCursor, digest string, re
 // tags field its tags and whether a tagging round passed it.
 func (row *SearchRow) ownerPlace(entry Entry, source *Observation, roots map[string]Root, index readingIndex, tagsField string) {
 	if source != nil {
+		row.ProjectLocation = ownerProjectLocation(source)
 		row.FolderSection = sourceSection(source, roots, index)
 		row.FolderLabel = folderRootLabel(roots[source.RootID])
 		if source.RelativeFolder != "" {
