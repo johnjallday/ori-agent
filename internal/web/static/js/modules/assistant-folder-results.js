@@ -109,6 +109,13 @@ export function recentWork(view) {
   return { groups, loose: byDate(loose.filter(r => !r.capture)) };
 }
 
+export function checkedShots(preference) {
+  const age = preference?.wait
+    ? `last changed more than ${preference.wait} ago`
+    : 'by their last change';
+  return `I checked ungrouped, unpinned screenshots ${age}. No images opened.`;
+}
+
 export function reviewDesktop(id, ws, { button, show, manager, result: view }) {
   const link = ws.shared_data.anchor_directory_reference_id;
   if (view.status === 'Unavailable' || !Array.isArray(view.rows))
@@ -158,12 +165,7 @@ export function reviewDesktop(id, ws, { button, show, manager, result: view }) {
     }
     show(
       node('h4', days.size ? 'Older screenshots by day' : 'No older screenshots to review'),
-      node(
-        'p',
-        'I checked ungrouped, unpinned screenshots last changed more than ' +
-          (view.preference?.days || 7) +
-          ' days ago. No images opened.'
-      ),
+      node('p', checkedShots(view.preference)),
       ...partial,
       ...(days.size
         ? [

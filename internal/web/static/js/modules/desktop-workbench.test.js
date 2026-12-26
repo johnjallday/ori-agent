@@ -21,6 +21,7 @@ test('Overview has disjoint workbench counts, never picks, previews, names or re
   const view = {
     status: 'Check incomplete',
     writable: false,
+    preference: { minutes: 60, wait: '1 hour' },
     undo: { move_id: 'secret' },
     rows: [
       { group: 'Screenshots', preview: 'secret', name: 'secret', selection: 'secret' },
@@ -32,7 +33,7 @@ test('Overview has disjoint workbench counts, never picks, previews, names or re
   };
   const summary = desktopOverview(view);
   assert.deepEqual(summary.rows, [
-    ['Screenshots older than 7 days', '1'],
+    ['Screenshots older than 1 hour', '1'],
     ['Temporary exports', '1'],
     ['Folders · review separately', '1'],
     ['Kept on Desktop', '2']

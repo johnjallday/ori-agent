@@ -39,6 +39,89 @@
 .desktop-bench header strong {
   color: var(--accent-text);
 }
+.desktop-bench header {
+  flex-wrap: wrap;
+  row-gap: 0.75rem;
+}
+.desktop-bench header > div:nth-child(2) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.desktop-style {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-width: 0;
+  min-height: 42px;
+  padding: 0.35rem 0.35rem 0.35rem 0.9rem;
+  background: var(--surface-solid);
+  border: 1px solid var(--accent-text);
+  border-radius: 0.75rem;
+}
+.desktop-style[hidden] {
+  display: none;
+}
+.desktop-style button {
+  flex-shrink: 0;
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.desk-choice {
+  margin: 1rem 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.desk-choice legend {
+  float: none;
+  margin: 0 0 0.6rem;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+.desk-option {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-height: 44px;
+  margin-bottom: 0.5rem;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  cursor: pointer;
+}
+.desk-option:has(:checked) {
+  border-color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent-text) 10%, transparent);
+  font-weight: 600;
+}
+.desk-option:has(:focus-visible) {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+.desk-option input {
+  flex-shrink: 0;
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--accent-text);
+}
+.desk-option .desktop-note {
+  display: block;
+  font-weight: 400;
+}
+.desk-waits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.desk-waits legend {
+  width: 100%;
+}
+.desk-waits .desk-option {
+  margin: 0;
+  border-radius: 999px;
+}
 .desktop-bench section {
   padding: 1.4rem;
   overflow: auto;

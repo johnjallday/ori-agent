@@ -67,7 +67,12 @@ test('only explicit HQ cleanup counts eligible older captures using the saved ag
     calls.push(url);
     const data = url.startsWith('/api/personal-hq/review?')
       ? { hq: 'personal', rows: [{ ...desktop }] }
-      : { preference: { days: 30 }, screenshot_revision: 'revision', writable: true, rows };
+      : {
+          preference: { minutes: 1440, wait: '1 day' },
+          screenshot_revision: 'revision',
+          writable: true,
+          rows
+        };
     return { ok: true, json: async () => data };
   });
   await readReview('personal');
@@ -76,7 +81,7 @@ test('only explicit HQ cleanup counts eligible older captures using the saved ag
   rows.push({ group: 'Screenshots', capture: true });
   const review = await readReview('personal', 'cleanup');
   assert.equal(calls.at(-1), '/api/workspaces/studio/directories/desk/desktop');
-  assert.equal(review.rows[0].title, '1 screenshot older than 30 days');
+  assert.equal(review.rows[0].title, '1 screenshot older than 1 day');
   assert.equal(review.rows[0].screenshots, 'revision');
 });
 

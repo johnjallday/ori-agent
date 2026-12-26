@@ -62,10 +62,10 @@ func (h *HTTPHandler) AwayDesktop(ctx context.Context, owner, id, link, path str
 			return AwayDeskChoice{Title: "Finished work", Reason: "You marked this group finished in Workbench."}
 		}
 		if desktopCapture.MatchString(name) {
-			if pref.Unavailable || !info.ModTime().Before(time.Now().Add(-time.Duration(pref.Days)*24*time.Hour)) {
+			if pref.Unavailable || !info.ModTime().Before(pref.screenshotCutoff(time.Now())) {
 				return AwayDeskChoice{}
 			}
-			return AwayDeskChoice{Title: "Review temporary clutter", Reason: fmt.Sprintf("Timestamped screenshot unchanged for more than %d days (Workbench threshold).", pref.Days)}
+			return AwayDeskChoice{Title: "Review temporary clutter", Reason: fmt.Sprintf("Timestamped screenshot unchanged for more than %s (Workbench threshold).", pref.Wait)}
 		}
 		if desktopFileGroup(DirectoryEntry{Name: name}, time.Time{}) == "Temporary exports" || strings.HasSuffix(strings.ToLower(strings.TrimSuffix(name, filepath.Ext(name))), " export") {
 			return AwayDeskChoice{Title: "Review temporary clutter", Reason: "The filename looks like an export. Check whether it is still in use."}

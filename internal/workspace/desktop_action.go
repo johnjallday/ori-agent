@@ -44,7 +44,7 @@ func (s *LinkedMoveStore) keepDesktop(v desktopView, rows []desktopRow, keep boo
 
 type desktopRequest struct {
 	Manager  *ManagerAssignment   `json:"manager,omitempty"`
-	Days     int                  `json:"days,omitempty"`
+	Minutes  int                  `json:"minutes,omitempty"`
 	Link     *deskDestination     `json:"link,omitempty"`
 	Revision string               `json:"revision,omitempty"`
 	WorkID   string               `json:"work_id,omitempty"`
@@ -57,6 +57,15 @@ type desktopRequest struct {
 }
 
 var errDesktopChanged = refuse(http.StatusConflict, "Desktop or your selection changed. Check the list again.")
+
+// A choice about the Desktop is not a selection from it, so its refusal says
+// what happened to the choice.
+func (req desktopRequest) changed() error {
+	if req.Action == "preference" {
+		return errDesktopChoice
+	}
+	return errDesktopChanged
+}
 
 // A single bounded listing issues one expiry. Rebuild the signed choices from
 // live metadata; never use an item path from the request to open a file.
@@ -117,7 +126,7 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 	expires, valid := linkedExpiry(proof, time.Now())
 	ref, id, err := h.desktopSource(r.PathValue("workspaceID"), r.PathValue("dirId"))
 	if err != nil || !valid {
-		writeMoveRefusal(w, errDesktopChanged)
+		writeMoveRefusal(w, req.changed())
 		return
 	}
 	into := ""
@@ -147,13 +156,13 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 	}
 	view, err := h.desktopListing(r.Context(), ref, id, expires, req.Manager)
 	if err != nil {
-		writeMoveRefusal(w, errDesktopChanged)
+		writeMoveRefusal(w, req.changed())
 		return
 	}
 	rows, err := desktopSelection(view, req)
 	fresh, witness, check := h.desktopSource(ref.WorkspaceID, ref.ID)
 	if err != nil || check != nil || fresh != ref || witness != id || h.desktopOwner(r.Context(), ref.WorkspaceID) != view.owner || r.Context().Err() != nil || time.Now().Unix() >= expires {
-		writeMoveRefusal(w, errDesktopChanged)
+		writeMoveRefusal(w, req.changed())
 		return
 	}
 	if req.Manager != nil {

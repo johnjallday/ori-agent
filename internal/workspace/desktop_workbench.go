@@ -151,7 +151,7 @@ func (h *HTTPHandler) desktopListing(ctx context.Context, ref DirectoryReference
 		}
 	}
 	remaining := 2000
-	cutoff := time.Now().Add(-time.Duration(view.Preference.Days) * 24 * time.Hour)
+	cutoff := view.Preference.screenshotCutoff(time.Now())
 	for _, entry := range listing.Entries {
 		if (filesOnly || entry.Kind != "folder") && (entry.Kind != "file" || !entry.mode.IsRegular()) {
 			continue

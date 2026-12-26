@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { olderCaptures } from './desktop-workbench.js';
-import { pendingCollection, recentWork } from './assistant-folder-results.js';
+import { checkedShots, pendingCollection, recentWork } from './assistant-folder-results.js';
 
 test('offer only an unsaved collection from a versioned first look', () => {
   const folders = ['Studio audio', 'Studio keys'];
@@ -65,4 +65,10 @@ test('older captures follow the saved Desktop cutoff and exclude pins and projec
     olderCaptures([recent, { ...older, kept: true }, { ...older, work_id: 'active' }, older]),
     [older]
   );
+});
+
+test('the chat answer states the saved wait in its own unit', () => {
+  assert.match(checkedShots({ wait: '30 minutes' }), /more than 30 minutes ago\./);
+  assert.match(checkedShots({ wait: '1 day' }), /more than 1 day ago\./);
+  assert.doesNotMatch(checkedShots(undefined), /undefined|\d/);
 });

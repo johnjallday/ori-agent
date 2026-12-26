@@ -236,6 +236,59 @@ func (s *MemoryStore) AppendManyExact(workspaceID, expectedFileHash string, entr
 	return targets, nil
 }
 
+// ReplaceManagedExact leaves exactly one line for each entry's provenance, in
+// one write: an existing line is replaced where it stands, repeats of it are
+// removed, and a missing one is appended. Every other byte is preserved. The
+// caller must own the provenances: any text under them is replaced.
+func (s *MemoryStore) ReplaceManagedExact(workspaceID, expectedFileHash string, entries []MemoryEntry) error {
+	if expectedFileHash == "" || len(entries) == 0 {
+		return ErrMemoryConflict
+	}
+	cleaned := make([]MemoryEntry, len(entries))
+	wanted := make(map[string]MemoryEntry, len(entries))
+	for i, e := range entries {
+		c, err := validateExactMemoryEntry(e)
+		if err != nil {
+			return err
+		}
+		if _, repeated := wanted[c.Provenance]; repeated {
+			return ErrMemoryConflict
+		}
+		cleaned[i], wanted[c.Provenance] = c, c
+	}
+	defer notifyMemoryWritten(workspaceID) // after the unlock below
+	memoryMu.Lock()
+	defer memoryMu.Unlock()
+	raw, path, err := s.readExact(workspaceID)
+	if err != nil {
+		return err
+	}
+	if hashMemoryBytes(raw) != expectedFileHash {
+		return ErrMemoryConflict
+	}
+	written := make(map[string]bool, len(cleaned))
+	result := make([]byte, 0, len(raw)+len(cleaned)*MemoryEntryMaxLen)
+	for _, line := range splitPhysicalMemoryLines(raw) {
+		if line.entry != nil {
+			if e, managed := wanted[line.entry.Provenance]; managed {
+				if !written[e.Provenance] {
+					written[e.Provenance] = true
+					result = append(result, e.Render()...)
+					result = append(result, raw[line.start+len(line.body):line.end]...) // original separator, if any
+				}
+				continue
+			}
+		}
+		result = append(result, raw[line.start:line.end]...)
+	}
+	for _, e := range cleaned {
+		if !written[e.Provenance] {
+			result = appendMemoryBytes(result, e)
+		}
+	}
+	return s.writeExact(path, result, expectedFileHash)
+}
+
 func validateExactMemoryEntry(entry MemoryEntry) (MemoryEntry, error) {
 	text, err := ValidateMemoryText(entry.Text)
 	if err != nil {

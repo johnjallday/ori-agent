@@ -1,5 +1,6 @@
 // Decisions are ranked and scoped on the server. Browser storage holds only
 // opaque identities and urgency, never a title, a conversation or a grant.
+import { olderThan } from './desktop-style.js';
 import { readDesktop, openDesktopWorkbench } from './desktop-workbench.js';
 
 const routine = 5;
@@ -62,7 +63,7 @@ export async function readReview(hq, mode = '') {
       if (count && view.screenshot_revision) {
         desktop.screenshots = view.screenshot_revision;
         desktop.read_only ||= !view.writable;
-        desktop.title = `${count} ${count === 1 ? 'screenshot' : 'screenshots'} older than ${view.preference?.days || 7} days`;
+        desktop.title = `${count} ${olderThan(count === 1 ? 'screenshot' : 'screenshots', view.preference)}`;
         data.rows.unshift(desktop);
       }
     }

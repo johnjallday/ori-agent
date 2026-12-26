@@ -189,7 +189,7 @@ func (h *HTTPHandler) projectDesk(v *desktopView, ref DirectoryReference, witnes
 	}
 	if h.linkedDesktop && h.linkedMoves != nil {
 		v.Visit = h.signLinked(ref, witness, v.scope, "desktop-visit", v.board.Visited, expires)
-		v.Revision = h.signLinked(ref, witness, "", "desktop-board", []any{v.scope, v.board.Revision, v.evidence, v.Work, v.Preference, v.Preference.target.FileHash}, expires)
+		v.Revision = h.signLinked(ref, witness, "", "desktop-board", []any{v.scope, v.board.Revision, v.evidence, v.Work, v.Preference, v.Preference.fileHash}, expires)
 	}
 }
 
@@ -262,10 +262,10 @@ func (s *LinkedMoveStore) updateDesk(v desktopView, change func(*deskBoard) erro
 
 func (h *HTTPHandler) deskChoice(ref DirectoryReference, v desktopView, q desktopRequest, rows []desktopRow) (string, error) {
 	if v.Revision == "" || !hmac.Equal([]byte(q.Revision), []byte(v.Revision)) {
-		return "", errDesktopChanged
+		return "", q.changed()
 	}
-	if q.Action == "preference" || q.Action == "forget" {
-		return h.saveDeskPreference(ref.WorkspaceID, v, q.Days)
+	if q.Action == "preference" {
+		return h.saveDeskPreference(ref.WorkspaceID, v, q)
 	}
 	if q.Action == "reminder" {
 		return h.deskReminder(ref, v, rows)

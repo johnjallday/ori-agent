@@ -1,5 +1,6 @@
 import { openAwayFiles, post as reviewRequest } from './away-file.js';
 import { itemsOf, paintBoard } from './desktop-board.js';
+import { olderThan, paintStylePanel, styleLine } from './desktop-style.js';
 
 // A modal over the current view: no navigation, no second map or saved camera.
 const base = (workspace, link) =>
@@ -34,12 +35,15 @@ export function desktopGroups(view) {
     .filter(({ rows }) => rows.length);
 }
 
+const groupTitle = (group, view) =>
+  group === 'Screenshots' && view.preference?.wait ? olderThan(group, view.preference) : group;
+
 // Display only counts. Neither preview nor selection tokens belong on the
 // page; the dialog reopens the source and builds its own fresh selection.
 export function desktopOverview(view) {
   if (!view || view.status === 'Unavailable' || !Array.isArray(view.rows)) return null;
   const rows = desktopGroups(view).map(({ group, rows }) => [
-    group === 'Screenshots' ? `Screenshots older than ${view.preference?.days || 7} days` : group,
+    groupTitle(group, view),
     String(rows.length)
   ]);
   const folders = view.rows.filter(row => row.folder && !row.kept).length;
@@ -209,7 +213,7 @@ export function openDesktopWorkbench({
   dialog.setAttribute('aria-labelledby', 'desktop-bench-title');
   dialog.innerHTML = `<header><div class="desktop-desk" aria-hidden="true">${face || '<img class="desktop-manager" alt="" src="/characters/operations-keeper/static.svg">'}<i></i></div>
     <div><small>Desktop Manager</small><h2 id="desktop-bench-title">Desktop workbench</h2>
-    <strong role="status">Checking…</strong></div></header>
+    <strong role="status">Checking…</strong></div><div class="desktop-style" hidden></div></header>
     <section tabindex="-1"></section><div class="desktop-actions"></div><footer></footer>`;
   const manager = dir.overview_room?.manager;
   if (manager) dialog.querySelector('small').textContent = `${manager} · Desktop Manager`;
@@ -256,8 +260,61 @@ export function openDesktopWorkbench({
   document.body.append(dialog);
   dialog.showModal();
 
+  // What the suggestions follow, always in sight. The screenshots-only review
+  // is pinned to one set, so a new choice would end it: there it is only said.
+  function paintLine() {
+    const line = dialog.querySelector('.desktop-style');
+    line.replaceChildren();
+    line.hidden = !view.preference;
+    if (line.hidden) return;
+    add(line, 'span', styleLine(view.preference));
+    if (!screenshots && view.revision)
+      button(line, 'Change', () => {
+        if (!busy) choose();
+      }).setAttribute('aria-label', 'Change how I keep my Desktop');
+  }
+
+  function choose(notice) {
+    reset();
+    paintStylePanel({
+      preference: view.preference,
+      panel,
+      actions,
+      add,
+      button,
+      notice,
+      save: saveChoice,
+      cancel: () => {
+        summary();
+        dialog.querySelector('.desktop-style button')?.focus();
+      }
+    });
+  }
+
+  async function saveChoice(choice) {
+    if (busy) return;
+    busy = true;
+    const body = { action: 'preference', revision: view.revision, items: [], ...choice };
+    reset();
+    add(panel, 'p', 'Saving in Memory…').setAttribute('role', 'status');
+    let message, refused;
+    try {
+      ({ message } = await post(`${endpoint}/desktop`, body, signal));
+    } catch (err) {
+      refused = `${err.message} This is what is saved now.`;
+    }
+    await refresh(message);
+    busy = false;
+    // Never leave the refused choice on screen as if it had been taken.
+    if (refused && dialog.open) {
+      if (view.preference && view.revision) choose(refused);
+      else summary('Could not save the choice. Check Desktop again.');
+    }
+  }
+
   function reset() {
     previewController?.abort();
+    panel.onchange = null;
     panel.replaceChildren();
     actions.replaceChildren();
     panel.scrollTop = 0;
@@ -317,14 +374,7 @@ export function openDesktopWorkbench({
       }
     }
     for (const { group, rows } of groups) {
-      const line = add(
-        panel,
-        'div',
-        group === 'Screenshots'
-          ? `Screenshots older than ${view.preference?.days || 7} days`
-          : group,
-        'desktop-count'
-      );
+      const line = add(panel, 'div', groupTitle(group, view), 'desktop-count');
       add(line, 'b', String(rows.length));
     }
     const folders = view.rows.filter(row => row.folder && !row.kept);
@@ -502,7 +552,7 @@ export function openDesktopWorkbench({
       const title = add(panel, 'div', null, 'desktop-count');
       add(title, 'h3', `${group} (${rows.length})`);
       const reason = {
-        Screenshots: `Timestamped capture names, unchanged for more than ${view.preference?.days || 7} days (${view.preference?.saved ? 'your Memory preference' : 'default'}).`,
+        Screenshots: `Timestamped capture names, unchanged for more than ${view.preference?.wait} (${view.preference?.saved ? 'your choice in Memory' : 'where everyone starts'}).`,
         'Loose documents': 'Loose document extensions at the top of Desktop, outside saved groups.',
         'Temporary exports': 'Names starting with “Export” may be temporary. Check before removing.'
       }[group];
@@ -815,6 +865,7 @@ export function openDesktopWorkbench({
       }
     }
     dialog.querySelector('strong').textContent = view.status;
+    paintLine();
     if (screenshots && view.rows.length && !message) review();
     else summary(message);
   }
