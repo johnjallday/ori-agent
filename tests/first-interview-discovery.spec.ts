@@ -98,7 +98,8 @@ test('sample selection resumes without typing and folder setup stays optional', 
   await button(page, 'First steps').click();
   await expect(panel.getByRole('radio').nth(1)).toBeChecked();
   await button(panel, 'Skip for now').click();
-  await expect(page.locator('.pv-choices button')).toHaveCount(7);
+  await expect(button(page, 'Start with Atlas')).toBeVisible();
+  await expect(page.locator('.pv-choices details button')).toHaveCount(7);
   expect(await draft(page)).toBeNull();
   expect(calls).not.toContain('scan');
   expect(calls).not.toContain('save');

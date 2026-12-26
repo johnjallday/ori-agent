@@ -199,6 +199,43 @@ test('Vault → assistant suggestion → local screenshot cleanup → assistant 
     await button('Choose reply style').click();
     await expect(panel.getByRole('radio')).toHaveCount(4);
     await button('Skip for now').click();
+
+    // A delayed retry cannot overlap another read and replace a newer review.
+    let reads = 0;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    await page.route('**/directories/*/desktop?view=screenshots', async route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      reads++;
+      if (reads === 1) return route.fulfill({ status: 409, json: {} });
+      if (reads === 2) await held;
+      return route.continue();
+    });
+    await button('Resume Desktop review · 7 older').click();
+    const retry = button('Try again');
+    try {
+      await retry.dblclick({ timeout: 10000 });
+      await expect(retry).toBeDisabled();
+    } finally {
+      release();
+    }
+    await expect(checks).toHaveCount(7);
+    expect(reads).toBe(2);
+    await checks.first().check();
+    await button('Keep on Desktop').click();
+    await button('Confirm: Keep on Desktop').click();
+    await expect(bench).toContainText('Cleanup summary');
+    // Completed outcomes remain available even if no link can be verified.
+    await page.route('**/api/personal-assistant/everyday-folders', route =>
+      route.fulfill({ status: 503, json: {} })
+    );
+    await button('Back to Mira').click();
+    await expect(guide.locator('.first-receipt')).toContainText('Marked to keep1');
+    await expect(guide).toContainText('couldn’t be verified');
+    await expect(guide.locator('.first-capture')).toHaveCount(0);
+    await shot('09-interrupted');
     await button('Explore my map').click();
     await expect(guide).toHaveCount(0);
     expect(readdirSync(desk).sort()).toEqual(original);

@@ -407,7 +407,9 @@ export async function reviewTeam(
 
 export async function workspaceStarts(hq, body, dialog, { back, activityButtons, result, style }) {
   const team = firstTeam(hq);
-  const rows = await team.rows();
+  // A receipt describes completed decisions. Workspace verification gates new
+  // actions, never the person's ability to see the outcome of those decisions.
+  const rows = await team.rows().catch(() => []);
   const assistant = () => window.PersonalAssistantPanel?._state?.personalAssistant;
   const active = () =>
     dialog.open && assistant()?.state === 'active' && assistant().hq_workspace_id === hq;
@@ -443,14 +445,10 @@ export async function workspaceStarts(hq, body, dialog, { back, activityButtons,
     rows.length !== team.data.refs.length
       ? node('small', 'Some workspaces couldn’t be verified. Reopen First steps to check again.')
       : null;
-  if (!rows.length) {
-    if (warning) body.prepend(warning);
-    dialog.querySelector('.pv-actions').prepend(...later, add, map);
-    return;
-  }
   const pick = result ? null : firstSuggestion(pa, rows, team.observations);
   const others = node('details');
   others.append(node('summary', 'Other ways to start'), ...body.children);
+  others.open = !rows.length;
   const primary = [],
     extra = [];
   const recent = new Set(team.data.refs.slice(team.data.latest).map(ref => ref.id));
@@ -563,7 +561,8 @@ export async function workspaceStarts(hq, body, dialog, { back, activityButtons,
     else primary.push(screenshots);
   }
   if (rows.some(ws => ws.root)) void style();
-  primary.push(...later, map);
+  if (rows.length) primary.push(...later, map);
+  else actions.prepend(...later, map);
   if (extra.length) {
     const more = node('details');
     more.append(
@@ -572,7 +571,7 @@ export async function workspaceStarts(hq, body, dialog, { back, activityButtons,
     );
     primary.push(more);
   }
-  if (warning) primary.unshift(warning);
+  if (warning) primary.splice(result ? 1 : 0, 0, warning);
   body.replaceChildren(...primary, others);
   actions.prepend(add);
 }

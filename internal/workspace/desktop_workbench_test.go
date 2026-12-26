@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/directoryid"
 )
 
 func desktopFixture(t *testing.T) *linkedOpenFixture {
@@ -70,13 +72,35 @@ func TestDesktopRequiresLiveIdentityAndShowsCurrentState(t *testing.T) {
 	desktopRead(t, f, 409)
 }
 
-func TestDesktopScreenshotReviewIsNarrowAndRechecksChoices(t *testing.T) {
+func guidedDesktopFixture(t *testing.T) *linkedOpenFixture {
+	t.Helper()
 	f := desktopFixture(t)
+	if err := f.store.Update(f.id, func(ws *Workspace) error {
+		ws.SetSharedData(AnchorDirectoryReferenceIDKey, "project")
+		ws.SetSharedData(EverydayRootKey, directoryid.At(f.root))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func TestDesktopScreenshotReviewIsNarrowAndRechecksChoices(t *testing.T) {
+	f := guidedDesktopFixture(t)
 	const shot = "Screenshot 2026-06-01 at 11.52.05 AM.png"
 	desktopFile(t, f.root, shot, "one")
 	desktopFile(t, f.root, "other.pdf", "two")
 	if err := os.Mkdir(filepath.Join(f.root, "Private"), 0o750); err != nil {
 		t.Fatal(err)
+	}
+	source, _, err := f.h.desktopSource(f.id, "project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, captures := range []bool{false, true} {
+		if _, err := f.h.desktopListing(t.Context(), source, "", 0, nil, captures); err != ErrSourceChanged {
+			t.Fatalf("listing without a root witness: %v", err)
+		}
 	}
 	const filter = "view=screenshots"
 	desktopReadQuery(t, f, 403, "?"+filter+"&more=1")
@@ -107,9 +131,17 @@ func TestDesktopScreenshotReviewIsNarrowAndRechecksChoices(t *testing.T) {
 
 func TestDesktopGuidedMoveRespectsWorkGroupsAndUndo(t *testing.T) {
 	requireMacMove(t)
-	f := desktopFixture(t)
-	docs := t.TempDir()
-	f.link(t, "docs", "Documents", docs)
+	f := guidedDesktopFixture(t)
+	docs := realDir(t, t.TempDir(), "Documents")
+	if err := f.store.Update(f.id, func(ws *Workspace) error {
+		_, err := ws.linkFolderForWriting(DirectoryReference{ID: "docs", WorkspaceID: ws.ID, Name: "Documents", Path: docs})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.accessOf(t, "docs"); got != LinkedFolderWrite {
+		t.Fatalf("destination access: %s", got)
+	}
 	const shot = "Screenshot 2026-06-01 at 12.10.05.png"
 	const grouped = "Screenshot 2026-06-01 at 12.10.06.png"
 	desktopFile(t, f.root, shot, "one")
@@ -121,7 +153,7 @@ func TestDesktopGuidedMoveRespectsWorkGroupsAndUndo(t *testing.T) {
 	const filter = "view=screenshots"
 	handler := func(w http.ResponseWriter, r *http.Request) { r.URL.RawQuery = filter; f.h.DesktopAction(w, r) }
 	v := desktopReadQuery(t, f, 200, "?"+filter)
-	if len(v.Rows) != 1 || v.Rows[0].Name != shot || len(v.Places) != 1 {
+	if len(v.Rows) != 1 || v.Rows[0].Name != shot || v.GroupedCaptures != 1 || len(v.Places) != 1 {
 		t.Fatalf("unexpected items or destinations: %+v", v)
 	}
 	req := deskRequest(v, "move", shot)
@@ -138,8 +170,58 @@ func TestDesktopGuidedMoveRespectsWorkGroupsAndUndo(t *testing.T) {
 	}
 	desktopExpect(t, docs, shot, "one")
 	desktopExpect(t, f.root, grouped, "two")
+	after := desktopReadQuery(t, f, 200, "?"+filter)
+	if len(after.Rows) != 0 || after.GroupedCaptures != 1 {
+		t.Fatalf("lost grouped count: %+v", after)
+	}
 	if _, answer := undo(t, f, reply["move_id"].(string)); answer.Back != 1 {
 		t.Fatal(answer)
 	}
 	desktopExpect(t, f.root, shot, "one")
+}
+
+func TestDesktopGuidedReviewRejectsReplacedDesktop(t *testing.T) {
+	f := guidedDesktopFixture(t)
+	const name = "Screenshot 2026-01-01 at 00.00.00.png"
+	desktopFile(t, f.root, name, "original")
+	const view = "?view=screenshots"
+	desktopReadQuery(t, f, 200, view)
+	if err := os.Rename(f.root, filepath.Join(t.TempDir(), "original")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(f.root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	desktopFile(t, f.root, name, "replacement")
+	desktopReadQuery(t, f, 409, view)
+	// A valid selection from the ordinary Files surface cannot authorize
+	// a guided action on the replacement either.
+	requireMacMove(t)
+	current := desktopRead(t, f, 200)
+	req := deskRequest(current, "keep", name)
+	req.Revision = ""
+	res, _ := f.send(t, func(w http.ResponseWriter, r *http.Request) {
+		r.URL.RawQuery = "view=screenshots"
+		f.h.DesktopAction(w, r)
+	}, req)
+	if res.Code != 409 {
+		t.Fatal(res.Body)
+	}
+	desktopExpect(t, f.root, name, "replacement")
+}
+
+func TestDesktopGuidedReviewDoesNotProbeChildDirectories(t *testing.T) {
+	f := guidedDesktopFixture(t)
+	const shot = "Screenshot 2026-01-01 at 00.00.00.png"
+	desktopFile(t, f.root, shot, "one")
+	// Even a directory named like a screenshot is outside this review.
+	private := filepath.Join(f.root, "Screenshot 2026-01-02 at 00.00.00.png")
+	if err := os.Mkdir(private, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(private, 0o700) }()
+	v := desktopReadQuery(t, f, 200, "?view=screenshots")
+	if v.Status == "Check incomplete" || len(v.Rows) != 1 || v.Rows[0].Name != shot {
+		t.Fatalf("unexpected review: %+v", v)
+	}
 }

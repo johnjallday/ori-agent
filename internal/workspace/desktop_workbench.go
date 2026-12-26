@@ -27,6 +27,7 @@ type desktopView struct {
 	History                []deskEvent        `json:"history,omitempty"`
 	owner, scope, evidence string
 	board                  deskBoard
+	GroupedCaptures        int             `json:"grouped_captures,omitempty"`
 	ScreenshotRevision     string          `json:"screenshot_revision,omitempty"`
 	Status                 string          `json:"status"`
 	Suggestions            int             `json:"suggestions"`
@@ -119,7 +120,24 @@ func (h *HTTPHandler) desktopListing(ctx context.Context, ref DirectoryReference
 	if view.owner == "" {
 		return view, ErrSourceMissing
 	}
-	listing, err := ListWitnessedPage(ref.Path, "", witness, witness)
+	if witness == "" {
+		return view, ErrSourceChanged
+	}
+	var files func(string) bool
+	if captures {
+		// The original Desktop, even for a solo workspace. The link and system
+		// path may both still match after the folder itself has been replaced.
+		ws, err := h.store.Get(ref.WorkspaceID)
+		if err != nil || ws == nil || ws.AnchorDirectoryReferenceID() != ref.ID {
+			return view, ErrSourceChanged
+		}
+		saved, ok := ws.GetSharedData(EverydayRootKey)
+		if !ok || saved != witness {
+			return view, ErrSourceChanged
+		}
+		files = folderdigest.IsScreenshotName
+	}
+	listing, err := listContainedEntries(ref.Path, "", 1, true, witness, witness, nil, files)
 	if err != nil {
 		return view, err
 	}
@@ -166,9 +184,6 @@ func (h *HTTPHandler) desktopListing(ctx context.Context, ref DirectoryReference
 		if (filesOnly || entry.Kind != "folder") && (entry.Kind != "file" || !entry.mode.IsRegular()) {
 			continue
 		}
-		if captures && !folderdigest.IsScreenshotName(entry.Name) {
-			continue
-		}
 		if entry.Version.Placeholder || entry.Version.Identity == "" {
 			listing.Incomplete = true
 			continue
@@ -207,7 +222,8 @@ func (h *HTTPHandler) desktopListing(ctx context.Context, ref DirectoryReference
 		}
 		if g, ok := groups[row.keepKey]; ok {
 			if captures {
-				continue // The work board owns these files, including finished groups.
+				view.GroupedCaptures++ // Count only. Work group names and files stay off the review.
+				continue
 			}
 			row.Group, row.WorkID, row.active = "", g.ID, !g.Finished
 		}

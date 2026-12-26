@@ -33,6 +33,9 @@ test('fresh, verified evidence drives the suggestion, with an explicit goal firs
   assert.equal(firstSuggestion({}, rows, new Map()).kind, 'day');
   const quiet = new Map([['desk', { key: 'desktop', files: 8, shots: 0 }]]);
   assert.equal(firstSuggestion({}, [desktop], quiet).kind, 'day');
+  assert.equal(firstSuggestion({}, [downloads, desktop, { id: 'writing' }], quiet).kind, 'day');
+  assert.equal(firstSuggestion({}, [], new Map()).kind, 'day');
+  assert.equal(firstSuggestion({ mandate: 'Make a plan' }, [], new Map()).kind, 'goal');
   assert.equal(
     firstSuggestion({ focus_areas: ['help_with_email'] }, rows, new Map()).kind,
     'email'
@@ -110,6 +113,7 @@ test('older, recent and kept reviews do not include projects or unrelated entrie
 test('summary counts successful outcomes and only reverses confirmed returns', () => {
   const ledger = screenshotReceipt();
   const view = { status: 'Clear', rows: [{ capture: true, kept: true }, { capture: true }] };
+  assert.equal(ledger.totals({ ...view, rows: [], grouped_captures: 1 }).left, 1);
   const items = [{ path: 'one' }];
   ledger.record({ action: 'keep', items }, { message: 'Choice saved.' });
   ledger.record(

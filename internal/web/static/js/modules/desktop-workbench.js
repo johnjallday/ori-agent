@@ -152,7 +152,9 @@ export function screenshotReceipt() {
         kept: kept.size,
         moved,
         trashed,
-        left: complete ? view.rows.filter(row => row.capture).length : null
+        left: complete
+          ? view.rows.filter(row => row.capture).length + (view.grouped_captures || 0)
+          : null
       };
     }
   };
@@ -508,6 +510,13 @@ export function openDesktopWorkbench({
           'p',
           'Only part of Desktop could be checked. Counts here cover that part only.',
           'desktop-message'
+        );
+      if (view.grouped_captures)
+        add(
+          panel,
+          'p',
+          `In work groups · ${view.grouped_captures}. These screenshots stay out of cleanup.`,
+          'desktop-note'
         );
       if (!view.writable) add(panel, 'p', 'Read only. Moving and Trash are unavailable.');
       if (!tabs[tab].length) {
@@ -988,7 +997,10 @@ export function openDesktopWorkbench({
               ? 'Your screenshot preference couldn’t be verified. Check Desktop again before continuing.'
               : 'Desktop is unavailable. Check the link and permissions in Files.'
           );
-          button(actions, 'Try again', () => refresh());
+          button(actions, 'Try again', event => {
+            event.currentTarget.disabled = true;
+            void refresh();
+          });
         } else {
           if (view.status === 'Check incomplete')
             add(panel, 'p', 'Only part of Desktop could be checked.');

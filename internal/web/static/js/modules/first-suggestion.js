@@ -45,13 +45,10 @@ export function firstSuggestion(pa, rows, observations) {
       reason: 'You chose this workspace. Let’s try one thing together.'
     };
   }
-  if (rows.length && !rows.some(ws => !ws.root)) {
-    return {
-      kind:
-        pa?.focus_areas?.length === 1 && pa.focus_areas[0] === 'help_with_email' ? 'email' : 'day'
-    };
-  }
-  return null;
+  // Blank workspaces and quiet folders are not signals to prioritize a folder.
+  return {
+    kind: pa?.focus_areas?.length === 1 && pa.focus_areas[0] === 'help_with_email' ? 'email' : 'day'
+  };
 }
 
 export function goalAction(hq, dialog, name) {
