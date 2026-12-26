@@ -114,7 +114,16 @@ function rememberCreate(id, on) {
  * fresh experience, offer the press's choose_active offer; current() says the
  * Overview is still this Base's; done(message) runs after a save closes it.
  */
-export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl, reviewTools }) {
+export function openActiveSongs({
+  view,
+  offer,
+  trigger,
+  current,
+  done,
+  fetchImpl,
+  reviewTools,
+  journey
+}) {
   const doc = trigger.ownerDocument;
   if (!current() || doc.querySelector('dialog.home-review[open]')) return null;
   const words = view.words;
@@ -158,9 +167,28 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
   footer.append(back, submit);
   form.append(body, footer);
   dialog.append(header, form);
+  const skip = make('button', '', view.library.active ? 'Keep current songs' : 'Skip songs');
+  if (journey) {
+    journey.header(header, close, 'songs');
+    back.textContent = 'Back';
+    skip.type = 'button';
+    skip.addEventListener('click', () => {
+      if (!busy && mode === 'pick') dialog.close('next');
+    });
+    footer.insertBefore(skip, submit);
+    if (journey.message) pick.append(make('p', 'home-review-hint', journey.message));
+  }
 
   // ---- The picker ----------------------------------------------------------
-  pick.append(make('p', '', 'Select what you’re working on. You can change this anytime.'));
+  pick.append(
+    make(
+      'p',
+      '',
+      journey
+        ? 'Choose your focus for sessions. This won’t create workspaces or open project files.'
+        : 'Select what you’re working on. You can change this anytime.'
+    )
+  );
   const counts = make('div', 'active-songs-count');
   const total = make('span');
   const chosen = make('b');
@@ -183,12 +211,22 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
   createBox.hidden = true;
   const retention = make('p', 'active-songs-note');
   retention.hidden = true;
+  const filter = make('input');
+  const empty = make('p', '', 'No matches in the songs shown so far.');
+  empty.hidden = true;
+  if (journey) {
+    filter.type = 'search';
+    filter.placeholder = 'Filter loaded songs';
+    filter.setAttribute('aria-label', filter.placeholder);
+    filter.addEventListener('input', showRows);
+    pick.append(filter, empty);
+  }
   pick.append(counts, list, more, createBox, retention);
 
   const draft = {
     selected: new Set(),
     edits: new Map(),
-    create: preferCreate(view.workspace_id)
+    create: !journey && preferCreate(view.workspace_id)
   };
   createInput.checked = draft.create;
   // Each song as it showed, by id, in the order the list shows them.
@@ -298,7 +336,7 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
   function updateChoice() {
     const changes = draftChanges([...rows.values()], draft);
     chosen.textContent = `${draft.selected.size} selected`;
-    const option = createOption(changes, words);
+    const option = !journey && createOption(changes, words);
     createBox.hidden = !option;
     if (option) {
       createTitle.textContent = option.label;
@@ -314,11 +352,17 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
 
   function showRows() {
     const ordered = pickerOrder([...rows.values()]);
-    const limit = reveal ? ordered.length : Math.max(SHOWN, draft.selected.size);
+    const term = journey && filter.value.trim().toLocaleLowerCase();
+    const limit = term || reveal ? ordered.length : Math.max(SHOWN, draft.selected.size);
+    let visible = 0;
     ordered.forEach((row, index) => {
       if (!nodes.has(row.id)) list.append(songRow(row));
-      nodes.get(row.id).box.hidden = index >= limit;
+      const matches =
+        !term || [row.name, rowHint(row), row.app].join(' ').toLocaleLowerCase().includes(term);
+      nodes.get(row.id).box.hidden = !matches || index >= limit;
+      if (matches) visible++;
     });
+    empty.hidden = !term || visible > 0;
     const hidden = ordered.length - Math.min(limit, ordered.length);
     more.hidden = !hidden && !cursor;
     more.textContent = hidden
@@ -381,7 +425,7 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
   list.addEventListener('change', onEdit);
   list.addEventListener('input', onEdit);
   createInput.addEventListener('change', () => {
-    draft.create = createInput.checked;
+    draft.create = !journey && createInput.checked;
     updateChoice();
   });
   more.addEventListener('click', async () => {
@@ -648,6 +692,7 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
       : 'Your project files stay unchanged. No tickets start and no AI model runs.';
     review.append(make('p', 'active-songs-note', pending.note));
     mode = 'review';
+    skip.hidden = true;
     pick.hidden = true;
     result.hidden = progress.hidden = true;
     review.hidden = false;
@@ -690,7 +735,8 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
     review.hidden = true;
     result.hidden = progress.hidden = true;
     pick.hidden = false;
-    back.textContent = 'Cancel';
+    skip.hidden = false;
+    back.textContent = journey ? 'Back' : 'Cancel';
     submit.textContent = 'Review changes';
     submit.hidden = false;
     setAlert('');
@@ -812,7 +858,7 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
       close.disabled = false;
     }
     if (outcome.complete) {
-      rememberCreate(view.workspace_id, draft.create);
+      if (!journey) rememberCreate(view.workspace_id, draft.create);
       message = outcomeMessage(outcome, words);
       // New workspaces stay on screen a moment, so the last one is seen ready.
       // Closing meanwhile is fine: everything is saved.
@@ -820,7 +866,7 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
         paintSaving();
         await pause(FINISHED_BEAT);
       }
-      if (dialog.open) dialog.close();
+      if (dialog.open) dialog.close('next');
       return;
     }
     drawResult(outcome);
@@ -874,7 +920,7 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
   back.addEventListener('click', () => {
     if (busy) return;
     if (mode === 'review') toPick();
-    else dialog.close();
+    else dialog.close(mode === 'pick' ? 'back' : '');
   });
   close.addEventListener('click', () => {
     if (!busy) dialog.close();
@@ -904,6 +950,12 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
     if (reviewingTools) return;
     doc.removeEventListener(BASE_LEARNING_EVENT, onLearning);
     dialog.remove();
+    if (journey) {
+      if (dialog.returnValue === 'back') void journey.go('folders');
+      else if (dialog.returnValue === 'next') void journey.go('studio', message);
+      else void journey.leave(message);
+      return;
+    }
     if (message) {
       void done(message);
       return;

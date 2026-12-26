@@ -676,6 +676,64 @@ dialog.home-review {
   color: var(--ws-faction);
 }
 
+.home-review.music-journey header,
+.home-review.music-journey footer {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.home-review.music-journey header {
+  background: var(--hr-inset);
+}
+.home-review.music-journey .studio-later {
+  font-size: 0.89rem;
+  padding-inline: 0.2rem;
+}
+.studio-progress {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: 100%;
+  padding: 0;
+  margin: 0.5rem 0 0;
+  list-style: none;
+  color: var(--hr-text);
+  font-size: 0.86rem;
+}
+.studio-progress li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  justify-content: center;
+  opacity: 0.75;
+}
+.studio-progress span {
+  border: 1px solid var(--hr-line);
+  border-radius: 50%;
+  width: 1.6rem;
+  line-height: 1.5rem;
+  text-align: center;
+}
+.studio-progress :is(.complete, [aria-current]) {
+  opacity: 1;
+  color: var(--hr-accent);
+  font-weight: 600;
+}
+.studio-progress [aria-current] span {
+  color: var(--hr-ink);
+  background: var(--hr-accent);
+}
+@media (max-width: 520px) {
+  .studio-progress li {
+    flex-direction: column;
+  }
+  .home-review.music-journey footer,
+  .home-review.music-journey header {
+    padding: 0.65rem 0.9rem;
+  }
+  .home-review.music-journey section {
+    padding: 1rem;
+  }
+}
+
 /* Choose active songs (music-base-active-songs): one list, one review. */
 dialog.home-review.home-active-songs {
   width: min(40rem, 96vw);

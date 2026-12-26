@@ -4,6 +4,7 @@ import { openManagerReview } from './home-manager-review.js';
 import { chromeText as text } from './workspace-command-chrome.js';
 import { OPEN_SONGS_EVENT } from './home-songs.js';
 import { lowerNoun, songFactsLabel } from './library-open.js';
+import { startStudioJourney, studioStep } from './music-studio-journey.js';
 import { OPEN_FILL_EVENT } from './base-fill-events.js';
 
 function png(bytes) {
@@ -295,7 +296,7 @@ function musicActions(c, view) {
       : 'Link folders') +
     '</button>';
   const idea = '<button type="button" data-home-press="music-idea">Start a song idea</button>';
-  const resume = view.studio_setup === 'resume';
+  const resume = view.studio_setup === 'resume' || studioStep(view.workspace_id);
   const first = !view.library.total && !view.library.linked_folders;
   const setup =
     view.studio_setup && view.studio_setup !== 'edit'
@@ -333,7 +334,7 @@ export function experienceHTML(c, teamHTML, more = '') {
   const welcome = music && !library.total && !library.linked_folders && view.studio_setup;
   const heading = pending
     ? 'Finish setting up your Base'
-    : welcome === 'resume'
+    : welcome === 'resume' || (welcome === 'start' && studioStep(view.workspace_id))
       ? 'Pick up where you left off'
       : offer?.title || overview.welcome;
   const lines =
@@ -431,16 +432,18 @@ export function bindExperience(c, root) {
           c.experienceChecking = false;
         }
       };
-      if (press === 'music-setup' && fresh.studio_setup) {
-        const { HomeProfilePanel } = await import('./home-profile.js');
-        if (!current()) return;
-        try {
-          const profile = new HomeProfilePanel({ workspaceId });
-          await profile.openStudio();
-          await done('');
-        } catch {
-          await done('Studio setup is unavailable. Try again.');
-        }
+      if (press === 'music-setup') {
+        if (!fresh.studio_setup || fresh.studio_setup === 'edit') return done('');
+        return startStudioJourney({
+          view: fresh,
+          trigger: button,
+          current,
+          done,
+          read: async () => {
+            const next = await currentExperience(workspaceId);
+            return next && canLinkMusic(c, next) ? next : null;
+          }
+        });
       }
       if (press === 'music-idea')
         links.startIdea({

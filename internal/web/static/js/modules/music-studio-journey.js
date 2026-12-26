@@ -1,0 +1,88 @@
+import { node } from './personal-vault.js';
+
+const steps = ['folders', 'songs', 'studio', 'goal'];
+const key = id => 'ori.music.setup.' + id;
+
+// Only a navigation hint lives in this browser. Never recover paths, permissions,
+// song selections or answers from it. Each screen reads its own saved state.
+export function studioStep(id) {
+  try {
+    const value = localStorage.getItem(key(id));
+    return steps.includes(value) || value === 'review' ? value : '';
+  } catch {
+    return '';
+  }
+}
+function remember(id, step) {
+  try {
+    if (step) localStorage.setItem(key(id), step);
+    else localStorage.removeItem(key(id));
+  } catch {
+    // The library and profile draft still survive blocked browser storage.
+  }
+}
+
+export function studioHeader(header, close, step, trigger) {
+  const lead = trigger.closest('.home-experience')?.querySelector('.home-experience-lead');
+  close.className = 'studio-later';
+  close.textContent = 'Finish later';
+  close.removeAttribute('aria-label');
+  const progress = node('ol', '', 'studio-progress');
+  progress.setAttribute('aria-label', 'Studio setup');
+  for (const [i, name] of steps.entries()) {
+    const passed = step === 'review' || i < steps.indexOf(step);
+    const item = node('li', '', passed ? 'complete' : '');
+    item.append(node('span', passed ? '✓' : String(i + 1)), name[0].toUpperCase() + name.slice(1));
+    if (step === name) item.setAttribute('aria-current', 'step');
+    progress.append(item);
+  }
+  header.replaceChildren(lead?.cloneNode(true) || node('strong', 'Studio setup'), close, progress);
+  header.closest('dialog').classList.add('music-journey');
+}
+
+export function startStudioJourney({ view, trigger, current, read, done }) {
+  const id = view.workspace_id;
+  const header = (el, close, step) => studioHeader(el, close, step, trigger);
+  const leave = (message = '') => done(message);
+  async function go(step, message = '') {
+    if (!current()) return;
+    remember(id, step);
+    try {
+      const fresh = await read();
+      if (!current()) return;
+      if (!fresh?.studio_setup || fresh.studio_setup === 'edit') {
+        await leave('Studio setup changed. Check the latest settings.');
+        return;
+      }
+      const journey = { header, go, leave, message };
+      if (step === 'folders') {
+        const { openMusicLinks } = await import('./music-links.js');
+        openMusicLinks({ id, trigger, active: current, journey });
+        return;
+      }
+      if (step === 'songs' && fresh.library.total) {
+        const { openActiveSongs } = await import('./home-active-songs.js');
+        openActiveSongs({
+          view: fresh,
+          offer: { label: 'Which songs are you working on?' },
+          trigger,
+          current,
+          journey
+        });
+        return;
+      }
+      const { HomeProfilePanel } = await import('./home-profile.js');
+      if (!current()) return;
+      const profile = new HomeProfilePanel({ workspaceId: id });
+      await profile.openStudio();
+      await leave(message);
+    } catch {
+      if (current())
+        await leave('Couldn’t load studio setup. Check your saved changes and try again.');
+    }
+  }
+  const step = studioStep(id);
+  // An unlinked last folder leaves no song picker to resume.
+  if (step === 'songs' && !view.library.total && !view.library.linked_folders) return go('folders');
+  return go(step || (view.studio_setup === 'resume' ? 'studio' : 'folders'));
+}

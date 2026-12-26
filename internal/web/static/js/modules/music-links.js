@@ -197,7 +197,7 @@ function scanLine(state) {
   );
 }
 
-export function openMusicLinks({ id, trigger, active, done, reviewTools, offer }) {
+export function openMusicLinks({ id, trigger, active, done, reviewTools, offer, journey }) {
   const doc = trigger.ownerDocument;
   if (!active() || doc.querySelector('dialog.home-review[open]')) return;
   const client = createLibraryClient(id);
@@ -219,6 +219,7 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer }
   status.setAttribute('aria-live', 'polite');
   section.append(title, body, status);
   dialog.append(header, section, footer);
+  journey?.header(header, close, 'folders');
   const current = () => active() && dialog.open;
   const selected = new Map();
   const token = surveyToken(id);
@@ -301,10 +302,10 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer }
     if (state.roots.length) manage();
     else await choose(!token && state.picker_available ? 'pick' : source);
   }
-  function change(text, hasListing = false) {
+  function change(text, hasListing = false, next = true) {
     message = text;
     listed = hasListing;
-    dialog.close();
+    dialog.close(next ? 'next' : '');
   }
   function manage() {
     screen(
@@ -362,7 +363,7 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer }
               'Unlink folder',
               async () => {
                 await client.post(path + '/commit', commit(review));
-                change('Folder unlinked. Original files are unchanged.');
+                change('Folder unlinked. Original files are unchanged.', false, false);
               },
               true
             )
@@ -371,10 +372,16 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer }
       );
       body.append(row);
     }
-    footer.append(
-      action('Done', () => dialog.close()),
-      action('Link more folders', () => choose(source), true)
-    );
+    if (journey)
+      footer.append(
+        action('Link more folders', () => choose(source)),
+        action('Continue', () => dialog.close('next'), true)
+      );
+    else
+      footer.append(
+        action('Done', () => dialog.close()),
+        action('Link more folders', () => choose(source), true)
+      );
     if (offer?.display_name && current())
       body.append(
         action(`Review ${offer.display_name} plugin`, () => {
@@ -382,6 +389,12 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer }
           dialog.close();
         })
       );
+  }
+  function defer() {
+    if (state.roots.length) return action('Back', start);
+    return journey
+      ? action('Skip folders', () => dialog.close('next'))
+      : action('Maybe later', () => dialog.close());
   }
   async function choose(which) {
     source = which;
@@ -412,10 +425,7 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer }
             : 'The folder picker is unavailable here. Open Ori on the computer with your projects.'
         )
       );
-      footer.append(
-        state.roots.length ? action('Back', start) : action('Maybe later', () => dialog.close()),
-        pick
-      );
+      footer.append(defer(), pick);
       return;
     }
     const req = which === 'scan' ? { source: which, scan: token } : { source: which };
@@ -466,10 +476,7 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer }
     if (state.picker_available) body.append(action('Choose a folder…', pickNative));
 
     update();
-    footer.append(
-      state.roots.length ? action('Back', start) : action('Maybe later', () => dialog.close()),
-      next
-    );
+    footer.append(defer(), next);
   }
   async function pickNative() {
     const pick = await client.post('/roots/pick');
@@ -555,7 +562,10 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer }
     () => {
       dialog.remove();
       if (!active()) return;
-      if (tools) void reviewTools();
+      if (journey) {
+        if (dialog.returnValue === 'next') void journey.go('songs', message);
+        else void journey.leave(message);
+      } else if (tools) void reviewTools();
       else if (message) void done(message, listed);
       else trigger.focus();
     },

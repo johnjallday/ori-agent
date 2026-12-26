@@ -121,6 +121,14 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     expect(workspaces).toHaveLength(3);
     await expect(page.locator('.home-experience-lead')).toHaveCount(0);
     await button('Set up my studio').click();
+    const dialog = page.locator('dialog.music-links[open]');
+    await expect(dialog).toContainText('Workspaces');
+    await expect(dialog.getByRole('button', { name: 'Suggested' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: /^This (Mac|computer)/ }).click();
+    await shot('04-picker');
+    await page.keyboard.press('Escape');
+    await button('Continue setup').click();
+    await button('Skip folders').click();
     await expect(page.locator('dialog.studio-interview[open]')).toBeVisible();
     await page.keyboard.press('Escape');
     expect(scans).toEqual([]);
@@ -144,7 +152,7 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   });
   await page.goto('/workspaces/' + encodeURIComponent(base.folder_slug) + '?mode=details');
   expect((await roots()).total_roots).toBe(0);
-  await button('Link folders').click();
+  await button('Set up my studio').click();
   const links = page.locator('dialog.music-links[open]');
   await expect(links).toContainText('Studio');
   // A folder-backed workspace is still its own workspace after a link.
@@ -171,6 +179,8 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await button('Review 1 folder').click();
   await links.getByRole('checkbox', { name: /List songs now/ }).uncheck();
   await button('Link 1 folder').click();
+  await expect(page.locator('dialog.studio-interview[open]')).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(button('Linked folders')).toBeVisible();
   expect((await roots()).total_roots).toBe(1);
   expect(changes.some(p => p.includes('scans/'))).toBe(false);
@@ -184,9 +194,10 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await button('Unlink').click();
   await expect(links).toContainText('No files or workspaces will be deleted');
   await button('Unlink folder').click();
-  await expect(button('Link folders')).toBeVisible();
+  await expect(button('Linked folders')).toHaveCount(0);
+  await expect(button('Continue setup')).toBeVisible();
   expect((await everyday('review')).workspace_id).toBe(anchored.workspace_id);
-  await button('Link folders').click();
+  await button('Continue setup').click();
   await expect(links).toContainText('Studio');
   await links.getByRole('checkbox', { name: /Music/ }).check();
   await links.getByRole('checkbox', { name: /Studio/ }).check();
@@ -203,21 +214,38 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   expect((await roots()).roots.filter((r: any) => !r.revoked_at)).toHaveLength(0);
   await button('Link & list songs').click();
   await expect(links).toBeHidden({ timeout: 30000 });
-  await expect(page.locator('.home-experience')).toContainText('2 songs');
-  const offer = button('Review REAPER plugin');
-  await expect(offer).toBeVisible();
-  await offer.scrollIntoViewIfNeeded();
-  await shot('06-linked');
-  await button('Just list my songs').click();
-  await expect(offer).toHaveCount(0);
-  const modal = page.locator('#specialistSetupJourneyModal');
-  await button(/^Choose active songs/).click();
   const active = page.locator('dialog.home-active-songs[open]');
   const selected = active
     .locator('[data-song]')
     .filter({ hasText: 'Dawn' })
     .locator('input[data-pick]');
+  await expect(selected).toBeVisible();
+  await expect(active.locator('.active-songs-create')).toBeHidden();
+  await button('Finish later').click();
+  await expect(page.locator('.home-experience')).toContainText('2 songs');
+  await expect(button('Review REAPER plugin')).toHaveCount(0);
+  await page.reload();
+  await button('Continue setup').click();
+  await active.getByLabel('Filter loaded songs').fill('Dawn');
   await selected.check();
+  await active.getByLabel('Filter loaded songs').clear();
+  await shot('06-songs');
+  await button('Review changes').click();
+  await expect(active).not.toContainText('Create workspace');
+  await button('Save changes').click();
+  await expect(page.locator('dialog.studio-interview[open]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  expect((await (await request.get('/api/workspaces')).json()).workspaces).toHaveLength(3);
+  for (const song of files)
+    expect(readFileSync(join(home, song, 'mix.rpp'), 'utf8')).toBe('unchanged');
+  expect(errors).toEqual([]);
+  const modal = page.locator('#specialistSetupJourneyModal');
+  await button(/^Change active songs/).click();
+  await active
+    .locator('[data-song]')
+    .filter({ hasText: 'Night' })
+    .locator('input[data-pick]')
+    .check();
   await active.locator('.active-songs-create input').check();
   await button('Review changes').click();
   await active.getByRole('button', { name: 'Review REAPER plugin' }).click({ timeout: 10000 });
