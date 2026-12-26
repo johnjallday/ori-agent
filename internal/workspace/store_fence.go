@@ -245,6 +245,7 @@ func (f *folderFence) restore() error {
 		return err
 	}
 	f.store.idToPath[f.id] = f.rel
+	f.store.changes++
 	if f.before != nil {
 		f.store.cacheMeta(f.before)
 	}
