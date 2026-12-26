@@ -1,5 +1,21 @@
 import { expect, type Page } from '@playwright/test';
 
+// Ordinary discovery tests can inspect and cancel the review offline.
+// The Music-specific suite exercises the actual installer on a fresh demo.
+export async function previewInstalledMusic(page: Page) {
+  await page.route('**/api/personal-assistant/music-base', async route => {
+    expect(route.request().postDataJSON().action).toBe('review');
+    await route.fulfill({
+      json: {
+        step: 'ready',
+        name: 'Music Production',
+        digest: 'a'.repeat(64),
+        plugin: { plugin_id: 'music-project-management', ready: true, version: '0.17.0' }
+      }
+    });
+  });
+}
+
 // The toolbar always offers creation after HQ, even when Quick setup is complete.
 export async function findMyProjects(page: Page) {
   await page.getByRole('button', { name: 'Add workspace', exact: true }).press('Enter');

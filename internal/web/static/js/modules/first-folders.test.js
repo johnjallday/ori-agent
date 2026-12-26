@@ -68,13 +68,14 @@ test('review binds only live unlinked folders and leaves blanks and excluded ite
   const rows = await reviewFolders('hq', ideas);
   assert.match(rows[0].problem, /changed/);
   assert.ok(rows[1].existing);
-  rows.push({ idea: audio, target: {} });
+  const code = { id: 'code', name: 'Software Development' };
+  rows.push({ idea: audio, target: {} }, { idea: code, target: {} });
   assert.deepEqual(
     links(rows, new Set()).map(row => row.review),
     ['desk']
   );
   assert.deepEqual(links(rows, new Set(['Desktop'])), []);
-  assert.deepEqual(blanks(rows, new Set()), [audio]);
+  assert.deepEqual(blanks(rows, new Set()), [code]);
 });
 
 const ref = { folder: 'downloads', id: 'dl', vacancy: 'open' };

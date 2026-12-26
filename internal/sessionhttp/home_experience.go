@@ -33,6 +33,7 @@ type homeExperienceView struct {
 	Partial     bool                          `json:"partial,omitempty"`
 	DefaultGoal string                        `json:"default_goal"`
 	Steps       []string                      `json:"steps"`
+	MusicTools  *libraryIntegrationOffer      `json:"music_tools,omitempty"`
 	// Details is the Overview's one line about reading song details, or nil
 	// when there is nothing to say: never asked and nothing to read, the owner
 	// said Not now, or the Base is read-only.
@@ -206,6 +207,16 @@ func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
 	if err != nil && !errors.Is(err, projectlibrary.ErrNotInitialized) {
 		respondLibraryReadError(w, err)
 		return
+	}
+	// The bundled plain-song team may be installed even when no team
+	// opens REAPER files. This is a Base-level tools suggestion, independent
+	// of activating any particular project or granting file access.
+	if scope.ProviderID == "music-project-management" && scope.ProgramID == "music-producer-assistant" &&
+		!view.ReadOnly && (!setup.Open || setup.Stage == baseSetupResult) && view.Details == nil &&
+		view.Library.ListedFormats["reaper"] && h.assistantLibraryProviderEvidence(scope, home) {
+		if formats, known := h.songTeamFormats(scope, home); known && !slices.Contains(formats.One, "reaper") && !slices.Contains(formats.Ambiguous, "reaper") {
+			view.MusicTools = libraryFormatOffer("reaper", hostPlatform())
+		}
 	}
 	// Keep manual entry points even when no project is recommended. They
 	// have no evidence, ranking or preselected project of their own.

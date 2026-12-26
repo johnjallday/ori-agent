@@ -68,6 +68,62 @@ test('batch placement preserves saved and automatic anchors, even on a layout-on
   assert.equal(map.additionPins(ws, ['missing'], positions), null);
 });
 
+test('the empty Music Base gets one studio and one place in a mixed build, even after rename', () => {
+  const map = loadOriWorkspaceMap();
+  const ws = {
+    id: 'base',
+    kind: 'group',
+    name: 'My studio',
+    entry_agent_name: 'Lyra',
+    group_template: {
+      kind: 'managed_home',
+      program_id: 'music-producer-assistant',
+      plugin_id: 'music-project-management',
+      name: 'Music Production Base'
+    }
+  };
+  const hq = { id: 'hq' };
+  const docs = { id: 'docs' };
+  const pins = map.additionPins([hq, docs, ws], ['docs', 'base'], {});
+  assert.equal(pins.docs.y, pins.base.y);
+  assert.ok(pins.base.x > pins.docs.x);
+  const saved = map.computeWorldLayout([hq, docs, ws], { positions: pins });
+  const district = saved.districts[0];
+  assert.equal(district.x, pins.base.x);
+  assert.equal(district.conflict, null);
+  assert.equal(saved.nodes.length, 2);
+  map.queueBuildings(['base']);
+  map.queueManagers(['base']);
+  const render = changes =>
+    map.districtHTML({ ...district, ...changes }, '', {
+      agentPortraitHTML: name => '<span>' + name + '</span>'
+    });
+  const html = render();
+  assert.equal(html.match(/data-group-open="base"/g).length, 1);
+  assert.equal(html.match(/data-ws-id="base"/g).length, 1);
+  assert.match(html, /ws-map-base-building is-awaiting-build is-awaiting-manager/);
+  assert.match(html, /data-building-variant="recording"/);
+  assert.match(html, /<span>Lyra<\/span>/);
+  map.queueBuildings([]);
+  map.queueManagers([]);
+  assert.doesNotMatch(render(), /is-awaiting-/);
+  const unrelated = {
+    ...ws,
+    name: 'Music Production',
+    group_template: { ...ws.group_template, plugin_id: 'other' }
+  };
+  for (const changes of [
+    { ws: unrelated },
+    { nested: true },
+    { collapsed: true },
+    { bare: true },
+    { memberCount: 1 }
+  ])
+    assert.doesNotMatch(render(changes), /ws-map-base-building/);
+  assert.equal(map.additionPins([hq, unrelated], ['base'], {}), null);
+  assert.equal(map.additionPins([hq, ws, { id: 'song', parent_id: 'base' }], ['base'], {}), null);
+});
+
 // Load the IIFE in a sandbox and grab the exposed pure layout function.
 function loadComputeLayout() {
   // The ES module that mounts the map imports ticket-count-line.js first,

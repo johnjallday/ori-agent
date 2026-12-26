@@ -104,6 +104,7 @@ const state = {
   // An integration review opened from song setup returns by closing this modal,
   // never by opening the plugin's unrelated workspace creator.
   songSetupQuestID: '',
+  fromMusicBase: false,
   busy: false,
   commitLocked: false,
   modal: null,
@@ -1481,7 +1482,9 @@ function renderActions(step) {
       'setup-journey__action',
       back
         ? returningToSongSetup()
-          ? 'Continue to song selection'
+          ? state.fromMusicBase
+            ? 'Back to Music Production'
+            : 'Continue to song selection'
           : 'Back to your song'
         : setupJourneyActionLabel(step, action)
     );
@@ -2068,7 +2071,9 @@ function renderReview() {
           makeText(
             'p',
             'setup-journey__scope-note',
-            'These tools are for Ori. They do not install or open the desktop music app. You’ll choose songs for the Map separately.'
+            state.fromMusicBase
+              ? 'Your songs stay listed either way. Enabling the plugin does not open REAPER or allow reading your projects. Review song details separately in your Base.'
+              : 'These tools are for Ori. They do not install or open the desktop music app. You’ll choose songs for the Map separately.'
           )
         );
       }
@@ -2599,13 +2604,14 @@ async function dismissJourney() {
 // A live shelf eligibility offer opens only the host install/enable review.
 // Closing it is not consent to continue. The caller re-reads eligibility
 // after either explicit choice and owns the separate workspace confirmation.
-export async function reviewSongWorkspaceTools(offer, { canSkip = false } = {}) {
+export async function reviewSongWorkspaceTools(offer, { canSkip = false, fromBase = false } = {}) {
   if (!offer?.key || !offer.quest_id)
     throw new Error('No reviewed tools are available for this song.');
   const opened = await openSpecialistSetupJourney({
     source: 'host',
     quest_id: offer.quest_id,
-    fromSongSetup: true
+    fromSongSetup: true,
+    fromMusicBase: fromBase
   });
   const elements = ui();
   if (!opened || !elements)
@@ -2666,6 +2672,7 @@ export async function openSpecialistSetupJourney(requested = null) {
     const endpoint = requestedRunID ? `${root}/runs/${encodeURIComponent(requestedRunID)}` : root;
     let payload = await request(endpoint);
     state.journey = payload?.setup_journey;
+    state.fromMusicBase = selection.fromMusicBase === true;
     state.songSetupQuestID =
       selection.fromSongSetup && selection.source === 'host' ? selection.quest_id : '';
     state.groupTemplate = null;

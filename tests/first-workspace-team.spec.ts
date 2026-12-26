@@ -54,7 +54,7 @@ test('choose only two managers, see both walks, save and edit a local focus, the
   await page.goto('/?view=map');
   await button('First steps').click();
   await button('Choose without scanning').click();
-  for (const name of ['Making music', 'Building software', 'Planning travel'])
+  for (const name of ['Collecting notes', 'Building software', 'Planning travel'])
     await panel.getByRole('checkbox', { name }).check();
   await button('Review 3 workspaces').click();
   await button('Create 3 workspaces').click();
@@ -73,9 +73,9 @@ test('choose only two managers, see both walks, save and edit a local focus, the
   expect(chosen.ok(), await chosen.text()).toBeTruthy();
   await button('Check again').click();
   await expect(panel).toContainText('3 of 3 selected');
-  const musicName = panel.getByRole('textbox', { name: 'Music Production Manager name' });
+  const notesName = panel.getByRole('textbox', { name: 'Knowledge Manager name' });
   const softwareName = panel.getByRole('textbox', { name: 'Engineering Manager name' });
-  await expect(musicName).toHaveValue('Lyra');
+  await expect(notesName).toHaveValue('Olive');
   await expect(softwareName).toHaveValue('Ada');
   const roles = (await (await request.get('/api/workspace-team-options')).json()).discovery_roles;
   expect(roles.finance.name).toBe('Quinn');
@@ -83,19 +83,19 @@ test('choose only two managers, see both walks, save and edit a local focus, the
   const defaults = Object.values(roles).map((role: any) => role.name.toLowerCase());
   expect(new Set([...defaults, 'luna', 'arthur', 'finn']).size).toBe(defaults.length + 3);
   await shot(page, '02-team');
-  await musicName.click();
-  await musicName.fill(' ada ');
+  await notesName.click();
+  await notesName.fill(' ada ');
   await expect(button('Hire 3 managers')).toBeDisabled();
   await expect(softwareName).toHaveAttribute('aria-invalid', 'true');
   await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(3);
   await shot(page, '16-duplicate-name');
-  await musicName.fill('');
+  await notesName.fill('');
   await expect(panel).toContainText('Enter a manager name');
-  await musicName.fill('River');
+  await notesName.fill('River');
   await expect(button('Hire 3 managers')).toBeEnabled();
   await button('I’ll decide later').click();
   await panel.getByRole('button', { name: 'Back' }).click();
-  await expect(musicName).toHaveValue('River');
+  await expect(notesName).toHaveValue('River');
   await button('Clear all').click();
   await expect(button('Hire managers')).toBeDisabled();
   await button('Select all').click();
@@ -103,8 +103,8 @@ test('choose only two managers, see both walks, save and edit a local focus, the
   await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
   await panel.getByRole('checkbox', { name: /Rowan/ }).uncheck();
   await expect(panel).toContainText('2 of 3 selected');
-  await musicName.fill('  River  ');
-  await musicName.press('Tab');
+  await notesName.fill('  River  ');
+  await notesName.press('Tab');
   await expect(button('Hire 2 managers')).toBeEnabled();
   await shot(page, '03-team-mobile-dark');
   expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
@@ -148,38 +148,38 @@ test('choose only two managers, see both walks, save and edit a local focus, the
     expect(row.directory_references).toHaveLength(1);
   }
   await page.locator('.first-start').filter({ hasText: 'Meet River' }).click();
-  await expect(sheet).toContainText('Welcome to your studio');
-  await expect(sheet).toContainText('River · Music Production Manager');
+  await expect(sheet).toContainText('Let’s make your notes useful');
+  await expect(sheet).toContainText('River · Knowledge Manager');
   await shot(page, '08-focus');
-  await sheet.getByRole('checkbox', { name: 'Recording' }).check();
-  await sheet.getByRole('checkbox', { name: 'Songwriting' }).check();
+  await sheet.getByRole('checkbox', { name: 'Connect related notes' }).check();
+  await sheet.getByRole('checkbox', { name: 'Capture ideas' }).check();
   await button('Review focus').click();
   await shot(page, '09-review');
-  const music = async () => (await list()).find((r: any) => r.name === 'Music Production');
-  expect((await music()).shared_data.workspace_focus).toBeUndefined();
+  const notes = async () => (await list()).find((r: any) => r.name === 'Personal Knowledge');
+  expect((await notes()).shared_data.workspace_focus).toBeUndefined();
   await button('Save focus').click();
   const welcome = page.locator('.journey-welcome');
-  await expect(welcome).toContainText('Ben · Recording Engineer');
+  await expect(welcome).toContainText('Ash · Notes Librarian');
   await shot(page, '10-saved');
-  expect((await music()).agent_count).toBe(1);
+  expect((await notes()).agent_count).toBe(1);
   await button('Edit focus').click();
-  await sheet.getByRole('checkbox', { name: 'Recording' }).uncheck();
+  await sheet.getByRole('checkbox', { name: 'Connect related notes' }).uncheck();
   await button('Review focus').click();
   await button('Save focus').click();
-  await expect(welcome).toContainText('Tess · Songwriting Coach');
+  await expect(welcome).toContainText('Ash · Notes Librarian');
   await button('Review specialist').click();
   await expect(sheet).toContainText('No ticket');
   await shot(page, '11-specialist');
   await button('Hire specialist').click();
   await expect(sheet).toHaveCount(0);
-  await expect(welcome).toContainText('Your focus · Songwriting');
-  expect(await music()).toMatchObject({
+  await expect(welcome).toContainText('Your focus · Capture ideas');
+  expect(await notes()).toMatchObject({
     agent_count: 2,
     open_task_count: 0,
-    shared_data: { workspace_focus: ['Songwriting'] }
+    shared_data: { workspace_focus: ['Capture ideas'] }
   });
   for (const row of await list())
-    if (row.name !== 'Music Production') expect(row.shared_data.workspace_focus).toBeUndefined();
+    if (row.name !== 'Personal Knowledge') expect(row.shared_data.workspace_focus).toBeUndefined();
   expect(unexpected).toEqual([]);
   await page.goto('/?view=map');
   await button('First steps').click();
@@ -229,7 +229,7 @@ test('an interrupted batch retries only open roles and respects reduced motion',
   await page.goto('/?view=map');
   await button('First steps').click();
   await button('Choose without scanning').click();
-  for (const name of ['Making music', 'Learning a skill', 'Writing'])
+  for (const name of ['Collecting notes', 'Learning a skill', 'Writing'])
     await panel.getByRole('checkbox', { name }).check();
   await button('Review 3 workspaces').click();
   await expect(panel).toContainText('Already on your map');

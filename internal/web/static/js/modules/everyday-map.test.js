@@ -40,8 +40,9 @@ test('group playback starts in one turn and waits for the last motion with share
   globalThis.window = { OriCreationTransition: transition, matchMedia: () => ({ matches: false }) };
   globalThis.document = { addEventListener() {}, querySelector: () => null };
   const motions = [];
-  const run = () =>
+  const run = completed =>
     playEveryday({
+      completed,
       steps: ['a', 'missing', 'b'].map(workspace_id => ({ workspace_id })),
       group: { title: 'Building workspaces' },
       version: 1,
@@ -81,11 +82,26 @@ test('group playback starts in one turn and waits for the last motion with share
   await play;
   assert.equal(view, null);
   motions.length = 0;
-  const interrupted = run();
+  let arrivals = 0;
+  const completed = () => {
+    arrivals++;
+    return 'Team arrived';
+  };
+  const landing = run(completed);
+  motions.forEach(motion => motion.finish());
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(view.title, 'Team arrived');
+  assert.equal(view.actions[0].label, 'Continue');
+  view.actions[0].run();
+  await landing;
+  assert.equal(view, null);
+  motions.length = 0;
+  const interrupted = run(completed);
   view.actions[1].run();
   await interrupted;
   assert.equal(motions.length, 2);
   assert.ok(motions.every(m => m.skipped));
+  assert.equal(arrivals, 1, 'Skip goes straight to the receipt');
   assert.equal(transition.blocksReveal(), false);
 });
 

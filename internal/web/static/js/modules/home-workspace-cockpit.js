@@ -1,6 +1,7 @@
 // Importing this also registers window.OriEconomy, which is how dashboard.js —
 // a plain script, not a module — reaches the same harvest client.
 import { HomeNoteForm } from './home-note-form.js';
+import { workspaceRootURL } from './workspace-routes.js';
 import { roles as everydayRoles } from './everyday-team.js';
 import { destinationPlace } from './destination-place.js';
 import { readRestoreResult, showRestoreManagerNote } from './workspace-restore-result.js';
@@ -2765,7 +2766,7 @@ import {
           invoker: document.activeElement,
           openModal: !mapMenuSelectionInProgress
         }),
-      onOpen: id => openItem(id),
+      onOpen: openItem,
       onSelectHQSite: (view, { passive = false } = {}) =>
         selectHQSite(view, {
           invoker: document.activeElement,
@@ -5869,7 +5870,7 @@ import {
     }
   }
 
-  function openItem(id) {
+  function openItem(id, { overview = false } = {}) {
     if (!id) return;
     const workspace = findWorkspace(state.flattened, id);
     const slug = String(workspace?.folder_slug || '').trim();
@@ -5878,7 +5879,7 @@ import {
       return;
     }
     fireTTFA('open-workspace');
-    window.location.href = `/workspaces/${encodeURIComponent(slug)}`;
+    window.location.href = workspaceRootURL(slug, { search: overview ? '?mode=details' : '' });
   }
 
   // ---- TTfA (FR141) ----

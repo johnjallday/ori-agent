@@ -1,12 +1,15 @@
 import { button, icon, node } from './personal-vault.js';
 import { scanWorkspaceHints } from './everyday-folders.js';
 import { interestPreferences } from './workspace-discovery.js';
+import { checkDestinations } from './workspace-destination.js';
 import {
-  checkDestination,
-  checkDestinations,
-  destinationKey,
-  reviewBase
-} from './workspace-destination.js';
+  musicPlan,
+  musicAction,
+  musicCard,
+  setUpMusic,
+  resumeMusic,
+  rememberSurvey
+} from './first-music.js';
 import { folderIdeas, reviewFolders, linkReviewed, links } from './first-folders.js';
 import {
   activityOptions,
@@ -25,7 +28,7 @@ function assistant() {
 }
 const count = (n, kind = 'workspace') => n + ' ' + kind + (n === 1 ? '' : 's');
 
-export function discoveryStep(surface, hq, info, finish, prior) {
+export function discoveryStep(surface, hq, info, finish, prior, resume = false) {
   const adding = !!prior;
   const { dialog, heading, body, actions, error } = surface;
   const computer = /Mac/.test(navigator.platform) ? 'Mac' : 'computer';
@@ -41,6 +44,7 @@ export function discoveryStep(surface, hq, info, finish, prior) {
   const manualChoices = new Map(),
     scanChoices = new Map();
   const omitted = new Set();
+  let scanToken;
   let roots,
     chosen = manualChoices;
   const excluded = new Set(),
@@ -187,6 +191,7 @@ export function discoveryStep(surface, hq, info, finish, prior) {
     left.replaceChildren(button('Back', welcome));
   }
   function manual() {
+    scanToken = undefined;
     roots = undefined;
     chosen = manualChoices;
     excluded.clear();
@@ -249,7 +254,7 @@ export function discoveryStep(surface, hq, info, finish, prior) {
           prior.some(ws =>
             idea.folder
               ? ws.root?.key === idea.folder
-              : ws.shared_data?.discovery_interest === idea.id
+              : (ws.music && idea.id === 'audio') || ws.shared_data?.discovery_interest === idea.id
           )
         )
           idea.unavailable = 'Already on your map';
@@ -311,6 +316,20 @@ export function discoveryStep(surface, hq, info, finish, prior) {
         interests.length ? checkDestinations(interests, hq) : []
       ]);
       rows = [...folders, ...spaces];
+      const music = spaces.find(
+        item => item.idea.id === 'audio' && item.target && !item.target.url
+      );
+      if (music && active()) {
+        status.textContent = 'Checking Music Project Management…';
+        try {
+          const plan = await musicPlan(hq);
+          if (!active()) return;
+          music.card = musicCard(plan);
+          music.plan = plan;
+        } catch (e) {
+          music.problem = e.message;
+        }
+      }
     } catch (e) {
       if (!active()) return;
       error.textContent = message;
@@ -326,6 +345,7 @@ export function discoveryStep(surface, hq, info, finish, prior) {
     status.textContent =
       'Leave out any spaces you don’t need. Your choices won’t be added to assistant memory.';
     error.textContent = message;
+    const includedMusic = () => rows.find(item => item.plan && !excluded.has(item.idea.name))?.plan;
     const create = button(
       'Create',
       () =>
@@ -342,6 +362,7 @@ export function discoveryStep(surface, hq, info, finish, prior) {
             const folders = links(rows, excluded);
             if (folders.length) {
               status.textContent = 'Linking your folders…';
+              build.progress('Setting up your map…', status.textContent);
               try {
                 issue = await linkReviewed(hq, folders, record);
               } catch {
@@ -359,6 +380,7 @@ export function discoveryStep(surface, hq, info, finish, prior) {
                 active,
                 title => {
                   status.textContent = 'Creating ' + title + '…';
+                  build.progress('Setting up your map…', status.textContent);
                 },
                 record
               );
@@ -366,6 +388,20 @@ export function discoveryStep(surface, hq, info, finish, prior) {
                 issue =
                   (added.length ? 'Added ' + added.map(ws => ws.name).join(', ') + '. ' : '') +
                   problem;
+            }
+            const plan = includedMusic();
+            if (!issue && plan && active()) {
+              try {
+                const home = await setUpMusic(hq, plan, active, (title, detail) => {
+                  status.textContent = title;
+                  build.progress(title, detail);
+                });
+                record(home);
+                if (active()) rememberSurvey(home.id, scanToken);
+              } catch (e) {
+                if (active()) resumeMusic(hq, true);
+                issue = e.message;
+              }
             }
           } finally {
             await build.finish();
@@ -387,12 +423,15 @@ export function discoveryStep(surface, hq, info, finish, prior) {
     left.replaceChildren(alone);
     const update = () => {
       const linked = links(rows, excluded).length;
-      const n = blanks(rows, excluded).length + linked;
-      create.textContent = (linked ? 'Set up ' : 'Create ') + count(n);
+      const plan = includedMusic();
+      const n = blanks(rows, excluded).length + linked + Number(!!plan);
+      create.textContent = plan
+        ? musicAction(plan, n === 1 ? 'Base' : count(n))
+        : (linked ? 'Set up ' : 'Create ') + count(n);
       create.hidden = alone.hidden = n === 0;
       next.hidden = n > 0;
     };
-    for (const { idea, target, problem, folder, existing } of rows) {
+    for (const { idea, target, problem, folder, existing, plan, card } of rows) {
       if (problem) {
         row(idea.name, problem, idea).append(button('Retry', () => run(() => preview())));
         continue;
@@ -402,46 +441,40 @@ export function discoveryStep(surface, hq, info, finish, prior) {
         continue;
       }
       if (target?.url) {
-        row(
+        if (idea.id === 'audio') resumeMusic(hq, false);
+        const entry = row(
           target.name,
           target.sameName ? 'A workspace already uses this name' : 'Already on your map',
           idea
         );
+        if (idea.id === 'audio')
+          entry.append(button('Open workspace', () => location.assign(target.url)));
         continue;
       }
-      if (target?.base) {
-        const review = button('Review Music Base', () =>
-          run(async () => {
-            const fresh = await checkDestination(idea, hq);
-            if (!active()) return;
-            if (destinationKey(target) !== destinationKey(fresh))
-              return preview('Your map changed. Review the updated choices.');
-            if (!reviewBase(fresh.base, review))
-              throw new Error('Check the previous request in Add workspace first.');
-            draft?.save(state.index);
-            dialog.close();
-          })
-        );
-        row(idea.name, 'Music Base requires a separate review.', idea).append(review);
-        continue;
-      }
-      const entry = row(idea.name, '', idea);
+      const entry = row(plan ? plan.name + ' Base' : idea.name, '', idea);
+      if (card) body.append(card);
       const toggle = button('', () => {
         if (excluded.has(idea.name)) excluded.delete(idea.name);
         else excluded.add(idea.name);
+        if (plan) resumeMusic(hq, excluded.has(idea.name));
         paint();
         update();
       });
       function paint() {
         const held = excluded.has(idea.name);
-        toggle.textContent = held ? 'Include' : 'Leave out';
+        if (card) card.hidden = held;
+        toggle.textContent = held ? 'Include' : plan ? 'Finish later' : 'Leave out';
         toggle.setAttribute('aria-label', toggle.textContent + ' ' + idea.name);
         entry.classList.toggle('first-held', held);
         entry.querySelector(':scope > div > span').textContent = held
-          ? 'Left off the map'
-          : folder
-            ? 'Link ' + folder.path
-            : 'New empty workspace';
+          ? plan
+            ? 'Resume from First steps'
+            : 'Left off the map'
+          : plan
+            ? '0 songs · 0 linked folders'
+            : folder
+              ? 'Link ' + folder.path
+              : 'New empty workspace';
       }
       entry.append(toggle);
       paint();
@@ -481,6 +514,7 @@ export function discoveryStep(surface, hq, info, finish, prior) {
   }
   async function scan() {
     if (controller || !active() || dialog.dataset.step !== 'approval') return;
+    scanToken = undefined;
     screen(
       'scanning',
       'Looking at your ' + computer + '…',
@@ -494,16 +528,23 @@ export function discoveryStep(surface, hq, info, finish, prior) {
     body.append(bar);
     actions.append(button('Stop', welcome), button('Choose without scanning', manual));
     try {
-      const result = await scanWorkspaceHints(hq, pending.signal, progress => {
-        if (!current()) return;
-        if (progress.total) {
-          bar.max = progress.total;
-          bar.value = progress.done;
+      const result = await scanWorkspaceHints(
+        hq,
+        pending.signal,
+        progress => {
+          if (!current()) return;
+          if (progress.total) {
+            bar.max = progress.total;
+            bar.value = progress.done;
+          }
+          status.textContent = progress.waiting
+            ? 'Your computer may be asking for permission to open a folder.'
+            : 'Checking names and project types locally.';
+        },
+        token => {
+          if (current()) scanToken = token;
         }
-        status.textContent = progress.waiting
-          ? 'Your computer may be asking for permission to open a folder.'
-          : 'Checking names and project types locally.';
-      });
+      );
       if (!current()) return;
       roots = result.end === 'stopped' ? undefined : result.roots;
       if (!roots) chosen = manualChoices;
@@ -525,7 +566,11 @@ export function discoveryStep(surface, hq, info, finish, prior) {
     }
     pick();
   }
-  if (adding) manual();
+  if (adding && resume) {
+    const idea = { id: 'audio', name: 'Music Production' };
+    chosen.set(idea.name, idea);
+    void run(() => preview());
+  } else if (adding) manual();
   else if (team.data.stage === 'team') void run(ready);
   else if (resumed) style(team.data.refs.length ? backToTeam : pick);
   else welcome();

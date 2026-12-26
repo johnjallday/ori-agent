@@ -277,6 +277,33 @@ function offersHTML(view) {
   return `<div class="home-experience-actions">${button(offers[0], 0)}${beside}${other}</div>`;
 }
 
+function canLinkMusic(c, view) {
+  const group = c.groupTemplateStatus;
+  return (
+    !view.read_only &&
+    (!view.setup || view.setup === 'result') &&
+    group?.program_id === 'music-producer-assistant' &&
+    group?.provider?.plugin_id === 'music-project-management'
+  );
+}
+function musicActions(c, view) {
+  if (!canLinkMusic(c, view)) return '';
+  const link =
+    '<button type="button" data-home-press="music-folders">' +
+    (view.library.linked_folders
+      ? 'Linked folders <span aria-hidden="true">· ' + text(view.library.linked_folders) + '</span>'
+      : 'Link folders') +
+    '</button>';
+  const idea = '<button type="button" data-home-press="music-idea">Start a song idea</button>';
+  const controls = '<div class="home-experience-actions music-actions">' + link + idea + '</div>';
+  if (c.musicOffer !== view.workspace_id || view.music_tools?.key !== 'ori_reaper' || view.details)
+    return controls;
+  return (
+    controls +
+    '<div class="music-tools"><h3>Want to see song details?</h3><p>Your songs are listed. The optional Ori REAPER Plugin can show tempo and track information with your permission.</p><div class="home-experience-actions"><button type="button" data-home-press="music-tools">Review REAPER plugin</button><button type="button" data-home-press="music-names">Just list my songs</button></div></div>'
+  );
+}
+
 export function experienceHTML(c, teamHTML, more = '') {
   const view = c.homeExperience;
   if (!view || !eligible(c) || view.workspace_id !== c.workspaceId()) return '';
@@ -284,7 +311,12 @@ export function experienceHTML(c, teamHTML, more = '') {
   const pending = view.setup && view.setup !== 'result';
   const offer = view.read_only || pending ? null : actions(view)[0];
   const heading = pending ? 'Finish setting up your Base' : offer?.title || overview.welcome;
-  const lines = heroLines(view, offer).filter(Boolean).map(text).join(' · ');
+  const lines =
+    canLinkMusic(c, view) && !library.total
+      ? library.linked_folders
+        ? 'Your folders are linked. List songs from Linked folders whenever you’re ready.'
+        : 'Link folders to list your projects where they are, or start with a song idea.'
+      : heroLines(view, offer).filter(Boolean).map(text).join(' · ');
   const face = lead
     ? c.agentCharacterHTML({ name: lead.name, tone: 'idle', appearance: lead.appearance }, 'roster')
     : '';
@@ -298,9 +330,9 @@ export function experienceHTML(c, teamHTML, more = '') {
     .map(kind => (kind === 'projects' ? projectPanel(view) : teamHTML(overview.team)))
     .join('');
   return `<div class="ws-cmd-layout ws-cmd-overview home-experience" data-first="${text(overview.panels[0])}">
-    <section class="home-experience-hero"><div>${who}<h2>${text(heading)}</h2><p>${lines}</p>${details}${offersHTML(view)}</div>
+    <section class="home-experience-hero"><div>${who}<h2>${text(heading)}</h2><p>${lines}</p>${details}${offersHTML(view)}${musicActions(c, view)}<p role="status" class="home-experience-status"></p></div>
     <img src="${png(view.artwork)}" alt="${text(view.alt)}"></section>
-    ${panels}<p role="status" class="home-experience-status"></p>${more}</div>`;
+    ${panels}${more}</div>`;
 }
 
 export function bindExperience(c, root) {
@@ -330,6 +362,60 @@ export function bindExperience(c, root) {
     }
     if (press === 'map' && fresh?.library.projects?.some(project => project.on_map)) {
       c.setCommandViewMode('map');
+      return;
+    }
+    if (press.startsWith('music-') && fresh && canLinkMusic(c, fresh)) {
+      const current = () => eligible(c) && c.active && c.workspaceId() === workspaceId;
+      const links = await import('./music-links.js');
+      if (!current() || !root.isConnected) return;
+      const done = async (message, listed = false) => {
+        if (!current()) return;
+        c.musicOffer = listed ? workspaceId : null;
+        await refreshExperience(c);
+        if (!current()) return;
+        const note = c.container.querySelector('.home-experience-status');
+        if (note) note.textContent = message;
+        const prompt = c.container.querySelector('[data-home-press="music-tools"]');
+        const focus =
+          prompt ||
+          c.container.querySelector('[data-home-press="details"]') ||
+          c.container.querySelector('[data-home-press="music-folders"]');
+        focus?.focus({ preventScroll: true });
+        prompt?.closest('.music-tools')?.scrollIntoView({ block: 'nearest' });
+      };
+      const reviewTools = async () => {
+        if (!current() || c.experienceChecking) return;
+        c.experienceChecking = true;
+        try {
+          const updated = await currentExperience(workspaceId);
+          if (!current()) return;
+          await links.reviewReaper(updated?.music_tools, current);
+          await done('Your songs stay listed. Reading project details is a separate choice.');
+        } catch (e) {
+          await done(e.message, true);
+        } finally {
+          c.experienceChecking = false;
+        }
+      };
+      if (press === 'music-idea')
+        links.startIdea({
+          id: workspaceId,
+          slug: c.workspaceSlug(),
+          trigger: button,
+          active: current
+        });
+      if (press === 'music-folders')
+        links.openMusicLinks({
+          id: workspaceId,
+          trigger: button,
+          offer: fresh.music_tools,
+          active: current,
+          done,
+          reviewTools
+        });
+      if (press === 'music-tools') await reviewTools();
+      if (press === 'music-names')
+        await done('Your song list is ready. Revisit the plugin in Linked folders.');
       return;
     }
     let review = null;
@@ -377,7 +463,16 @@ export function bindExperience(c, root) {
           // reading of their details never invalidates the draft.
           if (offer.action === 'choose_active') {
             const { openActiveSongs } = await import('./home-active-songs.js');
-            if (current()) openActiveSongs({ view: fresh, offer, trigger: button, current, done });
+            const reviewTools =
+              fresh.music_tools?.key === 'ori_reaper' && canLinkMusic(c, fresh)
+                ? async () => {
+                    const { reviewReaper } = await import('./music-links.js');
+                    const next = await currentExperience(workspaceId);
+                    return reviewReaper(next?.music_tools, current);
+                  }
+                : null;
+            if (current())
+              openActiveSongs({ view: fresh, offer, trigger: button, current, done, reviewTools });
             return;
           }
           openManagerReview({

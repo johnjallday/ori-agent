@@ -1301,6 +1301,28 @@
   min-width: 44px;
   padding-inline: 2px;
 }
+/* The studio is the empty Base's Open button. Its portrait stays in the
+   same column as other buildings so a manager has a real landing spot. */
+.ws-map-district.has-group-sign:has(> .ws-map-base-building) .ws-map-district-header {
+  grid-template-columns: repeat(3, 1fr);
+}
+.ws-map-district-open.ws-map-base-building {
+  --ws-tile-header: 10px;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -62%;
+  width: 160px;
+  padding: 10px 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+}
+.ws-map-base-building .ws-map-struct {
+  width: 92px;
+  height: 66px;
+  margin: 0 auto 8px;
+}
 .ws-map-district-open:hover {
   background: rgba(var(--ws-district-accent), 0.14);
 }
@@ -2514,6 +2536,7 @@
   line-height: 1.4;
 }
 
+.ws-map-base-building.is-awaiting-build .ws-map-struct,
 .ws-map-tile.is-awaiting-build .ws-map-struct {
   visibility: hidden;
 }
@@ -5329,6 +5352,7 @@
 }
 /* Keep the portrait slot measurable: the walker lands in it before the
    saved portrait, name and commander's star take its place. */
+.ws-map-base-building:is(.is-awaiting-manager, [data-build-reveal="playing"]) .ws-map-tile-team,
 .ws-map-tile.is-awaiting-manager > :is(.ws-map-tile-team, .ws-map-tile-face, .ws-map-tile-crest),
 .ws-map-tile[data-build-reveal="playing"] .ws-map-tile-face,
 .ws-map-tile[data-build-reveal="playing"] .ws-map-tile-team {
@@ -5344,6 +5368,7 @@
 /* A tile that was just put on the map from the setup sheet: a ring that fades
    so the new buildings can be found (map-library-setup FR-17). The sheet's own
    status line says the same thing in words. */
+.ws-map-base-building.is-just-placed,
 .ws-map-tile.is-just-placed {
   outline: 3px solid rgba(70, 211, 154, 0.9);
   outline-offset: 4px;
@@ -5360,6 +5385,7 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .ws-map-base-building.is-just-placed,
   .ws-map-tile.is-just-placed {
     animation: ws-map-tile-placed 2.6s ease-out both;
   }

@@ -589,6 +589,93 @@ dialog.home-review {
   color: var(--hr-accent);
 }
 
+.home-review.music-links {
+  width: min(36rem, 96vw);
+}
+.home-review.music-links footer {
+  flex-wrap: wrap;
+}
+.home-review.music-links .music-link-row {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  padding: 0.8rem;
+  border-radius: 0.8rem;
+  background: var(--hr-inset);
+  border: 1px solid var(--hr-line);
+  margin: 0.65rem 0;
+  flex-wrap: wrap;
+}
+.home-review.music-links label.music-link-row {
+  cursor: pointer;
+}
+.home-review.music-links .music-link-row:has(:checked) {
+  border-color: var(--hr-accent);
+}
+.music-link-row > span {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.music-link-row > input {
+  flex-shrink: 0;
+}
+.home-review .music-link-row small {
+  display: block;
+  font-weight: 400;
+}
+.music-link-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  margin-block: 0.8rem;
+}
+.home-review .music-link-tabs button[aria-pressed="true"] {
+  background: var(--hr-inset);
+  box-shadow: inset 0 -2px 0 var(--hr-accent);
+}
+.home-review.music-links form label {
+  display: grid;
+  gap: 0.35rem;
+  margin-block: 0.85rem;
+}
+.home-review.music-links form :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+  padding: 0.6rem 0.8rem;
+  color: inherit;
+  background: var(--hr-inset);
+  border: 1px solid var(--hr-line);
+  border-radius: 0.5rem;
+}
+.home-review.music-links .music-link-row small {
+  overflow-wrap: anywhere;
+}
+.ws-cmd .home-experience-actions + .music-actions {
+  margin-top: 0.4rem;
+}
+.ws-cmd .home-experience-actions + .music-actions button[data-home-press="music-folders"] {
+  background: none;
+  color: var(--ws-faction);
+}
+.ws-cmd .music-tools {
+  padding: 1rem;
+  border: 1px solid var(--ws-line);
+  border-radius: 0.9rem;
+  margin-top: 1rem;
+  background: var(--ws-panel);
+}
+.ws-cmd .music-tools h3 {
+  font-size: 1.15rem;
+  margin: 0;
+}
+.ws-cmd .music-tools .home-experience-actions {
+  margin-top: 0.7rem;
+}
+.ws-cmd .music-tools .home-experience-actions button[data-home-press="music-names"] {
+  background: none;
+  color: var(--ws-faction);
+}
+
 /* Choose active songs (music-base-active-songs): one list, one review. */
 dialog.home-review.home-active-songs {
   width: min(40rem, 96vw);

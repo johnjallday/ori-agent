@@ -23,6 +23,32 @@ test('a live preview uses local art without inferring a blueprint or HQ', () => 
   assert.equal(art.variantForWorkspace({ name: 'Album Release' }), '');
 });
 
+test('each reviewed First steps activity keeps its building through all four stages', () => {
+  const art = loadBuildingArt();
+  for (const id of [
+    'audio',
+    'code',
+    'notes',
+    'manuscript',
+    'corpus',
+    'finance',
+    'learning',
+    'travel'
+  ]) {
+    const variant = art.variantForInterest(id);
+    const shared_data = { manual_agentless_workspace: true, discovery_interest: id };
+    assert.equal(art.variantForWorkspace({ shared_data, name: 'Renamed' }), variant);
+    const svg = art.svgForVariant(variant);
+    assert.deepEqual(
+      [...svg.matchAll(/data-build-part="(\w+)"/g)].map(m => m[1]),
+      ['foundation', 'walls', 'roof', 'finish'],
+      id
+    );
+  }
+  assert.equal(art.variantForInterest('constructor'), '');
+  assert.equal(art.variantForWorkspace({ shared_data: { discovery_interest: 'code' } }), '');
+});
+
 test('maps each curated built-in blueprint to its stable building variant', () => {
   const art = loadBuildingArt();
   const expected = {

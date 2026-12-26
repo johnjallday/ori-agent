@@ -23,28 +23,21 @@ function restoreSheet(dialog) {
   if (!document.querySelector('dialog[open], .modal.show')) dialog.showModal();
 }
 
-// Start showing the map at confirmation. Only verified additions from this
-// press enter the animation. Presentation never owns a setup or retry request.
-export function beginBuild(hq, dialog, active) {
+// The map owns only the presentation. Each press keeps its creation or hire
+// receipts even if Home goes away, the view changes or placement fails.
+function presentMap(hq, dialog, active, queueTiles) {
   const home = window.OriHomeCockpit;
   const map = window.OriWorkspaceMap;
   const transition = window.OriCreationTransition;
-  const ids = [];
   let handle;
   const current = () =>
     active() && !document.hidden && home.getState().view === 'map' && map.canPresentHQCreation();
-  // Rendering must never interrupt the creation receipt or its recovery slot.
-  function queue(waiting) {
-    try {
-      map.queueBuildings(waiting);
-    } catch {
-      // The map may have unmounted while this batch was being saved.
-    }
-  }
+  const presenting = () => handle && transition.isCurrent(handle) && current();
   try {
     if (
+      active() &&
       home &&
-      map?.queueBuildings &&
+      queueTiles &&
       map.canPresentHQCreation?.() &&
       transition &&
       !transition.blocksReveal() &&
@@ -55,72 +48,57 @@ export function beginBuild(hq, dialog, active) {
       handle = transition.enter({ owner: 'first-steps', token: crypto.randomUUID() });
       if (handle) {
         transition.dispatch(handle);
-        transition.showStatus(handle, {
-          title: 'Setting up your map…',
-          detail: 'Preparing your workspaces.'
-        });
-        stepAside(dialog);
+        if (dialog) stepAside(dialog);
       }
     }
   } catch {
-    // Keep the ordinary review available if Home cannot present the map.
     if (handle) transition.release(handle);
     handle = null;
     restoreSheet(dialog);
   }
 
+  function queue(ids) {
+    try {
+      if (handle && (!ids.length || transition.isCurrent(handle))) queueTiles(ids);
+    } catch {
+      // A remount during a save must not interrupt its recovery slot.
+    }
+  }
+
   return {
-    added(id) {
-      if (ids.includes(id)) return;
-      ids.push(id);
-      if (handle && transition.isCurrent(handle)) queue(ids);
-    },
-    async finish() {
+    queue,
+    progress(title, detail) {
       try {
-        if (!ids.length || !home || !active()) return;
+        if (presenting()) transition.showStatus(handle, { title, detail });
+      } catch {
+        // A hidden map must not stop an approved setup.
+      }
+    },
+    async finish(confirmed, scene) {
+      try {
+        if (!home || !active()) return;
         await home.getState().inFlight;
-        if (
-          !active() ||
-          !(await home.refreshQuietly()) ||
-          !handle ||
-          !transition.isCurrent(handle) ||
-          !current()
-        )
-          return;
-        const saved = home.getState().flattened;
-        const steps = ids
-          .map(id => saved.find(ws => ws.id === id))
-          .filter(Boolean)
-          .map(row => ({
-            name: row.name,
-            workspace_id: row.id,
-            title: 'Building ' + row.name,
-            detail: 'Adding a workspace to your map.'
-          }));
-        const placed = steps.map(step => step.workspace_id);
-        const placing = () => transition.isCurrent(handle) && current();
-        if (!placed.length || !(await map.placeAdditions(placed, placing)) || !placing()) return;
+        if (!active() || (dialog && !(await home.refreshQuietly())) || !presenting()) return;
+        const saved = new Map(home.getState().flattened.map(ws => [ws.id, ws]));
+        const steps = confirmed(saved).filter(row => {
+          // A changed or collapsed group has no visible destination. Other
+          // verified buildings can still assemble or receive their managers.
+          const ws = saved.get(row.workspace_id);
+          return ws && !ws.parent_id && (ws.kind !== 'group' || map.hasBuilding(ws.id));
+        });
+        if (!steps.length) return;
+        const ids = steps.map(step => step.workspace_id);
+        if (dialog && !(await map.placeAdditions(ids, presenting))) return;
+        if (!presenting()) return;
         transition.release(handle);
         await playEveryday({
           steps,
           version: crypto.randomUUID(),
           current,
-          group: {
-            title: `Building ${steps.length} workspaces`,
-            detail:
-              steps.length <= 3
-                ? steps.map(row => row.name).join(' · ')
-                : 'Adding your workspaces to the map.'
-          },
-          frame: () => {
-            if (map.framePlaced([hq, ...placed]) < placed.length) return false;
-            queue([]);
-            return true;
-          },
-          start: row => map.playAssembly(row.workspace_id)
+          ...scene(steps, [hq, ...ids])
         });
       } catch {
-        // A layout failure never undoes a confirmed workspace.
+        // Return to the verified results even if the map could not play.
       } finally {
         if (handle) {
           transition.release(handle);
@@ -132,65 +110,87 @@ export function beginBuild(hq, dialog, active) {
   };
 }
 
-// A confirmed hire is already durable. The map is presentation only.
-// Use the same queue, framing and playback controls as the everyday folders.
-export async function walkTeam(hq, hires, active, dialog) {
-  const home = window.OriHomeCockpit,
-    map = window.OriWorkspaceMap;
-  if (!home || !hires.length) return;
-  const ids = hires.map(row => row.workspace_id);
-  const current = () =>
-    active() && !document.hidden && map?.canPresentHQCreation?.() && home.getState().view === 'map';
-  const animate =
-    map?.queueManagers &&
-    !matchMedia('(prefers-reduced-motion: reduce)').matches &&
-    !document.hidden;
-  try {
-    if (animate) map.queueManagers(ids);
-    await home.getState().inFlight;
-    if (
-      !active() ||
-      (dialog && !(await home.refreshQuietly())) ||
-      !animate ||
-      !active() ||
-      !map.canPresentHQCreation()
-    )
-      return;
-    const state = home.getState();
-    const steps = hires.filter(step =>
-      state.flattened.some(
-        row => row.id === step.workspace_id && row.entry_agent_name === step.manager
+export function beginBuild(hq, dialog, active) {
+  const map = window.OriWorkspaceMap;
+  const view = presentMap(hq, dialog, active, map?.queueBuildings);
+  const ids = [];
+  view.progress('Setting up your map…', 'Preparing your workspaces.');
+  return {
+    progress: view.progress,
+    added(id) {
+      if (ids.includes(id)) return;
+      ids.push(id);
+      view.queue(ids);
+    },
+    finish: () =>
+      view.finish(
+        saved =>
+          ids
+            .map(id => saved.get(id))
+            .filter(Boolean)
+            .map(row => ({
+              name: row.name,
+              workspace_id: row.id,
+              title: 'Building ' + row.name,
+              detail: 'Adding a workspace to your map.'
+            })),
+        (steps, places) => ({
+          group: {
+            title: `Building ${steps.length} workspaces`,
+            detail:
+              steps.length <= 3
+                ? steps.map(row => row.name).join(' · ')
+                : 'Adding your workspaces to the map.'
+          },
+          frame: () => {
+            if (map.framePlaced(places) < steps.length) return false;
+            view.queue([]);
+            return true;
+          },
+          start: row => map.playAssembly(row.workspace_id),
+          completed: () =>
+            steps.length === 1
+              ? steps[0].name + ' is ready'
+              : `${steps.length} workspaces are ready`
+        })
       )
-    );
-    if (!steps.length || !state.flattened.some(row => row.id === hq)) return;
-    home.setView('map', { pushUrl: false, transient: true });
-    await home.getState().inFlight;
-    const placed = steps.map(step => step.workspace_id);
-    if (!current()) return;
-    if (dialog && !(await map.placeAdditions(placed, current))) return;
-    if (!current()) return;
-    if (dialog) stepAside(dialog);
-    const lanes = departureLanes(steps);
-    await playEveryday({
-      steps,
-      version: crypto.randomUUID(),
-      current,
-      group: {
-        title: `${steps.length} managers are on their way`,
-        detail:
-          steps.length <= 3
-            ? steps.map(row => row.manager).join(' · ')
-            : 'From HQ to their new workspaces.'
-      },
-      frame: () => map.framePlaced([hq, ...placed]) === placed.length + 1,
-      start: row => walkFromHQ(hq, row, lanes.get(row))
-    });
-  } catch {
-    // The receipt also covers unavailable layouts and interrupted playback.
-  } finally {
-    if (animate) map.queueManagers([]);
-    restoreSheet(dialog);
-  }
+  };
+}
+
+// Keep the portraits out of their seats while the hires are being saved.
+// Only managers confirmed both by this press and by Home leave HQ.
+export function beginHiring(hq, dialog, active, ids) {
+  const map = window.OriWorkspaceMap;
+  const view = presentMap(hq, dialog, active, map?.queueManagers);
+  view.queue(ids);
+  return {
+    progress: view.progress,
+    finish: hires =>
+      view.finish(
+        saved =>
+          hires.filter(step => saved.get(step.workspace_id)?.entry_agent_name === step.manager),
+        (steps, places) => {
+          const lanes = departureLanes(steps);
+          return {
+            group: {
+              title: `${steps.length} managers are on their way`,
+              detail:
+                steps.length <= 3
+                  ? steps.map(row => row.manager).join(' · ')
+                  : 'From HQ to their new workspaces.'
+            },
+            frame: () => map.framePlaced(places) === places.length,
+            start: row => walkFromHQ(hq, row, lanes.get(row)),
+            completed: () => {
+              view.queue([]);
+              return steps.length === 1
+                ? steps[0].manager + ' has arrived'
+                : `${steps.length} managers have arrived`;
+            }
+          };
+        }
+      )
+  };
 }
 
 export function arrival(ws, agent, role) {
@@ -274,6 +274,7 @@ export async function resumeArrival(hq) {
   )
     return;
   await window.CharacterCatalog?.load().catch(() => {});
-  if (hq && here() && (await mounted(hq, ws.id)) && here()) await walkTeam(hq, [saved.step], here);
+  if (hq && here() && (await mounted(hq, ws.id)) && here())
+    await beginHiring(hq, null, here, [ws.id]).finish([saved.step]);
   if (here()) location.replace(overview(ws, true));
 }

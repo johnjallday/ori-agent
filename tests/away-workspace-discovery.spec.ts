@@ -11,7 +11,7 @@ import {
 import { dirname, join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
-import { findMyProjects } from './helpers/project-discovery';
+import { findMyProjects, previewInstalledMusic } from './helpers/project-discovery';
 
 const sandbox = process.env.ORI_WORKSPACE_DISCOVERY_AWAY;
 const evidence = 'tasks/evidence-workspace-discovery';
@@ -130,8 +130,10 @@ test('only selected Away folders suggest private workspaces and old evidence exp
   await expect(report).not.toContainText('a.rpp');
   await expect(report.locator('article')).toHaveCount(1);
   await shot('away-ideas');
+  await previewInstalledMusic(page);
   await button('Set up Music Production').click();
-  await expect(button('Review workspace')).toBeEnabled();
+  await expect(button('Create Base')).toBeEnabled();
+  await expect(report).toContainText('0 linked folders');
   await button('Back').click();
   await button('Not relevant Music Production').click();
   await expect(report).toContainText('No new workspace ideas');

@@ -14,9 +14,12 @@ import (
 // from SearchRow and the sandboxed dashboard bridge. Private session text is
 // confined to the evidence for the selected project.
 type HomeOverview struct {
-	Revision int64 `json:"revision"`
-	Total    int   `json:"total"`
-	Active   int   `json:"active"`
+	Revision      int64 `json:"revision"`
+	Total         int   `json:"total"`
+	Active        int   `json:"active"`
+	LinkedFolders int   `json:"linked_folders"`
+	// Formats with an accessible, listed source, for host-owned tool suggestions.
+	ListedFormats map[string]bool `json:"-"`
 	// Held counts the songs the owner put on hold. A Base with none active and
 	// some on hold is paused, not new: its workspaces and history are kept.
 	Held     int               `json:"held"`
@@ -98,7 +101,12 @@ func homeOverview(doc Document, state *workspace.AssistantProgramState, suggesti
 			latest[note.EntryID] = note
 		}
 	}
-	result := HomeOverview{Revision: doc.Revision, Projects: []OverviewProject{}, Offers: []OverviewOffer{}}
+	result := HomeOverview{Revision: doc.Revision, Projects: []OverviewProject{}, Offers: []OverviewOffer{}, ListedFormats: map[string]bool{}}
+	for _, root := range roots {
+		if root.RevokedAt == nil && !inactive[root.ID] {
+			result.LinkedFolders++
+		}
+	}
 	var active, recent []OverviewProject
 	var goal *OverviewProject
 	var open *StudioSession
@@ -112,6 +120,9 @@ func homeOverview(doc Document, state *workspace.AssistantProgramState, suggesti
 			OnMap: row.Connection == "connected",
 		}
 		result.Total++
+		if row.Connection == "catalog_only" && row.Availability == "available" && row.Format != "" {
+			result.ListedFormats[row.Format] = true
+		}
 		switch p.Status {
 		case "active":
 			active = append(active, p)

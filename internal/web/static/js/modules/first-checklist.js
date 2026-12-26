@@ -24,23 +24,13 @@ export function activityOptions(hints, saved) {
     .map(([id, label]) => ({ id, label, name: visible.get(id), evidence: evidence.get(id) }));
 }
 
-const artwork = {
-  audio: 'recording',
-  code: 'github',
-  notes: 'notebook',
-  manuscript: 'documents',
-  corpus: 'research',
-  finance: 'depot',
-  learning: 'briefing',
-  travel: 'travel'
-};
 export function building(idea) {
   const art = window.OriWorkspaceBuildingArt;
   const holder = node('span', '', 'first-building');
   holder.setAttribute('aria-hidden', 'true');
   if (art)
     holder.innerHTML = art.svgForVariant(
-      idea.folder || artwork[idea.id] || art.journeyVariant(idea.name),
+      idea.folder || art.variantForInterest(idea.id) || art.journeyVariant(idea.name),
       { context: 'catalog' }
     );
   else holder.append(interestIcon(idea.id));

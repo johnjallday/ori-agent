@@ -1,3 +1,4 @@
+import { musicTeam, hireMusicManager, resumeMusic } from './first-music.js';
 import { button, node, api, sheet } from './personal-vault.js';
 import { welcomeReference, hireManager, teamOptions, proposedName } from './workspace-welcome.js';
 import { everydayRequest } from './everyday-folders.js';
@@ -5,7 +6,7 @@ import { verifiedFolders, folderRole, hireFolder, reviewFirstLook } from './firs
 import { building } from './first-checklist.js';
 import { interestIcon } from './workspace-discovery.js';
 import { focusPaused } from './workspace-focus.js';
-import { arrival, walkTeam, overview } from './first-team-arrival.js';
+import { arrival, beginHiring, overview } from './first-team-arrival.js';
 
 const session = new Map();
 export function firstTeam(hq) {
@@ -22,9 +23,15 @@ export function firstTeam(hq) {
     data,
     save(stage, added = []) {
       data.stage = stage;
-      for (const { id, operation, digest, folder, vacancy } of added) {
+      for (const { id, operation, digest, folder, vacancy, music } of added) {
         if (!data.refs.some(row => row.id === id))
-          data.refs.push(folder ? { id, folder, vacancy } : { id, operation, digest });
+          data.refs.push(
+            music
+              ? { id, music: true }
+              : folder
+                ? { id, folder, vacancy }
+                : { id, operation, digest }
+          );
       }
       try {
         sessionStorage.setItem(key, JSON.stringify(data));
@@ -59,6 +66,7 @@ export function firstTeam(hq) {
       ]);
       return [
         ...verifiedFolders(hq, refs, workspaces, roots),
+        ...(await musicTeam(hq, refs, workspaces)),
         ...verifiedWorkspaces(hq, refs, workspaces)
       ];
     }
@@ -73,7 +81,7 @@ export function verifiedWorkspaces(hq, refs, list) {
   if (!owner) return [];
   const rows = [];
   for (const ref of refs) {
-    if (ref.folder) continue;
+    if (ref.folder || ref.music) continue;
     const ws = list.find(row => row.id === ref.id);
     const receipt = welcomeReference(ws);
     if (
@@ -180,7 +188,9 @@ export async function reviewTeam(
     const existing = options.taken || [];
     const taken = [...existing];
     const fresh = rows.filter(
-      ws => !ws.manager && (ws.root ? ws.root.hire_review : ws.agent_count === 0)
+      ws =>
+        !ws.manager &&
+        (ws.music ? ws.canHire : ws.root ? ws.root.hire_review : ws.agent_count === 0)
     );
     const available = [];
     const inputs = [];
@@ -198,7 +208,7 @@ export async function reviewTeam(
     bar.append(total, all);
     body.append(bar);
     for (const ws of rows) {
-      const interest = ws.shared_data?.discovery_interest;
+      const interest = ws.music ? 'audio' : ws.shared_data?.discovery_interest;
       const role = ws.root ? folderRole(ws.root) : options.discovery_roles?.[interest];
       if (!role) continue;
       const receipt = team.data.refs.find(ref => ref.id === ws.id);
@@ -219,7 +229,8 @@ export async function reviewTeam(
       const card = node('div', '', 'first-candidate');
       const copy = node('div');
       const who = node('div', '', 'first-who');
-      const title = role.role + (interest === 'custom' ? ' · ' + ws.name : '');
+      const title =
+        (ws.music && ws.managerLabel) || role.role + (interest === 'custom' ? ' · ' + ws.name : '');
       copy.append(who, node('small', ws.manager ? 'Joined ' + ws.name : role.pitch));
       card.append(portrait(role.character, interest), copy);
       body.append(card);
@@ -298,31 +309,44 @@ export async function reviewTeam(
         run(async () => {
           const arrivals = [];
           const failures = new Map();
-          for (const { ws, draft, role, receipt } of selected()) {
-            if (!active()) break;
-            const name = draft.name.trim().replace(/\s+/g, ' ');
-            status.textContent = 'Hiring ' + name + '…';
-            try {
-              const choice = {
-                mode: 'create',
-                name,
-                provider: model.provider,
-                model: model.model,
-                appearance: { mode: 'character', character: { catalog_id: role.character } }
-              };
-              receipt.pending = name;
-              team.save('team');
-              const agent = ws.root
-                ? await hireFolder(hq, ws.root, name, model)
-                : await hireManager(ws.id, welcomeReference(ws), { choice });
-              delete receipt.pending;
-              team.save('team');
-              arrivals.push(arrival(ws, agent, role));
-            } catch (e) {
-              failures.set(ws.id, name + ' · ' + e.message);
+          const picks = selected();
+          const hiring = beginHiring(
+            hq,
+            dialog,
+            active,
+            picks.map(({ ws }) => ws.id)
+          );
+          try {
+            for (const { ws, draft, role, receipt } of picks) {
+              if (!active()) break;
+              const name = draft.name.trim().replace(/\s+/g, ' ');
+              status.textContent = 'Hiring ' + name + '…';
+              hiring.progress(status.textContent, ws.name);
+              try {
+                const choice = {
+                  mode: 'create',
+                  name,
+                  provider: model.provider,
+                  model: model.model,
+                  appearance: { mode: 'character', character: { catalog_id: role.character } }
+                };
+                receipt.pending = name;
+                team.save('team');
+                const agent = ws.music
+                  ? await hireMusicManager(ws.id, choice, active)
+                  : ws.root
+                    ? await hireFolder(hq, ws.root, name, model)
+                    : await hireManager(ws.id, welcomeReference(ws), { choice });
+                delete receipt.pending;
+                team.save('team');
+                arrivals.push(arrival(ws, agent, role));
+              } catch (e) {
+                failures.set(ws.id, name + ' · ' + e.message);
+              }
             }
+          } finally {
+            await hiring.finish(arrivals);
           }
-          if (active()) await walkTeam(hq, arrivals, active, dialog);
           if (!active()) return;
           if (failures.size) return load(failures);
           proceed(joined + arrivals.length);
@@ -381,7 +405,7 @@ export async function workspaceStarts(hq, body, dialog, back) {
   const team = firstTeam(hq);
   const rows = await team.rows();
   if (!dialog.open) return;
-  const add = button(rows.length ? 'Add workspaces' : 'Choose workspaces', async () => {
+  async function addWorkspaces(resume = false) {
     const { discoveryStep } = await import('./first-interview-discovery.js');
     if (!dialog.open) return;
     dialog.close();
@@ -394,9 +418,15 @@ export async function workspaceStarts(hq, body, dialog, back) {
         surface.dialog.close();
         back();
       },
-      rows
+      rows,
+      resume
     );
-  });
+  }
+  const add = button(rows.length ? 'Add workspaces' : 'Choose workspaces', () => addWorkspaces());
+  const later =
+    resumeMusic(hq) && !rows.some(ws => ws.music)
+      ? [button('Resume Music setup', () => addWorkspaces(true))]
+      : [];
   const map = button('Explore my map', () => {
     dialog.close();
     window.OriHomeCockpit?.setView('map');
@@ -407,7 +437,7 @@ export async function workspaceStarts(hq, body, dialog, back) {
       : null;
   if (!rows.length) {
     if (warning) body.prepend(warning);
-    dialog.querySelector('.pv-actions').prepend(add, map);
+    dialog.querySelector('.pv-actions').prepend(...later, add, map);
     return;
   }
   const others = node('details');
@@ -427,16 +457,19 @@ export async function workspaceStarts(hq, body, dialog, back) {
     const look = ws.manager && ws.root?.look_review;
     const meet =
       !ws.root &&
+      !ws.music &&
       ws.manager &&
       !ws.shared_data?.workspace_focus?.length &&
       !focusPaused(welcomeReference(ws));
-    const label = look
-      ? 'Review access with ' + ws.manager
-      : meet
-        ? 'Meet ' + ws.manager
-        : ws.manager
-          ? 'Open'
-          : 'Open solo';
+    const label = ws.music
+      ? 'Open Base'
+      : look
+        ? 'Review access with ' + ws.manager
+        : meet
+          ? 'Meet ' + ws.manager
+          : ws.manager
+            ? 'Open'
+            : 'Open solo';
     const start = button('', async () => {
       if (start.disabled) return;
       start.disabled = true;
@@ -458,14 +491,18 @@ export async function workspaceStarts(hq, body, dialog, back) {
     });
     start.className = 'first-start';
     start.append(
-      building({ folder: ws.root?.key, id: ws.shared_data?.discovery_interest, name: ws.name }),
+      building({
+        folder: ws.root?.key,
+        id: ws.music ? 'audio' : ws.shared_data?.discovery_interest,
+        name: ws.name
+      }),
       node('strong', look ? 'What’s in ' + ws.name + '?' : meet ? label : ws.name),
       node('small', (meet ? ws.name + ' · Choose a focus' : label) + ' →')
     );
-    if (!folder || ws === folder || ws === blank) primary.push(start);
+    if (ws.music || !folder || ws === folder || ws === blank) primary.push(start);
     else extra.push(start);
   }
-  primary.push(map);
+  primary.push(...later, map);
   if (extra.length) {
     const more = node('details');
     more.append(

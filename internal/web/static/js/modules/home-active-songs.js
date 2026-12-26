@@ -114,7 +114,7 @@ function rememberCreate(id, on) {
  * fresh experience, offer the press's choose_active offer; current() says the
  * Overview is still this Base's; done(message) runs after a save closes it.
  */
-export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl }) {
+export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl, reviewTools }) {
   const doc = trigger.ownerDocument;
   if (!current() || doc.querySelector('dialog.home-review[open]')) return null;
   const words = view.words;
@@ -204,6 +204,7 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
   let reveal = false;
   let mode = 'pick';
   let busy = false;
+  let reviewingTools = false;
   let pending = null;
   let message = '';
   let saveState = null;
@@ -596,6 +597,20 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
         left.append(line);
       }
       left.append(make('small', '', 'They still become active. Nothing else about them changes.'));
+      if (
+        reviewTools &&
+        work.excluded.some(
+          ({ row, setup }) =>
+            row.format === 'reaper' &&
+            row.can_check_tools &&
+            ['unsupported_format', 'project_provider_unavailable'].includes(setup?.state)
+        )
+      ) {
+        const tools = make('button', '', 'Review REAPER plugin');
+        tools.type = 'button';
+        tools.addEventListener('click', reviewForTools);
+        left.append(tools);
+      }
       review.append(left);
     }
     if (teams.length) {
@@ -640,6 +655,32 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
     submit.disabled = false;
     setAlert('');
     heading('Review changes');
+  }
+
+  // The installer is a separate modal. Keep this unsaved draft, then
+  // check song availability and staffing again on a fresh review press.
+  async function reviewForTools() {
+    if (busy || !current()) return;
+    busy = reviewingTools = true;
+    await new Promise(resolve => {
+      dialog.addEventListener('close', resolve, { once: true });
+      dialog.close();
+    });
+    let issue;
+    try {
+      if (current()) await reviewTools();
+    } catch (error) {
+      issue = error.message;
+    }
+    busy = reviewingTools = false;
+    if (!current()) {
+      doc.removeEventListener(BASE_LEARNING_EVENT, onLearning);
+      dialog.remove();
+      return;
+    }
+    dialog.showModal();
+    toPick();
+    if (issue) setAlert(issue);
   }
 
   function toPick() {
@@ -859,6 +900,7 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
     else if (mode === 'result') void save(true);
   });
   dialog.addEventListener('close', () => {
+    if (reviewingTools) return;
     doc.removeEventListener(BASE_LEARNING_EVENT, onLearning);
     dialog.remove();
     if (message) {

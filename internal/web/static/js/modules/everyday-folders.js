@@ -224,11 +224,12 @@ async function send(hq, action, extra = {}, signal) {
 }
 
 // First steps never supplies a reader. Keep only the three known roots'
-// availability and identity checks, never scanned paths or other places.
+// availability and identity checks. The optional Music handoff gets an opaque
+// token for this survey, never a path or an automatic folder selection.
 export const everydayKeys = ['downloads', 'documents', 'desktop'];
 export { request as everydayRequest };
 
-export async function scanWorkspaceHints(hq, signal, progress) {
+export async function scanWorkspaceHints(hq, signal, progress, onScan) {
   let result;
   await readLines(await send(hq, 'scan', {}, signal), line => {
     if (line.progress) progress(line.progress);
@@ -243,6 +244,7 @@ export async function scanWorkspaceHints(hq, signal, progress) {
       { key, review: row.review, problem: row.problem, note: row.note, linked: !!row.workspace_id }
     ];
   });
+  if (result.end !== 'stopped' && result.token) onScan?.(result.token);
   return { end: result.end, ideas: workspaceIdeas(result.hints), roots };
 }
 
@@ -429,6 +431,7 @@ function init() {
     if (note) details.push(note);
     discovery.results({
       ideas: workspaceIdeas(scan.hints, rows),
+      survey: scan.end !== 'stopped' ? scan.token : undefined,
       notice: [scan.end && details[0], scan.suggestions === 'unavailable' && note]
         .filter(Boolean)
         .join(' '),
