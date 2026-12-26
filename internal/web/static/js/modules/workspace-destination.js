@@ -1,6 +1,4 @@
 import { workspaceRootURL } from './workspace-routes.js';
-import { savedCreationReference } from './workspace-creation-operation.js';
-import { savedGroupedCreationReference } from './grouped-creation-operation.js';
 
 const isMusicBase = row =>
   row?.kind === 'managed_home' &&
@@ -92,39 +90,4 @@ export async function checkDestination(idea, hq) {
   const [row] = await checkDestinations([idea], hq);
   if (row.problem) throw new Error(row.problem);
   return row.target;
-}
-
-export function reviewBase(base, invoker) {
-  const manager = window.sessionManager;
-  const modal = document.getElementById('addFolderModal');
-  if (
-    !manager?.showAddWorkspaceModal ||
-    !window.GroupTemplateCreator ||
-    !modal ||
-    modal.classList.contains('show') ||
-    modal.dataset.sourceSetupOwner ||
-    savedCreationReference(localStorage) ||
-    savedGroupedCreationReference(localStorage)
-  )
-    return false;
-  // The backdrop fades in after show() returns. Use the cancellable event,
-  // not the delayed CSS class, to tell whether the creator took the draft.
-  let opening;
-  const onShow = event => (opening = event);
-  modal.addEventListener('show.bs.modal', onShow);
-  try {
-    manager.showAddWorkspaceModal({
-      kind: 'group',
-      entryPoint: 'workspace_discovery',
-      invoker,
-      initialGroupTemplate: { id: base.id, revision: base.revision }
-    });
-  } finally {
-    modal.removeEventListener('show.bs.modal', onShow);
-  }
-  return Boolean(
-    opening &&
-    !opening.defaultPrevented &&
-    manager.workspaceCreatorContext?.entryPoint === 'workspace_discovery'
-  );
 }

@@ -1066,6 +1066,7 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/arrangements/{arrangementID}", s.Handlers.Session.GetAssistantLibraryArrangement)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/initialize/review", s.Handlers.Session.ReviewAssistantLibraryInitialize)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/initialize/commit", s.Handlers.Session.CommitAssistantLibraryInitialize)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/roots/music", s.Handlers.Session.ReviewMusicFolder)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/roots/pick", s.Handlers.Session.PickAssistantLibraryRoot)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/base-setup", s.Handlers.Session.GetAssistantLibraryBaseSetup)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/base-setup/root", s.Handlers.Session.RecordAssistantLibraryBaseSetupRoot)
@@ -1501,6 +1502,7 @@ func registerPersonalAssistantRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("DELETE /api/personal-assistant/knowledge/{item_id}/copies/{workspace_id}", s.Handlers.PersonalAssistant.RemoveGlobalFactCopy)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/{item_id}/{action}", s.Handlers.PersonalAssistant.MutateKnowledgeReview)
 		if s.Handlers.Session != nil {
+			mux.HandleFunc("POST /api/personal-assistant/music-base", s.handleMusicBase)
 			mux.HandleFunc("POST /api/personal-assistant/everyday-folders", func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Cache-Control", "no-store")
 				owner, ok := s.chatFolderOwner(r)

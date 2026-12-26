@@ -1,9 +1,6 @@
-import {
-  checkDestination,
-  reviewBase,
-  destination,
-  destinationKey
-} from './workspace-destination.js';
+import { musicAction, musicCard, musicPlan, setUpMusic, rememberSurvey } from './first-music.js';
+import { workspaceRootURL } from './workspace-routes.js';
+import { checkDestination, destination, destinationKey } from './workspace-destination.js';
 
 // The survey and optional assistant supply evidence, never a workspace name,
 // path, grant or creation payload. Keep all suggested destinations host-owned.
@@ -160,7 +157,7 @@ export function discoveryView({
     if (preferences().change(idea.id, change)) after();
     else status.textContent = 'Browser storage is unavailable. Your preference was not saved.';
   }
-  function preview(idea, back) {
+  function preview(idea, back, survey) {
     const hq = owner();
     screen('Set up ' + idea.name + '?', 'Checking your map…');
     const line = element('div', '', 'discovery-idea');
@@ -168,9 +165,13 @@ export function discoveryView({
     line.append(interestIcon(idea.id), body);
     choices.append(line);
     const current = () => owner() === hq && choices.isConnected && choices.contains(line);
+    let music,
+      busy = false;
     const start = button(
       'Review workspace',
       async () => {
+        if (busy) return;
+        busy = true;
         start.disabled = true;
         try {
           const latest = await resolve();
@@ -179,16 +180,35 @@ export function discoveryView({
             window.location.assign(latest.url);
             return;
           }
-          const accepted = latest.base ? reviewBase(latest.base, start) : openWorkspaceDraft(start);
+          if (idea.id === 'audio') {
+            if (!music) return;
+            const home = await setUpMusic(hq, music, current, (title, detail) => {
+              status.textContent = title + ' ' + detail;
+            });
+            if (!current()) return;
+            rememberSurvey(home.id, survey);
+            finish();
+            window.location.assign(workspaceRootURL(home.slug, { search: '?mode=details' }));
+            return;
+          }
+          const accepted = openWorkspaceDraft(start);
           if (accepted) finish();
           else
             status.textContent =
               'Check the previous request in Add workspace first. Nothing was created.';
-        } catch {
-          if (current())
-            status.textContent =
-              'Couldn’t open setup. Check your current request in Add workspace.';
+        } catch (e) {
+          if (current()) {
+            if (idea.id === 'audio') {
+              shown = undefined;
+              music = null;
+              start.textContent = 'Review again';
+              status.textContent = e.message;
+            } else
+              status.textContent =
+                'Couldn’t open setup. Check your current request in Add workspace.';
+          }
         } finally {
+          busy = false;
           start.disabled = false;
         }
       },
@@ -236,24 +256,32 @@ export function discoveryView({
             ? 'A workspace on your map already uses this name.'
             : 'Already on your map.'
           : 'Start with an empty workspace on your map.';
+        if (!existing && idea.id === 'audio') {
+          status.textContent = 'Checking Music Project Management…';
+          const plan = await musicPlan(hq);
+          if (!current()) return;
+          const card = musicCard(plan);
+          music = plan;
+          body.replaceChildren(
+            element('strong', plan.name + ' Base'),
+            element('small', '0 songs · 0 linked folders'),
+            card
+          );
+          status.textContent =
+            'Start with an empty Base. Choose folders or invite a manager later.';
+          start.textContent = musicAction(plan);
+          return;
+        }
         const heading = existing
           ? target.sameName
             ? 'Check this workspace'
             : 'Continue in your workspace'
-          : target.base
-            ? 'Music Production Base'
-            : 'Nothing linked';
+          : 'Nothing linked';
         const copy = existing
           ? 'Open it to work with your team. No folders will be added.'
-          : target.base
-            ? 'Review the empty Base and choose whether to invite a manager. No songs or folders will be connected.'
-            : 'Create solo or meet a manager. Add projects, folders and goals later inside your workspace.';
+          : 'Create solo or meet a manager. Add projects, folders and goals later inside your workspace.';
         body.replaceChildren(element('strong', heading), element('small', copy));
-        start.textContent = existing
-          ? 'Open workspace'
-          : target.base
-            ? 'Review Music Production Base'
-            : 'Review workspace';
+        start.textContent = existing ? 'Open workspace' : 'Review workspace';
         // If the map changed between preview and confirmation, let the person
         // see the new destination before taking any action.
       } catch (error) {
@@ -263,7 +291,7 @@ export function discoveryView({
         status.textContent = error.message || 'Couldn’t check your map.';
         start.textContent = 'Retry';
       } finally {
-        if (current()) start.disabled = false;
+        if (current() && !busy) start.disabled = false;
       }
     }
     present();
@@ -403,7 +431,7 @@ export function discoveryView({
       } catch {
         // The map may still be loading. The preview always checks live data.
       }
-      action(onMap ? 'View workspace' : 'Set up', () => preview(idea, back));
+      action(onMap ? 'View workspace' : 'Set up', () => preview(idea, back, options.survey));
       action('Not now', () => save(idea, { disposition: 'later' }, back), true);
       action('Not relevant', () => save(idea, { disposition: 'hidden' }, back), true);
       body.append(element('strong', idea.name), element('small', idea.evidence), controls);

@@ -1,6 +1,6 @@
 // Curated, inert building silhouettes shared by the Build Catalog and Workspace Map.
-// Silhouettes use built-in blueprint or host-verified known folder hints,
-// never a name, access level or live activity.
+// First steps uses the same artwork for a reviewed activity and the building
+// that goes up on Home. Art never grants a blueprint or folder access.
 (function () {
   'use strict';
 
@@ -15,6 +15,21 @@
     'github-ops': 'github',
     travels: 'travel'
   });
+
+  const INTEREST_VARIANTS = Object.freeze({
+    audio: 'recording',
+    code: 'github',
+    notes: 'notebook',
+    manuscript: 'documents',
+    corpus: 'research',
+    finance: 'depot',
+    learning: 'briefing',
+    travel: 'travel'
+  });
+
+  function variantForInterest(id) {
+    return Object.hasOwn(INTEREST_VARIANTS, id) ? INTEREST_VARIANTS[id] : '';
+  }
 
   const VARIANTS = Object.freeze({
     // Chat-only neutral cues: no blueprint identity, member count or live state.
@@ -111,16 +126,24 @@
     briefing: Object.freeze({
       color: '#d08aa7',
       markup: `
-        <polygon points="60 53 109 70 60 87 11 70" fill="currentColor" opacity=".13" stroke="currentColor" stroke-opacity=".45"/>
-        <polygon points="20 45 60 58 60 79 20 66" fill="currentColor" opacity=".4"/>
-        <polygon points="100 45 60 58 60 79 100 66" fill="currentColor" opacity=".58"/>
-        <polygon points="20 45 60 32 100 45 60 59" fill="currentColor" opacity=".84"/>
-        <polygon points="43 22 60 15 77 22 77 53 60 59 43 53" fill="currentColor" opacity=".92"/>
-        <path d="M60 15V4M60 7h15M72 4v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-        <g data-building-emblem="briefing">
-          <rect x="47" y="27" width="27" height="24" rx="1.5" fill="#101619" fill-opacity=".76" stroke="currentColor" stroke-width="1.2"/>
-          <path d="M52 45V39M58 45V34M64 45V37M70 45V31" stroke="#f6f0df" stroke-opacity=".88" stroke-width="2"/>
-          <path d="M51 32h8" stroke="#f6f0df" stroke-opacity=".88" stroke-width="1.6" stroke-linecap="round"/>
+        <g data-build-part="foundation">
+          <polygon points="60 53 109 70 60 87 11 70" fill="currentColor" opacity=".13" stroke="currentColor" stroke-opacity=".45"/>
+        </g>
+        <g data-build-part="walls">
+          <polygon points="20 45 60 58 60 79 20 66" fill="currentColor" opacity=".4"/>
+          <polygon points="100 45 60 58 60 79 100 66" fill="currentColor" opacity=".58"/>
+        </g>
+        <g data-build-part="roof">
+          <polygon points="20 45 60 32 100 45 60 59" fill="currentColor" opacity=".84"/>
+          <polygon points="43 22 60 15 77 22 77 53 60 59 43 53" fill="currentColor" opacity=".92"/>
+          <path d="M60 15V4M60 7h15M72 4v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </g>
+        <g data-build-part="finish">
+          <g data-building-emblem="briefing">
+            <rect x="47" y="27" width="27" height="24" rx="1.5" fill="#101619" fill-opacity=".76" stroke="currentColor" stroke-width="1.2"/>
+            <path d="M52 45V39M58 45V34M64 45V37M70 45V31" stroke="#f6f0df" stroke-opacity=".88" stroke-width="2"/>
+            <path d="M51 32h8" stroke="#f6f0df" stroke-opacity=".88" stroke-width="1.6" stroke-linecap="round"/>
+          </g>
         </g>`
     }),
     mail: Object.freeze({
@@ -174,18 +197,26 @@
     research: Object.freeze({
       color: '#9b91e8',
       markup: `
-        <polygon points="60 54 109 70 60 87 11 70" fill="currentColor" opacity=".13" stroke="currentColor" stroke-opacity=".45"/>
-        <polygon points="26 48 60 59 60 79 26 68" fill="currentColor" opacity=".38"/>
-        <polygon points="94 48 60 59 60 79 94 68" fill="currentColor" opacity=".58"/>
-        <polygon points="26 48 60 37 94 48 60 60" fill="currentColor" opacity=".72"/>
-        <path d="M39 39c0-14 10-25 21-25s21 11 21 25z" fill="currentColor" opacity=".9"/>
-        <path d="M42 38c3-11 10-18 18-18 9 0 16 7 18 18M60 17v21" fill="none" stroke="#101619" stroke-opacity=".7" stroke-width="1.5"/>
-        <path d="M71 22l18-9 4 7-18 10" fill="currentColor"/>
-        <circle cx="92" cy="16" r="3" fill="currentColor" opacity=".7"/>
-        <g data-building-emblem="research">
-          <path d="M57 25v8l-7 13c-2 4 0 7 4 7h12c4 0 6-3 4-7l-7-13v-8" fill="#101619" fill-opacity=".72" stroke="#f6f0df" stroke-opacity=".88" stroke-width="1.6" stroke-linejoin="round"/>
-          <path d="M55 25h10M53 44h14" fill="none" stroke="#f6f0df" stroke-opacity=".88" stroke-width="1.7" stroke-linecap="round"/>
-          <circle cx="58" cy="48" r="1.4" fill="currentColor"/><circle cx="63" cy="50" r="1.1" fill="currentColor"/>
+        <g data-build-part="foundation">
+          <polygon points="60 54 109 70 60 87 11 70" fill="currentColor" opacity=".13" stroke="currentColor" stroke-opacity=".45"/>
+        </g>
+        <g data-build-part="walls">
+          <polygon points="26 48 60 59 60 79 26 68" fill="currentColor" opacity=".38"/>
+          <polygon points="94 48 60 59 60 79 94 68" fill="currentColor" opacity=".58"/>
+        </g>
+        <g data-build-part="roof">
+          <polygon points="26 48 60 37 94 48 60 60" fill="currentColor" opacity=".72"/>
+          <path d="M39 39c0-14 10-25 21-25s21 11 21 25z" fill="currentColor" opacity=".9"/>
+          <path d="M42 38c3-11 10-18 18-18 9 0 16 7 18 18M60 17v21" fill="none" stroke="#101619" stroke-opacity=".7" stroke-width="1.5"/>
+          <path d="M71 22l18-9 4 7-18 10" fill="currentColor"/>
+          <circle cx="92" cy="16" r="3" fill="currentColor" opacity=".7"/>
+        </g>
+        <g data-build-part="finish">
+          <g data-building-emblem="research">
+            <path d="M57 25v8l-7 13c-2 4 0 7 4 7h12c4 0 6-3 4-7l-7-13v-8" fill="#101619" fill-opacity=".72" stroke="#f6f0df" stroke-opacity=".88" stroke-width="1.6" stroke-linejoin="round"/>
+            <path d="M55 25h10M53 44h14" fill="none" stroke="#f6f0df" stroke-opacity=".88" stroke-width="1.7" stroke-linecap="round"/>
+            <circle cx="58" cy="48" r="1.4" fill="currentColor"/><circle cx="63" cy="50" r="1.1" fill="currentColor"/>
+          </g>
         </g>`
     }),
     recording: Object.freeze({
@@ -222,22 +253,30 @@
     depot: Object.freeze({
       color: '#c3b56d',
       markup: `
-        <polygon data-depot-part="foundation" points="60 54 112 71 60 87 8 71" fill="currentColor" opacity=".13" stroke="currentColor" stroke-opacity=".48"/>
-        <g data-depot-part="walls"><polygon points="16 40 59 54 59 78 16 64" fill="currentColor" opacity=".4"/>
-        <polygon points="103 40 59 54 59 78 103 64" fill="currentColor" opacity=".58"/>
-        <path d="M27 45v20M38 49v20M49 52v20M70 52v20M81 49v20M92 45v20" stroke="#101619" stroke-opacity=".48" stroke-width="2"/></g>
-        <g data-depot-part="roof"><polygon points="16 40 59 25 103 40 59 55" fill="currentColor" opacity=".9"/>
-        <rect x="47" y="16" width="24" height="10" rx="1" fill="currentColor"/>
-        <path d="M51 21h16" stroke="#101619" stroke-width="2"/>
-        </g><g data-depot-part="open" data-depot-conveyor="sorting-line">
-          <polygon points="55 61 94 48 108 53 68 67" fill="#101619" fill-opacity=".76" stroke="currentColor" stroke-width="1.2"/>
-          <path d="M65 61l5 2M76 57l5 2M87 53l5 2M98 50l5 2" stroke="#f6f0df" stroke-opacity=".72" stroke-width="1.4" stroke-linecap="round"/>
-          <circle cx="70" cy="68" r="2.2" fill="currentColor"/><circle cx="100" cy="58" r="2.2" fill="currentColor"/>
-          <path d="M79 48l9-3 7 3-9 3z" fill="#f6f0df" fill-opacity=".9" stroke="currentColor" stroke-width="1"/>
+        <g data-build-part="foundation">
+          <polygon data-depot-part="foundation" points="60 54 112 71 60 87 8 71" fill="currentColor" opacity=".13" stroke="currentColor" stroke-opacity=".48"/>
         </g>
-        <g data-depot-part="open" data-building-emblem="folder">
-          <path d="M37 31h14l5 5h16v18H37z" fill="#101619" fill-opacity=".78" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
-          <path d="M42 42h25M54 38v11M50 46l4 4 4-4" fill="none" stroke="#f6f0df" stroke-opacity=".9" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        <g data-build-part="walls">
+          <g data-depot-part="walls"><polygon points="16 40 59 54 59 78 16 64" fill="currentColor" opacity=".4"/>
+          <polygon points="103 40 59 54 59 78 103 64" fill="currentColor" opacity=".58"/>
+          <path d="M27 45v20M38 49v20M49 52v20M70 52v20M81 49v20M92 45v20" stroke="#101619" stroke-opacity=".48" stroke-width="2"/></g>
+        </g>
+        <g data-build-part="roof">
+          <g data-depot-part="roof"><polygon points="16 40 59 25 103 40 59 55" fill="currentColor" opacity=".9"/>
+          <rect x="47" y="16" width="24" height="10" rx="1" fill="currentColor"/>
+          <path d="M51 21h16" stroke="#101619" stroke-width="2"/></g>
+        </g>
+        <g data-build-part="finish">
+          <g data-depot-part="open" data-depot-conveyor="sorting-line">
+            <polygon points="55 61 94 48 108 53 68 67" fill="#101619" fill-opacity=".76" stroke="currentColor" stroke-width="1.2"/>
+            <path d="M65 61l5 2M76 57l5 2M87 53l5 2M98 50l5 2" stroke="#f6f0df" stroke-opacity=".72" stroke-width="1.4" stroke-linecap="round"/>
+            <circle cx="70" cy="68" r="2.2" fill="currentColor"/><circle cx="100" cy="58" r="2.2" fill="currentColor"/>
+            <path d="M79 48l9-3 7 3-9 3z" fill="#f6f0df" fill-opacity=".9" stroke="currentColor" stroke-width="1"/>
+          </g>
+          <g data-depot-part="open" data-building-emblem="folder">
+            <path d="M37 31h14l5 5h16v18H37z" fill="#101619" fill-opacity=".78" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
+            <path d="M42 42h25M54 38v11M50 46l4 4 4-4" fill="none" stroke="#f6f0df" stroke-opacity=".9" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+          </g>
         </g>`
     }),
     // Station-only landmarks, never inferred from a workspace name.
@@ -256,12 +295,20 @@
     notebook: Object.freeze({
       color: '#91bda2',
       markup: `
-        <path d="M9 68l47-15 53 14-49 20z" fill="currentColor" opacity=".22"/>
-        <path d="M22 43l35 10v26L22 67z" fill="currentColor" opacity=".58"/>
-        <path d="M57 53l40-12v24L57 79z" fill="currentColor" opacity=".75"/>
-        <path d="M70 56l14-5v17l-14 5z" fill="#1d3030"/>
-        <path d="M15 42l23-22 20 17 20-19 27 23-47 17z" fill="currentColor"/>
-        <path d="M37 25l21 18 21-20m-50 9l23 18m13-6l14-14" stroke="#203334" stroke-width="2" fill="none"/>`
+        <g data-build-part="foundation">
+          <path d="M9 68l47-15 53 14-49 20z" fill="currentColor" opacity=".22"/>
+        </g>
+        <g data-build-part="walls">
+          <path d="M22 43l35 10v26L22 67z" fill="currentColor" opacity=".58"/>
+          <path d="M57 53l40-12v24L57 79z" fill="currentColor" opacity=".75"/>
+          <path d="M70 56l14-5v17l-14 5z" fill="#1d3030"/>
+        </g>
+        <g data-build-part="roof">
+          <path d="M15 42l23-22 20 17 20-19 27 23-47 17z" fill="currentColor"/>
+        </g>
+        <g data-build-part="finish">
+          <path d="M37 25l21 18 21-20m-50 9l23 18m13-6l14-14" stroke="#203334" stroke-width="2" fill="none"/>
+        </g>`
     }),
     // Station-only: the Memory station's low, wide stacks. Deliberately absent
     // from BLUEPRINT_VARIANTS so no workspace building ever takes it.
@@ -306,32 +353,48 @@
     github: Object.freeze({
       color: '#8fb3cc',
       markup: `
-        <polygon points="60 52 108 70 60 87 12 70" fill="currentColor" opacity=".13" stroke="currentColor" stroke-opacity=".45"/>
-        <polygon points="25 38 60 51 60 78 25 65" fill="currentColor" opacity=".4"/>
-        <polygon points="95 38 60 51 60 78 95 65" fill="currentColor" opacity=".58"/>
-        <polygon points="25 38 43 24 77 24 95 38 60 52" fill="currentColor" opacity=".88"/>
-        <polygon points="43 24 50 13 70 13 77 24" fill="currentColor"/>
-        <path d="M34 47l17 6v12l-17-6zM69 53l17-6v12l-17 6z" fill="#101619" opacity=".54"/>
-        <g data-building-emblem="github">
-          <rect x="46" y="27" width="28" height="25" rx="2" fill="#101619" fill-opacity=".76" stroke="currentColor" stroke-width="1.3"/>
-          <path d="M53 35v11M67 35v3c0 5.5-4.5 9-12 9" fill="none" stroke="#f6f0df" stroke-opacity=".9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-          <circle cx="53" cy="33" r="2.2" fill="currentColor" stroke="#f6f0df" stroke-width="1.2"/>
-          <circle cx="67" cy="33" r="2.2" fill="currentColor" stroke="#f6f0df" stroke-width="1.2"/>
-          <circle cx="53" cy="48" r="2.2" fill="currentColor" stroke="#f6f0df" stroke-width="1.2"/>
+        <g data-build-part="foundation">
+          <polygon points="60 52 108 70 60 87 12 70" fill="currentColor" opacity=".13" stroke="currentColor" stroke-opacity=".45"/>
+        </g>
+        <g data-build-part="walls">
+          <polygon points="25 38 60 51 60 78 25 65" fill="currentColor" opacity=".4"/>
+          <polygon points="95 38 60 51 60 78 95 65" fill="currentColor" opacity=".58"/>
+        </g>
+        <g data-build-part="roof">
+          <polygon points="25 38 43 24 77 24 95 38 60 52" fill="currentColor" opacity=".88"/>
+          <polygon points="43 24 50 13 70 13 77 24" fill="currentColor"/>
+        </g>
+        <g data-build-part="finish">
+          <path d="M34 47l17 6v12l-17-6zM69 53l17-6v12l-17 6z" fill="#101619" opacity=".54"/>
+          <g data-building-emblem="github">
+            <rect x="46" y="27" width="28" height="25" rx="2" fill="#101619" fill-opacity=".76" stroke="currentColor" stroke-width="1.3"/>
+            <path d="M53 35v11M67 35v3c0 5.5-4.5 9-12 9" fill="none" stroke="#f6f0df" stroke-opacity=".9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="53" cy="33" r="2.2" fill="currentColor" stroke="#f6f0df" stroke-width="1.2"/>
+            <circle cx="67" cy="33" r="2.2" fill="currentColor" stroke="#f6f0df" stroke-width="1.2"/>
+            <circle cx="53" cy="48" r="2.2" fill="currentColor" stroke="#f6f0df" stroke-width="1.2"/>
+          </g>
         </g>`
     }),
     travel: Object.freeze({
       color: '#65c6cb',
       markup: `
-        <polygon points="60 54 109 70 60 87 11 70" fill="currentColor" opacity=".13" stroke="currentColor" stroke-opacity=".45"/>
-        <polygon points="22 45 60 57 60 79 22 67" fill="currentColor" opacity=".4"/>
-        <polygon points="98 45 60 57 60 79 98 67" fill="currentColor" opacity=".58"/>
-        <polygon points="22 45 60 32 98 45 60 58" fill="currentColor" opacity=".84"/>
-        <polygon points="46 20 60 14 74 20 74 51 60 56 46 51" fill="currentColor" opacity=".9"/>
-        <path d="M60 14V4M60 7l18 6-18 5" fill="none" stroke="currentColor" stroke-width="2"/>
-        <g data-building-emblem="flight">
-          <circle cx="60" cy="38" r="12" fill="#101619" fill-opacity=".74" stroke="currentColor" stroke-width="1.3"/>
-          <path d="M60 27c1.2 0 1.8 1.1 1.8 2.8v5.4l7.8 4.8v2l-7.8-2.1v4.7l3 2.2v1.6L60 47.1l-4.8 1.3v-1.6l3-2.2v-4.7L50.4 42v-2l7.8-4.8v-5.4c0-1.7.6-2.8 1.8-2.8z" fill="#f6f0df" fill-opacity=".9" stroke="currentColor" stroke-width=".7" stroke-linejoin="round"/>
+        <g data-build-part="foundation">
+          <polygon points="60 54 109 70 60 87 11 70" fill="currentColor" opacity=".13" stroke="currentColor" stroke-opacity=".45"/>
+        </g>
+        <g data-build-part="walls">
+          <polygon points="22 45 60 57 60 79 22 67" fill="currentColor" opacity=".4"/>
+          <polygon points="98 45 60 57 60 79 98 67" fill="currentColor" opacity=".58"/>
+        </g>
+        <g data-build-part="roof">
+          <polygon points="22 45 60 32 98 45 60 58" fill="currentColor" opacity=".84"/>
+          <polygon points="46 20 60 14 74 20 74 51 60 56 46 51" fill="currentColor" opacity=".9"/>
+          <path d="M60 14V4M60 7l18 6-18 5" fill="none" stroke="currentColor" stroke-width="2"/>
+        </g>
+        <g data-build-part="finish">
+          <g data-building-emblem="flight">
+            <circle cx="60" cy="38" r="12" fill="#101619" fill-opacity=".74" stroke="currentColor" stroke-width="1.3"/>
+            <path d="M60 27c1.2 0 1.8 1.1 1.8 2.8v5.4l7.8 4.8v2l-7.8-2.1v4.7l3 2.2v1.6L60 47.1l-4.8 1.3v-1.6l3-2.2v-4.7L50.4 42v-2l7.8-4.8v-5.4c0-1.7.6-2.8 1.8-2.8z" fill="#f6f0df" fill-opacity=".9" stroke="currentColor" stroke-width=".7" stroke-linejoin="round"/>
+          </g>
         </g>`
     })
   });
@@ -353,11 +416,11 @@
     if (!workspace) return '';
     if (['documents', 'downloads', 'desktop'].includes(workspace.everyday_folder))
       return workspace.everyday_folder;
-    if (
-      workspace.shared_data?.manual_agentless_workspace &&
-      journeyVariant(workspace.name) === 'recording'
-    )
-      return 'recording';
+    if (workspace.shared_data?.manual_agentless_workspace) {
+      const interest = variantForInterest(workspace.shared_data.discovery_interest);
+      if (interest) return interest;
+      if (journeyVariant(workspace.name) === 'recording') return 'recording';
+    }
     const variant = variantForBlueprint(
       workspace.blueprint_id,
       workspace.blueprint_builtin === true
@@ -400,6 +463,7 @@
 
   window.OriWorkspaceBuildingArt = Object.freeze({
     variantForBlueprint,
+    variantForInterest,
     journeyVariant,
     variantForWorkspace,
     svgForVariant

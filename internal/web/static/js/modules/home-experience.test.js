@@ -10,6 +10,39 @@ import {
 } from './home-experience.js';
 
 const artwork = 'iVBORw0KGgoAAAAB';
+test('only a writable Music Base offers folder links and only a fresh tools offer invites a review', () => {
+  const c = view();
+  const model = c.homeExperience;
+  const draw = () => experienceHTML(c, () => '');
+  assert.doesNotMatch(draw(), /music-folders/);
+  c.groupTemplateStatus.provider = { plugin_id: 'music-project-management' };
+  c.groupTemplateStatus.program_id = 'music-producer-assistant';
+  model.library.total = 0;
+  delete model.details;
+  assert.match(draw(), />Link folders</);
+  model.library.linked_folders = 1;
+  assert.match(draw(), />Linked folders <span aria-hidden="true">· 1</);
+  model.library.total = 1;
+  c.musicOffer = 'base';
+  assert.doesNotMatch(draw(), /Review REAPER plugin/);
+  model.music_tools = {
+    key: 'ori_reaper',
+    quest_id: 'install_ori_reaper',
+    format: 'reaper',
+    display_name: 'REAPER',
+    plugin_name: 'Ori REAPER Plugin'
+  };
+  assert.match(draw(), /Review REAPER plugin/);
+  assert.match(draw(), /optional Ori REAPER Plugin/);
+  model.music_tools.display_name = 'Studio <Pro>';
+  assert.match(draw(), /Review Studio &lt;Pro&gt; plugin/);
+  model.music_tools.display_name = 'REAPER';
+  model.setup = 'listing';
+  assert.doesNotMatch(draw(), /music-folders|Review REAPER plugin/);
+  model.setup = 'result';
+  model.read_only = true;
+  assert.doesNotMatch(draw(), /music-folders|Review REAPER plugin/);
+});
 function view() {
   const project = { id: 'chapter-1', name: '<draft>', stage: 'writing' };
   return {

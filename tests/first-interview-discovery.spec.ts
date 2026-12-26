@@ -266,7 +266,7 @@ test('closing a scan cancels it and a cancelled workspace still lets me finish t
   await discover(page).click();
   await button(panel, 'Allow one scan').click();
   await button(panel, 'Clear all').click({ timeout: 20000 });
-  await panel.getByRole('checkbox', { name: /Music Production/ }).check();
+  await panel.getByRole('checkbox', { name: /Software Development/ }).check();
   await page.evaluate(() => {
     const write = Storage.prototype.setItem;
     Storage.prototype.setItem = function (k, v) {
@@ -275,7 +275,7 @@ test('closing a scan cancels it and a cancelled workspace still lets me finish t
     };
   });
   await button(panel, 'Review 1 workspace').click();
-  await button(panel, 'Leave out Music Production').click();
+  await button(panel, 'Leave out Software Development').click();
   await button(panel, 'Working style').click();
   await expect(panel.locator('.first-question')).toContainText('to-do list');
   await panel.getByRole('radio').last().check();
@@ -284,44 +284,48 @@ test('closing a scan cancels it and a cancelled workspace still lets me finish t
   await expect(page.locator('.pv-choices')).toBeVisible();
 });
 
-test('a Music Base appearing after review pauses the blank batch and needs its own confirmation', async ({
+test('Music setup rechecks a stale Base review and never falls back to a blank workspace', async ({
   page
 }) => {
   const panel = step(page);
+  const actions: string[] = [];
+  const blanks: string[] = [];
+  page.on('request', r => {
+    if (r.url().includes('/create-operations')) blanks.push(r.url());
+  });
+  await page.route('**/api/personal-assistant/music-base', async route => {
+    const { action, digest } = route.request().postDataJSON();
+    actions.push(action);
+    if (action === 'review')
+      return route.fulfill({
+        json: {
+          step: 'ready',
+          name: 'Music Production',
+          digest: 'a'.repeat(64),
+          plugin: { plugin_id: 'music-project-management', ready: true, version: '0.17.0' }
+        }
+      });
+    expect(digest).toBe('a'.repeat(64));
+    await route.fulfill({
+      status: 409,
+      json: { message: 'The Base changed. Check your map and try again.' }
+    });
+  });
   await button(panel, 'Choose without scanning').click();
   await panel.getByRole('checkbox', { name: 'Making music' }).check();
   await button(panel, 'Review 1 workspace').click();
-  await expect(button(panel, 'Create 1 workspace')).toBeVisible();
-  const base = {
-    id: 'group-template:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-    revision: 'first',
-    name: 'Music Production Base',
-    proposed_group_name: 'Music Production',
-    provider: { kind: 'plugin', plugin_id: 'music-project-management' },
-    program_id: 'music-producer-assistant',
-    kind: 'managed_home',
-    availability: { state: 'creatable', actions: ['review_create_group'] },
-    home: { state: 'absent' }
-  };
-  const confirms: string[] = [];
-  page.on('request', r => {
-    if (r.url().endsWith('/confirm')) confirms.push(r.url());
-  });
-  await page.route('**/api/workspaces/group-templates', route =>
-    route.fulfill({ json: { group_templates: [base] } })
-  );
-  await button(panel, 'Create 1 workspace').click();
-  await expect(panel).toContainText('Your map changed');
-  await expect(button(panel, 'Create 1 workspace')).toHaveCount(0);
-  await button(panel, 'Review Music Base').click();
-  const group = page.locator('#addFolderModal');
-  await expect(group).toBeVisible();
-  await expect(group.locator('[name=workspace-group-template]:checked')).toHaveValue(base.id);
-  await page.keyboard.press('Escape');
-  await expect(group).toBeHidden();
-  await button(page, 'First steps').click();
+  await expect(panel).toContainText('Already enabled');
+  await button(panel, 'Create Base').click();
+  await expect(panel).toContainText('The Base changed');
+  await button(panel, 'Finish later Music Production').click();
+  await button(panel, 'Working style').click();
   await expect(panel.getByRole('radio')).toHaveCount(4);
-  expect(confirms).toEqual([]);
+  expect(actions).toEqual(['review', 'create', 'review']);
+  await button(panel, 'Skip for now').click();
+  await button(page, 'Resume Music setup').click();
+  await expect(button(panel, 'Create Base')).toBeEnabled();
+  expect(actions).toEqual(['review', 'create', 'review', 'review']);
+  expect(blanks).toEqual([]);
 });
 
 test('a partial batch stops at a failed review and preserves verified workspaces', async ({
@@ -374,7 +378,7 @@ test('a real scan, two blank workspaces and only one reviewed style answer', asy
   await checkAccessibility(page);
   await button(panel, 'Clear all').click();
   await panel.getByText('More workspaces').click();
-  for (const name of [/Music Production/, /Software Development/, /Planning travel/])
+  for (const name of [/Collecting notes/, /Software Development/, /Planning travel/])
     await panel.getByRole('checkbox', { name }).check();
   await screenshot(page, '12-checklist');
   await button(panel, 'Review 3 workspaces').click();
@@ -392,7 +396,7 @@ test('a real scan, two blank workspaces and only one reviewed style answer', asy
   const list = (await (await request.get('/api/workspaces')).json()).workspaces;
   expect(list.filter((ws: any) => ws.shared_data?.discovery_interest === 'travel')).toHaveLength(0);
   for (const [id, name] of [
-    ['audio', 'Music Production'],
+    ['notes', 'Personal Knowledge'],
     ['code', 'Software Development']
   ]) {
     const matches = list.filter((ws: any) => ws.shared_data?.discovery_interest === id);

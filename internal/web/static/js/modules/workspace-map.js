@@ -3814,8 +3814,7 @@
       selected +
       multiCls +
       (isHQ ? ' is-hq' : '') +
-      (queuedBuildings.has(ws.id) ? ' is-awaiting-build' : '') +
-      (queuedManagers.has(ws.id) ? ' is-awaiting-manager' : '') +
+      queuedClasses(ws.id) +
       // A folder agent is working on this tile: the same line that lights its
       // LED also marks the tile, so the mark ends when the look ends, fails or
       // reports (visual-hire FR18).
@@ -4071,7 +4070,19 @@
     return mark ? label + ', ' + mark : label;
   }
 
-  function districtHTML(d, selectedId) {
+  // Before the first song gets a tile, the Base itself occupies its empty
+  // district. It keeps the group's identity and Open action, never a child ID.
+  function isMusicBase(ws) {
+    const template = ws.group_template;
+    return (
+      ws.kind === 'group' &&
+      template?.kind === 'managed_home' &&
+      template.program_id === 'music-producer-assistant' &&
+      template.plugin_id === 'music-project-management'
+    );
+  }
+
+  function districtHTML(d, selectedId, options) {
     var ws = d.ws || {};
     // A selected GROUP must keep its highlight across a re-mount, not only
     // until the next applySelection call (PRD FR58).
@@ -4110,6 +4121,10 @@
     // charge rather than as one more building (FR13, FR15).
     var nested = !!d.nested;
     var commander = nested ? String(ws.entry_agent_name || '').trim() : '';
+    const studio =
+      !nested && !collapsed && !d.bare && !conflict && d.memberCount === 0 && isMusicBase(ws)
+        ? window.OriWorkspaceBuildingArt?.svgForVariant('recording', { context: 'map' })
+        : '';
     return (
       '<div class="ws-map-district ws-map-accent-' +
       accent +
@@ -4174,11 +4189,11 @@
       '<span class="ws-map-district-name">' +
       escapeHtml(name) +
       '</span>' +
-      (templateType && templateType !== name
+      (!studio && templateType && templateType !== name
         ? '<span class="ws-map-district-type">' + escapeHtml(templateType) + '</span>'
         : '') +
       '<span class="ws-map-district-count">' +
-      escapeHtml(countLabel) +
+      escapeHtml(studio ? 'Base' : countLabel) +
       '</span>' +
       (commander
         ? '<span class="ws-map-district-commander" title="' +
@@ -4192,10 +4207,15 @@
       // sibling of the tag, as the library badge is (see waitMarkHTML).
       waitMarkHTML(ws.id, name) +
       libraryBadgeHTML(ws.id) +
-      (d.bare || d.sign ? districtOpenHTML(ws.id, name, d.sign ? 'Open group' : 'Open') : '') +
+      (!studio && (d.bare || d.sign)
+        ? districtOpenHTML(ws.id, name, d.sign ? 'Open group' : 'Open')
+        : '') +
       (d.bare ? '' : districtLayoutControlsHTML(ws.id, name, collapsed)) +
       districtMenuButtonHTML(ws.id, name) +
       '</div>' +
+      (studio
+        ? districtOpenHTML(ws.id, name, 'Open Base', studio + tileTeamHTML(ws, options))
+        : '') +
       districtConflictHTML(conflict) +
       '</div>'
     );
@@ -4256,15 +4276,18 @@
 
   // Both the top-level sign and the bare header on a group page have a
   // visible way in, distinct from selecting the name or opening the menu.
-  function districtOpenHTML(id, name, text) {
+  function districtOpenHTML(id, name, text, building) {
     return (
-      '<button type="button" class="ws-map-district-open" data-group-open="' +
+      '<button type="button" class="ws-map-district-open' +
+      (building ? ' ws-map-base-building' + queuedClasses(id) : '') +
+      '" data-group-open="' +
       escapeHtml(id) +
       '" aria-label="' +
-      escapeHtml('Open ' + name + ' group') +
+      escapeHtml('Open ' + (building ? 'Base · ' + name : name + ' group')) +
       '" title="' +
       escapeHtml('Open ' + name) +
       '">' +
+      (building || '') +
       text +
       '<span aria-hidden="true"> ›</span></button>'
     );
@@ -4372,7 +4395,8 @@
             // Open button.
             bare: !!scopeGroupId
           },
-          selectedId
+          selectedId,
+          options
         )
       );
     });
@@ -5446,6 +5470,7 @@
     // deletes backlog items itself — it only ever navigates there.
     var panel = opts && opts.panel;
     var query = panel ? '?panel=' + encodeURIComponent(panel) : '';
+    if (opts?.overview) query = '?mode=details';
     // ?setup=1 opens the workspace's own Setup Wizard on arrival — the same
     // persisted state its banner and dialog show, never a second copy.
     if (opts && opts.setup) query = '?setup=1';
@@ -6968,10 +6993,10 @@
 
   // The map's explicit open: the host's onOpen when it has one, else plain
   // navigation to the workspace's page.
-  function openThroughHost(id, options) {
+  function openThroughHost(id, options, destination) {
     if (!id) return;
-    if (options && typeof options.onOpen === 'function') options.onOpen(id);
-    else openWorkspace(id);
+    if (options && typeof options.onOpen === 'function') options.onOpen(id, destination);
+    else openWorkspace(id, destination);
   }
 
   function bindTiles(container, workspaces, options) {
@@ -6983,7 +7008,12 @@
         button.addEventListener('click', function (e) {
           if (e && e.preventDefault) e.preventDefault();
           if (e && e.stopPropagation) e.stopPropagation();
-          openThroughHost(button.getAttribute('data-group-open'), options);
+          // Match First steps' Open Base action. The default group page
+          // can open Files, which has a different folder linking flow.
+          const destination = button.classList.contains('ws-map-base-building')
+            ? { overview: true }
+            : undefined;
+          openThroughHost(button.getAttribute('data-group-open'), options, destination);
         });
       }
     );
@@ -9394,7 +9424,9 @@
     if (!pending.size) return {};
     for (const id of pending) {
       const ws = workspaces.find(row => row.id === id);
-      if (!ws || ws.parent_id || ws.kind === 'group') return null;
+      if (!ws || ws.parent_id) return null;
+      if (ws.kind === 'group' && (!isMusicBase(ws) || workspaces.some(row => row.parent_id === id)))
+        return null;
     }
     const world = computeWorldLayout(
       workspaces.filter(ws => !pending.has(ws.id)),
@@ -12123,14 +12155,29 @@
     return true;
   }
 
-  // Update mounted tiles immediately. tileHTML reads the same queue when
-  // Home remounts the map (including when a new portrait finishes loading).
+  // An empty Base uses its Open button as the building. The district tag
+  // still owns selection and must not count as a second animation endpoint.
+  const buildings = container =>
+    Array.from(
+      container.querySelectorAll('.ws-map-tile[data-ws-id], .ws-map-base-building[data-group-open]')
+    );
+  const buildingId = el => el.dataset.wsId || el.dataset.groupOpen;
+
+  function queuedClasses(id) {
+    return (
+      (queuedBuildings.has(id) ? ' is-awaiting-build' : '') +
+      (queuedManagers.has(id) ? ' is-awaiting-manager' : '')
+    );
+  }
+
+  // Apply the same queue immediately and after a map or portrait remount.
   function queueTiles(ids, className) {
     const queued = new Set(ids);
     const container = lastMount && lastMount.container;
-    container?.querySelectorAll('.ws-map-tile[data-ws-id]').forEach(tile => {
-      tile.classList.toggle(className, queued.has(tile.dataset.wsId));
-    });
+    if (container)
+      buildings(container).forEach(tile => {
+        tile.classList.toggle(className, queued.has(buildingId(tile)));
+      });
     return queued;
   }
 
@@ -12146,10 +12193,9 @@
     var container = lastMount && lastMount.container;
     if (!container) return null;
     function findTile() {
-      return Array.from(container.querySelectorAll('[data-ws-id]')).find(function (el) {
+      return buildings(container).find(function (el) {
         return (
-          el.getAttribute('data-ws-id') === workspaceId &&
-          el.querySelector('.ws-map-struct [data-build-part]')
+          buildingId(el) === workspaceId && el.querySelector('.ws-map-struct [data-build-part]')
         );
       });
     }
@@ -12258,14 +12304,13 @@
   // Synchronous after HTML replacement: no finished-house flash and no replay
   // when polling, badge responses or placement motion replace the tile.
   function bindBuilds(container) {
-    settledBuilds.forEach(function (id) {
-      Array.from(container.querySelectorAll('[data-ws-id]')).forEach(function (tile) {
-        if (tile.getAttribute('data-ws-id') === id) {
+    if (settledBuilds.size)
+      buildings(container).forEach(function (tile) {
+        if (settledBuilds.has(buildingId(tile))) {
           tile.dataset.buildReveal = 'settled';
           tile.classList.add('is-settled');
         }
       });
-    });
     activeBuilds.forEach(function (build) {
       build.bind();
     });
@@ -12480,14 +12525,18 @@
   function framePlaced(workspaceIds, groupId) {
     var container = lastMount && lastMount.container;
     if (!container || !lastWorldLayout || placementSession || moveState) return 0;
-    var bounds = placedBounds(lastWorldLayout.nodes, workspaceIds);
+    const drawn = new Map(buildings(container).map(el => [buildingId(el), el]));
+    const places = lastWorldLayout.nodes.concat(
+      lastWorldLayout.districts.filter(d => drawn.has(d.id))
+    );
+    var bounds = placedBounds(places, workspaceIds);
     if (!bounds) return 0;
     // Keep the district's name, badge and controls in the frame too: the new
     // tiles sit inside it, and cropping its header leaves no way to tell which
     // Home they joined (FR-17).
     var district = groupId ? renderedDistrict(groupId) : null;
     if (district) {
-      bounds = placedBounds(lastWorldLayout.nodes.concat(district), workspaceIds.concat(groupId));
+      bounds = placedBounds(places.concat(district), workspaceIds.concat(groupId));
     }
     // The Home dock wraps on phones. Fit inside the unobscured canvas just
     // like Fit all, so even a tall stack of new tiles stays reachable.
@@ -12497,7 +12546,7 @@
     setCamera(liftAboveControls(framed, viewport.strip), container, { persist: false });
     var count = 0;
     (Array.isArray(workspaceIds) ? workspaceIds : []).forEach(function (id) {
-      var tile = container.querySelector('.ws-map-tile[data-ws-id="' + cssEscape(id) + '"]');
+      var tile = drawn.get(id);
       if (!tile) return;
       count++;
       tile.classList.add('is-just-placed');
@@ -12506,13 +12555,6 @@
       }, PLACED_HIGHLIGHT_MS);
     });
     return count;
-  }
-
-  function cssEscape(value) {
-    var text = String(value || '');
-    if (typeof CSS !== 'undefined' && CSS && typeof CSS.escape === 'function')
-      return CSS.escape(text);
-    return text.replace(/["\\]/g, '\\$&');
   }
 
   // beginMove reuses the same building/district keyboard transaction as the
@@ -13606,6 +13648,8 @@
     frameHQCreation: frameHQCreation,
     playHQAssembly: playHQAssembly,
     playAssembly: playAssembly,
+    hasBuilding: id =>
+      !!lastMount && buildings(lastMount.container).some(el => buildingId(el) === id),
     // Hide only the artwork while confirmed additions wait their turn. The
     // tile and its keyboard targets remain available across map refreshes.
     queueBuildings: function (ids) {

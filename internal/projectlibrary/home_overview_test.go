@@ -11,6 +11,24 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
+func TestHomeOverviewReportsLinkedFoldersBeforeListingAndOnlyOffersLiveFormats(t *testing.T) {
+	now := time.Now()
+	doc := Document{Roots: []Root{{ID: "here"}, {ID: "gone", RevokedAt: &now}}}
+	state := &workspace.AssistantProgramState{}
+	view := func() HomeOverview { return homeOverview(doc, state, nil, false, nil) }
+	if v := view(); v.LinkedFolders != 1 || v.Total != 0 || len(v.ListedFormats) != 0 {
+		t.Fatalf("empty link %+v", v)
+	}
+	doc.Entries = []Entry{{ID: "song", Observations: []Observation{{RootID: "here", Availability: "available", Format: "reaper", FileModifiedAt: now}}}}
+	if v := view(); !v.ListedFormats["reaper"] {
+		t.Fatalf("missing format %+v", v)
+	}
+	state.ProjectLibraryInactiveRoots = []string{"here"}
+	if v := view(); v.LinkedFolders != 0 || v.ListedFormats["reaper"] || v.Total != 1 {
+		t.Fatalf("inactive source offered tools or lost history %+v", v)
+	}
+}
+
 func TestHomeOverviewRanksOnlyOwnerEvidenceAndKeepsFocusSeparate(t *testing.T) {
 	state := &workspace.AssistantProgramState{}
 	choices := []projecttemplates.HomeSuggestion{

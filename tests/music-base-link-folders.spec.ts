@@ -1,0 +1,262 @@
+import { expect, test } from '@playwright/test';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { freshMusicDemo } from './helpers/music-demo';
+import { installLocalCdn } from './helpers/offline-cdn';
+
+// Run only on a fresh split-profile demo with LM_STUDIO_BASE_URL pointing
+// to the local stand-in. Reviewed mode installs only in that disposable demo.
+const sandbox = process.env.ORI_MUSIC_LINKS_SANDBOX;
+test.skip(!sandbox, 'Requires an isolated Music setup demo');
+test.describe.configure({ retries: 0, timeout: 180000 });
+let model: Awaited<ReturnType<typeof freshMusicDemo>>['model'];
+test.afterAll(async () => {
+  await model?.stop();
+});
+test('First steps creates one empty Music Base, then the owner links selected folders', async ({
+  request,
+  page,
+  baseURL
+}) => {
+  const demo = await freshMusicDemo(request, baseURL, sandbox!);
+  model = demo.model;
+  const { home } = demo;
+  const files = ['Music/Night', 'Studio/Dawn'];
+  for (const song of files) {
+    mkdirSync(join(home, song));
+    writeFileSync(join(home, song, 'mix.rpp'), 'unchanged', { flag: 'wx' });
+  }
+  await installLocalCdn(page);
+  const manual = process.env.ORI_MUSIC_LINKS_MANUAL === '1';
+  const scans: string[] = [];
+  const plans: string[] = [];
+  const changes: string[] = [];
+  const errors: string[] = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('request', r => {
+    if (
+      r.url().endsWith('/personal-assistant/everyday-folders') &&
+      r.postDataJSON().action === 'scan'
+    )
+      scans.push('scan');
+    if (r.url().endsWith('/personal-assistant/music-base')) plans.push(r.postDataJSON().action);
+    if (r.method() === 'POST' && r.url().includes('/library/'))
+      changes.push(new URL(r.url()).pathname.split('/library/')[1]);
+  });
+  const shot = (name: string) =>
+    page.screenshot({
+      path: join(
+        'tasks/evidence-music-base-link-folders',
+        (manual ? 'manual-' : '') + name + '.png'
+      ),
+      animations: 'disabled'
+    });
+  const button = (name: string | RegExp) =>
+    page.getByRole('button', { name, exact: typeof name === 'string' });
+  await page.goto('/?view=map');
+  await button('First steps').click();
+  const wizard = page.locator('dialog.first-discovery[open]');
+  if (manual) {
+    await button('Choose without scanning').click();
+    await wizard.getByRole('checkbox', { name: 'Making music' }).check();
+    await wizard.getByRole('checkbox', { name: 'Building software' }).check();
+    await button('Review 2 workspaces').click();
+  } else {
+    await wizard.getByRole('button', { name: /^Discover on my/ }).click();
+    await button('Allow one scan').click();
+    await expect(wizard).toContainText('REAPER', { timeout: 20000 });
+    await button('Clear all').click();
+    await wizard.getByRole('checkbox', { name: /^Music Production/ }).check();
+    await button('Review 1 workspace').click();
+  }
+  await expect(wizard).toContainText('0 linked folders', { timeout: 60000 });
+  await shot('01-setup');
+  expect(plans).toEqual(['review']);
+  const proceed = button(/^(Download & set up|Create) (Base|2 workspaces)$/);
+  if ((await proceed.textContent())?.includes('Download')) {
+    // A network failure cannot silently fall back to an ordinary workspace.
+    await page.route(
+      '**/api/personal-assistant/music-base',
+      async route => {
+        expect(route.request().postDataJSON().action).toBe('install');
+        await route.fulfill({ status: 502, json: { message: 'Interrupted download' } });
+      },
+      { times: 1 }
+    );
+    await proceed.click();
+    await expect(wizard).toContainText('Interrupted download', { timeout: 60000 });
+    expect(plans).toEqual(['review', 'install', 'review']);
+    const saved = (await (await request.get('/api/workspaces')).json()).workspaces;
+    expect(saved).toHaveLength(manual ? 2 : 1);
+    if (manual) expect(saved.some((ws: any) => ws.name === 'Software Development')).toBe(true);
+  }
+  await proceed.click();
+  await expect(wizard).toContainText(manual ? 'Meet your team' : 'Meet your manager', {
+    timeout: 85000
+  });
+  await expect(button(manual ? 'Hire 2 managers' : 'Hire Lyra')).toBeVisible();
+  await shot('02-manager');
+  expect(plans.at(-1)).toBe('create');
+  const workspaces = (await (await request.get('/api/workspaces')).json()).workspaces;
+  const base = workspaces.find((w: any) => w.name === 'Music Production');
+  expect(base.kind).toBe('group');
+  const roots = async () =>
+    await (
+      await request.get('/api/workspaces/' + base.id + '/assistant-program/library/roots')
+    ).json();
+  expect(await roots()).toMatchObject({ initialized: true, total_roots: 0 });
+  expect(changes).toEqual([]);
+  await button(manual ? 'I’ll decide later' : 'Hire Lyra').click();
+  await expect(wizard).toContainText('Which reply', { timeout: 25000 });
+  await button('Skip for now').click();
+  await page.locator('.first-start').filter({ hasText: 'Open Base' }).click();
+  await page.waitForURL('**/workspaces/' + encodeURIComponent(base.folder_slug) + '?mode=details');
+  await expect(button('Link folders')).toBeVisible();
+  await shot('03-empty');
+  if (manual) {
+    expect(workspaces).toHaveLength(3);
+    await expect(page.locator('.home-experience-lead')).toHaveCount(0);
+    await button('Link folders').click();
+    const dialog = page.locator('dialog.music-links[open]');
+    await expect(dialog).toContainText('Workspaces');
+    await expect(dialog.getByRole('button', { name: 'Suggested' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: /^This (Mac|computer)/ }).click();
+    await shot('04-picker');
+    await dialog.getByRole('button', { name: 'Maybe later' }).click();
+    expect(scans).toEqual([]);
+    expect((await roots()).total_roots).toBe(0);
+    expect(errors).toEqual([]);
+    return;
+  }
+  expect(scans).toEqual(['scan']);
+  await button('Start a song idea').click();
+  await page.getByLabel('Working title').fill('Blue hour');
+  await page.getByLabel('First idea (optional)').fill('Record a scratch vocal');
+  await shot('03a-idea');
+  await button('Save idea').click();
+  await page.waitForURL('**/notes/*', { timeout: 15000 });
+  const noteID = new URL(page.url()).pathname.split('/').at(-1);
+  const note = await (await request.get('/api/notes/' + noteID)).json();
+  expect(note.note || note).toMatchObject({
+    workspace_id: base.id,
+    name: 'Blue hour',
+    content: 'Record a scratch vocal'
+  });
+  await page.goto('/workspaces/' + encodeURIComponent(base.folder_slug) + '?mode=details');
+  expect((await roots()).total_roots).toBe(0);
+  await button('Link folders').click();
+  const links = page.locator('dialog.music-links[open]');
+  await expect(links).toContainText('Studio');
+  // A folder-backed workspace is still its own workspace after a link.
+  const hq = workspaces.find((w: any) => w.id !== base.id).id;
+  const everyday = async (action: string, selected?: Record<string, string>) => {
+    return page.evaluate(
+      async data => {
+        const res = await fetch('/api/personal-assistant/everyday-folders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
+        if (!res.ok) throw Error(await res.text());
+        return (await res.json()).folders.find((f: any) => f.key === 'downloads');
+      },
+      { hq, action, selected }
+    );
+  };
+  const downloads = await everyday('review');
+  const anchored = await everyday('setup', { downloads: downloads.review });
+  expect(anchored.added).toBe(true);
+  await links.getByRole('button', { name: 'Workspaces' }).click();
+  await links.getByRole('checkbox', { name: /Downloads/ }).check();
+  await button('Review 1 folder').click();
+  await links.getByRole('checkbox', { name: /List songs now/ }).uncheck();
+  await button('Link 1 folder').click();
+  await expect(button('Linked folders')).toBeVisible();
+  expect((await roots()).total_roots).toBe(1);
+  expect(changes.some(p => p.includes('scans/'))).toBe(false);
+  await button('Linked folders').click();
+  await expect(links).toContainText('Not listed yet');
+  await links.getByRole('button', { name: 'List songs' }).click();
+  await links.getByRole('button', { name: 'List songs' }).click();
+  await expect(links).toBeHidden();
+  await button('Linked folders').click();
+  await expect(links).toContainText('Songs listed');
+  await button('Unlink').click();
+  await expect(links).toContainText('No files or workspaces will be deleted');
+  await button('Unlink folder').click();
+  await expect(button('Link folders')).toBeVisible();
+  expect((await everyday('review')).workspace_id).toBe(anchored.workspace_id);
+  await button('Link folders').click();
+  await expect(links).toContainText('Studio');
+  await links.getByRole('checkbox', { name: /Music/ }).check();
+  await links.getByRole('checkbox', { name: /Studio/ }).check();
+  await links.getByRole('button', { name: 'Workspaces' }).click();
+  await links.getByRole('button', { name: 'Suggested' }).click();
+  await expect(links.getByRole('checkbox', { name: /Studio/ })).toBeChecked();
+  await shot('04-choose');
+  await button('Review 2 folders').click();
+  await shot('05-review');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await shot('05a-mobile');
+  expect(await links.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  expect((await roots()).roots.filter((r: any) => !r.revoked_at)).toHaveLength(0);
+  await button('Link & list songs').click();
+  await expect(links).toBeHidden({ timeout: 30000 });
+  await expect(page.locator('.home-experience')).toContainText('2 songs');
+  const offer = button('Review REAPER plugin');
+  await expect(offer).toBeVisible();
+  await offer.scrollIntoViewIfNeeded();
+  await shot('06-linked');
+  await button('Just list my songs').click();
+  await expect(offer).toHaveCount(0);
+  const modal = page.locator('#specialistSetupJourneyModal');
+  await button(/^Choose active songs/).click();
+  const active = page.locator('dialog.home-active-songs[open]');
+  const selected = active
+    .locator('[data-song]')
+    .filter({ hasText: 'Dawn' })
+    .locator('input[data-pick]');
+  await selected.check();
+  await active.locator('.active-songs-create input').check();
+  await button('Review changes').click();
+  await active.getByRole('button', { name: 'Review REAPER plugin' }).click({ timeout: 10000 });
+  await expect(modal.getByRole('button', { name: 'Install', exact: true })).toBeVisible({
+    timeout: 60000
+  });
+  await modal.locator('#specialistSetupJourneyClose').click();
+  await expect(selected).toBeChecked();
+  await active.locator('button.btn-close').click();
+  await expect(active).toBeHidden();
+  expect((await (await request.get('/api/workspaces')).json()).workspaces).toHaveLength(3);
+  await button('Linked folders').click();
+  await expect(links).toContainText('Songs listed');
+  await shot('07-manage');
+  await links.getByRole('button', { name: 'Review REAPER plugin' }).click();
+  const tools = page.locator('#specialistSetupJourneyModal');
+  const install = tools.getByRole('button', { name: 'Install', exact: true });
+  await expect(install).toBeVisible({ timeout: 60000 });
+  await expect(tools).toContainText('Your songs stay listed either way');
+  await shot('08-reaper-review');
+  await install.click();
+  const enable = tools.getByRole('button', { name: 'Enable', exact: true });
+  const enableStep = tools.getByRole('button', { name: 'Enable plugin', exact: true });
+  await expect(enable.or(enableStep).first()).toBeVisible({ timeout: 90000 });
+  if (await enableStep.isVisible()) await enableStep.click();
+  await expect(enable).toBeVisible({ timeout: 60000 });
+  await enable.click();
+  await tools.getByRole('button', { name: 'Back to Music Production' }).click({ timeout: 60000 });
+  await expect(tools).toBeHidden();
+  await expect(button('Read song details')).toBeVisible({ timeout: 20000 });
+  expect(changes.some(p => p.includes('fill'))).toBe(false);
+  await button('Read song details').click();
+  await expect(button('Not now')).toBeVisible();
+  await shot('09-reading');
+  await button('Not now').click();
+  expect((await roots()).roots.filter((r: any) => !r.revoked_at)).toHaveLength(2);
+  expect(changes.filter(p => p.endsWith('scans/commit'))).toHaveLength(3);
+  expect(changes.some(p => p.includes('fill') && !p.includes('dismiss'))).toBe(false);
+  for (const song of files)
+    expect(readFileSync(join(home, song, 'mix.rpp'), 'utf8')).toBe('unchanged');
+  expect(errors).toEqual([]);
+});

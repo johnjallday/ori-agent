@@ -50,6 +50,7 @@ func (b *ServerBuilder) installReviewedIntegrationUpdates() {
 	b.pluginHandler.SetReviewedReplacement(updates.replacement)
 	if b.server != nil {
 		b.server.reviewedReleases = updates
+		b.server.musicSetup = &musicBaseSetup{b: b}
 	}
 }
 

@@ -1,6 +1,9 @@
 import { portrait } from './everyday-team.js';
 
-const tile = id => document.querySelector(`.ws-map-tile[data-ws-id="${CSS.escape(id)}"]`);
+const tile = id =>
+  document.querySelector(
+    `.ws-map-tile[data-ws-id="${CSS.escape(id)}"], .ws-map-base-building[data-group-open="${CSS.escape(id)}"]`
+  );
 
 // Line up at HQ in the same order as the destinations. A shared starting
 // point would hide managers headed in the same direction behind one another.
@@ -93,7 +96,7 @@ function startTogether(steps, start) {
 }
 
 // Presentation only: even Replay has no access to creation, layout or hire writes.
-export async function playEveryday({ steps, version, current, frame, start, group }) {
+export async function playEveryday({ steps, version, current, frame, start, group, completed }) {
   const transition = window.OriCreationTransition;
   if (
     !steps.length ||
@@ -153,6 +156,21 @@ export async function playEveryday({ steps, version, current, frame, start, grou
       if (index === 0)
         document.querySelector('[data-creation-map-status] button')?.focus({ preventScroll: true });
       await motion.done;
+    }
+    // Let the finished buildings and seated managers be seen before First
+    // steps returns. The same dismissal paths can advance immediately.
+    if (completed && motion && !stopped && current() && transition.isCurrent(handle)) {
+      const title = completed();
+      await new Promise(resolve => {
+        const timer = setTimeout(resolve, 1000);
+        motion = {
+          skip() {
+            clearTimeout(timer);
+            resolve();
+          }
+        };
+        transition.showStatus(handle, { title, actions: [{ label: 'Continue', run: skip }] });
+      });
     }
   } finally {
     listeners.abort();

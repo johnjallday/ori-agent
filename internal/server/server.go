@@ -85,6 +85,7 @@ type Server struct {
 	// reviewedReleases finds and verifies reviewed releases. Blueprint recovery
 	// uses it to install a reviewed Home provider; nil when plugins are off.
 	reviewedReleases *reviewedIntegrationUpdates
+	musicSetup       *musicBaseSetup
 	// externalMemory syncs other agents' memory into the read-only mirror once
 	// the server is serving, then daily. Stopped on shutdown.
 	externalMemory *externalmemory.Runner

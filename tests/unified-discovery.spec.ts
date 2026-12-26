@@ -114,7 +114,8 @@ test('one approved scan, an editable map and team, then a separate first look', 
   await page.setViewportSize({ width: 1366, height: 900 });
   for (const item of await panel.locator('.first-found input').all()) {
     const label = await item.locator('..').innerText();
-    if (!/^(Downloads|Documents|Desktop|Music Production)/.test(label.trim())) await item.uncheck();
+    if (!/^(Downloads|Documents|Desktop|Software Development)/.test(label.trim()))
+      await item.uncheck();
   }
   await pick(/^Documents/).uncheck();
   await button('Review 3 workspaces').click();
@@ -158,7 +159,7 @@ test('one approved scan, an editable map and team, then a separate first look', 
   const assembling = page.locator('.ws-map-struct.is-assembling');
   await expect(status).toContainText('Building 3 workspaces', { timeout: 20000 });
   await status.getByText('Pause').click();
-  await expect(status).toContainText('Downloads · Desktop · Music Production');
+  await expect(status).toContainText('Downloads · Desktop · Software Development');
   await expect(panel).toBeHidden();
   await expect(page.locator('dialog:modal')).toHaveCount(0);
   await expect(assembling).toHaveCount(3);
@@ -201,7 +202,7 @@ test('one approved scan, an editable map and team, then a separate first look', 
   await denyReview();
   await button('First steps').click();
   await expect(panel).toContainText('couldn’t be verified');
-  await expect(button('Hire Lyra')).toBeEnabled();
+  await expect(button('Hire Ada')).toBeEnabled();
   await shot(page, '06-unavailable');
   await button('Try again').click();
   await expect(panel).toContainText('3 of 3 selected');
@@ -209,13 +210,13 @@ test('one approved scan, an editable map and team, then a separate first look', 
   const clerk = panel.getByRole('textbox', { name: 'Downloads mail clerk name' });
   await expect(clerk).toHaveValue('Finn');
   await expect(panel.getByRole('textbox', { name: 'Desktop organizer name' })).toHaveValue('Luna');
-  await clerk.fill(' lyra ');
+  await clerk.fill(' ada ');
   await expect(button('Hire 3 managers')).toBeDisabled();
   await clerk.fill('Finley');
   await pick(/Luna/).uncheck();
   await button('Hire 2 managers').click();
   await expect(status).toContainText('2 managers are on their way', { timeout: 15000 });
-  await expect(status).toContainText('Finley · Lyra');
+  await expect(status).toContainText('Finley · Ada');
   await expect(panel).toBeHidden();
   const walkers = page.locator('.everyday-walker');
   await expect(walkers).toHaveCount(2);
@@ -244,18 +245,18 @@ test('one approved scan, an editable map and team, then a separate first look', 
   await shot(page, '08-style');
   await denyReview();
   await button('Skip for now').click();
-  await expect(page.locator('.first-start')).toContainText('Meet Lyra');
+  await expect(page.locator('.first-start')).toContainText('Meet Ada');
   await expect(page.getByText(/Some workspaces couldn’t be verified/)).toBeVisible();
   await expect(button('Add workspaces')).toBeEnabled();
   await button('Explore my map').click();
   await button('First steps').click();
   const first = page.locator('.first-start').filter({ hasText: 'Review access with Finley' });
   await expect(first).toBeVisible();
-  await expect(page.locator('.first-start').filter({ hasText: 'Meet Lyra' })).toBeVisible();
+  await expect(page.locator('.first-start').filter({ hasText: 'Meet Ada' })).toBeVisible();
   await shot(page, '09-first-activity');
   await button('Add workspaces').click();
   await expect(pick(/^Downloads/)).toBeDisabled();
-  await expect(pick(/Making music/)).toBeDisabled();
+  await expect(pick(/Building software/)).toBeDisabled();
   await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(0);
   await shot(page, 'more-workspaces');
   await button('Back to activities').click();
@@ -264,12 +265,12 @@ test('one approved scan, an editable map and team, then a separate first look', 
   const ws = (name: string) => workspaces.find((row: any) => row.name === name);
   expect(ws('Documents')).toBeUndefined();
   expect(workspaces.filter((row: any) => row.shape === 'anchored')).toHaveLength(2);
-  expect(ws('Music Production')).toMatchObject({
+  expect(ws('Software Development')).toMatchObject({
     shape: 'managed',
     agent_count: 1,
     open_task_count: 0
   });
-  expect(ws('Music Production').directory_references).toHaveLength(1);
+  expect(ws('Software Development').directory_references).toHaveLength(1);
   expect(ws('Downloads')).toMatchObject({ shape: 'anchored', agent_count: 1, open_task_count: 0 });
   expect(ws('Desktop')).toMatchObject({ shape: 'anchored', agent_count: 0, open_task_count: 0 });
   expect(requests.filter(r => r.action === 'hire').map(r => Object.keys(r.hires))).toEqual([
@@ -315,9 +316,9 @@ test('one approved scan, an editable map and team, then a separate first look', 
   await expect(page.locator('.first-start').filter({ hasText: 'Review access' })).toHaveCount(0);
   expect(looks).toEqual(['Finley', 'Arthur']);
   expect(requests.filter(r => r.action === 'scan')).toHaveLength(1);
-  await page.locator('.first-start').filter({ hasText: 'Meet Lyra' }).click();
-  await expect(page.locator('.journey-sheet[open]')).toContainText('Welcome to your studio');
-  await shot(page, '12-studio');
+  await page.locator('.first-start').filter({ hasText: 'Meet Ada' }).click();
+  await expect(page.locator('.journey-sheet[open]')).toContainText('Let’s plan your next build');
+  await shot(page, '12-build');
   expect(readFileSync(join(sandbox!, 'home/Downloads/receipt.txt'), 'utf8')).toBe('unchanged');
   expect(readFileSync(join(sandbox!, 'home/Music/take.rpp'), 'utf8')).toBe('unchanged');
 });

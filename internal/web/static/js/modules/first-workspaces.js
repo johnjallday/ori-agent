@@ -64,7 +64,10 @@ async function createOne(idea, hq, active, record) {
 // Music Base (which has its own confirmation) out of this operation.
 export function blanks(rows, excluded) {
   return rows
-    .filter(({ idea, target }) => target && !target.base && !target.url && !excluded.has(idea.name))
+    .filter(
+      ({ idea, target }) =>
+        idea.id !== 'audio' && target && !target.base && !target.url && !excluded.has(idea.name)
+    )
     .map(row => row.idea);
 }
 

@@ -39,6 +39,7 @@ var everydayFoundKey = regexp.MustCompile(`^found-[0-9a-f]{24}$`)
 // request may confirm comes from here, never from the request.
 type everydayPlace struct {
 	key, path, identity string
+	songs               int
 	holds, note         string
 	// likely says the place may be recommended; ticked, that it is.
 	refused, likely, ticked bool
@@ -62,6 +63,7 @@ type everydayScan struct {
 	// Suggestions is what came of the assistant's turn, "" when there was none.
 	Suggestions string `json:"suggestions,omitempty"`
 
+	music  []everydayPlace
 	places []everydayPlace
 	// everyday is what the scan saw of the three, by key.
 	everyday map[string]everydayPlace
@@ -301,7 +303,7 @@ func (h *Handler) everydayGuards() folderpath.RootGuards {
 func newEverydayScan(survey folderdigest.Survey) everydayScan {
 	scan := everydayScan{
 		Token: rand.Text(), End: string(survey.End), Nothing: survey.Nothing,
-		Hints: survey.WorkspaceHints(), LeftOut: everydayLeftOut(survey), everyday: map[string]everydayPlace{},
+		music: musicPlaces(survey), Hints: survey.WorkspaceHints(), LeftOut: everydayLeftOut(survey), everyday: map[string]everydayPlace{},
 	}
 	for _, app := range survey.Apps {
 		scan.Apps = append(scan.Apps, app.Name)
