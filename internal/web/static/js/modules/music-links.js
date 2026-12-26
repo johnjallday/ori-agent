@@ -257,7 +257,7 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer, 
       );
       body.append(node('p', 'Any completed links are kept. Your original files stay in place.'));
       footer.append(
-        action('Close', () => dialog.close()),
+        journey ? skipFolders() : action('Close', () => dialog.close()),
         action('Check folders', start, true)
       );
     } finally {
@@ -287,7 +287,7 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer, 
         'This creates the list in your Base. You’ll choose folders separately.'
       );
       footer.append(
-        action('Cancel', () => dialog.close()),
+        journey ? skipFolders() : action('Cancel', () => dialog.close()),
         action(
           'Start song list',
           async () => {
@@ -390,11 +390,12 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer, 
         })
       );
   }
+  function skipFolders() {
+    return action('Skip folders', () => dialog.close('skip'));
+  }
   function defer() {
     if (state.roots.length) return action('Back', start);
-    return journey
-      ? action('Skip folders', () => dialog.close('skip'))
-      : action('Maybe later', () => dialog.close());
+    return journey ? skipFolders() : action('Maybe later', () => dialog.close());
   }
   async function choose(which) {
     source = which;

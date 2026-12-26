@@ -145,8 +145,65 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     await dialog.getByRole('button', { name: /^This (Mac|computer)/ }).click();
     await shot('04-picker');
     await page.keyboard.press('Escape');
+    await expect(button('Continue setup')).toBeVisible();
+
+    // An older Base may already have projects, with no initialized list.
+    // Refusing initialization must still leave the profile usable.
+    await button('Files').click();
+    await button('Overview').click();
+    const api = '**/assistant-program/';
+    await page.route(
+      api + 'library/roots',
+      route =>
+        route.fulfill({ json: { provider_read_only: false, initialized: false, roots: [] } }),
+      { times: 1 }
+    );
+    await page.route(
+      api + 'library/initialize/review',
+      route => route.fulfill({ json: { home_id: base.id, token: 'preview', linked_count: 1 } }),
+      { times: 1 }
+    );
     await button('Continue setup').click();
+    await expect(dialog).toContainText('Review the existing projects');
+    await shot('04a-existing');
     await button('Skip folders').click();
+    await expect(studio).toBeVisible();
+    await page.goBack();
+    await expect(studio).toBeHidden();
+    await expect(button('Files')).toHaveAttribute('aria-pressed', 'true');
+    expect(changes).not.toContain('initialize/commit');
+    await button('Overview').click();
+
+    // Exercise withdrawn template picks and an explicit no-preference draft
+    // over older song defaults without saving fixture data to the demo.
+    const before = await profile();
+    const overlay = {
+      defaults: { tempo_bpm: 100 },
+      studio_draft: {
+        daws: { apps: ['reaper'], primary: 'reaper' },
+        resources: { no_preference: true },
+        templates: { mode: 'preferred', picks: [{ key: 'gone', use: 'Vocal' }] },
+        workflow: { no_preference: true }
+      }
+    };
+    await page.route(
+      api + 'profile',
+      route => route.fulfill({ json: { ...before, profile: overlay } }),
+      { times: 1 }
+    );
+    await button('Continue setup').click();
+    await expect(studio).toContainText('A saved template is unavailable');
+    await button('Skip studio').click();
+    await expect(studio.getByRole('alert')).toContainText('Choose another template answer');
+    await button('Continue').click();
+    await expect(studio.getByRole('alert')).toContainText('Choose another template answer');
+    await studio.locator('summary').click();
+    await expect(studio.getByRole('checkbox', { name: 'No preference' })).toBeChecked();
+    await expect(studio.getByLabel('Tempo (BPM)')).toHaveValue('');
+    await button('Finish later').click();
+    await expect(studio).toBeHidden();
+    expect((await profile()).revision).toBe(before.revision);
+    await button('Continue setup').click();
     await expect(studio).toBeVisible();
     await shot('04a-skip-studio');
     await button('Skip studio').click();
@@ -162,6 +219,7 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     expect(errors).toEqual([]);
     return;
   }
+  await expect(page.locator('.home-experience-lead')).toContainText('Lyra');
   expect(scans).toEqual(['scan']);
   await button('Start a song idea').click();
   await page.getByLabel('Working title').fill('Blue hour');
@@ -329,11 +387,11 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   expect(errors).toEqual([]);
   const modal = page.locator('#specialistSetupJourneyModal');
   await button(/^Change active songs/).click();
-  await active
+  const night = active
     .locator('[data-song]')
     .filter({ hasText: 'Night' })
-    .locator('input[data-pick]')
-    .check();
+    .locator('input[data-pick]');
+  await night.check();
   await active.locator('.active-songs-create input').check();
   await button('Review changes').click();
   await active.getByRole('button', { name: 'Review REAPER plugin' }).click({ timeout: 10000 });
@@ -342,6 +400,7 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   });
   await modal.locator('#specialistSetupJourneyClose').click();
   await expect(selected).toBeChecked();
+  await expect(night).toBeChecked();
   await active.locator('button.btn-close').click();
   await expect(active).toBeHidden();
   expect((await (await request.get('/api/workspaces')).json()).workspaces).toHaveLength(3);

@@ -53,15 +53,22 @@ func (h *Handler) HomeProfiles() *homeprofile.Service {
 // Studio setup works before hiring. A proposed primary name or another
 // workspace's agent with the same name is not this Base's Manager.
 func (h *Handler) studioManagerName(home *workspace.Workspace) string {
+	if manager := h.studioManager(home); manager != nil {
+		return manager.Name
+	}
+	return ""
+}
+
+func (h *Handler) studioManager(home *workspace.Workspace) *libraryLeadView {
 	name := projectlibrary.BoundManagerName(home)
 	if name == "" {
-		return ""
+		return nil
 	}
 	local, found, err := h.workspaceTaskStore.GetWorkspaceAgent(home.ID, name)
 	if err != nil || !found || local == nil || local.Status == types.AgentStatusDisabled {
-		return ""
+		return nil
 	}
-	return name
+	return &libraryLeadView{Name: name, Role: string(local.Role), Appearance: local.Appearance}
 }
 
 // Resolve the Studio from the owner's Base, never from a submitted ID.

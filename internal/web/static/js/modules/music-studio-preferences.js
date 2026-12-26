@@ -76,6 +76,10 @@ function checks(group, options, saved) {
   return inputs;
 }
 
+export function withdrawnTemplate(view, templates) {
+  return templates?.mode === 'preferred' && !view.studio_template_start;
+}
+
 function studioFields(body, panel, library) {
   const view = panel.view;
   const copy = questions(view);
@@ -122,6 +126,16 @@ function studioFields(body, panel, library) {
   body.append(
     node('small', 'This won’t read any templates. Manage template access in Team and settings.')
   );
+  if (withdrawnTemplate(view, saved.templates)) {
+    const notice = node(
+      'p',
+      'A saved template is unavailable. Choose another answer above to replace the saved picks, or finish later and review them in Team and settings.',
+      'home-review-hint'
+    );
+    notice.id = 'studio-template-unavailable';
+    templates.setAttribute('aria-describedby', notice.id);
+    body.append(notice);
+  }
   const details = node('details');
   details.append(
     node('summary', 'Other DAWs, resources and workflow'),
@@ -149,7 +163,7 @@ function studioFields(body, panel, library) {
   const readWorkflow = workflow(
     workflowFields,
     panel,
-    saved.workflow?.no_preference ? undefined : saved.workflow
+    view.profile?.studio_draft?.workflow || view.studio_answers?.workflow
   );
   body.append(details);
   return () => {
@@ -212,6 +226,7 @@ export function studioPage(step, view) {
     draft.daws.pending_others ||
     !draft.templates ||
     !draft.resources ||
+    withdrawnTemplate(view, draft.templates) ||
     (!draft.workflow && !view.studio_template_start)
   )
     return 'studio';
@@ -222,7 +237,7 @@ export function studioPage(step, view) {
 export async function openStudioPreferences({ id, step, journey, current, read, library }) {
   const panel = new HomeProfilePanel({ workspaceId: id });
   panel.view = await panel.request();
-  if (!current()) return;
+  if (!current() || document.querySelector('dialog.home-review[open]')) return;
   if (
     !panel.view.studio_listing ||
     panel.view.read_only ||
@@ -276,12 +291,23 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
       );
     }
     body.append(node('h3', 'Studio draft'));
-    for (const [label, value] of summaryRows(panel.view, draft))
+    for (const [label, value] of summaryRows(panel.view, draft)) {
+      if (label === 'Workflow and defaults' && draft.workflow?.no_preference) {
+        row(
+          label,
+          workflowDefaults(panel.view.profile).no_preference
+            ? 'No preference'
+            : 'No preference · clears saved song defaults',
+          'studio'
+        );
+        continue;
+      }
       if (
         (value && !(label === 'Other DAWs' && value === 'None')) ||
         ['Main DAW', 'Templates', 'Goal'].includes(label)
       )
         row(label, value, label === 'Goal' ? 'goal' : 'studio');
+    }
     body.append(
       node(
         'small',
@@ -297,21 +323,24 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
     body.append(node('small', 'Answers stay in this Base as a draft until you confirm.'));
   }
 
+  const active = () => current() && dialog.open;
+  const abandon = () => dialog.close('abandon');
   async function run(target) {
-    if (busy || !current()) return;
+    if (!active()) return abandon();
+    if (busy) return;
     busy = form.inert = pause.disabled = true;
     status.textContent = '';
     try {
       if (target === 'confirm') {
         const fresh = await read();
-        if (!current()) return;
+        if (!active()) return abandon();
         if (!fresh || fresh.library.revision !== library.revision)
           throw Object.assign(
             Error('Your song list changed. Review the latest setup before confirming.'),
             { code: 'home_profile_changed' }
           );
-        await saveStudioAnswers(panel, { confirm: true }, current);
-        journey.remember('');
+        await saveStudioAnswers(panel, { confirm: true }, active);
+        if (active()) journey.remember('');
       } else if (!review && (dirty || target === 'next' || target === 'skip')) {
         const data =
           target === 'skip'
@@ -319,10 +348,12 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
               ? studioDefaults(panel.view)
               : { goal: draft.goal || noPreference }
             : fields();
+        if (withdrawnTemplate(panel.view, data.templates))
+          throw Error('Choose another template answer or finish later to keep your current draft.');
         if (data.daws?.pending_others) data.daws = { ...data.daws, pending_others: false };
-        await saveStudioAnswers(panel, data, current);
+        await saveStudioAnswers(panel, data, active);
       }
-      if (!current()) return;
+      if (!active()) return abandon();
       dialog.close(target);
     } catch (error) {
       status.textContent = error.message || 'Couldn’t save. Check your draft and try again.';
@@ -354,9 +385,14 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
     e.preventDefault();
     void run('later');
   };
+  // History navigation can change the underlying workspace view without
+  // unloading the page. Stop remaining draft writes and release the modal.
+  window.addEventListener('popstate', abandon);
   dialog.onclose = () => {
+    window.removeEventListener('popstate', abandon);
     dialog.remove();
     const target = dialog.returnValue;
+    if (target === 'abandon' || !current()) return;
     if (target === 'confirm')
       void journey.leave('Studio preferences saved. You can edit them in Team and settings.');
     else if (target === 'later') void journey.leave('You can continue setup anytime.');

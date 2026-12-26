@@ -168,6 +168,10 @@ func TestStudioDeclineNeverCallsTemplateOperation(t *testing.T) {
 		}
 		summary, err := h.buildAssistantProgramSummary(home, nil)
 		view := f.view(h.GetAssistantProfile, http.MethodGet, "")
+		lead := h.studioManager(home)
+		if (lead == nil) != (manager == "") || (lead != nil && lead.Name != manager) {
+			t.Fatalf("unexpected studio lead %v for bound manager %q", lead, manager)
+		}
 		if err != nil || summary.StudioSetup != state || summary.StudioManager != manager || view.StudioManager != manager {
 			t.Fatalf("studio state %q manager %q profile %q: %v", summary.StudioSetup, summary.StudioManager, view.StudioManager, err)
 		}

@@ -1,5 +1,8 @@
 import { node } from './personal-vault.js';
 
+// Between screens the preceding dialog is already closed. Block re-entry
+// through Overview until the next screen has finished loading.
+const loading = new WeakSet();
 const steps = ['folders', 'songs', 'studio', 'goal'];
 const key = id => 'ori.music.setup.' + id;
 
@@ -45,7 +48,9 @@ export function startStudioJourney({ view, trigger, current, read, done }) {
   const header = (el, close, step) => studioHeader(el, close, step, trigger);
   const leave = (message = '') => done(message);
   async function go(step, message = '') {
-    if (!current()) return;
+    const doc = trigger.ownerDocument;
+    if (!current() || loading.has(doc) || doc.querySelector('dialog.home-review[open]')) return;
+    loading.add(doc);
     remember(id, step);
     try {
       const fresh = await read();
@@ -77,6 +82,8 @@ export function startStudioJourney({ view, trigger, current, read, done }) {
     } catch {
       if (current())
         await leave('Couldn’t load studio setup. Check your saved changes and try again.');
+    } finally {
+      loading.delete(doc);
     }
   }
   const step = studioStep(id);

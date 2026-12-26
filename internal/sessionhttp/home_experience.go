@@ -204,10 +204,16 @@ func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
 	state := home.GetAssistantProgramState()
 	view := homeExperienceView{
 		Words: h.projectCardWords(home), WorkspaceID: home.ID, Artwork: e.Artwork.VerifiedPNG, Alt: e.Artwork.Alt,
-		Overview: e.Overview, Lead: h.libraryLead(home), ReadOnly: !state.PluginAvailable,
+		Overview: e.Overview, ReadOnly: !state.PluginAvailable,
 		DefaultGoal: studioGoal(state, e.ManagerActions.DefaultGoal), Steps: e.ManagerActions.Steps,
 	}
-	if !view.ReadOnly && scope.ProviderID == musicProviderID && scope.ProgramID == musicProgramID {
+	music := scope.ProviderID == musicProviderID && scope.ProgramID == musicProgramID
+	if music {
+		view.Lead = h.studioManager(home)
+	} else {
+		view.Lead = h.libraryLead(home)
+	}
+	if !view.ReadOnly && music {
 		if declared, ok := h.homeProfileDeclared(home); ok && homeprofile.SupportsStudio(state, declared) {
 			view.StudioSetup = studioSetupState(state)
 		}

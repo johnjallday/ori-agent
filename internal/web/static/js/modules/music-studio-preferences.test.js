@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { saveStudioAnswers, studioDefaults, studioPage } from './music-studio-preferences.js';
-import { studioStep } from './music-studio-journey.js';
+import { startStudioJourney, studioStep } from './music-studio-journey.js';
 
 test('a suggestion is not confirmation and old defaults survive skipped studio questions', () => {
   const profile = {
@@ -32,6 +32,9 @@ test('resume keeps existing template picks and never advances an incomplete or w
   };
   const view = { profile: { studio_draft: draft } };
   assert.equal(studioPage('review', view), 'studio');
+  draft.workflow = { no_preference: true };
+  assert.equal(studioPage('review', view), 'studio');
+  delete draft.workflow;
   view.studio_template_start = true;
   assert.equal(studioPage('review', view), 'review');
   assert.deepEqual(studioDefaults(view).templates, draft.templates);
@@ -91,4 +94,28 @@ test('resume hints are scoped, allowlisted and never authorize a save', () => {
   };
   assert.equal(studioStep('one', store), 'songs');
   assert.equal(studioStep('two', store), '');
+});
+
+test('two presses while setup is loading start just one review', async () => {
+  const trigger = { ownerDocument: { querySelector: () => null } };
+  let reads = 0,
+    leaves = 0;
+  const open = () =>
+    startStudioJourney({
+      view: { workspace_id: 'base' },
+      trigger,
+      current: () => true,
+      read: async () => {
+        reads++;
+        return null;
+      },
+      done: () => {
+        leaves++;
+      }
+    });
+  await Promise.all([open(), open()]);
+  assert.equal(reads, 1);
+  assert.equal(leaves, 1);
+  await open();
+  assert.equal(reads, 2);
 });
