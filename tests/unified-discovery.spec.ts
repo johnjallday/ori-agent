@@ -126,10 +126,16 @@ test('one approved scan, an editable map and team, then a separate first look', 
   await button('Review 3 workspaces').click();
   // Lose the response after the host has linked both folders. The same
   // setup press can recover the additions without creating duplicates.
+  const status = page.locator('[data-creation-map-status]');
+  let release: () => void;
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
   await expect(button('Set up 3 workspaces')).toBeVisible();
   await page.route(
     '**/api/personal-assistant/everyday-folders',
     async route => {
+      await held;
       expect(route.request().postDataJSON().action).toBe('setup');
       expect((await route.fetch()).ok()).toBeTruthy();
       await route.abort();
@@ -137,10 +143,43 @@ test('one approved scan, an editable map and team, then a separate first look', 
     { times: 1 }
   );
   await button('Set up 3 workspaces').click();
+  try {
+    await expect(panel).toBeHidden();
+    await expect(status).toContainText('Setting up your map');
+    await expect(page.locator('dialog:modal')).toHaveCount(0);
+  } finally {
+    release!();
+  }
   await expect(panel).toContainText('Couldn’t confirm folder setup');
+  await expect(panel).toBeVisible();
+  await expect(status).toBeHidden();
   await shot(page, '05-retry');
   await button('Set up 3 workspaces').click();
+  const assembling = page.locator('.ws-map-struct.is-assembling');
+  await expect(status).toContainText('1 of 3 · Building Downloads', { timeout: 20000 });
+  await expect(panel).toBeHidden();
+  await expect(page.locator('dialog:modal')).toHaveCount(0);
+  await expect(assembling).toBeVisible();
+  await expect(page.locator('.ws-map-tile.is-awaiting-build')).toHaveCount(2);
+  await status.getByText('Pause').click();
+  await expect(page.locator('.ws-map-struct.is-assembling.is-paused')).toBeVisible();
+  await status.getByText('Resume').click();
+  await expect(status).toContainText('2 of 3 · Building Desktop');
+  await expect(panel).toBeHidden();
+  await expect(status).toContainText('3 of 3 · Building Music Production');
+  await expect(assembling).toBeVisible();
+  await expect(panel).toBeHidden();
+  await page.waitForFunction(() =>
+    document
+      .querySelector('.is-assembling [data-build-part="walls"]')
+      ?.getAnimations()
+      .some(animation => Number(animation.currentTime) > 850)
+  );
+  await shot(page, '05-construction');
   await expect(panel).toContainText('3 of 3 selected', { timeout: 20000 });
+  await expect(panel).toBeVisible();
+  await expect(status).toBeHidden();
+  await expect(page.locator('.is-assembling,.is-awaiting-build')).toHaveCount(0);
   const setup = requests.filter(r => r.action === 'setup');
   expect(setup).toHaveLength(2);
   expect(setup[1]).toEqual(setup[0]);
@@ -176,7 +215,6 @@ test('one approved scan, an editable map and team, then a separate first look', 
   await clerk.fill('Finley');
   await pick(/Luna/).uncheck();
   await button('Hire 2 managers').click();
-  const status = page.locator('[data-creation-map-status]');
   await expect(status).toContainText('1 of 2 · Finley', { timeout: 15000 });
   await status.getByText('Pause').click();
   await expect(page.locator('.everyday-walker')).toBeVisible();

@@ -58,6 +58,11 @@ test('choose only two managers, see both walks, save and edit a local focus, the
     await panel.getByRole('checkbox', { name }).check();
   await button('Review 3 workspaces').click();
   await button('Create 3 workspaces').click();
+  await expect(status).toContainText('1 of 3 · Building Music Production', { timeout: 20000 });
+  await expect(panel).toBeHidden();
+  await status.getByText('Skip animation').click();
+  await expect(panel).toBeVisible();
+  await expect(page.locator('.is-assembling,.is-awaiting-build')).toHaveCount(0);
   await expect(panel).toContainText('Choose a default model', { timeout: 25000 });
   await shot(page, '01-solo');
   expect(hires).toEqual([]);

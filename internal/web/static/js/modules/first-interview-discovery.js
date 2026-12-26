@@ -15,6 +15,7 @@ import {
   applySuggestions,
   recommended
 } from './first-checklist.js';
+import { beginBuild } from './first-team-arrival.js';
 import { blanks, createReviewed } from './first-workspaces.js';
 import { firstTeam, reviewTeam } from './first-team.js';
 import { replyPicker, styleDraft } from './first-reply-style.js';
@@ -330,39 +331,47 @@ export function discoveryStep(surface, hq, info, finish, prior) {
       () =>
         run(async () => {
           if (!active()) return;
-          const folders = links(rows, excluded);
-          if (folders.length) {
-            status.textContent = 'Linking your folders…';
-            let issue;
-            try {
-              issue = await linkReviewed(hq, folders, ref => team.save('team', [ref]));
-            } catch {
-              status.textContent =
-                'Couldn’t confirm folder setup. Retry with these same folders or check your map.';
-              return;
+          const build = beginBuild(hq, dialog, active);
+          const record = ref => {
+            const known = team.data.refs.some(previous => previous.id === ref.id);
+            team.save('team', [ref]);
+            if (!known) build.added(ref.id);
+          };
+          let issue;
+          try {
+            const folders = links(rows, excluded);
+            if (folders.length) {
+              status.textContent = 'Linking your folders…';
+              try {
+                issue = await linkReviewed(hq, folders, record);
+              } catch {
+                status.textContent =
+                  'Couldn’t confirm folder setup. Retry with these same folders or check your map.';
+                return;
+              }
+              if (!active()) return;
             }
-            if (!active()) return;
-            void window.OriHomeCockpit?.refreshQuietly?.();
-            if (issue) return preview(issue);
-          }
-          const { added, problem } = await createReviewed(
-            rows,
-            excluded,
-            hq,
-            active,
-            title => {
-              status.textContent = 'Creating ' + title + '…';
-            },
-            created => team.save('team', [created])
-          );
-          if (added.length) {
-            void window.OriHomeCockpit?.refreshQuietly?.();
+            if (!issue) {
+              const { added, problem } = await createReviewed(
+                rows,
+                excluded,
+                hq,
+                active,
+                title => {
+                  status.textContent = 'Creating ' + title + '…';
+                },
+                record
+              );
+              if (problem)
+                issue =
+                  (added.length ? 'Added ' + added.map(ws => ws.name).join(', ') + '. ' : '') +
+                  problem;
+            }
+          } finally {
+            await build.finish();
           }
           if (!active()) return;
-          if (problem)
-            return preview(
-              (added.length ? 'Added ' + added.map(ws => ws.name).join(', ') + '. ' : '') + problem
-            );
+          if (issue) return preview(issue);
           await ready();
         }),
       true

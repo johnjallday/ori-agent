@@ -841,7 +841,7 @@
   }
 }
 
-.pv-sheet.first-discovery[open][data-walking] {
+.pv-sheet.first-discovery[open][data-presenting] {
   display: none;
 }
 .first-discovery[data-step="team"] .first-banner {
