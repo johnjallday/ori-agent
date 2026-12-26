@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/database"
 	"github.com/johnjallday/ori-agent/internal/filesearch"
+	"github.com/johnjallday/ori-agent/internal/testutil/testdb"
 )
 
 // Seed an arbitrary review without a live worker.
@@ -21,13 +21,12 @@ func (s *Service) save(ctx context.Context, owner string, run session) error {
 	return s.transition(ctx, owner, &run)
 }
 
+// fixture gives each test its own copy of the migrated database. No test here
+// is about opening one, and running the migrations again for every test was
+// nine tenths of this package's time under the race detector.
 func fixture(t *testing.T) (*Service, *Scope) {
 	t.Helper()
-	db, err := database.Open(t.Context(), &database.Config{InMemory: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
+	db := testdb.OpenWithCleanup(t)
 	scope := &Scope{Workspace: "ws", Reference: "link", Manager: "River", Instance: "seat", Root: filesearch.AwayRoot{Witness: "apfs"}}
 	s := New(db.DB, func(_ context.Context, _, key string) (Scope, error) {
 		if key != "documents" {
