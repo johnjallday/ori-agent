@@ -325,8 +325,10 @@ func TestChanges_WhereOriStands(t *testing.T) {
 
 func TestChanges_WaitingForTheAnswer(t *testing.T) {
 	c := newChangeRoutes(t)
+	// The dialog stays up until this test has looked. An answer after a fixed
+	// time would time the machine: a busy one looks after it.
 	c.set(func(s *standin.State) {
-		s.Access, s.Answer, s.AnswerAfter = maccontacts.AccessNotAsked, maccontacts.AccessDenied, 150*time.Millisecond
+		s.Access, s.Answer, s.AnswerAfter = maccontacts.AccessNotAsked, maccontacts.AccessDenied, time.Hour
 	})
 	answered := make(chan string)
 	go func() {
@@ -338,6 +340,7 @@ func TestChanges_WaitingForTheAnswer(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	c.mustLook("asking 0")
+	c.set(func(s *standin.State) { s.AnswerAfter = 0 })
 	if got := <-answered; !strings.Contains(got, `"denied"`) {
 		t.Fatalf("answered %s", got)
 	}
