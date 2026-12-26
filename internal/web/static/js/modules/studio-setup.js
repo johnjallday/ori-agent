@@ -21,7 +21,7 @@ const fallback = {
   review: 'Does this sound right?'
 };
 
-function questions(view) {
+export function questions(view) {
   return view.studio_questions || fallback;
 }
 
@@ -391,7 +391,7 @@ function templates(body, panel, saved, run) {
   };
 }
 
-const materials = {
+export const materials = {
   samples: 'Samples',
   kits: 'Kits',
   loops: 'Loops',
@@ -461,7 +461,7 @@ function optional(body, group, saved, read) {
   return () => (none.checked ? { no_preference: true } : read());
 }
 
-function workflow(body, panel, saved) {
+export function workflow(body, panel, saved) {
   body.append(
     node(
       'p',

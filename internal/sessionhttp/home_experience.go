@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
+	"github.com/johnjallday/ori-agent/internal/homeprofile"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
@@ -17,6 +18,7 @@ import (
 // The native owner view is never a dashboard read. No source, prompt, grant,
 // arbitrary URL or filesystem path is part of its response.
 type homeExperienceView struct {
+	StudioSetup string                        `json:"studio_setup,omitempty"`
 	Shared      []string                      `json:"shared,omitempty"`
 	Filling     bool                          `json:"filling,omitempty"`
 	LastFill    *projectlibrary.FillCounts    `json:"last_fill,omitempty"`
@@ -141,6 +143,18 @@ func fillRequest(fill *projectlibrary.FillStatus) *projectlibrary.FillRequest {
 	return fill.Request
 }
 
+func studioSetupState(state *workspace.AssistantProgramState) string {
+	profile := state.GetHomeProfile()
+	switch {
+	case profile != nil && profile.StudioDraft != nil:
+		return "resume"
+	case profile == nil || profile.Studio == nil:
+		return "start"
+	default:
+		return "edit"
+	}
+}
+
 func studioGoal(state *workspace.AssistantProgramState, fallback string) string {
 	if profile := state.GetHomeProfile(); profile != nil && profile.Studio != nil && profile.Studio.Goal.Text != "" {
 		return profile.Studio.Goal.Text
@@ -190,8 +204,19 @@ func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
 	state := home.GetAssistantProgramState()
 	view := homeExperienceView{
 		Words: h.projectCardWords(home), WorkspaceID: home.ID, Artwork: e.Artwork.VerifiedPNG, Alt: e.Artwork.Alt,
-		Overview: e.Overview, Lead: h.libraryLead(home), ReadOnly: !state.PluginAvailable,
+		Overview: e.Overview, ReadOnly: !state.PluginAvailable,
 		DefaultGoal: studioGoal(state, e.ManagerActions.DefaultGoal), Steps: e.ManagerActions.Steps,
+	}
+	music := scope.ProviderID == musicProviderID && scope.ProgramID == musicProgramID
+	if music {
+		view.Lead = h.studioManager(home)
+	} else {
+		view.Lead = h.libraryLead(home)
+	}
+	if !view.ReadOnly && music {
+		if declared, ok := h.homeProfileDeclared(home); ok && homeprofile.SupportsStudio(state, declared) {
+			view.StudioSetup = studioSetupState(state)
+		}
 	}
 	for _, team := range h.sharingTeams(scope, home) {
 		if assistant := h.librarySharingFor(home, team); assistant.Hired && assistant.AgentName != "" {

@@ -36,13 +36,15 @@ export function rowHint(row) {
 /**
  * rowChanged says a fresh read of a song is a changed choice, not a details
  * refresh: its fields moved (status, stage, priority, next action), it went on
- * or off the Map, or it is gone. Facts alone never count.
+ * or off the Map, its project moved, or it is gone. Facts alone never count.
  */
 export function rowChanged(before, after) {
   if (!after || after.id !== before?.id) return true;
   return (
     Number(after.fields_revision) !== Number(before.fields_revision) ||
-    onMap(after) !== onMap(before)
+    onMap(after) !== onMap(before) ||
+    after.project_location?.root_id !== before.project_location?.root_id ||
+    after.project_location?.relative_path !== before.project_location?.relative_path
   );
 }
 

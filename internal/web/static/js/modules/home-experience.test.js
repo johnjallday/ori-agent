@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { deferPlugin, musicPlugin, showPlugin } from './music-plugin-setup.js';
 import {
   bindExperience,
   detailsLine,
   experienceHTML,
   heroLines,
   refreshExperience,
-  setupIntroElement
+  setupIntroElement,
+  studioVacancy
 } from './home-experience.js';
 
 const artwork = 'iVBORw0KGgoAAAAB';
@@ -43,6 +45,109 @@ test('only a writable Music Base offers folder links and only a fresh tools offe
   model.read_only = true;
   assert.doesNotMatch(draw(), /music-folders|Review REAPER plugin/);
 });
+test('only completed studios with a current compatible offer see a separate, dismissible plugin introduction', () => {
+  const c = view();
+  c.groupTemplateStatus.provider = { plugin_id: 'music-project-management' };
+  c.groupTemplateStatus.program_id = 'music-producer-assistant';
+  const model = c.homeExperience;
+  model.library.total = 2;
+  delete model.details;
+  model.studio_setup = 'start';
+  const offer = {
+    key: 'ori_reaper',
+    quest_id: 'install_ori_reaper',
+    format: 'reaper',
+    display_name: 'REAPER',
+    plugin_name: 'Ori REAPER Plugin'
+  };
+  model.music_tools = offer;
+  c.musicOffer = model.workspace_id;
+  const draw = () => experienceHTML(c, () => '');
+  for (const state of ['start', 'resume']) {
+    model.studio_setup = state;
+    assert.doesNotMatch(draw(), /Explore REAPER|Review REAPER/);
+  }
+  model.studio_setup = 'edit';
+  assert.match(draw(), /<\/section>\s*<section class="music-tools music-plugin-card"/);
+  assert.match(draw(), /Explore REAPER plugin/);
+  for (const patch of [
+    { read_only: true },
+    { setup: 'listing' },
+    { details: { state: 'on' } },
+    { library: { total: 0 } },
+    { music_tools: { ...offer, format: '' } },
+    { music_tools: { ...offer, quest_id: 'install_different' } },
+    { music_tools: null }
+  ])
+    assert.equal(musicPlugin({ ...model, ...patch }), null);
+  model.music_tools = {
+    ...offer,
+    key: 'test_plugin',
+    quest_id: 'install_test_plugin',
+    display_name: 'Example <Studio>'
+  };
+  assert.match(draw(), /Explore your Example &lt;Studio&gt; projects/);
+  assert.match(draw(), /Explore Example &lt;Studio&gt; plugin/);
+  model.music_tools = offer;
+  deferPlugin(model);
+  assert.equal(showPlugin(model), false);
+  assert.equal(musicPlugin(model), offer);
+  assert.equal(showPlugin({ ...model, workspace_id: 'other' }), true);
+  assert.doesNotMatch(draw(), /Explore REAPER/);
+  assert.match(draw(), /music-folders/);
+});
+
+test('only a verified vacancy follows the self-guided welcome and keeps its management action', () => {
+  const c = view();
+  Object.assign(c.groupTemplateStatus, {
+    provider: { plugin_id: 'music-project-management' },
+    program_id: 'music-producer-assistant',
+    team: { state: 'incomplete', required_home_roles: { verification: 'verified' } },
+    integration: { state: 'available' }
+  });
+  c.homeExperience.studio_setup = 'start';
+  delete c.homeExperience.lead;
+  c.groupTemplateStatusHTML = () => '<button>Hire a manager</button>';
+  assert.equal(studioVacancy(c), true);
+  assert.match(
+    experienceHTML(c, () => ''),
+    /Set up my studio[\s\S]+Hire a manager/
+  );
+  c.groupTemplateStatus.integration.state = 'unavailable';
+  assert.equal(studioVacancy(c), false);
+  c.groupTemplateStatus.integration.state = 'available';
+  c.viewMode = 'map';
+  assert.equal(studioVacancy(c), false);
+});
+
+test('one Music invitation supports self-guided setup and resumes without displacing recovery or songs', () => {
+  const c = view();
+  c.groupTemplateStatus.provider = { plugin_id: 'music-project-management' };
+  c.groupTemplateStatus.program_id = 'music-producer-assistant';
+  const v = c.homeExperience;
+  v.studio_setup = 'start';
+  v.library = { total: 0 };
+  delete v.details;
+  const draw = () => experienceHTML(c, () => 'Team');
+  assert.match(
+    draw(),
+    /data-music-overview[\s\S]*No manager required[\s\S]*Set up my studio[\s\S]*Start a song idea/
+  );
+  assert.doesNotMatch(draw(), /music-folders|home-experience-panel/);
+  v.studio_setup = 'resume';
+  assert.match(draw(), /Continue setup/);
+  v.library.total = 2;
+  v.manual = { choose_active: 'Choose active songs' };
+  assert.match(draw(), /Choose active songs[\s\S]*Continue setup[\s\S]*home-experience-panel/);
+  v.setup = 'listing';
+  assert.doesNotMatch(draw(), /music-setup|music-folders/);
+  v.setup = 'result';
+  v.studio_setup = 'edit';
+  assert.doesNotMatch(draw(), /music-setup/);
+  v.read_only = true;
+  assert.doesNotMatch(draw(), /music-setup|music-idea/);
+});
+
 function view() {
   const project = { id: 'chapter-1', name: '<draft>', stage: 'writing' };
   return {

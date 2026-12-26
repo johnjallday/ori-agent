@@ -49,7 +49,7 @@ func TestQueryLabels_CarriesRowTagsAndNothingElseOfTheOwnersRead(t *testing.T) {
 	}
 	tagged := 0
 	for index, row := range labels.Rows {
-		if row.FolderSection != nil || row.FolderLabel != "" || row.WorkspaceID != "" || row.TagsPassed {
+		if row.ProjectLocation != nil || row.FolderSection != nil || row.FolderLabel != "" || row.WorkspaceID != "" || row.TagsPassed {
 			t.Fatalf("a labels row carries more of the owner's read: %+v", row)
 		}
 		if row.Group != plain.Rows[index].Group {
@@ -107,7 +107,7 @@ func TestQueryLabels_NamesTheConfirmedGroupByItsFolderNameAlone(t *testing.T) {
 		}
 		named := map[string]string{}
 		for _, row := range page.Rows {
-			if row.FolderSection != nil || row.FolderLabel != "" || row.WorkspaceID != "" {
+			if row.ProjectLocation != nil || row.FolderSection != nil || row.FolderLabel != "" || row.WorkspaceID != "" {
 				t.Fatalf("a labels row carries more of the owner's read: %+v", row)
 			}
 			if strings.ContainsAny(row.Group, `/\`) {

@@ -122,7 +122,7 @@ import {
   memberSetupsFinished
 } from './member-folder-agents.js';
 import { BASE_LEARNING_EVENT } from './base-learning.js';
-import { refreshExperience } from './home-experience.js';
+import { refreshExperience, studioVacancy } from './home-experience.js';
 import { FILL_CLOSED_EVENT } from './base-fill-events.js';
 import { SONGS_CLOSED_EVENT } from './home-songs.js';
 import { openHomeFeed, pendingHomeFeeds, homeFolderChips } from './home-map-folders.js';
@@ -2369,7 +2369,7 @@ export class WorkspaceCommandView {
         : '') +
       // Keep safety/setup sources visible until their Group 2 replacements exist.
       '<div class="ws-cmd-header-status">' +
-      this.groupTemplateStatusHTML({ quietSuccess: true }) +
+      (studioVacancy(this) ? '' : this.groupTemplateStatusHTML({ quietSuccess: true })) +
       this.anchorDetailsHTML({ quiet: mapTab }) +
       (hqDetails ? '' : '<span class="ws-cmd-continuity-mount" data-cmd-continuity-mount></span>') +
       (mapTab || hqDetails

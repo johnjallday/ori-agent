@@ -265,15 +265,7 @@ func (h *Handler) buildAssistantProgramSummary(station, project *workspace.Works
 		summary.HomeProfileTitle = declared.Profile.Title
 		if homeProviderAvailable && homeprofile.SupportsStudio(state, declared) {
 			summary.StudioManager = h.studioManagerName(station)
-			profile := state.GetHomeProfile()
-			switch {
-			case profile != nil && profile.StudioDraft != nil:
-				summary.StudioSetup = "resume"
-			case profile == nil || profile.Studio == nil:
-				summary.StudioSetup = "start"
-			default:
-				summary.StudioSetup = "edit"
-			}
+			summary.StudioSetup = studioSetupState(state)
 		}
 	}
 	if project != nil && state.HomeProvider != nil && h.installedPluginLister != nil {

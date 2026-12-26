@@ -4,6 +4,8 @@ import { openManagerReview } from './home-manager-review.js';
 import { chromeText as text } from './workspace-command-chrome.js';
 import { OPEN_SONGS_EVENT } from './home-songs.js';
 import { lowerNoun, songFactsLabel } from './library-open.js';
+import { deferPlugin, explainPlugin, musicPlugin, showPlugin } from './music-plugin-setup.js';
+import { startStudioJourney, studioStep } from './music-studio-journey.js';
 import { OPEN_FILL_EVENT } from './base-fill-events.js';
 
 function png(bytes) {
@@ -36,7 +38,7 @@ export function setupIntroElement(doc, intro) {
   return section;
 }
 
-async function currentExperience(id) {
+export async function currentExperience(id) {
   try {
     const response = await fetch(
       '/api/workspaces/' + encodeURIComponent(id) + '/assistant-program/experience',
@@ -286,6 +288,24 @@ function canLinkMusic(c, view) {
     group?.provider?.plugin_id === 'music-project-management'
   );
 }
+// A verified manager vacancy is actionable even when the owner chose to
+// work alone. Keep it with the team, below the welcome. Provider problems,
+// migration and incomplete Map setup stay in the header.
+export function studioVacancy(c) {
+  const view = c.homeExperience;
+  const status = c.groupTemplateStatus;
+  return Boolean(
+    view?.studio_setup &&
+    !view.lead &&
+    eligible(c) &&
+    view.workspace_id === c.workspaceId() &&
+    canLinkMusic(c, view) &&
+    status.integration?.state === 'available' &&
+    status.team?.state === 'incomplete' &&
+    status.team.required_home_roles?.verification === 'verified'
+  );
+}
+
 function musicActions(c, view) {
   if (!canLinkMusic(c, view)) return '';
   const link =
@@ -295,9 +315,23 @@ function musicActions(c, view) {
       : 'Link folders') +
     '</button>';
   const idea = '<button type="button" data-home-press="music-idea">Start a song idea</button>';
-  const controls = '<div class="home-experience-actions music-actions">' + link + idea + '</div>';
+  const resume = view.studio_setup === 'resume' || studioStep(view.workspace_id);
+  const first = !view.library.total && !view.library.linked_folders;
+  const setup =
+    view.studio_setup && view.studio_setup !== 'edit'
+      ? '<button type="button" data-home-press="music-setup">' +
+        (resume ? 'Continue setup' : 'Set up my studio') +
+        ' <span aria-hidden="true">→</span></button>'
+      : '';
+  const controls =
+    '<div class="home-experience-actions music-actions">' +
+    (setup && first ? setup : link + setup) +
+    idea +
+    '</div>' +
+    (setup && first ? '<small class="music-setup-hint">You can finish later.</small>' : '');
   const tools = view.music_tools;
   if (
+    view.studio_setup ||
     c.musicOffer !== view.workspace_id ||
     !tools?.display_name ||
     !tools.plugin_name ||
@@ -310,18 +344,41 @@ function musicActions(c, view) {
   );
 }
 
+function pluginCard(view) {
+  if (!showPlugin(view)) return '';
+  const name = text(view.music_tools.display_name);
+  return `<section class="music-tools music-plugin-card"><div>
+    <small>Optional plugin</small>
+    <h3>Explore your ${name} projects</h3>
+    <p>See tempo and track details with your permission. Your songs stay listed either way.</p>
+    </div><div class="home-experience-actions">
+    <button type="button" data-home-press="music-tools">Explore ${name} plugin</button>
+    <button type="button" data-home-press="music-names">Maybe later</button>
+    </div></section>`;
+}
+
 export function experienceHTML(c, teamHTML, more = '') {
   const view = c.homeExperience;
   if (!view || !eligible(c) || view.workspace_id !== c.workspaceId()) return '';
   const { overview, library, lead } = view;
   const pending = view.setup && view.setup !== 'result';
   const offer = view.read_only || pending ? null : actions(view)[0];
-  const heading = pending ? 'Finish setting up your Base' : offer?.title || overview.welcome;
+  const music = canLinkMusic(c, view);
+  const welcome = music && !library.total && !library.linked_folders && view.studio_setup;
+  const heading = pending
+    ? 'Finish setting up your Base'
+    : welcome === 'resume' || (welcome === 'start' && studioStep(view.workspace_id))
+      ? 'Pick up where you left off'
+      : offer?.title || overview.welcome;
   const lines =
     canLinkMusic(c, view) && !library.total
       ? library.linked_folders
         ? 'Your folders are linked. List songs from Linked folders whenever you’re ready.'
-        : 'Link folders to list your projects where they are, or start with a song idea.'
+        : welcome && welcome !== 'edit'
+          ? lead
+            ? 'Link your project folders and tell me how you make music. I’ll help you plan your next session.'
+            : 'Link project folders and choose your studio preferences at your own pace. No manager required.'
+          : 'Link folders to list your projects where they are, or start with a song idea.'
       : heroLines(view, offer).filter(Boolean).map(text).join(' · ');
   const face = lead
     ? c.agentCharacterHTML({ name: lead.name, tone: 'idle', appearance: lead.appearance }, 'roster')
@@ -332,17 +389,76 @@ export function experienceHTML(c, teamHTML, more = '') {
   // Before any song is active the reading line belongs to the question; after,
   // it moves under the active songs.
   const details = pending || view.read_only || count(library.active) ? '' : detailsHTML(view);
+  const emptyMusic = music && !library.total;
   const panels = overview.panels
+    .filter(kind => !(emptyMusic && kind === 'projects'))
     .map(kind => (kind === 'projects' ? projectPanel(view) : teamHTML(overview.team)))
     .join('');
-  return `<div class="ws-cmd-layout ws-cmd-overview home-experience" data-first="${text(overview.panels[0])}">
+  return `<div class="ws-cmd-layout ws-cmd-overview home-experience" ${view.studio_setup ? `data-music-overview="${text(view.studio_setup)}"` : ''} ${emptyMusic ? 'data-empty-music' : ''} data-first="${text(overview.panels[0])}">
     <section class="home-experience-hero"><div>${who}<h2>${text(heading)}</h2><p>${lines}</p>${details}${offersHTML(view)}${musicActions(c, view)}<p role="status" class="home-experience-status"></p></div>
     <img src="${png(view.artwork)}" alt="${text(view.alt)}"></section>
-    ${panels}${more}</div>`;
+    ${music ? pluginCard(view) : ''}${panels}${studioVacancy(c) ? c.groupTemplateStatusHTML() : ''}${more}</div>`;
+}
+
+async function finishMusic(c, workspaceId, message, listed = false) {
+  const current = () => eligible(c) && c.active && c.workspaceId() === workspaceId;
+  if (!current()) return;
+  c.musicOffer = listed ? workspaceId : null;
+  await refreshExperience(c);
+  if (!current()) return;
+  const note = c.container.querySelector('.home-experience-status');
+  if (note) note.textContent = message;
+  const prompt = c.container.querySelector('[data-home-press="music-tools"]');
+  const focus =
+    prompt ||
+    c.container.querySelector('[data-home-press="details"]') ||
+    c.container.querySelector('[data-home-press="music-setup"], [data-home-press="music-folders"]');
+  focus?.focus({ preventScroll: true });
+  prompt?.closest('.music-tools')?.scrollIntoView({ block: 'nearest' });
+}
+
+async function reviewPlugin(c, view) {
+  const id = view.workspace_id;
+  const current = () => eligible(c) && c.active && c.workspaceId() === id;
+  const plugin = musicPlugin(view);
+  if (!plugin || c.experienceChecking) return;
+  c.experienceChecking = true;
+  try {
+    const choice = await explainPlugin(plugin);
+    if (!current()) return;
+    if (choice === 'later') {
+      deferPlugin(view);
+      await finishMusic(c, id, 'Your songs stay listed. Find the plugin in Team and settings.');
+      return;
+    }
+    if (choice !== 'review') return;
+    const { reviewMusicTools } = await import('./music-links.js');
+    const fresh = await currentExperience(id);
+    await reviewMusicTools(plugin, musicPlugin(fresh), current);
+    await finishMusic(
+      c,
+      id,
+      'Your songs stay listed. Reading project details is a separate choice.'
+    );
+  } catch (error) {
+    await finishMusic(c, id, error.message);
+  } finally {
+    c.experienceChecking = false;
+  }
 }
 
 export function bindExperience(c, root) {
   if (!c.homeExperience || !root.matches?.('.home-experience')) return;
+  const fromSettings = globalThis.location?.hash === '#music-plugin';
+  if (fromSettings) {
+    history.replaceState(history.state, '', location.pathname + location.search);
+    if (musicPlugin(c.homeExperience) && canLinkMusic(c, c.homeExperience)) {
+      void reviewPlugin(c, c.homeExperience);
+    } else {
+      const status = root.querySelector('.home-experience-status');
+      if (status) status.textContent = 'Plugin setup is no longer available for these songs.';
+    }
+  }
   root.addEventListener('click', async event => {
     const button = event.target.closest('[data-home-press]');
     if (!button || c.experienceChecking) return;
@@ -374,21 +490,7 @@ export function bindExperience(c, root) {
       const current = () => eligible(c) && c.active && c.workspaceId() === workspaceId;
       const links = await import('./music-links.js');
       if (!current() || !root.isConnected) return;
-      const done = async (message, listed = false) => {
-        if (!current()) return;
-        c.musicOffer = listed ? workspaceId : null;
-        await refreshExperience(c);
-        if (!current()) return;
-        const note = c.container.querySelector('.home-experience-status');
-        if (note) note.textContent = message;
-        const prompt = c.container.querySelector('[data-home-press="music-tools"]');
-        const focus =
-          prompt ||
-          c.container.querySelector('[data-home-press="details"]') ||
-          c.container.querySelector('[data-home-press="music-folders"]');
-        focus?.focus({ preventScroll: true });
-        prompt?.closest('.music-tools')?.scrollIntoView({ block: 'nearest' });
-      };
+      const done = (message, listed) => finishMusic(c, workspaceId, message, listed);
       const reviewTools = async () => {
         if (!current() || c.experienceChecking) return;
         c.experienceChecking = true;
@@ -404,6 +506,19 @@ export function bindExperience(c, root) {
           c.experienceChecking = false;
         }
       };
+      if (press === 'music-setup') {
+        if (!fresh.studio_setup || fresh.studio_setup === 'edit') return done('');
+        return startStudioJourney({
+          view: fresh,
+          trigger: button,
+          current,
+          done,
+          read: async () => {
+            const next = await currentExperience(workspaceId);
+            return next && canLinkMusic(c, next) ? next : null;
+          }
+        });
+      }
       if (press === 'music-idea')
         links.startIdea({
           id: workspaceId,
@@ -415,14 +530,26 @@ export function bindExperience(c, root) {
         links.openMusicLinks({
           id: workspaceId,
           trigger: button,
-          offer: fresh.music_tools,
+          offer: fresh.studio_setup ? null : fresh.music_tools,
           active: current,
           done,
           reviewTools
         });
-      if (press === 'music-tools') await reviewTools();
-      if (press === 'music-names')
-        await done('Your song list is ready. Revisit the plugin in Linked folders.');
+      if (press === 'music-tools') {
+        if (previous.studio_setup) {
+          if (!musicPlugin(fresh))
+            return done('Plugin availability changed. Check your songs again.');
+          await reviewPlugin(c, fresh);
+        } else await reviewTools();
+      }
+      if (press === 'music-names') {
+        deferPlugin(previous);
+        await done(
+          previous.studio_setup
+            ? 'Your songs stay listed. Find the plugin in Team and settings.'
+            : 'Your song list is ready. Revisit the plugin in Linked folders.'
+        );
+      }
       return;
     }
     let review = null;
