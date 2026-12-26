@@ -41,6 +41,8 @@
     <div id="projectLibraryContent" hidden>
       <div class="project-library-scopes" role="group" aria-label="Project views">
         <button type="button" class="modern-btn modern-btn-secondary" data-library-view="all" aria-pressed="true">All</button>
+        {{/* Shown by the page only on a Base that has a shortlist. */}}
+        <button type="button" class="modern-btn modern-btn-secondary" data-library-view="shortlist" aria-pressed="false" hidden>Shortlist</button>
         <button type="button" class="modern-btn modern-btn-secondary" data-library-view="recently_saved" aria-pressed="false">Recently saved</button>
         <button type="button" class="modern-btn modern-btn-secondary" data-library-view="needs_attention" aria-pressed="false">Needs attention</button>
         <button type="button" class="modern-btn modern-btn-secondary" data-library-view="archived" aria-pressed="false">Archived</button>
@@ -110,6 +112,7 @@
             <table class="project-library-table" role="table"><thead role="rowgroup"><tr id="projectLibraryHeadRow" role="row"><th role="columnheader" scope="col"><span class="visually-hidden">Select for bulk actions</span></th><th id="projectLibraryNameColumn" class="project-library-col-name" role="columnheader" scope="col" aria-sort="none"><button type="button" class="project-library-sort" data-library-sort="name">Name</button></th><th class="project-library-action-column" role="columnheader" scope="col"><span class="visually-hidden">Open or set up</span></th></tr></thead><tbody id="projectLibraryRows" role="rowgroup"></tbody></table>
           </div>
           <p id="projectLibraryEmpty" class="project-library-empty" hidden>No projects match. Change your search or clear filters to return to the catalog.</p>
+          <p id="projectLibraryShortlistEmpty" class="project-library-empty" hidden>Nothing is on the shortlist. Choose All, then press the star beside what you may want to work on.</p>
           <div class="project-library-footer"><span id="projectLibraryCount"></span><button id="projectLibraryMore" class="modern-btn modern-btn-secondary" type="button" hidden>More projects</button></div>
           <!-- At the foot of a list grouped by Year or by Folder, apart from
                the quiet lines above it: the folders on this Mac can follow

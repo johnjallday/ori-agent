@@ -19,7 +19,12 @@ import (
 // provider matches the Home's fingerprint exactly.
 func songDetailsHome(t *testing.T) (*Handler, *workspace.InMemoryStore, *workspace.Workspace) {
 	t.Helper()
-	handler, store, station, _ := assistantPortfolioHTTPFixture(t)
+	return songDetailsHomeFor(t, "test", "portfolio-guide")
+}
+
+func songDetailsHomeFor(t *testing.T, pluginID, programID string) (*Handler, *workspace.InMemoryStore, *workspace.Workspace) {
+	t.Helper()
+	handler, store, station, _ := assistantPortfolioHTTPFixtureFor(t, pluginID, programID)
 	handler.currentUserID = func(context.Context) (string, error) { return station.OwnerUserID, nil }
 	state := station.GetAssistantProgramState()
 	home := projecttemplates.AssistantProgramHome{

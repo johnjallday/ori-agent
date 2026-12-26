@@ -217,6 +217,7 @@ func droppedOnSplit(doc Document, entry Entry, tagsField string) []SplitDrop {
 		{len(fields.Blockers) > 0, "blockers", "blockers"},
 		{len(fields.Deliverables) > 0, "deliverables", "deliverables"},
 		{entry.TagsPassedAt != nil, "pass", "its pass in the tagging round"},
+		{entry.StarredAt != nil, "star", "its star"},
 	} {
 		if field.set {
 			add(field.field, field.word)

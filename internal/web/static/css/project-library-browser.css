@@ -421,6 +421,33 @@ th[aria-sort="descending"] .project-library-sort::after {
   display: block;
   color: var(--text-secondary);
 }
+/* The Music Base's shortlist: a star in the corner of the song's name cell. */
+.project-library-songs .project-library-table td.project-library-has-star {
+  position: relative;
+  padding-right: 3.1rem;
+}
+.project-library-star {
+  position: absolute;
+  top: var(--space-2);
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: none;
+  color: inherit;
+  font-size: 1.35rem;
+  line-height: 1;
+}
+button.project-library-star:hover {
+  background: var(--bg-secondary);
+}
+button.project-library-star:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
 /* A song's tags beside its folder (home-songs-style): the owner's own words as
    #chips that wrap rather than widen the row. The "#" is decoration. */
 .project-library-tags {

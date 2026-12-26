@@ -127,3 +127,103 @@ test('an owner links folders now and later, with no project workspace', async ({
   await shot(page, '05-narrow');
   expect((await findBase(request)).id).toBe(base.id);
 });
+
+const shortlist = (page: Page) => page.getByRole('region', { name: /^Shortlist/ });
+const songs = (page: Page) => page.locator('#projectLibraryDialog');
+const star = (page: Page, song: string) => button(page, `Add ${song} to the shortlist`);
+const unstar = (page: Page, song: string) => button(page, `Remove ${song} from the shortlist`);
+// Closing the dialog reads Overview again; a press during that read is dropped.
+const closeSongs = async (page: Page) => {
+  const read = page.waitForResponse(/\/assistant-program\/experience$/);
+  await page.keyboard.press('Escape');
+  await (await read).finished();
+  await expect(songs(page)).toBeHidden();
+};
+const openBase = async (page: Page, slug: string) => {
+  await page.goto(`/workspaces/${slug}?mode=details`, { waitUntil: 'domcontentloaded' });
+  await expect(library(page)).toBeVisible({ timeout: 30_000 });
+};
+
+test('stars are kept across pages, search, grouping and a reload', async ({ page, request }) => {
+  const base = await findBase(request);
+  const { get, post } = client(request);
+  const library_ = `/api/workspaces/${base.id}/assistant-program/library/projects`;
+  const before = await get(`${library_}?folder_sections=1&view=shortlist`);
+  for (const row of before.rows) await post(`${library_}/${row.id}/star`, { starred: false });
+  const writes: string[] = [];
+  page.on('request', r => {
+    if (r.method() !== 'GET') writes.push(r.method() + ' ' + new URL(r.url()).pathname);
+  });
+  await openBase(page, base.slug);
+  await expect(shortlist(page)).toContainText('Shortlist (0)');
+  await button(page, /^Choose from all/).click();
+  const list = songs(page);
+  await expect(list.locator('#projectLibraryRows tr')).toHaveCount(25);
+  await list.locator('[data-library-sort="name"]').click();
+  await expect(list.locator('#projectLibraryRows tr').first()).toContainText('Archive 01');
+
+  // A pick for a bulk edit is untouched by a star.
+  await list.getByRole('checkbox', { name: 'Select Archive 02' }).check();
+  await star(page, 'Archive 01').click();
+  await expect(unstar(page, 'Archive 01')).toBeFocused();
+  await expect(list.getByRole('checkbox', { name: 'Select Archive 02' })).toBeChecked();
+  await button(page, /^More/).click();
+  await expect(list.locator('#projectLibraryRows tr')).toHaveCount(48);
+  await star(page, 'Studio 12').click();
+  await expect(list.locator('[data-library-view="shortlist"]')).toHaveText('Shortlist (2)');
+  await list.locator('#projectLibrarySearch').fill('Sketches 05');
+  await expect(list.locator('#projectLibraryRows tr')).toHaveCount(1);
+  await star(page, 'Sketches 05').click();
+  await list.locator('#projectLibrarySearch').fill('');
+  await expect(list.locator('#projectLibraryRows tr')).toHaveCount(25);
+  await shot(page, '06-songs-stars');
+
+  await list.locator('[data-library-view="shortlist"]').click();
+  await expect(list.locator('#projectLibraryRows tr')).toHaveCount(3);
+  // Taken off, the row stays so the press can be taken back.
+  await unstar(page, 'Studio 12').click();
+  await expect(list.locator('#projectLibraryRows tr')).toHaveCount(3);
+  await star(page, 'Studio 12').click();
+  await list.locator('#projectLibraryGroup').selectOption('folder');
+  await expect(list.locator('[data-library-heading]').first()).toBeVisible();
+  await expect(unstar(page, 'Archive 01')).toBeVisible();
+  await shot(page, '07-shortlist-grouped');
+  await list.locator('#projectLibraryGroup').selectOption('');
+  await expect(list.locator('#projectLibraryRows tr')).toHaveCount(3);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot(page, '08-shortlist-narrow');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.keyboard.press('Escape');
+
+  await expect(shortlist(page)).toContainText('Shortlist (3)');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(shortlist(page)).toContainText('Shortlist (3)', { timeout: 30_000 });
+  await expect(shortlist(page)).toContainText(/Studio 12\s*Studio · REAPER/);
+  await expect(workspaces(page)).toContainText('(0)');
+  await shot(page, '09-overview-shortlist');
+
+  // The two ways in open their own lists.
+  await button(page, /^View shortlist/).click();
+  await expect(list.locator('#projectLibraryRows tr')).toHaveCount(3);
+  await closeSongs(page);
+  await button(page, /^All 48/).click();
+  await expect(list.locator('#projectLibraryRows tr')).toHaveCount(25);
+  await closeSongs(page);
+  // The page's own load-time POSTs (file search, delegation) are not a star's.
+  const own = writes.filter(w =>
+    /\/assistant-program\/|\/api\/chat$|POST \/api\/workspaces$/.test(w)
+  );
+  expect(own.filter(w => !w.endsWith('/star'))).toEqual([]);
+  expect(own).toHaveLength(5);
+
+  // Off from Overview, by keyboard; the next star takes the focus.
+  await unstar(page, 'Studio 12').focus();
+  await page.keyboard.press('Enter');
+  await expect(shortlist(page)).toContainText('Shortlist (2)');
+  await expect(shortlist(page).getByRole('status')).toHaveText('Studio 12 is off the shortlist.');
+  await expect(shortlist(page).locator('button.music-star').first()).toBeFocused();
+  await star(page, 'Studio 12').waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noSideScroll(page);
+  await shot(page, '10-overview-narrow');
+});

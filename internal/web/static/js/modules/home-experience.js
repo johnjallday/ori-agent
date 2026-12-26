@@ -7,7 +7,8 @@ import { lowerNoun, songFactsLabel } from './library-open.js';
 import { deferPlugin, explainPlugin, musicPlugin, showPlugin } from './music-plugin-setup.js';
 import { startStudioJourney, studioStep } from './music-studio-journey.js';
 import { OPEN_FILL_EVENT } from './base-fill-events.js';
-import { addMenu, isMusicBase, libraryPanel } from './music-base-overview.js';
+import { saveStar } from './library-stars.js';
+import { addMenu, isMusicBase, libraryPanel, shortlistPanel } from './music-base-overview.js';
 
 function png(bytes) {
   return typeof bytes === 'string' &&
@@ -397,7 +398,7 @@ export function experienceHTML(c, teamHTML, more = '', workspaces = '') {
     .map(kind => (kind === 'projects' ? projectPanel(view, !own) : teamHTML(overview.team)))
     .join('');
   const base = own
-    ? `<div class="music-base"><div>${libraryPanel(view, music)}</div><div>${workspaces}</div></div>`
+    ? `<div class="music-base"><div>${shortlistPanel(view, music)}${libraryPanel(view, music)}</div><div>${workspaces}</div></div>`
     : '';
   return `<div class="ws-cmd-layout ws-cmd-overview home-experience" ${view.studio_setup ? `data-music-overview="${text(view.studio_setup)}"` : ''} ${emptyMusic ? 'data-empty-music' : ''} data-first="${text(overview.panels[0])}">
     <section class="home-experience-hero"><div>${who}<h2>${text(heading)}</h2><p>${lines}</p>${details}${offersHTML(view)}${musicActions(c, view)}<p role="status" class="home-experience-status"></p></div>
@@ -450,6 +451,32 @@ async function reviewPlugin(c, view) {
   } finally {
     c.experienceChecking = false;
   }
+}
+
+// Takes one song off the shortlist. Focus stays in the panel: on the star now
+// in its place, or on the panel's own title.
+async function unstar(c, project) {
+  const id = c.workspaceId();
+  let message = `${project.name} is off the shortlist.`;
+  c.experienceChecking = true;
+  try {
+    await saveStar(id, project.id, false);
+  } catch (error) {
+    message = error.message;
+  } finally {
+    c.experienceChecking = false;
+  }
+  const panel = () => c.container.querySelector('.music-base-shortlist');
+  const stars = () => [...(panel()?.querySelectorAll('button.music-star') || [])];
+  const at = stars().findIndex(star => star.dataset.homePress === 'unstar-' + project.id);
+  if (c.workspaceId() !== id || !c.active) return;
+  await refreshExperience(c);
+  if (c.workspaceId() !== id || !panel()) return;
+  panel().querySelector('.music-shortlist-status').textContent = message;
+  const left = stars();
+  (left[Math.min(Math.max(at, 0), left.length - 1)] || panel().querySelector('h3')).focus({
+    preventScroll: true
+  });
 }
 
 // A choice from Add to Base closes the menu; its button is where focus returns.
@@ -578,9 +605,18 @@ export function bindExperience(c, root) {
       }
       return;
     }
+    const starred = fresh?.library.shortlist?.projects || [];
+    if (press.startsWith('unstar-') && fresh && canLinkMusic(c, fresh)) {
+      const project = starred.find(p => p.id === press.slice(7));
+      if (project) return void (await unstar(c, project));
+    }
     let review = null;
+    // Each of the Music Base's two ways in opens its own list, whichever the
+    // dialog showed last.
     if (fresh && press === 'list' && fresh.library.total)
-      review = { type: OPEN_SONGS_EVENT, detail: {} };
+      review = { type: OPEN_SONGS_EVENT, detail: musicOverview(c) ? { view: 'all' } : {} };
+    if (fresh && press === 'shortlist' && starred.length)
+      review = { type: OPEN_SONGS_EVENT, detail: { view: 'shortlist' } };
     // The question opens Ori's own review of it, where Not now is an answer;
     // a reading's result opens Ori's line about it and its one action.
     const line = fresh && !fresh.read_only ? detailsLine(fresh.details, fresh.words) : null;
@@ -591,7 +627,9 @@ export function bindExperience(c, root) {
     )
       review = { type: OPEN_FILL_EVENT, detail: { workspaceId, overview: press === 'details' } };
     if (fresh && press.startsWith('project-')) {
-      const project = fresh.library.projects?.find(p => p.id === press.slice(8));
+      const project = [...(fresh.library.projects || []), ...starred].find(
+        p => p.id === press.slice(8)
+      );
       if (project) review = { type: OPEN_SONGS_EVENT, detail: { song: project.id } };
     }
     if (

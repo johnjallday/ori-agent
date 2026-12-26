@@ -734,6 +734,7 @@ func (h *Handler) SearchAssistantLibrary(w http.ResponseWriter, r *http.Request)
 		}
 		readPage = h.assistantLibraryStore().QueryFolderSections
 		app = libraryProjectApp(scope)
+		query.Stars = isMusicBase(scope)
 		// The owner's list carries each song's tags and the tags in use, when
 		// the Home's words declare a tags field (home-songs-style).
 		if tags, declared := h.projectCardWords(station).TagsField(); declared {

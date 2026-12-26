@@ -424,6 +424,10 @@ type Entry struct {
 	// shown as one, never projected to a model, and it changes neither
 	// revision. Absent until set.
 	TagsPassedAt *time.Time `json:"tags_passed_at,omitempty"`
+	// StarredAt is when the owner put this song on the Base's shortlist
+	// (SetStar). Like TagsPassedAt it is the owner's mark only: never
+	// projected to a model or a plugin page, and it changes neither revision.
+	StarredAt *time.Time `json:"starred_at,omitempty"`
 }
 
 type ScanScope struct {
@@ -672,7 +676,7 @@ func (d Document) valid(scope Scope) bool {
 	for _, e := range d.Entries {
 		if e.ID == "" || entries[e.ID] || e.Revision < 1 || !e.Fields.valid() ||
 			(len(e.Observations) == 0 && e.Link == nil) || len(e.Observations) > maxRoots ||
-			(e.TagsPassedAt != nil && e.TagsPassedAt.IsZero()) {
+			(e.TagsPassedAt != nil && e.TagsPassedAt.IsZero()) || (e.StarredAt != nil && e.StarredAt.IsZero()) {
 			return false
 		}
 		entries[e.ID] = true

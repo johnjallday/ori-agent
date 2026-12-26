@@ -25,6 +25,8 @@ type HomeOverview struct {
 	// folder nobody listed, one listed in part and one whose listing failed
 	// never all read as "no songs".
 	Folders OverviewFolders `json:"folders"`
+	// Shortlist is the current songs the owner starred, newest star first.
+	Shortlist OverviewShortlist `json:"shortlist"`
 	// Formats with an accessible, listed source, for host-owned tool suggestions.
 	ListedFormats map[string]bool `json:"-"`
 	// Held counts the songs the owner put on hold. A Base with none active and
@@ -46,17 +48,19 @@ type OverviewFolders struct {
 }
 
 type OverviewProject struct {
-	Availability string     `json:"availability"`
-	ID           string     `json:"id"`
-	Name         string     `json:"name"`
-	Stage        string     `json:"stage,omitempty"`
-	Status       string     `json:"status,omitempty"`
-	NextAction   string     `json:"next_action,omitempty"`
-	Priority     *int       `json:"priority,omitempty"`
-	Format       string     `json:"format,omitempty"`
-	App          string     `json:"app,omitempty"`
-	LastSavedAt  *time.Time `json:"last_saved_at,omitempty"`
-	Facts        *SongFacts `json:"facts,omitempty"`
+	Availability string `json:"availability"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Stage        string `json:"stage,omitempty"`
+	Status       string `json:"status,omitempty"`
+	NextAction   string `json:"next_action,omitempty"`
+	Priority     *int   `json:"priority,omitempty"`
+	Format       string `json:"format,omitempty"`
+	App          string `json:"app,omitempty"`
+	// Folder is the linked folder's own name, on a shortlist row only.
+	Folder      string     `json:"folder,omitempty"`
+	LastSavedAt *time.Time `json:"last_saved_at,omitempty"`
+	Facts       *SongFacts `json:"facts,omitempty"`
 	// OnMap says the song has its own workspace on the Base's Map: its link is
 	// connected. A song on hold keeps it.
 	OnMap bool `json:"on_map,omitempty"`
@@ -122,6 +126,7 @@ func homeOverview(doc Document, state *workspace.AssistantProgramState, suggesti
 	result := HomeOverview{Revision: doc.Revision, Projects: []OverviewProject{}, Offers: []OverviewOffer{}, ListedFormats: map[string]bool{}}
 	result.LinkedFolders, result.Folders = overviewFolders(doc, inactive)
 	var active, recent []OverviewProject
+	var starred []starredProject
 	var goal *OverviewProject
 	var open *StudioSession
 	factsOn := state.GetSongDetailsConsent().Active()
@@ -136,6 +141,13 @@ func homeOverview(doc Document, state *workspace.AssistantProgramState, suggesti
 		result.Total++
 		if entry.onLiveRoot(roots, inactive) {
 			result.Listed++
+		}
+		if entry.StarredAt != nil && entry.current(row, roots, inactive) {
+			p := p
+			if source := uniqueFolderSource(entry, roots, inactive, ""); source != nil {
+				p.Folder = folderRootLabel(roots[source.RootID])
+			}
+			starred = append(starred, starredProject{project: p, at: *entry.StarredAt})
 		}
 		if row.Connection == "catalog_only" && row.Availability == "available" && row.Format != "" {
 			result.ListedFormats[row.Format] = true
@@ -158,6 +170,7 @@ func homeOverview(doc Document, state *workspace.AssistantProgramState, suggesti
 	// otherwise equal active projects by name and id, never by file activity.
 	slices.SortFunc(active, compareOverviewNames)
 	result.Active = len(active)
+	result.Shortlist = overviewShortlist(starred)
 	eligible := map[string]OverviewOffer{}
 	if open != nil {
 		eligible["open_goal"] = projectOffer(goal, open)

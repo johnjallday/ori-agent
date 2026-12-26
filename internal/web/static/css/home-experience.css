@@ -1230,6 +1230,26 @@ body:has(.ws-cmd .home-experience) #personalAssistantLauncher .personal-assistan
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+.ws-cmd .music-base .home-experience-panel header {
+  margin-bottom: 0.4rem;
+}
+.ws-cmd .music-base .home-experience-panel p:empty {
+  margin: 0;
+}
+.ws-cmd .music-base-shortlist li {
+  display: flex;
+  align-items: center;
+}
+.ws-cmd .home-experience .music-base-shortlist .music-star {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  font-size: 1.35rem;
+  line-height: 1;
+}
 .ws-cmd .music-base .ws-cmd-linked-workspaces {
   border-radius: 1rem;
   padding: 1rem 1.4rem;

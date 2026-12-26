@@ -25,7 +25,8 @@ import { workspacePageURL } from './workspace-routes.js';
 
 export const SONGS_PANEL = 'songs';
 // Another module on the page asks for the dialog with this event; its detail
-// may name { song, tab }.
+// may name { song, tab }, or { view }: 'shortlist' or 'all' of a Base that has
+// a shortlist.
 export const OPEN_SONGS_EVENT = 'ori:open-songs';
 // The dialog says the person closed it with this event, once the count has
 // been read again: a module that asked for the dialog can then show what
@@ -323,7 +324,7 @@ export class HomeSongs {
 
   // Opens the dialog, then reads the list into it (the list says it is
   // loading meanwhile). A second press while it opens joins the first.
-  open({ song = '', tab = '', round = '' } = {}) {
+  open({ song = '', tab = '', round = '', view = '' } = {}) {
     if (!this.active) return Promise.resolve();
     if (this.opening) return this.opening;
     this.opening = (async () => {
@@ -352,7 +353,12 @@ export class HomeSongs {
             status.textContent = 'The list could not be loaded. Close this and try again.';
           return;
         }
-        await panel.open(round === 'new' ? { song, tab, round } : { song, tab });
+        await panel.open({
+          song,
+          tab,
+          ...(round === 'new' ? { round } : {}),
+          ...(['all', 'shortlist'].includes(view) ? { view } : {})
+        });
       } finally {
         this.opening = null;
       }

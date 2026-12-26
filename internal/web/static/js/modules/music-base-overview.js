@@ -3,6 +3,7 @@
 // home-experience.js re-reads that view and owns every press.
 import { chromeText as text } from './workspace-command-chrome.js';
 import { lowerNoun } from './library-open.js';
+import { starLabel } from './library-stars.js';
 
 const count = n => (Number.isInteger(n) && n > 0 ? n : 0);
 const songs = (words, n) => n + ' ' + lowerNoun(words, { plural: n !== 1 });
@@ -35,6 +36,33 @@ export function folderLines(state = {}) {
   add(state.failed, 'did not finish listing', 'did not finish listing');
   add(state.needs_review, 'needs a review', 'need a review');
   return lines;
+}
+
+/**
+ * shortlistPanel is the newest starred songs that are still in a linked folder
+ * or a connected workspace. A read-only Base shows them with no way to change.
+ */
+export function shortlistPanel(view, writable) {
+  const { library, words } = view;
+  const total = count(library.shortlist?.total);
+  const rows = (library.shortlist?.projects || [])
+    .map(project => {
+      const where = [project.folder, project.app || project.format].filter(Boolean).join(' · ');
+      const star = writable
+        ? `<button type="button" class="music-star" aria-pressed="true" data-home-press="unstar-${text(project.id)}" aria-label="${text(starLabel(project.name, true))}"><span aria-hidden="true">★</span></button>`
+        : '<span class="music-star" aria-hidden="true">★</span>';
+      return `<li><button type="button" data-home-press="project-${text(project.id)}"><span><strong>${text(project.name)}</strong><small>${text(where)}</small></span></button>${star}</li>`;
+    })
+    .join('');
+  const noun = lowerNoun(words, { plural: true });
+  const empty = count(library.total)
+    ? `<p>Star the ${text(noun)} you may want to work on. They stay here while you decide.</p>${writable ? `<p class="music-base-foot">${press('list', 'Choose from all ' + noun)}</p>` : ''}`
+    : `<p>Star ${text(noun)} here once you link the folders that hold them.</p>`;
+  const more = total
+    ? `<button type="button" data-home-press="shortlist">View shortlist <span aria-hidden="true">→</span></button>`
+    : '';
+  return `<section class="home-experience-panel music-base-shortlist" aria-labelledby="musicBaseShortlist"><header><h3 id="musicBaseShortlist" tabindex="-1">Shortlist (${total})</h3>${more}</header>
+    ${rows ? '<ul>' + rows + '</ul>' : empty}<p role="status" class="music-shortlist-status"></p></section>`;
 }
 
 /** libraryPanel is the songs the linked folders show, and the way to both. */
