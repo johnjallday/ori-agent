@@ -92,9 +92,17 @@ export async function linkMusicRoots(client, choices, shown, list, current, prog
   return partial;
 }
 
-export async function reviewReaper(offer, active) {
+export async function reviewMusicTools(shown, offer, active) {
   if (!active()) return;
-  if (offer?.key !== 'ori_reaper' || offer.quest_id !== 'install_ori_reaper')
+  if (
+    !offer?.key ||
+    !offer.format ||
+    !offer.display_name ||
+    offer.quest_id !== `install_${offer.key}` ||
+    !['key', 'quest_id', 'format', 'display_name', 'plugin_name'].every(
+      field => shown?.[field] === offer[field]
+    )
+  )
     throw Error('The plugin status changed. Check your songs again.');
   const { reviewSongWorkspaceTools } = await import('./setup-journey.js');
   if (active()) return reviewSongWorkspaceTools(offer, { fromBase: true });
@@ -367,9 +375,9 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer }
       action('Done', () => dialog.close()),
       action('Link more folders', () => choose(source), true)
     );
-    if (offer?.key === 'ori_reaper' && current())
+    if (offer?.display_name && current())
       body.append(
-        action('Review REAPER plugin', () => {
+        action(`Review ${offer.display_name} plugin`, () => {
           tools = true;
           dialog.close();
         })
@@ -414,11 +422,11 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer }
     status.textContent = 'Checking folders…';
     if (!visits.has(which)) {
       const result = await client.post('/roots/music', req).catch(() => null);
-      visits.set(which, result?.folders);
+      visits.set(which, result);
     }
     if (!current()) return;
     status.textContent = '';
-    const optionsHere = visits.get(which);
+    const { folders: optionsHere, project_app: app } = visits.get(which) || {};
     if (!optionsHere?.length)
       body.append(
         node(
@@ -450,7 +458,7 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer }
       const hint = already
         ? 'Already linked'
         : row.songs
-          ? row.songs + ' REAPER project' + (row.songs === 1 ? '' : 's') + ' seen in your scan'
+          ? `${row.songs} ${app || 'music'} project${row.songs === 1 ? '' : 's'} seen in your scan`
           : 'Existing workspace stays in place';
       label.append(check, description(row.name, row.path, hint));
       body.append(label);

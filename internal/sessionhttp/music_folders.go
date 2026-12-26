@@ -12,11 +12,17 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
+const (
+	musicProviderID = "music-project-management"
+	musicProgramID  = "music-producer-assistant"
+)
+
 // An optional, in-memory handoff from one approved survey. Retain the
 // smallest places the survey already saw, never walk the filesystem again.
 // Everyday roots also contain their children's counts.
 func musicPlaces(survey folderdigest.Survey) []everydayPlace {
-	if survey.End == folderdigest.SurveyStopped {
+	app, ok := folderdigest.ProjectAppForHome(musicProviderID, musicProgramID)
+	if !ok || survey.End == folderdigest.SurveyStopped {
 		return nil
 	}
 	var places, parents []everydayPlace
@@ -27,7 +33,7 @@ func musicPlaces(survey folderdigest.Survey) []everydayPlace {
 		}
 		found := newEverydayPlace(p)
 		for _, h := range p.Holds {
-			if h.Shape == folderdigest.ShapeAudio && h.Format == "reaper" && h.Count > 0 {
+			if h.Shape == folderdigest.ShapeAudio && h.Format == app.Format && h.Count > 0 {
 				found.songs += h.Count
 			}
 		}
@@ -138,7 +144,7 @@ func (h *Handler) ReviewMusicFolder(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if scope.ProviderID != "music-project-management" || scope.ProgramID != "music-producer-assistant" ||
+	if scope.ProviderID != musicProviderID || scope.ProgramID != musicProgramID ||
 		h.everydayAllowed == nil || !h.everydayAllowed(r, scope.OwnerUserID) || h.homeExperience(scope, station) == nil ||
 		!h.assistantLibraryProviderEvidence(scope, station) || h.assistantLibraryRoots == nil {
 		_ = orihttp.RespondForbidden(w, "Open the current Music Production Base locally in Ori.")
@@ -154,7 +160,8 @@ func (h *Handler) ReviewMusicFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Choice == "" {
-		_ = orihttp.RespondSuccess(w, map[string]any{"folders": rows})
+		app, _ := folderdigest.ProjectAppForHome(scope.ProviderID, scope.ProgramID)
+		_ = orihttp.RespondSuccess(w, map[string]any{"folders": rows, "project_app": app.Name})
 		return
 	}
 	for _, row := range rows {

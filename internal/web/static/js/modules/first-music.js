@@ -108,7 +108,10 @@ export function musicCard(plan) {
     ].some(k => model[k]?.length);
     box.append(details);
   }
-  box.append(node('small', 'You choose folders later. The REAPER plugin is optional.'));
+  const optional = plan.project_app
+    ? `The ${plan.project_app} plugin is optional.`
+    : 'Project plugins are optional.';
+  box.append(node('small', 'You choose folders later. ' + optional));
   return box;
 }
 

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
@@ -33,11 +34,16 @@ type homeExperienceView struct {
 	Partial     bool                          `json:"partial,omitempty"`
 	DefaultGoal string                        `json:"default_goal"`
 	Steps       []string                      `json:"steps"`
-	MusicTools  *libraryIntegrationOffer      `json:"music_tools,omitempty"`
+	MusicTools  *musicToolsOffer              `json:"music_tools,omitempty"`
 	// Details is the Overview's one line about reading song details, or nil
 	// when there is nothing to say: never asked and nothing to read, the owner
 	// said Not now, or the Base is read-only.
 	Details *homeDetailsView `json:"details,omitempty"`
+}
+
+type musicToolsOffer struct {
+	libraryIntegrationOffer
+	Format string `json:"format"`
 }
 
 // homeDetailsView is how reading song details stands for the Overview's one
@@ -142,6 +148,28 @@ func studioGoal(state *workspace.AssistantProgramState, fallback string) string 
 	return fallback
 }
 
+// The bundled plain-song team may be installed even when no team opens
+// the listed project format. Suggesting tools for that format does not
+// activate a project or grant file access.
+func (h *Handler) musicToolsForHome(scope projectlibrary.Scope, home *workspace.Workspace, listed map[string]bool) *musicToolsOffer {
+	if scope.ProviderID != musicProviderID || scope.ProgramID != musicProgramID {
+		return nil
+	}
+	app, ok := folderdigest.ProjectAppForHome(scope.ProviderID, scope.ProgramID)
+	if !ok || !listed[app.Format] || !h.assistantLibraryProviderEvidence(scope, home) {
+		return nil
+	}
+	formats, known := h.songTeamFormats(scope, home)
+	if !known || slices.Contains(formats.One, app.Format) || slices.Contains(formats.Ambiguous, app.Format) {
+		return nil
+	}
+	offer := libraryFormatOffer(app.Format, hostPlatform())
+	if offer == nil {
+		return nil
+	}
+	return &musicToolsOffer{libraryIntegrationOffer: *offer, Format: app.Format}
+}
+
 // GetHomeExperience is the only route for a Base's private presentation.
 // A missing or unverified contribution selects the usual workspace UI.
 func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
@@ -208,15 +236,8 @@ func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
 		respondLibraryReadError(w, err)
 		return
 	}
-	// The bundled plain-song team may be installed even when no team
-	// opens REAPER files. This is a Base-level tools suggestion, independent
-	// of activating any particular project or granting file access.
-	if scope.ProviderID == "music-project-management" && scope.ProgramID == "music-producer-assistant" &&
-		!view.ReadOnly && (!setup.Open || setup.Stage == baseSetupResult) && view.Details == nil &&
-		view.Library.ListedFormats["reaper"] && h.assistantLibraryProviderEvidence(scope, home) {
-		if formats, known := h.songTeamFormats(scope, home); known && !slices.Contains(formats.One, "reaper") && !slices.Contains(formats.Ambiguous, "reaper") {
-			view.MusicTools = libraryFormatOffer("reaper", hostPlatform())
-		}
+	if !view.ReadOnly && (!setup.Open || setup.Stage == baseSetupResult) && view.Details == nil {
+		view.MusicTools = h.musicToolsForHome(scope, home, view.Library.ListedFormats)
 	}
 	// Keep manual entry points even when no project is recommended. They
 	// have no evidence, ranking or preselected project of their own.

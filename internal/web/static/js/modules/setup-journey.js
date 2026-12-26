@@ -2072,7 +2072,7 @@ function renderReview() {
             'p',
             'setup-journey__scope-note',
             state.fromMusicBase
-              ? 'Your songs stay listed either way. Enabling the plugin does not open REAPER or allow reading your projects. Review song details separately in your Base.'
+              ? 'Your songs stay listed either way. Enabling the plugin does not open your music app or allow reading your projects. Review song details separately in your Base.'
               : 'These tools are for Ori. They do not install or open the desktop music app. You’ll choose songs for the Map separately.'
           )
         );

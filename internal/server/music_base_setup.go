@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/personalassistanthttp"
 	"github.com/johnjallday/ori-agent/internal/plugin"
@@ -42,12 +43,13 @@ func (req musicBaseRequest) valid() bool {
 }
 
 type musicBasePlan struct {
-	Step     string                                          `json:"step"`
-	Name     string                                          `json:"name"`
-	Plugin   personalassistanthttp.FolderHomeProviderPreview `json:"plugin"`
-	Digest   string                                          `json:"digest"`
-	pin      workspace.AssistantProgramHomeOwner
-	template string
+	ProjectApp string                                          `json:"project_app,omitempty"`
+	Step       string                                          `json:"step"`
+	Name       string                                          `json:"name"`
+	Plugin     personalassistanthttp.FolderHomeProviderPreview `json:"plugin"`
+	Digest     string                                          `json:"digest"`
+	pin        workspace.AssistantProgramHomeOwner
+	template   string
 }
 
 func (p musicBasePlan) approval(owner, hq string, generation uint64) string {
@@ -95,6 +97,9 @@ func (m *musicBaseSetup) plan(ctx context.Context, owner, hq string, provider re
 		if err != nil || decl == nil || p.Plugin.HomeUpgrade != nil {
 			return p, errMusicReview
 		}
+	}
+	if app, ok := folderdigest.ProjectAppForHome(provider.PluginID, provider.ProgramID); ok {
+		p.ProjectApp = app.Name
 	}
 	p.Step = pluginStep(&p.Plugin)
 	p.pin = workspace.AssistantProgramHomeOwner{PluginID: provider.PluginID, ProgramID: provider.ProgramID, PluginVersion: p.Plugin.Version, DeclarationDigest: projecttemplates.AssistantProgramHomeDigest(*decl)}

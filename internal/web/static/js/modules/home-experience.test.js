@@ -25,8 +25,18 @@ test('only a writable Music Base offers folder links and only a fresh tools offe
   model.library.total = 1;
   c.musicOffer = 'base';
   assert.doesNotMatch(draw(), /Review REAPER plugin/);
-  model.music_tools = { key: 'ori_reaper', quest_id: 'install_ori_reaper' };
+  model.music_tools = {
+    key: 'ori_reaper',
+    quest_id: 'install_ori_reaper',
+    format: 'reaper',
+    display_name: 'REAPER',
+    plugin_name: 'Ori REAPER Plugin'
+  };
   assert.match(draw(), /Review REAPER plugin/);
+  assert.match(draw(), /optional Ori REAPER Plugin/);
+  model.music_tools.display_name = 'Studio <Pro>';
+  assert.match(draw(), /Review Studio &lt;Pro&gt; plugin/);
+  model.music_tools.display_name = 'REAPER';
   model.setup = 'listing';
   assert.doesNotMatch(draw(), /music-folders|Review REAPER plugin/);
   model.setup = 'result';

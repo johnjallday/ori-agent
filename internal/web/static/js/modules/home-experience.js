@@ -296,11 +296,17 @@ function musicActions(c, view) {
     '</button>';
   const idea = '<button type="button" data-home-press="music-idea">Start a song idea</button>';
   const controls = '<div class="home-experience-actions music-actions">' + link + idea + '</div>';
-  if (c.musicOffer !== view.workspace_id || view.music_tools?.key !== 'ori_reaper' || view.details)
+  const tools = view.music_tools;
+  if (
+    c.musicOffer !== view.workspace_id ||
+    !tools?.display_name ||
+    !tools.plugin_name ||
+    view.details
+  )
     return controls;
   return (
     controls +
-    '<div class="music-tools"><h3>Want to see song details?</h3><p>Your songs are listed. The optional Ori REAPER Plugin can show tempo and track information with your permission.</p><div class="home-experience-actions"><button type="button" data-home-press="music-tools">Review REAPER plugin</button><button type="button" data-home-press="music-names">Just list my songs</button></div></div>'
+    `<div class="music-tools"><h3>Want to see song details?</h3><p>Your songs are listed. The optional ${text(tools.plugin_name)} can show tempo and track information with your permission.</p><div class="home-experience-actions"><button type="button" data-home-press="music-tools">Review ${text(tools.display_name)} plugin</button><button type="button" data-home-press="music-names">Just list my songs</button></div></div>`
   );
 }
 
@@ -389,7 +395,8 @@ export function bindExperience(c, root) {
         try {
           const updated = await currentExperience(workspaceId);
           if (!current()) return;
-          await links.reviewReaper(updated?.music_tools, current);
+          const shown = press === 'music-folders' ? fresh : previous;
+          await links.reviewMusicTools(shown.music_tools, updated?.music_tools, current);
           await done('Your songs stay listed. Reading project details is a separate choice.');
         } catch (e) {
           await done(e.message, true);
@@ -464,11 +471,11 @@ export function bindExperience(c, root) {
           if (offer.action === 'choose_active') {
             const { openActiveSongs } = await import('./home-active-songs.js');
             const reviewTools =
-              fresh.music_tools?.key === 'ori_reaper' && canLinkMusic(c, fresh)
+              fresh.music_tools?.display_name && canLinkMusic(c, fresh)
                 ? async () => {
-                    const { reviewReaper } = await import('./music-links.js');
+                    const { reviewMusicTools } = await import('./music-links.js');
                     const next = await currentExperience(workspaceId);
-                    return reviewReaper(next?.music_tools, current);
+                    return reviewMusicTools(fresh.music_tools, next?.music_tools, current);
                   }
                 : null;
             if (current())

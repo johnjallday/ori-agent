@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { linkMusicRoots, listMusicRoot, reviewReaper } from './music-links.js';
+import { linkMusicRoots, listMusicRoot, reviewMusicTools } from './music-links.js';
 
 const shown = {
   revision: 2,
@@ -94,7 +94,7 @@ test('after a changed listing review no scan or further links run', async () => 
     );
   }
 });
-test('a changed source, stale dialog or unrelated tools offer has no authority', async () => {
+test('a changed source or stale dialog has no authority', async () => {
   const { client, calls } = fixture();
   await assert.rejects(
     linkMusicRoots(client, [{ ...row, path: '/elsewhere' }], shown, false, yes, noop),
@@ -104,6 +104,24 @@ test('a changed source, stale dialog or unrelated tools offer has no authority',
     listMusicRoot(client, { id: 'r', path: row.path }, shown, () => false),
     /list changed/
   );
-  await assert.rejects(reviewReaper({ key: 'other', quest_id: 'other' }, yes), /status changed/);
   assert.equal(calls.length, 1);
+});
+
+test('a missing or changed offer cannot open a different plugin review', async () => {
+  const shownOffer = {
+    key: 'ori_reaper',
+    quest_id: 'install_ori_reaper',
+    format: 'reaper',
+    display_name: 'REAPER',
+    plugin_name: 'Ori REAPER Plugin'
+  };
+  for (const updated of [
+    null,
+    { ...shownOffer, key: 'other', quest_id: 'install_other' },
+    { ...shownOffer, quest_id: 'other' },
+    { ...shownOffer, format: 'other' },
+    { ...shownOffer, display_name: 'Other' },
+    { ...shownOffer, plugin_name: 'Other Plugin' }
+  ])
+    await assert.rejects(reviewMusicTools(shownOffer, updated, yes), /status changed/);
 });

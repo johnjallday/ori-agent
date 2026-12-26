@@ -599,14 +599,15 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
       left.append(make('small', '', 'They still become active. Nothing else about them changes.'));
       if (
         reviewTools &&
+        view.music_tools?.format &&
         work.excluded.some(
           ({ row, setup }) =>
-            row.format === 'reaper' &&
+            row.format === view.music_tools.format &&
             row.can_check_tools &&
             ['unsupported_format', 'project_provider_unavailable'].includes(setup?.state)
         )
       ) {
-        const tools = make('button', '', 'Review REAPER plugin');
+        const tools = make('button', '', `Review ${view.music_tools.display_name} plugin`);
         tools.type = 'button';
         tools.addEventListener('click', reviewForTools);
         left.append(tools);
