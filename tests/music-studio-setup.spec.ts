@@ -99,20 +99,16 @@ test('Music Manager: studio setup, review and session suggestion', async ({
   const click = async (name: string) =>
     page.getByRole('button', { name, exact: true }).last().click();
   const files = () => page.goto(base + '?mode=files', { waitUntil: 'domcontentloaded' });
-  const overview = page.locator('[data-studio-overview]');
-  async function openOverview() {
-    await page.locator('[data-cmd-view-mode="details"]').click();
-    await expect(overview).toBeInViewport();
-    await expect(page.locator('[data-cmd-program-destinations] [data-studio-setup]')).toHaveCount(
-      0
-    );
-    expect(await overview.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  // The complete interview, including opt-in template access, remains in settings.
+  async function openDetailedStudio() {
+    await page.goto(base + '/assistant#homeProfilePanel');
+    await expect(page.locator('#studioSetup')).toBeVisible();
   }
   await files();
   if (scenario === 'restart') {
     await expect(page.locator('[data-assistant-program-entry]')).toBeVisible();
     await expect(page.locator('[data-studio-setup]')).toHaveCount(0);
-    await openOverview();
+    await openDetailedStudio();
     await expect(page.locator('[data-studio-setup]')).toHaveCount(0);
     await click('Edit studio setup');
     await expect(wizard).toContainText('Record chorus vocals first');
@@ -139,11 +135,12 @@ test('Music Manager: studio setup, review and session suggestion', async ({
   }
   await expect(page.locator('[data-studio-setup]')).toBeVisible();
   await shot('files');
-  await openOverview();
   const program = await get(`/api/workspaces/${id}/assistant-program`);
-  await expect(overview).toContainText(program.studio_manager || 'No agent required');
-  await overview.scrollIntoViewIfNeeded();
+  await page.locator('[data-cmd-view-mode="details"]').click();
+  await expect(page.locator('[data-studio-overview]')).not.toBeVisible();
+  await expect(page.getByRole('button', { name: 'Set up my studio' })).toBeVisible();
   await shot('overview');
+  await files();
   await click('Set up your studio');
   await expect(wizard).toContainText(
     program.studio_manager
@@ -335,7 +332,7 @@ test('Music Manager: studio setup, review and session suggestion', async ({
     expect(confirmed.studio_answers.templates).toEqual(draft.studio_draft.templates);
     expect(confirmed.profile.templates).toBeUndefined();
     expect(JSON.stringify(confirmed.profile)).not.toContain('Custom Templates');
-    await openOverview();
+    await openDetailedStudio();
     await click('Edit studio setup');
     await click('Edit Goal');
     await wizard.getByLabel('My goal').fill('Another take');
@@ -406,7 +403,7 @@ test('Music Manager: studio setup, review and session suggestion', async ({
     await click('Finish later');
     await expect(wizard).toHaveCount(0);
     await files();
-    await openOverview();
+    await openDetailedStudio();
     await click('Resume studio setup');
     await expect(wizard).toContainText('5 / 5');
     await shot('short-path');
@@ -443,7 +440,7 @@ test('Music Manager: studio setup, review and session suggestion', async ({
   expect((await get(api)).studio_answers).toBeUndefined();
   await click('Confirm studio');
   await expect(wizard).toHaveCount(0);
-  await page.reload({ waitUntil: 'domcontentloaded' });
+  await files();
   await expect(page.locator('[data-assistant-program-entry]')).toBeVisible();
   await expect(page.locator('[data-studio-setup]')).toHaveCount(0);
   const saved = await get(api);

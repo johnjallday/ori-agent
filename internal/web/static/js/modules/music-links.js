@@ -393,7 +393,7 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer, 
   function defer() {
     if (state.roots.length) return action('Back', start);
     return journey
-      ? action('Skip folders', () => dialog.close('next'))
+      ? action('Skip folders', () => dialog.close('skip'))
       : action('Maybe later', () => dialog.close());
   }
   async function choose(which) {
@@ -563,7 +563,8 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer, 
       dialog.remove();
       if (!active()) return;
       if (journey) {
-        if (dialog.returnValue === 'next') void journey.go('songs', message);
+        if (dialog.returnValue === 'skip') void journey.go('studio');
+        else if (dialog.returnValue === 'next') void journey.go('songs', message);
         else void journey.leave(message);
       } else if (tools) void reviewTools();
       else if (message) void done(message, listed);

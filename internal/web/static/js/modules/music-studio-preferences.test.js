@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { saveStudioAnswers, studioDefaults, studioPage } from './music-studio-preferences.js';
+import { studioStep } from './music-studio-journey.js';
+
+test('a suggestion is not confirmation and old defaults survive skipped studio questions', () => {
+  const profile = {
+    main_app: { id: 'reaper', reason: 'library_majority' },
+    apps: [
+      { id: 'reaper', detected: true },
+      { id: 'logic-pro', confirmed_at: 'today' }
+    ],
+    defaults: { tempo_bpm: 92, time_signature: '3/4', recorded_at: 'today' }
+  };
+  const saved = studioDefaults({ profile });
+  assert.deepEqual(saved.daws, { apps: ['logic-pro'], no_preference: true });
+  assert.deepEqual(saved.workflow, { tempo_bpm: 92, time_signature: '3/4' });
+  assert.deepEqual(saved.templates, { mode: 'none' });
+  profile.main_app.confirmed_at = 'today';
+  assert.deepEqual(studioDefaults({ profile }).daws, {
+    apps: ['logic-pro', 'reaper'],
+    primary: 'reaper'
+  });
+});
+
+test('resume keeps existing template picks and never advances an incomplete or withdrawn start', () => {
+  const draft = {
+    daws: { apps: ['reaper'], primary: 'reaper' },
+    templates: { mode: 'preferred', picks: [{ key: 'known', use: 'Vocals' }] },
+    resources: { items: ['loops'] },
+    goal: { text: 'Record a take' }
+  };
+  const view = { profile: { studio_draft: draft } };
+  assert.equal(studioPage('review', view), 'studio');
+  view.studio_template_start = true;
+  assert.equal(studioPage('review', view), 'review');
+  assert.deepEqual(studioDefaults(view).templates, draft.templates);
+  assert.equal(studioDefaults(view).workflow, undefined);
+  delete draft.goal;
+  assert.equal(studioPage('review', view), 'goal');
+  draft.daws.pending_others = true;
+  assert.equal(studioPage('goal', view), 'studio');
+});
+
+test('interrupted saves resume at the missing answer, without repeating or confirming writes', async () => {
+  const calls = [];
+  const panel = {
+    view: { revision: 0 },
+    async post(path, { if_revision, ...answer }) {
+      assert.equal(path, '/studio');
+      assert.equal(if_revision, this.view.revision);
+      calls.push(Object.keys(answer)[0]);
+      if (calls.length === 3) throw Error('interrupted');
+      return {
+        studio_listing: {},
+        revision: if_revision + 1,
+        profile: { studio_draft: { ...this.view.profile?.studio_draft, ...answer } }
+      };
+    }
+  };
+  const answers = studioDefaults({});
+  await assert.rejects(
+    saveStudioAnswers(panel, answers, () => true),
+    /interrupted/
+  );
+  await saveStudioAnswers(panel, answers, () => true);
+  await saveStudioAnswers(panel, { confirm: true }, () => false);
+  assert.deepEqual(calls, ['daws', 'templates', 'resources', 'resources', 'workflow']);
+});
+
+test('a newer revision read back from a concurrent save stops subsequent fields', async () => {
+  let calls = 0;
+  const panel = {
+    view: { revision: 2 },
+    async post() {
+      calls++;
+      return { revision: 4, studio_listing: {} };
+    }
+  };
+  await assert.rejects(
+    saveStudioAnswers(panel, studioDefaults({}), () => true),
+    { code: 'home_profile_changed' }
+  );
+  assert.equal(calls, 1);
+  assert.equal(panel.view.revision, 2);
+});
+
+test('resume hints are scoped, allowlisted and never authorize a save', () => {
+  const store = {
+    getItem: key => (key === 'ori.music.setup.one' ? 'songs' : 'confirm')
+  };
+  assert.equal(studioStep('one', store), 'songs');
+  assert.equal(studioStep('two', store), '');
+});

@@ -5,9 +5,9 @@ const key = id => 'ori.music.setup.' + id;
 
 // Only a navigation hint lives in this browser. Never recover paths, permissions,
 // song selections or answers from it. Each screen reads its own saved state.
-export function studioStep(id) {
+export function studioStep(id, store) {
   try {
-    const value = localStorage.getItem(key(id));
+    const value = (store || localStorage).getItem(key(id));
     return steps.includes(value) || value === 'review' ? value : '';
   } catch {
     return '';
@@ -54,7 +54,7 @@ export function startStudioJourney({ view, trigger, current, read, done }) {
         await leave('Studio setup changed. Check the latest settings.');
         return;
       }
-      const journey = { header, go, leave, message };
+      const journey = { header, go, leave, message, remember: value => remember(id, value) };
       if (step === 'folders') {
         const { openMusicLinks } = await import('./music-links.js');
         openMusicLinks({ id, trigger, active: current, journey });
@@ -71,11 +71,9 @@ export function startStudioJourney({ view, trigger, current, read, done }) {
         });
         return;
       }
-      const { HomeProfilePanel } = await import('./home-profile.js');
-      if (!current()) return;
-      const profile = new HomeProfilePanel({ workspaceId: id });
-      await profile.openStudio();
-      await leave(message);
+      const { openStudioPreferences } = await import('./music-studio-preferences.js');
+      if (current())
+        await openStudioPreferences({ id, step, journey, current, read, library: fresh.library });
     } catch {
       if (current())
         await leave('Couldn’t load studio setup. Check your saved changes and try again.');

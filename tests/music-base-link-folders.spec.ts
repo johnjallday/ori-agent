@@ -28,6 +28,7 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   }
   await installLocalCdn(page);
   const manual = process.env.ORI_MUSIC_LINKS_MANUAL === '1';
+  page.setDefaultTimeout(12000);
   const scans: string[] = [];
   const plans: string[] = [];
   const changes: string[] = [];
@@ -100,6 +101,9 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   const workspaces = (await (await request.get('/api/workspaces')).json()).workspaces;
   const base = workspaces.find((w: any) => w.name === 'Music Production');
   expect(base.kind).toBe('group');
+  const studio = page.locator('dialog.studio-preferences[open]');
+  const profile = async () =>
+    (await request.get('/api/workspaces/' + base.id + '/assistant-program/profile')).json();
   const roots = async () =>
     await (
       await request.get('/api/workspaces/' + base.id + '/assistant-program/library/roots')
@@ -129,8 +133,14 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     await page.keyboard.press('Escape');
     await button('Continue setup').click();
     await button('Skip folders').click();
-    await expect(page.locator('dialog.studio-interview[open]')).toBeVisible();
-    await page.keyboard.press('Escape');
+    await expect(studio).toBeVisible();
+    await button('Skip studio').click();
+    await button('Skip goal').click();
+    await expect(studio).toContainText('No preference');
+    await button('Confirm studio').click();
+    await expect(button('Link folders')).toBeVisible();
+    await expect(button('Explore REAPER plugin')).toHaveCount(0);
+    expect((await profile()).studio_answers.daws.no_preference).toBe(true);
     expect(scans).toEqual([]);
     expect((await roots()).total_roots).toBe(0);
     expect(errors).toEqual([]);
@@ -179,7 +189,8 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await button('Review 1 folder').click();
   await links.getByRole('checkbox', { name: /List songs now/ }).uncheck();
   await button('Link 1 folder').click();
-  await expect(page.locator('dialog.studio-interview[open]')).toBeVisible();
+  await expect(studio).toBeVisible();
+  await expect(studio).toContainText('List songs later');
   await page.keyboard.press('Escape');
   await expect(button('Linked folders')).toBeVisible();
   expect((await roots()).total_roots).toBe(1);
@@ -233,8 +244,55 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await button('Review changes').click();
   await expect(active).not.toContainText('Create workspace');
   await button('Save changes').click();
-  await expect(page.locator('dialog.studio-interview[open]')).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(studio).toBeVisible();
+  await expect(studio.getByLabel(/main DAW/)).toHaveValue('');
+  await shot('06a-studio');
+  await button('Use REAPER').click();
+  await studio.getByLabel(/start songs from project templates/).selectOption('uses_templates');
+  await button('Continue').click();
+  await button('Prepare a rough mix').click();
+  const goal = studio.getByLabel('Session goal');
+  await expect(goal).toHaveValue('Prepare a rough mix');
+  await goal.fill('Prepare the Dawn mix');
+  await shot('06b-goal');
+  await button('Finish later').click();
+  await expect(studio).toBeHidden();
+  const draft = await profile();
+  expect(draft.studio_answers).toBeUndefined();
+  expect(draft.profile.studio_draft.goal.text).toBe('Prepare the Dawn mix');
+  await page.reload();
+  await button('Continue setup').click();
+  await expect(goal).toHaveValue('Prepare the Dawn mix');
+  await button('Review setup').click();
+  await expect(studio).toContainText('Already saved');
+  await expect(studio).toContainText('1 of 2');
+  await expect(studio).toContainText('Studio draft');
+  await button('Edit Goal').click();
+  const finalGoal = 'Balance the Dawn vocals';
+  await goal.fill(finalGoal);
+  await button('Review setup').click();
+  await expect(studio).toContainText(finalGoal);
+  await shot('06c-review');
+  await button('Confirm studio').click();
+  await expect(studio).toBeHidden();
+  await expect(button('Continue setup')).toHaveCount(0);
+  const confirmed = await profile();
+  expect(confirmed.studio_answers).toMatchObject({
+    daws: { primary: 'reaper' },
+    templates: { mode: 'uses_templates' },
+    goal: { text: finalGoal }
+  });
+  expect(confirmed.profile.templates).toBeUndefined();
+  expect(confirmed.profile.studio_draft).toBeUndefined();
+  await button(/^Plan a session/).click();
+  const plan = page.locator('dialog.home-review[open]');
+  if (await plan.getByRole('button', { name: 'Dawn' }).isVisible())
+    await plan.getByRole('button', { name: 'Dawn' }).click();
+  await expect(plan.getByLabel('Session goal')).toHaveValue(finalGoal);
+  await shot('06d-session');
+  await button('Review plan').click();
+  await button('Save session plan').click();
+  await expect(plan).toBeHidden();
   expect((await (await request.get('/api/workspaces')).json()).workspaces).toHaveLength(3);
   for (const song of files)
     expect(readFileSync(join(home, song, 'mix.rpp'), 'utf8')).toBe('unchanged');

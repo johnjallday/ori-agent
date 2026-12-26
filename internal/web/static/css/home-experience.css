@@ -734,6 +734,66 @@ dialog.home-review {
   }
 }
 
+.home-review.studio-preferences {
+  width: min(38rem, 96vw);
+}
+.studio-preferences details {
+  margin: 1.1rem 0;
+  border-block: 1px solid var(--hr-line);
+}
+.studio-preferences summary {
+  padding: 0.85rem 0;
+  font-weight: 600;
+  color: var(--hr-accent);
+}
+.studio-preferences .studio-choice {
+  margin: 0;
+}
+.studio-preferences .studio-suggestion,
+.studio-review-row {
+  display: flex;
+  gap: 0.8rem;
+  justify-content: space-between;
+  align-items: center;
+}
+.studio-suggestion {
+  margin-top: -0.45rem;
+}
+.studio-review-row {
+  padding-block: 0.1rem;
+  border-top: 1px solid var(--hr-line);
+  font-size: 0.92rem;
+}
+.studio-review-row > div {
+  min-width: 0;
+  flex: 1;
+}
+.studio-preferences .studio-review-row button {
+  min-height: 2.2rem;
+  padding-block: 0.25rem;
+}
+@media (min-width: 560px) {
+  .studio-review-row > div {
+    display: grid;
+    grid-template-columns: 35% 1fr;
+    gap: 0.6rem;
+  }
+}
+.studio-preferences .studio-goals {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin: 1rem 0;
+}
+.studio-preferences .studio-goals button {
+  border: 1px solid var(--hr-line);
+  font-size: 0.9rem;
+}
+.studio-preferences details h3 {
+  font-size: 1rem;
+  margin: 1rem 0 0.5rem;
+}
+
 /* Choose active songs (music-base-active-songs): one list, one review. */
 dialog.home-review.home-active-songs {
   width: min(40rem, 96vw);
