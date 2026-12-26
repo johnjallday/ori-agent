@@ -1,4 +1,5 @@
 import { chromeText as text } from './workspace-command-chrome.js';
+import { bindFocus } from './workspace-focus.js';
 import { openInterview } from './workspace-checklist-interview.js';
 import { confirmHire, welcomeSheet, reviewManager, welcomeReference } from './workspace-welcome.js';
 
@@ -276,6 +277,7 @@ export function bindFirstTickets(c, root) {
   c.firstTickets.read
     .then(data => {
       if (!host.isConnected) return;
+      bindFocus(root, ws, reference, data);
       const count = Object.keys(data.saved).length;
       if (count) {
         start.textContent = 'Review checklist';

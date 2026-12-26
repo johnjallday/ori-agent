@@ -127,14 +127,11 @@ export function sheet(title, eyebrow = 'Personal HQ') {
   dialog.addEventListener('cancel', event => {
     if (busy) event.preventDefault();
   });
-  dialog.addEventListener(
-    'close',
-    () => {
-      dialog.replaceChildren();
-      dialog.remove();
-    },
-    { once: true }
-  );
+  dialog.addEventListener('close', () => {
+    if (dialog.open) return;
+    dialog.replaceChildren();
+    dialog.remove();
+  });
   return { dialog, body, actions, error, heading, run };
 }
 function field(label, type = 'text', value = '') {

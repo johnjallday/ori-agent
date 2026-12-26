@@ -80,7 +80,7 @@ func AppendAgentRefinement(base string, store Store, workspaceID, agentName stri
 	if !ok {
 		return base
 	}
-	section := RenderAgentRefinement(inst)
+	section := ws.AgentRefinement(inst)
 	if section == "" {
 		return base
 	}

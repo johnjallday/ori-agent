@@ -84,7 +84,7 @@ func (h *Handler) WorkspaceTeamOptions(w http.ResponseWriter, r *http.Request) {
 	snapshot := store.ReadStaffingSnapshot(r.Context(), h.agentStore)
 	saved, complete := h.welcomeAgents(r.Context(), snapshot.Profiles)
 	w.Header().Set("Cache-Control", "no-store")
-	_ = orihttp.RespondSuccess(w, map[string]any{"models": h.journeyModels(r.Context()), "saved": saved, "complete": snapshot.Complete && complete, "taken": h.agentStore.ListAgents()})
+	_ = orihttp.RespondSuccess(w, map[string]any{"models": h.journeyModels(r.Context()), "saved": saved, "complete": snapshot.Complete && complete, "taken": h.agentStore.ListAgents(), "discovery_roles": workspace.DiscoveryRoles})
 }
 
 const (
@@ -119,7 +119,7 @@ func (h *Handler) welcomeWorkspace(r *http.Request, review welcomeReview) (*work
 		return nil, false
 	}
 	ws, err := h.workspaceTaskStore.Get(id)
-	if err != nil || ws == nil || !review.matches(ws) {
+	if err != nil || ws == nil || LinkedLookOwner(ws) != owner || !review.matches(ws) {
 		return nil, false
 	}
 	uses, _ := h.managerSlot(ws)
@@ -174,7 +174,7 @@ func (h *Handler) WelcomeManager(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ws, ok := h.welcomeWorkspace(r, review)
-	if !ok || !manualWorkspace(ws) {
+	if !ok || !manualWorkspace(ws) || !blankLeadVacant(ws) {
 		_ = orihttp.RespondConflict(w, "Check the current workspace and its team before hiring.")
 		return
 	}

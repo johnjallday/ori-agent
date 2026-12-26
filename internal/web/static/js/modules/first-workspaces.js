@@ -16,7 +16,7 @@ function canCreate(active) {
 
 // Each creation uses the ordinary solo review and confirmation. A submitted
 // operation must be resolved before the next one can own the recovery slot.
-async function createOne(idea, hq, active) {
+async function createOne(idea, hq, active, record) {
   canCreate(active);
   const twin = await resolveTrashTwin({ name: idea.name });
   if (!twin) throw new Error('Creation paused. Review your remaining choices.');
@@ -30,7 +30,7 @@ async function createOne(idea, hq, active) {
     twin.action === 'fresh',
     false,
     '',
-    idea.id
+    idea.id || 'custom'
   );
   const current = await checkDestination(idea, hq);
   if (destinationKey(current) !== 'blank')
@@ -47,8 +47,17 @@ async function createOne(idea, hq, active) {
     );
   const folder = result.result.folder;
   await currentRoute(folder, reference);
+  const created = {
+    id: folder.id,
+    name: folder.name,
+    operation: reference.id,
+    digest: reference.digest
+  };
+  // Retain each verified workspace before releasing the ordinary recovery
+  // slot. A reload during a later workspace must not lose earlier arrivals.
+  record?.(created);
   releaseCreationReference(localStorage, reference);
-  return folder.name;
+  return created;
 }
 
 // Only exact, reviewed blanks can be included. Leave existing workspaces and
@@ -59,13 +68,13 @@ export function blanks(rows, excluded) {
     .map(row => row.idea);
 }
 
-export async function createReviewed(rows, excluded, hq, active, progress) {
+export async function createReviewed(rows, excluded, hq, active, progress, record) {
   const plan = blanks(rows, excluded);
   const added = [];
   for (const idea of plan) {
     try {
       progress(idea.name);
-      added.push(await createOne(idea, hq, active));
+      added.push(await createOne(idea, hq, active, record));
     } catch (error) {
       return { added, problem: idea.name + ' · ' + error.message };
     }

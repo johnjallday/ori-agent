@@ -47,7 +47,14 @@ export function currentChoice(draft, options, mayResume = false) {
   );
 }
 
-async function teamOptions() {
+export function proposedName(base, taken) {
+  let name = base;
+  for (let i = 2; taken.some(item => item.toLowerCase() === name.toLowerCase()); i++)
+    name = base + ' ' + i;
+  return name;
+}
+
+export async function teamOptions() {
   const response = await fetch('/api/workspace-team-options', { cache: 'no-store' });
   if (!response.ok) throw Error('Team options are unavailable. You can still work solo.');
   return response.json();
@@ -90,9 +97,10 @@ export async function reviewManager({
   prior,
   remember,
   onConfirm,
-  specialist
+  specialist,
+  interest,
+  standalone = false
 }) {
-  const proposal = specialist || managerProposal(name, goal);
   const { dialog, form, content, error, confirm, back, lock } = welcomeSheet(
     specialist ? 'Invite a specialist' : 'Meet your manager'
   );
@@ -106,11 +114,19 @@ export async function reviewManager({
     return;
   }
   if (!dialog.open) return;
+  const suggested = options.discovery_roles?.[interest];
+  const proposal = specialist || suggested || managerProposal(name, goal);
   const saved = specialist ? [] : options.saved || [];
   const models = options.models || [];
   const characters = catalog?.working() || [];
   const choice = prior?.choice;
-  const suffix = creating ? 'Create & hire' : specialist ? 'Hire & assign' : 'Hire manager';
+  const suffix = creating
+    ? 'Create & hire'
+    : standalone
+      ? 'Hire specialist'
+      : specialist
+        ? 'Hire & assign'
+        : 'Hire manager';
   content.innerHTML = `<div class="journey-intro"><img alt="" hidden><div><strong>${text(proposal.role)} · ${text(name)}</strong><p>${text(proposal.pitch)}</p></div></div>
     <label ${saved.length ? '' : 'hidden'}>Team member<select class="form-select" data-source><option value="">New hire</option></select></label>
     <fieldset><label>Name<input class="form-control" required maxlength="60" autocomplete="off"></label>
@@ -128,10 +144,15 @@ export async function reviewManager({
   characters.forEach(c => face.add(new Option(c.name, c.id)));
   models.forEach((m, i) => model.add(new Option(m.label, String(i))));
   if (choice?.mode === 'assign') source.value = choice.name;
-  input.value = choice?.mode === 'create' ? choice.name : proposal.name;
+  input.value =
+    choice?.mode === 'create'
+      ? choice.name
+      : suggested || standalone
+        ? proposedName(proposal.name, options.taken || [])
+        : proposal.name;
   face.value = choice?.appearance
     ? choice.appearance.character?.catalog_id || ''
-    : characters[specialist ? 1 : 0]?.id || '';
+    : proposal.character || characters[specialist ? 1 : 0]?.id || '';
   const selected = models.findIndex(m =>
     choice?.model ? m.provider === choice.provider && m.model === choice.model : m.default
   );
@@ -185,7 +206,7 @@ export async function reviewManager({
         throw Error(
           'This name is taken or the selection changed. Check the name, or go back and review again.'
         );
-      await onConfirm(next);
+      await onConfirm(next, suggested);
       dialog.close();
     } catch (err) {
       error.textContent = err.message || 'Check the current team before trying again.';
@@ -265,6 +286,7 @@ export function welcomeHTML(c) {
     <h3>Welcome to ${text(ws.name)}</h3>
     ${goal ? `<p>${text(goal)}</p>` : ''}
     ${manager ? '' : '<p>Jot down a first idea, or meet someone who can help plan the work.</p><button class="modern-btn modern-btn-primary" data-welcome-note>Start a note</button> <button class="modern-btn modern-btn-secondary" data-welcome-manager>Meet a manager</button>'}
+    ${manager && ws.shared_data.discovery_interest ? '<div data-workspace-focus></div>' : ''}
     <div>${manager ? `<p data-planning-intro>Let’s figure out your first steps. I can ask a few questions or draft a checklist now.</p>` : ''}<button class="modern-btn modern-btn-secondary" data-first-checklist>${manager ? `Plan with ${text(manager)}` : 'Write a checklist'}</button></div>
     <div data-first-offer></div>
     ${folder ? `<p>${text(firstLookDisclosure(folder))}</p><button class="modern-btn modern-btn-primary" data-welcome-look="${text(folder.id)}" data-review="${text(folder.review)}">Allow first look</button> <button class="modern-btn modern-btn-secondary" data-decline-look="${text(folder.id)}">Not now</button>` : ''}</section>`;
@@ -283,8 +305,13 @@ export function bindWelcome(c, root) {
         name: ws.name,
         goal: welcomeGoal(c),
         linked: !!ws.directory_references?.length,
-        onConfirm: async draft => {
-          await hireManager(ws.id, reference, draft);
+        interest: ws.shared_data.discovery_interest,
+        onConfirm: async (draft, role) => {
+          const agent = await hireManager(ws.id, reference, draft);
+          if (role) {
+            const { afterSoloHire } = await import('./first-team-arrival.js');
+            return afterSoloHire(ws, reference, agent, role);
+          }
           window.location.reload();
         }
       });

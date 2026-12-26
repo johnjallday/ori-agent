@@ -64,6 +64,16 @@ if (resume) {
     })
     .catch(() => {});
 }
+if (location.hash === '#manager-arrival' && resume) {
+  void home()
+    .then(async hq => {
+      const { resumeArrival } = await import('./first-team-arrival.js');
+      await resumeArrival(hq);
+    })
+    .catch(() => {
+      /* Home remains usable if a handoff expires. */
+    });
+}
 if (location.hash === '#private-recap' && resume) {
   history.replaceState(null, '', location.pathname + location.search);
   void home().then(async hq => {

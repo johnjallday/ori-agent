@@ -16,10 +16,15 @@ import (
 
 func welcomeFixture(t *testing.T) (*Handler, string, welcomeReview) {
 	t.Helper()
+	return welcomeInterestFixture(t, "")
+}
+
+func welcomeInterestFixture(t *testing.T, interest string) (*Handler, string, welcomeReview) {
+	t.Helper()
 	h, _, _, cleanup := templateTestEnv(t)
 	t.Cleanup(cleanup)
 	id, digest := reviewCreationOperation(t, h, map[string]any{
-		"name": "Album Release", "entry_point": "new_workspace", "blank": true, "create_template_agents": false,
+		"name": "Album Release", "discovery_interest": interest, "entry_point": "new_workspace", "blank": true, "create_template_agents": false,
 		"team_intent": map[string]any{"version": 1, "mode": "agentless", "plan_revision": h.buildTemplateAgentPlan(h.blankWorkspaceTemplate("Album Release")).Revision}, "role_staffing": []string{},
 	})
 	w, created := creationOperationRequest(t, h, "POST", "/"+id+"/confirm", map[string]any{"review_digest": digest})
@@ -196,5 +201,84 @@ func TestWelcomeManagerRechecksSavedProfileAndPreservesIt(t *testing.T) {
 	managerRequest(t, h, id, v, 200)
 	if !h.welcomeSelection(store.ReadStaffingSnapshot(t.Context(), h.agentStore), a.Name, a.Revision) {
 		t.Fatal("assign changed the saved profile")
+	}
+}
+
+func TestWelcomeDiscoveryFocusAndSeparateInvitation(t *testing.T) {
+	h, id, v := welcomeInterestFixture(t, "audio")
+	v.Choice.Name = "Luna"
+	managerRequest(t, h, id, v, 200)
+	v.Choice.Name = "Extra"
+	managerRequest(t, h, id, v, 409)
+	if _, ok := h.agentStore.GetAgent("Extra"); ok {
+		t.Fatal("second hire created an agent")
+	}
+	ws, _ := h.workspaceTaskStore.Get(id)
+	if len(ws.GetAgentInstances()) != 1 || ws.GetAgentInstances()[0].Role != "Music Production Manager" {
+		t.Fatalf("manager: %+v", ws.GetAgentInstances())
+	}
+	data := map[string]any{"operation": v.Operation, "digest": v.Digest, "manager": "Luna", "interest": "audio"}
+	submit := func(invite bool, want int) string {
+		t.Helper()
+		rid := uuid.NewString()
+		data["request_id"] = rid
+		b, err := json.Marshal(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("POST", "/", bytes.NewReader(b))
+		r.Header.Set("Content-Type", "application/json")
+		r.SetPathValue("workspaceID", id)
+		w := httptest.NewRecorder()
+		if invite {
+			h.WelcomeFocusSpecialist(w, r)
+		} else {
+			h.WelcomeFocus(w, r)
+		}
+		if w.Code != want {
+			t.Fatalf("invite %v: %d want %d: %s", invite, w.Code, want, w.Body)
+		}
+		return rid
+	}
+	for _, bad := range [][]string{nil, {"Tracking bugs"}, {"Recording", "Recording"}, {"use a different prompt"}} {
+		data["focus"] = bad
+		submit(false, 400)
+	}
+	data["focus"] = []string{"Recording", "Songwriting"}
+	data["manager"] = "Wrong"
+	submit(false, 409)
+	data["manager"] = "Luna"
+	rev := submit(false, 200)
+	submit(false, 409)
+	ws, _ = h.workspaceTaskStore.Get(id)
+	initial := focusSuggestion(ws)
+	if initial == nil || initial.Name != "Ben" || len(ws.Tasks) != 0 || len(ws.GetAgentInstances()) != 1 {
+		t.Fatalf("suggestion: %+v", initial)
+	}
+	data["revision"] = rev
+	data["focus"] = []string{"Mixing and mastering"}
+	revision := submit(false, 200)
+	v.Choice.Name = "Kai"
+	data["choice"] = v.Choice
+	data["offer"] = initial
+	submit(true, 409)
+	data["revision"] = revision
+	submit(true, 409)
+	if _, ok := h.agentStore.GetAgent("Kai"); ok {
+		t.Fatal("stale invite created agent")
+	}
+	ws, _ = h.workspaceTaskStore.Get(id)
+	data["offer"] = focusSuggestion(ws)
+	// Pause the invitation after it reads the focus. A second tab must not
+	// change that revision while the new profile is being prepared.
+	h.SetJourneyModels(func(context.Context) []folderagent.HireModel {
+		submit(false, 409)
+		return []folderagent.HireModel{{Provider: "test", Model: "ready"}}
+	})
+	receipt := submit(true, 200)
+	submit(true, 409)
+	ws, _ = h.workspaceTaskStore.Get(id)
+	if got, _ := ws.GetSharedData(focusSpecialistReceipt); got != receipt || focusSuggestion(ws) != nil || ws.EntryAgentName() != "Luna" || len(ws.Tasks) != 0 || len(ws.GetAgentInstances()) != 2 || ws.GetAgentInstances()[1].Role != "Mix Engineer" {
+		t.Fatalf("team: %+v", ws.GetAgentInstances())
 	}
 }

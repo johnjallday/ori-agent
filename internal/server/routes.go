@@ -1215,6 +1215,8 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/welcome/plan", s.Handlers.Session.WelcomePlan)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/welcome/tickets", s.Handlers.Session.WelcomeTickets)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/welcome/tickets", s.Handlers.Session.CreateWelcomeTicket)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/welcome/focus", s.Handlers.Session.WelcomeFocus)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/welcome/focus-specialist", s.Handlers.Session.WelcomeFocusSpecialist)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/welcome/specialist", s.Handlers.Session.WelcomeSpecialist)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/roles", s.Handlers.Session.GetWorkspaceRoles)
 		mux.HandleFunc("PUT /api/workspaces/{workspaceID}/roles/{roleID}", s.Handlers.Session.PutWorkspaceRole)

@@ -236,3 +236,39 @@
   flex: 1 1 13rem;
   margin: 0;
 }
+
+.journey-sheet .journey-focus legend {
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin-bottom: 0.8rem;
+}
+.journey-sheet .journey-focus label:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.75rem;
+  cursor: pointer;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.8rem;
+  margin-bottom: 0.45rem;
+}
+.journey-focus label:has(:checked) {
+  background: color-mix(in srgb, #55a780 15%, var(--bs-body-bg));
+  outline: 1px solid #459876;
+}
+.journey-sheet .journey-focus input {
+  margin: 0;
+  width: 1.15rem;
+  height: 1.15rem;
+  accent-color: #23775c;
+}
+.journey-suggestion {
+  margin-block: 1rem;
+  padding: 1rem;
+  background: var(--bs-body-bg);
+  border-radius: 0.75rem;
+  border: 1px solid var(--bs-border-color);
+}
+.journey-suggestion p {
+  margin-block: 0.35rem;
+}

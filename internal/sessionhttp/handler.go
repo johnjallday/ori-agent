@@ -52,6 +52,7 @@ type Handler struct {
 	everydayAllowed         func(*http.Request, string) bool
 	desktopReturn           func(context.Context, string, string) string
 	folderManager           *folderagent.Service
+	focusWrites             sync.Map // one focus change or invitation at a time per workspace
 	journeyModels           func(context.Context) []folderagent.HireModel
 	welcomePlanner          func(string, string) WelcomePlanner
 	projectPlanner          ProjectPlanner

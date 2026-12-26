@@ -1124,8 +1124,8 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		ws.SharedData[manualWorkspaceKey] = true
 		// This labels the empty workspace, never the user. Do not persist
 		// scan reasons, folder keys, or a custom name as a profile interest.
-		if id := knownInterest(req.DiscoveryInterest); id != "" && req.Blank && req.ReadOnlyFolderToken == "" && req.FolderSelection == "" && !wantsProject {
-			ws.SharedData["discovery_interest"] = id
+		if _, ok := agentworkspace.DiscoveryRoles[req.DiscoveryInterest]; ok && req.Blank && req.ReadOnlyFolderToken == "" && req.FolderSelection == "" && !wantsProject {
+			ws.SharedData["discovery_interest"] = req.DiscoveryInterest
 		}
 	}
 

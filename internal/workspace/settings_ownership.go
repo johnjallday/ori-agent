@@ -264,7 +264,7 @@ func ProjectSettingsOwnership(src SettingsOwnershipSources, req SettingsOwnershi
 			return out, ErrSettingsOwnershipAgentNotFound
 		}
 		projectLibraryContext(&out, library)
-		out.Prompt = projectPrompt(out)
+		out.Prompt = projectPrompt(out, nil)
 		out.DirectToolbox = projectDirectToolbox(src, out, library)
 		out.WorkspaceToolbox = OwnershipWorkspaceToolbox{State: OwnershipToolboxNotApplicable, Skills: []OwnershipToolboxSkill{}, Connections: []OwnershipToolboxConnection{}, Core: []string{}}
 		out.Permissions = projectPermissions(nil)
@@ -277,7 +277,7 @@ func ProjectSettingsOwnership(src SettingsOwnershipSources, req SettingsOwnershi
 		return out, nil
 	}
 	ws := projectWorkspaceContext(src, &out, library, name, workspaceID, strings.TrimSpace(req.InstanceID))
-	out.Prompt = projectPrompt(out)
+	out.Prompt = projectPrompt(out, ws)
 	out.DirectToolbox = OwnershipDirectToolbox{
 		State: OwnershipToolboxNotApplicable, Skills: []OwnershipToolboxSkill{},
 		Note: "The Default Toolbox applies to direct chat outside workspaces. In a workspace, the instance's pinned workspace Toolbox decides its tools instead.",
@@ -405,7 +405,7 @@ func projectWorkspaceContext(src SettingsOwnershipSources, out *SettingsOwnershi
 // when the workspace reads it directly) and, in a workspace, the selected
 // instance's saved guidance, layered exactly as AppendAgentRefinement does.
 // Nothing else is read; run-time layers are excluded by design.
-func projectPrompt(out SettingsOwnership) OwnershipPrompt {
+func projectPrompt(out SettingsOwnership, ws *Workspace) OwnershipPrompt {
 	prompt := OwnershipPrompt{State: OwnershipPromptUnavailable, Layers: []OwnershipPromptLayer{}, Note: OwnershipPromptNote}
 	if out.Context.State != OwnershipStateOK || out.Definition.State != OwnershipStateOK {
 		return prompt
@@ -447,7 +447,10 @@ func projectPrompt(out SettingsOwnership) OwnershipPrompt {
 			prompt.Layers = append(prompt.Layers, layer)
 		}
 	}
-	prompt.Refinement = RenderAgentRefinement(AgentInstance{
+	if focus := ws.DiscoveryFocus(); len(focus) > 0 {
+		prompt.Layers = append(prompt.Layers, OwnershipPromptLayer{Key: FocusKey, Label: "Workspace focus", Value: strings.Join(focus, ", ")})
+	}
+	prompt.Refinement = ws.AgentRefinement(AgentInstance{
 		Role: inst.Role, Description: inst.Description, CustomInstructions: inst.CustomInstructions,
 	})
 	switch {

@@ -43,12 +43,12 @@ export function openInterview(id, reference, sheet, onDraft) {
   }
 
   function intro() {
-    const { manager, provider, model, name, goal } = preview;
+    const { manager, provider, model, name, goal, focus } = preview;
     render(
       `Plan with ${manager}`,
-      `<p class="journey-brief">${text(name)}${goal ? `<br>${text(goal)}` : ''}</p>
+      `<p class="journey-brief">${text(name)}${goal ? `<br>${text(goal)}` : ''}${focus?.length ? `<br>Focus · ${text(focus.join(', '))}` : ''}</p>
       <p>I can ask a few questions, one at a time, or draft a checklist now. You decide what becomes a ticket.</p>
-      <p class="journey-disclosure">Starting or drafting sends this workspace name, goal and your interview replies to ${text(provider)} · ${text(model)}. No files or notes are read. Closing discards the draft.</p>
+      <p class="journey-disclosure">Starting or drafting sends this workspace name, goal${focus?.length ? ', focus' : ''} and your interview replies to ${text(provider)} · ${text(model)}. No files or notes are read. Closing discards the draft.</p>
       ${preview.codex_cli ? '<p class="journey-disclosure">Each turn uses your Codex sign-in without tools. Codex controls the connection and may retry. Ori can’t verify the final endpoint or limit generated tokens. Timeout: 45 seconds. Replies up to 16 KiB.</p>' : ''}
       <div class="journey-alternatives"><span>Skip interview · ${skipButton}</span>${manualButton}</div>`,
       'Start interview',

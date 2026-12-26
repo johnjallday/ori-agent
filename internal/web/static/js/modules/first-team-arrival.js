@@ -1,0 +1,159 @@
+import { playEveryday, walkFromHQ } from './everyday-map.js';
+import { workspaceRootURL } from './workspace-routes.js';
+
+export function overview(ws, meet = false) {
+  return workspaceRootURL(ws.folder_slug, {
+    search: '?mode=details',
+    hash: meet ? '#meet-manager' : ''
+  });
+}
+
+// A confirmed hire is already durable. The map is presentation only.
+// Use the same queue, framing and playback controls as the everyday folders.
+export async function walkTeam(hq, hires, active, dialog) {
+  const home = window.OriHomeCockpit,
+    map = window.OriWorkspaceMap;
+  if (!home || !hires.length) return;
+  const ids = hires.map(row => row.workspace_id);
+  const current = () =>
+    active() && !document.hidden && map?.canPresentHQCreation?.() && home.getState().view === 'map';
+  const animate =
+    map?.queueManagers &&
+    !matchMedia('(prefers-reduced-motion: reduce)').matches &&
+    !document.hidden;
+  try {
+    if (animate) map.queueManagers(ids);
+    await home.getState().inFlight;
+    if (
+      !active() ||
+      (dialog && !(await home.refreshQuietly())) ||
+      !animate ||
+      !active() ||
+      !map.canPresentHQCreation()
+    )
+      return;
+    const state = home.getState();
+    const steps = hires.filter(step =>
+      state.flattened.some(
+        row => row.id === step.workspace_id && row.entry_agent_name === step.manager
+      )
+    );
+    if (!steps.length || !state.flattened.some(row => row.id === hq)) return;
+    home.setView('map', { pushUrl: false, transient: true });
+    await home.getState().inFlight;
+    const placed = steps.map(step => step.workspace_id);
+    if (!current()) return;
+    if (dialog && !(await map.placeAdditions(placed, current))) return;
+    if (!current()) return;
+    // Leave the modal top layer so the status controls on the map can take focus.
+    if (dialog) {
+      dialog.dataset.walking = '';
+      dialog.close();
+      dialog.show();
+    }
+    await playEveryday({
+      steps,
+      version: crypto.randomUUID(),
+      current,
+      frame: () => map.framePlaced([hq, ...placed]) === placed.length + 1,
+      start: (row, index) => {
+        if (index) map.queueManagers(placed.slice(index));
+        return walkFromHQ(hq, row);
+      }
+    });
+  } catch {
+    // The receipt also covers unavailable layouts and interrupted playback.
+  } finally {
+    if (animate) map.queueManagers([]);
+    if (dialog?.open && dialog.hasAttribute('data-walking')) {
+      dialog.close();
+      delete dialog.dataset.walking;
+      if (!document.querySelector('dialog[open], .modal.show')) dialog.showModal();
+    }
+  }
+}
+
+export function arrival(ws, agent, role) {
+  return {
+    workspace_id: ws.id,
+    manager: agent.name,
+    character: agent.appearance?.character?.catalog_id || role.character,
+    title: agent.name + ' · ' + role.role,
+    detail: 'Hi, I’m ' + agent.name + '. ' + role.pitch
+  };
+}
+
+// A deferred hire starts in Overview. Hand off to the actual Home map once,
+// then derive the return route from the current workspace, never from storage.
+const arrivalKey = 'ori.firstSteps.arrival.v1';
+export function afterSoloHire(ws, reference, agent, role) {
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    try {
+      sessionStorage.setItem(
+        arrivalKey,
+        JSON.stringify({
+          id: ws.id,
+          ...reference,
+          step: arrival(ws, agent, role),
+          until: Date.now() + 30000
+        })
+      );
+      location.replace('/?view=map#manager-arrival');
+      return;
+    } catch {
+      /* sessionStorage is optional */
+    }
+  }
+  location.replace(overview(ws, true));
+}
+
+// Home loads the workspace tree, HQ and map layout independently. Wait for
+// real endpoints on a cold start, without tying a hire to map availability.
+function mounted(hq, id) {
+  const map = document.getElementById('cockpitMap');
+  if (!map) return false;
+  return new Promise(resolve => {
+    const observer = new MutationObserver(check);
+    const timer = setTimeout(() => finish(false), 6000);
+    function finish(ready) {
+      clearTimeout(timer);
+      observer.disconnect();
+      resolve(ready);
+    }
+    function check() {
+      if (
+        [hq, id].every(key =>
+          map.querySelector('.ws-map-tile[data-ws-id="' + CSS.escape(key) + '"] .ws-map-struct')
+        )
+      )
+        finish(true);
+    }
+    observer.observe(map, { childList: true, subtree: true });
+    check();
+  });
+}
+
+export async function resumeArrival(hq) {
+  const here = () =>
+    location.hash === '#manager-arrival' && !document.querySelector('dialog[open], .modal.show');
+  const saved = JSON.parse(sessionStorage.getItem(arrivalKey) || 'null');
+  sessionStorage.removeItem(arrivalKey);
+  if (!here() || !saved || saved.until < Date.now() || saved.id !== saved.step.workspace_id) return;
+  const response = await fetch('/api/workspaces/' + encodeURIComponent(saved.id), {
+    cache: 'no-store'
+  });
+  const ws = response.ok && (await response.json());
+  if (
+    !ws ||
+    ws.id !== saved.id ||
+    !ws.folder_slug ||
+    ['trashed', 'missing'].includes(ws.status) ||
+    ws.shared_data?.workspace_creation_operation_id !== saved.operation ||
+    ws.shared_data?.workspace_creation_operation_digest !== saved.digest ||
+    (ws.entry_agent_name || ws.shared_data?.entry_agent_name) !== saved.step.manager
+  )
+    return;
+  await window.CharacterCatalog?.load().catch(() => {});
+  if (hq && here() && (await mounted(hq, ws.id)) && here()) await walkTeam(hq, [saved.step], here);
+  if (here()) location.replace(overview(ws, true));
+}
