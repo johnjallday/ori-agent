@@ -418,6 +418,8 @@ export function captureOverview(c) {
     'data-welcome-note',
     'data-first-checklist',
     'data-welcome-manager',
+    'data-edit-focus',
+    'data-focus-invite',
     'data-welcome-look',
     'data-decline-look',
     'data-interior-search'

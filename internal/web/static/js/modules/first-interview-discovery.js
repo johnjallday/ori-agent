@@ -9,6 +9,7 @@ import {
 } from './workspace-destination.js';
 import { activityOptions, checklist } from './first-checklist.js';
 import { blanks, createReviewed } from './first-workspaces.js';
+import { firstTeam, reviewTeam } from './first-team.js';
 import { replyPicker, styleDraft } from './first-reply-style.js';
 
 function assistant() {
@@ -31,6 +32,8 @@ export function discoveryStep(surface, hq, info, finish) {
   const computer = /Mac/.test(navigator.platform) ? 'Mac' : 'computer';
   const pa = assistant();
   const name = pa?.display_name || 'Your assistant';
+  const team = firstTeam(hq);
+  const drafts = new Map();
   const draft = styleDraft(hq);
   const resumed = draft.read();
   const state = resumed || { index: null };
@@ -54,14 +57,11 @@ export function discoveryStep(surface, hq, info, finish) {
     }
   }
   document.addEventListener('personal-assistant:status', checkOwner);
-  dialog.addEventListener(
-    'close',
-    () => {
-      stop();
-      document.removeEventListener('personal-assistant:status', checkOwner);
-    },
-    { once: true }
-  );
+  dialog.addEventListener('close', () => {
+    if (dialog.open) return;
+    stop();
+    document.removeEventListener('personal-assistant:status', checkOwner);
+  });
 
   const banner = node('div', '', 'first-banner');
   const avatar = node('span');
@@ -108,12 +108,18 @@ export function discoveryStep(surface, hq, info, finish) {
     if (!active()) return;
     stop();
     draft.clear();
+    team.save('choices');
     finish();
   }
   function screen(kind, title, description) {
     stop();
     dialog.dataset.step = kind;
-    step.textContent = kind === 'style' ? '2 of 2 · Working style' : '1 of 2 · Discovery';
+    step.textContent =
+      kind === 'style'
+        ? '3 of 3 · Working style'
+        : kind === 'team'
+          ? '2 of 3 · Team'
+          : '1 of 3 · Discovery';
     art.hidden = kind !== 'welcome';
     heading.textContent = title;
     status.textContent = description;
@@ -149,12 +155,21 @@ export function discoveryStep(surface, hq, info, finish) {
     notice = '';
     pick();
   }
-  function style(back = pick) {
+  function style(back = pick, joined = 0) {
+    if (team.data.refs.length) team.save('style');
     screen(
       'style',
       'Which reply do you prefer?',
       'Pick how you’d like me to respond, whatever the topic.'
     );
+    if (joined)
+      body.append(
+        node(
+          'p',
+          joined === 1 ? 'One manager joined your map.' : joined + ' managers joined your map.',
+          'first-joined'
+        )
+      );
     replyPicker(
       { ...surface, summary, run },
       {
@@ -241,17 +256,23 @@ export function discoveryStep(surface, hq, info, finish) {
           const { added, problem } = await createReviewed(rows, excluded, hq, active, title => {
             status.textContent = 'Creating ' + title + '…';
           });
-          if (added.length) void window.OriHomeCockpit?.refreshQuietly?.();
+          if (added.length) {
+            team.save('team', added);
+            void window.OriHomeCockpit?.refreshQuietly?.();
+          }
           if (!active()) return;
           if (problem)
-            return preview((added.length ? 'Added ' + added.join(', ') + '. ' : '') + problem);
-          ready(added);
+            return preview(
+              (added.length ? 'Added ' + added.map(ws => ws.name).join(', ') + '. ' : '') + problem
+            );
+          await ready();
         }),
       true
     );
-    const next = button('Working style', () => style(() => run(() => preview())), true);
+    const nextStep = () => (team.data.refs.length ? run(ready) : style(() => run(() => preview())));
+    const next = button(team.data.refs.length ? 'Meet your team' : 'Working style', nextStep, true);
     actions.append(button('Back', pick), create, next);
-    const alone = button('Continue without creating', () => style(() => run(() => preview())));
+    const alone = button('Continue without creating', nextStep);
     left.replaceChildren(alone);
     const update = () => {
       const n = blanks(rows, excluded).length;
@@ -316,17 +337,20 @@ export function discoveryStep(surface, hq, info, finish) {
     );
     update();
   }
-  function ready(added) {
+  function backToTeam() {
+    return run(ready);
+  }
+  async function ready() {
     draft.save(state.index);
+    team.save('team');
     screen(
-      'ready',
-      added.length === 1 ? 'Your workspace is ready.' : 'Your workspaces are ready.',
-      'No files were connected. You can finish now or come back from First steps.'
+      'team',
+      team.data.refs.length === 1 ? 'Meet your manager' : 'Meet your team',
+      'Checking your workspaces…'
     );
-    added.forEach(title => row(title, 'Added to your map', chosen.get(title)?.id));
-    actions.append(
-      button('View map', () => dialog.close()),
-      button('Working style', () => style(() => ready(added)), true)
+    left.replaceChildren(button('View map', () => dialog.close()));
+    await reviewTeam({ ...surface, summary, status, run }, hq, team, drafts, active, joined =>
+      style(backToTeam, joined)
     );
   }
   async function scan() {
@@ -371,6 +395,7 @@ export function discoveryStep(surface, hq, info, finish) {
     }
     pick();
   }
-  if (resumed) style();
+  if (team.data.stage === 'team') void run(ready);
+  else if (resumed) style(team.data.refs.length ? backToTeam : pick);
   else welcome();
 }

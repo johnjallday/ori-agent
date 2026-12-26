@@ -167,7 +167,7 @@ func (h *Handler) planningReview(r *http.Request, turn welcomeTurn) (*workspace.
 	if planner.Send == nil || planner.Model == "" || planner.Provider == "" || planner.Pin == "" {
 		return nil, planner, ""
 	}
-	data, _ := json.Marshal([]any{owner, ws.ID, turn.Operation, ws.Name, ws.Mission, ws.EntryAgentName(), planner.Provider, planner.Model, planner.Pin, planner.CodexCLI})
+	data, _ := json.Marshal([]any{owner, ws.ID, turn.Operation, ws.Name, ws.Mission, ws.DiscoveryFocus(), ws.EntryAgentName(), planner.Provider, planner.Model, planner.Pin, planner.CodexCLI})
 	return ws, planner, fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
@@ -197,7 +197,7 @@ func (h *Handler) WelcomePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if turn.Action == "preview" {
-		preview := map[string]any{"review": review, "manager": ws.EntryAgentName(), "provider": planner.Provider, "model": planner.Model, "name": ws.Name, "goal": ws.Mission}
+		preview := map[string]any{"review": review, "manager": ws.EntryAgentName(), "provider": planner.Provider, "model": planner.Model, "name": ws.Name, "goal": ws.Mission, "focus": ws.DiscoveryFocus()}
 		if planner.CodexCLI {
 			preview["codex_cli"] = true
 		}
@@ -209,7 +209,7 @@ func (h *Handler) WelcomePlan(w http.ResponseWriter, r *http.Request) {
 		_ = orihttp.RespondConflict(w, changed)
 		return
 	}
-	payload, _ := json.Marshal(map[string]any{"workspace": ws.Name, "goal": ws.Mission, "answers": turn.Answers, "draft": turn.Draft, "feedback": turn.Feedback})
+	payload, _ := json.Marshal(map[string]any{"workspace": ws.Name, "goal": ws.Mission, "focus": ws.DiscoveryFocus(), "answers": turn.Answers, "draft": turn.Draft, "feedback": turn.Feedback})
 	if len(payload) > 32<<10 {
 		_ = orihttp.RespondBadRequest(w, "Shorten the goal or answers before planning.")
 		return

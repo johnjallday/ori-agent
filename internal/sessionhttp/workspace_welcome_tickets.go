@@ -125,7 +125,16 @@ func (h *Handler) WelcomeTickets(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	hire, _ := ws.GetSharedData(managerReceipt)
 	invite, _ := ws.GetSharedData(specialistReceipt)
-	_ = orihttp.RespondSuccess(w, map[string]any{"workspace_id": id, "operation": operation, "saved": saved, "offer": offer, "manager_receipt": hire, "specialist_receipt": invite})
+	data := map[string]any{"workspace_id": id, "operation": operation, "saved": saved, "offer": offer, "manager_receipt": hire, "specialist_receipt": invite}
+	if role, ok := ws.DiscoveryRole(); ok {
+		data["manager"] = manager
+		data["discovery_role"] = role
+		data["focus"] = ws.DiscoveryFocus()
+		data["focus_offer"] = focusSuggestion(ws)
+		data["focus_receipt"], _ = ws.GetSharedData(focusRevision)
+		data["focus-specialist_receipt"], _ = ws.GetSharedData(focusSpecialistReceipt)
+	}
+	_ = orihttp.RespondSuccess(w, data)
 }
 
 func (offer specialistOffer) matches(ws *workspace.Workspace) bool {
@@ -166,8 +175,27 @@ func (h *Handler) WelcomeSpecialist(w http.ResponseWriter, r *http.Request) {
 		_ = orihttp.RespondConflict(w, "This ticket or team has changed. Check Overview again.")
 		return
 	}
+	specialty := welcomeSpecialists[body.Offer.Specialist]
+	h.bindWelcomeSpecialist(w, r, ws, body.welcomeReview, welcomeInvite{
+		key: body.Offer.Ticket, ticket: body.Offer.Ticket, roleID: body.Offer.Specialist, role: specialty.Role,
+		prompt:  "As a " + specialty.Role + ", help the user " + specialty.Help + ". Do not publish or send anything.",
+		matches: body.Offer.matches,
+		apply: func(fresh *workspace.Workspace, name string) error {
+			fresh.SetSharedData(specialistReceipt, body.RequestID)
+			return fresh.AssignWaitingTicket(body.Offer.Ticket, body.Offer.Version, name)
+		},
+	})
+}
+
+type welcomeInvite struct {
+	key, ticket, roleID, role, prompt string
+	matches                           func(*workspace.Workspace) bool
+	apply                             func(*workspace.Workspace, string) error
+}
+
+func (h *Handler) bindWelcomeSpecialist(w http.ResponseWriter, r *http.Request, ws *workspace.Workspace, body welcomeReview, invite welcomeInvite) {
 	item := body.Choice
-	item.RoleID = body.Offer.Specialist
+	item.RoleID = invite.roleID
 	rows, err := normalizeRoleStaffing([]roleStaffingInput{item})
 	choice := rows[item.RoleID]
 	if err != nil || item.Mode != "create" || item.SystemPrompt != "" || validateTemplateAgentOverrideName(choice.Name) != nil || !h.welcomeModel(r.Context(), choice) {
@@ -178,25 +206,23 @@ func (h *Handler) WelcomeSpecialist(w http.ResponseWriter, r *http.Request) {
 		_ = orihttp.RespondConflict(w, "Choose an unused name.")
 		return
 	}
-	specialty := welcomeSpecialists[item.RoleID]
-	spec := projecttemplates.AgentSpec{Role: "specialist", SystemPrompt: "As a " + specialty.Role + ", help the user " + specialty.Help + ". Do not publish or send anything."}
+	spec := projecttemplates.AgentSpec{Role: "specialist", SystemPrompt: invite.prompt}
 	config, _ := h.templateAgentCreateConfig(roleStaffedSpec(spec, choice))
-	sources, err := h.prepareWelcomeProfile(r.Context(), ws, choice.Name, body.Offer.Ticket, config)
+	sources, err := h.prepareWelcomeProfile(r.Context(), ws, choice.Name, invite.key, config)
 	if err == nil {
 		err = h.updateOrdinaryRoleWithSources(r.Context(), ws.ID, sources, func(fresh *workspace.Workspace) error {
-			if fresh.OwnerUserID != ws.OwnerUserID || !body.matches(fresh) || !body.Offer.matches(fresh) || !availableSpecialistName(fresh, choice.Name) {
+			if fresh.OwnerUserID != ws.OwnerUserID || !body.matches(fresh) || !invite.matches(fresh) || !availableSpecialistName(fresh, choice.Name) {
 				return workspace.ErrTicketVersionConflict
 			}
 			instance := workspace.AgentInstancesFromNames(choice.Name)[0]
-			instance.Role = specialty.Role
+			instance.Role = invite.role
 			fresh.AgentInstances = append(fresh.AgentInstances, instance)
-			fresh.SetSharedData(specialistReceipt, body.RequestID)
-			return fresh.AssignWaitingTicket(body.Offer.Ticket, body.Offer.Version, choice.Name)
+			return invite.apply(fresh, choice.Name)
 		})
 	}
 	if err != nil {
-		_ = orihttp.RespondConflict(w, "Check Tickets and Agents. Retry with the same details to finish an interrupted invite, or choose an unused name.")
+		_ = orihttp.RespondConflict(w, "Check the workspace and Agents. Retry with the same details to finish an interrupted invite, or choose an unused name.")
 		return
 	}
-	_ = orihttp.RespondSuccess(w, map[string]any{"workspace_id": ws.ID, "ticket": body.Offer.Ticket, "assignee": choice.Name})
+	_ = orihttp.RespondSuccess(w, map[string]any{"workspace_id": ws.ID, "ticket": invite.ticket, "assignee": choice.Name})
 }

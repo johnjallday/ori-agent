@@ -163,7 +163,7 @@ func (h *Handler) buildAgentRefinementPrompt(routeCtx normalizedChatRouteContext
 	if !ok {
 		return ""
 	}
-	return workspace.RenderAgentRefinement(inst)
+	return ws.AgentRefinement(inst)
 }
 
 // equippedRolePrompt is the Base role section for an agent that holds a Base

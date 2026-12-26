@@ -342,6 +342,8 @@ test('a real scan, two blank workspaces and only one reviewed style answer', asy
   await screenshot(page, '14-added');
   await button(panel, 'View map').click();
   await button(page, 'First steps').click();
+  await expect(panel).toContainText('Meet your team');
+  await button(panel, 'Working style').click();
   await expect(panel.getByRole('radio')).toHaveCount(4);
   expect(scans).toEqual([{ hq: expect.any(String), action: 'scan' }]);
   const list = (await (await request.get('/api/workspaces')).json()).workspaces;
@@ -365,10 +367,8 @@ test('a real scan, two blank workspaces and only one reviewed style answer', asy
   expect(readFileSync(join(sandbox!, 'home/Music/take.rpp'), 'utf8')).toBe('unchanged');
   expect(await draft(page)).toBeNull();
   await button(panel, 'Back').click();
-  await panel.getByRole('checkbox', { name: 'Making music' }).check();
-  await button(panel, 'Review 1 workspace').click();
-  await expect(panel).toContainText('Already on your map');
-  await expect(panel.getByRole('button', { name: /Create/ })).toHaveCount(0);
+  await expect(panel).toContainText('Meet your team');
+  await expect(panel.getByRole('checkbox')).toHaveCount(0);
   await button(panel, 'Working style').click();
   await expect(panel.locator('.first-question')).toHaveText(
     'My to-do list is too long. Where do I start?'

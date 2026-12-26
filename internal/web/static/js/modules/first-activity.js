@@ -139,6 +139,11 @@ export function choices(hq) {
     option.append(node('strong', label), node('small', hint));
     body.append(option);
   }
+  void import('./first-team.js')
+    .then(({ workspaceStarts }) => workspaceStarts(hq, body))
+    .catch(() => {
+      /* Keep the original activities available offline. */
+    });
   actions.append(
     button('Optional: Observe in Chrome', () => {
       dialog.close();

@@ -85,7 +85,14 @@ func markBlankManagerAttachment(ws *session.Workspace, name string, created bool
 func (h *Handler) storedBlankWorkspaceTeam(ws *agentworkspace.Workspace) projecttemplates.Template {
 	raw, _ := ws.GetSharedData(guidedPurposeKey)
 	purpose, _ := raw.(string)
-	return h.blankWorkspaceTeam(ws.Name, purpose)
+	team := h.blankWorkspaceTeam(ws.Name, purpose)
+	if role, ok := ws.DiscoveryRole(); ok && purpose == "" {
+		spec := &team.Agents[0]
+		spec.HostRoleLabel = role.Role
+		spec.HostRoleDescription = role.Pitch
+		spec.SystemPrompt += "\nYou are the " + role.Role + " for this workspace. Your introduction: " + role.Pitch + " Ask what the person wants to focus on before proposing specific projects. Preferences alone never authorize work or file access."
+	}
+	return team
 }
 
 // workspaceManagerBaseName derives "<Workspace> Manager" from a workspace name.

@@ -30,7 +30,7 @@ async function createOne(idea, hq, active) {
     twin.action === 'fresh',
     false,
     '',
-    idea.id
+    idea.id || 'custom'
   );
   const current = await checkDestination(idea, hq);
   if (destinationKey(current) !== 'blank')
@@ -48,7 +48,7 @@ async function createOne(idea, hq, active) {
   const folder = result.result.folder;
   await currentRoute(folder, reference);
   releaseCreationReference(localStorage, reference);
-  return folder.name;
+  return { id: folder.id, name: folder.name, operation: reference.id, digest: reference.digest };
 }
 
 // Only exact, reviewed blanks can be included. Leave existing workspaces and
