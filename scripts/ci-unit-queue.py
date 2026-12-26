@@ -358,6 +358,10 @@ def run(kind, expected, command):
         try:
             with admission(directory):
                 for other in tickets(directory, 'job-') + tickets(directory, 'run-'):
+                    # Some macOS Python versions measure monotonic time from
+                    # each process's own start. Under the admission lock, every
+                    # existing ticket necessarily predates this new ticket.
+                    job['arrival'] = max(job['arrival'], other['arrival'] + 1)
                     if other['key'] == key:
                         raise ValueError(f'duplicate request for this checkout (pid {other["pid"]}), no result reused')
                 # The run that failed here took its turn in order. Its rerun
