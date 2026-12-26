@@ -6,7 +6,7 @@ export const STAR_FAILED = 'The star was not saved. Try again.';
 
 /** Beside a starred song that no linked folder holds any more. */
 export const STAR_HELD =
-  'Starred, but not on the shortlist: no linked folder lists it now. Link its folder or list songs again to bring it back.';
+  'Starred, but not on the shortlist: no linked folder lists it now. A folder you link again lists its songs as new ones.';
 
 /** saveStar stores it, or throws words the owner can act on. */
 export async function saveStar(workspaceId, entryId, starred, fetchImpl = globalThis.fetch) {

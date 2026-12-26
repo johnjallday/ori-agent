@@ -528,6 +528,40 @@ test('without its plugin the Base is readable and refuses changes', async ({ pag
   await expect(collected(page)).toContainText('Ideas & references (3)');
 });
 
+// A folder linked again is a new grant: its songs are new records, so nothing
+// saved about the old ones is moved onto them by name.
+test('linking the folder again lists new songs and guesses nothing', async ({ page, request }) => {
+  const base = await findBase(request);
+  await openBase(page, base.slug);
+  await rememberScan(page, request, base.id);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(shortlist(page)).toContainText('Shortlist (3)', { timeout: 30_000 });
+  await button(page, 'Manage folders').click();
+  await button(page, 'Link more folders').click();
+  await links(page)
+    .getByRole('checkbox', { name: /^Archive/ })
+    .check();
+  await button(page, 'Review 1 folder').click();
+  await button(page, 'Link & list songs').click();
+  await expect(library(page)).toContainText('4 folders linked · 48 songs listed', {
+    timeout: 30_000
+  });
+  await expect(shortlist(page)).toContainText('Shortlist (3)');
+  await collected(page)
+    .getByRole('button', { name: /^Drum sound/ })
+    .click();
+  const sheet = page.locator('dialog.music-collected[open]');
+  await expect(sheet).toContainText('About Archive 04. It is not in a linked folder now');
+  // The owner points it at the new record, which the chooser finds alone.
+  await button(page, 'Change song').click();
+  await button(page, 'Remove Archive 04').click();
+  await sheet.getByRole('searchbox').fill('Archive 04');
+  await expect(sheet.locator('.music-song-picker li')).toHaveCount(1);
+  await sheet.locator('.music-song-picker li button').click();
+  await button(page, 'Save song').click();
+  await expect(button(page, 'Open Archive 04')).toBeVisible();
+});
+
 test('an ordinary group with the same name gets none of it', async ({ page, request }) => {
   const { get, post } = client(request);
   const base = await findBase(request);

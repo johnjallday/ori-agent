@@ -12,8 +12,8 @@ import (
 // A star is the owner's own mark on a song, kept by the song's ID in this Base
 // (Entry.StarredAt). The shortlist is the starred songs that are current: a
 // song listed only by folders the owner unlinked keeps its star as history,
-// leaves the shortlist and its count, and comes back when a folder lists it
-// again. A star never opens a file or a workspace, and grants nothing.
+// leaves the shortlist and its count. Linking that folder again is a new grant
+// that lists new records, so the star does not follow. A star never opens a file or a workspace, and grants nothing.
 
 // ErrNotCurrent refuses to star a song no linked folder or workspace holds now.
 var ErrNotCurrent = errors.New("project library song has no linked source")
