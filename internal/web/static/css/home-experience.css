@@ -676,6 +676,49 @@ dialog.home-review {
   color: var(--ws-faction);
 }
 
+.ws-cmd .music-plugin-card {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.2rem 1.5rem;
+  margin-top: 0;
+}
+@media (min-width: 900px) {
+  .ws-cmd .music-plugin-card {
+    padding-right: 5.5rem;
+  }
+}
+.ws-cmd .music-plugin-card small {
+  color: var(--ws-faction);
+  font-weight: 600;
+}
+.ws-cmd .music-plugin-card h3 {
+  margin: 0.25rem 0;
+}
+.ws-cmd .music-plugin-card p,
+.ws-cmd .music-plugin-card .home-experience-actions {
+  margin: 0;
+}
+.ws-cmd .home-experience .music-plugin-card .home-experience-actions > button[data-home-press="music-names"] {
+  background: none;
+  color: var(--ws-faction);
+}
+.home-review.music-plugin h2 {
+  margin-top: 0.35rem;
+}
+.home-review.music-plugin footer {
+  flex-wrap: wrap;
+}
+#musicPluginSetup {
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+}
+
 .home-review.music-journey header,
 .home-review.music-journey footer {
   flex-wrap: wrap;

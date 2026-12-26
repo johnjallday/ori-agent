@@ -141,6 +141,7 @@
               <p id="homeProfileReadOnly" class="home-profile-readonly" hidden></p>
               <p id="homeProfileStatus" class="home-profile-status" role="status" aria-live="polite"></p>
               <div id="studioSetup" hidden></div>
+              <div id="musicPluginSetup" hidden></div>
               <div id="homeProfileRows" class="home-profile-rows"></div>
             </section>
 
@@ -349,6 +350,11 @@
       }).init();
       const profile = new HomeProfilePanel({workspaceId: page.workspaceId, program: page.program});
       void profile.init();
+      if (page.program?.studio_setup === 'edit') {
+        void import('/js/modules/music-plugin-setup.js').then(({pluginSettings}) =>
+          pluginSettings(page, document.getElementById('musicPluginSetup'))
+        );
+      }
       if (page.program?.is_station) {
         void mountSharedAssistant(page.workspaceId, document.getElementById('sharedAssistant'));
         // The Home's manager suggests opening songs the assistant brought here.

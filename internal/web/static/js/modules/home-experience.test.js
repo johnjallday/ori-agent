@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { deferPlugin, musicPlugin, showPlugin } from './music-plugin-setup.js';
 import {
   bindExperience,
   detailsLine,
@@ -43,6 +44,48 @@ test('only a writable Music Base offers folder links and only a fresh tools offe
   model.read_only = true;
   assert.doesNotMatch(draw(), /music-folders|Review REAPER plugin/);
 });
+test('only completed studios with a current compatible offer see a separate, dismissible plugin introduction', () => {
+  const c = view();
+  c.groupTemplateStatus.provider = { plugin_id: 'music-project-management' };
+  c.groupTemplateStatus.program_id = 'music-producer-assistant';
+  const model = c.homeExperience;
+  model.library.total = 2;
+  delete model.details;
+  model.studio_setup = 'start';
+  const offer = {
+    key: 'ori_reaper',
+    quest_id: 'install_ori_reaper',
+    format: 'reaper',
+    display_name: 'REAPER',
+    plugin_name: 'Ori REAPER Plugin'
+  };
+  model.music_tools = offer;
+  c.musicOffer = model.workspace_id;
+  const draw = () => experienceHTML(c, () => '');
+  for (const state of ['start', 'resume']) {
+    model.studio_setup = state;
+    assert.doesNotMatch(draw(), /Explore REAPER|Review REAPER/);
+  }
+  model.studio_setup = 'edit';
+  assert.match(draw(), /<\/section>\s*<section class="music-tools music-plugin-card"/);
+  assert.match(draw(), /Explore REAPER plugin/);
+  for (const patch of [
+    { read_only: true },
+    { setup: 'listing' },
+    { details: { state: 'on' } },
+    { library: { total: 0 } },
+    { music_tools: { ...offer, format: 'logic' } },
+    { music_tools: null }
+  ])
+    assert.equal(musicPlugin({ ...model, ...patch }), null);
+  deferPlugin(model);
+  assert.equal(showPlugin(model), false);
+  assert.equal(musicPlugin(model), offer);
+  assert.equal(showPlugin({ ...model, workspace_id: 'other' }), true);
+  assert.doesNotMatch(draw(), /Explore REAPER/);
+  assert.match(draw(), /music-folders/);
+});
+
 test('one Music invitation supports self-guided setup and resumes without displacing recovery or songs', () => {
   const c = view();
   c.groupTemplateStatus.provider = { plugin_id: 'music-project-management' };

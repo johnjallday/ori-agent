@@ -28,6 +28,8 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   }
   await installLocalCdn(page);
   const manual = process.env.ORI_MUSIC_LINKS_MANUAL === '1';
+  const dark = process.env.ORI_MUSIC_LINKS_DARK === '1';
+  if (dark) await page.addInitScript(() => localStorage.setItem('ori-theme', 'dark'));
   page.setDefaultTimeout(12000);
   const scans: string[] = [];
   const plans: string[] = [];
@@ -44,14 +46,18 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     if (r.method() === 'POST' && r.url().includes('/library/'))
       changes.push(new URL(r.url()).pathname.split('/library/')[1]);
   });
-  const shot = (name: string) =>
-    page.screenshot({
+  const shot = async (name: string) => {
+    const dialog = page.locator('dialog.home-review[open]');
+    if (await dialog.isVisible())
+      expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    return page.screenshot({
       path: join(
         'tasks/evidence-music-studio-onboarding',
-        (manual ? 'manual-' : '') + name + '.png'
+        (dark ? 'dark-' : '') + (manual ? 'manual-' : '') + name + '.png'
       ),
       animations: 'disabled'
     });
+  };
   const button = (name: string | RegExp) =>
     page.getByRole('button', { name, exact: typeof name === 'string' });
   await page.goto('/?view=map');
@@ -120,11 +126,17 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await expect(button('Link folders')).toHaveCount(0);
   await expect(page.locator('[data-studio-overview]')).not.toBeVisible();
   await expect(page.locator('.home-experience')).not.toContainText('Recently saved');
+  await expect(page.locator('html')).toHaveAttribute('data-bs-theme', dark ? 'dark' : 'light');
   await shot('03-empty');
+  if (dark) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot('03-mobile');
+  }
   if (manual) {
     expect(workspaces).toHaveLength(3);
     await expect(page.locator('.home-experience-lead')).toHaveCount(0);
-    await button('Set up my studio').click();
+    await button('Set up my studio').focus();
+    await page.keyboard.press('Enter');
     const dialog = page.locator('dialog.music-links[open]');
     await expect(dialog).toContainText('Workspaces');
     await expect(dialog.getByRole('button', { name: 'Suggested' })).toHaveCount(0);
@@ -134,7 +146,9 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     await button('Continue setup').click();
     await button('Skip folders').click();
     await expect(studio).toBeVisible();
+    await shot('04a-skip-studio');
     await button('Skip studio').click();
+    await shot('04b-skip-goal');
     await button('Skip goal').click();
     await expect(studio).toContainText('No preference');
     await button('Confirm studio').click();
@@ -221,7 +235,7 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await page.setViewportSize({ width: 390, height: 800 });
   await shot('05a-mobile');
   expect(await links.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-  await page.setViewportSize({ width: 1280, height: 720 });
+  if (!dark) await page.setViewportSize({ width: 1280, height: 720 });
   expect((await roots()).roots.filter((r: any) => !r.revoked_at)).toHaveLength(0);
   await button('Link & list songs').click();
   await expect(links).toBeHidden({ timeout: 30000 });
@@ -284,6 +298,20 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   });
   expect(confirmed.profile.templates).toBeUndefined();
   expect(confirmed.profile.studio_draft).toBeUndefined();
+  const offer = button('Explore REAPER plugin');
+  await expect(offer).toBeVisible();
+  await offer.scrollIntoViewIfNeeded();
+  await shot('06e-ready');
+  await offer.click();
+  const introduction = page.locator('dialog.music-plugin[open]');
+  await expect(introduction).toContainText('grants neither permission');
+  await shot('06f-plugin');
+  await introduction.getByRole('button', { name: 'Maybe later' }).click();
+  await expect(offer).toHaveCount(0);
+  await page.reload();
+  await expect(button(/^Plan a session/)).toBeVisible();
+  await expect(offer).toHaveCount(0);
+  if (dark) await page.setViewportSize({ width: 1280, height: 800 });
   await button(/^Plan a session/).click();
   const plan = page.locator('dialog.home-review[open]');
   if (await plan.getByRole('button', { name: 'Dawn' }).isVisible())
@@ -318,7 +346,15 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await button('Linked folders').click();
   await expect(links).toContainText('Songs listed');
   await shot('07-manage');
-  await links.getByRole('button', { name: 'Review REAPER plugin' }).click();
+  await expect(links.getByRole('button', { name: 'Review REAPER plugin' })).toHaveCount(0);
+  await links.getByRole('button', { name: 'Done' }).click();
+  await page.locator('[data-assistant-program-entry]').click();
+  const settings = page.getByRole('link', { name: 'Explore REAPER plugin' });
+  await settings.scrollIntoViewIfNeeded();
+  await shot('07a-settings');
+  await settings.click();
+  await expect(introduction).toBeVisible();
+  await button('Review installation').click();
   const tools = page.locator('#specialistSetupJourneyModal');
   const install = tools.getByRole('button', { name: 'Install', exact: true });
   await expect(install).toBeVisible({ timeout: 60000 });
@@ -335,6 +371,8 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await expect(tools).toBeHidden();
   await expect(button('Read song details')).toBeVisible({ timeout: 20000 });
   expect(changes.some(p => p.includes('fill'))).toBe(false);
+  expect((await profile()).profile.templates).toBeUndefined();
+  await expect(offer).toHaveCount(0);
   await button('Read song details').click();
   await expect(button('Not now')).toBeVisible();
   await shot('09-reading');
