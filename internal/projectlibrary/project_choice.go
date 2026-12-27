@@ -82,6 +82,15 @@ func (a *ActivationInspector) ChooseProject(ctx context.Context, scope Scope, id
 	if err != nil {
 		return ProjectChoice{}, err
 	}
+	if template.HasInvalidRuntimeRequirements() || template.HasInvalidSetupWizard() {
+		return ProjectChoice{}, ErrUnavailable
+	}
+	if template.RuntimeRequirements != nil {
+		mode, ok := template.RuntimeRequirements.Mode("file_only")
+		if !ok || len(mode.Requires) != 0 || !template.HasSetupWizard() {
+			return ProjectChoice{}, ErrUnavailable
+		}
+	}
 	scan := projectconnection.ScanExistingProject
 	if source.Project != nil {
 		scan = projectconnection.ScanProjectFolder

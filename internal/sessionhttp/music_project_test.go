@@ -239,3 +239,25 @@ func TestMusicProjectInterruptedCopiesRetryOnlyThisChild(t *testing.T) {
 		t.Fatal("altered originals")
 	}
 }
+
+func TestMusicProjectRefusesChangedRuntimeBeforeStaffingOrCopy(t *testing.T) {
+	ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Song"})
+	ws.RuntimeState = &workspace.WorkspaceRuntimeState{SelectedModeID: "file_only"}
+	if !musicAccessAllowed(ws, true) {
+		t.Fatal("file-only refused")
+	}
+	ws.RuntimeState.SelectedModeID = "ori_assisted"
+	if musicAccessAllowed(ws, false) {
+		t.Fatal("allowed live mode on retry")
+	}
+	ws.RuntimeState.SelectedModeID = "file_only"
+	ws.RuntimeState.Grants = []workspace.RuntimeCapabilityGrant{{CapabilityKey: "live"}}
+	if musicAccessAllowed(ws, true) {
+		t.Fatal("allowed additional grant")
+	}
+	ws.RuntimeState = nil
+	ws.AllowNativeMCPCLI = true
+	if musicAccessAllowed(ws, true) {
+		t.Fatal("allowed native MCP")
+	}
+}

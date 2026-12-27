@@ -204,6 +204,9 @@ func (h *Handler) deliverMusicProject(ctx context.Context, scope projectlibrary.
 		if err := h.selectFileOnly(ctx, run.child); err != nil {
 			return err
 		}
+		if err := h.checkMusicRuntime(run.child, true); err != nil {
+			return err
+		}
 		if d.Assistant != "" {
 			if err := h.assignMusicAssistant(ctx, scope, run, tx); err != nil {
 				return err
@@ -265,11 +268,38 @@ func (h *Handler) createBlankProject(scope projectlibrary.Scope, run *musicRun, 
 	return nil
 }
 
+// The generic File-only setup action preserves an existing selection. A
+// resumed project must refuse a new live mode or grant before adding staff
+// or making private copies visible there.
+func (h *Handler) checkMusicRuntime(id string, requireSelection bool) error {
+	ws, err := h.workspaceTaskStore.Get(id)
+	if err != nil || ws == nil || !musicAccessAllowed(ws, requireSelection) {
+		return projectlibrary.ErrConflict
+	}
+	return nil
+}
+
+func musicAccessAllowed(ws *workspace.Workspace, requireSelection bool) bool {
+	if ws.AllowNativeMCPCLI {
+		return false
+	}
+	state := ws.GetRuntimeState()
+	if state != nil && (len(state.Grants) > 0 || (state.SelectedModeID != "" && state.SelectedModeID != "file_only")) {
+		return false
+	}
+	contract := ws.RuntimeRequirementsSnapshot()
+	if contract == nil {
+		return true
+	}
+	mode, ok := contract.Mode("file_only")
+	return ok && len(mode.Requires) == 0 && (!requireSelection || (state != nil && state.SelectedModeID == "file_only"))
+}
+
 func (h *Handler) checkMusicChild(scope projectlibrary.Scope, run *musicRun, beforeStaffing bool) error {
 	ws, err := h.workspaceTaskStore.Get(run.child)
 	d := run.Draft
 	if err != nil || ws == nil || ws.Status != workspace.StatusActive || ws.OwnerUserID != scope.OwnerUserID || ws.ParentID != scope.HomeID ||
-		ws.Name != d.Name || ws.Mission != d.Goal || ws.GoalFirstRunPending {
+		ws.Name != d.Name || ws.Mission != d.Goal || ws.GoalFirstRunPending || !musicAccessAllowed(ws, !beforeStaffing) {
 		return projectlibrary.ErrConflict
 	}
 	agents := ws.GetAgentInstances()
@@ -304,7 +334,14 @@ func (h *Handler) assignMusicAssistant(ctx context.Context, scope projectlibrary
 		return projectlibrary.ErrConflict
 	}
 	role := song.RequiredRoles()[0]
-	if _, ok := song.FilledRoles()[role.ID]; !ok {
+	if existing, ok := song.FilledRoles()[role.ID]; ok {
+		if existing.Name != offer.Assistant || existing.RoleID != role.ID {
+			return projectlibrary.ErrConflict
+		}
+	} else {
+		if len(song.Project.GetAgentInstances()) != 0 {
+			return projectlibrary.ErrConflict
+		}
 		fills, err := tx.Fill(run.child, []string{role.ID}, nil)
 		if err != nil || len(fills) != 1 || fills[0].Mode != projectstaffing.ModeBind || fills[0].Name != run.Draft.Assistant ||
 			(fills[0].SourceWitness != "" && fills[0].SourceWitness != offer.sourceWitness) {

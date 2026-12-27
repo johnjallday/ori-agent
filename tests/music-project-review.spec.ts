@@ -216,6 +216,7 @@ test('review one exact file, go back and cancel without a grant', async ({ page,
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(sheet(page).getByRole('button', { name: 'Cancel' })).toBeVisible();
   expect(await sheet(page).evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
   await shot(page, '03-song-list-narrow');
   await press(page, 'Cancel');
 });
@@ -230,6 +231,20 @@ test('a changed project needs a fresh review and a lost reply recovers the same 
   const home = await sandboxHome(request, sandbox!);
   const before = (await get('/api/workspaces')).folders;
   const originals = (await get(api + '/collected')).collected.items;
+  let assistant = '';
+  if (localModel) {
+    await post('/api/settings/system-model', { provider: 'lmstudio', model: localModel });
+    const { sharing } = await get(api + '/library/staffing');
+    if (sharing.state === 'none')
+      await post(api + '/library/sharing', {
+        request_id: randomUUID(),
+        enabled: true,
+        hire: true,
+        team_digest: sharing.team_digest
+      });
+    assistant = (await get(api + '/library/staffing')).sharing.agent_name;
+    expect(assistant).toBeTruthy();
+  }
   const name = 'Music 01';
   const path = join(home, 'Music', name, name + '.rpp');
   const visits: string[] = [];
@@ -239,6 +254,11 @@ test('a changed project needs a fresh review and a lost reply recovers the same 
   await overview(page, base.slug);
   const fill = async () => {
     await sheet(page).getByLabel('Workspace name').fill('Night bus demo');
+    if (assistant) {
+      const approved = sheet(page).getByLabel(new RegExp('^Add ' + assistant));
+      await expect(approved).not.toBeChecked();
+      await approved.check();
+    }
     await sheet(page).getByLabel(/Goal/).fill('Finish the bridge');
     await sheet(page)
       .getByLabel(/Allow project folder/)
@@ -325,7 +345,12 @@ test('a changed project needs a fresh review and a lost reply recovers the same 
   expect(saved.goal_first_run_pending).toBeFalsy();
   expect(saved.tasks || []).toHaveLength(0);
   expect(saved.scheduled_tasks || []).toHaveLength(0);
-  expect(saved.agent_instances || []).toHaveLength(0);
+  expect((saved.agent_instances || []).map((a: any) => a.name)).toEqual(
+    assistant ? [assistant] : []
+  );
+  expect(saved.runtime_state.selected_mode_id).toBe('file_only');
+  expect(saved.runtime_state.grants || []).toEqual([]);
+  expect(saved.allow_native_mcp_cli).toBeFalsy();
   expect(saved.directory_references.map((r: any) => r.path)).toEqual([join(home, 'Music', name)]);
   expect(saved.shared_data.project_entry.relative_path).toBe(name + '.rpp');
   expect(saved.setup_wizard_progress.steps[0].selected_option).toBe('file_only');
@@ -334,6 +359,15 @@ test('a changed project needs a fresh review and a lost reply recovers the same 
   expect(rows.length).toEqual(3);
   const row = rows.find((r: any) => r.name === 'Night bus demo' || r.name === name);
   expect((await post(api + '/project/options', { entry_id: row.id })).route).toBe(accepted.route);
+  await overview(page, base.slug);
+  await choose(page);
+  await sheet(page).getByRole('searchbox').fill('Night bus demo');
+  await sheet(page)
+    .getByRole('button', { name: /^Night bus demo/ })
+    .click();
+  await expect(page).toHaveURL(new RegExp(accepted.route));
+  expect((await get('/api/workspaces')).folders.length).toBe(folders.length);
+  expect((await get('/api/workspaces/' + child.id + '/notes')).notes).toEqual(copies);
   expect(visits).toEqual([]);
 });
 
@@ -370,4 +404,85 @@ test('manual scratch works without a model or a project folder', async ({ page, 
   for (const key of ['tasks', 'agent_instances', 'directory_references', 'scheduled_tasks'])
     expect(saved[key] || []).toHaveLength(0);
   await shot(page, '11-blank');
+});
+
+test('Studio resumes after a project review and direct creation keeps its own wizard', async ({
+  page,
+  request
+}) => {
+  const base = await findBase(request);
+  await overview(page, base.slug);
+  const start = page.getByRole('button', { name: /^(Set up my studio|Continue setup)$/ }).first();
+  await start.focus();
+  await page.keyboard.press('Enter');
+  const studio = page.locator('dialog.music-journey[open]');
+  const step = await studio.locator('[aria-current=step]').innerText();
+  const finishLater = async () => {
+    const old = await start.elementHandle();
+    await studio.getByRole('button', { name: 'Finish later' }).click();
+    await old.waitForElementState('hidden');
+    await expect(page.getByRole('button', { name: 'Continue setup' }).first()).toBeVisible();
+  };
+  await finishLater();
+  await choose(page);
+  await press(page, 'Start from scratch');
+  await press(page, 'Cancel');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Continue setup' }).first().click();
+  await expect(studio.locator('[aria-current=step]')).toHaveText(step, { useInnerText: true });
+  await shot(page, '12-studio');
+  await finishLater();
+  await page.locator('.music-add > summary').click();
+  await page.getByRole('button', { name: /^New workspace\s*For/ }).click();
+  const modal = page.locator('#addFolderModal');
+  await expect(modal).toBeVisible();
+  await expect(sheet(page)).toHaveCount(0);
+  const next = modal.locator('#wizardNextBtn');
+  await next.click();
+  await modal.locator('#folderNameInput').fill('Direct blank');
+  await next.click();
+  await modal.getByRole('checkbox', { name: 'Create without agents' }).check();
+  await next.click();
+  const review = modal.locator('#workspaceCreationReviewPanel');
+  await review.getByRole('button', { name: 'Use automatic placement' }).click();
+  await shot(page, '13-direct');
+  await review.locator('[data-placement-action="confirm"]').click();
+  await expect(modal).toBeHidden();
+  await expect
+    .poll(
+      async () =>
+        (await client(request).get('/api/workspaces')).folders.find(
+          (f: any) => f.name === 'Direct blank'
+        )?.parent_id
+    )
+    .toBe(base.id);
+});
+
+test('a disabled provider cannot complete an open review', async ({ page, request }) => {
+  const base = await findBase(request);
+  const { get, post } = client(request);
+  const folders = async () => (await get('/api/workspaces')).folders.length;
+  const count = await folders();
+  await overview(page, base.slug);
+  await choose(page);
+  await sheet(page)
+    .getByRole('button', { name: /^Music 03/ })
+    .click();
+  await sheet(page)
+    .getByLabel(/Allow project folder/)
+    .check();
+  await press(page, 'Review choices');
+  await expect(sheet(page).getByRole('button', { name: 'Create workspace' })).toBeVisible();
+  await post('/api/plugins/music-project-management/disable', {});
+  try {
+    await press(page, 'Create workspace');
+    await expect(sheet(page)).toContainText('Review needed');
+    expect(await folders()).toBe(count);
+    await shot(page, '14-unavailable');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('its plugin is disabled')).toBeVisible({ timeout: 30000 });
+    await expect(page.locator('.music-add')).toHaveCount(0);
+  } finally {
+    await post('/api/plugins/music-project-management/enable', {});
+  }
 });
