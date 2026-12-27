@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { WorkspaceCommandView } from './workspace-command.js';
+import { interestBaseHTML } from './interest-base.js';
 
 // The roster component is a classic script; load the real one so the offer
 // reads rows exactly as the roster itself draws them.
@@ -116,6 +117,33 @@ test('beside the roster, the only open role gets the one primary hire button', (
   const html = locked.emptyRosterHireHTML({ besideRoster: true });
   assert.deepEqual(hireButton(html), { label: 'Hire an agent', roleId: '' });
   assert.doesNotMatch(html, /data-cmd-roster-offer/);
+});
+
+test('the Base actions offer only its own available manager and leave other teams alone', () => {
+  const manager = role({ role_id: 'group-manager', label: 'Group Manager', required: false });
+  const { view } = makeView({ roles: [manager] });
+  view.page.workspace = { id: 'travel', kind: 'group' };
+  view.roleRoster.workspace_id = 'travel';
+  assert.equal(interestBaseHTML(view), '');
+  assert.equal(view.rosterHireOffer().roleId, 'group-manager');
+
+  view.page.interestBase = true;
+  assert.match(interestBaseHTML(view), /data-cmd-hire-role="group-manager".*>Hire a manager</);
+  assert.doesNotMatch(view.renderGarrison(), /data-cmd-add-agent/);
+  for (const change of [
+    { role_id: 'other' },
+    { read_only: true },
+    { needs_clear: true },
+    { state: 'filled', agent: { name: 'Ada' } }
+  ]) {
+    view.roleRoster.roles = [{ ...manager, ...change }];
+    assert.doesNotMatch(interestBaseHTML(view), /Hire a manager/);
+  }
+  view.roleRoster.roles = [manager];
+  view.roleRoster.workspace_id = 'writing';
+  assert.doesNotMatch(interestBaseHTML(view), /Hire a manager/);
+  view.roleRoster = null;
+  assert.doesNotMatch(interestBaseHTML(view), /Hire a manager/);
 });
 
 test('the roster is told which row the hire button stands for', () => {

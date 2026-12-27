@@ -1058,11 +1058,11 @@ export class WorkspaceCommandView {
       // workspace makes no extra request.
       if (this.linkedProjectWithEmptyRoster()) await this.loadSharedAssistantOffer();
       else this.sharedAssistantView = null;
-      // An empty roster's hire offer names a role from this answer, so it is
-      // redrawn; otherwise only the roster itself needs mounting.
+      // The Base actions and the empty team's hire offer depend on this answer.
       if (
         this.active &&
         (!this.agentGroups().agents.length ||
+          this.page?.interestBase ||
           this.page?.workspace?.shared_data?.anchor_directory_reference_id)
       )
         this.render();
@@ -6644,9 +6644,10 @@ export class WorkspaceCommandView {
       return;
     }
     host.hidden = false;
-    // The empty team's hire button in the same card already offers this
-    // role's Create; the row keeps only "Use an agent you have…".
-    const offered = host.parentElement?.querySelector?.('[data-cmd-roster-offer]');
+    // Either the Base actions or the empty team can offer this role's Create.
+    // The row keeps "Use an agent you have…" in both cases.
+    const scope = host.closest?.('.ws-cmd-overview') || host.parentElement;
+    const offered = scope?.querySelector?.('[data-cmd-roster-offer]');
     component.render(host, roster, {
       title: 'Roles',
       offeredRoleId: offered?.getAttribute('data-cmd-hire-role') || '',
@@ -6678,17 +6679,25 @@ export class WorkspaceCommandView {
 
     const title = document.getElementById('addAgentModalTitleText');
     const groupHire = this.page?.managerSetupOnly && roleId === 'group-manager';
-    if (title)
-      title.textContent = groupHire ? 'Hire a group manager' : 'Create an agent for ' + row.label;
+    const baseHire = this.page?.interestBase && roleId === 'group-manager';
+    if (title) {
+      title.textContent = baseHire
+        ? 'Hire a manager'
+        : groupHire
+          ? 'Hire a group manager'
+          : 'Create an agent for ' + row.label;
+    }
     const context = document.getElementById('agentCreateDraftContext');
     const contextTitle = document.getElementById('agentCreateDraftContextTitle');
     const contextText = document.getElementById('agentCreateDraftContextText');
     if (context) context.hidden = false;
     if (contextTitle) contextTitle.textContent = row.label + ' · ' + row.designation;
     if (contextText) {
-      contextText.textContent = row.description
-        ? row.description + ' It is created and attached to this workspace immediately.'
-        : 'This agent is created and attached to this workspace immediately.';
+      contextText.textContent = baseHire
+        ? row.description + ' Choose Hire manager to add this agent to your Base.'
+        : row.description
+          ? row.description + ' It is created and attached to this workspace immediately.'
+          : 'This agent is created and attached to this workspace immediately.';
     }
     // Where this hire gives the workspace its lead and a linked folder has
     // had no look, the manager looks around it first; the hire then asks for
@@ -6762,7 +6771,7 @@ export class WorkspaceCommandView {
       if (!createButton.dataset.workspaceDraftOriginalHtml) {
         createButton.dataset.workspaceDraftOriginalHtml = createButton.innerHTML;
       }
-      createButton.textContent = groupHire ? 'Hire manager' : 'Create and fill role';
+      createButton.textContent = groupHire || baseHire ? 'Hire manager' : 'Create and fill role';
       createButton.disabled = false;
     }
     this.syncRoleCreateButton();
@@ -6883,6 +6892,10 @@ export class WorkspaceCommandView {
     const roleId = this.roleCreateRoleId;
     this.roleCreateRoleId = '';
     this.roleCreateForm = null;
+    if (this.roleCreateOpener?.dataset?.homePress === 'hire-manager') {
+      const hire = this.container?.querySelector('[data-home-press="hire-manager"]');
+      if (hire) return hire.focus();
+    }
     window.WorkspaceRoleRoster?.focusRole(
       this.container?.querySelector('[data-cmd-role-roster]'),
       roleId
@@ -6964,7 +6977,8 @@ export class WorkspaceCommandView {
   // roster and group status with the server's canonical answer.
   async refreshCanonicalRoleState() {
     await this.loadRoleRoster(true);
-    this.mountRoleRoster();
+    if (this.active && this.page?.interestBase) this.render();
+    else this.mountRoleRoster();
     await this.ensureGroupTemplateStatus();
   }
 
@@ -7090,11 +7104,24 @@ export class WorkspaceCommandView {
     return this.openRoles()[0] || null;
   }
 
+  // A Base stays usable solo. Offer only its own fillable manager role, even
+  // when a roster reload or a workspace switch races the button press.
+  baseManagerRole() {
+    if (
+      !this.page?.interestBase ||
+      !this.isGroupWorkspace() ||
+      this.roleRoster?.workspace_id !== this.workspaceId()
+    )
+      return null;
+    return this.openRoles().find(row => row.roleId === 'group-manager') || null;
+  }
+
   // Beside the roster, the empty team's one button is the hire of its only
   // open role, and that row then leaves out its own Create. Several open
   // roles are listed once, each row with its own two actions, so no button
   // there repeats one of them: null.
   rosterHireOffer() {
+    if (this.baseManagerRole()) return null; // Already offered in the Base actions.
     return this.openRoles().length > 1 ? null : this.hireOffer();
   }
 
