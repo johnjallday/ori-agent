@@ -274,6 +274,9 @@ func (b *ServerBuilder) initializeDailyBrief() {
 		personalassistant.NewSessionRecoveryWorkspaceReader(b.sessionStore),
 		b.personalHQService, store,
 	)
+	if b.resetPolicy.SuppressWorkspaceAdoption {
+		recovery.RequireLocalHQAfterReset()
+	}
 	// Fixes for records that disagree: the session handler edits ownership
 	// markers in both workspace stores and on profiles; designation and Daily
 	// Brief settings go through their canonical owners.

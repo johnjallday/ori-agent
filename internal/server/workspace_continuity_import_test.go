@@ -186,11 +186,11 @@ func TestImportedHQRunsNoBackgroundRoutinesUntilEnabledHere(t *testing.T) {
 	}
 }
 
-func confirmRetainedDirectoryAfterReset(t *testing.T, root string) (*ServerBuilder, http.Handler) {
+func confirmRetainedDirectoryAfterReset(t *testing.T, root string, resetAgents bool) (*ServerBuilder, http.Handler) {
 	t.Helper()
 	dest, handler := newDailyBriefTestServerWithHome(t, "", func(b *ServerBuilder) {
 		b.resetPolicy.SuppressWorkspaceAdoption = true
-		b.resetPolicy.SuppressAgentRehydration = true
+		b.resetPolicy.SuppressAgentRehydration = resetAgents
 		b.resetPolicy.SuppressProfileSeed = true
 	})
 	code, payload := serveJSON(t, handler, http.MethodPost, "/api/settings/workspace-root",
@@ -205,7 +205,7 @@ func TestWorkspaceRootSave_AfterResetCanBuildNewHQBesideRetainedFolder(t *testin
 	source, id := continuitySourceHQ(t)
 	old := prepareAndCopyFolder(t, source, id)
 	original := readBuilderFixture(t, filepath.Join(old, "workspace.json"))
-	dest, handler := confirmRetainedDirectoryAfterReset(t, filepath.Dir(old))
+	dest, handler := confirmRetainedDirectoryAfterReset(t, filepath.Dir(old), true)
 	code, payload := serveJSON(t, handler, http.MethodPost, "/api/personal-assistant/hire", map[string]any{
 		"request_id": "fresh-hire", "if_version": 0, "display_name": "Luna", "mandate": "Watch my calendar."})
 	if code != http.StatusCreated {
@@ -232,6 +232,103 @@ func TestWorkspaceRootSave_AfterResetCanBuildNewHQBesideRetainedFolder(t *testin
 	if err != nil || filepath.Base(folder) != "my-hq-2" || !bytes.Equal(original, readBuilderFixture(t, filepath.Join(old, "workspace.json"))) {
 		t.Fatalf("new HQ should use its own folder and preserve the old one: %q %v", folder, err)
 	}
+
+	// A locally designated HQ is different from an unregistered folder. An
+	// actual loss of that relationship must still lead to repair.
+	deleteRelationshipRow(t, dest)
+	code, payload = serveJSON(t, handler, http.MethodGet, "/api/personal-assistant", nil)
+	assistant, _ := payload["personal_assistant"].(map[string]any)
+	if code != http.StatusOK || assistant["state"] != "repair_needed" || assistant["hq_workspace_id"] != state.HQWorkspaceID {
+		t.Fatalf("missing repair for the current HQ: %d %v", code, assistant)
+	}
+}
+
+func TestWorkspaceRootSave_AfterResetRetainedAgentIsNotAnOrphan(t *testing.T) {
+	source, id := continuitySourceHQ(t)
+	sourceHQ, err := source.workspaceFileStore.GetFolderPath(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Dir(prepareAndCopyFolder(t, source, id))
+	// Reset Selected Data can clear app records but keep the user's Agents.
+	if err := os.CopyFS(filepath.Join(root, "Agents"), os.DirFS(filepath.Join(filepath.Dir(sourceHQ), "Agents"))); err != nil {
+		t.Fatal(err)
+	}
+	dest, handler := confirmRetainedDirectoryAfterReset(t, root, false)
+	if _, found := dest.st.GetAgent("Ada"); !found {
+		t.Fatal("reset should keep the selected agent profile")
+	}
+	requireFreshAssistant(t, handler)
+}
+
+func requireFreshAssistant(t *testing.T, handler http.Handler) {
+	t.Helper()
+	code, payload := serveJSON(t, handler, http.MethodGet, "/api/personal-assistant", nil)
+	assistant, _ := payload["personal_assistant"].(map[string]any)
+	if code != http.StatusOK || assistant["state"] != "needs_hire" {
+		t.Fatalf("expected a fresh hire on Home, got %d %v", code, assistant)
+	}
+}
+
+func TestWorkspaceRootSave_AfterResetInvalidLegacyFolderNameLeavesFilesAlone(t *testing.T) {
+	source, id := continuitySourceHQ(t)
+	original := prepareAndCopyFolder(t, source, id)
+	renamed := filepath.Join(filepath.Dir(original), "Old HQ")
+	if err := os.RemoveAll(filepath.Join(original, ".ori", "continuity")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(original, renamed); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(renamed, "workspace.json")
+	before := readBuilderFixture(t, config)
+	dest, handler := confirmRetainedDirectoryAfterReset(t, filepath.Dir(renamed), true)
+	code, payload := serveJSON(t, handler, http.MethodPost, "/api/workspaces/import", map[string]any{"path": renamed, "adopt_assistant": true})
+	if code != http.StatusConflict || !bytes.Equal(before, readBuilderFixture(t, config)) {
+		t.Fatalf("expected refusal without edits: %d %v", code, payload)
+	}
+	if _, err := os.Stat(original); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("import recreated the original folder: %v", err)
+	}
+	if _, err := dest.sessionStore.GetWorkspace(t.Context(), id); !errors.Is(err, session.ErrWorkspaceNotFound) {
+		t.Fatalf("unexpected workspace after refusal: %v", err)
+	}
+}
+
+func TestWorkspaceRootSave_AfterResetWorkspaceOnlyKeepsAssistantDetached(t *testing.T) {
+	source, id := continuitySourceHQ(t)
+	for _, kind := range []string{"checkpoint", "legacy"} {
+		t.Run(kind, func(t *testing.T) {
+			folder := prepareAndCopyFolder(t, source, id)
+			if kind == "legacy" {
+				if err := os.RemoveAll(filepath.Join(folder, ".ori", "continuity")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			dest, handler := confirmRetainedDirectoryAfterReset(t, filepath.Dir(folder), true)
+			code, payload := serveJSON(t, handler, http.MethodGet, "/api/workspaces/import/check?path="+url.QueryEscape(folder), nil)
+			review, _ := payload["continuity"].(map[string]any)
+			if code != http.StatusOK {
+				t.Fatalf("review: %d %v", code, payload)
+			}
+			if kind == "legacy" {
+				code, payload = serveJSON(t, handler, http.MethodPost, "/api/workspaces/import", map[string]any{"path": folder})
+			} else {
+				code, payload = serveJSON(t, handler, http.MethodPost, "/api/workspaces/import/continuity", map[string]any{
+					"path": folder, "tree_digest": review["tree_digest"], "destination_digest": review["destination_digest"], "action": "workspace_only"})
+			}
+			if code != http.StatusCreated {
+				t.Fatalf("workspace-only import: %d %v", code, payload)
+			}
+			if _, err := dest.sessionStore.GetWorkspace(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+			requireFreshAssistant(t, handler)
+			if hq, err := dest.personalHQService.Status(t.Context(), "local"); err != nil || hq.HasDesignation() {
+				t.Fatalf("workspace-only import designated an HQ: %+v %v", hq, err)
+			}
+		})
+	}
 }
 
 // Welcome confirms the directory while the server is running. After Start
@@ -239,15 +336,24 @@ func TestWorkspaceRootSave_AfterResetCanBuildNewHQBesideRetainedFolder(t *testin
 func TestWorkspaceRootSave_AfterResetKeepsOldHQForReviewedImport(t *testing.T) {
 	source, id := continuitySourceHQ(t)
 	for _, tc := range []struct {
-		name   string
-		legacy bool
+		name    string
+		legacy  bool
+		renamed bool
 	}{
 		{name: "checkpoint"},
 		{name: "before first checkpoint", legacy: true},
+		{name: "renamed before first checkpoint", legacy: true, renamed: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			folder := prepareAndCopyFolder(t, source, id)
 			root := filepath.Dir(folder)
+			if tc.renamed {
+				renamed := filepath.Join(root, "old-hq")
+				if err := os.Rename(folder, renamed); err != nil {
+					t.Fatal(err)
+				}
+				folder = renamed
+			}
 			if tc.legacy {
 				if err := os.RemoveAll(filepath.Join(folder, ".ori", "continuity")); err != nil {
 					t.Fatal(err)
@@ -261,19 +367,15 @@ func TestWorkspaceRootSave_AfterResetKeepsOldHQForReviewedImport(t *testing.T) {
 				root = alias
 			}
 			original := readBuilderFixture(t, filepath.Join(folder, "workspace.json"))
-			dest, handler := confirmRetainedDirectoryAfterReset(t, root)
-			code, payload := serveJSON(t, handler, http.MethodGet, "/api/personal-assistant", nil)
-			assistant, _ := payload["personal_assistant"].(map[string]any)
-			if code != http.StatusOK || assistant["state"] != "needs_hire" {
-				t.Fatalf("expected a fresh hire after Welcome, got %d %v", code, assistant)
-			}
+			dest, handler := confirmRetainedDirectoryAfterReset(t, root, true)
+			requireFreshAssistant(t, handler)
 			if _, err := dest.sessionStore.GetWorkspace(t.Context(), id); !errors.Is(err, session.ErrWorkspaceNotFound) {
 				t.Fatalf("old HQ registered without an import: %v", err)
 			}
 			if !bytes.Equal(original, readBuilderFixture(t, filepath.Join(folder, "workspace.json"))) {
 				t.Fatal("confirming the directory rewrote the retained HQ")
 			}
-			code, payload = serveJSON(t, handler, http.MethodGet, "/api/workspaces/import/check?path="+url.QueryEscape(folder), nil)
+			code, payload := serveJSON(t, handler, http.MethodGet, "/api/workspaces/import/check?path="+url.QueryEscape(folder), nil)
 			review, _ := payload["continuity"].(map[string]any)
 			if code != http.StatusOK {
 				t.Fatalf("review retained HQ: %d %v", code, payload)
@@ -298,6 +400,11 @@ func TestWorkspaceRootSave_AfterResetKeepsOldHQForReviewedImport(t *testing.T) {
 			if err != nil || canonicalFolderPath(t, installed) != canonicalFolderPath(t, folder) {
 				t.Fatalf("did not restore in place: %q %v", installed, err)
 			}
+			if tc.renamed {
+				if _, err := os.Stat(filepath.Join(root, "my-hq")); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("import recreated the old folder: %v", err)
+				}
+			}
 			state, err := dest.personalAssistantStore.GetState(t.Context(), "local")
 			if err != nil || state.HQWorkspaceID != id || state.Status != personalassistant.StatusPaused {
 				t.Fatalf("expected the restored assistant paused at the same HQ: %+v %v", state, err)
@@ -305,7 +412,7 @@ func TestWorkspaceRootSave_AfterResetKeepsOldHQForReviewedImport(t *testing.T) {
 			// The saved relationship can be paused while Home still reports
 			// repair_needed if the roster cannot see that HQ's imported agent.
 			code, payload = serveJSON(t, handler, http.MethodGet, "/api/personal-assistant", nil)
-			assistant, _ = payload["personal_assistant"].(map[string]any)
+			assistant, _ := payload["personal_assistant"].(map[string]any)
 			if code != http.StatusOK || assistant["state"] != "paused" || assistant["hq_workspace_id"] != id {
 				t.Fatalf("restored assistant unavailable on Home: %d %v", code, assistant)
 			}

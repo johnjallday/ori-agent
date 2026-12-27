@@ -1686,10 +1686,8 @@ func (s *FileStore) Import(folderPath string) (*Workspace, string, error) {
 	// Import Folder resolves symlinks, but the saved root keeps its original
 	// spelling (e.g. /var and /private/var on macOS). Register a retained
 	// direct child in place instead of trying to copy it over itself.
-	if parent := filepath.Dir(absFolder); parent != absBase {
-		if resolved, err := filepath.EvalSymlinks(absBase); err == nil && resolved == parent {
-			absFolder = filepath.Join(absBase, filepath.Base(absFolder))
-		}
+	if parent := filepath.Dir(absFolder); parent != absBase && sameWorkspaceRoot(parent, absBase) {
+		absFolder = filepath.Join(absBase, filepath.Base(absFolder))
 	}
 
 	var targetPath string
@@ -1697,7 +1695,7 @@ func (s *FileStore) Import(folderPath string) (*Workspace, string, error) {
 
 	// Check if already under workspaces root
 	rel, err := filepath.Rel(absBase, absFolder)
-	if err == nil && !filepath.IsAbs(rel) && len(rel) >= 2 && rel[:2] != ".." {
+	if err == nil && rel != "." && filepath.IsLocal(rel) {
 		// Already inside basePath — register in-place
 		targetPath = absFolder
 		isInPlace = true
