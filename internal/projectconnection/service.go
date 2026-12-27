@@ -85,6 +85,9 @@ func (s *Service) recordCreatedWorkspace(workspaceID string) {
 }
 
 type Scope struct {
+	// Passive is set only by the library's reviewed workspace path. Keep
+	// the mission as text without scheduling a first run or adding tickets.
+	Passive     bool
 	OwnerUserID string
 	RunID       string
 	Template    projecttemplates.Template
@@ -398,9 +401,11 @@ func (s *Service) Commit(ctx context.Context, scope Scope, request Request, revi
 	}
 	// Starter tasks can execute later, so they are persisted only after the
 	// required topology (or explicit standalone snapshot) is canonical.
-	if err := s.ensureStarterTasks(scope, request.ModeID, child.ID); err != nil {
-		s.rollbackNewState(scope.RunID, home, homeCreated, childID, childCreated)
-		return CommitResult{}, ErrUnavailable
+	if !scope.Passive {
+		if err := s.ensureStarterTasks(scope, request.ModeID, child.ID); err != nil {
+			s.rollbackNewState(scope.RunID, home, homeCreated, childID, childCreated)
+			return CommitResult{}, ErrUnavailable
+		}
 	}
 	// Recorded only once the commit can no longer roll back. The project is
 	// recorded even when a retry of this run reused it: ensureChild accepts an
@@ -640,7 +645,7 @@ func (s *Service) ensureChild(scope Scope, request Request, preview Preview, hom
 	if request.Goal != "" {
 		// Created with its goal, as the Create Workspace modal creates one: the
 		// first goal run is pending and starts only when the workspace is opened.
-		child.Mission, child.GoalFirstRunPending = request.Goal, true
+		child.Mission, child.GoalFirstRunPending = request.Goal, !scope.Passive
 	}
 	if request.ModeID == projecttemplates.ProjectConnectionExistingProject {
 		if err := preview.selectedScan.RecordAttachment(child, request.WorkspaceName, preview.selectedEntry, connectionReferenceID(scope.RunID)); err != nil {

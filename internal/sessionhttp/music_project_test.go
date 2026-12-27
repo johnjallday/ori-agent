@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -92,5 +93,149 @@ func TestMusicProjectChecksExactSelectedItemVersions(t *testing.T) {
 	}
 	if _, err := h.reviewedMusicItems(t.Context(), home.ID, []musicItemRef{ref}); err == nil {
 		t.Fatal("accepted edited note")
+	}
+}
+
+func prepareBlank(t *testing.T, h *Handler, home *workspace.Workspace, copies ...musicItemRef) string {
+	t.Helper()
+	home, _ = h.workspaceTaskStore.Get(home.ID)
+	offer, err := h.projectOptions(t.Context(), musicScope(home), home, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, _ := json.Marshal(musicProjectDraft{Version: offer.Version, Name: "New idea", Goal: "Make a demo", Access: "none", Copies: copies})
+	w := httptest.NewRecorder()
+	h.ReviewMusicProject(w, assistantProgramRequest(http.MethodPost, "/project/review", home.ID, string(input)))
+	var response struct{ Token string }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil || response.Token == "" {
+		t.Fatalf("review: %d %s", w.Code, w.Body)
+	}
+	return response.Token
+}
+
+func confirmBlank(h *Handler, home, token string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	h.CommitMusicProject(w, assistantProgramRequest(http.MethodPost, "/project/confirm", home, `{"token":"`+token+`","confirm":true}`))
+	return w
+}
+
+func TestMusicProjectConcurrentConfirmAndLostReply(t *testing.T) {
+	h, store, home := collectedBase(t)
+	before, _ := store.List()
+	token := prepareBlank(t, h, home)
+	results := make(chan *httptest.ResponseRecorder, 6)
+	for range 6 {
+		go func() { results <- confirmBlank(h, home.ID, token) }()
+	}
+	var child string
+	for range 6 {
+		w := <-results
+		var answer struct {
+			ID string `json:"workspace_id"`
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &answer) != nil || answer.ID == "" || (child != "" && child != answer.ID) {
+			t.Fatalf("replay: %d %s", w.Code, w.Body)
+		}
+		child = answer.ID
+	}
+	ws, _ := store.Get(child)
+	after, _ := store.List()
+	if len(after) != len(before)+1 || ws.ParentID != home.ID || ws.Mission != "Make a demo" || ws.GoalFirstRunPending || len(ws.Tasks)+len(ws.AgentInstances)+len(ws.DirectoryReferences) != 0 {
+		t.Fatalf("unexpected child %+v", ws)
+	}
+	if err := store.Update(child, func(ws *workspace.Workspace) error { ws.Mission = "Later"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if w := confirmBlank(h, home.ID, token); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	ws, _ = store.Get(child)
+	if ws.Mission != "Later" {
+		t.Fatal("overwrote a later edit")
+	}
+}
+
+func TestMusicProjectStaleReviewNeverCreates(t *testing.T) {
+	h, store, home := collectedBase(t)
+	before, _ := store.List()
+	_, item, _ := postCollected(t, h, home.ID, map[string]string{"id": uuid.NewString(), "kind": "idea", "title": "Keep"})
+	token := prepareBlank(t, h, home, musicItemRef{ID: item.ID, Version: item.Version})
+	if err := h.store.DeleteNote(t.Context(), item.ID); err != nil {
+		t.Fatal(err)
+	}
+	if w := confirmBlank(h, home.ID, token); w.Code != 409 {
+		t.Fatal(w.Body)
+	}
+	token = prepareBlank(t, h, home)
+	if err := store.Update(home.ID, func(ws *workspace.Workspace) error { ws.Name = "Changed"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if w := confirmBlank(h, home.ID, token); w.Code != 409 {
+		t.Fatal(w.Body)
+	}
+	after, _ := store.List()
+	if len(before) != len(after) {
+		t.Fatal("created on stale review")
+	}
+}
+
+func TestMusicProjectInterruptedCopiesRetryOnlyThisChild(t *testing.T) {
+	h, store, home := collectedBase(t)
+	ctx := t.Context()
+	var refs []musicItemRef
+	for _, title := range []string{"First", "Second"} {
+		_, item, _ := postCollected(t, h, home.ID, map[string]string{"id": uuid.NewString(), "kind": "idea", "title": title, "text": "Original"})
+		refs = append(refs, musicItemRef{ID: item.ID, Version: item.Version})
+	}
+	token := prepareBlank(t, h, home, refs...)
+	db := h.store.DB()
+	var child string
+	if err := db.QueryRowContext(ctx, "SELECT child_id FROM music_project_reviews WHERE token=?", token).Scan(&child); err != nil {
+		t.Fatal(err)
+	}
+	// The fixture uses independent memory and SQL stores.
+	if err := h.store.CreateWorkspace(ctx, &session.Workspace{ID: child, Name: "New idea"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `CREATE TRIGGER fail_second_copy BEFORE INSERT ON workspace_notes WHEN NEW.name='Second'
+        BEGIN SELECT RAISE(ABORT,'interrupted'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if w := confirmBlank(h, home.ID, token); w.Code != 503 {
+		t.Fatalf("interruption: %d %s", w.Code, w.Body)
+	}
+	if notes, _ := h.store.ListNotesByWorkspace(ctx, child); len(notes) != 0 {
+		t.Fatal("partial copy")
+	}
+	if _, err := db.ExecContext(ctx, "DROP TRIGGER fail_second_copy"); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := store.List()
+	for range 2 {
+		if w := confirmBlank(h, home.ID, token); w.Code != 200 {
+			t.Fatalf("retry: %d %s", w.Code, w.Body)
+		}
+	}
+	after, _ := store.List()
+	notes, err := h.store.ListNotesByWorkspace(ctx, child)
+	if err != nil || len(notes) != 2 || len(before) != len(after) {
+		t.Fatalf("recovery: %+v %v", notes, err)
+	}
+	for _, n := range notes {
+		if len(n.Tags) != 0 || n.ID == refs[0].ID || n.ID == refs[1].ID {
+			t.Fatal("shared original")
+		}
+	}
+	if err := h.store.DeleteNote(ctx, notes[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if w := confirmBlank(h, home.ID, token); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if items, _ := h.store.ListNotesByWorkspace(ctx, child); len(items) != 1 {
+		t.Fatal("restored deleted copy")
+	}
+	if _, err := h.reviewedMusicItems(ctx, home.ID, refs); err != nil {
+		t.Fatal("altered originals")
 	}
 }

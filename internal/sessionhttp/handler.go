@@ -36,6 +36,7 @@ import (
 
 // Handler handles session-related HTTP requests.
 type Handler struct {
+	musicProjectMu sync.Mutex // confirm and replay in one turn, including scratch without staffing
 	// linkedFolderSelections signs a song's row and a group's row for a move
 	// in Files (home-songs-move). Optional: without it they offer none.
 	linkedFolderSelections LinkedFolderSelections

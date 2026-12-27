@@ -15,7 +15,7 @@ type ProjectChoice struct {
 	Name                           string
 	Files                          []string
 	Folder, Blueprint, WorkspaceID string
-	Version, ScanDigest            string
+	Version, ScanDigest, Star      string
 	Revision                       int64
 }
 
@@ -94,19 +94,88 @@ func (a *ActivationInspector) ChooseProject(ctx context.Context, scope Scope, id
 		RelativeFolder: source.RelativeFolder, FolderIdentity: source.FileIdentity, BlueprintID: e.BlueprintID,
 		ProviderFingerprint: provider.ComponentFingerprint, ProviderGeneration: provider.EvidenceGeneration(),
 		ProviderInstalledAt: provider.InstalledAt, CreatorOwnerDigest: observed.Digest}
-	star := ""
-	if entry.StarredAt != nil {
-		star = entry.StarredAt.UTC().String()
-	}
+	star := projectStar(entry)
 	version, err := activationDigest(scope, star, binding)
 	if err != nil {
 		return ProjectChoice{}, err
 	}
 	return ProjectChoice{Name: row.Name, Files: e.ProjectFiles, Folder: folder, Blueprint: e.BlueprintID,
-		Version: version, ScanDigest: observed.Digest, Revision: doc.Revision}, nil
+		Version: version, Star: star, ScanDigest: observed.Digest, Revision: doc.Revision}, nil
 }
 
 func insideProject(folder, path string) bool {
 	rel, err := filepath.Rel(folder, path)
 	return err != nil || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+func projectStar(e *Entry) string {
+	if e.StarredAt == nil {
+		return ""
+	}
+	return e.StarredAt.UTC().String()
+}
+
+// ProjectReview binds the downstream staffing and copy choices to this
+// activation. Ordinary Open and queue activation cannot consume its token.
+type ProjectReview struct {
+	Choice ProjectChoice
+	Digest string
+}
+
+func (s *ActivationService) ReviewProject(ctx context.Context, scope Scope, id, file, name, goal string, project ProjectReview) (ActivationReview, error) {
+	if !validDigest(project.Digest) || file == "" || !slices.Contains(project.Choice.Files, file) {
+		return ActivationReview{}, ErrConflict
+	}
+	return s.reviewPlacement(ctx, scope, id, project.Choice.Revision, file, name, goal, "home", &project)
+}
+
+func (s *ActivationService) CommitProject(ctx context.Context, scope Scope, id, token, key, digest string) (ActivationResult, error) {
+	if !validDigest(digest) {
+		return ActivationResult{}, ErrConflict
+	}
+	return s.commit(ctx, scope, id, token, key, "", digest)
+}
+
+func (a *ActivationInspector) checkProjectScan(scope Scope, root Root, b ActivationBinding) error {
+	template, p, err := a.providerFor(scope, b.BlueprintID, b.ProjectFile)
+	if err != nil || p.ComponentFingerprint != b.ProviderFingerprint || p.EvidenceGeneration() != b.ProviderGeneration || !p.InstalledAt.Equal(b.ProviderInstalledAt) {
+		return ErrUnavailable
+	}
+	path := filepath.Join(root.Path, b.RelativeFolder)
+	scan := projectconnection.ScanExistingProject
+	if b.ProjectFolder {
+		path = filepath.Join(path, b.ProjectFile)
+		scan = projectconnection.ScanProjectFolder
+	}
+	observed, err := scan(path, template.ProjectConnection.AttachExisting)
+	if err != nil || observed.Digest != b.ScanDigest {
+		return ErrConflict
+	}
+	return nil
+}
+
+// Before resuming missing downstream writes, prove the consumed receipt,
+// current source and reciprocal link still describe this run's own child.
+func (a *ActivationInspector) CheckProject(scope Scope, id, token, digest, child string) error {
+	gate := rootAccessGate(scope)
+	gate.RLock()
+	defer gate.RUnlock()
+	doc, err := a.library.Read(scope)
+	if err != nil {
+		return err
+	}
+	r, ok := findReview(doc, token, "activate_project")
+	e := sessionEntry(doc, id)
+	if !ok || r.ConsumedAt == nil || r.Activation == nil || r.Activation.ProjectReview != digest || digest == "" ||
+		r.Activation.EntryID != id || child != projectconnection.ProjectWorkspaceIDForRun(r.TargetID) ||
+		e == nil || e.Link == nil || e.Link.WorkspaceID != child || !a.reciprocalLink(scope, *e.Link) ||
+		e.Revision != r.EntryRevision+1 || projectStar(e) != r.Activation.StarWitness {
+		return ErrConflict
+	}
+	b := *r.Activation
+	root, err := a.roots.verifyConnectedRootNoGate(scope, b.RootID)
+	if err != nil || root.Revision != b.RootRevision {
+		return ErrConflict
+	}
+	return a.checkProjectScan(scope, root, b)
 }

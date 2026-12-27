@@ -15,7 +15,10 @@ export async function projectRequest(id, action, body) {
   );
   const result = await response.json();
   if (!response.ok)
-    throw new Error(result.reason ? result.error : 'Could not check your Base. Try again.');
+    throw Object.assign(
+      new Error(result.reason ? result.error : 'Could not check your Base. Try again.'),
+      { reason: result.reason }
+    );
   return result;
 }
 
@@ -123,6 +126,52 @@ export function openMusicProject({
     navigate?.();
     globalThis.location.assign(route);
   };
+  // Remember only the opaque token, and only after an explicit confirmation.
+  // A reload offers a retry but never sends one on the person's behalf.
+  const pendingKey = 'ori.music.project.' + id;
+  function pending(token) {
+    try {
+      if (token) sessionStorage.setItem(pendingKey, token);
+      else if (token === '') sessionStorage.removeItem(pendingKey);
+      return sessionStorage.getItem(pendingKey);
+    } catch (_) {
+      return null;
+    }
+  }
+  let committing = false;
+  dialog.addEventListener('cancel', event => {
+    if (committing) event.preventDefault();
+  });
+  async function commit(token, again) {
+    if (committing || !current()) return;
+    committing = true;
+    pending(token);
+    const live = draw('Creating your workspace');
+    footer.replaceChildren();
+    status.textContent = 'Checking the saved review…';
+    try {
+      const result = await projectRequest(id, 'confirm', { token, confirm: true });
+      if (!result.route) throw new Error();
+      pending('');
+      if (live()) go(result.route);
+    } catch (error) {
+      if (!live()) return;
+      if (error.reason === 'review_changed') {
+        pending('');
+        draw('Review needed');
+        status.textContent = error.message;
+        body.append(button('Review again', again));
+      } else {
+        draw('Check your workspace');
+        status.textContent =
+          'Ori could not confirm the result. Retry to finish the same workspace.';
+        footer.append(button('Retry', () => commit(token, again)));
+      }
+    } finally {
+      committing = false;
+    }
+  }
+
   function choose() {
     const live = draw('Choose a project');
     body.append(button('Start from scratch', () => review('', choose)));
@@ -229,7 +278,7 @@ export function openMusicProject({
     body.append(materials);
     const selected = await materialPicker(id, materials, () => current() && materials.isConnected);
     if (!live()) return;
-    const submit = button('Review choices', () => {
+    const submit = button('Review choices', async () => {
       const copies = selected();
       const draft = {
         entry_id: entryID,
@@ -248,7 +297,7 @@ export function openMusicProject({
         footer.append(submit);
         submit.focus();
       };
-      draw('Check your workspace', restore);
+      const checking = draw('Check your workspace', restore);
       body.append(
         where,
         node('h3', draft.name),
@@ -264,6 +313,19 @@ export function openMusicProject({
       );
       for (const item of copies) body.append(node('p', item.title + ' · ' + kindLine(item)));
       body.append(node('small', 'Nothing starts automatically. No tickets are added.'));
+      status.textContent = 'Checking your choices…';
+      try {
+        const { token } = await projectRequest(id, 'review', draft);
+        if (!checking()) return;
+        status.textContent = '';
+        const create = button('Create workspace', () => commit(token, () => review(entryID, back)));
+        create.type = 'submit';
+        footer.append(create);
+      } catch (error) {
+        if (!checking()) return;
+        status.textContent = error.message;
+        body.append(button('Review again', () => review(entryID, back)));
+      }
     });
     submit.type = 'submit';
     const update = () => {
@@ -283,6 +345,16 @@ export function openMusicProject({
   dialog.append(body, footer);
   doc.body.append(dialog);
   dialog.showModal();
-  if (entry) void review(entry, choose);
+  const unfinished = pending();
+  if (unfinished) {
+    draw('Finish creating your workspace');
+    body.append(
+      node(
+        'p',
+        'A confirmation was interrupted. Retry to open the same workspace and finish any missing copies.'
+      )
+    );
+    footer.append(button('Retry', () => commit(unfinished, choose)));
+  } else if (entry) void review(entry, choose);
   else choose();
 }
