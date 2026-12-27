@@ -32,8 +32,9 @@ func TestInterestBasePrivateCollection(t *testing.T) {
 	if err != nil || len(notes) != 2 || len(session.NotesForAgents(notes)) != 0 {
 		t.Fatalf("notes visible to agents: %+v %v", notes, err)
 	}
+	expectedTags := map[string]string{idea["id"]: session.NoteTagBaseIdea, link["id"]: session.NoteTagBaseReference}
 	for _, n := range notes {
-		if !slices.Contains(n.Tags, workspace.NoteTagOwnerOnly) || !(slices.Contains(n.Tags, session.NoteTagBaseIdea) || slices.Contains(n.Tags, session.NoteTagBaseReference)) {
+		if !slices.Contains(n.Tags, workspace.NoteTagOwnerOnly) || !slices.Contains(n.Tags, expectedTags[n.ID]) {
 			t.Fatalf("unexpected tags: %v", n.Tags)
 		}
 	}
