@@ -37,7 +37,13 @@ import { isOrdinaryWorkspace } from './ordinary-workspace.js';
 import { renderWithDesign } from './workspace-app-conversation.js';
 import { WorkspacePanels } from './workspace-panels.js';
 import { isBase } from './workspace-navigation.js';
-import { baseURL, parentPlace, prepareVisit, restoreBaseMap } from './base-place.js';
+import {
+  baseURL,
+  canRestoreBaseMap,
+  parentPlace,
+  prepareVisit,
+  restoreBaseMap
+} from './base-place.js';
 import { libraryToSetUp, songCountLabel } from './home-library-badges.js';
 import {
   searchWithoutSetupArrival,
@@ -524,11 +530,7 @@ export class WorkspaceCommandView {
     // A clean history entry for Overview must survive a reload even when
     // this Home normally opens on Files.
     const entry = this.page?.baseVisit;
-    this.baseMapReturnAllowed =
-      typeof window !== 'undefined' &&
-      !window.location.hash &&
-      ['', '?mode=map'].includes(window.location.search) &&
-      !window.history?.state?.musicMap;
+    this.baseMapReturnAllowed = canRestoreBaseMap(entry, globalThis.window);
     this.viewMode = resolveEffectiveMode(
       this._urlBootState?.mode || (entry?.mode === 'details' ? 'details' : null),
       this.fileTreeHome ? 'files' : this.readCommandViewModePreference()
@@ -2067,9 +2069,15 @@ export class WorkspaceCommandView {
     if (group.base) {
       const href = escapeHtml(group.href);
       const project = escapeHtml(this.page.workspace?.name || this.page.workspaceSlug);
+      const via = (this.page.parentGroup.via || [])
+        .map(
+          row =>
+            `<span aria-hidden="true">›</span><a class="ws-cmd-nav-btn ws-cmd-nav-parent" data-map-member="${escapeHtml(row.id)}" href="${escapeHtml(workspaceRootURL(row.slug))}"><span class="ws-cmd-nav-parent-name">${escapeHtml(row.name)}</span></a>`
+        )
+        .join('');
       return `<span data-base-path>
         <span aria-hidden="true">›</span>
-        <a class="ws-cmd-nav-btn ws-cmd-nav-parent" data-cmd-parent-group data-base-return href="${href}" title="${escapeHtml(group.title)}"><span class="ws-cmd-nav-parent-name">${escapeHtml(group.name)}</span></a>
+        <a class="ws-cmd-nav-btn ws-cmd-nav-parent" data-cmd-parent-group data-base-return href="${href}" title="${escapeHtml(group.title)}"><span class="ws-cmd-nav-parent-name">${escapeHtml(group.name)}</span></a>${via}
         <span aria-hidden="true">›</span>
         <span aria-current="page" title="${project}">${project}</span>
         <a class="ws-cmd-nav-btn" data-base-return data-back-to-base href="${href}">Back to Base</a></span>`;
@@ -16805,6 +16813,7 @@ export class WorkspaceCommandView {
       metadata,
       selectedId,
       baseCamera: saved?.camera,
+      baseChild: saved && this.page?.baseVisit?.child,
       units,
       scopeGroupId: this.workspaceId(),
       sourceFolders:

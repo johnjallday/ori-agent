@@ -73,8 +73,12 @@ if (action) {
     )
       prepareVisit(page.parentGroup?.id, true, page);
   });
+  let revision = 0;
   async function refreshPlaces() {
+    const read = ++revision;
+    if (path) path.hidden = true;
     const tree = await readWorkspaceTree().catch(() => null);
+    if (read !== revision) return;
     showDestinations(tree, workspaceId);
     const rows = flattenWorkspaceTree(tree);
     page.workspace = rows.find(row => row.id === workspaceId);
@@ -86,6 +90,10 @@ if (action) {
       : '<a class="ws-cmd-nav-btn" href="/?view=map">Home</a>' + view.parentGroupLinkHTML();
   }
   void refreshPlaces();
+  window.addEventListener('focus', () => void refreshPlaces());
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void refreshPlaces();
+  });
   window.addEventListener('pageshow', event => {
     if (event.persisted) void refreshPlaces();
   });

@@ -1,6 +1,6 @@
 // A handoff is for one destination in this tab. Back/Forward and reload use
 // the individual history entry. Never copy a URL, file path or setup intent.
-import { isBase } from './workspace-map-snapshot.js';
+import { isBase, flattenWorkspaceTree } from './workspace-map-snapshot.js';
 import { workspaceRootURL } from './workspace-routes.js';
 import { isPluginDashboardMode } from './workspace-url-state.js';
 
@@ -28,6 +28,7 @@ export function captureBase(cmd, map) {
     map?.getScopeGroupId?.() === group.id &&
     map.getLayoutState().status !== 'loading'
   ) {
+    if (cmd.selectedAgentKey) place.agent = cmd.selectedAgentKey;
     place.camera = cameraOf(map.getCamera());
     place.selected = map.getSelectedId() || '';
   }
@@ -66,10 +67,34 @@ export function restoreBaseMap(visit, group, members) {
     place.mode !== 'map'
   )
     return null;
-  if (visit.child && !group.children?.some(row => row.id === visit.child)) return null;
+  if (visit.child && !flattenWorkspaceTree(group.children).some(row => row.id === visit.child))
+    return null;
   if (place.selected && !members.some(row => row.id === place.selected)) return null;
   const camera = cameraOf(place.camera);
   return camera && { camera, selected: place.selected || '' };
+}
+
+// A deep link owns the first paint. Command may also have serialized the
+// automatically selected agent into this history entry on the way out.
+export function canRestoreBaseMap(visit, win) {
+  const location = win?.location;
+  if (!visit?.place || !location || location.hash || win.history?.state?.musicMap) return false;
+  const query = new URLSearchParams(location.search);
+  if (query.get('mode') === 'map') query.delete('mode');
+  if (visit.place.agent && query.get('agent') === visit.place.agent) query.delete('agent');
+  return query.size === 0;
+}
+
+export function canAutoStartSetup(page) {
+  const row = page.currentDestination;
+  return Boolean(
+    row &&
+    row.id === page.workspaceId &&
+    !page.baseVisit &&
+    !page.parentGroup?.base &&
+    !isBase(row) &&
+    !page.workspace?.assistant_program?.link
+  );
 }
 
 export function takeVisit(id, win) {
@@ -79,7 +104,9 @@ export function takeVisit(id, win) {
     win.sessionStorage.removeItem(nextKey);
     next = JSON.parse(value);
   } catch {
-    // Ordinary links still work with private storage disabled.
+    // A failed or blocked handoff cannot establish a first visit. Keep
+    // ordinary links usable without falling into template auto-start.
+    next = { target: id };
   }
   const saved = win.history?.state?.baseVisit;
   return saved?.target === id ? saved : next?.target === id ? next : null;
@@ -123,9 +150,12 @@ export function bindBaseVisits(page) {
   receiveVisit(page);
   page.listenToPage(document, 'click', event => {
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.button) return;
-    const link = event.target?.closest?.('[data-base-return], [data-member-id], [data-map-member]');
+    const link = event.target?.closest?.(
+      '[data-base-return], [data-member-id], [data-map-member], [data-files-member]'
+    );
     if (link?.hasAttribute('data-base-return')) prepareVisit(page.parentGroup?.id, true);
-    else if (link) prepareVisit(link.dataset.memberId || link.dataset.mapMember);
+    else if (link)
+      prepareVisit(link.dataset.memberId || link.dataset.mapMember || link.dataset.filesMember);
   });
   page.listenToPage(win, 'pagehide', () => {
     const cmd = win.workspaceCommand;
@@ -140,10 +170,17 @@ export function bindBaseVisits(page) {
       // History writes can be denied during teardown.
     }
   });
-  page.listenToPage(win, 'pageshow', event => {
-    if (!event.persisted) return;
+  // A change in another tab does not have to emit a signal in this one.
+  // Invalidate the old link immediately, before awaiting the new tree.
+  const refresh = () => {
+    if (document.hidden || !page.workspace) return;
     void page.loadChildren();
     if (win.workspaceCommand?.page === page && win.workspaceCommand.isGroupWorkspace())
       void win.workspaceCommand.handleWorkspacesChanged();
+  };
+  page.listenToPage(document, 'visibilitychange', refresh);
+  page.listenToPage(win, 'focus', refresh);
+  page.listenToPage(win, 'pageshow', event => {
+    if (event.persisted) refresh();
   });
 }

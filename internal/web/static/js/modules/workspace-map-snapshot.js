@@ -59,33 +59,39 @@ export function flattenWorkspaceTree(nodes, depth = 0, path = [], parentId = '')
   return rows;
 }
 
-/**
- * The immediate parent group of a workspace, from flattened `?tree=true` rows.
- *
- * Only a distinct parent that is a group and has a folder slug qualifies: the
- * header links to it by route, so anything else would be a guessed URL. The
- * descriptor carries the child's id so it can never be shown for another one.
- *
- * @param {Array<object>} rows - flattenWorkspaceTree output
- * @param {string} workspaceId - the current workspace's UUID
- * @returns {{workspaceId: string, id: string, name: string, slug: string}|null}
- */
+// Keep the immediate parent for ordinary groups. Inside a verified Base
+// keep every intervening group link as well as the route back to the Base.
 export function resolveParentGroup(rows, workspaceId) {
   const id = String(workspaceId || '').trim();
   if (!id || !Array.isArray(rows)) return null;
-  const current = rows.find(row => row && row.id === id);
-  const parentId = String(current?.parent_id || '').trim();
-  if (!parentId || parentId === id) return null;
-  const parent = rows.find(row => row && row.id === parentId);
-  const slug = String(parent?.folder_slug || '').trim();
-  if (!parent || !isGroupWorkspace(parent) || !slug) return null;
-  return {
-    workspaceId: id,
-    id: parentId,
-    name: String(parent.name || '').trim() || slug,
-    slug,
-    ...(isBase(parent) ? { base: true, owner: parent.owner_user_id } : {})
-  };
+  const byId = new Map(rows.filter(Boolean).map(row => [row.id, row]));
+  const seen = new Set([id]);
+  const path = [];
+  let current = byId.get(id);
+  while (current?.parent_id) {
+    const parentId = String(current.parent_id).trim();
+    const parent = byId.get(parentId);
+    const slug = String(parent?.folder_slug || '').trim();
+    if (seen.has(parentId) || !isGroupWorkspace(parent) || !slug) break;
+    const descriptor = {
+      workspaceId: id,
+      id: parentId,
+      name: String(parent.name || '').trim() || slug,
+      slug
+    };
+    if (isBase(parent)) {
+      return {
+        ...descriptor,
+        base: true,
+        owner: parent.owner_user_id,
+        ...(path.length ? { via: path.reverse() } : {})
+      };
+    }
+    path.push(descriptor);
+    seen.add(parentId);
+    current = parent;
+  }
+  return path[0] || null;
 }
 
 export function normalizeTags(tags) {

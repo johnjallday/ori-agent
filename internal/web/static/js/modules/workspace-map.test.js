@@ -15096,3 +15096,21 @@ test('a returning Base uses its own camera after layout settles and keeps the se
   assert.deepEqual({ ...map.getCamera() }, baseCamera);
   assert.equal(map.getSelectedId(), 'm1');
 });
+
+test('a remount during layout loading preserves the pending Base camera only in its scope', async () => {
+  let release;
+  const loading = new Promise(resolve => (release = resolve));
+  const map = loadMapWithFetch(() => loading);
+  const harness = createCameraHarness({ tiles: ['m1', 'deep'], width: 1000, height: 600 });
+  const baseCamera = { centerX: 369, centerY: 225, zoom: 1.2 };
+  map.mount(
+    harness.container,
+    scopedMountState({ baseCamera, selectedId: 'deep', baseChild: 'deep' })
+  );
+  assert.equal(map.getLayoutState().status, 'loading');
+  map.mount(harness.container, scopedMountState({ songFacts: {} }));
+  release(jsonResponse({ schema_version: 1, revision: 1, positions: {} }));
+  await flush();
+  assert.deepEqual({ ...map.getCamera() }, baseCamera);
+  assert.equal(map.getSelectedId(), 'deep');
+});

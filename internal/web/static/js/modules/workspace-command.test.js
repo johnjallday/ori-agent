@@ -14123,3 +14123,17 @@ test('the project path moves above the song card and hands Home back when member
   assert.equal(top.hidden, true);
   assert.deepEqual(bar.childNodes, [home, action]);
 });
+
+test('an Albums link remains available between the Base and a nested project', () => {
+  const view = parentNavView({
+    ...STUDIO,
+    base: true,
+    owner: 'local',
+    via: [{ name: 'Albums & demos', slug: 'albums-2', id: 'a' }]
+  });
+  const html = view.parentGroupLinkHTML();
+  assert.match(
+    html,
+    /Studio Sessions[\s\S]+href="\/workspaces\/albums-2"[\s\S]+Albums &amp; demos[\s\S]+Drum Tracking[\s\S]+Back to Base/
+  );
+});

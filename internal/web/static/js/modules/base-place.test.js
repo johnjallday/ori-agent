@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captureBase, parentPlace, baseURL, restoreBaseMap, takeVisit } from './base-place.js';
+import { flattenWorkspaceTree, resolveParentGroup } from './workspace-map-snapshot.js';
+import {
+  canRestoreBaseMap,
+  canAutoStartSetup,
+  captureBase,
+  parentPlace,
+  baseURL,
+  restoreBaseMap,
+  takeVisit
+} from './base-place.js';
 const child = { id: 'project' };
 const group = {
   kind: 'group',
@@ -88,5 +97,59 @@ test('one pending visit is consumed once and never overrides a history entry', (
   pending = JSON.stringify(visit);
   const saved = { target: child.id, origin: { ...place, mode: 'files' } };
   assert.equal(takeVisit(child.id, { ...win, history: { state: { baseVisit: saved } } }), saved);
-  assert.equal(takeVisit(child.id, {}), null);
+  assert.deepEqual(takeVisit(child.id, {}), { target: child.id });
+});
+
+test('unknown membership and unavailable storage never mean template setup', () => {
+  const ordinary = { workspaceId: 'p', currentDestination: { id: 'p', kind: 'workspace' } };
+  assert.equal(canAutoStartSetup(ordinary), true);
+  for (const failed of [
+    { currentDestination: null },
+    { currentDestination: group, workspaceId: 'g' },
+    { parentGroup: parent },
+    { workspace: { assistant_program: { link: { station_workspace_id: 'g' } } } },
+    {
+      baseVisit: takeVisit('p', {
+        get sessionStorage() {
+          throw new Error('storage blocked');
+        }
+      })
+    }
+  ])
+    assert.equal(canAutoStartSetup({ ...ordinary, ...failed }), false);
+});
+
+test('nested member follows the current Base and keeps the intervening group link', () => {
+  const nested = {
+    ...group,
+    folder_slug: 'music',
+    children: [{ id: 'a', name: 'Albums', kind: 'group', folder_slug: 'albums', children: [child] }]
+  };
+  const resolved = resolveParentGroup(flattenWorkspaceTree([nested]), child.id);
+  assert.equal(resolved.id, group.id);
+  assert.equal(resolved.via[0].slug, 'albums');
+  assert.equal(parentPlace(visit, resolved).mode, 'map');
+  assert.equal(
+    restoreBaseMap({ target: group.id, child: child.id, place }, nested, [child]).selected,
+    child.id
+  );
+  const moved = resolveParentGroup(flattenWorkspaceTree(nested.children), child.id);
+  assert.equal(moved.id, 'a');
+  assert.equal(parentPlace(visit, moved), null);
+});
+
+test('a remembered automatic agent can accompany a map but fresh intents win', () => {
+  const allowed = (search, hash = '') =>
+    canRestoreBaseMap({ place: { ...place, agent: 'lead' } }, { location: { search, hash } });
+  assert.ok(allowed('?mode=map&agent=lead'));
+  assert.ok(allowed('?mode=map'));
+  for (const search of [
+    '?mode=map&agent=new',
+    '?mode=files',
+    '?tickets=all',
+    '?mode=map&task=work',
+    '?role=writer'
+  ])
+    assert.equal(allowed(search), false);
+  assert.equal(allowed('?mode=map', '#setup'), false);
 });

@@ -364,7 +364,18 @@ test('project deep links and each Base view return to the current membership', a
   for (const mode of ['details', 'files', 'tickets', 'map']) {
     await command(page, mode).click();
     await expect(command(page, mode)).toHaveAttribute('aria-pressed', 'true');
-    await destination(page, project.id).click();
+    if (mode === 'files') {
+      await page
+        .locator('.wf-tree [role=treeitem]')
+        .filter({ hasText: project.name })
+        .click({ position: { x: 60, y: 15 } });
+      await page
+        .locator('.wf-preview')
+        .getByRole('link', { name: 'Open workspace', exact: true })
+        .click();
+    } else {
+      await destination(page, project.id).click();
+    }
     await expect(destination(page, project.id)).toHaveAttribute('aria-current', 'page');
     await expect(crumb(page)).toHaveText('Shortlist Base');
     await backLink(page).click();
@@ -458,8 +469,12 @@ test.describe('touch', () => {
     request
   }) => {
     const { get } = client(request);
-    const before = async () =>
-      (await get('/api/workspaces')).folders
+    const before = async () => {
+      const rows = (await get('/api/workspaces')).folders;
+      const details = await Promise.all(
+        rows.map(({ id }: { id: string }) => get('/api/workspaces/' + id))
+      );
+      return details
         .map((w: any) => ({
           id: w.id,
           parent_id: w.parent_id,
@@ -469,12 +484,19 @@ test.describe('touch', () => {
           status: w.status,
           owner: w.owner_user_id,
           team: [w.agent_count, w.agent_instances, w.entry_agent_name],
-          links: w.directory_references,
-          access: [w.installed_capabilities, w.mcp_count, w.skill_count],
-          work: w.ticket_counts,
-          project: w.shared_data?.assistant_project_link
+          links: [w.directory_references, w.link_access, w.primary_directory_id],
+          access: [
+            w.installed_capabilities,
+            w.mcp_bindings,
+            w.skill_bindings,
+            w.agent_mcp_access,
+            w.agent_skill_access
+          ],
+          work: [w.ticket_counts, w.tasks?.map((ticket: any) => [ticket.id, ticket.status])],
+          project: w.assistant_program?.link
         }))
         .sort((a: any, b: any) => a.id.localeCompare(b.id));
+    };
     const initial = await before();
     const locate = (name: string) => initial.find((w: any) => w.name === name);
     const group = locate('Plans');
@@ -482,12 +504,13 @@ test.describe('touch', () => {
       (w: any) => w.parent_id === group.id && w.name === 'Shortlist Base'
     );
     const project = locate('Night bus demo');
+    expect(project.project?.station_workspace_id).toBe(project.parent_id);
     const writes: string[] = [];
     page.on('request', r => {
       if (!['GET', 'HEAD', 'OPTIONS'].includes(r.method())) {
         const path = new URL(r.url()).pathname;
         if (
-          /^\/api\/workspaces(?:$|\/[^/]+(?:$|\/(?:template-setup\/start|roles|tasks|tickets|members|directory-references|assistant-program\/project\/confirm)(?:\/|$)))/.test(
+          /^\/api\/workspaces(?:$|\/[^/]+(?:$|\/(?:template-setup\/start|roles|tasks|tickets|members|directory-references|agent-mcp-access|agent-skill-access|assistant-program\/project\/confirm)(?:\/|$)))/.test(
             path
           )
         )
@@ -539,4 +562,59 @@ test.describe('touch', () => {
     expect(await before()).toEqual(initial);
     expect(changedFiles(join(sandbox!, 'home'))).toEqual([]);
   });
+});
+
+test('return from another tab rechecks nested membership and never starts setup on a failed read', async ({
+  page,
+  request
+}) => {
+  const folders = (await client(request).get('/api/workspaces?tree=true')).folders;
+  const base = folders.find((row: any) => row.navigation_kind === 'music');
+  const project = base.children[0];
+  const setupCalls: string[] = [];
+  page.on('request', req => {
+    if (req.url().endsWith('/template-setup/start')) setupCalls.push(req.url());
+  });
+  await page.addInitScript(() => {
+    const read = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (key: string) {
+      if (key === 'ori.base.next') throw new Error('Blocked session storage');
+      return read.call(this, key);
+    };
+  });
+  const treeURL = '**/api/workspaces?tree=true';
+  await page.route(treeURL, route => route.fulfill({ json: { folders } }));
+  await page.goto('/workspaces/' + project.folder_slug + '?mode=files');
+  await expect(crumb(page)).toHaveText(base.name);
+  const focus = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const albums = {
+    id: 'albums-local',
+    name: 'Albums',
+    kind: 'group',
+    folder_slug: 'my-albums',
+    parent_id: base.id,
+    children: [{ ...project, parent_id: 'albums-local' }]
+  };
+  base.children = [albums];
+  base.folder_slug = 'renamed-in-second-tab';
+  await focus();
+  await expect(backLink(page)).toHaveAttribute(
+    'href',
+    '/workspaces/renamed-in-second-tab?mode=details'
+  );
+  await expect(page.locator('[data-base-path] a[href="/workspaces/my-albums"]')).toHaveText(
+    'Albums'
+  );
+  base.children = [];
+  folders.push({ ...albums, parent_id: '' });
+  await focus();
+  await expect(crumb(page)).toHaveAttribute('href', '/workspaces/my-albums');
+  await expect(backLink(page)).toHaveCount(0);
+  await page.unroute(treeURL);
+  await page.route(treeURL, route => route.fulfill({ status: 503, body: 'unavailable' }));
+  await page.reload();
+  await expect(places(page)).toContainText('Places unavailable');
+  await page.waitForFunction(() => (window as any).workspaceDetail?.initialListsLoaded);
+  await expect(backLink(page)).toHaveCount(0);
+  expect(setupCalls).toEqual([]);
 });

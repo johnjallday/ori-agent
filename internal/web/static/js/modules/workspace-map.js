@@ -3220,6 +3220,8 @@
   // nothing meaningful to frame; the first honest measurement initializes the
   // camera once and every later mount reuses it (FR-106).
   var cameraReady = false;
+  // The layout fetch can outlive several mounts for the same group.
+  var pendingBaseCamera = null;
   // The most recent computed world, held so the camera controls can fit, clamp,
   // and centre without recomputing placement.
   var lastWorldLayout = null;
@@ -3343,7 +3345,8 @@
     if (layoutState.status === 'loading') return;
     // A Base return belongs only to this scoped mount. Never seed Home's
     // saved camera with it, or read Home's position into a district.
-    var returning = scopeGroupId && lastMount?.state?.baseCamera;
+    var returning = scopeGroupId && pendingBaseCamera?.camera;
+    pendingBaseCamera = null;
     if (
       returning &&
       [returning.centerX, returning.centerY, returning.zoom].every(Number.isFinite) &&
@@ -13322,6 +13325,23 @@
       ? scopeWorkspacesToGroup(allWorkspaces, scopeGroupId)
       : allWorkspaces;
     var incoming = (state && state.selectedId) || '';
+    if (state?.baseCamera && scopeGroupId && !cameraReady) {
+      pendingBaseCamera = {
+        scope: scopeGroupId,
+        child: state.baseChild,
+        selected: incoming,
+        camera: state.baseCamera
+      };
+    }
+    if (
+      pendingBaseCamera &&
+      (cameraReady ||
+        pendingBaseCamera.scope !== scopeGroupId ||
+        (pendingBaseCamera.child && !findWs(workspaces, pendingBaseCamera.child)) ||
+        (pendingBaseCamera.selected && !findWs(workspaces, pendingBaseCamera.selected)) ||
+        (incoming && incoming !== pendingBaseCamera.selected))
+    )
+      pendingBaseCamera = null;
     var site = hqSiteView(hqStatus);
     // A URL focus intent is addressed to Home's map, never a group's.
     var focusHQ = !scopeGroupId && !hqFocusConsumed && hasHQFocusIntent();
@@ -13542,6 +13562,7 @@
     // Clearing lastMount is what makes a layout response still in flight a
     // no-op when it lands: settleLayout has nothing to repaint.
     lastMount = null;
+    pendingBaseCamera = null;
     multiSelected = Object.create(null);
     if (scopeGroupId) {
       // The next scoped mount frames its district afresh; a session-only

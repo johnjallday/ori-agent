@@ -54,6 +54,7 @@ import { openLearnedDialog, ruleOfferRow } from './downloads-learned.js';
 import { mountWorkspaceFilesSearch } from './workspace-files-search.js';
 import { supportsFolderCopy, copyFolderLabel, openCopyFolder } from './workspace-folder-copy.js';
 import { linkedFolderSign, openChooseFolder } from './workspace-link-folder.js';
+import { prepareVisit } from './base-place.js';
 import { workspacePageURL } from './workspace-routes.js';
 import { diskLayout, placedEntries } from './workspace-files-layout.js';
 import { factCell, lastSavedLabel, openSongChecking, unheldFocus } from './library-open.js';
@@ -1131,8 +1132,10 @@ export class WorkspaceFilesView {
     if (action.kind === 'workspace') {
       // A song with no app opens its workspace, as the panel's link does.
       const slug = this.members.get(action.workspaceId)?.folder_slug;
-      if (slug) globalThis.location?.assign?.(workspacePageURL(slug));
-      else this.say('That workspace page could not be found right now. Nothing was changed.');
+      if (slug) {
+        prepareVisit(action.workspaceId);
+        globalThis.location?.assign?.(workspacePageURL(slug));
+      } else this.say('That workspace page could not be found right now. Nothing was changed.');
       return;
     }
     if (this.opening.has(row.id)) return;
@@ -3182,7 +3185,7 @@ export class WorkspaceFilesView {
         const member = this.members.get(row.song);
         const notes = this.value?.notes;
         const open = member?.folder_slug
-          ? ` · <a href="${esc(workspacePageURL(member.folder_slug))}">Open workspace</a>`
+          ? ` · <a href="${esc(workspacePageURL(member.folder_slug))}" data-files-member="${esc(row.song)}">Open workspace</a>`
           : '';
         // In a declared tree the panel also opens the song in its app; it
         // never repeats the row's numbers or save date (R26).
@@ -3194,7 +3197,7 @@ export class WorkspaceFilesView {
         // A song row is in the songs section already; its panel names why it
         // is away, if it is (A10 to A12).
         const link = member?.folder_slug
-          ? `<a href="${esc(workspacePageURL(member.folder_slug))}">Open workspace</a>`
+          ? `<a href="${esc(workspacePageURL(member.folder_slug))}" data-files-member="${esc(row.song)}">Open workspace</a>`
           : '';
         const lead =
           row.kind === 'song'

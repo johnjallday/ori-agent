@@ -44,8 +44,8 @@ import { WorkspacePluginsManager } from './workspace-detail-plugins.js';
 import { WorkspaceMemoryManager } from './workspace-detail-memory.js';
 import { WorkspaceFileModalManager } from './workspace-detail-file-modal.js';
 import { WorkspaceMembersPanel } from './workspace-detail-members.js';
-import { bindBaseVisits } from './base-place.js';
-import { isBase, showDestinations } from './workspace-navigation.js';
+import { bindBaseVisits, canAutoStartSetup } from './base-place.js';
+import { showDestinations } from './workspace-navigation.js';
 import { workspacePageURL, workspaceRootURL } from './workspace-routes.js';
 import { flattenWorkspaceTree, resolveParentGroup } from './workspace-map-snapshot.js';
 import { bankHarvest, taskResultDeepLink, taskScheduleDeepLink } from './economy-harvest.js';
@@ -466,7 +466,8 @@ export class WorkspaceDetailPage {
         next &&
         ['workspaceId', 'id', 'name', 'slug', 'base', 'owner'].every(
           key => previous[key] === next[key]
-        ))
+        ) &&
+        JSON.stringify(previous.via) === JSON.stringify(next.via))
     )
       return;
     this.parentGroup = next;
@@ -689,8 +690,7 @@ export class WorkspaceDetailPage {
     let startedSetupTask = false;
     // Following a saved destination (including a project deep link) never
     // starts template work. New-workspace setup keeps its own entry point.
-    const browsing = this.baseVisit || this.parentGroup?.base || isBase(this.currentDestination);
-    if (!restoredBlockedTask && !setupOwned && !browsing) {
+    if (!restoredBlockedTask && !setupOwned && canAutoStartSetup(this)) {
       startedSetupTask = await this.maybeStartTemplateSetup();
       if (this._destroyed) return;
     }
