@@ -121,8 +121,9 @@ func (h *Handler) PutWorkspaceRole(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		kind := h.discoveryGroup(r.Context(), row).Kind
-		if !((kind == "base" && roleID == groupManagerRoleID && current.SharedData[creationOperationIDKey] == r.Header.Get("X-Ori-Base-Operation")) ||
-			(kind == "music" && roleID == "portfolio_manager")) {
+		baseManager := kind == "base" && roleID == groupManagerRoleID && current.SharedData[creationOperationIDKey] == r.Header.Get("X-Ori-Base-Operation")
+		musicManager := kind == "music" && roleID == "portfolio_manager"
+		if !baseManager && !musicManager {
 			_ = orihttp.RespondConflict(w, "The Base or its manager role changed. Review the current team.")
 			return
 		}
