@@ -9,11 +9,18 @@ import (
 // WorkspaceTaskContextAdapter exposes note/session summaries for workspace task prompts.
 type WorkspaceTaskContextAdapter struct {
 	store HybridStore
+	owner bool // the owner's own page reads it, not a prompt
 }
 
 // NewWorkspaceTaskContextAdapter creates a task prompt adapter backed by the session store.
 func NewWorkspaceTaskContextAdapter(store HybridStore) *WorkspaceTaskContextAdapter {
 	return &WorkspaceTaskContextAdapter{store: store}
+}
+
+// NewWorkspaceDashboardAdapter reads the same summaries for the owner's
+// dashboards, with the notes no agent is told of.
+func NewWorkspaceDashboardAdapter(store HybridStore) *WorkspaceTaskContextAdapter {
+	return &WorkspaceTaskContextAdapter{store: store, owner: true}
 }
 
 // ListNotesByWorkspace returns note summaries for the workspace task prompt.
@@ -23,6 +30,9 @@ func (a *WorkspaceTaskContextAdapter) ListNotesByWorkspace(ctx context.Context, 
 		return nil, err
 	}
 
+	if !a.owner {
+		notes = NotesForAgents(notes)
+	}
 	items := make([]workspace.TaskPromptNoteSummary, len(notes))
 	for i, note := range notes {
 		items[i] = workspace.TaskPromptNoteSummary{

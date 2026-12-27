@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { linkMusicRoots, listMusicRoot, reviewMusicTools } from './music-links.js';
+import { linkMusicRoots, listMusicRoot, listingLine, reviewMusicTools } from './music-links.js';
 
 const shown = {
   revision: 2,
@@ -93,6 +93,33 @@ test('after a changed listing review no scan or further links run', async () => 
       ['/roots/music', '/roots/commit', '/roots/r/scans/review']
     );
   }
+});
+test('a stopped run reports each saved link, so a retry offers only the rest', async () => {
+  const { client } = fixture({ ...scan, token: '' });
+  const linked = [];
+  await assert.rejects(
+    linkMusicRoots(client, [row, row], shown, true, yes, noop, done => linked.push(done)),
+    /new review/
+  );
+  assert.deepEqual(linked, [row]);
+});
+test('unlisted, partial and failed listings each have their own words', () => {
+  const lines = [undefined, 'complete', 'partial', 'running', 'failed', 'interrupted'].map(status =>
+    listingLine({ last_scan: status && { status } })
+  );
+  assert.equal(lines[0], 'Not listed yet');
+  assert.equal(new Set(lines).size, 5);
+  assert.equal(lines[4], lines[5]);
+  assert.equal(listingLine({ last_scan: { status: 'running', cut_off: true } }), lines[4]);
+  assert.equal(listingLine({ needs_review: true }), 'Needs review');
+});
+test('only a listing that Ori cut off by stopping is taken over by the next one', async () => {
+  const root = { id: 'r', path: row.path, last_scan: { status: 'running', cut_off: true } };
+  const { client, calls } = fixture({ ...scan, interrupts_prior_scan: true });
+  await listMusicRoot(client, root, shown, yes);
+  assert.equal(calls.at(-1)[0], '/roots/r/scans/commit');
+  const live = { ...root, last_scan: { status: 'running' } };
+  await assert.rejects(listMusicRoot(client, live, shown, yes), /new review/);
 });
 test('a changed source or stale dialog has no authority', async () => {
   const { client, calls } = fixture();

@@ -224,7 +224,10 @@ export function extractFileItems(attachments) {
  * anything else keeps the plain copy. `library` is { shelf, toSetUp } or null.
  * Pure.
  */
-export function membersEmptyHTML(library) {
+export function membersEmptyHTML(library, quiet = null) {
+  if (quiet) {
+    return '<div class="group-detail-empty">No workspaces yet. Start one when a project needs its own goal, files and tickets.</div>';
+  }
   const toSetUp = library && Number.isInteger(library.toSetUp) ? library.toSetUp : 0;
   if (toSetUp < 1) {
     return '<div class="group-detail-empty">No members yet. Add an existing workspace or create a new one.</div>';
@@ -656,8 +659,12 @@ export class WorkspaceMembersPanel {
     this.hideError();
 
     const members = directMembers(this.group);
+    const total = container
+      .closest?.('.ws-cmd-linked-workspaces')
+      ?.querySelector('[data-members-count]');
+    if (total) total.textContent = '(' + members.length + ')';
     if (members.length === 0) {
-      container.innerHTML = membersEmptyHTML(this.library);
+      container.innerHTML = membersEmptyHTML(this.library, this.libraryQuiet);
       container
         .querySelector('[data-members-setup-projects]')
         ?.addEventListener('click', event => this.openLibrarySheet(event.currentTarget));

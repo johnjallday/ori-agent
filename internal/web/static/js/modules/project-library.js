@@ -33,6 +33,7 @@ import { mountHomeArrangementPlanner } from './home-arrangement.js';
 import { mountCollectionReview } from './home-collection-review.js';
 import { mountHomeCollections } from './home-collections.js';
 import { libraryFreshness } from './library-freshness.js';
+import { STAR_HELD, saveStar, starLabel } from './library-stars.js';
 import { confirmMessage, renderReadings, rulesMessage } from './library-reading.js';
 import { askedEndWords, readingLineView } from './library-reading-line.js';
 import { fillRunning, libraryFillOfferView, libraryFillView } from './library-fill.js';
@@ -1263,6 +1264,11 @@ export class ProjectLibraryPanel {
     // the roots read) and the ranges typed for its number columns.
     this.columns = [LAST_SAVED_COLUMN];
     this.ranges = {};
+    // How many songs are on the Base's shortlist; null on a Base without one.
+    this.shortlist = null;
+    // Star saves under way, and how many were ever started.
+    this.starSaves = new Set();
+    this.starTurn = 0;
     this.program = program || {};
     this.fetchImpl = (...args) => fetchImpl(...args);
     this.state = null;
@@ -1671,9 +1677,11 @@ export class ProjectLibraryPanel {
   // so a Rescan or a switch changed on Team and settings shows now, and the
   // remembered filters, selection and tab come back. A link may name one song
   // and a tab: that song's pane is shown, and nothing else happens.
-  async open({ song = '', tab = '', round = '' } = {}) {
+  // `view` asks for the whole shortlist, or for all songs in its place.
+  async open({ song = '', tab = '', round = '', view = '' } = {}) {
     if (!this.hasSongs) return;
     this.arrivalHandled = false;
+    this.viewArrival = ['all', 'shortlist'].includes(view) ? view : '';
     this.linkArrival = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(String(song || ''))
       ? { song, tab: ['overview', 'files', 'sessions'].includes(tab) ? tab : 'overview' }
       : null;
@@ -4520,22 +4528,24 @@ export class ProjectLibraryPanel {
       let page;
       let list = null;
       if (grouping) {
-        const read = await this.readGrouped(base, grouping, {
-          signal: turn.signal,
-          current,
-          song,
-          headings
-        });
+        const read = await this.readWithStars(current, () =>
+          this.readGrouped(base, grouping, { signal: turn.signal, current, song, headings })
+        );
         if (!read) return;
         ({ page, list } = read);
       } else {
-        page = await this.request(`/projects?${params}`, { signal: turn.signal });
+        page = await this.readWithStars(current, () =>
+          this.request(`/projects?${params}`, { signal: turn.signal })
+        );
       }
       if (!current()) return;
       if (this.state) this.state.provider_read_only = page.provider_read_only;
       if (this.surface === 'songs') {
         this.projectApp = page.project_app || null;
         this.songFormats = page.song_formats || null;
+        // Only a Base with a shortlist answers with its size.
+        this.shortlist = Number.isInteger(page.shortlist) ? page.shortlist : null;
+        this.renderShortlist();
         const hint = document.getElementById('projectLibrarySearchHint');
         if (hint) hint.hidden = page.provider_read_only !== false;
       }
@@ -4564,11 +4574,19 @@ export class ProjectLibraryPanel {
         this.rows.push(...(page.rows || []));
         this.cursor = page.next_cursor || '';
       }
+      const onStar = document.activeElement?.dataset?.libraryStar;
       this.renderRows();
+      if (onStar)
+        [...tbody.querySelectorAll('[data-library-star]')]
+          .find(star => star.dataset.libraryStar === onStar)
+          ?.focus();
       this.renderQueueControls();
       moreButton.hidden = !this.cursor;
       const empty = document.getElementById('projectLibraryEmpty');
-      if (empty) empty.hidden = page.total !== 0;
+      const nothingStarred = query.view === 'shortlist' && this.shortlist === 0;
+      const unstarred = document.getElementById('projectLibraryShortlistEmpty');
+      if (unstarred) unstarred.hidden = !nothingStarred;
+      if (empty) empty.hidden = page.total !== 0 || nothingStarred;
       if (!restoring) this.saveBrowserNavigation();
       this.renderListCount(page.total);
       // The foot of a list grouped by Year or by Folder (home-songs-folders).
@@ -4732,14 +4750,16 @@ export class ProjectLibraryPanel {
       ?.setAttribute('aria-busy', 'true');
     let answer = null;
     try {
-      answer = await this.request(
-        `/projects?${libraryQuery({
-          ...list.base,
-          grouping: list.by,
-          heading: id,
-          timeZone: viewerTimeZone(),
-          cursor: more ? list.cursor(id) : ''
-        })}`
+      const params = libraryQuery({
+        ...list.base,
+        grouping: list.by,
+        heading: id,
+        timeZone: viewerTimeZone(),
+        cursor: more ? list.cursor(id) : ''
+      });
+      answer = await this.readWithStars(
+        () => list === this.grouped,
+        () => this.request(`/projects?${params}`)
       );
     } catch (error) {
       if (list !== this.grouped) return;
@@ -4949,6 +4969,11 @@ export class ProjectLibraryPanel {
     inspect.addEventListener('click', () => void this.details(row.id, inspect));
     tr.className = this.browser.selected === row.id ? 'is-selected' : '';
     name.append(inspect);
+    const star = this.surface === 'songs' ? this.starNode(row) : null;
+    if (star) {
+      name.className = 'project-library-has-star';
+      name.append(star);
+    }
     // The Songs dialog shows the song's group under its name (B6), and beside
     // it the song's tags in the owner's words as #chips, named for a screen
     // reader by the declared name (home-songs-style).
@@ -4968,6 +4993,8 @@ export class ProjectLibraryPanel {
     const moved = movedNoteNode(row.moved, this.state?.roots);
     if (moved) name.append(moved);
     if (row.next_action) name.append(node('small', '', row.next_action));
+    if (star && row.starred && !row.can_star)
+      name.append(node('small', 'project-library-star-note', STAR_HELD));
     const exception = rowException(row);
     if (exception) name.append(node('small', 'project-library-exception', exception));
     const stage = node('td', '', row.stage && row.stage !== 'unknown' ? label(row.stage) : '—');
@@ -5002,6 +5029,82 @@ export class ProjectLibraryPanel {
     for (const cell of cells) cell.setAttribute('role', 'cell');
     tr.append(...cells);
     return tr;
+  }
+
+  // The dialog's Shortlist view, with how many songs it holds.
+  renderShortlist() {
+    const button = document.querySelector?.('[data-library-view="shortlist"]');
+    if (!button) return;
+    button.hidden = this.shortlist === null;
+    button.textContent = `Shortlist (${this.shortlist || 0})`;
+  }
+
+  // The song's star. One whose folder is no longer linked can only be taken
+  // off, and is then gone.
+  starNode(row) {
+    if (!Number.isInteger(this.shortlist) || !(row.starred || row.can_star)) return null;
+    if (this.readOnly) {
+      if (!row.starred) return null;
+      const mark = node('span', 'project-library-star', '★');
+      mark.setAttribute('role', 'img');
+      mark.setAttribute('aria-label', 'On the shortlist');
+      return mark;
+    }
+    const button = node('button', 'project-library-star', row.starred ? '★' : '☆');
+    button.type = 'button';
+    button.dataset.libraryStar = row.id;
+    button.setAttribute('aria-pressed', String(Boolean(row.starred)));
+    button.setAttribute('aria-label', starLabel(row.name, Boolean(row.starred)));
+    button.addEventListener('click', () => void this.toggleStar(row, button));
+    return button;
+  }
+
+  // Reads rows with the stars as last saved: an answer that a star's save
+  // overlapped may hold the old star, so it is read again, never drawn.
+  async readWithStars(current, read) {
+    for (;;) {
+      if (this.starSaves.size) await Promise.allSettled([...this.starSaves]);
+      const turn = this.starTurn;
+      const answer = await read();
+      if (turn === this.starTurn || !current()) return answer;
+    }
+  }
+
+  // Saves one star. The picks for a bulk edit, the filters and the loaded
+  // pages stay as they are: a song unstarred in the Shortlist view keeps its
+  // row, so the press can be taken back, until the list is next read.
+  async toggleStar(row, button) {
+    if (button.getAttribute('aria-busy') === 'true') return;
+    button.setAttribute('aria-busy', 'true');
+    const starred = !row.starred;
+    const generation = this.searchGeneration;
+    const saving = saveStar(this.workspaceId, row.id, starred, this.fetchImpl);
+    this.starSaves.add(saving);
+    this.starTurn++;
+    try {
+      await saving.finally(() => this.starSaves.delete(saving));
+    } catch (error) {
+      button.removeAttribute('aria-busy');
+      this.status(error.message);
+      return;
+    }
+    row.starred = starred;
+    // A list read again meanwhile brought its own count and rows.
+    if (generation === this.searchGeneration && row.can_star) {
+      this.shortlist = Math.max(0, this.shortlist + (starred ? 1 : -1));
+      this.renderShortlist();
+    }
+    const next = this.starNode(row);
+    const focused = document.activeElement === button;
+    if (next) button.replaceWith(next);
+    else {
+      const name = button.parentElement?.querySelector('[data-library-entry]');
+      button.remove();
+      if (focused) name?.focus();
+    }
+    if (next && focused) next.focus();
+    const song = row.name || 'Unnamed project';
+    this.status(starred ? `${song} is on the shortlist.` : `${song} is off the shortlist.`);
   }
 
   rowActionOptions() {
@@ -6547,6 +6650,19 @@ export class ProjectLibraryPanel {
     // An arrival for one song keeps the Home's grouping, so the song's heading
     // opens with its row shown (home-songs-group); it sets no other filter.
     const kept = intent.query?.group ? { group: intent.query.group } : {};
+    const view = metadataOnly ? '' : this.viewArrival;
+    if (view) this.viewArrival = '';
+    if (view === 'shortlist') {
+      // The whole shortlist: no other filter is left on, as with a link.
+      const none = Object.fromEntries(Object.keys(LIBRARY_FILTERS).map(field => [field, '']));
+      const order = {
+        sort: intent.query?.sort || '',
+        direction: intent.query?.direction || 'desc'
+      };
+      intent = { query: { ...none, ...kept, ...order, view }, pages: 1 };
+    } else if (view === 'all' && intent.query?.view === 'shortlist') {
+      intent = { ...intent, query: { ...intent.query, view }, pages: 1, selected: '', scroll: 0 };
+    }
     if (link) {
       // A link into the Songs dialog named one song: show its pane on the tab
       // it named, wherever the song falls in the results (B14).
@@ -6719,6 +6835,8 @@ export class ProjectLibraryPanel {
     if (note)
       note.textContent =
         {
+          shortlist:
+            'What you starred, while its folder is linked or its workspace is connected. A star opens nothing and starts nothing.',
           recently_saved:
             'Observed project-file save time, newest first; unknown dates last. This is not evidence of recent work.',
           needs_attention:

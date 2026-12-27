@@ -148,6 +148,9 @@ test('only a group gets linked-workspace controls, backed by the existing member
   assert.match(html, /data-cmd-members-host/);
   assert.match(html, /data-cmd-group-create>Create new/);
   assert.match(html, /data-cmd-group-link>Add existing/);
+  assert.match(html, /data-members-count><\/span>/, 'unread membership is not zero');
+  c.page.membersPanel = { group: { id: 'w', kind: 'group', children: [{ id: 'm' }] } };
+  assert.match(linkedWorkspacesHTML(c, 'Workspaces'), /<h3>Workspaces <span[^>]*>\(1\)/);
 });
 
 test('a managed Home adds workspaces from its own shelf; a plain group does not', () => {

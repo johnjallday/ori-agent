@@ -7,6 +7,14 @@ import { lowerNoun, songFactsLabel } from './library-open.js';
 import { deferPlugin, explainPlugin, musicPlugin, showPlugin } from './music-plugin-setup.js';
 import { startStudioJourney, studioStep } from './music-studio-journey.js';
 import { OPEN_FILL_EVENT } from './base-fill-events.js';
+import { saveStar } from './library-stars.js';
+import {
+  addMenu,
+  collectedPanel,
+  isMusicBase,
+  libraryPanel,
+  shortlistPanel
+} from './music-base-overview.js';
 
 function png(bytes) {
   return typeof bytes === 'string' &&
@@ -191,7 +199,7 @@ export function heroLines(view, offer) {
   return [found + ' ' + overview.intro];
 }
 
-function projectPanel(view) {
+function projectPanel(view, listed = true) {
   const { library, overview, words } = view;
   const labels = new Map(overview.stages.map(stage => [stage.id, stage.label]));
   const active = count(library.active) > 0;
@@ -217,9 +225,10 @@ function projectPanel(view) {
     })
     .join('');
   const heading = active ? overview.active : overview.recent;
-  const more = library.total
-    ? `<button type="button" data-home-press="list">All ${text(library.total)} ${text(plural(words, library.total))} <span aria-hidden="true">→</span></button>`
-    : '';
+  const more =
+    listed && library.total
+      ? `<button type="button" data-home-press="list">All ${text(library.total)} ${text(plural(words, library.total))} <span aria-hidden="true">→</span></button>`
+      : '';
   const mapped = active && (library.projects || []).some(project => project.on_map);
   const foot =
     (mapped
@@ -279,13 +288,19 @@ function offersHTML(view) {
   return `<div class="home-experience-actions">${button(offers[0], 0)}${beside}${other}</div>`;
 }
 
+const settled = view => !view.setup || view.setup === 'result';
 function canLinkMusic(c, view) {
-  const group = c.groupTemplateStatus;
-  return (
-    !view.read_only &&
-    (!view.setup || view.setup === 'result') &&
-    group?.program_id === 'music-producer-assistant' &&
-    group?.provider?.plugin_id === 'music-project-management'
+  return !view.read_only && settled(view) && isMusicBase(c.groupTemplateStatus);
+}
+// The Music Base draws its own panels, and places the workspaces among them.
+export function musicOverview(c) {
+  const view = c.homeExperience;
+  return Boolean(
+    view &&
+    eligible(c) &&
+    view.workspace_id === c.workspaceId() &&
+    settled(view) &&
+    isMusicBase(c.groupTemplateStatus)
   );
 }
 // A verified manager vacancy is actionable even when the owner chose to
@@ -308,13 +323,6 @@ export function studioVacancy(c) {
 
 function musicActions(c, view) {
   if (!canLinkMusic(c, view)) return '';
-  const link =
-    '<button type="button" data-home-press="music-folders">' +
-    (view.library.linked_folders
-      ? 'Linked folders <span aria-hidden="true">· ' + text(view.library.linked_folders) + '</span>'
-      : 'Link folders') +
-    '</button>';
-  const idea = '<button type="button" data-home-press="music-idea">Start a song idea</button>';
   const resume = view.studio_setup === 'resume' || studioStep(view.workspace_id);
   const first = !view.library.total && !view.library.linked_folders;
   const setup =
@@ -325,8 +333,8 @@ function musicActions(c, view) {
       : '';
   const controls =
     '<div class="home-experience-actions music-actions">' +
-    (setup && first ? setup : link + setup) +
-    idea +
+    setup +
+    addMenu() +
     '</div>' +
     (setup && first ? '<small class="music-setup-hint">You can finish later.</small>' : '');
   const tools = view.music_tools;
@@ -357,7 +365,7 @@ function pluginCard(view) {
     </div></section>`;
 }
 
-export function experienceHTML(c, teamHTML, more = '') {
+export function experienceHTML(c, teamHTML, more = '', workspaces = '') {
   const view = c.homeExperience;
   if (!view || !eligible(c) || view.workspace_id !== c.workspaceId()) return '';
   const { overview, library, lead } = view;
@@ -373,12 +381,12 @@ export function experienceHTML(c, teamHTML, more = '') {
   const lines =
     canLinkMusic(c, view) && !library.total
       ? library.linked_folders
-        ? 'Your folders are linked. List songs from Linked folders whenever you’re ready.'
+        ? 'Your folders are linked. Open Manage folders to list their songs whenever you’re ready.'
         : welcome && welcome !== 'edit'
           ? lead
             ? 'Link your project folders and tell me how you make music. I’ll help you plan your next session.'
             : 'Link project folders and choose your studio preferences at your own pace. No manager required.'
-          : 'Link folders to list your projects where they are, or start with a song idea.'
+          : 'Link folders to list your projects where they are, or start with an idea.'
       : heroLines(view, offer).filter(Boolean).map(text).join(' · ');
   const face = lead
     ? c.agentCharacterHTML({ name: lead.name, tone: 'idle', appearance: lead.appearance }, 'roster')
@@ -389,15 +397,19 @@ export function experienceHTML(c, teamHTML, more = '') {
   // Before any song is active the reading line belongs to the question; after,
   // it moves under the active songs.
   const details = pending || view.read_only || count(library.active) ? '' : detailsHTML(view);
-  const emptyMusic = music && !library.total;
+  const own = musicOverview(c);
+  const emptyMusic = own && !library.total;
   const panels = overview.panels
     .filter(kind => !(emptyMusic && kind === 'projects'))
-    .map(kind => (kind === 'projects' ? projectPanel(view) : teamHTML(overview.team)))
+    .map(kind => (kind === 'projects' ? projectPanel(view, !own) : teamHTML(overview.team)))
     .join('');
+  const base = own
+    ? `<div class="music-base"><div>${shortlistPanel(view, music)}${libraryPanel(view, music)}</div><div>${workspaces}${collectedPanel(view)}</div></div>`
+    : '';
   return `<div class="ws-cmd-layout ws-cmd-overview home-experience" ${view.studio_setup ? `data-music-overview="${text(view.studio_setup)}"` : ''} ${emptyMusic ? 'data-empty-music' : ''} data-first="${text(overview.panels[0])}">
     <section class="home-experience-hero"><div>${who}<h2>${text(heading)}</h2><p>${lines}</p>${details}${offersHTML(view)}${musicActions(c, view)}<p role="status" class="home-experience-status"></p></div>
     <img src="${png(view.artwork)}" alt="${text(view.alt)}"></section>
-    ${music ? pluginCard(view) : ''}${panels}${studioVacancy(c) ? c.groupTemplateStatusHTML() : ''}${more}</div>`;
+    ${music ? pluginCard(view) : ''}${base}${panels}${studioVacancy(c) ? c.groupTemplateStatusHTML() : ''}${more}</div>`;
 }
 
 async function finishMusic(c, workspaceId, message, listed = false) {
@@ -412,7 +424,7 @@ async function finishMusic(c, workspaceId, message, listed = false) {
   const focus =
     prompt ||
     c.container.querySelector('[data-home-press="details"]') ||
-    c.container.querySelector('[data-home-press="music-setup"], [data-home-press="music-folders"]');
+    c.container.querySelector('[data-home-press="music-setup"], .music-add > summary');
   focus?.focus({ preventScroll: true });
   prompt?.closest('.music-tools')?.scrollIntoView({ block: 'nearest' });
 }
@@ -447,6 +459,55 @@ async function reviewPlugin(c, view) {
   }
 }
 
+// Takes one song off the shortlist. Focus stays in the panel: on the star now
+// in its place, or on the panel's own title.
+async function unstar(c, project) {
+  const id = c.workspaceId();
+  let message = `${project.name} is off the shortlist.`;
+  c.experienceChecking = true;
+  try {
+    await saveStar(id, project.id, false);
+  } catch (error) {
+    message = error.message;
+  } finally {
+    c.experienceChecking = false;
+  }
+  const panel = () => c.container.querySelector('.music-base-shortlist');
+  const stars = () => [...(panel()?.querySelectorAll('button.music-star') || [])];
+  const at = stars().findIndex(star => star.dataset.homePress === 'unstar-' + project.id);
+  if (c.workspaceId() !== id || !c.active) return;
+  await refreshExperience(c);
+  if (c.workspaceId() !== id || !panel()) return;
+  panel().querySelector('.music-shortlist-status').textContent = message;
+  const left = stars();
+  (left[Math.min(Math.max(at, 0), left.length - 1)] || panel().querySelector('h3')).focus({
+    preventScroll: true
+  });
+}
+
+// After an idea or reference was saved or changed: the panel is read again and
+// the item takes the focus.
+async function finishCollected(c, id, message, itemId) {
+  const current = () => eligible(c) && c.active && c.workspaceId() === id;
+  if (!current()) return;
+  await refreshExperience(c);
+  const panel = c.container.querySelector('.music-base-collected');
+  if (!current() || !panel) return;
+  panel.querySelector('.music-collected-status').textContent = message;
+  const rows = [...panel.querySelectorAll('li [data-home-press]')];
+  const row = rows.find(b => b.dataset.homePress === 'collected-' + itemId);
+  (row || panel.querySelector('h3')).focus({ preventScroll: true });
+  (row || panel).scrollIntoView({ block: 'nearest' });
+}
+
+// A choice from Add to Base closes the menu; its button is where focus returns.
+function closeAddMenu(button) {
+  const menu = button.closest('.music-add');
+  if (!menu) return button;
+  menu.open = false;
+  return menu.querySelector('summary');
+}
+
 export function bindExperience(c, root) {
   if (!c.homeExperience || !root.matches?.('.home-experience')) return;
   const fromSettings = globalThis.location?.hash === '#music-plugin';
@@ -459,6 +520,13 @@ export function bindExperience(c, root) {
       if (status) status.textContent = 'Plugin setup is no longer available for these songs.';
     }
   }
+  root.addEventListener('keydown', event => {
+    const menu = event.key === 'Escape' && event.target.closest('.music-add[open]');
+    if (!menu) return;
+    event.stopPropagation();
+    menu.open = false;
+    menu.querySelector('summary').focus();
+  });
   root.addEventListener('click', async event => {
     const button = event.target.closest('[data-home-press]');
     if (!button || c.experienceChecking) return;
@@ -486,10 +554,47 @@ export function bindExperience(c, root) {
       c.setCommandViewMode('map');
       return;
     }
+    if (press === 'music-workspace' && fresh && canLinkMusic(c, fresh)) {
+      c.openGroupCreator({ entryPoint: 'group_overview', invoker: closeAddMenu(button) });
+      return;
+    }
+    const current = () => eligible(c) && c.active && c.workspaceId() === workspaceId;
+    const adds = { 'music-idea': 'idea', 'music-reference': 'reference' };
+    if (adds[press] && fresh && canLinkMusic(c, fresh)) {
+      const { openCollectedForm } = await import('./music-collected.js');
+      if (!current() || !root.isConnected) return;
+      openCollectedForm({
+        id: workspaceId,
+        kind: adds[press],
+        songs: count(fresh.library.total) > 0,
+        trigger: closeAddMenu(button),
+        active: current,
+        done: (message, itemId) => finishCollected(c, workspaceId, message, itemId)
+      });
+      return;
+    }
+    // A read-only Base still shows what was saved in it.
+    if (/^collected(-|$)/.test(press) && fresh?.collected) {
+      const { openCollected } = await import('./music-collected.js');
+      if (!current() || !root.isConnected) return;
+      await openCollected({
+        id: workspaceId,
+        slug: c.workspaceSlug(),
+        itemId: press.slice('collected-'.length),
+        writable: canLinkMusic(c, fresh) && count(fresh.library.total) > 0,
+        trigger: button,
+        active: current,
+        openSong: song =>
+          root.ownerDocument.dispatchEvent(new CustomEvent(OPEN_SONGS_EVENT, { detail: { song } })),
+        done: (message, itemId) => finishCollected(c, workspaceId, message, itemId)
+      });
+      return;
+    }
     if (press.startsWith('music-') && fresh && canLinkMusic(c, fresh)) {
-      const current = () => eligible(c) && c.active && c.workspaceId() === workspaceId;
       const links = await import('./music-links.js');
       if (!current() || !root.isConnected) return;
+      const trigger = closeAddMenu(button);
+      const folders = press === 'music-folders' || press === 'music-add-folders';
       const done = (message, listed) => finishMusic(c, workspaceId, message, listed);
       const reviewTools = async () => {
         if (!current() || c.experienceChecking) return;
@@ -497,7 +602,7 @@ export function bindExperience(c, root) {
         try {
           const updated = await currentExperience(workspaceId);
           if (!current()) return;
-          const shown = press === 'music-folders' ? fresh : previous;
+          const shown = folders ? fresh : previous;
           await links.reviewMusicTools(shown.music_tools, updated?.music_tools, current);
           await done('Your songs stay listed. Reading project details is a separate choice.');
         } catch (e) {
@@ -510,7 +615,7 @@ export function bindExperience(c, root) {
         if (!fresh.studio_setup || fresh.studio_setup === 'edit') return done('');
         return startStudioJourney({
           view: fresh,
-          trigger: button,
+          trigger,
           current,
           done,
           read: async () => {
@@ -519,17 +624,10 @@ export function bindExperience(c, root) {
           }
         });
       }
-      if (press === 'music-idea')
-        links.startIdea({
-          id: workspaceId,
-          slug: c.workspaceSlug(),
-          trigger: button,
-          active: current
-        });
-      if (press === 'music-folders')
+      if (folders)
         links.openMusicLinks({
           id: workspaceId,
-          trigger: button,
+          trigger,
           offer: fresh.studio_setup ? null : fresh.music_tools,
           active: current,
           done,
@@ -547,14 +645,23 @@ export function bindExperience(c, root) {
         await done(
           previous.studio_setup
             ? 'Your songs stay listed. Find the plugin in Team and settings.'
-            : 'Your song list is ready. Revisit the plugin in Linked folders.'
+            : 'Your song list is ready. Revisit the plugin in Manage folders.'
         );
       }
       return;
     }
+    const starred = fresh?.library.shortlist?.projects || [];
+    if (press.startsWith('unstar-') && fresh && canLinkMusic(c, fresh)) {
+      const project = starred.find(p => p.id === press.slice(7));
+      if (project) return void (await unstar(c, project));
+    }
     let review = null;
+    // Each of the Music Base's two ways in opens its own list, whichever the
+    // dialog showed last.
     if (fresh && press === 'list' && fresh.library.total)
-      review = { type: OPEN_SONGS_EVENT, detail: {} };
+      review = { type: OPEN_SONGS_EVENT, detail: musicOverview(c) ? { view: 'all' } : {} };
+    if (fresh && press === 'shortlist' && starred.length)
+      review = { type: OPEN_SONGS_EVENT, detail: { view: 'shortlist' } };
     // The question opens Ori's own review of it, where Not now is an answer;
     // a reading's result opens Ori's line about it and its one action.
     const line = fresh && !fresh.read_only ? detailsLine(fresh.details, fresh.words) : null;
@@ -565,7 +672,9 @@ export function bindExperience(c, root) {
     )
       review = { type: OPEN_FILL_EVENT, detail: { workspaceId, overview: press === 'details' } };
     if (fresh && press.startsWith('project-')) {
-      const project = fresh.library.projects?.find(p => p.id === press.slice(8));
+      const project = [...(fresh.library.projects || []), ...starred].find(
+        p => p.id === press.slice(8)
+      );
       if (project) review = { type: OPEN_SONGS_EVENT, detail: { song: project.id } };
     }
     if (

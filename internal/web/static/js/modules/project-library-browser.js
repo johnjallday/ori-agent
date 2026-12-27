@@ -21,6 +21,8 @@ export const LIBRARY_FILTERS = {
 const id = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(value);
 export const LIBRARY_VIEWS = {
   all: 'All',
+  // Only a Base with a shortlist offers it (the server refuses it elsewhere).
+  shortlist: 'Shortlist',
   recently_saved: 'Recently saved',
   needs_attention: 'Needs attention',
   archived: 'Archived'

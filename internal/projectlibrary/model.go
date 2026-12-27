@@ -137,6 +137,9 @@ type Document struct {
 	// kind (tags-by-kind); nil until the first change. Only the owner's
 	// presses write it.
 	TagList *TagList `json:"tag_list,omitempty"`
+	// NoteSongs relate the Base's ideas and references to its songs. Only the
+	// owner's presses write them, and only the owner's reads show them.
+	NoteSongs []NoteSong `json:"note_songs,omitempty"`
 }
 
 type Root struct {
@@ -424,6 +427,10 @@ type Entry struct {
 	// shown as one, never projected to a model, and it changes neither
 	// revision. Absent until set.
 	TagsPassedAt *time.Time `json:"tags_passed_at,omitempty"`
+	// StarredAt is when the owner put this song on the Base's shortlist
+	// (SetStar). Like TagsPassedAt it is the owner's mark only: never
+	// projected to a model or a plugin page, and it changes neither revision.
+	StarredAt *time.Time `json:"starred_at,omitempty"`
 }
 
 type ScanScope struct {
@@ -656,7 +663,7 @@ func (d Document) valid(scope Scope) bool {
 		d.ProviderID != scope.ProviderID || d.ProgramID != scope.ProgramID ||
 		len(d.Roots) > maxRoots || len(d.Entries) > maxEntries || len(d.Scans) > maxScans ||
 		len(d.Sessions) > maxSessions || len(d.Proposals) > maxProposals || len(d.QueueHistory) > maxQueueOutcomes ||
-		len(d.Reviews) > maxReviews || len(d.Operations) > maxOperations || !d.TagList.valid() {
+		len(d.Reviews) > maxReviews || len(d.Operations) > maxOperations || !d.TagList.valid() || !noteSongsValid(d.NoteSongs) {
 		return false
 	}
 	roots := make(map[string]bool, len(d.Roots))
@@ -672,7 +679,7 @@ func (d Document) valid(scope Scope) bool {
 	for _, e := range d.Entries {
 		if e.ID == "" || entries[e.ID] || e.Revision < 1 || !e.Fields.valid() ||
 			(len(e.Observations) == 0 && e.Link == nil) || len(e.Observations) > maxRoots ||
-			(e.TagsPassedAt != nil && e.TagsPassedAt.IsZero()) {
+			(e.TagsPassedAt != nil && e.TagsPassedAt.IsZero()) || (e.StarredAt != nil && e.StarredAt.IsZero()) {
 			return false
 		}
 		entries[e.ID] = true

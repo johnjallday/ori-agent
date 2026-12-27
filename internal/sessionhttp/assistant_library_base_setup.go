@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -16,14 +15,6 @@ import (
 // what the server knows about the Base: its set-up record and its library.
 // The Map shows it as one card with one press until the owner dismisses it.
 // Reading it runs nothing and grants nothing.
-
-// processStartedAt tells a listing this process is running from one a
-// restart cut off: a scan record still "running" from before it never ends.
-var processStartedAt = time.Now()
-
-// listingStale is how long a running listing can last at most; a tree scan
-// stops at its time budget, so one running longer than this was cut off.
-const listingStale = folderdigest.DefaultBudget + 2*time.Minute
 
 // Stages of an open set-up, in the order the Map's press runs them.
 const (
@@ -160,7 +151,7 @@ func baseSetupStage(view baseSetupView, doc projectlibrary.Document, rootID stri
 		switch scan.Status {
 		case "running":
 			view.Stage = baseSetupInterrupted
-			if scan.StartedAt.After(processStartedAt) && now.Sub(scan.StartedAt) < listingStale {
+			if !scan.CutOff(now) {
 				view.Stage = baseSetupListing
 			}
 		case "complete", "partial":

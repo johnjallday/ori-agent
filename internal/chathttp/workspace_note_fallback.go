@@ -353,7 +353,7 @@ func prepareWorkspaceNoteAppend(
 		return "", "", "", fmt.Errorf("workspace note tools are unavailable")
 	}
 
-	notes, err := workspaceTools.sessionStore.ListNotesByWorkspace(ctx, workspaceTools.workspaceID)
+	notes, err := workspaceTools.listNotes(ctx)
 	if err != nil {
 		return "", "", "", err
 	}

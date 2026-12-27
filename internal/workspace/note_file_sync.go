@@ -7,12 +7,17 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/logger"
 )
+
+// NoteTagOwnerOnly keeps a note from the workspace's agents: they are not told
+// of it, and it has no file in the notes folder. Removing the tag shares it.
+const NoteTagOwnerOnly = "owner-only"
 
 // NoteFileParams contains the parameters needed to sync a note to disk.
 type NoteFileParams struct {
@@ -29,8 +34,14 @@ type NoteFileParams struct {
 // SyncNoteFile writes a note as a markdown file in the workspace's notes directory.
 // The file contains YAML frontmatter (id, timestamps) followed by the note content.
 // This is a no-op if the FileStore is nil or the workspace folder is not found.
+// An owner-only note has no file: a workspace's agents may read its notes
+// folder. One written before the tag was added is taken away.
 func SyncNoteFile(fs *FileStore, note NoteFileParams) {
 	if fs == nil {
+		return
+	}
+	if slices.Contains(note.Tags, NoteTagOwnerOnly) {
+		DeleteNoteFile(fs, note.WorkspaceID, note.ID, note.Name)
 		return
 	}
 

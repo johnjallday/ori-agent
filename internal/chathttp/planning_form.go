@@ -447,6 +447,7 @@ func workspaceTravelPlanningNoteText(ctx context.Context, sessionStore planningF
 	if err != nil {
 		return "", ""
 	}
+	notes = session.NotesForAgents(notes)
 
 	bestName := ""
 	bestID := ""

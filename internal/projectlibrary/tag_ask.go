@@ -178,6 +178,11 @@ type tagAnswerTool struct {
 // A pass or a fill need not bump either song revision. Compare the whole
 // saved entry for the few requested songs without keeping any name in the tool.
 func tagSongStamp(entry *Entry) [sha256.Size]byte {
+	if entry != nil && entry.StarredAt != nil {
+		kept := *entry
+		kept.StarredAt = nil // A star is no change to what is asked about (SetStar).
+		entry = &kept
+	}
 	data, _ := json.Marshal(entry)
 	return sha256.Sum256(data)
 }

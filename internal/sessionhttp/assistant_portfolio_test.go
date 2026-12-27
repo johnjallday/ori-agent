@@ -16,13 +16,18 @@ import (
 
 func assistantPortfolioHTTPFixture(t *testing.T) (*Handler, *workspace.InMemoryStore, *workspace.Workspace, *workspace.Workspace) {
 	t.Helper()
+	return assistantPortfolioHTTPFixtureFor(t, "test", "portfolio-guide")
+}
+
+func assistantPortfolioHTTPFixtureFor(t *testing.T, pluginID, programID string) (*Handler, *workspace.InMemoryStore, *workspace.Workspace, *workspace.Workspace) {
+	t.Helper()
 	handler, cleanup := createTestHandler(t)
 	t.Cleanup(cleanup)
 	store := workspace.NewInMemoryStore()
 	handler.SetWorkspaceTaskStore(store)
 	declaration := &workspace.AssistantProgramDeclaration{
 		SchemaVersion: workspace.AssistantProgramSchemaVersion,
-		ID:            "portfolio-guide", StationName: "Portfolio Home", DefaultPrimaryName: "Guide", HireTitle: "Staff guide",
+		ID:            programID, StationName: "Portfolio Home", DefaultPrimaryName: "Guide", HireTitle: "Staff guide",
 		Roles: []workspace.AssistantProgramRoleSpec{
 			{ID: "guide", Label: "Guide", Scope: workspace.AssistantRoleScopeHome, Required: true, Primary: true, Role: "orchestrator", SystemPrompt: "Coordinate."},
 			{ID: "lead", Label: "Lead", Scope: workspace.AssistantRoleScopeProject, Required: true, Primary: true, Role: "orchestrator", SystemPrompt: "Lead."},
@@ -33,8 +38,8 @@ func assistantPortfolioHTTPFixture(t *testing.T) (*Handler, *workspace.InMemoryS
 	project := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "HTTP Project"})
 	project.OwnerUserID = "local"
 	project.SetTemplateProvenance(&workspace.TemplateProvenance{
-		TemplateID:       "plugin:test:project",
-		PluginOwner:      &workspace.PluginTemplateOwner{PluginID: "test", PluginVersion: "1.0.0", BlueprintID: "project", BlueprintVersion: 1},
+		TemplateID:       "plugin:" + pluginID + ":project",
+		PluginOwner:      &workspace.PluginTemplateOwner{PluginID: pluginID, PluginVersion: "1.0.0", BlueprintID: "project", BlueprintVersion: 1},
 		AssistantProgram: declaration,
 	})
 	if err := store.Save(project); err != nil {

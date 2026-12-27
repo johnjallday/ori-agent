@@ -327,6 +327,7 @@ func (h *Handler) loadPermittedContext(ctx context.Context, permittedWorkspaceID
 		if err != nil {
 			continue
 		}
+		items = session.NotesForAgents(items)
 		if len(items) > maxPrepNotesPerWorkspace {
 			items = items[:maxPrepNotesPerWorkspace]
 		}

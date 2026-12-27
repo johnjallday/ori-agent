@@ -579,9 +579,9 @@ func (p *WorkspaceToolProvider) readNotesTool() toolapi.Tool {
 			}
 
 			// List all notes
-			notes, err := p.sessionStore.ListNotesByWorkspace(ctx, p.workspaceID)
+			notes, err := p.listNotes(ctx)
 			if err != nil {
-				return "", fmt.Errorf("failed to list notes: %w", err)
+				return "", err
 			}
 			if len(notes) == 0 {
 				return `{"notes":[],"message":"No notes in this workspace."}`, nil
@@ -599,6 +599,16 @@ func (p *WorkspaceToolProvider) readNotesTool() toolapi.Tool {
 			return marshalToolResponse(map[string]any{"notes": items})
 		},
 	}
+}
+
+// listNotes is the workspace's notes as its agents are told of them: without
+// the ideas and references its owner only collected.
+func (p *WorkspaceToolProvider) listNotes(ctx context.Context) ([]session.WorkspaceNoteListItem, error) {
+	notes, err := p.sessionStore.ListNotesByWorkspace(ctx, p.workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list notes: %w", err)
+	}
+	return session.NotesForAgents(notes), nil
 }
 
 type workspaceNoteReferenceGuidance struct {
@@ -625,9 +635,9 @@ func (p *WorkspaceToolProvider) resolveWorkspaceNoteReference(ctx context.Contex
 		return nil, nil, fmt.Errorf("failed to load note: %w", err)
 	}
 
-	notes, err := p.sessionStore.ListNotesByWorkspace(ctx, p.workspaceID)
+	notes, err := p.listNotes(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to list notes: %w", err)
+		return nil, nil, err
 	}
 
 	var exactMatches []session.WorkspaceNoteListItem
@@ -660,9 +670,9 @@ func (p *WorkspaceToolProvider) resolveWorkspaceNoteReference(ctx context.Contex
 }
 
 func (p *WorkspaceToolProvider) buildWorkspaceNoteReferenceGuidance(ctx context.Context, message string) (*workspaceNoteReferenceGuidance, error) {
-	notes, err := p.sessionStore.ListNotesByWorkspace(ctx, p.workspaceID)
+	notes, err := p.listNotes(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list notes: %w", err)
+		return nil, err
 	}
 
 	items := make([]map[string]any, 0, len(notes))

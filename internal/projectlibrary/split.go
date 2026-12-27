@@ -217,6 +217,7 @@ func droppedOnSplit(doc Document, entry Entry, tagsField string) []SplitDrop {
 		{len(fields.Blockers) > 0, "blockers", "blockers"},
 		{len(fields.Deliverables) > 0, "deliverables", "deliverables"},
 		{entry.TagsPassedAt != nil, "pass", "its pass in the tagging round"},
+		{entry.StarredAt != nil, "star", "its star"},
 	} {
 		if field.set {
 			add(field.field, field.word)
@@ -246,6 +247,10 @@ func droppedOnSplit(doc Document, entry Entry, tagsField string) []SplitDrop {
 	}
 	if collections > 0 {
 		add("collections", "its place in "+plural(collections, "collection", "collections"))
+	}
+	if slices.ContainsFunc(doc.NoteSongs, func(r NoteSong) bool { return r.EntryID == entry.ID }) {
+		// The notes stay and keep the song's name; they lead to no song.
+		add("note_songs", "its link to your ideas and references")
 	}
 	if doc.Queue != nil && doc.Queue.Status == "active" && slices.Contains(doc.Queue.IDs[doc.Queue.Index:], entry.ID) {
 		add("queue", "its place in the setup queue")

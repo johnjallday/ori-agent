@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -18,6 +19,15 @@ type HomeOverview struct {
 	Total         int   `json:"total"`
 	Active        int   `json:"active"`
 	LinkedFolders int   `json:"linked_folders"`
+	// Listed counts the songs a linked folder shows now. Total also keeps the
+	// history of songs whose folders were unlinked.
+	Listed int `json:"listed"`
+	// Folders is how the newest listing of each linked folder ended, so a
+	// folder nobody listed, one listed in part and one whose listing failed
+	// never all read as "no songs".
+	Folders OverviewFolders `json:"folders"`
+	// Shortlist is the current songs the owner starred, newest star first.
+	Shortlist OverviewShortlist `json:"shortlist"`
 	// Formats with an accessible, listed source, for host-owned tool suggestions.
 	ListedFormats map[string]bool `json:"-"`
 	// Held counts the songs the owner put on hold. A Base with none active and
@@ -27,18 +37,31 @@ type HomeOverview struct {
 	Offers   []OverviewOffer   `json:"offers"`
 }
 
+// OverviewFolders counts the Base's folders by what their newest listing left.
+// A folder whose listing completed is in none of them. NeedsReview folders are
+// not linked: their permission waits for the owner's review.
+type OverviewFolders struct {
+	Unlisted    int `json:"unlisted,omitempty"`
+	Listing     int `json:"listing,omitempty"`
+	Partial     int `json:"partial,omitempty"`
+	Failed      int `json:"failed,omitempty"`
+	NeedsReview int `json:"needs_review,omitempty"`
+}
+
 type OverviewProject struct {
-	Availability string     `json:"availability"`
-	ID           string     `json:"id"`
-	Name         string     `json:"name"`
-	Stage        string     `json:"stage,omitempty"`
-	Status       string     `json:"status,omitempty"`
-	NextAction   string     `json:"next_action,omitempty"`
-	Priority     *int       `json:"priority,omitempty"`
-	Format       string     `json:"format,omitempty"`
-	App          string     `json:"app,omitempty"`
-	LastSavedAt  *time.Time `json:"last_saved_at,omitempty"`
-	Facts        *SongFacts `json:"facts,omitempty"`
+	Availability string `json:"availability"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Stage        string `json:"stage,omitempty"`
+	Status       string `json:"status,omitempty"`
+	NextAction   string `json:"next_action,omitempty"`
+	Priority     *int   `json:"priority,omitempty"`
+	Format       string `json:"format,omitempty"`
+	App          string `json:"app,omitempty"`
+	// Folder is the linked folder's own name, on a shortlist row only.
+	Folder      string     `json:"folder,omitempty"`
+	LastSavedAt *time.Time `json:"last_saved_at,omitempty"`
+	Facts       *SongFacts `json:"facts,omitempty"`
 	// OnMap says the song has its own workspace on the Base's Map: its link is
 	// connected. A song on hold keeps it.
 	OnMap bool `json:"on_map,omitempty"`
@@ -102,12 +125,9 @@ func homeOverview(doc Document, state *workspace.AssistantProgramState, suggesti
 		}
 	}
 	result := HomeOverview{Revision: doc.Revision, Projects: []OverviewProject{}, Offers: []OverviewOffer{}, ListedFormats: map[string]bool{}}
-	for _, root := range roots {
-		if root.RevokedAt == nil && !inactive[root.ID] {
-			result.LinkedFolders++
-		}
-	}
+	result.LinkedFolders, result.Folders = overviewFolders(doc, inactive)
 	var active, recent []OverviewProject
+	var starred []starredProject
 	var goal *OverviewProject
 	var open *StudioSession
 	factsOn := state.GetSongDetailsConsent().Active()
@@ -120,6 +140,16 @@ func homeOverview(doc Document, state *workspace.AssistantProgramState, suggesti
 			OnMap: row.Connection == "connected",
 		}
 		result.Total++
+		if entry.onLiveRoot(roots, inactive) {
+			result.Listed++
+		}
+		if entry.StarredAt != nil && entry.current(row, roots, inactive) {
+			p := p
+			if source := uniqueFolderSource(entry, roots, inactive, ""); source != nil {
+				p.Folder = folderRootLabel(roots[source.RootID])
+			}
+			starred = append(starred, starredProject{project: p, at: *entry.StarredAt})
+		}
 		if row.Connection == "catalog_only" && row.Availability == "available" && row.Format != "" {
 			result.ListedFormats[row.Format] = true
 		}
@@ -141,6 +171,7 @@ func homeOverview(doc Document, state *workspace.AssistantProgramState, suggesti
 	// otherwise equal active projects by name and id, never by file activity.
 	slices.SortFunc(active, compareOverviewNames)
 	result.Active = len(active)
+	result.Shortlist = overviewShortlist(starred)
 	eligible := map[string]OverviewOffer{}
 	if open != nil {
 		eligible["open_goal"] = projectOffer(goal, open)
@@ -190,6 +221,67 @@ func homeOverview(doc Document, state *workspace.AssistantProgramState, suggesti
 		}
 	}
 	return result
+}
+
+// overviewFolders counts the linked folders and how each one's newest listing
+// ended. A listing that stopped, was cancelled or was interrupted counts as
+// failed: its folder still has to be listed again.
+func overviewFolders(doc Document, inactive map[string]bool) (int, OverviewFolders) {
+	newest := map[string]string{}
+	for _, scan := range doc.Scans {
+		newest[scan.RootID] = scan.Status
+		if scan.CutOff(time.Now()) {
+			newest[scan.RootID] = "interrupted"
+		}
+	}
+	linked, folders := 0, OverviewFolders{}
+	for _, root := range doc.Roots {
+		if root.RevokedAt != nil {
+			continue
+		}
+		if inactive[root.ID] {
+			folders.NeedsReview++
+			continue
+		}
+		linked++
+		switch newest[root.ID] {
+		case "":
+			folders.Unlisted++
+		case "complete":
+		case "running":
+			folders.Listing++
+		case "partial":
+			folders.Partial++
+		default:
+			folders.Failed++
+		}
+	}
+	return linked, folders
+}
+
+// onLiveRoot reports whether a folder the Base still links lists this song. A
+// folder that is only out of reach now (an unplugged drive) still counts: its
+// listing fails and changes no song. One the owner unlinked, or whose
+// permission waits for a review, does not, nor does a song the folder's own
+// later listing went through in full and did not find.
+func (e Entry) onLiveRoot(roots map[string]Root, inactive map[string]bool) bool {
+	return slices.ContainsFunc(e.Observations, func(observed Observation) bool {
+		root, known := roots[observed.RootID]
+		return known && root.RevokedAt == nil && !inactive[root.ID] && observed.Availability != "unavailable"
+	})
+}
+
+// processStartedAt tells a listing this process is running from one a restart
+// cut off: a scan record still "running" from before it never ends.
+var processStartedAt = time.Now()
+
+// listingStale is how long a running listing can last at most; a tree scan
+// stops at its time budget, so one running longer than this was cut off.
+const listingStale = folderdigest.DefaultBudget + 2*time.Minute
+
+// CutOff reports a listing still recorded as running that no longer runs.
+func (s Scan) CutOff(now time.Time) bool {
+	return s.Status == "running" && (!s.StartedAt.After(processStartedAt) || now.Sub(s.StartedAt) >= listingStale)
 }
 
 func compareOverviewNames(a, b OverviewProject) int {

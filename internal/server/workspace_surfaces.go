@@ -123,7 +123,7 @@ func (b *ServerBuilder) wireWorkspaceSurfaces() {
 		sessions workspacedashboard.SessionReader
 	)
 	if b.sessionStore != nil {
-		adapter := session.NewWorkspaceTaskContextAdapter(b.sessionStore)
+		adapter := session.NewWorkspaceDashboardAdapter(b.sessionStore)
 		notes, sessions = adapter, adapter
 	}
 	dashboardData := workspacedashboard.NewRuntime(b.workspaceStore, notes, sessions)

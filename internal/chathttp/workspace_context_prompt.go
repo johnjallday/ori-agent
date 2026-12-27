@@ -113,6 +113,7 @@ func (h *Handler) resolveAgentBasePromptVars(ctx context.Context, routeCtx norma
 	notes := ""
 	if h.sessionStore != nil && strings.Contains(prompt, "workspace.notes.recent") && strings.TrimSpace(routeCtx.WorkspaceID) != "" {
 		if items, err := h.sessionStore.ListNotesByWorkspace(ctx, routeCtx.WorkspaceID); err == nil {
+			items = session.NotesForAgents(items)
 			lines := make([]string, 0, len(items))
 			for _, n := range limitWorkspaceNotes(items, workspaceSnapshotMaxNotes) {
 				line := "- " + strings.TrimSpace(n.Name)
@@ -426,6 +427,7 @@ func buildWorkspaceSnapshotPromptForToolCapability(
 				"error":        err,
 			})
 		}
+		notes = session.NotesForAgents(notes)
 	}
 
 	var sessions []session.SessionListItem

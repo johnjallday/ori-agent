@@ -66,6 +66,13 @@ type Search struct {
 	TagKinds *projecttemplates.ProjectCardTagKinds `json:"-"`
 	// rowTags is set by QueryLabels alone.
 	rowTags bool
+	// Stars adds each row's star and the shortlist's size to the owner's own
+	// read (QueryFolderSections), and allows its shortlist view. The host sets
+	// it for a Base that has a shortlist; no other read tells or filters stars.
+	Stars bool `json:"-"`
+	// placed is a shortlist cursor's own row once its star is gone: it still
+	// says where the next page starts.
+	placed *SearchRow
 }
 
 // ColumnRange is one number column's lowest and highest value, inclusive.
@@ -172,6 +179,11 @@ type SearchRow struct {
 	// the Songs list does not ask for its tags after an Open. Only the owner's
 	// read with the Home's tags field sets it; it is never a tag.
 	TagsPassed bool `json:"tags_passed,omitempty"`
+	// Starred and CanStar are the owner's own read with Search.Stars alone. A
+	// starred song that is not current (CanStar false) is not on the shortlist;
+	// its star may only be taken off.
+	Starred bool `json:"starred,omitempty"`
+	CanStar bool `json:"can_star,omitempty"`
 }
 
 type RowMove struct {
@@ -238,6 +250,9 @@ type SearchPage struct {
 	// TagList is the Base's list of words by kind, on the owner's read of a
 	// Base whose tags field declares kinds (tags-by-kind); absent otherwise.
 	TagList *TagListView `json:"tag_list,omitempty"`
+	// Shortlist is how many current songs are starred in the whole Base, on the
+	// owner's read with Search.Stars; absent otherwise.
+	Shortlist *int `json:"shortlist,omitempty"`
 }
 
 // Detail deliberately excludes absolute grant paths, child workspace state,
@@ -487,7 +502,7 @@ func (q *Search) normalize(doc Document) error {
 		q.View = ""
 	case "recently_saved":
 		q.Sort, q.Direction = "last_saved", "desc"
-	case "needs_attention", "archived":
+	case "needs_attention", "archived", "shortlist", "current":
 	default:
 		return ErrConflict
 	}
@@ -608,6 +623,11 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 	if query.Group != "" && !withSections {
 		return SearchPage{}, ErrConflict
 	}
+	// Nor does it learn of a star: the shortlist is the owner's own read.
+	query.Stars = query.Stars && withSections
+	if (query.View == "shortlist" || query.View == "current") && !query.Stars {
+		return SearchPage{}, ErrConflict
+	}
 	digestOf := func(q Search) string {
 		if withSections {
 			return "sections:" + queryDigest(q)
@@ -679,6 +699,12 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 		}
 		row.applySessionActivity(sessionActivity[entry.ID])
 		row.Moved = moveNote(entry, newest, roots, inactive, query.RootID)
+		if query.Stars {
+			row.Starred, row.CanStar = entry.StarredAt != nil, entry.current(row, roots, inactive)
+			if query.View == "shortlist" && entry.ID == cursor.LastID {
+				query.placed = &row
+			}
+		}
 		if query.matches(row, entry) {
 			rows = append(rows, row)
 			if folders != nil {
@@ -695,6 +721,10 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 		page.Tags = doc.TagUses(query.TagsField)
 		page.Untagged = doc.songsToTag(query.TagsField)
 		page.TagList = doc.TagListView(query.TagsField, query.TagKinds)
+	}
+	if query.Stars {
+		total := s.shortlistTotal(scope, doc, state)
+		page.Shortlist = &total
 	}
 	if query.Group != "" {
 		if err := groupedPage(&page, rows, query, cursor, digestOf, folders); err != nil {
@@ -722,6 +752,11 @@ func pageOf(rows []SearchRow, query Search, cursor pageCursor, digest string, re
 				start = i + 1
 				break
 			}
+		}
+		// Taking the star off the last song shown is no change to the list: the
+		// next page starts after where that song was.
+		if placed := query.placed; start < 0 && placed != nil && searchKey(*placed, query.Sort) == cursor.LastKey {
+			start = sort.Search(len(rows), func(i int) bool { return searchLess(*placed, rows[i], query.Sort, query.Direction) })
 		}
 		if start < 0 {
 			return nil, "", ErrConflict
@@ -971,6 +1006,13 @@ func (s *Store) matchesCatalogProject(scope Scope, child *workspace.Workspace, e
 }
 
 func (q Search) matches(row SearchRow, entry Entry) bool {
+	if q.View == "shortlist" && (!row.Starred || !row.CanStar) {
+		return false
+	}
+	// The songs a star or a note may be given now, without the Base's history.
+	if q.View == "current" && !row.CanStar {
+		return false
+	}
 	if q.View == "archived" && row.Status != "archived" {
 		return false
 	}

@@ -222,6 +222,10 @@ type operation struct {
 	// construction (a move Files made), a receipt would only spend the Home's
 	// never-evicted budget of maxOperations.
 	unrecorded bool
+	// keepsRevision writes leave Document.Revision as it is. Only for an
+	// owner's mark that no page, review or scan is bound to (a star): it is
+	// still fenced by the revision it was read at.
+	keepsRevision bool
 }
 
 // mutate is a single Home Update for an already initialized document.
@@ -309,7 +313,9 @@ func (s *Store) mutateWithHomeEffect(scope Scope, expected int64, op operation, 
 		if consequenceID == "" || !validText(consequenceID, 160) {
 			return ErrCorrupt
 		}
-		doc.Revision++
+		if !op.keepsRevision {
+			doc.Revision++
+		}
 		result = OperationReceipt{
 			Key: op.key, Action: op.action, Digest: op.digest, ConsequenceID: consequenceID,
 			Revision: doc.Revision, RecordedAt: s.now().UTC(),
