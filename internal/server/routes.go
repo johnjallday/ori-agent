@@ -573,6 +573,7 @@ func registerResetRoutes(mux *http.ServeMux, s *Server) {
 			if release, err := s.resetWork.Enter(); err == nil {
 				defer release()
 				w.Header().Set(settingsreset.ResetReadyHeader, "1")
+				w.Header().Set("X-Ori-Reset-Entry", s.resetEntry(r))
 			}
 		}
 		s.Handlers.Reset.GetOperation(w, r)

@@ -182,7 +182,7 @@ test.describe('recovery page: cancel an unapplied Start Fresh', () => {
     await expect(enter).toHaveText('Back to Ori');
     await expect(page.locator('#reset-restart-instructions')).toBeHidden();
     await expect(page.locator('#reset-results')).toBeHidden();
-    await expect(page.getByText('Continue setup')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Set up Ori|Search my files/ })).toHaveCount(0);
     // None of a completed reset's browser cleanup ran.
     expect(await page.evaluate(() => localStorage.getItem('ori-theme'))).toBe('canceled-sentinel');
     expect(await page.evaluate(() => localStorage.getItem('ori.reset.generation'))).toBeNull();

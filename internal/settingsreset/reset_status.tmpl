@@ -32,6 +32,13 @@
     .status { padding: 1.2rem; background: var(--panel); border-inline-start: .25rem solid var(--accent); }
     .status p:last-child { margin-bottom: 0; }
     .id { font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
+    .choice { position: relative; display: block; width: 100%; text-align: start; margin: 1rem 0; padding: 1rem 3rem 1rem 1.25rem; border: 1px solid var(--accent); font-size: 1.1rem; }
+    .choice small { display: block; margin-top: .15rem; font-size: .95rem; font-weight: 400; }
+    .choice::after { content: ""; position: absolute; top: 50%; right: 1.4rem; width: .55rem; height: .55rem; border: solid currentColor; border-width: 2px 2px 0 0; transform: translateY(-50%) rotate(45deg); }
+    .choice:hover { box-shadow: 0 0 0 2px var(--accent); }
+    #reset-files { background: transparent; color: var(--accent); }
+    #reset-files small { color: var(--muted); }
+    #reset-setup:not([hidden]) ~ footer button[type="submit"] { background: transparent; color: var(--accent); padding-inline: 0; text-decoration: underline; }
     .blockers strong { display: block; }
     footer { margin-block-start: 1.5rem; padding-block-start: 1rem; border-block-start: 1px solid var(--line); }
     .cancel { padding: 1rem 1.2rem; border: 1px solid var(--line); border-inline-start: .25rem solid var(--accent); }
@@ -49,9 +56,16 @@
     <div class="status" role="status" aria-live="polite" aria-atomic="true">
       <h1 id="reset-state-title" tabindex="-1">{{.Title}}</h1>
       <p id="reset-state-message">{{.Message}}</p>
-      {{if .ID}}<p class="id">Operation <code>{{.ID}}</code></p>{{end}}
     </div>
     <p id="reset-connection" role="status" hidden></p>
+    <button class="choice" id="reset-setup" type="button" aria-labelledby="setup-label" aria-describedby="setup-detail" hidden>
+      <span id="setup-label">Set up Ori</span>
+      <small id="setup-detail">Choose your name, time zone and workspace folder.</small>
+    </button>
+    <button class="choice" id="reset-files" type="button" aria-labelledby="files-label" aria-describedby="files-detail" hidden>
+      <span id="files-label">Search my files</span>
+      <small id="files-detail">Choose a folder on this Mac to search by filename.</small>
+    </button>
     <section id="reset-blockers" aria-labelledby="blockers-heading" {{if not .Operation.Blockers}}hidden{{end}}>
       <h2 id="blockers-heading">What needs attention</h2>
       <ul class="blockers" id="reset-blocker-list">{{range .Operation.Blockers}}<li><strong>{{.Message}}</strong>{{.Recovery}}</li>{{end}}</ul>
@@ -95,6 +109,7 @@
       </ul>
     </details>
     <footer>
+      {{if .ID}}<p class="id">Operation <code>{{.ID}}</code></p>{{end}}
       <form id="reset-check" method="get" action="/reset/status">
         {{if .ID}}<input id="reset-operation-id" type="hidden" name="operation" value="{{.ID}}" data-revision="{{.Operation.Revision}}">{{end}}
         <button type="submit">Check status</button>

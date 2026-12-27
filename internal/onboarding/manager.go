@@ -163,6 +163,7 @@ func (m *Manager) ResetOnboarding() error {
 
 	previous := m.state.Onboarding
 	m.state.Onboarding = types.OnboardingState{
+		Replay:         true,
 		Completed:      false,
 		CurrentStep:    0,
 		StepsCompleted: []string{},

@@ -123,6 +123,9 @@ func (s Settings) EffectiveReasoningEffort(providerName string) string {
 
 // OnboardingState tracks user's onboarding progress
 type OnboardingState struct {
+	// Replay distinguishes an explicit request to repeat Welcome from a new
+	// first run, even after Set Up Later left the workspace root unconfirmed.
+	Replay         bool      `json:"replay,omitempty"`
 	Completed      bool      `json:"completed"`
 	CurrentStep    int       `json:"current_step"`
 	StepsCompleted []string  `json:"steps_completed"`
