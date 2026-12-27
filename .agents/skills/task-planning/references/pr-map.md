@@ -12,6 +12,10 @@ saving it is this skill's step.
 Before proposing a map, apply [the grouping rule](../SKILL.md#commits-prs-and-epics).
 If one reviewable PR suffices, explain why and propose its commit groups instead
 of a map. For multiple PRs, explain each split before recommending delivery.
+Check **Needs** and **Touches** together before naming PRs that can run in
+parallel. For each proposed merge that blocks the next PR, name the review,
+rollout or rollback decision that justifies the wait. Fold steps without
+such a decision into commit groups. Preserve already approved maps.
 
 For every proposed map, include **Recommended delivery: Standard** or
 **Recommended delivery: Epic**. Explain the choice in one sentence: what would

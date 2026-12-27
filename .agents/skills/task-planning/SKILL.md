@@ -10,17 +10,19 @@ repository. Do not copy these rules into `AGENTS.md`, bootstrap prompts, or
 starter checklists; those surfaces should link here and carry only run-specific
 state.
 
-PRDs, task lists and PR maps are all opt-in:
+For new work, [try one reviewable PR first](#commits-prs-and-epics). Choose
+the lightest handoff the person needs. PRDs, task lists and PR maps are all
+opt-in.
 
+- For agreed work that needs no written plan, use `wt new` once authorized to
+  implement.
 - A **PRD** is useful when the team does not yet know exactly what to build. Its
   most valuable output is the clarification round.
-- A **task list** is useful when agreed work spans several files or surfaces and
-  a builder needs its scope, boundaries, and acceptance demo written down. It
-  states outcomes and constraints, not steps.
-- A **PR map** is useful when a person has agreed a plan that takes several PRs
-  and the order between them has to outlive the conversation.
-- Work whose shape is already agreed, and that fits one PR, skips all three and
-  starts in an isolated worktree.
+- A **task list** gives one builder the whole feature, including related
+  capabilities, boundaries and the acceptance demo. One `wt start` hands off
+  the approved list.
+- Reserve a **PR map** for agreed work that needs several PRs and whose
+  coordination must outlive the conversation.
 
 Implementation always happens in its own worktree, never in the shared
 `ori-agent-dev` planning worktree.
@@ -145,7 +147,7 @@ owner, preparation, or authorization is a real execution boundary.
 
 ## Slicing and build order
 
-- Default to vertical slices that are independently demoable.
+- Use independently demoable vertical slices as commit groups within the PR.
 - Front-load a single bounded spike when several groups depend on the same
   uncertain external API, hardware behavior, or architectural contract. Record
   observed findings before product implementation continues.
@@ -167,7 +169,9 @@ Adding agents is not itself a cost optimization: every separate context pays a
 repository-reading and coordination tax. Optimize first by routing the smallest
 uncertain unit to the right model.
 
-1. Keep one primary integration owner for a feature branch.
+1. Keep the same builder through implementation, integration and delivery.
+   Choose the model for the whole feature. The builder owns all its groups
+   and integrates any specialist findings.
 2. Start the feature session on the task list's `Implementation model` and keep
    it there, whatever chips the groups carry (see _Model recommendations_). A
    mid-session model switch needs a person and re-reads the whole context
@@ -313,21 +317,38 @@ list holds checkbox state only.
   finds a boundary wrong, or hits a surprise a reviewer needs to know. A task
   list that does not prescribe steps leaves these decisions recorded nowhere
   else.
+- For new standalone features with multiple implementation groups, note the
+  implementation start time in UTC once, preserving it on resume. At PR opening
+  append the UTC time, the count of human interventions needed to unblock or
+  redirect the work after it started, and the count of second-read findings
+  before fixes (`NOT RUN` if unavailable). Use `unknown` for missing observations.
+  This measures elapsed time through the gate and adds no approval or CI step.
 
 ## Commits, PRs, and epics
 
 The default is one feature, one branch, and one PR targeting `dev`.
 
-When proposing new work, explain the grouping before work starts: name the
-outcome a person can review and test together, and why anything needs a
-separate PR. Keep one reviewable outcome in one PR with separate commits for
-its groups. A second screen, code layer, test suite or Issue isn't by itself a
-reason to split. Split for independent review, rollout or rollback, or when the
-diff is too large to review as one. A shared theme alone isn't a reason to join.
+When proposing new work, explain the grouping before work starts. Start with
+one builder and one acceptance demo. Describe what the person can do from
+start to finish. Keep one reviewable outcome in one PR with separate commits
+for its groups. A second screen, code layer, test suite, Issue or model
+context limit alone does not justify another PR.
 
-For example, keep saving a page and restoring the saved list after restart in
-one PR: together they prove the save lasts. Share-by-link needs its own access
-review and can ship later, so propose it separately.
+Before proposing a split, ask what a person could decide, verify or ship
+separately that a milestone demo cannot cover.
+
+- Keep dependent changes to the same files together by default. If the only
+  reason to wait for a merge is to start the next group, use a commit.
+- Split for independent review, rollout or rollback, or when the combined
+  diff is too large to review safely. Name the specific risk or decision at
+  each boundary. A shared theme alone isn't a reason to join.
+- Prefer parallel work across independent features. Within one feature,
+  check dependencies and shared files before claiming a scheduling benefit.
+
+For example, previewing a list, resolving duplicates and saving the imported
+items can be three commits in one PR. Reopen the list after a restart to
+prove the import worked. A browser extension that reads the current tab
+needs a separate access review and can ship later.
 
 This is a proposal rule, not permission to change approved maps, Issue
 identities or existing branches. Keep every member number in an approved Issue
@@ -375,7 +396,7 @@ There are exactly two planned pauses:
 2. After the PR is open, waiting for a person to review and merge it
 
 A PR planned in _Map planning mode_ has only the second: its `Go` came with the
-map.
+map. Agreed ad-hoc work with no task list also skips the first pause.
 
 In plan-and-deliver mode, create the worktree and then follow the same execution
 loop as implementation mode:
