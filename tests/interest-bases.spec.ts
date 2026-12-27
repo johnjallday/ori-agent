@@ -1,6 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { readFileSync, realpathSync } from 'node:fs';
 import { client, sandboxHome } from './helpers/music-shortlist-base';
 import { installLocalCdn } from './helpers/offline-cdn';
 
@@ -177,4 +178,149 @@ test('Travel keeps two private notes through retry and reload', async ({ page, r
   await expect(projects(page)).toContainText('Projects are unavailable');
   await expect(projects(page)).not.toContainText('(0)');
   await shot(page, '10-offline');
+  await page.unroute('**/assistant-program/collected?*');
+  await page.unroute('**/api/workspaces?tree=true');
+  await page.reload();
+  await startTrip(page, request, id);
+  expect(fetched).toEqual([]);
 });
+
+async function startTrip(page: Page, request: APIRequestContext, id: string) {
+  const { get } = client(request);
+  const children = async () =>
+    (await get('/api/workspaces')).folders.filter((w: any) => w.parent_id === id);
+  const ideas = async () =>
+    (await get('/api/workspaces/' + id + '/assistant-program/collected')).collected.items;
+  const originals = await ideas();
+  const start = basePanel(page).getByRole('button', { name: 'Start project' });
+  const sheet = page.locator('dialog.music-project[open]');
+  const link = sheet.getByLabel(/Ferry timetable/);
+  const idea = sheet.getByLabel(/Walk the coast/);
+  const next = sheet.getByRole('button', { name: 'Review choices' });
+  const confirm = sheet.getByRole('button', { name: 'Create workspace' });
+  const name = sheet.getByLabel('Workspace name');
+  const goal = sheet.getByLabel('Goal (optional)');
+  const review = async () => {
+    await name.fill('Island trip');
+    await goal.fill('Plan a day trip');
+    await next.press('Enter');
+    await expect(confirm).toBeVisible();
+    await expect(sheet).toContainText('No source access');
+    await expect(sheet).toContainText('No assistant');
+    await expect(sheet).toContainText('Copies · 1');
+    await expect(sheet).toContainText('Ferry timetable');
+    await expect(sheet).not.toContainText('Walk the coast');
+    await expect(sheet).toContainText('future assistants');
+  };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await start.press('Enter');
+  await expect(link).not.toBeChecked();
+  await expect(idea).not.toBeChecked();
+  await expect(sheet).toContainText('travel/sub-workspaces');
+  await expect(sheet).not.toContainText(/song|shortlist/i);
+  await name.fill('Island trip');
+  await next.press('Enter');
+  await expect(confirm).toBeVisible();
+  await expect(sheet).toContainText('Copies · 0');
+  await sheet.getByRole('button', { name: 'Back' }).press('Enter');
+  await expect(name).toHaveValue('Island trip');
+  await goal.press('Tab');
+  await expect(idea).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(link).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect
+    .poll(async () =>
+      link.evaluate(
+        el =>
+          el.getBoundingClientRect().bottom + 4 <=
+          el.closest('dialog')!.querySelector('footer')!.getBoundingClientRect().top
+      )
+    )
+    .toBeTruthy();
+  await expect(link).toBeChecked();
+  expect(await sheet.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await shot(page, '11-pick');
+  await review();
+  await shot(page, '12-review');
+  await sheet.getByRole('button', { name: 'Cancel' }).press('Enter');
+  await expect(start).toBeFocused();
+  expect(await children()).toEqual([]);
+  await page.setViewportSize({ width: 1360, height: 900 });
+  const saved = basePanel(page).getByRole('button', { name: /Ferry timetable/ });
+  const fromSaved = async () => {
+    await saved.press('Enter');
+    await collection(page).getByRole('button', { name: 'Start project' }).press('Enter');
+    await expect(link).toBeChecked();
+    await expect(idea).not.toBeChecked();
+  };
+  await fromSaved();
+  await link.uncheck();
+  await expect(link).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(saved).toBeFocused();
+  await fromSaved();
+  await review();
+  await shot(page, '13-confirm');
+  expect(await children()).toEqual([]);
+  await page.route(
+    '**/assistant-program/project/confirm',
+    async route => {
+      const response = await route.fetch();
+      expect(response.ok(), await response.text()).toBeTruthy();
+      await route.abort();
+    },
+    { times: 1 }
+  );
+  await confirm.press('Enter');
+  await expect(sheet.getByRole('alert')).toContainText('Retry');
+  await expect(sheet.getByRole('button', { name: 'Close' })).toBeVisible();
+  await shot(page, '14-lost-reply');
+  const after = await children();
+  expect(after).toHaveLength(1);
+  await page.reload();
+  await start.press('Enter');
+  await expect(sheet).toContainText('A confirmation was interrupted');
+  await sheet.getByRole('button', { name: 'Retry' }).press('Enter');
+  await expect(page).toHaveURL(/\/workspaces\/island-trip/);
+  const child = after[0];
+  await expect(page.locator('body')).toHaveAttribute('data-workspace-id', child.id);
+  await expect(page.locator('.ws-cmd-title h2')).toHaveText('Island trip');
+  await expect(page.locator('.ws-cmd-topbar')).toHaveCSS('opacity', '1');
+  await shot(page, '15-trip');
+  expect((await children()).map((w: any) => w.id)).toEqual([child.id]);
+  const copies = (await get('/api/workspaces/' + child.id + '/notes')).notes;
+  expect(copies.map((n: any) => n.name)).toEqual(['Ferry timetable']);
+  expect(originals.map((n: any) => n.id)).not.toContain(copies[0].id);
+  expect((await get('/api/notes/' + copies[0].id)).content).toBe(
+    'https://example.com/ferry\n\nLast boat leaves at six.'
+  );
+  const home = await sandboxHome(request, sandbox!);
+  const file = join(
+    home,
+    'Ori Workspaces',
+    'travel',
+    'sub-workspaces',
+    'island-trip',
+    'workspace.json'
+  );
+  const trip = JSON.parse(readFileSync(file, 'utf8'));
+  expect(trip.mission).toBe('Plan a day trip');
+  expect(trip.goal_first_run_pending).toBeFalsy();
+  expect(trip.allow_native_mcp_cli).toBeFalsy();
+  for (const key of [
+    'directory_references',
+    'agent_instances',
+    'tasks',
+    'scheduled_tasks',
+    'mcp_bindings'
+  ])
+    expect(trip[key] || []).toHaveLength(0);
+  await reopen(page, id);
+  await expect(projects(page)).toContainText('Projects (1)');
+  await expect(projects(page)).toContainText('Island trip');
+  await expect(basePanel(page)).toContainText('Ideas & references (2)');
+  expect(await ideas()).toEqual(originals);
+  await expect(page.locator('.ws-cmd-topbar')).toHaveCSS('opacity', '1');
+  await shot(page, '16-originals');
+}

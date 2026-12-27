@@ -40,7 +40,7 @@ export function itemRef({ id, version }) {
   return { id, version };
 }
 
-export async function materialPicker(id, container, current) {
+export async function materialPicker(id, container, current, initialItem) {
   const choices = [];
   const more = button('Show more', () => load());
   const list = node('div');
@@ -53,7 +53,10 @@ export async function materialPicker(id, container, current) {
       const result = await readCollected(id, offset);
       if (!current()) return;
       status.textContent = result.total ? '' : 'No saved ideas or references yet.';
-      for (const item of result.items) {
+      // Opening from a saved item offers that exact version, even when it
+      // came from a later page. Never auto-select a newer note on its ID.
+      const page = initialItem && !offset ? [initialItem, ...result.items] : result.items;
+      for (const item of page) {
         if (choices.some(c => c.item.id === item.id)) continue;
         const hint = [
           kindLine(item),
@@ -68,6 +71,7 @@ export async function materialPicker(id, container, current) {
           input.disabled = true;
           row.append(node('small', 'Too long to include here.'));
         }
+        if (item === initialItem && !input.disabled) input.checked = true;
         list.append(row);
         choices.push({ input, item });
       }

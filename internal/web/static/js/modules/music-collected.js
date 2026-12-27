@@ -24,7 +24,9 @@ async function ask(url, body, failed, fetchImpl = globalThis.fetch) {
   }
   const answer = await response.json().catch(() => ({}));
   if (response.ok) return answer;
-  const error = new Error(answer.reason && typeof answer.error === 'string' ? answer.error : failed);
+  const error = new Error(
+    answer.reason && typeof answer.error === 'string' ? answer.error : failed
+  );
   error.reason = answer.reason;
   throw error;
 }
@@ -318,6 +320,7 @@ export async function openCollected({
   trigger,
   active,
   openSong,
+  startProject,
   restoreFocus,
   done
 }) {
@@ -412,6 +415,14 @@ export async function openCollected({
     else if (item.song) song.append(node('p', songGone(item.song.name)));
     if (writable)
       song.append(button(item.song ? 'Change song' : 'Choose a song', () => showSong(item)));
+    if (startProject)
+      nodes.push(
+        button('Start project', () => {
+          state.returnFocus = false;
+          dialog.close();
+          startProject(item);
+        })
+      );
     nodes.push(song);
     body.replaceChildren(...nodes);
     const edit = node('a', 'Edit note');

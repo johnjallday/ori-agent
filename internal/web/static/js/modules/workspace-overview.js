@@ -269,7 +269,9 @@ export function linkedWorkspacesHTML(c, title = 'Linked workspaces') {
     (group ? '(' + directMembers(group).length + ')' : '') +
     '</span></h3>' +
     '<div class="ws-cmd-linked-actions"><button type="button" class="ws-cmd-agent-action" data-cmd-member-inventory>Member inventory</button>' +
-    addWorkspaceMenuHTML(c) +
+    (c.page?.interestBase
+      ? '<button type="button" class="ws-cmd-nav-btn" data-cmd-detachment-add aria-expanded="false">Add existing…</button>'
+      : addWorkspaceMenuHTML(c)) +
     '</div>' +
     '</header><div data-cmd-members-host><p>Workspace membership is loading or unavailable.</p></div></section>'
   );

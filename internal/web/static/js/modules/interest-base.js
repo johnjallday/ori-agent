@@ -1,5 +1,6 @@
 // The same owner-only notes as Music, without a provider, song picker or
 // library. The workspace's canonical members panel owns the projects.
+import { openMusicProject } from './music-project.js';
 import { collectedPanel } from './music-base-overview.js';
 import { openCollected, openCollectedForm, readCollected } from './music-collected.js';
 
@@ -14,6 +15,7 @@ export function interestBaseHTML(c) {
     <div class="home-experience-actions">
       <button type="button" data-home-press="idea">Add idea</button>
       <button type="button" data-home-press="reference">Save link</button>
+      <button type="button" data-home-press="project">Start project</button>
     </div>
     ${collection}
   </div>`;
@@ -53,7 +55,9 @@ export function bindInterestBase(c, root) {
     if (!trigger || !active()) return;
     const press = trigger.dataset.homePress;
     const common = { id, trigger, active, restoreFocus: () => focus(press) };
-    if (press === 'idea' || press === 'reference') {
+    const startProject = initialItem => openMusicProject({ ...common, general: true, initialItem });
+    if (press === 'project') startProject();
+    else if (press === 'idea' || press === 'reference') {
       openCollectedForm({
         ...common,
         kind: press,
@@ -75,7 +79,8 @@ export function bindInterestBase(c, root) {
         ...common,
         slug: c.workspaceSlug(),
         itemId: press.slice('collected-'.length),
-        writable: false
+        writable: false,
+        startProject
       });
     }
   });

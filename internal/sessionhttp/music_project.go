@@ -72,6 +72,7 @@ func (h *Handler) projectRoute(scope projectlibrary.Scope, id string) (string, e
 	child, err := h.workspaceTaskStore.Get(id)
 	if err != nil || child == nil || child.ID != id || child.Status != workspace.StatusActive ||
 		child.OwnerUserID != scope.OwnerUserID || !workspace.IsCanonicalWorkspaceSlug(child.FolderSlug) ||
+		(!isMusicBase(scope) && child.ParentID != scope.HomeID) ||
 		!workspace.WorkspaceInsideStation(h.workspaceTaskStore.Get, child, scope.HomeID) {
 		return "", projectlibrary.ErrConflict
 	}
@@ -79,6 +80,9 @@ func (h *Handler) projectRoute(scope projectlibrary.Scope, id string) (string, e
 }
 
 func (h *Handler) projectBaseVersion(scope projectlibrary.Scope, home *workspace.Workspace) (string, string, error) {
+	if !isMusicBase(scope) {
+		return h.interestDestination(scope, home)
+	}
 	if home == nil || home.Status != workspace.StatusActive || !h.assistantLibraryProviderEvidence(scope, home) {
 		return "", "", projectlibrary.ErrUnavailable
 	}
@@ -137,6 +141,9 @@ func (h *Handler) projectOptions(ctx context.Context, scope projectlibrary.Scope
 	var err error
 	offer.Base = home.Name
 	if entry != "" {
+		if !isMusicBase(scope) {
+			return offer, projectlibrary.ErrUnavailable
+		}
 		_, inspector := h.assistantLibraryActivatorWithInspector()
 		if inspector == nil {
 			return offer, projectlibrary.ErrUnavailable
@@ -199,7 +206,7 @@ func (h *Handler) reviewedMusicItems(ctx context.Context, homeID string, refs []
 }
 
 func (h *Handler) MusicProjectOptions(w http.ResponseWriter, r *http.Request) {
-	scope, home, ok := h.collectedScope(w, r)
+	scope, home, ok := h.baseCollectionScope(w, r)
 	if !ok {
 		return
 	}
@@ -211,6 +218,10 @@ func (h *Handler) MusicProjectOptions(w http.ResponseWriter, r *http.Request) {
 	}
 	offer, err := h.projectOptions(r.Context(), scope, home, input.EntryID)
 	if err != nil {
+		if !isMusicBase(scope) {
+			respondCollected(w, http.StatusConflict, "unavailable", "Check this Base and its workspace folder before trying again.")
+			return
+		}
 		respondCollected(w, http.StatusConflict, "unavailable", "Check the song’s link, project folder, plugins and team in this Base before trying again.")
 		return
 	}

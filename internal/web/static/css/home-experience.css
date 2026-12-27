@@ -1355,6 +1355,15 @@ body:has(.ws-cmd .home-experience) #personalAssistantLauncher .personal-assistan
 dialog.home-review.music-project {
   width: min(37rem, 96vw);
 }
+/* Keep the focused material above the action row, even when it wraps. */
+dialog.home-review.music-project[open] {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.music-project > section {
+  overflow-y: auto;
+  scroll-padding-block: 1rem 5rem;
+}
 .music-project .music-project-place {
   background: var(--hr-inset);
   border-radius: 0.65rem;
