@@ -122,12 +122,26 @@ test('unlisted, partial and failed listings each have their own words', () => {
   assert.equal(listingLine({ needs_review: true }), 'Needs review');
 });
 test('only a listing that Ori cut off by stopping is taken over by the next one', async () => {
-  const root = { id: 'r', path: row.path, last_scan: { status: 'running', cut_off: true } };
+  const root = {
+    id: 'r',
+    path: row.path,
+    last_scan: { id: 'old', status: 'running', cut_off: true }
+  };
   const { client, calls } = fixture({ ...scan, interrupts_prior_scan: true });
+  client.request = async () => ({ ...shown, roots: [root] });
   await listMusicRoot(client, root, shown, yes);
   assert.equal(calls.at(-1)[0], '/roots/r/scans/commit');
   const live = { ...root, last_scan: { status: 'running' } };
   await assert.rejects(listMusicRoot(client, live, shown, yes), /new review/);
+  const before = calls.length;
+  for (const last_scan of [
+    { id: 'new', status: 'running' },
+    { id: 'later', status: 'running', cut_off: true }
+  ]) {
+    client.request = async () => ({ ...shown, roots: [{ ...root, last_scan }] });
+    await assert.rejects(listMusicRoot(client, root, shown, yes, true), /list changed/);
+    assert.equal(calls.length, before);
+  }
 });
 test('a changed source or stale dialog has no authority', async () => {
   const { client, calls } = fixture();
@@ -266,4 +280,54 @@ test('no immediate or hidden timer check and stopping cancels the next check', a
   await ticks[1].fn();
   assert.equal(ticks.length, 2);
   assert.equal(active, false);
+});
+
+test('a concurrent manager receipt allows only one fresh comparison of the same grants, never another commit', async () => {
+  const root = { id: 'r', revision: 1, path: row.path };
+  const state = { ...shown, roots: [root] };
+  for (const outcome of ['receipt', 'revoke', 'scope', 'busy', 'stale', 'commit', 'offline']) {
+    const calls = [];
+    const stale = Object.assign(Error('changed'), { status: 409, reason: 'stale_review' });
+    const client = {
+      request: async () => {
+        if (!calls.length) return state;
+        const latest = { ...state, revision: 3 };
+        if (outcome === 'revoke') latest.roots = [];
+        if (outcome === 'busy') latest.roots = [{ ...root, last_scan: { status: 'running' } }];
+        if (outcome === 'scope') latest.tree_scan_scope = 'now reads details';
+        return latest;
+      },
+      post: async (path, body) => {
+        calls.push([path, body.if_revision]);
+        if (outcome === 'commit') {
+          if (path.endsWith('/review')) return scan;
+          throw stale;
+        }
+        if (outcome === 'offline') throw Error('lost');
+        if (calls.length === 1 || outcome === 'stale') throw stale;
+        return { root_id: 'r', unchanged: true };
+      }
+    };
+    const result = await checkMusicFolders(client, state, yes);
+    assert.equal(result.unchanged, outcome === 'receipt' ? 1 : 0, outcome);
+    assert.equal(result.failed, outcome === 'receipt' ? 0 : 1, outcome);
+    const again = ['receipt', 'stale'].includes(outcome);
+    assert.equal(calls.length, again || outcome === 'commit' ? 2 : 1, outcome);
+    if (again) assert.deepEqual(calls[1], ['/roots/r/scans/review', 3]);
+    if (outcome === 'commit') assert.equal(calls[1][0], '/roots/r/scans/commit');
+  }
+});
+
+test('a split stops before commit and names the affected folder and its actual review screen', async () => {
+  const state = { ...shown, roots: [{ id: 'r', path: row.path, revision: 2 }] };
+  const { client, calls } = fixture({ ...scan, splits: [{ name: 'A.logicx' }] });
+  client.request = async () => state;
+  const result = await checkMusicFolders(client, state, yes);
+  assert.equal(result.failed, 1);
+  assert.deepEqual(
+    calls.map(([p]) => p),
+    ['/roots/r/scans/review']
+  );
+  assert.match(checkResult(result), /Review Albums in Team and settings → Folders/);
+  assert.doesNotMatch(checkResult(result), /Manage folders/);
 });

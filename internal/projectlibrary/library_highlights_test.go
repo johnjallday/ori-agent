@@ -76,3 +76,27 @@ func TestLibraryHighlightsUseOnlyWholeWordsAndLiveRootNames(t *testing.T) {
 		t.Fatalf("revoked root: %+v", v)
 	}
 }
+
+func libraryHighlights(doc Document, state *workspace.AssistantProgramState, tags WordsField, stages []projecttemplates.HomeStageLabel, now time.Time) *LibraryHighlights {
+	b := newHighlightBuilder(doc, state, tags, stages, now)
+	for _, entry := range doc.KeptEntries() {
+		b.add(entry, catalogRow(entry, b.labels.views.roots, b.labels.views.inactive, "", false))
+	}
+	return b.finish()
+}
+
+func TestLibraryHighlightsUseTheVerifiedNameShownInTheReview(t *testing.T) {
+	doc := Document{Roots: []Root{{ID: "r", Path: "/Music"}}}
+	entry := Entry{ID: "song", Observations: []Observation{{RootID: "r", Availability: "available", RelativeFolder: "Ambient Dawn"}}}
+	b := newHighlightBuilder(doc, &workspace.AssistantProgramState{}, WordsField{ID: "tags", TagKinds: musicKinds()}, []projecttemplates.HomeStageLabel{{ID: "mixing", Label: "Mixing"}}, roundNow)
+	b.add(entry, SearchRow{Name: "Dawn", Stage: "unknown"})
+	entry.ID = "alt"
+	entry.Observations[0].RelativeFolder = "Untitled"
+	b.add(entry, SearchRow{Name: "Dawn v2", Stage: "unknown"})
+	entry.ID = "mix"
+	b.add(entry, SearchRow{Name: "Mixing", Stage: "unknown"})
+	v := b.finish()
+	if v.Suggested != 0 || v.Similar != 1 || len(v.Stages) != 1 || v.Stages[0].Name != "Mixing" {
+		t.Fatalf("ignored verified names: %+v", v)
+	}
+}

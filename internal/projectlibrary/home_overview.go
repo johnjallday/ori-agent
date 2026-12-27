@@ -98,12 +98,20 @@ func (s *Store) OverviewWithLabels(scope Scope, suggestions []projecttemplates.H
 		linked[id] = true
 	}
 	// On the Map only through the same verified link the song list reads.
+	var highlights *highlightBuilder
+	if tags.ID != "" {
+		highlights = newHighlightBuilder(doc, state, tags, stages, s.now().UTC())
+	}
 	row := func(entry Entry, roots map[string]Root, inactive map[string]bool, factsOn bool) SearchRow {
-		return s.projectSearchRowInRoot(scope, entry, roots, linked, inactive, "", factsOn)
+		project := s.projectSearchRowInRoot(scope, entry, roots, linked, inactive, "", factsOn)
+		if highlights != nil {
+			highlights.add(entry, project)
+		}
+		return project
 	}
 	view := homeOverview(doc, state, suggestions, detailsAvailable, row)
-	if tags.ID != "" {
-		view.Highlights = libraryHighlights(doc, state, tags, stages, s.now().UTC())
+	if highlights != nil {
+		view.Highlights = highlights.finish()
 	}
 	return view, nil
 }

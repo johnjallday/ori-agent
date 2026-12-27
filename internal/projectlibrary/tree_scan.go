@@ -160,9 +160,17 @@ func (r *Roots) TreeUnchanged(ctx context.Context, scope Scope, id string, expec
 	// tree listing, even if it would find no songs at all.
 	var prior *Scan
 	for i := len(doc.Scans) - 1; i >= 0; i-- {
-		if doc.Scans[i].RootID == id {
-			prior = &doc.Scans[i]
-			break
+		scan := &doc.Scans[i]
+		if scan.RootID != id {
+			continue
+		}
+		// The overview may still show a cut-off scan from a prior process.
+		// Never let a new live scan be interrupted under that old disclosure.
+		if scan.Status == "running" && !scan.CutOff(r.library.now().UTC()) {
+			return false, ErrConflict
+		}
+		if prior == nil {
+			prior = scan
 		}
 	}
 	if prior == nil || prior.RootRevision != root.Revision || prior.Status != "complete" || !prior.IncludeSubfolders {
@@ -183,7 +191,7 @@ func (r *Roots) TreeUnchanged(ctx context.Context, scope Scope, id string, expec
 	for _, c := range songCandidates(doc, root, found.Candidates) {
 		o := c.observation(root, *prior, found)
 		before, ok := seen[o.placeKey()]
-		if !ok || observationChanged(before, o) || !before.FileModifiedAt.Equal(o.FileModifiedAt) {
+		if !ok || observationChanged(before, o) || !before.FileModifiedAt.Equal(o.FileModifiedAt) || !sameFactsSources(before, c) {
 			return false, nil
 		}
 		delete(seen, o.placeKey())
@@ -205,4 +213,21 @@ func (r *Roots) TreeUnchanged(ctx context.Context, scope Scope, id string, expec
 		return false, err
 	}
 	return true, nil
+}
+
+// sameFactsSources checks exactly the saved files keepFacts would reuse.
+// A folder and its newest save time can both survive a file replacement.
+func sameFactsSources(before Observation, candidate Candidate) bool {
+	if before.Facts != nil && (candidate.DatedFile == nil || !before.Facts.ReadFrom.sameFile(*candidate.DatedFile)) {
+		return false
+	}
+	for _, other := range before.OtherFacts {
+		if candidate.DatedFile != nil && other.ReadFrom.File == candidate.DatedFile.File {
+			return false
+		}
+		if !slices.ContainsFunc(candidate.Files, other.ReadFrom.sameFile) {
+			return false
+		}
+	}
+	return true
 }

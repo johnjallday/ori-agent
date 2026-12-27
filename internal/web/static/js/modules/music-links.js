@@ -27,13 +27,23 @@ export async function loadLinkedRoots(client) {
   return { ...state, roots: roots.filter(row => !row.revoked_at) };
 }
 
-// A link is its own durable grant. Even in a multi-folder review every
-// mutation uses its own fresh token, and each scan checks the actual scope
-// shown before the press. Never silently split rows or interrupt a scan: only
-// one Ori itself cut off by stopping may be marked interrupted by the next.
-export async function listMusicRoot(client, root, shown, current, check = false) {
-  const path = rootURL(root.id) + '/scans';
-  const state = await client.request('/roots');
+const checkableRoots = state => (state.roots || []).filter(r => !r.needs_review);
+const checkScope = state =>
+  JSON.stringify([
+    state.tree_scan_scope,
+    state.tree_scan_limit,
+    state.song_details?.state === 'on',
+    checkableRoots(state).map(r => [r.id, r.revision, r.path])
+  ]);
+
+async function reviewListing(client, path, root, shown, current, check) {
+  const state = root.last_scan?.cut_off
+    ? await loadLinkedRoots(client)
+    : await client.request('/roots');
+  if (root.last_scan?.cut_off) {
+    const last = state.roots.find(r => r.id === root.id)?.last_scan;
+    if (!last?.cut_off || last.id !== root.last_scan.id) throw Error(changed);
+  }
   if (
     !current() ||
     state.provider_read_only !== false ||
@@ -42,20 +52,44 @@ export async function listMusicRoot(client, root, shown, current, check = false)
     (state.song_details?.state === 'on') !== (shown.song_details?.state === 'on')
   )
     throw Error(changed);
-  const review = await client.post(path + '/review', {
-    if_revision: state.revision,
-    include_subfolders: true,
-    ...(check
-      ? {
-          check: {
-            confirm: true,
-            root_revision: root.revision,
-            scope: shown.tree_scan_scope,
-            max_entries: shown.tree_scan_limit
+  const post = revision =>
+    client.post(path + '/review', {
+      if_revision: revision,
+      include_subfolders: true,
+      ...(check
+        ? {
+            check: {
+              confirm: true,
+              root_revision: root.revision,
+              scope: shown.tree_scan_scope,
+              max_entries: shown.tree_scan_limit
+            }
           }
-        }
-      : {})
-  });
+        : {})
+    });
+
+  try {
+    return await post(state.revision);
+  } catch (err) {
+    // The previous folder's manager may record its result while the next
+    // comparison runs. Recheck every grant and retry the review once only.
+    // Never retry a commit, a network error or a changed scope.
+    if (!check || err.status !== 409 || err.reason !== 'stale_review' || !current()) throw err;
+    const latest = await loadLinkedRoots(client);
+    if (!current() || checkScope(latest) !== checkScope(shown)) throw Error(changed);
+    const next = checkableRoots(latest).find(r => r.id === root.id);
+    if (!next || next.last_scan?.status === 'running') throw Error(changed);
+    return post(latest.revision);
+  }
+}
+
+// A link is its own durable grant. Even in a multi-folder review every
+// mutation uses its own fresh token, and each scan checks the actual scope
+// shown before the press. Never silently split rows or interrupt a scan: only
+// one Ori itself cut off by stopping may be marked interrupted by the next.
+export async function listMusicRoot(client, root, shown, current, check = false) {
+  const path = rootURL(root.id) + '/scans';
+  const review = await reviewListing(client, path, root, shown, current, check);
   if (check && current() && review.unchanged === true && review.root_id === root.id) return null;
   if (
     !current() ||
@@ -70,7 +104,10 @@ export async function listMusicRoot(client, root, shown, current, check = false)
     review.max_entries !== shown.tree_scan_limit ||
     !!review.reads_song_facts !== (shown.song_details?.state === 'on')
   )
-    throw Error('The listing needs a new review. Check the folder in Team and settings.');
+    throw Object.assign(
+      Error('The listing needs a new review. Check the folder in Team and settings.'),
+      { reason: 'review_required' }
+    );
   const result = await client.post(path + '/commit', commit(review, { include_subfolders: true }));
   if (result.root_id !== root.id || !['complete', 'partial'].includes(result.status))
     throw Error('The folder stayed linked, but listing did not finish. You can try again.');
@@ -120,17 +157,9 @@ export async function linkMusicRoots(
 // unavailable folder never prevents the other reviewed folders being checked.
 export async function checkMusicFolders(client, shown, current, progress = () => {}) {
   const fresh = await loadLinkedRoots(client);
-  const roots = state => (state.roots || []).filter(r => !r.needs_review);
-  const snapshot = state =>
-    JSON.stringify([
-      state.tree_scan_scope,
-      state.tree_scan_limit,
-      state.song_details?.state === 'on',
-      roots(state).map(r => [r.id, r.revision, r.path])
-    ]);
-  if (!current() || snapshot(fresh) !== snapshot(shown)) throw Error(changed);
+  if (!current() || checkScope(fresh) !== checkScope(shown)) throw Error(changed);
   const result = { updated: 0, unchanged: 0, partial: 0, failed: 0 };
-  const rows = roots(fresh);
+  const rows = checkableRoots(fresh);
   for (const [i, root] of rows.entries()) {
     if (!current()) throw Error(changed);
     progress(`Checking folder ${i + 1} of ${rows.length}…`);
@@ -143,25 +172,32 @@ export async function checkMusicFolders(client, shown, current, progress = () =>
       if (partial === null) result.unchanged++;
       else if (partial) result.partial++;
       else result.updated++;
-    } catch {
+    } catch (err) {
       if (!current()) throw Error(changed);
+      if (['review_required', 'split_changed'].includes(err.reason)) {
+        result.review ||= [];
+        result.review.push(root.path.split(/[\\/]/).pop() || root.path);
+      }
       result.failed++;
     }
   }
   return result;
 }
 
-export function checkResult({ updated, unchanged, partial, failed }) {
-  return (
-    [
-      updated && plural(updated) + ' updated',
-      unchanged && plural(unchanged) + ' unchanged',
-      partial && plural(partial) + ' partly listed',
-      failed && plural(failed) + ' could not be checked'
-    ]
-      .filter(Boolean)
-      .join(' · ') + (failed || partial ? '. Review in Manage folders.' : '.')
-  );
+export function checkResult({ updated, unchanged, partial, failed, review = [] }) {
+  const line = [
+    updated && plural(updated) + ' updated',
+    unchanged && plural(unchanged) + ' unchanged',
+    partial && plural(partial) + ' partly listed',
+    failed && plural(failed) + ' could not be checked'
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const settings = review.length
+    ? ' Review ' + review.join(', ') + ' in Team and settings → Folders.'
+    : '';
+  const manage = failed > review.length || partial ? ' Check Manage folders for details.' : '';
+  return line + '.' + settings + manage;
 }
 
 // Only a positive choice in the open review starts this tab's timer. It owns

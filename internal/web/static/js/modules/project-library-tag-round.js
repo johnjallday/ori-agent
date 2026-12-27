@@ -1485,11 +1485,15 @@ export class TagRoundView {
     }
     if (!this.open || this.draft !== draft || !this.asking) return;
     this.asking = false;
-    if (!answer) this.followLead = null;
+    // An empty answer also covers a refused or timed-out turn. Stop the
+    // automatic requests until the owner chooses to ask again.
+    const stopped = this.followLead && !answer?.suggestions;
+    if (stopped) this.followLead = null;
     const n = this.readOnly() ? 0 : draft.applySuggestions(answer?.suggestions, lead);
     this.leadMessage = n
       ? `${lead} suggested ${name} for ${n} of ${songs(this.host.words(), rows.length)}. Nothing is saved until you press Save.`
       : refusal || 'Nothing was suggested. Your choices are unchanged.';
+    if (stopped) this.leadMessage += ' Automatic requests stopped.';
     this.renderAsk();
   }
 
@@ -1497,6 +1501,7 @@ export class TagRoundView {
     const field = this.host.field();
     if (this.busy || this.readOnly() || !field || !entries.length) return;
     this.busy = true;
+    if (this.asking) this.followLead = null;
     this.asking = false;
     this.leadMessage = '';
     // Keyboard focus comes back to the pressed button once the next batch is
@@ -1548,6 +1553,7 @@ export class TagRoundView {
     const undo = this.undo;
     const start = this.start;
     if (!undo || this.busy) return;
+    this.followLead = null;
     this.asking = false;
     this.leadMessage = '';
     this.clearUndo();

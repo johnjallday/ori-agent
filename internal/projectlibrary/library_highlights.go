@@ -98,55 +98,68 @@ func (l *listingLabels) folder(entry Entry) string {
 	return folderRootLabel(views.roots[source.RootID])
 }
 
-func libraryHighlights(doc Document, state *workspace.AssistantProgramState, tags WordsField, stages []projecttemplates.HomeStageLabel, now time.Time) *LibraryHighlights {
+// Build the hints in the overview's existing pass. In particular, a verified
+// workspace may supply a different title from the project folder.
+type highlightBuilder struct {
+	labels *listingLabels
+	field  string
+	stages []projecttemplates.HomeStageLabel
+	now    time.Time
+	byName map[string][]HighlightSong
+	result LibraryHighlights
+}
+
+func newHighlightBuilder(doc Document, state *workspace.AssistantProgramState, tags WordsField, stages []projecttemplates.HomeStageLabel, now time.Time) *highlightBuilder {
 	uses := doc.TagUses(tags.ID)
 	known := listCandidates(uses, drawListFor(tags.ID, tags.TagKinds, doc.TagList, uses))
-	labels := newListingLabels(doc, state, known)
-	views := labels.views
-	result := &LibraryHighlights{}
-	byName := make(map[string][]HighlightSong)
-	var order []string
-	for _, entry := range doc.KeptEntries() {
-		if !labels.has(entry) {
-			continue
+	return &highlightBuilder{labels: newListingLabels(doc, state, known), field: tags.ID, stages: stages, now: now, byName: map[string][]HighlightSong{}}
+}
+
+func (b *highlightBuilder) add(entry Entry, row SearchRow) {
+	labels, now, result := b.labels, b.now, &b.result
+	if !labels.has(entry) {
+		return
+	}
+	folder := labels.folder(entry)
+	if row.LastSavedAt != nil && !row.LastSavedAt.After(now) && !row.LastSavedAt.Before(now.AddDate(0, 0, -7)) {
+		result.Recent++
+	}
+	if len(storedTagValues(entry, b.field)) == 0 {
+		result.Untagged++
+		if entry.TagsPassedAt == nil && len(labels.match(row.Name, folder)) > 0 {
+			result.Suggested++
 		}
-		row := catalogRow(entry, views.roots, views.inactive, "", false)
-		folder := labels.folder(entry)
-		if row.LastSavedAt != nil && !row.LastSavedAt.After(now) && !row.LastSavedAt.Before(now.AddDate(0, 0, -7)) {
-			result.Recent++
-		}
-		if len(storedTagValues(entry, tags.ID)) == 0 {
-			result.Untagged++
-			if entry.TagsPassedAt == nil && len(labels.match(row.Name, folder)) > 0 {
-				result.Suggested++
-			}
-		}
-		song := HighlightSong{ID: entry.ID, Name: row.Name, Folder: folder}
-		if key := titleKey(row.Name); key != "" {
-			if _, ok := byName[key]; !ok {
-				order = append(order, key)
-			}
-			byName[key] = append(byName[key], song)
-		}
-		if row.Stage == "unknown" && len(result.Stages) < 5 {
-			for _, stage := range stages {
-				if !holdsWords(nameWords(row.Name), nameWords(stage.Label)) && !strings.EqualFold(folder, stage.Label) {
-					continue
-				}
-				if song.Stage != "" {
-					song.Stage = "" // conflicting evidence
-					break
-				}
-				song.Stage = stage.Label
+	}
+	song := HighlightSong{ID: entry.ID, Name: row.Name, Folder: folder}
+	if key := titleKey(row.Name); key != "" {
+		b.byName[key] = append(b.byName[key], song)
+	}
+	if row.Stage == "unknown" && len(result.Stages) < 5 {
+		for _, stage := range b.stages {
+			if !holdsWords(nameWords(row.Name), nameWords(stage.Label)) && !strings.EqualFold(folder, stage.Label) {
+				continue
 			}
 			if song.Stage != "" {
-				result.Stages = append(result.Stages, song)
+				song.Stage = "" // conflicting evidence
+				break
 			}
+			song.Stage = stage.Label
 		}
+		if song.Stage != "" {
+			result.Stages = append(result.Stages, song)
+		}
+	}
+}
+
+func (b *highlightBuilder) finish() *LibraryHighlights {
+	result := &b.result
+	order := make([]string, 0, len(b.byName))
+	for key := range b.byName {
+		order = append(order, key)
 	}
 	slices.Sort(order)
 	for _, key := range order {
-		if group := byName[key]; len(group) > 1 {
+		if group := b.byName[key]; len(group) > 1 {
 			result.Similar++
 			if len(result.Pairs) < 5 {
 				result.Pairs = append(result.Pairs, group[:min(len(group), 5)])

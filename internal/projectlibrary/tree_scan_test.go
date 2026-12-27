@@ -146,3 +146,46 @@ func TestTreeCheckMatchesOnlyReviewedCompleteUnchangedListing(t *testing.T) {
 		t.Fatalf("check wrote library: %+v %v", after.Scans, err)
 	}
 }
+
+func TestTreeCheckCannotInterruptConcurrentListing(t *testing.T) {
+	r, scope, _, _, root := connectedMusicRoot(t)
+	start := Scan{ID: newID(), RootID: root.ID, RootRevision: root.Revision,
+		RootDigest: rootDigest(scope, "scan_source", root.Path, root.FileIdentity, root.Revision),
+		Status:     "running", StartedAt: time.Now().UTC()}
+	_, _, err := r.library.mutate(scope, 3, operation{key: "live-scan", action: "scan_start", digest: "reviewed"},
+		func(doc *Document) (string, error) {
+			doc.Scans = append(doc.Scans, start)
+			return start.ID, nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := r.library.Read(scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disclosure, limit := TreeScanDisclosure(nil)
+	same, err := r.TreeUnchanged(t.Context(), scope, root.ID, doc.Revision, TreeCheck{true, root.Revision, disclosure, limit})
+	if !errors.Is(err, ErrConflict) || same {
+		t.Fatalf("live scan should refuse the review: %v, %v", same, err)
+	}
+}
+
+func TestTreeCheckNoticesReplacedOrOlderFactsSource(t *testing.T) {
+	newest := FactsSource{File: "Song.rpp", Identity: "file1", Size: 50, ModifiedAt: roundNow}
+	older := FactsSource{File: "Alternate.rpp", Identity: "file2", Size: 70, ModifiedAt: roundNow.Add(-time.Hour)}
+	before := Observation{Facts: &ObservedFacts{ReadFrom: newest}, OtherFacts: []FileFacts{{ReadFrom: older}}}
+	observed := Candidate{DatedFile: &newest, Files: []FactsSource{newest, older}}
+	if !sameFactsSources(before, observed) {
+		t.Fatal("same files reported changed")
+	}
+	observed.Files[1].Size++
+	if sameFactsSources(before, observed) {
+		t.Fatal("changed older take went unnoticed")
+	}
+	observed.Files[1] = older
+	newest.Identity = "replacement"
+	if sameFactsSources(before, observed) {
+		t.Fatal("same save time hid replacement project")
+	}
+}
