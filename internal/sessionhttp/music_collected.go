@@ -37,6 +37,7 @@ const (
 // set only while the saved text still passes Ori's address check; otherwise
 // the whole note is Text and nothing can be opened from it.
 type collectedItem struct {
+	Version   string                      `json:"version"`
 	ID        string                      `json:"id"`
 	Kind      string                      `json:"kind"`
 	Title     string                      `json:"title"`
@@ -68,7 +69,7 @@ func collectedKind(tags []string) string {
 // first line, so it stays an ordinary note a person can edit anywhere; the
 // address is checked again on every read.
 func collectedFromNote(note *session.WorkspaceNote) collectedItem {
-	item := collectedItem{ID: note.ID, Kind: collectedKind(note.Tags), Title: note.Name, UpdatedAt: note.UpdatedAt}
+	item := collectedItem{Version: musicNoteVersion(note), ID: note.ID, Kind: collectedKind(note.Tags), Title: note.Name, UpdatedAt: note.UpdatedAt}
 	text := strings.TrimSpace(note.Content)
 	if item.Kind == collectedReference {
 		first, rest, _ := strings.Cut(text, "\n")

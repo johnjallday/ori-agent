@@ -159,3 +159,17 @@ func originalDefinition(root, local *agent.Agent, instance workspace.AgentInstan
 	// never a comparison to a possibly customized song prompt alone.
 	return trackedDigest != "" && CopyDigest(root) == trackedDigest
 }
+
+// SharedSource witnesses an existing, enabled hire only. A later assignment
+// must supply the same witness to the role adapter, even for a namesake.
+func (s *Service) SharedSource(homeID string, team Team, name string) string {
+	witness := s.bindWitness(name)
+	if witness == "" {
+		return ""
+	}
+	hired, err := s.HomeAssistant(homeID, team.PluginID, team.BlueprintID)
+	if err != nil || hired != name {
+		return ""
+	}
+	return witness
+}

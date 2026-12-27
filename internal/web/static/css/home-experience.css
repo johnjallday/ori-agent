@@ -1351,3 +1351,31 @@ body:has(.ws-cmd .home-experience) #personalAssistantLauncher .personal-assistan
   width: 100%;
   padding: 0.55rem 0.8rem;
 }
+
+dialog.home-review.music-project {
+  width: min(37rem, 96vw);
+}
+.music-project .music-project-place {
+  background: var(--hr-inset);
+  border-radius: 0.65rem;
+  padding: 0.8rem 1rem;
+  font-weight: 600;
+}
+.music-project .music-project-list {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 1rem;
+}
+.music-project .music-project-list button {
+  text-align: left;
+}
+.music-project .music-link-row small,
+.music-project section p {
+  white-space: pre-wrap;
+}
+.music-project .music-link-row {
+  min-width: 0;
+}
+.music-project footer {
+  flex-wrap: wrap;
+}
