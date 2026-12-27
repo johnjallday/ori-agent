@@ -79,6 +79,107 @@ test('prepare a disposable shortlist', async ({ page, request }) => {
   });
 });
 
+const localModel = process.env.ORI_PROJECT_LOCAL_MODEL;
+test('manual selection stays available before a manager is hired', async ({ page, request }) => {
+  const base = await findBase(request);
+  await overview(page, base.slug);
+  await choose(page);
+  await press(page, 'Explore shortlist');
+  await expect(sheet(page)).toContainText('You can choose a song yourself');
+  await press(page, 'Music 01');
+  await expect(sheet(page)).toContainText('Music 01.rpp');
+  await press(page, 'Cancel');
+});
+
+test('a local manager suggests two different songs with only selected material', async ({
+  page,
+  request
+}) => {
+  test.skip(!localModel, 'Opt in with a local LM Studio model and disposable songs');
+  test.setTimeout(240000);
+  const base = await findBase(request);
+  const { get, post } = client(request);
+  const root = '/api/workspaces/' + base.id;
+  const api = root + '/assistant-program';
+  const folders = async () =>
+    (await get('/api/workspaces')).folders.filter((f: any) => f.parent_id === base.id);
+  expect(await folders()).toEqual([]);
+  const role = (await get(root + '/roles')).roles.roles.find(
+    (r: any) => r.role_id === 'portfolio_manager'
+  );
+  if (role.state === 'empty') {
+    const hire = await request.put(root + '/roles/portfolio_manager', {
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      data: { name: 'Music Portfolio Manager', provider: 'lmstudio', model: localModel }
+    });
+    expect(hire.ok(), await hire.text()).toBeTruthy();
+  }
+  const offer = await post(api + '/project/advice-options', {});
+  expect(offer.provider).toEqual('lmstudio');
+  expect(offer.model).toEqual(localModel);
+  expect(offer.songs.map((s: any) => s.name).sort()).toEqual(['Music 01', 'Music 02', 'Music 03']);
+  const idea = (await get(api + '/collected')).collected.items.find(
+    (i: any) => i.title === 'Night bus'
+  );
+  expect(idea.text).toEqual('Try a quiet opening');
+  const sent: any[] = [];
+  await page.route('**/assistant-program/project/advise', async route => {
+    const data = route.request().postDataJSON();
+    expect(data.version).toBe(offer.version);
+    expect(data.material).toEqual([{ id: idea.id, version: idea.version }]);
+    expect(data.songs).toHaveLength(sent.length === 0 ? 2 : 1);
+    for (const s of data.songs) expect(offer.songs).toContainEqual(expect.objectContaining(s));
+    sent.push(data);
+    await route.continue();
+  });
+  await overview(page, base.slug);
+  await choose(page);
+  await press(page, 'Explore shortlist');
+  const ask = async () => {
+    await sheet(page).getByLabel('Direction').selectOption('experiment');
+    await sheet(page)
+      .getByLabel(/Night bus/)
+      .check();
+    await expect(sheet(page).getByLabel(/Drum sound/)).not.toBeChecked();
+    const response = page.waitForResponse('**/assistant-program/project/advise', {
+      timeout: 100000
+    });
+    await sheet(page)
+      .getByRole('button', { name: /^Ask manager/ })
+      .click();
+    const answer = await response;
+    expect(answer.ok(), await answer.text()).toBeTruthy();
+    await expect(sheet(page)).toContainText('A suggestion from Music Portfolio Manager');
+    await expect(sheet(page)).toContainText((await answer.json()).reason);
+    return sheet(page).locator('h3').innerText();
+  };
+  await expect(sheet(page)).toContainText(localModel!);
+  await expect(sheet(page).getByRole('button', { name: 'Ask manager' })).toBeDisabled();
+  await sheet(page).getByLabel('Music 01', { exact: true }).check();
+  await sheet(page).getByLabel('Music 02').check();
+  await sheet(page)
+    .getByLabel(/Night bus/)
+    .check();
+  await shot(page, '04-share');
+  const first = await ask();
+  expect(['Music 01', 'Music 02']).toContain(first);
+  await shot(page, '05-suggestion');
+  await press(page, 'Review workspace');
+  await expect(sheet(page).getByLabel(/Night bus/)).not.toBeChecked();
+  await press(page, 'Back');
+  await press(page, 'Try another');
+  await expect(sheet(page).getByLabel(new RegExp('^' + first))).toBeDisabled();
+  await expect(sheet(page).getByLabel(/Night bus/)).not.toBeChecked();
+  await sheet(page).getByLabel('Music 03').check();
+  expect(await ask()).toBe('Music 03');
+  await shot(page, '06-another');
+  await press(page, 'Keep on shortlist');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('.music-base-shortlist')).toContainText('Shortlist (3)');
+  expect(sent).toHaveLength(2);
+  expect(await folders()).toEqual([]);
+});
+
 test('review one exact file, go back and cancel without a grant', async ({ page, request }) => {
   const base = await findBase(request);
   await overview(page, base.slug);

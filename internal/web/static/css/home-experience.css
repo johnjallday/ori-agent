@@ -1379,3 +1379,8 @@ dialog.home-review.music-project {
 .music-project footer {
   flex-wrap: wrap;
 }
+.music-project .music-project-starts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

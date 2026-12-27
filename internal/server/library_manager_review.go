@@ -44,6 +44,7 @@ func (b *ServerBuilder) wireLibraryManagerReview() {
 	// reading phase, under the same caps and receipt.
 	b.sessionHandler.SetLibraryReader(runner.AskReading)
 	b.sessionHandler.SetLibraryTagAsker(runner.AskTags)
+	b.sessionHandler.SetMusicAdviceModel(b.musicAdviceModel)
 	b.eventBus.Subscribe(runner.HandleScanCompleted, func(event workspace.Event) bool {
 		return event.Type == workspace.EventLibraryScanCompleted
 	})
