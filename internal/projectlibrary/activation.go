@@ -324,7 +324,8 @@ func (s *ActivationService) reviewPlacement(ctx context.Context, scope Scope, en
 		return ActivationReview{}, ErrUnavailable
 	}
 	preview, err := creator.Preview(ctx, creatorScope, activationRequest(token, binding))
-	if err != nil || preview.Projection.HomeWillBeCreated || preview.Projection.EntryName != selectedFile {
+	if err != nil || preview.Projection.HomeWillBeCreated || preview.Projection.EntryName != selectedFile ||
+		(project != nil && preview.Projection.SelectedFolder != project.Choice.Folder) {
 		return ActivationReview{}, ErrUnavailable
 	}
 	binding.CreatorInputDigest, binding.CreatorOwnerDigest = preview.InputDigest, preview.OwnerDigest
@@ -451,7 +452,17 @@ func (s *ActivationService) commit(ctx context.Context, scope Scope, entryID, to
 	// but cannot strand that exact already-linked run on retry. All source,
 	// provider and reciprocal-link checks below still apply to recovery.
 	if !found && (!review.ExpiresAt.After(a.library.now().UTC()) || review.Revision != doc.Revision) {
-		return ActivationResult{}, ErrConflict
+		if !passive {
+			return ActivationResult{}, ErrConflict
+		}
+		// The child may already own the attachment without a reciprocal
+		// link. Verify the run marker and pinned source before reconciliation.
+		child, childErr := a.owners.Get(projectconnection.ProjectWorkspaceIDForRun(review.TargetID))
+		folder, resolveErr := resolver.Resolve(token)
+		if childErr != nil || resolveErr != nil || !projectconnection.SavedAttachmentForRun(child, creatorScope, scope.HomeID, request, folder) {
+			return ActivationResult{}, ErrConflict
+		}
+		creatorScope.ResumeOnly = true
 	}
 	if !found {
 		preview, previewErr := creator.Preview(ctx, creatorScope, request)
@@ -480,6 +491,7 @@ func (s *ActivationService) commit(ctx context.Context, scope Scope, entryID, to
 	if _, err := resolver.Resolve(token); err != nil {
 		return ActivationResult{}, ErrUnavailable
 	}
+	recovering := found || creatorScope.ResumeOnly
 	var accepted ExactLink
 	var setupOpen func(*workspace.AssistantProgramState) error
 	if setupOfferID != "" {
@@ -519,8 +531,8 @@ func (s *ActivationService) commit(ctx context.Context, scope Scope, entryID, to
 			for i := range current.Reviews {
 				r := &current.Reviews[i]
 				if r.Token == token && r.Action == "activate_project" && r.ConsumedAt == nil &&
-					r.Digest == digest && (r.Revision == current.Revision || (passive && found)) &&
-					(found || r.ExpiresAt.After(a.library.now().UTC())) {
+					r.Digest == digest && (r.Revision == current.Revision || (passive && recovering)) &&
+					(recovering || r.ExpiresAt.After(a.library.now().UTC())) {
 					now := a.library.now().UTC()
 					r.ConsumedAt = &now
 					accepted = ExactLink{WorkspaceID: child.ID, LinkID: link.ID, Revision: link.StateRevision}

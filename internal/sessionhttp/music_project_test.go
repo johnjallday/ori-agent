@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -110,6 +111,14 @@ func prepareBlank(t *testing.T, h *Handler, home *workspace.Workspace, copies ..
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil || response.Token == "" {
 		t.Fatalf("review: %d %s", w.Code, w.Body)
 	}
+	// Mirror the reserved child for the independent in-memory workspace fixture.
+	var child string
+	if err := h.store.DB().QueryRowContext(t.Context(), "SELECT child_id FROM music_project_reviews WHERE token=?", response.Token).Scan(&child); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.CreateWorkspace(t.Context(), &session.Workspace{ID: child, OwnerUserID: home.OwnerUserID, ParentID: home.ID, Name: "New idea", Status: session.WorkspaceStatusActive}); err != nil {
+		t.Fatal(err)
+	}
 	return response.Token
 }
 
@@ -193,10 +202,6 @@ func TestMusicProjectInterruptedCopiesRetryOnlyThisChild(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT child_id FROM music_project_reviews WHERE token=?", token).Scan(&child); err != nil {
 		t.Fatal(err)
 	}
-	// The fixture uses independent memory and SQL stores.
-	if err := h.store.CreateWorkspace(ctx, &session.Workspace{ID: child, Name: "New idea"}); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := db.ExecContext(ctx, `CREATE TRIGGER fail_second_copy BEFORE INSERT ON workspace_notes WHEN NEW.name='Second'
         BEGIN SELECT RAISE(ABORT,'interrupted'); END`); err != nil {
 		t.Fatal(err)
@@ -259,5 +264,65 @@ func TestMusicProjectRefusesChangedRuntimeBeforeStaffingOrCopy(t *testing.T) {
 	ws.AllowNativeMCPCLI = true
 	if musicAccessAllowed(ws, true) {
 		t.Fatal("allowed native MCP")
+	}
+}
+
+func TestMusicProjectRetryRefusesRemovedOrReplacedAssistant(t *testing.T) {
+	if !reviewedProjectBindings(workspace.AssistantRoleBindingSet{}, nil) {
+		t.Fatal("new vacancy refused")
+	}
+	if reviewedProjectBindings(workspace.AssistantRoleBindingSet{StateRevision: 2}, nil) {
+		t.Fatal("approved a second hire after removal")
+	}
+	b := workspace.AssistantRoleBindingSet{StateRevision: 1, Bindings: []workspace.AssistantRoleBinding{{RoleID: "lead", AgentInstanceID: "first", AgentName: "Pat"}}}
+	agents := []workspace.AgentInstance{{RoleID: "lead", ID: "first", Name: "Pat"}}
+	if !reviewedProjectBindings(b, agents) {
+		t.Fatal("cannot recover original hire")
+	}
+	b.StateRevision = 3
+	if reviewedProjectBindings(b, agents) {
+		t.Fatal("accepted replacement")
+	}
+}
+
+func TestMusicProjectReadsRuntimeFromCanonicalFolder(t *testing.T) {
+	h, cleanup := createTestHandler(t)
+	defer cleanup()
+	files, _ := newTestFileStore(t, h)
+	h.SetWorkspaceStore(files)
+	h.SetWorkspaceTaskStore(workspace.NewSyncStore(session.NewWorkspaceStoreAdapter(h.store), files))
+	ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Runtime review"})
+	ws.OwnerUserID = "local"
+	if err := h.workspaceTaskStore.Save(ws); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Update(ws.ID, func(w *workspace.Workspace) error {
+		w.RuntimeState = &workspace.WorkspaceRuntimeState{SelectedModeID: "ori_assisted"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.checkMusicRuntime(ws.ID, true); err == nil {
+		t.Fatal("missed live mode on disk")
+	}
+}
+
+func TestMusicProjectDoesNotCopyToChangedSQLDestination(t *testing.T) {
+	h, _, home := collectedBase(t)
+	_, item, _ := postCollected(t, h, home.ID, map[string]string{"id": uuid.NewString(), "title": "Private", "kind": "idea"})
+	token := prepareBlank(t, h, home, musicItemRef{item.ID, item.Version})
+	db := h.store.DB()
+	var child string
+	if err := db.QueryRowContext(t.Context(), "SELECT child_id FROM music_project_reviews WHERE token=?", token).Scan(&child); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), "UPDATE workspaces SET status='trashed', version=version+1 WHERE id=?", child); err != nil {
+		t.Fatal(err)
+	}
+	if w := confirmBlank(h, home.ID, token); w.Code != 409 || !strings.Contains(w.Body.String(), "unfinished") {
+		t.Fatalf("wrong destination %d %s", w.Code, w.Body)
+	}
+	if notes, err := h.store.ListNotesByWorkspace(t.Context(), child); err != nil || len(notes) != 0 {
+		t.Fatal("material disclosed", err)
 	}
 }

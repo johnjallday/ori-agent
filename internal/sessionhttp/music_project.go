@@ -102,6 +102,7 @@ func (h *Handler) projectTeamOffer(scope projectlibrary.Scope, home *workspace.W
 	}
 	team := shared.team
 	offer.Role = team.Roles[0].Label
+	var definition string
 	consent := home.GetAssistantProgramState().StaffingConsentFor(team.PluginID, team.BlueprintID)
 	if consent != nil {
 		if consent.Validate() != nil || (consent.Active() && consent.TeamDigest != team.Digest) {
@@ -117,14 +118,17 @@ func (h *Handler) projectTeamOffer(scope projectlibrary.Scope, home *workspace.W
 		consent = &copy
 		if consent.Active() && h.projectStaffing != nil && h.assistantWorkspaceRoleStaffer != nil {
 			if role, ok := consent.Role(team.Roles[0].ID); ok && role.AgentName != "" {
-				offer.sourceWitness = h.projectStaffing.SharedSource(home.ID, shared.staffing(), role.AgentName)
+				offer.sourceWitness, definition = h.projectStaffing.SharedSource(home.ID, shared.staffing(), role.AgentName)
 				if offer.sourceWitness != "" {
 					offer.Assistant = role.AgentName
 				}
 			}
 		}
 	}
-	offer.teamVersion = musicDigest(team.Digest, consent, offer.sourceWitness)
+	// Only an unconfirmed choice depends on the process-local witness.
+	// Recovery compares the same approved hire and private definition,
+	// then passes the newly resolved witness to the guarded assignment.
+	offer.teamVersion = musicDigest(team.Digest, consent, definition)
 	return nil
 }
 
@@ -155,7 +159,7 @@ func (h *Handler) projectOptions(ctx context.Context, scope projectlibrary.Scope
 	if err != nil {
 		return offer, err
 	}
-	offer.Version = musicDigest(offer.baseVersion, offer.choice.Version, offer.teamVersion, offer.Name, offer.Files, offer.Folder)
+	offer.Version = musicDigest(offer.baseVersion, offer.choice.Version, offer.teamVersion, offer.sourceWitness, offer.Name, offer.Files, offer.Folder)
 	return offer, nil
 }
 

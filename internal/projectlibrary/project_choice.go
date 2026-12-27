@@ -61,22 +61,8 @@ func (a *ActivationInspector) ChooseProject(ctx context.Context, scope Scope, id
 		return ProjectChoice{}, ErrConflict
 	}
 	folder := filepath.Join(root.Path, source.songPath())
-	// Attaching a folder containing another listed song or approved root
-	// would also expose that song. Never promote a collection into a project.
-	for _, other := range doc.Entries {
-		if other.ID == id {
-			continue
-		}
-		for _, obs := range other.Observations {
-			if r, ok := roots[obs.RootID]; ok && insideProject(folder, filepath.Join(r.Path, obs.songPath())) {
-				return ProjectChoice{}, ErrConflict
-			}
-		}
-	}
-	for _, r := range roots {
-		if r.ID != root.ID && insideProject(folder, r.Path) {
-			return ProjectChoice{}, ErrConflict
-		}
+	if overlapsOtherProject(folder, id, root.ID, doc.Entries, roots, inactive) {
+		return ProjectChoice{}, ErrConflict
 	}
 	template, provider, err := a.providerFor(scope, e.BlueprintID, e.ProjectFiles[0])
 	if err != nil {
@@ -96,7 +82,7 @@ func (a *ActivationInspector) ChooseProject(ctx context.Context, scope Scope, id
 		scan = projectconnection.ScanProjectFolder
 	}
 	observed, err := scan(folder, template.ProjectConnection.AttachExisting)
-	if err != nil || slices.ContainsFunc(e.ProjectFiles, func(f string) bool { return !slices.Contains(observed.Candidates, f) }) {
+	if err != nil || !matchesProjectScan(folder, e.ProjectFiles, observed) {
 		return ProjectChoice{}, ErrConflict
 	}
 	binding := ActivationBinding{EntryID: id, EntryRevision: entry.Revision, RootID: root.ID, RootRevision: root.Revision,
@@ -110,6 +96,33 @@ func (a *ActivationInspector) ChooseProject(ctx context.Context, scope Scope, id
 	}
 	return ProjectChoice{Name: row.Name, Files: e.ProjectFiles, Folder: folder, Blueprint: e.BlueprintID,
 		Version: version, Star: star, ScanDigest: observed.Digest, Revision: doc.Revision}, nil
+}
+
+// A scanner may normalize a path before looking it up. Require exact
+// equality and a complete candidate set, otherwise a new listing is needed.
+func matchesProjectScan(folder string, files []string, scan projectconnection.ExistingProjectScan) bool {
+	return folder == scan.Root && len(files) == len(scan.Candidates) && !slices.ContainsFunc(files, func(f string) bool { return !slices.Contains(scan.Candidates, f) })
+}
+
+func overlapsOtherProject(folder, id, rootID string, entries []Entry, roots map[string]Root, inactive map[string]bool) bool {
+	// Attaching a folder containing another listed song or approved root
+	// would also expose that song. Never promote a collection into a project.
+	for _, other := range entries {
+		if other.ID == id {
+			continue
+		}
+		for _, obs := range other.Observations {
+			if r, ok := roots[obs.RootID]; ok && r.RevokedAt == nil && !inactive[r.ID] && insideProject(folder, filepath.Join(r.Path, obs.songPath())) {
+				return true
+			}
+		}
+	}
+	for _, r := range roots {
+		if r.ID != rootID && r.RevokedAt == nil && !inactive[r.ID] && insideProject(folder, r.Path) {
+			return true
+		}
+	}
+	return false
 }
 
 func insideProject(folder, path string) bool {
@@ -157,7 +170,7 @@ func (a *ActivationInspector) checkProjectScan(scope Scope, root Root, b Activat
 		scan = projectconnection.ScanProjectFolder
 	}
 	observed, err := scan(path, template.ProjectConnection.AttachExisting)
-	if err != nil || observed.Digest != b.ScanDigest {
+	if err != nil || observed.Root != path || observed.Digest != b.ScanDigest {
 		return ErrConflict
 	}
 	return nil

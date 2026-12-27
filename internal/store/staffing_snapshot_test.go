@@ -251,3 +251,35 @@ func TestStaffingSnapshotIncludesLegacyAndBeyondFifty(t *testing.T) {
 		t.Fatal("cancelled scan returned success")
 	}
 }
+
+func TestStaffingDefinitionSurvivesRestartButWitnessDoesNot(t *testing.T) {
+	c, fixture, _ := compositeWithWorkspaces(t)
+	if err := c.CreateAgent("Scout", &CreateAgentConfig{SystemPrompt: "first"}); err != nil {
+		t.Fatal(err)
+	}
+	profile := func(c *CompositeStore) StaffingProfile {
+		rows := c.ReadStaffingSnapshot(t.Context()).Profiles
+		if len(rows) != 1 || rows[0].DefinitionDigest == "" {
+			t.Fatal("missing reviewed definition")
+		}
+		return rows[0]
+	}
+	before := profile(c)
+	reopened := fixture.open(t)
+	if err := reopened.UpdateAgent("Scout", func(a *agent.Agent) error {
+		a.DefaultToolbox = types.NewAgentDefaultToolbox()
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	after := profile(reopened)
+	if before.Witness == after.Witness || before.DefinitionDigest != after.DefinitionDigest {
+		t.Fatal("restart did not distinguish assignment authority from definition")
+	}
+	if _, err := MutateDefinition(c, "Scout", func(a *agent.Agent) error { a.Settings.SystemPrompt = "second"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if profile(c).DefinitionDigest == before.DefinitionDigest {
+		t.Fatal("a changed definition matched")
+	}
+}

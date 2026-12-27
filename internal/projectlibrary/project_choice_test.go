@@ -6,6 +6,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/johnjallday/ori-agent/internal/projectconnection"
 
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -101,5 +104,87 @@ func TestReviewedProjectPreservesGoalWithoutTicketsOrImplicitFileChoice(t *testi
 	other, err := svc.ReviewProject(t.Context(), scope, "alternates", "Take A.rpp", "second", "", plan)
 	if err == nil || other.Token != "" {
 		t.Fatal("second creation offered")
+	}
+}
+
+func TestChooseProjectRefusesUnlistedAlternativeAndChangedPath(t *testing.T) {
+	a, scope, _, _, tree, _ := activationFixture(t)
+	if err := os.WriteFile(filepath.Join(tree.single, "Take B.rpp"), []byte("extra"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ChooseProject(t.Context(), scope, "single"); err == nil {
+		t.Fatal("accepted a new unlisted take")
+	}
+	scan := projectconnection.ExistingProjectScan{Root: "/Music/Take", Candidates: []string{"a.rpp"}}
+	if matchesProjectScan("/Music/Take ", scan.Candidates, scan) {
+		t.Fatal("accepted a trimmed sibling")
+	}
+}
+
+func TestProjectOverlapIgnoresRevokedHistoryButNotLiveNeighbors(t *testing.T) {
+	now := time.Now()
+	roots := map[string]Root{"old": {ID: "old", Path: "/Music", RevokedAt: &now}, "new": {ID: "new", Path: "/Music"}}
+	entries := []Entry{{ID: "historical", Observations: []Observation{{RootID: "old", RelativeFolder: "Song"}}}}
+	blocked := func(inactive bool) bool {
+		return overlapsOtherProject("/Music/Song", "current", "new", entries, roots, map[string]bool{"old": inactive})
+	}
+	if blocked(false) {
+		t.Fatal("revoked observation blocked a fresh listing")
+	}
+	roots["old"] = Root{ID: "old", Path: "/Music/Song"}
+	if blocked(true) || !blocked(false) {
+		t.Fatal("failed to distinguish inactive and live nested roots")
+	}
+}
+
+type interruptSavedProject struct {
+	*workspace.FileStore
+	child string
+}
+
+func (s *interruptSavedProject) Save(ws *workspace.Workspace) error {
+	if err := s.FileStore.Save(ws); err != nil {
+		return err
+	}
+	if s.child == ws.ID {
+		panic("interrupted before Home link")
+	}
+	return nil
+}
+
+func TestReviewedProjectResumesSavedChildBeforeHomeLinkAfterExpiry(t *testing.T) {
+	a, scope, _, file, _, plugins := activationFixture(t)
+	crash := &interruptSavedProject{FileStore: file}
+	svc := NewActivationService(a, realActivationCreator(t, scope, crash, plugins))
+	choice, err := a.ChooseProject(t.Context(), scope, "single")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := ProjectReview{Choice: choice, Digest: strings.Repeat("b", 64)}
+	r, err := svc.ReviewProject(t.Context(), scope, "single", "Song.rpp", "Saved", "Goal", plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	crash.child = r.ChildID
+	commit := func() (ActivationResult, error) {
+		return svc.CommitProject(t.Context(), scope, "single", r.Token, "retry", plan.Digest)
+	}
+	func() {
+		defer func() {
+			if got := recover(); got != "interrupted before Home link" {
+				t.Fatalf("did not interrupt at save: %v", got)
+			}
+		}()
+		_, _ = commit()
+	}()
+	saved, err := file.Get(r.ChildID)
+	if err != nil || saved.GetAssistantProjectLink() != nil {
+		t.Fatal("expected saved child without link", err)
+	}
+	crash.child = ""
+	a.library.now = func() time.Time { return r.ExpiresAt.Add(time.Minute) }
+	result, err := commit()
+	if err != nil || result.WorkspaceID != r.ChildID || a.CheckProject(scope, "single", r.Token, plan.Digest, r.ChildID) != nil {
+		t.Fatalf("recovery %+v %v", result, err)
 	}
 }

@@ -1,6 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync
+} from 'node:fs';
 import { join } from 'node:path';
 import { installLocalCdn } from './helpers/offline-cdn';
 import {
@@ -31,14 +39,15 @@ const overview = async (page: Page, slug: string) => {
 const choose = (page: Page) =>
   page.locator('.music-base-shortlist').getByRole('button', { name: 'Choose a project' }).click();
 test.beforeEach(async ({ page, request }) => {
-  await sandboxHome(request, sandbox!);
+  const home = await sandboxHome(request, sandbox!);
+  expect(home).toBe(realpathSync(sandbox!));
   await installLocalCdn(page);
   page.setDefaultTimeout(12000);
 });
 
 test('prepare a disposable shortlist', async ({ page, request }) => {
   const base = await seedMusicBase(request, sandbox!);
-  writeFileSync(join(base.home, 'Music', 'Music 02', 'Earlier.rpp'), 'earlier');
+  writeFileSync(join(base.home, 'Music', 'Music 02', 'Earlier.rpp'), 'earlier', { flag: 'wx' });
   await overview(page, base.slug);
   await choose(page);
   await press(page, 'Start from scratch');
@@ -280,7 +289,15 @@ test('a changed project needs a fresh review and a lost reply recovers the same 
     .getByRole('button', { name: /^Music 01/ })
     .click();
   await fill();
-  writeFileSync(path, 'changed before confirm');
+  expect(realpathSync(path)).toBe(path);
+  const file = openSync(path, constants.O_RDWR | constants.O_NOFOLLOW | constants.O_APPEND);
+  try {
+    expect(fstatSync(file).nlink).toBe(1);
+    expect(readFileSync(file, 'utf8')).toBe('unchanged Music 01');
+    writeFileSync(file, ' changed before confirm');
+  } finally {
+    closeSync(file);
+  }
   await press(page, 'Create workspace');
   await expect(sheet(page)).toContainText('Review needed');
   expect((await get('/api/workspaces')).folders.length).toBe(before.length);
@@ -306,6 +323,19 @@ test('a changed project needs a fresh review and a lost reply recovers the same 
   await expect(sheet(page).getByRole('button', { name: 'Retry' })).toBeVisible({ timeout: 20000 });
   expect(accepted.workspace_id).toBeTruthy();
   await shot(page, '09-retry');
+  // A conflict during reconciliation must keep the original retry handle.
+  await page.route(
+    '**/assistant-program/project/confirm',
+    route =>
+      route.fulfill({
+        status: 409,
+        json: { reason: 'unfinished', error: 'A catalog write was interrupted.' }
+      }),
+    { times: 1 }
+  );
+  await press(page, 'Retry');
+  await expect(sheet(page)).toContainText('A catalog write was interrupted.');
+  await shot(page, '17-unfinished');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await choose(page);
   await press(page, 'Retry');
@@ -354,7 +384,7 @@ test('a changed project needs a fresh review and a lost reply recovers the same 
   expect(saved.directory_references.map((r: any) => r.path)).toEqual([join(home, 'Music', name)]);
   expect(saved.shared_data.project_entry.relative_path).toBe(name + '.rpp');
   expect(saved.setup_wizard_progress.steps[0].selected_option).toBe('file_only');
-  expect(readFileSync(path, 'utf8')).toBe('changed before confirm');
+  expect(readFileSync(path, 'utf8')).toBe('unchanged Music 01 changed before confirm');
   const rows = (await get(api + '/library/projects?view=shortlist&folder_sections=1')).rows;
   expect(rows.length).toEqual(3);
   const row = rows.find((r: any) => r.name === 'Night bus demo' || r.name === name);

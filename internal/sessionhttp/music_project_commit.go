@@ -107,6 +107,12 @@ func (h *Handler) CommitMusicProject(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		if errors.Is(err, projectlibrary.ErrConflict) || errors.Is(err, session.ErrProjectMaterialChanged) || errors.Is(err, sql.ErrNoRows) {
+			if run.state == "started" {
+				// A child or an independent Home write may already be durable.
+				// A conflict must not discard the only handle to that run.
+				respondCollected(w, http.StatusConflict, "unfinished", "The workspace review changed during creation. Retry to check the same workspace. Ori won’t replace changed choices.")
+				return
+			}
 			projectChanged(w)
 		} else {
 			logger.Warn("Music workspace delivery could not finish", logger.Fields{"workspace_id": run.child, "state": run.state, "error": err.Error()})
@@ -219,10 +225,22 @@ func (h *Handler) deliverMusicProject(ctx context.Context, scope projectlibrary.
 	if _, err := h.checkMusicTeam(scope, run); err != nil {
 		return err
 	}
-	if err := h.checkMusicChild(scope, run, false); err != nil {
-		return err
+	// Keep folder-only permissions stable across the SQL transaction.
+	// The same write compares the primary owner, parent, status and version.
+	finish := func(folder *workspace.Workspace) error {
+		primary, err := h.workspaceTaskStore.Get(run.child)
+		if err != nil || validateMusicChild(primary, scope, run, false) != nil {
+			return projectlibrary.ErrConflict
+		}
+		if folder != nil && (validateMusicChild(folder, scope, run, false) != nil || primary.FolderSlug != folder.FolderSlug) {
+			return projectlibrary.ErrConflict
+		}
+		return session.NewSQLiteStore(db).CompleteMusicProject(ctx, scope.OwnerUserID, scope.HomeID, run.token, run.child, primary.Version, originals)
 	}
-	return session.NewSQLiteStore(db).CompleteMusicProject(ctx, scope.OwnerUserID, scope.HomeID, run.token, run.child, originals)
+	if h.workspaceStore != nil {
+		return h.workspaceStore.WithFencedRecord(run.child, finish)
+	}
+	return finish(nil)
 }
 
 func (h *Handler) checkMusicTeam(scope projectlibrary.Scope, run *musicRun) (projectOffer, error) {
@@ -276,6 +294,13 @@ func (h *Handler) checkMusicRuntime(id string, requireSelection bool) error {
 	if err != nil || ws == nil || !musicAccessAllowed(ws, requireSelection) {
 		return projectlibrary.ErrConflict
 	}
+	if h.workspaceStore == nil {
+		return nil
+	}
+	ws, err = h.workspaceStore.Get(id)
+	if err != nil || ws == nil || ws.ID != id || !musicAccessAllowed(ws, requireSelection) {
+		return projectlibrary.ErrConflict
+	}
 	return nil
 }
 
@@ -297,8 +322,21 @@ func musicAccessAllowed(ws *workspace.Workspace, requireSelection bool) bool {
 
 func (h *Handler) checkMusicChild(scope projectlibrary.Scope, run *musicRun, beforeStaffing bool) error {
 	ws, err := h.workspaceTaskStore.Get(run.child)
+	if err != nil || validateMusicChild(ws, scope, run, beforeStaffing) != nil {
+		return projectlibrary.ErrConflict
+	}
+	if h.workspaceStore != nil {
+		folder, err := h.workspaceStore.Get(run.child)
+		if err != nil || validateMusicChild(folder, scope, run, beforeStaffing) != nil {
+			return projectlibrary.ErrConflict
+		}
+	}
+	return nil
+}
+
+func validateMusicChild(ws *workspace.Workspace, scope projectlibrary.Scope, run *musicRun, beforeStaffing bool) error {
 	d := run.Draft
-	if err != nil || ws == nil || ws.Status != workspace.StatusActive || ws.OwnerUserID != scope.OwnerUserID || ws.ParentID != scope.HomeID ||
+	if ws == nil || ws.ID != run.child || ws.Status != workspace.StatusActive || ws.OwnerUserID != scope.OwnerUserID || ws.ParentID != scope.HomeID ||
 		ws.Name != d.Name || ws.Mission != d.Goal || ws.GoalFirstRunPending || !musicAccessAllowed(ws, !beforeStaffing) {
 		return projectlibrary.ErrConflict
 	}
@@ -313,12 +351,29 @@ func (h *Handler) checkMusicChild(scope projectlibrary.Scope, run *musicRun, bef
 		}
 		return nil
 	}
+	link := ws.GetAssistantProjectLink()
+	if link == nil || link.StationWorkspaceID != scope.HomeID || !reviewedProjectBindings(link.ProjectBindings, agents) {
+		return projectlibrary.ErrConflict
+	}
 	locator, err := workspace.GetProjectEntryLocator(ws.SharedData)
 	if err != nil || locator == nil || len(ws.DirectoryReferences) != 1 || ws.DirectoryReferences[0].ID != locator.DirectoryReferenceID ||
 		ws.DirectoryReferences[0].Path != run.Folder || (!locator.IsReference() && locator.RelativePath != d.File) {
 		return projectlibrary.ErrConflict
 	}
 	return nil
+}
+
+// A new project starts at revision zero. The only reviewed transition is
+// its first fill. A vacancy after a removal is an owner edit, never a retry.
+func reviewedProjectBindings(bindings workspace.AssistantRoleBindingSet, agents []workspace.AgentInstance) bool {
+	if len(agents) == 0 {
+		return bindings.StateRevision == 0 && len(bindings.Bindings) == 0
+	}
+	if len(agents) != 1 || bindings.StateRevision != 1 || len(bindings.Bindings) != 1 {
+		return false
+	}
+	b, agent := bindings.Bindings[0], agents[0]
+	return b.AgentInstanceID == agent.ID && b.AgentName == agent.Name && b.RoleID == agent.RoleID
 }
 
 // This route can only assign the one already-hired and explicitly named
@@ -330,7 +385,7 @@ func (h *Handler) assignMusicAssistant(ctx context.Context, scope projectlibrary
 	}
 	staff := h.projectStaffing
 	song, err := staff.Song(run.child)
-	if err != nil || len(song.RequiredRoles()) != 1 || !h.staffingProvidersReady(scope, song.Home, song) {
+	if err != nil || len(song.RequiredRoles()) != 1 || !reviewedProjectBindings(song.Link.ProjectBindings, song.Project.GetAgentInstances()) || !h.staffingProvidersReady(scope, song.Home, song) {
 		return projectlibrary.ErrConflict
 	}
 	role := song.RequiredRoles()[0]

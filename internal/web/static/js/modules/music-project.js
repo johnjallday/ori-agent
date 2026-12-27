@@ -88,7 +88,21 @@ export function openMusicProject({
       } else {
         draw('Check your workspace');
         status.textContent =
-          'Ori could not confirm the result. Retry to finish the same workspace.';
+          error.reason === 'unfinished'
+            ? error.message
+            : 'Ori could not confirm the result. Retry to finish the same workspace.';
+        if (error.reason === 'unfinished') {
+          body.append(
+            node(
+              'p',
+              'Stopping retries leaves any saved workspace and its current contents in place.'
+            ),
+            button('Stop retrying', () => {
+              pending('');
+              choose();
+            })
+          );
+        }
         footer.append(button('Retry', () => commit(token, again)));
       }
     } finally {
