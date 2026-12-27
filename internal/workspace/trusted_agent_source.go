@@ -15,6 +15,9 @@ import (
 type TrustedWorkspaceAgentSource struct {
 	workspaces Store
 	allowlist  *Allowlist
+	// SelectAgent optionally narrows the roster to one approved workspace
+	// profile. An empty selection contributes nothing. Set before use.
+	SelectAgent func() (workspaceID, name string)
 }
 
 // NewTrustedWorkspaceAgentSource reads copies from workspaces, gated by
@@ -28,12 +31,25 @@ func (s *TrustedWorkspaceAgentSource) WorkspaceAgents() []store.WorkspaceAgentEn
 	if s == nil || s.workspaces == nil || s.allowlist == nil {
 		return nil
 	}
+	var selectedID, selectedName string
+	if s.SelectAgent != nil {
+		selectedID, selectedName = s.SelectAgent()
+		if selectedID == "" || selectedName == "" {
+			return nil
+		}
+	}
 	var entries []store.WorkspaceAgentEntry
 	eachWorkspaceMeta(s.workspaces, func(ws *Workspace) {
+		if selectedID != "" && ws.ID != selectedID {
+			return
+		}
 		if ws.Status == StatusTrashed || ws.Status == StatusMissing || !s.allowlist.Contains(ws.ID) {
 			return
 		}
 		for _, name := range referencedAgentNames(ws) {
+			if selectedName != "" && name != selectedName {
+				continue
+			}
 			ag, ok, err := s.workspaces.GetWorkspaceAgent(ws.ID, name)
 			if err != nil {
 				logger.Warn("Workspace agent copy could not be read", logger.Fields{

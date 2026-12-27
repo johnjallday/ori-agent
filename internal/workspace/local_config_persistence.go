@@ -27,7 +27,7 @@ func NewFileStoreWithLocalConfig(basePath string, local *LocalConfigStore) (*Fil
 		return nil, err
 	}
 	defer release()
-	return newFileStore(basePath, local, nil)
+	return newFileStore(basePath, discoveryPolicy{localConfig: local})
 }
 
 func (s *FileStore) hasLocalConfig() bool { return s != nil && s.localConfig != nil }

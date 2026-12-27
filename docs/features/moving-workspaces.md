@@ -75,9 +75,11 @@ Personal HQ here.
 ## After resetting Ori
 
 **Reset Selected Data** with **Conversation & app records** selected, and
-**Start Fresh**, leave workspace folders in place by default. Ori does not
-restore retained checkpoints automatically. Use **Import Folder** to review
-and restore one explicitly.
+**Start Fresh**, leave workspace folders in place by default. Choosing the
+same Workspace Directory again in Welcome keeps your old Personal HQ
+disconnected, even if it had no checkpoint yet. You can meet a new assistant
+or use **Import Folder** to review and restore the old HQ. Other retained
+checkpoints also wait for an explicit import.
 
 If your current Personal HQ is eligible, you can check **Archive my old
 Personal HQ** in the reset review. Ori shows the source and the proposed
