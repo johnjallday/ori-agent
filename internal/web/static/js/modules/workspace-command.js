@@ -2308,7 +2308,9 @@ export class WorkspaceCommandView {
       (this.isPersonalHQ()
         ? '<span class="ws-cmd-hq-badge">Personal HQ</span>'
         : this.isGroupWorkspace()
-          ? '<span class="ws-cmd-group-badge">Group</span>'
+          ? '<span class="ws-cmd-group-badge">' +
+            (this.page?.interestBase ? 'Base' : 'Group') +
+            '</span>'
           : '') +
       '</div>' +
       (description

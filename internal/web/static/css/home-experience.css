@@ -1396,3 +1396,20 @@ dialog.home-review.music-project {
   background: var(--hr-inset);
   font-size: 0.9rem;
 }
+
+.ws-cmd .interest-base {
+  display: grid;
+  gap: 0.9rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ws-cmd .interest-base .home-experience-actions {
+  margin: 0;
+}
+.ws-cmd .interest-base .home-experience-panel p {
+  margin: 0.65rem 0 0;
+  color: var(--ws-ink-dim);
+}
+.ws-cmd .interest-base .home-experience-panel p:empty {
+  display: none;
+}

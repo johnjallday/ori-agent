@@ -1,0 +1,82 @@
+// The same owner-only notes as Music, without a provider, song picker or
+// library. The workspace's canonical members panel owns the projects.
+import { collectedPanel } from './music-base-overview.js';
+import { openCollected, openCollectedForm, readCollected } from './music-collected.js';
+
+export function interestBaseHTML(c) {
+  if (!c.page?.interestBase || !c.isGroupWorkspace()) return '';
+  const state = c.baseCollection;
+  const ready = state?.id === c.workspaceId() && state.notes === c.page.notes && state.loaded;
+  const collection = ready
+    ? collectedPanel({ collected: state.collected })
+    : '<p role="status">Loading ideas and references…</p>';
+  return `<div class="interest-base home-experience">
+    <div class="home-experience-actions">
+      <button type="button" data-home-press="idea">Add idea</button>
+      <button type="button" data-home-press="reference">Save link</button>
+    </div>
+    ${collection}
+  </div>`;
+}
+
+export function bindInterestBase(c, root) {
+  const host = root.querySelector('.interest-base');
+  if (!host) return;
+  const id = c.workspaceId();
+  const active = () => c.active && c.workspaceId() === id && c.page.interestBase;
+  const focus = press => {
+    if (!active()) return;
+    const panel = c.container.querySelector('.interest-base');
+    const button = [...(panel?.querySelectorAll('[data-home-press]') || [])].find(
+      el => el.dataset.homePress === press
+    );
+    (button || panel?.querySelector('h3'))?.focus();
+  };
+
+  // Reuse a read through Overview redraws. Invalidate it when the workspace
+  // reloads its notes, and never publish an older response over a newer one.
+  if (c.baseCollection?.id !== id || c.baseCollection.notes !== c.page.notes) {
+    const state = { id, notes: c.page.notes, loaded: false };
+    c.baseCollection = state;
+    state.read = readCollected(id)
+      .then(page => ({ ...page, items: page.items.slice(0, 5) }))
+      .catch(() => null)
+      .then(collected => {
+        state.collected = collected;
+        state.loaded = true;
+        if (active() && c.baseCollection === state) c.render();
+      });
+  }
+
+  host.addEventListener('click', async event => {
+    const trigger = event.target.closest('[data-home-press]');
+    if (!trigger || !active()) return;
+    const press = trigger.dataset.homePress;
+    const common = { id, trigger, active, restoreFocus: () => focus(press) };
+    if (press === 'idea' || press === 'reference') {
+      openCollectedForm({
+        ...common,
+        kind: press,
+        general: true,
+        done: async (message, itemId) => {
+          if (!active()) return;
+          await c.page.loadNotes();
+          if (!active()) return;
+          c.render();
+          await c.baseCollection?.read;
+          if (!active()) return;
+          const status = c.container.querySelector('.interest-base .music-collected-status');
+          if (status) status.textContent = message;
+          focus('collected-' + itemId);
+        }
+      });
+    } else if (/^collected(-|$)/.test(press)) {
+      await openCollected({
+        ...common,
+        slug: c.workspaceSlug(),
+        itemId: press.slice('collected-'.length),
+        writable: false
+      });
+    }
+  });
+}

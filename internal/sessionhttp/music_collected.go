@@ -57,9 +57,9 @@ type collectedView struct {
 
 func collectedKind(tags []string) string {
 	switch session.CollectedNoteTag(tags) {
-	case session.NoteTagSongReference:
+	case session.NoteTagSongReference, session.NoteTagBaseReference:
 		return collectedReference
-	case session.NoteTagSongIdea:
+	case session.NoteTagSongIdea, session.NoteTagBaseIdea:
 		return collectedIdea
 	}
 	return ""
@@ -92,7 +92,7 @@ func (h *Handler) collected(ctx context.Context, scope projectlibrary.Scope, off
 	if err != nil {
 		return view, err
 	}
-	kept := slices.DeleteFunc(listed, func(n session.WorkspaceNoteListItem) bool { return collectedKind(n.Tags) == "" })
+	kept := slices.DeleteFunc(listed, func(n session.WorkspaceNoteListItem) bool { return n.VaultRef != nil || collectedKind(n.Tags) == "" })
 	view.Total = len(kept)
 	page := kept[min(offset, len(kept)):min(offset+limit, len(kept))]
 	if offset+limit < len(kept) {
@@ -102,7 +102,7 @@ func (h *Handler) collected(ctx context.Context, scope projectlibrary.Scope, off
 	for _, n := range page {
 		ids = append(ids, n.ID)
 	}
-	songs, err := h.assistantLibraryStore().RelatedSongs(scope, ids)
+	songs, err := h.collectedSongs(scope, ids)
 	if err != nil {
 		return view, err
 	}
@@ -113,6 +113,9 @@ func (h *Handler) collected(ctx context.Context, scope projectlibrary.Scope, off
 		}
 		if err != nil {
 			return view, err
+		}
+		if note == nil || note.WorkspaceID != scope.HomeID || note.VaultRef != nil || collectedKind(note.Tags) == "" {
+			continue // moved or retagged in the notes editor
 		}
 		view.Items = append(view.Items, withSong(collectedFromNote(note), songs))
 	}
@@ -126,10 +129,38 @@ func withSong(item collectedItem, songs map[string]projectlibrary.RelatedSong) c
 	return item
 }
 
-// collectedScope is the owner's own Music Base, or an answered refusal.
-func (h *Handler) collectedScope(w http.ResponseWriter, r *http.Request) (projectlibrary.Scope, *workspace.Workspace, bool) {
-	scope, home, ok := h.assistantLibraryScope(w, r)
+// General Bases never consult a song library, even for a retried save.
+func (h *Handler) collectedSongs(scope projectlibrary.Scope, ids []string) (map[string]projectlibrary.RelatedSong, error) {
+	if !isMusicBase(scope) {
+		return nil, nil
+	}
+	return h.assistantLibraryStore().RelatedSongs(scope, ids)
+}
+
+// baseCollectionScope admits only the owner's marked group or a Music Home.
+// The provider-free scope is good for notes and blank reviews only. Never
+// infer it from a missing or disabled plugin.
+func (h *Handler) baseCollectionScope(w http.ResponseWriter, r *http.Request) (projectlibrary.Scope, *workspace.Workspace, bool) {
+	home, owner, ok := h.ownedWorkspace(w, r)
+	if !ok {
+		return projectlibrary.Scope{}, nil, false
+	}
+	if h.store != nil && isInterestBase(home, owner) {
+		return projectlibrary.Scope{OwnerUserID: owner, HomeID: home.ID}, home, true
+	}
+	scope, home, ok := programLibraryScope(w, home, owner)
 	if ok && (!isMusicBase(scope) || h.store == nil) {
+		_ = orihttp.RespondNotFound(w, "Ideas and references are unavailable")
+		return scope, nil, false
+	}
+	return scope, home, ok
+}
+
+// collectedScope is Music-only. Song and advice endpoints use it even
+// when the same note can be read without a song.
+func (h *Handler) collectedScope(w http.ResponseWriter, r *http.Request) (projectlibrary.Scope, *workspace.Workspace, bool) {
+	scope, home, ok := h.baseCollectionScope(w, r)
+	if ok && !isMusicBase(scope) {
 		_ = orihttp.RespondNotFound(w, "Ideas and references are unavailable")
 		return scope, nil, false
 	}
@@ -160,7 +191,7 @@ func respondCollectedSong(w http.ResponseWriter, err error) {
 // ListMusicCollected handles
 // GET /api/workspaces/{workspaceID}/assistant-program/collected?offset=N.
 func (h *Handler) ListMusicCollected(w http.ResponseWriter, r *http.Request) {
-	scope, _, ok := h.collectedScope(w, r)
+	scope, _, ok := h.baseCollectionScope(w, r)
 	if !ok {
 		return
 	}
@@ -194,7 +225,7 @@ type collectedRequest struct {
 
 // note checks the request and turns it into the note it asks for. The message
 // is empty when it is fine.
-func (c collectedRequest) note(homeID string) (*session.WorkspaceNote, string, string) {
+func (c collectedRequest) note(scope projectlibrary.Scope) (*session.WorkspaceNote, string, string) {
 	title, text := strings.TrimSpace(c.Title), strings.TrimSpace(c.Text)
 	id, err := uuid.Parse(c.ID)
 	switch {
@@ -206,16 +237,20 @@ func (c collectedRequest) note(homeID string) (*session.WorkspaceNote, string, s
 		return nil, "text", "Keep the text under 8,000 characters."
 	}
 	now := time.Now()
-	note := &session.WorkspaceNote{ID: c.ID, WorkspaceID: homeID, Name: title, Content: text, CreatedAt: now, UpdatedAt: now}
+	idea, reference := session.NoteTagBaseIdea, session.NoteTagBaseReference
+	if isMusicBase(scope) {
+		idea, reference = session.NoteTagSongIdea, session.NoteTagSongReference
+	}
+	note := &session.WorkspaceNote{ID: c.ID, WorkspaceID: scope.HomeID, Name: title, Content: text, CreatedAt: now, UpdatedAt: now}
 	switch {
 	case c.Kind == collectedIdea && c.Address == "":
-		note.Tags = []string{session.NoteTagSongIdea, workspace.NoteTagOwnerOnly}
+		note.Tags = []string{idea, workspace.NoteTagOwnerOnly}
 	case c.Kind == collectedReference:
 		address := strings.TrimSpace(c.Address)
 		if _, err := savedlinks.CheckAddress(address); err != nil {
 			return nil, "address", "Ori can’t save this address. Use a public web address with no sign-in details in it."
 		}
-		note.Tags = []string{session.NoteTagSongReference, workspace.NoteTagOwnerOnly}
+		note.Tags = []string{reference, workspace.NoteTagOwnerOnly}
 		note.Content = strings.TrimSpace(address + "\n\n" + text)
 	default:
 		return nil, "invalid", "This could not be saved. Close it and try again."
@@ -228,7 +263,7 @@ func (c collectedRequest) note(homeID string) (*session.WorkspaceNote, string, s
 // note of this Base and, when a song was chosen, their relation. The address
 // is checked as text: it is never opened, read or previewed.
 func (h *Handler) SaveMusicCollected(w http.ResponseWriter, r *http.Request) {
-	scope, home, ok := h.collectedScope(w, r)
+	scope, home, ok := h.baseCollectionScope(w, r)
 	if !ok {
 		return
 	}
@@ -236,12 +271,16 @@ func (h *Handler) SaveMusicCollected(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrictActionUpTo(w, r, &request, "Invalid idea or reference", maxCollectedBody) {
 		return
 	}
-	note, reason, message := request.note(scope.HomeID)
+	if request.EntryID != "" && !isMusicBase(scope) {
+		_ = orihttp.RespondBadRequest(w, "This Base has no song library")
+		return
+	}
+	note, reason, message := request.note(scope)
 	if note == nil {
 		respondCollected(w, http.StatusBadRequest, reason, message)
 		return
 	}
-	if !h.collectedWritable(w, scope, home) {
+	if isMusicBase(scope) && !h.collectedWritable(w, scope, home) {
 		return
 	}
 	if h.respondCollectedSaved(w, r, scope, request, note) {
@@ -279,7 +318,7 @@ func (h *Handler) respondCollectedSaved(w http.ResponseWriter, r *http.Request, 
 		_ = orihttp.RespondInternalError(w, "This was not saved. Try again.")
 		return true
 	}
-	if saved.WorkspaceID != scope.HomeID || collectedKind(saved.Tags) != request.Kind {
+	if saved.WorkspaceID != scope.HomeID || saved.VaultRef != nil || collectedKind(saved.Tags) != request.Kind {
 		respondCollected(w, http.StatusConflict, "invalid", "This could not be saved. Close it and try again.")
 		return true
 	}
@@ -287,7 +326,7 @@ func (h *Handler) respondCollectedSaved(w http.ResponseWriter, r *http.Request, 
 		respondCollected(w, http.StatusConflict, "already_saved", "An earlier press already saved this. Open it in Ideas & references to change it.")
 		return true
 	}
-	songs, err := h.assistantLibraryStore().RelatedSongs(scope, []string{saved.ID})
+	songs, err := h.collectedSongs(scope, []string{saved.ID})
 	if err == nil && songs[saved.ID].EntryID != request.EntryID {
 		err = h.relateCollected(r.Context(), scope, saved.ID, request.EntryID)
 	}
@@ -300,7 +339,7 @@ func (h *Handler) respondCollectedSaved(w http.ResponseWriter, r *http.Request, 
 }
 
 func (h *Handler) respondCollectedItem(w http.ResponseWriter, scope projectlibrary.Scope, note *session.WorkspaceNote) {
-	songs, err := h.assistantLibraryStore().RelatedSongs(scope, []string{note.ID})
+	songs, err := h.collectedSongs(scope, []string{note.ID})
 	if err != nil {
 		// The note is saved; only its song's current name could not be read.
 		logger.Warn("Failed to read the song of an idea or reference", logger.Fields{"error": err})

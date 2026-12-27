@@ -366,21 +366,14 @@ func (h *Handler) SetAssistantLibraryPortfolioResolver(resolver projectlibrary.P
 // assistantLibraryScope is host-derived from the exact authenticated Home.
 // A linked project's workspace URL never grants access to the owner's catalog.
 func (h *Handler) assistantLibraryScope(w http.ResponseWriter, r *http.Request) (projectlibrary.Scope, *workspace.Workspace, bool) {
-	if h == nil || h.workspaceTaskStore == nil || h.currentUserID == nil {
-		_ = orihttp.RespondNotFound(w, "Project library is unavailable")
+	station, owner, ok := h.ownedWorkspace(w, r)
+	if !ok {
 		return projectlibrary.Scope{}, nil, false
 	}
-	owner, err := h.currentUserID(r.Context())
-	if err != nil || strings.TrimSpace(owner) == "" {
-		_ = orihttp.RespondNotFound(w, "Project library is unavailable")
-		return projectlibrary.Scope{}, nil, false
-	}
-	id := strings.TrimSpace(r.PathValue("workspaceID"))
-	station, err := h.workspaceTaskStore.Get(id)
-	if err != nil || station == nil || station.ID != id || station.OwnerUserID != owner {
-		_ = orihttp.RespondNotFound(w, "Project library is unavailable")
-		return projectlibrary.Scope{}, nil, false
-	}
+	return programLibraryScope(w, station, owner)
+}
+
+func programLibraryScope(w http.ResponseWriter, station *workspace.Workspace, owner string) (projectlibrary.Scope, *workspace.Workspace, bool) {
 	state := station.GetAssistantProgramState()
 	if state == nil || state.Key.Normalize().OwnerUserID != owner {
 		_ = orihttp.RespondNotFound(w, "Project library is unavailable")

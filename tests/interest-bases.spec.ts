@@ -88,3 +88,93 @@ test('add a custom Base with the keyboard and reopen it without a manager', asyn
   expect((await get('/api/workspaces')).folders).toHaveLength(before.length + 1);
   await shot(page, '04-collision');
 });
+
+const basePanel = (page: Page) => page.locator('.interest-base');
+const collection = (page: Page) => page.locator('dialog.music-collected[open]');
+const projects = (page: Page) => page.locator('.ws-cmd-linked-workspaces');
+
+async function addTravel(page: Page) {
+  await page.goto('/?view=map');
+  await page.getByRole('button', { name: 'Add Base', exact: true }).click();
+  const form = page.locator('#addBaseDialog');
+  await form.getByRole('button', { name: 'Travel' }).click();
+  await form.getByRole('button', { name: 'Create Base' }).click();
+  await expect(page).toHaveURL(/\/workspaces\/travel\?/);
+  await expect(basePanel(page)).toContainText('Ideas & references (0)');
+  await expect(projects(page)).toContainText('No projects yet');
+  await shot(page, '05-empty');
+  return (await page.locator('body').getAttribute('data-interest-base'))!;
+}
+
+async function collect(page: Page) {
+  const panel = basePanel(page);
+  const sheet = collection(page);
+  await panel.getByRole('button', { name: 'Save link' }).press('Enter');
+  await expect(sheet.getByLabel('Web address')).toBeFocused();
+  await sheet.getByLabel('Web address').fill('http://localhost/private');
+  await sheet.getByLabel('Title').fill('Ferry timetable');
+  const save = sheet.getByRole('button', { name: 'Save reference' });
+  await save.click();
+  await expect(sheet.getByRole('alert')).toContainText('public web address');
+  await sheet.getByLabel('Web address').fill('https://example.com/ferry');
+  await expect(sheet.getByRole('alert')).toBeEmpty();
+  await sheet.getByLabel('What to remember').fill('Last boat leaves at six.');
+  await shot(page, '06-link');
+  await page.route(
+    '**/assistant-program/collected',
+    async route => {
+      const response = await route.fetch();
+      expect(response.ok()).toBeTruthy();
+      await route.abort();
+    },
+    { times: 1 }
+  );
+  await save.click();
+  await expect(sheet.getByRole('alert')).toContainText('could not confirm');
+  await save.press('Enter');
+  const link = panel.getByRole('button', { name: /Ferry timetable/ });
+  await expect(link).toBeFocused();
+  await panel.getByRole('button', { name: 'Add idea' }).press('Enter');
+  await expect(sheet.getByLabel('Title')).toBeFocused();
+  await sheet.getByLabel('Title').fill('Walk the coast');
+  await sheet.getByLabel('Idea (optional)').fill('A day on the island');
+  await expect(sheet).not.toContainText(/song/i);
+  await shot(page, '07-idea');
+  await sheet.getByRole('button', { name: 'Save idea' }).press('Enter');
+  await expect(panel.getByRole('button', { name: /Walk the coast/ })).toBeFocused();
+  await expect(panel).toContainText('Ideas & references (2)');
+  await link.press('Enter');
+  await expect(sheet.getByRole('link', { name: 'https://example.com/ferry' })).toBeVisible();
+  await expect(sheet).not.toContainText(/song/i);
+  await shot(page, '08-saved-link');
+  await page.keyboard.press('Escape');
+  await expect(link).toBeFocused();
+}
+
+test('Travel keeps two private notes through retry and reload', async ({ page, request }) => {
+  const { get } = client(request);
+  const fetched: string[] = [];
+  page.on('request', r => {
+    if (r.url().startsWith('https://example.com/')) fetched.push(r.url());
+  });
+  const id = await addTravel(page);
+  expect(id).toBeTruthy();
+  await collect(page);
+  await page.reload();
+  await reopen(page, id);
+  await expect(basePanel(page)).toContainText('Ideas & references (2)');
+  await expect(projects(page)).toContainText('Projects (0)');
+  const api = '/api/workspaces/' + id;
+  const { notes } = await get(api + '/notes');
+  expect(notes).toHaveLength(2);
+  for (const n of notes) expect(n.tags).toContain('owner-only');
+  expect(fetched).toEqual([]);
+  await shot(page, '09-collection');
+  await page.route('**/assistant-program/collected?*', route => route.abort());
+  await page.route('**/api/workspaces?tree=true', route => route.abort());
+  await page.reload();
+  await expect(basePanel(page)).toContainText('could not be read');
+  await expect(projects(page)).toContainText('Projects are unavailable');
+  await expect(projects(page)).not.toContainText('(0)');
+  await shot(page, '10-offline');
+});

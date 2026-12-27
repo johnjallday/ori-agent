@@ -1,4 +1,4 @@
-// Ideas and web references an owner keeps in the Music Base: saving one, and
+// Ideas and web references an owner keeps in a Base: saving one, and
 // reading them again. Each is a note of this Base. Saved words are only ever
 // drawn as text, and a saved address is only ever a link the owner may press:
 // nothing here opens, reads or previews it.
@@ -24,7 +24,9 @@ async function ask(url, body, failed, fetchImpl = globalThis.fetch) {
   }
   const answer = await response.json().catch(() => ({}));
   if (response.ok) return answer;
-  throw new Error(answer.reason && typeof answer.error === 'string' ? answer.error : failed);
+  const error = new Error(answer.reason && typeof answer.error === 'string' ? answer.error : failed);
+  error.reason = answer.reason;
+  throw error;
 }
 
 export async function saveCollected(id, draft, fetchImpl) {
@@ -173,7 +175,7 @@ function songPicker(id, chosen = null) {
   };
 }
 
-function sheet({ trigger, active }, heading) {
+function sheet({ trigger, active, restoreFocus }, heading) {
   const doc = trigger.ownerDocument;
   if (!active() || doc.querySelector('dialog.home-review[open]')) return null;
   const dialog = node('dialog', '', 'home-review music-links music-collected');
@@ -187,7 +189,10 @@ function sheet({ trigger, active }, heading) {
   });
   dialog.addEventListener('close', () => {
     dialog.remove();
-    if (state.returnFocus && active()) trigger.focus();
+    if (state.returnFocus && active()) {
+      if (restoreFocus) restoreFocus();
+      else trigger.focus();
+    }
   });
   return { doc, dialog, title, state };
 }
@@ -196,11 +201,20 @@ function sheet({ trigger, active }, heading) {
  * openCollectedForm saves an idea or a web reference. One draft keeps one ID,
  * so pressing Save again after a lost answer never makes a second note.
  */
-export function openCollectedForm({ id, kind, songs, trigger, active, done }) {
+export function openCollectedForm({
+  id,
+  kind,
+  songs,
+  general,
+  trigger,
+  active,
+  done,
+  restoreFocus
+}) {
   const reference = kind === 'reference';
   const parts = sheet(
-    { trigger, active },
-    reference ? 'Save a web reference' : 'Start a song idea'
+    { trigger, active, restoreFocus },
+    reference ? 'Save a web reference' : general ? 'Save an idea' : 'Start a song idea'
   );
   if (!parts) return;
   const { doc, dialog, title, state } = parts;
@@ -231,14 +245,27 @@ export function openCollectedForm({ id, kind, songs, trigger, active, done }) {
         (reference ? ' Ori keeps the address and never opens it.' : '')
     ),
     ...(reference ? [field('Web address', address)] : []),
-    field(reference ? 'Title' : 'Working title', name),
-    field(reference ? 'What to remember (optional)' : 'First idea (optional)', words),
+    field(reference || general ? 'Title' : 'Working title', name),
+    field(
+      reference
+        ? 'What to remember (optional)'
+        : general
+          ? 'Idea (optional)'
+          : 'First idea (optional)',
+      words
+    ),
     ...(picker ? [picker.el] : []),
     status
   );
   const save = node('button', reference ? 'Save reference' : 'Save idea');
   save.type = 'submit';
   const ready = () => !!name.value.trim() && (!reference || !!address.value.trim());
+  address.addEventListener('input', () => {
+    if (address.getAttribute('aria-invalid') === 'true') {
+      address.removeAttribute('aria-invalid');
+      status.textContent = '';
+    }
+  });
   const check = () => (save.disabled = !ready());
   check();
   for (const input of [name, address]) input.addEventListener('input', check);
@@ -270,6 +297,7 @@ export function openCollectedForm({ id, kind, songs, trigger, active, done }) {
     } catch (error) {
       state.busy = form.inert = false;
       status.textContent = error.message;
+      if (error.reason === 'address') address.setAttribute('aria-invalid', 'true');
       save.focus();
     }
   });
@@ -290,9 +318,10 @@ export async function openCollected({
   trigger,
   active,
   openSong,
+  restoreFocus,
   done
 }) {
-  const parts = sheet({ trigger, active }, 'Ideas & references');
+  const parts = sheet({ trigger, active, restoreFocus }, 'Ideas & references');
   if (!parts) return;
   const { doc, dialog, title, state } = parts;
   const body = node('section');
