@@ -12,8 +12,31 @@ import (
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/session"
+	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
+	"github.com/johnjallday/ori-agent/internal/workspacecontinuity"
 )
+
+// A folder or an allowlist entry alone never restores a reset agent. Only
+// the relationship committed by a reviewed HQ adoption can select its copy.
+func (b *ServerBuilder) importedAssistantSelection() func() (string, string) {
+	assistants := personalassistant.NewSQLiteStore(b.sessionStore.DB())
+	local := b.continuityLocal
+	return func() (string, string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		state, err := assistants.GetState(ctx, userprofile.LocalUserID)
+		if err != nil || state == nil || state.HQWorkspaceID == "" {
+			return "", ""
+		}
+		a, err := local.Attachment(ctx, state.HQWorkspaceID)
+		if err != nil || a.Disposition != workspacecontinuity.AdoptedHQ || !a.AllowsManual() ||
+			(a.State != workspacecontinuity.ImportedInactive && a.State != workspacecontinuity.ImportedActive) {
+			return "", ""
+		}
+		return state.HQWorkspaceID, state.GlobalAgentProfileName
+	}
+}
 
 // automaticWorkspaces keeps the workspaces this installation runs background
 // routines for. An imported workspace joins only after the user enables its

@@ -94,9 +94,8 @@ type FileStore struct {
 	slugToID     map[string]string // maps the current globally unique folder slug → workspace ID
 	index        *Index            // optional global index (nil if not configured)
 	mu           sync.RWMutex
-	locks        LockTable         // serializes Update calls per workspace
-	localConfig  *LocalConfigStore // immutable after construction; never inferred from folder markers
-	continuity   ContinuityGuard   // immutable after construction; nil keeps legacy discovery
+	locks        LockTable // serializes Update calls per workspace
+	discoveryPolicy
 	// mirrored is set once a SyncStore writes through this FileStore. The
 	// primary's version is then the sequence authority for protected records
 	// and the folder's own version is informational, because legacy handlers
@@ -166,7 +165,7 @@ func (e *FolderSlugConflictError) Unwrap() error {
 
 // NewFileStore creates a new file-based workspace store
 func NewFileStore(basePath string) (*FileStore, error) {
-	return newFileStore(basePath, nil, nil)
+	return newFileStore(basePath, discoveryPolicy{})
 }
 
 // NewFileStoreWithContinuity is the ordinary store plus the portable-continuity
@@ -175,23 +174,40 @@ func NewFileStore(basePath string) (*FileStore, error) {
 // installation, so copying one into the Workspace Directory never registers,
 // migrates or schedules it before a reviewed import.
 func NewFileStoreWithContinuity(basePath string, guard ContinuityGuard) (*FileStore, error) {
-	return newFileStore(basePath, nil, guard)
+	return newFileStore(basePath, discoveryPolicy{continuity: guard})
 }
 
-func newFileStore(basePath string, local *LocalConfigStore, guard ContinuityGuard) (*FileStore, error) {
+// NewFileStoreAfterReset also keeps retained HQs that predate their first
+// checkpoint detached until the user explicitly imports them.
+func NewFileStoreAfterReset(basePath string, guard ContinuityGuard) (*FileStore, error) {
+	return newFileStore(basePath, discoveryPolicy{continuity: guard, requireHQImport: true})
+}
+
+// Discovery rules belong to the installation. A live switch from the staging
+// directory must use the same rules as opening the chosen directory at boot.
+type discoveryPolicy struct {
+	localConfig     *LocalConfigStore
+	continuity      ContinuityGuard
+	requireHQImport bool
+}
+
+func (p discoveryPolicy) emptyStore(basePath string) *FileStore {
+	return &FileStore{
+		basePath:        basePath,
+		discoveryPolicy: p,
+		cache:           make(map[string]*Workspace),
+		idToPath:        make(map[string]string),
+		slugToID:        make(map[string]string),
+	}
+}
+
+func newFileStore(basePath string, policy discoveryPolicy) (*FileStore, error) {
 	// Ensure base directory exists
 	if err := os.MkdirAll(basePath, 0755); err != nil { // #nosec G301 -- 0755 is this package's established workspace-folder permission (see backlog_markdown_synchronizer.go)
 		return nil, fmt.Errorf("failed to create workspace directory: %w", err)
 	}
 
-	store := &FileStore{
-		basePath:    basePath,
-		localConfig: local,
-		continuity:  guard,
-		cache:       make(map[string]*Workspace),
-		idToPath:    make(map[string]string),
-		slugToID:    make(map[string]string),
-	}
+	store := policy.emptyStore(basePath)
 
 	// Try to open the global index
 	idx, err := NewIndex(basePath)
@@ -1667,6 +1683,15 @@ func (s *FileStore) Import(folderPath string) (*Workspace, string, error) {
 		return nil, "", fmt.Errorf("failed to resolve base path: %w", err)
 	}
 
+	// Import Folder resolves symlinks, but the saved root keeps its original
+	// spelling (e.g. /var and /private/var on macOS). Register a retained
+	// direct child in place instead of trying to copy it over itself.
+	if parent := filepath.Dir(absFolder); parent != absBase {
+		if resolved, err := filepath.EvalSymlinks(absBase); err == nil && resolved == parent {
+			absFolder = filepath.Join(absBase, filepath.Base(absFolder))
+		}
+	}
+
 	var targetPath string
 	isInPlace := false
 
@@ -2455,12 +2480,7 @@ func (s *FileStore) SetBasePath(newBasePath string) (RootChange, error) {
 		return RootChange{}, fmt.Errorf("workspace directory %q is not a directory", target)
 	}
 
-	staged := &FileStore{
-		basePath: target,
-		cache:    make(map[string]*Workspace),
-		idToPath: make(map[string]string),
-		slugToID: make(map[string]string),
-	}
+	staged := s.discoveryPolicy.emptyStore(target)
 	if err := staged.loadCache(); err != nil {
 		return RootChange{}, fmt.Errorf("failed to load workspace cache: %w", err)
 	}
@@ -2649,10 +2669,12 @@ func (s *FileStore) loadWorkspacesFromDir(dir string, depth int, parentID string
 			continue
 		}
 
-		// A copied folder with a continuity checkpoint is private history from
-		// another installation (or one retained across a local reset). It is not
-		// migrated, cached or recursed into until a reviewed import owns it.
-		if guarded && !s.continuity.AdmitDiscovered(ws.ID) {
+		// An HQ can be reset before the first checkpoint. Its assistant marker
+		// alone would trigger orphan recovery even if the designation was lost.
+		_, hasAssistant := ws.SharedData["personal_assistant_presentation"]
+		retainedHQ := s.requireHQImport && (strings.TrimSpace(ws.Designation) == "personal_hq" || hasAssistant)
+		// Check ownership before migrations, indexing and child discovery.
+		if (guarded || retainedHQ) && (s.continuity == nil || !s.continuity.AdmitDiscovered(ws.ID)) {
 			continue
 		}
 

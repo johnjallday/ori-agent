@@ -69,6 +69,26 @@ func TestTrustedSourceSkipsTrashedWorkspaces(t *testing.T) {
 	}
 }
 
+func TestTrustedSourceSelectionRequiresExactWorkspaceProfileAndTrust(t *testing.T) {
+	f := newAgentSourceFixture(t)
+	f.addWorkspace(t, "ws-a", "HQ", "Scout", "approved", true)
+	f.addWorkspace(t, "ws-b", "Other", "Scout", "same name", true)
+	f.addWorkspace(t, "ws-c", "Untrusted", "Scout", "untrusted", false)
+	source := NewTrustedWorkspaceAgentSource(f.folders, f.allowlist)
+	var id, name string
+	source.SelectAgent = func() (string, string) { return id, name }
+	for _, selection := range [][2]string{{"", ""}, {"ws-a", ""}, {"ws-a", "Other"}, {"ws-c", "Scout"}} {
+		id, name = selection[0], selection[1]
+		if entries := source.WorkspaceAgents(); len(entries) != 0 {
+			t.Fatalf("selection %q admitted %+v", selection, entries)
+		}
+	}
+	id, name = "ws-a", "Scout"
+	if entries := source.WorkspaceAgents(); len(entries) != 1 || entries[0].WorkspaceID != id || entries[0].AgentName != name {
+		t.Fatalf("expected only the selected profile, got %+v", entries)
+	}
+}
+
 func TestTrustedSourceWithoutAnAllowlistTrustsNothing(t *testing.T) {
 	f := newAgentSourceFixture(t)
 	f.addWorkspace(t, "ws-a", "Studio", "Scout", "studio scout", true)
