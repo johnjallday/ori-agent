@@ -6,11 +6,13 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 
 	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/connectionshttp"
 	"github.com/johnjallday/ori-agent/internal/learningmissionshttp"
 	"github.com/johnjallday/ori-agent/internal/onboarding"
+	"github.com/johnjallday/ori-agent/internal/settingsreset"
 	"github.com/johnjallday/ori-agent/internal/web"
 )
 
@@ -39,6 +41,15 @@ func (s *Server) maybeSearchLanding(w http.ResponseWriter, r *http.Request) bool
 		setup := s.Storage.OnboardingMgr.GetState()
 		if setup.Completed || !setup.SkippedAt.IsZero() || setup.CurrentStep != 0 || len(setup.StepsCompleted) != 0 || s.Core.ConfigManager.IsWorkspaceRootConfirmed() {
 			return false
+		}
+		// A fresh install and Start Fresh share the undecided Files preference.
+		// Only a verified reset has a receipt. Pin a reopened tab to it so the
+		// same readiness check and browser cleanup run as in the waiting tab.
+		op, err := settingsreset.CurrentRecoveryOperation(r.Context(), s.resetLease)
+		if err == nil && op.Intent == settingsreset.IntentStartFresh && op.VerifiedComplete() {
+			w.Header().Set("Cache-Control", "no-store")
+			http.Redirect(w, r, settingsreset.ResetStatusPath+"?operation="+url.QueryEscape(op.ID), http.StatusSeeOther)
+			return true
 		}
 		s.searchPage(w, r, state, false)
 		return true

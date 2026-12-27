@@ -26,10 +26,20 @@ Status polls the same-origin operation endpoint with backoff. It offers entry
 only when that response proves both the exact operation's named category checks
 and normal-app readiness. Connection failure preserves the last confirmed result
 and **Check status** is available throughout. Verified Start Fresh clears only
-the known browser keys, publishes its generation to stale tabs, and offers
-**Continue setup**. A verified selective reset offers **Back to Ori** without
-clearing unrelated browser state. A blocked, partial or unreadable receipt never
-unlocks entry. Replay Setup and Reset Getting Started still run in process.
+the known browser keys and publishes its generation to stale tabs. The ready app
+supplies `X-Ori-Reset-Entry` on that same response. **Set up Ori** opens Welcome
+directly at `/?setup=1` (`setup`). On a local Mac with filename search available
+(`setup-files`), **Search my files** opens `/search` without granting access or
+choosing a starting page. After setup (`home`), a reopened receipt offers
+**Back to Ori**. Each click rechecks the receipt and the chosen destination.
+
+If the waiting tab was closed, a bare visit to the local Mac's Files first-run
+page redirects to the exact verified Start Fresh receipt while the starting
+page is undecided and workspace setup is untouched. New installs without that
+receipt keep the folder picker. Explicit destinations bypass this redirect.
+A verified selective reset offers **Back to Ori** without clearing unrelated
+browser state. A blocked, partial or unreadable receipt never unlocks entry.
+Replay Setup and Reset Getting Started still run in process.
 
 - **Direct terminal launch:** press Control+C and wait for the process to exit.
   Rerun the same command with the same environment, installation and port.

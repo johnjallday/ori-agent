@@ -14,6 +14,13 @@
   const results = byID('reset-results');
   const resultList = byID('reset-result-list');
   const entry = byID('reset-enter');
+  const setup = byID('reset-setup');
+  const files = byID('reset-files');
+  const destinations = new Map([
+    [entry, '/'],
+    [setup, '/?setup=1'],
+    [files, '/search']
+  ]);
   const check = byID('reset-check');
   const minDelay = 750;
   const maxDelay = 8000;
@@ -21,7 +28,7 @@
   let timer;
   let checking = false;
   let paused = false;
-  let entering = false;
+  let entering = null;
   let revision = Number(byID('reset-operation-id').dataset.revision) || 0;
   let rendered = '';
 
@@ -108,10 +115,10 @@
     setText(byID('reset-hq-archive-message'), archive?.message || '');
   }
 
-  function report(op, ready) {
+  function report(op, ready, welcome = false) {
     const canceled = op.state === 'canceled';
     const managed = (op.state === 'awaiting_restart' || canceled) && op.restart?.managed === true;
-    const key = `${op.revision}:${op.state}:${ready}:${managed}`;
+    const key = `${op.revision}:${op.state}:${ready}:${managed}:${welcome}`;
     // Don't reset expanded details, scroll position or announcements on every poll.
     if (rendered === key) return;
     rendered = key;
@@ -121,7 +128,9 @@
             'Reset canceled',
             'Ori is ready. The reset did not run, so nothing was reset, removed or restored.'
           ]
-        : ['Reset completed', 'Ori verified the reviewed changes and is ready.']
+        : welcome
+          ? ['Welcome to Ori.', 'Your reset is complete.']
+          : ['Reset completed', 'Ori verified the reviewed changes and is ready.']
       : managed
         ? canceled
           ? [
@@ -275,11 +284,16 @@
     );
   }
 
+  function hideEntries() {
+    for (const button of destinations.keys()) button.hidden = true;
+  }
+
   async function poll() {
     if (checking || paused) return;
     clearTimeout(timer);
     checking = true;
-    let ready = false;
+    const requested = entering;
+    entering = null;
     const previous = rendered;
     try {
       const response = await fetch(`/api/reset/operations/${encodeURIComponent(id)}`, {
@@ -294,7 +308,7 @@
         showConnection(
           'Ori responded but could not confirm this receipt. Check that you restarted the same installation.'
         );
-        entry.hidden = true;
+        hideEntries();
         return;
       }
       const payload = await response.json();
@@ -312,37 +326,43 @@
         showConnection(
           'Ori responded without matching reset evidence. Do not submit another reset.'
         );
-        entry.hidden = true;
+        hideEntries();
         return;
       }
       const headerReady = response.headers.get('X-Ori-Reset-Ready') === '1';
       // A canceled reset is ready only by its own verification, and never takes
       // the completed-reset path: no first-run generation, no setup handoff.
       const canceledReady = headerReady && verifiedCanceled(payload, op);
-      ready = canceledReady || (headerReady && verified(payload, op));
+      const ready = canceledReady || (headerReady && verified(payload, op));
+      const fresh = ready && !canceledReady && op.intent === 'start_fresh';
+      const mode = response.headers.get('X-Ori-Reset-Entry');
+      const welcome = fresh && mode !== 'home';
       revision = op.revision;
-      report(op, ready);
+      report(op, ready, welcome);
       renderCancel(payload.cancel, op);
       showConnection('');
-      const fresh = op.intent === 'start_fresh' && !canceledReady;
-      if (fresh && ready) window.OriResetGeneration?.apply(id);
-      if (ready) setText(entry, fresh ? 'Continue setup' : 'Back to Ori');
-      entry.hidden = !ready;
-      if (entering && ready) {
+      if (fresh) window.OriResetGeneration?.apply(id);
+      if (ready && !welcome) setText(entry, 'Back to Ori');
+      entry.hidden = !ready || welcome;
+      setup.hidden = !welcome;
+      files.hidden = !welcome || mode !== 'setup-files';
+      // Recheck the exact choice on click. Another tab may have finished
+      // setup, or a different listener may now be serving this address.
+      if (requested && !requested.hidden) {
         paused = true;
-        window.location.href = '/';
+        window.location.href = destinations.get(requested);
       }
     } catch {
       if (paused) return;
       showConnection(
         'Waiting to reconnect. This tab will check again. If Ori stays offline, check the Ori menu or terminal, then follow the manual restart steps.'
       );
-      entry.hidden = true;
+      hideEntries();
     } finally {
       checking = false;
-      entering = false;
       delay = rendered !== previous ? minDelay : Math.min(delay * 2, maxDelay);
-      if (!paused) timer = setTimeout(poll, delay);
+      // A click during a background poll needs its own fresh check.
+      if (!paused) timer = setTimeout(poll, entering ? 0 : delay);
     }
   }
 
@@ -351,21 +371,25 @@
     delay = minDelay;
     void poll();
   });
-  entry.addEventListener('click', () => {
-    entering = true;
-    void poll();
-  });
+  for (const button of destinations.keys()) {
+    button.addEventListener('click', () => {
+      if (button.hidden || paused) return;
+      entering = button;
+      void poll();
+    });
+  }
   cancelButton?.addEventListener('click', () => {
     void cancelReset();
   });
   window.addEventListener('pagehide', () => {
     paused = true;
+    entering = null;
     clearTimeout(timer);
   });
   window.addEventListener('pageshow', event => {
     if (!event.persisted) return;
     paused = false;
-    entry.hidden = true;
+    hideEntries();
     void poll();
   });
   void poll();

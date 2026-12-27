@@ -1,17 +1,103 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/filesearch"
 	"github.com/johnjallday/ori-agent/internal/onboarding"
+	"github.com/johnjallday/ori-agent/internal/resetstate"
+	"github.com/johnjallday/ori-agent/internal/settingshttp"
+	"github.com/johnjallday/ori-agent/internal/settingsreset"
 )
+
+func TestStartFreshReopensVerifiedChoicesOnlyBeforeSetup(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the filename index is macOS only")
+	}
+	lease, err := resetstate.Acquire(t.TempDir())
+	requireResetNoError(t, err)
+	t.Cleanup(func() { requireResetNoError(t, lease.Close()) })
+	root := lease.Path()
+	t.Setenv("ORI_DATA_DIR", root)
+	requireResetNoError(t, onboarding.ResetSearchLanding(root))
+	setup := onboarding.NewManager(filepath.Join(root, "app_state.json"))
+	reset := settingshttp.NewResetHandler(setup, nil, root)
+	reset.SetCoordinator(settingsreset.NewCoordinator(lease, nil, nil))
+	s := &Server{
+		resetLease: lease, resetWork: lease.WorkGate(), fileSearch: &filesearch.Service{},
+		Core:     &CoreSystemFacade{ConfigManager: config.NewManager(filepath.Join(root, "settings.json"))},
+		Storage:  &StorageSystemFacade{OnboardingMgr: setup},
+		Handlers: &HandlerFacade{Reset: reset},
+	}
+	mux := http.NewServeMux()
+	registerResetRoutes(mux, s)
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		if !s.maybeSearchLanding(w, r) {
+			w.WriteHeader(http.StatusNoContent) // fall through to the ordinary app
+		}
+	})
+	const local, remote = "127.0.0.1:43210", "192.0.2.5:1010"
+	get := func(path, peer string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "http://localhost"+path, nil)
+		req.RemoteAddr = peer
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	var status string
+	// Relocate the frozen receipts to the disposable lease. Only read them,
+	// never invoke recovery or open the paths they describe.
+	for _, name := range []string{"selected-four-categories-completed", "start-fresh-blocked", "start-fresh-completed"} {
+		raw, err := os.ReadFile(filepath.Join("..", "settingsreset", "testdata", "journal-v1-"+name+".json"))
+		requireResetNoError(t, err)
+		raw = bytes.ReplaceAll(raw, []byte("/ori-installation-compat-fixture"), []byte(root))
+		requireResetNoError(t, lease.Replace(resetstate.OperationRecord, raw))
+		op, err := settingsreset.CurrentRecoveryOperation(t.Context(), lease)
+		requireResetNoError(t, err)
+		page := get("/", local)
+		if name != "start-fresh-completed" {
+			if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Start with one folder.") {
+				t.Fatalf("%s changed the landing page: %d", name, page.Code)
+			}
+			continue
+		}
+		status = "/api/reset/operations/" + op.ID
+		if page.Code != http.StatusSeeOther || page.Header().Get("Location") != settingsreset.ResetStatusPath+"?operation="+op.ID || page.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("missing uncached redirect to verified receipt: %d %v", page.Code, page.Header())
+		}
+	}
+	if get("/?setup=1", local).Code != http.StatusNoContent || get("/", remote).Code != http.StatusNoContent {
+		t.Fatal("overrode explicit setup or a nonlocal visit")
+	}
+	if onboarding.SearchLanding(root) != onboarding.SearchFirst {
+		t.Fatal("opening the receipt chose a starting page")
+	}
+	checkEntry := func(peer, want string) {
+		t.Helper()
+		rec := get(status, peer)
+		if rec.Code != http.StatusOK || rec.Header().Get(settingsreset.ResetReadyHeader) != "1" || rec.Header().Get("X-Ori-Reset-Entry") != want {
+			t.Fatalf("want ready receipt with %q, got %d %v", want, rec.Code, rec.Header())
+		}
+	}
+	checkEntry(local, "setup-files")
+	checkEntry(remote, "setup")
+	requireResetNoError(t, setup.CompleteStep("step-welcome"))
+	if get("/", local).Code != http.StatusNoContent {
+		t.Fatal("a completed receipt overrode setup in progress")
+	}
+	requireResetNoError(t, setup.CompleteOnboarding())
+	checkEntry(local, "home")
+}
 
 func TestFindCapabilitiesAreIndependentAndLocal(t *testing.T) {
 	t.Setenv("ORI_NO_DESKTOP_OPEN", "1")

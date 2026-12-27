@@ -348,11 +348,33 @@ test.describe.serial('Settings reset on an owned installation', () => {
     await expect(page.getByText('Waiting to reconnect.', { exact: false })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Restart required' })).toBeVisible();
     await startServer();
-    await expect(page.getByRole('heading', { name: 'Reset completed' })).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'Welcome to Ori.' })).toBeVisible({
       timeout: 20_000
     });
-    const continueSetup = page.getByRole('button', { name: 'Continue setup' });
-    await expect(continueSetup).toBeVisible();
+    await expect(page.getByText('Your reset is complete.')).toBeVisible();
+    const setup = page.getByRole('button', { name: 'Set up Ori' });
+    await expect(setup).toBeVisible();
+    const search = page.getByRole('button', { name: 'Search my files' });
+    if (process.platform === 'darwin') {
+      await expect(search).toBeVisible();
+      // Reopening Ori after a restart must work even without the waiting tab's storage.
+      const reopened = await page.context().browser()!.newPage();
+      try {
+        await reopened.goto(origin + '/');
+        await expect(reopened).toHaveURL(statusURL);
+        await reopened.getByRole('button', { name: 'Search my files' }).click();
+        await expect(reopened).toHaveURL(origin + '/search');
+        await expect(
+          reopened.getByRole('heading', { name: 'Start with one folder.' })
+        ).toBeVisible();
+        await expect(reopened.locator('#emptyMap')).toHaveText('No folders mapped yet.');
+        await expect(reopened.locator('body')).toHaveAttribute('data-landing', 'first');
+      } finally {
+        await reopened.close();
+      }
+    } else {
+      await expect(search).toHaveCount(0);
+    }
     await expect(page).toHaveURL(statusURL);
     previousCompletedURL = statusURL;
     expect(await page.evaluate(() => localStorage.getItem('ori-theme'))).toBeNull();
@@ -368,8 +390,8 @@ test.describe.serial('Settings reset on an owned installation', () => {
     expect(digest(vaultPath)).toBe(beforeVault);
     expect(existsSync(join(agentsFolder, 'Reset Scout'))).toBe(false);
     expect(readFileSync(agentsNote, 'utf8')).toBe('kept next to my agents\n');
-    await continueSetup.click();
-    await expect(page).toHaveURL(origin + '/');
+    await setup.click();
+    await expect(page).toHaveURL(origin + '/?setup=1');
     await expect(page.locator('#onboardingModal')).toBeVisible();
 
     const vaultsAfterReset = await request.get(origin + '/api/vault/vaults');
@@ -487,7 +509,7 @@ test.describe.serial('Settings reset on an owned installation', () => {
         freshTab.getByRole('heading', { name: 'Reset status unavailable' })
       ).toBeVisible();
       await expect(
-        freshTab.getByRole('button', { name: /Continue setup|Back to Ori/ })
+        freshTab.getByRole('button', { name: /Set up Ori|Search my files|Back to Ori/ })
       ).toHaveCount(0);
       await expect(freshTab).toHaveURL(previousCompletedURL);
     } finally {
@@ -504,7 +526,7 @@ test.describe.serial('Settings reset on an owned installation', () => {
     await expect(page).toHaveURL(statusURL);
     await page.getByText('Reviewed categories and checks').click();
     await expect(page.getByText('e2e-demo-plugin: completed')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Continue setup' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Set up Ori|Search my files/ })).toHaveCount(0);
     await page.reload();
     await expect(page.getByRole('button', { name: 'Back to Ori' })).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('unrelated-selective'))).toBe('keep');
@@ -652,7 +674,7 @@ test.describe.serial('Settings reset on an owned installation', () => {
       const owned = startChild(true);
       const code = await new Promise(resolve => owned.once('exit', resolve));
       expect(code).toBe(1);
-      expect(output).toContain('Cannot bind managed Ori server');
+      expect(output).toContain('Cannot bind Ori server');
       expect(await (await fetch(origin + '/health')).text()).toBe('unrelated');
     } finally {
       await new Promise<void>(resolve => unrelated.close(() => resolve()));
@@ -711,7 +733,9 @@ test.describe.serial('Settings reset on an owned installation', () => {
       await page.getByText('Reviewed categories and checks').click();
       await expect(page.getByText('Installed plugins: failed')).toBeVisible();
       await expect(page.getByText('Setup steps: completed')).toBeVisible();
-      await expect(page.getByRole('button', { name: /Back to Ori|Continue setup/ })).toHaveCount(0);
+      await expect(
+        page.getByRole('button', { name: /Back to Ori|Set up Ori|Search my files/ })
+      ).toHaveCount(0);
       const receipt = await request.get(`${origin}/api/reset/operations/${id}`);
       expect(receipt.headers()['x-ori-reset-ready']).toBeUndefined();
       expect(await receipt.json()).toMatchObject({

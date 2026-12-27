@@ -9,6 +9,7 @@ const id = 'reviewed-operation';
 function response({
   state = 'completed',
   ready = true,
+  entry = 'setup',
   intent = 'selected_data',
   operationID = id,
   revision = 3,
@@ -25,7 +26,10 @@ function response({
 } = {}) {
   return {
     ok: status === 200,
-    headers: { get: key => (key === 'Content-Type' ? mime : ready ? '1' : null) },
+    headers: new Headers({
+      'Content-Type': mime,
+      ...(ready && { 'X-Ori-Reset-Ready': '1', 'X-Ori-Reset-Entry': entry })
+    }),
     json: async () => ({
       // Even a contradictory success flag is not enough.
       success: success ?? state === 'completed',
@@ -151,7 +155,7 @@ function harness(responses) {
       this[name] = fn;
     }
   };
-  element('reset-enter').hidden = true;
+  for (const key of ['reset-enter', 'reset-setup', 'reset-files']) element(key).hidden = true;
   Object.assign(element('reset-operation-id'), { value: id, dataset: { revision: 2 } });
   element('reset-state-title').textContent = 'Restart required';
   vm.runInNewContext(source, {
@@ -190,8 +194,8 @@ function harness(responses) {
       element('reset-check').submit({ preventDefault() {} });
       await idle();
     },
-    async enter() {
-      element('reset-enter').click();
+    async enter(key = 'reset-enter') {
+      element(key).click();
       await idle();
     },
     async cancel() {
@@ -211,6 +215,8 @@ test('downtime keeps the last confirmed state; the same normal app receipt recon
   await h.manual();
   assert.equal(h.element('reset-state-title').textContent, 'Reset completed');
   assert.equal(h.element('reset-enter').textContent, 'Back to Ori');
+  assert.equal(h.element('reset-setup').hidden, true);
+  assert.equal(h.element('reset-files').hidden, true);
   assert.equal(h.window.location.href, `/reset/status?operation=${id}`);
   assert.deepEqual(h.applied, []);
   await h.enter();
@@ -241,19 +247,77 @@ test('recovery-only, unrelated, superseded, and contradictory results never offe
   assert.deepEqual(h.applied, []);
 });
 
-test('only verified Start Fresh invokes browser cleanup and offers Continue setup', async () => {
+const fresh = (options = {}) =>
+  response({ intent: 'start_fresh', entry: 'setup-files', ...options });
+
+test('only a verified Start Fresh offers choices and clears browser state', async () => {
   const h = harness([
-    response({ intent: 'start_fresh', ready: false }),
-    response({ intent: 'start_fresh' }),
+    fresh({ ready: false }),
+    fresh({ verified: false }),
+    fresh({ operationID: 'superseded' }),
+    fresh(),
     response({ status: 404 })
   ]);
   await h.idle();
-  assert.deepEqual(h.applied, []);
-  await h.tick();
-  assert.equal(h.element('reset-enter').textContent, 'Continue setup');
-  assert.deepEqual(h.applied, [id]);
-  await h.enter();
+  for (let i = 0; i < 3; i++) {
+    assert.equal(h.element('reset-setup').hidden, true);
+    assert.equal(h.element('reset-files').hidden, true);
+    assert.deepEqual(h.applied, []);
+    await h.tick();
+  }
+  assert.equal(h.element('reset-state-title').textContent, 'Welcome to Ori.');
+  assert.equal(h.element('reset-state-message').textContent, 'Your reset is complete.');
+  assert.equal(h.element('reset-setup').hidden, false);
+  assert.equal(h.element('reset-files').hidden, false);
   assert.equal(h.element('reset-enter').hidden, true);
+  assert.deepEqual(h.applied, [id]);
+  await h.enter('reset-setup');
+  assert.equal(h.element('reset-setup').hidden, true);
+  assert.equal(h.element('reset-files').hidden, true);
+  assert.equal(h.window.location.href, `/reset/status?operation=${id}`);
+});
+
+test('each choice rechecks the receipt and opens its explicit destination', async () => {
+  for (const [button, path] of [
+    ['reset-setup', '/?setup=1'],
+    ['reset-files', '/search']
+  ]) {
+    const h = harness([fresh(), fresh()]);
+    await h.idle();
+    assert.equal(h.window.location.href, `/reset/status?operation=${id}`);
+    await h.enter(button);
+    assert.equal(h.requests.length, 2);
+    assert.equal(h.window.location.href, path);
+  }
+});
+
+test('a stale choice cannot open Files away from the Mac or repeat finished setup', async () => {
+  const h = harness([fresh(), fresh({ entry: 'setup' }), fresh({ entry: 'home' })]);
+  await h.idle();
+  await h.enter('reset-files');
+  assert.equal(h.element('reset-files').hidden, true);
+  assert.equal(h.element('reset-setup').hidden, false);
+  assert.equal(h.window.location.href, `/reset/status?operation=${id}`);
+  await h.enter('reset-setup');
+  assert.equal(h.element('reset-setup').hidden, true);
+  assert.equal(h.element('reset-files').hidden, true);
+  assert.equal(h.element('reset-enter').hidden, false);
+  assert.equal(h.element('reset-enter').textContent, 'Back to Ori');
+  assert.equal(h.window.location.href, `/reset/status?operation=${id}`);
+});
+
+test('a click during polling waits for a new check and cannot survive a disconnect', async () => {
+  const h = harness([fresh(), fresh(), new Error('offline'), fresh()]);
+  await h.idle();
+  const polling = h.tick();
+  h.element('reset-setup').click();
+  await polling;
+  assert.equal(h.delays.at(-1), 0);
+  await h.tick();
+  assert.equal(h.element('reset-setup').hidden, true);
+  assert.equal(h.element('reset-files').hidden, true);
+  await h.tick();
+  assert.equal(h.element('reset-setup').hidden, false);
   assert.equal(h.window.location.href, `/reset/status?operation=${id}`);
 });
 
@@ -448,11 +512,9 @@ test('a verified canceled receipt from the normal app offers Back to Ori and nev
   assert.equal(h.element('reset-state-title').textContent, 'Reset canceled');
   assert.match(h.element('reset-state-message').textContent, /did not run/);
   assert.equal(h.element('reset-enter').hidden, false);
-  assert.equal(
-    h.element('reset-enter').textContent,
-    'Back to Ori',
-    'not Continue setup, even though the intent is Start Fresh'
-  );
+  assert.equal(h.element('reset-enter').textContent, 'Back to Ori');
+  assert.equal(h.element('reset-setup').hidden, true);
+  assert.equal(h.element('reset-files').hidden, true);
   assert.deepEqual(h.applied, [], 'no first-run or browser cleanup meant for a completed reset');
   await h.enter();
   assert.equal(h.window.location.href, '/');

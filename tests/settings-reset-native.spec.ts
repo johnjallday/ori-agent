@@ -306,7 +306,12 @@ test.describe('reset through a disposable native macOS app', () => {
         if (scenario === 'blocked') writeFileSync(retained, 'changed native fixture\n');
         await expect(page.getByRole('heading', { name: 'Restarting Ori' })).toBeVisible();
         await screenshot(page, `native-${scenario}-waiting`);
-        const heading = scenario === 'blocked' ? 'Reset needs attention' : 'Reset completed';
+        const heading =
+          scenario === 'blocked'
+            ? 'Reset needs attention'
+            : scenario === 'foreground'
+              ? 'Welcome to Ori.'
+              : 'Reset completed';
         await expect(page.getByRole('heading', { name: heading })).toBeVisible({ timeout: 25_000 });
         const replacement = listenerPID();
         expect(replacement).not.toBe(before);
@@ -338,8 +343,9 @@ test.describe('reset through a disposable native macOS app', () => {
           state: result.operation.state
         });
         if (scenario === 'foreground') {
-          await page.getByRole('button', { name: 'Continue setup' }).click();
-          await expect(page).toHaveURL(origin + '/');
+          await expect(page.getByRole('button', { name: 'Search my files' })).toBeVisible();
+          await page.getByRole('button', { name: 'Set up Ori' }).click();
+          await expect(page).toHaveURL(origin + '/?setup=1');
           await expect(page.getByRole('textbox', { name: 'Your name' })).toBeVisible({
             timeout: 15_000
           });
