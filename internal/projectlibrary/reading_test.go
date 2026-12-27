@@ -510,6 +510,9 @@ func TestEveryRawEntryReadIsAccountedFor(t *testing.T) {
 		"projectlibrary/linked_moves.go": 9,
 		// Write or size one entry's own facts.
 		"projectlibrary/sheet_columns.go": 3,
+		// Project review checks for duplicate workspace links and overlapping
+		// live sources. Hiding a song cannot authorize attaching its folder.
+		"projectlibrary/project_choice.go": 2,
 		// Only entries with their own workspace, which are never left out.
 		"projectlibrary/song_card.go": 2, "projectlibrary/song_names.go": 4, "projectlibrary/song_stage.go": 1, "projectlibrary/keeper_policy.go": 1,
 		"projectlibrary/portfolio_bridge.go": 5, "projectlibrary/workspace_folders.go": 2,
