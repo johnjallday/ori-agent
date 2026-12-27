@@ -1,6 +1,8 @@
 import { musicAction, musicCard, musicPlan, setUpMusic, rememberSurvey } from './first-music.js';
 import { workspaceRootURL } from './workspace-routes.js';
-import { checkDestination, destination, destinationKey } from './workspace-destination.js';
+import { checkDestination, destinationKey, placeLabel } from './workspace-destination.js';
+
+import { createDiscoveryBase } from './discovery-creation.js';
 
 // The survey and optional assistant supply evidence, never a workspace name,
 // path, grant or creation payload. Keep all suggested destinations host-owned.
@@ -166,59 +168,43 @@ export function discoveryView({
     choices.append(line);
     const current = () => owner() === hq && choices.isConnected && choices.contains(line);
     let music,
+      shown,
       busy = false;
-    const start = button(
-      'Review workspace',
-      async () => {
-        if (busy) return;
-        busy = true;
-        start.disabled = true;
-        try {
-          const latest = await resolve();
-          if (!current() || !latest) return;
-          if (latest.url) {
-            window.location.assign(latest.url);
-            return;
-          }
-          if (idea.id === 'audio') {
-            if (!music) return;
-            const home = await setUpMusic(hq, music, current, (title, detail) => {
-              status.textContent = title + ' ' + detail;
-            });
-            if (!current()) return;
-            rememberSurvey(home.id, survey);
-            finish();
-            window.location.assign(workspaceRootURL(home.slug, { search: '?mode=details' }));
-            return;
-          }
-          const accepted = openWorkspaceDraft(start);
-          if (accepted) finish();
-          else
-            status.textContent =
-              'Check the previous request in Add workspace first. Nothing was created.';
-        } catch (e) {
-          if (current()) {
-            if (idea.id === 'audio') {
-              shown = undefined;
-              music = null;
-              start.textContent = 'Review again';
-              status.textContent = e.message;
-            } else
-              status.textContent =
-                'Couldn’t open setup. Check your current request in Add workspace.';
-          }
-        } finally {
-          busy = false;
-          start.disabled = false;
-        }
-      },
-      true
-    );
-    start.dataset.projectName = idea.name;
-    start.dataset.discovery = 'blank';
-    if (idea.id) start.dataset.discoveryInterest = idea.id;
+    const start = button('Review Base', () => act(), true);
     start.disabled = true;
-    button('Back', back);
+    const backButton = button('Back', back);
+    async function act(visit) {
+      if (busy || !current()) return;
+      busy = backButton.disabled = start.disabled = true;
+      try {
+        const target = await resolve();
+        if (!target || !current()) return;
+        if (visit || target.url) {
+          const choice = visit ? target.matches.find(row => row.id === visit) : target;
+          if (choice) window.location.assign(choice.url);
+          return;
+        }
+        if (target.kind === 'new-music' && music) {
+          const home = await setUpMusic(hq, music, current, (title, detail) => {
+            status.textContent = title + ' ' + detail;
+          });
+          if (!current()) return;
+          rememberSurvey(home.id, survey);
+          finish();
+          window.location.assign(workspaceRootURL(home.slug, { search: '?mode=details' }));
+        } else if (target.kind === 'new') {
+          status.textContent = 'Creating your Base…';
+          const created = await createDiscoveryBase({ idea, target }, hq, current, { verify });
+          if (!current()) return;
+          finish();
+          window.location.assign(created.url);
+        }
+      } catch (error) {
+        if (current()) retry(error);
+      } finally {
+        busy = backButton.disabled = start.disabled = false;
+      }
+    }
     if (idea.id) {
       const label = element('label', '', 'everyday-include');
       const remember = element('input');
@@ -240,7 +226,13 @@ export function discoveryView({
       label.append(remember, 'Remember this interest on this device');
       choices.append(label);
     }
-    let shown;
+    function retry(error) {
+      shown = music = undefined;
+      body.replaceChildren(element('small', 'Check your map before trying again.'));
+      status.textContent = error.message || 'Couldn’t check your map.';
+      start.hidden = false;
+      start.textContent = 'Review again';
+    }
     async function resolve() {
       try {
         const target = await checkDestination(idea, hq);
@@ -248,48 +240,60 @@ export function discoveryView({
         if (!current()) return;
         const key = destinationKey(target);
         if (key === shown) return target;
+        const changed = !!shown;
         shown = key;
-        const existing = Boolean(target.url);
-        title.textContent = existing ? target.name : 'Set up ' + idea.name + '?';
-        status.textContent = existing
-          ? target.sameName
-            ? 'A workspace on your map already uses this name.'
-            : 'Already on your map.'
-          : 'Start with an empty workspace on your map.';
-        if (!existing && idea.id === 'audio') {
+        music = null;
+        body.replaceChildren();
+        title.textContent = target.url ? target.name : 'Set up ' + idea.name + '?';
+        start.hidden = false;
+        if (target.url) {
+          status.textContent = 'Already on your map.';
+          body.append(
+            element('strong', 'Existing ' + placeLabel(target.kind)),
+            element('small', 'Open it as it is. Its team, projects and folders stay the same.')
+          );
+          start.textContent = 'Open Base';
+        } else if (target.kind === 'new-music') {
           status.textContent = 'Checking Music Project Management…';
           const plan = await musicPlan(hq);
           if (!current()) return;
-          const card = musicCard(plan);
-          music = plan;
-          body.replaceChildren(
+          body.append(
             element('strong', plan.name + ' Base'),
             element('small', '0 songs · 0 linked folders'),
-            card
+            musicCard(plan)
           );
+          music = plan;
           status.textContent =
             'Start with an empty Base. Choose folders or invite a manager later.';
           start.textContent = musicAction(plan);
-          return;
+        } else if (target.kind === 'new') {
+          status.textContent =
+            'Collect ideas and references here. Start a project when you’re ready.';
+          body.append(
+            element('strong', idea.name + ' Base'),
+            element('small', 'Start solo · 0 projects · 0 linked folders')
+          );
+          start.textContent = 'Create Base';
+        } else {
+          start.hidden = true;
+          status.textContent =
+            target.kind === 'ambiguous'
+              ? 'Several Bases match. Choose one to visit or go back.'
+              : 'This name is taken. Visit the existing place or go back and choose another name.';
         }
-        const heading = existing
-          ? target.sameName
-            ? 'Check this workspace'
-            : 'Continue in your workspace'
-          : 'Nothing linked';
-        const copy = existing
-          ? 'Open it to work with your team. No folders will be added.'
-          : 'Create solo or meet a manager. Add projects, folders and goals later inside your workspace.';
-        body.replaceChildren(element('strong', heading), element('small', copy));
-        start.textContent = existing ? 'Open workspace' : 'Review workspace';
-        // If the map changed between preview and confirmation, let the person
-        // see the new destination before taking any action.
+        for (const option of target.matches) {
+          if (option.id === target.id) continue;
+          const label = placeLabel(option.kind);
+          const open = control('Open ' + label + ' · ' + option.name, () => act(option.id));
+          body.append(element('small', label + ' · ' + option.url.split('?')[0]), open);
+        }
+        if (changed) {
+          status.textContent =
+            'Your map changed. Review these choices again. ' + status.textContent;
+          title.focus();
+        }
       } catch (error) {
-        if (!current()) return;
-        shown = undefined;
-        body.replaceChildren(element('small', 'No changes made.'));
-        status.textContent = error.message || 'Couldn’t check your map.';
-        start.textContent = 'Retry';
+        if (current()) retry(error);
       } finally {
         if (current() && !busy) start.disabled = false;
       }
@@ -346,7 +350,7 @@ export function discoveryView({
 
   function choose(back, draft = '') {
     screen(
-      'Choose a workspace to preview',
+      'Choose a Base to preview',
       'Pick an area or name your own. You can review it before creating anything.'
     );
     const grid = element('div', '', 'discovery-interests');
@@ -401,7 +405,7 @@ export function discoveryView({
             ? 'Based on this review. Your files stay private.'
             : 'No new workspace ideas from this review.'
           : visible.length
-            ? 'Which of these would you like on your map? Each new workspace starts empty.'
+            ? 'Choose a Base for each interest you want to collect. Folder links have a separate review.'
             : 'No other suggestions right now. You can choose an interest yourself.'
       ]
         .filter(Boolean)
@@ -425,13 +429,7 @@ export function discoveryView({
         if (quiet) btn.classList.add('discovery-quiet');
         controls.append(btn);
       };
-      let onMap;
-      try {
-        onMap = destination(idea, owner(), window.OriHomeCockpit?.getState()?.flattened || []).url;
-      } catch {
-        // The map may still be loading. The preview always checks live data.
-      }
-      action(onMap ? 'View workspace' : 'Set up', () => preview(idea, back, options.survey));
+      action('Set up', () => preview(idea, back, options.survey));
       action('Not now', () => save(idea, { disposition: 'later' }, back), true);
       action('Not relevant', () => save(idea, { disposition: 'hidden' }, back), true);
       body.append(element('strong', idea.name), element('small', idea.evidence), controls);

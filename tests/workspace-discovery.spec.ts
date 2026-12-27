@@ -11,7 +11,7 @@ import {
 
 // Run on a fresh split-profile wt demo, with the sandbox set to its printed path.
 const sandbox = process.env.ORI_WORKSPACE_DISCOVERY_SANDBOX;
-const evidence = 'tasks/evidence-workspace-discovery';
+const evidence = 'tasks/evidence-base-first-steps/discovery';
 test.skip(!sandbox, 'Requires an isolated split-profile demo');
 test.describe.configure({ retries: 0, timeout: 90000 });
 
@@ -127,7 +127,7 @@ test('an interview and a one-time scan suggest interests before any folder grant
   await shot('deferred');
   await card.getByText('For later (1)').click();
   await button('Set up').click();
-  await expect(button('Review workspace')).toBeEnabled();
+  await expect(button('Create Base')).toBeEnabled();
   await button('Back').click();
   await card.getByText('For later (1)').click();
   await button('Restore Software Development').click();
@@ -140,32 +140,27 @@ test('an interview and a one-time scan suggest interests before any folder grant
   await expect(button('Set up Software Development')).toBeVisible();
   await button('Set up Software Development').click();
   await card.getByLabel('Remember this interest on this device').check();
-  await button('Review workspace').click();
-  const form = page.locator('#nameWorkspaceModal');
-  await expect(form.locator('#newWorkspaceName')).toHaveValue('Software Development');
-  await expect(form.locator('#newWorkspaceMission')).toBeHidden();
-  await expect(form.locator('[data-creation-material]')).toBeHidden();
-  await expect(form.getByRole('button', { name: 'Meet a manager' })).toBeVisible();
-  await form.screenshot({ path: join(evidence, 'create.png') });
-  await form.getByRole('button', { name: 'Create solo' }).click();
+  await shot('create');
+  await button('Create Base').press('Enter');
   await expect(page).toHaveURL(/\/workspaces\/software-development/, { timeout: 20000 });
   const list = async () => (await (await request.get('/api/workspaces')).json()).workspaces;
   const ws = (await list()).find((w: any) => w.name === 'Software Development');
-  expect(ws.shape).toBe('managed');
+  expect(ws.kind).toBe('group');
   expect(ws.agent_count).toBe(0);
-  expect(ws.directory_references.map((r: any) => r.path)).toEqual([
-    join(home, 'Ori Workspaces', ws.folder_slug)
+  expect(ws.directory_references.map((ref: any) => ref.path)).toEqual([
+    join(home, 'Ori Workspaces', ws.folder_slug, 'files')
   ]);
   const details = JSON.parse(
     readFileSync(join(home, 'Ori Workspaces', ws.folder_slug, 'workspace.json'), 'utf8')
   );
   expect(details.id).toBe(ws.id);
   expect(details.mission || '').toBe('');
-  expect(ws.shared_data.discovery_interest).toBe('code');
+  expect(ws.shared_data.discovery_interest).toBeUndefined();
+  expect(ws.shared_data.interest_base_v1).toBe(ws.id + ':' + ws.owner_user_id);
   expect(ws.open_task_count).toBe(0);
   expect(readFileSync(join(home, 'Music/a.rpp'), 'utf8')).toBe('unchanged');
   await page.goto('/?view=map');
-  await expect(page.locator(`.ws-map-tile[data-ws-id="${ws.id}"]`)).toBeVisible();
+  await expect(page.locator(`.ws-map-district[data-group-id="${ws.id}"]`)).toBeVisible();
   await page.screenshot({ path: join(evidence, 'map.png') });
   await findMyProjects(page);
   await button('Allow').click();
@@ -177,25 +172,42 @@ test('an interview and a one-time scan suggest interests before any folder grant
   await button('Restore Personal Knowledge').click();
   await expect(button('Set up Personal Knowledge')).toBeVisible();
   await card.getByRole('button', { name: /^(View workspace|Set up) Software Development/ }).click();
-  await expect(button('Open workspace')).toBeEnabled();
+  await expect(button('Open Base')).toBeEnabled();
   await expect(card.getByLabel('Remember this interest on this device')).toBeChecked();
   await shot('existing');
   await card.getByLabel('Remember this interest on this device').uncheck();
-  await button('Open workspace').click();
+  await button('Open Base').click();
   await expect(page).toHaveURL(/\/workspaces\/software-development/);
   expect((await list()).filter((w: any) => w.name === 'Software Development')).toHaveLength(1);
   await page.goto('/?view=map');
   await findMyProjects(page);
   await button('Choose interests instead').click();
   await button('Writing').click();
-  await button('Review workspace').click();
-  await form.locator('#newWorkspaceName').fill('Studio');
-  await form.getByRole('button', { name: 'Create solo' }).click();
-  await expect(page).toHaveURL(/\/workspaces\/studio/, { timeout: 20000 });
+  await button('Create Base').click();
+  await expect(page).toHaveURL(/\/workspaces\/writing/);
+  const writing = (await list()).find((w: any) => w.name === 'Writing');
+  const renamed = await request.put('/api/workspaces/' + writing.id, { data: { name: 'Studio' } });
+  expect(renamed.ok(), await renamed.text()).toBeTruthy();
+  const ordinary = await request.post('/api/workspaces', {
+    data: { name: 'Writing', kind: 'group', unstaffed_group: true }
+  });
+  expect(ordinary.ok(), await ordinary.text()).toBeTruthy();
   await page.goto('/?view=map');
   await findMyProjects(page);
   await button('Choose interests instead').click();
   await button('Writing').click();
-  await expect(button('Open workspace')).toBeEnabled();
+  await expect(button('Open Base')).toBeEnabled();
   await expect(card.locator('h3')).toHaveText('Studio');
+  await expect(button('Open Group · Writing')).toBeVisible();
+  await shot('collision');
+  const changed = await request.put('/api/workspaces/' + writing.id, { data: { name: 'Essays' } });
+  expect(changed.ok(), await changed.text()).toBeTruthy();
+  await button('Open Base').click();
+  await expect(card).toContainText('Your map changed');
+  await expect(card.locator('h3')).toHaveText('Essays');
+  await button('Open Base').click();
+  await expect(page.locator('body')).toHaveAttribute('data-workspace-id', writing.id);
+  expect(
+    (await list()).find((w: any) => w.name === 'Writing').shared_data?.interest_base_v1
+  ).toBeUndefined();
 });

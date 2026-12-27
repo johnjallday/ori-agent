@@ -61,68 +61,73 @@ test('deferrals, hidden interests and opt-in memory are separate per HQ without 
   assert.equal(interestPreferences('hq', {}).change('audio', { remembered: true }), false);
 });
 
-test('only an exact Music program can provide the Base, including after rename', () => {
-  const idea = namedInterest('Music Production');
-  const hq = { id: 'home', owner_user_id: 'me' };
-  const provider = { plugin_id: 'music-project-management' };
-  const template = {
-    id: 'tpl',
-    kind: 'managed_home',
-    provider,
-    program_id: 'music-producer-assistant',
-    availability: { state: 'creatable' },
-    home: { state: 'absent' }
-  };
-  const find = (list = [], tpl = template) =>
-    destination(idea, hq.id, [hq, ...list], { group_templates: [tpl] });
-  assert.deepEqual(find(), { base: template });
-  assert.deepEqual(find([], { ...template, program_id: 'other' }), {});
-  const ws = {
-    id: 'studio',
+test('only live classified Bases match across rename, with collisions kept separate', () => {
+  const idea = namedInterest('Writing');
+  const row = {
+    id: 'a',
+    name: 'Essays',
     owner_user_id: 'me',
+    status: 'active',
+    kind: 'group',
+    folder_slug: 'essays'
+  };
+  const same = {
+    ...row,
+    id: 'b',
+    name: idea.name,
+    folder_slug: 'writing',
     kind: 'workspace',
     shape: 'managed',
+    shared_data: { discovery_interest: 'manuscript', interest_base_v1: 'b:me' }
+  };
+  function find(workspaces, groups = {}, choice = idea) {
+    return destination(choice, { workspaces, owner: 'me', hq: 'hq', groups });
+  }
+  const groups = { a: { kind: 'base', original_name: 'Writing' } };
+  const matched = find([same, row], groups);
+  assert.equal(matched.kind, 'base');
+  assert.equal(matched.id, 'a');
+  assert.equal(matched.url, '/workspaces/essays?mode=details');
+  assert.equal(matched.matches[1].kind, 'workspace');
+  assert.equal(find([same]).kind, 'conflict');
+  assert.equal(find([{ ...same, kind: 'group' }], { b: { kind: 'group' } }).kind, 'conflict');
+  assert.equal(find([{ ...same, name: 'Journal' }]).kind, 'new');
+  assert.equal(find([{ ...row, owner_user_id: 'else' }], groups).kind, 'new');
+  assert.equal(
+    find([row, { ...same, kind: 'group' }], { ...groups, b: { kind: 'base' } }).kind,
+    'ambiguous'
+  );
+  assert.throws(() => find([row], { a: { kind: 'unavailable' } }), /verify/);
+  for (const change of [{ id: 'other' }, { name: 'Changed' }, { folder_slug: 'different' }]) {
+    const other = { ...row, ...change };
+    assert.notEqual(
+      destinationKey(matched),
+      destinationKey(find([same, other], { [other.id]: groups.a }))
+    );
+  }
+});
+
+test('a generic Base or a legacy interest can never become the Music Home', () => {
+  const idea = namedInterest('Music Production');
+  const row = {
+    id: 'a',
     name: idea.name,
+    kind: 'group',
+    status: 'active',
+    owner_user_id: 'me',
     folder_slug: 'studio'
   };
-  const byName = find([ws]);
-  assert.equal(byName.sameName, true);
-  assert.notEqual(destinationKey(byName), destinationKey(find([{ ...ws, id: 'other' }])));
-  const renamed = {
-    ...ws,
-    id: 'renamed',
-    name: 'Studio',
-    shared_data: { discovery_interest: 'audio' }
-  };
-  assert.equal(find([ws, renamed]).id, 'renamed');
-  assert.throws(
-    () =>
-      find([], {
-        ...template,
-        availability: { state: 'unavailable' },
-        home: { state: 'unreadable' }
-      }),
-    /Couldn’t verify/
-  );
-  for (const other of [
-    { shape: 'anchored' },
-    { status: 'trashed' },
-    { owner_user_id: 'someone else' }
-  ])
-    assert.deepEqual(find([{ ...ws, ...other }]), { base: template });
-  const group = {
-    ...ws,
-    kind: 'group',
-    name: 'Renamed',
-    group_template: { ...provider, kind: template.kind, program_id: template.program_id }
-  };
-  assert.equal(find([group]).url, '/workspaces/studio');
-  assert.throws(() => find([ws, { ...ws, id: 'second' }]), /Several/);
-  assert.throws(() => destination(idea, 'gone', [hq]), /Home changed/);
-  assert.throws(
-    () => destination(idea, 'hq', [{ id: 'hq' }, { ...ws, owner_user_id: undefined }]),
-    /Home changed/
-  );
+  const find = (kind, name = idea.name) =>
+    destination(idea, {
+      hq: 'hq',
+      owner: 'me',
+      groups: { a: { kind } },
+      workspaces: [{ ...row, name }]
+    });
+  assert.equal(find('base').kind, 'conflict');
+  assert.equal(find('group', 'Other').kind, 'new-music');
+  assert.equal(find('music', 'Studio').kind, 'music');
+  assert.throws(() => find('music-unavailable', 'Studio'), /verify/);
 });
 
 test('Away suggestions start off and stay specific to this HQ on this device', () => {

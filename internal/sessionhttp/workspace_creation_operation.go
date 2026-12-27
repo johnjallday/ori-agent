@@ -89,6 +89,10 @@ func (h *Handler) handleWorkspaceCreationOperations(w http.ResponseWriter, r *ht
 		creationOperationError(w, http.StatusServiceUnavailable, "owner_unavailable", "The creation owner could not be verified.")
 		return
 	}
+	if hq := r.Header.Get("X-Ori-Discovery-HQ"); hq != "" && !h.discoveryOwner(r.Context(), owner, hq) {
+		creationOperationError(w, http.StatusConflict, "discovery_changed", "Reopen discovery from the current Personal HQ.")
+		return
+	}
 	if r.URL.RawQuery != "" {
 		_ = orihttp.RespondBadRequest(w, "creation operations do not accept query parameters")
 		return

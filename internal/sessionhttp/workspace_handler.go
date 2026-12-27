@@ -2735,6 +2735,10 @@ func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request) {
 
 	workspaces = pruneHiddenWorkspaces(workspaces)
 	workspaces = h.hydrateWorkspaceListFromFileStore(workspaces)
+	if r.URL.Query().Has("discovery_hq") {
+		h.listDiscoveryDestinations(w, r, workspaces)
+		return
+	}
 
 	orihttp.WriteJSON(w, map[string]any{
 		"folders":    workspaces,
