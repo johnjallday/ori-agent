@@ -31,20 +31,32 @@ export async function loadLinkedRoots(client) {
 // mutation uses its own fresh token, and each scan checks the actual scope
 // shown before the press. Never silently split rows or interrupt a scan: only
 // one Ori itself cut off by stopping may be marked interrupted by the next.
-export async function listMusicRoot(client, root, shown, current) {
+export async function listMusicRoot(client, root, shown, current, check = false) {
   const path = rootURL(root.id) + '/scans';
   const state = await client.request('/roots');
   if (
     !current() ||
     state.provider_read_only !== false ||
     state.tree_scan_scope !== shown.tree_scan_scope ||
-    state.tree_scan_limit !== shown.tree_scan_limit
+    state.tree_scan_limit !== shown.tree_scan_limit ||
+    (state.song_details?.state === 'on') !== (shown.song_details?.state === 'on')
   )
     throw Error(changed);
   const review = await client.post(path + '/review', {
     if_revision: state.revision,
-    include_subfolders: true
+    include_subfolders: true,
+    ...(check
+      ? {
+          check: {
+            confirm: true,
+            root_revision: root.revision,
+            scope: shown.tree_scan_scope,
+            max_entries: shown.tree_scan_limit
+          }
+        }
+      : {})
   });
+  if (check && current() && review.unchanged === true && review.root_id === root.id) return null;
   if (
     !current() ||
     !review.token ||
@@ -101,6 +113,91 @@ export async function linkMusicRoots(
     }
   }
   return partial;
+}
+
+// A check can only cover the exact list shown, including roots linked for
+// later. A changed list or details permission needs a new choice. A busy or
+// unavailable folder never prevents the other reviewed folders being checked.
+export async function checkMusicFolders(client, shown, current, progress = () => {}) {
+  const fresh = await loadLinkedRoots(client);
+  const roots = state => (state.roots || []).filter(r => !r.needs_review);
+  const snapshot = state =>
+    JSON.stringify([
+      state.tree_scan_scope,
+      state.tree_scan_limit,
+      state.song_details?.state === 'on',
+      roots(state).map(r => [r.id, r.revision, r.path])
+    ]);
+  if (!current() || snapshot(fresh) !== snapshot(shown)) throw Error(changed);
+  const result = { updated: 0, unchanged: 0, partial: 0, failed: 0 };
+  const rows = roots(fresh);
+  for (const [i, root] of rows.entries()) {
+    if (!current()) throw Error(changed);
+    progress(`Checking folder ${i + 1} of ${rows.length}…`);
+    if (root.last_scan?.status === 'running' && !root.last_scan.cut_off) {
+      result.failed++;
+      continue;
+    }
+    try {
+      const partial = await listMusicRoot(client, root, shown, current, true);
+      if (partial === null) result.unchanged++;
+      else if (partial) result.partial++;
+      else result.updated++;
+    } catch {
+      if (!current()) throw Error(changed);
+      result.failed++;
+    }
+  }
+  return result;
+}
+
+export function checkResult({ updated, unchanged, partial, failed }) {
+  return (
+    [
+      updated && plural(updated) + ' updated',
+      unchanged && plural(unchanged) + ' unchanged',
+      partial && plural(partial) + ' partly listed',
+      failed && plural(failed) + ' could not be checked'
+    ]
+      .filter(Boolean)
+      .join(' · ') + (failed || partial ? '. Review in Manage folders.' : '.')
+  );
+}
+
+// Only a positive choice in the open review starts this tab's timer. It owns
+// no storage and never carries permission across reloads or to another Base.
+export function watchMusicFolders({ id, shown, current, idle, done, stop }) {
+  let cancelled = false,
+    timer;
+  const active = () => !cancelled && current();
+  const queue = () => {
+    timer = setTimeout(tick, 15 * 60 * 1000);
+  };
+  async function tick() {
+    if (!active()) return stop();
+    if (!idle()) return queue();
+    try {
+      const result = await checkMusicFolders(
+        createLibraryClient(id),
+        shown,
+        () => active() && idle()
+      );
+      if (!active()) return stop();
+      if (result.partial || result.failed) stop();
+      else queue();
+      await done(checkResult(result), !!(result.updated || result.partial));
+    } catch {
+      if (active()) {
+        stop();
+        await done('Folder checks stopped. Review the current list in Manage folders.', true);
+      } else stop();
+    }
+  }
+  queue();
+  return () => {
+    cancelled = true;
+    clearTimeout(timer);
+  };
 }
 
 export async function reviewMusicTools(shown, offer, active) {
@@ -162,7 +259,17 @@ function scanLine(state) {
   );
 }
 
-export function openMusicLinks({ id, trigger, active, done, reviewTools, offer, journey }) {
+export function openMusicLinks({
+  id,
+  trigger,
+  active,
+  done,
+  reviewTools,
+  offer,
+  journey,
+  checkAll,
+  watch
+}) {
   const doc = trigger.ownerDocument;
   if (!active() || doc.querySelector('dialog.home-review[open]')) return;
   const client = createLibraryClient(id);
@@ -271,7 +378,8 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer, 
       );
       return;
     }
-    if (state.roots.length) manage();
+    if (checkAll && state.roots.some(r => !r.needs_review)) reviewCheck();
+    else if (state.roots.length) manage();
     else await choose(!token && state.picker_available ? 'pick' : source);
   }
   function change(text, hasListing = false, next = true) {
@@ -279,10 +387,50 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer, 
     listed = hasListing;
     dialog.close(next ? 'next' : '');
   }
+  function reviewCheck() {
+    const roots = state.roots.filter(r => !r.needs_review);
+    screen('Check ' + plural(roots.length) + ' for changes?', scanLine(state));
+    for (const root of roots) body.append(node('p', root.path));
+    if (state.roots.length !== roots.length)
+      body.append(node('p', 'Folders that still need access approval are excluded.'));
+    if (state.song_details?.state === 'on') body.append(node('p', detailsNotice));
+    body.append(
+      node(
+        'p',
+        'Ori will list new and changed projects, including folders you left for later. Your manager may review updates using its model. Tags are suggestions. No files move and no workspaces are created.'
+      )
+    );
+    const label = node('label', '', 'music-link-row');
+    const repeat = node('input');
+    repeat.type = 'checkbox';
+    label.append(
+      repeat,
+      description(
+        'Keep checking every 15 minutes',
+        'While this Base’s Overview is visible in this tab. Reloading or closing the page stops checks.'
+      )
+    );
+    body.append(label);
+    footer.append(
+      action('Cancel', () => dialog.close()),
+      action(
+        'Check folders',
+        async () => {
+          const result = await checkMusicFolders(client, state, current, text => {
+            status.textContent = text;
+          });
+          if (!current()) return;
+          if (repeat.checked && !result.partial && !result.failed) watch(state);
+          change(checkResult(result), !!(result.updated || result.partial));
+        },
+        true
+      )
+    );
+  }
   function manage() {
     screen(
       'Linked folders',
-      'Your files stay where they are. List songs when you want to check for changes.'
+      'Your files stay where they are. List songs here to update one folder, or check all linked folders from Overview.'
     );
     for (const root of state.roots) {
       const row = node('div', '', 'music-link-row');
@@ -542,7 +690,7 @@ export function openMusicLinks({ id, trigger, active, done, reviewTools, offer, 
       if (!active()) return;
       if (journey) {
         if (dialog.returnValue === 'skip') void journey.go('studio');
-        else if (dialog.returnValue === 'next') void journey.go('songs', message);
+        else if (dialog.returnValue === 'next') void journey.go('studio', message);
         else void journey.leave(message);
       } else if (tools) void reviewTools();
       else if (message) void done(message, listed);

@@ -257,3 +257,29 @@ func TestLibraryTagsHTTP_AHomeWithoutTagsRefusesThem(t *testing.T) {
 		t.Fatalf("a pass without tags: %d %s", code, body)
 	}
 }
+
+func TestLibraryTagRoundHTTP_ListedReviewCarriesTheSameScopeToTheManager(t *testing.T) {
+	h, station, _ := tagsHome(t, true)
+	calls := 0
+	h.SetLibraryTagAsker(func(_ context.Context, scope projectlibrary.Scope, ask projectlibrary.TagAsk) (projectlibrary.TagAnswer, error) {
+		calls++
+		if !ask.Listed || ask.NewFirst || scope.HomeID != station.ID || ask.Sitting.IsZero() {
+			t.Fatalf("lost the linked library scope: %+v", ask)
+		}
+		return projectlibrary.TagAnswer{}, projectlibrary.ErrNoManagerModel
+	})
+	code, round, body := tagRound(t, h, station.ID, "?sitting=new&first=listed")
+	if code != http.StatusOK || round.Sitting == "" || calls != 0 {
+		t.Fatalf("read should not make a model call: %d %s", code, body)
+	}
+	for _, invalid := range []string{"?first=listed&first=new", "?first=other"} {
+		if code, _, _ := tagRound(t, h, station.ID, invalid); code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", invalid, code)
+		}
+	}
+	response := httptest.NewRecorder()
+	h.AskAssistantLibraryTags(response, assistantProgramRequest(http.MethodPost, "/library/tags/round/ask?first=listed&sitting="+round.Sitting, station.ID, `{"lead":"Rowan","rows":[{"id":"fast","entry_revision":1,"fields_revision":0}]}`))
+	if response.Code != http.StatusConflict || calls != 1 {
+		t.Fatalf("listed ask: %d %s", response.Code, response.Body)
+	}
+}

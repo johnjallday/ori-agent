@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { linkMusicRoots, listMusicRoot, listingLine, reviewMusicTools } from './music-links.js';
+import {
+  checkMusicFolders,
+  checkResult,
+  watchMusicFolders,
+  linkMusicRoots,
+  listMusicRoot,
+  listingLine,
+  reviewMusicTools
+} from './music-links.js';
 
 const shown = {
   revision: 2,
@@ -151,4 +159,111 @@ test('a missing or changed offer cannot open a different plugin review', async (
     { ...shownOffer, plugin_name: 'Other Plugin' }
   ])
     await assert.rejects(reviewMusicTools(shownOffer, updated, yes), /status changed/);
+});
+
+test('one review covers only current linked roots, leaves unchanged songs alone and reports failures', async () => {
+  const root = { id: 'r', path: row.path, revision: 3 };
+  const all = {
+    ...shown,
+    roots: [
+      root,
+      { ...root, id: 'unchanged' },
+      { ...root, id: 'deferred' },
+      { ...root, id: 'blocked', needs_review: true },
+      { ...root, id: 'busy', last_scan: { status: 'running' } },
+      { ...root, id: 'offline' }
+    ]
+  };
+  const posts = [];
+  const client = {
+    request: async () => all,
+    post: async (path, body) => {
+      posts.push([path, body]);
+      const id = path.split('/')[2];
+      if (id === 'offline') throw Error('offline');
+      if (id === 'unchanged') return { root_id: id, unchanged: true };
+      if (path.endsWith('/review')) return { ...scan, root_id: id };
+      return { root_id: id, status: id === 'deferred' ? 'partial' : 'complete' };
+    }
+  };
+  const out = await checkMusicFolders(client, all, yes);
+  assert.deepEqual(out, { updated: 1, unchanged: 1, partial: 1, failed: 2 });
+  assert.match(
+    checkResult(out),
+    /1 folder updated · 1 folder unchanged · 1 folder partly listed · 2 folders could not be checked/
+  );
+  assert.deepEqual(posts[0][1].check, {
+    confirm: true,
+    root_revision: 3,
+    scope: 'names only',
+    max_entries: 5000
+  });
+  assert.deepEqual(
+    posts.map(([p]) => p),
+    [
+      '/roots/r/scans/review',
+      '/roots/r/scans/commit',
+      '/roots/unchanged/scans/review',
+      '/roots/deferred/scans/review',
+      '/roots/deferred/scans/commit',
+      '/roots/offline/scans/review'
+    ]
+  );
+  for (const diff of [
+    { roots: [root] },
+    { tree_scan_limit: 1 },
+    { song_details: { state: 'on' } },
+    { roots: all.roots.map(r => ({ ...r, revision: 4 })) }
+  ])
+    await assert.rejects(checkMusicFolders(client, { ...all, ...diff }, yes), /list changed/);
+  assert.equal(posts.length, 6);
+});
+test('stopping a check while a review is in flight prevents its commit', async () => {
+  const state = { ...shown, roots: [{ id: 'r', path: row.path, revision: 1 }] };
+  let open = true;
+  const posts = [];
+  await assert.rejects(
+    checkMusicFolders(
+      {
+        request: async () => state,
+        post: async path => {
+          posts.push(path);
+          open = false;
+          return scan;
+        }
+      },
+      state,
+      () => open
+    ),
+    /list changed/
+  );
+  assert.deepEqual(posts, ['/roots/r/scans/review']);
+});
+test('no immediate or hidden timer check and stopping cancels the next check', async t => {
+  const ticks = [];
+  t.mock.method(globalThis, 'setTimeout', (fn, ms) => {
+    ticks.push({ fn, ms });
+    return ticks.length;
+  });
+  const clear = t.mock.method(globalThis, 'clearTimeout', noop);
+  let active = true;
+  const cancel = watchMusicFolders({
+    id: 'demo',
+    shown,
+    current: () => active,
+    idle: () => false,
+    done: assert.fail,
+    stop: () => {
+      active = false;
+    }
+  });
+  assert.equal(ticks.length, 1);
+  assert.equal(ticks[0].ms, 900000);
+  await ticks[0].fn();
+  assert.equal(ticks.length, 2);
+  cancel();
+  assert.deepEqual(clear.mock.calls[0].arguments, [2]);
+  await ticks[1].fn();
+  assert.equal(ticks.length, 2);
+  assert.equal(active, false);
 });

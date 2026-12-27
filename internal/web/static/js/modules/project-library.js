@@ -1706,7 +1706,8 @@ export class ProjectLibraryPanel {
     await this.resumeFromIntegration();
     // The lead's line about new songs with no tags asked for the round on
     // them (lead-brings-up-tags); not over a song's pane.
-    if (round === 'new' && !this.linkArrival) await this.startTagRound({ first: 'new' });
+    if (['new', 'listed'].includes(round) && !this.linkArrival)
+      await this.startTagRound({ first: round });
   }
 
   // The link to this Home's Songs dialog, or '' without the Home's slug.
@@ -3034,6 +3035,7 @@ export class ProjectLibraryPanel {
       facts: row =>
         this.columns.map(column => ({ label: column.label, value: this.columnValue(row, column) })),
       section: () => document.getElementById('projectLibraryTagRound'),
+      visible: () => Boolean(this.dialog?.open && !document.hidden),
       timeZone: () => viewerTimeZone(),
       closed: message => void this.closeTagRound(message)
     });

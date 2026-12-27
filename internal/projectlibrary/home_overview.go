@@ -25,7 +25,8 @@ type HomeOverview struct {
 	// Folders is how the newest listing of each linked folder ended, so a
 	// folder nobody listed, one listed in part and one whose listing failed
 	// never all read as "no songs".
-	Folders OverviewFolders `json:"folders"`
+	Folders    OverviewFolders    `json:"folders"`
+	Highlights *LibraryHighlights `json:"highlights,omitempty"`
 	// Shortlist is the current songs the owner starred, newest star first.
 	Shortlist OverviewShortlist `json:"shortlist"`
 	// Formats with an accessible, listed source, for host-owned tool suggestions.
@@ -83,6 +84,11 @@ type OverviewSession struct {
 }
 
 func (s *Store) HomeOverview(scope Scope, suggestions []projecttemplates.HomeSuggestion, detailsAvailable bool) (HomeOverview, error) {
+	return s.OverviewWithLabels(scope, suggestions, detailsAvailable, WordsField{}, nil)
+}
+
+// OverviewWithLabels adds the owner's label review to the same library snapshot.
+func (s *Store) OverviewWithLabels(scope Scope, suggestions []projecttemplates.HomeSuggestion, detailsAvailable bool, tags WordsField, stages []projecttemplates.HomeStageLabel) (HomeOverview, error) {
 	doc, state, err := s.readSnapshot(scope)
 	if err != nil {
 		return HomeOverview{}, err
@@ -95,7 +101,11 @@ func (s *Store) HomeOverview(scope Scope, suggestions []projecttemplates.HomeSug
 	row := func(entry Entry, roots map[string]Root, inactive map[string]bool, factsOn bool) SearchRow {
 		return s.projectSearchRowInRoot(scope, entry, roots, linked, inactive, "", factsOn)
 	}
-	return homeOverview(doc, state, suggestions, detailsAvailable, row), nil
+	view := homeOverview(doc, state, suggestions, detailsAvailable, row)
+	if tags.ID != "" {
+		view.Highlights = libraryHighlights(doc, state, tags, stages, s.now().UTC())
+	}
+	return view, nil
 }
 
 type overviewRow func(entry Entry, roots map[string]Root, inactive map[string]bool, factsOn bool) SearchRow

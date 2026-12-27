@@ -67,8 +67,72 @@ export function shortlistPanel(view, writable) {
     ${writable ? `<p class="music-base-foot">${press('music-project', 'Choose a project')}</p>` : ''}<p role="status" class="music-shortlist-status"></p></section>`;
 }
 
+// The first invitation comes from the entire listing, never the active set.
+// An open session or the person's existing focus still has the lead.
+export function libraryLead(view) {
+  const { library: l } = view;
+  if (!l.total || l.active || l.offers?.some(o => o.action === 'recap')) return null;
+  const n = count(l.listed);
+  const h = l.highlights;
+  const held = count(l.held);
+  const intro = !n
+    ? 'Manage your folders to update the list.'
+    : h?.suggested
+      ? `Song and folder names suggest tags for ${songs(view.words, h.suggested)}. Review them before saving.`
+      : h?.untagged
+        ? `${songs(view.words, h.untagged)} ${h.untagged === 1 ? 'has' : 'have'} no tags yet. Add tags to find music by genre, type or mood.`
+        : 'Explore the songs in your library or plan a session when you’re ready.';
+  return {
+    heading: 'Your music at a glance',
+    copy: intro + (held ? ` ${songs(view.words, held)} on hold. Their history is safe.` : ''),
+    controls: `<div class="home-experience-actions">${tagButton(h)}${press('list', 'Browse songs')}</div>`
+  };
+}
+
+function tagButton(h) {
+  return h?.untagged
+    ? press('review-tags', h.suggested ? 'Review suggested tags' : 'Add tags')
+    : '';
+}
+
+export function highlightRows(library) {
+  const h = library?.highlights;
+  return [...(h?.stages || []), ...(h?.pairs || []).flat()];
+}
+
+function findings(view, writable) {
+  const h = view.library.highlights;
+  if (!h || !writable) return '';
+  const link = p => press('highlight-' + text(p.id), p.name + (p.folder ? ' · ' + p.folder : ''));
+  const groups = (h.pairs || []).map(group => `<li>${group.map(link).join('')}</li>`).join('');
+  const stages = (h.stages || [])
+    .map(p => `<li>${link(p)}<span>${text(p.stage)}?</span></li>`)
+    .join('');
+  const remaining = count(h.untagged) - count(h.suggested);
+  const summary = [
+    h.recent ? h.recent + ' saved in the last 7 days' : '',
+    h.suggested ? h.suggested + ' with suggested tags' : '',
+    remaining > 0 ? remaining + ' without tag suggestions' : ''
+  ].filter(Boolean);
+  if (!summary.length && !stages && !groups && !h.untagged) return '';
+  return `<div class="music-findings">${summary.length ? '<p>' + text(summary.join(' · ')) + '</p>' : ''}
+    ${!libraryLead(view) ? tagButton(h) : ''}
+    ${
+      groups
+        ? `<details><summary>Possible versions (${count(h.similar)} ${h.similar === 1 ? 'group' : 'groups'})</summary>
+    <p>Similar titles only. Open a song to compare. Nothing is merged.${h.similar > 5 ? ' Showing the first five groups.' : ''}</p><ul>${groups}</ul></details>`
+        : ''
+    }
+    ${
+      stages
+        ? `<details><summary>Suggested stages</summary>
+    <p>Based on names only. Open a song to set its stage.</p><ul>${stages}</ul></details>`
+        : ''
+    }</div>`;
+}
+
 /** libraryPanel is the songs the linked folders show, and the way to both. */
-export function libraryPanel(view, writable) {
+export function libraryPanel(view, writable, watching = false) {
   const { library, words } = view;
   const linked = count(library.linked_folders);
   const total = count(library.total);
@@ -88,11 +152,16 @@ export function libraryPanel(view, writable) {
   const reading = view.details_on
     ? '<p>Song details are on, so listing also reads them from your project files. Change that in Team and settings.</p>'
     : '';
+  const check = linked
+    ? watching
+      ? press('music-stop', 'Stop automatic checks')
+      : press('music-check', 'Check for changes')
+    : '';
   const manage = !writable
     ? ''
-    : `<p class="music-base-foot">${press('music-folders', linked || count(library.folders?.needs_review) ? 'Manage folders' : 'Link folders')}</p>`;
+    : `<p class="music-base-foot">${press('music-folders', linked || count(library.folders?.needs_review) ? 'Manage folders' : 'Link folders')}${check}</p>`;
   return `<section class="home-experience-panel music-base-library" aria-labelledby="musicBaseLibrary"><header><h3 id="musicBaseLibrary">Song library</h3>${all}</header>
-    ${summary}${lines.length ? '<ul class="music-base-states">' + lines.map(line => '<li>' + text(line) + '</li>').join('') + '</ul>' : ''}${kept}${reading}${manage}</section>`;
+    ${summary}${lines.length ? '<ul class="music-base-states">' + lines.map(line => '<li>' + text(line) + '</li>').join('') + '</ul>' : ''}${kept}${findings(view, writable)}${reading}${watching && writable ? '<p>Checking for changes every 15 minutes while Overview is visible.</p>' : ''}${manage}<p class="music-check-result" role="status"></p></section>`;
 }
 
 /**

@@ -447,3 +447,72 @@ test('an Open says whether it went through: a sandbox skip does, a refusal does 
   const refused = await openSongInAppOutcome(client(new Error('REAPER is not installed.')), args);
   assert.deepEqual(refused, { opened: false, text: 'REAPER is not installed.' });
 });
+
+test('batch model permission lasts only for this review and the disclosed data and lead', async () => {
+  const asks = [];
+  let visible = true;
+  const initial = { lead: 'Rowan', details: false, names: false };
+  let scope = initial,
+    fail = false;
+  const view = new TagRoundView({
+    section: () => null,
+    visible: () => visible,
+    field: () => FIELD,
+    words: () => WORDS,
+    readOnly: () => false,
+    timeZone: () => 'UTC',
+    request: async () => ({
+      sitting: '2026-12-12T10:00:00Z',
+      ...scope,
+      batch: { rows: [row('a', '')] }
+    }),
+    post: async path => {
+      if (path.startsWith('/tags/round/ask')) {
+        asks.push(path);
+        if (fail) throw Error('unavailable');
+        return { suggestions: {} };
+      }
+      return { updated: [] };
+    }
+  });
+  const skip = () => view.press(view.draft.skipEntries(), true);
+  await view.begin({ first: 'listed' });
+  await skip();
+  assert.equal(asks.length, 0);
+  await view.follow(true);
+  await skip();
+  assert.equal(asks.length, 2);
+  assert.ok(asks.every(p => p.endsWith('first=listed')));
+  for (const patch of [{ details: true }, { names: true }, { lead: 'Other' }]) {
+    scope = initial;
+    await view.begin({ first: 'listed' });
+    await view.follow(true);
+    const before = asks.length;
+    scope = { ...scope, ...patch };
+    await skip();
+    assert.equal(asks.length, before);
+    assert.equal(view.followLead, null);
+  }
+  await view.follow(true);
+  await view.again();
+  assert.equal(view.first, 'listed');
+  assert.equal(view.followLead, null);
+  await view.follow(true);
+  visible = false;
+  const asksBeforeClose = asks.length;
+  await skip();
+  assert.equal(asks.length, asksBeforeClose);
+  assert.equal(view.followLead, null);
+  visible = true;
+  fail = true;
+  await view.follow(true);
+  assert.equal(view.followLead, null);
+  await view.begin();
+  const before = asks.length;
+  await view.follow(true);
+  assert.equal(asks.length, before);
+  assert.equal(
+    roundEndView({}, { field: FIELD, words: WORDS, listed: true }).text,
+    'No more listed songs need tags.'
+  );
+});

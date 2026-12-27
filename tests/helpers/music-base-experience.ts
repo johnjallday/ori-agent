@@ -114,10 +114,9 @@ export async function exerciseBase({ page, request, home, card, details, path }:
     JSON.stringify((await get('/api/workspaces/' + home.id)).directory_references ?? [])
   ).not.toContain(path);
   await expect(panel.locator('.home-experience-lead')).toContainText('Demo Manager');
-  // One count, in the question (music-base-active-songs).
-  await expect(panel).toContainText('I found 8 songs');
+  await expect(panel).toContainText('8 songs listed');
   await expect(panel.locator('.home-experience-shared')).toHaveCount(details ? 2 : 0);
-  await expect(panel).toContainText('Which songs are you working on?');
+  await expect(panel).toContainText('Your music at a glance');
   await expect(songsTab(page)).toHaveCount(1);
   await expect(songsButton(page)).toHaveCount(0);
   const theme = async (name: string) =>
@@ -131,11 +130,6 @@ export async function exerciseBase({ page, request, home, card, details, path }:
   await shot('phone');
   await page.setViewportSize({ width: 1440, height: 950 });
   await theme(details ? 'light' : 'dark');
-  const other = async () => {
-    const summary = panel.locator('.home-experience-actions summary');
-    await summary.focus();
-    await page.keyboard.press('Enter');
-  };
   const start = posts.length;
   const writes = () => posts.slice(start).filter(s => s.startsWith(library));
   // Reading details is the hero's one quiet line, not a suggestion.
@@ -170,7 +164,6 @@ export async function exerciseBase({ page, request, home, card, details, path }:
   } else {
     await expect.poll(async () => (await get(library + '/summary')).fill_question).toBeUndefined();
     await expect(ask).toHaveCount(0);
-    await other();
     await button(panel, 'Plan a session').click();
     await button(review, 'Album-5').click();
     await button(review, 'Another song').click();

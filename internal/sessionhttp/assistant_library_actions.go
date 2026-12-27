@@ -338,9 +338,10 @@ func (h *Handler) CommitAssistantLibraryRoot(w http.ResponseWriter, r *http.Requ
 }
 
 type libraryScanReviewRequest struct {
-	IncludeSubfolders bool   `json:"include_subfolders,omitempty"`
-	IfRevision        int64  `json:"if_revision"`
-	ScopeID           string `json:"scope_id,omitempty"`
+	Check             *projectlibrary.TreeCheck `json:"check,omitempty"`
+	IncludeSubfolders bool                      `json:"include_subfolders,omitempty"`
+	IfRevision        int64                     `json:"if_revision"`
+	ScopeID           string                    `json:"scope_id,omitempty"`
 }
 
 type libraryScanCommitRequest struct {
@@ -368,6 +369,21 @@ func (h *Handler) ReviewAssistantLibraryScan(w http.ResponseWriter, r *http.Requ
 	rootID := r.PathValue("rootID")
 	if !h.libraryRootExists(w, scope, rootID) {
 		return
+	}
+	if request.Check != nil {
+		if !request.IncludeSubfolders || request.ScopeID != "" || scope.ProviderID != musicProviderID || scope.ProgramID != musicProgramID {
+			_ = orihttp.RespondBadRequest(w, "Check a linked music folder and its subfolders")
+			return
+		}
+		same, err := h.assistantLibraryRoots.TreeUnchanged(r.Context(), scope, rootID, request.IfRevision, *request.Check)
+		if err != nil {
+			respondLibraryActionError(w, err)
+			return
+		}
+		if same {
+			_ = orihttp.RespondSuccess(w, map[string]any{"unchanged": true, "root_id": rootID})
+			return
+		}
 	}
 	var review projectlibrary.ScanReview
 	var err error

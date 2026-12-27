@@ -356,7 +356,7 @@ export class HomeSongs {
         await panel.open({
           song,
           tab,
-          ...(round === 'new' ? { round } : {}),
+          ...(['new', 'listed'].includes(round) ? { round } : {}),
           ...(['all', 'shortlist'].includes(view) ? { view } : {})
         });
       } finally {

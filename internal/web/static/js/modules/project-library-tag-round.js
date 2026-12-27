@@ -144,7 +144,7 @@ export function roundProgress(start, now) {
 }
 
 /** What the round's last screen says, once no batch is left. */
-export function roundEndView(round, { field, words }) {
+export function roundEndView(round, { field, words, listed = false }) {
   const passed = count(round?.passed);
   const name = field.label.toLowerCase();
   if (passed) {
@@ -153,6 +153,7 @@ export function roundEndView(round, { field, words }) {
       again: `Go through ${passed === 1 ? 'it' : 'them'} again`
     };
   }
+  if (listed) return { text: 'No more listed songs need tags.', again: '' };
   return { text: `That was the last batch: every ${noun(words, 1)} has ${name} now.`, again: '' };
 }
 
@@ -713,20 +714,37 @@ export function renderTagRound(section, view, on) {
     note.id = 'tagRoundLeadNote';
     ask.setAttribute('aria-describedby', note.id);
     line.append(ask, note);
+    if (view.listed) {
+      const label = node('label', 'tag-round-note');
+      const follow = node('input');
+      follow.type = 'checkbox';
+      follow.checked = view.follow;
+      follow.disabled = disabled;
+      follow.dataset.roundFocus = 'follow';
+      follow.setAttribute('aria-describedby', note.id);
+      follow.addEventListener('change', () => on.follow(follow.checked));
+      label.append(
+        follow,
+        ' Ask automatically for each batch in this review. Model usage may apply.'
+      );
+      line.append(label);
+    }
     status.before(line);
   } else {
     status.before(
       node(
         'p',
         'tag-round-note',
-        'Ori goes by folders, save dates and what it read from each project file. It does not hear the songs, and it writes nothing until you press Save.'
+        view.listed
+          ? 'Suggestions match words in song and folder names. Review each tag before saving. No audio is read.'
+          : 'Ori goes by folders, save dates and what it read from each project file. It does not hear the songs, and it writes nothing until you press Save.'
       )
     );
   }
   const announcement = lead ? view.leadMessage || '' : '';
   if (status.textContent !== announcement) status.textContent = announcement;
   if (!batch || !draft?.rows.length) {
-    const end = roundEndView(round, { field, words });
+    const end = roundEndView(round, { field, words, listed: view.listed });
     const box = node('div', 'tag-round-end');
     box.append(node('p', '', end.text));
     const actions = node('div', 'tag-round-actions');
@@ -1059,7 +1077,8 @@ export class TagRoundView {
   async begin({ first = '' } = {}) {
     this.open = true;
     this.busy = false;
-    this.first = first === 'new' ? 'new' : '';
+    this.first = ['new', 'listed'].includes(first) ? first : '';
+    this.followLead = null;
     this.start = {};
     this.round = null;
     this.editing = false;
@@ -1094,6 +1113,7 @@ export class TagRoundView {
       round = await this.host.request(`/tags/round?${this.roundQuery()}`);
     } catch (error) {
       if (!this.open || this.start !== start) return;
+      this.followLead = null;
       if (error?.status === 409) {
         this.close('This Base has no tags to add now, so the round was closed.');
         return;
@@ -1104,6 +1124,13 @@ export class TagRoundView {
     }
     if (!this.open || this.start !== start) return;
     this.round = round;
+    if (
+      !round.lead ||
+      this.readOnly() ||
+      this.host.visible?.() === false ||
+      this.followLead !== this.leadScope()
+    )
+      this.followLead = null;
     this.asking = false;
     this.leadMessage = '';
     if (!start.sitting)
@@ -1140,6 +1167,8 @@ export class TagRoundView {
         words,
         progress: roundProgress(this.start, this.round),
         asking: this.asking,
+        listed: this.first === 'listed',
+        follow: Boolean(this.followLead),
         leadMessage: this.leadMessage,
         readOnly: this.readOnly(),
         busy: this.busy,
@@ -1167,6 +1196,7 @@ export class TagRoundView {
       },
       {
         ask: () => void this.ask(),
+        follow: on => void this.follow(on),
         editList: () => {
           this.editing = !this.editing;
           this.listMessage = '';
@@ -1406,6 +1436,28 @@ export class TagRoundView {
     }
   }
 
+  // Permission lasts for one open review, the same lead and the same
+  // disclosed details. A link, reload, Undo or ordinary read never asks.
+  leadScope() {
+    const { lead, details, names } = this.round;
+    return JSON.stringify([lead, Boolean(details), Boolean(names)]);
+  }
+
+  async follow(on) {
+    this.followLead = null;
+    if (
+      !on ||
+      !this.open ||
+      this.first !== 'listed' ||
+      this.host.visible?.() === false ||
+      this.readOnly() ||
+      !this.round?.lead
+    )
+      return;
+    this.followLead = this.leadScope();
+    if (!this.asking) await this.ask();
+  }
+
   async ask() {
     const draft = this.draft;
     const lead = this.round?.lead;
@@ -1433,6 +1485,7 @@ export class TagRoundView {
     }
     if (!this.open || this.draft !== draft || !this.asking) return;
     this.asking = false;
+    if (!answer) this.followLead = null;
     const n = this.readOnly() ? 0 : draft.applySuggestions(answer?.suggestions, lead);
     this.leadMessage = n
       ? `${lead} suggested ${name} for ${n} of ${songs(this.host.words(), rows.length)}. Nothing is saved until you press Save.`
@@ -1468,6 +1521,7 @@ export class TagRoundView {
     } catch (error) {
       if (!this.open || this.start !== start) return;
       this.busy = false;
+      this.followLead = null;
       this.message = error?.message || 'Nothing was saved. Try again.';
       this.render();
       this.restore = '';
@@ -1480,11 +1534,14 @@ export class TagRoundView {
       skip
     });
     this.setUndo(undoEntries(outcome, field));
+    const prior = this.draft;
     await this.load({ message: said });
     if (!this.open || this.start !== start) return;
     this.busy = false;
+    if (outcome?.skipped?.length || this.host.visible?.() === false) this.followLead = null;
     this.render();
     this.restore = '';
+    if (this.followLead && this.draft !== prior && this.draft?.rows.length) void this.ask();
   }
 
   async revert() {
@@ -1528,7 +1585,7 @@ export class TagRoundView {
   async again() {
     if (this.busy || this.readOnly()) return;
     // A new sitting offers old passes without clearing Not now after Open.
-    await this.begin();
+    await this.begin({ first: this.first === 'listed' ? 'listed' : '' });
   }
 
   setUndo(entries) {
@@ -1550,6 +1607,7 @@ export class TagRoundView {
   close(message = '') {
     if (!this.open) return;
     this.open = false;
+    this.followLead = null;
     this.busy = false;
     this.clearUndo();
     this.clearListUndo();

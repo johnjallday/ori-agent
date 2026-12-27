@@ -13,6 +13,8 @@ import {
   collectedPanel,
   isMusicBase,
   libraryPanel,
+  libraryLead,
+  highlightRows,
   shortlistPanel
 } from './music-base-overview.js';
 
@@ -199,7 +201,7 @@ export function heroLines(view, offer) {
   return [found + ' ' + overview.intro];
 }
 
-function projectPanel(view, listed = true) {
+function projectPanel(view, listed = true, sessionChoices = false) {
   const { library, overview, words } = view;
   const labels = new Map(overview.stages.map(stage => [stage.id, stage.label]));
   const active = count(library.active) > 0;
@@ -230,10 +232,23 @@ function projectPanel(view, listed = true) {
       ? `<button type="button" data-home-press="list">All ${text(library.total)} ${text(plural(words, library.total))} <span aria-hidden="true">→</span></button>`
       : '';
   const mapped = active && (library.projects || []).some(project => project.on_map);
+  const focus = sessionChoices
+    ? actions(view)
+        .map((o, i) =>
+          ['choose_active', 'plan_session'].includes(o.action)
+            ? `<button type="button" data-home-press="offer-${i}">${text(o.label)}</button>`
+            : ''
+        )
+        .join('')
+    : '';
   const foot =
+    (focus
+      ? `<div class="music-focus"><p>Choose active songs for session suggestions, or plan a session with any song.</p>${focus}</div>`
+      : '') +
     (mapped
       ? '<p class="home-experience-foot"><button type="button" data-home-press="map">View on Map <span aria-hidden="true">→</span></button></p>'
-      : '') + (active ? detailsHTML(view) : '');
+      : '') +
+    (active ? detailsHTML(view) : '');
   return `<section class="home-experience-panel"><header><h3>${text(heading)}</h3>${more}</header>
     ${rows ? '<ul>' + rows + '</ul>' : '<p>' + text(library.total ? 'No saved dates available.' : overview.empty) + '</p>'}
     ${foot}</section>`;
@@ -372,12 +387,13 @@ export function experienceHTML(c, teamHTML, more = '', workspaces = '') {
   const pending = view.setup && view.setup !== 'result';
   const offer = view.read_only || pending ? null : actions(view)[0];
   const music = canLinkMusic(c, view);
+  const discovery = music && libraryLead(view);
   const welcome = music && !library.total && !library.linked_folders && view.studio_setup;
   const heading = pending
     ? 'Finish setting up your Base'
     : welcome === 'resume' || (welcome === 'start' && studioStep(view.workspace_id))
       ? 'Pick up where you left off'
-      : offer?.title || overview.welcome;
+      : discovery?.heading || offer?.title || overview.welcome;
   const lines =
     canLinkMusic(c, view) && !library.total
       ? library.linked_folders
@@ -387,27 +403,30 @@ export function experienceHTML(c, teamHTML, more = '', workspaces = '') {
             ? 'Link your project folders and tell me how you make music. I’ll help you plan your next session.'
             : 'Link project folders and choose your studio preferences at your own pace. No manager required.'
           : 'Link folders to list your projects where they are, or start with an idea.'
-      : heroLines(view, offer).filter(Boolean).map(text).join(' · ');
+      : discovery
+        ? text(discovery.copy)
+        : heroLines(view, offer).filter(Boolean).map(text).join(' · ');
   const face = lead
     ? c.agentCharacterHTML({ name: lead.name, tone: 'idle', appearance: lead.appearance }, 'roster')
     : '';
   const who = lead
     ? `<div class="home-experience-lead">${face}<span><strong>${text(lead.name)}</strong><small>Lead manager</small></span></div>`
     : '';
-  // Before any song is active the reading line belongs to the question; after,
-  // it moves under the active songs.
+  // The separate song-details consent moves below the active list once a focus exists.
   const details = pending || view.read_only || count(library.active) ? '' : detailsHTML(view);
   const own = musicOverview(c);
   const emptyMusic = own && !library.total;
   const panels = overview.panels
     .filter(kind => !(emptyMusic && kind === 'projects'))
-    .map(kind => (kind === 'projects' ? projectPanel(view, !own) : teamHTML(overview.team)))
+    .map(kind =>
+      kind === 'projects' ? projectPanel(view, !own, Boolean(discovery)) : teamHTML(overview.team)
+    )
     .join('');
   const base = own
-    ? `<div class="music-base"><div>${shortlistPanel(view, music)}${libraryPanel(view, music)}</div><div>${workspaces}${collectedPanel(view)}</div></div>`
+    ? `<div class="music-base"><div>${libraryPanel(view, music, c.musicWatch?.id === view.workspace_id)}${shortlistPanel(view, music)}</div><div>${workspaces}${collectedPanel(view)}</div></div>`
     : '';
   return `<div class="ws-cmd-layout ws-cmd-overview home-experience" ${view.studio_setup ? `data-music-overview="${text(view.studio_setup)}"` : ''} ${emptyMusic ? 'data-empty-music' : ''} data-first="${text(overview.panels[0])}">
-    <section class="home-experience-hero"><div>${who}<h2>${text(heading)}</h2><p>${lines}</p>${details}${offersHTML(view)}${musicActions(c, view)}<p role="status" class="home-experience-status"></p></div>
+    <section class="home-experience-hero"><div>${who}<h2>${text(heading)}</h2><p>${lines}</p>${details}${discovery?.controls || offersHTML(view)}${musicActions(c, view)}<p role="status" class="home-experience-status"></p></div>
     <img src="${png(view.artwork)}" alt="${text(view.alt)}"></section>
     ${music ? pluginCard(view) : ''}${base}${panels}${studioVacancy(c) ? c.groupTemplateStatusHTML() : ''}${more}</div>`;
 }
@@ -508,6 +527,40 @@ function closeAddMenu(button) {
   return menu.querySelector('summary');
 }
 
+function watchFolders(c, id, shown, watch) {
+  const entry = { id };
+  const stop = () => {
+    entry.cancel?.();
+    if (c.musicWatch === entry) c.musicWatch = null;
+  };
+  c.musicWatch?.cancel();
+  c.musicWatch = entry;
+  entry.cancel = watch({
+    id,
+    shown,
+    stop,
+    current: () =>
+      c.musicWatch === entry &&
+      eligible(c) &&
+      c.active &&
+      c.workspaceId() === id &&
+      c.homeExperience &&
+      canLinkMusic(c, c.homeExperience),
+    idle: () =>
+      !document.hidden &&
+      !!c.container.querySelector('.home-experience .music-base-library')?.getClientRects()
+        .length &&
+      !c.experienceChecking &&
+      !document.querySelector('dialog[open],.modal.show'),
+    done: async (message, updated) => {
+      if (updated || !c.musicWatch) await refreshExperience(c);
+      if (c.workspaceId() !== id) return;
+      const status = c.container.querySelector('.music-check-result');
+      if (status) status.textContent = message;
+    }
+  });
+}
+
 export function bindExperience(c, root) {
   if (!c.homeExperience || !root.matches?.('.home-experience')) return;
   const fromSettings = globalThis.location?.hash === '#music-plugin';
@@ -531,6 +584,13 @@ export function bindExperience(c, root) {
     const button = event.target.closest('[data-home-press]');
     if (!button || c.experienceChecking) return;
     const press = button.dataset.homePress;
+    if (press === 'music-stop' && c.musicWatch) {
+      c.musicWatch.cancel();
+      c.musicWatch = null;
+      c.render();
+      c.container.querySelector('[data-home-press="music-check"]')?.focus();
+      return;
+    }
     const previous = c.homeExperience;
     const workspaceId = c.workspaceId();
     const revision = c.experienceRequest;
@@ -609,7 +669,8 @@ export function bindExperience(c, root) {
       const links = await import('./music-links.js');
       if (!current() || !root.isConnected) return;
       const trigger = closeAddMenu(button);
-      const folders = press === 'music-folders' || press === 'music-add-folders';
+      const folders =
+        press === 'music-folders' || press === 'music-add-folders' || press === 'music-check';
       const done = (message, listed) => finishMusic(c, workspaceId, message, listed);
       const reviewTools = async () => {
         if (!current() || c.experienceChecking) return;
@@ -644,6 +705,8 @@ export function bindExperience(c, root) {
           id: workspaceId,
           trigger,
           offer: fresh.studio_setup ? null : fresh.music_tools,
+          checkAll: press === 'music-check',
+          watch: shown => watchFolders(c, workspaceId, shown, links.watchMusicFolders),
           active: current,
           done,
           reviewTools
@@ -673,6 +736,18 @@ export function bindExperience(c, root) {
     let review = null;
     // Each of the Music Base's two ways in opens its own list, whichever the
     // dialog showed last.
+    if (
+      fresh &&
+      canLinkMusic(c, fresh) &&
+      press === 'review-tags' &&
+      fresh.library.highlights?.untagged
+    )
+      review = { type: OPEN_SONGS_EVENT, detail: { view: 'all', round: 'listed' } };
+    if (fresh && canLinkMusic(c, fresh) && press.startsWith('highlight-')) {
+      const song = press.slice('highlight-'.length);
+      if (highlightRows(fresh.library).some(p => p.id === song))
+        review = { type: OPEN_SONGS_EVENT, detail: { song } };
+    }
     if (fresh && press === 'list' && fresh.library.total)
       review = { type: OPEN_SONGS_EVENT, detail: musicOverview(c) ? { view: 'all' } : {} };
     if (fresh && press === 'shortlist' && starred.length)

@@ -52,7 +52,7 @@ test('First steps creates one empty Music Base, then the owner links selected fo
       expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     return page.screenshot({
       path: join(
-        'tasks/evidence-music-studio-onboarding',
+        process.env.ORI_MUSIC_LINKS_SHOTS || 'tasks/evidence-music-studio-onboarding',
         (dark ? 'dark-' : '') + (manual ? 'manual-' : '') + name + '.png'
       ),
       animations: 'disabled'
@@ -286,6 +286,8 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await expect(button('Continue setup')).toBeVisible();
   expect((await everyday('review')).workspace_id).toBe(anchored.workspace_id);
   await button('Continue setup').click();
+  await expect(studio).toBeVisible();
+  await button('Back').click();
   await expect(links).toContainText('Studio');
   await links.getByRole('checkbox', { name: /Music/ }).check();
   await links.getByRole('checkbox', { name: /Studio/ }).check();
@@ -307,8 +309,8 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     .locator('[data-song]')
     .filter({ hasText: 'Dawn' })
     .locator('input[data-pick]');
-  await expect(selected).toBeVisible();
-  await expect(active.locator('.active-songs-create')).toBeHidden();
+  await expect(studio).toBeVisible();
+  await expect(active).toHaveCount(0);
   await button('Finish later').click();
   await expect(page.locator('.home-experience')).toContainText('2 songs');
   await expect(button('Review REAPER plugin')).toHaveCount(0);
@@ -328,7 +330,7 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     return route.continue({ url: url.href });
   });
   const writesBeforePicking = changes.length;
-  await button('Continue setup').click();
+  await button(/^Choose active songs/).click();
   const all = active.getByRole('checkbox', { name: 'Select all', exact: true });
   const picks = active.locator('input[data-pick]');
   await expect(picks).toHaveCount(1);
@@ -365,10 +367,13 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     join(home, 'Studio/Dawn/mix.rpp')
   );
   await expect(active.locator('.active-songs-review')).not.toContainText('Night');
-  await expect(active).not.toContainText('Create workspace');
+  await expect(active.locator('.active-songs-review')).not.toContainText('Create workspace');
+  await expect(active.locator('.active-songs-create input')).not.toBeChecked();
   await shot('06-song-review');
   expect(changes).toHaveLength(writesBeforePicking);
   await button('Save changes').click();
+  await expect(button(/^Change active songs/)).toBeVisible();
+  await button('Continue setup').click();
   await expect(studio).toBeVisible();
   await expect(studio.getByLabel(/main DAW/)).toHaveValue('');
   await shot('06a-studio');
@@ -390,7 +395,8 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await expect(goal).toHaveValue('Prepare the Dawn mix');
   await button('Review setup').click();
   await expect(studio).toContainText('Already saved');
-  await expect(studio).toContainText('1 of 2');
+  await expect(studio).toContainText('2 songs listed');
+  await expect(studio).not.toContainText('Active songs');
   await expect(studio).toContainText('Studio draft');
   await button('Edit Goal').click();
   const finalGoal = 'Balance the Dawn vocals';

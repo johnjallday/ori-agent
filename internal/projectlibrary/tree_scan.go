@@ -127,3 +127,82 @@ func (s Scan) covers(relative string) bool {
 	}
 	return true
 }
+
+// TreeCheck is the scope the owner confirmed when asking for changes. This
+// check returns only whether the ordinary scan review is needed. It grants
+// neither a scan receipt nor authority to apply a split.
+type TreeCheck struct {
+	Confirm      bool   `json:"confirm"`
+	RootRevision int64  `json:"root_revision"`
+	Scope        string `json:"scope"`
+	MaxEntries   int    `json:"max_entries"`
+}
+
+// TreeUnchanged avoids spending a permanent scan and triggering the manager
+// when a check sees exactly the same listing. It uses only file metadata.
+func (r *Roots) TreeUnchanged(ctx context.Context, scope Scope, id string, expected int64, check TreeCheck) (bool, error) {
+	doc, state, err := r.library.readSnapshot(scope)
+	if err != nil {
+		return false, err
+	}
+	disclosure, limit := TreeScanDisclosure(state.GetSongDetailsConsent())
+	if !check.Confirm || doc.Revision != expected || check.Scope != disclosure || check.MaxEntries != limit {
+		return false, ErrConflict
+	}
+	root, err := r.VerifyConnectedRoot(scope, id)
+	if err != nil {
+		return false, err
+	}
+	if root.Revision != check.RootRevision {
+		return false, ErrConflict
+	}
+	// A first listing, a shallow scan or a partial result needs an actual
+	// tree listing, even if it would find no songs at all.
+	var prior *Scan
+	for i := len(doc.Scans) - 1; i >= 0; i-- {
+		if doc.Scans[i].RootID == id {
+			prior = &doc.Scans[i]
+			break
+		}
+	}
+	if prior == nil || prior.RootRevision != root.Revision || prior.Status != "complete" || !prior.IncludeSubfolders {
+		return false, nil
+	}
+	found, err := r.discoverTree(ctx, scope, root)
+	if err != nil || found.PartialReason != "" {
+		return false, err
+	}
+	seen := map[string]Observation{}
+	for _, entry := range doc.Entries {
+		for _, o := range entry.Observations {
+			if o.RootID == id && (o.Availability == "available" || o.Availability == "ambiguous") && prior.covers(o.RelativeFolder) {
+				seen[o.placeKey()] = o
+			}
+		}
+	}
+	for _, c := range songCandidates(doc, root, found.Candidates) {
+		o := c.observation(root, *prior, found)
+		before, ok := seen[o.placeKey()]
+		if !ok || observationChanged(before, o) || !before.FileModifiedAt.Equal(o.FileModifiedAt) {
+			return false, nil
+		}
+		delete(seen, o.placeKey())
+	}
+	if len(seen) != 0 {
+		return false, nil
+	}
+	// A comparison can take several seconds. A different revision or
+	// permission while it ran cannot be acknowledged as unchanged.
+	fresh, current, err := r.library.readSnapshot(scope)
+	if err != nil {
+		return false, err
+	}
+	now, _ := TreeScanDisclosure(current.GetSongDetailsConsent())
+	if fresh.Revision != expected || now != disclosure {
+		return false, ErrConflict
+	}
+	if _, err := r.VerifyConnectedRoot(scope, id); err != nil {
+		return false, err
+	}
+	return true, nil
+}

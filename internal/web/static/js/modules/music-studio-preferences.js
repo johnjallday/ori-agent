@@ -247,7 +247,7 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
   const dialog = node('dialog', '', 'home-review studio-preferences');
   dialog.setAttribute('aria-labelledby', 'studio-preferences-title');
   const page = studioPage(step, panel.view);
-  if (step !== 'songs') journey.remember(page);
+  journey.remember(page);
   const review = page === 'review';
   const studio = page === 'studio';
   const header = node('header'),
@@ -281,15 +281,12 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
       body.append(line);
     };
     body.append(node('h3', 'Already saved'));
-    row('Linked folders', String(library.linked_folders || 0), 'folders');
-    if (library.total) {
-      const active = library.projects?.filter(p => p.status === 'active').map(p => p.name) || [];
-      row(
-        'Active songs',
-        [library.active + ' of ' + library.total, ...active].join(' · '),
-        'songs'
-      );
-    }
+    const n = library.listed || 0;
+    row(
+      'Linked folders',
+      (library.linked_folders || 0) + ' · ' + n + (n === 1 ? ' song' : ' songs') + ' listed',
+      'folders'
+    );
     body.append(node('h3', 'Studio draft'));
     for (const [label, value] of summaryRows(panel.view, draft)) {
       if (label === 'Workflow and defaults' && draft.workflow?.no_preference) {
@@ -369,7 +366,7 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
       busy = form.inert = pause.disabled = false;
     }
   }
-  const back = studio ? (library.total ? 'songs' : 'folders') : review ? 'goal' : 'studio';
+  const back = studio ? 'folders' : review ? 'goal' : 'studio';
   footer.append(button('Back', () => run(back)));
   if (!review) footer.append(button(studio ? 'Skip studio' : 'Skip goal', () => run('skip')));
   const submit = node('button', review ? 'Confirm studio' : studio ? 'Continue' : 'Review setup');
