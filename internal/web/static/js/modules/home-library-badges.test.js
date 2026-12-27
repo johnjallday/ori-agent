@@ -306,3 +306,17 @@ test('the whole-shelf count wins over the last scan, even over a stale note', ()
   assert.equal(libraryToSetUp(staleNote), 2);
   assert.equal(libraryToSetUp(summary({ to_set_up: 0 })), 0);
 });
+
+test('songs have a separate readout even without a setup badge, and failed reads clear it', async () => {
+  let data = summary({ overview: true, kept: 50, listed: 48, to_set_up: 12 });
+  const loader = createLibraryBadgeLoader({
+    fetchImpl: async () => ({ ok: true, json: async () => data })
+  });
+  assert.deepEqual(await loader.load([HOME]), {});
+  assert.equal(loader.songs()[HOME.id], '48 songs listed · 50 total');
+  for (const bad of [null, { listed: 0 }, { initialized: true, kept: 1, listed: 2 }]) {
+    data = bad;
+    await loader.load([HOME], { force: true });
+    assert.deepEqual(loader.songs(), {});
+  }
+});

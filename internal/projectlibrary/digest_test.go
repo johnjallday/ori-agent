@@ -505,7 +505,7 @@ func TestSummary_ReadsPersistedStateOnlyAndDropsDisconnectedDigest(t *testing.T)
 	}
 	summary, err := r.library.Summary(scope)
 	if err != nil || !summary.Initialized || summary.Digest == nil || summary.Digest.ScanID != scan.ID ||
-		summary.Revision != before.Revision || summary.ReadyProposals != 0 {
+		summary.Revision != before.Revision || summary.ReadyProposals != 0 || summary.Listed == 0 || summary.Listed != summary.Kept {
 		t.Fatalf("summary: %+v %v", summary, err)
 	}
 	// The freshness age is the complete scan's finish time.
@@ -526,8 +526,9 @@ func TestSummary_ReadsPersistedStateOnlyAndDropsDisconnectedDigest(t *testing.T)
 	if _, _, err := r.CommitRevoke(scope, root.ID, review.Token, "summary-revoke"); err != nil {
 		t.Fatal(err)
 	}
-	if summary, err := r.library.Summary(scope); err != nil || summary.Digest != nil || summary.LastCompleteScanAt != nil {
-		t.Fatalf("disconnected root still advertised its digest or scan age: %+v %v", summary, err)
+	if after, err := r.library.Summary(scope); err != nil || after.Digest != nil || after.LastCompleteScanAt != nil ||
+		after.Listed != 0 || after.Kept != summary.Kept {
+		t.Fatalf("disconnected root should keep its songs without listing them: %+v %v", after, err)
 	}
 }
 

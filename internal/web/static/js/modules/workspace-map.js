@@ -2979,6 +2979,7 @@
       // Name, notice lane and 44px actions. A wait can arrive in place; next
       // to a library badge its words have less width and can wrap again.
       var height = libraryBadges[d.id] ? 148 : 128;
+      if (d.ws?.navigation_kind === 'music') height += 24;
       function box(x, y, above) {
         return { x: x, y: y, width: width, height: height, above: !!above };
       }
@@ -4062,12 +4063,17 @@
     var commander = d && d.nested ? String(ws.entry_agent_name || '').trim() : '';
     var label =
       name +
-      ' group, ' +
+      (baseDistrict(ws) ? ' Base, ' : ' group, ') +
       (templateType ? templateType + ' template, ' : '') +
       districtCountLabel(d && d.memberCount);
     if (commander) label += ', commander ' + commander;
     var mark = waitMarkText(ws.id);
     return mark ? label + ', ' + mark : label;
+  }
+
+  // The tree classifies the destination. The studio variant below is artwork only.
+  function baseDistrict(ws) {
+    return ws.kind === 'group' && ['base', 'music', 'provider'].includes(ws.navigation_kind);
   }
 
   // Before the first song gets a tile, the Base itself occupies its empty
@@ -4095,8 +4101,12 @@
     var width = Number(d.width) || CELL_W;
     var height = Number(d.height) || CELL_H;
     var name = ws.name || 'Group';
-    var label = name + ' group';
-    var countLabel = districtCountLabel(d.memberCount);
+    const base = baseDistrict(ws);
+    const music = base && ws.navigation_kind === 'music';
+    const songCount = music && metadataValue(options, 'songCounts', ws.id);
+    var label = name + (base ? ' Base' : ' group');
+    var countLabel =
+      base && d.memberCount === 0 ? '0 workspaces' : districtCountLabel(d.memberCount);
     // A program Home names its template type separately from its editable name.
     // The server derives it from the Home's program state, never from the name.
     var templateType =
@@ -4189,11 +4199,11 @@
       '<span class="ws-map-district-name">' +
       escapeHtml(name) +
       '</span>' +
-      (!studio && templateType && templateType !== name
+      (!base && !studio && templateType && templateType !== name
         ? '<span class="ws-map-district-type">' + escapeHtml(templateType) + '</span>'
         : '') +
       '<span class="ws-map-district-count">' +
-      escapeHtml(studio ? 'Base' : countLabel) +
+      escapeHtml(countLabel) +
       '</span>' +
       (commander
         ? '<span class="ws-map-district-commander" title="' +
@@ -4205,16 +4215,26 @@
       '</button>' +
       // A wait under this header stands here, beside the Commander's name: a
       // sibling of the tag, as the library badge is (see waitMarkHTML).
+      (music && d.sign
+        ? '<span class="ws-map-song-count">' +
+          escapeHtml(songCount || 'Song count unavailable') +
+          '</span>'
+        : '') +
       waitMarkHTML(ws.id, name) +
       libraryBadgeHTML(ws.id) +
       (!studio && (d.bare || d.sign)
-        ? districtOpenHTML(ws.id, name, d.sign ? 'Open group' : 'Open')
+        ? districtOpenHTML(ws.id, name, base ? 'Open Base' : d.sign ? 'Open group' : 'Open')
         : '') +
       (d.bare ? '' : districtLayoutControlsHTML(ws.id, name, collapsed)) +
       districtMenuButtonHTML(ws.id, name) +
       '</div>' +
       (studio
-        ? districtOpenHTML(ws.id, name, 'Open Base', studio + tileTeamHTML(ws, options))
+        ? districtOpenHTML(
+            ws.id,
+            name,
+            base ? 'Open Base' : 'Open group',
+            studio + tileTeamHTML(ws, options)
+          )
         : '') +
       districtConflictHTML(conflict) +
       '</div>'
@@ -4283,7 +4303,7 @@
       '" data-group-open="' +
       escapeHtml(id) +
       '" aria-label="' +
-      escapeHtml('Open ' + (building ? 'Base · ' + name : name + ' group')) +
+      escapeHtml('Open ' + (text === 'Open Base' ? 'Base · ' + name : name + ' group')) +
       '" title="' +
       escapeHtml('Open ' + name) +
       '">' +
@@ -7010,7 +7030,9 @@
           if (e && e.stopPropagation) e.stopPropagation();
           // Match First steps' Open Base action. The default group page
           // can open Files, which has a different folder linking flow.
-          const destination = button.classList.contains('ws-map-base-building')
+          const destination = baseDistrict(
+            findWs(workspaces, button.getAttribute('data-group-open')) || {}
+          )
             ? { overview: true }
             : undefined;
           openThroughHost(button.getAttribute('data-group-open'), options, destination);

@@ -36,7 +36,8 @@ import { workspaceNavigationHTML, workspaceSettingsHTML } from './workspace-comm
 import { isOrdinaryWorkspace } from './ordinary-workspace.js';
 import { renderWithDesign } from './workspace-app-conversation.js';
 import { WorkspacePanels } from './workspace-panels.js';
-import { libraryToSetUp } from './home-library-badges.js';
+import { isBase } from './workspace-navigation.js';
+import { libraryToSetUp, songCountLabel } from './home-library-badges.js';
 import {
   searchWithoutSetupArrival,
   setupArrivalFromSearch,
@@ -2309,7 +2310,7 @@ export class WorkspaceCommandView {
         ? '<span class="ws-cmd-hq-badge">Personal HQ</span>'
         : this.isGroupWorkspace()
           ? '<span class="ws-cmd-group-badge">' +
-            (this.page?.interestBase ? 'Base' : 'Group') +
+            (this.page?.interestBase || isBase(this.page?.membersPanel?.group) ? 'Base' : 'Group') +
             '</span>'
           : '') +
       '</div>' +
@@ -15650,6 +15651,14 @@ export class WorkspaceCommandView {
   mapFolderNamesHTML() {
     const owner = this.page?.membersPanel;
     const count = owner?.group && !owner.readFailed ? this.detachmentMemberCount() : null;
+    const base = count !== null && isBase(owner.group);
+    const songs =
+      base && owner.group.navigation_kind === 'music'
+        ? ' · ' + (this.mapSongCount || 'Song count unavailable')
+        : '';
+    const summary = base
+      ? `<span class="ws-cmd-base-count">${count} ${count === 1 ? 'workspace' : 'workspaces'}${escapeHtml(songs)}</span>`
+      : '';
     if (
       count !== null &&
       this.homeMapFolders?.homeID === this.workspaceId() &&
@@ -15663,7 +15672,10 @@ export class WorkspaceCommandView {
         pending,
         this.currentMemberFolderAgents().views
       );
-      if (chips) return chips;
+      if (chips) return summary + chips;
+    }
+    if (base) {
+      return summary;
     }
     return (
       '<span class="ws-cmd-map-group-bar-label">Linked workspaces</span>' +
@@ -15972,7 +15984,7 @@ export class WorkspaceCommandView {
   // way Home shapes it, so both surfaces hand the map the same thing.
   detachmentSnapshot() {
     const panel = this.page && this.page.membersPanel;
-    const tree = (panel && Array.isArray(panel.tree) && panel.tree) || [];
+    const tree = (panel && !panel.readFailed && Array.isArray(panel.tree) && panel.tree) || [];
     const workspaces = flattenWorkspaceTree(tree);
     return { tree, workspaces, metadata: buildMapMetadata(workspaces, tree) };
   }
@@ -15989,7 +16001,9 @@ export class WorkspaceCommandView {
     return (
       groupId +
       '::' +
-      scoped.map(row => row.id + ':' + (row.parent_id || '') + ':' + (row.name || '')).join('|') +
+      JSON.stringify(
+        scoped.map(row => [row.id, row.parent_id, row.name, row.folder_slug, row.navigation_kind])
+      ) +
       // Who stands on the ground is structure too: a hired or removed agent, or
       // a new Commander, needs a place to stand.
       '::' +
@@ -16309,6 +16323,7 @@ export class WorkspaceCommandView {
     this.librarySummaryToken = token;
     const workspaceId = this.workspaceId();
     let offer = null;
+    let songs = '';
     const status = this.groupTemplateStatus;
     let next = null;
     if (workspaceId && status && status.kind === 'managed_home') {
@@ -16319,6 +16334,7 @@ export class WorkspaceCommandView {
         );
         if (response.ok) {
           const summary = await response.json();
+          songs = songCountLabel(summary);
           if (summary.initialized && summary.shared_assistant_offer?.label) {
             offer = { ...summary.shared_assistant_offer, workspaceId };
           }
@@ -16341,6 +16357,8 @@ export class WorkspaceCommandView {
     await folders;
     if (this.workspaceId() !== workspaceId || this.librarySummaryToken !== token) return;
     this.sharedAssistantOffer = offer;
+    this.mapSongCount = songs;
+    this.syncHomeFeedControls();
     this.mapTeamDeck?.update();
     const arrival = this._setupArrival;
     this._setupArrival = null;
@@ -16415,6 +16433,7 @@ export class WorkspaceCommandView {
     const bar = this.container?.querySelector?.('[data-map-zone="detachment"]');
     const badge = bar?.querySelector?.('.ws-cmd-map-zone-count');
     const owner = this.page?.membersPanel;
+    if (isBase(owner?.group)) this.syncHomeFeedControls();
     if (!badge || !owner?.group || owner.readFailed) return;
     const count = this.detachmentMemberCount();
     badge.textContent = String(count);

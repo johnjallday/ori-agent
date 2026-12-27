@@ -319,7 +319,9 @@ type LibrarySummary struct {
 	// Kept is how many projects the Home keeps: every entry its readings do not
 	// leave out (Document.KeptEntries), the set Files marks and an unfiltered
 	// search counts. The Home's Songs button shows it.
-	Kept           int            `json:"kept"`
+	Kept int `json:"kept"`
+	// Listed is the subset still visible in a linked folder, as on Overview.
+	Listed         int            `json:"listed"`
 	Digest         *LibraryDigest `json:"digest"`
 	ReadyProposals int            `json:"ready_proposals"`
 	// ProposalRun is the Manager review receipt for the digest's scan, if any:
@@ -410,8 +412,14 @@ func (s *Store) Summary(scope Scope) (LibrarySummary, error) {
 		}
 		return LibrarySummary{}, err
 	}
-	summary := LibrarySummary{Initialized: true, Revision: doc.Revision, Kept: len(doc.KeptEntries()),
-		LastCompleteScanAt: lastCompleteScanAt(doc, state)}
+	summary := LibrarySummary{Initialized: true, Revision: doc.Revision, LastCompleteScanAt: lastCompleteScanAt(doc, state)}
+	roots, _, inactive := libraryPlaces(doc, state)
+	for _, entry := range doc.KeptEntries() {
+		summary.Kept++
+		if entry.onLiveRoot(roots, inactive) {
+			summary.Listed++
+		}
+	}
 	summary.Reading = doc.readingSummary()
 	if s.HasSheet(scope) {
 		if uncovered, asked := doc.uncoveredNow(state), s.lastAsked(doc); uncovered > 0 || asked != nil {

@@ -139,3 +139,123 @@ test('Places on Home and workspace pages, keyboard and narrow menu', async ({ pa
   await destination(page, solo.id).click();
   await expect(page.locator('.ws-cmd-title h2')).toHaveText('Sketchbook');
 });
+
+const district = (page: Page, id: string) =>
+  page.locator('.ws-map-district[data-group-id="' + id + '"]');
+const tile = (page: Page, id: string) => page.locator('.ws-map-tile[data-ws-id="' + id + '"]');
+const command = (page: Page, mode: string) => page.locator('[data-cmd-view-mode="' + mode + '"]');
+const mapCount = (page: Page) => page.locator('.ws-cmd-base-count');
+
+test('both empty districts open and distinguish workspaces from the song list', async ({
+  page,
+  request
+}) => {
+  const base = await findBase(request);
+  const tree = (await client(request).get('/api/workspaces?tree=true')).folders;
+  const travel = tree.find((row: any) => row.navigation_kind === 'base');
+  await page.goto('/?view=map');
+  await expect(district(page, base.id)).toContainText('48 songs listed');
+  for (const id of [travel.id, base.id]) {
+    await expect(district(page, id)).toContainText('0 workspaces');
+    await expect(district(page, id).locator('[data-group-open]')).toHaveCount(1);
+  }
+  await shot(page, '05-empty-districts');
+  await district(page, travel.id).locator('[data-group-open]').click();
+  await command(page, 'map').click();
+  await expect(mapCount(page)).toHaveText('0 workspaces');
+  await shot(page, '06-travel-map');
+  await destination(page, '').click();
+  await expect(district(page, base.id)).toContainText('48 songs listed');
+  await district(page, base.id).locator('[data-group-open]').click();
+  await expect(page.locator('.music-base-library')).toContainText('48 songs listed');
+  await command(page, 'map').click();
+  await expect(mapCount(page)).toHaveText('0 workspaces · 48 songs listed');
+  await shot(page, '07-empty-music');
+});
+
+test('cancel a review, then confirm just one project without a manager', async ({
+  page,
+  request
+}) => {
+  const base = await findBase(request);
+  const { get } = client(request);
+  const children = async () =>
+    (await get('/api/workspaces')).folders.filter((row: any) => row.parent_id === base.id);
+  await page.goto('/workspaces/' + base.slug + '?mode=details');
+  const sheet = page.locator('dialog.music-project[open]');
+  const press = (name: string) => sheet.getByRole('button', { name, exact: true }).click();
+  const review = async () => {
+    await page
+      .locator('.music-base-shortlist')
+      .getByRole('button', { name: 'Choose a project' })
+      .click();
+    await press('Explore shortlist');
+    await expect(sheet).toContainText('You can choose a song yourself');
+    await sheet
+      .getByRole('button', { name: /^(Music|Studio|Sketches|Archive) 01/ })
+      .first()
+      .click();
+    await sheet.getByLabel('Workspace name').fill('Night bus demo');
+    await sheet.getByLabel(/Goal/).fill('Finish the bridge');
+    await sheet.getByLabel(/Allow project folder/).check();
+    await press('Review choices');
+    await expect(sheet.getByRole('button', { name: 'Create workspace' })).toBeVisible();
+  };
+  await review();
+  await shot(page, '08-review');
+  await press('Cancel');
+  await expect(sheet).toHaveCount(0);
+  expect(await children()).toHaveLength(0);
+  await review();
+  const result = page.waitForResponse(res =>
+    res.url().endsWith('/assistant-program/project/confirm')
+  );
+  await press('Create workspace');
+  const response = await result;
+  expect(response.ok()).toBeTruthy();
+  const created = await children();
+  expect(created).toHaveLength(1);
+  const workspace_id = created[0].id;
+  await expect(page.locator('body')).toHaveAttribute('data-workspace-id', workspace_id);
+  expect((await children()).map((w: any) => w.id)).toEqual([workspace_id]);
+});
+
+test('open one saved project from each map, the sidebar and Overview', async ({
+  page,
+  request
+}) => {
+  const base = await findBase(request);
+  const current = (await client(request).get('/api/workspaces?tree=true')).folders.find(
+    (row: any) => row.id === base.id
+  );
+  expect(current.children).toHaveLength(1);
+  const project = current.children[0].id;
+  const check = async () => {
+    await expect(destination(page, project)).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('.ws-cmd-title h2')).toHaveText('Night bus demo');
+  };
+  await page.goto('/?view=map');
+  await page.reload();
+  await expect(district(page, base.id)).toContainText('48 songs listed');
+  await expect(district(page, base.id)).toContainText('1 workspace');
+  await expect(destination(page, project)).toHaveCount(1);
+  await expect(tile(page, project)).toHaveCount(1);
+  await shot(page, '09-home-project');
+  await tile(page, project).press('Enter');
+  await check();
+  await destination(page, '').click();
+  await destination(page, project).click();
+  await check();
+  await destination(page, base.id).click();
+  await expect(page.locator('.music-base-library')).toContainText('48 songs listed');
+  await page.locator('[data-member-id="' + project + '"]').click();
+  await check();
+  await destination(page, '').click();
+  await district(page, base.id).locator('[data-group-open]').click();
+  await command(page, 'map').click();
+  await expect(mapCount(page)).toHaveText('1 workspace · 48 songs listed');
+  await expect(tile(page, project)).toHaveCount(1);
+  await shot(page, '10-base-project');
+  await tile(page, project).press('Enter');
+  await check();
+});

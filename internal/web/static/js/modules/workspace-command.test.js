@@ -14060,3 +14060,16 @@ test('the stored-files building names the section Files opens it at', () => {
   command.filesView = { songsFirst: () => false };
   assert.equal(command.storedFilesStation().label, 'Stored in Ori');
 });
+
+test('a Base map labels only direct workspaces and separates a missing library read', () => {
+  const c = detachmentCommandView('group');
+  const panel = c.page.membersPanel;
+  panel.group = { kind: 'group', navigation_kind: 'music', children: [] };
+  assert.match(c.mapFolderNamesHTML(), /0 workspaces · Song count unavailable/);
+  panel.group.children = [{ id: 'project' }];
+  c.mapSongCount = '48 songs listed';
+  assert.match(c.mapFolderNamesHTML(), /1 workspace · 48 songs listed/);
+  panel.readFailed = true;
+  assert.match(c.mapFolderNamesHTML(), /Workspace count unavailable/);
+  assert.deepEqual(c.detachmentSnapshot().workspaces, []);
+});

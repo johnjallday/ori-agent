@@ -15058,3 +15058,24 @@ test('collapsing only the folder rolls its songs up to the folder’s header, no
   assert.deepEqual(places.home, { kind: 'district', collapsed: false, ids: ['home'], own: true });
   assert.equal(Object.keys(places).length, 2);
 });
+
+test('Base districts open independently of layout and label songs apart from real workspaces', () => {
+  const map = loadOriWorkspaceMap();
+  const ws = { id: 'g', kind: 'group', name: 'Mixtape', navigation_kind: 'music' };
+  const district = { ws, sign: { width: 250, height: 152, x: 0, y: 0 }, memberCount: 0 };
+  const html = map.districtHTML(district, '', {
+    metadata: { songCounts: { g: '48 songs listed' } }
+  });
+  assert.match(html, /0 workspaces/);
+  assert.match(html, /48 songs listed/);
+  assert.match(html, /Open Base · Mixtape/);
+  const folded = map.districtHTML({ ...district, collapsed: true, memberCount: 1 }, 'g', {});
+  assert.match(folded, /1 workspace</);
+  assert.match(folded, /Song count unavailable/);
+  assert.match(folded, /data-group-open="g"/);
+  assert.match(folded, /aria-pressed="true"/);
+  const plain = map.districtHTML({ ...district, ws: { ...ws, navigation_kind: 'base' } }, '', {});
+  assert.match(plain, /0 workspaces/);
+  assert.match(plain, /Open Base/);
+  assert.doesNotMatch(plain, /Song count/);
+});
