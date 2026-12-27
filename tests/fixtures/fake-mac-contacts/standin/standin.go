@@ -49,7 +49,8 @@ func Faults() []Fault {
 // State is everything the stand-in keeps, as its file holds it.
 type State struct {
 	Access maccontacts.Access `json:"access"`
-	// Answer is what the person answers in macOS's dialog, AnswerAfter later.
+	// Answer is what the person answers in macOS's dialog, AnswerAfter after
+	// it came up. Both may change while it is up.
 	Answer      maccontacts.Access `json:"answer"`
 	AnswerAfter time.Duration      `json:"answer_after"`
 	Fault       Fault              `json:"fault,omitempty"`
@@ -251,15 +252,19 @@ func (a *AddressBook) Access() maccontacts.Status {
 	return maccontacts.Status{Access: a.State().Access}
 }
 
-// RequestAccess implements maccontacts.Store: the dialog, and its answer.
+// RequestAccess implements maccontacts.Store: the dialog, and its answer. How
+// long the dialog stays up is read again while it is up, so a test can hold it
+// up for as long as it looks, and then answer.
 func (a *AddressBook) RequestAccess(ctx context.Context) error {
 	if err := a.Set(func(s *State) { s.Asked++ }); err != nil {
 		return err
 	}
-	select {
-	case <-time.After(a.State().AnswerAfter):
-	case <-ctx.Done():
-		return nil
+	for up := time.Now(); time.Since(up) < a.State().AnswerAfter; {
+		select {
+		case <-time.After(5 * time.Millisecond):
+		case <-ctx.Done():
+			return nil
+		}
 	}
 	return a.Set(func(s *State) { s.Access = s.Answer })
 }

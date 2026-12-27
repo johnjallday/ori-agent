@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/jpeg"
 	"io"
+	"testing"
 	"time"
 )
 
@@ -27,8 +28,20 @@ const (
 	heicUnreadable = "unreadable"
 )
 
-// heicWall is how long the worker may take. A test shortens it.
+// heicWall is how long the worker may take. Only a test changes it.
 var heicWall = 4 * time.Second
+
+// LengthenHEICWall gives one test's HEIC workers d, and puts Ori's own limit
+// back when that test ends. It is for a test of what a large photo becomes: on
+// a machine busy with other tests, how long its worker takes says how busy the
+// machine is, not what the picture costs. Only a test has a testing.TB, so Ori
+// cannot call it. Not for tests that run in parallel.
+func LengthenHEICWall(t testing.TB, d time.Duration) {
+	t.Helper()
+	wall := heicWall
+	heicWall = d
+	t.Cleanup(func() { heicWall = wall })
+}
 
 var (
 	// ErrPictureTooLarge is a picture with more pixels than PictureMaxPixels.

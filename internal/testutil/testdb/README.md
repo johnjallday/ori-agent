@@ -187,6 +187,29 @@ skipped live conversation test. Two new guard tests passed. Both runs covered
 the same 6,472 of 8,962 production blocks. Package times exclude compilation
 and queueing. They overlap in CI, so measure hosted duration separately.
 
+### Away review fixture (2026-12-26)
+
+`awayreview.fixture`, which every other fixture in that package builds on, took
+a fresh in-memory database for each test. On the hosted Mac's push run, which
+keeps the race detector, that was 186 migration runs: 1,157 of the package's
+1,294 seconds in one run (6.2 seconds a run) and 1,534 of 1,761 in another
+(8.3), and the package reached the 30-minute test timeout on a slower runner
+([run 51885647845](https://github.com/johnjallday/ori-agent/actions/runs/51885647845)).
+The fixture now borrows a private clone through `OpenWithCleanup`. No test in
+the package is about opening a database: the restart tests make a second
+service on the same connection.
+
+One run each on a local Darwin arm64 machine with Go 1.27.5, `-short -race
+-count=1`, the package alone but with other work running on the machine:
+
+| Package | Migrations | Whole package (s) |
+| --- | ---: | ---: |
+| `awayreview` | 186 → 1 | 1,124.4 → 214.9 |
+
+All 210 test and subtest identities and outcomes matched (209 passed, and
+`TestMacSignals` skipped both times). These are local timings, not the hosted
+run's; the hosted Mac's own events gave the share above.
+
 ## Measurement
 
 `BenchmarkOpenFresh` retains the real production initialization path for memory

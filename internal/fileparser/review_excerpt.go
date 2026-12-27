@@ -83,7 +83,7 @@ func readReviewPDF(ctx context.Context, data []byte) (ReviewExcerpt, error) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, reviewPDFMode) // #nosec G204 G702 -- self executable, constant private mode, data only on stdin
-	cmd.Env = []string{"GOMEMLIMIT=48MiB", "GOMAXPROCS=1", "GOTRACEBACK=none"}
+	cmd.Env = workerEnv()
 	cmd.Stdin = bytes.NewReader(data)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
