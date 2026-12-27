@@ -91,6 +91,19 @@ func TestStartFreshReopensVerifiedChoicesOnlyBeforeSetup(t *testing.T) {
 	}
 	checkEntry(local, "setup-files")
 	checkEntry(remote, "setup")
+
+	// Set Up Later does not confirm a workspace. Replaying Welcome must
+	// still take priority over the previous receipt, even after relaunch.
+	requireResetNoError(t, setup.SkipOnboarding())
+	requireResetNoError(t, setup.ResetOnboarding())
+	setup = onboarding.NewManager(setup.PersistencePath())
+	s.Storage.OnboardingMgr = setup
+	if get("/", local).Code != http.StatusNoContent {
+		t.Fatal("an old Start Fresh receipt interrupted Replay Setup")
+	}
+	checkEntry(local, "home")
+	requireResetNoError(t, setup.ResetFirstRunVerified())
+	checkEntry(local, "setup-files")
 	requireResetNoError(t, setup.CompleteStep("step-welcome"))
 	if get("/", local).Code != http.StatusNoContent {
 		t.Fatal("a completed receipt overrode setup in progress")

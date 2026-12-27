@@ -32,6 +32,10 @@ directly at `/?setup=1` (`setup`). On a local Mac with filename search available
 (`setup-files`), **Search my files** opens `/search` without granting access or
 choosing a starting page. After setup (`home`), a reopened receipt offers
 **Back to Ori**. Each click rechecks the receipt and the chosen destination.
+A missing or unknown entry mode offers only **Back to Ori**. Replay Setup
+marks the new onboarding attempt as a replay in the existing app state. This
+keeps a prior receipt from taking over Welcome after **Set Up Later**.
+Start Fresh clears that marker when it restores the first-run defaults.
 
 If the waiting tab was closed, a bare visit to the local Mac's Files first-run
 page redirects to the exact verified Start Fresh receipt while the starting

@@ -394,6 +394,19 @@ test.describe.serial('Settings reset on an owned installation', () => {
     await expect(page).toHaveURL(origin + '/?setup=1');
     await expect(page.locator('#onboardingModal')).toBeVisible();
 
+    // No workspace has been confirmed. A later replay is still its own
+    // request, and must not announce the previous reset all over again.
+    await Promise.all([
+      page.waitForEvent('domcontentloaded'),
+      page.locator('#skipOnboardingLink').click()
+    ]);
+    await page.goto(origin + '/settings#reset-application');
+    await page.locator('#replaySetupBtn').click();
+    await expect(page.locator('#openReplaySetupBtn')).toBeVisible();
+    await page.goto(origin + '/');
+    await expect(page).toHaveURL(origin + '/');
+    await expect(page.locator('#onboardingModal')).toBeVisible();
+
     const vaultsAfterReset = await request.get(origin + '/api/vault/vaults');
     expect((await vaultsAfterReset.json()).count).toBe(0);
     const attach = await request.post(origin + '/api/vault/vaults/attach', {

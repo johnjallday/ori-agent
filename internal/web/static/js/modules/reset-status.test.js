@@ -28,7 +28,8 @@ function response({
     ok: status === 200,
     headers: new Headers({
       'Content-Type': mime,
-      ...(ready && { 'X-Ori-Reset-Ready': '1', 'X-Ori-Reset-Entry': entry })
+      ...(ready && { 'X-Ori-Reset-Ready': '1' }),
+      ...(ready && entry && { 'X-Ori-Reset-Entry': entry })
     }),
     json: async () => ({
       // Even a contradictory success flag is not enough.
@@ -319,6 +320,38 @@ test('a click during polling waits for a new check and cannot survive a disconne
   await h.tick();
   assert.equal(h.element('reset-setup').hidden, false);
   assert.equal(h.window.location.href, `/reset/status?operation=${id}`);
+});
+
+test('a failed background poll discards clicks queued while the check was running', async () => {
+  for (const loss of [
+    new Error('offline'),
+    response({ status: 404 }),
+    fresh({ operationID: 'another-reset' }),
+    fresh({ ready: false }),
+    fresh({ entry: 'setup' })
+  ]) {
+    const h = harness([fresh(), loss, fresh()]);
+    await h.idle();
+    const checking = h.tick();
+    h.element('reset-files').click();
+    await checking;
+    assert.equal(h.element('reset-files').hidden, true);
+    await h.tick();
+    assert.equal(h.element('reset-files').hidden, false);
+    assert.equal(h.window.location.href, `/reset/status?operation=${id}`);
+  }
+});
+
+test('a missing or unknown entry mode cannot confirm a setup click', async () => {
+  for (const entry of [null, 'future-mode']) {
+    const h = harness([fresh(), fresh({ entry })]);
+    await h.idle();
+    await h.enter('reset-setup');
+    assert.equal(h.element('reset-setup').hidden, true);
+    assert.equal(h.element('reset-files').hidden, true);
+    assert.equal(h.element('reset-enter').textContent, 'Back to Ori');
+    assert.equal(h.window.location.href, `/reset/status?operation=${id}`);
+  }
 });
 
 test('archive outcome is independent of reset readiness and shows the exact reviewed path', async () => {

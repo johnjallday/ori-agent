@@ -285,6 +285,7 @@
   }
 
   function hideEntries() {
+    entering = null;
     for (const button of destinations.keys()) button.hidden = true;
   }
 
@@ -336,7 +337,7 @@
       const ready = canceledReady || (headerReady && verified(payload, op));
       const fresh = ready && !canceledReady && op.intent === 'start_fresh';
       const mode = response.headers.get('X-Ori-Reset-Entry');
-      const welcome = fresh && mode !== 'home';
+      const welcome = fresh && (mode === 'setup' || mode === 'setup-files');
       revision = op.revision;
       report(op, ready, welcome);
       renderCancel(payload.cancel, op);
@@ -346,6 +347,7 @@
       entry.hidden = !ready || welcome;
       setup.hidden = !welcome;
       files.hidden = !welcome || mode !== 'setup-files';
+      if (entering?.hidden) entering = null;
       // Recheck the exact choice on click. Another tab may have finished
       // setup, or a different listener may now be serving this address.
       if (requested && !requested.hidden) {

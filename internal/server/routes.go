@@ -573,16 +573,7 @@ func registerResetRoutes(mux *http.ServeMux, s *Server) {
 			if release, err := s.resetWork.Enter(); err == nil {
 				defer release()
 				w.Header().Set(settingsreset.ResetReadyHeader, "1")
-				// A waiting tab may have loaded on the recovery listener. Only
-				// the ready app knows whether this browser can open /search
-				// or another tab has already finished Welcome.
-				entry := "setup"
-				if s.folderSearchReady() {
-					entry = "home"
-				} else if s.fileSearch != nil && localSearchPage(r) {
-					entry = "setup-files"
-				}
-				w.Header().Set("X-Ori-Reset-Entry", entry)
+				w.Header().Set("X-Ori-Reset-Entry", s.resetEntry(r))
 			}
 		}
 		s.Handlers.Reset.GetOperation(w, r)
