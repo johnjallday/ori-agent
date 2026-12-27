@@ -213,7 +213,11 @@ function routeAssistant(page: Page, state: string, name = 'Atlas') {
 function visibleCreationButtons(page: Page) {
   return page
     .locator('.cockpit-area-actions__create button:visible')
-    .evaluateAll(buttons => buttons.map(button => button.id));
+    .evaluateAll(buttons =>
+      buttons.map(button =>
+        button.hasAttribute('data-first-activity') ? 'first-activity' : button.id
+      )
+    );
 }
 
 async function dismissCreator(page: Page) {
@@ -1464,8 +1468,15 @@ test.describe('Header hierarchy', () => {
               button.getBoundingClientRect().right > window.innerWidth + 0.5
           )
           .map(button => button.id || button.textContent?.trim()),
+        switchHeights: visible
+          .filter(button => button.matches('.away-switch'))
+          .map(button => button.getBoundingClientRect().height),
         heights: [
-          ...new Set(visible.map(button => Math.round(button.getBoundingClientRect().height)))
+          ...new Set(
+            visible
+              .filter(button => !button.matches('.away-switch'))
+              .map(button => Math.round(button.getBoundingClientRect().height))
+          )
         ]
       };
     });
@@ -1560,11 +1571,14 @@ test.describe('Header hierarchy', () => {
       }
       await expect(primary).toHaveText(label);
       await expect(page.locator('#cockpitNewWorkspaceBtn')).toHaveClass(/modern-btn-secondary/);
-      expect(await visibleCreationButtons(page)).toEqual([
-        'cockpitPrimaryActionBtn',
-        'cockpitNewWorkspaceBtn',
-        'cockpitAddBaseBtn'
-      ]);
+      await expect
+        .poll(() => visibleCreationButtons(page))
+        .toEqual([
+          'cockpitPrimaryActionBtn',
+          ...(state === 'active' ? ['first-activity', 'cockpitQuickSetup'] : []),
+          'cockpitNewWorkspaceBtn',
+          'cockpitAddBaseBtn'
+        ]);
       if (opens.startsWith('/')) {
         await primary.click();
         await page.waitForURL(url => url.pathname + url.search === opens);
@@ -1833,8 +1847,10 @@ test.describe('Header hierarchy', () => {
       const geometry = await headerGeometry(page);
       expect(geometry.overflow).toBeLessThanOrEqual(1);
       expect(geometry.clipped).toEqual([]);
-      // One shared control height for every header control.
+      // Header buttons share a height. The two-line Away switch has its
+      // own 44px minimum even on desktop. Check clipping for both above.
       expect(geometry.heights.length).toBe(1);
+      for (const height of geometry.switchHeights) expect(height).toBeGreaterThanOrEqual(44);
 
       const body = page.locator('.cockpit-area-body');
       for (const trigger of ['#cockpitRailToggle', '#cockpitQuestsToggle']) {

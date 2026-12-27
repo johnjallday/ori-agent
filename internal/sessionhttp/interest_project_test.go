@@ -65,6 +65,12 @@ func TestInterestBaseBlankProject(t *testing.T) {
 	h, home := newInterestBase(t)
 	interestIdea(t, h, home.ID, "Keep at home")
 	token, child := interestToken(t, h, home.ID)
+	if err := h.workspaceTaskStore.Update(home.ID, func(ws *workspace.Workspace) error {
+		ws.Description = "Trip ideas"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
 		if w := confirmBlank(h, home.ID, token); w.Code != 200 || !strings.Contains(w.Body.String(), "/workspaces/island-trip") {
 			t.Fatalf("confirm: %d %s", w.Code, w.Body)

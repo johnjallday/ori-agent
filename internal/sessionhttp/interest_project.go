@@ -37,8 +37,18 @@ func (h *Handler) interestDestination(scope projectlibrary.Scope, home *workspac
 	if err != nil || !children.IsDir() {
 		return "", "", projectlibrary.ErrUnavailable
 	}
-	return destination, musicDigest(scope, home.Name, home.ParentID, home.FolderSlug, home.CreatedAt,
-		home.Version, folder.Version, destination, directoryid.Witness(parent), directoryid.Witness(children)), nil
+	return destination, musicDigest(scope, home.ParentID, home.FolderSlug, home.CreatedAt,
+		interestProjectAuthority(home), interestProjectAuthority(folder), destination,
+		directoryid.Witness(parent), directoryid.Witness(children)), nil
+}
+
+// A first visit can save unrelated workspace metadata while the person is
+// reviewing choices. Bind the offer to the actual team and access on both
+// records. Publication still compares the primary row version in SQL.
+func interestProjectAuthority(ws *workspace.Workspace) string {
+	return musicDigest(ws.Name, ws.ProjectPath, ws.GetAgentInstances(), ws.DirectoryReferences,
+		ws.AllowNativeMCPCLI, ws.GetRuntimeState(), ws.MCPBindings, ws.AgentMCPAccess,
+		ws.SkillBindings, ws.AgentSkillAccess, ws.ToolboxAssignments)
 }
 
 func (h *Handler) interestProjectOccupied(ctx context.Context, destination, name string) bool {

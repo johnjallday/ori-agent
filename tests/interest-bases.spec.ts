@@ -3,6 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { readFileSync, realpathSync } from 'node:fs';
 import { client, sandboxHome } from './helpers/music-shortlist-base';
+import {
+  stageReviewedFolderPackages,
+  music016StudioQuestions
+} from './helpers/reviewed-folder-packages';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 const sandbox = process.env.ORI_INTEREST_BASE_DEMO;
@@ -33,62 +37,6 @@ async function reopen(page: Page, id: string) {
   await page.getByRole('menuitem', { name: 'Open group', exact: true }).press('Enter');
   await expect(page.locator('body')).toHaveAttribute('data-workspace-id', id);
 }
-
-test('add a custom Base with the keyboard and reopen it without a manager', async ({
-  page,
-  request
-}) => {
-  const { get } = client(request);
-  const before = (await get('/api/workspaces')).folders;
-  const name = 'Garden ' + randomUUID().slice(0, 6);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.addInitScript(() => localStorage.setItem('ori-theme', 'dark'));
-  await page.goto('/?view=map');
-  const add = page.getByRole('button', { name: 'Add Base', exact: true });
-  await add.press('Enter');
-  const dialog = page.locator('#addBaseDialog');
-  const input = dialog.getByLabel('Base name');
-  await expect(input).toBeFocused();
-  for (const preset of ['Software Development', 'Writing', 'Travel']) {
-    await dialog.getByRole('button', { name: preset }).press('Enter');
-    await expect(input).toHaveValue(preset);
-  }
-  await shot(page, '01-presets');
-  await input.press('Escape');
-  await expect(add).toBeFocused();
-  expect((await get('/api/workspaces')).folders).toEqual(before);
-  await add.press('Enter');
-  await input.fill(name);
-  await input.press('Enter');
-  const slug = name.toLowerCase().replace(' ', '-');
-  await expect(page).toHaveURL(new RegExp('/workspaces/' + slug));
-  const base = (await get('/api/workspaces')).folders.find((w: any) => w.name === name);
-  const api = '/api/workspaces/' + base.id;
-  await expect(page.locator('body')).toHaveAttribute('data-interest-base', base.id);
-  expect((await get(api + '/roles')).roles.filled_count).toBe(0);
-  await page.reload();
-  await expect(page.locator('.ws-cmd-linked-workspaces h3')).toHaveText('Projects (0)');
-  await shot(page, '02-solo');
-  const denied = await request.post(api + '/runs', {
-    headers: { 'X-Requested-With': 'XMLHttpRequest' },
-    data: { profile_id: 'general', executor: { kind: 'ori_agent', ref: 'Other' }, prompt: 'hello' }
-  });
-  expect(denied.status()).toBe(409);
-  expect(await denied.text()).toContain('Manager');
-  await page.setViewportSize({ width: 1360, height: 900 });
-  await reopen(page, base.id);
-  await expect(page.locator('.ws-cmd-linked-workspaces h3')).toHaveText('Projects (0)');
-  await expect(page.locator('.ws-cmd-title h2')).toHaveText(name);
-  await expect(page.locator('.ws-cmd-topbar')).toHaveCSS('opacity', '1');
-  await shot(page, '03-reopened');
-  await page.goto('/?view=map');
-  await add.click();
-  await input.fill(name);
-  await input.press('Enter');
-  await expect(dialog.getByRole('status')).toContainText('already in use');
-  expect((await get('/api/workspaces')).folders).toHaveLength(before.length + 1);
-  await shot(page, '04-collision');
-});
 
 const basePanel = (page: Page) => page.locator('.interest-base');
 const collection = (page: Page) => page.locator('dialog.music-collected[open]');
@@ -154,6 +102,8 @@ async function collect(page: Page) {
 
 test('Travel keeps two private notes through retry and reload', async ({ page, request }) => {
   const { get } = client(request);
+  const compare =
+    process.env.ORI_INTEREST_WITH_MUSIC === '1' ? await existingDestinations(page, request) : null;
   const fetched: string[] = [];
   page.on('request', r => {
     if (r.url().startsWith('https://example.com/')) fetched.push(r.url());
@@ -166,6 +116,8 @@ test('Travel keeps two private notes through retry and reload', async ({ page, r
   await expect(basePanel(page)).toContainText('Ideas & references (2)');
   await expect(projects(page)).toContainText('Projects (0)');
   const api = '/api/workspaces/' + id;
+  await expectManagerRequired(request, api);
+  expect((await get(api + '/roles')).roles.filled_count).toBe(0);
   const { notes } = await get(api + '/notes');
   expect(notes).toHaveLength(2);
   for (const n of notes) expect(n.tags).toContain('owner-only');
@@ -183,6 +135,7 @@ test('Travel keeps two private notes through retry and reload', async ({ page, r
   await page.reload();
   await startTrip(page, request, id);
   expect(fetched).toEqual([]);
+  if (compare) await compare();
 });
 
 async function startTrip(page: Page, request: APIRequestContext, id: string) {
@@ -323,4 +276,203 @@ async function startTrip(page: Page, request: APIRequestContext, id: string) {
   expect(await ideas()).toEqual(originals);
   await expect(page.locator('.ws-cmd-topbar')).toHaveCSS('opacity', '1');
   await shot(page, '16-originals');
+}
+
+async function expectManagerRequired(request: APIRequestContext, api: string) {
+  const denied = await request.post(api + '/runs', {
+    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    data: { profile_id: 'general', executor: { kind: 'ori_agent', ref: 'Other' }, prompt: 'hello' }
+  });
+  expect(denied.status()).toBe(409);
+  expect(await denied.text()).toContain('Manager');
+}
+
+test('add a custom Base with the keyboard and reopen it without a manager', async ({
+  page,
+  request
+}) => {
+  const { get } = client(request);
+  const before = (await get('/api/workspaces')).folders;
+  const name = 'Garden ' + randomUUID().slice(0, 6);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('ori-theme', 'dark'));
+  await page.goto('/?view=map');
+  const add = page.getByRole('button', { name: 'Add Base', exact: true });
+  await add.press('Enter');
+  const dialog = page.locator('#addBaseDialog');
+  const input = dialog.getByLabel('Base name');
+  await expect(input).toBeFocused();
+  for (const preset of ['Software Development', 'Writing', 'Travel']) {
+    await dialog.getByRole('button', { name: preset }).press('Enter');
+    await expect(input).toHaveValue(preset);
+  }
+  await shot(page, '01-presets');
+  await input.press('Escape');
+  await expect(add).toBeFocused();
+  expect((await get('/api/workspaces')).folders).toEqual(before);
+  await add.press('Enter');
+  await input.fill(name);
+  await input.press('Enter');
+  const slug = name.toLowerCase().replace(' ', '-');
+  await expect(page).toHaveURL(new RegExp('/workspaces/' + slug));
+  const base = (await get('/api/workspaces')).folders.find((w: any) => w.name === name);
+  const api = '/api/workspaces/' + base.id;
+  await expect(page.locator('body')).toHaveAttribute('data-interest-base', base.id);
+  expect((await get(api + '/roles')).roles.filled_count).toBe(0);
+  await page.reload();
+  await expect(page.locator('.ws-cmd-linked-workspaces h3')).toHaveText('Projects (0)');
+  await shot(page, '02-solo');
+  await expectManagerRequired(request, api);
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await reopen(page, base.id);
+  await expect(page.locator('.ws-cmd-linked-workspaces h3')).toHaveText('Projects (0)');
+  await expect(page.locator('.ws-cmd-title h2')).toHaveText(name);
+  await expect(page.locator('.ws-cmd-topbar')).toHaveCSS('opacity', '1');
+  await shot(page, '03-reopened');
+  await page.goto('/?view=map');
+  await add.click();
+  await input.fill(name);
+  await input.press('Enter');
+  await expect(dialog.getByRole('status')).toContainText('already in use');
+  expect((await get('/api/workspaces')).folders).toHaveLength(before.length + 1);
+  await shot(page, '04-collision');
+});
+
+// The full acceptance journey stages Ori's pinned packages in a fresh,
+// disposable wt demo only. No host music folders, agents or model needed.
+async function existingDestinations(page: Page, request: APIRequestContext) {
+  test.setTimeout(240000);
+  const { get, post } = client(request);
+  const home = await sandboxHome(request, sandbox!);
+  expect((await get('/api/workspaces')).folders).toHaveLength(0);
+  expect(
+    (await get('/api/personal-assistant')).personal_assistant.availability.model.available
+  ).toBe(false);
+  await stageReviewedFolderPackages(request);
+  const group = (
+    await post('/api/workspaces', { name: 'Writing', kind: 'group', unstaffed_group: true })
+  ).folder;
+  const ordinary = async () => {
+    await page.goto('/workspaces/writing?mode=details');
+    await expect(page.locator('#managerSetupAction')).toHaveText('Hire a group manager');
+    await expect(basePanel(page)).toHaveCount(0);
+    expect((await get('/api/workspaces/' + group.id + '/roles')).roles.filled_count).toBe(0);
+  };
+  await ordinary();
+  await shot(page, '17-ordinary');
+  await page.goto('/?view=map');
+  await page.getByRole('button', { name: 'New Workspace', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'New Workspace', exact: true });
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Sketchbook');
+  await dialog.getByRole('button', { name: 'Create solo', exact: true }).press('Enter');
+  await expect(page).toHaveURL(/\/workspaces\/sketchbook/);
+  const solo = async () => {
+    await expect(page.locator('.ws-cmd-title h2')).toHaveText('Sketchbook');
+    await expect(page.locator('#managerSetupAction')).toHaveCount(0);
+    await expect(basePanel(page)).toHaveCount(0);
+    await expect(page.locator('.ws-cmd-topbar')).toHaveCSS('opacity', '1');
+  };
+  await solo();
+  await shot(page, '18-direct');
+  const templates = '/api/workspaces/group-templates';
+  const template = (await get(templates)).group_templates.find(
+    (t: any) => t.provider?.plugin_id === 'music-project-management'
+  );
+  expect(template).toBeTruthy();
+  const input = {
+    group_template_id: template.id,
+    revision: template.revision,
+    name: 'Music Production'
+  };
+  const review = await post(templates + '/review', input);
+  const created = await post(templates + '/commit', {
+    ...input,
+    group_review_token: review.group_template_review.review_token,
+    idempotency_key: 'interest-bases-music'
+  });
+  const id = created.group_template.home_workspace_id;
+  const api = '/api/workspaces/' + id + '/assistant-program';
+  expect((await get(api + '/profile')).studio_questions).toEqual(music016StudioQuestions);
+  const musicHome = (await get('/api/workspaces')).folders.find((w: any) => w.id === id);
+  const music = async () => {
+    await page.goto('/workspaces/' + musicHome.folder_slug + '?mode=details');
+    await expect(page.locator('body')).toHaveAttribute('data-workspace-id', id);
+    await expect(basePanel(page)).toHaveCount(0);
+    await expect(page.locator('.music-base-shortlist')).toBeVisible();
+    await expect(page.locator('.music-base-library')).toBeVisible();
+  };
+  await music();
+  await page.locator('.music-add > summary').click();
+  await page.getByRole('button', { name: /^Song idea/ }).click();
+  await collection(page).getByLabel('Working title').fill('Acoustic intro');
+  await collection(page).getByRole('button', { name: 'Save idea' }).click();
+  const intro = page.getByRole('button', { name: /Acoustic intro/ });
+  await expect(intro).toBeVisible();
+  await page.getByRole('button', { name: 'Set up my studio' }).first().press('Enter');
+  const studio = page.locator('dialog.music-journey[open]');
+  const step = await studio.locator('[aria-current=step]').innerText();
+  await expect(
+    studio.getByRole('heading', { name: /Start an empty song list|Which folders belong here/ })
+  ).toBeVisible();
+  await expect(studio.getByRole('button', { name: 'Finish later' })).toBeEnabled();
+  await shot(page, '19-studio');
+  await studio.getByRole('button', { name: 'Finish later' }).click();
+  await expect(page.getByRole('button', { name: 'Continue setup' }).first()).toBeVisible();
+  await page
+    .locator('.music-base-shortlist')
+    .getByRole('button', { name: 'Choose a project' })
+    .click();
+  const sheet = page.locator('dialog.music-project[open]');
+  await sheet.getByRole('button', { name: 'Start from scratch' }).click();
+  await sheet.getByLabel('Workspace name').fill('Unconfirmed song');
+  await sheet.getByLabel(/Acoustic intro/).check();
+  await sheet.getByRole('button', { name: 'Review choices' }).click();
+  await expect(sheet.getByRole('button', { name: 'Create workspace' })).toBeVisible();
+  await expect(sheet).toContainText('Copies · 1');
+  await shot(page, '20-music-review');
+  await sheet.getByRole('button', { name: 'Cancel' }).click();
+  const before = (await get('/api/workspaces')).folders;
+  expect(before).toHaveLength(3);
+  const state = async () => {
+    const rows = (await get('/api/workspaces')).folders;
+    return Promise.all(
+      before.map(async (entry: any) => {
+        const w = rows.find((r: any) => r.id === entry.id);
+        expect(w.folder_slug).toBe(entry.folder_slug);
+        const path = join(home, 'Ori Workspaces', w.folder_slug, 'workspace.json');
+        const saved = JSON.parse(readFileSync(path, 'utf8'));
+        expect(saved.id).toBe(w.id);
+        // The ordinary group's initial file can omit the local default.
+        // Compare the canonical SQLite owner before and after each visit.
+        expect(saved.owner_user_id || 'local').toBe(w.owner_user_id);
+        return {
+          path: realpathSync(path),
+          parent: w.parent_id,
+          owner: w.owner_user_id,
+          team: saved.agent_instances,
+          directories: saved.directory_references,
+          mcp: saved.mcp_bindings,
+          access: saved.agent_mcp_access,
+          native: saved.allow_native_mcp_cli,
+          grants: saved.runtime_state?.grants,
+          roles: (await get('/api/workspaces/' + w.id + '/roles')).roles
+        };
+      })
+    );
+  };
+  const initial = await state();
+  return async () => {
+    await ordinary();
+    await page.goto('/workspaces/sketchbook?mode=details');
+    await solo();
+    await music();
+    await expect(intro).toBeVisible();
+    await page.getByRole('button', { name: 'Continue setup' }).first().click();
+    await expect(studio.locator('[aria-current=step]')).toHaveText(step, { useInnerText: true });
+    await studio.getByRole('button', { name: 'Finish later' }).click();
+    await expect(intro).toBeVisible();
+    await shot(page, '21-music-again');
+    expect(await state()).toEqual(initial);
+    expect((await get('/api/workspaces')).folders).toHaveLength(5);
+  };
 }
