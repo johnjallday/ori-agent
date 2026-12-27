@@ -535,6 +535,21 @@ func TestLocalConfigUnavailablePreparationDoesNotBlockLegacyLiveSaves(t *testing
 	}
 }
 
+func TestLocalConfigRootSwitchPreservesNativeBindings(t *testing.T) {
+	local, original, ws, folder := localConfigFixture(t)
+	localConfigMust(t, original.Close())
+	localConfigMust(t, local.MigrateBindingsFile(t.Context(), folder, ws.ID))
+	files, err := NewFileStoreWithLocalConfig(t.TempDir(), local)
+	localConfigMust(t, err)
+	t.Cleanup(func() { _ = files.Close() })
+	_, err = files.SetBasePath(filepath.Dir(folder))
+	localConfigMust(t, err)
+	cached := files.CachedWorkspaces()[ws.ID]
+	if cached == nil || !cached.AllowNativeMCPCLI || !reflect.DeepEqual(cached.MCPBindings, ws.MCPBindings) {
+		t.Fatal("live switch lost the native workspace's local configuration")
+	}
+}
+
 func TestLocalConfigFolderMovePreservesNativeConfiguration(t *testing.T) {
 	local, legacy, ws, folder := localConfigFixture(t)
 	localConfigMust(t, legacy.SaveWorkspaceAgent(ws.ID, "Guide", syntheticPrivateAgent()))

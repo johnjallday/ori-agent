@@ -139,6 +139,22 @@
   min-width: 0;
   max-width: min(320px, 100%);
 }
+.ws-cmd-nav [data-base-path] {
+  display: contents;
+}
+[data-base-path] .ws-cmd-nav-parent-name,
+[data-base-path] [aria-current] {
+  max-width: min(28ch, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-base-path] [aria-current] {
+  font-weight: 600;
+}
+[data-base-path] [data-back-to-base] {
+  margin-inline-start: auto;
+}
 .ws-cmd-nav-parent-arrow {
   flex: none;
 }

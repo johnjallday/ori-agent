@@ -342,7 +342,11 @@ func (b *ServerBuilder) initializeWorkspaceStore() error {
 		// reviewed import registers it, and imported work runs only once the
 		// user enables it here.
 		b.continuityLocal = workspacecontinuity.NewLocalStore(b.sessionStore.DB())
-		fileStore, err = workspace.NewFileStoreWithContinuity(workspaceDir, b.continuityLocal)
+		if b.resetPolicy.SuppressWorkspaceAdoption {
+			fileStore, err = workspace.NewFileStoreAfterReset(workspaceDir, b.continuityLocal)
+		} else {
+			fileStore, err = workspace.NewFileStoreWithContinuity(workspaceDir, b.continuityLocal)
+		}
 	} else {
 		fileStore, err = workspace.NewFileStore(workspaceDir)
 	}
@@ -492,18 +496,22 @@ func (b *ServerBuilder) initializeWorkspaceStore() error {
 			if fileStore != nil && startupMaintenanceApproved {
 				workspace.SnapshotAllWorkspaces(fileStore, b.st)
 			}
+		}
 
-			// Nothing is copied into the agent store any more: the roster reads
-			// each trusted workspace's own agent copies where they are. The
-			// allowlist is now a "do not show" gate instead of a "do not
-			// restore" one. Connected after the snapshots above, so those never
-			// copy one workspace's agent into another.
-			if composite, ok := b.st.(*store.CompositeStore); ok {
-				source := ws
-				if fileStore != nil {
-					source = fileStore
-				}
-				composite.SetWorkspaceAgentSource(workspace.NewTrustedWorkspaceAgentSource(source, allowlist))
+		// Connect the roster after snapshotting so one workspace's agent
+		// cannot be copied into another. Start Fresh disables backfill, but
+		// the user can still explicitly continue with an imported assistant.
+		if composite, ok := b.st.(*store.CompositeStore); ok {
+			source := ws
+			if fileStore != nil {
+				source = fileStore
+			}
+			trusted := workspace.NewTrustedWorkspaceAgentSource(source, allowlist)
+			if agentRehydrationApproved {
+				composite.SetWorkspaceAgentSource(trusted)
+			} else if b.resetPolicy.SuppressWorkspaceAdoption && b.continuityLocal != nil {
+				trusted.SelectAgent = b.importedAssistantSelection()
+				composite.SetWorkspaceAgentSource(trusted)
 			}
 		}
 		if !injected {

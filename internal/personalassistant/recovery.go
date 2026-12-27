@@ -108,6 +108,9 @@ type RecoveryCoordinator struct {
 	workspaces RecoveryWorkspaceLister
 	hq         PersonalHQReader
 	briefs     BriefConfigReader
+	// After an app-record reset, retained profiles and workspace-only
+	// imports are not evidence of a lost relationship on this installation.
+	requireLocalHQ bool
 	// resolver is optional: without it the coordinator still explains a
 	// blocked recovery but offers no fixes (see WithResolver).
 	resolver *recoveryResolver
@@ -131,6 +134,13 @@ func NewRecoveryCoordinator(
 }
 
 var _ RelationshipRecoveryService = (*RecoveryCoordinator)(nil)
+
+// RequireLocalHQAfterReset keeps the legacy orphan scan available for a
+// locally designated HQ. A new hire, including an interrupted one, has its
+// own durable relationship before any profile is created.
+func (c *RecoveryCoordinator) RequireLocalHQAfterReset() {
+	c.requireLocalHQ = true
+}
 
 type recoveryHQPresentation struct {
 	AssistantID string `json:"assistant_id"`
@@ -204,6 +214,9 @@ func (c *RecoveryCoordinator) evaluate(ctx context.Context, userID string) (*Rec
 	}
 	if status == nil {
 		return nil, nil, "", errors.New("personal assistant: recovery hq status is unavailable")
+	}
+	if c.requireLocalHQ && !status.HasDesignation() {
+		return nil, nil, "", ErrNotFound
 	}
 	evidence.status = status
 

@@ -10743,7 +10743,8 @@ test('syncing before the header exists is a no-op', () => {
 function renderFocusView(parentGroup) {
   const commandView = parentNavView(parentGroup);
   for (const name of Object.getOwnPropertyNames(WorkspaceCommandView.prototype)) {
-    if (['constructor', 'render', 'restoreParentGroupFocus'].includes(name)) continue;
+    if (['constructor', 'render', 'placeProjectPath', 'restoreParentGroupFocus'].includes(name))
+      continue;
     const descriptor = Object.getOwnPropertyDescriptor(WorkspaceCommandView.prototype, name);
     if (typeof descriptor.value === 'function') commandView[name] = () => '';
   }
@@ -14059,4 +14060,80 @@ test('the stored-files building names the section Files opens it at', () => {
   // The plugin turned off since the page loaded: the Files view's marks say so.
   command.filesView = { songsFirst: () => false };
   assert.equal(command.storedFilesStation().label, 'Stored in Ori');
+});
+
+test('a Base map labels only direct workspaces and separates a missing library read', () => {
+  const c = detachmentCommandView('group');
+  const panel = c.page.membersPanel;
+  panel.group = { kind: 'group', navigation_kind: 'music', children: [] };
+  assert.match(c.mapFolderNamesHTML(), /0 workspaces · Loading songs/);
+  c.mapSongCount = '';
+  assert.match(c.mapFolderNamesHTML(), /0 workspaces · Song count unavailable/);
+  panel.group.children = [{ id: 'project' }];
+  c.mapSongCount = '48 songs listed';
+  assert.match(c.mapFolderNamesHTML(), /1 workspace · 48 songs listed/);
+  panel.readFailed = true;
+  assert.match(c.mapFolderNamesHTML(), /Workspace count unavailable/);
+  assert.deepEqual(c.detachmentSnapshot().workspaces, []);
+});
+
+test('a Base member has a named path, a safe direct return and a place-bound link', () => {
+  const view = parentNavView({ ...STUDIO, base: true, owner: 'local', name: 'Sessions & <mix>' });
+  const nav = () => withSurfaceHost([], () => parentNavOf(view));
+  assert.match(
+    nav(),
+    /Home<\/a>.*data-base-path.*Sessions &amp; &lt;mix&gt;.*aria-current="page".*Drum Tracking.*Back to Base/s
+  );
+  assert.equal(nav().split('href="/workspaces/studio-sessions?mode=details"').length, 3);
+  view.page.baseVisit = {
+    target: MEMBER_UUID,
+    origin: { base: STUDIO.id, owner: 'local', mode: 'map' }
+  };
+  assert.equal(nav().split('href="/workspaces/studio-sessions?mode=map"').length, 3);
+  view.page.parentGroup.id = 'elsewhere';
+  assert.doesNotMatch(nav(), /studio-sessions\?mode=map/);
+});
+
+test('the project path moves above the song card and hands Home back when membership disappears', () => {
+  const view = parentNavView({ ...STUDIO, base: true, owner: 'local' });
+  const home = { attr: '[data-cmd-nav-home]' };
+  const path = { attr: '[data-base-path]' };
+  const action = { attr: '[data-cmd-open-project]' };
+  const nav = (...childNodes) => ({
+    childNodes,
+    querySelector(attr) {
+      return this.childNodes.find(link => link.attr === attr);
+    },
+    replaceChildren(...nodes) {
+      this.childNodes = nodes;
+    },
+    prepend(...nodes) {
+      this.childNodes.unshift(...nodes);
+    }
+  });
+  const top = (view.projectPath = nav());
+  const bar = nav(home, path, action);
+  view.container = { querySelector: () => bar };
+  assert.equal(view.placeProjectPath(bar), top);
+  assert.equal(top.hidden, false);
+  assert.deepEqual(top.childNodes, [home, path]);
+  bar.childNodes = [action];
+  top.childNodes = [home];
+  assert.equal(view.placeProjectPath(top), bar);
+  assert.equal(top.hidden, true);
+  assert.deepEqual(bar.childNodes, [home, action]);
+});
+
+test('an Albums link remains available between the Base and a nested project', () => {
+  const view = parentNavView({
+    ...STUDIO,
+    base: true,
+    owner: 'local',
+    via: [{ name: 'Albums & demos', slug: 'albums-2', id: 'a' }]
+  });
+  const html = view.parentGroupLinkHTML();
+  assert.match(
+    html,
+    /Studio Sessions[\s\S]+href="\/workspaces\/albums-2"[\s\S]+Albums &amp; demos[\s\S]+Drum Tracking[\s\S]+Back to Base/
+  );
 });

@@ -2716,7 +2716,14 @@ func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		workspaces = pruneHiddenWorkspaces(workspaces)
-		workspaces = h.hydrateWorkspaceListFromFileStore(workspaces)
+		var owner string
+		if h.currentUserID != nil {
+			if id, err := h.currentUserID(r.Context()); err == nil {
+				owner = id
+			}
+		}
+		workspaces = h.hydrateWorkspaceRows(workspaces, owner)
+		w.Header().Set("Cache-Control", "private, no-store")
 
 		orihttp.WriteJSON(w, map[string]any{
 			"folders":    workspaces,
@@ -2750,6 +2757,10 @@ func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) hydrateWorkspaceListFromFileStore(workspaces []session.Workspace) []session.Workspace {
+	return h.hydrateWorkspaceRows(workspaces, "")
+}
+
+func (h *Handler) hydrateWorkspaceRows(workspaces []session.Workspace, owner string) []session.Workspace {
 	if len(workspaces) == 0 {
 		return workspaces
 	}
@@ -2757,8 +2768,11 @@ func (h *Handler) hydrateWorkspaceListFromFileStore(workspaces []session.Workspa
 	hydrated := make([]session.Workspace, len(workspaces))
 	for i := range workspaces {
 		hydrated[i] = workspaces[i]
-		hydrated[i].Children = h.hydrateWorkspaceListFromFileStore(workspaces[i].Children)
-		h.hydrateWorkspaceMetadataInto(&hydrated[i])
+		hydrated[i].Children = h.hydrateWorkspaceRows(workspaces[i].Children, owner)
+		disk := h.hydrateWorkspaceMetadataInto(&hydrated[i])
+		if owner != "" {
+			hydrated[i].NavigationKind = h.navigationKind(owner, &hydrated[i], disk)
+		}
 	}
 
 	return hydrated
@@ -2774,11 +2788,12 @@ func (h *Handler) hydrateWorkspaceMetadataFromFileStore(workspace *session.Works
 	return &copy
 }
 
-func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) {
+func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) *agentworkspace.Workspace {
 	if h == nil || workspace == nil {
-		return
+		return nil
 	}
 	// A previous projection is not proof that this read succeeded.
+	workspace.NavigationKind = ""
 	workspace.TaskSummaryAvailable = false
 	workspace.DownloadsDirectoryID = ""
 	workspace.EverydayFolder = ""
@@ -2787,18 +2802,18 @@ func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) {
 	workspace.QuickSetupOpenRole = false
 	workspace.QuickSetupLooksHQ = ""
 	if h.workspaceStore == nil {
-		return
+		return nil
 	}
 
 	diskWorkspace, err := h.workspaceStore.Get(workspace.ID)
 	if err != nil || diskWorkspace == nil {
-		return
+		return nil
 	}
 
 	h.projectHomeAnchor(workspace, diskWorkspace)
 	fallback := session.ConvertAgentWorkspace(diskWorkspace)
 	if fallback == nil {
-		return
+		return nil
 	}
 
 	if strings.TrimSpace(workspace.FolderSlug) == "" {
@@ -2866,6 +2881,7 @@ func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) {
 		workspace.BlueprintID = provenance.TemplateID
 		workspace.BlueprintBuiltin = provenance.Builtin
 	}
+	return diskWorkspace
 }
 
 func mergeWorkspaceJSONField(target *json.RawMessage, fallback json.RawMessage) {

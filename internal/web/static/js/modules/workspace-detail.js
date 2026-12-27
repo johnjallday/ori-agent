@@ -44,8 +44,10 @@ import { WorkspacePluginsManager } from './workspace-detail-plugins.js';
 import { WorkspaceMemoryManager } from './workspace-detail-memory.js';
 import { WorkspaceFileModalManager } from './workspace-detail-file-modal.js';
 import { WorkspaceMembersPanel } from './workspace-detail-members.js';
+import { bindBaseVisits, canAutoStartSetup } from './base-place.js';
+import { showDestinations } from './workspace-navigation.js';
 import { workspacePageURL, workspaceRootURL } from './workspace-routes.js';
-import { flattenWorkspaceTree, isGroupWorkspace } from './workspace-map-snapshot.js';
+import { flattenWorkspaceTree, resolveParentGroup } from './workspace-map-snapshot.js';
 import { bankHarvest, taskResultDeepLink, taskScheduleDeepLink } from './economy-harvest.js';
 import { openParcelByRef } from './parcel-open.js';
 import { taskCreateBody } from './quick-task.js';
@@ -144,28 +146,7 @@ function slugifyWorkspaceName(value) {
     .replace(/-{2,}/g, '-');
 }
 
-/**
- * The immediate parent group of a workspace, from flattened `?tree=true` rows.
- *
- * Only a distinct parent that is a group and has a folder slug qualifies: the
- * header links to it by route, so anything else would be a guessed URL. The
- * descriptor carries the child's id so it can never be shown for another one.
- *
- * @param {Array<object>} rows - flattenWorkspaceTree output
- * @param {string} workspaceId - the current workspace's UUID
- * @returns {{workspaceId: string, id: string, name: string, slug: string}|null}
- */
-export function resolveParentGroup(rows, workspaceId) {
-  const id = String(workspaceId || '').trim();
-  if (!id || !Array.isArray(rows)) return null;
-  const current = rows.find(row => row && row.id === id);
-  const parentId = String(current?.parent_id || '').trim();
-  if (!parentId || parentId === id) return null;
-  const parent = rows.find(row => row && row.id === parentId);
-  const slug = String(parent?.folder_slug || '').trim();
-  if (!parent || !isGroupWorkspace(parent) || !slug) return null;
-  return { workspaceId: id, id: parentId, name: String(parent.name || '').trim() || slug, slug };
-}
+export { resolveParentGroup };
 
 const AGENT_CREATION_SKILL_CATALOG_AGENT = '__ori_agent_create_catalog__';
 
@@ -314,6 +295,7 @@ export class WorkspaceDetailPage {
     this.membersPanel = new WorkspaceMembersPanel(workspaceId);
     this.membersPanel.interestBase = this.interestBase;
     this.membersPanel.onMembershipRead = group => {
+      if (group) showDestinations(this.membersPanel.tree, workspaceId);
       window.workspaceCommand?.filesView?.membershipRead(workspaceId, group);
       window.workspaceCommand?.mapTeamDeck?.update();
     };
@@ -482,7 +464,10 @@ export class WorkspaceDetailPage {
       previous === next ||
       (previous &&
         next &&
-        ['workspaceId', 'id', 'name', 'slug'].every(key => previous[key] === next[key]))
+        ['workspaceId', 'id', 'name', 'slug', 'base', 'owner'].every(
+          key => previous[key] === next[key]
+        ) &&
+        JSON.stringify(previous.via) === JSON.stringify(next.via))
     )
       return;
     this.parentGroup = next;
@@ -562,6 +547,7 @@ export class WorkspaceDetailPage {
    */
   async init() {
     if (this._destroyed) return;
+    if (window.workspaceDetail === this) bindBaseVisits(this);
     // One-shot arrival links (?task=…&result=1, ?task=…&schedule=1) are read
     // from the URL the page was OPENED with. The Command view rewrites the
     // address bar to its own view state while this method is still loading
@@ -702,7 +688,9 @@ export class WorkspaceDetailPage {
       if (this._destroyed) return;
     }
     let startedSetupTask = false;
-    if (!restoredBlockedTask && !setupOwned) {
+    // Following a saved destination (including a project deep link) never
+    // starts template work. New-workspace setup keeps its own entry point.
+    if (!restoredBlockedTask && !setupOwned && canAutoStartSetup(this)) {
       startedSetupTask = await this.maybeStartTemplateSetup();
       if (this._destroyed) return;
     }
@@ -3930,6 +3918,7 @@ export class WorkspaceDetailPage {
   async loadChildren(parent = null) {
     const request = this.beginResourceRequest('children', parent);
     if (!request) return;
+    this.currentDestination = null;
     // A failed or empty read leaves the parent cleared; Home stays the way out.
     this.publishParentGroup(null);
     try {
@@ -3939,6 +3928,7 @@ export class WorkspaceDetailPage {
       });
       if (!this.isResourceRequestCurrent(request)) return;
       if (!response.ok) {
+        showDestinations(null, request.workspaceId);
         this.children = [];
         this.renderChildren();
         return;
@@ -3948,14 +3938,17 @@ export class WorkspaceDetailPage {
       if (!this.isResourceRequestCurrent(request)) return;
 
       // One walk finds this workspace for its children and its parent group.
+      showDestinations(data.folders, request.workspaceId);
       const rows = flattenWorkspaceTree(data.folders || []);
       const currentWorkspace = rows.find(row => row.id === request.workspaceId);
+      this.currentDestination = currentWorkspace;
       this.children = currentWorkspace?.children || [];
       this.renderChildren();
       this.publishParentGroup(resolveParentGroup(rows, request.workspaceId));
     } catch (error) {
       if (!this.isResourceRequestCurrent(request)) return;
       console.error('Failed to load children workspaces:', error);
+      showDestinations(null, request.workspaceId);
       this.children = [];
       this.renderChildren();
     }

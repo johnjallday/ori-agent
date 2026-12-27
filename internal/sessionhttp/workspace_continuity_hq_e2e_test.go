@@ -273,6 +273,22 @@ func TestContinuityExplicitRestoreAfterAppRecordReset(t *testing.T) {
 			t.Fatalf("a retained folder came back on its own: %s", id)
 		}
 	}
+	// Switching back to this directory must apply the same admission checks
+	// as a cold load, including for the unrelated project.
+	reselect := func() {
+		t.Helper()
+		if _, err := after.handler.ApplyWorkspaceRoot(ctx, t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+		refresh, err := after.handler.ApplyWorkspaceRoot(ctx, before.root)
+		if err != nil || refresh.Imported != 0 || len(refresh.Warnings) != 0 {
+			t.Fatalf("reselecting the directory imported unreviewed work: %+v %v", refresh, err)
+		}
+	}
+	reselect()
+	if len(after.files.CachedWorkspaces()) != 0 {
+		t.Fatal("live switch cached retained workspaces")
+	}
 	if _, err := personalassistant.NewSQLiteStore(after.db).GetState(ctx, "local"); err == nil {
 		t.Fatal("the assistant came back without an import")
 	}
@@ -311,7 +327,11 @@ func TestContinuityExplicitRestoreAfterAppRecordReset(t *testing.T) {
 	if policy, _ := after.local.Policy(ctx, ws.ID); policy.Automatic || !policy.Manual {
 		t.Fatalf("restored HQ admitted background routines: %+v", policy)
 	}
-	// Reloading after the import still leaves the other retained folder alone.
+	// The imported HQ remains visible, and only that HQ.
+	reselect()
+	if _, err := after.files.Get(ws.ID); err != nil {
+		t.Fatalf("reviewed HQ missing after directory switch: %v", err)
+	}
 	if _, err := after.files.Get(other.ID); err == nil {
 		t.Fatal("restoring one folder reattached another retained folder")
 	}

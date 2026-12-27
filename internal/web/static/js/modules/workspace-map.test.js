@@ -15058,3 +15058,59 @@ test('collapsing only the folder rolls its songs up to the folder’s header, no
   assert.deepEqual(places.home, { kind: 'district', collapsed: false, ids: ['home'], own: true });
   assert.equal(Object.keys(places).length, 2);
 });
+
+test('Base districts open independently of layout and label songs apart from real workspaces', () => {
+  const map = loadOriWorkspaceMap();
+  const ws = { id: 'g', kind: 'group', name: 'Mixtape', navigation_kind: 'music' };
+  const district = { ws, sign: { width: 250, height: 152, x: 0, y: 0 }, memberCount: 0 };
+  const html = map.districtHTML(district, '', {
+    metadata: { songCounts: { g: '48 songs listed' } }
+  });
+  assert.match(html, /0 workspaces/);
+  assert.match(html, /48 songs listed/);
+  assert.match(html, /Open Base · Mixtape/);
+  const folded = map.districtHTML({ ...district, collapsed: true, memberCount: 1 }, 'g', {});
+  assert.match(folded, /1 workspace</);
+  assert.match(folded, /Song count unavailable/);
+  assert.match(folded, /data-group-open="g"/);
+  assert.match(folded, /aria-pressed="true"/);
+  const plain = map.districtHTML({ ...district, ws: { ...ws, navigation_kind: 'base' } }, '', {});
+  assert.match(plain, /0 workspaces/);
+  assert.match(plain, /Open Base/);
+  assert.doesNotMatch(plain, /Song count/);
+});
+
+test('a returning Base uses its own camera after layout settles and keeps the selected member', async () => {
+  const map = loadMapWithFetch(() =>
+    jsonResponse({
+      schema_version: 1,
+      revision: 1,
+      positions: {},
+      viewport: { centerX: -300, centerY: -150, zoom: 0.6 }
+    })
+  );
+  const harness = createCameraHarness({ tiles: ['m1', 'deep'], width: 1000, height: 600 });
+  const baseCamera = { centerX: 380, centerY: 228, zoom: 1.1 };
+  map.mount(harness.container, scopedMountState({ baseCamera, selectedId: 'm1' }));
+  await flush();
+  assert.deepEqual({ ...map.getCamera() }, baseCamera);
+  assert.equal(map.getSelectedId(), 'm1');
+});
+
+test('a remount during layout loading preserves the pending Base camera only in its scope', async () => {
+  let release;
+  const loading = new Promise(resolve => (release = resolve));
+  const map = loadMapWithFetch(() => loading);
+  const harness = createCameraHarness({ tiles: ['m1', 'deep'], width: 1000, height: 600 });
+  const baseCamera = { centerX: 369, centerY: 225, zoom: 1.2 };
+  map.mount(
+    harness.container,
+    scopedMountState({ baseCamera, selectedId: 'deep', baseChild: 'deep' })
+  );
+  assert.equal(map.getLayoutState().status, 'loading');
+  map.mount(harness.container, scopedMountState({ songFacts: {} }));
+  release(jsonResponse({ schema_version: 1, revision: 1, positions: {} }));
+  await flush();
+  assert.deepEqual({ ...map.getCamera() }, baseCamera);
+  assert.equal(map.getSelectedId(), 'deep');
+});

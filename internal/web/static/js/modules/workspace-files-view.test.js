@@ -753,6 +753,23 @@ test('a declared tree’s song rows carry their one action and other rows none',
 });
 
 test('a song with no app opens its workspace from its row', async t => {
+  const oldWindow = globalThis.window;
+  let visit;
+  globalThis.window = {
+    sessionStorage: { setItem: (_, value) => (visit = JSON.parse(value)) },
+    workspaceCommand: {
+      workspaceId: () => 'home',
+      page: {
+        membersPanel: {
+          group: { kind: 'group', navigation_kind: 'music', id: 'home', owner_user_id: 'local' }
+        }
+      },
+      viewMode: 'files'
+    }
+  };
+  t.after(() => {
+    globalThis.window = oldWindow;
+  });
   const priorLocation = globalThis.location;
   t.after(() => {
     globalThis.location = priorLocation;
@@ -768,6 +785,8 @@ test('a song with no app opens its workspace from its row', async t => {
   await view.rowAction(setUpSong({ open_app: undefined }), null);
   assert.equal(went.length, 1);
   assert.match(went[0], /logic-song/);
+  assert.equal(visit.target, 'song-ws');
+  assert.equal(visit.origin.mode, 'files');
   view.members = new Map();
   await view.rowAction(setUpSong({ open_app: undefined }), null);
   assert.match(said.at(-1), /could not be found/);

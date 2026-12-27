@@ -25,6 +25,8 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspacesettings"
 )
 
+var errImportFolderName = errors.New("invalid folder name for in-place workspace import")
+
 func (h *Handler) handleWorkspaceImportCheck(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost && r.Method != http.MethodGet {
 		_ = orihttp.RespondMethodNotAllowed(w)
@@ -207,6 +209,10 @@ func (h *Handler) handleWorkspaceImport(w http.ResponseWriter, r *http.Request) 
 				"entry_point": req.EntryPoint,
 				"reason":      "workspace_restore_failed",
 			})
+			if errors.Is(err, errImportFolderName) {
+				_ = orihttp.RespondConflict(w, "To import in place, use short folder names with lowercase letters, numbers and single hyphens. Check any nested workspace folders too.")
+				return
+			}
 			if errors.Is(err, agentworkspace.ErrReservedWorkspaceSlug) {
 				_ = orihttp.RespondBadRequest(w, agentworkspace.ReservedWorkspaceSlugMessage(err))
 				return
@@ -512,6 +518,18 @@ func (h *Handler) restoreImportedWorkspace(ctx context.Context, folderPath strin
 	if requestedSlug := strings.TrimSpace(req.FolderSlug); requestedSlug != "" {
 		rootWorkspace.FolderSlug = agentworkspace.Slugify(requestedSlug)
 	}
+	// Save derives its destination from the slug. For an in-place import
+	// match the real folder, even if the user renamed it since exporting.
+	// Otherwise Save could create a second folder with the same identity.
+	if root, err := normalizeImportPath(h.workspaceStore.BasePath()); err == nil && filepath.Dir(folderPath) == root {
+		for _, item := range importTree {
+			name := filepath.Base(item.SourcePath)
+			if !agentworkspace.IsCanonicalWorkspaceSlug(name) {
+				return nil, "", errImportFolderName
+			}
+			item.Workspace.FolderSlug = name
+		}
+	}
 	if trimmedDescription := strings.TrimSpace(req.Description); trimmedDescription != "" {
 		rootWorkspace.Description = trimmedDescription
 	}
@@ -643,7 +661,11 @@ func (h *Handler) restoreImportedWorkspace(ctx context.Context, folderPath strin
 	// the Personal HQ service reads, so it is safe to offer the imported marker
 	// to the authoritative service. Everything past this point is a bounded
 	// follow-up: the workspace is imported either way.
-	if importedRootIsPersonalHQ {
+	// Importing an assistant's folder without continuing with the assistant
+	// must leave the HQ slot free. Older HQs without an assistant keep their
+	// existing designation import behavior.
+	_, hasAssistant := rootWorkspace.SharedData[personalhq.PersonalAssistantPresentationKey]
+	if importedRootIsPersonalHQ && (!hasAssistant || req.AdoptAssistant) {
 		h.designateImportedPersonalHQ(ctx, rootWorkspace.ID)
 		// Designation has no SQLite column, so the object read above cannot
 		// show the result. Re-read the canonical folder record the syncer just

@@ -127,6 +127,9 @@ func (h *Handler) adoptLegacyAssistant(ctx context.Context, workspaceID string) 
 		logger.Warn("Legacy Personal HQ assistant not adopted", logger.Fields{"workspace_id": workspaceID, "error": err.Error()})
 		return continuityLegacyAdoption{Reason: "identity_incomplete"}
 	}
+	// A roster read during the workspace import could have cached the
+	// pre-adoption view. The approved profile is available only now.
+	h.invalidateAgentRoster()
 	h.rebindLegacyKnowledge(ctx, state, ws.FolderSlug)
 	h.notifyContinuityAdmission(workspaceID)
 	if h.continuity != nil && h.continuity.afterImport != nil {

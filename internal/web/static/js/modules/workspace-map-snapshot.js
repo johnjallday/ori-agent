@@ -35,6 +35,10 @@ export function isGroupWorkspace(workspace) {
   return normalizeKind(workspace && workspace.kind) === 'group';
 }
 
+export function isBase(row) {
+  return isGroupWorkspace(row) && ['base', 'music', 'provider'].includes(row.navigation_kind);
+}
+
 /** Flatten the `?tree=true` hierarchy into the flat rows the Map consumes. */
 export function flattenWorkspaceTree(nodes, depth = 0, path = [], parentId = '') {
   const rows = [];
@@ -53,6 +57,41 @@ export function flattenWorkspaceTree(nodes, depth = 0, path = [], parentId = '')
     }
   });
   return rows;
+}
+
+// Keep the immediate parent for ordinary groups. Inside a verified Base
+// keep every intervening group link as well as the route back to the Base.
+export function resolveParentGroup(rows, workspaceId) {
+  const id = String(workspaceId || '').trim();
+  if (!id || !Array.isArray(rows)) return null;
+  const byId = new Map(rows.filter(Boolean).map(row => [row.id, row]));
+  const seen = new Set([id]);
+  const path = [];
+  let current = byId.get(id);
+  while (current?.parent_id) {
+    const parentId = String(current.parent_id).trim();
+    const parent = byId.get(parentId);
+    const slug = String(parent?.folder_slug || '').trim();
+    if (seen.has(parentId) || !isGroupWorkspace(parent) || !slug) break;
+    const descriptor = {
+      workspaceId: id,
+      id: parentId,
+      name: String(parent.name || '').trim() || slug,
+      slug
+    };
+    if (isBase(parent)) {
+      return {
+        ...descriptor,
+        base: true,
+        owner: parent.owner_user_id,
+        ...(path.length ? { via: path.reverse() } : {})
+      };
+    }
+    path.push(descriptor);
+    seen.add(parentId);
+    current = parent;
+  }
+  return path[0] || null;
 }
 
 export function normalizeTags(tags) {

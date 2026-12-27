@@ -9,7 +9,9 @@
 
 <body class="bg-light" {{if .Extra.InterestBase}}data-interest-base="{{.Extra.WorkspaceID}}" {{end}}{{if .Extra.SongSetup}}data-song-setup-home="1" {{end}}data-workspace-id="{{.Extra.WorkspaceID}}" data-workspace-slug="{{.Extra.WorkspaceSlug}}"{{if .Extra.FileTree}} data-file-tree="1"{{end}}{{if .Extra.ProjectListEntry}} data-project-list-entry="1"{{end}}{{if .Extra.IsPersonalHQ}} data-guided-hq="{{.Extra.WorkspaceID}}" data-hq-details="1"{{if eq .Extra.HQFirstVisit "pending"}} data-hq-first-visit="pending"{{end}}{{end}}>
   {{if .Extra.ManagerSetupRequired}}
-  <main class="container py-5">
+  <aside data-workspace-navigation hidden></aside>
+  <main class="container py-5 manager-visit">
+    <nav data-setup-path class="ws-cmd-nav mb-4" aria-label="Workspace" hidden></nav>
     {{if .Extra.GroupManagerSetup}}
     <h1>Hire a group manager</h1>
     <p>This group needs a manager before you can open it. You can still open its members from the map.</p>
@@ -38,9 +40,11 @@
   </script>
   {{template "navbar.tmpl" .}}
 
+  <aside data-workspace-navigation hidden></aside>
   <div class="main-content-wrapper">
     <div class="main-content">
       <div class="container-fluid py-4">
+        <nav data-project-path class="ws-cmd-nav mb-3" aria-label="Workspace" hidden></nav>
         <!-- Feature mounts above the Command view. On the Personal HQ's Details
              page none of them shows above the header (PRD 766 FR13): the server
              marks the body data-hq-details="1" so the CSS hides this wrapper on
