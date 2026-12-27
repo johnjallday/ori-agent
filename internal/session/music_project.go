@@ -40,16 +40,7 @@ func (s *SQLiteStore) CompleteMusicProject(ctx context.Context, owner, base, tok
 				return ErrProjectMaterialChanged
 			}
 			copy := &WorkspaceNote{ID: uuid.NewString(), WorkspaceID: child, Name: n.Name, Content: n.Content, CreatedAt: now, UpdatedAt: now}
-			if err := insertNote(ctx, tx, copy); err != nil {
-				return err
-			}
-			if err := indexNoteHeadingsTx(ctx, tx, copy.ID, copy.Content); err != nil {
-				return err
-			}
-			if err := s.indexNoteLinksTx(ctx, tx, copy.ID, copy.Content, child); err != nil {
-				return err
-			}
-			if err := retroResolveBrokenLinks(ctx, tx, copy.ID, child, copy.Name); err != nil {
+			if err := s.createNoteTx(ctx, tx, copy); err != nil {
 				return err
 			}
 		}

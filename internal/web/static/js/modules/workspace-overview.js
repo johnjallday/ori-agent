@@ -273,7 +273,9 @@ export function linkedWorkspacesHTML(c, title = 'Linked workspaces') {
       ? '<button type="button" class="ws-cmd-nav-btn" data-cmd-detachment-add aria-expanded="false">Add existing…</button>'
       : addWorkspaceMenuHTML(c)) +
     '</div>' +
-    '</header><div data-cmd-members-host><p>Workspace membership is loading or unavailable.</p></div></section>'
+    '</header>' +
+    (c.page?.interestBase ? '<div data-cmd-detachment-picker hidden></div>' : '') +
+    '<div data-cmd-members-host><p>Workspace membership is loading or unavailable.</p></div></section>'
   );
 }
 
@@ -475,6 +477,11 @@ export function bindOverview(c) {
       .find(node => node.getAttribute(focus.attribute) === focus.value)
       ?.focus?.({ preventScroll: true });
   root.addEventListener('click', event => {
+    if (c.page?.interestBase && event.target.closest('[data-cmd-detachment-add]')) {
+      if (c.detachmentPickerOpen) c.closeDetachmentPicker();
+      else c.openDetachmentPicker();
+      return;
+    }
     const create = event.target.closest('[data-cmd-group-create]');
     const link = event.target.closest('[data-cmd-group-link]');
     if (create || link) {

@@ -95,7 +95,7 @@ export function openMusicProject({
           error.reason === 'unfinished'
             ? error.message
             : 'The workspace may already exist. Retry to finish the same workspace.';
-        if (error.reason === 'unfinished') {
+        if (general || error.reason === 'unfinished') {
           body.append(
             node(
               'p',
@@ -170,7 +170,8 @@ export function openMusicProject({
     } catch (error) {
       if (!live()) return;
       status.textContent = error.message;
-      body.append(button('Try again', () => review(entryID, back)));
+      if (error.reason !== 'nesting_limit')
+        body.append(button('Try again', () => review(entryID, back)));
       if (!general) body.append(button('Start from scratch', () => review('', choose)));
       return;
     }

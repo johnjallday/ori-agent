@@ -92,3 +92,25 @@ func TestInterestBaseRefusesMusicAndForeignActions(t *testing.T) {
 		t.Fatal("foreign owner accepted")
 	}
 }
+
+func TestInterestBaseFailedPrivacyTagRollsBackNote(t *testing.T) {
+	h, base := newInterestBase(t)
+	ctx, db := t.Context(), h.store.DB()
+	draft := map[string]string{"id": uuid.NewString(), "kind": "idea", "title": "Private"}
+	if _, err := db.ExecContext(ctx, `CREATE TRIGGER fail_privacy_tag BEFORE INSERT ON note_tags
+		WHEN NEW.tag='owner-only' BEGIN SELECT RAISE(ABORT,'interrupted'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := postCollected(t, h, base.ID, draft); code != 500 {
+		t.Fatal(code)
+	}
+	if notes, err := h.store.ListNotesByWorkspace(ctx, base.ID); err != nil || len(notes) != 0 {
+		t.Fatal("a private note was left behind", err)
+	}
+	if _, err := db.ExecContext(ctx, "DROP TRIGGER fail_privacy_tag"); err != nil {
+		t.Fatal(err)
+	}
+	if code, item, _ := postCollected(t, h, base.ID, draft); code != 200 || item.ID != draft["id"] {
+		t.Fatal("could not retry the same save")
+	}
+}

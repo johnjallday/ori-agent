@@ -30,10 +30,17 @@ func parseNoteTimes(createdAtRaw, updatedAtRaw any) (time.Time, time.Time, error
 
 // CreateNote creates a new workspace note in the database.
 func (s *SQLiteStore) CreateNote(ctx context.Context, note *WorkspaceNote) error {
-	if err := insertNote(ctx, s.db, note); err != nil {
+	// Privacy tags must become visible with the content, or not at all.
+	return s.db.InTransaction(ctx, func(tx *sql.Tx) error {
+		return s.createNoteTx(ctx, tx, note)
+	})
+}
+
+func (s *SQLiteStore) createNoteTx(ctx context.Context, tx *sql.Tx, note *WorkspaceNote) error {
+	if err := insertNote(ctx, tx, note); err != nil {
 		return err
 	}
-	return s.indexNewNote(ctx, note)
+	return s.indexNewNoteTx(ctx, tx, note)
 }
 
 func insertNote(ctx context.Context, exec interface {
@@ -61,16 +68,22 @@ func insertNote(ctx context.Context, exec interface {
 }
 
 func (s *SQLiteStore) indexNewNote(ctx context.Context, note *WorkspaceNote) error {
-	if err := s.replaceNoteTags(ctx, note.ID, note.Tags); err != nil {
+	return s.db.InTransaction(ctx, func(tx *sql.Tx) error {
+		return s.indexNewNoteTx(ctx, tx, note)
+	})
+}
+
+func (s *SQLiteStore) indexNewNoteTx(ctx context.Context, tx *sql.Tx, note *WorkspaceNote) error {
+	if err := replaceNoteTagsTx(ctx, tx, note.ID, note.Tags); err != nil {
 		return fmt.Errorf("failed to save note tags: %w", err)
 	}
-	if err := s.indexNoteHeadings(ctx, note.ID, note.Content); err != nil {
+	if err := indexNoteHeadingsTx(ctx, tx, note.ID, note.Content); err != nil {
 		return fmt.Errorf("failed to index note headings: %w", err)
 	}
-	if err := s.indexNoteLinks(ctx, note.ID, note.Content, note.WorkspaceID); err != nil {
+	if err := s.indexNoteLinksTx(ctx, tx, note.ID, note.Content, note.WorkspaceID); err != nil {
 		return fmt.Errorf("failed to index note links: %w", err)
 	}
-	if err := s.retroResolveBrokenLinks(ctx, note.ID, note.WorkspaceID, note.Name); err != nil {
+	if err := retroResolveBrokenLinks(ctx, tx, note.ID, note.WorkspaceID, note.Name); err != nil {
 		return fmt.Errorf("failed to retro-resolve note links: %w", err)
 	}
 
@@ -234,27 +247,31 @@ func (s *SQLiteStore) ListNotesByWorkspace(ctx context.Context, workspaceID stri
 // mirroring the session updateTagsInternal pattern.
 func (s *SQLiteStore) replaceNoteTags(ctx context.Context, noteID string, tags []string) error {
 	return s.db.InTransaction(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM note_tags WHERE note_id = ?", noteID); err != nil {
+		return replaceNoteTagsTx(ctx, tx, noteID, tags)
+	})
+}
+
+func replaceNoteTagsTx(ctx context.Context, tx *sql.Tx, noteID string, tags []string) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM note_tags WHERE note_id = ?", noteID); err != nil {
+		return err
+	}
+	seen := make(map[string]struct{}, len(tags))
+	for _, tag := range tags {
+		normalized := strings.ToLower(strings.TrimSpace(tag))
+		if normalized == "" {
+			continue
+		}
+		if _, ok := seen[normalized]; ok {
+			continue
+		}
+		seen[normalized] = struct{}{}
+		if _, err := tx.ExecContext(ctx,
+			"INSERT INTO note_tags (note_id, tag) VALUES (?, ?)",
+			noteID, normalized); err != nil {
 			return err
 		}
-		seen := make(map[string]struct{}, len(tags))
-		for _, tag := range tags {
-			normalized := strings.ToLower(strings.TrimSpace(tag))
-			if normalized == "" {
-				continue
-			}
-			if _, ok := seen[normalized]; ok {
-				continue
-			}
-			seen[normalized] = struct{}{}
-			if _, err := tx.ExecContext(ctx,
-				"INSERT INTO note_tags (note_id, tag) VALUES (?, ?)",
-				noteID, normalized); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // getNoteTags returns the tags for a single note.

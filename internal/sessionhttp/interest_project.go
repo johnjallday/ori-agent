@@ -8,38 +8,44 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/directoryid"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
+	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 // General Bases use the existing blank-project journal, without provider
 // authority. Bind the review to the actual parent and nesting directory,
 // including a replacement at the same path where file IDs are available.
-func (h *Handler) interestDestination(scope projectlibrary.Scope, home *workspace.Workspace) (string, string, error) {
+func (h *Handler) interestDestination(scope projectlibrary.Scope, home *workspace.Workspace, offer *projectOffer) error {
 	if scope.ProviderID != "" || scope.ProgramID != "" || !isInterestBase(home, scope.OwnerUserID) ||
 		home.ID != scope.HomeID || h.workspaceStore == nil {
-		return "", "", projectlibrary.ErrUnavailable
+		return projectlibrary.ErrUnavailable
 	}
 	folder, err := h.workspaceStore.Get(home.ID)
 	if err != nil || !isInterestBase(folder, scope.OwnerUserID) || folder.ID != home.ID ||
 		folder.FolderSlug != home.FolderSlug || folder.ParentID != home.ParentID {
-		return "", "", projectlibrary.ErrConflict
+		return projectlibrary.ErrConflict
+	}
+	if !h.workspaceStore.CanNestChild(home.ID) {
+		return workspace.ErrMaxNestingDepthExceeded
 	}
 	root, err := h.workspaceStore.GetFolderPath(home.ID)
 	if err != nil || root == "" {
-		return "", "", projectlibrary.ErrUnavailable
+		return projectlibrary.ErrUnavailable
 	}
 	parent, err := os.Lstat(root)
 	if err != nil || !parent.IsDir() {
-		return "", "", projectlibrary.ErrUnavailable
+		return projectlibrary.ErrUnavailable
 	}
 	destination := filepath.Join(root, workspace.SubWorkspacesDir)
 	children, err := os.Lstat(destination)
 	if err != nil || !children.IsDir() {
-		return "", "", projectlibrary.ErrUnavailable
+		return projectlibrary.ErrUnavailable
 	}
-	return destination, musicDigest(scope, home.ParentID, home.FolderSlug, home.CreatedAt,
+	offer.Destination, offer.reviewedParent = destination, children
+	offer.baseVersion = musicDigest(scope, home.ParentID, home.FolderSlug, home.CreatedAt,
 		interestProjectAuthority(home), interestProjectAuthority(folder), destination,
-		directoryid.Witness(parent), directoryid.Witness(children)), nil
+		directoryid.Witness(parent), directoryid.Witness(children))
+	return nil
 }
 
 // A first visit can save unrelated workspace metadata while the person is
@@ -54,11 +60,12 @@ func interestProjectAuthority(ws *workspace.Workspace) string {
 func (h *Handler) interestProjectOccupied(ctx context.Context, destination, name string) bool {
 	slug := workspace.Slugify(name)
 	_, err := os.Lstat(filepath.Join(destination, slug))
-	return !os.IsNotExist(err) || h.workspaceSlugOccupied(ctx, slug, "")
+	return !os.IsNotExist(err) || h.workspaceSlugOccupied(ctx, slug, "") ||
+		h.findTrashTwin(ctx, name, slug, session.WorkspaceKindWorkspace) != nil
 }
 
 func projectNameTaken(w http.ResponseWriter) {
-	respondCollected(w, http.StatusConflict, "review_changed", "That workspace name is already in use. Choose another name.")
+	respondCollected(w, http.StatusConflict, "review_changed", "That name belongs to an existing workspace or one in Trash. Choose another name or check Trash.")
 }
 
 // In particular, an interrupted confirmation cannot add copies to a

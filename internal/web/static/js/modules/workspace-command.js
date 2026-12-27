@@ -15933,10 +15933,12 @@ export class WorkspaceCommandView {
     const hadFocus = typeof document !== 'undefined' && host.contains?.(document.activeElement);
     host.hidden = true;
     host.innerHTML = '';
-    if (restoreFocus || hadFocus)
-      this.container
-        .querySelector('[data-cmd-add-workspace] > summary')
-        ?.focus?.({ preventScroll: true });
+    if (restoreFocus || hadFocus) {
+      const opener =
+        this.container.querySelector('[data-cmd-add-workspace] > summary') ||
+        this.container.querySelector('[data-cmd-detachment-add]');
+      opener?.focus?.({ preventScroll: true });
+    }
   }
 
   // The rows the scoped map draws from: the members panel's tree, shaped the

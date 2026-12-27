@@ -114,7 +114,8 @@ func (h *Handler) CommitMusicProject(w http.ResponseWriter, r *http.Request) {
 			projectNameTaken(w)
 			return
 		}
-		if errors.Is(err, projectlibrary.ErrConflict) || errors.Is(err, session.ErrProjectMaterialChanged) || errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, workspace.ErrReviewedParentChanged) || errors.Is(err, workspace.ErrMaxNestingDepthExceeded) ||
+			errors.Is(err, projectlibrary.ErrConflict) || errors.Is(err, session.ErrProjectMaterialChanged) || errors.Is(err, sql.ErrNoRows) {
 			if run.state == "started" {
 				// A child or an independent Home write may already be durable.
 				// A conflict must not discard the only handle to that run.
@@ -200,11 +201,12 @@ func (h *Handler) deliverMusicProject(ctx context.Context, scope projectlibrary.
 		}
 		run.state = "started"
 	}
-	if _, err := h.checkMusicTeam(scope, run); err != nil {
+	offer, err := h.checkMusicTeam(scope, run)
+	if err != nil {
 		return err
 	}
 	if d.EntryID == "" {
-		if err := h.createBlankProject(scope, run, digest); err != nil {
+		if err := h.createBlankProject(ctx, scope, run, digest, offer); err != nil {
 			return err
 		}
 	} else {
@@ -268,8 +270,7 @@ func (h *Handler) checkMusicTeam(scope projectlibrary.Scope, run *musicRun) (pro
 	if err != nil {
 		return offer, err
 	}
-	_, version, err := h.projectBaseVersion(scope, home)
-	if err != nil || version != run.BaseVersion {
+	if err := h.projectBaseVersion(scope, home, &offer); err != nil || offer.baseVersion != run.BaseVersion {
 		return offer, projectlibrary.ErrConflict
 	}
 	if run.Draft.EntryID != "" {
@@ -283,7 +284,7 @@ func (h *Handler) checkMusicTeam(scope projectlibrary.Scope, run *musicRun) (pro
 
 const scratchProjectKey = "music_project_receipt"
 
-func (h *Handler) createBlankProject(scope projectlibrary.Scope, run *musicRun, digest string) error {
+func (h *Handler) createBlankProject(ctx context.Context, scope projectlibrary.Scope, run *musicRun, digest string, offer projectOffer) error {
 	ids, err := h.workspaceTaskStore.List()
 	if err != nil {
 		return err
@@ -294,10 +295,21 @@ func (h *Handler) createBlankProject(scope projectlibrary.Scope, run *musicRun, 
 		child.Mission = run.Draft.Goal
 		child.SharedData = map[string]any{scratchProjectKey: digest}
 		if !isMusicBase(scope) {
+			store, ok := h.workspaceTaskStore.(workspace.ReviewedChildStore)
+			if !ok || offer.reviewedParent == nil {
+				return projectlibrary.ErrConflict
+			}
+			// Also recheck a resumed run that halted before saving the child.
+			if h.interestProjectOccupied(ctx, offer.Destination, child.Name) {
+				return workspace.ErrWorkspaceFolderSlugConflict
+			}
 			child.FolderSlug = workspace.Slugify(child.Name)
 			child.SharedData[manualWorkspaceKey] = true
+			err = store.SaveReviewedChild(child, offer.reviewedParent)
+		} else {
+			err = h.workspaceTaskStore.Save(child)
 		}
-		if err := h.workspaceTaskStore.Save(child); err != nil {
+		if err != nil {
 			return err
 		}
 	}

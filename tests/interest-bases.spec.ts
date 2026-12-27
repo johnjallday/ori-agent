@@ -110,6 +110,17 @@ test('Travel keeps two private notes through retry and reload', async ({ page, r
   });
   const id = await addTravel(page);
   expect(id).toBeTruthy();
+  if (compare) {
+    const addExisting = projects(page).getByRole('button', { name: /Add existing/ });
+    await addExisting.press('Enter');
+    const picker = projects(page).getByLabel('Workspace to add');
+    await expect(picker).toBeFocused();
+    await expect(picker).toContainText('Sketchbook');
+    await projects(page).getByRole('button', { name: 'Cancel' }).click();
+    await expect(picker).toBeHidden();
+    await expect(addExisting).toBeFocused();
+    await expect(projects(page)).toContainText('Projects (0)');
+  }
   await collect(page);
   await page.reload();
   await reopen(page, id);

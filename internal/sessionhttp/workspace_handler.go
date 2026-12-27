@@ -1169,9 +1169,14 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		// is left with agents in Your Agents for a workspace that does not
 		// exist (FR71).
 		cleanup := h.rollbackSeededAgents(seed)
-		if op := creationOperationFrom(r.Context()); op != nil && op.project != nil && len(cleanup) == 0 {
+		if op := creationOperationFrom(r.Context()); op != nil && (op.project != nil || req.InterestBase) && len(cleanup) == 0 {
 			_, readErr := h.store.GetWorkspace(r.Context(), ws.ID)
-			op.project.rolledBack = errors.Is(readErr, session.ErrWorkspaceNotFound)
+			if errors.Is(readErr, session.ErrWorkspaceNotFound) {
+				if op.project != nil {
+					op.project.rolledBack = true
+				}
+				op.baseRolledBack = req.InterestBase
+			}
 		}
 		if errors.Is(err, errStaffingReviewChanged) {
 			respondStaffingReviewChanged(w)

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"unicode"
@@ -34,6 +35,7 @@ type musicProjectOptions struct {
 type projectOffer struct {
 	musicProjectOptions
 	choice                                  projectlibrary.ProjectChoice
+	reviewedParent                          os.FileInfo
 	teamVersion, baseVersion, sourceWitness string
 }
 
@@ -79,24 +81,26 @@ func (h *Handler) projectRoute(scope projectlibrary.Scope, id string) (string, e
 	return "/workspaces/" + url.PathEscape(child.FolderSlug), nil
 }
 
-func (h *Handler) projectBaseVersion(scope projectlibrary.Scope, home *workspace.Workspace) (string, string, error) {
+func (h *Handler) projectBaseVersion(scope projectlibrary.Scope, home *workspace.Workspace, offer *projectOffer) error {
 	if !isMusicBase(scope) {
-		return h.interestDestination(scope, home)
+		return h.interestDestination(scope, home, offer)
 	}
 	if home == nil || home.Status != workspace.StatusActive || !h.assistantLibraryProviderEvidence(scope, home) {
-		return "", "", projectlibrary.ErrUnavailable
+		return projectlibrary.ErrUnavailable
 	}
 	destination := home.FolderSlug
 	if h.workspaceStore != nil {
 		path, err := h.workspaceStore.GetFolderPath(home.ID)
 		if err != nil {
-			return "", "", err
+			return err
 		}
 		destination = path
 	}
 	state := home.GetAssistantProgramState()
-	return destination, musicDigest(scope, home.Name, home.ParentID, home.FolderSlug, home.Kind, destination,
-		state.HomeProvider, state.GroupTemplate, home.CreatedAt), nil
+	offer.Destination = destination
+	offer.baseVersion = musicDigest(scope, home.Name, home.ParentID, home.FolderSlug, home.Kind, destination,
+		state.HomeProvider, state.GroupTemplate, home.CreatedAt)
+	return nil
 }
 
 func (h *Handler) projectTeamOffer(scope projectlibrary.Scope, home *workspace.Workspace, blueprint string, offer *projectOffer) error {
@@ -138,7 +142,6 @@ func (h *Handler) projectTeamOffer(scope projectlibrary.Scope, home *workspace.W
 
 func (h *Handler) projectOptions(ctx context.Context, scope projectlibrary.Scope, home *workspace.Workspace, entry string) (projectOffer, error) {
 	var offer projectOffer
-	var err error
 	offer.Base = home.Name
 	if entry != "" {
 		if !isMusicBase(scope) {
@@ -162,8 +165,7 @@ func (h *Handler) projectOptions(ctx context.Context, scope projectlibrary.Scope
 			return offer, err
 		}
 	}
-	offer.Destination, offer.baseVersion, err = h.projectBaseVersion(scope, home)
-	if err != nil {
+	if err := h.projectBaseVersion(scope, home, &offer); err != nil {
 		return offer, err
 	}
 	offer.Version = musicDigest(offer.baseVersion, offer.choice.Version, offer.teamVersion, offer.sourceWitness, offer.Name, offer.Files, offer.Folder)
@@ -218,6 +220,10 @@ func (h *Handler) MusicProjectOptions(w http.ResponseWriter, r *http.Request) {
 	}
 	offer, err := h.projectOptions(r.Context(), scope, home, input.EntryID)
 	if err != nil {
+		if err == workspace.ErrMaxNestingDepthExceeded {
+			respondCollected(w, http.StatusConflict, "nesting_limit", "This Base is at the nesting limit. Move it up a level before starting a project.")
+			return
+		}
 		if !isMusicBase(scope) {
 			respondCollected(w, http.StatusConflict, "unavailable", "Check this Base and its workspace folder before trying again.")
 			return

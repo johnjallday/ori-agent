@@ -3,6 +3,7 @@ package sessionhttp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 	"github.com/johnjallday/ori-agent/internal/workspacemanager"
 )
@@ -63,6 +65,7 @@ func interestToken(t *testing.T, h *Handler, id string, copies ...musicItemRef) 
 
 func TestInterestBaseBlankProject(t *testing.T) {
 	h, home := newInterestBase(t)
+	h.workspaceTaskStore = workspace.NewAgentSnapshotStore(h.workspaceTaskStore, h.agentStore)
 	interestIdea(t, h, home.ID, "Keep at home")
 	token, child := interestToken(t, h, home.ID)
 	if err := h.workspaceTaskStore.Update(home.ID, func(ws *workspace.Workspace) error {
@@ -90,7 +93,7 @@ func TestInterestBaseBlankProject(t *testing.T) {
 	if notes, err := h.store.ListNotesByWorkspace(t.Context(), child); err != nil || len(notes) != 0 {
 		t.Fatal("unselected material copied")
 	}
-	if w := interestReview(h, home.ID, interestDraft(t, h, home.ID)); w.Code != 409 || !strings.Contains(w.Body.String(), "already in use") {
+	if w := interestReview(h, home.ID, interestDraft(t, h, home.ID)); w.Code != 409 || !strings.Contains(w.Body.String(), "existing workspace") {
 		t.Fatalf("duplicate name: %d %s", w.Code, w.Body)
 	}
 }
@@ -229,5 +232,97 @@ func TestInterestBaseInterruptedCopies(t *testing.T) {
 		if ids, err := h.workspaceTaskStore.List(); err != nil || len(ids) != 2 {
 			t.Fatal("duplicate child", ids)
 		}
+	}
+}
+
+// Substitute a different directory after the last review check, when the
+// store is about to claim the actual child. No writes may follow the link.
+type replacingChildParent struct {
+	*workspace.SyncStore
+	swap func()
+}
+
+func (s replacingChildParent) SaveReviewedChild(child *workspace.Workspace, parent os.FileInfo) error {
+	s.swap()
+	return s.SyncStore.SaveReviewedChild(child, parent)
+}
+
+func TestInterestBaseParentReplacementDuringConfirm(t *testing.T) {
+	h, base := newInterestBase(t)
+	token, child := interestToken(t, h, base.ID)
+	root, err := h.workspaceStore.GetFolderPath(base.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest, outside := filepath.Join(root, workspace.SubWorkspacesDir), t.TempDir()
+	swapped := false
+	h.workspaceTaskStore = replacingChildParent{h.workspaceTaskStore.(*workspace.SyncStore), func() {
+		if err := os.Rename(dest, dest+"-previous"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, dest); err != nil {
+			t.Fatal(err)
+		}
+		swapped = true
+	}}
+	if w := confirmBlank(h, base.ID, token); !swapped || w.Code != 409 {
+		t.Fatalf("substituted parent: %d %s", w.Code, w.Body)
+	}
+	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+		t.Fatal("wrote outside the reviewed Base", entries, err)
+	}
+	if _, err := h.workspaceTaskStore.Get(child); err == nil {
+		t.Fatal("registered a child in a replacement directory")
+	}
+}
+
+func TestInterestBaseProtectsRestorableProjectName(t *testing.T) {
+	h, base := newInterestBase(t)
+	token, _ := interestToken(t, h, base.ID)
+	other := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Island trip"})
+	other.OwnerUserID = base.OwnerUserID
+	if err := h.workspaceTaskStore.Save(other); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.workspaceTaskStore.(*workspace.SyncStore).Trash(other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if h.findTrashTwin(t.Context(), other.Name, other.Name, session.WorkspaceKindWorkspace) == nil {
+		t.Fatal("fixture not restorable")
+	}
+	if w := confirmBlank(h, base.ID, token); w.Code != 409 || !strings.Contains(w.Body.String(), "Trash") {
+		t.Fatalf("changed during review: %d %s", w.Code, w.Body)
+	}
+	if w := interestReview(h, base.ID, interestDraft(t, h, base.ID)); w.Code != 409 || !strings.Contains(w.Body.String(), "Trash") {
+		t.Fatalf("review shadowed Trash: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestInterestBaseAtNestingLimitRefusesProjectBeforeStart(t *testing.T) {
+	h, base := newInterestBase(t)
+	token, _ := interestToken(t, h, base.ID)
+	parent := ""
+	for i := 1; i < workspace.MaxNestingDepth; i++ {
+		ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: fmt.Sprintf("Group %d", i)})
+		ws.Kind, ws.ParentID, ws.OwnerUserID = "group", parent, base.OwnerUserID
+		if err := h.workspaceTaskStore.Save(ws); err != nil {
+			t.Fatal(err)
+		}
+		parent = ws.ID
+	}
+	if _, err := h.workspaceTaskStore.(*workspace.SyncStore).MoveWorkspaceFolder(base.ID, parent); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.MusicProjectOptions(w, assistantProgramRequest(http.MethodPost, "/", base.ID, "{}"))
+	if w.Code != 409 || !strings.Contains(w.Body.String(), "nesting_limit") {
+		t.Fatalf("offered impossible project: %d %s", w.Code, w.Body)
+	}
+	if got := confirmBlank(h, base.ID, token); got.Code != 409 {
+		t.Fatalf("created too deep: %d %s", got.Code, got.Body)
+	}
+	var state string
+	if err := h.store.DB().QueryRowContext(t.Context(), "SELECT state FROM music_project_reviews WHERE token=?", token).Scan(&state); err != nil || state != "reviewed" {
+		t.Fatal(state, err)
 	}
 }

@@ -145,3 +145,16 @@ func TestInterestBaseLeavesExistingFolderAlone(t *testing.T) {
 		t.Fatalf("created another group: %v %v", all, err)
 	}
 }
+
+func TestInterestBaseRefusesRacingSlugWithoutLeavingPendingReview(t *testing.T) {
+	h, _ := newInterestBase(t)
+	id, digest := reviewCreationOperation(t, h, map[string]any{"kind": "group", "name": "Writing", "interest_base": true})
+	original := h.store
+	h.store = failingWorkspaceCreateStore{HybridStore: original, err: session.ErrWorkspaceSlugConflict}
+	w, _ := creationOperationRequest(t, h, http.MethodPost, "/"+id+"/confirm", map[string]any{"review_digest": digest})
+	h.store = original
+	if w.Code != http.StatusConflict {
+		t.Fatalf("racing slug: %d %s", w.Code, w.Body)
+	}
+	assertCreationOperationState(t, h, id, "refused")
+}
