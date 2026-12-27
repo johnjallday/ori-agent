@@ -149,7 +149,14 @@ test('recover two Bases and one Desktop link, then visit Studio and return from 
     );
     await submit.click();
     await committed;
-    expect(await list()).toHaveLength(3);
+    const partial = await list();
+    expect(partial).toHaveLength(3);
+    const writingID = partial.find((ws: any) => ws.name === 'Writing').id;
+    const rename = async (name: string) => {
+      const response = await request.put('/api/workspaces/' + writingID, { data: { name } });
+      expect(response.ok(), await response.text()).toBeTruthy();
+    };
+    await rename('Essays');
     try {
       await page.reload();
     } finally {
@@ -157,13 +164,33 @@ test('recover two Bases and one Desktop link, then visit Studio and return from 
     }
     await button('First steps').click();
     await expect(panel).toContainText('Saved · Base', { timeout: 60000 });
+    await expect(panel).toContainText('Essays');
     await expect(panel).toContainText('1 new Base');
     await shot('04-recovered');
     expect(
       await page.evaluate(() => localStorage.getItem('ori.workspaceCreationOperation.v1'))
     ).toBeNull();
+    await rename('Writing');
+    await page.reload();
+    await button('First steps').click();
+    await expect(panel).toContainText('Saved · Base', { timeout: 60000 });
+  } else {
+    await page.route('**/api/personal-assistant/music-base', async route => {
+      if (route.request().postDataJSON().action !== 'create') return route.continue();
+      const response = await route.fetch();
+      expect(response.ok(), await response.text()).toBeTruthy();
+      await route.abort();
+    });
   }
   await submit.click();
+  if (manual) {
+    await expect(panel).toContainText('Saved · Music Base', { timeout: 90000 });
+    await page.reload();
+    await button('First steps').click();
+    await expect(panel).toContainText('Saved · Music Base');
+    await shot('04-recovered');
+    await button('Meet your team').click();
+  }
   await expect(panel).toContainText('Meet your team', { timeout: 90000 });
   await expect(button('Hire 3 managers')).toBeVisible();
   await shot('05-solo');

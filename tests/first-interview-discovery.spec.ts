@@ -348,6 +348,8 @@ test('a partial batch stops at a failed review and preserves verified workspaces
   await button(panel, 'Review 3 choices').click();
   await button(panel, 'Create 3 Bases').click();
   await expect(panel).toContainText('Review refused', { timeout: 20000 });
+  await expect(panel).toContainText('Failed · Review to retry');
+  await expect(panel).toContainText('Pending');
   await expect(panel).toContainText('Saved · Base');
   await expect(button(panel, 'Create 2 Bases')).toBeVisible();
   expect(reviewed).toEqual(['Learning', 'Writing']);

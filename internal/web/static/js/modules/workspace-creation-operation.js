@@ -170,10 +170,11 @@ export async function reviewCreationOperation(fetcher, id, material) {
   return reference;
 }
 
-export async function confirmCreationOperation(fetcher, storage, reference) {
+export async function confirmCreationOperation(fetcher, storage, reference, retained) {
   // If the browser cannot retain the opaque recovery identity, refuse before
   // dispatch. The stored reference is not a resource receipt or material draft.
   retainCreationReference(storage, reference);
+  retained?.();
   try {
     const response = await fetcher(`${endpoint(reference)}/confirm`, {
       method: 'POST',

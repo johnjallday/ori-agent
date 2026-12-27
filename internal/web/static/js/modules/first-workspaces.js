@@ -14,6 +14,8 @@ export function newBases(rows, excluded) {
 export async function checkMap(rows, excluded, hq) {
   const selected = rows.filter(row => row.target && !row.problem && !excluded.has(row.idea.name));
   if (!selected.length) return;
+  if (selected.some(row => row.target.twin && !row.startFresh))
+    throw Error('Review the name in Trash before continuing.');
   const latest = await checkDestinations(
     selected.map(row => row.idea),
     hq
@@ -37,7 +39,14 @@ export async function createReviewed(rows, excluded, hq, active, progress, recor
       });
       added.push(created);
     } catch (error) {
-      return { added, failed: row.idea.name, problem: row.idea.name + ' · ' + error.message };
+      // A cancelled navigation or dropped transport has no refusal to
+      // report. Keep it pending until the next live review.
+      const interrupted = !active() || error instanceof TypeError || error.name === 'AbortError';
+      return {
+        added,
+        failed: interrupted ? undefined : row.idea.name,
+        problem: row.idea.name + ' · ' + error.message
+      };
     }
   }
   return { added };

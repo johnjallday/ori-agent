@@ -126,6 +126,10 @@ func (h *Handler) PutWorkspaceRole(w http.ResponseWriter, r *http.Request) {
 			_ = orihttp.RespondConflict(w, "The Base or its manager role changed. Review the current team.")
 			return
 		}
+		if choice := staffing[roleID]; choice.Mode != roleStaffingModeCreate || h.journeyModels == nil || !h.welcomeModel(r.Context(), choice) {
+			_ = orihttp.RespondConflict(w, "The selected model is unavailable. Review the team again.")
+			return
+		}
 	}
 	if seat := agentworkspace.SeparateCatalogRole(current.GetAssistantProjectLink()); seat != "" && roleID == seat {
 		_ = orihttp.RespondConflict(w, "Review the Base assistant on the Catalog page.")

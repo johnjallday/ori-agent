@@ -327,9 +327,21 @@ func TestFirstStepsLinkIdentitySurvivesLostSetupReply(t *testing.T) {
 	if w := everydayPost(h, `{"hq":"hq","action":"setup","selected":{"desktop":"`+before.LinkID+`"}}`); w.Code != 400 {
 		t.Fatal("an expected ID authorized setup")
 	}
-	everydaySetup(t, h, map[string]string{"desktop": before.Review})
+	const request = "b7829165-644a-4395-8066-2759d2ebe1ec"
+	link := func(key string) everydayFolder {
+		t.Helper()
+		w := everydayPost(h, `{"hq":"hq","action":"setup","link_request":"`+key+`","selected":{"desktop":"`+before.Review+`"}}`)
+		var result struct{ Folders []everydayFolder }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Folders) != 3 {
+			t.Fatalf("setup: %s", w.Body)
+		}
+		return result.Folders[2]
+	}
+	if !link(request).Added || link("c7829165-644a-4395-8066-2759d2ebe1ec").Added {
+		t.Fatal("another tab claimed the same link")
+	}
 	after := review()
-	if after.WorkspaceID != before.LinkID || after.HireReview == "" || after.Review != "" || after.LinkID != "" {
+	if after.WorkspaceID != before.LinkID || after.LinkRequest != request || after.HireReview == "" || after.Review != "" || after.LinkID != "" {
 		t.Fatalf("lost the link receipt: %+v", after)
 	}
 }

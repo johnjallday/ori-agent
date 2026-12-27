@@ -15,6 +15,7 @@ import (
 type discoveryGroup struct {
 	Kind     string `json:"kind"`
 	Original string `json:"original_name,omitempty"`
+	Created  bool   `json:"created,omitempty"`
 }
 
 func (h *Handler) discoveryOwner(ctx context.Context, owner, hq string) bool {
@@ -30,16 +31,39 @@ func (h *Handler) listDiscoveryDestinations(w http.ResponseWriter, r *http.Reque
 		_ = orihttp.RespondForbidden(w, "Reopen discovery from your current Personal HQ.")
 		return
 	}
+	visible := h.hydrateWorkspaceListFromFileStore(pruneHiddenWorkspaces(rows))
+	// A missing folder can reappear. Keep a minimal, non-navigable identity
+	// for this owner so an unreadable rename never looks like a free slot.
+	for _, row := range rows {
+		if row.Status == session.WorkspaceStatusMissing && row.OwnerUserID == owner {
+			visible = append(visible, session.Workspace{ID: row.ID, Name: row.Name, Kind: row.Kind, Status: row.Status, OwnerUserID: owner})
+		}
+	}
+	rows = visible
 	groups := make(map[string]discoveryGroup)
 	for i := range rows {
 		ws := &rows[i]
 		if ws.Kind == session.WorkspaceKindGroup && ws.OwnerUserID == owner && ws.ID != hq {
-			groups[ws.ID] = h.discoveryGroup(ctx, ws)
+			group := h.discoveryGroup(ctx, ws)
+			if request := r.Header.Get("X-Ori-Music-Request"); group.Kind == "music" && validCreationOperationID(request) {
+				live, err := h.workspaceTaskStore.Get(ws.ID)
+				if err == nil && live != nil {
+					if state := live.GetAssistantProgramState(); state != nil && state.GroupTemplate != nil {
+						group.Created = h.groupRequirements.CreatedHome(ctx, owner, FirstStepsMusicKey(hq, request), ws.ID, state.GroupTemplate.ReviewDigest)
+					}
+				}
+			}
+			groups[ws.ID] = group
 		}
 	}
 	orihttp.WriteJSON(w, map[string]any{
 		"workspaces": rows, "hq": hq, "owner": owner, "groups": groups,
 	})
+}
+
+// FirstStepsMusicKey scopes a tab's random receipt to its original HQ.
+func FirstStepsMusicKey(hq, request string) string {
+	return "first-steps/music/" + hq + "/" + request
 }
 
 // Compare the primary row, its folder and the listing used for navigation.

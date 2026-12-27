@@ -1,9 +1,22 @@
 import { workspaceRootURL } from './workspace-routes.js';
+import { findTrashTwin, trashTwinCopy } from './trash-twin-choice.js';
 
-export async function discoveryList(hq) {
+export async function discoveryTwin(name, kind = 'workspace') {
+  return findTrashTwin({ name, kind }, fetch, true);
+}
+
+export function twinWarning(twin) {
+  const { title, consequence } = trashTwinCopy(twin);
+  return title + '. ' + consequence + ' To bring it back, use Add workspace.';
+}
+
+export async function discoveryList(hq, musicRequest) {
   const response = await fetch('/api/workspaces?discovery_hq=' + encodeURIComponent(hq), {
     cache: 'no-store',
-    headers: { Accept: 'application/json' }
+    headers: {
+      Accept: 'application/json',
+      ...(musicRequest ? { 'X-Ori-Music-Request': musicRequest } : {})
+    }
   });
   const list = response.ok && (await response.json());
   const home = list.workspaces?.find(ws => ws.id === hq);
@@ -70,7 +83,8 @@ export function destination(idea, { workspaces, owner, hq, groups }) {
   matches.sort((a, b) => a.id.localeCompare(b.id));
   const bases = matches.filter(row => row.candidate);
   const context = { owner, hq, matches };
-  if (bases.length === 1) return { ...context, ...bases[0] };
+  if (bases.length === 1)
+    return { ...context, ...bases[0], created: !!groups[bases[0].id].created };
   if (bases.length > 1) return { ...context, kind: 'ambiguous' };
   if (matches.some(row => row.same)) return { ...context, kind: 'conflict' };
   return { ...context, kind: music ? 'new-music' : 'new' };
@@ -79,18 +93,22 @@ export function destination(idea, { workspaces, owner, hq, groups }) {
 // Keep every displayed alternative in the comparison, including its route.
 // A map change requires another review even when the name stayed the same.
 export function destinationKey(target) {
-  return JSON.stringify([target.hq, target.owner, target.kind, target.matches]);
+  return JSON.stringify([target.hq, target.owner, target.kind, target.matches, target.twin]);
 }
 
-export async function checkDestinations(ideas, hq) {
-  const list = await discoveryList(hq);
-  return ideas.map(idea => {
-    try {
-      return { idea, target: destination(idea, list) };
-    } catch (error) {
-      return { idea, problem: error.message };
-    }
-  });
+export async function checkDestinations(ideas, hq, musicRequest) {
+  const list = await discoveryList(hq, musicRequest);
+  return Promise.all(
+    ideas.map(async idea => {
+      try {
+        const target = destination(idea, list);
+        if (target.kind === 'new') target.twin = await discoveryTwin(idea.name, 'group');
+        return { idea, target };
+      } catch (error) {
+        return { idea, problem: error.message };
+      }
+    })
+  );
 }
 
 export async function checkDestination(idea, hq) {

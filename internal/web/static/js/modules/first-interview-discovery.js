@@ -7,6 +7,7 @@ import { interestPreferences } from './workspace-discovery.js';
 import {
   checkDestinations,
   recheckDestination,
+  twinWarning,
   placeLabel,
   baseKind
 } from './workspace-destination.js';
@@ -348,7 +349,7 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
       if (!active()) return;
       const [folders, spaces] = await Promise.all([
         reviewFolders(hq, places),
-        interests.length ? checkDestinations(interests, hq) : []
+        interests.length ? checkDestinations(interests, hq, setup.musicRequest) : []
       ]);
       rows = [...folders, ...spaces];
       setup.reconcile(rows, saveReceipt);
@@ -399,17 +400,18 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
             canCreate(active);
             await checkMap(rows, excluded, hq);
             canCreate(active);
-            setup.begin(rows, excluded, startAt, adding);
+            const linkRequest = setup.begin(rows, excluded, startAt, adding);
             const folders = links(rows, excluded);
             if (folders.length) {
               status.textContent = 'Linking your folders…';
               build.progress('Setting up your map…', status.textContent);
               try {
-                issue = await linkReviewed(hq, folders, record);
+                issue = await linkReviewed(hq, folders, record, linkRequest);
               } catch {
                 issue =
                   'Couldn’t confirm folder setup. Check the saved links below before continuing.';
               }
+              if (issue) setup.failedLinks();
               if (!active()) return;
             }
             if (!issue) {
@@ -436,10 +438,15 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
               try {
                 const { idea, target } = musicRow();
                 await recheckDestination(idea, hq, target);
-                const home = await setUpMusic(hq, plan, active, (title, detail) => {
-                  status.textContent = title;
-                  build.progress(title, detail);
-                });
+                const home = await setUpMusic(
+                  hq,
+                  { ...plan, request: setup.musicRequest },
+                  active,
+                  (title, detail) => {
+                    status.textContent = title;
+                    build.progress(title, detail);
+                  }
+                );
                 record(home);
                 if (active()) rememberSurvey(home.id, scanToken);
               } catch (e) {
@@ -498,6 +505,9 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
               : 'Link ' + count(linked, 'folder')
             : 'Create ' + count(bases, 'Base');
       create.hidden = alone.hidden = n === 0;
+      create.disabled = rows.some(
+        row => row.target?.twin && !row.startFresh && !excluded.has(row.idea.name)
+      );
       next.hidden = n > 0;
     };
     function visit(idea, target, place) {
@@ -583,6 +593,21 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
         continue;
       }
       const entry = row(folder ? idea.name : (plan?.name || idea.name) + ' Base', '', idea);
+      let trash;
+      if (target?.twin) {
+        const choice = rows.find(item => item.idea === idea);
+        trash = node('div');
+        const label = node('label', '', 'first-option');
+        const approve = node('input');
+        approve.type = 'checkbox';
+        approve.onchange = () => {
+          choice.startFresh = approve.checked;
+          update();
+        };
+        label.append(approve, node('span', 'Start fresh with ' + idea.name));
+        trash.append(node('p', twinWarning(target.twin), 'first-scope'), label);
+        body.append(trash);
+      }
       if (card) body.append(card);
       const toggle = button('', () => {
         if (excluded.has(idea.name)) excluded.delete(idea.name);
@@ -594,6 +619,7 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
       function paint() {
         const held = excluded.has(idea.name);
         if (card) card.hidden = held;
+        if (trash) trash.hidden = held;
         toggle.textContent = held ? 'Include' : plan ? 'Finish later' : 'Leave out';
         toggle.setAttribute('aria-label', toggle.textContent + ' ' + idea.name);
         entry.classList.toggle('first-held', held);

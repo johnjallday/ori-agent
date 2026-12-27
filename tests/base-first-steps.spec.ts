@@ -111,6 +111,48 @@ test('replacing the reviewed Desktop invalidates the link and blocks later choic
   await expect(panel).not.toContainText('Quick setup');
   expect(await rows()).toHaveLength(before.length);
 });
+test('Trash needs a separate start-fresh choice before linking or creating', async ({ page }) => {
+  await installLocalCdn(page);
+  const writes: any[] = [];
+  page.on('request', r => {
+    if (r.url().endsWith('/create-operations')) writes.push(r.postDataJSON().request);
+    if (r.url().endsWith('/everyday-folders') && r.postDataJSON().action === 'setup')
+      writes.push('link');
+  });
+  // Only the Trash listing is synthetic. No deletion or restore is performed.
+  await page.route('**/api/workspaces/trash-twin?*', route => {
+    const query = new URL(route.request().url()).searchParams;
+    return route.fulfill({
+      json: { twin: { id: 'prior', name: query.get('name'), kind: query.get('kind') } }
+    });
+  });
+  await page.goto('/?view=map');
+  const panel = page.locator('.first-discovery[open]');
+  const button = (name: string) => panel.getByRole('button', { name, exact: true });
+  await page.getByRole('button', { name: 'First steps', exact: true }).click();
+  await button('Start a project').click();
+  await panel.getByLabel('Project name').fill('Old project');
+  await button('Review project').click();
+  await expect(panel).toContainText('is in Trash');
+  await expect(button('Start fresh')).toBeEnabled();
+  await button('Cancel').click();
+  await button('Choose without scanning').click();
+  for (const name of [/^Desktop/, /^Doing research/])
+    await panel.getByRole('checkbox', { name }).check();
+  await button('Review 2 choices').click();
+  await expect(panel).toContainText('is in Trash');
+  await expect(button('Set up my map')).toBeDisabled();
+  await panel.screenshot({ path: join(evidence, 'trash-review.png') });
+  expect(writes).toEqual([]);
+  await button('Leave out Desktop').click();
+  await expect(button('Create 1 Base')).toBeDisabled();
+  await panel.getByRole('checkbox', { name: 'Start fresh with Research' }).check();
+  await button('Create 1 Base').click();
+  await expect(panel).toContainText('Meet your manager', { timeout: 20000 });
+  expect(writes).toEqual([
+    { name: 'Research', kind: 'group', interest_base: true, trash_twin: 'start_fresh' }
+  ]);
+});
 test('review a mixed selection and start only a known project', async ({ page, request }) => {
   await installLocalCdn(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });

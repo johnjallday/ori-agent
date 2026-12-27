@@ -48,15 +48,16 @@ export function links(rows, excluded) {
 
 // Each setup response also lists unrelated workspaces. Only an exact
 // confirmation of a selected addition can lead to a new hire.
-export async function linkReviewed(hq, folders, record) {
+export async function linkReviewed(hq, folders, record, linkRequest) {
   const selected = selectedReviews(folders, new Set(everydayKeys));
-  const rows = await everydayRequest(hq, 'setup', { selected });
+  const rows = await everydayRequest(hq, 'setup', { selected, link_request: linkRequest });
   const problems = [];
   for (const key of Object.keys(selected)) {
     const row = rows.find(item => item.key === key);
     const reviewed = folders.find(folder => folder.key === key);
     if (
       row?.added &&
+      (!linkRequest || row.link_request === linkRequest) &&
       row.workspace_id &&
       (!reviewed.link_id || reviewed.link_id === row.workspace_id) &&
       !row.problem

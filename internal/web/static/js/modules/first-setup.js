@@ -38,6 +38,9 @@ export function firstSetup(hq, storage) {
     get current() {
       return batch;
     },
+    get musicRequest() {
+      return find('Music Production')?.musicRequest;
+    },
     choices() {
       if (!batch) return [];
       return batch.items.flatMap(item => {
@@ -49,6 +52,7 @@ export function firstSetup(hq, storage) {
     },
     begin(rows, excluded, first, adding) {
       if (batch?.pending) throw Error('Check the previous Base request before continuing.');
+      const linkRequest = crypto.randomUUID();
       const items = rows
         .filter(
           row =>
@@ -56,16 +60,23 @@ export function firstSetup(hq, storage) {
             !row.problem &&
             (row.folder || row.plan || row.target?.kind === 'new' || find(row.idea.name)?.id)
         )
-        .map(({ idea, folder }) => {
+        .map(({ idea, folder, plan }) => {
           if (folder && !folder.link_id) throw Error('Review the folder location again.');
           return {
             name: idea.name,
             folder: idea.folder,
             link: folder?.link_id,
+            linkRequest: folder ? linkRequest : undefined,
+            musicRequest: plan ? find(idea.name)?.musicRequest || crypto.randomUUID() : undefined,
             id: find(idea.name)?.id
           };
         });
       batch = { hq, first: batch?.first ?? first, adding, items };
+      save();
+      return linkRequest;
+    },
+    failedLinks() {
+      for (const item of batch.items) if (item.linkRequest && !item.id) item.failed = true;
       save();
     },
     failed(name) {
@@ -84,7 +95,12 @@ export function firstSetup(hq, storage) {
     },
     pending(idea, reference) {
       batch.pending = { name: idea.name, reference };
-      save();
+      try {
+        save();
+      } catch (error) {
+        delete batch.pending;
+        throw error;
+      }
     },
     record(ref) {
       if (!batch) return;
@@ -112,8 +128,8 @@ export function firstSetup(hq, storage) {
       record({ ...place, interest: namedInterest(name)?.id || 'custom' });
       releaseCreationReference(localStorage, reference);
     },
-    // The host derives the expected folder workspace ID from the original
-    // HQ and root identity. A link made elsewhere is a visit only.
+    // The stable link ID alone cannot attribute a concurrent tab's write.
+    // A matching request plus a freshly verified destination is required.
     reconcile(rows, record) {
       for (const row of rows) {
         const item = find(row.idea.name);
@@ -135,10 +151,14 @@ export function firstSetup(hq, storage) {
         if (
           !item.id &&
           item.link &&
+          item.linkRequest &&
+          item.linkRequest === row.existing?.link_request &&
           item.link === row.existing?.workspace_id &&
           row.existing.hire_review
         )
           record({ id: item.link, folder: item.folder, vacancy: row.existing.hire_review });
+        if (!item.id && item.musicRequest && row.target?.kind === 'music' && row.target.created)
+          record({ id, music: true });
         row.saved = !!item.id;
         row.pending = !row.saved && !id;
         row.failed = row.pending && item.failed;

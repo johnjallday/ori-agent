@@ -278,7 +278,8 @@ test('reload between creations keeps the first workspace and a name collision ca
   await shot(page, '15-collision');
   await page.reload();
   await button('First steps').click();
-  await expect(button('Hire Iris')).toBeVisible();
+  await expect(button('Hire manager')).toBeDisabled();
+  await expect(panel).not.toContainText('Retry to finish');
   await button('Use Iris 2').click();
   await expect(panel.getByRole('textbox')).toHaveValue('Iris 2');
   await button('Hire Iris 2').click();

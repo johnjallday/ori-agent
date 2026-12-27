@@ -1,6 +1,11 @@
 import { musicAction, musicCard, musicPlan, setUpMusic, rememberSurvey } from './first-music.js';
 import { workspaceRootURL } from './workspace-routes.js';
-import { checkDestination, destinationKey, placeLabel } from './workspace-destination.js';
+import {
+  checkDestination,
+  destinationKey,
+  placeLabel,
+  twinWarning
+} from './workspace-destination.js';
 
 import { createDiscoveryBase } from './discovery-creation.js';
 
@@ -273,7 +278,8 @@ export function discoveryView({
             element('strong', idea.name + ' Base'),
             element('small', 'Start solo · 0 projects · 0 linked folders')
           );
-          start.textContent = 'Create Base';
+          if (target.twin) body.append(element('small', twinWarning(target.twin)));
+          start.textContent = target.twin ? 'Start fresh' : 'Create Base';
         } else {
           start.hidden = true;
           status.textContent =

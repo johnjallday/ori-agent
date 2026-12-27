@@ -509,7 +509,7 @@ func (req *createWorkspaceRequest) UnmarshalJSON(data []byte) error {
 		}
 		for field := range fields {
 			switch field {
-			case "kind", "name", "interest_base":
+			case "kind", "name", "interest_base", "trash_twin":
 			default:
 				return fmt.Errorf("interest_base cannot include %q", field)
 			}
@@ -1124,6 +1124,9 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		if quick, ok := r.Context().Value(everydayCreateKey{}).(everydayCreate); ok {
 			ws.ID, ws.OwnerUserID = quick.id, quick.owner
 			ws.SharedData[everydayRootKey] = quick.folder.identity
+			if quick.linkRequest != "" {
+				ws.SharedData[firstStepsLinkKey] = quick.linkRequest
+			}
 		}
 		if err := provisionAnchoredScaffolding(ws, req.AnchorPath, managerHire); err != nil {
 			_ = orihttp.RespondInternalError(w, "Failed to prepare the anchored workspace")
@@ -2733,12 +2736,12 @@ func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	workspaces = pruneHiddenWorkspaces(workspaces)
-	workspaces = h.hydrateWorkspaceListFromFileStore(workspaces)
 	if r.URL.Query().Has("discovery_hq") {
 		h.listDiscoveryDestinations(w, r, workspaces)
 		return
 	}
+	workspaces = pruneHiddenWorkspaces(workspaces)
+	workspaces = h.hydrateWorkspaceListFromFileStore(workspaces)
 
 	orihttp.WriteJSON(w, map[string]any{
 		"folders":    workspaces,

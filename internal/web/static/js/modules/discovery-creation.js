@@ -1,5 +1,6 @@
 import { savedGroupedCreationReference } from './grouped-creation-operation.js';
 import {
+  abandonCreationOperation,
   confirmCreationOperation,
   savedCreationReference,
   reviewCreationOperation,
@@ -7,6 +8,7 @@ import {
 } from './workspace-creation-operation.js';
 import { discoveryList, recheckDestination } from './workspace-destination.js';
 import { workspaceRootURL } from './workspace-routes.js';
+import { TRASH_TWIN_START_FRESH } from './trash-twin-choice.js';
 
 export function canCreate(active) {
   if (!active()) throw new Error('Your assistant changed. Reopen First steps.');
@@ -28,15 +30,42 @@ export function discoveryFetch(hq) {
     });
 }
 
+// Until dispatch, the only change is an unused review. Release it on a
+// failed recheck or browser storage error. Never abandon a sent confirmation.
+export async function confirmDiscovery(send, reference, validate, pending) {
+  let sent = false;
+  try {
+    await validate();
+    return await confirmCreationOperation(send, localStorage, reference, () => {
+      pending?.(reference);
+      sent = true;
+    });
+  } catch (error) {
+    if (!sent) {
+      try {
+        await abandonCreationOperation(fetch, reference);
+        releaseCreationReference(localStorage, reference);
+      } catch {
+        throw Error('Couldn’t release the unused review. Check Add workspace before continuing.');
+      }
+    }
+    throw error;
+  }
+}
+
 export async function createdPlace(hq, reference, outcome, base) {
   if (outcome.state === 'refused' || outcome.state === 'abandoned') {
     releaseCreationReference(localStorage, reference);
     throw Error(outcome.message || 'Creation was refused. Review the name and try again.');
   }
-  if (outcome.state !== 'complete')
+  // The ordinary journal reports reconciliation after a rename. Only
+  // discovery's independently verified, completed Base journal may resolve it.
+  const renamed =
+    base && outcome.state === 'reconciliation_required' && outcome.observedWorkspace?.id;
+  if (outcome.state !== 'complete' && !renamed)
     throw Error('Creation is unconfirmed. Check the request in Add workspace before continuing.');
   const { workspaces, groups, owner } = await discoveryList(hq);
-  const ws = workspaces.find(row => row.id === outcome.result.folder.id);
+  const ws = workspaces.find(row => row.id === (renamed || outcome.result.folder.id));
   if (
     !ws?.folder_slug ||
     ws.status !== 'active' ||
@@ -70,13 +99,19 @@ export async function createDiscoveryBase(
   const reference = await reviewCreationOperation(send, crypto.randomUUID(), {
     kind: 'group',
     name: idea.name,
-    interest_base: true
+    interest_base: true,
+    ...(target.twin ? { trash_twin: TRASH_TWIN_START_FRESH } : {})
   });
-  await recheckDestination(idea, hq, target);
-  if (verify && !(await verify(idea))) throw Error('Review this suggestion again.');
-  canCreate(active);
-  pending?.(reference);
-  const outcome = await confirmCreationOperation(send, localStorage, reference);
+  const outcome = await confirmDiscovery(
+    send,
+    reference,
+    async () => {
+      await recheckDestination(idea, hq, target);
+      if (verify && !(await verify(idea))) throw Error('Review this suggestion again.');
+      canCreate(active);
+    },
+    pending
+  );
   const created = await createdPlace(hq, reference, outcome, true);
   record?.(created);
   releaseCreationReference(localStorage, reference);

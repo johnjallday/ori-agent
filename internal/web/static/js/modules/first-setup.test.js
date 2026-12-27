@@ -4,7 +4,7 @@ import { firstSetup } from './first-setup.js';
 import { baseTeam, verifiedBase } from './first-base-team.js';
 import { checkMap } from './first-workspaces.js';
 import { destination } from './workspace-destination.js';
-import { canCreate } from './discovery-creation.js';
+import { canCreate, confirmDiscovery } from './discovery-creation.js';
 
 function tab() {
   const values = new Map();
@@ -32,7 +32,7 @@ const rows = [
 test('resume restores confirmed choices at the same HQ without scan, folder or plugin authority', () => {
   const storage = tab();
   const setup = firstSetup('hq', storage);
-  setup.begin(rows, new Set(['Photography']), 2, true);
+  const linkRequest = setup.begin(rows, new Set(['Photography']), 2, true);
   setup.failed('Writing');
   const resumed = firstSetup('hq', storage);
   assert.equal(resumed.current.first, 2);
@@ -53,6 +53,9 @@ test('resume restores confirmed choices at the same HQ without scan, folder or p
   ];
   resumed.reconcile(existing, () => assert.fail());
   existing[0].existing.workspace_id = 'expected';
+  existing[0].existing.link_request = crypto.randomUUID();
+  resumed.reconcile(existing, () => assert.fail('another tab made this link'));
+  existing[0].existing.link_request = linkRequest;
   const received = [];
   resumed.reconcile(existing, ref => {
     received.push(ref);
@@ -63,6 +66,75 @@ test('resume restores confirmed choices at the same HQ without scan, folder or p
   assert.equal(existing[0].saved, true);
   resumed.clear();
   assert.equal(firstSetup('hq', storage).current, undefined);
+});
+
+test('interrupted Music needs host attribution and failed links stay distinct from unattempted Bases', () => {
+  const storage = tab();
+  const setup = firstSetup('hq', storage);
+  setup.begin(rows, new Set(), 0, false);
+  setup.failedLinks();
+  const resume = firstSetup('hq', storage);
+  const music = { idea: rows[1].idea, target: { kind: 'music', id: 'home' } };
+  const review = [{ ...rows[0] }, music, { ...rows[2] }];
+  resume.reconcile(review, () => assert.fail('another tab made this Home'));
+  assert.equal(review[0].failed, true);
+  assert.ok(review[2].pending && !review[2].failed);
+  assert.ok(resume.musicRequest);
+  music.target.created = true;
+  resume.reconcile(review, ref => resume.record(ref));
+  assert.equal(music.saved, true);
+});
+
+test('a changed map or blocked storage abandons only the unused review before confirmation', async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const local = tab();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: local });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else delete globalThis.localStorage;
+  });
+  const reference = { id: crypto.randomUUID(), digest: 'b'.repeat(64) };
+  let abandoned = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url, '/api/workspaces/create-operations/' + reference.id + '/abandon');
+    assert.equal(init.method, 'POST');
+    abandoned++;
+    return Response.json({
+      operation: { id: reference.id, review_digest: reference.digest, state: 'abandoned' }
+    });
+  });
+  const noConfirm = () => assert.fail('no confirmation was sent');
+  await assert.rejects(
+    confirmDiscovery(noConfirm, reference, () => {
+      throw Error('changed');
+    }),
+    /changed/
+  );
+  const store = tab(),
+    setup = firstSetup('hq', store);
+  setup.begin(rows, new Set(), 0, false);
+  store.setItem = () => {
+    throw Error('full');
+  };
+  await assert.rejects(
+    confirmDiscovery(
+      noConfirm,
+      reference,
+      () => {},
+      ref => setup.pending(rows[2].idea, ref)
+    ),
+    /storage/
+  );
+  assert.equal(local.text(), '[]');
+  assert.equal(setup.current.pending, undefined);
+  local.setItem = () => {
+    throw Error('blocked');
+  };
+  await assert.rejects(
+    confirmDiscovery(noConfirm, reference, () => {}, noConfirm),
+    /blocked/
+  );
+  assert.equal(abandoned, 3);
 });
 
 test('unresolved references block new setup, even when another tab has a different operation', async t => {

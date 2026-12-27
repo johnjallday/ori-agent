@@ -55,14 +55,19 @@ export function trashTwinCopy(twin, { now = new Date() } = {}) {
 
 /**
  * Asks the server whether a create would shadow a workspace in the Trash.
- * Never throws: when the check cannot be read, the create is sent as it is
- * and the server still refuses it if it must.
+ * The usual creator delegates an unreadable check to the server. Discovery
+ * requires a readable answer before any other selected setup can start.
  *
  * @param {{name: string, kind?: string, folderSlug?: string}} request
  * @param {typeof fetch} [fetcher]
+ * @param {boolean} [required]
  * @returns {Promise<object|null>}
  */
-export async function findTrashTwin({ name, kind = '', folderSlug = '' }, fetcher = fetch) {
+export async function findTrashTwin(
+  { name, kind = '', folderSlug = '' },
+  fetcher = fetch,
+  required = false
+) {
   const trimmed = String(name || '').trim();
   if (!trimmed) return null;
   const query = new URLSearchParams({ name: trimmed });
@@ -70,10 +75,12 @@ export async function findTrashTwin({ name, kind = '', folderSlug = '' }, fetche
   if (folderSlug) query.set('folder_slug', folderSlug);
   try {
     const response = await fetcher(`/api/workspaces/trash-twin?${query}`, { cache: 'no-store' });
-    if (!response.ok) return null;
+    if (!response.ok) throw Error();
     const body = await response.json();
+    if (body?.twin !== null && !body?.twin?.id) throw Error();
     return body?.twin?.id ? body.twin : null;
   } catch {
+    if (required) throw Error('Couldn’t check Trash. Review the name again.');
     return null;
   }
 }

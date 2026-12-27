@@ -148,7 +148,7 @@ export function managerNameErrors(rows, taken) {
     if (!name) errors.set(draft, 'Enter a manager name.');
     else if (name.length > 60 || !/^[a-zA-Z0-9 _-]+$/.test(name))
       errors.set(draft, 'Use up to 60 letters (A–Z), numbers, spaces, hyphens or underscores.');
-    else if (existing.has(key) && receipt.pending !== name)
+    else if (existing.has(key) && (receipt.base || receipt.music || receipt.pending !== name))
       errors.set(draft, 'That name is already in use.');
     else if (seen.has(key)) {
       const message = 'Choose a different name for each manager.';
@@ -304,7 +304,10 @@ export async function reviewTeam(
           row.hint.append(
             node(
               'small',
-              receipt.pending + ' exists. Retry to finish the same hire or choose a new name.'
+              receipt.pending +
+                (ws.base || ws.music
+                  ? ' exists. Choose another name or skip this hire.'
+                  : ' exists. Retry to finish the same hire or choose a new name.')
             ),
             button('Use ' + alternate, () => {
               field.value = alternate;
@@ -313,7 +316,7 @@ export async function reviewTeam(
             })
           );
           // The retry or rename controls explain this conflict in place.
-          failures.delete(ws.id);
+          if (!ws.base && !ws.music) failures.delete(ws.id);
           row.hint.setAttribute('role', 'status');
           body.append(row.hint);
         }

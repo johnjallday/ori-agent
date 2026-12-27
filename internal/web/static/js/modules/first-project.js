@@ -1,11 +1,8 @@
 import { node, button } from './personal-vault.js';
 import { reviewName } from './blank-workspace.js';
-import { discoveryList } from './workspace-destination.js';
-import { canCreate, createdPlace, discoveryFetch } from './discovery-creation.js';
-import {
-  confirmCreationOperation,
-  releaseCreationReference
-} from './workspace-creation-operation.js';
+import { discoveryList, discoveryTwin, twinWarning } from './workspace-destination.js';
+import { canCreate, confirmDiscovery, createdPlace, discoveryFetch } from './discovery-creation.js';
+import { releaseCreationReference } from './workspace-creation-operation.js';
 
 // This branch has no access to the checklist, survey, Music plan or team.
 // Use the same solo operation as Add workspace, with an explicit review.
@@ -54,6 +51,8 @@ export function projectStep({ body, actions, error, screen, active, run }, hq, b
   }
   async function preview() {
     const owner = await check();
+    const twin = await discoveryTwin(name);
+    if (!active()) return;
     screen('project', 'Create ' + name + '?', 'One standalone workspace · Solo');
     body.append(
       node(
@@ -62,16 +61,30 @@ export function projectStep({ body, actions, error, screen, active, run }, hq, b
         'first-scope'
       )
     );
+    if (twin) body.append(node('p', twinWarning(twin), 'first-scope'));
+    const validate = async () => {
+      await check(owner);
+      if (JSON.stringify(await discoveryTwin(name)) !== JSON.stringify(twin))
+        throw Error('Trash changed. Review the project name again.');
+      canCreate(active);
+    };
     const create = button(
-      'Create workspace',
+      twin ? 'Start fresh' : 'Create workspace',
       () =>
         run(async () => {
           const send = discoveryFetch(hq);
-          await check(owner);
-          const ref = await reviewName(name, crypto.randomUUID(), null, false, false, '', '', send);
-          await check(owner);
-          canCreate(active);
-          const outcome = await confirmCreationOperation(send, localStorage, ref);
+          await validate();
+          const ref = await reviewName(
+            name,
+            crypto.randomUUID(),
+            null,
+            !!twin,
+            false,
+            '',
+            '',
+            send
+          );
+          const outcome = await confirmDiscovery(send, ref, validate);
           const created = await createdPlace(hq, ref, outcome, false);
           releaseCreationReference(localStorage, ref);
           if (active()) window.location.assign(created.url);
