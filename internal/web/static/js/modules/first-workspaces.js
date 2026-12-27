@@ -37,7 +37,7 @@ export async function createReviewed(rows, excluded, hq, active, progress, recor
       });
       added.push(created);
     } catch (error) {
-      return { added, problem: row.idea.name + ' · ' + error.message };
+      return { added, failed: row.idea.name, problem: row.idea.name + ' · ' + error.message };
     }
   }
   return { added };

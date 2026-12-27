@@ -119,7 +119,7 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await button(manual ? 'I’ll decide later' : 'Hire Lyra').click();
   await expect(wizard).toContainText('Which reply', { timeout: 25000 });
   await button('Skip for now').click();
-  await page.locator('.first-start').filter({ hasText: 'Open Base' }).click();
+  await page.locator('.first-start').filter({ hasText: 'Music Production' }).click();
   await page.waitForURL('**/workspaces/' + encodeURIComponent(base.folder_slug) + '?mode=details');
   await expect(button('Set up my studio')).toBeVisible();
   await expect(page.locator('.music-add > summary')).toBeVisible();

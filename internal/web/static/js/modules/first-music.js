@@ -236,7 +236,7 @@ export async function musicTeam(hq, refs, list) {
     return [];
   }
 }
-export async function hireMusicManager(id, choice, active) {
+export async function hireMusicManager(id, choice, active, hq) {
   const role = await roster(id);
   if (role.state !== 'empty' || role.read_only || role.needs_clear || !active())
     throw Error('Review your Base team again.');
@@ -244,7 +244,7 @@ export async function hireMusicManager(id, choice, active) {
     '/api/workspaces/' + encodeURIComponent(id) + '/roles/' + encodeURIComponent(role.role_id),
     {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Ori-Discovery-HQ': hq },
       body: JSON.stringify(choice)
     }
   );

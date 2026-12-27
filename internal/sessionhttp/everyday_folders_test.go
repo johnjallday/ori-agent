@@ -308,3 +308,28 @@ func TestEverydayReviewMetadataOnly(t *testing.T) {
 		t.Fatalf("review created workspaces: %v / %v", ids, err)
 	}
 }
+
+func TestFirstStepsLinkIdentitySurvivesLostSetupReply(t *testing.T) {
+	h, _ := everydayFixture(t)
+	review := func() everydayFolder {
+		t.Helper()
+		w := everydayPost(h, `{"hq":"hq","action":"review","first_steps":true}`)
+		var result struct{ Folders []everydayFolder }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Folders) != 3 {
+			t.Fatalf("review: %d %s", w.Code, w.Body)
+		}
+		return result.Folders[2]
+	}
+	before := review()
+	if before.LinkID == "" || before.LinkID == before.Review || everydayReview(t, h)[2].LinkID != "" {
+		t.Fatal("link identity must be separate from permission and Quick setup")
+	}
+	if w := everydayPost(h, `{"hq":"hq","action":"setup","selected":{"desktop":"`+before.LinkID+`"}}`); w.Code != 400 {
+		t.Fatal("an expected ID authorized setup")
+	}
+	everydaySetup(t, h, map[string]string{"desktop": before.Review})
+	after := review()
+	if after.WorkspaceID != before.LinkID || after.HireReview == "" || after.Review != "" || after.LinkID != "" {
+		t.Fatalf("lost the link receipt: %+v", after)
+	}
+}

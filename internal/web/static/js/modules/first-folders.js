@@ -25,7 +25,7 @@ export async function reviewFolders(hq, ideas) {
   if (!ideas.length) return [];
   let rows;
   try {
-    rows = await everydayRequest(hq, 'review');
+    rows = await everydayRequest(hq, 'review', { first_steps: true });
   } catch {
     return ideas.map(idea => ({
       idea,
@@ -54,7 +54,13 @@ export async function linkReviewed(hq, folders, record) {
   const problems = [];
   for (const key of Object.keys(selected)) {
     const row = rows.find(item => item.key === key);
-    if (row?.added && row.workspace_id && !row.problem) {
+    const reviewed = folders.find(folder => folder.key === key);
+    if (
+      row?.added &&
+      row.workspace_id &&
+      (!reviewed.link_id || reviewed.link_id === row.workspace_id) &&
+      !row.problem
+    ) {
       record({ id: row.workspace_id, folder: key, vacancy: row.hire_review });
     } else
       problems.push(nameOf({ key }) + ' · ' + (row?.problem || 'Check this folder on the map.'));

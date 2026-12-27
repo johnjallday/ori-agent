@@ -1,7 +1,10 @@
+import { baseTeam, hireBaseManager } from './first-base-team.js';
+import { discoveryList } from './workspace-destination.js';
+import { firstSetup } from './first-setup.js';
 import { firstSuggestion, screenshotAction, suggestionCard } from './first-suggestion.js';
 import { startScreenshots, desktopIdentity } from './first-desktop.js';
 import { musicTeam, hireMusicManager, resumeMusic } from './first-music.js';
-import { button, node, api, sheet } from './personal-vault.js';
+import { button, node, sheet } from './personal-vault.js';
 import { welcomeReference, hireManager, teamOptions, proposedName } from './workspace-welcome.js';
 import { everydayRequest } from './everyday-folders.js';
 import { verifiedFolders, folderRole, hireFolder, reviewFirstLook } from './first-folders.js';
@@ -27,14 +30,16 @@ export function firstTeam(hq) {
     data,
     save(stage, added = []) {
       data.stage = stage;
-      for (const { id, operation, digest, folder, vacancy, music } of added) {
+      for (const { id, operation, digest, folder, vacancy, music, base, interest } of added) {
         if (!data.refs.some(row => row.id === id))
           data.refs.push(
             music
               ? { id, music: true }
               : folder
                 ? { id, folder, vacancy }
-                : { id, operation, digest }
+                : base
+                  ? { id, operation, digest, base: true, interest }
+                  : { id, operation, digest }
           );
       }
       try {
@@ -45,32 +50,42 @@ export function firstTeam(hq) {
     },
     // Returning from First activity offers roles only for this new batch.
     // Keep earlier receipts for the map without reopening the style interview.
-    additions() {
-      const first = data.refs.length;
+    additions(first = data.refs.length) {
       return {
         get data() {
           return { refs: data.refs.slice(first) };
         },
         save(stage, added) {
           if (added?.length) data.latest = first;
+          if (stage === 'team') data.adding = first;
+          else delete data.adding;
           team.save('choices', added);
         },
-        rows() {
-          return team.rows(this.data.refs);
+        rows(refs = this.data.refs) {
+          return team.rows(refs);
         }
       };
     },
     async rows(refs = data.refs) {
       if (!refs.length) return [];
-      const [{ workspaces }, roots] = await Promise.all([
-        api('/api/workspaces'),
+      const [list, roots] = await Promise.all([
+        discoveryList(hq),
         refs.some(ref => ref.folder)
           ? everydayRequest(hq, 'review', { first_steps: true }).catch(() => [])
           : []
       ]);
+      const { workspaces, groups } = list;
       return [
         ...verifiedFolders(hq, refs, workspaces, roots),
-        ...(await musicTeam(hq, refs, workspaces)),
+        ...(await musicTeam(
+          hq,
+          refs.filter(ref => groups[ref.id]?.kind === 'music'),
+          workspaces
+        )),
+        ...(await baseTeam(
+          refs.filter(ref => ref.base),
+          list
+        )),
         ...verifiedWorkspaces(hq, refs, workspaces)
       ];
     }
@@ -85,7 +100,7 @@ export function verifiedWorkspaces(hq, refs, list) {
   if (!owner) return [];
   const rows = [];
   for (const ref of refs) {
-    if (ref.folder || ref.music) continue;
+    if (ref.base || ref.folder || ref.music) continue;
     const ws = list.find(row => row.id === ref.id);
     const receipt = welcomeReference(ws);
     if (
@@ -194,7 +209,7 @@ export async function reviewTeam(
     const fresh = rows.filter(
       ws =>
         !ws.manager &&
-        (ws.music ? ws.canHire : ws.root ? ws.root.hire_review : ws.agent_count === 0)
+        (ws.music || ws.base ? ws.canHire : ws.root ? ws.root.hire_review : ws.agent_count === 0)
     );
     const available = [];
     const inputs = [];
@@ -212,9 +227,16 @@ export async function reviewTeam(
     bar.append(total, all);
     body.append(bar);
     for (const ws of rows) {
-      const interest = ws.music ? 'audio' : ws.shared_data?.discovery_interest;
-      const role = ws.root ? folderRole(ws.root) : options.discovery_roles?.[interest];
-      if (!role) continue;
+      const interest = ws.music ? 'audio' : ws.interest || ws.shared_data?.discovery_interest;
+      const proposal = ws.root ? folderRole(ws.root) : options.discovery_roles?.[interest];
+      if (!proposal) continue;
+      const role = ws.base
+        ? {
+            ...proposal,
+            role: ws.managerLabel,
+            pitch: ws.description || 'Open the Base to check your team.'
+          }
+        : proposal;
       const receipt = team.data.refs.find(ref => ref.id === ws.id);
       const draft = drafts.get(ws.id) || {
         selected: true,
@@ -233,8 +255,7 @@ export async function reviewTeam(
       const card = node('div', '', 'first-candidate');
       const copy = node('div');
       const who = node('div', '', 'first-who');
-      const title =
-        (ws.music && ws.managerLabel) || role.role + (interest === 'custom' ? ' · ' + ws.name : '');
+      const title = ws.managerLabel || role.role + (interest === 'custom' ? ' · ' + ws.name : '');
       copy.append(who, node('small', ws.manager ? 'Joined ' + ws.name : role.pitch));
       card.append(portrait(role.character, interest), copy);
       body.append(card);
@@ -305,6 +326,7 @@ export async function reviewTeam(
         team.save('team');
       }
     }
+    for (const ws of rows) if (ws.manager) failures.delete(ws.id);
     error.textContent = [...failures.values()].join(' ');
     const selected = () => available.filter(row => row.draft.selected);
     const hire = button(
@@ -334,13 +356,29 @@ export async function reviewTeam(
                   model: model.model,
                   appearance: { mode: 'character', character: { catalog_id: role.character } }
                 };
+                const [live, choices] = await Promise.all([team.rows([receipt]), teamOptions()]);
+                const current = live.find(row => row.id === ws.id);
+                if (
+                  !active() ||
+                  !current ||
+                  current.manager ||
+                  current.name !== ws.name ||
+                  current.folder_slug !== ws.folder_slug ||
+                  ((ws.base || ws.music) && !current.canHire) ||
+                  !choices.models?.some(
+                    m => m.default && m.provider === model.provider && m.model === model.model
+                  )
+                )
+                  throw Error('The team or default model changed. Review again.');
                 receipt.pending = name;
                 team.save('team');
-                const agent = ws.music
-                  ? await hireMusicManager(ws.id, choice, active)
-                  : ws.root
-                    ? await hireFolder(hq, ws.root, name, model)
-                    : await hireManager(ws.id, welcomeReference(ws), { choice });
+                const agent = ws.base
+                  ? await hireBaseManager(hq, receipt, choice)
+                  : ws.music
+                    ? await hireMusicManager(ws.id, choice, active, hq)
+                    : ws.root
+                      ? await hireFolder(hq, ws.root, name, model)
+                      : await hireManager(ws.id, welcomeReference(ws), { choice });
                 delete receipt.pending;
                 team.save('team');
                 arrivals.push(arrival(ws, agent, role));
@@ -365,7 +403,10 @@ export async function reviewTeam(
       const errors = managerNameErrors(available, existing);
       for (const { draft, receipt, field, input, note, hint, role, ws } of available) {
         const name = draft.name.trim().replace(/\s+/g, ' ');
-        input.setAttribute('aria-label', [name, role.role, ws.name].filter(Boolean).join(' · '));
+        input.setAttribute(
+          'aria-label',
+          [name, role.role, ws.base ? '' : ws.name].filter(Boolean).join(' · ')
+        );
         const message = errors.get(draft) || '';
         field.setAttribute('aria-invalid', String(Boolean(message)));
         note.textContent = message;
@@ -432,9 +473,13 @@ export async function workspaceStarts(hq, body, dialog, { back, activityButtons,
       resume
     );
   }
-  const add = button(rows.length ? 'Add workspaces' : 'Choose workspaces', () => addWorkspaces());
+  const resuming = firstSetup(hq).current?.adding || Number.isInteger(team.data.adding);
+  const add = button(
+    resuming ? 'Resume setup' : rows.length ? 'Add workspaces' : 'Choose workspaces',
+    () => addWorkspaces()
+  );
   const later =
-    resumeMusic(hq) && !rows.some(ws => ws.music)
+    !resuming && resumeMusic(hq) && !rows.some(ws => ws.music)
       ? [button('Resume Music setup', () => addWorkspaces(true))]
       : [];
   const map = button('Explore my map', () => {
@@ -468,18 +513,20 @@ export async function workspaceStarts(hq, body, dialog, { back, activityButtons,
     const meet =
       !ws.root &&
       !ws.music &&
+      !ws.base &&
       ws.manager &&
       !ws.shared_data?.workspace_focus?.length &&
       !focusPaused(welcomeReference(ws));
-    const label = ws.music
-      ? 'Open Base'
-      : look
-        ? 'Review access with ' + ws.manager
-        : meet
-          ? 'Meet ' + ws.manager
-          : ws.manager
-            ? 'Open'
-            : 'Open solo';
+    const label =
+      ws.music || ws.base
+        ? 'Open Base'
+        : look
+          ? 'Review access with ' + ws.manager
+          : meet
+            ? 'Meet ' + ws.manager
+            : ws.manager
+              ? 'Open'
+              : 'Open solo';
     async function open(cleanup = false) {
       if (start.disabled) return;
       start.disabled = true;
@@ -511,7 +558,7 @@ export async function workspaceStarts(hq, body, dialog, { back, activityButtons,
     start.append(
       building({
         folder: ws.root?.key,
-        id: ws.music ? 'audio' : ws.shared_data?.discovery_interest,
+        id: ws.music ? 'audio' : ws.interest || ws.shared_data?.discovery_interest,
         name: ws.name
       }),
       node('strong', look ? 'What’s in ' + ws.name + '?' : meet ? label : ws.name),
@@ -527,7 +574,7 @@ export async function workspaceStarts(hq, body, dialog, { back, activityButtons,
       if (pick?.ws === ws) featured = screenshots;
     }
     if (pick?.ws === ws && !featured) featured = start;
-    else if (ws.music || !folder || ws === folder || ws === blank) primary.push(start);
+    else if (ws.base || ws.music || !folder || ws === folder || ws === blank) primary.push(start);
     else extra.push(start);
   }
   if (pick && !featured && !pick.ws) {

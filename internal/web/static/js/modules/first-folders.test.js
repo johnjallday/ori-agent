@@ -56,7 +56,7 @@ function answer(t, respond) {
 
 test('review binds only live unlinked folders and leaves Bases and excluded items separate', async t => {
   answer(t, request => {
-    assert.deepEqual(request, { hq: 'hq', action: 'review' });
+    assert.deepEqual(request, { hq: 'hq', action: 'review', first_steps: true });
     return [
       { key: 'downloads', path: '/tmp/Downloads', review: 'different' },
       { key: 'documents', workspace_id: 'already', path: '/tmp/Documents' },

@@ -8,7 +8,7 @@ import { installLocalCdn } from './helpers/offline-cdn';
 const sandbox = process.env.ORI_FIRST_MUSIC_MAP_SANDBOX;
 test.skip(!sandbox, 'Requires an isolated Music setup demo');
 test.describe.configure({ retries: 0, timeout: 150000 });
-test('six workspaces go up together and six managers walk from HQ, including the Music Base', async ({
+test('six hires keep grouped animation for the four map buildings, including the Music Base', async ({
   page,
   request,
   baseURL
@@ -20,7 +20,7 @@ test('six workspaces go up together and six managers walk from HQ, including the
     const status = page.locator('[data-creation-map-status]');
     const studio = page.locator('.ws-map-base-building');
     const shot = (name: string) =>
-      page.screenshot({ path: join('tasks/evidence-music-base-link-folders', name + '.png') });
+      page.screenshot({ path: join('tasks/evidence-base-first-steps/map', name + '.png') });
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     const plans: string[] = [];
@@ -47,9 +47,9 @@ test('six workspaces go up together and six managers walk from HQ, including the
     await button('Review 6 choices').click();
     await expect(wizard).toContainText('0 linked folders', { timeout: 60000 });
     await button('Download & set up my map').click();
-    await expect(status).toContainText('Building 6 workspaces', { timeout: 85000 });
+    await expect(status).toContainText('Building 4 workspaces', { timeout: 85000 });
     await expect(wizard).toBeHidden();
-    await expect(page.locator('.ws-map-struct.is-assembling:visible')).toHaveCount(6);
+    await expect(page.locator('.ws-map-struct.is-assembling:visible')).toHaveCount(4);
     await expect(
       studio.locator('[data-building-variant=recording].is-assembling')
     ).toBeInViewport();
@@ -60,10 +60,10 @@ test('six workspaces go up together and six managers walk from HQ, including the
         .some(a => Number(a.currentTime) > 720)
     );
     await status.getByText('Pause').click();
-    await expect(page.locator('.is-assembling.is-paused')).toHaveCount(6);
+    await expect(page.locator('.is-assembling.is-paused')).toHaveCount(4);
     await shot('10-building');
     await status.getByText('Resume').click();
-    await expect(status).toContainText('6 workspaces are ready');
+    await expect(status).toContainText('4 workspaces are ready');
     await expect(page.locator('.is-assembling,.is-awaiting-build')).toHaveCount(0);
     await expect(button('Hire 6 managers')).toBeVisible({ timeout: 20000 });
     expect(plans).toEqual(['review', 'install', 'create']);
@@ -91,9 +91,9 @@ test('six workspaces go up together and six managers walk from HQ, including the
     } finally {
       release();
     }
-    await expect(status).toContainText('6 managers are on their way', { timeout: 15000 });
+    await expect(status).toContainText('4 managers are on their way', { timeout: 15000 });
     const walkers = page.locator('.everyday-walker:visible');
-    await expect(walkers).toHaveCount(6);
+    await expect(walkers).toHaveCount(4);
     await expect(studio.locator('.ws-map-tile-team')).toBeHidden();
     await page.waitForFunction(() =>
       document
@@ -102,10 +102,10 @@ test('six workspaces go up together and six managers walk from HQ, including the
         .some(a => Number(a.currentTime) > 760)
     );
     await status.getByText('Pause').click();
-    await expect(walkers).toHaveCount(6);
+    await expect(walkers).toHaveCount(4);
     await shot('11-walking');
     await status.getByText('Resume').click();
-    await expect(status).toContainText('6 managers have arrived');
+    await expect(status).toContainText('4 managers have arrived');
     await expect(wizard).toBeHidden();
     await expect(studio.locator('.ws-map-tile-team')).toBeVisible();
     await expect(studio).toContainText('Lyra');
@@ -115,7 +115,12 @@ test('six workspaces go up together and six managers walk from HQ, including the
     await shot('12-arrivals');
     const list = (await (await request.get('/api/workspaces')).json()).workspaces;
     expect(list).toHaveLength(7);
-    const base = list.find((ws: any) => ws.kind === 'group');
+    expect(list.filter((ws: any) => ws.shared_data?.interest_base_v1)).toHaveLength(2);
+    for (const row of list.filter((ws: any) => ws.name !== 'My HQ')) {
+      expect(row.agent_count).toBe(1);
+      expect(row.open_task_count).toBe(0);
+    }
+    const base = list.find((ws: any) => ws.name === 'Music Production');
     await studio.click();
     await page.waitForURL(
       '**/workspaces/' + encodeURIComponent(base.folder_slug) + '?mode=details'

@@ -32,6 +32,7 @@ type everydayFolder struct {
 	Problem     string `json:"problem,omitempty"`
 	Review      string `json:"review,omitempty"`
 	WorkspaceID string `json:"workspace_id,omitempty"`
+	LinkID      string `json:"link_id,omitempty"`
 	Manager     string `json:"manager,omitempty"`
 	Added       bool   `json:"added,omitempty"`
 	LookReview  string `json:"look_review,omitempty"`
@@ -218,6 +219,11 @@ func (h *Handler) HandleEverydayFolders(w http.ResponseWriter, r *http.Request, 
 	for i := range rows {
 		row := &rows[i]
 		row.offer(owner, req.HQ)
+		// A First steps review may remember the expected ID to recognize
+		// an interrupted link. It cannot be submitted as a review witness.
+		if req.FirstSteps && req.Action == "review" && row.Review != "" && !row.found {
+			row.LinkID = everydayID(row.Review)
+		}
 		if review, selected := req.Selected[row.Key]; selected {
 			h.setupEveryday(r.Context(), owner, req.HQ, row, review)
 		}
