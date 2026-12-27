@@ -203,3 +203,17 @@ func (s *Store) DetailForManager(authority ManagerAuthority, entryID string) (De
 	detail.Row.Moved = nil
 	return detail, nil
 }
+
+// AuthorizedManager resolves the primary binding from the owner's Home and
+// checks it against the live local agent and installed provider.
+func (s *Store) AuthorizedManager(scope Scope, home *workspace.Workspace) (ManagerAuthority, bool) {
+	if home == nil || home.ID != scope.HomeID {
+		return ManagerAuthority{}, false
+	}
+	a, ok := boundHomeManager(home.GetAssistantProgramState(), home)
+	if !ok {
+		return ManagerAuthority{}, false
+	}
+	current, err := s.authorizeManager(a)
+	return a, err == nil && current == scope
+}

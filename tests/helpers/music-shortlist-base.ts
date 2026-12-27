@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { freshGuidedHQ } from './fresh-guided-hq';
 
 export const FOLDERS = ['Music', 'Studio', 'Sketches', 'Archive'];
@@ -21,8 +21,10 @@ export function client(request: APIRequestContext) {
 // A disposable server only: its HOME must be the sandbox this run was given.
 export async function sandboxHome(request: APIRequestContext, sandbox: string) {
   const { home_dir } = await client(request).get('/api/settings/system-paths');
-  expect(realpathSync(home_dir).startsWith(realpathSync(sandbox))).toBe(true);
-  return realpathSync(home_dir);
+  const home = realpathSync(home_dir);
+  const root = realpathSync(sandbox);
+  expect(home === root || home.startsWith(root + sep)).toBe(true);
+  return home;
 }
 
 export const songName = (folder: string, i: number) =>
@@ -41,11 +43,14 @@ export const changedFiles = (home: string) =>
 export async function seedMusicBase(request: APIRequestContext, sandbox: string) {
   const { get, post } = client(request);
   const home = await sandboxHome(request, sandbox);
+  // Reserve each new fixture tree exclusively before writing through it.
+  // A pre-existing folder or symlink is never a disposable fixture.
+  for (const folder of FOLDERS) mkdirSync(join(home, folder));
   for (const folder of FOLDERS)
     for (let i = 0; i < PER_FOLDER; i++) {
       const name = songName(folder, i);
-      mkdirSync(join(home, folder, name), { recursive: true });
-      writeFileSync(join(home, folder, name, name + '.rpp'), 'unchanged ' + name);
+      mkdirSync(join(home, folder, name));
+      writeFileSync(join(home, folder, name, name + '.rpp'), 'unchanged ' + name, { flag: 'wx' });
     }
   await freshGuidedHQ(request);
   const template = (await get('/api/workspaces/group-templates')).group_templates.find(

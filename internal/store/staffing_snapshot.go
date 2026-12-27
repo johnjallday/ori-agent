@@ -29,6 +29,9 @@ type StaffingProfile struct {
 	Paused       bool
 	Source       string // root or legacy; never a workspace copy
 	Witness      string `json:"-"`
+	// DefinitionDigest can compare a confirmed hire across restarts. It
+	// cannot authorize an assignment; that still needs a fresh Witness.
+	DefinitionDigest string `json:"-"`
 }
 
 // StaffingSnapshot reports coverage separately from matches. Incomplete reads
@@ -183,8 +186,13 @@ func (s *fileStore) staffingSnapshotLocked(ctx context.Context) StaffingSnapshot
 			result.Complete = false
 			continue
 		}
+		// The canonical on-disk definition was verified above. The live
+		// witness also includes a separate direct-chat toolbox whose
+		// migration on restart does not change a project's assignment.
+		definition := s.definitionHashes[name]
 		profile := StaffingProfile{
-			Name: name, Role: string(ag.Role), Capabilities: append([]string(nil), ag.Capabilities...),
+			DefinitionDigest: hex.EncodeToString(definition[:]),
+			Name:             name, Role: string(ag.Role), Capabilities: append([]string(nil), ag.Capabilities...),
 			Provider: ag.Settings.Provider, Model: ag.Settings.Model,
 			Paused: ag.Status == types.AgentStatusDisabled, Source: "legacy", Witness: witness,
 		}

@@ -102,16 +102,20 @@ func sharedBlueprintRole(pluginID, blueprintID string) string {
 // Take the witness BEFORE checking the creation evidence. A replacement
 // between either read and the bind then fails the adapter's source fence.
 func (s *Service) bindWitness(name string) string {
+	return s.bindProfile(name).Witness
+}
+
+func (s *Service) bindProfile(name string) store.StaffingProfile {
 	profiles, ok := s.agents.(store.Store)
 	if !ok {
-		return ""
+		return store.StaffingProfile{}
 	}
 	for _, profile := range store.ReadStaffingSnapshot(context.Background(), profiles).Profiles {
 		if profile.Name == name && !profile.Paused {
-			return profile.Witness
+			return profile
 		}
 	}
-	return ""
+	return store.StaffingProfile{}
 }
 
 func sharedProjectRole(p workspace.AssistantProjectProviderOwner) string {
@@ -158,4 +162,18 @@ func originalDefinition(root, local *agent.Agent, instance workspace.AgentInstan
 	// Require the digest recorded at settlement (or last verified carry),
 	// never a comparison to a possibly customized song prompt alone.
 	return trackedDigest != "" && CopyDigest(root) == trackedDigest
+}
+
+// SharedSource witnesses an existing, enabled hire only. A later assignment
+// must supply the same witness to the role adapter, even for a namesake.
+func (s *Service) SharedSource(homeID string, team Team, name string) (witness, definition string) {
+	profile := s.bindProfile(name)
+	if profile.Witness == "" || profile.DefinitionDigest == "" {
+		return "", ""
+	}
+	hired, err := s.HomeAssistant(homeID, team.PluginID, team.BlueprintID)
+	if err != nil || hired != name {
+		return "", ""
+	}
+	return profile.Witness, profile.DefinitionDigest
 }

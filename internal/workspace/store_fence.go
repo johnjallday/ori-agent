@@ -301,3 +301,25 @@ func (f *folderFence) close() {
 	f.release()
 	f.release = nil
 }
+
+// WithFencedRecord runs a dependent write against the current folder
+// snapshot while excluding workspace saves. The callback must not save the
+// workspace. Take the folder fence before opening a database transaction,
+// in the same order as SyncStore.Save.
+func (s *FileStore) WithFencedRecord(id string, use func(*Workspace) error) error {
+	release, err := s.enterContinuityWork()
+	if err != nil {
+		return err
+	}
+	defer release()
+	fence, err := s.openFence(id)
+	if err != nil {
+		return err
+	}
+	defer fence.close()
+	record := fence.Before()
+	if record == nil || record.ID != id {
+		return ErrWorkspaceMirrorsDiverged
+	}
+	return use(record)
+}

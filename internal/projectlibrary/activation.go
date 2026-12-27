@@ -38,6 +38,7 @@ func NewActivationService(inspector *ActivationInspector, creator ActivationCrea
 }
 
 type ActivationReview struct {
+	ChildID           string    `json:"-"`
 	MapChoice         string    `json:"map_choice,omitempty"`
 	Token             string    `json:"token"`
 	EntryID           string    `json:"entry_id"`
@@ -166,8 +167,13 @@ func (r activationResolver) Resolve(token string) (string, error) {
 			break
 		}
 	}
-	if !found {
+	if !found || (r.binding.ProjectReview != "" && r.binding.StarWitness != projectStar(entry)) {
 		return "", projectconnection.ErrChanged
+	}
+	if r.binding.ProjectReview != "" {
+		if err := a.checkProjectScan(r.scope, root, r.binding); err != nil {
+			return "", projectconnection.ErrChanged
+		}
 	}
 	rows, partial, err := readPinnedDirectory(r.ctx, root, r.binding.RelativeFolder, r.binding.FolderIdentity, 5000)
 	if err != nil || partial {
@@ -203,15 +209,15 @@ func (s *ActivationService) Review(ctx context.Context, scope Scope, entryID str
 // bound into the review and the creator's input digest, so its commit creates
 // exactly that goal and a replay carrying another one is refused.
 func (s *ActivationService) ReviewWithGoal(ctx context.Context, scope Scope, entryID string, expected int64, selectedFile, workspaceName, goal string) (ActivationReview, error) {
-	return s.reviewPlacement(ctx, scope, entryID, expected, selectedFile, workspaceName, goal, "")
+	return s.reviewPlacement(ctx, scope, entryID, expected, selectedFile, workspaceName, goal, "", nil)
 }
 
 // ReviewPlacement binds an owner-chosen destination as well as the exact file.
 func (s *ActivationService) ReviewPlacement(ctx context.Context, scope Scope, entryID string, expected int64, selectedFile, workspaceName, choice string) (ActivationReview, error) {
-	return s.reviewPlacement(ctx, scope, entryID, expected, selectedFile, workspaceName, "", choice)
+	return s.reviewPlacement(ctx, scope, entryID, expected, selectedFile, workspaceName, "", choice, nil)
 }
 
-func (s *ActivationService) reviewPlacement(ctx context.Context, scope Scope, entryID string, expected int64, selectedFile, workspaceName, goal, choice string) (ActivationReview, error) {
+func (s *ActivationService) reviewPlacement(ctx context.Context, scope Scope, entryID string, expected int64, selectedFile, workspaceName, goal, choice string, project *ProjectReview) (ActivationReview, error) {
 	goal = normalizeActivationGoal(goal)
 	if s == nil || s.inspector == nil || s.creator == nil || expected < 1 || entryID == "" || !validText(entryID, 160) ||
 		!validText(selectedFile, 255) || !validText(workspaceName, 128) || workspaceName == "" || !validActivationGoal(goal) {
@@ -292,6 +298,12 @@ func (s *ActivationService) reviewPlacement(ctx context.Context, scope Scope, en
 		BlueprintID: eligible.BlueprintID, ProviderFingerprint: provider.ComponentFingerprint,
 		ProviderGeneration: provider.EvidenceGeneration(), ProviderInstalledAt: provider.InstalledAt, Goal: goal,
 		ProjectFolder: observed.Project != nil}
+	if project != nil {
+		binding.ProjectReview, binding.ScanDigest, binding.StarWitness = project.Digest, project.Choice.ScanDigest, project.Choice.Star
+		if binding.StarWitness != projectStar(entry) || binding.BlueprintID != project.Choice.Blueprint {
+			return ActivationReview{}, ErrConflict
+		}
+	}
 	if choice != "" {
 		if choice != "home" && !slices.ContainsFunc(eligible.MapGroups, func(g projectconnection.MapGroupOption) bool { return g.AcceptsChoice(choice) }) {
 			return ActivationReview{}, ErrConflict
@@ -312,7 +324,8 @@ func (s *ActivationService) reviewPlacement(ctx context.Context, scope Scope, en
 		return ActivationReview{}, ErrUnavailable
 	}
 	preview, err := creator.Preview(ctx, creatorScope, activationRequest(token, binding))
-	if err != nil || preview.Projection.HomeWillBeCreated || preview.Projection.EntryName != selectedFile {
+	if err != nil || preview.Projection.HomeWillBeCreated || preview.Projection.EntryName != selectedFile ||
+		(project != nil && preview.Projection.SelectedFolder != project.Choice.Folder) {
 		return ActivationReview{}, ErrUnavailable
 	}
 	binding.CreatorInputDigest, binding.CreatorOwnerDigest = preview.InputDigest, preview.OwnerDigest
@@ -338,7 +351,7 @@ func (s *ActivationService) reviewPlacement(ctx context.Context, scope Scope, en
 	if err != nil {
 		return ActivationReview{}, err
 	}
-	return ActivationReview{MapChoice: choice, Token: token, EntryID: entryID, WorkspaceName: workspaceName,
+	return ActivationReview{ChildID: projectconnection.ProjectWorkspaceIDForRun(runID), MapChoice: choice, Token: token, EntryID: entryID, WorkspaceName: workspaceName,
 		ProjectFile: selectedFile, BlueprintID: eligible.BlueprintID, ProjectRoleLabels: eligible.ProjectRoleLabels,
 		Statement: "Creates one exact linked project in this Base through reviewed existing-file setup. Starts File-only: source files are not changed, no app is launched and no live access is granted. Project-role staffing and live access require separate reviews.",
 		ExpiresAt: review.ExpiresAt}, nil
@@ -348,7 +361,7 @@ func (s *ActivationService) reviewPlacement(ctx context.Context, scope Scope, en
 // library's independent Home write succeeds; ObservedResult/Observe detect
 // that exact run on retry so no second project is ever created for it.
 func (s *ActivationService) Commit(ctx context.Context, scope Scope, entryID, token, key string) (ActivationResult, error) {
-	return s.commit(ctx, scope, entryID, token, key, "")
+	return s.commit(ctx, scope, entryID, token, key, "", "")
 }
 
 // CommitSetupOpen is Commit for a song a folder setup's one Set up has the
@@ -358,10 +371,10 @@ func (s *ActivationService) CommitSetupOpen(ctx context.Context, scope Scope, en
 	if offerID == "" || !validText(offerID, 160) {
 		return ActivationResult{}, ErrConflict
 	}
-	return s.commit(ctx, scope, entryID, token, key, offerID)
+	return s.commit(ctx, scope, entryID, token, key, offerID, "")
 }
 
-func (s *ActivationService) commit(ctx context.Context, scope Scope, entryID, token, key, setupOfferID string) (ActivationResult, error) {
+func (s *ActivationService) commit(ctx context.Context, scope Scope, entryID, token, key, setupOfferID, projectDigest string) (ActivationResult, error) {
 	if s == nil || s.inspector == nil || s.creator == nil || entryID == "" || token == "" || key == "" ||
 		!validText(entryID, 160) || !validText(token, 160) || !validText(key, 160) {
 		return ActivationResult{}, ErrConflict
@@ -382,6 +395,16 @@ func (s *ActivationService) commit(ctx context.Context, scope Scope, entryID, to
 		return ActivationResult{}, ErrConflict
 	}
 	binding := *review.Activation
+	if binding.ProjectReview != projectDigest {
+		return ActivationResult{}, ErrConflict
+	}
+	passive := projectDigest != ""
+	if passive {
+		entry := sessionEntry(doc, entryID)
+		if entry == nil || projectStar(entry) != binding.StarWitness {
+			return ActivationResult{}, ErrConflict
+		}
+	}
 	digest, err := activationDigest(scope, review.TargetID, binding)
 	if err != nil || digest != review.Digest {
 		return ActivationResult{}, ErrConflict
@@ -400,7 +423,7 @@ func (s *ActivationService) commit(ctx context.Context, scope Scope, entryID, to
 		}
 		return ActivationResult{EntryID: entryID, WorkspaceID: entry.Link.WorkspaceID, LinkID: entry.Link.LinkID, Replay: true}, nil
 	}
-	if review.ConsumedAt != nil || review.Revision != doc.Revision {
+	if review.ConsumedAt != nil || (!passive && review.Revision != doc.Revision) {
 		return ActivationResult{}, ErrConflict
 	}
 	template, provider, err := a.providerFor(scope, binding.BlueprintID, binding.ProjectFile)
@@ -413,7 +436,7 @@ func (s *ActivationService) commit(ctx context.Context, scope Scope, entryID, to
 	if creator == nil {
 		return ActivationResult{}, ErrUnavailable
 	}
-	creatorScope := projectconnection.Scope{OwnerUserID: scope.OwnerUserID, RunID: review.TargetID, Template: template}
+	creatorScope := projectconnection.Scope{OwnerUserID: scope.OwnerUserID, RunID: review.TargetID, Template: template, Passive: passive}
 	prepared, err := creator.HomePreparation(creatorScope)
 	if err != nil || !prepared.Exists || prepared.HomeID != scope.HomeID {
 		return ActivationResult{}, ErrUnavailable
@@ -428,8 +451,18 @@ func (s *ActivationService) commit(ctx context.Context, scope Scope, entryID, to
 	// independent catalog write fails. Expiry must prevent any *new* child,
 	// but cannot strand that exact already-linked run on retry. All source,
 	// provider and reciprocal-link checks below still apply to recovery.
-	if !found && !review.ExpiresAt.After(a.library.now().UTC()) {
-		return ActivationResult{}, ErrConflict
+	if !found && (!review.ExpiresAt.After(a.library.now().UTC()) || review.Revision != doc.Revision) {
+		if !passive {
+			return ActivationResult{}, ErrConflict
+		}
+		// The child may already own the attachment without a reciprocal
+		// link. Verify the run marker and pinned source before reconciliation.
+		child, childErr := a.owners.Get(projectconnection.ProjectWorkspaceIDForRun(review.TargetID))
+		folder, resolveErr := resolver.Resolve(token)
+		if childErr != nil || resolveErr != nil || !projectconnection.SavedAttachmentForRun(child, creatorScope, scope.HomeID, request, folder) {
+			return ActivationResult{}, ErrConflict
+		}
+		creatorScope.ResumeOnly = true
 	}
 	if !found {
 		preview, previewErr := creator.Preview(ctx, creatorScope, request)
@@ -458,6 +491,7 @@ func (s *ActivationService) commit(ctx context.Context, scope Scope, entryID, to
 	if _, err := resolver.Resolve(token); err != nil {
 		return ActivationResult{}, ErrUnavailable
 	}
+	recovering := found || creatorScope.ResumeOnly
 	var accepted ExactLink
 	var setupOpen func(*workspace.AssistantProgramState) error
 	if setupOfferID != "" {
@@ -491,14 +525,14 @@ func (s *ActivationService) commit(ctx context.Context, scope Scope, entryID, to
 			return false
 		}, func(current *Document) (string, error) {
 			entry := sessionEntry(*current, entryID)
-			if entry == nil || entry.Link != nil || entry.Revision != binding.EntryRevision {
+			if entry == nil || entry.Link != nil || entry.Revision != binding.EntryRevision || (passive && projectStar(entry) != binding.StarWitness) {
 				return "", ErrConflict
 			}
 			for i := range current.Reviews {
 				r := &current.Reviews[i]
 				if r.Token == token && r.Action == "activate_project" && r.ConsumedAt == nil &&
-					r.Digest == digest && r.Revision == current.Revision &&
-					(found || r.ExpiresAt.After(a.library.now().UTC())) {
+					r.Digest == digest && (r.Revision == current.Revision || (passive && recovering)) &&
+					(recovering || r.ExpiresAt.After(a.library.now().UTC())) {
 					now := a.library.now().UTC()
 					r.ConsumedAt = &now
 					accepted = ExactLink{WorkspaceID: child.ID, LinkID: link.ID, Revision: link.StateRevision}

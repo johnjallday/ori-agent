@@ -85,6 +85,12 @@ func (s *Service) recordCreatedWorkspace(workspaceID string) {
 }
 
 type Scope struct {
+	// Passive is set only by the library's reviewed workspace path. Keep
+	// the mission as text without scheduling a first run or adding tickets.
+	Passive bool
+	// ResumeOnly can reconcile an interrupted reviewed child, never
+	// create a new one after the original review window.
+	ResumeOnly  bool
 	OwnerUserID string
 	RunID       string
 	Template    projecttemplates.Template
@@ -398,9 +404,11 @@ func (s *Service) Commit(ctx context.Context, scope Scope, request Request, revi
 	}
 	// Starter tasks can execute later, so they are persisted only after the
 	// required topology (or explicit standalone snapshot) is canonical.
-	if err := s.ensureStarterTasks(scope, request.ModeID, child.ID); err != nil {
-		s.rollbackNewState(scope.RunID, home, homeCreated, childID, childCreated)
-		return CommitResult{}, ErrUnavailable
+	if !scope.Passive {
+		if err := s.ensureStarterTasks(scope, request.ModeID, child.ID); err != nil {
+			s.rollbackNewState(scope.RunID, home, homeCreated, childID, childCreated)
+			return CommitResult{}, ErrUnavailable
+		}
 	}
 	// Recorded only once the commit can no longer roll back. The project is
 	// recorded even when a retry of this run reused it: ensureChild accepts an
@@ -593,6 +601,9 @@ func (s *Service) ensureChild(scope Scope, request Request, preview Preview, hom
 		if existing.OwnerUserID != scope.OwnerUserID || !placed || existing.SharedData[connectionRunKey] != scope.RunID {
 			return nil, ErrChanged
 		}
+		if scope.Passive && !SavedAttachmentForRun(existing, scope, expectedParentID, request, preview.selectedScan.Root) {
+			return nil, ErrChanged
+		}
 		if groupSnapshot != nil {
 			provenance := existing.GetTemplateProvenance()
 			if provenance == nil || provenance.GroupRequirement == nil ||
@@ -631,6 +642,9 @@ func (s *Service) ensureChild(scope Scope, request Request, preview Preview, hom
 		return s.finishManagedProject(existing, scope.Template, request.ProjectName, preview.selectedEntry)
 	}
 
+	if scope.ResumeOnly {
+		return nil, ErrChanged
+	}
 	child := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: request.WorkspaceName})
 	child.ID = childID
 	child.OwnerUserID = scope.OwnerUserID
@@ -640,7 +654,7 @@ func (s *Service) ensureChild(scope Scope, request Request, preview Preview, hom
 	if request.Goal != "" {
 		// Created with its goal, as the Create Workspace modal creates one: the
 		// first goal run is pending and starts only when the workspace is opened.
-		child.Mission, child.GoalFirstRunPending = request.Goal, true
+		child.Mission, child.GoalFirstRunPending = request.Goal, !scope.Passive
 	}
 	if request.ModeID == projecttemplates.ProjectConnectionExistingProject {
 		if err := preview.selectedScan.RecordAttachment(child, request.WorkspaceName, preview.selectedEntry, connectionReferenceID(scope.RunID)); err != nil {
@@ -848,6 +862,20 @@ func templateProvenance(template projecttemplates.Template, now time.Time, snaps
 		RuntimeRequirements: template.RuntimeRequirements, SetupWizard: template.SetupWizard,
 		AssistantProgram: workspace.CloneAssistantProgramDeclaration(program), AssistantProjectRoles: projectRoles, GroupRequirement: snapshot,
 	}
+}
+
+// SavedAttachmentForRun identifies a passive attach that reached Save
+// but may not have published its independent Home link yet.
+func SavedAttachmentForRun(child *workspace.Workspace, scope Scope, home string, request Request, folder string) bool {
+	if !scope.Passive || scope.RunID == "" || child == nil || child.ID != connectionChildID(scope.RunID) || child.Status != workspace.StatusActive ||
+		child.OwnerUserID != scope.OwnerUserID || child.ParentID != home || child.SharedData[connectionRunKey] != scope.RunID ||
+		child.Name != request.WorkspaceName || child.Mission != request.Goal || child.GoalFirstRunPending || request.ModeID != projecttemplates.ProjectConnectionExistingProject ||
+		len(child.DirectoryReferences) != 1 || child.DirectoryReferences[0].Path != folder || child.DirectoryReferences[0].ID != connectionReferenceID(scope.RunID) {
+		return false
+	}
+	entry, err := workspace.GetProjectEntryLocator(child.SharedData)
+	return err == nil && entry != nil && entry.DirectoryReferenceID == child.DirectoryReferences[0].ID &&
+		((entry.IsReference() && filepath.Base(folder) == request.EntryName) || entry.RelativePath == request.EntryName)
 }
 
 // ProjectWorkspaceIDForRun derives the canonical creator child ID. This is

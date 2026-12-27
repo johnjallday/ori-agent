@@ -559,6 +559,21 @@ export function bindExperience(c, root) {
       return;
     }
     const current = () => eligible(c) && c.active && c.workspaceId() === workspaceId;
+    if (press === 'music-project' && fresh && canLinkMusic(c, fresh)) {
+      const { openMusicProject } = await import('./music-project.js');
+      if (!current() || !root.isConnected) return;
+      const selector = button.closest('.music-add')
+        ? '.music-add > summary'
+        : '.music-base-shortlist [data-home-press="music-project"]';
+      openMusicProject({
+        restoreFocus: () => c.container.querySelector(selector)?.focus(),
+        id: workspaceId,
+        trigger: closeAddMenu(button),
+        active: current,
+        songs: count(fresh.library.total) > 0
+      });
+      return;
+    }
     const adds = { 'music-idea': 'idea', 'music-reference': 'reference' };
     if (adds[press] && fresh && canLinkMusic(c, fresh)) {
       const { openCollectedForm } = await import('./music-collected.js');

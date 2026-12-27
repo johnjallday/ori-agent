@@ -5111,6 +5111,20 @@ export class ProjectLibraryPanel {
     return { readOnly: this.readOnly, app: this.projectApp, formats: this.songFormats };
   }
 
+  async reviewMusicProject(row, trigger) {
+    const id = this.workspaceId;
+    const { openMusicProject } = await import('./music-project.js');
+    const active = () => this.workspaceId === id && trigger.isConnected;
+    if (active())
+      openMusicProject({
+        id,
+        trigger,
+        entry: row.id,
+        active,
+        navigate: () => this.saveBrowserNavigation()
+      });
+  }
+
   rowActionCell(row) {
     const cell = node('td', 'project-library-row-action');
     const action = songRowAction(row, this.rowActionOptions());
@@ -5130,6 +5144,13 @@ export class ProjectLibraryPanel {
     button.setAttribute('aria-label', `${action.label}: ${row.name || 'this project'}`);
     button.addEventListener('click', () => void this.runRowAction(row, button));
     cell.append(button);
+    if (this.musicHandoff && action.kind === 'setup') {
+      const choose = this.browserButton('Review workspace', trigger =>
+        this.reviewMusicProject(row, trigger)
+      );
+      choose.setAttribute('aria-label', 'Review workspace for ' + row.name);
+      cell.append(choose);
+    }
     return cell;
   }
 
@@ -7603,6 +7624,10 @@ export class ProjectLibraryPanel {
         );
     }
     if (!this.readOnly) {
+      if (this.musicHandoff && row.connection === 'catalog_only')
+        actions.append(
+          this.browserButton('Review workspace', trigger => this.reviewMusicProject(row, trigger))
+        );
       actions.append(
         this.browserButton('Check setup options', button => this.setupOptions(row.id, button)),
         this.browserButton('Edit project notes', button => this.editFields(detail, button))

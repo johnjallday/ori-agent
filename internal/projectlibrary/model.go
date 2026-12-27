@@ -487,6 +487,10 @@ type StudioSession struct {
 // review digests. A browser sees the review projection, never this binding or
 // a path-based selection. A creator retry is tied to one deterministic run ID.
 type ActivationBinding struct {
+	// Only the owner-confirmed passive path can consume this review.
+	ProjectReview       string    `json:"project_review,omitempty"`
+	ScanDigest          string    `json:"scan_digest,omitempty"`
+	StarWitness         string    `json:"star_witness,omitempty"`
 	EntryID             string    `json:"entry_id"`
 	EntryRevision       int64     `json:"entry_revision"`
 	RootID              string    `json:"root_id"`
@@ -529,7 +533,7 @@ func validActivationGoal(goal string) bool {
 }
 
 func (b ActivationBinding) valid() bool {
-	return (b.MapChoice == "" || b.MapChoice == "home" || validDigest(b.MapChoice)) && (b.MapSection == "" || validDigest(b.MapSection)) && validText(b.MapLabel, 255) && validActivationGoal(b.Goal) && b.EntryID != "" && validText(b.EntryID, 160) && b.EntryRevision > 0 &&
+	return ((b.ProjectReview == "" && b.ScanDigest == "" && b.StarWitness == "") || (validDigest(b.ProjectReview) && validDigest(b.ScanDigest) && b.MapChoice == "home" && validText(b.StarWitness, 80))) && (b.MapChoice == "" || b.MapChoice == "home" || validDigest(b.MapChoice)) && (b.MapSection == "" || validDigest(b.MapSection)) && validText(b.MapLabel, 255) && validActivationGoal(b.Goal) && b.EntryID != "" && validText(b.EntryID, 160) && b.EntryRevision > 0 &&
 		b.RootID != "" && validText(b.RootID, 160) && b.RootRevision > 0 &&
 		validRelative(b.RelativeFolder) && b.FolderIdentity != "" && validText(b.FolderIdentity, 160) &&
 		b.ProjectFile != "" && len(b.ProjectFile) <= 255 && validText(b.ProjectFile, 255) &&

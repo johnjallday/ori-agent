@@ -63,7 +63,8 @@ export function shortlistPanel(view, writable) {
     ? `<button type="button" data-home-press="shortlist">View shortlist <span aria-hidden="true">→</span></button>`
     : '';
   return `<section class="home-experience-panel music-base-shortlist" aria-labelledby="musicBaseShortlist"><header><h3 id="musicBaseShortlist" tabindex="-1">Shortlist (${total})</h3>${more}</header>
-    ${rows ? '<ul>' + rows + '</ul>' : empty}<p role="status" class="music-shortlist-status"></p></section>`;
+    ${rows ? '<ul>' + rows + '</ul>' : empty}
+    ${writable ? `<p class="music-base-foot">${press('music-project', 'Choose a project')}</p>` : ''}<p role="status" class="music-shortlist-status"></p></section>`;
 }
 
 /** libraryPanel is the songs the linked folders show, and the way to both. */
@@ -126,6 +127,7 @@ export function addMenu() {
     item('music-add-folders', 'Link folders', 'List songs where they are') +
     item('music-idea', 'Song idea', 'A title and a first thought') +
     item('music-reference', 'Web reference', 'An address worth coming back to') +
+    item('music-project', 'Choose a project', 'Review a song or start from scratch') +
     item('music-workspace', 'New workspace', 'For a project with its own goal and files') +
     '</div></details>'
   );

@@ -142,3 +142,37 @@ func (s *Store) shortlistTotal(scope Scope, doc Document, state *workspace.Assis
 	}
 	return total
 }
+
+// ShortlistSong is an owner projection of saved metadata. No file scan,
+// project context, or manager tool call is needed to prepare the choice.
+type ShortlistSong struct {
+	ID, Name, WorkspaceID string
+	Revision              int64
+	StarredAt             time.Time
+}
+
+func (s *Store) ShortlistSongs(scope Scope) ([]ShortlistSong, error) {
+	doc, state, err := s.readSnapshot(scope)
+	if err != nil {
+		return nil, err
+	}
+	roots, linked, inactive := libraryPlaces(doc, state)
+	var songs []ShortlistSong
+	for _, e := range doc.KeptEntries() {
+		if e.StarredAt == nil {
+			continue
+		}
+		row := s.projectSearchRow(scope, e, roots, linked, inactive, false)
+		if e.current(row, roots, inactive) {
+			song := ShortlistSong{ID: e.ID, Name: row.Name, Revision: e.Revision, StarredAt: *e.StarredAt}
+			if row.Connection == "connected" && e.Link != nil {
+				song.WorkspaceID = e.Link.WorkspaceID
+			}
+			songs = append(songs, song)
+		}
+	}
+	slices.SortFunc(songs, func(a, b ShortlistSong) int {
+		return cmp.Or(b.StarredAt.Compare(a.StarredAt), cmp.Compare(a.ID, b.ID))
+	})
+	return songs, nil
+}
