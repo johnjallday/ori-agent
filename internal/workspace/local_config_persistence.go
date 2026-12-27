@@ -275,6 +275,10 @@ func (s *FileStore) workspaceForRead(folder string, data []byte, workspaceID str
 // unconfigured legacy store, even when a partial SQL projection lost its marker.
 // Call with s.mu held; private file locks additionally serialize local owners.
 func (s *FileStore) writeWorkspaceConfigLocked(ws *Workspace, configPath string) ([]byte, error) {
+	return s.writeWorkspaceConfigAtLocked(ws, configPath, nil)
+}
+
+func (s *FileStore) writeWorkspaceConfigAtLocked(ws *Workspace, configPath string, newChild *os.Root) ([]byte, error) {
 	if s.hasLocalConfig() {
 		release, err := s.localConfig.enterWork()
 		if err != nil {
@@ -283,9 +287,15 @@ func (s *FileStore) writeWorkspaceConfigLocked(ws *Workspace, configPath string)
 		defer release()
 	}
 	folder := filepath.Dir(configPath)
-	reference, err := legacyWorkspaceReference(folder)
-	if err != nil {
-		return nil, err
+	var reference string
+	if newChild == nil {
+		var err error
+		reference, err = legacyWorkspaceReference(folder)
+		if err != nil {
+			return nil, err
+		}
+	} else if ws.WorkspaceLocalConfigID != "" {
+		return nil, ErrLocalConfigInvalid
 	}
 	if reference == "" && ws.WorkspaceLocalConfigID == "" && s.hasLocalConfig() {
 		attachment, err := workspacecontinuity.NewLocalStore(s.localConfig.db).Attachment(context.Background(), ws.ID)
@@ -293,6 +303,9 @@ func (s *FileStore) writeWorkspaceConfigLocked(ws *Workspace, configPath string)
 			return nil, err
 		}
 		if attachment.State == workspacecontinuity.Native && attachment.Provisioning {
+			if newChild != nil {
+				return nil, ErrLocalConfigInvalid // A blank project cannot provision bindings.
+			}
 			// A newly authorized native creation starts separated; unlike an
 			// upgrade, there is no legacy plaintext file to preserve. Never
 			// publish new connector grants before their private stage succeeds.
@@ -319,16 +332,22 @@ func (s *FileStore) writeWorkspaceConfigLocked(ws *Workspace, configPath string)
 		if err != nil {
 			return nil, err
 		}
+		write := func() error {
+			if newChild != nil {
+				return workspacecontinuity.ReplaceCanonicalFileInRoot(context.Background(), newChild, WorkspaceConfigFile, "", data)
+			}
+			return atomicWriteFile(configPath, data)
+		}
 		if s.hasLocalConfig() {
 			ctx := context.Background()
 			mutation, err := workspacecontinuity.NewLocalStore(s.localConfig.db).BeginFileMutation(ctx, ws.ID, WorkspaceConfigFile)
 			if err != nil {
 				return nil, err
 			}
-			if err := s.localConfig.finishFileMutation(ctx, mutation, atomicWriteFile(configPath, data)); err != nil {
+			if err := s.localConfig.finishFileMutation(ctx, mutation, write()); err != nil {
 				return nil, err
 			}
-		} else if err := atomicWriteFile(configPath, data); err != nil {
+		} else if err := write(); err != nil {
 			return nil, err
 		}
 		return data, nil

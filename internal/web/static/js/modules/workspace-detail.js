@@ -281,6 +281,7 @@ export class WorkspaceDetailPage {
     this.characterCatalogUnsubscribe = null;
     this._watchingCharacterCatalog = false;
     this.workspace = null;
+    this.interestBase = globalThis.document?.body?.dataset?.interestBase === workspaceId;
     this.tasks = [];
     this.sessions = [];
     this.tasksLoading = false;
@@ -311,6 +312,7 @@ export class WorkspaceDetailPage {
     this.directoryExplorer = new WorkspaceDirectoryExplorer(this);
     // Group-only Members panel + header identity; no-op for concrete workspaces.
     this.membersPanel = new WorkspaceMembersPanel(workspaceId);
+    this.membersPanel.interestBase = this.interestBase;
     this.membersPanel.onMembershipRead = group => {
       window.workspaceCommand?.filesView?.membershipRead(workspaceId, group);
       window.workspaceCommand?.mapTeamDeck?.update();

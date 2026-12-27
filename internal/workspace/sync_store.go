@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
@@ -261,6 +262,20 @@ var ErrWorkspaceMirrorsDiverged = errors.New("workspace mirrors diverged; reconc
 // primary update is a single conditional statement), and a folder rollback
 // restores the exact previous bytes rather than a further bumped version.
 func (s *SyncStore) Save(ws *Workspace) error {
+	return s.saveWorkspace(ws, nil)
+}
+
+// SaveReviewedChild creates a new, blank child only under the directory
+// whose identity was checked by the owner’s project review.
+func (s *SyncStore) SaveReviewedChild(ws *Workspace, parent os.FileInfo) error {
+	if s.fileSync == nil || ws == nil || ws.ParentID == "" || ws.Status != StatusActive ||
+		parent == nil || !parent.IsDir() || ws.Version != 0 || ws.IsAnchored() || len(ws.Tasks) != 0 {
+		return ErrReviewedParentChanged
+	}
+	return s.saveWorkspace(ws, parent)
+}
+
+func (s *SyncStore) saveWorkspace(ws *Workspace, parent os.FileInfo) error {
 	if s.fileSync.hasLocalConfig() && ws != nil {
 		local := s.fileSync.localConfig
 		release, err := local.enterWork()
@@ -277,12 +292,12 @@ func (s *SyncStore) Save(ws *Workspace) error {
 		}
 		// Retain the outer barrier through the primary write AND any rollback.
 		// A panic leaves it pending for explicit canonical reconciliation.
-		return local.finishFileMutation(ctx, mutation, s.save(ws))
+		return local.finishFileMutation(ctx, mutation, s.save(ws, parent))
 	}
-	return s.save(ws)
+	return s.save(ws, parent)
 }
 
-func (s *SyncStore) save(ws *Workspace) error {
+func (s *SyncStore) save(ws *Workspace, parent os.FileInfo) error {
 	if s.fileSync != nil && ws != nil && ws.Status != StatusTrashed && ws.Status != StatusMissing {
 		// Lock order: continuity work gate, folder fence, then the FileStore mutex.
 		release, workErr := s.fileSync.enterContinuityWork()
@@ -301,6 +316,9 @@ func (s *SyncStore) save(ws *Workspace) error {
 			primaryBefore, _ = cloneWorkspaceForRebind(existing)
 		}
 		diskBefore := fence.Before()
+		if parent != nil && (primaryBefore != nil || diskBefore != nil) {
+			return ErrReviewedParentChanged
+		}
 
 		if resolver, ok := s.primary.(SlugResolver); ok && IsCanonicalWorkspaceSlug(ws.FolderSlug) {
 			if owner, err := resolver.ResolveSlug(ws.FolderSlug); err == nil && owner != nil && owner.ID != ws.ID {
@@ -405,7 +423,7 @@ func (s *SyncStore) save(ws *Workspace) error {
 		} else {
 			ws.RetireFilingFrom(diskBefore)
 		}
-		if err := s.fileSync.saveFenced(ws, fence); err != nil {
+		if err := s.fileSync.saveFenced(ws, fence, parent); err != nil {
 			return fmt.Errorf("failed to sync workspace to disk: %w", err)
 		}
 		var primaryErr error

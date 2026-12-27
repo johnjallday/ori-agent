@@ -2308,7 +2308,9 @@ export class WorkspaceCommandView {
       (this.isPersonalHQ()
         ? '<span class="ws-cmd-hq-badge">Personal HQ</span>'
         : this.isGroupWorkspace()
-          ? '<span class="ws-cmd-group-badge">Group</span>'
+          ? '<span class="ws-cmd-group-badge">' +
+            (this.page?.interestBase ? 'Base' : 'Group') +
+            '</span>'
           : '') +
       '</div>' +
       (description
@@ -6987,6 +6989,7 @@ export class WorkspaceCommandView {
       const proceed = window.confirm(
         (roleId === 'manager' ||
         (roleId === 'group-manager' &&
+          !this.page?.interestBase &&
           this.page?.workspace?.shared_data?.optional_group_manager === true)
           ? 'You will need to set up a Manager before using this workspace again.'
           : 'Chat in this workspace will have no agent until you fill this role.') +
@@ -15930,10 +15933,12 @@ export class WorkspaceCommandView {
     const hadFocus = typeof document !== 'undefined' && host.contains?.(document.activeElement);
     host.hidden = true;
     host.innerHTML = '';
-    if (restoreFocus || hadFocus)
-      this.container
-        .querySelector('[data-cmd-add-workspace] > summary')
-        ?.focus?.({ preventScroll: true });
+    if (restoreFocus || hadFocus) {
+      const opener =
+        this.container.querySelector('[data-cmd-add-workspace] > summary') ||
+        this.container.querySelector('[data-cmd-detachment-add]');
+      opener?.focus?.({ preventScroll: true });
+    }
   }
 
   // The rows the scoped map draws from: the members panel's tree, shaped the

@@ -1,5 +1,6 @@
 import { chromeText as text } from './workspace-command-chrome.js';
 import { experienceHTML, musicOverview, bindExperience } from './home-experience.js';
+import { bindInterestBase, interestBaseHTML } from './interest-base.js';
 import { directMembers } from './workspace-detail-members.js';
 import { linkedAgents, placesLine } from './linked-agents.js';
 import { interiorHTML, bindInterior } from './workspace-interior.js';
@@ -260,7 +261,7 @@ export function setupProjectsChipHTML(state, memberCount) {
 export function linkedWorkspacesHTML(c, title = 'Linked workspaces') {
   if (!c.isGroupWorkspace()) return '';
   // Unread or unreadable membership has no count; it is never "0".
-  const group = c.page?.membersPanel?.group;
+  const group = c.page?.membersPanel?.readFailed ? null : c.page?.membersPanel?.group;
   return (
     '<section class="ws-cmd-linked-workspaces" aria-label="Linked workspaces"><header><h3>' +
     text(title) +
@@ -268,9 +269,13 @@ export function linkedWorkspacesHTML(c, title = 'Linked workspaces') {
     (group ? '(' + directMembers(group).length + ')' : '') +
     '</span></h3>' +
     '<div class="ws-cmd-linked-actions"><button type="button" class="ws-cmd-agent-action" data-cmd-member-inventory>Member inventory</button>' +
-    addWorkspaceMenuHTML(c) +
+    (c.page?.interestBase
+      ? '<button type="button" class="ws-cmd-nav-btn" data-cmd-detachment-add aria-expanded="false">Add existing…</button>'
+      : addWorkspaceMenuHTML(c)) +
     '</div>' +
-    '</header><div data-cmd-members-host><p>Workspace membership is loading or unavailable.</p></div></section>'
+    '</header>' +
+    (c.page?.interestBase ? '<div data-cmd-detachment-picker hidden></div>' : '') +
+    '<div data-cmd-members-host><p>Workspace membership is loading or unavailable.</p></div></section>'
   );
 }
 
@@ -357,14 +362,16 @@ export function capabilityAccessHTML(c) {
 export function overviewHTML(c) {
   // The Music Base shows its workspaces beside its songs, once.
   const music = musicOverview(c);
+  const base = c.page?.interestBase === true;
   const main =
     '<main class="ws-cmd-main">' +
     welcomeHTML(c) +
     interiorHTML(c) +
+    (base ? interestBaseHTML(c) + linkedWorkspacesHTML(c, 'Projects') : '') +
     c.firstFolderHTML() +
     c.renderMissionPanel() +
     c.renderFollowUpsHost() +
-    (music ? '' : linkedWorkspacesHTML(c)) +
+    (music || base ? '' : linkedWorkspacesHTML(c)) +
     '</main>';
   const context = conversationsHTML(c) + capabilityAccessHTML(c);
   // Keep the workspace's canonical controls mounted with their usual owners.
@@ -457,6 +464,7 @@ export function bindOverview(c) {
   const root = c.container?.querySelector?.('.ws-cmd-overview');
   if (!root) return;
   bindExperience(c, root);
+  if (c.page?.interestBase) bindInterestBase(c, root);
   bindWelcome(c, root);
   bindFirstTickets(c, root);
   const focus = c.overviewFocus;
@@ -469,6 +477,11 @@ export function bindOverview(c) {
       .find(node => node.getAttribute(focus.attribute) === focus.value)
       ?.focus?.({ preventScroll: true });
   root.addEventListener('click', event => {
+    if (c.page?.interestBase && event.target.closest('[data-cmd-detachment-add]')) {
+      if (c.detachmentPickerOpen) c.closeDetachmentPicker();
+      else c.openDetachmentPicker();
+      return;
+    }
     const create = event.target.closest('[data-cmd-group-create]');
     const link = event.target.closest('[data-cmd-group-link]');
     if (create || link) {

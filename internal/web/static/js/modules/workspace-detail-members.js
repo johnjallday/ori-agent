@@ -536,7 +536,19 @@ export class WorkspaceMembersPanel {
       console.error('Failed to load group members:', err);
       this.readFailed = true;
       this.onMembershipRead?.(null);
-      this.showError('Failed to load members.');
+      if (this.interestBase) {
+        this.group = null;
+        this.els.list?.replaceChildren();
+        const count = this.els.list
+          ?.closest('.ws-cmd-linked-workspaces')
+          ?.querySelector('[data-members-count]');
+        if (count) count.textContent = '';
+      }
+      this.showError(
+        this.interestBase
+          ? 'Projects are unavailable. Reload to try again.'
+          : 'Failed to load members.'
+      );
     }
   }
 
@@ -664,7 +676,9 @@ export class WorkspaceMembersPanel {
       ?.querySelector('[data-members-count]');
     if (total) total.textContent = '(' + members.length + ')';
     if (members.length === 0) {
-      container.innerHTML = membersEmptyHTML(this.library, this.libraryQuiet);
+      container.innerHTML = this.interestBase
+        ? '<div class="group-detail-empty">No projects yet. Start one whenever you’re ready.</div>'
+        : membersEmptyHTML(this.library, this.libraryQuiet);
       container
         .querySelector('[data-members-setup-projects]')
         ?.addEventListener('click', event => this.openLibrarySheet(event.currentTarget));

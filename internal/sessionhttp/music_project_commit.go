@@ -35,7 +35,7 @@ func projectChanged(w http.ResponseWriter) {
 }
 
 func (h *Handler) ReviewMusicProject(w http.ResponseWriter, r *http.Request) {
-	scope, home, ok := h.collectedScope(w, r)
+	scope, home, ok := h.baseCollectionScope(w, r)
 	if !ok {
 		return
 	}
@@ -47,6 +47,10 @@ func (h *Handler) ReviewMusicProject(w http.ResponseWriter, r *http.Request) {
 	offer, err := h.projectOptions(ctx, scope, home, draft.EntryID)
 	if err != nil || !draft.matches(offer) {
 		projectChanged(w)
+		return
+	}
+	if !isMusicBase(scope) && h.interestProjectOccupied(ctx, offer.Destination, draft.Name) {
+		projectNameTaken(w)
 		return
 	}
 	if _, err := h.reviewedMusicItems(ctx, scope.HomeID, draft.Copies); err != nil {
@@ -84,7 +88,7 @@ func (h *Handler) ReviewMusicProject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) CommitMusicProject(w http.ResponseWriter, r *http.Request) {
-	scope, _, ok := h.collectedScope(w, r)
+	scope, _, ok := h.baseCollectionScope(w, r)
 	if !ok {
 		return
 	}
@@ -106,7 +110,12 @@ func (h *Handler) CommitMusicProject(w http.ResponseWriter, r *http.Request) {
 		return h.deliverMusicProject(r.Context(), scope, &run, tx)
 	})
 	if err != nil {
-		if errors.Is(err, projectlibrary.ErrConflict) || errors.Is(err, session.ErrProjectMaterialChanged) || errors.Is(err, sql.ErrNoRows) {
+		if !isMusicBase(scope) && (errors.Is(err, workspace.ErrWorkspaceFolderSlugConflict) || errors.Is(err, session.ErrWorkspaceSlugConflict)) {
+			projectNameTaken(w)
+			return
+		}
+		if errors.Is(err, workspace.ErrReviewedParentChanged) || errors.Is(err, workspace.ErrMaxNestingDepthExceeded) ||
+			errors.Is(err, projectlibrary.ErrConflict) || errors.Is(err, session.ErrProjectMaterialChanged) || errors.Is(err, sql.ErrNoRows) {
 			if run.state == "started" {
 				// A child or an independent Home write may already be durable.
 				// A conflict must not discard the only handle to that run.
@@ -150,6 +159,10 @@ func (h *Handler) deliverMusicProject(ctx context.Context, scope projectlibrary.
 		return err
 	}
 	d := run.Draft
+	// A resumed run must never carry Music authority into a general Base.
+	if !isMusicBase(scope) && (d.EntryID != "" || d.Access != "none" || d.Assistant != "" || d.File != "" || run.activation != "") {
+		return projectlibrary.ErrConflict
+	}
 	originals, err := h.reviewedMusicItems(ctx, home.ID, d.Copies)
 	if err != nil {
 		return projectlibrary.ErrConflict
@@ -162,6 +175,9 @@ func (h *Handler) deliverMusicProject(ctx context.Context, scope projectlibrary.
 		offer, err := h.projectOptions(ctx, scope, home, d.EntryID)
 		if err != nil || !d.matches(offer) {
 			return projectlibrary.ErrConflict
+		}
+		if !isMusicBase(scope) && h.interestProjectOccupied(ctx, offer.Destination, d.Name) {
+			return workspace.ErrWorkspaceFolderSlugConflict
 		}
 		if d.EntryID != "" {
 			creator := h.assistantLibraryActivator()
@@ -185,11 +201,12 @@ func (h *Handler) deliverMusicProject(ctx context.Context, scope projectlibrary.
 		}
 		run.state = "started"
 	}
-	if _, err := h.checkMusicTeam(scope, run); err != nil {
+	offer, err := h.checkMusicTeam(scope, run)
+	if err != nil {
 		return err
 	}
 	if d.EntryID == "" {
-		if err := h.createBlankProject(scope, run, digest); err != nil {
+		if err := h.createBlankProject(ctx, scope, run, digest, offer); err != nil {
 			return err
 		}
 	} else {
@@ -225,6 +242,10 @@ func (h *Handler) deliverMusicProject(ctx context.Context, scope projectlibrary.
 	if _, err := h.checkMusicTeam(scope, run); err != nil {
 		return err
 	}
+	var baseVersion *int64
+	if !isMusicBase(scope) {
+		baseVersion = &home.Version
+	}
 	// Keep folder-only permissions stable across the SQL transaction.
 	// The same write compares the primary owner, parent, status and version.
 	finish := func(folder *workspace.Workspace) error {
@@ -235,7 +256,7 @@ func (h *Handler) deliverMusicProject(ctx context.Context, scope projectlibrary.
 		if folder != nil && (validateMusicChild(folder, scope, run, false) != nil || primary.FolderSlug != folder.FolderSlug) {
 			return projectlibrary.ErrConflict
 		}
-		return session.NewSQLiteStore(db).CompleteMusicProject(ctx, scope.OwnerUserID, scope.HomeID, run.token, run.child, primary.Version, originals)
+		return session.NewSQLiteStore(db).CompleteMusicProject(ctx, scope.OwnerUserID, scope.HomeID, run.token, run.child, primary.Version, baseVersion, originals)
 	}
 	if h.workspaceStore != nil {
 		return h.workspaceStore.WithFencedRecord(run.child, finish)
@@ -249,8 +270,7 @@ func (h *Handler) checkMusicTeam(scope projectlibrary.Scope, run *musicRun) (pro
 	if err != nil {
 		return offer, err
 	}
-	_, version, err := h.projectBaseVersion(scope, home)
-	if err != nil || version != run.BaseVersion {
+	if err := h.projectBaseVersion(scope, home, &offer); err != nil || offer.baseVersion != run.BaseVersion {
 		return offer, projectlibrary.ErrConflict
 	}
 	if run.Draft.EntryID != "" {
@@ -264,7 +284,7 @@ func (h *Handler) checkMusicTeam(scope projectlibrary.Scope, run *musicRun) (pro
 
 const scratchProjectKey = "music_project_receipt"
 
-func (h *Handler) createBlankProject(scope projectlibrary.Scope, run *musicRun, digest string) error {
+func (h *Handler) createBlankProject(ctx context.Context, scope projectlibrary.Scope, run *musicRun, digest string, offer projectOffer) error {
 	ids, err := h.workspaceTaskStore.List()
 	if err != nil {
 		return err
@@ -274,7 +294,22 @@ func (h *Handler) createBlankProject(scope projectlibrary.Scope, run *musicRun, 
 		child.ID, child.OwnerUserID, child.ParentID = run.child, scope.OwnerUserID, scope.HomeID
 		child.Mission = run.Draft.Goal
 		child.SharedData = map[string]any{scratchProjectKey: digest}
-		if err := h.workspaceTaskStore.Save(child); err != nil {
+		if !isMusicBase(scope) {
+			store, ok := h.workspaceTaskStore.(workspace.ReviewedChildStore)
+			if !ok || offer.reviewedParent == nil {
+				return projectlibrary.ErrConflict
+			}
+			// Also recheck a resumed run that halted before saving the child.
+			if h.interestProjectOccupied(ctx, offer.Destination, child.Name) {
+				return workspace.ErrWorkspaceFolderSlugConflict
+			}
+			child.FolderSlug = workspace.Slugify(child.Name)
+			child.SharedData[manualWorkspaceKey] = true
+			err = store.SaveReviewedChild(child, offer.reviewedParent)
+		} else {
+			err = h.workspaceTaskStore.Save(child)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -346,6 +381,9 @@ func validateMusicChild(ws *workspace.Workspace, scope projectlibrary.Scope, run
 		return projectlibrary.ErrConflict
 	}
 	if d.EntryID == "" {
+		if !isMusicBase(scope) && !unassistedInterestProject(ws, scope, run) {
+			return projectlibrary.ErrConflict
+		}
 		if len(ws.DirectoryReferences) != 0 || ws.GetAssistantProjectLink() != nil {
 			return projectlibrary.ErrConflict
 		}

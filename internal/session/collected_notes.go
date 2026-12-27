@@ -6,18 +6,20 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-// Ideas and web references an owner collects in a Music Base are ordinary
+// Ideas and web references an owner collects in a Base are ordinary
 // notes with one of these tags. What keeps one from agents is a second tag,
 // workspace.NoteTagOwnerOnly, which the save adds: a person's own "song-idea"
 // tag on any other note changes nothing.
 const (
+	NoteTagBaseIdea      = "base-idea"
+	NoteTagBaseReference = "base-reference"
 	NoteTagSongIdea      = "song-idea"
 	NoteTagSongReference = "song-reference"
 )
 
 // CollectedNoteTag is the collected kind of a note with these tags, or "".
 func CollectedNoteTag(tags []string) string {
-	for _, tag := range []string{NoteTagSongReference, NoteTagSongIdea} {
+	for _, tag := range []string{NoteTagSongReference, NoteTagBaseReference, NoteTagSongIdea, NoteTagBaseIdea} {
 		if slices.Contains(tags, tag) {
 			return tag
 		}

@@ -18,6 +18,8 @@ export function openMusicProject({
   entry,
   navigate,
   restoreFocus,
+  general = false,
+  initialItem,
   songs = true
 }) {
   const doc = trigger.ownerDocument;
@@ -33,6 +35,7 @@ export function openMusicProject({
   title.tabIndex = -1;
   const close = () => dialog.close();
   const cancel = button('Cancel', close);
+  const dismiss = button('Close', close);
   let turn = 0;
   const current = () => dialog.open && active();
   const draw = (heading, back) => {
@@ -41,7 +44,7 @@ export function openMusicProject({
     status.textContent = '';
     body.replaceChildren(title, status);
     footer.replaceChildren(...(back ? [button('Back', back)] : []), cancel);
-    dialog.scrollTop = 0;
+    body.scrollTop = 0;
     title.focus();
     return () => turn === token && current();
   };
@@ -87,11 +90,12 @@ export function openMusicProject({
         body.append(button('Review again', again));
       } else {
         draw('Check your workspace');
+        footer.replaceChildren(dismiss);
         status.textContent =
           error.reason === 'unfinished'
             ? error.message
-            : 'Ori could not confirm the result. Retry to finish the same workspace.';
-        if (error.reason === 'unfinished') {
+            : 'The workspace may already exist. Retry to finish the same workspace.';
+        if (general || error.reason === 'unfinished') {
           body.append(
             node(
               'p',
@@ -111,6 +115,7 @@ export function openMusicProject({
   }
 
   function choose() {
+    if (general) return review('');
     const live = draw('Choose a project');
     const starts = node('div', '', 'music-project-starts');
     starts.append(button('Start from scratch', () => review('', choose)));
@@ -165,10 +170,9 @@ export function openMusicProject({
     } catch (error) {
       if (!live()) return;
       status.textContent = error.message;
-      body.append(
-        button('Try again', () => review(entryID, back)),
-        button('Start from scratch', () => review('', choose))
-      );
+      if (error.reason !== 'nesting_limit')
+        body.append(button('Try again', () => review(entryID, back)));
+      if (!general) body.append(button('Start from scratch', () => review('', choose)));
       return;
     }
     if (!live()) return;
@@ -221,7 +225,13 @@ export function openMusicProject({
     );
     const materials = node('div');
     body.append(materials);
-    const selected = await materialPicker(id, materials, () => current() && materials.isConnected);
+    const selected = await materialPicker(
+      id,
+      materials,
+      () => current() && materials.isConnected,
+      initialItem
+    );
+    initialItem = null;
     if (!live()) return;
     const submit = button('Review choices', async () => {
       const copies = selected();
@@ -257,6 +267,13 @@ export function openMusicProject({
         node('h3', 'Copies · ' + copies.length)
       );
       for (const item of copies) body.append(node('p', item.title + ' · ' + kindLine(item)));
+      if (copies.length)
+        body.append(
+          node(
+            'p',
+            'Anyone with access to this workspace, including future assistants, can read the copies. Originals stay in your Base.'
+          )
+        );
       body.append(node('small', 'Nothing starts automatically. No tickets are added.'));
       status.textContent = 'Checking your choices…';
       try {
@@ -293,6 +310,7 @@ export function openMusicProject({
   const unfinished = pending();
   if (unfinished) {
     draw('Finish creating your workspace');
+    footer.replaceChildren(dismiss);
     body.append(
       node(
         'p',
@@ -300,6 +318,6 @@ export function openMusicProject({
       )
     );
     footer.append(button('Retry', () => commit(unfinished, choose)));
-  } else if (entry) void review(entry, choose);
+  } else if (entry && !general) void review(entry, choose);
   else choose();
 }

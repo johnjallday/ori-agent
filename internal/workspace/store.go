@@ -248,13 +248,13 @@ func (s *FileStore) Save(ws *Workspace) error {
 		return err
 	}
 	defer fence.close()
-	return s.saveFenced(ws, fence)
+	return s.saveFenced(ws, fence, nil)
 }
 
 // saveFenced is Save's body for a caller that already holds the continuity
 // work gate and the folder fence (SyncStore keeps both across its mirror
 // writes). Lock order everywhere: continuity gate, folder fence, then s.mu.
-func (s *FileStore) saveFenced(ws *Workspace, fence *folderFence) error {
+func (s *FileStore) saveFenced(ws *Workspace, fence *folderFence, reviewedParent os.FileInfo) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -284,6 +284,9 @@ func (s *FileStore) saveFenced(ws *Workspace, fence *folderFence) error {
 		// Check nesting depth
 		depth := s.getNestingDepth(ws.ParentID)
 		if depth >= MaxNestingDepth {
+			if reviewedParent != nil {
+				return ErrMaxNestingDepthExceeded
+			}
 			return fmt.Errorf("maximum nesting depth of %d exceeded", MaxNestingDepth)
 		}
 	}
@@ -318,7 +321,18 @@ func (s *FileStore) saveFenced(ws *Workspace, fence *folderFence) error {
 			return err
 		}
 	}
-	if !exists {
+	var childRoot *os.Root
+	if reviewedParent != nil {
+		if exists {
+			return ErrReviewedParentChanged
+		}
+		root, err := createReviewedChild(parentDir, ws.FolderSlug, reviewedParent)
+		if err != nil {
+			return err
+		}
+		childRoot = root
+		defer func() { _ = childRoot.Close() }()
+	} else if !exists {
 		// Reserve the new directory atomically: a user who just placed a file,
 		// directory or link here must get a conflict, not have it adopted.
 		if err := makeNewWorkspaceFolder(folderPath); errors.Is(err, os.ErrExist) {
@@ -343,8 +357,10 @@ func (s *FileStore) saveFenced(ws *Workspace, fence *folderFence) error {
 		}
 	}
 
-	if err := ensureWorkspaceContentDirs(folderPath, ws.IsAnchored()); err != nil {
-		return err
+	if childRoot == nil {
+		if err := ensureWorkspaceContentDirs(folderPath, ws.IsAnchored()); err != nil {
+			return err
+		}
 	}
 
 	// Persist through the canonical private/portable boundary. A fenced
@@ -358,9 +374,12 @@ func (s *FileStore) saveFenced(ws *Workspace, fence *folderFence) error {
 			return err
 		}
 	}
-	data, err := s.writeWorkspaceConfigLocked(ws, configPath)
+	data, err := s.writeWorkspaceConfigAtLocked(ws, configPath, childRoot)
 	if err != nil {
 		return fmt.Errorf("failed to write workspace file: %w", err)
+	}
+	if childRoot != nil && !sameReviewedFolder(folderPath, childRoot) {
+		return ErrReviewedParentChanged
 	}
 	if fence != nil && fence.afterWrite != nil {
 		written, readErr := os.ReadFile(configPath) // #nosec G304 G703 -- the fixed workspace.json this store just wrote, not a request path.
@@ -403,6 +422,9 @@ func (s *FileStore) saveFenced(ws *Workspace, fence *folderFence) error {
 		})
 	}
 
+	if childRoot != nil {
+		return nil // Blank reviewed children have no tickets to mirror.
+	}
 	if err := syncTaskMarkdownFilesToFolderIfEnabled(folderPath, freshWS); err != nil {
 		logger.Warn("Failed to sync workspace tasks markdown", logger.Fields{
 			"workspace_id": ws.ID,

@@ -9,7 +9,7 @@ import (
 )
 
 // isMusicBase says the Home is the reviewed Music one: the only Base with a
-// shortlist, ideas and references. The caller has resolved its owner.
+// song shortlist. The caller has resolved its owner.
 func isMusicBase(scope projectlibrary.Scope) bool {
 	return scope.ProviderID == musicProviderID && scope.ProgramID == musicProgramID
 }

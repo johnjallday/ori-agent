@@ -1355,6 +1355,15 @@ body:has(.ws-cmd .home-experience) #personalAssistantLauncher .personal-assistan
 dialog.home-review.music-project {
   width: min(37rem, 96vw);
 }
+/* Keep the focused material above the action row, even when it wraps. */
+dialog.home-review.music-project[open] {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.music-project > section {
+  overflow-y: auto;
+  scroll-padding-block: 1rem 5rem;
+}
 .music-project .music-project-place {
   background: var(--hr-inset);
   border-radius: 0.65rem;
@@ -1383,4 +1392,33 @@ dialog.home-review.music-project {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.home-review .base-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.35rem 0 1rem;
+}
+.home-review .base-presets button {
+  border: 1px solid var(--hr-line);
+  background: var(--hr-inset);
+  font-size: 0.9rem;
+}
+
+.ws-cmd .interest-base {
+  display: grid;
+  gap: 0.9rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ws-cmd .interest-base .home-experience-actions {
+  margin: 0;
+}
+.ws-cmd .interest-base .home-experience-panel p {
+  margin: 0.65rem 0 0;
+  color: var(--ws-ink-dim);
+}
+.ws-cmd .interest-base .home-experience-panel p:empty {
+  display: none;
 }
