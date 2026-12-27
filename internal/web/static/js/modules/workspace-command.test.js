@@ -10743,7 +10743,8 @@ test('syncing before the header exists is a no-op', () => {
 function renderFocusView(parentGroup) {
   const commandView = parentNavView(parentGroup);
   for (const name of Object.getOwnPropertyNames(WorkspaceCommandView.prototype)) {
-    if (['constructor', 'render', 'restoreParentGroupFocus'].includes(name)) continue;
+    if (['constructor', 'render', 'placeProjectPath', 'restoreParentGroupFocus'].includes(name))
+      continue;
     const descriptor = Object.getOwnPropertyDescriptor(WorkspaceCommandView.prototype, name);
     if (typeof descriptor.value === 'function') commandView[name] = () => '';
   }
@@ -14091,4 +14092,34 @@ test('a Base member has a named path, a safe direct return and a place-bound lin
   assert.equal(nav().split('href="/workspaces/studio-sessions?mode=map"').length, 3);
   view.page.parentGroup.id = 'elsewhere';
   assert.doesNotMatch(nav(), /studio-sessions\?mode=map/);
+});
+
+test('the project path moves above the song card and hands Home back when membership disappears', () => {
+  const view = parentNavView({ ...STUDIO, base: true, owner: 'local' });
+  const home = { attr: '[data-cmd-nav-home]' };
+  const path = { attr: '[data-base-path]' };
+  const action = { attr: '[data-cmd-open-project]' };
+  const nav = (...childNodes) => ({
+    childNodes,
+    querySelector(attr) {
+      return this.childNodes.find(link => link.attr === attr);
+    },
+    replaceChildren(...nodes) {
+      this.childNodes = nodes;
+    },
+    prepend(...nodes) {
+      this.childNodes.unshift(...nodes);
+    }
+  });
+  const top = (view.projectPath = nav());
+  const bar = nav(home, path, action);
+  view.container = { querySelector: () => bar };
+  assert.equal(view.placeProjectPath(bar), top);
+  assert.equal(top.hidden, false);
+  assert.deepEqual(top.childNodes, [home, path]);
+  bar.childNodes = [action];
+  top.childNodes = [home];
+  assert.equal(view.placeProjectPath(top), bar);
+  assert.equal(top.hidden, true);
+  assert.deepEqual(bar.childNodes, [home, action]);
 });

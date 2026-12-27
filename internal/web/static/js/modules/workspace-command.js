@@ -467,6 +467,7 @@ export class WorkspaceCommandView {
   constructor(page) {
     this.page = page || null;
     this.container = document.getElementById('workspaceCommandView');
+    this.projectPath = this.container?.parentElement?.querySelector?.('[data-project-path]');
     this.active = false;
     this.firstVisit = new HQFirstVisitCard(this);
     // URL/history restoration (group 6): read the URL once at boot. `mode`
@@ -2085,11 +2086,32 @@ export class WorkspaceCommandView {
     );
   }
 
+  // A song card can fill a phone before Command starts. Keep the same
+  // links above the card, leaving the project action in Command's toolbar.
+  placeProjectPath(nav) {
+    const top = this.projectPath;
+    if (!top || !nav) return nav;
+    const path = nav.querySelector('[data-base-path]');
+    if (path && nav !== top) {
+      top.replaceChildren(nav.querySelector('[data-cmd-nav-home]'), path);
+    } else if (!path && nav === top) {
+      nav = this.container.querySelector('.ws-cmd-nav');
+      nav?.prepend(...top.childNodes);
+    } else if (!path) {
+      top.replaceChildren();
+    }
+    top.hidden = !path;
+    return path ? top : nav;
+  }
+
   // Called by the page when its parent group changes. Patches just that link
   // in the rendered header, so the selected mode and any mounted surface stay
   // as they are; a full render reads the same state through commandBarHTML.
   syncParentGroupLink() {
-    const nav = this.container?.querySelector?.('.ws-cmd-nav');
+    const nav =
+      this.projectPath && !this.projectPath.hidden
+        ? this.projectPath
+        : this.container?.querySelector?.('.ws-cmd-nav');
     if (!nav) return;
     const existing = nav.querySelector('[data-cmd-parent-group]');
     const group = this.parentGroupNav();
@@ -2111,7 +2133,8 @@ export class WorkspaceCommandView {
       nav
         .querySelector('[data-cmd-nav-home]')
         ?.insertAdjacentHTML('afterend', this.parentGroupLinkHTML());
-    if (hadFocus || backFocused) this.restoreParentGroupFocus(nav, backFocused);
+    const activeNav = this.placeProjectPath(nav);
+    if (hadFocus || backFocused) this.restoreParentGroupFocus(activeNav, backFocused);
   }
 
   homeNavURL() {
@@ -3385,8 +3408,8 @@ export class WorkspaceCommandView {
     }
     this.bindConfigDrafts();
     bindOverview(this);
-    if (parentGroupFocus)
-      this.restoreParentGroupFocus(this.container.querySelector('.ws-cmd-nav'), backFocused);
+    const activeNav = this.placeProjectPath(this.container.querySelector?.('.ws-cmd-nav'));
+    if (parentGroupFocus) this.restoreParentGroupFocus(activeNav, backFocused);
     this.bindBuildSummary();
     this.bindReadout();
     this.bindMissionPanel();

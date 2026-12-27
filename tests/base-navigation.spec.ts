@@ -8,6 +8,7 @@ import {
   seedMusicBase,
   findBase,
   rememberScan,
+  changedFiles,
   FOLDERS
 } from './helpers/music-shortlist-base';
 
@@ -371,4 +372,171 @@ test('project deep links and each Base view return to the current membership', a
   }
   await page.goto('/workspaces/' + base.slug + '?mode=files');
   await expect(command(page, 'files')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Home Files opens a project and navigation survives unavailable reads', async ({
+  page,
+  request
+}) => {
+  const { get } = client(request);
+  const rows = (await get('/api/workspaces?tree=true')).folders;
+  const base = rows.find((row: any) => row.navigation_kind === 'music');
+  const project = base.children[0];
+  await page.goto('/?view=tree');
+  const row = (id: string) => page.locator('[data-tree-row="' + id + '"]');
+  await row(base.id).press('Enter');
+  await row(project.id).click({ button: 'right' });
+  await page.locator('[data-tree-menu-action="open-page"]').click();
+  await expect(crumb(page)).toHaveText(base.name);
+  await page.route('**/api/workspaces?tree=true', route =>
+    route.fulfill({ status: 503, body: 'Unavailable' })
+  );
+  await page.reload();
+  await expect(places(page)).toContainText('Places unavailable');
+  await expect(backLink(page)).toHaveCount(0);
+  await expect(crumb(page)).toHaveCount(0);
+  await page.unroute('**/api/workspaces?tree=true');
+  await page.route('**/assistant-program/library/summary', route =>
+    route.fulfill({ status: 503, body: 'Unavailable' })
+  );
+  await page.goto('/?view=map');
+  await expect(district(page, base.id)).toContainText('Song count unavailable');
+  await expect(district(page, base.id)).toContainText('1 workspace');
+  await district(page, base.id).locator('[data-group-open]').click();
+  await command(page, 'map').click();
+  await expect(mapCount(page)).toHaveText('1 workspace · Song count unavailable');
+  await expect(tile(page, project.id)).toBeVisible();
+  await shot(page, '14-missing-count');
+  await tile(page, project.id).press('Enter');
+  await expect(backLink(page)).toBeVisible();
+});
+
+test('ordinary nested group shares a name safely with a Base', async ({ page, request }) => {
+  const { get, post } = client(request);
+  const rows = (await get('/api/workspaces?tree=true')).folders;
+  const music = rows.find((row: any) => row.navigation_kind === 'music');
+  const parent =
+    rows.find((row: any) => row.name === 'Plans') ||
+    (await post('/api/workspaces', { name: 'Plans', kind: 'group', unstaffed_group: true })).folder;
+  const child =
+    parent.children?.find((row: any) => row.name === music.name) ||
+    (
+      await post('/api/workspaces', {
+        name: music.name,
+        parent_id: parent.id,
+        kind: 'group',
+        unstaffed_group: true
+      })
+    ).folder;
+  await page.goto('/?view=map');
+  const toggle = places(page).locator('[data-expand="' + parent.id + '"]');
+  await toggle.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(destination(page, child.id)).toHaveAttribute('title', 'Shortlist Base · Group');
+  await expect(destination(page, music.id)).toHaveAttribute('title', 'Shortlist Base · Base');
+  await shot(page, '15-same-name');
+  await destination(page, child.id).click();
+  const hiring = page.getByRole('dialog', { name: 'Hire a group manager' });
+  await expect(page.locator('[data-destination="' + child.id + '"]')).toHaveAttribute(
+    'aria-current',
+    'page'
+  );
+  await expect(backLink(page)).toHaveCount(0);
+  await expect(page.locator('.interest-base')).toHaveCount(0);
+  await hiring.getByRole('button', { name: 'Cancel' }).click();
+  await expect(destination(page, '')).toHaveAttribute('aria-current', 'page');
+  await destination(page, music.id).click();
+  await expect(page.locator('.music-base-library')).toContainText('48 songs listed');
+  await destination(page, rows.find((row: any) => row.designation === 'personal_hq').id).click();
+  await expect(page.locator('body')).toHaveAttribute('data-guided-hq', /.+/);
+});
+
+test.describe('touch', () => {
+  test.use({ hasTouch: true });
+  test('narrow dark menu and project path keep memberships, teams, access and source files unchanged', async ({
+    page,
+    request
+  }) => {
+    const { get } = client(request);
+    const before = async () =>
+      (await get('/api/workspaces')).folders
+        .map((w: any) => ({
+          id: w.id,
+          parent_id: w.parent_id,
+          name: w.name,
+          folder_slug: w.folder_slug,
+          kind: w.kind,
+          status: w.status,
+          owner: w.owner_user_id,
+          team: [w.agent_count, w.agent_instances, w.entry_agent_name],
+          links: w.directory_references,
+          access: [w.installed_capabilities, w.mcp_count, w.skill_count],
+          work: w.ticket_counts,
+          project: w.shared_data?.assistant_project_link
+        }))
+        .sort((a: any, b: any) => a.id.localeCompare(b.id));
+    const initial = await before();
+    const locate = (name: string) => initial.find((w: any) => w.name === name);
+    const group = locate('Plans');
+    const ordinary = initial.find(
+      (w: any) => w.parent_id === group.id && w.name === 'Shortlist Base'
+    );
+    const project = locate('Night bus demo');
+    const writes: string[] = [];
+    page.on('request', r => {
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(r.method())) {
+        const path = new URL(r.url()).pathname;
+        if (
+          /^\/api\/workspaces(?:$|\/[^/]+(?:$|\/(?:template-setup\/start|roles|tasks|tickets|members|directory-references|assistant-program\/project\/confirm)(?:\/|$)))/.test(
+            path
+          )
+        )
+          writes.push(r.method() + ' ' + path);
+      }
+    });
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/?view=map');
+    await expect(page.locator('html')).toHaveAttribute('data-bs-theme', 'dark');
+    const open = async (id: string) => {
+      await menu(page).tap();
+      await destination(page, id).tap();
+      await expect(page.locator('body')).toHaveAttribute('data-workspace-id', id);
+    };
+    await open(locate('Desktop').id);
+    await menu(page).tap();
+    await places(page)
+      .locator('[data-expand="' + group.id + '"]')
+      .tap();
+    await shot(page, '16-touch');
+    await destination(page, ordinary.id).tap();
+    const hiring = page.getByRole('dialog', { name: 'Hire a group manager' });
+    await hiring.getByRole('button', { name: 'Cancel' }).tap();
+    await expect(page).toHaveURL(/\/\?view=map$/);
+    await open(locate('Sketchbook').id);
+    await open(project.id);
+    await expect(backLink(page)).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(() =>
+        backLink(page).evaluate(link => {
+          const rect = link.getBoundingClientRect();
+          return link.contains(
+            document.elementFromPoint(rect.left + rect.width / 2, rect.bottom - 2)
+          );
+        })
+      )
+      .toBe(true);
+    await expect(crumb(page)).toHaveText('Shortlist Base');
+    await shot(page, '17-touch-project');
+    await backLink(page).tap();
+    await expect(page.locator('.music-base-library')).toContainText('48 songs listed');
+    await command(page, 'map').tap();
+    await expect(mapCount(page)).toHaveText('1 workspace · 48 songs listed');
+    await mapCount(page).evaluate(element => element.scrollIntoView({ block: 'center' }));
+    await expect(mapCount(page)).toBeInViewport();
+    await shot(page, '18-touch-base');
+    expect(writes).toEqual([]);
+    expect(await before()).toEqual(initial);
+    expect(changedFiles(join(sandbox!, 'home'))).toEqual([]);
+  });
 });
