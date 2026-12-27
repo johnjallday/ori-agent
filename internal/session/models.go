@@ -424,6 +424,10 @@ type Workspace struct {
 	BlueprintID      string `json:"blueprint_id,omitempty"`
 	BlueprintBuiltin bool   `json:"blueprint_builtin,omitempty"`
 
+	// NavigationKind is a viewer-specific tree label only. It never grants access,
+	// starts a setup flow or selects a folder for an agent.
+	NavigationKind string `json:"navigation_kind,omitempty"`
+
 	// GroupTemplate is a bounded display summary for a program Home, derived at
 	// read time from its canonical Assistant Program state. It carries no
 	// declaration, prompt, program key, or authority, and no SQLite column backs

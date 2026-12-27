@@ -12,6 +12,7 @@
   <!-- Navigation -->
   {{template "navbar.tmpl" .}}
 
+  {{if index .Extra "HomeCommandBridge"}}<aside data-workspace-navigation hidden></aside>{{end}}
   <div class="main-content-wrapper">
     <!-- Main Content -->
     <main id="main-content" class="main-content{{if index .Extra "HomeCommandBridge"}} home-command-main{{end}}" role="main" {{if ne .CurrentPage "my-notes"}}aria-label="Dashboard"{{end}}>

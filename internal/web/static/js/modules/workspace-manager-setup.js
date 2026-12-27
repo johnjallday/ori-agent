@@ -1,3 +1,5 @@
+import { showDestinations } from './workspace-navigation.js';
+import { readWorkspaceTree } from './workspace-detail-members.js';
 import { WorkspaceCommandView } from './workspace-command.js';
 
 // No command-view mount or WorkspaceDetailPage on this route: even a failed
@@ -54,6 +56,10 @@ export function mountManagerSetup(view, action, status) {
 const action = document.getElementById('managerSetupAction');
 if (action) {
   const { workspaceId, workspaceSlug } = document.body.dataset;
+  void readWorkspaceTree().then(
+    tree => showDestinations(tree, workspaceId),
+    () => showDestinations(null, workspaceId)
+  );
   const view = new WorkspaceCommandView({ workspaceId, workspaceSlug, managerSetupOnly: true });
   void mountManagerSetup(view, action, document.getElementById('managerSetupStatus'));
 }

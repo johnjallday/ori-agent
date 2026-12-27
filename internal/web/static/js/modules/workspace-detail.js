@@ -44,6 +44,7 @@ import { WorkspacePluginsManager } from './workspace-detail-plugins.js';
 import { WorkspaceMemoryManager } from './workspace-detail-memory.js';
 import { WorkspaceFileModalManager } from './workspace-detail-file-modal.js';
 import { WorkspaceMembersPanel } from './workspace-detail-members.js';
+import { showDestinations } from './workspace-navigation.js';
 import { workspacePageURL, workspaceRootURL } from './workspace-routes.js';
 import { flattenWorkspaceTree, isGroupWorkspace } from './workspace-map-snapshot.js';
 import { bankHarvest, taskResultDeepLink, taskScheduleDeepLink } from './economy-harvest.js';
@@ -314,6 +315,7 @@ export class WorkspaceDetailPage {
     this.membersPanel = new WorkspaceMembersPanel(workspaceId);
     this.membersPanel.interestBase = this.interestBase;
     this.membersPanel.onMembershipRead = group => {
+      if (group) showDestinations(this.membersPanel.tree, workspaceId);
       window.workspaceCommand?.filesView?.membershipRead(workspaceId, group);
       window.workspaceCommand?.mapTeamDeck?.update();
     };
@@ -3939,6 +3941,7 @@ export class WorkspaceDetailPage {
       });
       if (!this.isResourceRequestCurrent(request)) return;
       if (!response.ok) {
+        showDestinations(null, request.workspaceId);
         this.children = [];
         this.renderChildren();
         return;
@@ -3948,6 +3951,7 @@ export class WorkspaceDetailPage {
       if (!this.isResourceRequestCurrent(request)) return;
 
       // One walk finds this workspace for its children and its parent group.
+      showDestinations(data.folders, request.workspaceId);
       const rows = flattenWorkspaceTree(data.folders || []);
       const currentWorkspace = rows.find(row => row.id === request.workspaceId);
       this.children = currentWorkspace?.children || [];
@@ -3956,6 +3960,7 @@ export class WorkspaceDetailPage {
     } catch (error) {
       if (!this.isResourceRequestCurrent(request)) return;
       console.error('Failed to load children workspaces:', error);
+      showDestinations(null, request.workspaceId);
       this.children = [];
       this.renderChildren();
     }

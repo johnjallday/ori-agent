@@ -131,6 +131,7 @@ import {
   welcomeOverlayPlacement
 } from './home-welcome.js';
 import { inviteToDiscover, deferDiscovery, discoveryPreference } from './project-discovery.js';
+import { showDestinations } from './workspace-navigation.js';
 import { workspacePageURL } from './workspace-routes.js';
 import {
   createMapFolderSelection,
@@ -6516,11 +6517,13 @@ import {
         state.tree = Array.isArray(data.folders) ? data.folders : [];
         state.flattened = flattenWorkspaceTree(state.tree);
         state.metadata = buildMapMetadata(state.flattened, state.tree);
+        showDestinations(state.tree);
         state.error = null;
         pruneTreeTabs();
       } catch (err) {
         console.error('home-workspace-cockpit: failed to load workspaces', err);
         state.error = err;
+        showDestinations(null);
         state.tree = [];
         state.flattened = [];
       } finally {
@@ -6592,6 +6595,7 @@ import {
         state.tree = data.folders;
         state.flattened = flattenWorkspaceTree(state.tree);
         state.metadata = buildMapMetadata(state.flattened, state.tree);
+        showDestinations(state.tree);
         state.error = null;
         state.refreshError = false;
         void selectedFolders.refresh();
@@ -6713,7 +6717,7 @@ import {
   window.addEventListener('pageshow', event => {
     if (event.persisted) {
       void refreshLibraryBadges({ force: true });
-      if (place && canHydrateWorkspaceData() && state.view === VIEW_MAP) void refreshQuietly();
+      if (canHydrateWorkspaceData()) void refreshQuietly();
     }
   });
 
