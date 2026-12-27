@@ -131,6 +131,8 @@ import {
   welcomeOverlayPlacement
 } from './home-welcome.js';
 import { inviteToDiscover, deferDiscovery, discoveryPreference } from './project-discovery.js';
+import { prepareVisit } from './base-place.js';
+import { isBase, showDestinations } from './workspace-navigation.js';
 import { workspacePageURL } from './workspace-routes.js';
 import {
   createMapFolderSelection,
@@ -2291,6 +2293,7 @@ import {
     // FR 11). Empty until the summaries answer; a Map drawn without them is
     // correct, just briefly plainer.
     libraryBadges: {},
+    songCounts: null,
     // A linked song's facts text keyed by workspace id, from each Home's
     // roster, for the tile meta line (song-card PRD FR10).
     songFacts: {},
@@ -2743,7 +2746,7 @@ import {
       workspaces: state.flattened,
       tree: state.tree,
       selectedId: state.selectedId,
-      metadata: state.metadata,
+      metadata: { ...state.metadata, songCounts: state.songCounts },
       // Farm badges and harvest piles (city-economy FR35). A projection, not
       // the whole economy: the Map draws buildings, it does not hold balances.
       economy: economyMapSnapshot(state.economy),
@@ -5884,7 +5887,10 @@ import {
       return;
     }
     fireTTFA('open-workspace');
-    window.location.href = workspaceRootURL(slug, { search: overview ? '?mode=details' : '' });
+    prepareVisit(id);
+    window.location.href = workspaceRootURL(slug, {
+      search: overview || isBase(workspace) ? '?mode=details' : ''
+    });
   }
 
   // ---- TTfA (FR141) ----
@@ -6496,7 +6502,13 @@ import {
       console.warn('home-workspace-cockpit: library badges unavailable', err);
       return;
     }
-    if (JSON.stringify(next) === JSON.stringify(state.libraryBadges)) return;
+    const songs = libraryBadgeLoader.songs();
+    if (
+      JSON.stringify(next) === JSON.stringify(state.libraryBadges) &&
+      JSON.stringify(songs) === JSON.stringify(state.songCounts)
+    )
+      return;
+    state.songCounts = songs;
     state.libraryBadges = next;
     mountMap();
   }
@@ -6516,11 +6528,13 @@ import {
         state.tree = Array.isArray(data.folders) ? data.folders : [];
         state.flattened = flattenWorkspaceTree(state.tree);
         state.metadata = buildMapMetadata(state.flattened, state.tree);
+        showDestinations(state.tree);
         state.error = null;
         pruneTreeTabs();
       } catch (err) {
         console.error('home-workspace-cockpit: failed to load workspaces', err);
         state.error = err;
+        showDestinations(null);
         state.tree = [];
         state.flattened = [];
       } finally {
@@ -6592,6 +6606,7 @@ import {
         state.tree = data.folders;
         state.flattened = flattenWorkspaceTree(state.tree);
         state.metadata = buildMapMetadata(state.flattened, state.tree);
+        showDestinations(state.tree);
         state.error = null;
         state.refreshError = false;
         void selectedFolders.refresh();
@@ -6713,7 +6728,7 @@ import {
   window.addEventListener('pageshow', event => {
     if (event.persisted) {
       void refreshLibraryBadges({ force: true });
-      if (place && canHydrateWorkspaceData() && state.view === VIEW_MAP) void refreshQuietly();
+      if (canHydrateWorkspaceData()) void refreshQuietly();
     }
   });
 

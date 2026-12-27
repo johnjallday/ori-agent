@@ -115,6 +115,22 @@ export function libraryBadgeView(summary, homeName = 'Base', now = Date.now()) {
   };
 }
 
+// A song can remain in the full library after its folder is disconnected.
+// Setup eligibility, stars and scan digests are never membership counts.
+export function songCountLabel(summary) {
+  const { initialized, listed, kept } = summary || {};
+  if (
+    initialized !== true ||
+    !Number.isSafeInteger(listed) ||
+    !Number.isSafeInteger(kept) ||
+    listed < 0 ||
+    kept < listed
+  )
+    return '';
+  const label = listed + (listed === 1 ? ' song listed' : ' songs listed');
+  return listed === kept ? label : label + ' · ' + kept + ' total';
+}
+
 /**
  * One loader per page. load() fetches each Home's summary in parallel and
  * resolves to { [homeID]: view }. A call inside the minimum interval returns
@@ -126,6 +142,7 @@ export function createLibraryBadgeLoader({
   minRefreshMs = LIBRARY_BADGE_MIN_REFRESH_MS
 } = {}) {
   let snapshot = {};
+  let songs = {};
   let loadedAt = null;
   let loadedKey = '';
   let inFlight = null;
@@ -154,12 +171,16 @@ export function createLibraryBadgeLoader({
     );
     inFlight = (async () => {
       const next = {};
+      const counts = {};
       const summaries = await Promise.all(ids.map(summaryFor));
       ids.forEach((id, index) => {
         const view = libraryBadgeView(summaries[index], names.get(id));
         if (view) next[id] = view;
+        const label = songCountLabel(summaries[index]);
+        if (label) counts[id] = label;
       });
       snapshot = next;
+      songs = counts;
       loadedAt = now();
       loadedKey = key;
       return snapshot;
@@ -171,5 +192,5 @@ export function createLibraryBadgeLoader({
     }
   }
 
-  return { load, current: () => snapshot };
+  return { load, current: () => snapshot, songs: () => songs };
 }

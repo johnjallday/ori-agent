@@ -1,3 +1,7 @@
+import { receiveVisit, prepareVisit } from './base-place.js';
+import { flattenWorkspaceTree, resolveParentGroup } from './workspace-map-snapshot.js';
+import { showDestinations } from './workspace-navigation.js';
+import { readWorkspaceTree } from './workspace-detail-members.js';
 import { WorkspaceCommandView } from './workspace-command.js';
 
 // No command-view mount or WorkspaceDetailPage on this route: even a failed
@@ -54,6 +58,44 @@ export function mountManagerSetup(view, action, status) {
 const action = document.getElementById('managerSetupAction');
 if (action) {
   const { workspaceId, workspaceSlug } = document.body.dataset;
-  const view = new WorkspaceCommandView({ workspaceId, workspaceSlug, managerSetupOnly: true });
+  const page = { workspaceId, workspaceSlug, managerSetupOnly: true };
+  receiveVisit(page);
+  const view = new WorkspaceCommandView(page);
+  const path = document.querySelector('[data-setup-path]');
+  path?.addEventListener('click', event => {
+    if (
+      event.target.closest('[data-base-return]') &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.button
+    )
+      prepareVisit(page.parentGroup?.id, true, page);
+  });
+  let revision = 0;
+  async function refreshPlaces() {
+    const read = ++revision;
+    if (path) path.hidden = true;
+    const tree = await readWorkspaceTree().catch(() => null);
+    if (read !== revision) return;
+    showDestinations(tree, workspaceId);
+    const rows = flattenWorkspaceTree(tree);
+    page.workspace = rows.find(row => row.id === workspaceId);
+    page.parentGroup = resolveParentGroup(rows, workspaceId);
+    if (!path) return;
+    path.hidden = !page.parentGroup?.base;
+    path.innerHTML = path.hidden
+      ? ''
+      : '<a class="ws-cmd-nav-btn" href="/?view=map">Home</a>' + view.parentGroupLinkHTML();
+  }
+  void refreshPlaces();
+  window.addEventListener('focus', () => void refreshPlaces());
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void refreshPlaces();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) void refreshPlaces();
+  });
   void mountManagerSetup(view, action, document.getElementById('managerSetupStatus'));
 }

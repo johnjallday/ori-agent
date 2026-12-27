@@ -94,6 +94,7 @@
   <link href="/css/variables.css" rel="stylesheet">
   <!-- Layout and Components -->
   <link href="/css/layout.css" rel="stylesheet">
+  {{if or (index .Extra "HomeCommandBridge") (index .Extra "WorkspaceID")}}<link href="/css/workspace-navigation.css" rel="stylesheet">{{end}}
   <link href="/css/components.css" rel="stylesheet">
   <!-- Feature-specific styles -->
   <link href="/styles.css" rel="stylesheet">

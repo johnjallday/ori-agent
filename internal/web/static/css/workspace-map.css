@@ -6042,3 +6042,17 @@
   top: 0.85rem;
   right: 0.85rem;
 }
+
+/* A readout in the reserved sign area, separate from any actionable badge. */
+.ws-map-song-count {
+  grid-column: 1 / -1;
+  padding: 0 6px 3px;
+  color: var(--ws-ink);
+  font: 11px/1.35 var(--ws-font-mono);
+  text-align: left;
+}
+.ws-cmd-base-count {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ws-ink);
+}

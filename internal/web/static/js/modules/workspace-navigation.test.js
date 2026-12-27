@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { destinationHTML, isBase } from './workspace-navigation.js';
+
+const ordinary = {
+  id: 'ordinary',
+  name: 'Music',
+  folder_slug: 'same',
+  kind: 'group',
+  group_template: { kind: 'managed_home' },
+  entry_agent_name: 'Producer'
+};
+const base = {
+  ...ordinary,
+  id: 'base',
+  folder_slug: 'music',
+  navigation_kind: 'music',
+  children: []
+};
+
+test('a verified empty Base has an Overview link and no made-up children', () => {
+  const html = destinationHTML([ordinary, base]);
+  assert.match(html, /Bases.+href="\/workspaces\/music\?mode=details"/);
+  assert.match(html, /0<span class="visually-hidden"> workspaces/);
+  assert.match(html, /Workspaces.+href="\/workspaces\/same"/);
+  assert.ok(!isBase(ordinary));
+  assert.ok(!isBase({ ...ordinary, navigation_kind: 'unknown' }));
+  assert.ok(!isBase({ ...base, kind: 'workspace' }));
+  assert.ok(isBase({ ...base, navigation_kind: 'provider' }));
+});
+
+test('active IDs expand nested groups while preserving explicit disclosure choices', () => {
+  const project = { id: 'p', folder_slug: 'p', name: '<song>' };
+  const tree = [{ ...ordinary, children: [{ ...base, children: [project, project] }] }];
+  const html = destinationHTML(tree, 'p');
+  assert.equal(html.match(/aria-expanded="true"/g).length, 2);
+  assert.equal(html.match(/data-destination="p"/g).length, 1);
+  assert.match(html, /href="\/workspaces\/p" aria-current="page"/);
+  assert.match(html, /&lt;song&gt;/);
+  assert.doesNotMatch(html, /<song>/);
+  assert.match(
+    destinationHTML(tree, 'p', new Map([['ordinary', false]])),
+    /data-expand="ordinary"[^>]+aria-expanded="false"/
+  );
+});
+
+test('an everyday folder is a verified link, never a name, artwork, or setup hint', () => {
+  const desktop = {
+    name: 'Desktop',
+    id: 'one',
+    everyday_folder: 'desktop',
+    quick_setup_ready_folder: 'desktop'
+  };
+  const html = destinationHTML([
+    desktop,
+    { ...desktop, id: 'two', name: 'Desk', folder_slug: 'desk', navigation_kind: 'desktop' }
+  ]);
+  assert.match(html, /Everyday folders.+data-destination="two" href="\/workspaces\/desk"/);
+  assert.match(html, /Workspaces.+data-destination="one" aria-disabled="true"/);
+  assert.doesNotMatch(html, /workspaces\/one/);
+});

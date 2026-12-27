@@ -36,7 +36,15 @@ import { workspaceNavigationHTML, workspaceSettingsHTML } from './workspace-comm
 import { isOrdinaryWorkspace } from './ordinary-workspace.js';
 import { renderWithDesign } from './workspace-app-conversation.js';
 import { WorkspacePanels } from './workspace-panels.js';
-import { libraryToSetUp } from './home-library-badges.js';
+import { isBase } from './workspace-navigation.js';
+import {
+  baseURL,
+  canRestoreBaseMap,
+  parentPlace,
+  prepareVisit,
+  restoreBaseMap
+} from './base-place.js';
+import { libraryToSetUp, songCountLabel } from './home-library-badges.js';
 import {
   searchWithoutSetupArrival,
   setupArrivalFromSearch,
@@ -465,6 +473,7 @@ export class WorkspaceCommandView {
   constructor(page) {
     this.page = page || null;
     this.container = document.getElementById('workspaceCommandView');
+    this.projectPath = this.container?.parentElement?.querySelector?.('[data-project-path]');
     this.active = false;
     this.firstVisit = new HQFirstVisitCard(this);
     // URL/history restoration (group 6): read the URL once at boot. `mode`
@@ -518,8 +527,12 @@ export class WorkspaceCommandView {
     // names a view still opens what it names (home-song-tree R32). The server
     // decides it from the Home's declaration, never from a plugin's name.
     this.fileTreeHome = document.body?.dataset?.fileTree === '1';
+    // A clean history entry for Overview must survive a reload even when
+    // this Home normally opens on Files.
+    const entry = this.page?.baseVisit;
+    this.baseMapReturnAllowed = canRestoreBaseMap(entry, globalThis.window);
     this.viewMode = resolveEffectiveMode(
-      this._urlBootState && this._urlBootState.mode,
+      this._urlBootState?.mode || (entry?.mode === 'details' ? 'details' : null),
       this.fileTreeHome ? 'files' : this.readCommandViewModePreference()
     );
     forwardRecentProjectsAnchor();
@@ -1772,6 +1785,13 @@ export class WorkspaceCommandView {
     const historyEntryState = replace
       ? { ...(window.history.state || {}) }
       : { drawerScroll: 0, focusSelector: null, trayCollapsed: this.trayCollapsed };
+    if (this.page?.baseVisit?.origin) {
+      historyEntryState.baseVisit = {
+        target: this.workspaceId(),
+        origin: this.page.baseVisit.origin,
+        mode: this.viewMode
+      };
+    }
     if (replace) window.history.replaceState(historyEntryState, '', url);
     else window.history.pushState(historyEntryState, '', url);
     this._lastSyncedURLState = nextState;
@@ -2028,6 +2048,14 @@ export class WorkspaceCommandView {
     if (!group || !slug || !workspaceId) return null;
     if (group.workspaceId !== workspaceId || group.id === workspaceId) return null;
     const name = String(group.name || '').trim() || slug;
+    if (group.base) {
+      return {
+        base: true,
+        name,
+        href: baseURL(group, parentPlace(this.page.baseVisit, group)),
+        title: 'Open the Base ' + name
+      };
+    }
     // The group's own root route: none of this page's query, task, or hash.
     return { name, href: workspaceRootURL(slug), title: 'Open the group ' + name };
   }
@@ -2038,6 +2066,22 @@ export class WorkspaceCommandView {
   parentGroupLinkHTML() {
     const group = this.parentGroupNav();
     if (!group) return '';
+    if (group.base) {
+      const href = escapeHtml(group.href);
+      const project = escapeHtml(this.page.workspace?.name || this.page.workspaceSlug);
+      const via = (this.page.parentGroup.via || [])
+        .map(
+          row =>
+            `<span aria-hidden="true">›</span><a class="ws-cmd-nav-btn ws-cmd-nav-parent" data-map-member="${escapeHtml(row.id)}" href="${escapeHtml(workspaceRootURL(row.slug))}"><span class="ws-cmd-nav-parent-name">${escapeHtml(row.name)}</span></a>`
+        )
+        .join('');
+      return `<span data-base-path>
+        <span aria-hidden="true">›</span>
+        <a class="ws-cmd-nav-btn ws-cmd-nav-parent" data-cmd-parent-group data-base-return href="${href}" title="${escapeHtml(group.title)}"><span class="ws-cmd-nav-parent-name">${escapeHtml(group.name)}</span></a>${via}
+        <span aria-hidden="true">›</span>
+        <span aria-current="page" title="${project}">${project}</span>
+        <a class="ws-cmd-nav-btn" data-base-return data-back-to-base href="${href}">Back to Base</a></span>`;
+    }
     return (
       '<a class="ws-cmd-nav-btn ws-cmd-nav-parent" data-cmd-parent-group href="' +
       escapeHtml(group.href) +
@@ -2050,14 +2094,36 @@ export class WorkspaceCommandView {
     );
   }
 
+  // A song card can fill a phone before Command starts. Keep the same
+  // links above the card, leaving the project action in Command's toolbar.
+  placeProjectPath(nav) {
+    const top = this.projectPath;
+    if (!top || !nav) return nav;
+    const path = nav.querySelector('[data-base-path]');
+    if (path && nav !== top) {
+      top.replaceChildren(nav.querySelector('[data-cmd-nav-home]'), path);
+    } else if (!path && nav === top) {
+      nav = this.container.querySelector('.ws-cmd-nav');
+      nav?.prepend(...top.childNodes);
+    } else if (!path) {
+      top.replaceChildren();
+    }
+    top.hidden = !path;
+    return path ? top : nav;
+  }
+
   // Called by the page when its parent group changes. Patches just that link
   // in the rendered header, so the selected mode and any mounted surface stay
   // as they are; a full render reads the same state through commandBarHTML.
   syncParentGroupLink() {
-    const nav = this.container?.querySelector?.('.ws-cmd-nav');
+    const nav =
+      this.projectPath && !this.projectPath.hidden
+        ? this.projectPath
+        : this.container?.querySelector?.('.ws-cmd-nav');
     if (!nav) return;
     const existing = nav.querySelector('[data-cmd-parent-group]');
     const group = this.parentGroupNav();
+    nav.querySelector('[data-cmd-nav-home]')?.setAttribute?.('href', this.homeNavURL());
     if (
       existing &&
       group &&
@@ -2067,18 +2133,31 @@ export class WorkspaceCommandView {
       return;
     const hadFocus =
       Boolean(existing) && typeof document !== 'undefined' && document.activeElement === existing;
-    existing?.remove();
+    const backFocused = Boolean(
+      existing && document.activeElement?.hasAttribute?.('data-back-to-base')
+    );
+    (existing?.closest?.('[data-base-path]') || existing)?.remove();
     if (group)
       nav
         .querySelector('[data-cmd-nav-home]')
         ?.insertAdjacentHTML('afterend', this.parentGroupLinkHTML());
-    if (hadFocus) this.restoreParentGroupFocus(nav);
+    const activeNav = this.placeProjectPath(nav);
+    if (hadFocus || backFocused) this.restoreParentGroupFocus(activeNav, backFocused);
+  }
+
+  homeNavURL() {
+    return this.parentGroupNav()?.base ||
+      isBase(this.page?.membersPanel?.group) ||
+      isBase(this.page?.currentDestination)
+      ? '/?view=map'
+      : '/';
   }
 
   // Focus follows the link to its replacement, or to Home when it is gone.
   // Only ever called when the link itself had focus, so it never steals it.
-  restoreParentGroupFocus(root) {
+  restoreParentGroupFocus(root, back = false) {
     const target =
+      (back && root?.querySelector?.('[data-back-to-base]')) ||
       root?.querySelector?.('[data-cmd-parent-group]') ||
       root?.querySelector?.('[data-cmd-nav-home]');
     target?.focus?.({ preventScroll: true });
@@ -2297,7 +2376,9 @@ export class WorkspaceCommandView {
       this.groupAccentStyle(ws) +
       '>' +
       '<div class="ws-cmd-nav">' +
-      '<a class="ws-cmd-nav-btn" data-cmd-nav-home href="/" aria-label="Back to the workspace map on Home">Home</a>' +
+      '<a class="ws-cmd-nav-btn" data-cmd-nav-home href="' +
+      this.homeNavURL() +
+      '" aria-label="Back to the workspace map on Home">Home</a>' +
       this.parentGroupLinkHTML() +
       this.projectOpenActionHTML() +
       '</div>' +
@@ -2309,7 +2390,7 @@ export class WorkspaceCommandView {
         ? '<span class="ws-cmd-hq-badge">Personal HQ</span>'
         : this.isGroupWorkspace()
           ? '<span class="ws-cmd-group-badge">' +
-            (this.page?.interestBase ? 'Base' : 'Group') +
+            (this.page?.interestBase || isBase(this.page?.membersPanel?.group) ? 'Base' : 'Group') +
             '</span>'
           : '') +
       '</div>' +
@@ -3212,9 +3293,13 @@ export class WorkspaceCommandView {
     this.workspacePanels?.syncIdentity();
     this.captureChromeState();
     captureOverview(this);
-    const parentGroupFocus =
+    const backFocused =
       typeof document !== 'undefined' &&
-      Boolean(document.activeElement?.hasAttribute?.('data-cmd-parent-group'));
+      document.activeElement?.hasAttribute?.('data-back-to-base');
+    const parentGroupFocus =
+      backFocused ||
+      (typeof document !== 'undefined' &&
+        Boolean(document.activeElement?.hasAttribute?.('data-cmd-parent-group')));
     const admin = this.container.querySelector?.('[data-cmd-admin]');
     if (admin) this.adminExpanded = admin.open;
     this.rememberCapabilityInspectorFocus();
@@ -3331,7 +3416,8 @@ export class WorkspaceCommandView {
     }
     this.bindConfigDrafts();
     bindOverview(this);
-    if (parentGroupFocus) this.restoreParentGroupFocus(this.container.querySelector('.ws-cmd-nav'));
+    const activeNav = this.placeProjectPath(this.container.querySelector?.('.ws-cmd-nav'));
+    if (parentGroupFocus) this.restoreParentGroupFocus(activeNav, backFocused);
     this.bindBuildSummary();
     this.bindReadout();
     this.bindMissionPanel();
@@ -15650,6 +15736,17 @@ export class WorkspaceCommandView {
   mapFolderNamesHTML() {
     const owner = this.page?.membersPanel;
     const count = owner?.group && !owner.readFailed ? this.detachmentMemberCount() : null;
+    const base = count !== null && isBase(owner.group);
+    const songs =
+      base && owner.group.navigation_kind === 'music'
+        ? ' · ' +
+          (this.mapSongCount === undefined
+            ? 'Loading songs…'
+            : this.mapSongCount || 'Song count unavailable')
+        : '';
+    const summary = base
+      ? `<span class="ws-cmd-base-count">${count} ${count === 1 ? 'workspace' : 'workspaces'}${escapeHtml(songs)}</span>`
+      : '';
     if (
       count !== null &&
       this.homeMapFolders?.homeID === this.workspaceId() &&
@@ -15663,7 +15760,10 @@ export class WorkspaceCommandView {
         pending,
         this.currentMemberFolderAgents().views
       );
-      if (chips) return chips;
+      if (chips) return summary + chips;
+    }
+    if (base) {
+      return summary;
     }
     return (
       '<span class="ws-cmd-map-group-bar-label">Linked workspaces</span>' +
@@ -15708,7 +15808,7 @@ export class WorkspaceCommandView {
   // when the member snapshot actually changed (see syncDetachmentMap), so a
   // signal about an unrelated workspace costs one tree fetch and no re-mount.
   async handleWorkspacesChanged(event) {
-    if (!this.isGroupWorkspace()) return;
+    if (!this.isGroupWorkspace()) return this.page?.loadChildren?.();
     const panel = this.page && this.page.membersPanel;
     if (!panel || typeof panel.reload !== 'function') return;
     const created = String((event && event.detail && event.detail.workspaceId) || '');
@@ -15972,7 +16072,7 @@ export class WorkspaceCommandView {
   // way Home shapes it, so both surfaces hand the map the same thing.
   detachmentSnapshot() {
     const panel = this.page && this.page.membersPanel;
-    const tree = (panel && Array.isArray(panel.tree) && panel.tree) || [];
+    const tree = (panel && !panel.readFailed && Array.isArray(panel.tree) && panel.tree) || [];
     const workspaces = flattenWorkspaceTree(tree);
     return { tree, workspaces, metadata: buildMapMetadata(workspaces, tree) };
   }
@@ -15989,7 +16089,9 @@ export class WorkspaceCommandView {
     return (
       groupId +
       '::' +
-      scoped.map(row => row.id + ':' + (row.parent_id || '') + ':' + (row.name || '')).join('|') +
+      JSON.stringify(
+        scoped.map(row => [row.id, row.parent_id, row.name, row.folder_slug, row.navigation_kind])
+      ) +
       // Who stands on the ground is structure too: a hired or removed agent, or
       // a new Commander, needs a place to stand.
       '::' +
@@ -16204,7 +16306,9 @@ export class WorkspaceCommandView {
       '</strong>' +
       '<button type="button" class="ws-cmd-nav-btn" data-hide-member-folders>Hide folder details</button></header>' +
       renderMapFolderDetails(state) +
-      '<a class="ws-cmd-nav-btn" href="' +
+      '<a class="ws-cmd-nav-btn" data-map-member="' +
+      escapeHtml(row.id) +
+      '" href="' +
       escapeHtml(workspacePageURL(row.folder_slug || row.id)) +
       '">Open Workspace</a>';
     slot.querySelector('[data-hide-member-folders]')?.addEventListener('click', () => {
@@ -16309,6 +16413,7 @@ export class WorkspaceCommandView {
     this.librarySummaryToken = token;
     const workspaceId = this.workspaceId();
     let offer = null;
+    let songs = '';
     const status = this.groupTemplateStatus;
     let next = null;
     if (workspaceId && status && status.kind === 'managed_home') {
@@ -16319,6 +16424,7 @@ export class WorkspaceCommandView {
         );
         if (response.ok) {
           const summary = await response.json();
+          songs = songCountLabel(summary);
           if (summary.initialized && summary.shared_assistant_offer?.label) {
             offer = { ...summary.shared_assistant_offer, workspaceId };
           }
@@ -16341,6 +16447,8 @@ export class WorkspaceCommandView {
     await folders;
     if (this.workspaceId() !== workspaceId || this.librarySummaryToken !== token) return;
     this.sharedAssistantOffer = offer;
+    this.mapSongCount = songs;
+    this.syncHomeFeedControls();
     this.mapTeamDeck?.update();
     const arrival = this._setupArrival;
     this._setupArrival = null;
@@ -16415,6 +16523,7 @@ export class WorkspaceCommandView {
     const bar = this.container?.querySelector?.('[data-map-zone="detachment"]');
     const badge = bar?.querySelector?.('.ws-cmd-map-zone-count');
     const owner = this.page?.membersPanel;
+    if (isBase(owner?.group)) this.syncHomeFeedControls();
     if (!badge || !owner?.group || owner.readFailed) return;
     const count = this.detachmentMemberCount();
     badge.textContent = String(count);
@@ -16676,7 +16785,12 @@ export class WorkspaceCommandView {
     }
     const units = this.detachmentUnits();
     const key = this.detachmentMountKey(workspaces, units);
-    const selectedId = this.pendingDetachmentSelectionId;
+    const saved =
+      this.baseMapReturnAllowed && !this.pendingDetachmentSelectionId
+        ? restoreBaseMap(this.page?.baseVisit, this.page?.membersPanel?.group, members)
+        : null;
+    this.baseMapReturnAllowed = false;
+    const selectedId = this.pendingDetachmentSelectionId || saved?.selected || '';
     const unitsSignature = JSON.stringify(units);
     if (key === this.detachmentMountedKey && !selectedId) {
       // Shape is presentation, not part of the mount key. Keep live labels and
@@ -16698,6 +16812,8 @@ export class WorkspaceCommandView {
       tree,
       metadata,
       selectedId,
+      baseCamera: saved?.camera,
+      baseChild: saved && this.page?.baseVisit?.child,
       units,
       scopeGroupId: this.workspaceId(),
       sourceFolders:
@@ -16730,7 +16846,7 @@ export class WorkspaceCommandView {
       selectOnly: true,
       hideChrome: true,
       noAutoSelect: true,
-      onOpen: id => this.openDetachmentMember(id, workspaces),
+      onOpen: id => this.openDetachmentMember(id),
       // Empty-ground Build holds the clicked coordinate; the creator it opens
       // is the same one the zone header opens (FR-13, FR-24).
       onBuild: () => this.openGroupCreator({ entryPoint: 'group_command_build' }),
@@ -16863,11 +16979,14 @@ export class WorkspaceCommandView {
     }
   }
 
-  openDetachmentMember(id, workspaces) {
-    const rows = Array.isArray(workspaces) ? workspaces : this.detachmentSnapshot().workspaces;
-    const member = rows.find(row => row && row.id === id);
-    if (!member) return;
-    this.navigateTo(workspacePageURL(member.folder_slug || member.id));
+  openDetachmentMember(id) {
+    const rows = this.detachmentSnapshot().workspaces;
+    const members =
+      window.OriWorkspaceMap?.scopeWorkspacesToGroup?.(rows, this.workspaceId()) || rows;
+    const member = members.find(row => row && row.id === id);
+    if (!member?.folder_slug) return;
+    prepareVisit(id);
+    this.navigateTo(workspacePageURL(member.folder_slug));
   }
 
   // ---------- Detachment bulk actions (multi-select, as on Home) ----------
@@ -17793,7 +17912,9 @@ export class WorkspaceCommandView {
     return (
       '<header class="ws-cmd-topbar ws-hq-header" aria-labelledby="ws-hq-title">' +
       '<div class="ws-cmd-nav">' +
-      '<a class="ws-cmd-nav-btn" data-cmd-nav-home href="/" aria-label="Back to the workspace map on Home">Home</a>' +
+      '<a class="ws-cmd-nav-btn" data-cmd-nav-home href="' +
+      this.homeNavURL() +
+      '" aria-label="Back to the workspace map on Home">Home</a>' +
       this.parentGroupLinkHTML() +
       this.projectOpenActionHTML() +
       this.commandViewSwitchHTML() +
