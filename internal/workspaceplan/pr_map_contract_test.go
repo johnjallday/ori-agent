@@ -97,6 +97,8 @@ func TestPRMapRulesStateTheLinesDevtoolsRead(t *testing.T) {
 		// The recommendation belongs to the proposal, not a new approval or file format.
 		"If one reviewable PR suffices, explain why and propose its commit groups instead of a map.",
 		"For multiple PRs, explain each split before recommending delivery.",
+		"Check **Needs** and **Touches** together before naming PRs that can run in parallel.",
+		"Fold steps without such a decision into commit groups. Preserve already approved maps.",
 		"For every proposed map, include **Recommended delivery: Standard** or **Recommended delivery: Epic**. Explain the choice in one sentence",
 		"**Standard** if every PR is useful, verifiable and safe to ship even if the rest never land.",
 		"**Epic** if the changes must ship together or the person wants one combined review.",
@@ -941,6 +943,22 @@ func TestPRMapMovesOnlyWhenAPersonFinishesAMerge(t *testing.T) {
 	}
 }
 
+// A sequence of dependent milestones can stay with the same builder. Apply
+// the grouping test before choosing a map, including for shared files.
+func TestTaskPlanningStartsWithOneBuilderAndOneDemo(t *testing.T) {
+	section := protocolSection(t, "Commits, PRs, and epics")
+	for _, required := range []string{
+		"Start with one builder and one acceptance demo.",
+		"Keep dependent changes to the same files together by default.",
+		"If the only reason to wait for a merge is to start the next group, use a commit.",
+		"Prefer parallel work across independent features.",
+	} {
+		if !strings.Contains(section, required) {
+			t.Errorf("missing proposal rule: %q", required)
+		}
+	}
+}
+
 // Serialized PRs may form a chain, but only one that starts each PR from a
 // `dev` that already holds what it needs. Work that must land together keeps
 // the epic as its default.
@@ -965,8 +983,8 @@ func TestTaskPlanningAllowsAChainOfPRsWithoutStacking(t *testing.T) {
 	}
 }
 
-// The workshop proposes a map and stops. Writing the file belongs to the
-// planning skill, so the workshop has to keep saying both.
+// The single-PR proposal comes before any map instructions. Neither path
+// saves a file from the workshop.
 func TestWorkshopProposesAMapWithoutSavingIt(t *testing.T) {
 	root, err := repositoryRoot()
 	if err != nil {
@@ -977,17 +995,21 @@ func TestWorkshopProposesAMapWithoutSavingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	workshop := strings.Join(strings.Fields(string(data)), " ")
+	proposal, _, found := strings.Cut(workshop, "Only if the work needs two or more PRs")
+	if !found || !strings.Contains(proposal, "If one PR suffices, show its commit groups instead of a map.") {
+		t.Error("the workshop must try one PR before laying out a map")
+	}
 	for _, required := range []string{
-		"Stop at the proposed map. This is a read-only workshop: don't write notes or prototypes to disk",
+		"Stop at the proposal. This workshop is read-only.",
+		"Do not write notes or prototypes to disk",
 		// The reason is known in the workshop and nowhere else, so the proposal
 		// carries it to the map.
-		"Open the proposed map with why: the problem it answers and what is true once all of it has landed, in the user's own words where you have them",
+		"Open the proposed map with why the work matters. Describe the problem it answers and what is true once all of it has landed, in the user's own words where you have them",
 		"the PRs it needs, and any file it and another PR in the map both do real work in",
 		"Apply [the grouping rule](../task-planning/SKILL.md#commits-prs-and-epics) before proposing a map.",
-		"If one PR suffices, show its commit groups instead of a map.",
 		"include the [delivery recommendation](../task-planning/references/pr-map.md#part-3-pr-map) in the proposal",
 		"an agreed map of two or more PRs kept",
-		"[task-planning skill](../task-planning/SKILL.md) as a separate step; it decides which artifact that calls for, and only it saves a map",
+		"[task-planning skill](../task-planning/SKILL.md) as a separate step. That skill decides which artifact the request calls for and only it saves a map.",
 	} {
 		if !strings.Contains(workshop, required) {
 			t.Errorf("the workshop skill is missing %q", required)

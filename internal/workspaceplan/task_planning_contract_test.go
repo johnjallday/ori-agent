@@ -363,6 +363,23 @@ func TestTaskPlanningScopesValidationWithoutDeferringRiskChecks(t *testing.T) {
 	}
 }
 
+func TestTaskPlanningKeepsRelatedWorkWithOneBuilder(t *testing.T) {
+	list := protocolSection(t, "Part 2: Task list")
+	if !strings.Contains(list, "Keep the whole journey in one task list with one acceptance demo.") {
+		t.Error("the task list should group related capabilities before choosing models")
+	}
+	owners := protocolSection(t, "Execution topology and delegation")
+	if !strings.Contains(owners, "Keep the same builder through implementation, integration and delivery.") {
+		t.Error("a milestone must not require another builder")
+	}
+	log := protocolSection(t, "Findings log")
+	for _, field := range []string{"implementation start", "PR opening", "human interventions", "second-read findings", "NOT RUN"} {
+		if !strings.Contains(log, field) {
+			t.Errorf("missing delivery observation in the findings log: %q", field)
+		}
+	}
+}
+
 // taskListTemplate returns the first fenced markdown block: the default task
 // list shape a planner copies.
 func taskListTemplate(t *testing.T) string {

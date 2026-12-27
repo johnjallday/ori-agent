@@ -22,11 +22,13 @@ every feature, so a task list does not repeat them.
 2. Identify uncertainty hotspots, external or live-system questions, shared-file
    contention, and genuinely independent work. Assess companion dependencies
    (_Companion dependency assessment_), including whether local plugins need
-   changes. For new proposals, explain [why these groups belong in one PR](../SKILL.md#commits-prs-and-epics)
-   when presenting the list. Keep an approved map's PR boundaries.
+   changes. For new proposals, apply the [grouping rule](../SKILL.md#commits-prs-and-epics).
+   Keep the whole journey in one task list with one acceptance demo. Explain
+   how the groups build toward it when presenting the list. Keep an approved
+   map's PR boundaries.
 3. Write the task list in the shape below: the scope and non-goals, the parent
-   groups (usually three to five), the acceptance demo, and dependencies and
-   ownership. Prefer thin end-to-end outcomes over architecture layers.
+   groups, the acceptance demo, and dependencies and ownership. Choose groups
+   for useful checkpoints. A group count is never a reason to split the PR.
 4. Add a recommended model chip to every implementation parent group, and name
    the builder model the chips imply (see _The builder model_).
 5. Present the task list, with the companion decision and its evidence, and
