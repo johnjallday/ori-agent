@@ -39,6 +39,8 @@ async function reopen(page: Page, id: string) {
 }
 
 const basePanel = (page: Page) => page.locator('.interest-base');
+const hireManager = (page: Page) =>
+  basePanel(page).getByRole('button', { name: 'Hire a manager', exact: true });
 const collection = (page: Page) => page.locator('dialog.music-collected[open]');
 const projects = (page: Page) => page.locator('.ws-cmd-linked-workspaces');
 
@@ -51,6 +53,7 @@ async function addTravel(page: Page) {
   await expect(page).toHaveURL(/\/workspaces\/travel\?/);
   await expect(basePanel(page)).toContainText('Ideas & references (0)');
   await expect(projects(page)).toContainText('No projects yet');
+  await expect(hireManager(page)).toBeInViewport();
   await shot(page, '05-empty');
   return (await page.locator('body').getAttribute('data-interest-base'))!;
 }
@@ -298,7 +301,7 @@ async function expectManagerRequired(request: APIRequestContext, api: string) {
   expect(await denied.text()).toContain('Manager');
 }
 
-test('add a custom Base with the keyboard and reopen it without a manager', async ({
+test('add a custom Base, cancel hiring, reopen solo and hire only on confirmation', async ({
   page,
   request
 }) => {
@@ -332,14 +335,50 @@ test('add a custom Base with the keyboard and reopen it without a manager', asyn
   expect((await get(api + '/roles')).roles.filled_count).toBe(0);
   await page.reload();
   await expect(page.locator('.ws-cmd-linked-workspaces h3')).toHaveText('Projects (0)');
+  const hire = hireManager(page);
+  await expect(hire).toBeInViewport();
+  await expect(page.locator('.ws-cmd-overview [data-cmd-roster-offer]')).toHaveCount(1);
+  const team = page.locator('.ws-cmd-team');
+  await expect(team.getByRole('button', { name: /Use an agent you have/ })).toBeVisible();
+  await expect(team.getByRole('button', { name: /Create an agent for/ })).toHaveCount(0);
   await shot(page, '02-solo');
+  await hire.press('Enter');
+  const review = page.getByRole('dialog', { name: 'Hire a manager' });
+  await expect(review.locator('[data-agent-create-field="name"]')).toBeFocused();
+  await expect(review).toContainText('Private ideas and project files stay separate.');
+  await shot(page, '22-manager-review');
+  await review.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+  await expect(hire).toBeFocused();
+  expect((await get(api + '/roles')).roles.filled_count).toBe(0);
   await expectManagerRequired(request, api);
   await page.setViewportSize({ width: 1360, height: 900 });
   await reopen(page, base.id);
   await expect(page.locator('.ws-cmd-linked-workspaces h3')).toHaveText('Projects (0)');
   await expect(page.locator('.ws-cmd-title h2')).toHaveText(name);
   await expect(page.locator('.ws-cmd-topbar')).toHaveCSS('opacity', '1');
+  await expect(hire).toBeInViewport();
   await shot(page, '03-reopened');
+  await hire.click();
+  const confirm = review.getByRole('button', { name: 'Hire manager', exact: true });
+  await expect(confirm).toBeVisible();
+  // With connected providers but no default, the existing hire form requires
+  // a model choice. This sets a default only in the disposable demo.
+  if (await confirm.isDisabled()) {
+    await review.locator('[data-agent-create-field="model"]').selectOption({ index: 1 });
+  }
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(review).toBeHidden();
+  await expect(hire).toHaveCount(0);
+  const roster = (await get(api + '/roles')).roles;
+  expect(roster.filled_count).toBe(1);
+  const manager = roster.roles.find((r: any) => r.role_id === 'group-manager');
+  expect(manager.state).toBe('filled');
+  await page.reload();
+  await expect(team).toContainText(manager.agent.name);
+  await expect(basePanel(page)).toContainText('Ideas & references (0)');
+  await expect(hire).toHaveCount(0);
+  await shot(page, '23-manager-hired');
   await page.goto('/?view=map');
   await add.click();
   await input.fill(name);

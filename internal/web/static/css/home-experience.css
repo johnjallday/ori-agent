@@ -1415,6 +1415,9 @@ dialog.home-review.music-project[open] {
 .ws-cmd .interest-base .home-experience-actions {
   margin: 0;
 }
+.ws-cmd .interest-base button[data-home-press="hire-manager"] {
+  border: 1px solid currentColor;
+}
 .ws-cmd .interest-base .home-experience-panel p {
   margin: 0.65rem 0 0;
   color: var(--ws-ink-dim);

@@ -11,11 +11,15 @@ export function interestBaseHTML(c) {
   const collection = ready
     ? collectedPanel({ collected: state.collected })
     : '<p role="status">Loading ideas and references…</p>';
+  const hire = c.baseManagerRole()
+    ? '<button type="button" data-home-press="hire-manager" data-cmd-roster-offer data-cmd-hire-role="group-manager" aria-haspopup="dialog">Hire a manager</button>'
+    : '';
   return `<div class="interest-base home-experience">
     <div class="home-experience-actions">
       <button type="button" data-home-press="idea">Add idea</button>
       <button type="button" data-home-press="reference">Save link</button>
       <button type="button" data-home-press="project">Start project</button>
+      ${hire}
     </div>
     ${collection}
   </div>`;
@@ -54,6 +58,11 @@ export function bindInterestBase(c, root) {
     const trigger = event.target.closest('[data-home-press]');
     if (!trigger || !active()) return;
     const press = trigger.dataset.homePress;
+    if (press === 'hire-manager') {
+      const row = c.baseManagerRole();
+      if (row) c.openRoleCreateModal(row.roleId, row);
+      return;
+    }
     const common = { id, trigger, active, restoreFocus: () => focus(press) };
     const startProject = initialItem => openMusicProject({ ...common, general: true, initialItem });
     if (press === 'project') startProject();
