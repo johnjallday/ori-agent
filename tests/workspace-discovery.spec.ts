@@ -210,4 +210,53 @@ test('an interview and a one-time scan suggest interests before any folder grant
   expect(
     (await list()).find((w: any) => w.name === 'Writing').shared_data?.interest_base_v1
   ).toBeUndefined();
+
+  const rename = async (id: string, name: string) => {
+    const response = await request.put('/api/workspaces/' + id, { data: { name } });
+    expect(response.ok(), await response.text()).toBeTruthy();
+  };
+  const reviewWriting = async () => {
+    await page.goto('/?view=map');
+    await findMyProjects(page);
+    await button('Choose interests instead').click();
+    await button('Writing').click();
+  };
+  await rename((await list()).find((w: any) => w.name === 'Writing').id, 'Writers group');
+  const project = await request.post('/api/workspaces', {
+    data: { name: 'Writing', blank: true, create_template_agents: false }
+  });
+  expect(project.ok(), await project.text()).toBeTruthy();
+  const standalone = (await list()).find((w: any) => w.name === 'Writing');
+  await reviewWriting();
+  await expect(card.locator('h3')).toHaveText('Essays');
+  await expect(button('Open Workspace · Writing')).toBeEnabled();
+  await shot('standalone-collision');
+  await button('Open Base').click();
+  await expect(page.locator('body')).toHaveAttribute('data-workspace-id', writing.id);
+  expect((await list()).find((w: any) => w.id === standalone.id)).toMatchObject({
+    name: 'Writing',
+    kind: 'workspace',
+    shape: 'managed',
+    agent_count: 0
+  });
+
+  await rename(standalone.id, 'Draft');
+  await page.goto('/?view=map');
+  await findMyProjects(page);
+  await button('Choose interests instead').click();
+  await card.getByPlaceholder('e.g. Gardening').fill('Stories');
+  await button('Preview').click();
+  await button('Create Base').click();
+  await expect(page).toHaveURL(/\/workspaces\/stories/);
+  const other = (await list()).find((w: any) => w.name === 'Stories');
+  await rename(other.id, 'Writing');
+  const before = await list();
+  await reviewWriting();
+  await expect(card).toContainText('Several Bases match');
+  await expect(button('Open Base')).toBeHidden();
+  await expect(button('Create Base')).toBeHidden();
+  await expect(button('Open Base · Essays')).toBeEnabled();
+  await expect(button('Open Base · Writing')).toBeEnabled();
+  await shot('ambiguous');
+  expect((await list()).map((w: any) => w.id).sort()).toEqual(before.map((w: any) => w.id).sort());
 });

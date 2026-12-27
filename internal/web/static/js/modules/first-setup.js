@@ -75,6 +75,13 @@ export function firstSetup(hq, storage) {
         save();
       }
     },
+    reviewLocation(folder) {
+      // Drop only the failed, unlinked choice. A new review is not an
+      // approval and cannot replace a recorded link or another operation.
+      if (!batch) return;
+      batch.items = batch.items.filter(item => item.folder !== folder || item.id);
+      save();
+    },
     pending(idea, reference) {
       batch.pending = { name: idea.name, reference };
       save();
@@ -110,13 +117,18 @@ export function firstSetup(hq, storage) {
     reconcile(rows, record) {
       for (const row of rows) {
         const item = find(row.idea.name);
-        if (!item || row.problem) continue;
+        if (row.problem) {
+          row.reviewLocation = row.idea.folder && !item?.id;
+          continue;
+        }
+        if (!item) continue;
         const id = row.existing?.workspace_id || row.target?.id;
         if (
           (item.id && item.id !== id) ||
           (item.link && row.folder && row.folder.link_id !== item.link)
         ) {
           row.problem = 'This destination changed. Check your map before choosing it again.';
+          row.reviewLocation = row.idea.folder && !item.id;
           delete row.folder;
           continue;
         }

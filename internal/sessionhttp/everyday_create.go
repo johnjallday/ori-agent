@@ -27,7 +27,7 @@ func (h *Handler) setupEveryday(ctx context.Context, owner, hq string, row *ever
 		return
 	}
 	if row.witness(owner, hq) != review {
-		problem := "The folder changed. Reopen Quick setup to review its location."
+		problem := "The folder changed. Review its location again before linking."
 		if row.found {
 			problem = "This folder moved or changed. " + everydayLookAgain
 		}

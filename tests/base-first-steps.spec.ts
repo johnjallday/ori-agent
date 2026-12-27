@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { readFileSync, realpathSync, mkdirSync } from 'node:fs';
+import { readFileSync, realpathSync, mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { installLocalCdn } from './helpers/offline-cdn';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
-import { previewInstalledMusic } from './helpers/project-discovery';
+import { findMyProjects, previewInstalledMusic } from './helpers/project-discovery';
 
 // Fresh split-profile demo only. Set ORI_BASE_STEPS_SANDBOX to its path.
 const sandbox = process.env.ORI_BASE_STEPS_SANDBOX;
@@ -37,6 +37,78 @@ test('skip adds nothing and never requests a scan', async ({ page, request }) =>
   await page.getByRole('button', { name: 'Skip interview', exact: true }).press('Enter');
   await expect(page.locator('.pv-choices')).toBeVisible();
   expect(calls).toEqual([]);
+  expect(await rows()).toHaveLength(before.length);
+});
+test('a changed owner or unavailable Music needs a new review before any write', async ({
+  page,
+  request
+}) => {
+  await installLocalCdn(page);
+  const writes: string[] = [];
+  page.on('request', r => {
+    if (r.url().endsWith('/create-operations')) writes.push(r.url());
+    if (r.url().endsWith('/music-base') && r.postDataJSON().action !== 'review')
+      writes.push(r.url());
+  });
+  const rows = async () => (await (await request.get('/api/workspaces')).json()).workspaces;
+  const before = await rows();
+  await page.goto('/?view=map');
+  const panel = page.locator('.first-discovery[open]');
+  const button = (name: string) => panel.getByRole('button', { name, exact: true });
+  await page.getByRole('button', { name: 'First steps', exact: true }).click();
+  await button('Choose without scanning').click();
+  await page.route('**/api/personal-assistant/music-base', route =>
+    route.fulfill({ status: 503, json: { message: 'Music is unavailable.' } })
+  );
+  await panel.getByRole('checkbox', { name: /^Making music/ }).check();
+  await button('Review 1 choice').click();
+  await expect(panel).toContainText('Music is unavailable.');
+  await expect(button('Create 1 Base')).toBeHidden();
+  await button('Finish later').click();
+  await panel.getByRole('checkbox', { name: /^Writing/ }).check();
+  await button('Review 1 choice').click();
+  await expect(button('Create 1 Base')).toBeEnabled();
+  await page.route(
+    '**/api/workspaces?discovery_hq=*',
+    async route => {
+      const response = await route.fetch();
+      const list = await response.json();
+      await route.fulfill({ response, json: { ...list, owner: 'different-owner' } });
+    },
+    { times: 1 }
+  );
+  await button('Create 1 Base').click();
+  await expect(panel).toContainText('Couldn’t verify Personal HQ');
+  await expect(button('Create 1 Base')).toBeEnabled();
+  expect(writes).toEqual([]);
+  expect(await rows()).toHaveLength(before.length);
+});
+test('replacing the reviewed Desktop invalidates the link and blocks later choices', async ({
+  page,
+  request
+}) => {
+  await installLocalCdn(page);
+  const rows = async () => (await (await request.get('/api/workspaces')).json()).workspaces;
+  const before = await rows();
+  await page.goto('/?view=map');
+  const panel = page.locator('.first-discovery[open]');
+  const button = (name: string) => panel.getByRole('button', { name, exact: true });
+  await page.getByRole('button', { name: 'First steps', exact: true }).click();
+  await button('Choose without scanning').click();
+  for (const name of [/^Desktop/, /^Writing/]) await panel.getByRole('checkbox', { name }).check();
+  await button('Review 2 choices').click();
+  await expect(panel).toContainText(join(home, 'Desktop'));
+  renameSync(join(home, 'Desktop'), join(home, 'Original Desktop'));
+  mkdirSync(join(home, 'Desktop'));
+  await button('Set up my map').click();
+  await expect(panel).toContainText('This destination changed');
+  await expect(button('Set up my map')).toBeHidden();
+  await expect(panel).toContainText('Pending');
+  await panel.screenshot({ path: join(evidence, 'stale-desktop.png') });
+  await button('Review location').click();
+  await expect(panel).toContainText('Link in place · ' + join(home, 'Desktop'));
+  await expect(button('Set up my map')).toBeEnabled();
+  await expect(panel).not.toContainText('Quick setup');
   expect(await rows()).toHaveLength(before.length);
 });
 test('review a mixed selection and start only a known project', async ({ page, request }) => {
@@ -111,4 +183,15 @@ test('review a mixed selection and start only a known project', async ({ page, r
   });
   expect(project.parent_id).toBeFalsy();
   expect(calls).toEqual(['review']);
+  await page.goto('/?view=map');
+  await findMyProjects(page);
+  const card = page.locator('#everydayFolders');
+  await card.getByRole('button', { name: 'Choose interests instead' }).click();
+  await card.getByPlaceholder('e.g. Gardening').fill(project.name);
+  await card.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(card).toContainText('This name is taken');
+  await expect(card.getByRole('button', { name: 'Create Base' })).toBeHidden();
+  await card.getByRole('button', { name: 'Open Workspace · First exhibition' }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-workspace-id', project.id);
+  expect(requests).toHaveLength(1);
 });

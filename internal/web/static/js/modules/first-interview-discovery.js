@@ -518,11 +518,25 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
       card,
       saved,
       pending,
+      reviewLocation,
       failed
     } of rows) {
       if (problem) {
         const entry = row(idea.name, 'Needs review · ' + problem, idea);
-        entry.append(button('Retry', () => run(() => preview())));
+        entry.append(
+          button(reviewLocation ? 'Review location' : 'Retry', () =>
+            run(() => {
+              if (reviewLocation) {
+                setup.reviewLocation(idea.folder);
+                chosen.set(
+                  idea.name,
+                  folderIdeas().find(item => item.folder === idea.folder)
+                );
+              }
+              return preview();
+            })
+          )
+        );
         if (idea.id === 'audio')
           entry.append(
             button('Finish later', () => {
