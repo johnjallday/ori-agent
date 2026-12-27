@@ -6,7 +6,7 @@ import { installLocalCdn } from './helpers/offline-cdn';
 
 // One fresh ORI_DEMO_SPLIT_PROFILE=1 wt demo. Never seed a normal home.
 const sandbox = process.env.ORI_FIRST_INTERVIEW_SANDBOX;
-const evidence = 'tasks/evidence-first-interview-discovery/two-steps';
+const evidence = 'tasks/evidence-base-first-steps/interview';
 const endpoint = '**/api/personal-assistant/everyday-folders';
 const draftKey = 'ori.personalHQInterview.draft.v1';
 const wizard = '#personalHQInterviewWizard';
@@ -218,13 +218,13 @@ test('multiple activities and custom names can be reviewed without creating or s
   await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(3);
   await screenshot(page, '07-phone-activities');
   await checkAccessibility(page);
-  await button(panel, 'Review 3 workspaces').click();
+  await button(panel, 'Review 3 choices').click();
   await button(panel, 'Leave out Travel').click();
-  await expect(button(panel, 'Create 2 workspaces')).toBeVisible();
+  await expect(button(panel, 'Create 2 Bases')).toBeVisible();
   await screenshot(page, '08-phone-review');
   await button(panel, 'Back').click();
   await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(2);
-  await button(panel, 'Review 2 workspaces').click();
+  await button(panel, 'Review 2 choices').click();
   await button(panel, 'Continue without creating').click();
   await expect(panel.locator('.first-question')).toContainText('to-do list');
   await panel.getByRole('radio').nth(2).check();
@@ -236,7 +236,7 @@ test('multiple activities and custom names can be reviewed without creating or s
   await button(panel, 'Skip for now').click();
   const list = (await (await request.get('/api/workspaces')).json()).workspaces;
   expect(
-    list.some((ws: any) => ws.shared_data?.discovery_interest || ws.name === 'Photography')
+    list.some((ws: any) => ws.shared_data?.interest_base_v1 || ws.name === 'Photography')
   ).toBe(false);
   expect(
     await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('ori.interests.')))
@@ -275,7 +275,7 @@ test('closing a scan cancels it and a cancelled workspace still lets me finish t
       write.call(this, k, v);
     };
   });
-  await button(panel, 'Review 1 workspace').click();
+  await button(panel, 'Review 1 choice').click();
   await button(panel, 'Leave out Software Development').click();
   await button(panel, 'Working style').click();
   await expect(panel.locator('.first-question')).toContainText('to-do list');
@@ -314,7 +314,7 @@ test('Music setup rechecks a stale Base review and never falls back to a blank w
   });
   await button(panel, 'Choose without scanning').click();
   await panel.getByRole('checkbox', { name: 'Making music' }).check();
-  await button(panel, 'Review 1 workspace').click();
+  await button(panel, 'Review 1 choice').click();
   await expect(panel).toContainText('Already enabled');
   await button(panel, 'Create Base').click();
   await expect(panel).toContainText('The Base changed');
@@ -345,21 +345,23 @@ test('a partial batch stops at a failed review and preserves verified workspaces
       return route.fulfill({ status: 409, json: { error: 'Review refused' } });
     return route.continue();
   });
-  await button(panel, 'Review 3 workspaces').click();
-  await button(panel, 'Create 3 workspaces').click();
+  await button(panel, 'Review 3 choices').click();
+  await button(panel, 'Create 3 Bases').click();
   await expect(panel).toContainText('Review refused', { timeout: 20000 });
-  await expect(panel).toContainText('Already on your map');
-  await expect(button(panel, 'Create 2 workspaces')).toBeVisible();
+  await expect(panel).toContainText('Failed · Review to retry');
+  await expect(panel).toContainText('Pending');
+  await expect(panel).toContainText('Saved · Base');
+  await expect(button(panel, 'Create 2 Bases')).toBeVisible();
   expect(reviewed).toEqual(['Learning', 'Writing']);
   const list = (await (await request.get('/api/workspaces')).json()).workspaces;
   expect(
-    list.filter((ws: any) => ws.shared_data?.discovery_interest).map((ws: any) => ws.name)
+    list.filter((ws: any) => ws.shared_data?.interest_base_v1).map((ws: any) => ws.name)
   ).toEqual(['Learning']);
   await screenshot(page, '10-paused');
   await button(panel, 'Skip interview').click();
 });
 
-test('a real scan, two blank workspaces and only one reviewed style answer', async ({
+test('a real scan, two solo Bases and only one reviewed style answer', async ({
   page,
   request
 }) => {
@@ -378,14 +380,14 @@ test('a real scan, two blank workspaces and only one reviewed style answer', asy
   await screenshot(page, '11-scan');
   await checkAccessibility(page);
   await button(panel, 'Clear all').click();
-  await panel.getByText('More workspaces').click();
+  await panel.getByText('More interests').click();
   for (const name of [/Collecting notes/, /Software Development/, /Planning travel/])
     await panel.getByRole('checkbox', { name }).check();
   await screenshot(page, '12-checklist');
-  await button(panel, 'Review 3 workspaces').click();
+  await button(panel, 'Review 3 choices').click();
   await button(panel, 'Leave out Travel').click();
   await screenshot(page, '13-workspaces');
-  await button(panel, 'Create 2 workspaces').click();
+  await button(panel, 'Create 2 Bases').click();
   await expect(panel).toContainText('Your workspaces are ready', { timeout: 20000 });
   await screenshot(page, '14-added');
   await button(panel, 'View map').click();
@@ -395,21 +397,19 @@ test('a real scan, two blank workspaces and only one reviewed style answer', asy
   await expect(panel.getByRole('radio')).toHaveCount(4);
   expect(scans).toEqual([{ hq: expect.any(String), action: 'scan' }]);
   const list = (await (await request.get('/api/workspaces')).json()).workspaces;
-  expect(list.filter((ws: any) => ws.shared_data?.discovery_interest === 'travel')).toHaveLength(0);
-  for (const [id, name] of [
-    ['notes', 'Personal Knowledge'],
-    ['code', 'Software Development']
-  ]) {
-    const matches = list.filter((ws: any) => ws.shared_data?.discovery_interest === id);
+  expect(list.filter((ws: any) => ws.name === 'Travel')).toHaveLength(0);
+  for (const name of ['Personal Knowledge', 'Software Development']) {
+    const matches = list.filter((ws: any) => ws.name === name && ws.shared_data?.interest_base_v1);
+    expect(matches[0]?.shared_data.discovery_interest).toBeUndefined();
     expect(matches).toHaveLength(1);
     expect(matches[0]).toMatchObject({
       name,
       agent_count: 0,
       open_task_count: 0,
-      shape: 'managed'
+      kind: 'group'
     });
     expect(matches[0].directory_references.map((ref: any) => ref.path)).toEqual([
-      join(sandbox!, 'home/Ori Workspaces', matches[0].folder_slug)
+      join(sandbox!, 'home/Ori Workspaces', matches[0].folder_slug, 'files')
     ]);
   }
   expect(readFileSync(join(sandbox!, 'home/Music/take.rpp'), 'utf8')).toBe('unchanged');

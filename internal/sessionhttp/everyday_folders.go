@@ -32,6 +32,8 @@ type everydayFolder struct {
 	Problem     string `json:"problem,omitempty"`
 	Review      string `json:"review,omitempty"`
 	WorkspaceID string `json:"workspace_id,omitempty"`
+	LinkID      string `json:"link_id,omitempty"`
+	LinkRequest string `json:"link_request,omitempty"`
 	Manager     string `json:"manager,omitempty"`
 	Added       bool   `json:"added,omitempty"`
 	LookReview  string `json:"look_review,omitempty"`
@@ -69,11 +71,12 @@ type everydayFolder struct {
 type everydayRequest struct {
 	// First steps reviews one role or one first look at a time. Its hire
 	// must match the saved profile name shown on the combined roster.
-	FirstSteps bool                    `json:"first_steps,omitempty"`
-	HQ         string                  `json:"hq"`
-	Action     string                  `json:"action"`
-	Selected   map[string]string       `json:"selected,omitempty"`
-	Hires      map[string]everydayHire `json:"hires,omitempty"`
+	FirstSteps  bool                    `json:"first_steps,omitempty"`
+	LinkRequest string                  `json:"link_request,omitempty"`
+	HQ          string                  `json:"hq"`
+	Action      string                  `json:"action"`
+	Selected    map[string]string       `json:"selected,omitempty"`
+	Hires       map[string]everydayHire `json:"hires,omitempty"`
 	// Scan is the token of the result the selection was made from. It names
 	// nothing: a found row is only ever confirmed against that held result.
 	Scan string `json:"scan,omitempty"`
@@ -92,6 +95,9 @@ type everydayRequest struct {
 }
 
 func (r everydayRequest) valid() bool {
+	if r.LinkRequest != "" && (r.Action != "setup" || r.Scan != "" || !validCreationOperationID(r.LinkRequest)) {
+		return false
+	}
 	if r.FirstSteps && r.Action != "review" && r.Action != "hire" {
 		return false
 	}
@@ -218,8 +224,13 @@ func (h *Handler) HandleEverydayFolders(w http.ResponseWriter, r *http.Request, 
 	for i := range rows {
 		row := &rows[i]
 		row.offer(owner, req.HQ)
+		// A First steps review may remember the expected ID to recognize
+		// an interrupted link. It cannot be submitted as a review witness.
+		if req.FirstSteps && req.Action == "review" && row.Review != "" && !row.found {
+			row.LinkID = everydayID(row.Review)
+		}
 		if review, selected := req.Selected[row.Key]; selected {
-			h.setupEveryday(r.Context(), owner, req.HQ, row, review)
+			h.setupEveryday(r.Context(), owner, req.HQ, row, review, req.LinkRequest)
 		}
 	}
 	answer := map[string]any{"folders": rows, "models": models}
@@ -427,6 +438,11 @@ func (h *Handler) checkEverydayOwner(row *everydayFolder, owner, hq, ignoreID st
 			return "The original folder changed. Check the workspace before reconnecting."
 		}
 		_, isQuick := ws.SharedData[everydayRootKey]
+		linkRequest, _ := ws.SharedData[firstStepsLinkKey].(string)
+		if reference != "" && row.LinkRequest != linkRequest {
+			return conflict
+		}
+		row.LinkRequest = linkRequest
 		if reference != "" && (quick != isQuick || manager != ws.EntryAgentName()) {
 			return conflict
 		}

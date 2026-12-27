@@ -1,93 +1,125 @@
 import { workspaceRootURL } from './workspace-routes.js';
+import { findTrashTwin, trashTwinCopy } from './trash-twin-choice.js';
 
-const isMusicBase = row =>
-  row?.kind === 'managed_home' &&
-  (row.provider?.plugin_id || row.plugin_id) === 'music-project-management' &&
-  row.program_id === 'music-producer-assistant';
-
-// Never infer membership in a Base from a title. A matching ordinary
-// workspace is only a navigation suggestion, with no changes to its role.
-export function destination(idea, hq, workspaces, catalog = {}) {
-  const home = workspaces.find(ws => ws.id === hq);
-  if (!hq || !home?.owner_user_id) throw new Error('Home changed. Reopen discovery.');
-  const owned = workspaces.filter(
-    ws =>
-      ws.id !== hq &&
-      ws.owner_user_id === home.owner_user_id &&
-      !['missing', 'trashed'].includes(ws.status)
-  );
-  const music = idea.id === 'audio';
-  const bases = music ? (catalog.group_templates || []).filter(isMusicBase) : [];
-  const base = bases[0];
-  const existing = music
-    ? owned.filter(
-        ws =>
-          isMusicBase(ws.group_template) ||
-          (base?.home?.state === 'exists' && ws.id === base.home.workspace_id)
-      )
-    : [];
-  const ordinary = owned.filter(ws => ws.kind === 'workspace' && ws.shape === 'managed');
-  const marked = idea.id
-    ? ordinary.filter(ws => ws.shared_data?.discovery_interest === idea.id)
-    : [];
-  const same = ordinary.filter(ws => ws.name?.trim().toLowerCase() === idea.name.toLowerCase());
-  const matches = existing.length ? existing : marked.length ? marked : same;
-  if (base?.home?.state === 'unreadable')
-    throw new Error('Couldn’t verify the Music Production Base. Check your map or retry.');
-  if (matches.length > 1 || bases.length > 1 || base?.availability?.state === 'ambiguous')
-    throw new Error('Several workspaces could match. Check your map before creating another.');
-  if (matches.length) {
-    const row = matches[0];
-    if (!row.id || !row.folder_slug) throw new Error('Check this workspace on your map first.');
-    return {
-      id: row.id,
-      url: workspaceRootURL(row.folder_slug),
-      name: row.name,
-      sameName: matches === same
-    };
-  }
-  if (
-    base?.home?.workspace_id ||
-    (music && (catalog.catalog_unavailable || catalog.dependency_state_unavailable))
-  )
-    throw new Error('Couldn’t verify the Music Production Base. Check your map or retry.');
-  return base?.availability?.state === 'creatable' && base.home?.state === 'absent' ? { base } : {};
+export async function discoveryTwin(name, kind = 'workspace') {
+  return findTrashTwin({ name, kind }, fetch, true);
 }
 
-// A route can be reused after a rename. Compare stable identities as well
-// as what the person actually saw before accepting a second click.
-export function destinationKey(target) {
-  if (target.url) return JSON.stringify([target.id, target.url, target.name, target.sameName]);
-  return target.base ? JSON.stringify([target.base.id, target.base.revision]) : 'blank';
+export function twinWarning(twin) {
+  const { title, consequence } = trashTwinCopy(twin);
+  return title + '. ' + consequence + ' To bring it back, use Add workspace.';
 }
 
-async function read(url) {
-  const res = await fetch(url, { cache: 'no-store', headers: { Accept: 'application/json' } });
-  if (!res.ok) throw new Error('Couldn’t check your workspaces. Try again.');
-  return res.json();
-}
-
-export async function checkDestinations(ideas, hq) {
-  const music = ideas.some(idea => idea.id === 'audio');
-  const [list, catalog] = await Promise.all([
-    read('/api/workspaces'),
-    music ? read('/api/workspaces/group-templates').catch(() => null) : undefined
-  ]);
-  if (!Array.isArray(list.workspaces))
-    throw new Error('Couldn’t check your workspaces. Try again.');
-  return ideas.map(idea => {
-    try {
-      if (idea.id === 'audio' && !Array.isArray(catalog?.group_templates))
-        throw new Error('Couldn’t check the Music Production Base. Try again.');
-      return { idea, target: destination(idea, hq, list.workspaces, catalog) };
-    } catch (error) {
-      return { idea, problem: error.message };
+export async function discoveryList(hq, musicRequest) {
+  const response = await fetch('/api/workspaces?discovery_hq=' + encodeURIComponent(hq), {
+    cache: 'no-store',
+    headers: {
+      Accept: 'application/json',
+      ...(musicRequest ? { 'X-Ori-Music-Request': musicRequest } : {})
     }
   });
+  const list = response.ok && (await response.json());
+  const home = list.workspaces?.find(ws => ws.id === hq);
+  if (
+    !hq ||
+    list.hq !== hq ||
+    !list.owner ||
+    home?.owner_user_id !== list.owner ||
+    home.status !== 'active' ||
+    !list.groups
+  )
+    throw Error('Couldn’t verify Personal HQ. Reopen discovery and try again.');
+  return list;
+}
+
+const normalized = value => value?.trim().replace(/\s+/g, ' ').toLowerCase();
+export const baseKind = kind => kind === 'base' || kind === 'music';
+export function placeLabel(kind) {
+  return { base: 'Base', music: 'Music Base', group: 'Group', workspace: 'Workspace' }[kind];
+}
+
+// Only the host classifies Bases. Names (including a verified original name)
+// and old onboarding tags are search terms, never authority to reuse or hire.
+export function destination(idea, { workspaces, owner, hq, groups }) {
+  const music = idea.id === 'audio';
+  const matches = [];
+  for (const ws of workspaces) {
+    if (ws.id === hq || ws.owner_user_id !== owner || ws.status === 'trashed') continue;
+    const group = ws.kind === 'group' && groups[ws.id];
+    const kind = ws.kind === 'workspace' ? 'workspace' : group?.kind;
+    const same = normalized(ws.name) === normalized(idea.name);
+    const legacy =
+      idea.id &&
+      kind === 'workspace' &&
+      ws.shape === 'managed' &&
+      ws.shared_data?.discovery_interest === idea.id;
+    if (!kind || kind === 'unavailable' || (kind === 'music-unavailable' && (music || same)))
+      throw Error('Couldn’t verify a Base. Check your map and review again.');
+    const candidate = music
+      ? kind === 'music'
+      : kind === 'base' && (same || normalized(group.original_name) === normalized(idea.name));
+    if (!candidate && !same && !legacy) continue;
+    if (
+      !ws.id ||
+      ws.status !== 'active' ||
+      !ws.folder_slug ||
+      !ws.name ||
+      !placeLabel(kind) ||
+      workspaces.some(
+        other =>
+          other.id !== ws.id && other.folder_slug === ws.folder_slug && other.status !== 'trashed'
+      )
+    )
+      throw Error('This destination changed. Check your map and review again.');
+    matches.push({
+      name: ws.name,
+      id: ws.id,
+      kind,
+      candidate,
+      same,
+      url: workspaceRootURL(ws.folder_slug, baseKind(kind) ? { search: '?mode=details' } : {})
+    });
+  }
+  matches.sort((a, b) => a.id.localeCompare(b.id));
+  const bases = matches.filter(row => row.candidate);
+  const context = { owner, hq, matches };
+  if (bases.length === 1)
+    return { ...context, ...bases[0], created: !!groups[bases[0].id].created };
+  if (bases.length > 1) return { ...context, kind: 'ambiguous' };
+  if (matches.some(row => row.same)) return { ...context, kind: 'conflict' };
+  return { ...context, kind: music ? 'new-music' : 'new' };
+}
+
+// Keep every displayed alternative in the comparison, including its route.
+// A map change requires another review even when the name stayed the same.
+export function destinationKey(target) {
+  return JSON.stringify([target.hq, target.owner, target.kind, target.matches, target.twin]);
+}
+
+export async function checkDestinations(ideas, hq, musicRequest) {
+  const list = await discoveryList(hq, musicRequest);
+  return Promise.all(
+    ideas.map(async idea => {
+      try {
+        const target = destination(idea, list);
+        if (target.kind === 'new') target.twin = await discoveryTwin(idea.name, 'group');
+        return { idea, target };
+      } catch (error) {
+        return { idea, problem: error.message };
+      }
+    })
+  );
 }
 
 export async function checkDestination(idea, hq) {
   const [row] = await checkDestinations([idea], hq);
   if (row.problem) throw new Error(row.problem);
   return row.target;
+}
+
+export async function recheckDestination(idea, hq, reviewed) {
+  const latest = await checkDestination(idea, hq);
+  if (destinationKey(latest) !== destinationKey(reviewed))
+    throw Error('Your map changed. Review the updated choices.');
+  return latest;
 }

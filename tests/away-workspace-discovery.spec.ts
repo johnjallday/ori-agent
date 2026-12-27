@@ -14,7 +14,7 @@ import { installLocalCdn } from './helpers/offline-cdn';
 import { findMyProjects, previewInstalledMusic } from './helpers/project-discovery';
 
 const sandbox = process.env.ORI_WORKSPACE_DISCOVERY_AWAY;
-const evidence = 'tasks/evidence-workspace-discovery';
+const evidence = 'tasks/evidence-base-first-steps/away';
 test.skip(!sandbox, 'Requires a fresh split-profile wt demo on a Mac');
 test.describe.configure({ retries: 0, timeout: 135000 });
 
@@ -157,7 +157,7 @@ test('only selected Away folders suggest private workspaces and old evidence exp
     writeSync(writing, ' revised');
     await button('Set up Writing').click();
     await expect(report).toContainText('No new workspace ideas');
-    await expect(button('Review workspace')).toHaveCount(0);
+    await expect(button('Create Base')).toHaveCount(0);
   } finally {
     closeSync(writing);
   }

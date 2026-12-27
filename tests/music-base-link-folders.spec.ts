@@ -67,19 +67,19 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     await button('Choose without scanning').click();
     await wizard.getByRole('checkbox', { name: 'Making music' }).check();
     await wizard.getByRole('checkbox', { name: 'Building software' }).check();
-    await button('Review 2 workspaces').click();
+    await button('Review 2 choices').click();
   } else {
     await wizard.getByRole('button', { name: /^Discover on my/ }).click();
     await button('Allow one scan').click();
     await expect(wizard).toContainText('REAPER', { timeout: 20000 });
     await button('Clear all').click();
     await wizard.getByRole('checkbox', { name: /^Music Production/ }).check();
-    await button('Review 1 workspace').click();
+    await button('Review 1 choice').click();
   }
   await expect(wizard).toContainText('0 linked folders', { timeout: 60000 });
   await shot('01-setup');
   expect(plans).toEqual(['review']);
-  const proceed = button(/^(Download & set up|Create) (Base|2 workspaces)$/);
+  const proceed = button(/^(Download & set up (Base|my map)|Create (Base|2 Bases))$/);
   if ((await proceed.textContent())?.includes('Download')) {
     // A network failure cannot silently fall back to an ordinary workspace.
     await page.route(
@@ -119,7 +119,7 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await button(manual ? 'I’ll decide later' : 'Hire Lyra').click();
   await expect(wizard).toContainText('Which reply', { timeout: 25000 });
   await button('Skip for now').click();
-  await page.locator('.first-start').filter({ hasText: 'Open Base' }).click();
+  await page.locator('.first-start').filter({ hasText: 'Music Production' }).click();
   await page.waitForURL('**/workspaces/' + encodeURIComponent(base.folder_slug) + '?mode=details');
   await expect(button('Set up my studio')).toBeVisible();
   await expect(page.locator('.music-add > summary')).toBeVisible();

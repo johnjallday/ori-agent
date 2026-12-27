@@ -111,6 +111,27 @@ func (h *Handler) PutWorkspaceRole(w http.ResponseWriter, r *http.Request) {
 		_ = orihttp.RespondNotFound(w, "Workspace not found")
 		return
 	}
+	// First steps can fill only the exact Base role reviewed at this HQ.
+	// Keep ordinary Team edits and legacy onboarding on their own contracts.
+	if hq := r.Header.Get("X-Ori-Discovery-HQ"); hq != "" {
+		owner, err := h.creationOperationOwner(r.Context())
+		row, readErr := h.store.GetWorkspace(r.Context(), workspaceID)
+		if err != nil || readErr != nil || row == nil || row.OwnerUserID != owner || !h.discoveryOwner(r.Context(), owner, hq) {
+			_ = orihttp.RespondConflict(w, "Review the Base from your current Personal HQ.")
+			return
+		}
+		kind := h.discoveryGroup(r.Context(), row).Kind
+		baseManager := kind == "base" && roleID == groupManagerRoleID && current.SharedData[creationOperationIDKey] == r.Header.Get("X-Ori-Base-Operation")
+		musicManager := kind == "music" && roleID == "portfolio_manager"
+		if !baseManager && !musicManager {
+			_ = orihttp.RespondConflict(w, "The Base or its manager role changed. Review the current team.")
+			return
+		}
+		if choice := staffing[roleID]; choice.Mode != roleStaffingModeCreate || h.journeyModels == nil || !h.welcomeModel(r.Context(), choice) {
+			_ = orihttp.RespondConflict(w, "The selected model is unavailable. Review the team again.")
+			return
+		}
+	}
 	if seat := agentworkspace.SeparateCatalogRole(current.GetAssistantProjectLink()); seat != "" && roleID == seat {
 		_ = orihttp.RespondConflict(w, "Review the Base assistant on the Catalog page.")
 		return

@@ -5,6 +5,19 @@ import (
 	"strings"
 )
 
+// CreatedHome checks attribution only. A caller already holding the verified
+// live Home can recognize its own completed creation without storing a review
+// token in the browser. An absent or incomplete record never proves creation.
+func (s *Service) CreatedHome(ctx context.Context, owner, key, id, review string) bool {
+	if s == nil || s.receipts == nil || owner == "" || key == "" || id == "" || review == "" {
+		return false
+	}
+	op, err := s.receipts.GetOperation(ctx, owner, OperationPrepareHome, key)
+	return err == nil && op.OwnerUserID == owner && op.OperationKind == OperationPrepareHome &&
+		op.IdempotencyKey == key && op.Status == OperationSucceeded && op.HomeCreated &&
+		op.HomeWorkspaceID == id && op.ReviewDigest == review && op.ChildWorkspaceID == "" && op.ProjectLinkID == ""
+}
+
 // ObserveHomeOperation reads only the exact existing Home-only journal and
 // review. It never evaluates a provider, claims/marks an operation, ensures a
 // Home, consumes consent or resumes a partly completed consequence. In

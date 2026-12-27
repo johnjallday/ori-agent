@@ -16,6 +16,8 @@ func TestMusicBaseRequestRejectsOtherTargetsAndUnreviewedChanges(t *testing.T) {
 		`{"action":"review"}`,
 		`{"action":"install","hq":"here"}`,
 		`{"action":"create","hq":"here"}`,
+		`{"action":"review","hq":"here","request":"eccc8bfe-01f0-45e0-b799-41324783cf3d"}`,
+		`{"action":"create","hq":"here","request":"not-a-uuid","digest":"` + strings.Repeat("a", 64) + `"}`,
 		`{"action":"link","hq":"here"}`,
 	} {
 		r := httptest.NewRequest("POST", "/", strings.NewReader(raw))

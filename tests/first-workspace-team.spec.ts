@@ -8,7 +8,7 @@ import { looksModel } from './helpers/looks-model';
 // LM_STUDIO_BASE_URL=http://127.0.0.1:8942/v1 ORI_DEMO_SPLIT_PROFILE=1 \
 // ./scripts/e2e-fresh.sh --sandbox-env ORI_TEAM_SANDBOX tests/first-workspace-team.spec.ts
 const sandbox = process.env.ORI_TEAM_SANDBOX;
-const evidence = 'tasks/evidence-first-workspace-team';
+const evidence = 'tasks/evidence-base-first-steps/teams';
 const shot = (page: Page, name: string) => page.screenshot({ path: join(evidence, name + '.png') });
 test.skip(!sandbox, 'Requires an isolated split profile');
 test.describe.configure({ mode: 'serial', retries: 0, timeout: 100000 });
@@ -28,7 +28,7 @@ test.afterAll(async () => {
   await model?.stop();
 });
 
-test('choose only two managers, see both walks, save and edit a local focus, then review a separate hire', async ({
+test('choose two Base managers after setting a model and leave Travel solo', async ({
   page,
   request
 }) => {
@@ -37,17 +37,17 @@ test('choose only two managers, see both walks, save and edit a local focus, the
   await page.setViewportSize({ width: 1366, height: 900 });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const panel = page.locator('dialog.first-discovery');
-  const sheet = page.locator('dialog.journey-sheet[open]');
-  const status = page.locator('[data-creation-map-status]');
   const list = async () =>
     (await (await request.get('/api/workspaces')).json()).workspaces.filter(
-      (row: any) => row.shared_data?.discovery_interest
+      (row: any) => row.shared_data?.interest_base_v1
     );
   const hires: string[] = [];
   const unexpected: string[] = [];
   page.on('request', r => {
+    if (r.method() === 'PUT' && r.url().endsWith('/roles/group-manager'))
+      hires.push(r.postDataJSON().name);
     if (r.method() !== 'POST') return;
-    if (r.url().endsWith('/welcome/manager')) hires.push(r.postDataJSON().choice.name);
+
     if (/\/(everyday-folders|interview\/save|welcome\/tickets|welcome\/plan)$/.test(r.url()))
       unexpected.push(r.url());
   });
@@ -56,14 +56,8 @@ test('choose only two managers, see both walks, save and edit a local focus, the
   await button('Choose without scanning').click();
   for (const name of ['Collecting notes', 'Building software', 'Planning travel'])
     await panel.getByRole('checkbox', { name }).check();
-  await button('Review 3 workspaces').click();
-  await button('Create 3 workspaces').click();
-  await expect(status).toContainText('Building 3 workspaces', { timeout: 20000 });
-  await expect(page.locator('.ws-map-struct.is-assembling:visible')).toHaveCount(3);
-  await expect(panel).toBeHidden();
-  await status.getByText('Skip animation').click();
-  await expect(panel).toBeVisible();
-  await expect(page.locator('.is-assembling,.is-awaiting-build')).toHaveCount(0);
+  await button('Review 3 choices').click();
+  await button('Create 3 Bases').click();
   await expect(panel).toContainText('Choose a default model', { timeout: 25000 });
   await shot(page, '01-solo');
   expect(hires).toEqual([]);
@@ -73,8 +67,10 @@ test('choose only two managers, see both walks, save and edit a local focus, the
   expect(chosen.ok(), await chosen.text()).toBeTruthy();
   await button('Check again').click();
   await expect(panel).toContainText('3 of 3 selected');
-  const notesName = panel.getByRole('textbox', { name: 'Knowledge Manager name' });
-  const softwareName = panel.getByRole('textbox', { name: 'Engineering Manager name' });
+  const notesName = panel.getByRole('textbox', { name: 'Base manager · Personal Knowledge name' });
+  const softwareName = panel.getByRole('textbox', {
+    name: 'Base manager · Software Development name'
+  });
   await expect(notesName).toHaveValue('Olive');
   await expect(softwareName).toHaveValue('Ada');
   const roles = (await (await request.get('/api/workspace-team-options')).json()).discovery_roles;
@@ -121,13 +117,6 @@ test('choose only two managers, see both walks, save and edit a local focus, the
   await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'light'));
   await page.setViewportSize({ width: 1366, height: 900 });
   await button('Hire 2 managers').click();
-  await expect(status).toContainText('2 managers are on their way', { timeout: 15000 });
-  await expect(status).toContainText('River · Ada');
-  await expect(page.locator('.everyday-walker:visible')).toHaveCount(2);
-  await expect(panel).toBeHidden();
-  await shot(page, '04-walk-together');
-  await status.getByText('Skip animation').click();
-  await expect(page.locator('.everyday-walker,.is-awaiting-manager')).toHaveCount(0);
   await expect(panel).toContainText('2 managers joined');
   await expect(panel.getByRole('radio')).toHaveCount(4);
   await shot(page, '06-style');
@@ -147,63 +136,10 @@ test('choose only two managers, see both walks, save and edit a local focus, the
     expect(row.open_task_count).toBe(0);
     expect(row.directory_references).toHaveLength(1);
   }
-  await page.locator('.first-start').filter({ hasText: 'Meet River' }).click();
-  await expect(sheet).toContainText('Let’s make your notes useful');
-  await expect(sheet).toContainText('River · Knowledge Manager');
-  await shot(page, '08-focus');
-  await sheet.getByRole('checkbox', { name: 'Connect related notes' }).check();
-  await sheet.getByRole('checkbox', { name: 'Capture ideas' }).check();
-  await button('Review focus').click();
-  await shot(page, '09-review');
-  const notes = async () => (await list()).find((r: any) => r.name === 'Personal Knowledge');
-  expect((await notes()).shared_data.workspace_focus).toBeUndefined();
-  await button('Save focus').click();
-  const welcome = page.locator('.journey-welcome');
-  await expect(welcome).toContainText('Ash · Notes Librarian');
-  await shot(page, '10-saved');
-  expect((await notes()).agent_count).toBe(1);
-  await button('Edit focus').click();
-  await sheet.getByRole('checkbox', { name: 'Connect related notes' }).uncheck();
-  await button('Review focus').click();
-  await button('Save focus').click();
-  await expect(welcome).toContainText('Ash · Notes Librarian');
-  await button('Review specialist').click();
-  await expect(sheet).toContainText('No ticket');
-  await shot(page, '11-specialist');
-  await button('Hire specialist').click();
-  await expect(sheet).toHaveCount(0);
-  await expect(welcome).toContainText('Your focus · Capture ideas');
-  expect(await notes()).toMatchObject({
-    agent_count: 2,
-    open_task_count: 0,
-    shared_data: { workspace_focus: ['Capture ideas'] }
-  });
-  for (const row of await list())
-    if (row.name !== 'Personal Knowledge') expect(row.shared_data.workspace_focus).toBeUndefined();
   expect(unexpected).toEqual([]);
-  await page.goto('/?view=map');
-  await button('First steps').click();
-  await page.locator('.first-start').filter({ hasText: 'Open solo' }).click();
-  await button('Meet a manager').click();
-  await expect(sheet.locator('input')).toHaveValue('Rowan');
-  await page.setViewportSize({ width: 390, height: 800 });
-  await button('Hire manager').click();
-  await expect(status).toContainText('1 of 1 · Rowan', { timeout: 15000 });
-  await shot(page, '12-walk-later-mobile');
-  await page.keyboard.press('Escape');
-  await expect(sheet).toContainText('Where to next?');
-  await shot(page, '13-focus-mobile');
-  await button('Skip for now').click();
-  await expect(welcome).toContainText('Travel');
-  await page.goto('/?view=map');
-  await button('First steps').click();
-  const travel = page.locator('.first-start').filter({ hasText: 'Travel' });
-  await expect(travel).toContainText('Open');
-  await travel.click();
-  await expect(button('Meet Rowan')).toBeVisible();
-  await expect(sheet).toHaveCount(0);
-  expect(hires).toEqual(['River', 'Ada', 'Rowan']);
-  expect(unexpected).toEqual([]);
+  await page.locator('.first-start').filter({ hasText: 'Personal Knowledge' }).click();
+  await expect(page.locator('.interest-base')).toBeVisible();
+  await expect(page.locator('dialog.journey-sheet[open]')).toHaveCount(0);
 });
 
 test('an interrupted batch retries only open roles and respects reduced motion', async ({
@@ -215,8 +151,8 @@ test('an interrupted batch retries only open roles and respects reduced motion',
   const panel = page.locator('dialog.first-discovery');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const submitted: string[] = [];
-  await page.route('**/welcome/manager', async route => {
-    const name = route.request().postDataJSON().choice.name;
+  await page.route('**/roles/group-manager', async route => {
+    const name = route.request().postDataJSON().name;
     submitted.push(name);
     if (name === 'Piper' && submitted.length === 2)
       return route.fulfill({ status: 409, json: { error: 'Review this role again' } });
@@ -231,9 +167,9 @@ test('an interrupted batch retries only open roles and respects reduced motion',
   await button('Choose without scanning').click();
   for (const name of ['Collecting notes', 'Learning a skill', 'Writing'])
     await panel.getByRole('checkbox', { name }).check();
-  await button('Review 3 workspaces').click();
+  await button('Review 3 choices').click();
   await expect(panel).toContainText('Already on your map');
-  await button('Create 2 workspaces').click();
+  await button('Create 2 Bases').click();
   await button('Hire 2 managers').click();
   await expect(panel).toContainText('Review this role again');
   await expect(panel.getByRole('checkbox')).toHaveCount(1);
@@ -264,8 +200,8 @@ test('custom workspaces have distinct proposals and can stay solo', async ({ pag
     await panel.getByLabel('Another activity').fill(name);
     await panel.getByRole('button', { name: 'Add', exact: true }).click();
   }
-  await button('Review 2 workspaces').click();
-  await button('Create 2 workspaces').click();
+  await button('Review 2 choices').click();
+  await button('Create 2 Bases').click();
   await expect(panel.getByRole('checkbox', { name: /Sam · .*Woodworking/ })).toBeChecked();
   await expect(panel.getByRole('checkbox', { name: /Sam 2 · .*Gardening/ })).toBeChecked();
   const gardening = panel.getByRole('textbox', { name: /Gardening/ });
@@ -315,12 +251,16 @@ test('reload between creations keeps the first workspace and a name collision ca
     await wait;
     await route.abort().catch(() => {});
   });
-  await button('Review 2 workspaces').click();
-  await button('Create 2 workspaces').click();
+  await button('Review 2 choices').click();
+  await button('Create 2 Bases').click();
   await second;
   await page.reload();
   release();
   await button('First steps').click();
+  await expect(panel).toContainText('Saved · Base');
+  await expect(panel).toContainText('Pending');
+  await button('Leave out Personal Finance').click();
+  await button('Meet your team').click();
   await expect(panel.getByRole('checkbox')).toHaveCount(1);
   await expect(button('Hire Iris')).toBeEnabled();
   const taken = await request.post('/api/agents', {
@@ -338,12 +278,123 @@ test('reload between creations keeps the first workspace and a name collision ca
   await shot(page, '15-collision');
   await page.reload();
   await button('First steps').click();
-  await expect(button('Hire Iris')).toBeVisible();
+  await expect(button('Hire manager')).toBeDisabled();
+  await expect(panel).not.toContainText('Retry to finish');
   await button('Use Iris 2').click();
   await expect(panel.getByRole('textbox')).toHaveValue('Iris 2');
   await button('Hire Iris 2').click();
   await expect(panel).toContainText('One manager joined');
   await button('Skip for now').click();
   await expect(page.locator('.first-start')).toHaveCount(1);
-  await expect(page.locator('.first-start')).toContainText('Meet Iris 2');
+  await expect(page.locator('.first-start')).toContainText('Research');
+});
+test('older onboarding receipts still open focus and a later manager hire', async ({
+  page,
+  request
+}) => {
+  await installLocalCdn(page);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const sheet = page.locator('dialog.journey-sheet[open]');
+  const status = page.locator('[data-creation-map-status]');
+  const list = async () =>
+    (await (await request.get('/api/workspaces')).json()).workspaces.filter(
+      (row: any) => row.shared_data?.discovery_interest
+    );
+  const hires: string[] = [];
+  const unexpected: string[] = [];
+  page.on('request', r => {
+    if (r.method() !== 'POST') return;
+    if (r.url().endsWith('/welcome/manager')) hires.push(r.postDataJSON().choice.name);
+    if (/\/(everyday-folders|interview\/save|welcome\/tickets|welcome\/plan)$/.test(r.url()))
+      unexpected.push(r.url());
+  });
+  await page.goto('/?view=map');
+  // Reproduce an older tab with genuine, reviewed workspace receipts.
+  await page.evaluate(async () => {
+    const module = (name: string) => import('/js/modules/' + name + '.js');
+    const { reviewName } = await module('blank-workspace');
+    const { confirmCreationOperation, releaseCreationReference } = await module(
+      'workspace-creation-operation'
+    );
+    const { firstTeam } = await module('first-team');
+    const hq = (await (await fetch('/api/personal-hq/status')).json()).status.workspace.id;
+    for (const [name, interest] of [
+      ['Old notes', 'notes'],
+      ['Travel journal', 'travel']
+    ]) {
+      const ref = await reviewName(name, crypto.randomUUID(), null, false, false, '', interest);
+      const outcome = await confirmCreationOperation(fetch, localStorage, ref);
+      if (outcome.state !== 'complete') throw Error('Could not prepare prior workspace');
+      firstTeam(hq).save('team', [
+        { id: outcome.result.folder.id, operation: ref.id, digest: ref.digest }
+      ]);
+      releaseCreationReference(localStorage, ref);
+    }
+  });
+  await page.reload();
+  await button('First steps').click();
+  const panel = page.locator('dialog.first-discovery');
+  await panel.getByRole('textbox', { name: 'Knowledge Manager name' }).fill('Sage');
+  await panel.getByRole('checkbox', { name: /Rowan/ }).uncheck();
+  await button('Hire Sage').click();
+  await expect(panel).toContainText('One manager joined', { timeout: 20000 });
+  await button('Skip for now').click();
+  await page.locator('.first-start').filter({ hasText: 'Meet Sage' }).click();
+  await expect(sheet).toContainText('Let’s make your notes useful');
+  await expect(sheet).toContainText('Sage · Knowledge Manager');
+  await shot(page, '08-focus');
+  await sheet.getByRole('checkbox', { name: 'Connect related notes' }).check();
+  await sheet.getByRole('checkbox', { name: 'Capture ideas' }).check();
+  await button('Review focus').click();
+  await shot(page, '09-review');
+  const notes = async () => (await list()).find((r: any) => r.name === 'Old notes');
+  expect((await notes()).shared_data.workspace_focus).toBeUndefined();
+  await button('Save focus').click();
+  const welcome = page.locator('.journey-welcome');
+  await expect(welcome).toContainText('Ash · Notes Librarian');
+  await shot(page, '10-saved');
+  expect((await notes()).agent_count).toBe(1);
+  await button('Edit focus').click();
+  await sheet.getByRole('checkbox', { name: 'Connect related notes' }).uncheck();
+  await button('Review focus').click();
+  await button('Save focus').click();
+  await expect(welcome).toContainText('Ash · Notes Librarian');
+  await button('Review specialist').click();
+  await expect(sheet).toContainText('No ticket');
+  await shot(page, '11-specialist');
+  await button('Hire specialist').click();
+  await expect(sheet).toHaveCount(0);
+  await expect(welcome).toContainText('Your focus · Capture ideas');
+  expect(await notes()).toMatchObject({
+    agent_count: 2,
+    open_task_count: 0,
+    shared_data: { workspace_focus: ['Capture ideas'] }
+  });
+  for (const row of await list())
+    if (row.name !== 'Old notes') expect(row.shared_data.workspace_focus).toBeUndefined();
+  expect(unexpected).toEqual([]);
+  await page.goto('/?view=map');
+  await button('First steps').click();
+  await page.locator('.first-start').filter({ hasText: 'Open solo' }).click();
+  await button('Meet a manager').click();
+  await expect(sheet.locator('input')).toHaveValue('Rowan');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await button('Hire manager').click();
+  await expect(status).toContainText('1 of 1 · Rowan', { timeout: 15000 });
+  await shot(page, '12-walk-later-mobile');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toContainText('Where to next?');
+  await shot(page, '13-focus-mobile');
+  await button('Skip for now').click();
+  await expect(welcome).toContainText('Travel');
+  await page.goto('/?view=map');
+  await button('First steps').click();
+  const travel = page.locator('.first-start').filter({ hasText: 'Travel' });
+  await expect(travel).toContainText('Open');
+  await travel.click();
+  await expect(button('Meet Rowan')).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  expect(hires).toEqual(['Sage', 'Rowan']);
+  expect(unexpected).toEqual([]);
 });

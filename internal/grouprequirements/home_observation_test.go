@@ -124,6 +124,12 @@ func TestHomeOperationObservationRejectsChangedOrForeignIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	observer := NewService(nil, store)
+	if !observer.CreatedHome(t.Context(), "owner", operation.IdempotencyKey, operation.HomeWorkspaceID, reviewDigest) ||
+		observer.CreatedHome(t.Context(), "owner", "another-tab", operation.HomeWorkspaceID, reviewDigest) ||
+		observer.CreatedHome(t.Context(), "owner", operation.IdempotencyKey, "replacement", reviewDigest) ||
+		observer.CreatedHome(t.Context(), "owner", operation.IdempotencyKey, operation.HomeWorkspaceID, "wrong-review") {
+		t.Fatal("creation attribution must match the exact completed Home operation")
+	}
 	for _, test := range []struct {
 		name, owner, token, key, digest string
 		want                            error

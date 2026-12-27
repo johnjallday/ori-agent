@@ -12,6 +12,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
+	"github.com/johnjallday/ori-agent/internal/sessionhttp"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -24,12 +25,19 @@ type musicBaseSetup struct {
 }
 
 type musicBaseRequest struct {
-	HQ     string `json:"hq"`
-	Action string `json:"action"`
-	Digest string `json:"digest,omitempty"`
+	HQ      string `json:"hq"`
+	Action  string `json:"action"`
+	Digest  string `json:"digest,omitempty"`
+	Request string `json:"request,omitempty"`
 }
 
 func (req musicBaseRequest) valid() bool {
+	if req.Request != "" {
+		id, err := uuid.Parse(req.Request)
+		if req.Action != "create" || err != nil || id == uuid.Nil || id.String() != req.Request {
+			return false
+		}
+	}
 	if req.HQ == "" || len(req.HQ) > 128 {
 		return false
 	}
@@ -188,6 +196,9 @@ func (s *Server) handleMusicBase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := uuid.NewString()
+	if req.Request != "" {
+		key = sessionhttp.FirstStepsMusicKey(req.HQ, req.Request)
+	}
 	id, err := h.CommitPortfolioHome(ctx, review, key)
 	if err != nil {
 		var created bool

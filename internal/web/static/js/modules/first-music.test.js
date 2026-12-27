@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { musicAction, setUpMusic, musicTeam } from './first-music.js';
-import { blanks } from './first-workspaces.js';
+import { newBases } from './first-workspaces.js';
 
 const plugin_id = 'music-project-management';
 function plan(step = 'install') {
@@ -23,7 +23,10 @@ const home = { id: 'base', name: 'Music Production', folder_slug: 'music' };
 const yes = () => true,
   noop = () => {};
 test('Music is never a blank, including before the plugin is installed', () => {
-  assert.deepEqual(blanks([{ idea: { id: 'audio', name: home.name }, target: {} }], new Set()), []);
+  assert.deepEqual(
+    newBases([{ idea: { id: 'audio', name: home.name }, target: { kind: 'new' } }], new Set()),
+    []
+  );
   assert.equal(musicAction(plan()), 'Download & set up Base');
   assert.equal(musicAction(plan('enable')), 'Enable & set up Base');
   assert.equal(musicAction(plan('update')), 'Update & set up Base');

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { activityOptions } from './first-checklist.js';
 import { scanWorkspaceHints } from './everyday-folders.js';
 import { interestPreferences } from './workspace-discovery.js';
-import { blanks, createReviewed } from './first-workspaces.js';
+import { newBases, createReviewed } from './first-workspaces.js';
 import { replyExamples, replyStyles, styleDraft, styleRequest } from './first-reply-style.js';
 
 test('interview scan is local and exposes only host-defined interests with evidence', async t => {
@@ -79,16 +79,23 @@ test('the unscanned checklist has eight options and no inferred selections', () 
   );
 });
 
-test('only included, new blank workspaces are candidates for the batch', () => {
-  const rows = [{}, { url: '/already' }, { base: { id: 'music' } }, undefined, {}].map(
-    (target, i) => ({ idea: { name: String(i) }, target })
+test('only included, new general Bases are candidates for the batch', () => {
+  const rows = [
+    { kind: 'new' },
+    { kind: 'base', url: '/already' },
+    { kind: 'new-music' },
+    undefined,
+    { kind: 'new' }
+  ].map((target, i) => ({ idea: { name: String(i) }, target }));
+  assert.deepEqual(
+    newBases(rows, new Set(['4'])).map(row => row.idea),
+    [{ name: '0' }]
   );
-  assert.deepEqual(blanks(rows, new Set(['4'])), [{ name: '0' }]);
 });
 
 test('an owner change prevents the first submission and every later one', async () => {
   const attempted = [];
-  const rows = ['A', 'B'].map(name => ({ idea: { name }, target: {} }));
+  const rows = ['A', 'B'].map(name => ({ idea: { name }, target: { kind: 'new' } }));
   const result = await createReviewed(
     rows,
     new Set(),

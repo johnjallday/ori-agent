@@ -25,7 +25,7 @@ export async function reviewFolders(hq, ideas) {
   if (!ideas.length) return [];
   let rows;
   try {
-    rows = await everydayRequest(hq, 'review');
+    rows = await everydayRequest(hq, 'review', { first_steps: true });
   } catch {
     return ideas.map(idea => ({
       idea,
@@ -35,7 +35,7 @@ export async function reviewFolders(hq, ideas) {
   return ideas.map(idea => {
     const folder = rows.find(row => row.key === idea.folder);
     if (folder?.problem) return { idea, problem: folder.problem };
-    if (folder?.workspace_id) return { idea, existing: true };
+    if (folder?.workspace_id && folder.path) return { idea, existing: folder };
     if (!folder?.review || !folder.path || (idea.review && folder.review !== idea.review))
       return { idea, problem: 'This folder changed. Go back and check its location again.' };
     return { idea, folder };
@@ -48,13 +48,20 @@ export function links(rows, excluded) {
 
 // Each setup response also lists unrelated workspaces. Only an exact
 // confirmation of a selected addition can lead to a new hire.
-export async function linkReviewed(hq, folders, record) {
+export async function linkReviewed(hq, folders, record, linkRequest) {
   const selected = selectedReviews(folders, new Set(everydayKeys));
-  const rows = await everydayRequest(hq, 'setup', { selected });
+  const rows = await everydayRequest(hq, 'setup', { selected, link_request: linkRequest });
   const problems = [];
   for (const key of Object.keys(selected)) {
     const row = rows.find(item => item.key === key);
-    if (row?.added && row.workspace_id && !row.problem) {
+    const reviewed = folders.find(folder => folder.key === key);
+    if (
+      row?.added &&
+      (!linkRequest || row.link_request === linkRequest) &&
+      row.workspace_id &&
+      (!reviewed.link_id || reviewed.link_id === row.workspace_id) &&
+      !row.problem
+    ) {
       record({ id: row.workspace_id, folder: key, vacancy: row.hire_review });
     } else
       problems.push(nameOf({ key }) + ' · ' + (row?.problem || 'Check this folder on the map.'));

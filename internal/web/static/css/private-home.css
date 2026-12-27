@@ -1160,3 +1160,38 @@
 .pv-choices .pv-primary:is(:hover, :focus-visible) {
   background: color-mix(in srgb, var(--pv-accent) 91%, var(--pv-paper));
 }
+
+.first-discovery .first-direct {
+  border-top: 1px solid var(--pv-rule);
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  font-size: 0.9rem;
+}
+.first-discovery .first-direct button {
+  flex-shrink: 0;
+  border-color: var(--pv-rule);
+  padding: 0.55rem 0.8rem;
+}
+.first-discovery .first-project-name {
+  display: block;
+  font-weight: 650;
+}
+.first-discovery .first-project-name input {
+  width: 100%;
+  margin-top: 0.4rem;
+}
+.first-workspace b {
+  overflow-wrap: anywhere;
+}
+.first-discovery[data-step="preview"] .first-status {
+  color: var(--pv-accent);
+}
+@media (max-width: 480px) {
+  .first-discovery[data-step="project"] .pv-actions,
+  .first-discovery[data-step="preview"] .first-workspace {
+    flex-wrap: wrap;
+  }
+  .first-discovery[data-step="preview"] .first-workspace > div {
+    min-width: 44%;
+  }
+}

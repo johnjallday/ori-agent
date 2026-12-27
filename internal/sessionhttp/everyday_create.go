@@ -12,8 +12,12 @@ import (
 // Internal only. The public workspace creator has no switch for choosing a
 // workspace ID, overriding an owner, or claiming a Quick setup receipt.
 type everydayCreateKey struct{}
+
+const firstStepsLinkKey = "first_steps_link_request"
+
 type everydayCreate struct {
 	id, owner, hq string
+	linkRequest   string
 	folder        everydayFolder
 }
 
@@ -21,13 +25,13 @@ func everydayID(review string) string {
 	return uuid.NewHash(sha256.New(), uuid.NameSpaceURL, []byte("ori:everyday:"+review), 8).String()
 }
 
-func (h *Handler) setupEveryday(ctx context.Context, owner, hq string, row *everydayFolder, review string) {
+func (h *Handler) setupEveryday(ctx context.Context, owner, hq string, row *everydayFolder, review, request string) {
 	row.Review = ""
 	if row.Problem != "" {
 		return
 	}
 	if row.witness(owner, hq) != review {
-		problem := "The folder changed. Reopen Quick setup to review its location."
+		problem := "The folder changed. Review its location again before linking."
 		if row.found {
 			problem = "This folder moved or changed. " + everydayLookAgain
 		}
@@ -38,7 +42,7 @@ func (h *Handler) setupEveryday(ctx context.Context, owner, hq string, row *ever
 	if row.WorkspaceID != "" {
 		// Includes a lost response, and a parallel ordinary create. Never
 		// re-staff or change permissions on either one.
-		row.Added = row.WorkspaceID == id
+		row.Added = row.WorkspaceID == id && (request == "" || request == row.LinkRequest)
 		return
 	}
 	row.Problem = "Couldn’t finish setup. Retry to check this folder."
@@ -59,7 +63,7 @@ func (h *Handler) setupEveryday(ctx context.Context, owner, hq string, row *ever
 	// Finish one confirmed entry even if the connection drops. Do not start
 	// later entries on a cancelled request. A late error (e.g. welcome
 	// registration) cannot undo a durable row and sidecar.
-	quick := everydayCreate{id: id, owner: owner, hq: hq, folder: *row}
+	quick := everydayCreate{id: id, owner: owner, hq: hq, folder: *row, linkRequest: request}
 	createCtx := context.WithValue(context.WithoutCancel(ctx), everydayCreateKey{}, quick)
 	_, createErr := h.createFromTemplate(createCtx, createWorkspaceRequest{Name: name, AnchorPath: row.Path})
 	result, ok := h.everydayRow(*row, owner, hq, "")
@@ -69,7 +73,7 @@ func (h *Handler) setupEveryday(ctx context.Context, owner, hq string, row *ever
 	if result.WorkspaceID != id && createErr == nil {
 		return
 	}
-	result.Added = result.WorkspaceID == id
+	result.Added = result.WorkspaceID == id && (request == "" || request == result.LinkRequest)
 	result.Holds, result.Note = row.Holds, row.Note
 	result.Suggested, result.Label, result.Why = row.Suggested, row.Label, row.Why
 	*row = result

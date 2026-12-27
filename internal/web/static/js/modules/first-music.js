@@ -18,14 +18,14 @@ const steps = {
   enable: ['Enable & set up', 'Enable the installed plugin', 'Enabling Music Project Management…'],
   ready: ['Create', 'Already enabled']
 };
-async function request(hq, action, digest) {
+async function request(hq, action, digest, receipt) {
   let response;
   try {
     response = await fetch(endpoint, {
       method: 'POST',
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ hq, action, digest })
+      body: JSON.stringify({ hq, action, digest, request: receipt })
     });
   } catch {
     throw Error('Connection interrupted. Check your map before retrying Music setup.');
@@ -159,6 +159,7 @@ export async function setUpMusic(
   };
   guard();
   checked(plan);
+  const receipt = plan.request;
   if (plan.step !== 'ready') {
     progress(steps[plan.step][2], 'Step 1 of 2 · Your folders stay unlinked.');
     const next = checked(await send(hq, 'install', plan.digest));
@@ -177,7 +178,7 @@ export async function setUpMusic(
     'Building ' + plan.name + ' Base…',
     'Music Project Management enabled · 0 linked folders'
   );
-  const home = await send(hq, 'create', plan.digest);
+  const home = await send(hq, 'create', plan.digest, ...(receipt ? [receipt] : []));
   if (!home?.id || home.name !== plan.name || !home.folder_slug)
     throw Error('Couldn’t verify your Base. Check your map.');
   resumeMusic(hq, false);
@@ -236,7 +237,7 @@ export async function musicTeam(hq, refs, list) {
     return [];
   }
 }
-export async function hireMusicManager(id, choice, active) {
+export async function hireMusicManager(id, choice, active, hq) {
   const role = await roster(id);
   if (role.state !== 'empty' || role.read_only || role.needs_clear || !active())
     throw Error('Review your Base team again.');
@@ -244,7 +245,7 @@ export async function hireMusicManager(id, choice, active) {
     '/api/workspaces/' + encodeURIComponent(id) + '/roles/' + encodeURIComponent(role.role_id),
     {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Ori-Discovery-HQ': hq },
       body: JSON.stringify(choice)
     }
   );
