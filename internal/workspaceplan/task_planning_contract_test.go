@@ -373,7 +373,12 @@ func TestTaskPlanningKeepsRelatedWorkWithOneBuilder(t *testing.T) {
 		t.Error("a milestone must not require another builder")
 	}
 	log := protocolSection(t, "Findings log")
-	for _, field := range []string{"implementation start", "PR opening", "human interventions", "second-read findings", "NOT RUN"} {
+	for _, field := range []string{
+		"implementation start time in UTC",
+		"At PR opening append the UTC time",
+		"human interventions",
+		"second-read findings before fixes (`NOT RUN` if unavailable)",
+	} {
 		if !strings.Contains(log, field) {
 			t.Errorf("missing delivery observation in the findings log: %q", field)
 		}

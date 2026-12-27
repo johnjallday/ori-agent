@@ -995,9 +995,17 @@ func TestWorkshopProposesAMapWithoutSavingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	workshop := strings.Join(strings.Fields(string(data)), " ")
-	proposal, _, found := strings.Cut(workshop, "Only if the work needs two or more PRs")
-	if !found || !strings.Contains(proposal, "If one PR suffices, show its commit groups instead of a map.") {
-		t.Error("the workshop must try one PR before laying out a map")
+	proposal, multiPR, found := strings.Cut(workshop, "Only if the work needs two or more PRs")
+	if !found {
+		t.Fatal("the workshop must make the map conditional on needing multiple PRs")
+	}
+	for _, required := range []string{
+		"Apply [the grouping rule](../task-planning/SKILL.md#commits-prs-and-epics) before proposing a map.",
+		"If one PR suffices, show its commit groups instead of a map.",
+	} {
+		if !strings.Contains(proposal, required) {
+			t.Errorf("before laying out a map the workshop must say %q", required)
+		}
 	}
 	for _, required := range []string{
 		"Stop at the proposal. This workshop is read-only.",
@@ -1006,13 +1014,12 @@ func TestWorkshopProposesAMapWithoutSavingIt(t *testing.T) {
 		// carries it to the map.
 		"Open the proposed map with why the work matters. Describe the problem it answers and what is true once all of it has landed, in the user's own words where you have them",
 		"the PRs it needs, and any file it and another PR in the map both do real work in",
-		"Apply [the grouping rule](../task-planning/SKILL.md#commits-prs-and-epics) before proposing a map.",
 		"include the [delivery recommendation](../task-planning/references/pr-map.md#part-3-pr-map) in the proposal",
 		"an agreed map of two or more PRs kept",
 		"[task-planning skill](../task-planning/SKILL.md) as a separate step. That skill decides which artifact the request calls for and only it saves a map.",
 	} {
-		if !strings.Contains(workshop, required) {
-			t.Errorf("the workshop skill is missing %q", required)
+		if !strings.Contains(multiPR, required) {
+			t.Errorf("the workshop skill after the split condition is missing %q", required)
 		}
 	}
 }
