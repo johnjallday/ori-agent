@@ -116,7 +116,7 @@ export function checklist(body, options, custom, chosen, changed, scanned) {
   [...options, ...custom].forEach(line);
   if (scanned && picks.length) {
     const bar = node('div', '', 'first-between first-selection');
-    bar.append(node('strong', 'Workspace selection'), toggle);
+    bar.append(node('strong', 'Your choices'), toggle);
     body.append(bar);
   }
   body.append(grid);
@@ -128,8 +128,8 @@ export function checklist(body, options, custom, chosen, changed, scanned) {
   );
   const suggested = found.childElementCount > 0;
   const target = section(
-    suggested ? 'Suggested workspaces' : 'New workspaces',
-    'Start empty. No folders or projects are linked.',
+    suggested ? 'Suggested Bases' : 'Bases for your interests',
+    'Collect ideas here. New Bases start solo with no projects or folders.',
     'box',
     suggested ? found : others
   );
@@ -138,7 +138,7 @@ export function checklist(body, options, custom, chosen, changed, scanned) {
     details.open = [...options, ...custom].some(
       item => !item.folder && !item.evidence && chosen.has(item.name)
     );
-    details.append(node('summary', 'More workspaces'), others);
+    details.append(node('summary', 'More interests'), others);
     body.append(details);
   }
   const form = node('form', '', 'first-custom');
@@ -171,7 +171,7 @@ export function checklist(body, options, custom, chosen, changed, scanned) {
     if (!typed) return field.focus();
     const same = value => value?.toLowerCase() === typed.name.toLowerCase();
     if (options.some(item => item.folder && same(item.name))) {
-      field.setCustomValidity('Choose that folder above, or use another workspace name.');
+      field.setCustomValidity('Choose that folder above, or use another Base name.');
       field.reportValidity();
       return;
     }

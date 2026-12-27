@@ -56,8 +56,8 @@ test('choose only two managers, see both walks, save and edit a local focus, the
   await button('Choose without scanning').click();
   for (const name of ['Collecting notes', 'Building software', 'Planning travel'])
     await panel.getByRole('checkbox', { name }).check();
-  await button('Review 3 workspaces').click();
-  await button('Create 3 workspaces').click();
+  await button('Review 3 choices').click();
+  await button('Create 3 Bases').click();
   await expect(status).toContainText('Building 3 workspaces', { timeout: 20000 });
   await expect(page.locator('.ws-map-struct.is-assembling:visible')).toHaveCount(3);
   await expect(panel).toBeHidden();
@@ -231,9 +231,9 @@ test('an interrupted batch retries only open roles and respects reduced motion',
   await button('Choose without scanning').click();
   for (const name of ['Collecting notes', 'Learning a skill', 'Writing'])
     await panel.getByRole('checkbox', { name }).check();
-  await button('Review 3 workspaces').click();
+  await button('Review 3 choices').click();
   await expect(panel).toContainText('Already on your map');
-  await button('Create 2 workspaces').click();
+  await button('Create 2 Bases').click();
   await button('Hire 2 managers').click();
   await expect(panel).toContainText('Review this role again');
   await expect(panel.getByRole('checkbox')).toHaveCount(1);
@@ -264,8 +264,8 @@ test('custom workspaces have distinct proposals and can stay solo', async ({ pag
     await panel.getByLabel('Another activity').fill(name);
     await panel.getByRole('button', { name: 'Add', exact: true }).click();
   }
-  await button('Review 2 workspaces').click();
-  await button('Create 2 workspaces').click();
+  await button('Review 2 choices').click();
+  await button('Create 2 Bases').click();
   await expect(panel.getByRole('checkbox', { name: /Sam · .*Woodworking/ })).toBeChecked();
   await expect(panel.getByRole('checkbox', { name: /Sam 2 · .*Gardening/ })).toBeChecked();
   const gardening = panel.getByRole('textbox', { name: /Gardening/ });
@@ -315,8 +315,8 @@ test('reload between creations keeps the first workspace and a name collision ca
     await wait;
     await route.abort().catch(() => {});
   });
-  await button('Review 2 workspaces').click();
-  await button('Create 2 workspaces').click();
+  await button('Review 2 choices').click();
+  await button('Create 2 Bases').click();
   await second;
   await page.reload();
   release();

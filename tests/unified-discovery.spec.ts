@@ -129,13 +129,13 @@ test('one approved scan, an editable map and team, then a separate first look', 
       await item.uncheck();
   }
   await pick(/^Documents/).uncheck();
-  await button('Review 3 workspaces').click();
-  await expect(panel).toContainText('New empty workspace');
+  await button('Review 3 choices').click();
+  await expect(panel).toContainText('New Base · Solo');
   await expect(panel).toContainText('/Downloads');
   await shot(page, '05-review');
   await button('Back').click();
   await expect(pick(/^Documents/)).not.toBeChecked();
-  await button('Review 3 workspaces').click();
+  await button('Review 3 choices').click();
   // Lose the response after the host has linked both folders. The same
   // setup press can recover the additions without creating duplicates.
   const status = page.locator('[data-creation-map-status]');
@@ -143,7 +143,7 @@ test('one approved scan, an editable map and team, then a separate first look', 
   const held = new Promise<void>(resolve => {
     release = resolve;
   });
-  await expect(button('Set up 3 workspaces')).toBeVisible();
+  await expect(button('Set up my map')).toBeVisible();
   await page.route(
     '**/api/personal-assistant/everyday-folders',
     async route => {
@@ -154,7 +154,7 @@ test('one approved scan, an editable map and team, then a separate first look', 
     },
     { times: 1 }
   );
-  await button('Set up 3 workspaces').click();
+  await button('Set up my map').click();
   try {
     await expect(panel).toBeHidden();
     await expect(status).toContainText('Setting up your map');
@@ -166,7 +166,7 @@ test('one approved scan, an editable map and team, then a separate first look', 
   await expect(panel).toBeVisible();
   await expect(status).toBeHidden();
   await shot(page, '05-retry');
-  await button('Set up 3 workspaces').click();
+  await button('Set up my map').click();
   const assembling = page.locator('.ws-map-struct.is-assembling');
   await expect(status).toContainText('Building 3 workspaces', { timeout: 20000 });
   await status.getByText('Pause').click();
@@ -306,8 +306,8 @@ test('one approved scan, an editable map and team, then a separate first look', 
   await button('First steps').click();
   await button('Add workspaces').click();
   await pick(/^Documents/).check();
-  await button('Review 1 workspace').click();
-  await button('Set up 1 workspace').click();
+  await button('Review 1 choice').click();
+  await button('Link 1 folder').click();
   await expect(panel).toContainText('1 of 1 selected');
   await expect(panel.getByRole('textbox')).toHaveValue('Arthur');
   await page.emulateMedia({ reducedMotion: 'reduce' });

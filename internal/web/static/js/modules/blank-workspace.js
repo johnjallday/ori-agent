@@ -2,7 +2,16 @@ import { reviewCreationOperation } from './workspace-creation-operation.js';
 import { workspaceRootURL } from './workspace-routes.js';
 import { TRASH_TWIN_START_FRESH } from './trash-twin-choice.js';
 
-export async function reviewName(name, id, folder, startFresh, withManager, mission, interest) {
+export async function reviewName(
+  name,
+  id,
+  folder,
+  startFresh,
+  withManager,
+  mission,
+  interest,
+  send = fetch
+) {
   const response = await fetch('/api/workspaces/template-agent-plan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -15,7 +24,7 @@ export async function reviewName(name, id, folder, startFresh, withManager, miss
       'Check the default model and create without a linked folder. Nothing was created.'
     );
   }
-  return reviewCreationOperation(fetch, id, {
+  return reviewCreationOperation(send, id, {
     ...(folder ? { read_only_folder_token: folder.token } : {}),
     ...(mission && !withManager ? { mission } : {}),
     name,

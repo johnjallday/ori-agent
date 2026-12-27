@@ -44,9 +44,9 @@ test('six workspaces go up together and six managers walk from HQ, including the
       'Planning travel'
     ])
       await wizard.getByRole('checkbox', { name }).check();
-    await button('Review 6 workspaces').click();
+    await button('Review 6 choices').click();
     await expect(wizard).toContainText('0 linked folders', { timeout: 60000 });
-    await button('Download & set up 6 workspaces').click();
+    await button('Download & set up my map').click();
     await expect(status).toContainText('Building 6 workspaces', { timeout: 85000 });
     await expect(wizard).toBeHidden();
     await expect(page.locator('.ws-map-struct.is-assembling:visible')).toHaveCount(6);

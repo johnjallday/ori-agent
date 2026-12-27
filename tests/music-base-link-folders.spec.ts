@@ -67,19 +67,19 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     await button('Choose without scanning').click();
     await wizard.getByRole('checkbox', { name: 'Making music' }).check();
     await wizard.getByRole('checkbox', { name: 'Building software' }).check();
-    await button('Review 2 workspaces').click();
+    await button('Review 2 choices').click();
   } else {
     await wizard.getByRole('button', { name: /^Discover on my/ }).click();
     await button('Allow one scan').click();
     await expect(wizard).toContainText('REAPER', { timeout: 20000 });
     await button('Clear all').click();
     await wizard.getByRole('checkbox', { name: /^Music Production/ }).check();
-    await button('Review 1 workspace').click();
+    await button('Review 1 choice').click();
   }
   await expect(wizard).toContainText('0 linked folders', { timeout: 60000 });
   await shot('01-setup');
   expect(plans).toEqual(['review']);
-  const proceed = button(/^(Download & set up|Create) (Base|2 workspaces)$/);
+  const proceed = button(/^(Download & set up (Base|my map)|Create (Base|2 Bases))$/);
   if ((await proceed.textContent())?.includes('Download')) {
     // A network failure cannot silently fall back to an ordinary workspace.
     await page.route(

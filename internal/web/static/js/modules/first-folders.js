@@ -35,7 +35,7 @@ export async function reviewFolders(hq, ideas) {
   return ideas.map(idea => {
     const folder = rows.find(row => row.key === idea.folder);
     if (folder?.problem) return { idea, problem: folder.problem };
-    if (folder?.workspace_id) return { idea, existing: true };
+    if (folder?.workspace_id && folder.path) return { idea, existing: folder };
     if (!folder?.review || !folder.path || (idea.review && folder.review !== idea.review))
       return { idea, problem: 'This folder changed. Go back and check its location again.' };
     return { idea, folder };

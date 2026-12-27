@@ -124,8 +124,8 @@ test('Vault → assistant suggestion → local screenshot cleanup → assistant 
     await button('Clear all').click({ timeout: 20000 });
     for (const name of [/^Downloads/, /^Documents/, /^Desktop/])
       await picks.getByRole('checkbox', { name }).check();
-    await button('Review 3 workspaces').click({ timeout: 20000 });
-    await button('Set up 3 workspaces').click();
+    await button('Review 3 choices').click({ timeout: 20000 });
+    await button('Link 3 folders').click();
     const panel = page.locator('dialog.first-discovery[open]');
     await panel
       .getByRole('textbox', { name: 'Desktop organizer name' })
