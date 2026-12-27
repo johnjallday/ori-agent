@@ -15079,3 +15079,20 @@ test('Base districts open independently of layout and label songs apart from rea
   assert.match(plain, /Open Base/);
   assert.doesNotMatch(plain, /Song count/);
 });
+
+test('a returning Base uses its own camera after layout settles and keeps the selected member', async () => {
+  const map = loadMapWithFetch(() =>
+    jsonResponse({
+      schema_version: 1,
+      revision: 1,
+      positions: {},
+      viewport: { centerX: -300, centerY: -150, zoom: 0.6 }
+    })
+  );
+  const harness = createCameraHarness({ tiles: ['m1', 'deep'], width: 1000, height: 600 });
+  const baseCamera = { centerX: 380, centerY: 228, zoom: 1.1 };
+  map.mount(harness.container, scopedMountState({ baseCamera, selectedId: 'm1' }));
+  await flush();
+  assert.deepEqual({ ...map.getCamera() }, baseCamera);
+  assert.equal(map.getSelectedId(), 'm1');
+});

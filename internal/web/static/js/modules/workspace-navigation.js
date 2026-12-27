@@ -2,11 +2,10 @@
 // server supplies navigation labels, independently of setup and map artwork.
 import { workspaceRootURL } from './workspace-routes.js';
 import { chromeText as escape } from './workspace-command-chrome.js';
-import { isGroupWorkspace } from './workspace-map-snapshot.js';
+import { prepareVisit } from './base-place.js';
+import { isGroupWorkspace, isBase } from './workspace-map-snapshot.js';
 
-export function isBase(row) {
-  return isGroupWorkspace(row) && ['base', 'music', 'provider'].includes(row.navigation_kind);
-}
+export { isBase };
 
 const everyday = row =>
   !isGroupWorkspace(row) && ['desktop', 'documents', 'downloads'].includes(row.navigation_kind);
@@ -122,7 +121,20 @@ function mount(host) {
   window.addEventListener('pagehide', () => drawer.close());
   nav.addEventListener('click', event => {
     const button = event.target.closest('[data-expand]');
-    if (!button) return;
+    if (!button) {
+      const link = event.target.closest('a[data-destination][href]');
+      if (
+        link &&
+        !event.defaultPrevented &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.shiftKey &&
+        !event.button
+      )
+        prepareVisit(link.dataset.destination);
+      return;
+    }
     const open = button.getAttribute('aria-expanded') !== 'true';
     button.setAttribute('aria-expanded', String(open));
     expanded.set(button.dataset.expand, open);

@@ -3341,8 +3341,18 @@
   function ensureCamera(container) {
     if (cameraReady || !lastWorldLayout) return;
     if (layoutState.status === 'loading') return;
-    // A scoped map always opens framed on its district: Home's saved camera
-    // points at wherever Home was looking, which may be nowhere near this group.
+    // A Base return belongs only to this scoped mount. Never seed Home's
+    // saved camera with it, or read Home's position into a district.
+    var returning = scopeGroupId && lastMount?.state?.baseCamera;
+    if (
+      returning &&
+      [returning.centerX, returning.centerY, returning.zoom].every(Number.isFinite) &&
+      returning.zoom > 0
+    ) {
+      camera = clampCamera(returning, lastWorldLayout.world);
+      cameraReady = true;
+      return;
+    }
     var stored = scopeGroupId ? null : layoutState.viewport;
     if (stored) {
       camera = {
@@ -4217,7 +4227,10 @@
       // sibling of the tag, as the library badge is (see waitMarkHTML).
       (music && d.sign
         ? '<span class="ws-map-song-count">' +
-          escapeHtml(songCount || 'Song count unavailable') +
+          escapeHtml(
+            songCount ||
+              (options?.metadata?.songCounts === null ? 'Loading songs…' : 'Song count unavailable')
+          ) +
           '</span>'
         : '') +
       waitMarkHTML(ws.id, name) +

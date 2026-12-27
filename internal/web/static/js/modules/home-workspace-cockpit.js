@@ -131,6 +131,7 @@ import {
   welcomeOverlayPlacement
 } from './home-welcome.js';
 import { inviteToDiscover, deferDiscovery, discoveryPreference } from './project-discovery.js';
+import { prepareVisit } from './base-place.js';
 import { isBase, showDestinations } from './workspace-navigation.js';
 import { workspacePageURL } from './workspace-routes.js';
 import {
@@ -2292,7 +2293,7 @@ import {
     // FR 11). Empty until the summaries answer; a Map drawn without them is
     // correct, just briefly plainer.
     libraryBadges: {},
-    songCounts: {},
+    songCounts: null,
     // A linked song's facts text keyed by workspace id, from each Home's
     // roster, for the tile meta line (song-card PRD FR10).
     songFacts: {},
@@ -5886,6 +5887,7 @@ import {
       return;
     }
     fireTTFA('open-workspace');
+    prepareVisit(id);
     window.location.href = workspaceRootURL(slug, {
       search: overview || isBase(workspace) ? '?mode=details' : ''
     });

@@ -14065,6 +14065,8 @@ test('a Base map labels only direct workspaces and separates a missing library r
   const c = detachmentCommandView('group');
   const panel = c.page.membersPanel;
   panel.group = { kind: 'group', navigation_kind: 'music', children: [] };
+  assert.match(c.mapFolderNamesHTML(), /0 workspaces · Loading songs/);
+  c.mapSongCount = '';
   assert.match(c.mapFolderNamesHTML(), /0 workspaces · Song count unavailable/);
   panel.group.children = [{ id: 'project' }];
   c.mapSongCount = '48 songs listed';
@@ -14072,4 +14074,21 @@ test('a Base map labels only direct workspaces and separates a missing library r
   panel.readFailed = true;
   assert.match(c.mapFolderNamesHTML(), /Workspace count unavailable/);
   assert.deepEqual(c.detachmentSnapshot().workspaces, []);
+});
+
+test('a Base member has a named path, a safe direct return and a place-bound link', () => {
+  const view = parentNavView({ ...STUDIO, base: true, owner: 'local', name: 'Sessions & <mix>' });
+  const nav = () => withSurfaceHost([], () => parentNavOf(view));
+  assert.match(
+    nav(),
+    /Home<\/a>.*data-base-path.*Sessions &amp; &lt;mix&gt;.*aria-current="page".*Drum Tracking.*Back to Base/s
+  );
+  assert.equal(nav().split('href="/workspaces/studio-sessions?mode=details"').length, 3);
+  view.page.baseVisit = {
+    target: MEMBER_UUID,
+    origin: { base: STUDIO.id, owner: 'local', mode: 'map' }
+  };
+  assert.equal(nav().split('href="/workspaces/studio-sessions?mode=map"').length, 3);
+  view.page.parentGroup.id = 'elsewhere';
+  assert.doesNotMatch(nav(), /studio-sessions\?mode=map/);
 });

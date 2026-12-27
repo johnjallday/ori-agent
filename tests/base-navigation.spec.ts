@@ -259,3 +259,116 @@ test('open one saved project from each map, the sidebar and Overview', async ({
   await tile(page, project).press('Enter');
   await check();
 });
+
+const readMap = (page: Page) =>
+  page.evaluate(() => {
+    const map = (window as any).OriWorkspaceMap;
+    return { ...map.getCamera(), selected: map.getSelectedId(), scope: map.getScopeGroupId() };
+  });
+async function moveCamera(page: Page, distance: number) {
+  const canvas = page.locator('.ws-map-canvas');
+  await canvas.scrollIntoViewIfNeeded();
+  await page.waitForFunction(
+    () => (window as any).OriWorkspaceMap?.getLayoutState().status === 'ready'
+  );
+  const start = await readMap(page);
+  await page.locator('[data-map-zoom-in]').click();
+  await expect.poll(async () => (await readMap(page)).zoom).toBeGreaterThan(start.zoom);
+  await canvas.scrollIntoViewIfNeeded();
+  const point = await canvas.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    for (let x = box.left + 80; x < box.right - 80; x += 32) {
+      for (let y = box.top + 40; y < box.bottom - 40; y += 32) {
+        if (document.elementFromPoint(x, y)?.matches('.ws-map-world,.ws-map-canvas'))
+          return { x, y };
+      }
+    }
+    throw Error('No visible empty ground');
+  });
+  const zoomed = await readMap(page);
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.mouse.move(point.x + distance, point.y + 14, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await readMap(page)).centerX).not.toEqual(zoomed.centerX);
+}
+
+const backLink = (page: Page) => page.getByRole('link', { name: 'Back to Base', exact: true });
+const crumb = (page: Page) => page.locator('[data-cmd-parent-group]');
+test('Back to Base keeps distinct panned and zoomed cameras, selection and browser history', async ({
+  page,
+  request
+}) => {
+  const base = await findBase(request);
+  const tree = (await client(request).get('/api/workspaces?tree=true')).folders;
+  const project = tree.find((row: any) => row.id === base.id).children[0];
+  await page.goto('/?view=map');
+  await expect(district(page, base.id)).toContainText('48 songs listed');
+  await moveCamera(page, 44);
+  const home = await readMap(page);
+  await district(page, base.id).locator('[data-group-open]').click();
+  await command(page, 'map').click();
+  await expect(tile(page, project.id)).toBeVisible();
+  await moveCamera(page, -58);
+  await tile(page, project.id).click();
+  await expect.poll(async () => (await readMap(page)).selected).toBe(project.id);
+  const music = await readMap(page);
+  expect(music.centerX).not.toBe(home.centerX);
+  await shot(page, '11-music-position');
+  await tile(page, project.id).press('Enter');
+  await expect(crumb(page)).toHaveText('Shortlist Base');
+  await expect(page.locator('[data-base-path] [aria-current]')).toHaveText(project.name);
+  await expect(backLink(page)).toHaveAttribute('href', '/workspaces/' + base.slug + '?mode=map');
+  await shot(page, '12-project');
+  await page.goBack();
+  await expect(tile(page, project.id)).toBeVisible();
+  await expect.poll(() => readMap(page)).toEqual(music);
+  await page.goForward();
+  await expect(backLink(page)).toHaveAttribute('href', '/workspaces/' + base.slug + '?mode=map');
+  await page.reload();
+  await expect(destination(page, project.id)).toHaveAttribute('aria-current', 'page');
+  await backLink(page).press('Enter');
+  const verify = async () => {
+    await expect(command(page, 'map')).toHaveAttribute('aria-pressed', 'true');
+    await expect(tile(page, project.id)).toBeVisible();
+    await expect(mapCount(page)).toHaveText('1 workspace · 48 songs listed');
+    await expect.poll(() => readMap(page)).toEqual(music);
+  };
+  await verify();
+  await shot(page, '13-return');
+  await page.goBack();
+  await expect(backLink(page)).toHaveAttribute('href', '/workspaces/' + base.slug + '?mode=map');
+  await page.goForward();
+  await verify();
+  await page.reload();
+  await verify();
+  await page.locator('[data-cmd-nav-home]').click();
+  await expect(tile(page, project.id)).toBeVisible();
+  await expect.poll(() => readMap(page)).toEqual(home);
+});
+
+test('project deep links and each Base view return to the current membership', async ({
+  page,
+  request
+}) => {
+  const base = await findBase(request);
+  const tree = (await client(request).get('/api/workspaces?tree=true')).folders;
+  const project = tree.find((row: any) => row.id === base.id).children[0];
+  await page.goto('/workspaces/' + project.folder_slug + '?mode=files');
+  await expect(command(page, 'files')).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await expect(command(page, 'files')).toHaveAttribute('aria-pressed', 'true');
+  await expect(crumb(page)).toHaveAttribute('href', '/workspaces/' + base.slug + '?mode=details');
+  await crumb(page).click();
+  for (const mode of ['details', 'files', 'tickets', 'map']) {
+    await command(page, mode).click();
+    await expect(command(page, mode)).toHaveAttribute('aria-pressed', 'true');
+    await destination(page, project.id).click();
+    await expect(destination(page, project.id)).toHaveAttribute('aria-current', 'page');
+    await expect(crumb(page)).toHaveText('Shortlist Base');
+    await backLink(page).click();
+    await expect(command(page, mode)).toHaveAttribute('aria-pressed', 'true');
+  }
+  await page.goto('/workspaces/' + base.slug + '?mode=files');
+  await expect(command(page, 'files')).toHaveAttribute('aria-pressed', 'true');
+});

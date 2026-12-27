@@ -1,3 +1,4 @@
+import { prepareVisit } from './base-place.js';
 import { OPEN_SONGS_EVENT } from './home-songs.js';
 import { createLibraryClient } from './library-setup.js';
 import { readFinderSelection } from './music-map-finder.js';
@@ -88,6 +89,7 @@ export async function resumeMapSong(cmd, id, entry, action) {
         { once: true }
       );
     }
+    prepareVisit(id);
     cmd.navigateTo(route);
   } catch {
     if (current(cmd, home, token))
