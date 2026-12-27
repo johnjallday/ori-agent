@@ -538,7 +538,7 @@ test('recovery uses the native mode switch only while setup is still pending', a
   assert.deepEqual(moves, ['map']);
 });
 
-test('review leads the whole listed library until an active song or an open session takes priority', () => {
+test('one browser leads the whole listed library until an active song or an open session takes priority', () => {
   const c = view();
   const v = c.homeExperience;
   Object.assign(c.groupTemplateStatus, {
@@ -566,7 +566,7 @@ test('review leads the whole listed library until an active song or an open sess
   const html = () => experienceHTML(c, () => '');
   assert.match(
     html(),
-    /Your music at a glance[\s\S]*suggest tags for 2 songs[\s\S]*Review suggested tags[\s\S]*Choose active songs/
+    /Your music at a glance[\s\S]*7 songs listed · 2 folders linked[\s\S]*2 songs with suggested tags[\s\S]*Browse songs[\s\S]*Choose active songs/
   );
   assert.match(
     html(),
@@ -579,7 +579,7 @@ test('review leads the whole listed library until an active song or an open sess
   assert.match(html(), /Stop automatic checks/);
   v.library.active = 1;
   assert.doesNotMatch(html(), /Your music at a glance/);
-  assert.match(html(), /Review suggested tags/);
+  assert.match(html(), /2 songs with suggested tags/);
   v.library.active = 0;
   v.library.offers = [
     { action: 'recap', evidence: 'open_goal', title: 'Finish your session', label: 'Recap' }
@@ -588,7 +588,8 @@ test('review leads the whole listed library until an active song or an open sess
   assert.doesNotMatch(html(), /Your music at a glance/);
   v.library.offers = [];
   hints.suggested = 0;
-  assert.match(html(), /Add tags/);
+  assert.match(html(), /Browse songs/);
+  assert.doesNotMatch(html(), /review-tags|Review suggested tags|Add tags/);
   v.read_only = true;
   assert.doesNotMatch(html(), /Add tags|Check for changes|Stop automatic checks|Possible versions/);
 });

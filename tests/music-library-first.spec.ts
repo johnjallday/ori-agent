@@ -45,7 +45,9 @@ test('a linked library can be organized before choosing any active songs', async
   await button('Review 2 folders').click();
   await button('Link & list songs').click();
   await expect(panel).toContainText('2 folders linked · 26 songs listed', { timeout: 30000 });
-  await expect(button('Review suggested tags')).toBeVisible();
+  await expect(button('Review suggested tags')).toHaveCount(0);
+  await expect(button('Browse songs')).toBeVisible();
+  await expect(button('2 songs with suggested tags')).toBeVisible();
   expect(await library()).toMatchObject({
     active: 0,
     highlights: { suggested: 2, similar: 1, untagged: 26 }
@@ -63,7 +65,56 @@ test('a linked library can be organized before choosing any active songs', async
   page.on('request', r => {
     if (r.method() === 'POST' && r.url().includes('/tags/round/ask')) asks.push(r.url());
   });
-  await button('Review suggested tags').click();
+  await button('2 songs with suggested tags').click();
+  const rows = page.locator('#projectLibraryRows');
+  const filtered = button('Suggested tags (2)');
+  await expect(filtered).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows.locator('[data-library-entry]')).toHaveCount(2);
+  await expect(button('Untagged (26)')).toBeVisible();
+  await expect(page.locator('#projectLibraryTagRound')).toBeHidden();
+  await shot('03-filtered');
+  await page.setViewportSize({ width: 1360, height: 920 });
+  await expect
+    .poll(async () =>
+      rows
+        .locator('[data-library-entry]')
+        .evaluateAll(
+          list => list.filter(el => el.getBoundingClientRect().bottom < window.innerHeight).length
+        )
+    )
+    .toBeGreaterThanOrEqual(2);
+  await shot('03-desktop');
+  const undo = page.locator('#projectLibraryBulkUndo');
+  await button('Accept suggested tags for Ambient Dawn').click();
+  await expect(button('Untagged (25)')).toBeVisible();
+  await expect(button('Suggested tags (1)')).toBeVisible();
+  await undo.click();
+  await expect(filtered).toBeVisible();
+  await button('Edit suggested tags for Ambient Dawn').click();
+  const editor = rows.getByRole('textbox', {
+    name: 'Tags for Ambient Dawn, separated by commas',
+    exact: true
+  });
+  await expect(editor).toHaveValue('ambient');
+  await editor.fill('chill, beat');
+  await button('Save tags for Ambient Dawn').click();
+  await expect(button('Untagged (25)')).toBeVisible();
+  await undo.click();
+  await expect(filtered).toBeVisible();
+  await button('Dismiss suggested tags for Ambient Dawn').click();
+  await expect(button('Suggested tags (1)')).toBeVisible();
+  await expect(button('Untagged (26)')).toBeVisible();
+  await undo.click();
+  await expect(filtered).toBeVisible();
+  await page.keyboard.press('Escape');
+  await button('Browse songs').click();
+  await expect(button('All songs (26)')).toHaveAttribute('aria-pressed', 'true');
+  await button('Untagged (26)').click();
+  await expect(button('Untagged (26)')).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows.locator('[data-library-entry]')).toHaveCount(25);
+  await filtered.click();
+  await expect(rows.locator('[data-library-entry]')).toHaveCount(2);
+  await button('Review in batches').click();
   const round = page.locator('#projectLibraryTagRound');
   await expect(round).toContainText('Ambient Dawn v2');
   await expect(round).toContainText(/ambient/i);
@@ -78,7 +129,8 @@ test('a linked library can be organized before choosing any active songs', async
   await expect(round.getByRole('button', { name: 'Undo' })).toBeVisible();
   await button('Stop here').click();
   await page.keyboard.press('Escape');
-  await expect(button('Add tags')).toBeVisible();
+  await expect(button('Browse songs')).toBeVisible();
+  await expect(button('2 songs with suggested tags')).toHaveCount(0);
   expect(asks).toEqual([]);
   await page.setViewportSize({ width: 1360, height: 920 });
   add('Studio', 'Jazz Mixing');
@@ -99,7 +151,7 @@ test('a linked library can be organized before choosing any active songs', async
   await expect(panel).toContainText('Mixing?');
   await shot('05-updated');
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(button('Review suggested tags')).toBeVisible({ timeout: 30000 });
+  await expect(button('1 song with suggested tags')).toBeVisible({ timeout: 30000 });
   await expect(button('Choose active songs')).toBeVisible();
   const overview = await library();
   expect(overview).toMatchObject({

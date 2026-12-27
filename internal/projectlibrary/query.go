@@ -70,6 +70,9 @@ type Search struct {
 	// read (QueryFolderSections), and allows its shortlist view. The host sets
 	// it for a Base that has a shortlist; no other read tells or filters stars.
 	Stars bool `json:"-"`
+	// TagReview enables name-based hints and the two tag views for the
+	// Music Base owner's Songs list only. The host verifies the Base.
+	TagReview bool `json:"-"`
 	// placed is a shortlist cursor's own row once its star is gone: it still
 	// says where the next page starts.
 	placed *SearchRow
@@ -175,6 +178,8 @@ type SearchRow struct {
 	// for a plugin page the owner granted the Home's tags; an agent's Query
 	// never does.
 	Tags []string `json:"tags,omitempty"`
+	// SuggestedTags remain separate from saved tags, including in grouping.
+	SuggestedTags []string `json:"suggested_tags,omitempty"`
 	// TagsPassed says a tagging round passed the song (Entry.TagsPassedAt), so
 	// the Songs list does not ask for its tags after an Open. Only the owner's
 	// read with the Home's tags field sets it; it is never a tag.
@@ -247,6 +252,8 @@ type SearchPage struct {
 	// Untagged is how many songs the Home keeps have no tags, passed or not.
 	// Counted with Tags, over every song, never only this page.
 	Untagged int `json:"untagged,omitempty"`
+	// TagReview counts the entire library, like Untagged and Shortlist.
+	TagReview *TagReviewCounts `json:"tag_review,omitempty"`
 	// TagList is the Base's list of words by kind, on the owner's read of a
 	// Base whose tags field declares kinds (tags-by-kind); absent otherwise.
 	TagList *TagListView `json:"tag_list,omitempty"`
@@ -502,7 +509,7 @@ func (q *Search) normalize(doc Document) error {
 		q.View = ""
 	case "recently_saved":
 		q.Sort, q.Direction = "last_saved", "desc"
-	case "needs_attention", "archived", "shortlist", "current":
+	case "needs_attention", "archived", "shortlist", "current", "suggested", "untagged":
 	default:
 		return ErrConflict
 	}
@@ -628,6 +635,10 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 	if (query.View == "shortlist" || query.View == "current") && !query.Stars {
 		return SearchPage{}, ErrConflict
 	}
+	query.TagReview = withSections && query.TagReview && query.TagsField != ""
+	if (query.View == "suggested" || query.View == "untagged") && !query.TagReview {
+		return SearchPage{}, ErrConflict
+	}
 	digestOf := func(q Search) string {
 		if withSections {
 			return "sections:" + queryDigest(q)
@@ -680,14 +691,46 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 	if query.Group == GroupFolder {
 		folders = map[string]*FolderSection{}
 	}
+	page := SearchPage{Rows: []SearchRow{}, Collection: collection, Revision: doc.Revision, ProviderReadOnly: !state.PluginAvailable}
+	var labels *listingLabels
+	if withSections {
+		page.Tags = doc.TagUses(query.TagsField)
+		page.TagList = drawListFor(query.TagsField, query.TagKinds, doc.TagList, page.Tags)
+		if query.TagReview {
+			page.TagReview = &TagReviewCounts{}
+			labels = newListingLabels(doc, state, listCandidates(page.Tags, page.TagList))
+		} else {
+			page.Untagged = doc.songsToTag(query.TagsField)
+		}
+	}
 	for _, entry := range doc.Entries {
-		if (members != nil && !members[entry.ID]) || index.leftOut(entry) {
+		if index.leftOut(entry) || (labels == nil && members != nil && !members[entry.ID]) {
 			continue
 		}
 		// A root filter scopes the displayed source, format, availability and
 		// scan time together. Otherwise a record observed under two roots could
 		// match one root while showing another root's unrelated format.
 		row := s.projectSearchRowInRoot(scope, entry, roots, linked, inactive, query.RootID, factsOn)
+		if labels != nil {
+			page.TagReview.All++
+			if len(storedTagValues(entry, query.TagsField)) == 0 {
+				page.Untagged++
+				if entry.TagsPassedAt == nil && labels.has(entry) {
+					// Use the same title as Overview, even under a root filter.
+					name := row.Name
+					if query.RootID != "" {
+						name = s.projectSearchRowInRoot(scope, entry, roots, linked, inactive, "", factsOn).Name
+					}
+					row.SuggestedTags = labels.match(name, labels.folder(entry))
+					if len(row.SuggestedTags) != 0 {
+						page.TagReview.Suggested++
+					}
+				}
+			}
+		}
+		if members != nil && !members[entry.ID] {
+			continue
+		}
 		source := uniqueFolderSource(entry, roots, inactive, query.RootID)
 		row.setGroup(source, index)
 		if withSections {
@@ -715,13 +758,7 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool { return searchLess(rows[i], rows[j], query.Sort, query.Direction) })
-	page := SearchPage{Collection: collection, Rows: []SearchRow{}, Total: len(rows),
-		Revision: doc.Revision, ProviderReadOnly: !state.PluginAvailable}
-	if withSections {
-		page.Tags = doc.TagUses(query.TagsField)
-		page.Untagged = doc.songsToTag(query.TagsField)
-		page.TagList = doc.TagListView(query.TagsField, query.TagKinds)
-	}
+	page.Total = len(rows)
 	if query.Stars {
 		total := s.shortlistTotal(scope, doc, state)
 		page.Shortlist = &total
@@ -1006,6 +1043,9 @@ func (s *Store) matchesCatalogProject(scope Scope, child *workspace.Workspace, e
 }
 
 func (q Search) matches(row SearchRow, entry Entry) bool {
+	if q.View == "suggested" && len(row.SuggestedTags) == 0 || q.View == "untagged" && len(row.Tags) != 0 {
+		return false
+	}
 	if q.View == "shortlist" && (!row.Starred || !row.CanStar) {
 		return false
 	}

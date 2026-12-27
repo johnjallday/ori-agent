@@ -1314,6 +1314,13 @@ body:has(.ws-cmd .home-experience) #personalAssistantLauncher .personal-assistan
 .ws-cmd .music-focus button[data-home-press] {
   padding-inline: 0;
 }
+.ws-cmd .home-experience button[data-home-press="review-tags"] {
+  min-height: 0;
+  padding: 0.2rem 0;
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 .ws-cmd .music-findings summary {
   padding-block: 0.7rem;
   cursor: pointer;

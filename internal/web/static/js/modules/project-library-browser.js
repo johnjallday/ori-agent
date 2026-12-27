@@ -23,6 +23,8 @@ export const LIBRARY_VIEWS = {
   all: 'All',
   // Only a Base with a shortlist offers it (the server refuses it elsewhere).
   shortlist: 'Shortlist',
+  suggested: 'Suggested tags',
+  untagged: 'Untagged',
   recently_saved: 'Recently saved',
   needs_attention: 'Needs attention',
   archived: 'Archived'

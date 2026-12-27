@@ -21,6 +21,13 @@ type LibraryHighlights struct {
 	Stages    []HighlightSong   `json:"stages,omitempty"`
 }
 
+// TagReviewCounts is the size of the Songs list and its suggested subset.
+// The existing Untagged count includes passed songs and unsaved suggestions.
+type TagReviewCounts struct {
+	All       int `json:"all"`
+	Suggested int `json:"suggested"`
+}
+
 type HighlightSong struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`

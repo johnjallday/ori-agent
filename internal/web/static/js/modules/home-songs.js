@@ -25,8 +25,7 @@ import { workspacePageURL } from './workspace-routes.js';
 
 export const SONGS_PANEL = 'songs';
 // Another module on the page asks for the dialog with this event; its detail
-// may name { song, tab }, or { view }: 'shortlist' or 'all' of a Base that has
-// a shortlist.
+// may name { song, tab } or a Music Base list view.
 export const OPEN_SONGS_EVENT = 'ori:open-songs';
 // The dialog says the person closed it with this event, once the count has
 // been read again: a module that asked for the dialog can then show what
@@ -357,7 +356,7 @@ export class HomeSongs {
           song,
           tab,
           ...(['new', 'listed'].includes(round) ? { round } : {}),
-          ...(['all', 'shortlist'].includes(view) ? { view } : {})
+          ...(['all', 'shortlist', 'suggested'].includes(view) ? { view } : {})
         });
       } finally {
         this.opening = null;

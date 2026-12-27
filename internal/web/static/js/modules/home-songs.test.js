@@ -465,6 +465,14 @@ test('another module on the page opens the dialog with an event', async () => {
   assert.deepEqual(calls.opens.at(-1), { song: 's-2', tab: 'files' });
 });
 
+test('the suggestion shortcut opens the filtered list without starting a batch', async () => {
+  const { home, doc, calls } = songs();
+  await home.init();
+  for (const handler of doc.listeners[OPEN_SONGS_EVENT]) handler({ detail: { view: 'suggested' } });
+  await home.opening;
+  assert.deepEqual(calls.opens.at(-1), { song: '', tab: '', view: 'suggested' });
+});
+
 // One way in, not two: a plugin page that may ask for the list.
 
 const listPage = (overrides = {}) => ({

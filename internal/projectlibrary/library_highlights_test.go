@@ -100,3 +100,76 @@ func TestLibraryHighlightsUseTheVerifiedNameShownInTheReview(t *testing.T) {
 		t.Fatalf("ignored verified names: %+v", v)
 	}
 }
+
+func TestSongLibraryTagViewsFilterBeforePagingAndRespectDecisions(t *testing.T) {
+	store, scope := seedRoundLibrary(t, []roundSong{
+		{"A", "A", 1}, {"B", "Ambient/B", 2}, {"C Beat", "C Beat", 3}, {"D Beat", "D Beat", 4},
+	})
+	query := Search{TagsField: "tags", TagKinds: musicKinds(), TagReview: true, Sort: "name", Direction: "asc", PageSize: 1}
+	read := func(view string) SearchPage {
+		t.Helper()
+		q := query
+		q.View = view
+		page, err := store.QueryFolderSections(scope, q)
+		if err != nil || page.TagReview == nil || page.TagReview.All != 4 {
+			t.Fatalf("view %q: %+v %v", view, page, err)
+		}
+		return page
+	}
+	page := read("suggested")
+	if page.Total != 3 || page.TagReview.Suggested != 3 || page.Untagged != 4 || len(page.Rows) != 1 || page.Rows[0].ID != "B" || !slices.Equal(page.Rows[0].SuggestedTags, []string{"ambient"}) || len(page.Rows[0].Tags) != 0 || page.NextCursor == "" {
+		t.Fatalf("expected a folder suggestion and no saved tags: %+v", page)
+	}
+	query.Cursor = page.NextCursor
+	page = read("suggested")
+	if len(page.Rows) != 1 || page.Rows[0].ID != "C Beat" || !slices.Equal(page.Rows[0].SuggestedTags, []string{"beat"}) {
+		t.Fatalf("next page: %+v", page)
+	}
+	query.Cursor = ""
+	query.PageSize = 10
+	pass := true
+	result, err := store.CommitBulkFields(scope, []BulkFieldsEntry{
+		{EntryID: "B", Pass: &pass},
+		{EntryID: "C Beat", Tags: &TagsPatch{ID: "tags", Add: []string{"chill"}}},
+	}, FieldsPatch{}, "inline-review", "owner")
+	if err != nil || len(result.Updated) != 2 {
+		t.Fatalf("review: %+v %v", result, err)
+	}
+	if page = read("suggested"); page.Total != 1 || page.TagReview.Suggested != 1 || page.Rows[0].ID != "D Beat" {
+		t.Fatalf("suggestions: %+v", page)
+	}
+	if page = read("untagged"); page.Total != 3 || page.Untagged != 3 || page.Rows[1].ID != "B" || len(page.Rows[1].SuggestedTags) != 0 || !page.Rows[1].TagsPassed {
+		t.Fatalf("untagged: %+v", page)
+	}
+	query.Text = "C Beat"
+	if page = read("all"); page.Total != 1 || page.TagReview.Suggested != 1 || len(page.Rows[0].SuggestedTags) != 0 || !slices.Equal(page.Rows[0].Tags, []string{"chill"}) {
+		t.Fatalf("search: %+v", page)
+	}
+	query.Text = ""
+	query.Group = GroupFolder
+	if page = read("suggested"); page.Total != 1 || len(page.Rows) != 1 || len(page.Rows[0].SuggestedTags) != 1 {
+		t.Fatalf("grouped: %+v", page)
+	}
+}
+
+func TestSongLibrarySuggestionsAreOwnerOnly(t *testing.T) {
+	store, scope := seedRoundLibrary(t, []roundSong{{"A Beat", "A Beat", 1}})
+	for _, read := range []func(Scope, Search) (SearchPage, error){store.Query, store.QueryLabels, store.QueryFolderSections} {
+		query := Search{TagsField: "tags", TagKinds: musicKinds()}
+		page, err := read(scope, query)
+		if err != nil || page.TagReview != nil || len(page.Rows) != 1 || len(page.Rows[0].SuggestedTags) != 0 {
+			t.Fatalf("leaked hints: %+v %v", page, err)
+		}
+		for _, view := range []string{"suggested", "untagged"} {
+			query.View = view
+			if _, err = read(scope, query); err != ErrConflict {
+				t.Fatalf("view %s without music authority: %v", view, err)
+			}
+		}
+	}
+	for _, read := range []func(Scope, Search) (SearchPage, error){store.Query, store.QueryLabels} {
+		if _, err := read(scope, Search{View: "suggested", TagsField: "tags", TagReview: true}); err != ErrConflict {
+			t.Fatalf("owner view on a non-owner read: %v", err)
+		}
+	}
+}

@@ -98,10 +98,12 @@ import {
 import {
   TagRoundView,
   asksForTags,
+  inlineTagReview,
   newTagsLineView,
   renderTagAsk,
   tagsLineView,
-  typedError
+  typedError,
+  undoEntries
 } from './project-library-tag-round.js';
 import { FoldersView, foldersLineView } from './project-library-folders.js';
 
@@ -394,7 +396,10 @@ export function libraryQuery({
   }
   // The owner's own read: it adds each set-up song's workspace and the Home's
   // app, which a row's Open needs (the Songs dialog only).
-  if (folderSections) query.set('folder_sections', '1');
+  if (folderSections) {
+    query.set('folder_sections', '1');
+    query.set('tag_review', '1');
+  }
   return query.toString();
 }
 
@@ -1488,7 +1493,10 @@ export class ProjectLibraryPanel {
     // (home-songs-tagging).
     document
       .getElementById('projectLibraryTagsStart')
-      ?.addEventListener('click', () => void this.startTagRound());
+      ?.addEventListener(
+        'click',
+        () => void this.startTagRound({ first: this.tagReview?.suggested ? 'listed' : '' })
+      );
     // The lead's suggestions list's line about new songs with no tags opens a
     // round on them first: here when this page holds the list, else in the
     // Base's Songs dialog (lead-brings-up-tags).
@@ -1677,11 +1685,11 @@ export class ProjectLibraryPanel {
   // so a Rescan or a switch changed on Team and settings shows now, and the
   // remembered filters, selection and tab come back. A link may name one song
   // and a tab: that song's pane is shown, and nothing else happens.
-  // `view` asks for the whole shortlist, or for all songs in its place.
+  // Overview can open a full subset or return from it to the main list.
   async open({ song = '', tab = '', round = '', view = '' } = {}) {
     if (!this.hasSongs) return;
     this.arrivalHandled = false;
-    this.viewArrival = ['all', 'shortlist'].includes(view) ? view : '';
+    this.viewArrival = ['all', 'shortlist', 'suggested'].includes(view) ? view : '';
     this.linkArrival = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(String(song || ''))
       ? { song, tab: ['overview', 'files', 'sessions'].includes(tab) ? tab : 'overview' }
       : null;
@@ -2965,9 +2973,19 @@ export class ProjectLibraryPanel {
     });
     row.hidden = !view.visible || Boolean(content?.hidden);
     const words = document.getElementById('projectLibraryTagsLineText');
-    if (words) words.textContent = view.text || '';
+    if (words) {
+      words.textContent = view.text || '';
+      words.classList?.toggle('visually-hidden', Boolean(this.tagReview));
+    }
     const start = document.getElementById('projectLibraryTagsStart');
-    if (start) start.textContent = view.button || '';
+    if (start) {
+      start.textContent = this.tagReview ? 'Review in batches' : view.button || '';
+      start.title = this.tagReview
+        ? this.tagReview.suggested
+          ? 'Review untagged songs across linked folders, starting with suggestions'
+          : 'Review untagged songs across the library'
+        : '';
+    }
   }
 
   // How many of the Home's songs have a workspace, for the set-up line. Read
@@ -4173,9 +4191,18 @@ export class ProjectLibraryPanel {
   // The answer is written at once: a tag through the one-press tag write, Not
   // now as a pass with the same check, so the song is not asked about again
   // and leaves the round's count.
-  async answerTagAsk(row, { tags = [], pass = false }, trigger) {
+  async answerTagAsk(row, { tags = [], pass = false }, trigger, { inline = false } = {}) {
     const field = tagsField(this.projectWords());
-    if (!field || this.busy || this.readOnly || this.tagAsk !== row) return;
+    if (!field || this.busy || this.readOnly) return;
+    if (inline) {
+      if (
+        !this.tagReview ||
+        !this.rows.includes(row) ||
+        row.tags?.length ||
+        (pass && (!row.suggested_tags?.length || row.tags_passed))
+      )
+        return;
+    } else if (this.tagAsk !== row) return;
     const entry = { entry_id: row.id, if_fields_revision: row.fields_revision };
     let outcome = null;
     await this.run(trigger, 'Saving…', async () => {
@@ -4185,12 +4212,34 @@ export class ProjectLibraryPanel {
         idempotency_key: operationKey(pass ? 'tags-not-now' : 'tags-ask')
       });
       this.applyBulkOutcome(outcome);
-      this.hideTagAsk();
-      await this.refreshBrowserMetadata();
+      if (this.tagAsk?.id === row.id) this.hideTagAsk();
+      if (inline && outcome.updated?.length) {
+        // A song leaving a filtered list must not stay selected for a bulk edit.
+        const view = this.browserQuery().view;
+        if (view === 'suggested' || (view === 'untagged' && !pass)) {
+          this.selectedProjects.delete(row.id);
+          this.selectedRows.delete(row.id);
+        }
+      }
+      await this.refreshBrowserMetadata({ say: !inline });
     });
     if (!outcome) return;
     const updated = Array.isArray(outcome.updated) ? outcome.updated[0] : null;
     const song = row.name || 'This project';
+    if (inline && updated) {
+      const message = pass ? `Dismissed tag suggestions for ${song}.` : `Saved tags for ${song}.`;
+      // Reuse the batch inverse for a previously untagged row, including
+      // the stamp that makes Undo specific to this dismissal.
+      const inverse = pass && !updated.undo_pass ? [] : undoEntries(outcome, field);
+      this.showBulkResult(message, { field: 'review', entries: inverse });
+      // Restore focus inside the results when the row stays, or to the
+      // reversible action when a filter removed it.
+      const inspect = [...document.querySelectorAll('[data-library-entry]')].find(
+        button => button.dataset.libraryEntry === row.id
+      );
+      (inspect || document.getElementById('projectLibraryBulkUndo'))?.focus();
+      return;
+    }
     if (!updated) {
       this.status(
         tagSkippedText(field, outcome.skipped?.[0]?.reason, lowerNoun(this.projectWords()))
@@ -4561,6 +4610,8 @@ export class ProjectLibraryPanel {
         // (tags-by-kind): the Tags panel and the bar's Add read it from here.
         this.tagListView = tagList(page);
         this.untagged = Number.isInteger(page.untagged) ? page.untagged : 0;
+        this.tagReview = page.tag_review || null;
+        this.renderTagViews();
         this.renderTagsLine();
       }
       this.collectionScope = page.collection || null;
@@ -4588,7 +4639,18 @@ export class ProjectLibraryPanel {
       const nothingStarred = query.view === 'shortlist' && this.shortlist === 0;
       const unstarred = document.getElementById('projectLibraryShortlistEmpty');
       if (unstarred) unstarred.hidden = !nothingStarred;
-      if (empty) empty.hidden = page.total !== 0 || nothingStarred;
+      const complete =
+        this.tagReview &&
+        ((query.view === 'suggested' && !this.tagReview.suggested) ||
+          (query.view === 'untagged' && !this.untagged));
+      if (empty) {
+        empty.hidden = page.total !== 0 || nothingStarred;
+        empty.textContent = complete
+          ? query.view === 'suggested'
+            ? 'No suggested tags left to review.'
+            : 'Every song has tags.'
+          : 'No projects match. Change your search or clear filters to return to the catalog.';
+      }
       if (!restoring) this.saveBrowserNavigation();
       this.renderListCount(page.total);
       // The foot of a list grouped by Year or by Folder (home-songs-folders).
@@ -4596,13 +4658,30 @@ export class ProjectLibraryPanel {
       this.status(
         this.readOnly
           ? 'Saved records are readable; the Base provider is unavailable for new changes.'
-          : page.total
-            ? 'Select a project to inspect it. Only explicit actions change your library or open a workspace.'
-            : 'No projects match. Try another filter or review a folder scan.'
+          : complete
+            ? 'Choose All songs to browse your library.'
+            : page.total
+              ? this.tagReview
+                ? ''
+                : 'Select a project to inspect it. Only explicit actions change your library or open a workspace.'
+              : 'No projects match. Try another filter or review a folder scan.'
       );
       return true;
     } catch (error) {
       if (generation !== this.searchGeneration || !turn.current()) return;
+      // The saved tag view can outlive a provider or a card that declared tags.
+      if (
+        ['suggested', 'untagged'].includes(query.view) &&
+        error.status === 409 &&
+        !relabelled &&
+        !more &&
+        !query.collectionID
+      ) {
+        document.getElementById('projectLibraryView').value = 'all';
+        const shown = await this.runSearch(false, { restoring, relabelled: true });
+        if (shown) this.status('The tag view is unavailable. Showing all songs.');
+        return shown;
+      }
       if (grouping === TAGS_GROUPING && error.status === 409 && !relabelled) {
         // The Home no longer has the tags to group by (its package was
         // turned off while the list was open): read its words again, which
@@ -4992,6 +5071,24 @@ export class ProjectLibraryPanel {
       if (rowTags.length) meta.append(this.tagChips(rowField, rowTags));
       name.append(meta);
     }
+    if (
+      rowField &&
+      this.tagReview &&
+      !this.readOnly &&
+      !rowTags.length &&
+      Number.isInteger(row.fields_revision)
+    ) {
+      const line = node('div', 'library-song-line');
+      name.insertBefore(line, inspect);
+      line.append(
+        inspect,
+        inlineTagReview(
+          row,
+          rowField,
+          (answer, trigger) => void this.answerTagAsk(row, answer, trigger, { inline: true })
+        )
+      );
+    }
     const moved = movedNoteNode(row.moved, this.state?.roots);
     if (moved) name.append(moved);
     if (row.next_action) name.append(node('small', '', row.next_action));
@@ -5031,6 +5128,28 @@ export class ProjectLibraryPanel {
     for (const cell of cells) cell.setAttribute('role', 'cell');
     tr.append(...cells);
     return tr;
+  }
+
+  renderTagViews() {
+    const review = this.tagReview;
+    this.panel?.classList?.toggle('has-tag-review', Boolean(review));
+    const search = document.getElementById('projectLibrarySearch');
+    if (search)
+      search.placeholder = review ? 'Search songs or next actions' : 'Project name or next action';
+    const searchLabel = document.querySelector?.('label[for="projectLibrarySearch"]');
+    searchLabel?.classList?.toggle('visually-hidden', Boolean(review));
+    const all = document.querySelector?.('[data-library-view="all"]');
+    if (all) all.textContent = review ? `All songs (${review.all})` : 'All';
+    for (const [key, label] of [
+      ['suggested', 'Suggested tags'],
+      ['untagged', 'Untagged']
+    ]) {
+      const button = document.querySelector?.(`[data-library-view="${key}"]`);
+      if (!button) continue;
+      button.hidden = !review;
+      if (review)
+        button.textContent = `${label} (${key === 'suggested' ? review.suggested : this.untagged})`;
+    }
   }
 
   // The dialog's Shortlist view, with how many songs it holds.
@@ -5597,7 +5716,11 @@ export class ProjectLibraryPanel {
       if (item.fields.priority == null) delete row.priority;
       else row.priority = item.fields.priority;
       row.fields_revision = item.fields.revision;
-      if (field) row.tags = storedTagValues(item.fields, field);
+      if (field) {
+        row.tags = storedTagValues(item.fields, field);
+        row.tags_passed = Boolean(item.tags_passed);
+        if (row.tags.length || row.tags_passed) delete row.suggested_tags;
+      }
     }
   }
 
@@ -5609,7 +5732,11 @@ export class ProjectLibraryPanel {
     this.bulkUndo = null;
     if (message) message.textContent = text;
     if (line) line.hidden = false;
-    const undoable = undo && undo.entries.some(entry => Number.isInteger(entry.revision));
+    const undoable =
+      undo &&
+      undo.entries.some(entry =>
+        Number.isInteger(undo.field === 'review' ? entry.if_fields_revision : entry.revision)
+      );
     if (button) {
       button.hidden = !undoable;
       button.disabled = false;
@@ -5641,11 +5768,15 @@ export class ProjectLibraryPanel {
         ? { inverse: previous => setTagsPatch(field || { id: '' }, previous || []) }
         : BULK_FIELDS[undo.field];
     const groups = new Map();
-    for (const entry of undo.entries) {
-      if (!Number.isInteger(entry.revision)) continue;
-      const key = JSON.stringify(entry.previous ?? null);
-      if (!groups.has(key)) groups.set(key, { previous: entry.previous, entries: [] });
-      groups.get(key).entries.push({ entry_id: entry.id, if_fields_revision: entry.revision });
+    if (undo.field === 'review') {
+      groups.set('review', { entries: undo.entries });
+    } else {
+      for (const entry of undo.entries) {
+        if (!Number.isInteger(entry.revision)) continue;
+        const key = JSON.stringify(entry.previous ?? null);
+        if (!groups.has(key)) groups.set(key, { patch: spec.inverse(entry.previous), entries: [] });
+        groups.get(key).entries.push({ entry_id: entry.id, if_fields_revision: entry.revision });
+      }
     }
     let restored = 0;
     let finished = false;
@@ -5654,8 +5785,7 @@ export class ProjectLibraryPanel {
       try {
         for (const group of groups.values()) {
           const outcome = await this.post('/projects/fields/bulk', {
-            entries: group.entries,
-            patch: spec.inverse(group.previous),
+            ...group,
             idempotency_key: operationKey('bulk-undo')
           });
           this.applyBulkOutcome(outcome);
@@ -6675,16 +6805,19 @@ export class ProjectLibraryPanel {
     const kept = intent.query?.group ? { group: intent.query.group } : {};
     const view = metadataOnly ? '' : this.viewArrival;
     if (view) this.viewArrival = '';
-    if (view === 'shortlist') {
-      // The whole shortlist: no other filter is left on, as with a link.
+    const fromSubset = ['shortlist', 'suggested', 'untagged'].includes(intent.query?.view);
+    if (view === 'shortlist' || view === 'suggested' || (view === 'all' && fromSubset)) {
+      // Drop searches that could hide the requested subset, or keep it
+      // filtered on the way back. Other saved browsing filters stay intact.
+      this.clearBrowserSelection('Selection cleared because the result scope changed.');
+      if (this.browser.selected) this.browser.clear();
+      this.handoffEntry = '';
       const none = Object.fromEntries(Object.keys(LIBRARY_FILTERS).map(field => [field, '']));
       const order = {
         sort: intent.query?.sort || '',
         direction: intent.query?.direction || 'desc'
       };
       intent = { query: { ...none, ...kept, ...order, view }, pages: 1 };
-    } else if (view === 'all' && intent.query?.view === 'shortlist') {
-      intent = { ...intent, query: { ...intent.query, view }, pages: 1, selected: '', scroll: 0 };
     }
     if (link) {
       // A link into the Songs dialog named one song: show its pane on the tab
@@ -6858,6 +6991,10 @@ export class ProjectLibraryPanel {
     if (note)
       note.textContent =
         {
+          suggested:
+            'Suggestions come from song and folder names. Dismiss keeps the song untagged.',
+          untagged:
+            'Songs without saved tags, including those with pending or dismissed suggestions.',
           shortlist:
             'What you starred, while its folder is linked or its workspace is connected. A star opens nothing and starts nothing.',
           recently_saved:
@@ -6888,7 +7025,9 @@ export class ProjectLibraryPanel {
         field === 'sort' ||
         field === 'direction' ||
         field === 'group' ||
-        (field === 'view' && query.view === 'all')
+        (field === 'view' &&
+          (query.view === 'all' ||
+            (this.tagReview && ['suggested', 'untagged'].includes(query.view))))
       )
         continue;
       const input = document.getElementById(id);

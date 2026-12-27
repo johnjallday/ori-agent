@@ -73,26 +73,21 @@ export function libraryLead(view) {
   const { library: l } = view;
   if (!l.total || l.active || l.offers?.some(o => o.action === 'recap')) return null;
   const n = count(l.listed);
-  const h = l.highlights;
   const held = count(l.held);
   const intro = !n
     ? 'Manage your folders to update the list.'
-    : h?.suggested
-      ? `Song and folder names suggest tags for ${songs(view.words, h.suggested)}. Review them before saving.`
-      : h?.untagged
-        ? `${songs(view.words, h.untagged)} ${h.untagged === 1 ? 'has' : 'have'} no tags yet. Add tags to find music by genre, type or mood.`
-        : 'Explore the songs in your library or plan a session when you’re ready.';
+    : `${songs(view.words, n)} listed · ${folders(count(l.linked_folders))} linked`;
   return {
     heading: 'Your music at a glance',
-    copy: intro + (held ? ` ${songs(view.words, held)} on hold. Their history is safe.` : ''),
-    controls: `<div class="home-experience-actions">${tagButton(h)}${press('list', 'Browse songs')}</div>`
+    copy: intro + (held ? ` · ${songs(view.words, held)} on hold` : ''),
+    shortcut: suggestedLink(view),
+    controls: `<div class="home-experience-actions">${press('list', 'Browse songs')}</div>`
   };
 }
 
-function tagButton(h) {
-  return h?.untagged
-    ? press('review-tags', h.suggested ? 'Review suggested tags' : 'Add tags')
-    : '';
+function suggestedLink(view) {
+  const n = count(view.library.highlights?.suggested);
+  return n ? press('review-tags', `${songs(view.words, n)} with suggested tags`) : '';
 }
 
 export function highlightRows(library) {
@@ -111,12 +106,12 @@ function findings(view, writable) {
   const remaining = count(h.untagged) - count(h.suggested);
   const summary = [
     h.recent ? h.recent + ' saved in the last 7 days' : '',
-    h.suggested ? h.suggested + ' with suggested tags' : '',
     remaining > 0 ? remaining + ' without tag suggestions' : ''
   ].filter(Boolean);
-  if (!summary.length && !stages && !groups && !h.untagged) return '';
+  const shortcut = libraryLead(view) ? '' : suggestedLink(view);
+  if (!summary.length && !stages && !groups && !shortcut) return '';
   return `<div class="music-findings">${summary.length ? '<p>' + text(summary.join(' · ')) + '</p>' : ''}
-    ${!libraryLead(view) ? tagButton(h) : ''}
+    ${shortcut}
     ${
       groups
         ? `<details><summary>Possible versions (${count(h.similar)} ${h.similar === 1 ? 'group' : 'groups'})</summary>

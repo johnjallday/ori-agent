@@ -404,7 +404,7 @@ export function experienceHTML(c, teamHTML, more = '', workspaces = '') {
             : 'Link project folders and choose your studio preferences at your own pace. No manager required.'
           : 'Link folders to list your projects where they are, or start with an idea.'
       : discovery
-        ? text(discovery.copy)
+        ? text(discovery.copy) + (discovery.shortcut ? ' · ' + discovery.shortcut : '')
         : heroLines(view, offer).filter(Boolean).map(text).join(' · ');
   const face = lead
     ? c.agentCharacterHTML({ name: lead.name, tone: 'idle', appearance: lead.appearance }, 'roster')
@@ -734,15 +734,13 @@ export function bindExperience(c, root) {
       if (project) return void (await unstar(c, project));
     }
     let review = null;
-    // Each of the Music Base's two ways in opens its own list, whichever the
-    // dialog showed last.
-    if (
-      fresh &&
-      canLinkMusic(c, fresh) &&
-      press === 'review-tags' &&
-      fresh.library.highlights?.untagged
-    )
-      review = { type: OPEN_SONGS_EVENT, detail: { view: 'all', round: 'listed' } };
+    // The suggestion count is a shortcut to the same list as Browse songs.
+    // If someone finished reviewing meanwhile, show the refreshed library.
+    if (fresh && canLinkMusic(c, fresh) && press === 'review-tags' && fresh.library.total)
+      review = {
+        type: OPEN_SONGS_EVENT,
+        detail: { view: fresh.library.highlights?.suggested ? 'suggested' : 'all' }
+      };
     if (fresh && canLinkMusic(c, fresh) && press.startsWith('highlight-')) {
       const song = press.slice('highlight-'.length);
       if (highlightRows(fresh.library).some(p => p.id === song))

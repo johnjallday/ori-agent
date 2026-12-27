@@ -448,6 +448,104 @@ button.project-library-star:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
 }
+/* In a Music Base, keep the list and its review actions in the first view.
+   A narrow window or an open inspector lets the tools and the song wrap. */
+.has-tag-review .project-library-song-tools,
+.has-tag-review .project-library-toolbar,
+.library-song-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+.has-tag-review .project-library-status:empty {
+  margin: 0;
+  min-height: 0;
+}
+.has-tag-review .project-library-song-tools {
+  margin-top: var(--space-2);
+  font-size: 0.875rem;
+}
+.has-tag-review .project-library-reading-line,
+.has-tag-review
+  .project-library-toolbar
+  > :is(.project-library-filters, .project-library-search-hint) {
+  margin: 0;
+}
+.has-tag-review .project-library-toolbar {
+  padding: var(--space-2) 0 0;
+  font-size: 0.875rem;
+}
+.has-tag-review .project-library-toolbar > :is(.project-library-toolbar-row, details[open]) {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.has-tag-review .project-library-scope-note,
+.has-tag-review .project-library-selection-tools {
+  margin-block: var(--space-1);
+  font-size: 0.875rem;
+}
+.library-song-line {
+  gap: var(--space-1) var(--space-3);
+}
+.library-song-line .project-library-name {
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+/* Keep unsaved hints distinct from the solid chips of saved tags. */
+.project-library-inline-tags {
+  flex: 2 1 21rem;
+  min-width: 0;
+  font-size: 0.875rem;
+  font-weight: 400;
+  cursor: default;
+}
+.library-tag-actions,
+.library-tag-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.18rem 0.36rem;
+}
+.library-tag-hint {
+  color: var(--text-secondary);
+}
+.library-tag-actions .project-library-tag {
+  border-style: dashed;
+}
+.library-tag-action {
+  background: transparent;
+  border: 0;
+  border-radius: 0.4rem;
+  color: var(--text-secondary);
+  min-height: 2rem;
+  padding: 0.22rem 0.32rem;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.library-tag-action:hover,
+.library-tag-action:focus-visible {
+  text-decoration: underline;
+}
+.library-tag-accept {
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  font-weight: 650;
+  padding-inline: 0.6rem;
+}
+.library-tag-editor input {
+  flex: 1 1 14rem;
+  min-width: 0;
+  max-width: 100%;
+  font-size: inherit;
+}
+@media (pointer: coarse) {
+  .library-tag-action {
+    min-height: 2.75rem;
+  }
+}
 /* A song's tags beside its folder (home-songs-style): the owner's own words as
    #chips that wrap rather than widen the row. The "#" is decoration. */
 .project-library-tags {

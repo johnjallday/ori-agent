@@ -19,20 +19,22 @@
       <button id="projectLibraryRetry" class="modern-btn modern-btn-primary" type="button">Retry</button>
       <a id="projectLibraryFoldersLink" class="modern-btn modern-btn-secondary" href="#" hidden>Open Team and settings</a>
     </p>
-    <!-- One quiet line while songs sit in folders no reading covers, with
-         Suggest groups; while a review waits it opens it (home-songs-habits).
-         Never a notification, a badge or a dialog. -->
-    <p id="projectLibraryReadingLine" class="project-library-reading-line" hidden><span id="projectLibraryReadingLineText" role="status"></span> <button id="projectLibraryReadingAsk" class="modern-btn modern-btn-secondary modern-btn-sm" type="button" hidden>Suggest groups</button><a id="projectLibraryReadingOpen" class="modern-btn modern-btn-secondary modern-btn-sm" href="#" hidden>Open the review</a></p>
-    <!-- One quiet line while songs have no tags, with the button that opens a
-         round of them, eight at a time (home-songs-tagging). It sits with the
-         reading line as a plain line; the page names it from the Home's
-         declared tags. The round is a view of this dialog, drawn below. -->
-    <p id="projectLibraryTagsLine" class="project-library-reading-line" hidden><span id="projectLibraryTagsLineText" role="status"></span> <button id="projectLibraryTagsStart" class="modern-btn modern-btn-secondary modern-btn-sm" type="button">Add tags</button></p>
-    <!-- How many of the Home's songs have a workspace on the Map, with the
-         one button that opens the review putting them there: "Put all on the
-         map", or "Put N on the map" while N are ticked (songs-on-the-map).
-         This is the Home's only list of songs: there is no second page. -->
-    <p id="projectLibrarySetupLine" class="project-library-reading-line" hidden><span id="projectLibrarySetupLineText" role="status"></span> <button id="projectLibrarySetupStart" class="modern-btn modern-btn-secondary modern-btn-sm" type="button" hidden></button></p>
+    <div class="project-library-song-tools">
+      <!-- One quiet line while songs sit in folders no reading covers, with
+           Suggest groups; while a review waits it opens it (home-songs-habits).
+           Never a notification, a badge or a dialog. -->
+      <p id="projectLibraryReadingLine" class="project-library-reading-line" hidden><span id="projectLibraryReadingLineText" role="status"></span> <button id="projectLibraryReadingAsk" class="modern-btn modern-btn-secondary modern-btn-sm" type="button" hidden>Suggest groups</button><a id="projectLibraryReadingOpen" class="modern-btn modern-btn-secondary modern-btn-sm" href="#" hidden>Open the review</a></p>
+      <!-- One quiet line while songs have no tags, with the button that opens a
+           round of them, eight at a time (home-songs-tagging). It sits with the
+           reading line as a plain line; the page names it from the Home's
+           declared tags. The round is a view of this dialog, drawn below. -->
+      <p id="projectLibraryTagsLine" class="project-library-reading-line" hidden><span id="projectLibraryTagsLineText" role="status"></span> <button id="projectLibraryTagsStart" class="modern-btn modern-btn-secondary modern-btn-sm" type="button">Add tags</button></p>
+      <!-- How many of the Home's songs have a workspace on the Map, with the
+           one button that opens the review putting them there: "Put all on the
+           map", or "Put N on the map" while N are ticked (songs-on-the-map).
+           This is the Home's only list of songs: there is no second page. -->
+      <p id="projectLibrarySetupLine" class="project-library-reading-line" hidden><span id="projectLibrarySetupLineText" role="status"></span> <button id="projectLibrarySetupStart" class="modern-btn modern-btn-secondary modern-btn-sm" type="button" hidden></button></p>
+    </div>
     <section id="projectLibraryTagRound" class="project-library-tag-round" aria-labelledby="projectLibraryTagRoundTitle" hidden></section>
     <!-- The picture of a linked folder after its folders follow the list's
          groups (home-songs-folders): a view of this dialog, as the tag round
@@ -41,6 +43,9 @@
     <div id="projectLibraryContent" hidden>
       <div class="project-library-scopes" role="group" aria-label="Project views">
         <button type="button" class="modern-btn modern-btn-secondary" data-library-view="all" aria-pressed="true">All</button>
+        {{/* Only the Music Base with a declared tags field gets tag views. */}}
+        <button type="button" class="modern-btn modern-btn-secondary" data-library-view="suggested" aria-pressed="false" hidden>Suggested tags</button>
+        <button type="button" class="modern-btn modern-btn-secondary" data-library-view="untagged" aria-pressed="false" hidden>Untagged</button>
         {{/* Shown by the page only on a Base that has a shortlist. */}}
         <button type="button" class="modern-btn modern-btn-secondary" data-library-view="shortlist" aria-pressed="false" hidden>Shortlist</button>
         <button type="button" class="modern-btn modern-btn-secondary" data-library-view="recently_saved" aria-pressed="false">Recently saved</button>

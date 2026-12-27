@@ -531,6 +531,77 @@ function button(label, className = 'modern-btn modern-btn-secondary') {
   return element;
 }
 
+// Suggestions on a library row are drafts. The editor submits exactly the
+// list shown, and a dismissal uses the round's existing pass, without tags.
+export function inlineTagReview(row, field, save) {
+  const tags = row.tags_passed ? [] : row.suggested_tags || [];
+  const song = row.name || 'this song';
+  const box = node('div', 'project-library-inline-tags');
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-label', `Tags for ${song}`);
+  box.addEventListener('click', event => event.stopPropagation());
+  const actions = node('div', 'library-tag-actions');
+  const action = (label, description, onClick) => {
+    const control = button(label, 'library-tag-action');
+    control.setAttribute('aria-label', `${description} for ${song}`);
+    control.addEventListener('click', () => onClick(control));
+    actions.append(control);
+    return control;
+  };
+  if (tags.length) {
+    actions.append(node('span', 'library-tag-hint', 'Suggested'));
+    for (const tag of tags) actions.append(node('span', 'project-library-tag', '#' + tag));
+    const accept = action('Accept', 'Accept suggested tags', trigger => save({ tags }, trigger));
+    accept.classList.add('library-tag-accept');
+  }
+  const edit = action(
+    tags.length ? 'Edit' : '+ Add tag',
+    tags.length ? 'Edit suggested tags' : 'Add tags',
+    () => {
+      const form = node('form', 'library-tag-editor');
+      const input = node('input', 'form-control');
+      input.type = 'text';
+      input.autocomplete = 'off';
+      input.placeholder = 'Separate tags with commas';
+      input.setAttribute('aria-label', `Tags for ${song}, separated by commas`);
+      input.value = tags.join(', ');
+      input.addEventListener('input', () => input.setCustomValidity(''));
+      const submit = button('Save', 'library-tag-action library-tag-accept');
+      submit.type = 'submit';
+      submit.setAttribute('aria-label', `Save tags for ${song}`);
+      const cancel = button('Cancel', 'library-tag-action');
+      const back = () => {
+        box.replaceChildren(actions);
+        edit.focus();
+      };
+      cancel.addEventListener('click', back);
+      form.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        back();
+      });
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        const result = typedTags(input.value);
+        if (result.error) {
+          input.setCustomValidity(typedError(field, result.error));
+          input.reportValidity();
+          return;
+        }
+        save(result, submit);
+      });
+      form.append(input, submit, cancel);
+      box.replaceChildren(form);
+      input.focus();
+    }
+  );
+  if (tags.length)
+    action('Dismiss', 'Dismiss suggested tags', trigger => save({ pass: true }, trigger));
+  box.append(actions);
+  return box;
+}
+
 let inputs = 0;
 
 /**
