@@ -1,5 +1,6 @@
 // Importing this also registers window.OriEconomy, which is how dashboard.js —
 // a plain script, not a module — reaches the same harvest client.
+import { mountAddBase } from './add-base.js';
 import { HomeNoteForm } from './home-note-form.js';
 import { workspaceRootURL } from './workspace-routes.js';
 import { roles as everydayRoles } from './everyday-team.js';
@@ -2091,6 +2092,10 @@ import {
 
   const root = document.getElementById('homeCockpit');
   if (!root) return; // Not the Home page.
+  mountAddBase(
+    document.getElementById('cockpitAddBaseBtn'),
+    document.getElementById('addBaseDialog')
+  );
 
   const els = {
     root,

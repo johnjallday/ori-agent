@@ -68,6 +68,28 @@
   </form></div>
 </div>
 {{end}}
+<dialog class="home-review" id="addBaseDialog" aria-labelledby="addBaseTitle" aria-describedby="addBaseHelp">
+  <form>
+    <section>
+      <h2 id="addBaseTitle">Add a Base</h2>
+      <p id="addBaseHelp">Keep ideas, links and projects for one interest together. Start empty, without a manager or linked folder.</p>
+      <fieldset>
+        <legend class="visually-hidden">Choose a starting name or type your own</legend>
+        <div class="base-presets">
+          <button type="button" data-preset>Software Development</button>
+          <button type="button" data-preset>Writing</button>
+          <button type="button" data-preset>Travel</button>
+        </div>
+        <label>Base name<input name="baseName" type="text" placeholder="Choose above or type your own" maxlength="120" required autofocus></label>
+      </fieldset>
+      <p role="status"></p>
+    </section>
+    <footer>
+      <button type="button" data-cancel>Cancel</button>
+      <button type="submit" disabled>Create Base</button>
+    </footer>
+  </form>
+</dialog>
 <div class="map-desk-shell">
 <div class="home-command-bridge" data-first-run="{{if .Extra.IsFirstRun}}true{{else}}false{{end}}">
   <!-- Only the HQ-owned result moves here; conversation and Today stay in the drawer. -->
@@ -115,6 +137,7 @@
               <button id="cockpitQuickSetup" class="modern-btn modern-btn-secondary modern-btn-sm" type="button" aria-controls="everydayFolders" hidden>Quick setup</button>
               <button id="cockpitNewWorkspaceBtn" class="modern-btn modern-btn-secondary modern-btn-sm" type="button"
                       data-bs-toggle="modal" data-bs-target="#nameWorkspaceModal">New Workspace</button>
+              <button id="cockpitAddBaseBtn" type="button" class="modern-btn modern-btn-secondary modern-btn-sm" aria-haspopup="dialog" aria-controls="addBaseDialog">Add Base</button>
               <button id="cockpitCreateWorkspaceBtn" type="button" class="modern-btn modern-btn-secondary modern-btn-sm" hidden
                       data-bs-toggle="modal" data-bs-target="#addFolderModal" data-workspace-entry-point="home_cockpit_create"
                       data-workspace-map-eligible="true" aria-haspopup="dialog">Add folder</button>

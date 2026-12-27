@@ -281,6 +281,7 @@ export class WorkspaceDetailPage {
     this.characterCatalogUnsubscribe = null;
     this._watchingCharacterCatalog = false;
     this.workspace = null;
+    this.interestBase = globalThis.document?.body?.dataset?.interestBase === workspaceId;
     this.tasks = [];
     this.sessions = [];
     this.tasksLoading = false;

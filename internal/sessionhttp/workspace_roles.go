@@ -50,11 +50,16 @@ func (h *Handler) buildWorkspaceRoster(current *workspace.Workspace) workspacero
 		roles[0].Proposed.Name = h.proposeWorkspaceManagerName(current.Name)
 		roles[0].Scope = workspaceroles.ScopeHome
 		roles[0].Description = "The manager works with this group’s files and notes, not the contents of its member workspaces."
+		solo := h.OwnsInterestBase(context.Background(), current)
+		if solo {
+			roles[0].Required = false
+			roles[0].Description = "A manager can help with this Base’s files and shared notes. Private ideas and project files stay separate."
+		}
 		r := workspaceroles.Build(workspaceroles.Input{
 			WorkspaceID: current.ID, ViewScope: workspaceroles.ScopeHome, Roles: roles,
 			Attachments: workspaceRosterAttachments(current), ExplicitRoleIDs: true, Lookup: h.lookupRoleAgentIdentity,
 		})
-		r.ManagerSetupRequired = r.FilledCount == 0
+		r.ManagerSetupRequired = r.FilledCount == 0 && !solo
 		return r
 	}
 	if uses, legacy := h.managerSlot(current); uses {
@@ -78,7 +83,7 @@ func (h *Handler) buildWorkspaceRoster(current *workspace.Workspace) workspacero
 	})
 }
 
-// Only selection groups defer their manager until first use. Program Homes
+// Selection groups and interest Bases defer their manager until first use. Program Homes
 // and groups with reviewed rosters keep their existing staffing contracts.
 func hasDeferredGroupManager(ws *workspace.Workspace) bool {
 	if ws == nil || ws.Kind != "group" || ws.GetAssistantProgramState() != nil || ws.GetAssistantProjectLink() != nil {
@@ -289,7 +294,7 @@ func (h *Handler) NeedsManagerSetupForVisit(ws *workspace.Workspace) bool {
 // corresponding roster display use this exception. Agent execution still
 // checks NeedsManagerSetup, and hiring still requires the original review.
 func (h *Handler) canVisitSolo(ws *workspace.Workspace) bool {
-	if manualWorkspace(ws) {
+	if manualWorkspace(ws) || h.OwnsInterestBase(context.Background(), ws) {
 		return true
 	}
 	if ws.SharedData[workspace.EverydayVacancyKey] == nil || h.folderManager == nil ||

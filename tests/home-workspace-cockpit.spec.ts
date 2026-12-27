@@ -323,7 +323,8 @@ test.describe('Home onboarding workspace gate', () => {
     await expect(create).toHaveClass(/modern-btn-secondary/);
     expect(await visibleCreationButtons(page)).toEqual([
       'cockpitPrimaryActionBtn',
-      'cockpitNewWorkspaceBtn'
+      'cockpitNewWorkspaceBtn',
+      'cockpitAddBaseBtn'
     ]);
     await expect(page.locator('#cockpitMap')).toBeVisible();
     await expect(page.locator('.ws-map-canvas[data-ws-map-viewport]')).toHaveCount(1);
@@ -1402,6 +1403,7 @@ test.describe('Responsive and regression hardening', () => {
     const ids = [
       'cockpitPrimaryActionBtn',
       'cockpitNewWorkspaceBtn',
+      'cockpitAddBaseBtn',
       'cockpitCreateWorkspaceBtn',
       'cockpitCaptureBtn',
       'cockpitSummaryBtn',
@@ -1560,7 +1562,8 @@ test.describe('Header hierarchy', () => {
       await expect(page.locator('#cockpitNewWorkspaceBtn')).toHaveClass(/modern-btn-secondary/);
       expect(await visibleCreationButtons(page)).toEqual([
         'cockpitPrimaryActionBtn',
-        'cockpitNewWorkspaceBtn'
+        'cockpitNewWorkspaceBtn',
+        'cockpitAddBaseBtn'
       ]);
       if (opens.startsWith('/')) {
         await primary.click();
@@ -1624,7 +1627,10 @@ test.describe('Header hierarchy', () => {
         (window as any).PersonalAssistantPanel?._state?.personalAssistant?.state === 'unavailable'
     );
     await expect(page.locator('#cockpitPrimaryActionBtn')).toBeHidden();
-    expect(await visibleCreationButtons(page)).toEqual(['cockpitNewWorkspaceBtn']);
+    expect(await visibleCreationButtons(page)).toEqual([
+      'cockpitNewWorkspaceBtn',
+      'cockpitAddBaseBtn'
+    ]);
     await page.locator('#cockpitNewWorkspaceBtn').click();
     await expect(page.locator('#newWorkspaceName')).toBeFocused();
   });

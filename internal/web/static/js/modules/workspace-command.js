@@ -6987,6 +6987,7 @@ export class WorkspaceCommandView {
       const proceed = window.confirm(
         (roleId === 'manager' ||
         (roleId === 'group-manager' &&
+          !this.page?.interestBase &&
           this.page?.workspace?.shared_data?.optional_group_manager === true)
           ? 'You will need to set up a Manager before using this workspace again.'
           : 'Chat in this workspace will have no agent until you fill this role.') +

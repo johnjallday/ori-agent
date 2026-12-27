@@ -42,6 +42,7 @@ type workspaceCreationOperation struct {
 	manager          *folderManagerReview // server-derived under the placement source lease, never decoded from a request
 	project          *projectAcceptance   // chat review; no separate confirmable form operation
 	claimed          bool
+	baseRolledBack   bool
 	deferFirstGoal   bool
 	documentsWitness string // host observation at confirmation, never taken from request JSON
 }
@@ -473,7 +474,7 @@ func (h *Handler) finishWorkspaceCreationOperation(ctx context.Context, op *work
 	state, prior := "refused", "reviewed"
 	if op.claimed {
 		state, prior = "reconciliation_required", "accepted"
-		if op.project != nil && op.project.rolledBack {
+		if op.baseRolledBack || (op.project != nil && op.project.rolledBack) {
 			state = "refused"
 		}
 		if recorder.Code == http.StatusCreated && h.provesWorkspaceCreationOperation(ctx, op, recorder.Body.Bytes()) {

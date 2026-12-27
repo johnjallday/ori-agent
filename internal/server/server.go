@@ -710,6 +710,7 @@ type workspacePageIdentity struct {
 	ProjectListEntry     bool
 	ManagerSetupRequired bool
 	GroupManagerSetup    bool
+	InterestBase         bool
 }
 
 // resolveWorkspacePageIdentity resolves only the canonical browser slug. It
@@ -732,6 +733,7 @@ func (s *Server) resolveWorkspacePageIdentity(slug string) (workspacePageIdentit
 		identity.SongSetup = true
 	}
 	if s.Handlers != nil && s.Handlers.Session != nil {
+		identity.InterestBase = s.Handlers.Session.OwnsInterestBase(context.Background(), ws)
 		identity.ManagerSetupRequired = s.Handlers.Session.NeedsManagerSetupForVisit(ws)
 		identity.GroupManagerSetup = identity.ManagerSetupRequired && ws.Kind == "group"
 		// A missing Manager must never prevent stopping existing monitoring.
@@ -1035,6 +1037,7 @@ func (s *Server) serveWorkspaceDetail(w http.ResponseWriter, r *http.Request, id
 	data.Extra["FileTree"] = identity.FileTree
 	data.Extra["ProjectListEntry"] = identity.ProjectListEntry
 	data.Extra["SongSetup"] = identity.SongSetup
+	data.Extra["InterestBase"] = identity.InterestBase
 	if !findArrival(w, r, &data, workspaceID) {
 		return
 	}

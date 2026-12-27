@@ -357,6 +357,7 @@ export function capabilityAccessHTML(c) {
 export function overviewHTML(c) {
   // The Music Base shows its workspaces beside its songs, once.
   const music = musicOverview(c);
+  const base = c.page?.interestBase === true;
   const main =
     '<main class="ws-cmd-main">' +
     welcomeHTML(c) +
@@ -364,7 +365,7 @@ export function overviewHTML(c) {
     c.firstFolderHTML() +
     c.renderMissionPanel() +
     c.renderFollowUpsHost() +
-    (music ? '' : linkedWorkspacesHTML(c)) +
+    (music ? '' : linkedWorkspacesHTML(c, base ? 'Projects' : undefined)) +
     '</main>';
   const context = conversationsHTML(c) + capabilityAccessHTML(c);
   // Keep the workspace's canonical controls mounted with their usual owners.

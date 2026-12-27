@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -361,6 +363,7 @@ type createWorkspaceRequest struct {
 	// intentionally not team_intent: project role staffing remains invalid for
 	// groups and cannot be smuggled in through this UI path.
 	GroupRoster            bool                    `json:"group_roster,omitempty"`
+	InterestBase           bool                    `json:"interest_base,omitempty"`
 	UnstaffedGroup         bool                    `json:"unstaffed_group,omitempty"`
 	TemplateAgentOverrides []templateAgentOverride `json:"template_agent_overrides,omitempty"`
 	TemplateAgentReview    *templateAgentReview    `json:"template_agent_review,omitempty"`
@@ -497,7 +500,22 @@ func (req *createWorkspaceRequest) UnmarshalJSON(data []byte) error {
 			}
 		}
 	}
-	if req.UnstaffedGroup {
+	if req.InterestBase {
+		// Only the name is a choice. No placement, linked source, provider,
+		// existing team or template can ride along with this opt-in.
+		if req.Kind != "group" || req.Name == "" || strings.TrimSpace(req.Name) != req.Name ||
+			utf8.RuneCountInString(req.Name) > 120 || strings.ContainsFunc(req.Name, unicode.IsControl) {
+			return errors.New("choose a Base name of up to 120 characters")
+		}
+		for field := range fields {
+			switch field {
+			case "kind", "name", "interest_base":
+			default:
+				return fmt.Errorf("interest_base cannot include %q", field)
+			}
+		}
+		req.UnstaffedGroup = true
+	} else if req.UnstaffedGroup {
 		// A separate, closed creation shape, not an opt-out from review on
 		// requests that also name agents, templates, offers or capabilities.
 		if req.Kind != "group" || strings.TrimSpace(req.Name) == "" {
@@ -677,6 +695,10 @@ func (h *Handler) createFromTemplate(ctx context.Context, input createWorkspaceR
 func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	var req createWorkspaceRequest
 	if !orihttp.ParseJSONBody(w, r, &req) {
+		return
+	}
+	if req.InterestBase && (creationOperationFrom(r.Context()) == nil || h.currentUserID == nil || h.workspaceTaskStore == nil) {
+		_ = orihttp.RespondConflict(w, "Review the Base with its owner before creating it.")
 		return
 	}
 	if req.ReadOnlyFolderToken != "" {
@@ -1116,6 +1138,10 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	if !h.acceptWorkspaceCreationOperation(w, r, ws, resolvedTemplate, templateResolved) {
 		return
+	}
+
+	if req.InterestBase {
+		ws.SharedData[interestBaseKey] = interestBaseIdentity(ws.ID, ws.OwnerUserID)
 	}
 
 	if op := creationOperationFrom(r.Context()); req.EntryPoint == "new_workspace" && op != nil && teamIntent != nil && teamIntent.Mode == workspaceTeamModeAgentless {
@@ -1861,8 +1887,13 @@ func (h *Handler) provisionCreateWorkspaceFolder(ctx context.Context, w http.Res
 			// too — otherwise retrying under a different name would find them
 			// already present and silently reuse them (FR72).
 			cleanup := h.rollbackSeededAgents(seed)
-			if op := creationOperationFrom(ctx); op != nil && op.project != nil && len(cleanup) == 0 {
-				op.project.rolledBack = true
+			if op := creationOperationFrom(ctx); op != nil && len(cleanup) == 0 {
+				if op.project != nil {
+					op.project.rolledBack = true
+				}
+				// The group row was removed and the existing folder was
+				// untouched. Let the owner review a different name.
+				op.baseRolledBack = req.InterestBase
 			}
 			writeWorkspaceCreateSlugConflict(w, req.Name, h.globalWorkspaceSlugConflict(ctx, ws.FolderSlug, "", slugConflict.ParentDir))
 			return out, true
