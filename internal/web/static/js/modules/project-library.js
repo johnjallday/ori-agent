@@ -5040,7 +5040,7 @@ export class ProjectLibraryPanel {
     const name = node('td');
     const inspect = node(
       'button',
-      'project-library-name modern-btn modern-btn-secondary',
+      `project-library-name modern-btn ${this.tagReview ? 'modern-btn-quiet' : 'modern-btn-secondary'}`,
       row.name || 'Unnamed project'
     );
     inspect.type = 'button';

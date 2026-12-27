@@ -540,17 +540,22 @@ export function inlineTagReview(row, field, save) {
   box.setAttribute('role', 'group');
   box.setAttribute('aria-label', `Tags for ${song}`);
   box.addEventListener('click', event => event.stopPropagation());
+  // Wrap the draft and its controls independently so an extra tag doesn't
+  // shift Accept, Edit and Dismiss across consecutive songs.
   const actions = node('div', 'library-tag-actions');
+  const controls = node('div', 'library-tag-controls');
   const action = (label, description, onClick) => {
     const control = button(label, 'library-tag-action');
     control.setAttribute('aria-label', `${description} for ${song}`);
     control.addEventListener('click', () => onClick(control));
-    actions.append(control);
+    controls.append(control);
     return control;
   };
   if (tags.length) {
-    actions.append(node('span', 'library-tag-hint', 'Suggested'));
-    for (const tag of tags) actions.append(node('span', 'project-library-tag', '#' + tag));
+    const draft = node('div', 'library-tag-draft');
+    draft.append(node('span', 'library-tag-hint', 'Suggested'));
+    for (const tag of tags) draft.append(node('span', 'project-library-tag', '#' + tag));
+    actions.append(draft);
     const accept = action('Accept', 'Accept suggested tags', trigger => save({ tags }, trigger));
     accept.classList.add('library-tag-accept');
   }
@@ -598,6 +603,7 @@ export function inlineTagReview(row, field, save) {
   );
   if (tags.length)
     action('Dismiss', 'Dismiss suggested tags', trigger => save({ pass: true }, trigger));
+  actions.append(controls);
   box.append(actions);
   return box;
 }

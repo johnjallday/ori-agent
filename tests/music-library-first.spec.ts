@@ -72,6 +72,16 @@ test('a linked library can be organized before choosing any active songs', async
   await expect(rows.locator('[data-library-entry]')).toHaveCount(2);
   await expect(button('Untagged (26)')).toBeVisible();
   await expect(page.locator('#projectLibraryTagRound')).toBeHidden();
+  const firstTitle = button('Inspect Ambient Dawn');
+  const accept = button('Accept suggested tags for Ambient Dawn');
+  // On a phone the actions wrap within the song and keep a full touch target.
+  await expect(accept).toBeVisible();
+  expect((await accept.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect(
+    await rows
+      .locator('.library-song-line')
+      .evaluateAll(lines => lines.every(line => line.scrollWidth <= line.clientWidth + 1))
+  ).toBe(true);
   await shot('03-filtered');
   await page.setViewportSize({ width: 1360, height: 920 });
   await expect
@@ -84,8 +94,14 @@ test('a linked library can be organized before choosing any active songs', async
     )
     .toBeGreaterThanOrEqual(2);
   await shot('03-desktop');
+  await firstTitle.click();
+  await expect(page.locator('#projectLibraryPaneTitle')).toHaveText('Ambient Dawn');
+  // The fixed save and app columns used to squeeze the name into a few letters.
+  expect((await firstTitle.boundingBox())!.width).toBeGreaterThanOrEqual(150);
+  await shot('03-inspector');
+  await button('Back to projects').click();
   const undo = page.locator('#projectLibraryBulkUndo');
-  await button('Accept suggested tags for Ambient Dawn').click();
+  await accept.click();
   await expect(button('Untagged (25)')).toBeVisible();
   await expect(button('Suggested tags (1)')).toBeVisible();
   await undo.click();
