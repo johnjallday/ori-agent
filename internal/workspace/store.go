@@ -2478,7 +2478,7 @@ func (s *FileStore) SetBasePath(newBasePath string) (RootChange, error) {
 		return RootChange{}, fmt.Errorf("workspace directory %q is not a directory", target)
 	}
 
-	staged := s.discoveryPolicy.emptyStore(target)
+	staged := s.emptyStore(target)
 	if err := staged.loadCache(); err != nil {
 		return RootChange{}, fmt.Errorf("failed to load workspace cache: %w", err)
 	}
