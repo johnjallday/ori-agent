@@ -80,9 +80,10 @@ func (h *Handler) UpdateBaseRoom(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrictAction(w, r, &change, "Invalid room change") {
 		return
 	}
-	appearance := change.Appearance == "study" || change.Appearance == "travel"
+	appearance := change.Pinned == nil && change.NoteID == "" &&
+		(change.Appearance == "study" || change.Appearance == "travel")
 	pin := change.Pinned != nil && change.NoteID != "" && change.Appearance == ""
-	if !pin && !(appearance && change.Pinned == nil && change.NoteID == "") {
+	if !pin && !appearance {
 		_ = orihttp.RespondBadRequest(w, "Choose a room appearance or a resource")
 		return
 	}
