@@ -427,6 +427,8 @@ type Workspace struct {
 	// NavigationKind is a viewer-specific tree label only. It never grants access,
 	// starts a setup flow or selects a folder for an agent.
 	NavigationKind string `json:"navigation_kind,omitempty"`
+	// HomePins is a projection for this viewer, never writable workspace metadata.
+	HomePins *BaseHomePins `json:"home_pins,omitempty"`
 
 	// GroupTemplate is a bounded display summary for a program Home, derived at
 	// read time from its canonical Assistant Program state. It carries no

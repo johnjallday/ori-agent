@@ -2575,6 +2575,16 @@
     );
   }
 
+  function previewMembers(base, members) {
+    if (members.length <= 3) return members;
+    const ids = base.home_pins?.ids;
+    if (Array.isArray(ids) && ids.length === 2 && ids[0] !== ids[1]) {
+      const saved = ids.map(id => members.find(row => row.id === id));
+      if (saved.every(Boolean)) return saved;
+    }
+    return members.slice(0, 2);
+  }
+
   function oldestFirst(a, b) {
     const created = row => Date.parse(row.created_at) || 0;
     return created(a) - created(b) || (a.id < b.id ? -1 : a.id === b.id ? 0 : 1);
@@ -2622,7 +2632,7 @@
         box.width = CELL_W;
         box.height = CELL_H;
       }
-      const shown = district.collapsed ? [] : members.length > 3 ? members.slice(0, 2) : members;
+      const shown = district.collapsed ? [] : previewMembers(district.ws, members);
       Object.assign(district, box, {
         memberCount: members.length,
         preview: true,
@@ -4009,7 +4019,7 @@
       escapeHtml(workspaceUpdateLabel(ws.id)) +
       '" ' +
       'aria-label="' +
-      escapeHtml(tileAccessibleName(ws, isSel, null)) +
+      escapeHtml(tileAccessibleName(ws, isSel, null) + (tile.pinned ? ', pinned to Home' : '')) +
       '">' +
       '<span class="ws-map-tile-check" data-ws-check role="checkbox" tabindex="-1" ' +
       'aria-checked="' +
@@ -4614,6 +4624,8 @@
         )
       );
     });
+    const scope = scopeGroupId && findWs(workspaces, scopeGroupId);
+    const pins = baseDistrict(scope) && scope.home_pins?.ids;
     layout.nodes.forEach(function (node, index) {
       var placed = toLayer(node);
       parts.push(
@@ -4623,7 +4635,7 @@
             left: placed.left,
             top: placed.top,
             preview: node.preview,
-            pinned: node.pinned
+            pinned: node.pinned || (Array.isArray(pins) && pins.includes(node.id))
           },
           selectedId,
           index,
@@ -13671,6 +13683,7 @@
     // Map/Tree switch reconciles into the world the user is already looking at
     // rather than snapping them back to a default view (FR-106).
     ensureCamera(container);
+    state?.onMapReady?.();
     if (restoreScoped) setCamera(camera, container, { persist: false });
     applyCamera(container);
     bindViewportPan(container);

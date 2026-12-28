@@ -104,6 +104,7 @@ import { fetchWorkspaceProtection, protectionFactView } from './workspace-protec
 import { openLibrarySheet } from './map-library-sheet.js';
 import { resumeMapSong, restoreMapSong } from './music-map-resume.js';
 import { deliverFindArrival } from './find-map.js';
+import { openHomePin, paintHomePin } from './base-home-pins.js';
 import { folderMapTree, drawFolderMap } from './music-folder-map.js';
 import { readWorkspaceSourceFolders } from './workspace-source-folders.js';
 import { renderReplyMarkdownHTML } from './reply-markdown.js';
@@ -14641,6 +14642,10 @@ export class WorkspaceCommandView {
         this.openAddFiles(addFiles);
         return;
       }
+      if (event.target.closest('[data-pin-home]')) {
+        openHomePin(this);
+        return;
+      }
       if (event.target.closest('[data-cmd-by-folder]')) {
         void this.toggleMusicFolders();
         return;
@@ -15740,6 +15745,9 @@ export class WorkspaceCommandView {
     const owner = this.page?.membersPanel;
     const count = owner?.group && !owner.readFailed ? this.detachmentMemberCount() : null;
     const base = count !== null && isBase(owner.group);
+    const projects = base
+      ? flattenWorkspaceTree(owner.group.children).filter(row => !isGroupRow(row)).length
+      : count;
     const songs =
       base && owner.group.navigation_kind === 'music'
         ? ' · ' +
@@ -15748,7 +15756,7 @@ export class WorkspaceCommandView {
             : this.mapSongCount || 'Song count unavailable')
         : '';
     const summary = base
-      ? `<span class="ws-cmd-base-count">${count} ${count === 1 ? 'workspace' : 'workspaces'}${escapeHtml(songs)}</span>`
+      ? `<span class="ws-cmd-base-count">${projects} ${projects === 1 ? 'workspace' : 'workspaces'}${escapeHtml(songs)}</span>`
       : '';
     if (
       count !== null &&
@@ -15843,6 +15851,9 @@ export class WorkspaceCommandView {
       '" data-map-zone="detachment" role="toolbar" aria-label="Group map controls">' +
       addFilesButtonHTML() +
       '<button type="button" class="ws-cmd-nav-btn" data-find-on-map aria-haspopup="dialog">Find on map</button>' +
+      (owner?.group?.home_pins && isBase(owner.group) && !owner.readFailed
+        ? '<button type="button" class="ws-cmd-nav-btn" data-pin-home aria-haspopup="dialog" disabled>Pin to Home</button>'
+        : '') +
       '<span class="ws-map-folder-names" data-cmd-folder-names>' +
       this.mapFolderNamesHTML() +
       '</span>' +
@@ -16107,7 +16118,14 @@ export class WorkspaceCommandView {
       groupId +
       '::' +
       JSON.stringify(
-        scoped.map(row => [row.id, row.parent_id, row.name, row.folder_slug, row.navigation_kind])
+        scoped.map(row => [
+          row.id,
+          row.parent_id,
+          row.name,
+          row.folder_slug,
+          row.navigation_kind,
+          row.home_pins
+        ])
       ) +
       // Who stands on the ground is structure too: a hired or removed agent, or
       // a new Commander, needs a place to stand.
@@ -16236,6 +16254,7 @@ export class WorkspaceCommandView {
       ) || []
     ).find(el => (el.dataset.folderWorkspace || el.dataset.wsId) === id);
     if (!tile || !map.reveal(id, { frameFolder: true })) return null;
+    paintHomePin(this);
     if (grouped && tile.closest('details')) tile.closest('details').open = true;
     return () => tile.focus({ preventScroll: !grouped });
   }
@@ -16264,6 +16283,7 @@ export class WorkspaceCommandView {
    * a song candidate; the server decides, and `linked:false` shows nothing.
    */
   selectDetachmentMember(id, row, { fromMount = false } = {}) {
+    paintHomePin(this);
     if (!fromMount) this.musicResumeTurn = Symbol();
     const homeId = this.workspaceId();
     const folders = this.memberFolderSelection();
@@ -16777,6 +16797,7 @@ export class WorkspaceCommandView {
       this.mapTeamDeck.attach(dock);
     }
     this.attachMusicFolders(slot);
+    paintHomePin(this);
     // The dock was rebuilt with the rest of the view; the selected song's card
     // comes back from the last read, without a fetch.
     this.paintDetachmentSongCard();
@@ -16837,6 +16858,7 @@ export class WorkspaceCommandView {
       baseChild: saved && this.page?.baseVisit?.child,
       units,
       scopeGroupId: this.workspaceId(),
+      onMapReady: () => paintHomePin(this),
       landmarks,
       onLandmark: key => {
         if (this.viewMode !== 'map' || !baseLandmarks(this).some(site => site.key === key)) return;

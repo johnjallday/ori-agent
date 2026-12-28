@@ -153,3 +153,163 @@ test(
     await shot(page, '04-full-map');
   }
 );
+
+const readMap = (page: Page) =>
+  page.evaluate(() => {
+    const map = (window as any).OriWorkspaceMap;
+    return { ...map.getCamera(), selected: map.getSelectedId(), scope: map.getScopeGroupId() };
+  });
+const find = async (page: Page, name: string) => {
+  await page.locator('[data-find-on-map]').click();
+  const finder = page.getByRole('dialog', { name: 'Find', exact: true });
+  await finder.getByRole('searchbox').fill(name);
+  await finder.getByRole('button', { name: new RegExp('^' + name + '\\b') }).press('Enter');
+  await expect(finder).toBeHidden();
+};
+const tile = (page: Page, id: string) => page.locator('.ws-map-tile[data-ws-id="' + id + '"]');
+const position = async (request: APIRequestContext) =>
+  (await client(request).get('/api/workspace-map/layout')).layout.positions;
+const byName = (row: any, name: string) => row.children.find((child: any) => child.name === name);
+const pinDialog = (page: Page) => page.locator('dialog.base-pin-review[open]');
+const pinButton = (page: Page) => page.locator('[data-pin-home]');
+const pairAfter = async (page: Page, request: APIRequestContext) => {
+  const base = await baseRow(request);
+  expect(base.children).toHaveLength(10);
+  expect(base.home_pins.ids).toEqual(['Journal 1', 'Journal 9'].map(name => byName(base, name).id));
+  await expect(preview(page)).toHaveCount(2);
+  for (const id of base.home_pins.ids)
+    await expect(tile(page, id).locator('.ws-map-home-pin')).toHaveCount(1);
+  const notes = (await client(request).get('/api/workspaces/' + base.id + '/notes')).notes;
+  expect(notes.map((note: any) => note.name)).toEqual(['Field notes']);
+  return base;
+};
+test(
+  'Find an unpinned project, cancel and replace only the second pin, and return to both maps',
+  { tag: '@pin' },
+  async ({ page, request }) => {
+    const base = await baseRow(request);
+    const target = byName(base, 'Journal 9');
+    const saved = { x: 576, y: 348 };
+    const response = await request.patch('/api/workspace-map/layout', {
+      data: { operations: [{ op: 'set_positions', positions: { [target.id]: saved } }] }
+    });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    const before = await position(request);
+    expect(before[target.id]).toEqual(saved);
+    const projects = () =>
+      baseRow(request).then(row =>
+        row.children.map((c: any) => [
+          c.id,
+          c.parent_id,
+          c.folder_slug,
+          c.owner_user_id,
+          c.directory_references,
+          c.agent_count
+        ])
+      );
+    const original = await projects();
+    await home(page);
+    await fit(page);
+    await page.locator('[data-map-zoom-in]').first().click();
+    const homeView = await readMap(page);
+    await plot(page, base.id).locator('[data-base-more]').press('Enter');
+    await expect(page.locator('.ws-map-home-pin')).toHaveCount(2);
+    await find(page, 'Journal 9');
+    await expect(tile(page, target.id)).toBeFocused();
+    await expect(tile(page, target.id)).toHaveAttribute('aria-pressed', 'true');
+    await expect(pinButton(page)).toBeEnabled();
+    await shot(page, '05-found');
+    const local = await readMap(page);
+    await pinButton(page).press('Enter');
+    const dialog = pinDialog(page);
+    await expect(dialog).toContainText('Replace Journal 1');
+    await expect(dialog).toContainText('Replace Journal 2');
+    await shot(page, '06-replacement');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(pinButton(page)).toBeFocused();
+    expect((await baseRow(request)).home_pins).toEqual(base.home_pins);
+    await pinButton(page).click();
+    await dialog.getByRole('button', { name: 'Replace Journal 2', exact: true }).press('Enter');
+    await expect(dialog).toHaveCount(0);
+    await expect(pinButton(page)).toHaveText('Pinned to Home');
+    await expect(tile(page, target.id).locator('.ws-map-home-pin')).toHaveCount(1);
+    await expect.poll(() => readMap(page)).toEqual(local);
+    await shot(page, '07-pinned');
+    await tile(page, target.id).press('Enter');
+    const back = page.getByRole('link', { name: 'Back to Base', exact: true });
+    await expect(back).toHaveAttribute('href', '/workspaces/' + base.folder_slug + '?mode=map');
+    // A blank API-created workspace lands on its existing manager offer.
+    const offer = page.getByRole('dialog', { name: 'Create an agent for Manager' });
+    await offer.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(offer).toBeHidden();
+    await back.press('Enter');
+    await expect(tile(page, target.id)).toBeVisible();
+    await expect.poll(() => readMap(page)).toEqual(local);
+    await page.locator('[data-cmd-nav-home]').click();
+    await pairAfter(page, request);
+    await expect.poll(() => readMap(page)).toEqual(homeView);
+    expect(await position(request)).toEqual(before);
+    expect(await projects()).toEqual(original);
+    await shot(page, '08-home-after');
+  }
+);
+test(
+  'the same shortcuts and saved coordinates survive a server restart',
+  { tag: '@restart' },
+  async ({ page, request }) => {
+    await home(page);
+    const base = await pairAfter(page, request);
+    expect((await position(request))[byName(base, 'Journal 9').id]).toEqual({ x: 576, y: 348 });
+    await fit(page);
+    await shot(page, '09-restarted');
+    await plot(page, base.id).locator('[data-base-more]').click();
+    await expect(page.locator('.ws-map-tile[data-ws-id]')).toHaveCount(10);
+    await expect(page.locator('[data-base-landmark]')).toHaveCount(2);
+    await find(page, 'Journal 2');
+    await expect(tile(page, byName(base, 'Journal 2').id)).toBeFocused();
+  }
+);
+
+test(
+  'stale, failed or read-only saves leave the last choice alone',
+  { tag: '@guard' },
+  async ({ page, request }) => {
+    const base = await baseRow(request);
+    const url = '/workspaces/' + base.folder_slug + '?mode=map';
+    await page.goto(url);
+    await find(page, 'Journal 3');
+    const endpoint = '**/api/workspaces/' + base.id + '/home-pins';
+    for (const status of [409, 500]) {
+      await page.route(endpoint, route => route.fulfill({ status, json: { error: 'Refused' } }), {
+        times: 1
+      });
+      await pinButton(page).click();
+      await pinDialog(page).getByRole('button', { name: 'Replace Journal 1' }).click();
+      await expect(pinDialog(page).getByRole('alert')).toContainText(
+        status === 409 ? 'changed' : 'Could not confirm'
+      );
+      await shot(page, '10-refused-' + status);
+      await pinDialog(page).getByRole('button', { name: 'Close' }).click();
+      expect((await baseRow(request)).home_pins).toEqual(base.home_pins);
+    }
+    await page.route('**/api/workspace-map/layout', route =>
+      route.fulfill({ status: 503, json: {} })
+    );
+    await page.reload();
+    await expect(page.locator('.ws-map-notice')).toContainText('Positions cannot be saved');
+    await tile(page, byName(base, 'Journal 3').id).click();
+    await expect(pinButton(page)).toBeDisabled();
+    await shot(page, '11-read-only');
+    await page.unroute('**/api/workspace-map/layout');
+    await page.route('**/api/workspaces?tree=true', route =>
+      route.fulfill({ status: 503, json: {} })
+    );
+    await page.reload();
+    await expect(page.locator('[data-cmd-member-retry]').first()).toBeVisible();
+    await expect(pinButton(page)).toHaveCount(0);
+    await expect(page.locator('.ws-cmd-base-count')).toHaveCount(0);
+    await shot(page, '12-members-unavailable');
+    expect((await baseRow(request)).home_pins).toEqual(base.home_pins);
+  }
+);

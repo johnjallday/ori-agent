@@ -61,6 +61,7 @@ func ResetRecordTables() []string {
 		"ignored_documents_projects",    // metadata-only suppression, removed before its manager's receipt
 		"base_appearances",
 		"base_focus",
+		"base_home_pins",
 		"music_project_reviews", // outstanding approvals and local recovery receipts
 		"music_recent_projects", // per-Home, installation-local consent and last successful comparison
 		"agent_map_layouts", "agent_map_positions",
