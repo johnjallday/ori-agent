@@ -241,3 +241,12 @@ test('a live replacement of an existing Base stops the batch before linking', as
   );
   await assert.rejects(checkMap([{ idea, target }, rows[0]], new Set(), 'hq'), /changed/);
 });
+
+test('interrupted setup retains a selected code interest but never infers one from a title', () => {
+  for (const id of [undefined, 'code']) {
+    const storage = tab();
+    const idea = { id, name: 'Software Development' };
+    firstSetup('hq', storage).begin([{ idea, target: { kind: 'new' } }], new Set(), 0, false);
+    assert.equal(firstSetup('hq', storage).choices()[0].id, id);
+  }
+});

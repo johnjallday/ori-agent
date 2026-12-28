@@ -366,6 +366,7 @@ type createWorkspaceRequest struct {
 	// intentionally not team_intent: project role staffing remains invalid for
 	// groups and cannot be smuggled in through this UI path.
 	GroupRoster            bool                    `json:"group_roster,omitempty"`
+	BaseInterest           string                  `json:"base_interest,omitempty"`
 	InterestBase           bool                    `json:"interest_base,omitempty"`
 	BaseManager            *BaseManagerChoice      `json:"base_manager,omitempty"`
 	UnstaffedGroup         bool                    `json:"unstaffed_group,omitempty"`
@@ -504,6 +505,9 @@ func (req *createWorkspaceRequest) UnmarshalJSON(data []byte) error {
 			}
 		}
 	}
+	if !validBaseInterest(req.BaseInterest) || (req.BaseInterest != "" && !req.InterestBase) {
+		return errors.New("choose a supported interest for this Base")
+	}
 	if !req.InterestBase && req.BaseManager != nil {
 		return errors.New("base_manager requires an interest Base")
 	}
@@ -516,7 +520,7 @@ func (req *createWorkspaceRequest) UnmarshalJSON(data []byte) error {
 		}
 		for field := range fields {
 			switch field {
-			case "kind", "name", "interest_base", "base_manager", "trash_twin":
+			case "kind", "name", "interest_base", "base_interest", "base_manager", "trash_twin":
 			default:
 				return fmt.Errorf("interest_base cannot include %q", field)
 			}
@@ -1220,7 +1224,7 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.InterestBase {
-		if err := h.saveBaseManager(r.Context(), ws, sources); err != nil {
+		if err := h.saveBaseManager(r.Context(), ws, sources, req.BaseInterest); err != nil {
 			logger.Warn("Could not verify Base manager", logger.Fields{"id": ws.ID, "error": err})
 			creationOperationError(w, http.StatusConflict, "base_manager_incomplete", "Check the manager in this Base on your map before continuing.")
 			return

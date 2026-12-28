@@ -111,7 +111,7 @@ func (h *Handler) baseManagerDigest(ctx context.Context, req createWorkspaceRequ
 // A role on the primary row is not enough for setup or chat. Once the
 // folder exists, bind the same reviewed profile locally under its source
 // guard. An interrupted copy stays attached to the original operation.
-func (h *Handler) saveBaseManager(ctx context.Context, ws *session.Workspace, sources []store.StaffingSelection) error {
+func (h *Handler) saveBaseManager(ctx context.Context, ws *session.Workspace, sources []store.StaffingSelection, interest string) error {
 	if len(sources) != 1 || len(ws.AgentInstances) != 1 || sources[0].Name != ws.AgentInstances[0].Name || h.workspaceStore == nil {
 		return errBaseManager
 	}
@@ -127,6 +127,11 @@ func (h *Handler) saveBaseManager(ctx context.Context, ws *session.Workspace, so
 	live, err := h.workspaceTaskStore.Get(ws.ID)
 	if err != nil {
 		return err
+	}
+	if interest != "" && isInterestBase(live, ws.OwnerUserID) {
+		if err := h.saveCollection(ctx, live, baseCollection{Interest: interest}); err != nil {
+			return err
+		}
 	}
 	_, err = h.readBaseGuide(ctx, live, ws.OwnerUserID)
 	return err

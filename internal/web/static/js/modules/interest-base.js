@@ -67,6 +67,17 @@ function baseFilesHTML(c) {
     <div>${rows}</div></section>`;
 }
 
+const baseInterests = {
+  '': 'General',
+  code: 'Software Development',
+  travel: 'Travel',
+  manuscript: 'Writing',
+  notes: 'Personal Knowledge',
+  corpus: 'Research',
+  finance: 'Personal Finance',
+  learning: 'Learning'
+};
+
 export function interestBaseHTML(c) {
   if (!c.page?.interestBase || !c.isGroupWorkspace()) return '';
   const state = c.baseCollection;
@@ -91,7 +102,13 @@ export function interestBaseHTML(c) {
       ${press('project', travel ? 'Start trip' : 'Start project')}`
     : '';
   const selector = view
-    ? `<label>Appearance <select data-room-control="appearance">
+    ? `<label>Interest <select data-room-control="interest">${Object.entries(baseInterests)
+        .map(
+          ([key, label]) =>
+            `<option value="${key}" ${key === (view.collection?.interest || '') ? 'selected' : ''}>${label}</option>`
+        )
+        .join('')}</select></label>
+      <label>Appearance <select data-room-control="appearance">
       <option value="study">Study</option><option value="travel" ${travel ? 'selected' : ''}>Travel</option>
     </select></label>`
     : '';
@@ -172,7 +189,10 @@ export function bindInterestBase(c, root) {
       if (!active()) return;
       await refresh();
       if (!active()) return;
-      if (change.appearance) c.container.querySelector('[data-room-control="appearance"]')?.focus();
+      if ('interest' in change)
+        c.container.querySelector('[data-room-control="interest"]')?.focus();
+      else if (change.appearance)
+        c.container.querySelector('[data-room-control="appearance"]')?.focus();
       else focus(trigger.dataset.homePress);
     } catch (error) {
       if (!active()) return;
@@ -181,14 +201,20 @@ export function bindInterestBase(c, root) {
       );
       const status = panel?.querySelector('[role="status"]');
       if (status) status.textContent = error.message;
+      if ('interest' in change) trigger.value = view.collection?.interest || '';
       if (change.appearance) trigger.value = view.appearance;
     } finally {
       trigger.disabled = false;
     }
   };
-  host.querySelector('select[data-room-control]')?.addEventListener('change', event => {
-    void update(event.target, { appearance: event.target.value });
+  host.querySelector('select[data-room-control="interest"]')?.addEventListener('change', event => {
+    void update(event.target, { interest: event.target.value, revision: view.collection_revision });
   });
+  host
+    .querySelector('select[data-room-control="appearance"]')
+    ?.addEventListener('change', event => {
+      void update(event.target, { appearance: event.target.value });
+    });
   host.addEventListener('keydown', event => {
     const menu = event.key === 'Escape' && event.target.closest('.music-add[open]');
     if (!menu) return;

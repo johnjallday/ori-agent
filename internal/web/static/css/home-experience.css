@@ -1511,6 +1511,10 @@ dialog.home-review.music-project[open] {
   gap: 0.5rem;
   margin: 0.35rem 0 1rem;
 }
+.home-review .base-presets button[aria-pressed="true"] {
+  background: var(--hr-accent);
+  color: var(--hr-ink);
+}
 .home-review .base-presets button {
   border: 1px solid var(--hr-line);
   background: var(--hr-inset);

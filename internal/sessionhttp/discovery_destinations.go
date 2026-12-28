@@ -14,6 +14,7 @@ import (
 // the map, tree and ordinary workspace list independent of Personal HQ.
 type discoveryGroup struct {
 	Kind     string `json:"kind"`
+	Interest string `json:"interest,omitempty"`
 	Original string `json:"original_name,omitempty"`
 	Created  bool   `json:"created,omitempty"`
 }
@@ -101,7 +102,11 @@ func (h *Handler) discoveryGroup(ctx context.Context, row *session.Workspace) di
 			json.Unmarshal([]byte(op.Request), &request) != nil || !request.InterestBase {
 			return unknown
 		}
-		return discoveryGroup{Kind: "base", Original: request.Name}
+		collection, err := h.readCollection(ctx, row.OwnerUserID, row.ID)
+		if err != nil {
+			return unknown
+		}
+		return discoveryGroup{Kind: "base", Original: request.Name, Interest: collection.Interest}
 	}
 	if _, marked := live.GetSharedData(interestBaseKey); marked {
 		return unknown

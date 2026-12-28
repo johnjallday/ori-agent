@@ -22,6 +22,11 @@ type roomItem struct {
 func (h *Handler) showBaseRoom(w http.ResponseWriter, r *http.Request, scope projectlibrary.Scope) {
 	ctx, db := r.Context(), h.store.DB()
 	fail := func() { _ = orihttp.RespondInternalError(w, "This room could not be read") }
+	collection, readErr := h.readCollection(ctx, scope.OwnerUserID, scope.HomeID)
+	if readErr != nil {
+		fail()
+		return
+	}
 	appearance := "study"
 	err := db.QueryRowContext(ctx, `SELECT appearance FROM base_appearances WHERE owner_id=? AND base_id=?`, scope.OwnerUserID, scope.HomeID).Scan(&appearance)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -57,10 +62,10 @@ func (h *Handler) showBaseRoom(w http.ResponseWriter, r *http.Request, scope pro
 			items = append(items, roomItem{ID: note.ID, Title: note.Name, Kind: kind, Pinned: kind == collectedResource && pins[note.ID]})
 		}
 	}
-	_ = orihttp.RespondSuccess(w, map[string]any{"appearance": appearance, "items": items})
+	_ = orihttp.RespondSuccess(w, map[string]any{"appearance": appearance, "items": items, "collection": collection, "collection_revision": collection.Revision})
 }
 
-// UpdateBaseRoom accepts either an appearance choice or an absolute pin state.
+// UpdateBaseRoom accepts one explicit display choice at a time.
 // Recheck the primary group and note in the write transaction. Never treat a
 // Music provider, ordinary group or another owner's note as a study resource.
 func (h *Handler) UpdateBaseRoom(w http.ResponseWriter, r *http.Request) {
@@ -73,11 +78,27 @@ func (h *Handler) UpdateBaseRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var change struct {
-		Appearance string `json:"appearance"`
-		NoteID     string `json:"note_id"`
-		Pinned     *bool  `json:"pinned"`
+		Interest   *string `json:"interest"`
+		Revision   string  `json:"revision"`
+		Appearance string  `json:"appearance"`
+		NoteID     string  `json:"note_id"`
+		Pinned     *bool   `json:"pinned"`
 	}
 	if !decodeStrictAction(w, r, &change, "Invalid room change") {
+		return
+	}
+	if change.Interest != nil {
+		if !validBaseInterest(*change.Interest) || change.Appearance != "" || change.NoteID != "" || change.Pinned != nil {
+			_ = orihttp.RespondBadRequest(w, "Choose one Base interest")
+			return
+		}
+		c, err := h.readCollection(r.Context(), scope.OwnerUserID, scope.HomeID)
+		c.Interest = *change.Interest
+		if err != nil || c.Revision != change.Revision || h.saveCollection(r.Context(), home, c) != nil {
+			_ = orihttp.RespondConflict(w, "Reopen this Base to check the latest collection.")
+			return
+		}
+		_ = orihttp.RespondSuccess(w, map[string]bool{"saved": true})
 		return
 	}
 	appearance := change.Pinned == nil && change.NoteID == "" &&

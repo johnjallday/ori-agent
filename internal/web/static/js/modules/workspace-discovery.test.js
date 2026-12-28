@@ -155,3 +155,22 @@ test('a failed browser write disarms the Away default for this visit', () => {
   assert.equal(prefs.setDuringAway(false), false);
   assert.equal(interestPreferences('unwritable', storage).duringAway(), false);
 });
+
+test('a chosen Base interest matches even if both names differ', () => {
+  const list = {
+    workspaces: [
+      {
+        id: 'a',
+        name: 'Lab',
+        owner_user_id: 'me',
+        status: 'active',
+        kind: 'group',
+        folder_slug: 'lab'
+      }
+    ],
+    owner: 'me',
+    groups: { a: { kind: 'base', original_name: 'Workshop', interest: 'code' } }
+  };
+  assert.equal(destination({ id: 'code', name: 'Software Development' }, list).id, 'a');
+  assert.equal(destination({ name: 'Software Development' }, list).kind, 'new');
+});

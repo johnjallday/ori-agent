@@ -401,7 +401,7 @@ export function discoveryView({
     form.addEventListener('submit', event => {
       event.preventDefault();
       const idea = namedInterest(input.value);
-      if (idea) preview(idea, again);
+      if (idea) preview(idea.id === 'code' ? { name: idea.name } : idea, again);
     });
     form.append(label, submit);
     choices.append(grid, form);
