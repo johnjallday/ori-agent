@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
+	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -16,14 +17,16 @@ func SupportsStudio(state *workspace.AssistantProgramState, declared Declared) b
 
 // StudioInput carries one answer, not a replacement profile or a grant.
 type StudioInput struct {
-	RequestID  string                     `json:"request_id"`
-	IfRevision *int64                     `json:"if_revision"`
-	DAWs       *workspace.StudioDAWs      `json:"daws"`
-	Templates  *workspace.StudioTemplates `json:"templates"`
-	Resources  *workspace.StudioResources `json:"resources"`
-	Workflow   *workspace.StudioWorkflow  `json:"workflow"`
-	Goal       *workspace.StudioGoal      `json:"goal"`
-	Confirm    bool                       `json:"confirm"`
+	GuideRevision int64                      `json:"guide_revision,omitempty"`
+	GuidedBy      string                     `json:"guided_by,omitempty"`
+	RequestID     string                     `json:"request_id"`
+	IfRevision    *int64                     `json:"if_revision"`
+	DAWs          *workspace.StudioDAWs      `json:"daws"`
+	Templates     *workspace.StudioTemplates `json:"templates"`
+	Resources     *workspace.StudioResources `json:"resources"`
+	Workflow      *workspace.StudioWorkflow  `json:"workflow"`
+	Goal          *workspace.StudioGoal      `json:"goal"`
+	Confirm       bool                       `json:"confirm"`
 }
 
 func studioApps(profile *workspace.HomeProfile) []Option {
@@ -46,6 +49,9 @@ func (s *Service) SaveStudio(owner, id string, input StudioInput) (View, error) 
 		if present {
 			count++
 		}
+	}
+	if input.GuidedBy == "" && input.GuideRevision != 0 || input.GuidedBy != "" && !input.Confirm {
+		return View{}, ErrInvalid
 	}
 	if input.IfRevision == nil || *input.IfRevision < 0 || count != 1 {
 		return View{}, ErrInvalid
@@ -95,6 +101,12 @@ func (s *Service) SaveStudio(owner, id string, input StudioInput) (View, error) 
 }
 
 func (s *Service) saveStudio(owner, id string, home *workspace.Workspace, input StudioInput, signatures []Option, listing *workspace.StudioListing) (View, error) {
+	// Local enablement is independent of the Home record. Resolve it before
+	// the store lock. The binding itself is rechecked inside the update.
+	if input.GuidedBy != "" && (input.GuideRevision <= 0 || input.GuideRevision != home.GetAssistantProgramState().HomeBindings.StateRevision ||
+		s.deps.StudioManager == nil || s.deps.StudioManager(home) != input.GuidedBy) {
+		return View{}, ErrChanged
+	}
 	app, _ := s.templatesApp(home)
 	linked := home.GetAssistantProgramState().LinkedProjectIDs
 	tie := providerTie(home)
@@ -108,6 +120,10 @@ func (s *Service) saveStudio(owner, id string, home *workspace.Workspace, input 
 				return ErrChanged
 			}
 			if input.Confirm {
+				if input.GuidedBy != "" && (current.GetAssistantProgramState().HomeBindings.StateRevision != input.GuideRevision ||
+					projectlibrary.BoundManagerName(current) != input.GuidedBy) {
+					return ErrChanged
+				}
 				return confirmStudio(profile, app.AppID, listing, signatures, now)
 			}
 			if profile.StudioDraft == nil {

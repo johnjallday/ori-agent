@@ -93,6 +93,7 @@ func TestHomeProfileReadTool_OnlyTheBoundManagerReadsTheSameFactsAsItsContext(t 
 	file, home := profileToolHome(t, profile)
 	available := true
 	provider := NewWorkspaceToolProvider(nil, file, home.ID)
+	provider.managerStudioSetup = func(*workspace.Workspace) string { return "resume" }
 	provider.SetProjectLibraryEvidence(func(projectlibrary.Scope, *workspace.Workspace) bool { return available })
 	provider.SetExecutingAgent("Manager")
 	if findLibraryTool(provider.Tools(), "home_profile_read") != nil {
@@ -137,7 +138,10 @@ func TestHomeProfileReadTool_OnlyTheBoundManagerReadsTheSameFactsAsItsContext(t 
 	if facts.Studio == nil || facts.Studio.Goal != "Finish the EP" || len(facts.Studio.TemplateUses) != 1 || facts.Studio.TemplateUses[0].Name != "Band Session" || facts.Studio.TemplateUses[0].Use != "string arrangements" {
 		t.Fatalf("confirmed studio: %s", output)
 	}
-	// Nothing beyond the context block: no draft, catalog identity, hidden app, file name or receipt.
+	if !strings.Contains(output, `"progress":"resume"`) || !strings.Contains(output, "Continue setup") {
+		t.Fatal(output)
+	}
+	// No private profile data: no draft, catalog identity, hidden app, file name or receipt.
 	for _, leak := range []string{"unconfirmed goal", "catalog-opaque", "private catalog use", "Ableton", "secret-request", ".RPP", ".RTrackTemplate", "revision", "request"} {
 		if strings.Contains(output, leak) {
 			t.Fatalf("the tool leaked %q: %s", leak, output)
@@ -178,5 +182,36 @@ func TestHomeProfileReadTool_SaysWhenTheHomeHasNoProfile(t *testing.T) {
 	output, err := tool.Call(context.Background(), `{}`)
 	if err != nil || !strings.Contains(output, `"available":false`) {
 		t.Fatalf("output = %s err = %v", output, err)
+	}
+}
+
+func TestHomeProfileReadTool_StudioGuideUsesOnlyLiveHostActions(t *testing.T) {
+	file, home := profileToolHome(t, nil)
+	provider := NewWorkspaceToolProvider(nil, file, home.ID)
+	provider.SetProjectLibraryEvidence(func(projectlibrary.Scope, *workspace.Workspace) bool { return true })
+	provider.SetExecutingAgent("Manager")
+	provider.SetExecutingInstanceID("manager-instance")
+	tool := findLibraryTool(provider.Tools(), "home_profile_read")
+	for _, pair := range []struct{ progress, action string }{{"map", "Continue setup on the Map"}, {"start", "Set up my studio"}, {"resume", "Continue setup"}, {"edit", "Edit studio setup"}, {"", ""}, {"unexpected", ""}} {
+		provider.managerStudioSetup = func(current *workspace.Workspace) string {
+			if current.ID != home.ID {
+				t.Fatal("wrong home")
+			}
+			return pair.progress
+		}
+		raw, err := tool.Call(context.Background(), `{}`)
+		var data struct {
+			Setup *studioGuide `json:"studio_setup"`
+		}
+		if err != nil || json.Unmarshal([]byte(raw), &data) != nil {
+			t.Fatalf("%s %v", raw, err)
+		}
+		if pair.action == "" {
+			if data.Setup != nil {
+				t.Fatal(raw)
+			}
+		} else if data.Setup == nil || !strings.Contains(data.Setup.Next, pair.action) || data.Setup.Scope == "" || pair.progress == "start" && !strings.Contains(data.Setup.Next, "Continue setup") {
+			t.Fatal(raw)
+		}
 	}
 }

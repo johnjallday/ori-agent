@@ -1,6 +1,15 @@
 import { node, button } from './personal-vault.js';
 import { HomeProfilePanel } from './home-profile.js';
-import { materials, questions, summaryRows, workflow } from './studio-setup.js';
+import {
+  materials,
+  questions,
+  summaryRows,
+  workflow,
+  resources,
+  otherDAWs,
+  resumeStep,
+  steps
+} from './studio-setup.js';
 
 const noPreference = { no_preference: true };
 
@@ -34,13 +43,17 @@ export function studioDefaults(view) {
 
 // The profile service accepts one field per revision. A partial save is
 // resumable. Never continue over a write made by another tab.
-export async function saveStudioAnswers(panel, answers, current) {
+export async function saveStudioAnswers(panel, answers, current, guide, guideRevision) {
   for (const [field, value] of Object.entries(answers)) {
     if (!current()) return;
     const draft = panel.view.profile?.studio_draft;
     if (!value || JSON.stringify(draft?.[field]) === JSON.stringify(value)) continue;
     const revision = panel.view.revision;
-    const next = await panel.post('/studio', { if_revision: revision, [field]: value });
+    const next = await panel.post('/studio', {
+      if_revision: revision,
+      [field]: value,
+      ...(field === 'confirm' && guide ? { guided_by: guide, guide_revision: guideRevision } : {})
+    });
     if (next.revision !== revision + 1 || next.read_only || !next.studio_listing) {
       throw Object.assign(Error('Your studio changed. Reopen setup to see the latest answers.'), {
         code: 'home_profile_changed'
@@ -50,8 +63,9 @@ export async function saveStudioAnswers(panel, answers, current) {
   }
 }
 
-function selectChoice(body, label, options, value) {
-  const field = node('label', label);
+function selectChoice(body, label, options, value, guided) {
+  const field = node('label');
+  field.append(node('span', label, guided ? 'visually-hidden' : ''));
   const select = node('select');
   for (const item of options) select.append(new Option(item.label, item.value));
   select.value = value;
@@ -80,16 +94,15 @@ export function withdrawnTemplate(view, templates) {
   return templates?.mode === 'preferred' && !view.studio_template_start;
 }
 
-function studioFields(body, panel, library) {
-  const view = panel.view;
-  const copy = questions(view);
-  const saved = studioDefaults(view);
+function mainChoice(body, view, saved, library, guided = false) {
   const apps = view.studio_apps || [];
+  const copy = questions(view);
   const primary = selectChoice(
     body,
     copy.main_daw,
     [{ value: '', label: 'No preference' }, ...apps],
-    saved.daws.primary || ''
+    saved.daws.primary || '',
+    guided
   );
   const suggestion =
     apps.find(a => a.value === view.profile?.main_app?.id) ||
@@ -114,6 +127,11 @@ function studioFields(body, panel, library) {
     );
     body.append(hint);
   }
+  return primary;
+}
+
+function templateChoice(body, view, saved, guided = false) {
+  const copy = questions(view);
   const options = Object.entries(copy.template_answers).map(([value, label]) => ({ value, label }));
   if (saved.templates.mode === 'preferred')
     options.unshift({ value: 'preferred', label: 'Keep my saved templates' });
@@ -121,7 +139,8 @@ function studioFields(body, panel, library) {
     body,
     copy.templates,
     [{ value: 'none', label: 'No preference' }, ...options],
-    saved.templates.mode
+    saved.templates.mode,
+    guided
   );
   body.append(
     node('small', 'This won’t read any templates. Manage template access in Team and settings.')
@@ -136,6 +155,16 @@ function studioFields(body, panel, library) {
     templates.setAttribute('aria-describedby', notice.id);
     body.append(notice);
   }
+  return templates;
+}
+
+function studioFields(body, panel, library) {
+  const view = panel.view;
+  const copy = questions(view);
+  const saved = studioDefaults(view);
+  const apps = view.studio_apps || [];
+  const primary = mainChoice(body, view, saved, library);
+  const templates = templateChoice(body, view, saved);
   const details = node('details');
   details.append(
     node('summary', 'Other DAWs, resources and workflow'),
@@ -197,7 +226,10 @@ function goalFields(body, view) {
   input.placeholder = 'What would you like to work on next?';
   label.append(input);
   const suggestions = node('div', '', 'studio-goals');
-  for (const text of ['Finish an arrangement', 'Record a vocal take', 'Prepare a rough mix']) {
+  const first = view.profile.studio_draft.resources?.items?.includes('loops')
+    ? 'Build a loop into a verse'
+    : 'Finish an arrangement';
+  for (const text of [first, 'Record a vocal take', 'Prepare a rough mix']) {
     suggestions.append(
       button(text, () => {
         input.value = text;
@@ -217,6 +249,115 @@ function goalFields(body, view) {
       throw Error('Shorten your goal to fit the session limit.');
     return { goal: text ? { text } : noPreference };
   };
+}
+
+// An explicit Back or Edit can revisit an earlier question. On resume the
+// owner-only server draft wins over any old navigation hint in this browser.
+export function guidedPage(step, view) {
+  const draft = view.profile?.studio_draft || {};
+  let missing = resumeStep(draft, view.studio_template_start);
+  if (withdrawnTemplate(view, draft.templates))
+    missing = Math.min(missing, steps.indexOf('templates'));
+  const requested = steps.indexOf(step);
+  if (requested >= 0 && requested <= missing) return step;
+  return steps[missing] || 'review';
+}
+
+function previousQuestion(page, view) {
+  const visible = steps.filter(s => s !== 'workflow' || !view.studio_template_start);
+  return page === 'review' ? 'goal' : visible[visible.indexOf(page) - 1] || 'folders';
+}
+
+export function skipQuestion(page, view) {
+  const saved = studioDefaults(view);
+  switch (page) {
+    case 'main_daw':
+      return { daws: view.profile?.studio_draft?.daws || { ...saved.daws, pending_others: true } };
+    case 'other_daws': {
+      const daws = { ...saved.daws };
+      delete daws.pending_others;
+      return { daws };
+    }
+    case 'workflow':
+      return { workflow: saved.workflow || workflowDefaults(view.profile || {}) };
+    case 'goal':
+      return { goal: view.profile?.studio_draft?.goal || noPreference };
+    default:
+      return { [page]: saved[page] };
+  }
+}
+
+function guidedFields(body, panel, library, page) {
+  const view = panel.view;
+  const draft = view.profile?.studio_draft || {};
+  const saved = studioDefaults(view);
+  switch (page) {
+    case 'main_daw': {
+      body.append(node('p', 'Choose the app you use most. If it’s missing, choose No preference.'));
+      const picker = mainChoice(body, view, saved, library, true);
+      return () => {
+        const primary = picker.value;
+        const previous = saved.daws;
+        if (
+          picker.selectedIndex < 0 ||
+          previous.apps?.some(id => !view.studio_apps.some(app => app.value === id))
+        )
+          throw Error('A saved DAW is unavailable. Review your apps in Team and settings.');
+        if (draft.daws && (previous.primary || '') === primary) return { daws: previous };
+        const apps = (previous.apps || []).filter(id => id !== previous.primary && id !== primary);
+        if (primary) apps.unshift(primary);
+        return { daws: { ...(primary ? { primary } : noPreference), apps, pending_others: true } };
+      };
+    }
+    case 'other_daws': {
+      const read = otherDAWs(body, panel, draft.daws);
+      return () => ({ daws: read() });
+    }
+    case 'templates': {
+      const app = view.studio_apps?.find(a => a.value === draft.daws.primary);
+      body.append(
+        node(
+          'p',
+          app
+            ? 'A template in ' + app.label + ' can give each song a familiar starting point.'
+            : 'A template can start a song with tracks and instruments already in place.'
+        )
+      );
+      const select = templateChoice(body, view, saved, true);
+      const hint = node('p', '', 'home-review-hint');
+      hint.setAttribute('role', 'status');
+      const update = () => {
+        hint.textContent =
+          select.value === 'wants_to_try_templates'
+            ? 'I’ll remember you want to try templates. Nothing will be created.'
+            : select.value === 'scratch'
+              ? 'We’ll start from a blank session.'
+              : select.value === 'uses_templates' &&
+                  draft.daws.apps?.includes(view.studio_read?.app_id)
+                ? 'You can review template folders separately in Your studio.'
+                : '';
+        hint.hidden = !hint.textContent;
+      };
+      select.addEventListener('change', update);
+      body.append(hint);
+      update();
+      return () => ({
+        templates: select.value === 'preferred' ? saved.templates : { mode: select.value }
+      });
+    }
+    case 'resources': {
+      const read = resources(body, panel, draft.resources);
+      return () => ({ resources: read() });
+    }
+    case 'workflow': {
+      const read = workflow(body, panel, draft.workflow);
+      return () => ({ workflow: read() });
+    }
+    case 'goal':
+      return goalFields(body, view);
+    default:
+      throw Error('Studio question unavailable.');
+  }
 }
 
 export function studioPage(step, view) {
@@ -239,6 +380,7 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
   panel.view = await panel.request();
   if (!current() || document.querySelector('dialog.home-review[open]')) return;
   if (
+    (panel.view.studio_manager || undefined) !== journey.guide ||
     !panel.view.studio_listing ||
     panel.view.read_only ||
     (panel.view.studio_answers && !panel.view.profile?.studio_draft)
@@ -246,19 +388,22 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
     return journey.leave('Studio setup changed. Check your preferences in Team and settings.');
   const dialog = node('dialog', '', 'home-review studio-preferences');
   dialog.setAttribute('aria-labelledby', 'studio-preferences-title');
-  const page = studioPage(step, panel.view);
-  journey.remember(page);
+  const guided = Boolean(journey.guide);
+  const page = guided ? guidedPage(step, panel.view) : studioPage(step, panel.view);
   const review = page === 'review';
-  const studio = page === 'studio';
+  const studio = !review && page !== 'goal';
+  const stage = studio ? 'studio' : page;
+  journey.remember(stage);
   const header = node('header'),
     form = node('form'),
     body = node('section'),
     footer = node('footer');
   const copy = questions(panel.view);
-  const title = node('h2', studio ? 'How do you make music?' : review ? copy.review : copy.goal);
+  const title = node('h2', page === 'studio' ? 'How do you make music?' : copy[page]);
   title.id = 'studio-preferences-title';
   title.tabIndex = -1;
   body.append(title);
+  if (journey.guide) body.append(journey.help(page, () => run('ask')));
   if (journey.message) body.append(node('p', journey.message, 'home-review-hint'));
   const status = node('p');
   status.setAttribute('role', 'alert');
@@ -268,7 +413,7 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
   let fields;
   const pause = button('Finish later', () => run('later'));
   dialog.append(header, form);
-  journey.header(header, pause, page);
+  journey.header(header, pause, stage);
 
   if (review) {
     const row = (label, value, step) => {
@@ -280,6 +425,12 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
       line.append(content, edit);
       body.append(line);
     };
+    body.append(
+      node(
+        'small',
+        'Confirming saves these preferences only. Folder access, song details and plugins are separate choices.'
+      )
+    );
     body.append(node('h3', 'Already saved'));
     const n = library.listed || 0;
     row(
@@ -288,31 +439,31 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
       'folders'
     );
     body.append(node('h3', 'Studio draft'));
-    for (const [label, value] of summaryRows(panel.view, draft)) {
+    for (const [index, [label, value]] of summaryRows(panel.view, draft).entries()) {
+      const editStep = guided ? steps[index] : label === 'Goal' ? 'goal' : 'studio';
       if (label === 'Workflow and defaults' && draft.workflow?.no_preference) {
         row(
           label,
           workflowDefaults(panel.view.profile).no_preference
             ? 'No preference'
             : 'No preference · clears saved song defaults',
-          'studio'
+          editStep
         );
         continue;
       }
       if (
+        guided ||
         (value && !(label === 'Other DAWs' && value === 'None')) ||
         ['Main DAW', 'Templates', 'Goal'].includes(label)
       )
-        row(label, value, label === 'Goal' ? 'goal' : 'studio');
+        row(label, value, editStep);
     }
-    body.append(
-      node(
-        'small',
-        'Confirming saves these preferences only. Folder access, song details and plugins are separate choices.'
-      )
-    );
   } else {
-    fields = studio ? studioFields(body, panel, library) : goalFields(body, panel.view);
+    fields = guided
+      ? guidedFields(body, panel, library, page)
+      : studio
+        ? studioFields(body, panel, library)
+        : goalFields(body, panel.view);
     for (const event of ['input', 'change'])
       body.addEventListener(event, () => {
         dirty = true;
@@ -331,23 +482,37 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
       if (target === 'confirm') {
         const fresh = await read();
         if (!active()) return abandon();
+        if (fresh?.lead?.name !== journey.guide || fresh?.guide_revision !== journey.guideRevision)
+          throw Object.assign(
+            Error('Your manager changed. Close setup and reopen it from Overview.'),
+            { code: 'home_profile_changed' }
+          );
         if (!fresh || fresh.library.revision !== library.revision)
           throw Object.assign(
             Error('Your song list changed. Review the latest setup before confirming.'),
             { code: 'home_profile_changed' }
           );
-        await saveStudioAnswers(panel, { confirm: true }, active);
+        await saveStudioAnswers(
+          panel,
+          { confirm: true },
+          active,
+          journey.guide,
+          journey.guideRevision
+        );
         if (active()) journey.remember('');
       } else if (!review && (dirty || target === 'next' || target === 'skip')) {
         const data =
           target === 'skip'
-            ? studio
-              ? studioDefaults(panel.view)
-              : { goal: draft.goal || noPreference }
+            ? guided
+              ? skipQuestion(page, panel.view)
+              : studio
+                ? studioDefaults(panel.view)
+                : { goal: draft.goal || noPreference }
             : fields();
         if (withdrawnTemplate(panel.view, data.templates))
           throw Error('Choose another template answer or finish later to keep your current draft.');
-        if (data.daws?.pending_others) data.daws = { ...data.daws, pending_others: false };
+        if (!guided && data.daws?.pending_others)
+          data.daws = { ...data.daws, pending_others: false };
         await saveStudioAnswers(panel, data, active);
       }
       if (!active()) return abandon();
@@ -361,14 +526,27 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
         footer.replaceChildren(button('Reopen setup', () => dialog.close(page)));
       } else if (target === 'later')
         status.append(button('Leave without this edit', () => dialog.close('later')));
-      status.scrollIntoView({ block: 'nearest' });
+      // The sticky footer can cover the last line of a long review.
+      title.after(status);
+      status.tabIndex = -1;
+      status.scrollIntoView({ block: 'center' });
     } finally {
       busy = form.inert = pause.disabled = false;
+      if (dialog.open && status.textContent) status.focus({ preventScroll: true });
     }
   }
-  const back = studio ? 'folders' : review ? 'goal' : 'studio';
+  const back = guided
+    ? previousQuestion(page, panel.view)
+    : studio
+      ? 'folders'
+      : review
+        ? 'goal'
+        : 'studio';
   footer.append(button('Back', () => run(back)));
-  if (!review) footer.append(button(studio ? 'Skip studio' : 'Skip goal', () => run('skip')));
+  if (!review)
+    footer.append(
+      button(studio ? (guided ? 'Skip' : 'Skip studio') : 'Skip goal', () => run('skip'))
+    );
   const submit = node('button', review ? 'Confirm studio' : studio ? 'Continue' : 'Review setup');
   submit.type = 'submit';
   footer.append(submit);
@@ -390,10 +568,11 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
     dialog.remove();
     const target = dialog.returnValue;
     if (target === 'abandon' || !current()) return;
-    if (target === 'confirm')
-      void journey.leave('Studio preferences saved. You can edit them in Team and settings.');
+    if (target === 'ask') void journey.ask();
+    else if (target === 'confirm') void journey.leave('Studio preferences saved.');
     else if (target === 'later') void journey.leave('You can continue setup anytime.');
-    else if (target === 'next' || target === 'skip') void journey.go(studio ? 'goal' : 'review');
+    else if (target === 'next' || target === 'skip')
+      void journey.go(guided ? 'studio' : studio ? 'goal' : 'review');
     else void journey.go(target);
   };
   document.body.append(dialog);

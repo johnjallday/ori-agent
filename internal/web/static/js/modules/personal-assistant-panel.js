@@ -3469,6 +3469,21 @@ function init() {
   });
 }
 
+// Select through the usual switch lock before revealing the drawer. A
+// pending review or a failed selection must never open someone else's chat.
+export function managerHandoff(workspaceId, name, resolve, choose, show) {
+  const matches = entry =>
+    entry?.kind === RECIPIENT_WORKSPACE_ENTRY &&
+    entry.available &&
+    !entry.disabled &&
+    entry.workspaceId === workspaceId &&
+    entry.name === name;
+  const before = resolve();
+  if (!before?.options?.some(matches)) return false;
+  if (!matches(before.current) && !choose(RECIPIENT_WORKSPACE_ENTRY)) return false;
+  return matches(resolve()?.current) && show();
+}
+
 const api = {
   openTeamReport,
   init,
@@ -3558,11 +3573,13 @@ const api = {
     );
   },
   openManager(trigger, workspaceId, name) {
-    const entry = recipients()
-      ?.resolution?.()
-      .options.find(o => o.kind === RECIPIENT_WORKSPACE_ENTRY);
-    if (!entry?.available || entry.workspaceId !== workspaceId || entry.name !== name) return;
-    if (open(trigger)) chooseRecipient(RECIPIENT_WORKSPACE_ENTRY);
+    return managerHandoff(
+      workspaceId,
+      name,
+      () => recipients()?.resolution?.(),
+      chooseRecipient,
+      () => open(trigger)
+    );
   },
   // The face the drawer's header draws for a workspace's Commander (see
   // commanderAvatarMarkup), at any size: the line above a message in the thread

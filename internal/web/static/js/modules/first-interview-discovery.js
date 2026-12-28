@@ -1,7 +1,7 @@
 import { firstSetup } from './first-setup.js';
 import { projectStep } from './first-project.js';
 import { canCreate } from './discovery-creation.js';
-import { button, icon, node } from './personal-vault.js';
+import { button, icon, node, sheet } from './personal-vault.js';
 import { scanWorkspaceHints } from './everyday-folders.js';
 import { interestPreferences } from './workspace-discovery.js';
 import {
@@ -27,7 +27,7 @@ import {
   applySuggestions,
   recommended
 } from './first-checklist.js';
-import { beginBuild } from './first-team-arrival.js';
+import { beginBuild, overview } from './first-team-arrival.js';
 import { checkMap, newBases, createReviewed } from './first-workspaces.js';
 import { goalAction } from './first-suggestion.js';
 import { firstTeam, reviewTeam } from './first-team.js';
@@ -37,6 +37,43 @@ function assistant() {
   return window.PersonalAssistantPanel?._state?.personalAssistant;
 }
 const count = (n, kind = 'choice') => n + ' ' + kind + (n === 1 ? '' : 's');
+
+// Use the same review and receipts as First steps. A typed Base name never
+// authorizes a plugin install or identifies an existing Music Base.
+export function addMusicBase(dialog) {
+  const pa = assistant();
+  const hq = pa?.hq_workspace_id;
+  if (pa?.state !== 'active' || !hq)
+    throw Error('Set up your personal assistant and Personal HQ before adding Music Production.');
+  const team = firstTeam(hq);
+  const pending = firstSetup(hq).current;
+  const additions = team.additions(pending?.first ?? team.data.adding);
+  const refs = additions.data.refs;
+  if (
+    team.data.stage === 'team' ||
+    (pending &&
+      (!pending.adding || pending.items.length !== 1 || !pending.items[0].musicRequest)) ||
+    (Number.isInteger(team.data.adding) && (refs.length !== 1 || !refs[0].music))
+  )
+    throw Error('Resume your unfinished setup in First steps before adding another Base.');
+  dialog.close();
+  const surface = sheet('Music Production');
+  surface.fromAddBase = true;
+  async function finish() {
+    surface.dialog.close();
+    const refs = additions.data.refs;
+    if (refs.length !== 1 || !refs[0].music) return;
+    const [ws] = await additions.rows().catch(() => []);
+    if (
+      ws?.music &&
+      assistant()?.hq_workspace_id === hq &&
+      assistant()?.state === 'active' &&
+      !document.querySelector('dialog[open]')
+    )
+      location.assign(overview(ws));
+  }
+  discoveryStep(surface, hq, null, finish, [], true);
+}
 
 export function discoveryStep(surface, hq, info, finish, prior, resume = false, styleOnly = false) {
   const adding = !!prior;
@@ -111,7 +148,13 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
   summary.setAttribute('aria-live', 'polite');
   const footer = node('div', '', 'first-footer');
   const left = node('span');
-  footer.append(left, button(adding ? 'Back to activities' : 'Skip interview', done));
+  footer.append(
+    left,
+    button(
+      surface.fromAddBase ? 'Close setup' : adding ? 'Back to activities' : 'Skip interview',
+      done
+    )
+  );
   // sheet.run locks the body and the main actions. Keep the secondary actions
   // out of keyboard reach for the same interval, including during confirmation.
   function run(operation) {
@@ -644,7 +687,9 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
         'p',
         places.length
           ? 'Files stay in place. Managers need separate permission to explore a folder. No projects or tickets will be created.'
-          : 'New Bases start solo. Invite a manager, add projects or choose folders later.',
+          : musicRow()
+            ? 'Meet your Music Portfolio Manager next. You decide which folders to link. No songs or projects will be created.'
+            : 'New Bases start solo. Invite a manager, add projects or choose folders later.',
         'first-scope'
       )
     );

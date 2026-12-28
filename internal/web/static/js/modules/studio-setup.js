@@ -2,7 +2,7 @@
 // question runs a detection, reads a folder or enables song learning.
 import { currentStudioView, openTemplateFolder } from './studio-template-folder.js';
 
-const steps = ['main_daw', 'other_daws', 'templates', 'resources', 'workflow', 'goal'];
+export const steps = ['main_daw', 'other_daws', 'templates', 'resources', 'workflow', 'goal'];
 // Older Music packages predate home_studio_questions_v1. The pinned package
 // can replace this copy as a whole, never the order, control types or grants.
 const fallback = {
@@ -179,7 +179,7 @@ function mainDAW(body, panel, saved, run) {
   };
 }
 
-function otherDAWs(body, panel, saved) {
+export function otherDAWs(body, panel, saved) {
   const apps = panel.view.studio_apps || [];
   const main = apps.find(app => app.value === saved.primary);
   body.append(
@@ -399,7 +399,7 @@ export const materials = {
   exports: 'Exports'
 };
 
-function resources(body, panel, saved) {
+export function resources(body, panel, saved) {
   body.append(
     node(
       'p',
