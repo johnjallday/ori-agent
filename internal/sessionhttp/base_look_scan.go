@@ -20,6 +20,7 @@ import (
 const maxLookPages = 64
 
 type lookEntry struct {
+	ID       int    `json:"id,omitempty"`
 	Title    string `json:"title"`
 	Kind     string `json:"kind"`
 	Parent   int    `json:"parent,omitempty"` // one-based position, never a path

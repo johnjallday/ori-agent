@@ -259,3 +259,15 @@ test('local first-look counts separate uninspected folders from actual coverage'
   ];
   assert.equal(lookCounts({ labels }), '1 folder · 2 files · 1 note');
 });
+
+test('manager citations use the reviewed subset, including duplicate names', async () => {
+  const { lookChoices } = await import('./base-look.js');
+  const plan = {
+    positions: [2, 4, 6],
+    payload: JSON.stringify({
+      items: [{ title: 'Atlas' }, { title: 'Roadmap.md' }, { title: 'Atlas' }]
+    })
+  };
+  const choices = lookChoices({ choices: [{ action: 'explore', evidence: [2, 3] }] }, plan);
+  assert.deepEqual(choices[0].titles, ['Roadmap.md', 'Atlas']);
+});

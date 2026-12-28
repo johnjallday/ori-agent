@@ -20,7 +20,7 @@ func inspectFixture(t *testing.T, h *Handler, ws *workspace.Workspace, a guideAc
 	return a
 }
 
-const exampleAdvice = `{"observation":"Atlas has a project marker.","question":"Which part of Atlas matters most?"}`
+const exampleAdvice = `{"observation":"Atlas has a project marker.","question":"Which part of Atlas matters most?","choices":[{"action":"explore","reason":"Explore the Atlas folder.","evidence":[1]},{"action":"prioritize","reason":"Set a focus for Atlas.","evidence":[1]}]}`
 
 func TestBaseLookSendsExactReviewedSummaryOnce(t *testing.T) {
 	h, ws, a, atlas := lookFixture(t)
@@ -56,7 +56,7 @@ func TestBaseLookSendsExactReviewedSummaryOnce(t *testing.T) {
 	welcomePost(t, ws.ID, h.BaseGuide, a, 409, nil)
 	a.Action = "look_preview"
 	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &preview)
-	for _, bad := range []string{atlas, "/", "Launch", "Private", "Excluded", "Undisclosed", ".org", ".com", "destination", ws.ID} {
+	for _, bad := range []string{atlas, "/", "status", "Inspected", "Launch", "Private", "Excluded", "Undisclosed", ".org", ".com", "destination", ws.ID} {
 		if strings.Contains(preview.Payload, bad) {
 			t.Fatalf("leaked %q: %s", bad, preview.Payload)
 		}
@@ -119,5 +119,59 @@ func TestBaseLookRechecksManagerSourcesAndOwnerAfterSend(t *testing.T) {
 	b, _ := json.Marshal(getGuide(t, h, ws.ID, 200))
 	if strings.Contains(string(b), "Atlas") {
 		t.Fatal("persisted review")
+	}
+}
+
+func TestBaseLookRejectsUnsupportedActionsClaimsAndUnreviewedEvidence(t *testing.T) {
+	if parseLookAdvice(exampleAdvice, 1) == nil {
+		t.Fatal("valid evidence refused")
+	}
+	for _, pair := range [][2]string{
+		{"[1]", "[0]"}, {"[1]", "[2]"}, {"[1]", "[1,1]"}, {"explore", "prioritize"}, {"explore", "run_tool"},
+		{"Atlas has a project marker.", "Atlas is complete."}, {"Atlas has a project marker.", "Atlas has shipped."},
+		{`"reason":`, `"url":"https://example.org","reason":`},
+	} {
+		if parseLookAdvice(strings.Replace(exampleAdvice, pair[0], pair[1], 1), 1) != nil {
+			t.Fatalf("accepted %q", pair)
+		}
+	}
+}
+
+func TestBaseLookGroupHandoffDoesNotReintroduceExcludedRoots(t *testing.T) {
+	h, ws, a, _ := lookFixture(t)
+	h.SetWelcomePlanner(func(string, string) WelcomePlanner {
+		return WelcomePlanner{Provider: "local", Model: "m", Pin: "one", Send: func(context.Context, string, string) (string, error) { t.Fatal("automatic grouping"); return "", nil }}
+	})
+	req := &groupRequest{Only: a.Look.Selection}
+	a = guideAction{Action: "group_preview", Revision: a.Revision, Organize: req}
+	var p groupReview
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &p)
+	if len(p.Labels) != 1 || p.Labels[0].Title != "Atlas" || len(p.Selection) != 1 {
+		t.Fatal("expanded scope")
+	}
+	req.Only = nil
+	req.Snapshot, req.Selection = p.Snapshot, p.Selection
+	a.Action = "group_suggest"
+	a.Review = p.Review
+	welcomePost(t, ws.ID, h.BaseGuide, a, 409, nil)
+}
+
+func TestBaseLookAllowsDifferentProjectsWithTheSameAction(t *testing.T) {
+	raw := strings.Replace(exampleAdvice, "prioritize", "explore", 1)
+	raw = strings.Replace(raw, "[1]", "[2]", 1)
+	if parseLookAdvice(raw, 2) == nil {
+		t.Fatal("rejected two different projects")
+	}
+}
+
+func TestBaseLookKeepsBoundedExplanationsWithoutInlineIDs(t *testing.T) {
+	text := "This is not a complete inventory. " + strings.Repeat("Atlas (id 1) has a checklist. ", 14)
+	raw := strings.Replace(exampleAdvice, "Atlas has a project marker.", text, 1)
+	reply := parseLookAdvice(raw, 1)
+	if reply == nil || strings.Contains(reply.Observation, "id 1") {
+		t.Fatalf("unexpected reply: %+v", reply)
+	}
+	if parseLookAdvice(strings.Replace(raw, text, strings.Repeat("x", 601), 1), 1) != nil {
+		t.Fatal("unbounded explanation")
 	}
 }

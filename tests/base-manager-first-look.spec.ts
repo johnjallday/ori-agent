@@ -1,3 +1,4 @@
+import { observeLocalManager } from './helpers/base-look-ollama';
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -205,4 +206,123 @@ test('an unavailable model leaves the local review intact', async ({ page, reque
   await expect(sheet).toContainText('Roadmap.md');
   await press('Done');
   await expect(sheet).toHaveCount(0);
+});
+
+test('live manager receives only reviewed evidence and offers a confirmed next step', async ({
+  page,
+  request
+}) => {
+  const model = process.env.ORI_LOOK_OLLAMA;
+  test.skip(!model, 'Explicit local Ollama model required');
+  test.setTimeout(150000);
+  const relay = await observeLocalManager(process.env.OLLAMA_BASE_URL!);
+  try {
+    const { api, dir, press, sheet, get } = await start(page, request, false, model);
+    const before = (await get('/api/workspaces')).folders.length;
+    await sheet.locator('[data-source=reference]').press('Enter');
+    const form = page.locator('dialog.music-collected[open]');
+    await form.getByLabel('Web address').fill('https://example.org/hidden-address');
+    await form.getByLabel('Title').fill('Launch references');
+    await form.locator('textarea').fill('Private reminder');
+    await form.locator('button[type=submit]').click();
+    await expect(form).toHaveCount(0);
+    await press('Review my Base');
+    await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
+    mkdirSync(join(dir, 'Atlas', 'Briefs'));
+    writeFileSync(join(dir, 'Atlas', 'Briefs', 'Meeting.txt'), 'Unapproved discussion', {
+      flag: 'wx'
+    });
+    await press('Inspect on this device');
+    await press('Continue');
+    await expect(sheet).toContainText('Meeting.txt');
+    await press('Review what to share');
+    await expect(sheet).toContainText(model!);
+    await sheet.getByRole('button', { name: 'Remove Meeting.txt from summary' }).press('Enter');
+    const exact = sheet.locator('.look-payload pre');
+    await expect(exact.first()).not.toContainText('Meeting.txt');
+    await expect(exact.first()).toContainText('Launch references');
+    const [payload, system] = await exact.allTextContents();
+    expect(payload).not.toMatch(
+      /Private|Meeting|Secret|example|rehearsal|Unapproved|\/|https:|hidden-address/
+    );
+    expect(payload).toContain('Roadmap.md');
+    expect(relay.turns).toHaveLength(0);
+    await sheet.getByText('Exact request').press('Enter');
+    await shot(page, '04-live-preview');
+    await press('Send to manager');
+    await expect(sheet.locator('.look-choice, [role=alert]').first()).toBeVisible({
+      timeout: 50000
+    });
+    expect(relay.turns).toHaveLength(1);
+    expect(relay.turns[0].messages.map(({ role, content }) => ({ role, content }))).toEqual([
+      { role: 'system', content: system },
+      { role: 'user', content: payload }
+    ]);
+    expect(relay.turns[0].model).toBe(model);
+    expect(relay.turns[0].tools ?? []).toEqual([]);
+    expect(await sheet.locator('.look-choice').count()).toBeGreaterThanOrEqual(2);
+    await shot(page, '04-recommendations');
+    const note = sheet.getByRole('button', { name: /Draft a/ }).first();
+    await note.press('Enter');
+    await expect(form.locator('textarea')).toHaveValue(/Atlas|Launch|Roadmap|Briefs/);
+    await shot(page, '04-note-confirm');
+    await form.getByText('Cancel').press('Enter');
+    await expect(form).toHaveCount(0);
+    await expect(note).toBeFocused();
+    await press('Dismiss');
+    await expect(sheet).toHaveCount(0);
+    const room = await get(api + '/assistant-program/collected?room=1');
+    expect(room.items).toHaveLength(1);
+    expect(room.collection.groups).toBeUndefined();
+    expect((await get('/api/workspaces')).folders).toHaveLength(before);
+    expect(readFileSync(join(dir, 'Atlas', 'Roadmap.md'), 'utf8')).toBe(
+      'Plan a rehearsal on Tuesday. Confirm speakers.'
+    );
+  } finally {
+    await relay.stop();
+  }
+});
+
+test('cancel a note by keyboard and carry only reviewed names into grouping', async ({
+  page,
+  request
+}) => {
+  const { api, sheet, press, get } = await start(page, request);
+  await sheet.locator('[data-source=idea]').press('Enter');
+  const form = page.locator('dialog.music-collected[open]');
+  await form.getByLabel('Title').fill('Launch references');
+  await form.locator('button[type=submit]').press('Enter');
+  await expect(form).toHaveCount(0);
+  await page.route('**' + api + '/base-guide', route => {
+    const r = route.request();
+    if (r.method() === 'POST' && r.postDataJSON().action === 'look_suggest')
+      return route.fulfill({
+        json: {
+          observation: 'Atlas has planning material.',
+          question: 'Which project is your priority?',
+          choices: [
+            { action: 'prioritize', reason: 'Set a focus for Atlas.', evidence: [2] },
+            { action: 'group', reason: 'Keep the launch references with Atlas.', evidence: [1, 2] }
+          ]
+        }
+      });
+    return route.continue();
+  });
+  await press('Review my Base');
+  await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
+  await press('Inspect on this device');
+  await press('Review what to share');
+  await press('Send to manager');
+  await press('Draft a priority note');
+  await form.getByText('Cancel').press('Enter');
+  await expect(sheet.getByText('Draft a priority note')).toBeFocused();
+  await press('Review names');
+  await expect(sheet.getByRole('checkbox')).toHaveCount(2);
+  await expect(sheet).not.toContainText('Private');
+  await shot(page, '04-group-handoff');
+  await press('Skip');
+  await expect(sheet).toHaveCount(0);
+  const room = await get(api + '/assistant-program/collected?room=1');
+  expect(room.items).toHaveLength(1);
+  expect(room.collection.groups).toBeUndefined();
 });

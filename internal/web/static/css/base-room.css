@@ -720,3 +720,15 @@ dialog.base-guide > p:empty {
 .base-guide .base-name-list .guide-name small {
   display: block;
 }
+.base-guide .look-choice {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.7rem;
+  overflow-wrap: anywhere;
+}
+.base-guide .look-choice p {
+  margin: 0;
+}
+.base-guide .look-choice button {
+  justify-self: start;
+}

@@ -48,6 +48,7 @@ type groupPlan struct {
 }
 
 type groupRequest struct {
+	Only      []string    `json:"only,omitempty"`
 	Snapshot  string      `json:"snapshot"`
 	Selection []string    `json:"selection"`
 	Proof     string      `json:"proof"`
@@ -150,11 +151,25 @@ func (h *Handler) collectionLabels(ctx context.Context, ws *workspace.Workspace,
 }
 
 func (h *Handler) groupLabels(ctx context.Context, ws *workspace.Workspace) ([]groupLabel, string, error) {
+	return h.groupLabelsFor(ctx, ws, nil)
+}
+
+func (h *Handler) groupLabelsFor(ctx context.Context, ws *workspace.Workspace, only []string) ([]groupLabel, string, error) {
+	allowed := map[string]bool{}
+	for _, key := range only {
+		allowed[key] = true
+	}
+	if only != nil && (len(only) == 0 || len(only) > maxLookItems || len(allowed) != len(only)) {
+		return nil, "", workspace.ErrSourceChanged
+	}
 	own, err := h.workspaceStore.GetFolderPath(ws.ID)
 	if err != nil || own == "" {
 		return nil, "", sql.ErrNoRows
 	}
 	all, notes, err := h.collectionLabels(ctx, ws, func(ref workspace.DirectoryReference) bool {
+		if only != nil && !allowed["folder:"+ref.BaseItemID()] {
+			return false
+		}
 		v := ws.ViewLinkedFolder(ref, own)
 		return !v.Missing && !v.Internal
 	})
@@ -168,9 +183,12 @@ func (h *Handler) groupLabels(ctx context.Context, ws *workspace.Workspace) ([]g
 			return nil, "", errors.New("ambiguous item")
 		}
 		seen[row.Key] = true
-		if safeGroupLabel(row.Title) {
+		if (only == nil || allowed[row.Key]) && safeGroupLabel(row.Title) {
 			labels = append(labels, row)
 		}
+	}
+	if only != nil && len(labels) != len(only) {
+		return nil, "", workspace.ErrSourceChanged
 	}
 	return labels, notes, nil
 }
@@ -278,11 +296,11 @@ func (h *Handler) reviewGroups(ctx context.Context, ws *workspace.Workspace, g *
 	if err != nil {
 		return nil, err
 	}
-	rows, notes, err := h.groupLabels(ctx, ws)
+	rows, notes, err := h.groupLabelsFor(ctx, ws, req.Only)
 	if err != nil {
 		return nil, err
 	}
-	snapshot := baseProof("labels", ws.Version, g.Revision, c.Revision, planner.Provider, planner.Model, planner.CodexCLI, planner.Pin, rows)
+	snapshot := baseProof("labels", ws.Version, g.Revision, c.Revision, planner.Provider, planner.Model, planner.CodexCLI, planner.Pin, rows, req.Only)
 	if req.Snapshot == "" && req.Selection == nil {
 		req.Selection = []string{}
 		for _, row := range rows[:min(len(rows), 20)] {

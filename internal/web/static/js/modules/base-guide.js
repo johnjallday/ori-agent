@@ -63,7 +63,13 @@ export async function guideRequest(id, body, request = fetch, signal) {
       Array.isArray(data.positions)
     )
       return data;
-    if (body.action === 'look_suggest' && data.observation && data.question) return data;
+    if (
+      body.action === 'look_suggest' &&
+      data.observation &&
+      data.question &&
+      data.choices?.length >= 2
+    )
+      return data;
     if (
       Array.isArray(data.labels) &&
       (body.action === 'look_sources'
@@ -490,11 +496,32 @@ function openGuide(c, env, state, entry = 'open') {
       active,
       leave,
       status,
+      groups: keys => groupsStep(keys),
+      draft: (trigger, initialNote) =>
+        openCollectedForm({
+          id,
+          kind: 'idea',
+          general: true,
+          trigger,
+          active,
+          initialNote,
+          // Native dialog close restores focus synchronously. Its later close
+          // event must not steal a keyboard user's next button press.
+          restoreFocus: () => {
+            if (!dialog.contains(document.activeElement)) trigger.focus();
+          },
+          done: async () => {
+            if (!active()) return;
+            await c.page.loadNotes();
+            if (active()) await env.refresh();
+            if (active()) leave();
+          }
+        }),
       request: (action, look, review, signal) =>
         guideRequest(id, { action, revision: state.data.revision, look, review }, fetch, signal)
     });
   }
-  function groupsStep() {
+  function groupsStep(only) {
     reviewBaseGroups({
       header,
       body,
@@ -507,7 +534,12 @@ function openGuide(c, env, state, entry = 'open') {
       busy,
       refresh: env.refresh,
       request: (action, organize, review) =>
-        guideRequest(id, { action, revision: state.data.revision, organize, review })
+        guideRequest(id, {
+          action,
+          revision: state.data.revision,
+          organize: Array.isArray(only) ? { ...organize, only } : organize,
+          review
+        })
     });
   }
   function collectionStep() {

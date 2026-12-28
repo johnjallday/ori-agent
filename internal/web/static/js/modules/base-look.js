@@ -72,6 +72,16 @@ function disclosure(body, plan) {
   body.append(details);
 }
 
+// Map the model's 1-based citations back through the reviewed subset.
+// No provider value ever becomes an item key, a command or a URL.
+export function lookChoices(advice, plan) {
+  const { items } = JSON.parse(plan.payload);
+  return advice.choices.map(choice => ({
+    ...choice,
+    titles: choice.evidence.map(id => items[id - 1].title)
+  }));
+}
+
 // All review data belongs to this dialog. No guide draft, browser storage or
 // conversation is used to resume a review after closing or changing Bases.
 export function reviewBase({
@@ -83,6 +93,8 @@ export function reviewBase({
   manager,
   active,
   leave,
+  groups,
+  draft,
   status,
   request
 }) {
@@ -304,13 +316,59 @@ export function reviewBase({
       );
       const advice = await request('look_suggest', look, plan.review, signal);
       if (!current()) return;
-      screen('What stands out');
-      body.append(node('p', advice.observation), node('strong', advice.question));
-      footer.replaceChildren(
-        button('Back to first look', () => summary(result, look)),
-        button('Dismiss', () => leave())
-      );
+      recommendations(result, look, plan, advice);
     });
+  }
+  function recommendations(result, look, plan, advice) {
+    screen('What stands out');
+    const choices = lookChoices(advice, plan);
+    body.append(
+      node('p', advice.observation),
+      node('strong', advice.question),
+      node('p', 'Choose a suggestion to review it. Nothing has been saved or started.')
+    );
+    const top = catalog.labels.filter(row => selected.has(row.key));
+    const keys = plan.positions.filter(n => n <= top.length).map(n => top[n - 1].key);
+    for (const choice of choices) {
+      const block = node('div', '', 'guide-summary look-choice');
+      const grouped = choice.action === 'group';
+      const title = grouped
+        ? 'Group related items'
+        : choice.action === 'prioritize'
+          ? 'Choose a priority'
+          : 'Explore a project';
+      block.append(
+        node('strong', title),
+        node('p', choice.reason),
+        node('small', 'Based on ' + choice.titles.join(' · '))
+      );
+      if (grouped && keys.length > 1) {
+        block.append(button('Review names', () => groups(keys)));
+      } else {
+        const note = button(
+          grouped
+            ? 'Draft a grouping idea'
+            : choice.action === 'prioritize'
+              ? 'Draft a priority note'
+              : 'Draft a question',
+          () => {
+            if (!current()) return;
+            draft(note, {
+              title: Array.from(title + ' · ' + choice.titles[0])
+                .slice(0, 110)
+                .join(''),
+              text: choice.reason + '\n\n' + advice.question + '\n\n' + choice.titles.join('\n')
+            });
+          }
+        );
+        block.append(note);
+      }
+      body.append(block);
+    }
+    footer.replaceChildren(
+      button('Back to first look', () => summary(result, look)),
+      button('Dismiss', () => leave())
+    );
   }
   screen('Review my Base');
   const load = () =>
