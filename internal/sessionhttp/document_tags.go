@@ -84,11 +84,11 @@ func (h *Handler) tagScope(r *http.Request, owner, id string) (filesearch.TagSco
 	return filesearch.TagScope{ReadBinding: read, Root: root, Reference: reference, Manager: manager, Instance: lead.ID, Workspace: id}, nil
 }
 
-func (h *Handler) handleDocumentTags(w http.ResponseWriter, r *http.Request, id string) {
+func (h *Handler) handleDocumentTags(w http.ResponseWriter, r *http.Request, id string, collections bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	// Probe only the current seat. Ordinary Files pages must not start a
 	// listing, request tag data or turn into an editing surface.
-	if r.Method == http.MethodGet {
+	if !collections && r.Method == http.MethodGet {
 		if h.folderSearch != nil && h.workspaceStore != nil && r.URL.RawQuery == "" {
 			if ws, err := h.workspaceStore.Get(id); err == nil && ws != nil && ws.ID == id {
 				if scope, e := h.tagScope(r, ws.OwnerUserID, id); e == nil {
@@ -112,15 +112,23 @@ func (h *Handler) handleDocumentTags(w http.ResponseWriter, r *http.Request, id 
 		_ = orihttp.RespondForbidden(w, "Open Documents as its local owner.")
 		return
 	}
-	var q filesearch.TagRequest
-	// Each original can carry multiple overlapping choices in one review.
-	if !decodeBodyLimit(w, r, &q, 8<<20) {
-		return
-	}
 	owner := ws.OwnerUserID
-	view, err := h.folderSearch.DocumentTags(r.Context(), owner, func() (filesearch.TagScope, error) {
-		return h.tagScope(r, owner, id)
-	}, q)
+	resolve := func() (filesearch.TagScope, error) { return h.tagScope(r, owner, id) }
+	var view any
+	if collections {
+		var q filesearch.CollectionRequest
+		if !decodeBodyLimit(w, r, &q, 32<<10) {
+			return
+		}
+		view, err = h.folderSearch.DocumentCollections(r.Context(), owner, resolve, q)
+	} else {
+		var q filesearch.TagRequest
+		// Each original can carry multiple overlapping choices in one review.
+		if !decodeBodyLimit(w, r, &q, 8<<20) {
+			return
+		}
+		view, err = h.folderSearch.DocumentTags(r.Context(), owner, resolve, q)
+	}
 	if errors.Is(err, filesearch.ErrLink) {
 		_ = orihttp.RespondForbidden(w, "Check Documents access and its manager.")
 		return

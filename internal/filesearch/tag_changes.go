@@ -20,9 +20,10 @@ type TagReceipt struct {
 	Count int       `json:"count"`
 }
 type tagUndo struct {
-	Receipt TagReceipt
-	Before  map[string]map[string]Tag
-	After   map[string]string
+	Departed []departedMember
+	Receipt  TagReceipt
+	Before   map[string]map[string]Tag
+	After    map[string]string
 }
 
 func (r *tagRecord) change(e TagEdit) error {
@@ -137,6 +138,7 @@ func (t *tagSession) edit(ctx context.Context, q TagRequest) error {
 		t.Records[id] = r
 	}
 	pending.Receipt = TagReceipt{Edits: edits, Count: len(working)}
+	t.updateCollections(&pending, false)
 	t.History = append(t.History, pending)
 	if len(t.History) > 10 {
 		t.History = t.History[len(t.History)-10:]
@@ -161,11 +163,12 @@ func (t *tagSession) undo(ctx context.Context) error {
 		t.writes = append(t.writes, t.Records[id].File)
 		t.Records[id].Tags = before
 	}
+	t.updateCollections(&last, true)
 	t.History = t.History[:len(t.History)-1]
 	return nil
 }
 
-func (t *tagSession) reviewState(v *TagView) {
+func (t *tagSession) reviewState(ctx context.Context, v *TagView) {
 	versions := map[string]string{}
 	visible := map[string]map[string]bool{}
 	for _, f := range v.Files {
@@ -188,6 +191,13 @@ func (t *tagSession) reviewState(v *TagView) {
 	}
 	last := t.History[len(t.History)-1]
 	for _, edit := range last.Receipt.Edits {
+		// Files can edit an original outside the latest First look. Recheck
+		// the receipt independently, without widening the review or draft.
+		if _, seen := versions[edit.Path]; !seen {
+			if f, ok := t.scope.Root.tagFile(ctx, edit.Path); ok {
+				versions[edit.Path] = tagDigest(f)
+			}
+		}
 		if !current(edit) {
 			v.StaleUndo = true
 			return

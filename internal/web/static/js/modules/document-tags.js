@@ -11,6 +11,11 @@ export function watchTags(refresh, signal) {
   changes?.addEventListener('message', refresh, { signal });
 }
 
+export function notifyTags(origin) {
+  document.dispatchEvent(new CustomEvent('document-tags-changed', { detail: origin }));
+  changes?.postMessage('changed');
+}
+
 export async function tagsRequest(id, action, fields = {}, signal) {
   const res = await fetch(`/api/workspaces/${encodeURIComponent(id)}/document-tags`, {
     method: 'POST',
@@ -27,8 +32,7 @@ export async function tagsRequest(id, action, fields = {}, signal) {
     );
   const data = await res.json();
   if (['apply', 'undo', 'names', 'text', 'ai', 'change'].includes(action)) {
-    document.dispatchEvent(new Event('document-tags-changed'));
-    changes?.postMessage('changed');
+    notifyTags();
   }
   return data;
 }
@@ -136,9 +140,25 @@ export function openTags(id, options = {}) {
     declined = true;
     review();
   };
+  async function saveRule(names) {
+    const current = seq;
+    const [{ collectionRequest }, { openDocumentsLibrary }] = await Promise.all([
+      import('./tag-collections.js'),
+      import('./documents-library.js')
+    ]);
+    const view = await collectionRequest(id);
+    if (!dialog.open || current !== seq) return;
+    const available = new Set(view.files.flatMap(f => f.tags));
+    if (!names.every(t => available.has(t))) throw Error('Check the selected tags.');
+    close();
+    openDocumentsLibrary({ workspaceId: id }, null, {
+      quickManager: { name: view.manager },
+      tagRule: { view, tags: names }
+    });
+  }
   const browse = tag =>
     request('browse', { paths: options.paths, reference: options.reference }, view =>
-      browseTags(view, { page, line, check, review, close }, tag)
+      browseTags(view, { page, line, check, review, close, saveRule }, tag)
     );
   const choose = () => request('options', {}, scope);
   function show(view) {

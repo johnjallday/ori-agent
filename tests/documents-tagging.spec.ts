@@ -364,5 +364,8 @@ test('private tags connect two originals without indexing or AI', async ({
     await expect(preview).toContainText('Refresh Files');
     await expect(preview).not.toContainText('Add tag');
     await shot('stale-preview');
+    // The tree and preview refresh independently on focus. Let both finish
+    // the simulated replacement response before Playwright closes the page.
+    await page.unrouteAll({ behavior: 'wait' });
   }
 });

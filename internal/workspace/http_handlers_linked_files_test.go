@@ -132,3 +132,68 @@ func TestLinkedFilePageCapsInspectedEntries(t *testing.T) {
 		t.Fatalf("partial=%v count=%d err=%v", listing.Truncated, len(listing.Entries), err)
 	}
 }
+
+func TestLinkedDocumentBeyondFirstPageHasOnlyReadSelections(t *testing.T) {
+	f := newLinkedOpenFixture(t, "document-shelf")
+	dir := filepath.Join(f.root, "Filed")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]bool{}
+	for i := 0; i <= DirectoryListMaxEntries; i++ {
+		name := fmt.Sprintf("receipt %d.txt", i)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("sample"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		files[name] = true
+	}
+	page, err := listContainedPage(f.root, "Filed")
+	if err != nil || !page.Truncated {
+		t.Fatal("expected a bounded listing", err)
+	}
+	for _, e := range page.Entries {
+		delete(files, e.Name)
+	}
+	if len(files) != 1 {
+		t.Fatal("missing files", len(files))
+	}
+	for name := range files {
+		info, err := os.Lstat(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := sourceVersion(info)
+		stamp := directoryid.FileListingStamp(f.id, "project", "Filed/"+name, v.Identity, v.Modified, v.Changed)
+		get := func(encoded, token, addr string) *httptest.ResponseRecorder {
+			r := httptest.NewRequest("GET", "http://localhost/entries?path=Filed", nil)
+			r.RemoteAddr = addr
+			r.SetPathValue("workspaceID", f.id)
+			r.SetPathValue("dirId", "project")
+			r.Header.Set("X-Ori-File-Name", encoded)
+			r.Header.Set("X-Ori-File-Stamp", token)
+			out := httptest.NewRecorder()
+			f.h.ListLinkedFilePage(out, r)
+			return out
+		}
+		local := "127.0.0.1:1234"
+		encoded := strings.ReplaceAll(name, " ", "%20")
+		out := get(encoded, stamp, local)
+		var response struct {
+			Entries []struct {
+				linkedActions
+				Path  string
+				Stamp string `json:"file_stamp"`
+			}
+		}
+		if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &response) != nil || len(response.Entries) != 1 {
+			t.Fatalf("exact listing %d %s", out.Code, out.Body.String())
+		}
+		row := response.Entries[0]
+		if row.Path != "Filed/"+name || row.Stamp != stamp || row.PreviewSelection == "" || row.Selection == "" || row.TrashSelection != "" || row.MoveSelection != "" {
+			t.Fatal(row)
+		}
+		if get(encoded, "old", local).Code != 404 || get(encoded, stamp, "192.0.2.1:1234").Code != 404 || get("..%2f"+encoded, stamp, local).Code != 404 {
+			t.Fatal("accepted an unverified original")
+		}
+	}
+}

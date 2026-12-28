@@ -43,21 +43,22 @@ type TagOption struct {
 }
 
 type TagView struct {
-	CanRead     bool            `json:"can_read"`
-	Draft       []TagEdit       `json:"draft,omitempty"`
-	Receipt     *TagReceipt     `json:"receipt,omitempty"`
-	StaleDraft  bool            `json:"stale_draft,omitempty"`
-	StaleUndo   bool            `json:"stale_undo,omitempty"`
-	Coverage    TagCoverage     `json:"coverage"`
-	Approval    string          `json:"approval,omitempty"`
-	Preview     *LibraryPreview `json:"preview,omitempty"`
-	Selected    []string        `json:"selected,omitempty"`
-	Options     []TagOption     `json:"options,omitempty"`
-	Limited     bool            `json:"limited,omitempty"`
-	Reference   string          `json:"reference"`
-	Revision    string          `json:"revision"`
-	Files       []TaggedFile    `json:"files"`
-	Unavailable int             `json:"unavailable"`
+	TagAliases  map[string]string `json:"tag_aliases,omitempty"`
+	CanRead     bool              `json:"can_read"`
+	Draft       []TagEdit         `json:"draft,omitempty"`
+	Receipt     *TagReceipt       `json:"receipt,omitempty"`
+	StaleDraft  bool              `json:"stale_draft,omitempty"`
+	StaleUndo   bool              `json:"stale_undo,omitempty"`
+	Coverage    TagCoverage       `json:"coverage"`
+	Approval    string            `json:"approval,omitempty"`
+	Preview     *LibraryPreview   `json:"preview,omitempty"`
+	Selected    []string          `json:"selected,omitempty"`
+	Options     []TagOption       `json:"options,omitempty"`
+	Limited     bool              `json:"limited,omitempty"`
+	Reference   string            `json:"reference"`
+	Revision    string            `json:"revision"`
+	Files       []TaggedFile      `json:"files"`
+	Unavailable int               `json:"unavailable"`
 }
 type TagRequest struct {
 	Edits     []TagEdit     `json:"edits,omitempty"`
@@ -75,12 +76,15 @@ type tagRecord struct {
 }
 
 type tagBook struct {
-	Draft       []TagEdit
-	History     []tagUndo
-	Last        []AwayFile
-	ScanSkipped int
-	Coverage    TagCoverage
-	Records     map[string]*tagRecord
+	CollectionHistory    []collectionUndo
+	Collections          []tagCollection
+	DismissedCollections map[string]bool
+	Draft                []TagEdit
+	History              []tagUndo
+	Last                 []AwayFile
+	ScanSkipped          int
+	Coverage             TagCoverage
+	Records              map[string]*tagRecord
 }
 
 func tagDigest(value any) string {
@@ -336,7 +340,10 @@ func (s *Service) DocumentTags(ctx context.Context, owner string, resolve func()
 				}
 			}
 		}
-		t.reviewState(&view)
+		t.reviewState(ctx, &view)
+		if q.Action == "browse" {
+			view.canonicalizeBrowseTags()
+		}
 	}
 	// A changed bystander can retire its own evidence without invalidating
 	// an unrelated write. Only the files in this edit must still match.

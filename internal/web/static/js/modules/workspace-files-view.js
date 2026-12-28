@@ -146,6 +146,10 @@ async function linkedRequest(row, action, selection, fetchImpl, destination = {}
   return response.json();
 }
 
+export function openLinkedOriginal(row, fetchImpl = fetch) {
+  return linkedRequest(row, 'open', row.meta.selection, fetchImpl);
+}
+
 export async function readPreview(row, options = {}) {
   if (row.kind === 'linkedFile')
     return row.meta.previewSelection
@@ -3102,7 +3106,7 @@ export class WorkspaceFilesView {
     this.paintPreview();
     let result;
     try {
-      result = await linkedRequest(row, 'open', selection, this.scopedFetch());
+      result = await openLinkedOriginal(row, this.scopedFetch());
     } catch (err) {
       result = {
         message: err.message || 'File action failed.',

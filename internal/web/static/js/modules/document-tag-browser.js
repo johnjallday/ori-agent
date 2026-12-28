@@ -16,7 +16,7 @@ export function filterTaggedFiles(files, { tags = [], untagged = false, hide = f
   return { saved, pending };
 }
 
-export function browseTags(view, { page, line, check, review, close }, initial) {
+export function browseTags(view, { page, line, check, review, close, saveRule }, initial) {
   const tags = new Map(),
     savedNames = new Set();
   for (const file of view.files)
@@ -24,7 +24,8 @@ export function browseTags(view, { page, line, check, review, close }, initial) 
       tags.set(key(tag.name), tag.name);
       if (tag.state === 'saved') savedNames.add(key(tag.name));
     }
-  const selected = new Set(initial ? [key(initial.name)] : []);
+  const aliases = new Map(Object.entries(view.tag_aliases || {}));
+  const selected = new Set(initial ? [key(aliases.get(initial.name) || initial.name)] : []);
   const filters = line();
   const search = node('input');
   search.type = 'search';
@@ -37,6 +38,16 @@ export function browseTags(view, { page, line, check, review, close }, initial) 
   results.className = 'doc-tag-results';
   const status = node('p');
   status.setAttribute('role', 'status');
+  const save = button('Save as collection', async () => {
+    save.disabled = true;
+    try {
+      await saveRule([...selected].map(k => tags.get(k)));
+    } catch {
+      status.textContent = 'Check your saved tags and reopen Files to try again.';
+    } finally {
+      save.disabled = false;
+    }
+  });
   const choices = [...tags.keys()].sort().map(name => {
     const b = button(tags.get(name), () => {
       if (selected.has(name)) selected.delete(name);
@@ -58,6 +69,8 @@ export function browseTags(view, { page, line, check, review, close }, initial) 
       b.setAttribute('aria-pressed', String(selected.has(name)));
       b.hidden = opts.hide && !savedNames.has(name) && !selected.has(name);
     }
+    save.hidden =
+      !selected.size || selected.size > 32 || ![...selected].every(k => savedNames.has(k));
     const { saved, pending } = filterTaggedFiles(view.files, opts);
     status.textContent =
       `${saved.length} ${opts.untagged ? 'untagged' : opts.tags.length ? (saved.length === 1 ? 'saved match' : 'saved matches') : saved.length === 1 ? 'file' : 'files'}` +
@@ -112,7 +125,7 @@ export function browseTags(view, { page, line, check, review, close }, initial) 
     ),
     search,
     filters,
-    line(untagged, hide),
+    line(untagged, hide, save),
     status,
     results,
     line(button('Review tags', review), button('Back to Files', close, true))

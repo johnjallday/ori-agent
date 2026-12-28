@@ -322,3 +322,144 @@
   flex: none;
   accent-color: var(--accent);
 }
+
+.tag-shelf {
+  margin-bottom: 1rem;
+  padding-block: 0.4rem 1rem;
+  border-bottom: 1px solid var(--rule);
+}
+.tag-shelf h4 {
+  font:
+    600 1.2rem Georgia,
+    serif;
+  color: var(--accent);
+}
+.tag-shelf .library-actions {
+  margin-block: 0.6rem;
+}
+.tag-shelf button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.tag-shelf input {
+  width: 100%;
+}
+.tag-books {
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  margin-block: 0.9rem 1.1rem;
+}
+.documents-library .tag-book {
+  --cover: #355e53;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: start;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 1rem 1rem 1rem 1.55rem;
+  color: #fff8e8;
+  background: var(--cover);
+  border: 1px solid #fffcf347;
+  border-radius: 0.25rem 0.7rem 0.7rem 0.25rem;
+  box-shadow:
+    inset 0.34rem 0 #0002,
+    inset 0.42rem 0 #ffefbf77,
+    0 2px 0 var(--rule);
+  text-align: start;
+  min-width: 0;
+}
+.tag-book[data-tint="rust"] {
+  --cover: #884533;
+}
+.tag-book[data-tint="blue"] {
+  --cover: #37567c;
+}
+.tag-book[data-tint="plum"] {
+  --cover: #684d68;
+}
+.documents-library .tag-book:hover {
+  background: var(--cover);
+  filter: brightness(1.12);
+}
+.tag-book svg {
+  width: 1.65rem;
+  fill: none;
+  stroke: #fbd690;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.tag-book span {
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.82rem;
+}
+.tag-book strong,
+.tag-book small {
+  grid-column: 1/-1;
+  font-weight: 400;
+  min-width: 0;
+}
+.tag-book strong {
+  font:
+    600 1.4rem/1.18 Georgia,
+    serif;
+  margin-top: 0.4rem;
+}
+
+.tag-insight {
+  padding: 0.8rem 1rem;
+  border-left: 0.22rem solid var(--accent);
+  background: #609d891a;
+  margin-block: 1rem;
+}
+.tag-insight .library-actions,
+.tag-insight p {
+  margin-bottom: 0;
+}
+.tag-home article small {
+  display: block;
+  flex-basis: 100%;
+}
+.tag-home article strong {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.tag-home [role="status"] {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+.tag-original [data-pane-title] {
+  display: block;
+  font:
+    600 1.2rem Georgia,
+    serif;
+  margin-block: 1rem;
+}
+.tag-original img {
+  max-width: 100%;
+}
+.tag-original > button {
+  margin: 0.4rem 0.4rem 0 0;
+}
+.tag-home [data-tag] {
+  font-size: 0.86rem;
+}
+.tag-shelf ul {
+  max-height: 10rem;
+  overflow: auto;
+}
+.tag-shelf > label {
+  flex-wrap: wrap;
+}
+.documents-library .folder-agent-card__organization button.btn-primary {
+  color: var(--paper);
+  background: var(--accent);
+}
+.tag-shelf input::placeholder {
+  color: var(--ink);
+  opacity: 0.73;
+}
