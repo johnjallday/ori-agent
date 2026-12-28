@@ -75,6 +75,7 @@ type Handler struct {
 	costTracker      *llm.CostTracker
 	sessionStore     session.HybridStore
 	documentsContext func(context.Context, string, string, string) string
+	baseGuideContext func(context.Context, string, string, string, string) string
 	// songFacts gives a Home's app assistant, inside one song's workspace, that
 	// song's saved facts for each turn. The reader decides who may have them.
 	songFacts                workspace.SongFactsReader
@@ -1489,12 +1490,11 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	if role := h.equippedRolePrompt(normalizedRouteContext); role != "" {
 		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + role)
 	}
-	// The Base's own lead, in the owner's own Base chat, is told how many songs
-	// have no tags with the conversation's first message, and again only when a
-	// later message asks about tags (lead-brings-up-tags). Nothing otherwise.
-	if untagged := h.untaggedSongsPrompt(ctx, r, req.RouteContext, normalizedRouteContext, executionAgent, ag,
-		sessionID, originalQuery); untagged != "" {
-		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + untagged)
+	// Only the owner's own conversation with the bound Base manager gets
+	// confirmed preferences (general Bases) or a tagging hint (Music).
+	if guidance := h.baseManagerPrompt(ctx, r, req.RouteContext, normalizedRouteContext, executionAgent, ag,
+		sessionID, originalQuery); guidance != "" {
+		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + guidance)
 	}
 	providerName, providerErr := resolveChatProviderName(current, ag, h.llmFactory)
 	if providerErr != nil {

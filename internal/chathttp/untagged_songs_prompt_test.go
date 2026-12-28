@@ -176,7 +176,7 @@ func (f *untaggedFixture) turn(sessionID, question string) *untaggedTurn {
 }
 
 func (f *untaggedFixture) line(turn *untaggedTurn) string {
-	return f.h.untaggedSongsPrompt(context.Background(), turn.r, turn.requested, turn.route, turn.who, turn.ag, turn.session, turn.question)
+	return f.h.baseManagerPrompt(context.Background(), turn.r, turn.requested, turn.route, turn.who, turn.ag, turn.session, turn.question)
 }
 
 func TestUntaggedSongsPrompt_FirstMessageOnlyAndAFreshCountWhenAsked(t *testing.T) {
@@ -312,6 +312,45 @@ func TestAsksAboutTags_WholeWordsOfTheFieldAndTag(t *testing.T) {
 	} {
 		if got := asksAboutTags(tc.question, tc.label); got != tc.want {
 			t.Errorf("%q (%s) = %v", tc.question, tc.label, got)
+		}
+	}
+}
+
+func TestBaseGuideOnlyInLocalManagerConversation(t *testing.T) {
+	file, err := workspace.NewFileStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Garden"})
+	home.OwnerUserID, home.Kind = "local", "group"
+	if err := file.Save(home); err != nil {
+		t.Fatal(err)
+	}
+	f := &untaggedFixture{file: file, home: home, h: &Handler{workspaceStore: file, userProvider: userprofile.LocalUserProvider{},
+		sessionStore: &untaggedSessions{sessions: map[string]*session.Session{"first": {ID: "first", FolderID: home.ID, AgentName: "Lead"}}}}}
+	f.h.SetBaseGuideContext(func(_ context.Context, owner, id, name, instance string) string {
+		if owner != "local" || id != f.home.ID || name != "Lead" || instance != "lead-instance" {
+			t.Fatal("wrong binding")
+		}
+		return "reviewed purpose"
+	})
+	read := func(turn *untaggedTurn) string {
+		return f.h.baseManagerPrompt(t.Context(), turn.r, turn.requested, turn.route, turn.who, turn.ag, turn.session, turn.question)
+	}
+	if got := read(f.turn("first", "help")); got != "reviewed purpose" {
+		t.Fatalf("missing context: %q", got)
+	}
+	for name, change := range map[string]func(*untaggedTurn){
+		"global":       func(turn *untaggedTurn) { turn.ag.WorkspaceCopy = false },
+		"other origin": func(turn *untaggedTurn) { turn.r.Header.Set("Origin", "https://example.com") },
+		"ticket":       func(turn *untaggedTurn) { turn.route.TaskID = "other" },
+		"session":      func(turn *untaggedTurn) { turn.session = "other" },
+		"unbound":      func(turn *untaggedTurn) { turn.ag.WorkspaceTools.SetExecutingInstanceID("") },
+	} {
+		turn := f.turn("first", "help")
+		change(turn)
+		if read(turn) != "" {
+			t.Errorf("leaked to %s", name)
 		}
 	}
 }

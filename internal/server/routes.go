@@ -1102,6 +1102,8 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/collected", s.Handlers.Session.ListMusicCollected)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/collected", s.Handlers.Session.SaveMusicCollected)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/home-pins", s.Handlers.Session.ReplaceBaseHomePin)
+		mux.HandleFunc("GET /api/workspaces/{workspaceID}/base-guide", s.Handlers.Session.BaseGuide)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/base-guide", s.Handlers.Session.BaseGuide)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/collected/room", s.Handlers.Session.UpdateBaseRoom)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/collected/{noteID}/song", s.Handlers.Session.SetMusicCollectedSong)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/projects/{entryID}/files", s.Handlers.Session.ListAssistantLibraryFiles)
