@@ -33,7 +33,15 @@ type TaggedFile struct {
 	Version string `json:"version"`
 	Tags    []Tag  `json:"tags"`
 }
+type TagOption struct {
+	Name   string `json:"name"`
+	Folder bool   `json:"folder"`
+	Token  string `json:"token"`
+}
+
 type TagView struct {
+	Options     []TagOption  `json:"options,omitempty"`
+	Limited     bool         `json:"limited,omitempty"`
 	Reference   string       `json:"reference"`
 	Revision    string       `json:"revision"`
 	Files       []TaggedFile `json:"files"`
@@ -223,6 +231,12 @@ func (s *Service) DocumentTags(ctx context.Context, owner string, resolve func()
 			return no, ErrRequest
 		}
 		paths = q.Paths
+	case "options":
+		options, limited, err := scope.Root.tagOptions(ctx)
+		if err != nil || !current() {
+			return no, ErrLink
+		}
+		return TagView{Revision: rev, Reference: scope.Reference, Options: options, Limited: limited}, nil
 	case "review":
 	default:
 		return no, ErrRequest

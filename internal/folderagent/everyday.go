@@ -135,12 +135,20 @@ func ReviewEverydayLook(ws *workspace.Workspace) (EverydayLook, bool) {
 }
 
 func (s *Service) StartEverydayLook(ctx context.Context, look EverydayLook) error {
-	return s.startCreatedAnchor(ctx, look.Owner, look.WorkspaceID, look.Agent, &look, false)
+	return s.startCreatedAnchor(ctx, look.Owner, look.WorkspaceID, look.Agent, &look, false, false)
+}
+
+// StartLocalDocumentsLook leaves any model review to a separate owner choice.
+func (s *Service) StartLocalDocumentsLook(ctx context.Context, look EverydayLook) error {
+	if s.KnownRootPolicy(look.Root) != folderlook.RootDocuments {
+		return ErrWrongState
+	}
+	return s.startCreatedAnchor(ctx, look.Owner, look.WorkspaceID, look.Agent, &look, false, true)
 }
 
 // StartFoundLook starts the ordinary first look of a place Quick setup added
 // beside the three folders. The caller has proved it is one: from here, a
 // folder that is none of the three looks the same as one of them that moved.
 func (s *Service) StartFoundLook(ctx context.Context, look EverydayLook) error {
-	return s.startCreatedAnchor(ctx, look.Owner, look.WorkspaceID, look.Agent, &look, true)
+	return s.startCreatedAnchor(ctx, look.Owner, look.WorkspaceID, look.Agent, &look, true, false)
 }

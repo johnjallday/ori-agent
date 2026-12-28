@@ -31,10 +31,10 @@ func folderWitness(path string) string {
 // ordinary one with that lead, the anchor cannot be identified, or the
 // workspace already has a record.
 func (s *Service) StartCreatedAnchor(ctx context.Context, owner, id, agent string) error {
-	return s.startCreatedAnchor(ctx, owner, id, agent, nil, false)
+	return s.startCreatedAnchor(ctx, owner, id, agent, nil, false, false)
 }
 
-func (s *Service) startCreatedAnchor(ctx context.Context, owner, id, agent string, reviewed *EverydayLook, found bool) error {
+func (s *Service) startCreatedAnchor(ctx context.Context, owner, id, agent string, reviewed *EverydayLook, found, localOnly bool) error {
 	if s == nil || s.deps.Store == nil || s.deps.Tickets == nil || s.deps.Workspaces == nil || s.deps.LinkedLead == nil {
 		return ErrUnavailable
 	}
@@ -68,7 +68,7 @@ func (s *Service) startCreatedAnchor(ctx context.Context, owner, id, agent strin
 		}
 		switch policy {
 		case folderlook.RootDocuments:
-			rec.DocumentsLook = &DocumentsLook{Binding: reviewed.Review()}
+			rec.DocumentsLook = &DocumentsLook{Binding: reviewed.Review(), LocalOnly: localOnly}
 			rec.AsksPremise = false
 			rec.KeepsToolbox = true // optional setup must not widen the listing-only pin
 		case folderlook.RootDesktop:

@@ -101,3 +101,24 @@ func TestDocumentTagsRejectLinksAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDocumentTagOptionsStayTopLevelAndRejectReplacements(t *testing.T) {
+	f, scope := tagFixture(t)
+	dir := filepath.Join(f.docs, "Filed")
+	must(t, os.Mkdir(dir, 0700))
+	must(t, os.WriteFile(filepath.Join(dir, "Hidden.pdf"), []byte("private"), 0600))
+	must(t, os.WriteFile(filepath.Join(f.docs, "Loose.txt"), []byte("loose"), 0600))
+	options, limited, err := scope.Root.tagOptions(t.Context())
+	must(t, err)
+	if limited || len(options) != 2 || !options[0].Folder || options[1].Name != "Loose.txt" {
+		t.Fatal(options, limited)
+	}
+	must(t, os.Rename(dir, filepath.Join(f.docs, "Moved")))
+	must(t, os.Mkdir(dir, 0700))
+	scope.Root.Exclude = []string{"Moved", "Loose.txt"}
+	next, _, err := scope.Root.tagOptions(t.Context())
+	must(t, err)
+	if len(next) != 1 || next[0].Token == options[0].Token {
+		t.Fatal(next)
+	}
+}

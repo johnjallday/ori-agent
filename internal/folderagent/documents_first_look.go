@@ -18,6 +18,7 @@ import (
 // Binding is the original reviewed seat, reference, binding and root fingerprint.
 // The root and folder witnesses stay in the map, never in the HTTP response.
 type DocumentsLook struct {
+	LocalOnly   bool                               `json:"local_only,omitempty"`
 	Cursor      workspace.DirectoryCursor          `json:"cursor,omitempty"`
 	Gaps        bool                               `json:"gaps,omitempty"`
 	Interrupted bool                               `json:"interrupted,omitempty"`

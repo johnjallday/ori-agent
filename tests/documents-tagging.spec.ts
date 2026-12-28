@@ -1,0 +1,102 @@
+import { expect, test } from '@playwright/test';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { freshGuidedHQ } from './helpers/fresh-guided-hq';
+import { installLocalCdn } from './helpers/offline-cdn';
+import { textStatementPDF } from './helpers/statement-pdf';
+
+const sandbox = process.env.ORI_TAG_SANDBOX;
+test.skip(!sandbox, 'requires a fresh split-profile wt demo');
+test('private tags connect two originals without indexing or AI', async ({
+  page,
+  request,
+  baseURL
+}) => {
+  test.setTimeout(90000);
+  page.setDefaultTimeout(8000);
+  expect(baseURL).toMatch(/^http:\/\/localhost:\d+$/);
+  const base = await realpath(sandbox!);
+  expect(base).toMatch(/\/ori-demo\.[^/]+$/);
+  expect((await readFile(join(base, '.ori-demo-owner'), 'utf8')).trim()).toBe(
+    'worktree=' + (await realpath('.'))
+  );
+  const home = join(base, 'home');
+  expect((await (await request.get('/api/settings/system-paths')).json()).home_dir).toBe(home);
+  expect(await realpath(home)).toBe(home);
+  const root = join(home, 'Documents');
+  const mode = process.env.ORI_TAG_STAGE;
+  if (!mode || mode === 'setup') {
+    await freshGuidedHQ(request);
+    await mkdir(root);
+    for (const dir of ['Filed', 'Studio', 'Filed/Private', 'Trips', 'Trips 2026', 'Trips 2027'])
+      await mkdir(join(root, dir));
+    await writeFile(
+      join(root, 'Filed/Scan 0042.pdf'),
+      textStatementPDF(['FabFilter Pro-Q purchase receipt', 'Audio plug-in license'])
+    );
+    await writeFile(join(root, 'Studio/FabFilter manual.txt'), 'FabFilter manual');
+    await writeFile(join(root, 'Filed/Private/Secret receipt.txt'), 'Do not read');
+    await writeFile(join(root, 'Untitled.txt'), 'unknown');
+    const hq = (await (await request.get('/api/personal-hq/status')).json()).status.workspace.id;
+    async function quick(action: string, fields = {}) {
+      const response = await request.post('/api/personal-assistant/everyday-folders', {
+        headers: { Origin: baseURL! },
+        data: { hq, action, ...fields }
+      });
+      expect(response.status(), await response.text()).toBe(200);
+      return (await response.json()).folders.find((f: any) => f.key === 'documents');
+    }
+    const review = await quick('review');
+    const setup = await quick('setup', { selected: { documents: review.review } });
+    const row = await quick('hire', {
+      hires: {
+        documents: {
+          name: 'Arthur',
+          character: setup.character,
+          workspace_id: setup.workspace_id,
+          review: setup.hire_review
+        }
+      }
+    });
+    expect(row.manager).toBe('Arthur');
+  }
+  await installLocalCdn(page);
+  const calls: string[] = [];
+  page.on('request', r => {
+    if (r.url().endsWith('/document-tags')) calls.push(r.postDataJSON().action);
+  });
+  page.on('pageerror', error => console.log(error.message));
+  const shot = (name: string) =>
+    page.screenshot({ path: 'tasks/evidence-documents-tagging/' + name + '.png' });
+  const manager = page.locator('[data-cmd-documents-manager]:visible').first();
+  const card = page.locator('#workspaceDocumentsLook');
+  const dialog = page.locator('dialog.doc-tags');
+  const button = (name: string) => dialog.getByRole('button', { name, exact: true });
+  await page.goto('/workspaces/documents?mode=map');
+  await manager.click();
+  if (!mode || mode === 'setup') {
+    await card.getByRole('button', { name: 'Documents first look…' }).click();
+    await Promise.all([
+      page.waitForEvent('load'),
+      card.getByRole('button', { name: 'Start first look' }).click()
+    ]);
+    await manager.click();
+  }
+  await expect(card).toContainText('Find related files');
+  await shot('introduction');
+  await card.getByText('Explore tags', { exact: true }).click();
+  await expect(dialog).toContainText('Top-level names');
+  await expect(dialog).not.toContainText('Scan 0042');
+  await button('Not now').click();
+  expect(calls).toEqual(['options']);
+  await card.getByText('Explore tags', { exact: true }).click();
+  await dialog.getByRole('checkbox', { name: /Filed/ }).check();
+  await dialog.getByRole('checkbox', { name: /Studio/ }).check();
+  await dialog.getByRole('checkbox', { name: /Untitled/ }).check();
+  await dialog.getByRole('checkbox', { name: /Include subfolders/ }).check();
+  await dialog.getByRole('textbox').fill('Filed/Private');
+  await shot('selection');
+  await button('Check selection').click();
+  await expect(dialog).toContainText('Filed/Private');
+  await shot('scope');
+});
