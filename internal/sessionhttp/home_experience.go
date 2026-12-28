@@ -19,26 +19,27 @@ import (
 // The native owner view is never a dashboard read. No source, prompt, grant,
 // arbitrary URL or filesystem path is part of its response.
 type homeExperienceView struct {
-	StudioLayout bool                          `json:"studio_layout,omitempty"`
-	StudioSetup  string                        `json:"studio_setup,omitempty"`
-	Shared       []string                      `json:"shared,omitempty"`
-	Filling      bool                          `json:"filling,omitempty"`
-	LastFill     *projectlibrary.FillCounts    `json:"last_fill,omitempty"`
-	Manual       map[string]string             `json:"manual,omitempty"`
-	Words        projectlibrary.Words          `json:"words"`
-	WorkspaceID  string                        `json:"workspace_id"`
-	Artwork      string                        `json:"artwork"`
-	Alt          string                        `json:"alt"`
-	Overview     projecttemplates.HomeOverview `json:"overview"`
-	Library      projectlibrary.HomeOverview   `json:"library"`
-	Lead         *libraryLeadView              `json:"lead,omitempty"`
-	ReadOnly     bool                          `json:"read_only"`
-	Setup        string                        `json:"setup,omitempty"`
-	Listed       *int                          `json:"listed,omitempty"`
-	Partial      bool                          `json:"partial,omitempty"`
-	DefaultGoal  string                        `json:"default_goal"`
-	Steps        []string                      `json:"steps"`
-	MusicTools   *musicToolsOffer              `json:"music_tools,omitempty"`
+	StudioLayout  bool                          `json:"studio_layout,omitempty"`
+	StudioSummary *studioRecap                  `json:"studio_summary,omitempty"`
+	StudioSetup   string                        `json:"studio_setup,omitempty"`
+	Shared        []string                      `json:"shared,omitempty"`
+	Filling       bool                          `json:"filling,omitempty"`
+	LastFill      *projectlibrary.FillCounts    `json:"last_fill,omitempty"`
+	Manual        map[string]string             `json:"manual,omitempty"`
+	Words         projectlibrary.Words          `json:"words"`
+	WorkspaceID   string                        `json:"workspace_id"`
+	Artwork       string                        `json:"artwork"`
+	Alt           string                        `json:"alt"`
+	Overview      projecttemplates.HomeOverview `json:"overview"`
+	Library       projectlibrary.HomeOverview   `json:"library"`
+	Lead          *libraryLeadView              `json:"lead,omitempty"`
+	ReadOnly      bool                          `json:"read_only"`
+	Setup         string                        `json:"setup,omitempty"`
+	Listed        *int                          `json:"listed,omitempty"`
+	Partial       bool                          `json:"partial,omitempty"`
+	DefaultGoal   string                        `json:"default_goal"`
+	Steps         []string                      `json:"steps"`
+	MusicTools    *musicToolsOffer              `json:"music_tools,omitempty"`
 	// Details is the Overview's one line about reading song details, or nil
 	// when there is nothing to say: never asked and nothing to read, the owner
 	// said Not now, or the Base is read-only.
@@ -176,6 +177,39 @@ func studioSetupState(state *workspace.AssistantProgramState) string {
 	}
 }
 
+// Keep the Overview compact. The private draft, template picks, paths and
+// application detections never enter this projection.
+type studioRecap struct {
+	Main      string   `json:"main,omitempty"`
+	Others    []string `json:"others,omitempty"`
+	Templates string   `json:"templates,omitempty"`
+	Resources []string `json:"resources,omitempty"`
+	Tempo     int      `json:"tempo,omitempty"`
+	Goal      string   `json:"goal,omitempty"`
+}
+
+func confirmedStudio(profile *workspace.HomeProfile) *studioRecap {
+	if profile == nil || profile.Studio == nil || profile.StudioDraft != nil {
+		return nil
+	}
+	studio := profile.Studio
+	out := &studioRecap{Templates: studio.Templates.Mode, Resources: slices.Clone(studio.Resources.Items), Goal: studio.Goal.Text}
+	for _, app := range profile.VisibleApps() {
+		if app.ConfirmedAt == nil {
+			continue
+		}
+		if main := profile.MainApp; main != nil && main.ConfirmedAt != nil && app.ID == main.ID {
+			out.Main = app.Name
+		} else {
+			out.Others = append(out.Others, app.Name)
+		}
+	}
+	if defaults := profile.Defaults; defaults != nil && defaults.ConfirmedAt != nil {
+		out.Tempo = defaults.TempoBPM
+	}
+	return out
+}
+
 func studioGoal(state *workspace.AssistantProgramState, fallback string) string {
 	if profile := state.GetHomeProfile(); profile != nil && profile.Studio != nil && profile.Studio.Goal.Text != "" {
 		return profile.Studio.Goal.Text
@@ -241,6 +275,7 @@ func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
 	if !view.ReadOnly && music {
 		if declared, ok := h.homeProfileDeclared(home); ok && homeprofile.SupportsStudio(state, declared) {
 			view.StudioSetup = studioSetupState(state)
+			view.StudioSummary = confirmedStudio(state.GetHomeProfile())
 		}
 	}
 	for _, team := range h.sharingTeams(scope, home) {

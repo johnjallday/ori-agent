@@ -152,7 +152,24 @@ test('Add Base reviews Music and opens only the verified Base', async ({
     );
     expect((await roots.json()).total_roots).toBe(0);
     expect(await places()).toHaveLength(2);
+    const summary = page.locator('.studio-saved');
+    await expect(summary).toContainText('Logic Pro · Interested in templates · Loops');
+    await expect(summary).toContainText('Build a loop into a verse');
+    await expect(button('Explore REAPER plugin')).toHaveCount(0);
+    await summary.scrollIntoViewIfNeeded();
     await shot('logic-ready');
+    await page.reload();
+    await button('Edit studio setup').click();
+    const editor = page.locator('dialog.studio-interview[open]');
+    await editor.getByRole('button', { name: 'Edit Goal' }).click();
+    await editor.getByLabel('My goal').fill('Arrange the second verse');
+    await editor.getByRole('button', { name: 'Review', exact: true }).click();
+    await editor.getByRole('button', { name: 'Confirm studio' }).click();
+    await expect(summary).toContainText('Arrange the second verse');
+    await button('Capture a song idea').click();
+    await expect(page.getByLabel('Working title')).toBeVisible();
+    await page.keyboard.press('Escape');
+    expect(await places()).toHaveLength(2);
   } finally {
     await model.stop();
   }

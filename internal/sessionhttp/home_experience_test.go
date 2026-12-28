@@ -144,3 +144,26 @@ func TestHomeDetailsIsOneStandingNeverAnOfferAfterAnAnswer(t *testing.T) {
 		t.Fatalf("stopped: %+v", got)
 	}
 }
+
+func TestHomeExperienceStudioSummaryIsConfirmedOnly(t *testing.T) {
+	at := time.Now()
+	profile := &workspace.HomeProfile{
+		MainApp:     &workspace.HomeProfileMainApp{ID: "logic-pro", ConfirmedAt: &at},
+		Apps:        []workspace.HomeProfileApp{{ID: "logic-pro", Name: "Logic Pro", ConfirmedAt: &at}, {Name: "Other", ConfirmedAt: &at}, {Name: "Hidden", ConfirmedAt: &at, Hidden: true}, {Name: "Detected", Detected: true}},
+		StudioDraft: &workspace.StudioDraft{Goal: &workspace.StudioGoal{Text: "private"}},
+		Studio:      &workspace.StudioPreferences{Templates: workspace.StudioTemplates{Mode: "preferred", Picks: []workspace.StudioPick{{Use: "private"}}}, Location: "private", Goal: workspace.StudioGoal{Text: "Finish arrangement"}},
+		Defaults:    &workspace.HomeProfileDefaults{TempoBPM: 96, ConfirmedAt: &at},
+	}
+	if confirmedStudio(profile) != nil || confirmedStudio(nil) != nil {
+		t.Fatal("incomplete setup surfaced")
+	}
+	profile.StudioDraft = nil
+	recap := confirmedStudio(profile)
+	if recap.Main != "Logic Pro" || len(recap.Others) != 1 || recap.Others[0] != "Other" || recap.Tempo != 96 || recap.Goal != "Finish arrangement" {
+		t.Fatalf("%+v", recap)
+	}
+	raw, err := json.Marshal(recap)
+	if err != nil || strings.Contains(string(raw), "private") {
+		t.Fatalf("%s %v", raw, err)
+	}
+}

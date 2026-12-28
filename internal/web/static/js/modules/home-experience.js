@@ -6,6 +6,7 @@ import { chromeText as text } from './workspace-command-chrome.js';
 import { OPEN_SONGS_EVENT } from './home-songs.js';
 import { lowerNoun, songFactsLabel } from './library-open.js';
 import { deferPlugin, explainPlugin, musicPlugin, showPlugin } from './music-plugin-setup.js';
+import { materials } from './studio-setup.js';
 import { startStudioJourney, studioStep } from './music-studio-journey.js';
 import { OPEN_FILL_EVENT } from './base-fill-events.js';
 import { saveStar } from './library-stars.js';
@@ -368,6 +369,45 @@ function pluginCard(view) {
     </div></section>`;
 }
 
+// Use the same reviewed actions as the song console. A recommendation does
+// not activate a song, start a session or create a workspace.
+function savedStudio(view) {
+  const studio = view.studio_summary;
+  if (view.studio_setup !== 'edit' || !studio) return '';
+  const { library } = view;
+  const start = {
+    scratch: 'Start from scratch',
+    uses_templates: 'Use templates',
+    preferred: 'Saved templates',
+    wants_to_try_templates: 'Interested in templates'
+  }[studio.templates];
+  const items = [
+    studio.main,
+    ...(studio.others || []),
+    start,
+    ...(studio.resources || []).map(id => materials[id]),
+    studio.tempo && studio.tempo + ' BPM'
+  ].filter(Boolean);
+  let next = '';
+  if (!library.total) {
+    next = library.linked_folders
+      ? '<button type="button" data-home-press="music-folders">List songs from your folders</button>'
+      : '<button type="button" data-home-press="music-idea">Capture a song idea</button>';
+  } else {
+    const plan = count(library.active) > 0;
+    const i = actions(view).findIndex(
+      offer => offer.action === (plan ? 'plan_session' : 'choose_active')
+    );
+    if (i >= 0 && !library.offers?.some(o => o.action === 'recap'))
+      next = `<button type="button" data-home-press="offer-${i}">${plan ? 'Plan your next session' : 'Pick a song to work on'}</button>`;
+  }
+  return `<div class="studio-saved">
+    <div><strong>${text(items.join(' · ') || 'Studio preferences saved')}</strong>
+    ${studio.goal ? `<p>Session goal · ${text(studio.goal)}</p>` : ''}</div>
+    <div class="home-experience-actions">${next}<button type="button" data-home-press="music-edit-studio">Edit studio setup</button></div>
+  </div>`;
+}
+
 export function experienceHTML(c, teamHTML, more = '', workspaces = '') {
   const view = c.homeExperience;
   if (!view || !eligible(c) || view.workspace_id !== c.workspaceId()) return '';
@@ -377,23 +417,29 @@ export function experienceHTML(c, teamHTML, more = '', workspaces = '') {
   const music = canLinkMusic(c, view);
   const discovery = music && libraryLead(view);
   const welcome = music && !library.total && !library.linked_folders && view.studio_setup;
-  const heading = pending
-    ? 'Finish setting up your Base'
-    : welcome === 'resume' || (welcome === 'start' && studioStep(view.workspace_id))
-      ? 'Pick up where you left off'
-      : discovery?.heading || offer?.title || overview.welcome;
+  const saved = music && savedStudio(view);
+  const heading =
+    saved && !library.total
+      ? 'Your studio is ready'
+      : pending
+        ? 'Finish setting up your Base'
+        : welcome === 'resume' || (welcome === 'start' && studioStep(view.workspace_id))
+          ? 'Pick up where you left off'
+          : discovery?.heading || offer?.title || overview.welcome;
   const lines =
-    canLinkMusic(c, view) && !library.total
-      ? library.linked_folders
-        ? 'Your folders are linked. Open Manage folders to list their songs whenever you’re ready.'
-        : welcome && welcome !== 'edit'
-          ? lead
-            ? 'I’ll guide you through your song library, studio and first session goal. You can skip folders and finish later.'
-            : 'Hire a manager below for guided setup, or choose your studio preferences yourself. No manager required.'
-          : 'Link folders to list your projects where they are, or start with an idea.'
-      : discovery
-        ? text(discovery.copy) + (discovery.shortcut ? ' · ' + discovery.shortcut : '')
-        : heroLines(view, offer).filter(Boolean).map(text).join(' · ');
+    saved && !library.total
+      ? ''
+      : canLinkMusic(c, view) && !library.total
+        ? library.linked_folders
+          ? 'Your folders are linked. Open Manage folders to list their songs whenever you’re ready.'
+          : welcome && welcome !== 'edit'
+            ? lead
+              ? 'I’ll guide you through your song library, studio and first session goal. You can skip folders and finish later.'
+              : 'Hire a manager below for guided setup, or choose your studio preferences yourself. No manager required.'
+            : 'Link folders to list your projects where they are, or start with an idea.'
+        : discovery
+          ? text(discovery.copy) + (discovery.shortcut ? ' · ' + discovery.shortcut : '')
+          : heroLines(view, offer).filter(Boolean).map(text).join(' · ');
   const face = lead
     ? c.agentCharacterHTML({ name: lead.name, tone: 'idle', appearance: lead.appearance }, 'roster')
     : '';
@@ -441,7 +487,7 @@ export function experienceHTML(c, teamHTML, more = '', workspaces = '') {
     : '';
   const primary = discovery?.controls || (active && music ? '' : offersHTML(view));
   return `<div class="ws-cmd-layout ws-cmd-overview home-experience" ${view.studio_setup ? `data-music-overview="${text(view.studio_setup)}"` : ''} ${emptyMusic ? 'data-empty-music' : ''} data-first="${text(overview.panels[0])}">
-    <section class="home-experience-hero${own ? ' studio-welcome' : ''}"><div>${who}<h2>${text(heading)}</h2><p>${lines}</p>${details}${primary}<p role="status" class="home-experience-status"></p></div>
+    <section class="home-experience-hero${own ? ' studio-welcome' : ''}"><div>${who}<h2>${text(heading)}</h2>${lines ? `<p>${lines}</p>` : ''}${saved || ''}${details}${primary}<p role="status" class="home-experience-status"></p></div>
     ${own ? '' : art}</section>
     ${room}${music ? pluginCard(view) : ''}${base}${consolePanel}${panels}${studioVacancy(c) ? c.groupTemplateStatusHTML() : ''}${more}</div>`;
 }
@@ -456,6 +502,7 @@ async function finishMusic(c, workspaceId, message, listed = false) {
   if (note) note.textContent = message;
   const prompt = c.container.querySelector('[data-home-press="music-tools"]');
   const focus =
+    c.container.querySelector('.studio-saved button') ||
     prompt ||
     c.container.querySelector('[data-home-press="details"]') ||
     c.container.querySelector('[data-home-press="music-setup"], .music-add > summary');
@@ -645,6 +692,29 @@ export function bindExperience(c, root) {
       return;
     }
     const current = () => eligible(c) && c.active && c.workspaceId() === workspaceId;
+    if (press === 'music-edit-studio' && fresh && canLinkMusic(c, fresh)) {
+      if (fresh.studio_setup !== 'edit')
+        return finishMusic(c, workspaceId, 'Studio setup changed. Review the latest settings.');
+      try {
+        const { HomeProfilePanel } = await import('./home-profile.js');
+        const { interview } = await import('./studio-setup.js');
+        const panel = new HomeProfilePanel({ workspaceId });
+        panel.view = await panel.request();
+        if (!current() || !root.isConnected || document.querySelector('dialog[open]')) return;
+        if (
+          !panel.view.studio_listing ||
+          !panel.view.studio_answers ||
+          panel.view.read_only ||
+          panel.view.profile?.studio_draft
+        )
+          return finishMusic(c, workspaceId, 'Studio setup changed. Review the latest settings.');
+        await interview(panel);
+        await finishMusic(c, workspaceId, '');
+      } catch {
+        if (current()) await finishMusic(c, workspaceId, 'Couldn’t open your studio. Try again.');
+      }
+      return;
+    }
     if (press === 'music-project' && fresh && canLinkMusic(c, fresh)) {
       const { openMusicProject } = await import('./music-project.js');
       if (!current() || !root.isConnected) return;

@@ -422,6 +422,9 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   });
   expect(confirmed.profile.templates).toBeUndefined();
   expect(confirmed.profile.studio_draft).toBeUndefined();
+  await expect(page.locator('.studio-saved')).toContainText(finalGoal);
+  await expect(page.locator('.studio-saved')).toContainText('96 BPM');
+  await expect(button('Plan your next session')).toBeVisible();
   const offer = button('Explore REAPER plugin');
   await expect(offer).toBeVisible();
   await offer.scrollIntoViewIfNeeded();

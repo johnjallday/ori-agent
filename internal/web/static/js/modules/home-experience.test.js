@@ -661,3 +661,39 @@ test('immediate Browse songs survives the close redraw for the same Music Base o
   await press('list');
   assert.deepEqual(events, [{ view: 'all' }]);
 });
+
+test('confirmed studio suggests only available actions, respects the library and escapes answers', () => {
+  const c = view();
+  c.groupTemplateStatus.provider = { plugin_id: 'music-project-management' };
+  c.groupTemplateStatus.program_id = 'music-producer-assistant';
+  const v = c.homeExperience;
+  v.studio_setup = 'edit';
+  v.studio_summary = {
+    main: 'Logic Pro',
+    others: ['Live'],
+    templates: 'scratch',
+    resources: ['loops'],
+    tempo: 99,
+    goal: 'Finish <verse>'
+  };
+  v.library = { total: 0 };
+  delete v.details;
+  const draw = () => experienceHTML(c, () => 'Team');
+  assert.match(draw(), /Logic Pro · Live · Start from scratch · Loops · 99 BPM/);
+  assert.match(draw(), /Finish &lt;verse&gt;[\s\S]*Capture a song idea[\s\S]*Edit studio setup/);
+  v.library.linked_folders = 1;
+  assert.match(draw(), /List songs from your folders/);
+  v.library.total = 1;
+  v.manual = { choose_active: 'Choose songs', plan_session: 'Make a plan' };
+  assert.match(draw(), /Pick a song to work on/);
+  v.library.active = 1;
+  assert.match(draw(), /Plan your next session/);
+  for (const state of [
+    { studio_setup: 'resume' },
+    { studio_setup: 'edit', read_only: true },
+    { read_only: false, setup: 'listing' }
+  ]) {
+    Object.assign(v, state);
+    assert.doesNotMatch(draw(), /studio-saved|Finish &lt;verse&gt;/);
+  }
+});
