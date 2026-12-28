@@ -47,6 +47,31 @@ function localTree(labels) {
   return tree;
 }
 
+function disclosure(body, plan) {
+  body.append(
+    node(
+      'p',
+      'Send only the reviewed information below to ' + plan.provider + ' · ' + plan.model + '.'
+    )
+  );
+  if (plan.codex_cli)
+    body.append(
+      node(
+        'small',
+        'Uses your Codex sign-in without tools. Codex controls the connection and may retry. Ori can’t verify the final endpoint or limit generated tokens. Timeout is 45 seconds. Replies up to 16 KiB.'
+      )
+    );
+  const details = node('details', '', 'look-payload');
+  details.append(
+    node('summary', 'Exact request'),
+    node('h3', 'Information to send'),
+    node('pre', plan.payload),
+    node('h3', 'Manager instructions'),
+    node('pre', plan.instructions)
+  );
+  body.append(details);
+}
+
 // All review data belongs to this dialog. No guide draft, browser storage or
 // conversation is used to resume a review after closing or changing Bases.
 export function reviewBase({
@@ -94,6 +119,7 @@ export function reviewBase({
     status(message);
     try {
       await work(controller.signal);
+      if (current()) status('');
     } catch (error) {
       if (current()) status(error.message || 'Couldn’t check your materials. Try again.', true);
     } finally {
@@ -204,8 +230,87 @@ export function reviewBase({
       button('Done', () => leave())
     );
     if (result.more) primary('Continue', () => inspectMore(look));
+    const share = button('Review what to share', () => preview(result, look));
+    if (!result.more) share.type = 'submit';
+    footer.append(share);
     if (result.unavailable)
       footer.append(button('Retry', () => inspectMore({ ...look, pages: 0, inspection: '' })));
+  }
+  function preview(result, look) {
+    // Discard the old Send control before starting a new preview, including
+    // when the new request fails or comes back after the dialog has closed.
+    screen('Review what to share');
+    footer.prepend(button('Back to first look', () => summary(result, look)));
+    footer.append(button('Try again', () => preview(result, look)));
+    return run('Checking the manager and your selection…', async signal => {
+      const plan = await request('look_preview', look, undefined, signal);
+      if (!current()) return;
+      const payload = JSON.parse(plan.payload);
+      if (!Array.isArray(payload.items) || payload.items.length !== plan.positions.length)
+        throw Error('Couldn’t verify this summary. Check your first look.');
+      footer.lastElementChild.remove();
+      disclosure(body, plan);
+      body.append(
+        node(
+          'p',
+          'Names, types, dates and project markers only. No paths, addresses, private drafts or file contents.'
+        )
+      );
+      if (payload.partial)
+        body.append(
+          node(
+            'small',
+            'Partial summary. Only the listed items are included, up to 48. Removing a folder leaves out everything inside it.'
+          )
+        );
+      const list = node('div', '', 'base-name-list');
+      for (const [i, item] of payload.items.entries()) {
+        const row = node('div', '', 'guide-name');
+        const info = node('div');
+        const parent = item.parent && payload.items[item.parent - 1].title;
+        info.append(
+          node('strong', item.title),
+          node(
+            'small',
+            [item.kind, parent && 'In ' + parent, item.modified, item.marker, item.status]
+              .filter(Boolean)
+              .join(' · ')
+          )
+        );
+        const remove = button('Remove', () =>
+          preview(result, { ...look, omit: [...(look.omit || []), plan.positions[i]] })
+        );
+        remove.setAttribute('aria-label', 'Remove ' + item.title + ' from summary');
+        row.append(info, remove);
+        list.append(row);
+      }
+      if (!plan.positions.length)
+        body.append(
+          node('p', 'No shareable names remain. Choose other materials or keep your review local.')
+        );
+      body.append(list);
+      if (look.omit?.length)
+        body.append(button('Restore removed items', () => preview(result, { ...look, omit: [] })));
+      if (plan.positions.length) primary('Send to manager', () => suggest(result, look, plan));
+    });
+  }
+  function suggest(result, look, plan) {
+    return run('Asking ' + manager + '…', async signal => {
+      // A failed or interrupted send may already have reached the provider.
+      // Require another preview before sending again.
+      footer.replaceChildren(
+        button('Back to first look', () => summary(result, look)),
+        button('Skip', () => leave())
+      );
+      const advice = await request('look_suggest', look, plan.review, signal);
+      if (!current()) return;
+      screen('What stands out');
+      body.append(node('p', advice.observation), node('strong', advice.question));
+      footer.replaceChildren(
+        button('Back to first look', () => summary(result, look)),
+        button('Dismiss', () => leave())
+      );
+    });
   }
   screen('Review my Base');
   const load = () =>

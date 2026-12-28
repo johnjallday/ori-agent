@@ -11,6 +11,7 @@ import (
 )
 
 type lookRequest struct {
+	Omit       []int    `json:"omit,omitempty"`
 	Exclude    []string `json:"exclude,omitempty"`
 	Pages      int      `json:"pages,omitempty"`
 	Inspection string   `json:"inspection,omitempty"`
@@ -103,9 +104,13 @@ func (h *Handler) reviewBase(w http.ResponseWriter, r *http.Request, ws *workspa
 		return
 	}
 	result, err := h.inspectBase(r.Context(), catalog, *a.Look, a.Action == "look_inspect")
-	if err != nil || a.Action != "look_inspect" {
+	if err != nil || len(a.Look.Omit) > maxLookItems {
 		_ = orihttp.RespondConflict(w, lookChanged)
 		return
 	}
-	_ = orihttp.RespondSuccess(w, result)
+	if a.Action == "look_inspect" {
+		_ = orihttp.RespondSuccess(w, result)
+		return
+	}
+	h.shareLook(w, r, ws, g, a, result)
 }

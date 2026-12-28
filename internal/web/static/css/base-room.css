@@ -695,3 +695,28 @@ dialog.base-guide > p:empty {
   color: var(--hr-accent);
   cursor: pointer;
 }
+.look-payload {
+  margin-block: 0.85rem;
+}
+.look-payload summary {
+  color: var(--hr-accent);
+  cursor: pointer;
+}
+.look-payload pre {
+  padding: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--hr-inset);
+  color: inherit;
+  border-radius: 0.5rem;
+}
+.base-guide .base-name-list .guide-name {
+  justify-content: space-between;
+  align-items: center;
+  padding-block: 0.7rem;
+  border-bottom: 1px solid var(--hr-line);
+  overflow-wrap: anywhere;
+}
+.base-guide .base-name-list .guide-name small {
+  display: block;
+}

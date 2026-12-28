@@ -146,3 +146,63 @@ test('continue a local look, skip nested folders, and recover from interruption'
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
 });
+
+test('rebuild a reduced preview, decline, then reject changed evidence', async ({
+  page,
+  request
+}) => {
+  const { dir, sheet, press } = await start(page, request);
+  const actions: string[] = [];
+  page.on('request', r => {
+    if (r.method() === 'POST' && r.url().endsWith('/base-guide'))
+      actions.push(r.postDataJSON().action);
+  });
+  await press('Review my Base');
+  await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
+  await press('Inspect on this device');
+  await press('Review what to share');
+  await expect(sheet).toContainText('stand-in-one');
+  await sheet
+    .getByRole('button', { name: 'Remove Launch checklist.txt from summary' })
+    .press('Enter');
+  await expect(sheet).not.toContainText('Launch checklist.txt');
+  await expect(sheet.locator('.look-payload pre').first()).toContainText('Roadmap.md');
+  await sheet.getByText('Exact request').press('Enter');
+  await expect(sheet).not.toContainText('Checking the manager');
+  await shot(page, '03-reduced');
+  await press('Back to first look');
+  await expect(sheet).toContainText('Launch checklist.txt');
+  await press('Review what to share');
+  await expect(sheet).not.toContainText('Launch checklist.txt');
+  expect(actions).not.toContain('look_suggest');
+  writeFileSync(join(dir, 'Atlas', 'Roadmap.md'), 'Replaced');
+  await press('Send to manager');
+  await expect(sheet.getByRole('alert')).toContainText('changed');
+  await expect(sheet.getByText('Send to manager')).toHaveCount(0);
+  await shot(page, '03-stale');
+  await press('Skip');
+  await expect(sheet).toHaveCount(0);
+});
+
+test('an unavailable model leaves the local review intact', async ({ page, request }) => {
+  const { api, press, sheet } = await start(page, request);
+  await page.route('**' + api + '/base-guide', route =>
+    route.request().postDataJSON()?.action === 'look_preview'
+      ? route.fulfill({
+          status: 503,
+          json: { error: { message: 'Your manager’s model is unavailable.' } }
+        })
+      : route.continue()
+  );
+  await press('Review my Base');
+  await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
+  await press('Inspect on this device');
+  await press('Review what to share');
+  await expect(sheet.getByRole('alert')).toContainText('unavailable');
+  await expect(sheet.getByText('Send to manager')).toHaveCount(0);
+  await shot(page, '03-offline');
+  await press('Back to first look');
+  await expect(sheet).toContainText('Roadmap.md');
+  await press('Done');
+  await expect(sheet).toHaveCount(0);
+});

@@ -54,8 +54,21 @@ export async function guideRequest(id, body, request = fetch, signal) {
     );
   if (body?.action?.startsWith('look_')) {
     if (
+      body.action === 'look_preview' &&
+      data.provider &&
+      data.model &&
+      data.payload &&
+      data.instructions &&
+      data.review &&
+      Array.isArray(data.positions)
+    )
+      return data;
+    if (body.action === 'look_suggest' && data.observation && data.question) return data;
+    if (
       Array.isArray(data.labels) &&
-      (body.action === 'look_sources' ? data.snapshot : data.inspection)
+      (body.action === 'look_sources'
+        ? data.snapshot
+        : body.action === 'look_inspect' && data.inspection)
     )
       return data;
     throw Error('Couldn’t verify this review. Reopen to check.');
