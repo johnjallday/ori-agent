@@ -2,10 +2,12 @@ package settingsreset
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -40,8 +42,24 @@ func trashFixture(t *testing.T) (*resetfixture.Fixture, *Owners, *Planner) {
 	t.Setenv("WORKFLOW_TEMPLATES_DIR", filepath.Join(root, "workflow_templates"))
 	o.FreshTargets = fixtureFreshTargets(root)
 	seedArchiveHQ(t, o)
-	seedTrashMember(t, o, "albums", "", "group")
-	seedTrashMember(t, o, "song", "albums", "workspace")
+	// Mirror production references. A group links files/ and a generated
+	// project takes over as primary while keeping its workspace root.
+	group := seedTrashMember(t, o, "albums", "", "group")
+	song := seedTrashMember(t, o, "song", "albums", "workspace")
+	project := filepath.Join(song, "demo")
+	mustPreview(t, os.Mkdir(project, 0o700))
+	ws, err := o.Workspaces.Get("song")
+	mustPreview(t, err)
+	ws.ProjectPath = "demo"
+	mustPreview(t, o.Workspaces.Save(ws))
+	_, err = o.Database.ExecContext(t.Context(), `UPDATE workspaces SET shared_data='{"primary_directory_id":"files"}',
+ directory_references_json=json_array(json_object('id','files','path',?)) WHERE id='albums'`, filepath.Join(group, "files"))
+	mustPreview(t, err)
+	_, err = o.Database.ExecContext(t.Context(), `UPDATE workspaces SET shared_data='{"primary_directory_id":"project","project_directory_id":"project"}',
+ directory_references_json=json_array(json_object('id','self','path',?),json_object('id','project','path',?)) WHERE id='song'`, song, project)
+	mustPreview(t, err)
+	_, err = o.Database.ExecContext(t.Context(), `DELETE FROM continuity_attachments WHERE workspace_id IN ('albums','song')`)
+	mustPreview(t, err)
 	mustPreview(t, f.WriteFile("projects/loose.txt", []byte("user file")))
 	return f, o, p
 }
@@ -254,4 +272,146 @@ func TestWorkspaceTrashPrimaryFolderNeedsLocalOwnershipAndRejectsOtherReferences
 		t.Fatal("accepted another workspace's linked folder")
 	}
 	f.AssertPreserved(t)
+}
+
+func TestWorkspaceTrashReviewKeepsLinkedPluginAndUnverifiedProject(t *testing.T) {
+	for _, kind := range []string{"linked plugin", "mismatched project", "additional reference"} {
+		t.Run(kind, func(t *testing.T) {
+			f, o, p := trashFixture(t)
+			song := o.Workspaces.RegisteredFolderPaths()["song"]
+			switch kind {
+			case "linked plugin":
+				records := f.SeedPlugins(t, resetfixture.PluginSeed{Name: "local", Version: "1"})
+				path := filepath.Join(song, "files", "local-plugin")
+				mustPreview(t, os.Rename(records[0].InstallDir, path))
+				records[0].Source, records[0].InstallDir = path, path
+				data, err := json.Marshal(records)
+				mustPreview(t, err)
+				mustPreview(t, os.WriteFile(f.PluginResetPaths().RegistryPath(), data, 0o600))
+			case "mismatched project":
+				ws, err := o.Workspaces.Get("song")
+				mustPreview(t, err)
+				ws.ProjectPath = "different"
+				mustPreview(t, o.Workspaces.Save(ws))
+			case "additional reference":
+				_, err := o.Database.ExecContext(t.Context(), `UPDATE workspaces SET directory_references_json=json_insert(directory_references_json,'$[#]',json_object('id','linked','path',?)) WHERE id='song'`, filepath.Join(song, "files"))
+				mustPreview(t, err)
+			}
+			if got := reviewTrash(t, p).WorkspaceFolders.Folders; !slices.Equal(got, []string{fixtureHQSlug}) {
+				t.Fatalf("unsafe group included: %v", got)
+			}
+		})
+	}
+}
+
+func TestWorkspaceTrashReviewRejectsReadOnlyParent(t *testing.T) {
+	_, _, p := trashFixture(t)
+	target, err := systemTrashPaths()
+	mustPreview(t, err)
+	mustPreview(t, os.MkdirAll(target.files, 0o700))
+	original := reviewTrash(t, p)
+	mustPreview(t, os.Chmod(target.files, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(target.files, 0o700) })
+	if _, err := p.Validate(t.Context(), original.ID); !errors.Is(err, ErrScopeChanged) {
+		t.Fatalf("write access changed: %v", err)
+	}
+	review := reviewTrash(t, p).WorkspaceFolders
+	if len(review.Folders) > 0 || !strings.Contains(review.Notice, "unavailable") {
+		t.Fatalf("read-only Trash offered: %+v", review)
+	}
+}
+
+func TestWorkspaceTrashCancellationRequiresUnstartedMove(t *testing.T) {
+	for _, started := range []bool{false, true} {
+		name := "scope changed before policy"
+		if started {
+			name = "package appeared just before rename"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := stageTrash(t, "trash")
+			ctx := t.Context()
+			hooks := archiveMoveHooks{}
+			first := filepath.Join(f.Paths().Workspaces, "albums")
+			if started {
+				hooks.beforeMove = func() error { return os.Mkdir(filepath.Join(first, "private.orivault"), 0o700) }
+			} else {
+				mustPreview(t, os.WriteFile(filepath.Join(f.source, "keep.txt"), []byte("changed"), 0o600))
+			}
+			op, err := f.recover(t, hooks)
+			if !errors.Is(err, ErrRecoveryIncomplete) || op.State != StateBlocked || !allResultsPending(op.Results) {
+				t.Fatalf("unexpected result: %v %v", err, op.Blockers)
+			}
+			if !started {
+				op, err = f.recover(t, archiveMoveHooks{})
+				if !errors.Is(err, ErrRecoveryIncomplete) || op.Revision != 3 {
+					t.Fatalf("lost first-block proof: %v %+v", err, op.Blockers)
+				}
+			}
+			for _, dir := range []string{first, f.source} {
+				_, err := os.Stat(dir)
+				mustPreview(t, err)
+			}
+			lease, err := resetstate.Acquire(f.Paths().DataDir)
+			mustPreview(t, err)
+			t.Cleanup(func() { _ = lease.Close() })
+			verdict, err := EvaluateCancel(ctx, lease, f.options)
+			mustPreview(t, err)
+			if verdict.Eligible == started {
+				t.Fatalf("cancel verdict: %+v", verdict)
+			}
+			if started {
+				return
+			}
+			canceled, err := NewCoordinator(lease, nil, nil).Cancel(ctx, CancelRequest{OperationID: op.ID, Revision: op.Revision})
+			mustPreview(t, err)
+			if canceled.State != StateCanceled || canceled.WorkspaceTrash.Outcome != OutcomePending {
+				t.Fatal("missing canceled receipt")
+			}
+			mustPreview(t, lease.Close())
+			final, err := f.recover(t, archiveMoveHooks{})
+			mustPreview(t, err)
+			if final.State != StateCanceled {
+				t.Fatal("replayed canceled reset")
+			}
+			if data, err := os.ReadFile(filepath.Join(f.source, "keep.txt")); err != nil || string(data) != "changed" {
+				t.Fatal("lost the user's edit")
+			}
+			f.AssertPreserved(t)
+		})
+	}
+}
+
+func TestWorkspaceTrashRequiresExactRestoreInfo(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("requires no-follow file access")
+	}
+	target := trashPaths{info: t.TempDir()}
+	when := time.Now()
+	check := func(moved bool) error { return target.ensureInfo("albums", "/home/test/Albums & Songs", when, moved) }
+	if check(true) == nil {
+		t.Fatal("accepted a missing restore record")
+	}
+	mustPreview(t, check(false))
+	mustPreview(t, check(true))
+	mustPreview(t, os.WriteFile(filepath.Join(target.info, "albums.trashinfo"), []byte("changed"), 0o600))
+	if check(true) == nil || check(false) == nil {
+		t.Fatal("accepted or overwrote modified restore record")
+	}
+}
+
+func TestWorkspaceTrashStopsIfLinuxRestoreInfoDisappears(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("FreeDesktop Trash only")
+	}
+	f := stageTrash(t, "trash")
+	target, err := systemTrashPaths()
+	mustPreview(t, err)
+	op, err := f.recover(t, archiveMoveHooks{afterMove: func() error {
+		return os.Remove(filepath.Join(target.info, trashName(f.preview.OperationID, "albums")+".trashinfo"))
+	}})
+	if !errors.Is(err, ErrRecoveryIncomplete) || op.State != StateBlocked || !allResultsPending(op.Results) {
+		t.Fatalf("missing metadata: %v %v", err, op.Blockers)
+	}
+	_, err = os.Stat(f.source)
+	mustPreview(t, err)
 }

@@ -85,7 +85,7 @@ func validateTrashJournal(j *journal) error {
 		return ErrJournalInvalid
 	}
 	switch op.State {
-	case StatePreparing, StateAwaitingRestart, StateApplying:
+	case StatePreparing, StateAwaitingRestart, StateApplying, StateCanceled:
 		if result.Outcome != OutcomePending {
 			return ErrJournalInvalid
 		}

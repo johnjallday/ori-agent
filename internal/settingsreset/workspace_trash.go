@@ -170,7 +170,7 @@ func liveMembersMatch(ctx context.Context, source string, live map[string]string
 }
 
 func safeTrashSource(ctx context.Context, source, root string, plan resolvedPlan, linked []database.ResetWorkspaceLink, members map[string]database.ResetWorkspace) bool {
-	if len(source) > 4096 || pathsOverlap(source, plan.Installation) {
+	if len(source) > 4096 || pathsOverlap(source, plan.Installation) || plan.Evidence.overlapsLinkedPlugin(source) {
 		return false
 	}
 	for _, p := range plan.Evidence.ProtectedPaths {
@@ -181,7 +181,16 @@ func safeTrashSource(ctx context.Context, source, root string, plan resolvedPlan
 	// For a new local record awaiting continuity preparation we also
 	// require its explicit self-reference. A folder name never suffices.
 	needsPrimary := map[string]bool{}
-	for _, record := range members {
+	owned := map[string]string{}
+	for rel, record := range members {
+		dir := filepath.Join(source, rel)
+		owned[dir] = record.ID
+		if record.Kind == "group" {
+			owned[filepath.Join(dir, "files")] = record.ID
+		} else if record.Project != "" && filepath.Dir(record.Project) == dir {
+			// verifyNativeFolder also checks the project against workspace.json.
+			owned[record.Project] = record.ID
+		}
 		if record.NeedsPrimary {
 			needsPrimary[record.ID] = true
 		}
@@ -195,11 +204,12 @@ func safeTrashSource(ctx context.Context, source, root string, plan resolvedPlan
 		if err != nil {
 			return false
 		}
-		// A newly created workspace records its own exact folder as its
-		// primary directory. Never exempt another workspace's reference.
-		rel, err := filepath.Rel(source, resolved)
-		if err == nil && link.WorkspaceID != "" && members[rel].ID == link.WorkspaceID && filepath.Clean(p) == resolved {
-			delete(needsPrimary, link.WorkspaceID)
+		// A scaffold keeps its own root as a secondary reference. Only its
+		// own primary folder can stand in for a pending native attachment.
+		if link.WorkspaceID != "" && owned[resolved] == link.WorkspaceID && p == resolved {
+			if link.Primary {
+				delete(needsPrimary, link.WorkspaceID)
+			}
 			continue
 		}
 		if pathsOverlap(source, resolved) {
@@ -209,12 +219,27 @@ func safeTrashSource(ctx context.Context, source, root string, plan resolvedPlan
 	return len(needsPrimary) == 0
 }
 
+func (e resolvedEvidence) overlapsLinkedPlugin(path string) bool {
+	if e.Plugins != nil {
+		for _, item := range e.Plugins.Items {
+			if item.Managed || item.InstallRoot == "" {
+				continue
+			}
+			source, err := resolvePath(item.InstallRoot)
+			if err != nil || pathsOverlap(path, source) || pathsOverlap(path, item.InstallRoot) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func trashDisjoint(target trashPaths, plan resolvedPlan) bool {
 	for _, dir := range []string{target.files, target.info} {
 		if dir == "" {
 			continue
 		}
-		if pathsOverlap(dir, plan.Installation) {
+		if pathsOverlap(dir, plan.Installation) || plan.Evidence.overlapsLinkedPlugin(dir) {
 			return false
 		}
 		for _, path := range plan.Evidence.ProtectedPaths {

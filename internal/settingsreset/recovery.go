@@ -104,8 +104,11 @@ func RecoverBeforeStores(ctx context.Context, lease *resetstate.Lease, options R
 		// scope; unlike a completed one it claims no category verified.
 		return lease.AuthorizeRecoveredRuntime()
 	case StateBlocked:
+		// A pending Trash review can be checked again if access returns or
+		// the original files are restored. Keep the first block's revision
+		// while the review still fails so cancellation remains provable.
 		if (j.Archive == nil || j.Operation.Blockers[0].Code != "hq_archive_recovery") &&
-			(j.Trash == nil || j.Operation.Blockers[0].Code != "workspace_trash_recovery") {
+			(j.Trash == nil || (j.Operation.Blockers[0].Code != "workspace_trash_recovery" && receiptProvesPreApply(j) != CancelEligible)) {
 			return ErrRecoveryIncomplete
 		}
 		// A clean new launch may recheck the same archive. This is not a
@@ -122,7 +125,12 @@ func RecoverBeforeStores(ctx context.Context, lease *resetstate.Lease, options R
 
 	targets, configManager, pluginPaths, err := validateRecoveryScope(ctx, lease, j, options)
 	if err != nil {
-		if j.Trash != nil && j.Trash.Stage != archiveVerified {
+		if j.Trash != nil && j.Trash.Stage == archivePending && j.Operation.State == StateAwaitingRestart {
+			blockRecovery(j, "recovery_scope_changed", options.Now(), "Ori could not verify the reviewed workspace folders. No folder moved and no reset category ran.")
+			j.Operation.Blockers[0].Recovery = "Restore access to the Workspace Directory and Trash and undo changes to the reviewed folders, then fully relaunch Ori to retry."
+		} else if j.Trash != nil && receiptProvesPreApply(j) == CancelEligible {
+			return ErrRecoveryIncomplete
+		} else if j.Trash != nil && j.Trash.Stage != archiveVerified {
 			blockTrashRecovery(j, options.Now())
 		} else if j.Archive != nil && j.Archive.Stage != archiveVerified && allResultsPending(j.Operation.Results) {
 			blockArchiveRecovery(j, options.Now())

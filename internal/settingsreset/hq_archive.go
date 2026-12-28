@@ -249,6 +249,13 @@ func verifyNativeFolder(ctx context.Context, source string, record database.Rese
 		workspace.ShapeFromSharedData(disk.Shared) != workspace.ShapeManaged {
 		return errArchiveWorkspace
 	}
+	// The generated project's primary reference must agree with the
+	// canonical project_path on disk. A user-linked subdirectory is never enough.
+	if record.Project != "" && (disk.Project == "" || disk.Project != filepath.Base(disk.Project) ||
+		disk.Project == "." || disk.Project == ".." || disk.Project == workspace.SubWorkspacesDir ||
+		filepath.Join(source, disk.Project) != record.Project) {
+		return errArchiveWorkspace
+	}
 	if disk.Project != "" {
 		project := disk.Project
 		if !filepath.IsAbs(project) {

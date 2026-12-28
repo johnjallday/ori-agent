@@ -556,10 +556,18 @@ test('a verified canceled receipt from the normal app offers Back to Ori and nev
   assert.deepEqual(h.applied, []);
 });
 
+test('a canceled Start Fresh hides the unstarted Trash move', async () => {
+  const h = harness([canceledOperation({ ready: true, trash: { count: 2, outcome: 'pending' } })]);
+  await h.idle();
+  assert.equal(h.element('reset-workspace-trash').hidden, true);
+  assert.equal(h.element('reset-state-title').textContent, 'Reset canceled');
+});
+
 test('a canceled receipt is not ready without the normal app header or with contradictory evidence', async () => {
   const h = harness([
     canceledOperation({ ready: false }),
     canceledOperation({ ready: true, success: true }),
+    canceledOperation({ ready: true, trash: { count: 1, outcome: 'completed' } }),
     canceledOperation({ ready: true, cancellation: undefined }),
     canceledOperation({ ready: true, cancellation: { from_revision: 9 } }),
     canceledOperation({ ready: true, blockers: [{ message: 'x', recovery: 'y' }] }),

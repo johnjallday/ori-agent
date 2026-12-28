@@ -255,7 +255,10 @@ func receiptProvesPreApply(j *journal) CancelReason {
 	if j.Operation.Intent != IntentStartFresh || j.Plan.Preview.Intent != IntentStartFresh {
 		return CancelNotStartFresh
 	}
-	if j.Trash != nil || j.Archive != nil || j.Plan.Evidence.HQArchive != nil || j.Operation.HQArchive != nil {
+	// Pending with no destination identity precedes all Trash writes.
+	// Any move intent, even one with no visible move, rules out cancellation.
+	if (j.Trash != nil && (j.Trash.Stage != archivePending || j.Trash.DestinationID != (archiveIdentity{}) || j.Trash.Baseline == "")) ||
+		j.Archive != nil || j.Plan.Evidence.HQArchive != nil || j.Operation.HQArchive != nil {
 		return CancelArchiveOperation
 	}
 	if j.Operation.Revision != cancelRevision {

@@ -172,6 +172,9 @@ func reconstructStagedReceipt(j *journal) (*journal, error) {
 		return nil, err
 	}
 	copied.Operation.State = StateAwaitingRestart
+	if copied.Operation.WorkspaceTrash != nil {
+		copied.Operation.WorkspaceTrash.Outcome = OutcomePending
+	}
 	copied.Operation.Revision = 2
 	copied.Operation.Blockers = []Blocker{}
 	return copied, nil

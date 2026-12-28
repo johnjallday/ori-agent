@@ -71,7 +71,7 @@ func validateTrashRecoveryScope(ctx context.Context, j *journal, settings string
 			return err
 		}
 		defer parents.close()
-		if err := j.verifyTrashBatch(ctx, parents, false); err != nil {
+		if err := j.verifyTrashBatch(ctx, parents, target, false); err != nil {
 			return err
 		}
 		evidence.trashRemainder = j.Trash.Remainder
@@ -89,7 +89,7 @@ func (j *journal) trashMove(f trashFolder) hqArchiveEvidence {
 // Both-present, missing, changed and replacement folders all fail closed.
 // The root, the contents and the file identity must agree before and after
 // each move. A crash with intent may have moved any prefix of the batch.
-func (j *journal) observeTrashFolder(ctx context.Context, p archiveParents, move *hqArchiveEvidence, allowMoved bool) (bool, error) {
+func (j *journal) observeTrashFolder(ctx context.Context, p archiveParents, target trashPaths, move *hqArchiveEvidence, allowMoved bool) (bool, error) {
 	if p.sourceEntry.Identity != move.RootID || p.destinationEntry.Identity != move.ParentID || !move.pathsStillOwned() {
 		return false, ErrScopeChanged
 	}
@@ -105,6 +105,9 @@ func (j *journal) observeTrashFolder(ctx context.Context, p archiveParents, move
 	}
 	path := move.Source
 	if moved {
+		if err := target.ensureInfo(filepath.Base(move.Destination), move.Source, j.Operation.CreatedAt, true); err != nil {
+			return false, err
+		}
 		path = move.Destination
 	}
 	for rel, record := range members {
@@ -119,10 +122,10 @@ func (j *journal) observeTrashFolder(ctx context.Context, p archiveParents, move
 	return moved, nil
 }
 
-func (j *journal) verifyTrashBatch(ctx context.Context, p archiveParents, requireMoved bool) error {
+func (j *journal) verifyTrashBatch(ctx context.Context, p archiveParents, target trashPaths, requireMoved bool) error {
 	for _, folder := range j.Plan.Evidence.WorkspaceTrash.Folders {
 		move := j.trashMove(folder)
-		moved, err := j.observeTrashFolder(ctx, p, &move, j.Trash.Stage == archiveIntent)
+		moved, err := j.observeTrashFolder(ctx, p, target, &move, j.Trash.Stage == archiveIntent)
 		if err != nil || (requireMoved && !moved) {
 			return ErrScopeChanged
 		}
@@ -151,7 +154,7 @@ func applyWorkspaceTrash(ctx context.Context, lease *resetstate.Lease, j *journa
 	defer p.close()
 	if j.Trash.Stage == archivePending {
 		j.Trash.DestinationID = p.destinationEntry.Identity
-		if err := j.verifyTrashBatch(ctx, p, false); err != nil {
+		if err := j.verifyTrashBatch(ctx, p, target, false); err != nil {
 			j.Trash.DestinationID = archiveIdentity{}
 			return err
 		}
@@ -164,20 +167,31 @@ func applyWorkspaceTrash(ctx context.Context, lease *resetstate.Lease, j *journa
 	}
 	for _, folder := range e.Folders {
 		move := j.trashMove(folder)
-		moved, err := j.observeTrashFolder(ctx, p, &move, true)
-		if err != nil {
-			return err
-		}
-		if err := target.ensureInfo(filepath.Base(move.Destination), move.Source, j.Operation.CreatedAt, moved); err != nil {
-			return err
-		}
-		if moved {
+		if _, err := archiveInodeAt(p.source, move.Slug); errors.Is(err, os.ErrNotExist) {
+			if moved, err := j.observeTrashFolder(ctx, p, target, &move, true); err != nil || !moved {
+				return ErrScopeChanged
+			}
 			continue
+		}
+		if _, err := move.atExpectedLocation(p, false); err != nil || !move.pathsStillOwned() {
+			return ErrScopeChanged
+		}
+		name := filepath.Base(move.Destination)
+		if err := target.ensureInfo(name, move.Source, j.Operation.CreatedAt, false); err != nil {
+			return err
 		}
 		if hooks.beforeMove != nil && hooks.beforeMove() != nil {
 			return ErrAdmissionUncertain
 		}
-		if _, err := move.atExpectedLocation(p, false); err != nil || !move.pathsStillOwned() || ctx.Err() != nil || lease.Check() != nil {
+		// Restoration metadata may take time to sync. Re-read the entire
+		// source after that work, immediately before the exclusive rename.
+		if err := target.ensureInfo(name, move.Source, j.Operation.CreatedAt, true); err != nil {
+			return err
+		}
+		if _, err := j.observeTrashFolder(ctx, p, target, &move, false); err != nil || ctx.Err() != nil || lease.Check() != nil {
+			return ErrScopeChanged
+		}
+		if _, err := move.atExpectedLocation(p, false); err != nil || !move.pathsStillOwned() {
 			return ErrScopeChanged
 		}
 		if err := renameArchiveNoReplace(p.source, folder.Slug, p.destination, filepath.Base(move.Destination)); err != nil {
@@ -186,11 +200,14 @@ func applyWorkspaceTrash(ctx context.Context, lease *resetstate.Lease, j *journa
 		if hooks.afterMove != nil && hooks.afterMove() != nil {
 			return ErrAdmissionUncertain
 		}
+		if moved, err := j.observeTrashFolder(ctx, p, target, &move, true); err != nil || !moved {
+			return ErrScopeChanged
+		}
 	}
 	if err := errors.Join(durable.Sync(p.source), durable.Sync(p.destination)); err != nil {
 		return err
 	}
-	if err := j.verifyTrashBatch(ctx, p, true); err != nil {
+	if err := j.verifyTrashBatch(ctx, p, target, true); err != nil {
 		return err
 	}
 	j.Plan.Evidence.trashRemainder = j.Trash.Remainder

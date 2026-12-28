@@ -151,7 +151,7 @@
     renderArchive(op.hq_archive);
     const trash = byID('reset-workspace-trash');
     if (trash) {
-      const result = op.workspace_trash;
+      const result = canceled ? null : op.workspace_trash;
       trash.hidden = !result;
       if (result) {
         const folders =
@@ -279,6 +279,7 @@
       op.state === 'canceled' &&
       !op.blockers?.length &&
       op.cancellation?.from_revision === 3 &&
+      (!op.workspace_trash || op.workspace_trash.outcome === 'pending') &&
       op.results.length > 0 &&
       op.results.every(result => result.outcome === 'pending')
     );

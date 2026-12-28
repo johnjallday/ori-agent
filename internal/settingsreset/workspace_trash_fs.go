@@ -66,7 +66,11 @@ func (t trashPaths) available(root string) bool {
 		if err != nil {
 			return false
 		}
+		writable := trashParentWritable(parents.source) && trashParentWritable(parents.destination)
 		parents.close()
+		if !writable {
+			return false
+		}
 	}
 	return true
 }
