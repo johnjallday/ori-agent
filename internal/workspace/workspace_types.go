@@ -1149,6 +1149,7 @@ type DirectoryReference struct {
 
 // FileInfo represents information about a file in a directory
 type FileInfo struct {
+	FileStamp    string     `json:"file_stamp,omitempty"`
 	ID           string     `json:"id,omitempty"`            // Stable item ID when available
 	AttachmentID string     `json:"attachment_id,omitempty"` // Attachment ID for workspace-owned files
 	FolderID     string     `json:"folder_id,omitempty"`     // Managed folder ID for workspace-owned folders

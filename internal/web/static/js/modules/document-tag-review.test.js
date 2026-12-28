@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeEdit, editFor, fileCount, tagGroups } from './document-tag-review.js';
+import {
+  describeEdit,
+  editFor,
+  fileCount,
+  tagGroups,
+  leavePending
+} from './document-tag-review.js';
 
 test('overlapping groups count an original once and separate saved and pending tags', () => {
   const one = {
@@ -18,4 +24,14 @@ test('overlapping groups count an original once and separate saved and pending t
   assert.equal(describeEdit(edits[1]), 'Save “Paid” in place of “Receipt”');
   assert.equal(edits[1].version, 'first');
   assert.equal(fileCount([...edits, editFor(two, 'remove', 'Music')]), '2 files');
+});
+
+test('leaving checked suggestions pending unstages only their own decisions', () => {
+  const file = { path: 'one', version: 'a' };
+  const draft = [
+    editFor(file, 'accept', 'Music'),
+    editFor(file, 'rename', 'Audio', 'Production'),
+    editFor({ path: 'two', version: 'b' }, 'dismiss', 'Music')
+  ];
+  assert.deepEqual(leavePending(draft, [{ file, tag: { name: 'Music' } }]), draft.slice(1));
 });

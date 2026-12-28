@@ -18,6 +18,7 @@ type TagSelection struct {
 	Exclude    []string `json:"exclude"`
 }
 type TagCoverage struct {
+	Scanned    bool `json:"scanned"`
 	Names      int  `json:"names"`
 	Read       int  `json:"read"`
 	Partial    int  `json:"partial"`
@@ -74,7 +75,7 @@ func (t *tagSession) scanNames(ctx context.Context, selection *TagSelection) err
 		}
 	}
 	t.Last = nil
-	t.Coverage = TagCoverage{}
+	t.Coverage = TagCoverage{Scanned: true}
 	// Never walk a branch simply to discard its results later.
 	walk := &awayWalk{current: t.current}
 	walk.include = func(rel string) bool {

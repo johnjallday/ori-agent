@@ -12,7 +12,7 @@ func tagFixture(t *testing.T) (*fixture, TagScope) {
 	f := setup(t)
 	root, err := f.AwayRoot(t.Context(), "local", "documents", nil)
 	must(t, err)
-	return f, TagScope{Root: root, Workspace: "docs", Reference: "link", Instance: "lead", Manager: "Arthur"}
+	return f, TagScope{ReadBinding: "read", Root: root, Workspace: "docs", Reference: "link", Instance: "lead", Manager: "Arthur"}
 }
 
 func TestDocumentTagsFollowVerifiedMovesOnly(t *testing.T) {

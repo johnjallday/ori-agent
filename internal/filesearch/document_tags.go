@@ -13,14 +13,15 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/johnjallday/ori-agent/internal/directoryid"
 	"github.com/johnjallday/ori-agent/internal/sensitive"
 )
 
 // TagScope comes from the live Documents seat. Neither a path nor a browser
 // token grants access. Different Files surfaces share the physical root.
 type TagScope struct {
-	Root                                    AwayRoot
-	Reference, Instance, Manager, Workspace string
+	Root                                                 AwayRoot
+	Reference, Instance, Manager, Workspace, ReadBinding string
 }
 
 type Tag struct {
@@ -29,9 +30,10 @@ type Tag struct {
 	Reason string `json:"reason,omitempty"`
 }
 type TaggedFile struct {
-	Path    string `json:"path"`
-	Version string `json:"version"`
-	Tags    []Tag  `json:"tags"`
+	FileStamp string `json:"file_stamp"`
+	Path      string `json:"path"`
+	Version   string `json:"version"`
+	Tags      []Tag  `json:"tags"`
 }
 type TagOption struct {
 	Name     string `json:"name"`
@@ -41,6 +43,7 @@ type TagOption struct {
 }
 
 type TagView struct {
+	CanRead     bool            `json:"can_read"`
 	Draft       []TagEdit       `json:"draft,omitempty"`
 	Receipt     *TagReceipt     `json:"receipt,omitempty"`
 	StaleDraft  bool            `json:"stale_draft,omitempty"`
@@ -127,15 +130,26 @@ func (b *tagBook) observe(f AwayFile) *tagRecord {
 	return rec
 }
 
-func (r *tagRecord) view() TaggedFile {
+func (r *tagRecord) view(scope TagScope) TaggedFile {
 	row := TaggedFile{Path: r.File.Path, Version: tagDigest(r.File), Tags: []Tag{}}
+	row.FileStamp = directoryid.FileListingStamp(scope.Workspace, scope.Reference, r.File.Path, r.File.Witness, r.File.Modified, r.File.Changed)
 	for _, t := range r.Tags {
+		if scope.ReadBinding == "" && contentReason(t) {
+			if t.State == "pending" {
+				continue
+			}
+			t.Reason = ""
+		}
 		if t.State != "dismissed" {
 			row.Tags = append(row.Tags, t)
 		}
 	}
 	slices.SortFunc(row.Tags, func(a, b Tag) int { return strings.Compare(a.Name, b.Name) })
 	return row
+}
+
+func contentReason(t Tag) bool {
+	return strings.HasPrefix(t.Reason, "Local text") || strings.HasPrefix(t.Reason, "AI suggestion")
 }
 
 func (s *Service) loadTags(ctx context.Context, owner, root string) (*tagBook, string, error) {
@@ -179,15 +193,25 @@ type tagSession struct {
 	scope    TagScope
 	revision string
 	current  func() bool
+	writes   []AwayFile
 }
 
 // Return only freshly verified rows. Explicit Files rows may rediscover a
 // move. Never attach the old record to a replacement at its previous path.
-func (t *tagSession) view(ctx context.Context, paths []string) (TagView, bool) {
-	v := TagView{Coverage: t.Coverage, Reference: t.scope.Reference, Revision: t.revision, Files: []TaggedFile{}}
+func (t *tagSession) view(ctx context.Context, paths []string, selection bool) (TagView, bool) {
+	v := TagView{CanRead: t.scope.ReadBinding != "", Coverage: t.Coverage, Reference: t.scope.Reference, Revision: t.revision, Files: []TaggedFile{}}
 	root := t.scope.Root
 	all := paths == nil
-	if all {
+	var selected map[string]string
+	if all && selection && t.Coverage.Scanned {
+		// Show only the latest confirmed scope in First look. Browsing the
+		// whole collection and explicit Files rows are separate actions.
+		selected = make(map[string]string, len(t.Last))
+		for _, f := range t.Last {
+			selected[f.Path] = f.ObjectID()
+			paths = append(paths, f.Path)
+		}
+	} else if all {
 		for _, r := range t.Records {
 			paths = append(paths, r.File.Path)
 		}
@@ -200,7 +224,7 @@ func (t *tagSession) view(ctx context.Context, paths []string) (TagView, bool) {
 		}
 		seen[p] = true
 		f, ok := root.tagFile(ctx, p)
-		if !ok {
+		if !ok || selected != nil && selected[p] != f.ObjectID() {
 			v.Unavailable++
 			continue
 		}
@@ -215,7 +239,7 @@ func (t *tagSession) view(ctx context.Context, paths []string) (TagView, bool) {
 			rec = t.observe(f)
 			moved = true
 		}
-		v.Files = append(v.Files, rec.view())
+		v.Files = append(v.Files, rec.view(t.scope))
 	}
 	slices.SortFunc(v.Files, func(a, b TaggedFile) int { return strings.Compare(a.Path, b.Path) })
 	return v, moved
@@ -240,10 +264,10 @@ func (s *Service) DocumentTags(ctx context.Context, owner string, resolve func()
 	if err != nil {
 		return no, err
 	}
-	t := tagSession{book, scope, rev, current}
+	t := tagSession{tagBook: book, scope: scope, revision: rev, current: current}
 	var paths []string
 	changed := false
-	if q.Action != "rows" && q.Action != "review" && q.Action != "options" && q.Revision != rev {
+	if q.Action != "rows" && q.Action != "review" && q.Action != "browse" && q.Action != "options" && q.Revision != rev {
 		return no, ErrChoice
 	}
 	switch q.Action {
@@ -281,16 +305,26 @@ func (s *Service) DocumentTags(ctx context.Context, owner string, resolve func()
 		}
 		changed = true
 	case "review":
+		if len(q.Paths) != 0 {
+			return no, ErrRequest
+		}
+	case "browse":
 		if len(q.Paths) > 1000 || len(q.Paths) > 0 && q.Reference == "" {
 			return no, ErrRequest
 		}
 	default:
 		return no, ErrRequest
 	}
-	view, moved := t.view(ctx, paths)
+	if q.Action == "change" {
+		// Files already has a listing. Only refresh the affected rows.
+		for _, e := range q.Edits {
+			paths = append(paths, e.Path)
+		}
+	}
+	view, moved := t.view(ctx, paths, q.Action != "browse")
 	if paths == nil {
 		if len(q.Paths) > 0 {
-			rows, relocated := t.view(ctx, q.Paths)
+			rows, relocated := t.view(ctx, q.Paths, false)
 			moved = moved || relocated
 			seen := map[string]bool{}
 			for _, f := range view.Files {
@@ -304,8 +338,12 @@ func (s *Service) DocumentTags(ctx context.Context, owner string, resolve func()
 		}
 		t.reviewState(&view)
 	}
-	if moved && changed {
-		return no, ErrChoice
+	// A changed bystander can retire its own evidence without invalidating
+	// an unrelated write. Only the files in this edit must still match.
+	for _, f := range t.writes {
+		if !scope.Root.Current(ctx, f) {
+			return no, ErrChoice
+		}
 	}
 	if !current() {
 		return no, ErrLink

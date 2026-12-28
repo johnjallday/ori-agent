@@ -91,7 +91,10 @@ test('private tags connect two originals without indexing or AI', async ({
   }
   await installLocalCdn(page);
   const calls: string[] = [];
+  const listing: boolean[] = [];
   page.on('request', r => {
+    if (r.method() === 'POST' && r.url().endsWith('/folder-manager-look'))
+      listing.push(r.postDataJSON().local_only);
     if (r.method() === 'POST' && r.url().endsWith('/document-tags'))
       calls.push(r.postDataJSON().action);
   });
@@ -132,6 +135,7 @@ test('private tags connect two originals without indexing or AI', async ({
     ]);
     await manager.click();
     await expect(card).toContainText('Find related files');
+    expect(listing).toEqual([true]);
     await shot('introduction');
     await card.getByText('Explore tags', { exact: true }).click();
     await expect(dialog).toContainText('Top-level names');
@@ -175,6 +179,13 @@ test('private tags connect two originals without indexing or AI', async ({
     await tagGroup('Music production').locator('summary').click();
     await shot('group');
     await mobile('group');
+    await tagGroup('Music production').getByText('Accept selected').click();
+    await expect(button('Check changes · 2 files')).toBeVisible();
+    await tagGroup('Music production').locator('summary').click();
+    await tagGroup('Music production').getByText('Leave pending').click();
+    await expect(dialog).toContainText('Review by tag');
+    await expect(button('Check changes · 2 files')).toHaveCount(0);
+    await tagGroup('Music production').locator('summary').click();
     await tagGroup('Music production').getByText('Accept selected').click();
     await expect(button('Check changes · 2 files')).toBeVisible();
     await tagGroup('Receipts').locator('summary').click();
@@ -320,5 +331,38 @@ test('private tags connect two originals without indexing or AI', async ({
   );
   expect((await stat(excluded)).atimeMs).toBe(sentinel.getTime());
   expect(await snapshot()).toBe(await readFile(baseline, 'utf8'));
-  if (!restart) await utimes(excluded, sentinel, (await stat(excluded)).mtime);
+  if (!restart) {
+    await utimes(excluded, sentinel, (await stat(excluded)).mtime);
+  } else {
+    await button('Choose files').click();
+    await dialog.getByRole('checkbox', { name: /^Trips Folder$/ }).check();
+    await button('Check selection').click();
+    await button('Review filenames').click();
+    await expect(dialog).toContainText('0 filenames');
+    await expect(dialog).toContainText('skipped');
+    await expect(dialog).not.toContainText('FabFilter');
+    await shot('empty-selection');
+    // Simulate the new stat response returned when Finder replaces an
+    // already previewed document, leaving the originals untouched.
+    await page.goto('/workspaces/documents?mode=files');
+    await expand(page.locator('.wf-tree [data-key*="/l/"]'));
+    await expand(row('ld', 'Studio'));
+    await row('lf', 'Studio/FabFilter manual.txt')
+      .locator('span')
+      .filter({ hasText: 'FabFilter manual.txt' })
+      .click();
+    await expect(preview).toContainText('Add tag');
+    await page.route('**/document-tags', async route => {
+      if (route.request().method() !== 'POST' || route.request().postDataJSON().action !== 'rows')
+        return route.continue();
+      const response = await route.fetch();
+      const json = await response.json();
+      for (const file of json.files) file.file_stamp = 'replaced';
+      await route.fulfill({ response, json });
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(preview).toContainText('Refresh Files');
+    await expect(preview).not.toContainText('Add tag');
+    await shot('stale-preview');
+  }
 });

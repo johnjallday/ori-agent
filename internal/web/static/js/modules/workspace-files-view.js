@@ -3137,7 +3137,10 @@ export class WorkspaceFilesView {
   }
 
   paintPreview() {
-    if (this.paintTicketMove()) return;
+    if (this.paintTicketMove()) {
+      attachTagPreview(this.article, null);
+      return;
+    }
     const row = this.selected;
     this.host.classList.toggle('wf-reading', !!row && !!this.showPreview);
     const owner =
@@ -3229,6 +3232,9 @@ export class WorkspaceFilesView {
           `<div class="wf-actions">${row.meta.moveSelection ? `<button type="button" class="wf-action" data-move-linked ${disabled}>Move to…</button>` : ''}${canSuggest([row]) ? `<button type="button" class="wf-action" data-suggest-linked ${disabled} title="Ask your agent using only selected filenames, types and available folder names, with earlier decisions and rules from this folder">Suggest folders…</button>` : ''}${row.meta.selection ? `<button type="button" class="wf-action" data-open-linked ${disabled}>${esc(row.meta.openLabel || 'Open in default app')}</button>` : ''}${row.meta.trashSelection ? `<button type="button" class="wf-action" data-trash-linked ${disabled}>Move to Trash…</button>` : ''}${stale ? '<button type="button" class="wf-action" data-refresh-links>Refresh Files</button>' : ''}</div><p role="status">${esc(pending ? 'Working…' : this.openResult?.message || '')}</p>${pending ? '' : trashAccessHelp(this.openResult?.accessCode)}`
         );
     }
-    attachTagPreview(this.article, row);
+    attachTagPreview(
+      this.article,
+      this.error || !this.value || this.openResult?.stale ? null : row
+    );
   }
 }

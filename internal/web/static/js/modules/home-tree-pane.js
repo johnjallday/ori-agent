@@ -1035,7 +1035,10 @@ export function mountPane(host, state, callbacks, { focusTitle = false } = {}) {
         ? `${active.label || 'Open item'}`
         : 'Nothing open'
   );
-  attachTagPreview(panel, resultsActive ? null : active);
+  attachTagPreview(
+    panel,
+    active && state.treeTabItems?.[active.key]?.status === ITEM_READY ? active : null
+  );
   drawn.set(host, { strip: stripHTML, panel: panelHTML, key: activeKey });
 
   // The listener is bound once per host and always reads the latest callbacks.

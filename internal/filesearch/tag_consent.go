@@ -68,7 +68,7 @@ func (s *Service) tagAssistance(ctx context.Context, owner string, t *tagSession
 		for _, f := range selected {
 			evidence := tagEvidence{Number: len(clues) + 1, Name: filepath.Base(f.Path)}
 			for _, tag := range t.Records[f.ObjectID()].Tags {
-				if tag.State == "pending" && strings.HasPrefix(tag.Reason, "Local text") {
+				if t.scope.ReadBinding != "" && tag.State == "pending" && strings.HasPrefix(tag.Reason, "Local text") {
 					evidence.Clues = append(evidence.Clues, tag.Reason)
 				}
 			}
@@ -81,6 +81,9 @@ func (s *Service) tagAssistance(ctx context.Context, owner string, t *tagSession
 		}
 		view.Preview = &LibraryPreview{Provider: model.Provider, Model: model.Model, System: tagPrompt, Payload: string(data), Limited: len(selected) < len(t.Last)}
 	} else {
+		if t.scope.ReadBinding == "" {
+			return nil, ErrLink
+		}
 		selected = selected[:min(64, len(selected))]
 		view.Limited = len(selected) < len(t.Last)
 	}
@@ -126,7 +129,7 @@ func (s *Service) tagAssistance(ctx context.Context, owner string, t *tagSession
 }
 
 func (t *tagSession) readText(ctx context.Context, files []AwayFile) error {
-	coverage := TagCoverage{Names: t.Coverage.Names, Skipped: t.ScanSkipped, Limited: t.Coverage.Limited, Text: true, AI: t.Coverage.AI}
+	coverage := TagCoverage{Scanned: true, Names: t.Coverage.Names, Skipped: t.ScanSkipped, Limited: t.Coverage.Limited, Text: true, AI: t.Coverage.AI}
 	coverage.Skipped += len(t.Last) - len(files)
 	for _, f := range files {
 		if !t.current() {

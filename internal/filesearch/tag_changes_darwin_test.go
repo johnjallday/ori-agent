@@ -39,7 +39,15 @@ func TestDocumentTagDraftMergeAndUndoAcrossViews(t *testing.T) {
 	if !slices.Equal(reopened.Draft, edits) || reopened.Revision != draft.Revision || reopened.Receipt != nil {
 		t.Fatal(reopened)
 	}
-	applied := call(TagRequest{Action: "apply", Revision: draft.Revision})
+	scope.Root.Exclude = []string{b.Path}
+	partial := call(TagRequest{Action: "review"})
+	if !partial.StaleDraft || len(partial.Draft) != 1 {
+		t.Fatal("expected one visible choice", partial)
+	}
+	scope.Root.Exclude = nil
+	reject(TagRequest{Action: "apply", Revision: partial.Revision, Edits: partial.Draft})
+	reject(TagRequest{Action: "apply", Revision: partial.Revision})
+	applied := call(TagRequest{Action: "apply", Edits: edits, Revision: draft.Revision})
 	if applied.Receipt == nil || applied.Receipt.Count != 2 || len(applied.Files[1].Tags) != 2 || len(applied.Draft) != 0 {
 		t.Fatal(applied)
 	}
@@ -58,7 +66,7 @@ func TestDocumentTagDraftMergeAndUndoAcrossViews(t *testing.T) {
 	}
 	stale := call(TagRequest{Action: "draft", Revision: restored.Revision, Edits: edits})
 	must(t, os.WriteFile(filepath.Join(f.docs, b.Path), []byte("changed"), 0600))
-	reject(TagRequest{Action: "apply", Revision: stale.Revision})
+	reject(TagRequest{Action: "apply", Edits: edits, Revision: stale.Revision})
 	fresh := call(TagRequest{Action: "review"})
 	if !fresh.StaleDraft || !slices.Equal(fresh.Files[0].Tags, a.Tags) {
 		t.Fatal("partial apply", fresh)

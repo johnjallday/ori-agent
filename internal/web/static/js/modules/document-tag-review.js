@@ -24,6 +24,12 @@ export function describeEdit(edit) {
   if (action === 'rename') return `Save “${name}” in place of “${from}”`;
   return `${{ accept: 'Accept', add: 'Add', remove: 'Remove', dismiss: 'Dismiss' }[action]} “${name || from}”`;
 }
+export function leavePending(draft, selected) {
+  return draft.filter(
+    edit => !selected.some(({ file, tag }) => edit.path === file.path && edit.from === tag.name)
+  );
+}
+
 export function fileCount(edits) {
   const n = new Set(edits.map(e => e.path)).size;
   return `${n} file${n === 1 ? '' : 's'}`;
@@ -54,12 +60,13 @@ export function renderReview(view, { page, request, show, close, line, check }, 
       ),
       changeList(draft, edit => save(draft.filter(e => e !== edit))),
       line(
-        button('Apply changes', () => request('apply', { revision }, show), true),
+        button('Apply changes', () => request('apply', { revision, edits: draft }, show), true),
         button('Back', () => show(view))
       )
     );
   };
-  if (draft.length) controls.append(button(`Check changes · ${fileCount(draft)}`, confirm, true));
+  if (draft.length && !view.stale_draft)
+    controls.append(button(`Check changes · ${fileCount(draft)}`, confirm, true));
   controls.append(button('Pause review', close));
   if (view.stale_draft)
     review.append(
@@ -171,6 +178,13 @@ export function renderReview(view, { page, request, show, close, line, check }, 
       );
       actions.append(
         button(saved ? 'Close group' : 'Leave pending', () => {
+          if (!saved) {
+            const kept = leavePending(
+              draft,
+              picks.filter(p => p.input.checked)
+            );
+            if (kept.length !== draft.length) return save(kept);
+          }
           box.open = false;
           title.focus();
         })

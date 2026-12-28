@@ -14,6 +14,11 @@ export function matchingRows(rows, workspace, reference) {
   );
 }
 
+export function listedFiles(rows, files) {
+  const seen = new Map(rows.map(row => [row.meta.path, row.meta.fileStamp]));
+  return files.filter(file => file.file_stamp && file.file_stamp === seen.get(file.path));
+}
+
 function bind(host, rows, render) {
   if (!host?.ownerDocument?.defaultView || !host.querySelectorAll) return;
   bindings.get(host)?.abort();
@@ -54,6 +59,7 @@ function bind(host, rows, render) {
           ? await tagsRequest(id, 'rows', { paths, reference }, signal)
           : { files: [], reference };
         if (signal.aborted || !host.isConnected || document.hidden) return;
+        view.files = listedFiles(files, view.files);
         render(id, manager, view);
       } catch {
         if (signal.aborted) return;
@@ -133,7 +139,14 @@ export function attachTagPreview(host, row) {
   bind(host, taggable(row) ? [row] : [], (id, manager, view) => {
     const file = view.files[0];
     const title = host.querySelector('[data-pane-title], h2');
-    if (!file || !title) return;
+    if (!title) return;
+    if (!file) {
+      const stale = inline();
+      stale.className = 'doc-tag-preview';
+      stale.textContent = 'Refresh Files to check this original before editing tags.';
+      title.after(stale);
+      return;
+    }
     const box = inline();
     box.className = 'doc-tag-preview';
     box.append(

@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/johnjallday/ori-agent/internal/directoryid"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
 )
 
@@ -159,7 +160,13 @@ func (w *Workspace) ListDirectoryFiles(dirID string) ([]FileInfo, error) {
 			return nil
 		}
 
+		var stamp string
+		if info.Mode().IsRegular() {
+			change, _ := sourceChange(info)
+			stamp = directoryid.FileListingStamp(w.ID, dirID, relPath, directoryid.Witness(info), info.ModTime().UnixNano(), change)
+		}
 		files = append(files, FileInfo{
+			FileStamp:    stamp,
 			Name:         info.Name(),
 			RelativePath: relPath,
 			Size:         info.Size(),

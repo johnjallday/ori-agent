@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/filesearch"
+	"github.com/johnjallday/ori-agent/internal/folderagent"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 // Resolve each route through its own current Documents authority. In
@@ -21,11 +23,19 @@ func (h *Handler) tagScope(r *http.Request, owner, id string) (filesearch.TagSco
 	if err != nil || ws == nil || ws.OwnerUserID != owner || ws.ID != id {
 		return no, filesearch.ErrLink
 	}
+	allowed := h.guidedLookAllowed
+	if ws.IsAnchored() && ws.SharedData[guidedPurposeKey] != documentsPurpose && ws.SharedData[everydayRootKey] != nil {
+		allowed = h.everydayAllowed
+	}
+	if allowed == nil || !allowed(r, owner) {
+		return no, filesearch.ErrLink
+	}
 	manager := h.DocumentsLibrarian(ctx, owner, id)
 	if manager == "" {
 		return no, filesearch.ErrLink
 	}
 	reference := ws.AnchorDirectoryReferenceID()
+	var binding string
 	switch {
 	case !ws.IsAnchored():
 		link, lead := h.linkedDocumentsLibrary(ws)
@@ -38,8 +48,17 @@ func (h *Handler) tagScope(r *http.Request, owner, id string) (filesearch.TagSco
 		if !ok || look.verification != "" || look.agent != manager {
 			return no, filesearch.ErrLink
 		}
+		for _, grant := range ws.GetMCPBindings() {
+			if grant.Alias == workspace.AnchorFolderMCPAlias {
+				binding = grant.ID
+			}
+		}
+		if binding == "" {
+			return no, filesearch.ErrLink
+		}
 	case ws.SharedData[everydayRootKey] != nil:
 		look, ok := h.EverydayListing(owner, id)
+		binding = look.Binding
 		if !ok || look.Reference != reference || look.Agent != manager {
 			return no, filesearch.ErrLink
 		}
@@ -61,7 +80,8 @@ func (h *Handler) tagScope(r *http.Request, owner, id string) (filesearch.TagSco
 	if err != nil || root.Path != ref.Path || root.Witness == "" || h.documentsWitness(ref.Path, time.Time{}) != root.Witness {
 		return no, filesearch.ErrLink
 	}
-	return filesearch.TagScope{Root: root, Reference: reference, Manager: manager, Instance: lead.ID, Workspace: id}, nil
+	read := folderagent.DocumentsReadBinding(ws, lead.ID, ref.Path, binding)
+	return filesearch.TagScope{ReadBinding: read, Root: root, Reference: reference, Manager: manager, Instance: lead.ID, Workspace: id}, nil
 }
 
 func (h *Handler) handleDocumentTags(w http.ResponseWriter, r *http.Request, id string) {
@@ -93,7 +113,8 @@ func (h *Handler) handleDocumentTags(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	var q filesearch.TagRequest
-	if !decodeBuildBody(w, r, &q) {
+	// Each original can carry multiple overlapping choices in one review.
+	if !decodeBodyLimit(w, r, &q, 8<<20) {
 		return
 	}
 	owner := ws.OwnerUserID

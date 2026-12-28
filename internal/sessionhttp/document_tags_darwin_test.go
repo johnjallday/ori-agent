@@ -44,6 +44,21 @@ func TestGuidedTagsRecheckLocalOwnerAndListingGrant(t *testing.T) {
 	}
 	const review = `{"action":"review"}`
 	request(review, 200)
+	req := httptest.NewRequest(http.MethodPost, "/api/workspaces/"+id+"/document-tags", nil)
+	grant, err := h.tagScope(req, "local", id)
+	if err != nil || grant.ReadBinding == "" {
+		t.Fatal("missing original content binding", err)
+	}
+	if err := h.workspaceStore.Update(id, func(ws *workspace.Workspace) error {
+		ws.MCPBindings[0].AllowedTools = []string{"list_directory"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	grant, err = h.tagScope(req, "local", id)
+	if err != nil || grant.ReadBinding != "" {
+		t.Fatal("listing-only grant should leave only names available", err)
+	}
 	request(`{"action":"rows","reference":"foreign","paths":["Example.txt"]}`, 403)
 	request(`{"action":"text","approval":"invented"}`, 409)
 	request(`{"action":"review","owner":"someone"}`, 400)

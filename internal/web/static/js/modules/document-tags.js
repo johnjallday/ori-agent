@@ -137,7 +137,7 @@ export function openTags(id, options = {}) {
     review();
   };
   const browse = tag =>
-    request('review', { paths: options.paths, reference: options.reference }, view =>
+    request('browse', { paths: options.paths, reference: options.reference }, view =>
       browseTags(view, { page, line, check, review, close }, tag)
     );
   const choose = () => request('options', {}, scope);
@@ -145,7 +145,7 @@ export function openTags(id, options = {}) {
     const c = view.coverage;
     const stats = node(
       'p',
-      c.names
+      c.scanned
         ? `${c.names} filenames · ${c.text ? `${c.read} read locally · ${c.partial} partial · ${c.unreadable} unreadable` : 'No text read'} · ${c.skipped} skipped · ${view.unavailable} unavailable`
         : 'No scan yet. Start with filenames or edit tags in Files.'
     );
@@ -200,7 +200,9 @@ export function openTags(id, options = {}) {
           );
         });
       more.prepend(
-        button('Review local text', () => assist('text')),
+        view.can_read
+          ? button('Review local text', () => assist('text'))
+          : node('small', 'Text review needs permission to read Documents.'),
         button('Preview AI request', () => assist('ai')),
         declined ? node('small', 'Continuing locally · AI declined') : button('No AI', decline)
       );

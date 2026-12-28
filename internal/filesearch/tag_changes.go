@@ -74,12 +74,12 @@ func (t *tagSession) edit(ctx context.Context, q TagRequest) error {
 	}
 	edits := q.Edits
 	if q.Action == "apply" {
-		if len(edits) != 0 {
+		if !slices.Equal(edits, t.Draft) {
 			return ErrRequest
 		}
 		edits = t.Draft
 	}
-	if len(edits) > 1000 || len(edits) == 0 && q.Action != "draft" {
+	if len(edits) > tagScanLimit*32 || len(edits) == 0 && q.Action != "draft" {
 		return ErrRequest
 	}
 	pending := tagUndo{Before: map[string]map[string]Tag{}, After: map[string]string{}}
@@ -88,7 +88,7 @@ func (t *tagSession) edit(ctx context.Context, q TagRequest) error {
 		r := working[e.Path]
 		if r == nil {
 			f, ok := t.scope.Root.tagFile(ctx, e.Path)
-			if !ok || tagDigest(f) != e.Version {
+			if !ok || tagDigest(f) != e.Version || len(working) >= tagScanLimit {
 				return ErrChoice
 			}
 			id := f.ObjectID()
@@ -100,11 +100,15 @@ func (t *tagSession) edit(ctx context.Context, q TagRequest) error {
 			r = &tagRecord{File: f, Tags: maps.Clone(current.Tags)}
 			working[e.Path] = r
 		}
+		if from := r.Tags[folded(e.From)]; from.State == "pending" && contentReason(from) && t.scope.ReadBinding == "" {
+			return ErrLink
+		}
 		if tagDigest(r.File) != e.Version || r.change(e) != nil {
 			return ErrChoice
 		}
 	}
 	for _, r := range working {
+		t.writes = append(t.writes, r.File)
 		if !t.scope.Root.Current(ctx, r.File) {
 			return ErrChoice
 		}
@@ -154,6 +158,7 @@ func (t *tagSession) undo(ctx context.Context) error {
 		}
 	}
 	for id, before := range last.Before {
+		t.writes = append(t.writes, t.Records[id].File)
 		t.Records[id].Tags = before
 	}
 	t.History = t.History[:len(t.History)-1]
@@ -162,12 +167,17 @@ func (t *tagSession) undo(ctx context.Context) error {
 
 func (t *tagSession) reviewState(v *TagView) {
 	versions := map[string]string{}
+	visible := map[string]map[string]bool{}
 	for _, f := range v.Files {
 		versions[f.Path] = f.Version
+		visible[f.Path] = map[string]bool{}
+		for _, tag := range f.Tags {
+			visible[f.Path][tag.Name] = true
+		}
 	}
 	current := func(e TagEdit) bool { return versions[e.Path] == e.Version }
 	for _, e := range t.Draft {
-		if current(e) {
+		if current(e) && (e.From == "" || visible[e.Path][e.From]) {
 			v.Draft = append(v.Draft, e)
 		} else {
 			v.StaleDraft = true
