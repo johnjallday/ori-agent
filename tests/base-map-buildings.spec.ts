@@ -1,11 +1,13 @@
 import { expect, test, type Page, type APIRequestContext } from '@playwright/test';
-import { readFileSync, realpathSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { client } from './helpers/music-shortlist-base';
 import { installLocalCdn } from './helpers/offline-cdn';
 
-// Run on a fresh ORI_DEMO_SPLIT_PROFILE=1 wt demo, then restart that profile
-// for the persistence check. Never seed another checkout or a personal server.
+// Run on a fresh ORI_DEMO_SPLIT_PROFILE=1 wt demo
+// with -g '@empty|@grow|@pin|@guard' before restarting, then run
+// -g '@restart|@matrix|@folders'. Never seed a personal server.
 const sandbox = process.env.ORI_BUILDINGS_SANDBOX;
 test.skip(!sandbox, 'Requires a disposable split-profile demo');
 test.describe.configure({ mode: 'serial', retries: 0, timeout: 100000 });
@@ -234,6 +236,7 @@ test(
     await expect(dialog).toHaveCount(0);
     await expect(pinButton(page)).toHaveText('Pinned to Home');
     await expect(tile(page, target.id).locator('.ws-map-home-pin')).toHaveCount(1);
+    await expect(tile(page, target.id)).toHaveAccessibleName(/pinned to Home/);
     await expect.poll(() => readMap(page)).toEqual(local);
     await shot(page, '07-pinned');
     await tile(page, target.id).press('Enter');
@@ -311,5 +314,160 @@ test(
     await expect(page.locator('.ws-cmd-base-count')).toHaveCount(0);
     await shot(page, '12-members-unavailable');
     expect((await baseRow(request)).home_pins).toEqual(base.home_pins);
+  }
+);
+
+const theme = (page: Page, name: string) =>
+  page.evaluate(value => document.documentElement.setAttribute('data-bs-theme', value), name);
+test.describe('touch controls', () => {
+  test.use({ hasTouch: true });
+  test(
+    'independent Bases, matching group, custom frame and the hidden project link',
+    { tag: '@matrix' },
+    async ({ page, request }) => {
+      const { get, post } = client(request);
+      const knowledge = await baseRow(request);
+      const lab = await baseRow(request, 'Software Development');
+      const trip = (await get('/api/workspaces?tree=true')).folders.find((r: any) =>
+        r.name.startsWith('A long weekend')
+      );
+      for (const [base, names] of [
+        [lab, ['Bridge', 'Guide', 'Seasons', 'Tracks']],
+        [trip, ['Walking plan for the entire coastline and the islands', 'Photos']]
+      ] as const) {
+        for (const name of names)
+          if (!byName({ ...base, children: base.children || [] }, name))
+            await addProject(request, base.id, name);
+      }
+      const group =
+        (await baseRow(request, 'Music Production')) ||
+        (
+          await post('/api/workspaces', {
+            name: 'Music Production',
+            kind: 'group',
+            unstaffed_group: true
+          })
+        ).folder;
+      const frame = { x: 688, y: 140, width: 1512, height: 1160 };
+      const res = await request.patch('/api/workspace-map/layout', {
+        data: { operations: [{ op: 'set_group_frame', group_id: lab.id, frame }] }
+      });
+      expect(res.ok(), await res.text()).toBeTruthy();
+      const layout = async () => (await get('/api/workspace-map/layout')).layout;
+      const original = await layout();
+      expect(original.groups[lab.id].frame).toEqual(frame);
+      await home(page);
+      await fit(page);
+      await expect(preview(page)).toHaveCount(6);
+      await expect(plot(page, knowledge.id).locator('[data-base-more]')).toContainText('+8 more');
+      const more = plot(page, lab.id).locator('[data-base-more]');
+      await expect(more).toContainText('+2 more');
+      await expect(plot(page, group.id)).toHaveCount(0);
+      await expect(
+        page.locator('.ws-map-district[data-group-id="' + group.id + '"]')
+      ).toContainText('Music Production');
+      await theme(page, 'dark');
+      await shot(page, '13-multiple-dark');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await fit(page);
+      await shot(page, '14-mobile-dark');
+      await theme(page, 'light');
+      await shot(page, '15-mobile-light');
+      // Centre the Base via Show on map, then zoom in using the touch dock.
+      await page.goto('/?view=map&show_on_map=' + lab.id);
+      await expect.poll(async () => (await readMap(page)).selected).toBe(lab.id);
+      for (let i = 0; i < 12 && (await readMap(page)).zoom < 0.96; i++) {
+        await page.locator('[data-map-zoom-in]:visible').first().tap();
+      }
+      await expect(more).toBeInViewport();
+      expect((await more.boundingBox())!.height).toBeGreaterThanOrEqual(43);
+      await theme(page, 'light');
+      await shot(page, '15-mobile-zoom');
+      await more.tap();
+      await expect(page.locator('.ws-cmd-base-count')).toHaveText('4 workspaces');
+      const dev = await baseRow(request, lab.name);
+      const target = byName(dev, 'Tracks');
+      await find(page, target.name);
+      await expect(tile(page, target.id)).toBeInViewport();
+      const selectedView = await readMap(page);
+      await pinButton(page).tap();
+      const dialog = pinDialog(page);
+      await expect(dialog).toBeVisible();
+      await shot(page, '16-mobile-review');
+      await dialog.getByRole('button', { name: 'Cancel' }).tap();
+      await expect(dialog).toHaveCount(0);
+      expect((await baseRow(request, lab.name)).home_pins).toEqual(dev.home_pins);
+      await pinButton(page).tap();
+      await dialog.getByRole('button', { name: 'Replace Bridge', exact: true }).tap();
+      await expect(pinButton(page)).toHaveText('Pinned to Home');
+      expect((await baseRow(request, lab.name)).home_pins.ids).toEqual([
+        target.id,
+        byName(dev, 'Guide').id
+      ]);
+      expect((await baseRow(request)).home_pins).toEqual(knowledge.home_pins);
+      await page.locator('[data-hide-member-folders]').tap();
+      await expect(tile(page, target.id).locator('.ws-map-home-pin')).toBeInViewport();
+      expect(await readMap(page)).toEqual(selectedView);
+      await shot(page, '17-mobile-pinned');
+      const hidden = byName(knowledge, 'Journal 5');
+      await page.goto('/?view=map&show_on_map=' + hidden.id);
+      await expect(tile(page, hidden.id)).toHaveAttribute('aria-pressed', 'true');
+      expect((await readMap(page)).scope).toBe(knowledge.id);
+      await page.setViewportSize({ width: 1440, height: 960 });
+      await page.goto('/?view=map&move=' + hidden.id);
+      const viewport = page.locator('[data-ws-map-viewport]');
+      await expect(viewport).toBeFocused();
+      await expect(tile(page, hidden.id)).toBeVisible();
+      await viewport.press('ArrowRight');
+      await viewport.press('Escape');
+      await home(page);
+      await expect(tile(page, target.id).locator('.ws-map-home-pin')).toHaveCount(1);
+      const after = await layout();
+      expect(after.groups).toEqual(original.groups);
+      expect(after.positions).toEqual(original.positions);
+      expect((await baseRow(request)).home_pins).toEqual(knowledge.home_pins);
+    }
+  );
+});
+
+test(
+  'everyday folders retain their artwork alongside multiple Bases',
+  { tag: '@folders' },
+  async ({ page, request, baseURL }) => {
+    const { get } = client(request);
+    await freshGuidedHQ(request);
+    const hq = (await get('/api/personal-hq/status')).status.workspace.id;
+    const keys = ['desktop', 'documents', 'downloads'];
+    for (const folder of ['Desktop', 'Documents', 'Downloads'])
+      mkdirSync(join(sandbox!, 'home', folder));
+    const quick = async (data: object) => {
+      const res = await request.post('/api/personal-assistant/everyday-folders', {
+        data,
+        headers: { Origin: baseURL! }
+      });
+      expect(res.ok(), await res.text()).toBeTruthy();
+      return res.json();
+    };
+    const rows = (await quick({ hq, action: 'review' })).folders.filter((row: any) =>
+      keys.includes(row.key)
+    );
+    expect(rows).toHaveLength(3);
+    await quick({
+      hq,
+      action: 'setup',
+      selected: Object.fromEntries(rows.map((row: any) => [row.key, row.review]))
+    });
+    const folders = (await get('/api/workspaces?tree=true')).folders;
+    await home(page);
+    await fit(page);
+    for (const key of keys) {
+      const row = folders.find((item: any) => item.everyday_folder === key);
+      expect(row, key).toBeTruthy();
+      await expect(
+        tile(page, row.id).locator('[data-building-variant="' + key + '"]')
+      ).toBeVisible();
+    }
+    await expect(page.locator('.ws-map-base-building')).toHaveCount(3);
+    await shot(page, '18-folders');
   }
 );

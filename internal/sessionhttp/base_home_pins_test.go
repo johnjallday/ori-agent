@@ -19,6 +19,10 @@ func pinFixture(t *testing.T) (*Handler, string, []string) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Only the tie-break test should depend on generated IDs.
+		if _, err := h.store.DB().ExecContext(t.Context(), "UPDATE workspaces SET created_at=? WHERE id=?", fmt.Sprintf("2026-01-0%dT00:00:00Z", i+1), id); err != nil {
+			t.Fatal(err)
+		}
 		ids = append(ids, id)
 	}
 	return h, base.ID, ids

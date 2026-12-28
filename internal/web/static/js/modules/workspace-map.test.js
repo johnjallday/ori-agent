@@ -15331,3 +15331,56 @@ test('Home counts real nested projects and excludes listings, ideas and group co
   assert.match(html, /42 songs listed/);
   assert.match(html, /1 workspace</);
 });
+
+test('hidden Base activity reaches its building while grouping still sees real project anchors', async () => {
+  const workspaces = [
+    {
+      id: 'g',
+      kind: 'group',
+      navigation_kind: 'base',
+      name: 'Field work',
+      home_pins: { ids: ['a', 'd'] }
+    },
+    ...['a', 'b', 'c', 'd'].map(id => ({ id, name: 'Journal ' + id, parent_id: 'g' }))
+  ];
+  const { map, feed, district } = await activityHarness({
+    workspaces,
+    layout: { schema_version: 1, positions: {} },
+    tiles: ['a', 'd'],
+    districts: ['g']
+  });
+  assert.deepEqual(
+    { ...map.activity.targetFor('b') },
+    { key: 'group:g', kind: 'district', id: 'g' }
+  );
+  assert.equal(map.activity.targetFor('d').id, 'd');
+  const anchors = map.captureGroupingAnchors(['a', 'b', 'c', 'd']);
+  for (const { id, x, y } of map.computeWorldLayout(workspaces).nodes) {
+    assert.deepEqual({ ...anchors[id] }, { x, y }, id);
+  }
+  feed.connect();
+  feed.change(
+    'b',
+    activityView('b', [runningActivity({ workspace_id: 'b' })], {
+      phase: 'started',
+      kind: 'task',
+      agent_name: 'Theo',
+      task_id: 't1',
+      workspace_id: 'b'
+    })
+  );
+  assert.ok(overlayOf(district('g'))?.classList.contains('is-lit'));
+});
+
+test('three populated Bases share a row and keep the HQ site out of all three plots', () => {
+  const map = loadOriWorkspaceMap();
+  const rows = ['a', 'b', 'c'].flatMap(id => [
+    { id, kind: 'group', navigation_kind: 'base' },
+    ...[1, 2, 3, 4].map(n => ({ id: id + n, parent_id: id }))
+  ]);
+  const options = { hqSite: true };
+  const world = map.homeLayout(rows, options, map.computeWorldLayout(rows, options));
+  assert.equal(new Set(world.districts.map(d => d.y)).size, 1);
+  assert.equal(new Set(world.districts.map(d => d.x)).size, 3);
+  assert.ok(world.districts.every(d => d.y + d.height <= world.hqSite.y));
+});

@@ -15869,7 +15869,7 @@ export class WorkspaceCommandView {
       '</span>' +
       addWorkspaceMenuHTML(this) +
       (count === null
-        ? '<p class="ws-cmd-member-read-state" role="status">Workspace membership is loading or unavailable. <button type="button" class="ws-cmd-agent-action" data-cmd-member-retry>Retry membership</button></p>'
+        ? '<p class="ws-cmd-member-read-state" role="status"><span>Workspace map is loading or unavailable.</span> <button type="button" class="ws-cmd-agent-action" data-cmd-member-retry>Retry membership</button></p>'
         : '') +
       '<div class="ws-cmd-detachment-picker" data-cmd-detachment-picker' +
       (this.detachmentPickerOpen ? '' : ' hidden') +
@@ -16242,6 +16242,16 @@ export class WorkspaceCommandView {
     );
   }
 
+  focusMapMember(tile) {
+    tile?.focus?.({ preventScroll: true });
+    // On narrow screens the toolbar and folder card can fill the page.
+    // Scroll the page to the canvas, leaving its world coordinates alone.
+    const rect = tile?.getBoundingClientRect?.();
+    if (rect && (rect.top < 0 || rect.bottom > window.innerHeight)) {
+      this.detachmentMapEl?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+    }
+  }
+
   revealFindMember(id) {
     const map = window.OriWorkspaceMap;
     if (map?.getScopeGroupId() !== this.workspaceId()) return null;
@@ -16256,7 +16266,7 @@ export class WorkspaceCommandView {
     if (!tile || !map.reveal(id, { frameFolder: true })) return null;
     paintHomePin(this);
     if (grouped && tile.closest('details')) tile.closest('details').open = true;
-    return () => tile.focus({ preventScroll: !grouped });
+    return () => (grouped ? tile.focus() : this.focusMapMember(tile));
   }
 
   revealMusicProject(row, view) {
@@ -16356,7 +16366,7 @@ export class WorkspaceCommandView {
       const tile = Array.from(this.detachmentMapEl?.querySelectorAll?.('[data-ws-id]') || []).find(
         node => node.getAttribute('data-ws-id') === state.id
       );
-      tile?.focus?.({ preventScroll: true });
+      this.focusMapMember(tile);
     });
   }
 
@@ -16819,8 +16829,10 @@ export class WorkspaceCommandView {
       // An unreadable tree is not a known empty group. Do not draw the empty lot.
       if (this.detachmentMountedKey) map.unmount?.(host, { preservePresentation: true });
       this.detachmentMountedKey = '';
-      host.innerHTML =
-        '<p class="ws-cmd-member-read-state" role="status">Workspace map is loading or unavailable.</p>';
+      // The toolbar keeps this notice and Retry together, above the roster.
+      host.innerHTML = this.container?.querySelector?.('[data-cmd-member-retry]')
+        ? ''
+        : '<p class="ws-cmd-member-read-state" role="status">Workspace map is loading or unavailable.</p>';
       return;
     }
     const units = this.detachmentUnits();

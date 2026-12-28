@@ -1850,6 +1850,12 @@
       return a.id < b.id ? -1 : 1;
     }
     roots.sort(byHash);
+    // On Home, keep multi-cell previews together. Fill smaller gaps with
+    // ordinary buildings instead of forcing every wide Base onto a new row.
+    if (opts.plots) {
+      const rank = row => opts.plots.get(row.id)?.priority || 0;
+      roots.sort((a, b) => rank(b) - rank(a));
+    }
     Object.keys(membersByGroup).forEach(function (g) {
       membersByGroup[g].sort(byHash);
     });
@@ -2029,7 +2035,7 @@
    * visible instead of stranding it at a distant origin the user panned away
    * from years ago (FR-24).
    */
-  function createFallbackGrid(origin) {
+  function createFallbackGrid(origin, columns = FALLBACK_COLS) {
     var claimed = Object.create(null);
     var cursor = 0;
     function claim(point) {
@@ -2050,8 +2056,8 @@
       // costs one pass rather than N scans.
       next: function () {
         for (;;) {
-          var col = cursor % FALLBACK_COLS;
-          var row = Math.floor(cursor / FALLBACK_COLS);
+          var col = cursor % columns;
+          var row = Math.floor(cursor / columns);
           cursor += 1;
           var point = { x: origin.x + col * CELL_W, y: origin.y + row * CELL_H };
           if (!claimed[anchorKey(point)]) return claim(point);
@@ -2110,7 +2116,10 @@
     var opts = options || {};
     var savedInput = opts.positions || {};
     var viewport = opts.viewport || DEFAULT_VIEWPORT;
-    var grid = computeMapLayout(workspaces, { maxCols: FALLBACK_COLS, plots: opts.plots });
+    // Fit three wide previews side by side. This projection never supplies
+    // coordinates for Move, placement, grouping or the saved layout.
+    const columns = opts.plots?.size > 1 ? 9 : FALLBACK_COLS;
+    var grid = computeMapLayout(workspaces, { maxCols: columns, plots: opts.plots });
 
     // 1. Keep only saved anchors that are safe numbers AND belong to a record
     //    this map is actually drawing. A coordinate for a trashed or deleted
@@ -2155,7 +2164,7 @@
       if (point) saved[id] = point;
     });
 
-    var placer = createFallbackGrid(fallbackOrigin(saved));
+    var placer = createFallbackGrid(fallbackOrigin(saved), columns);
     // Saved anchors are claimed before any automatic one is handed out, so
     // automatic placement can never land on top of a building the user placed.
     Object.keys(saved).forEach(function (id) {
@@ -2191,6 +2200,12 @@
         // because that is the space the district actually covers.
         var cell = placer.place(placer.cell(district.col, district.row));
         anchor = { x: cell.x - DISTRICT_PAD_X, y: cell.y - DISTRICT_PAD_Y };
+      }
+      // The HQ scan must not take a cell reserved for an automatic preview.
+      if (opts.plots?.has(district.id)) {
+        for (let r = 0; r < district.h; r++)
+          for (let c = 0; c < district.w; c++)
+            placer.claim(placer.cell(district.col + c, district.row + r));
       }
       districtAnchors[district.id] = anchor;
     });
@@ -2557,6 +2572,7 @@
         members,
         children,
         record,
+        priority: record.frame || positions[base.id] ? 3 : count ? 2 : 1,
         w: Math.max(1, Math.min(3, count)),
         h: count ? 2 : 1
       });
@@ -2613,6 +2629,7 @@
       const blocked = point => occupied.some(other => rectsOverlap(point, other));
       if (blocked(box)) {
         const candidates = [
+          { ...box, x: box.x + width },
           { ...box, x: box.x - width + CELL_W },
           { ...box, y: box.y - height },
           { ...box, x: box.x + CELL_W }
@@ -3842,7 +3859,7 @@
    * is working, so what a screen reader hears always matches the glow and the
    * text flag (task-run-show FR16, FR58).
    */
-  function tileAccessibleName(ws, isSel, activity) {
+  function tileAccessibleName(ws, isSel, activity, pinned) {
     var working = activity ? !!activity.working : !!ws.active;
     // A tile with a wait mark says the mark's words (rule 5): the status the
     // owner is asked about replaces "Idle", the same words the mark shows.
@@ -3903,6 +3920,7 @@
       (usesExistingWorkFolder(ws) ? ', ' + WORK_FOLDER_LABEL : '') +
       (sourceFolderLabel(ws) ? ', Source folder: ' + sourceFolderLabel(ws) : '') +
       economyLabel +
+      (pinned ? ', pinned to Home' : '') +
       actionHint +
       workspaceUpdateLabel(ws.id)
     );
@@ -4019,7 +4037,7 @@
       escapeHtml(workspaceUpdateLabel(ws.id)) +
       '" ' +
       'aria-label="' +
-      escapeHtml(tileAccessibleName(ws, isSel, null) + (tile.pinned ? ', pinned to Home' : '')) +
+      escapeHtml(tileAccessibleName(ws, isSel, null, tile.pinned)) +
       '">' +
       '<span class="ws-map-tile-check" data-ws-check role="checkbox" tabindex="-1" ' +
       'aria-checked="' +
@@ -4842,11 +4860,28 @@
       buildBannerHTML() +
       controls +
       helpHTML() +
-      (readOnly
-        ? '<p class="ws-map-notice" role="status">Positions cannot be saved right now. You can still look around; building and moving are unavailable until the map layout loads.</p>'
-        : '') +
+      (readOnly ? layoutNoticeHTML() : '') +
       (scopeGroupId ? '' : viewControls) +
       '<p class="ws-map-live" data-map-live role="status" aria-live="polite"></p>'
+    );
+  }
+
+  // The scoped map shares its canvas with the roster and stations. Keep the
+  // warning inside the same unobstructed rectangle used to frame buildings.
+  function layoutNoticeHTML() {
+    var inset = scopeGroupId
+      ? ' style="top:' +
+        Math.max(12, frameInsets.top) +
+        'px;left:' +
+        Math.max(16, frameInsets.left) +
+        'px;right:' +
+        Math.max(16, frameInsets.right) +
+        'px"'
+      : '';
+    return (
+      '<p class="ws-map-notice" role="status"' +
+      inset +
+      '>Positions cannot be saved right now. You can still look around. Moving buildings is unavailable until the map layout loads.</p>'
     );
   }
 
@@ -4924,9 +4959,7 @@
       helpHTML(helpOpen) +
       '</div>' +
       '</div>' +
-      (readOnly
-        ? '<p class="ws-map-notice" role="status">Positions cannot be saved right now. You can still look around; building and moving are unavailable until the map layout loads.</p>'
-        : '') +
+      (readOnly ? layoutNoticeHTML() : '') +
       '<p class="ws-map-live" data-map-live role="status" aria-live="polite"></p>'
     );
   }
@@ -8329,7 +8362,12 @@
       if (flag.getAttribute?.('title') !== statusTitle(workspaceId, statusText))
         flag.setAttribute('title', statusTitle(workspaceId, statusText));
     }
-    var label = tileAccessibleName(ws, !!selectedId && ws.id === selectedId, activity);
+    var label = tileAccessibleName(
+      ws,
+      !!selectedId && ws.id === selectedId,
+      activity,
+      el.querySelector('.ws-map-home-pin')
+    );
     if (el.getAttribute('aria-label') !== label) el.setAttribute('aria-label', label);
   }
 

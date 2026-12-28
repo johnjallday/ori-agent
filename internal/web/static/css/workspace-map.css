@@ -6076,7 +6076,9 @@
   height: 80px;
 }
 .ws-map-base-plot .ws-map-district-header {
-  inset: 102px 2px auto;
+  inset: 102px auto auto 50%;
+  translate: -50% 0;
+  width: 172px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -6114,37 +6116,24 @@
   position: absolute;
   top: -102px;
   left: 0;
+  border-radius: 50%;
   margin: 0;
   border: 0;
   background: transparent;
   color: var(--ws-ink);
 }
 .ws-map-base-plot .ws-map-district-collapse {
-  top: 3px;
+  top: 5px;
   left: auto;
-  right: 0;
+  right: 4px;
 }
 .ws-map-base-plot .ws-map-district-more:is(:hover, :focus-visible),
 .ws-map-base-plot .ws-map-district-collapse:is(:hover, :focus-visible),
 .ws-map-base-plot .ws-map-district-header .ws-map-district-tag:is(:hover, :focus-visible, .is-selected) {
   background: rgba(var(--ws-district-accent), 0.17);
 }
-.ws-map-base-plot .ws-map-district-header {
-  left: 50%;
-  translate: -50% 0;
-  right: auto;
-  width: 172px;
-}
 .ws-map-base-plot .ws-map-district-handle {
   display: none;
-}
-.ws-map-base-plot .ws-map-district-collapse {
-  top: 5px;
-  right: 4px;
-}
-.ws-map-base-plot .ws-map-district-more,
-.ws-map-base-plot .ws-map-district-collapse {
-  border-radius: 50%;
 }
 .ws-map-preview-lines {
   position: absolute;
@@ -6162,6 +6151,9 @@
   opacity: 0.5;
 }
 .ws-map-preview-more {
+  /* Keep the shortcut readable as the scene recedes, within the gap
+     between the two project tiles. */
+  scale: clamp(1, calc(1 / var(--ws-map-zoom, 1)), 1.5);
   position: absolute;
   left: 50%;
   translate: -50% 0;
@@ -6175,6 +6167,13 @@
   font-size: 14px;
   font-weight: 700;
   white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .ws-map-preview-more::after {
+    content: "";
+    position: absolute;
+    inset: -18px 0;
+  }
 }
 .ws-map-preview-more:is(:hover, :focus-visible) {
   outline: 2px solid rgb(var(--ws-district-accent));
