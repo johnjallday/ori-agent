@@ -39,6 +39,7 @@ type baseGuide struct {
 }
 
 type guideAction struct {
+	Look        *lookRequest     `json:"look,omitempty"`
 	Organize    *groupRequest    `json:"organize,omitempty"`
 	Action      string           `json:"action"`
 	Revision    string           `json:"revision"`
@@ -225,6 +226,10 @@ func (h *Handler) BaseGuide(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.Revision != g.Revision {
 		_ = orihttp.RespondConflict(w, guideChanged)
+		return
+	}
+	if strings.HasPrefix(a.Action, "look_") || a.Look != nil {
+		h.reviewBase(w, r, ws, g, a)
 		return
 	}
 	if a.Action == "group_preview" || a.Action == "group_suggest" || a.Action == "group_apply" {

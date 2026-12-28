@@ -113,21 +113,17 @@ func noteGroupLabels(ctx context.Context, db noteLabelReader, id string) ([]grou
 	return labels, rows.Err()
 }
 
-func (h *Handler) groupLabels(ctx context.Context, ws *workspace.Workspace) ([]groupLabel, string, error) {
+func (h *Handler) collectionLabels(ctx context.Context, ws *workspace.Workspace, include func(workspace.DirectoryReference) bool) ([]groupLabel, string, error) {
 	all, err := noteGroupLabels(ctx, h.store.DB(), ws.ID)
 	if err != nil {
 		return nil, "", err
 	}
 	notes := musicDigest(all)
-	own, err := h.workspaceStore.GetFolderPath(ws.ID)
-	if err != nil || own == "" {
-		return nil, "", sql.ErrNoRows
-	}
 	for _, ref := range ws.DirectoryReferences {
 		if ref.Purpose != "" || ref.ID == "" || (ref.WorkspaceID != "" && ref.WorkspaceID != ws.ID) {
 			continue
 		}
-		if v := ws.ViewLinkedFolder(ref, own); v.Missing || v.Internal {
+		if !include(ref) {
 			continue
 		}
 		name := ref.Name
@@ -149,6 +145,21 @@ func (h *Handler) groupLabels(ctx context.Context, ws *workspace.Workspace) ([]g
 			title = a.File.Name
 		}
 		all = append(all, groupLabel{"file:" + a.ID, "File", title})
+	}
+	return all, notes, nil
+}
+
+func (h *Handler) groupLabels(ctx context.Context, ws *workspace.Workspace) ([]groupLabel, string, error) {
+	own, err := h.workspaceStore.GetFolderPath(ws.ID)
+	if err != nil || own == "" {
+		return nil, "", sql.ErrNoRows
+	}
+	all, notes, err := h.collectionLabels(ctx, ws, func(ref workspace.DirectoryReference) bool {
+		v := ws.ViewLinkedFolder(ref, own)
+		return !v.Missing && !v.Internal
+	})
+	if err != nil {
+		return nil, "", err
 	}
 	seen := make(map[string]bool)
 	labels := make([]groupLabel, 0, len(all))

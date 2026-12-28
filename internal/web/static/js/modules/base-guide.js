@@ -2,6 +2,7 @@ import { chromeText as text } from './workspace-command-chrome.js';
 import { openCollectedForm } from './music-collected.js';
 import { node, button } from './personal-vault.js';
 import { softwareStart } from './base-projects.js';
+import { reviewBase } from './base-look.js';
 import { reviewBaseGroups } from './base-groups.js';
 import {
   sourcePicker,
@@ -31,9 +32,10 @@ export function guideManager(c) {
     : '';
 }
 
-export async function guideRequest(id, body, request = fetch) {
+export async function guideRequest(id, body, request = fetch, signal) {
   const response = await request('/api/workspaces/' + encodeURIComponent(id) + '/base-guide', {
     cache: 'no-store',
+    signal,
     ...(body
       ? {
           method: 'POST',
@@ -50,6 +52,11 @@ export async function guideRequest(id, body, request = fetch) {
         (typeof data?.error === 'string' && data.error) ||
         'Couldn’t verify setup. Reopen to check.'
     );
+  if (body?.action?.startsWith('look_')) {
+    if (Array.isArray(data.labels) && (body.action !== 'look_sources' || data.snapshot))
+      return data;
+    throw Error('Couldn’t verify this review. Reopen to check.');
+  }
   if (body?.action?.startsWith('group_')) {
     if (
       body.action === 'group_preview' &&
@@ -103,7 +110,9 @@ export function baseGuideHTML(c) {
   if (!g) return '';
   const saved = g.confirmed;
   const later = g.later && !saved;
-  const review = hasMaterials(c) ? control('groups', 'Review names') : '';
+  const review = hasMaterials(c)
+    ? control('look', 'Review my Base') + control('groups', 'Review names')
+    : '';
   const collection =
     c.baseCollection?.id === c.workspaceId() && c.baseCollection.collected?.collection;
   const projects =
@@ -126,7 +135,7 @@ export function baseGuideHTML(c) {
   } else if (review) {
     hint = collection?.groups
       ? 'Add more materials or review names to update your groups.'
-      : 'Want help grouping these items? You choose which names to share.';
+      : 'Explore what you’ve collected and decide where to start. You choose what to share.';
   }
   const title = g.draft
     ? 'Continue setup'
@@ -249,12 +258,12 @@ export function bindBaseGuide(c, host, env) {
       return;
     state.busy = true;
     try {
-      const check = ['open', 'chat', 'note', 'groups'].includes(action);
+      const check = ['open', 'chat', 'note', 'groups', 'look'].includes(action);
       const data = await guideRequest(id, check ? null : { action, revision: state.data.revision });
       if (!active() || offerState(c) !== state) return;
       if (data.manager !== manager) throw Error('Your manager changed. Reload this Base.');
       state.data = data;
-      if (action === 'open' || action === 'groups') openGuide(c, env, state, action === 'groups');
+      if (['open', 'groups', 'look'].includes(action)) openGuide(c, env, state, action);
       else if (action === 'note') reviewFirstNote(c, env, state);
       else if (action === 'chat') chat(c, id, manager);
       else c.render();
@@ -269,7 +278,7 @@ export function bindBaseGuide(c, host, env) {
   });
 }
 
-function openGuide(c, env, state, organize = false) {
+function openGuide(c, env, state, entry = 'open') {
   if (document.querySelector('dialog.home-review[open]')) return;
   const { id } = env;
   const guided = !!state;
@@ -327,7 +336,7 @@ function openGuide(c, env, state, organize = false) {
     if (!env.active()) return;
     if (state) c.render();
     const trigger = c.container.querySelector(
-      state ? '[data-guide="open"]' : '.interest-base .music-add > summary'
+      state ? '[data-guide="' + entry + '"]' : '.interest-base .music-add > summary'
     );
     trigger?.focus();
     if (ask && state && offerState(c) === state) chat(c, id, manager);
@@ -454,6 +463,21 @@ function openGuide(c, env, state, organize = false) {
       render('Here are my suggestions. You can edit or remove any of them.');
     }, false);
   }
+  function lookStep() {
+    reviewBase({
+      dialog,
+      header,
+      body,
+      heading,
+      footer,
+      manager,
+      active,
+      leave,
+      status,
+      request: (action, look, review, signal) =>
+        guideRequest(id, { action, revision: state.data.revision, look, review }, fetch, signal)
+    });
+  }
   function groupsStep() {
     reviewBaseGroups({
       header,
@@ -480,7 +504,8 @@ function openGuide(c, env, state, organize = false) {
     sourcePicker(c, { ...env, active, busy, render, status, guided, collecting }, body);
     if (hasMaterials(c)) {
       footer.append(button('Done', () => leave()));
-      next('Review names', groupsStep);
+      footer.append(button('Review names', groupsStep));
+      next('Review my Base', lookStep);
       return;
     }
     footer.append(
@@ -813,6 +838,7 @@ function openGuide(c, env, state, organize = false) {
           if (active()) render(message);
         }
       });
+      if (guided && hasMaterials(c)) next('Review my Base', lookStep);
     } else if (collecting) {
       if (scratch) goalStep();
       else collectionStep();
@@ -836,6 +862,7 @@ function openGuide(c, env, state, organize = false) {
   dialog.addEventListener('close', () => dialog.remove(), { once: true });
   document.body.append(dialog);
   dialog.showModal();
-  if (organize) groupsStep();
+  if (entry === 'groups') groupsStep();
+  else if (entry === 'look') lookStep();
   else render();
 }

@@ -208,3 +208,40 @@ test('identical reviewed names remain separate items with stable local labels', 
     ]
   );
 });
+
+test('review remains available beside names-only grouping without exposing the draft', () => {
+  const c = staffed();
+  assert.doesNotMatch(baseGuideHTML(c), /Review my Base/);
+  c.page.directories = [{ source: 'reference', id: 'project', name: 'Atlas' }];
+  for (const settings of [
+    {},
+    { later: true },
+    { draft: { purpose: 'private' }, step: 3 },
+    { confirmed: { purpose: 'Public' } }
+  ]) {
+    c.baseGuide.data = { manager: 'Alex', ...settings };
+    const html = baseGuideHTML(c);
+    assert.match(html, /Review my Base/);
+    assert.match(html, /Review names/);
+    assert.doesNotMatch(html, /private/);
+  }
+  c.page.interestBase = false;
+  assert.doesNotMatch(baseGuideHTML(c), /Review my Base/);
+});
+
+test('first look uses a cancellable, uncached request and rejects an unbound catalog', async () => {
+  const { signal } = new AbortController();
+  await assert.rejects(
+    guideRequest(
+      'b',
+      { action: 'look_sources', look: {} },
+      async (_, init) => {
+        assert.equal(init.signal, signal);
+        assert.equal(init.cache, 'no-store');
+        return Response.json({ labels: [] });
+      },
+      signal
+    ),
+    /verify/
+  );
+});
