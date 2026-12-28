@@ -3,7 +3,9 @@ import { join } from 'node:path';
 import { freshMusicDemo } from './helpers/music-demo';
 import { installLocalCdn } from './helpers/offline-cdn';
 
-const sandbox = process.env.ORI_MUSIC_LINKS_SANDBOX;
+// This journey consumes its own fresh HQ and model stand-in. Keep its
+// opt-in separate from the First steps Music folder test.
+const sandbox = process.env.ORI_MUSIC_MANAGER_SANDBOX;
 test.skip(!sandbox, 'Requires an isolated split-profile Music demo');
 test.describe.configure({ retries: 0, timeout: 180000 });
 

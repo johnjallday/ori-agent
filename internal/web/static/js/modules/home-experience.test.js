@@ -137,7 +137,7 @@ test('one Music invitation supports self-guided setup and resumes without displa
     draw(),
     /data-music-overview[\s\S]*No manager required[\s\S]*Set up my studio[\s\S]*Add to Base[\s\S]*Song idea[\s\S]*No folders linked yet/
   );
-  assert.doesNotMatch(draw(), /Recently saved|Active drafts/);
+  assert.doesNotMatch(draw(), /Recently saved|Active drafts|Hire a manager below/);
   v.studio_setup = 'resume';
   assert.match(draw(), /Continue setup/);
   v.library.total = 2;

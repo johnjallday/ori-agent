@@ -99,14 +99,26 @@ function canAsk(id, guide) {
 export function startStudioJourney({ view, trigger, current, read, done }) {
   const id = view.workspace_id;
   const guide = view.lead?.name;
+  const guideRevision = view.guide_revision;
   const header = (el, close, step) => studioHeader(el, close, step, trigger);
   const leave = (message = '') => done(message);
   const help = (topic, ask) => guideHelp(id, guide, topic, ask);
   async function ask() {
     await leave('Setup paused. You can continue from Overview.');
-    if (!current() || !canAsk(id, guide)) return;
+    if (!current()) return;
+    const fresh = await read();
+    if (!current()) return;
+    if (fresh?.lead?.name !== guide || fresh?.guide_revision !== guideRevision)
+      return leave('Your manager changed. Reopen setup to continue.');
     const opener = trigger.ownerDocument.querySelector('[data-home-press="music-setup"]');
-    if (opener) window.PersonalAssistantPanel.openManager(opener, id, guide);
+    if (
+      !opener ||
+      !canAsk(id, guide) ||
+      !window.PersonalAssistantPanel.openManager(opener, id, guide)
+    )
+      await leave(
+        'Setup paused. Finish any pending chat review, then try asking your manager again.'
+      );
   }
   async function go(step, message = '') {
     const doc = trigger.ownerDocument;
@@ -120,12 +132,17 @@ export function startStudioJourney({ view, trigger, current, read, done }) {
         await leave('Studio setup changed. Check the latest settings.');
         return;
       }
-      if (fresh.workspace_id !== id || fresh.lead?.name !== guide) {
+      if (
+        fresh.workspace_id !== id ||
+        fresh.lead?.name !== guide ||
+        fresh.guide_revision !== guideRevision
+      ) {
         await leave('Your manager changed. Reopen setup to continue with your saved answers.');
         return;
       }
       const journey = {
         guide,
+        guideRevision,
         help,
         ask,
         header,

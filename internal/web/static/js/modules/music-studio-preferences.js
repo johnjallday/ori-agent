@@ -43,7 +43,7 @@ export function studioDefaults(view) {
 
 // The profile service accepts one field per revision. A partial save is
 // resumable. Never continue over a write made by another tab.
-export async function saveStudioAnswers(panel, answers, current, guide) {
+export async function saveStudioAnswers(panel, answers, current, guide, guideRevision) {
   for (const [field, value] of Object.entries(answers)) {
     if (!current()) return;
     const draft = panel.view.profile?.studio_draft;
@@ -52,7 +52,7 @@ export async function saveStudioAnswers(panel, answers, current, guide) {
     const next = await panel.post('/studio', {
       if_revision: revision,
       [field]: value,
-      ...(field === 'confirm' && guide ? { guided_by: guide } : {})
+      ...(field === 'confirm' && guide ? { guided_by: guide, guide_revision: guideRevision } : {})
     });
     if (next.revision !== revision + 1 || next.read_only || !next.studio_listing) {
       throw Object.assign(Error('Your studio changed. Reopen setup to see the latest answers.'), {
@@ -482,7 +482,7 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
       if (target === 'confirm') {
         const fresh = await read();
         if (!active()) return abandon();
-        if (fresh?.lead?.name !== journey.guide)
+        if (fresh?.lead?.name !== journey.guide || fresh?.guide_revision !== journey.guideRevision)
           throw Object.assign(
             Error('Your manager changed. Close setup and reopen it from Overview.'),
             { code: 'home_profile_changed' }
@@ -492,7 +492,13 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
             Error('Your song list changed. Review the latest setup before confirming.'),
             { code: 'home_profile_changed' }
           );
-        await saveStudioAnswers(panel, { confirm: true }, active, journey.guide);
+        await saveStudioAnswers(
+          panel,
+          { confirm: true },
+          active,
+          journey.guide,
+          journey.guideRevision
+        );
         if (active()) journey.remember('');
       } else if (!review && (dirty || target === 'next' || target === 'skip')) {
         const data =

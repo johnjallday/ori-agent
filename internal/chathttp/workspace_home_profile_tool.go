@@ -28,8 +28,10 @@ func (p *WorkspaceToolProvider) studioGuide(home *workspace.Workspace) *studioGu
 	progress := p.managerStudioSetup(home)
 	var next string
 	switch progress {
+	case "map":
+		return &studioGuide{Progress: progress, Next: "Offer Continue setup on the Map. Wait for the library setup to finish before offering studio questions.", Scope: "Explain setup only. Folder access and listing require owner approval."}
 	case "start":
-		next = "Offer Overview → Set up my studio. Start with optional song folders or skip to preferences."
+		next = "On Overview offer Set up my studio, or Continue setup if already started. Song folders are optional."
 	case "resume":
 		next = "Offer Overview → Continue setup. The owner can resume privately and review before confirming."
 	case "edit":

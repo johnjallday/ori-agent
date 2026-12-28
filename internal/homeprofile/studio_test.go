@@ -293,7 +293,7 @@ func TestStudioGuidedConfirmationNeedsTheEnabledBoundManager(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	confirm := StudioInput{Confirm: true, GuidedBy: "Mel"}
+	confirm := StudioInput{Confirm: true, GuidedBy: "Mel", GuideRevision: 1}
 	checkChanged := func() {
 		t.Helper()
 		if _, err := f.studio(5, confirm); !errors.Is(err, ErrChanged) {
@@ -320,8 +320,15 @@ func TestStudioGuidedConfirmationNeedsTheEnabledBoundManager(t *testing.T) {
 		}
 	}
 	bind(1)
-	f.beforeUpdate = func() { bind(2) }
+	name = ""
+	checkChanged() // disabled
+	name = "Mel"
+	bind(2)
+	checkChanged() // a new binding with the same name predates this POST
+	confirm.GuideRevision = 2
+	f.beforeUpdate = func() { bind(3) }
 	checkChanged()
+	confirm.GuideRevision = 3
 	view, err := f.studio(5, confirm)
 	if err != nil || view.Profile.Studio.Goal.Text != "Track vocals" || view.Profile.StudioDraft != nil {
 		t.Fatalf("lost draft or failed to confirm: %v", err)

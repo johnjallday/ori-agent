@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import {
+  managerHandoff,
   personalHandoffStatus,
   assistantAvatarMarkup,
   commanderAvatarMarkup,
@@ -1772,4 +1773,45 @@ test('a Notes handoff to the assistant uses the guarded switch and says how to r
   assert.match(body, /chooseRecipient\(RECIPIENT_PERSONAL\)/);
   assert.doesNotMatch(body, /\.pick\(/);
   assert.match(source, /\n {2}choosePersonal,\n/);
+});
+
+test('Ask manager reveals the drawer only after the exact recipient switch succeeds', () => {
+  const lead = { kind: 'workspace_entry', workspaceId: 'home', name: 'Pia', available: true };
+  const state = { current: { kind: 'personal' }, options: [lead] };
+  let shown = 0;
+  const handoff = choose =>
+    managerHandoff(
+      'home',
+      'Pia',
+      () => state,
+      choose,
+      () => {
+        shown++;
+        return true;
+      }
+    );
+  assert.equal(
+    handoff(() => false),
+    false,
+    'pending personal review'
+  );
+  assert.equal(
+    handoff(() => true),
+    false,
+    'switch failed to select the lead'
+  );
+  assert.equal(shown, 0);
+  assert.equal(
+    handoff(kind => {
+      assert.equal(kind, lead.kind);
+      state.current = lead;
+      return true;
+    }),
+    true
+  );
+  assert.equal(
+    handoff(() => assert.fail('already selected')),
+    true
+  );
+  assert.equal(shown, 2);
 });

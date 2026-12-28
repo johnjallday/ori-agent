@@ -19,6 +19,7 @@ import (
 // The native owner view is never a dashboard read. No source, prompt, grant,
 // arbitrary URL or filesystem path is part of its response.
 type homeExperienceView struct {
+	GuideRevision int64                         `json:"guide_revision,omitempty"`
 	StudioLayout  bool                          `json:"studio_layout,omitempty"`
 	StudioSummary *studioRecap                  `json:"studio_summary,omitempty"`
 	StudioSetup   string                        `json:"studio_setup,omitempty"`
@@ -160,9 +161,21 @@ func (h *Handler) ManagerStudioSetup(home *workspace.Workspace) string {
 	}
 	state := home.GetAssistantProgramState()
 	if declared, ok := h.homeProfileDeclared(home); ok && homeprofile.SupportsStudio(state, declared) {
-		return studioSetupState(state)
+		key := state.Key.Normalize()
+		setup, err := h.baseSetupState(projectlibrary.Scope{OwnerUserID: key.OwnerUserID, HomeID: home.ID, ProviderID: key.PluginID, ProgramID: key.ProgramID}, home, time.Now())
+		if err != nil {
+			return ""
+		}
+		return studioDirection(state, setup.Stage)
 	}
 	return ""
+}
+
+func studioDirection(state *workspace.AssistantProgramState, stage string) string {
+	if stage != "" && stage != baseSetupResult {
+		return "map"
+	}
+	return studioSetupState(state)
 }
 
 func studioSetupState(state *workspace.AssistantProgramState) string {
@@ -195,12 +208,9 @@ func confirmedStudio(profile *workspace.HomeProfile) *studioRecap {
 	studio := profile.Studio
 	out := &studioRecap{Templates: studio.Templates.Mode, Resources: slices.Clone(studio.Resources.Items), Goal: studio.Goal.Text}
 	for _, app := range profile.VisibleApps() {
-		if app.ConfirmedAt == nil {
-			continue
-		}
 		if main := profile.MainApp; main != nil && main.ConfirmedAt != nil && app.ID == main.ID {
 			out.Main = app.Name
-		} else {
+		} else if app.ConfirmedAt != nil {
 			out.Others = append(out.Others, app.Name)
 		}
 	}
@@ -275,6 +285,9 @@ func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
 	if !view.ReadOnly && music {
 		if declared, ok := h.homeProfileDeclared(home); ok && homeprofile.SupportsStudio(state, declared) {
 			view.StudioSetup = studioSetupState(state)
+			if view.Lead != nil {
+				view.GuideRevision = state.HomeBindings.StateRevision
+			}
 			view.StudioSummary = confirmedStudio(state.GetHomeProfile())
 		}
 	}

@@ -192,7 +192,7 @@ func TestHomeProfileReadTool_StudioGuideUsesOnlyLiveHostActions(t *testing.T) {
 	provider.SetExecutingAgent("Manager")
 	provider.SetExecutingInstanceID("manager-instance")
 	tool := findLibraryTool(provider.Tools(), "home_profile_read")
-	for _, pair := range []struct{ progress, action string }{{"start", "Set up my studio"}, {"resume", "Continue setup"}, {"edit", "Edit studio setup"}, {"", ""}, {"unexpected", ""}} {
+	for _, pair := range []struct{ progress, action string }{{"map", "Continue setup on the Map"}, {"start", "Set up my studio"}, {"resume", "Continue setup"}, {"edit", "Edit studio setup"}, {"", ""}, {"unexpected", ""}} {
 		provider.managerStudioSetup = func(current *workspace.Workspace) string {
 			if current.ID != home.ID {
 				t.Fatal("wrong home")
@@ -210,7 +210,7 @@ func TestHomeProfileReadTool_StudioGuideUsesOnlyLiveHostActions(t *testing.T) {
 			if data.Setup != nil {
 				t.Fatal(raw)
 			}
-		} else if data.Setup == nil || !strings.Contains(data.Setup.Next, pair.action) || !strings.Contains(data.Setup.Scope, "own review") {
+		} else if data.Setup == nil || !strings.Contains(data.Setup.Next, pair.action) || data.Setup.Scope == "" || pair.progress == "start" && !strings.Contains(data.Setup.Next, "Continue setup") {
 			t.Fatal(raw)
 		}
 	}

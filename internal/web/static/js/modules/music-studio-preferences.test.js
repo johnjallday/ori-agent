@@ -127,13 +127,18 @@ test('two presses while setup is loading start just one review', async () => {
 });
 
 test('a missing or replaced manager stops a guided journey instead of switching to solo', async () => {
-  for (const lead of [null, { name: 'Mel' }]) {
+  for (const lead of [null, { name: 'Mel' }, { name: 'Sam' }]) {
     let message;
     await startStudioJourney({
-      view: { workspace_id: 'base', lead: { name: 'Sam' } },
+      view: { workspace_id: 'base', lead: { name: 'Sam' }, guide_revision: 1 },
       trigger: { ownerDocument: { querySelector: () => null } },
       current: () => true,
-      read: async () => ({ workspace_id: 'base', studio_setup: 'start', lead }),
+      read: async () => ({
+        workspace_id: 'base',
+        studio_setup: 'start',
+        lead,
+        guide_revision: lead?.name === 'Sam' ? 2 : 1
+      }),
       done: text => {
         message = text;
       }
@@ -155,7 +160,12 @@ test('only explicit guided confirmation names a manager', async () => {
     panel,
     { goal: { no_preference: true }, confirm: true },
     () => true,
-    'Sam'
+    'Sam',
+    4
+  );
+  assert.deepEqual(
+    writes.map(w => w.guide_revision),
+    [undefined, 4]
   );
   await saveStudioAnswers(panel, { confirm: true }, () => true);
   assert.deepEqual(

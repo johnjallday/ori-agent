@@ -149,7 +149,7 @@ func TestHomeExperienceStudioSummaryIsConfirmedOnly(t *testing.T) {
 	at := time.Now()
 	profile := &workspace.HomeProfile{
 		MainApp:     &workspace.HomeProfileMainApp{ID: "logic-pro", ConfirmedAt: &at},
-		Apps:        []workspace.HomeProfileApp{{ID: "logic-pro", Name: "Logic Pro", ConfirmedAt: &at}, {Name: "Other", ConfirmedAt: &at}, {Name: "Hidden", ConfirmedAt: &at, Hidden: true}, {Name: "Detected", Detected: true}},
+		Apps:        []workspace.HomeProfileApp{{ID: "logic-pro", Name: "Logic Pro", Detected: true}, {Name: "Other", ConfirmedAt: &at}, {Name: "Hidden", ConfirmedAt: &at, Hidden: true}, {Name: "Detected", Detected: true}},
 		StudioDraft: &workspace.StudioDraft{Goal: &workspace.StudioGoal{Text: "private"}},
 		Studio:      &workspace.StudioPreferences{Templates: workspace.StudioTemplates{Mode: "preferred", Picks: []workspace.StudioPick{{Use: "private"}}}, Location: "private", Goal: workspace.StudioGoal{Text: "Finish arrangement"}},
 		Defaults:    &workspace.HomeProfileDefaults{TempoBPM: 96, ConfirmedAt: &at},
@@ -165,5 +165,19 @@ func TestHomeExperienceStudioSummaryIsConfirmedOnly(t *testing.T) {
 	raw, err := json.Marshal(recap)
 	if err != nil || strings.Contains(string(raw), "private") {
 		t.Fatalf("%s %v", raw, err)
+	}
+}
+
+func TestHomeExperienceStudioDirectionRespectsMapRecovery(t *testing.T) {
+	state := &workspace.AssistantProgramState{}
+	for _, stage := range []string{baseSetupStart, "listing"} {
+		if studioDirection(state, stage) != "map" {
+			t.Fatalf("%s must finish on Map", stage)
+		}
+	}
+	for _, stage := range []string{"", baseSetupResult} {
+		if studioDirection(state, stage) != "start" {
+			t.Fatalf("no need for Map at %q", stage)
+		}
 	}
 }

@@ -435,7 +435,9 @@ export function experienceHTML(c, teamHTML, more = '', workspaces = '') {
           : welcome && welcome !== 'edit'
             ? lead
               ? 'I’ll guide you through your song library, studio and first session goal. You can skip folders and finish later.'
-              : 'Hire a manager below for guided setup, or choose your studio preferences yourself. No manager required.'
+              : studioVacancy(c)
+                ? 'Hire a manager below for guided setup, or choose your studio preferences yourself. No manager required.'
+                : 'Choose your studio preferences at your own pace. No manager required.'
             : 'Link folders to list your projects where they are, or start with an idea.'
         : discovery
           ? text(discovery.copy) + (discovery.shortcut ? ' · ' + discovery.shortcut : '')
@@ -785,7 +787,10 @@ export function bindExperience(c, root) {
       };
       if (press === 'music-setup') {
         if (!fresh.studio_setup || fresh.studio_setup === 'edit') return done('');
-        if (fresh.lead?.name !== previous.lead?.name)
+        if (
+          fresh.lead?.name !== previous.lead?.name ||
+          fresh.guide_revision !== previous.guide_revision
+        )
           return done('Your manager changed. Reopen setup to continue.');
         return startStudioJourney({
           view: fresh,
