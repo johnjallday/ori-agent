@@ -369,6 +369,39 @@ func TestAvailableModelsHandler(t *testing.T) {
 	}
 }
 
+func TestAvailableModelsShowsSavedMemoryChoiceForSelectedProvider(t *testing.T) {
+	manager := config.NewManager(filepath.Join(t.TempDir(), "settings.json"))
+	if err := manager.Load(); err != nil {
+		t.Fatal(err)
+	}
+	factory := llm.NewFactory()
+	factory.Register("codex", &mockCodexProvider{})
+	factory.Register("openai", &mockProvider{})
+	handler := NewHandler(nil, manager, nil, factory)
+	check := func(provider string, want bool) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		handler.AvailableModelsHandler(rec, httptest.NewRequest(http.MethodGet, "/api/settings/available-models?provider="+provider, nil))
+		var result struct {
+			Provider string `json:"provider"`
+			Allowed  *bool  `json:"approved_memory_allowed"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Header().Get("Cache-Control") != "no-store" || result.Provider != provider || result.Allowed == nil || *result.Allowed != want {
+			t.Fatalf("want uncached %s permission %t, got %s", provider, want, rec.Body.String())
+		}
+	}
+	check("codex", false)
+	if err := manager.SaveMemoryDecision("codex", config.MemoryDecision{Allowed: true}); err != nil {
+		t.Fatal(err)
+	}
+	check("codex", true)
+	check("openai", false)
+	check("claude", false) // unavailable provider
+}
+
 func TestAvailableModelsHandler_UnavailableProvider(t *testing.T) {
 	// Setup
 	tmpDir := t.TempDir()

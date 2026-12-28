@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { Buffer } from 'node:buffer';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { installLocalCdn } from './helpers/offline-cdn';
 
 async function captureImplementationScreenshot(page, name: string) {
   const directory = process.env.ORI_CAPTURE_SCREENSHOTS;
@@ -297,6 +298,7 @@ test.describe('Onboarding', () => {
 
   // The model choice moved to Mission 01's hire preset on the Agents page.
   async function openHirePreset(page, providers: unknown[], hirePayloads: unknown[] = []) {
+    await installLocalCdn(page);
     await page.route('**/api/onboarding/status', route =>
       route.fulfill({
         status: 200,
@@ -399,6 +401,8 @@ test.describe('Onboarding', () => {
     );
     await openHirePreset(page, [], payloads);
 
+    await expect(page.locator('#cr-model-memory')).toBeHidden();
+    await expect(page.locator('#createSubmit')).not.toHaveAccessibleDescription(/new agents|My Memory/);
     await expect(page.locator('#cr-model-connect')).toBeVisible();
     await expect(page.locator('#cr-model-found')).toBeHidden();
     const have = page.getByRole('radio', { name: /Use an API key/ });
@@ -438,13 +442,60 @@ test.describe('Onboarding', () => {
     expect(payloads[0]).not.toHaveProperty('model');
   });
 
+  test('an interrupted hire resumes the saved request without offering a different provider', async ({
+    page
+  }) => {
+    const retries: any[] = [];
+    await openHirePreset(page, [{ name: 'ollama', available: true }], retries);
+    await expect(page.locator('#cr-model')).toHaveValue('llama-balanced');
+    let requestID = '';
+    await page.route(/\/api\/personal-assistant$/, route =>
+      route.fulfill({
+        json: {
+          personal_assistant: {
+            state: 'hiring',
+            state_version: 2,
+            display_name: 'Atlas',
+            hire_request_id: requestID
+          }
+        }
+      })
+    );
+    await page.route(
+      '**/api/personal-assistant/hire',
+      route => {
+        requestID = route.request().postDataJSON().request_id;
+        return route.fulfill({ status: 503, json: { code: 'hire_unavailable', error: 'Retry.' } });
+      },
+      { times: 1 }
+    );
+    await page.locator('#cr-name').fill('Atlas');
+    await page.locator('#createSubmit').click();
+    await expect(page.locator('#cr-repair')).toContainText('keeps your current Default model');
+    await expect(page.locator('#cr-model-group')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Finish setup' }).click();
+    await expect.poll(() => retries.length).toBe(1);
+    expect(requestID).toBeTruthy();
+    expect(retries[0].request_id).toBe(requestID);
+    expect(retries[0]).not.toHaveProperty('model');
+    expect(retries[0]).not.toHaveProperty('memory');
+  });
+
   test('with several AIs a plan comes first, and the other ways to connect lose nothing', async ({
     page
   }) => {
     const payloads: any[] = [];
-    await page.route('**/api/settings/available-models?provider=*', route =>
-      route.fulfill({ status: 200, json: { available: true, models: ['same-model'] } })
-    );
+    await page.route('**/api/settings/available-models?provider=*', route => {
+      const provider = new URL(route.request().url()).searchParams.get('provider');
+      return route.fulfill({
+        json: {
+          provider,
+          approved_memory_allowed: provider === 'openai',
+          available: true,
+          models: ['same-model']
+        }
+      });
+    });
     await openHirePreset(
       page,
       [
@@ -455,10 +506,13 @@ test.describe('Onboarding', () => {
     );
 
     const line = page.locator('#cr-think');
+    const memory = page.locator('#cr-model-memory');
     await expect(page.locator('#cr-model-found-lead')).toContainText('Ori found 2 AIs');
     await expect(page.getByRole('radio', { name: /Your ChatGPT plan/ })).toBeChecked();
     await expect(line).toHaveText('Assistant will think with your ChatGPT plan.');
+    await expect(memory).toContainText('Sharing approved facts with Codex is off');
     await page.getByRole('radio', { name: /Your OpenAI API key/ }).check();
+    await expect(memory).toContainText('Sharing approved facts with OpenAI is on');
     await expect(line).toHaveText(
       'Assistant will think with same-model, using your OpenAI API key.'
     );

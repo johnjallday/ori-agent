@@ -3140,7 +3140,9 @@
       var first = document.getElementById('cr-name') || document.getElementById('createSubmit');
       if (first) first.focus();
       window.dispatchEvent(
-        new CustomEvent('ori:agent-create-opened', { detail: { mode: 'assistant' } })
+        new CustomEvent('ori:agent-create-opened', {
+          detail: { mode: view.mode === 'form' ? 'assistant' : view.mode }
+        })
       );
     };
     if (modal.classList.contains('show')) {
@@ -3330,6 +3332,7 @@
       '<p class="form-helper create-preset__model-scope" id="cr-model-scope">' +
       esc(assistantModelScope(name)) +
       '</p>' +
+      '<p class="form-helper" id="cr-model-memory" role="status" hidden></p>' +
       '</fieldset>' +
       // The rest already has a usable default — three focus areas ticked — so
       // it waits behind one disclosure.
@@ -3365,6 +3368,7 @@
     var nameInput = document.getElementById('cr-name');
     var submit = setHireButton(view.buttonLabel, submitAssistantHire);
     var think = addHireThinkLine(submit);
+    var memory = document.getElementById('cr-model-memory');
     // Hire is on once there is a name and the picker knows whether there is a
     // model to think with; no model is an answer too. Pressing it is the one
     // confirmation the hire needs, so the line beside it and the promise above
@@ -3376,7 +3380,17 @@
       showAssistantFace(model);
       document.getElementById('cr-boundary').textContent = model.boundary;
       // What the model is for is said once there is one.
-      document.getElementById('cr-model-scope').hidden = !assistantModelSelection();
+      var selected = assistantModelSelection();
+      document.getElementById('cr-model-scope').hidden = !selected;
+      submit.setAttribute(
+        'aria-describedby',
+        selected ? think.id + ' cr-model-scope cr-model-memory' : think.id
+      );
+      // A name or reasoning edit must not announce the same choice again.
+      if (memory.textContent !== (model.memory || '')) {
+        memory.hidden = !model.memory;
+        memory.textContent = model.memory || '';
+      }
     };
     var syncName = function () {
       var typed = nameInput.value.trim() || api.DEFAULT_ASSISTANT_NAME;
@@ -3401,12 +3415,10 @@
     return 'Which AI should ' + name + ' think with?';
   }
 
-  // Decision 3A in one sentence: one model, not an assistant-only setting.
   function assistantModelScope(name) {
     return (
       name +
-      ' thinks with this model. It also becomes Ori’s default for new agents and AI features. ' +
-      'You can change it any time in Settings → Default model.'
+      ' will use this model for replies. It also becomes Ori’s default for new agents and AI features.'
     );
   }
 
@@ -3472,7 +3484,6 @@
     line.id = 'cr-think';
     line.className = 'create-preset__think';
     submit.parentNode.insertBefore(line, submit.parentNode.firstChild);
-    submit.setAttribute('aria-describedby', line.id);
     return line;
   }
 
@@ -3708,22 +3719,22 @@
   // itself, may have hired the assistant after all, and then there is nothing
   // left to do here but continue. Otherwise the view the new state calls for is
   // rendered, keeping the message on screen.
-  function recoverAfterFailedAttempt(message) {
+  function recoverAfterFailedAttempt(message, submit) {
     var api = hireApi();
     loadAssistantState().then(function (current) {
+      if (submit !== document.getElementById('createSubmit')) return;
       if (current && api.personalAssistantNeedsHQ(current)) {
         landAfterAssistantSetup();
         return;
       }
       var mode = assistantPresetView().mode;
-      if (mode !== 'form' && mode !== 'standard' && !document.getElementById('cr-repair')) {
-        renderCreate('assistant');
-        showCreateError(message);
-      }
+      if (mode !== 'form' && mode !== 'standard') renderCreate('assistant');
+      else setAssistantBusy(false);
+      showCreateError(message);
     });
   }
 
-  async function submitAssistantHire() {
+  function submitAssistantHire() {
     var api = hireApi();
     if (!api) return;
     var name = val('cr-name').trim();
@@ -3763,11 +3774,8 @@
       model: model
     });
     showCreateError('');
+    var submit = document.getElementById('createSubmit');
     setAssistantBusy(true, 'Hiring your assistant…');
-    if (payload.model && !(await api.reviewHireModel(payload.model))) {
-      setAssistantBusy(false);
-      return;
-    }
     api.submitHire({ payload: payload }).then(function (result) {
       if (result.ok) {
         // The hire saved the Default model; every open surface that shows it
@@ -3778,9 +3786,8 @@
         finishAssistantHire(result.needsHQ);
         return;
       }
-      setAssistantBusy(false);
-      showCreateError(result.error);
-      recoverAfterFailedAttempt(result.error);
+      // Keep Hire disabled until we know whether the saved request must resume.
+      recoverAfterFailedAttempt(result.error, submit);
     });
   }
 

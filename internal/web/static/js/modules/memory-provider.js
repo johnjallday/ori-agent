@@ -24,7 +24,17 @@ export function fitSummary(facts) {
   return { included, skipped };
 }
 
-// Hires can fill an unset Default model. These forms own the hire only,
+// The personal assistant is hired before Personal HQ can preview any facts.
+// A returning user may already have a saved choice for this provider.
+export function hireMemoryNotice(provider, allowed) {
+  if (!provider) return '';
+  const target = names[provider] || provider;
+  if (typeof allowed !== 'boolean')
+    return `Hiring keeps your setting for sharing approved facts with ${target}. Review it later in My Memory.`;
+  return `Sharing approved facts with ${target} is ${allowed ? 'on' : 'off'}. You can change this later in My Memory.`;
+}
+
+// Folder and workspace hires can fill an unset Default model. These forms own the hire only,
 // so the existing per-provider choice is visible and never modified here.
 export function reviewHireModel({ provider, model }) {
   return reviewProviderMemory({ provider, model, linked: true });

@@ -552,9 +552,27 @@ test('the Hire button follows the name, and names nobody when there is none', ()
   assert.equal(hireButtonLabel(), 'Hire your assistant');
 });
 
+test('the hire shows only the selected provider’s saved permission for approved facts', () => {
+  const ready = { state: 'ready', provider: 'codex' };
+  assert.match(
+    hireModelView('Atlas', { ...ready, approvedMemoryAllowed: false }).memory,
+    /Sharing approved facts with Codex is off.*My Memory/
+  );
+  assert.match(
+    hireModelView('Atlas', { ...ready, provider: 'claude_code', approvedMemoryAllowed: true })
+      .memory,
+    /Sharing approved facts with Claude Code is on.*My Memory/
+  );
+  assert.match(hireModelView('Atlas', ready).memory, /keeps your setting.*Codex.*My Memory/);
+  for (const state of ['none', 'loading', 'failed', 'no-models']) {
+    assert.equal(hireModelView('Atlas', { ...ready, state }).memory, undefined);
+  }
+});
+
 test('the line beside Hire says what the press does about a model', () => {
   assert.deepEqual(hireModelView(' Atlas ', { state: 'ready', modelLabel: 'Claude Sonnet' }), {
     settled: true,
+    memory: '',
     face: 'awake',
     line: 'Atlas will think with Claude Sonnet.',
     boundary: HIRE_BOUNDARY_COPY
@@ -664,6 +682,10 @@ test('presetView shows one Reconnect button for provable orphans and none when b
 });
 
 test('presetView resumes a partial hire instead of offering a second one', () => {
+  const claimed = presetView({ state: 'hiring', display_name: 'Atlas', hire_request_id: 'r-1' });
+  assert.equal(claimed.mode, 'resume');
+  assert.match(claimed.message, /request to hire Atlas/);
+  assert.match(claimed.detail, /keeps your current Default model and memory settings/);
   const resume = presetView({
     state: 'repair_needed',
     repair_step: 'profile_creation',

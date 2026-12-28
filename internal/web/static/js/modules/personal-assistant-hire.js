@@ -12,7 +12,7 @@
  * published on window.OriAssistantHire at the end of this file.
  */
 
-import { reviewHireModel } from './memory-provider.js';
+import { hireMemoryNotice } from './memory-provider.js';
 
 // The route Ori's deterministic Personal HQ walkthrough activates on.
 export const HQ_QUEST_ROUTE = '/?quest=build-hq';
@@ -84,6 +84,7 @@ export function hireModelView(name, status) {
     case 'ready':
       return {
         settled: true,
+        memory: hireMemoryNotice(status.provider, status.approvedMemoryAllowed),
         face: status.notRunning ? 'asleep' : 'awake',
         line: status.notRunning
           ? `${who} will think with ${status.modelLabel} once ${status.notRunning} is running.`
@@ -648,7 +649,7 @@ export function describeRecoveryDiagnosis(diagnosis) {
 
 // presetView says what the New Agent panel shows for a relationship state.
 //
-//   form       the hire preset (not hired yet, or a hire in flight)
+//   form       the hire preset, before the server has claimed a request
 //   resume     a partial hire: one button that replays the same request
 //   reconnect  an orphan identity the server can prove: one Reconnect button
 //   blocked    contradictory records: the fix view, which asks the server what
@@ -680,6 +681,17 @@ export function presetView(state) {
       detail:
         'Ori will not guess from names or choose between conflicting identities. No records have been changed.',
       buttonLabel: ''
+    };
+  }
+  // The server replays its stored hire and preserves the current Default
+  // model. Offering a different provider here would describe the wrong grant.
+  if (relationshipState === 'hiring' && String(state?.hire_request_id || '').trim()) {
+    return {
+      mode: 'resume',
+      title: 'Finish hiring your assistant',
+      message: `Ori saved your request to hire ${name}.`,
+      detail: 'Finishing setup keeps your current Default model and memory settings.',
+      buttonLabel: 'Finish setup'
     };
   }
   if (relationshipState === 'needs_hire' || relationshipState === 'hiring') {
@@ -727,7 +739,6 @@ if (typeof window !== 'undefined') {
     personalAssistantRecoveryView,
     getOrCreateHireRequestId,
     clearHireRequestId,
-    reviewHireModel,
     submitHire,
     submitRepair,
     fetchRecoveryDiagnosis,

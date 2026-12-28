@@ -1,10 +1,11 @@
 import { test, expect } from '@playwright/test';
-import { confirmDefaultModelPreview } from './helpers/default-model-preview';
+import { installLocalCdn } from './helpers/offline-cdn';
 
 test.describe('Personal Assistant Foundation first value', () => {
   test('fresh no-model install hires, replaces preview, and creates one deterministic result', async ({
     page
   }) => {
+    await installLocalCdn(page);
     let relationshipVersion = 1;
     let previewVersion = 0;
     let previewId = '';
@@ -22,8 +23,11 @@ test.describe('Personal Assistant Foundation first value', () => {
     let firstQuestDeferred = false;
     let hqQuestDeferred = false;
     const externalWrites: string[] = [];
+    const memoryRequests: string[] = [];
 
     page.on('request', request => {
+      if (/\/knowledge\/provider-(preview|choice)/.test(request.url()))
+        memoryRequests.push(request.url());
       if (
         request.method() !== 'GET' &&
         /calendar|gmail|email|connection|oauth/i.test(new URL(request.url()).pathname)
@@ -159,6 +163,8 @@ test.describe('Personal Assistant Foundation first value', () => {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
+          provider: 'openai',
+          approved_memory_allowed: false,
           available: true,
           model_options: [{ id: 'gpt-small', label: 'Small', recommended: true }]
         })
@@ -498,15 +504,17 @@ test.describe('Personal Assistant Foundation first value', () => {
     await page.locator('#cr-focus-group input[value="prepare_for_meetings"]').check();
     await page.locator('#cr-mandate').fill('Keep the week realistic.');
     await page.locator('#cr-model').selectOption('gpt-small');
+    await expect(page.locator('#cr-model-memory')).toContainText(
+      'Sharing approved facts with OpenAI is off'
+    );
     expect(hireCalls).toBe(0);
     await page.locator('#createSubmit').click();
-    await expect(page.getByRole('dialog', { name: 'Provider preview' })).toContainText('OpenAI');
-    expect(hireCalls).toBe(0);
-    await confirmDefaultModelPreview(page);
 
     // One hire, with what the preset collected, then back to Home.
     await page.waitForURL(url => url.pathname === '/');
     expect(hireCalls).toBe(1);
+    expect(memoryRequests).toEqual([]);
+    expect(hireBody).not.toHaveProperty('memory');
     expect(hireBody.display_name).toBe('Atlas');
     expect(hireBody.mandate).toBe('Keep the week realistic.');
     expect(hireBody.focus_areas).toContain('prepare_for_meetings');

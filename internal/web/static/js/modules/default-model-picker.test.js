@@ -238,8 +238,19 @@ test('several AIs are one choice, a plan first, and one press switches', async (
           ...PROVIDERS.providers
         ]
       },
-      [MODELS('codex')]: () => held.then(() => ({ available: true, models: ['same'] })),
-      [MODELS('openai')]: { available: true, models: ['same', 'other'] },
+      [MODELS('codex')]: () =>
+        held.then(() => ({
+          provider: 'codex',
+          approved_memory_allowed: false,
+          available: true,
+          models: ['same']
+        })),
+      [MODELS('openai')]: {
+        provider: 'openai',
+        approved_memory_allowed: true,
+        available: true,
+        models: ['same', 'other']
+      },
       [MODELS('ollama')]: { available: true, models: ['same'] },
       [MODELS('mystery')]: { available: true, models: ['same'] }
     }
@@ -269,6 +280,8 @@ test('several AIs are one choice, a plan first, and one press switches', async (
   release();
   await settle();
   assert.equal(picker.selection().provider, 'openai');
+  assert.equal(picker.status().approvedMemoryAllowed, true, 'ignore the late Codex response');
+  assert.equal(Object.hasOwn(picker.selection(), 'approvedMemoryAllowed'), false);
   assert.equal(find(host, 'cr-model-ai-openai'), radio, 'the cards are not drawn again');
   assert.deepEqual(
     all(group, 'INPUT').map(input => input.checked),
@@ -277,11 +290,15 @@ test('several AIs are one choice, a plan first, and one press switches', async (
 
   // The same model name on each: what the assistant thinks with still differs.
   const said = [];
+  const permissions = [];
   for (const name of ['codex', 'openai', 'ollama', 'mystery']) {
     pick(host, name);
+    assert.equal(picker.status().approvedMemoryAllowed, undefined, 'no stale value while loading');
     await settle();
+    permissions.push(picker.status().approvedMemoryAllowed);
     said.push(picker.status().thinksWith);
   }
+  assert.deepEqual(permissions, [false, true, undefined, undefined]);
   assert.deepEqual(said, [
     'your ChatGPT plan',
     'same, using your OpenAI API key',
@@ -475,6 +492,8 @@ test('status tells no AI apart from loading and from a failed load', async () =>
   assert.deepEqual(ready.picker.status(), {
     state: 'ready',
     modelLabel: 'Small',
+    provider: 'openai',
+    approvedMemoryAllowed: undefined,
     ai: 'your OpenAI API key',
     thinksWith: 'Small, using your OpenAI API key',
     defaultModel: null

@@ -132,6 +132,14 @@ for (const theme of ['light', 'dark'] as const)
       await preparePage(page, theme, width);
       const unexpected = await guardAgentCreationReads(page);
       await agentCreateReads(page, { unhired: true });
+      // The assistant panel polls for activity over POST. All other requests
+      // still go through the guard, including any attempt to save a choice.
+      await page.route('**/api/chat/delegation', route => {
+        const req = route.request();
+        if (req.method() === 'POST' && req.postData() === JSON.stringify({ action: 'activity' }))
+          return route.fulfill({ json: { work: [] } });
+        return route.fallback();
+      });
       await page.goto('/agents');
       await page.locator('#newAgentBtn').click();
       await expect(page.locator('#cr-name')).toBeVisible();
@@ -139,6 +147,10 @@ for (const theme of ['light', 'dark'] as const)
       await page.locator('#cr-name').fill('Atlas <literal>');
       await expect(page.locator('#cr-model-heading')).toContainText('Atlas <literal>');
       await expect(page.locator('#cr-model-scope')).toContainText('default for new agents');
+      // This fixture has no saved permission field. Never claim it is off.
+      const memory = page.locator('#cr-model-memory');
+      await expect(memory).toContainText('keeps your setting for sharing approved facts');
+      expect(await memory.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
       await capture(
         page,
         info,

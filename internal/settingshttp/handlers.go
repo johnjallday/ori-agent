@@ -1335,25 +1335,31 @@ func (h *Handler) AvailableModelsHandler(w http.ResponseWriter, r *http.Request)
 
 	providerName = strings.ToLower(strings.TrimSpace(providerName))
 
+	// The first hire can show the saved choice before Personal HQ exists.
+	// Reading the permission does not load facts or grant access.
+	w.Header().Set("Cache-Control", "no-store")
+	memoryAllowed := h.configManager.AllowsMemory(providerName)
 	provider, err := h.llmFactory.GetProvider(providerName)
 	if err != nil {
 		// Provider not available - return empty models list with available=false
 		orihttp.WriteJSON(w, map[string]any{
-			"provider":      providerName,
-			"available":     false,
-			"models":        []string{},
-			"model_options": []AvailableModelOption{},
-			"message":       "Provider not configured. Please add credentials first.",
+			"approved_memory_allowed": memoryAllowed,
+			"provider":                providerName,
+			"available":               false,
+			"models":                  []string{},
+			"model_options":           []AvailableModelOption{},
+			"message":                 "Provider not configured. Please add credentials first.",
 		})
 		return
 	}
 
 	models := provider.DefaultModels()
 	orihttp.WriteJSON(w, map[string]any{
-		"provider":      providerName,
-		"available":     true,
-		"models":        models,
-		"model_options": buildAvailableModelOptions(providerName, models),
+		"approved_memory_allowed": memoryAllowed,
+		"provider":                providerName,
+		"available":               true,
+		"models":                  models,
+		"model_options":           buildAvailableModelOptions(providerName, models),
 	})
 }
 
