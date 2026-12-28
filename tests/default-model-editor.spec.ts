@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { confirmDefaultModelPreview } from './helpers/default-model-preview';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -86,6 +87,7 @@ test('linked editors keep saved profiles separate and report real shared outcome
   expect(model, 'needs a listed local model; no inference is requested').toBeTruthy();
   await page.locator('#editModel').selectOption(model!);
   await page.locator('#saveConfigBtn').click();
+  await confirmDefaultModelPreview(page);
   await expect(page.locator('#configEditStatus')).toContainText(
     `Conversation uses Default model: ollama / ${model}.`
   );
@@ -107,21 +109,30 @@ test('linked editors keep saved profiles separate and report real shared outcome
   await expect(page.locator('#editAgentModelSelect')).toHaveValue(model!);
   await expect(page.locator('#editAgentSystemModelHint')).toContainText("Ori's AI features");
   await page.locator('#editAgentSaveBtn').click();
+  await confirmDefaultModelPreview(page);
   await expect(page.locator('#editAgentModal')).not.toBeVisible();
   expect(await settings()).toMatchObject({ provider: 'ollama', model });
 
   // Controlled input fixture, real server refusal: select a provider that is
   // not registered. The profile saves; the existing shared mirror rejects it.
+  const { providers } = await (await request.get('/api/providers')).json();
+  const unavailable = providers.find(
+    (p: { name: string; available: boolean }) =>
+      ['openai', 'claude', 'gemini'].includes(p.name) && !p.available
+  );
+  expect(unavailable, 'needs one unregistered API provider in the demo').toBeTruthy();
   await page.evaluate(name => (window as any).sessionManager.showEditAgentModal(name), name);
   await expect(page.locator('#editAgentSaveBtn')).toBeEnabled();
   await expect(page.locator('#editAgentModelSelect')).toHaveValue(model!);
-  await page.locator('#editAgentModelSelect').evaluate((select: HTMLSelectElement) => {
+  const picker = page.locator('#editAgentModelSelect');
+  await picker.evaluate((select: HTMLSelectElement, provider: string) => {
     const option = new Option('Controlled unavailable profile', 'unavailable-profile', true, true);
-    option.dataset.provider = 'gemini';
+    option.dataset.provider = provider;
     select.add(option);
     select.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  }, unavailable.name);
   await page.locator('#editAgentSaveBtn').click();
+  await confirmDefaultModelPreview(page);
   await expect(page.locator('#editAgentError')).toContainText(
     'Agent saved, but the Default model update was not confirmed.'
   );
@@ -129,7 +140,7 @@ test('linked editors keep saved profiles separate and report real shared outcome
   await expect(page.locator('#editAgentModelSelect')).toHaveValue('unavailable-profile');
   expect(await profile()).toMatchObject({
     model: 'unavailable-profile',
-    provider: 'gemini'
+    provider: unavailable.name
   });
   expect(await settings()).toMatchObject({ provider: 'ollama', model });
   await page.locator('#editAgentError').scrollIntoViewIfNeeded();

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { confirmDefaultModelPreview } from './helpers/default-model-preview';
 import { installLocalCdn } from './helpers/offline-cdn';
 import { skipOnboarding } from './helpers/onboarding';
 
@@ -95,6 +96,7 @@ test('a hire with an AI hops once on Home, settles into the bob, and not on a re
   await page.goto('/agents');
   await page.locator('#newAgentBtn').click();
   await page.locator('#createSubmit').click();
+  await confirmDefaultModelPreview(page);
   await page.waitForURL(url => url.pathname === '/');
   await expect.poll(() => hops(page)).toBe(1);
   await expect(face(page)).not.toHaveClass(/assistant-face-hop/);

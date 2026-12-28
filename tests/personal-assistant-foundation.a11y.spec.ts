@@ -1,4 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
+import { confirmDefaultModelPreview } from './helpers/default-model-preview';
 
 async function contrastRatio(page: Page, selector: string) {
   return page.locator(selector).evaluate(element => {
@@ -890,6 +891,16 @@ test.describe('Personal Assistant Foundation accessibility', () => {
 
     await hire.click();
     await expect(page.locator('#createSubmit')).toHaveAttribute('aria-busy', 'true');
+    const preview = page.getByRole('dialog', { name: 'Provider preview' });
+    await expect(preview.getByRole('checkbox')).toBeDisabled();
+    await expect(preview.getByRole('heading')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(preview).toBeHidden();
+    await expect(hire).toBeEnabled();
+    expect(hireCalls).toBe(0);
+    await hire.click();
+    await confirmDefaultModelPreview(page);
+    await expect(hire).toHaveAttribute('aria-busy', 'true');
     await expect(page.locator('#createSubmit')).toBeDisabled();
     const alert = page.getByRole('alert').filter({ hasText: 'conflicts' });
     await expect(alert).toBeVisible();
@@ -898,6 +909,7 @@ test.describe('Personal Assistant Foundation accessibility', () => {
     await expect(page.locator('#createSubmit')).toBeEnabled();
 
     await page.locator('#createSubmit').click();
+    await confirmDefaultModelPreview(page);
     await page.waitForURL(url => url.pathname === '/');
     expect(hireCalls).toBe(2);
     // The retry replays the same request, so it can never hire a second assistant.

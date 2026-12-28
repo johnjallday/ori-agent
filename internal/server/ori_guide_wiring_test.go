@@ -22,6 +22,8 @@ type helpWiringProvider struct {
 	calls atomic.Int32
 }
 
+func (*helpWiringProvider) Name() string { return "openai" }
+
 func (p *helpWiringProvider) Chat(context.Context, llm.ChatRequest) (*llm.ChatResponse, error) {
 	p.calls.Add(1)
 	return &llm.ChatResponse{Content: "Configured work model replied."}, nil

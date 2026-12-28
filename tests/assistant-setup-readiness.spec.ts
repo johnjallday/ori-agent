@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
+import { confirmDefaultModelPreview } from './helpers/default-model-preview';
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openFolderAttach, chooseAttach } from './helpers/assistant-menus';
@@ -336,6 +337,7 @@ test(
     await settings.locator('#systemModelProvider').selectOption(liveProvider);
     await settings.locator('#systemModelModel').selectOption(liveModel);
     await settings.locator('#saveSystemModelBtn').click();
+    await confirmDefaultModelPreview(settings);
     await expect(settings.locator('#systemModelStatusText')).toHaveText('Default model configured');
     await settings.close();
     await page.bringToFront();

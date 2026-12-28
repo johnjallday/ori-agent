@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
+import { confirmDefaultModelPreview } from './helpers/default-model-preview';
 import { assertSandbox, preparePage, guardReadTour, capture } from './helpers/ui-consistency';
 
 test.skip(
@@ -53,6 +54,13 @@ test('Default model utility preserves long aliases, dirty drafts and genuine sav
   ).toBeTruthy();
   await preparePage(page, 'dark', 390);
   const unexpected = await guardReadTour(page);
+  // The assistant panel polls on Settings. Only let its read through.
+  await page.route('**/api/chat/delegation', route => {
+    const req = route.request();
+    if (req.method() === 'POST' && req.postData() === JSON.stringify({ action: 'activity' }))
+      return route.continue();
+    return route.fallback();
+  });
   const allowed: unknown[] = [];
   let expectedPayload: object = {};
   await page.route('**/api/settings/system-model', async route => {
@@ -100,8 +108,20 @@ test('Default model utility preserves long aliases, dirty drafts and genuine sav
   await expect(model).toHaveValue('external-tab-alias');
   await page.locator('#systemModelProvider').selectOption('ollama');
   await model.selectOption(listed!);
-  expectedPayload = { provider: 'ollama', model: listed, reasoning_effort: '' };
+  const { allowed: access, review } = await (
+    await request.get('/api/personal-assistant/knowledge/provider-preview?provider=ollama')
+  ).json();
+  expect(access).toBe(false);
+  expect(review).toBeTruthy();
+  const save = {
+    provider: 'ollama',
+    model: listed,
+    reasoning_effort: '',
+    memory: { allowed: false, review }
+  };
+  expectedPayload = save;
   await page.locator('#saveSystemModelBtn').click();
+  await confirmDefaultModelPreview(page);
   await expect(page.locator('#systemModelStatusText')).toHaveText('Default model configured');
   expect(await (await request.get('/api/settings/system-model')).json()).toMatchObject({
     provider: 'ollama',
@@ -127,10 +147,7 @@ test('Default model utility preserves long aliases, dirty drafts and genuine sav
     model: '',
     configured: false
   });
-  expect(allowed).toEqual([
-    { provider: 'ollama', model: listed, reasoning_effort: '' },
-    { provider: '', model: '' }
-  ]);
+  expect(allowed).toEqual([save, { provider: '', model: '' }]);
   expect(unexpected).toEqual([]);
   expect((await relationship()).state).toBe('needs_hire');
 });
