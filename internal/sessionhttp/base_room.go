@@ -78,6 +78,8 @@ func (h *Handler) UpdateBaseRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var change struct {
+		ProjectID  string  `json:"project_id"`
+		Starred    *bool   `json:"starred"`
 		Interest   *string `json:"interest"`
 		Revision   string  `json:"revision"`
 		Appearance string  `json:"appearance"`
@@ -87,13 +89,31 @@ func (h *Handler) UpdateBaseRoom(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrictAction(w, r, &change, "Invalid room change") {
 		return
 	}
-	if change.Interest != nil {
-		if !validBaseInterest(*change.Interest) || change.Appearance != "" || change.NoteID != "" || change.Pinned != nil {
-			_ = orihttp.RespondBadRequest(w, "Choose one Base interest")
+	if change.Interest != nil || change.Starred != nil || change.ProjectID != "" {
+		interest := change.Interest != nil && validBaseInterest(*change.Interest) && change.Starred == nil && change.ProjectID == ""
+		star := change.Interest == nil && change.Starred != nil && change.ProjectID != ""
+		if (!interest && !star) || change.Appearance != "" || change.NoteID != "" || change.Pinned != nil {
+			_ = orihttp.RespondBadRequest(w, "Choose one interest or project")
 			return
 		}
 		c, err := h.readCollection(r.Context(), scope.OwnerUserID, scope.HomeID)
-		c.Interest = *change.Interest
+		if interest {
+			c.Interest = *change.Interest
+		} else {
+			ref, findErr := home.GetDirectoryReference(change.ProjectID)
+			if findErr != nil || ref == nil || ref.BaseProjectMarker == "" || c.Interest != "code" {
+				_ = orihttp.RespondNotFound(w, "Project not found in this Base")
+				return
+			}
+			if *change.Starred {
+				if c.Stars == nil {
+					c.Stars = make(map[string]bool)
+				}
+				c.Stars[ref.ID] = true
+			} else {
+				delete(c.Stars, ref.ID)
+			}
+		}
 		if err != nil || c.Revision != change.Revision || h.saveCollection(r.Context(), home, c) != nil {
 			_ = orihttp.RespondConflict(w, "Reopen this Base to check the latest collection.")
 			return

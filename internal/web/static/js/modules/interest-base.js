@@ -4,7 +4,7 @@ import { chromeText as text } from './workspace-command-chrome.js';
 import { roomHTML, studyObjects, travelObjects } from './base-room.js';
 import { baseGuideHTML, bindBaseGuide } from './base-guide.js';
 import { baseFileSources } from './base-guide-sources.js';
-import { iconHTML } from './home-tree-icons.js';
+import { collectionHTML, removeEntry } from './base-collection.js';
 import { openMusicProject } from './music-project.js';
 import { collectedPanel } from './music-base-overview.js';
 import {
@@ -36,35 +36,6 @@ function shelf(items, travel, desk) {
     ${rows ? `<ul>${rows}</ul>` : `<p>${intro}</p>`}
     ${desk ? '' : press('resource', travel ? 'Save place' : 'Save resource')}
     <p role="status"></p></section>`;
-}
-
-// Leave room for both kinds, even on a Base with many links or uploads.
-function baseFilesHTML(c) {
-  const page = c.page;
-  if (!page.workspace?.id || page.workspace.id !== c.workspaceId()) return '';
-  const sources = baseFileSources(page);
-  const folders = sources.folders.filter(item => item.id);
-  const files = sources.files.filter(item => item.id && item.path);
-  const count = folders.length + files.length;
-  if (!count) return '';
-  const links = folders.slice(-Math.max(2, 4 - files.length)).reverse();
-  const visible = links.concat(files.slice(links.length - 4).reverse());
-  const rows = visible
-    .map(item => {
-      const folder = item.kind === 'Folder';
-      const name = text(item.title || item.kind);
-      const icon = iconHTML(folder ? 'linked' : 'file', {
-        size: 20,
-        className: 'guide-source-icon'
-      });
-      return `<button type="button" data-home-press="base-${folder ? 'folder' : 'file'}-${text(item.id)}" title="${name}">
-      ${icon}<span><strong>${name}</strong><small>${folder ? 'Linked folder' : 'File in this Base'}</small></span>
-      ${iconHTML('caretRight', { size: 16, className: 'guide-source-icon' })}</button>`;
-    })
-    .join('');
-  return `<section class="home-experience-panel base-files" aria-label="Folders and files">
-    <header><h3>Folders &amp; files (${count})</h3>${press('base-files', 'View all in Files')}</header>
-    <div>${rows}</div></section>`;
 }
 
 const baseInterests = {
@@ -115,7 +86,16 @@ export function interestBaseHTML(c) {
   const room = roomHTML({
     title: travel ? 'Travel' : 'Study',
     actions: `<div class="home-experience-actions">${selector}${add}${hire}</div>`,
-    objects: travel ? travelObjects : studyObjects,
+    objects:
+      view?.collection?.interest === 'code'
+        ? studyObjects.map(row =>
+            row[0] === 'cabinet'
+              ? ['cabinet', 'Cabinet', 'Project workspaces', row[3], row[4]]
+              : row
+          )
+        : travel
+          ? travelObjects
+          : studyObjects,
     art: `<img src="/icons/base-study.svg${travel ? '#travel' : ''}" alt="Bookshelf on the left, pinboard above the desk and project cabinet on the right">`
   });
   const panels = view
@@ -135,7 +115,7 @@ export function interestBaseHTML(c) {
     <p role="status">${ready ? 'Your collection could not be read.' : 'Loading your collection…'}</p>${ready ? press('retry', 'Try again') : ''}</section>`
         )
         .join('');
-  return `<div class="interest-base home-experience">${baseGuideHTML(c)}${baseFilesHTML(c)}${room}<div class="base-material">${panels}</div></div>`;
+  return `<div class="interest-base home-experience">${baseGuideHTML(c)}${collectionHTML(c, view)}${room}<div class="base-material">${panels}</div></div>`;
 }
 
 // A late read must never replace another room's contents or a later save.
@@ -172,6 +152,7 @@ export function bindInterestBase(c, root) {
       panel?.querySelector('.base-room-sheet[open] h3, .base-room-side h3') ||
       panel?.querySelector('summary')
     )?.focus();
+    if (button?.closest('.base-files')) button.scrollIntoView({ block: 'nearest' });
   };
   void loadBaseRoom(c);
   const view = c.baseCollection.collected;
@@ -179,7 +160,8 @@ export function bindInterestBase(c, root) {
     c.baseCollection = null;
     await loadBaseRoom(c);
   };
-  bindBaseGuide(c, host, { id, active, refresh });
+  const env = { id, active, refresh };
+  bindBaseGuide(c, host, env);
   const update = async (trigger, change) => {
     // Each note receives an absolute pin state. Keep the other controls usable.
     if (!active() || !view || trigger.disabled) return;
@@ -193,12 +175,19 @@ export function bindInterestBase(c, root) {
         c.container.querySelector('[data-room-control="interest"]')?.focus();
       else if (change.appearance)
         c.container.querySelector('[data-room-control="appearance"]')?.focus();
+      else if (
+        change.project_id &&
+        !c.container.querySelector('[data-home-press="star-' + CSS.escape(change.project_id) + '"]')
+      )
+        focus('show-active');
       else focus(trigger.dataset.homePress);
     } catch (error) {
       if (!active()) return;
-      const panel = c.container.querySelector(
-        '.base-room-sheet[open],.base-room-side:not(:empty),.base-material'
-      );
+      const panel = change.project_id
+        ? c.container.querySelector('.base-files')
+        : c.container.querySelector(
+            '.base-room-sheet[open],.base-room-side:not(:empty),.base-material'
+          );
       const status = panel?.querySelector('[role="status"]');
       if (status) status.textContent = error.message;
       if ('interest' in change) trigger.value = view.collection?.interest || '';
@@ -223,6 +212,8 @@ export function bindInterestBase(c, root) {
     menu.querySelector('summary').focus();
   });
   host.addEventListener('click', async event => {
+    const remove = event.target.closest('[data-remove-entry]');
+    if (remove) return removeEntry(c, view, remove, env);
     const trigger = event.target.closest('[data-home-press]');
     if (!trigger || !active()) return;
     const menu = trigger.closest('.music-add');
@@ -250,6 +241,20 @@ export function bindInterestBase(c, root) {
     }
     if (action === 'retry') return refresh();
     if (!view) return;
+    if (/^show-(all|active|ideas)$/.test(action)) {
+      c.baseFilter = { id, value: action.slice(5) };
+      c.render();
+      focus(action);
+      return;
+    }
+    if (action.startsWith('star-')) {
+      const project = action.slice(5);
+      return update(trigger, {
+        project_id: project,
+        starred: !view.collection.stars?.[project],
+        revision: view.collection_revision
+      });
+    }
     const pin = action.match(/^(?:desk|shelf)-pin-(.+)$/);
     if (pin) {
       const item = view.items.find(row => row.kind === 'resource' && row.id === pin[1]);
@@ -295,12 +300,14 @@ export function bindInterestBase(c, root) {
           focus((action === 'resource' ? 'resource-' : 'collected-') + itemId);
         }
       });
-    } else if (/^(collected|focus|resource)(-|$)/.test(action)) {
+    } else if (/^(collected|focus|resource)(-|$)|^base-note-/.test(action)) {
+      const itemId = action.replace(/^(base-note-|[^-]+-?)/, '');
+      const resource = view.items.find(item => item.id === itemId)?.kind === 'resource';
       await openCollected({
         ...common,
         slug: c.workspaceSlug(),
-        itemId: action.replace(/^[^-]+-?/, ''),
-        section: action.startsWith('collected') ? 'board' : 'shelf',
+        itemId,
+        section: resource ? 'shelf' : 'board',
         travel: view.appearance === 'travel',
         writable: false,
         startProject

@@ -264,9 +264,13 @@ export function linkedWorkspacesHTML(c, title = 'Linked workspaces') {
   if (!c.isGroupWorkspace()) return '';
   // Unread or unreadable membership has no count; it is never "0".
   const group = c.page?.membersPanel?.readFailed ? null : c.page?.membersPanel?.group;
+  const software =
+    c.page?.interestBase &&
+    c.baseCollection?.collected?.collection?.interest === 'code' &&
+    c.baseCollection.id === c.workspaceId();
   return (
     '<section class="ws-cmd-linked-workspaces" aria-label="Linked workspaces"><header><h3>' +
-    text(title) +
+    text(software ? 'Project workspaces' : title) +
     ' <span data-members-count>' +
     (group ? '(' + directMembers(group).length + ')' : '') +
     '</span></h3>' +

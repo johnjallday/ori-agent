@@ -111,7 +111,9 @@ test('open an empty general Base with a manager', async ({ page }) => {
   await form.getByRole('button', { name: 'Choose manager' }).click();
   await confirmBaseManagers(page);
   await expect(page.locator('.interest-base')).toContainText('Ideas & references (0)');
-  await expect(page.locator('.ws-cmd-linked-workspaces')).toContainText('No projects yet');
+  await expect(page.locator('.ws-cmd-linked-workspaces')).toContainText(
+    'No project workspaces yet'
+  );
 });
 
 test('Places on Home and workspace pages, keyboard and narrow menu', async ({ page, request }) => {

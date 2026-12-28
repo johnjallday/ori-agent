@@ -11,6 +11,7 @@ import (
 )
 
 type baseCollection struct {
+	Stars    map[string]bool   `json:"stars,omitempty"`
 	Groups   map[string]string `json:"groups,omitempty"`
 	Interest string            `json:"interest,omitempty"`
 	Revision string            `json:"-"`

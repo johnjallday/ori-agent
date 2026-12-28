@@ -1,6 +1,7 @@
 package sessionhttp
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -153,4 +154,42 @@ func TestBaseProjectsIndividualWithoutMarker(t *testing.T) {
 	if err != nil || len(got.DirectoryReferences) == 0 || got.DirectoryReferences[len(got.DirectoryReferences)-1].BaseProjectMarker == "" {
 		t.Fatal("project classification did not persist")
 	}
+}
+
+func TestBaseProjectStarsRequireCurrentProjectAndRevision(t *testing.T) {
+	h, ws, picker, root := codeBaseTest(t)
+	testProjectFolder(t, root, "Atlas", "go.mod")
+	choices := projectReviewTest(t, h, ws, picker, root, false)
+	welcomePost(t, ws.ID, h.BaseProjects, map[string]any{"link": choices}, 200, nil)
+	latest, err := h.workspaceTaskStore.Get(ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := latest.DirectoryReferences[len(latest.DirectoryReferences)-1].ID
+	read := func() baseCollection {
+		c, err := h.readCollection(t.Context(), ws.OwnerUserID, ws.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	star := func(id, rev string, value bool, code int) {
+		t.Helper()
+		changeRoom(t, h, ws.ID, fmt.Sprintf(`{"project_id":%q,"starred":%t,"revision":%q}`, id, value, rev), code)
+	}
+	rev := read().Revision
+	star("other", rev, true, 404)
+	changeRoom(t, h, ws.ID, fmt.Sprintf(`{"project_id":%q,"starred":true,"interest":"code"}`, id), 400)
+	star(id, rev, true, 200)
+	star(id, rev, false, 409)
+	c := read()
+	if !c.Stars[id] || c.Revision == rev {
+		t.Fatal("lost active project")
+	}
+	star(id, c.Revision, false, 200)
+	if len(read().Stars) != 0 {
+		t.Fatal("still active")
+	}
+	changeRoom(t, h, ws.ID, fmt.Sprintf(`{"interest":"travel","revision":%q}`, read().Revision), 200)
+	star(id, read().Revision, true, 404)
 }

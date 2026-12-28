@@ -104,19 +104,43 @@ export function baseGuideHTML(c) {
   const saved = g.confirmed;
   const later = g.later && !saved;
   const review = hasMaterials(c) ? control('groups', 'Review names') : '';
+  const collection =
+    c.baseCollection?.id === c.workspaceId() && c.baseCollection.collected?.collection;
+  const projects =
+    collection?.interest === 'code' && baseFileSources(c.page).folders.filter(row => row.marker);
+  const starred = projects?.length && projects.some(row => collection.stars?.[row.id]);
+  const showActive =
+    starred &&
+    !saved &&
+    !g.draft &&
+    !(c.baseFilter?.id === c.workspaceId() && c.baseFilter.value === 'active');
+  let hint = 'Bring in a folder, a file, a link or a note. You can add more anytime.';
+  if (projects?.length) {
+    hint = starred
+      ? showActive
+        ? 'Pick up where you left off with your starred projects.'
+        : 'Unstar a project when you’re done. It stays in All projects.'
+      : 'Star the projects you’re working on to keep them in Active projects.';
+  } else if (review) {
+    hint = collection?.groups
+      ? 'Add more materials or review names to update your groups.'
+      : 'Want help grouping these items? You choose which names to share.';
+  }
   const title = g.draft
     ? 'Continue setup'
     : saved
       ? 'Edit setup'
       : later
         ? 'Set up with ' + g.manager
-        : 'Let’s set up';
+        : review
+          ? 'Add more'
+          : 'Let’s set up';
   if (later) return `<div class="base-offer is-later">${control('open', title)}${review}</div>`;
   const copy = g.draft
     ? 'Ready to pick up where we left off? Step ' + g.step + ' of 4.'
     : saved
       ? saved.purpose
-      : 'Bring in a folder, a file, a link or a note. You can add more anytime.';
+      : hint;
   const action = g.draft
     ? control('discard', 'Discard draft')
     : saved
@@ -126,7 +150,7 @@ export function baseGuideHTML(c) {
       ${c.agentCharacterHTML?.({ name: g.manager }) || ''}
       <div class="guide-message"><strong>${text(g.manager)} · Base manager</strong><p>${text(copy)}</p>
       ${!g.draft && saved?.areas?.length ? '<div class="guide-areas">' + saved.areas.map(area => '<span>' + text(area) + '</span>').join('') + '</div>' : ''}</div>
-      <div class="guide-buttons">${review}${!review && saved && !g.draft ? control('note', 'Draft a note') : ''}${control('open', title)}${action}</div>
+      <div class="guide-buttons">${showActive ? control('active', 'Show active projects') : ''}${review}${!review && saved && !g.draft ? control('note', 'Draft a note') : ''}${control('open', title)}${action}</div>
     </section>`;
 }
 
@@ -184,9 +208,11 @@ export function bindBaseGuide(c, host, env) {
   }
   if (!manager) c.baseGuide = null;
   else if (!offerState(c)) load();
-  host.querySelector('[data-home-press="add-sources"]')?.addEventListener('click', () => {
-    if (active()) openGuide(c, env, null);
-  });
+  for (const trigger of host.querySelectorAll('[data-home-press="add-sources"]')) {
+    trigger.addEventListener('click', () => {
+      if (active()) openGuide(c, env, null);
+    });
+  }
   const offer = host.querySelector('.base-offer');
   if (offer && c.focusBaseOffer === id) {
     c.focusBaseOffer = null;
@@ -208,6 +234,7 @@ export function bindBaseGuide(c, host, env) {
     const action = event.target.closest('[data-guide]')?.dataset.guide;
     const state = offerState(c);
     if (!action || !active() || !state || state.busy) return;
+    if (action === 'active') return host.querySelector('[data-home-press="show-active"]')?.click();
     if (action === 'retry') return load();
     if (
       action === 'discard' &&

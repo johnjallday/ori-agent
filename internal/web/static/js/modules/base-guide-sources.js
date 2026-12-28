@@ -15,7 +15,13 @@ export function baseFileSources(page) {
   for (const dir of page.directories || []) {
     if (dir.internal || dir.missing || dir.source !== 'reference') continue;
     const title = dir.name || dir.path?.split(/[\\/]/).filter(Boolean).pop();
-    folders.push({ kind: 'Folder', id: dir.id, title });
+    folders.push({
+      kind: 'Folder',
+      id: dir.id,
+      title,
+      marker: dir.base_project_marker,
+      access: dir.access
+    });
   }
   for (const file of page.files || []) {
     const meta = file.file_meta;
