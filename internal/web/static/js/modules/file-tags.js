@@ -168,7 +168,19 @@ function editFiles(id, view, files, tag, kind, preselect) {
   head.append(node('strong', 'Files · Private tags'), button('Cancel', close));
   dialog.append(head, body);
   document.body.append(dialog);
-  dialog.onclose = () => dialog.remove();
+  const controller = new AbortController();
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.hidden) close();
+    },
+    { signal: controller.signal }
+  );
+  watchTags(close, controller.signal);
+  dialog.onclose = () => {
+    controller.abort();
+    dialog.remove();
+  };
   dialog.showModal();
   const title = node(
     'h2',

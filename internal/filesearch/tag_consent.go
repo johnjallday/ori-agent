@@ -100,7 +100,8 @@ func (s *Service) tagAssistance(ctx context.Context, owner string, t *tagSession
 		view.Approval = approval
 		return &view, nil
 	}
-	if !t.current() {
+	var revision string
+	if err := s.DB.QueryRowContext(ctx, "SELECT revision FROM document_tags WHERE owner=? AND root=?", owner, root.Witness).Scan(&revision); err != nil || revision != t.revision || !t.current() {
 		return nil, ErrLink
 	}
 	if kind == "ai" {
@@ -125,7 +126,7 @@ func (s *Service) tagAssistance(ctx context.Context, owner string, t *tagSession
 }
 
 func (t *tagSession) readText(ctx context.Context, files []AwayFile) error {
-	coverage := TagCoverage{Names: t.Coverage.Names, Skipped: t.Coverage.Skipped, Limited: t.Coverage.Limited, Text: true, AI: t.Coverage.AI}
+	coverage := TagCoverage{Names: t.Coverage.Names, Skipped: t.ScanSkipped, Limited: t.Coverage.Limited, Text: true, AI: t.Coverage.AI}
 	coverage.Skipped += len(t.Last) - len(files)
 	for _, f := range files {
 		if !t.current() {

@@ -72,11 +72,12 @@ type tagRecord struct {
 }
 
 type tagBook struct {
-	Draft    []TagEdit
-	History  []tagUndo
-	Last     []AwayFile
-	Coverage TagCoverage
-	Records  map[string]*tagRecord
+	Draft       []TagEdit
+	History     []tagUndo
+	Last        []AwayFile
+	ScanSkipped int
+	Coverage    TagCoverage
+	Records     map[string]*tagRecord
 }
 
 func tagDigest(value any) string {
@@ -126,9 +127,9 @@ func (b *tagBook) observe(f AwayFile) *tagRecord {
 	return rec
 }
 
-func (rec *tagRecord) view() TaggedFile {
-	row := TaggedFile{Path: rec.File.Path, Version: tagDigest(rec.File), Tags: []Tag{}}
-	for _, t := range rec.Tags {
+func (r *tagRecord) view() TaggedFile {
+	row := TaggedFile{Path: r.File.Path, Version: tagDigest(r.File), Tags: []Tag{}}
+	for _, t := range r.Tags {
 		if t.State != "dismissed" {
 			row.Tags = append(row.Tags, t)
 		}

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, readFile, readdir, realpath, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -24,8 +25,26 @@ test('private tags connect two originals without indexing or AI', async ({
   expect((await (await request.get('/api/settings/system-paths')).json()).home_dir).toBe(home);
   expect(await realpath(home)).toBe(home);
   const root = join(home, 'Documents');
-  const mode = process.env.ORI_TAG_STAGE;
-  if (!mode || mode === 'setup') {
+  const restart = process.env.ORI_TAG_STAGE === 'restart';
+  const original = join(root, 'Filed/Scan 0042.pdf');
+  const excluded = join(root, 'Filed/Private/Secret receipt.txt');
+  const attribute = 'com.apple.metadata:_kMDItemUserTags';
+  const baseline = join(base, 'tagging-originals.json');
+  const sentinel = new Date('2001-01-02T00:00:00Z');
+  async function snapshot() {
+    const originals = [];
+    for (const path of (await readdir(root, { recursive: true })).sort()) {
+      const file = join(root, path);
+      expect(await realpath(file)).toBe(file);
+      if ((await stat(file)).isFile()) {
+        const bytes = (await readFile(file)).toString('base64');
+        const tags = execFileSync('/usr/bin/xattr', ['-lx', file], { encoding: 'utf8' });
+        originals.push({ path, bytes, tags });
+      }
+    }
+    return JSON.stringify(originals);
+  }
+  if (!restart) {
     await freshGuidedHQ(request);
     await mkdir(root);
     for (const dir of ['Filed', 'Studio', 'Filed/Private', 'Trips', 'Trips 2026', 'Trips 2027'])
@@ -37,6 +56,16 @@ test('private tags connect two originals without indexing or AI', async ({
     await writeFile(join(root, 'Studio/FabFilter manual.txt'), 'FabFilter manual');
     await writeFile(join(root, 'Filed/Private/Secret receipt.txt'), 'Do not read');
     await writeFile(join(root, 'Untitled.txt'), 'unknown');
+    execFileSync('/usr/bin/xattr', [
+      '-w',
+      attribute,
+      '<plist version="1.0"><array><string>Synthetic</string></array></plist>',
+      original
+    ]);
+    const before = await snapshot();
+    expect(before).toContain(attribute);
+    await writeFile(baseline, before);
+    await utimes(excluded, sentinel, (await stat(excluded)).mtime);
     const hq = (await (await request.get('/api/personal-hq/status')).json()).status.workspace.id;
     async function quick(action: string, fields = {}) {
       const response = await request.post('/api/personal-assistant/everyday-folders', {
@@ -66,30 +95,50 @@ test('private tags connect two originals without indexing or AI', async ({
     if (r.method() === 'POST' && r.url().endsWith('/document-tags'))
       calls.push(r.postDataJSON().action);
   });
-  page.on('pageerror', error => console.log(error.message));
+  page.on('pageerror', error => console.log(error.stack));
   const shot = (name: string) =>
-    page.screenshot({ path: 'tasks/evidence-documents-tagging/' + name + '.png' });
+    page.screenshot({
+      animations: 'disabled',
+      path: 'tasks/evidence-documents-tagging/' + name + '.png'
+    });
   const manager = page.locator('[data-cmd-documents-manager]:visible').first();
   const card = page.locator('#workspaceDocumentsLook');
   const dialog = page.locator('dialog.doc-tags');
+  const mobile = async (name: string, panel = dialog) => {
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('html').evaluate(el => el.setAttribute('data-bs-theme', 'dark'));
+    await expect(panel).toBeVisible();
+    await expect
+      .poll(() => panel.evaluate(el => el.scrollWidth - el.clientWidth))
+      .toBeLessThanOrEqual(1);
+    if (name === 'preview') {
+      const action = panel.getByRole('button', { name: 'Dismiss' }).last();
+      await action.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      await action.click({ trial: true });
+    }
+    await shot(name + '-dark-mobile');
+    await page.locator('html').evaluate(el => el.setAttribute('data-bs-theme', 'light'));
+    await page.setViewportSize(size);
+  };
   const button = (name: string) => dialog.getByRole('button', { name, exact: true });
-  if (mode !== 'files' && mode !== 'home' && mode !== 'restart') {
+  if (!restart) {
     await page.goto('/workspaces/documents?mode=map');
     await manager.click();
-    if (!mode || mode === 'setup') {
-      await card.getByRole('button', { name: 'Documents first look…' }).click();
-      await Promise.all([
-        page.waitForEvent('load'),
-        card.getByRole('button', { name: 'Start first look' }).click()
-      ]);
-      await manager.click();
-    }
+    await card.getByRole('button', { name: 'Documents first look…' }).click();
+    await Promise.all([
+      page.waitForEvent('load'),
+      card.getByRole('button', { name: 'Start first look' }).click()
+    ]);
+    await manager.click();
     await expect(card).toContainText('Find related files');
     await shot('introduction');
     await card.getByText('Explore tags', { exact: true }).click();
     await expect(dialog).toContainText('Top-level names');
     await expect(dialog).not.toContainText('Scan 0042');
-    await button('Not now').click();
+    await button('Not now').focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toHaveCount(0);
     expect(calls).toEqual(['options']);
     await card.getByText('Explore tags', { exact: true }).click();
     await dialog.getByRole('checkbox', { name: /Filed/ }).check();
@@ -98,6 +147,7 @@ test('private tags connect two originals without indexing or AI', async ({
     await dialog.getByRole('checkbox', { name: /Include subfolders/ }).check();
     await dialog.getByRole('textbox').fill('Filed/Private');
     await shot('selection');
+    await mobile('selection');
     await button('Check selection').click();
     await expect(dialog).toContainText('Filed/Private');
     await shot('scope');
@@ -116,6 +166,7 @@ test('private tags connect two originals without indexing or AI', async ({
     await expect(dialog).toContainText('Receipts');
     await expect(dialog).not.toContainText('Secret receipt');
     await button('No AI').click();
+    await expect(dialog).toContainText('AI declined');
     await expect(dialog).toContainText('Receipts');
     expect(calls.filter(a => ['text', 'ai'].includes(a))).toEqual(['text']);
     await shot('local');
@@ -123,6 +174,7 @@ test('private tags connect two originals without indexing or AI', async ({
       dialog.locator('details').filter({ has: page.locator('summary strong', { hasText: name }) });
     await tagGroup('Music production').locator('summary').click();
     await shot('group');
+    await mobile('group');
     await tagGroup('Music production').getByText('Accept selected').click();
     await expect(button('Check changes · 2 files')).toBeVisible();
     await tagGroup('Receipts').locator('summary').click();
@@ -134,6 +186,7 @@ test('private tags connect two originals without indexing or AI', async ({
     await button('Check changes · 2 files').click();
     await expect(dialog.locator('article')).toHaveCount(3);
     await shot('confirm');
+    await mobile('confirm');
     await button('Apply changes').click();
     await expect(dialog).toContainText('Last change · 2 files');
     await expect(dialog).toContainText('Saved tags');
@@ -148,16 +201,32 @@ test('private tags connect two originals without indexing or AI', async ({
     if ((await entry.first().getAttribute('aria-expanded')) === 'false')
       await entry.first().click();
   };
-  if (mode !== 'home' && mode !== 'restart') {
+  if (!restart) {
     await page.goto('/workspaces/documents?mode=files');
     await expand(page.locator('.wf-tree [data-key*="/l/"]'));
     await expand(row('ld', 'Filed'));
     const receipt = row('lf', 'Filed/Scan 0042.pdf');
     await expect(receipt).toContainText('Music production');
     await expect(receipt).toContainText('Suggested');
+    for (const action of ['Add to selected', 'Remove from selected']) {
+      await page.locator('.wf-tree').getByRole('button', { name: 'Edit tags' }).click();
+      for (const name of ['Untitled.txt', 'Filed/Scan 0042.pdf'])
+        await dialog.getByRole('checkbox', { name }).check();
+      await dialog.getByLabel('Tag name').fill('Equipment');
+      await button(action).click();
+      await expect(dialog).toContainText('Change tags on 2 files?');
+      if (action.startsWith('Add')) await shot('bulk-editor');
+      await button('Apply changes').click();
+      await expect(dialog).toHaveCount(0);
+      if (action.startsWith('Add')) {
+        await expect(row('lf', 'Untitled.txt')).toContainText('Equipment');
+        await shot('bulk');
+      } else await expect(row('lf', 'Untitled.txt')).not.toContainText('Equipment');
+    }
     await receipt.locator('span').filter({ hasText: 'Scan 0042.pdf' }).click();
     await expect(preview).toContainText('Local text · page 1');
     await shot('files');
+    await mobile('preview', preview);
     const receiptTag = preview.locator(':scope > div').filter({ hasText: 'Receipts' });
     await receiptTag.getByRole('button', { name: 'Edit', exact: true }).click();
     await dialog.getByLabel('Tag name').fill('Studio purchases');
@@ -202,6 +271,7 @@ test('private tags connect two originals without indexing or AI', async ({
   await expect(dialog).toContainText('Studio/FabFilter manual.txt');
   await expect(dialog).not.toContainText('Secret receipt');
   await shot('music');
+  await mobile('music');
   await button('Studio purchases').click();
   await expect(dialog).toContainText('1 saved match');
   await dialog.getByText('No saved tags', { exact: true }).first().click();
@@ -219,5 +289,36 @@ test('private tags connect two originals without indexing or AI', async ({
     dialog.locator('summary strong').filter({ hasText: 'Software licenses' })
   ).toHaveCount(0);
   await shot('resumed');
-  if (mode === 'home') expect(calls.filter(a => ['names', 'text', 'ai'].includes(a))).toEqual([]);
+  if (restart) {
+    const undo = async () => {
+      await button('Undo').click();
+      await button('Confirm undo').click();
+      await expect(dialog).toContainText('Review by tag');
+    };
+    await undo();
+    await expect(
+      dialog.locator('summary strong').filter({ hasText: 'Software licenses' })
+    ).toHaveCount(1);
+    await shot('undo-dismissal');
+    await undo();
+    await expect(dialog).toContainText('Receipts');
+    await expect(dialog).not.toContainText('Studio purchases');
+    await shot('undo-correction');
+    await undo();
+    await expect(dialog).toContainText('Equipment');
+    await undo();
+    await expect(dialog).not.toContainText('Equipment');
+    await undo();
+    await expect(dialog.getByRole('heading', { name: 'Saved tags' })).toHaveCount(0);
+    await expect(dialog).toContainText('Suggested tags');
+    await expect(dialog).toContainText('Music production');
+    await expect(button('Undo')).toHaveCount(0);
+    await shot('undo-batch');
+  }
+  expect(calls.filter(a => ['names', 'text', 'offer-ai', 'ai'].includes(a))).toEqual(
+    restart ? [] : ['names', 'text']
+  );
+  expect((await stat(excluded)).atimeMs).toBe(sentinel.getTime());
+  expect(await snapshot()).toBe(await readFile(baseline, 'utf8'));
+  if (!restart) await utimes(excluded, sentinel, (await stat(excluded)).mtime);
 });

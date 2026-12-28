@@ -92,6 +92,7 @@ export function openTags(id, options = {}) {
   document.body.append(dialog);
   const controller = new AbortController();
   let seq = 0;
+  let declined = false;
   dialog.onclose = () => {
     controller.abort();
     dialog.remove();
@@ -118,6 +119,23 @@ export function openTags(id, options = {}) {
     }
   }
   const review = () => request('review', {}, show);
+  const invalidate = () => {
+    if (!dialog.open) return;
+    seq++;
+    page('Check the latest review', button('Reload review', review, true));
+  };
+  changes?.addEventListener('message', invalidate, { signal: controller.signal });
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.hidden) invalidate();
+    },
+    { signal: controller.signal }
+  );
+  const decline = () => {
+    declined = true;
+    review();
+  };
   const browse = tag =>
     request('review', { paths: options.paths, reference: options.reference }, view =>
       browseTags(view, { page, line, check, review, close }, tag)
@@ -158,7 +176,10 @@ export function openTags(id, options = {}) {
           );
           const confirm = button(
             ai ? 'Send once' : 'Read text once',
-            () => request(kind, { revision: offer.revision, approval: offer.approval }, show),
+            () => {
+              if (ai) declined = false;
+              request(kind, { revision: offer.revision, approval: offer.approval }, show);
+            },
             true
           );
           page(
@@ -175,13 +196,13 @@ export function openTags(id, options = {}) {
                 `${offer.selected.length} files`
             ),
             evidence,
-            line(confirm, button(ai ? 'Decline AI' : 'Cancel read', review))
+            line(confirm, button(ai ? 'Decline AI' : 'Cancel read', ai ? decline : review))
           );
         });
       more.prepend(
         button('Review local text', () => assist('text')),
         button('Preview AI request', () => assist('ai')),
-        button('No AI', review)
+        declined ? node('small', 'Continuing locally · AI declined') : button('No AI', decline)
       );
     }
     renderReview(view, { page, request, show, close, line, check }, stats, more);

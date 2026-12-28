@@ -118,7 +118,9 @@
 .doc-tags label {
   cursor: pointer;
 }
-.doc-tags fieldset label {
+.doc-tags fieldset > label {
+  display: flex !important;
+  width: 100%;
   flex-wrap: nowrap;
   padding: 0.48rem 0;
   border-bottom: 1px solid var(--bs-border-color);
@@ -311,9 +313,10 @@
   outline-offset: 1px;
 }
 
-.doc-tags button[aria-pressed="true"] {
-  background: var(--ink-tag);
-  color: var(--bs-body-bg);
+.doc-tags button[aria-pressed="true"],
+.doc-tags button[aria-pressed="true"]:hover {
+  background: #176143 !important;
+  color: #fff !important;
 }
 .doc-tags button[aria-pressed="true"]::before {
   content: "✓ ";

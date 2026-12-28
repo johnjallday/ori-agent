@@ -2,6 +2,7 @@ package filesearch
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -68,6 +69,12 @@ func TestDocumentTagScanConsentExclusionsAndModelEvidence(t *testing.T) {
 	if _, err := f.DocumentTags(ctx, "local", resolve, q); err == nil {
 		t.Fatal("replayed read")
 	}
+	again := post(TagRequest{Action: "offer-text", Revision: v.Revision})
+	q.Approval = again.Approval
+	v = post(q)
+	if v.Coverage.Skipped != 1 {
+		t.Fatal("fresh approval double-counted skipped files", v.Coverage)
+	}
 	ai := post(TagRequest{Action: "offer-ai", Revision: v.Revision})
 	pin = "second"
 	send := TagRequest{Action: "ai", Revision: v.Revision, Approval: ai.Approval}
@@ -80,6 +87,12 @@ func TestDocumentTagScanConsentExclusionsAndModelEvidence(t *testing.T) {
 	v = post(send)
 	if called != 1 || !slices.ContainsFunc(v.Files[1].Tags, func(tag Tag) bool { return tag.Name == "Studio" }) || slices.ContainsFunc(v.Files[1].Tags, func(tag Tag) bool { return tag.Name == "Invented" }) {
 		t.Fatal(v)
+	}
+	selection.Tokens = selection.Tokens[:1]
+	selection.Exclude = nil
+	v = post(TagRequest{Action: "names", Selection: selection, Revision: v.Revision})
+	if slices.ContainsFunc(v.Files, func(file TaggedFile) bool { return file.Path == "Scan.txt" }) {
+		t.Fatal("retained untagged file from previous selection")
 	}
 }
 
@@ -110,5 +123,28 @@ func TestDocumentTagScanLimitsDepthAndRejectsSwappedOriginal(t *testing.T) {
 		if _, err = f.DocumentTags(ctx, "local", resolve, q); err == nil {
 			t.Fatal("swapped file or folder")
 		}
+	}
+}
+
+func TestDocumentTagLargeReviewReportsPartialAndDoesNotIndex(t *testing.T) {
+	f, scope := tagFixture(t)
+	folder := filepath.Join(f.docs, "Filed")
+	must(t, os.Mkdir(folder, 0700))
+	for i := 0; i < tagScanLimit+20; i++ {
+		must(t, os.WriteFile(filepath.Join(folder, fmt.Sprintf("Receipt %04d.txt", i)), []byte("test"), 0600))
+	}
+	ctx := t.Context()
+	opts, _, err := scope.Root.tagOptions(ctx)
+	must(t, err)
+	q := TagRequest{Action: "names", Selection: &TagSelection{Tokens: []string{opts[0].Token}}}
+	v, err := f.DocumentTags(ctx, "local", func() (TagScope, error) { return scope, nil }, q)
+	must(t, err)
+	if !v.Coverage.Limited || len(v.Files) != tagScanLimit || v.Coverage.Read != 0 {
+		t.Fatal(v.Coverage)
+	}
+	var count int
+	must(t, f.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM filename_sources").Scan(&count))
+	if count != 0 {
+		t.Fatal("scan created a permanent source")
 	}
 }

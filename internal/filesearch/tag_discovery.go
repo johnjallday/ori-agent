@@ -57,6 +57,22 @@ func (t *tagSession) scanNames(ctx context.Context, selection *TagSelection) err
 			return ErrRequest
 		}
 	}
+	// A previous selection is not a permanent catalogue of untagged files.
+	// Keep pins referenced by a paused edit or by an undo receipt.
+	pins := map[string]bool{}
+	for _, edit := range t.Draft {
+		pins[edit.Version] = true
+	}
+	for _, h := range t.History {
+		for _, edit := range h.Receipt.Edits {
+			pins[edit.Version] = true
+		}
+	}
+	for id, r := range t.Records {
+		if len(r.Tags) == 0 && !pins[tagDigest(r.File)] {
+			delete(t.Records, id)
+		}
+	}
 	t.Last = nil
 	t.Coverage = TagCoverage{}
 	// Never walk a branch simply to discard its results later.
@@ -111,6 +127,7 @@ func (t *tagSession) scanNames(ctx context.Context, selection *TagSelection) err
 	}
 	t.Coverage.Names = len(t.Last)
 	t.Coverage.Skipped += skipped
+	t.ScanSkipped = t.Coverage.Skipped
 	slices.SortFunc(t.Last, func(a, b AwayFile) int { return strings.Compare(a.Path, b.Path) })
 	return nil
 }
