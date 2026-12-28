@@ -70,7 +70,7 @@ func (t *tagSession) scanNames(ctx context.Context, selection *TagSelection) err
 		}
 	}
 	for id, r := range t.Records {
-		if len(r.Tags) == 0 && !pins[tagDigest(r.File)] {
+		if len(r.Tags) == 0 && !pins[tagDigest(r.File)] && !t.keepsOriginal(id) {
 			delete(t.Records, id)
 		}
 	}

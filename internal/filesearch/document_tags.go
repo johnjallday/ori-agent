@@ -75,6 +75,7 @@ type tagRecord struct {
 }
 
 type tagBook struct {
+	Collections []tagCollection
 	Draft       []TagEdit
 	History     []tagUndo
 	Last        []AwayFile
