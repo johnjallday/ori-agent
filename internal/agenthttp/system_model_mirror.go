@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
+	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/store"
 )
@@ -116,14 +117,13 @@ func (e *SystemModelSaveError) Unwrap() error { return e.Err }
 // ApplySystemModel saves provider and model as Settings → Default model with
 // the checks a Settings save makes: the provider must be registered on this
 // server, the values must pass the settings validation, and the reasoning level
-// is kept for Codex only (default medium) and cleared for everyone else. After
-// the save the protected system assistant is aligned, as a Settings save does,
-// so the drawer talks on the new model without a restart.
+// is kept for Codex only (default medium) and cleared for everyone else. The
+// production manager publishes only after the settings have been written.
 //
 // It is the one vetted write behind both the agent-edit mirror and the
 // personal assistant hire. It returns ErrSystemModelIncomplete,
 // *UnavailableProviderError, a settings validation error, or a
-// *SystemModelSaveError, and changes nothing on any of them except the last.
+// *SystemModelSaveError.
 func ApplySystemModel(writer SystemModelWriter, providers ProviderAvailability, st store.Store, provider, model, reasoningEffort string) error {
 	if writer == nil {
 		return errors.New("the Default model cannot be saved on this server")
@@ -137,6 +137,17 @@ func ApplySystemModel(writer SystemModelWriter, providers ProviderAvailability, 
 		if registered, err := providers.GetProvider(provider); err != nil || llm.ToolMissing(registered) {
 			return &UnavailableProviderError{Provider: provider}
 		}
+	}
+	// The production manager commits the model and reasoning as one write.
+	// Mirroring an agent never grants that provider access to memory.
+	if manager, ok := writer.(*config.Manager); ok {
+		if err := manager.SaveDefaultModel(provider, model, systemReasoningEffortFor(provider, reasoningEffort), nil); err != nil {
+			if errors.Is(err, config.ErrModelSave) {
+				return &SystemModelSaveError{Err: err}
+			}
+			return err
+		}
+		return nil
 	}
 	if err := writer.SetSystemModel(provider, model); err != nil {
 		return err

@@ -854,7 +854,11 @@ test('with no default model the card asks for one first, then shows the plan', a
     return { ok: true, json: async () => payload };
   };
   const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
-    fetchImpl
+    fetchImpl,
+    reviewModel: async model => {
+      assert.equal(model.provider, 'claude');
+      return true;
+    }
   });
   await flush();
   assert.equal(text(card, 'h3'), 'Choose a model for your Base');
@@ -1405,7 +1409,7 @@ test('a saved manager is preselected, and no model still lets the agent be hired
   assert.equal(folderAgentHireChoice(unset.hire).model, undefined);
 });
 
-test('with no default model the hire asks for one and Hire & build waits for it', () => {
+test('with no default model the hire asks for one and Hire & build waits for it', async () => {
   const view = folderAgentCardView({
     choice_token: 'fa-ask',
     folder_name: 'Ori Music Demo',
@@ -1422,7 +1426,12 @@ test('with no default model the hire asks for one and Hire & build waits for it'
   assert.equal(view.hire.askModel, true);
   assert.equal(folderAgentHireReady(view.hire), false);
   const started = [];
+  let accepted = false;
   const card = renderFolderAgentCard(view, stubDocument(), {
+    reviewModel: async choice => {
+      assert.equal(choice.provider, 'claude');
+      return accepted;
+    },
     onStart: (brief, button, hire) => started.push(plain(hire))
   });
   const start = card.querySelector('.folder-agent-card__start');
@@ -1449,7 +1458,10 @@ test('with no default model the hire asks for one and Hire & build waits for it'
   assert.equal(chipText(), 'claude-sonnet-5-5 (claude)');
   assert.equal(chip.dataset.modelState, 'chosen');
   assert.equal(start.disabled, false);
-  start.listeners.click();
+  await start.listeners.click();
+  assert.deepEqual(started, []);
+  accepted = true;
+  await start.listeners.click();
   assert.deepEqual(started.at(-1), {
     name: 'Ori Music Demo Manager',
     mandate: '',

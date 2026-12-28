@@ -1,0 +1,57 @@
+{{define "my-memory.tmpl"}}
+<section id="personalHQKnowledge" class="profile-knowledge reviewed-knowledge" aria-labelledby="reviewedKnowledgeTitle" aria-busy="true">
+  <header class="profile-knowledge-header">
+    <div>
+      <div class="profile-page-kicker">Personal HQ · My Memory</div>
+      <h2 id="reviewedKnowledgeTitle" class="profile-knowledge-title">Global memory</h2>
+      <p class="profile-knowledge-subtitle">Choose which AI providers can use your approved facts in Provider preview. Each starts off. Workspace memory, My Notes and suggestions stay separate.</p>
+    </div>
+    <div class="reviewed-knowledge-source-actions">
+      <button type="button" id="exportMemory" class="modern-btn modern-btn-primary">Use with another AI</button>
+      <button type="button" id="previewProviderMemory" class="modern-btn modern-btn-secondary">Provider preview</button>
+      <button type="button" id="refreshKnowledge" class="modern-btn modern-btn-secondary">Refresh</button>
+      <button type="button" id="checkSavedKnowledge" class="modern-btn modern-btn-secondary">Check saved app evidence</button>
+    </div>
+  </header>
+  <p id="personalHQKnowledgeStatus" class="user-knowledge-status" role="status" aria-live="polite">Checking your Personal HQ…</p>
+  <a id="personalHQBuildLink" href="/?quest=build-hq" class="modern-btn modern-btn-secondary" hidden>Build or repair Personal HQ</a>
+  <details class="memory-add" open>
+    <summary>Add a fact</summary>
+    <form id="addPersonalHQFact" class="modern-card reviewed-knowledge-add" aria-labelledby="addPersonalHQFactTitle">
+      <h3 id="addPersonalHQFactTitle">Tell your assistant what to remember</h3>
+      <p>A fact is saved to Personal HQ only when you choose Save this fact. Use your profile for identity and communication preferences.</p>
+      <div class="reviewed-knowledge-add-fields">
+        <label for="personalHQFactCategory">Category</label>
+        <select id="personalHQFactCategory" class="form-select">
+          <option value="projects">Projects and priorities</option>
+          <option value="how_you_work">How you work</option>
+          <option value="people">People</option>
+          <option value="routines">Routines</option>
+        </select>
+        <label for="personalHQFactText">Exact wording</label>
+        <textarea id="personalHQFactText" class="form-control" rows="2" maxlength="500" placeholder="A priority, person, or routine you want your assistant to remember"></textarea>
+        <small id="personalHQFactLimit">0 / 500 UTF-8 bytes</small>
+      </div>
+      <button id="savePersonalHQFact" type="submit" class="modern-btn modern-btn-primary">Save this fact</button>
+    </form>
+  </details>
+  <div class="reviewed-knowledge-grid">
+    <!-- Approved facts come first, including on narrow screens. -->
+    <section class="modern-card reviewed-knowledge-facts" aria-labelledby="reviewedFactsTitle">
+      <span class="profile-page-kicker">My Memory</span>
+      <h3 id="reviewedFactsTitle">Facts you approved</h3>
+      <div id="reviewedKnowledgeFacts" class="reviewed-knowledge-list"></div>
+    </section>
+    <section class="modern-card reviewed-knowledge-review" aria-labelledby="reviewQueueTitle">
+      <span class="profile-page-kicker">Before it becomes context</span>
+      <h3 id="reviewQueueTitle">Needs your review</h3>
+      <div id="reviewedKnowledgeQueue" class="reviewed-knowledge-list"></div>
+    </section>
+  </div>
+  <section id="reviewedProfileFields" hidden>
+    <h3 class="profile-knowledge-title">Reviewed profile fields</h3>
+    <div class="reviewed-knowledge-list"></div>
+  </section>
+  <p class="reviewed-knowledge-footnote">You can change or forget approved facts here. Manage workspace memory in each workspace.</p>
+</section>
+{{end}}

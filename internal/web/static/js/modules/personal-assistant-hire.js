@@ -12,6 +12,8 @@
  * published on window.OriAssistantHire at the end of this file.
  */
 
+import { reviewHireModel } from './memory-provider.js';
+
 // The route Ori's deterministic Personal HQ walkthrough activates on.
 export const HQ_QUEST_ROUTE = '/?quest=build-hq';
 
@@ -725,6 +727,7 @@ if (typeof window !== 'undefined') {
     personalAssistantRecoveryView,
     getOrCreateHireRequestId,
     clearHireRequestId,
+    reviewHireModel,
     submitHire,
     submitRepair,
     fetchRecoveryDiagnosis,

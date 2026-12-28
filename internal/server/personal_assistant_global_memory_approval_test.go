@@ -93,7 +93,7 @@ func TestApprovedWorkspaceFactReachesTheAssistantAndOutlivesItsWorkspace(t *test
 		workspaces: builder.workspaceStore, knowledge: builder.server.Storage.PersonalAssistantKnowledge,
 	}
 	pending, err := adapter.ResolvePersonalAssistantContext(ctx, "local")
-	if err != nil || strings.Contains(pending.HQMemory, fact) {
+	if err != nil || strings.Contains(pending.ApprovedMemory, fact) {
 		t.Fatalf("a pending proposal reached the assistant: %+v %v", pending, err)
 	}
 
@@ -107,8 +107,8 @@ func TestApprovedWorkspaceFactReachesTheAssistantAndOutlivesItsWorkspace(t *test
 	assertGlobal := func(when string) {
 		t.Helper()
 		resolved, err := adapter.ResolvePersonalAssistantContext(ctx, "local")
-		if err != nil || !strings.Contains(resolved.HQMemory, "## Global memory (Personal HQ, user-approved)") ||
-			!strings.Contains(resolved.HQMemory, fact) ||
+		if err != nil || !strings.Contains(resolved.ApprovedMemory, "## Global memory (Personal HQ, user-approved)") ||
+			!strings.Contains(resolved.ApprovedMemory, fact) ||
 			resolved.Sources["reviewed_personal_hq_memory"].Status != "available" {
 			t.Fatalf("%s: approved fact missing from the assistant's context: %+v %v", when, resolved, err)
 		}

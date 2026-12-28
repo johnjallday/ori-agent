@@ -203,3 +203,14 @@ test('a reviewed line has a strict UTF-8 byte limit and no blank, multiline, con
   assert.equal(reviewTextValid('hidden\u0000byte'), false);
   assert.equal(reviewTextValid('visual\u202espoof'), false);
 });
+
+test('interrupted approved changes remain recoverable and never show as current facts', () => {
+  const pending = {
+    id: 'a',
+    version: 3,
+    state: 'approved',
+    review_unavailable: 'operation_pending',
+    can_resume_forget: true
+  };
+  assert.deepEqual(groupReviewedKnowledge([pending]), { queue: [pending], approved: [] });
+});

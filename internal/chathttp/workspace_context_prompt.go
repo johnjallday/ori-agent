@@ -78,7 +78,12 @@ func (h *Handler) resolveAgentBasePromptVars(ctx context.Context, routeCtx norma
 	if h == nil || ag == nil || ag.Agent == nil {
 		return false
 	}
-	prompt := ag.Agent.Settings.SystemPrompt
+	original := ag.Settings.SystemPrompt
+	prompt := workspace.WithoutLegacyReviewedMemory(original)
+	if prompt != original {
+		ag.authoredPrompt = &original
+		ag.Settings.SystemPrompt = prompt
+	}
 	if !promptvars.HasVariables(prompt) {
 		return false
 	}
@@ -143,7 +148,8 @@ func (h *Handler) resolveAgentBasePromptVars(ctx context.Context, routeCtx norma
 		Tools:       tools,
 	})
 	if hadVars {
-		ag.Agent.Settings.SystemPrompt = resolved
+		ag.authoredPrompt = &original
+		ag.Settings.SystemPrompt = resolved
 	}
 	return hadVars
 }
@@ -246,7 +252,7 @@ func (h *Handler) reviewedHQMemorySection(ctx context.Context, routeCtx normaliz
 	if err != nil || strings.TrimSpace(userID) == "" {
 		return ""
 	}
-	section, err := h.reviewedMemory.Section(ctx, userID, ws.ID, principal)
+	section, err := workspace.ReviewedSection(ctx, routeCtx.AgentName, userID, ws.ID, principal)
 	if err != nil {
 		return ""
 	}

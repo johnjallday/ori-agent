@@ -2,6 +2,7 @@ package settingshttp
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -34,6 +35,7 @@ type macWakeService interface {
 }
 
 type Handler struct {
+	ReviewMemoryDecision    func(*http.Request, string, string, bool) (*config.MemoryDecision, error)
 	store                   store.Store
 	configManager           *config.Manager
 	clientFactory           *client.Factory
@@ -1199,6 +1201,10 @@ func providerRequiresKey(name string) bool {
 
 // SystemModelRequest represents a request to update the system model
 type SystemModelRequest struct {
+	Memory *struct {
+		Review  string `json:"review"`
+		Allowed *bool  `json:"allowed"`
+	} `json:"memory,omitempty"`
 	Provider        string `json:"provider"`
 	Model           string `json:"model"`
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
@@ -1251,16 +1257,8 @@ func (h *Handler) SystemModelHandler(w http.ResponseWriter, r *http.Request) {
 
 		// If clearing the system model (both empty), allow it
 		if provider == "" && model == "" {
-			if err := h.configManager.SetSystemModel("", ""); err != nil {
-				orihttp.RespondErrorWithErr(w, http.StatusBadRequest, "Failed to clear Default model", err)
-				return
-			}
-			if err := h.configManager.SetSystemReasoningEffort(""); err != nil {
-				orihttp.RespondErrorWithErr(w, http.StatusBadRequest, "Failed to clear Default model reasoning", err)
-				return
-			}
-			if err := h.configManager.Save(); err != nil {
-				orihttp.InternalError(w, err.Error())
+			if err := h.configManager.SaveDefaultModel("", "", "", nil); err != nil {
+				orihttp.InternalError(w, "Could not clear the Default model.")
 				return
 			}
 			orihttp.WriteJSON(w, SystemModelResponse{
@@ -1282,31 +1280,27 @@ func (h *Handler) SystemModelHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		// Set the system model
-		if err := h.configManager.SetSystemModel(provider, model); err != nil {
-			orihttp.RespondErrorWithErr(w, http.StatusBadRequest, "Invalid Default model configuration", err)
-			return
-		}
-
-		// Persist reasoning effort for Codex only.
-		if provider == "codex" {
-			if reasoningEffort == "" {
-				reasoningEffort = "medium"
-			}
-			if err := h.configManager.SetSystemReasoningEffort(reasoningEffort); err != nil {
-				orihttp.RespondErrorWithErr(w, http.StatusBadRequest, "Invalid system reasoning configuration", err)
+		var decision *config.MemoryDecision
+		if req.Memory != nil {
+			if h.ReviewMemoryDecision == nil || req.Memory.Allowed == nil || config.MemoryProvider(registered.Name()) != config.MemoryProvider(provider) {
+				orihttp.BadRequest(w, "Could not verify the memory recipient.")
 				return
 			}
-		} else {
-			if err := h.configManager.SetSystemReasoningEffort(""); err != nil {
-				orihttp.RespondErrorWithErr(w, http.StatusBadRequest, "Invalid system reasoning configuration", err)
+			decision, err = h.ReviewMemoryDecision(r, provider, req.Memory.Review, *req.Memory.Allowed)
+			if err != nil {
+				orihttp.Conflict(w, "Memory changed. Review the model again.")
 				return
 			}
 		}
-
-		// Save configuration
-		if err := h.configManager.Save(); err != nil {
-			orihttp.InternalError(w, err.Error())
+		if err := h.configManager.SaveDefaultModel(provider, model, reasoningEffort, decision); err != nil {
+			switch {
+			case errors.Is(err, config.ErrMemoryDecisionChanged):
+				orihttp.Conflict(w, "Memory changed. Review the model again.")
+			case errors.Is(err, config.ErrModelSave):
+				orihttp.InternalError(w, "Could not save the Default model and memory settings.")
+			default:
+				orihttp.BadRequest(w, "Check the Default model and reasoning level.")
+			}
 			return
 		}
 

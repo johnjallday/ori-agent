@@ -3723,7 +3723,7 @@
     });
   }
 
-  function submitAssistantHire() {
+  async function submitAssistantHire() {
     var api = hireApi();
     if (!api) return;
     var name = val('cr-name').trim();
@@ -3764,6 +3764,10 @@
     });
     showCreateError('');
     setAssistantBusy(true, 'Hiring your assistant…');
+    if (payload.model && !(await api.reviewHireModel(payload.model))) {
+      setAssistantBusy(false);
+      return;
+    }
     api.submitHire({ payload: payload }).then(function (result) {
       if (result.ok) {
         // The hire saved the Default model; every open surface that shows it

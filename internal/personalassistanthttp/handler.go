@@ -96,6 +96,7 @@ type SpecialistOfferService interface {
 
 // Handler serves /api/personal-assistant.
 type Handler struct {
+	exports                    *memoryFolders
 	service                    StateReader
 	hirer                      HireService
 	recovery                   RecoveryService

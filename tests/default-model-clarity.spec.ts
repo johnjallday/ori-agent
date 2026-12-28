@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { confirmDefaultModelPreview } from './helpers/default-model-preview';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { talkToPersonalAssistant } from './helpers/assistant-recipient';
@@ -42,6 +43,7 @@ test('Default model recovery keeps the old anchor and save/clear contract', asyn
   expect(model, 'demo needs one locally listed Ollama model; no inference is run').toBeTruthy();
   await page.locator('#systemModelModel').selectOption(model!);
   await page.locator('#saveSystemModelBtn').click();
+  await confirmDefaultModelPreview(page);
   await expect(page.locator('#systemModelStatusText')).toHaveText('Default model configured');
   const saved = await (await request.get('/api/settings/system-model')).json();
   expect(saved).toMatchObject({ provider: 'ollama', model, configured: true });

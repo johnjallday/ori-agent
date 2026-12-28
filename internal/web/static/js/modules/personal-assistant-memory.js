@@ -6,6 +6,7 @@
 // to the existing reviewed Personal HQ memory API — the same one the remembered
 // facts page uses — and never calls a model.
 
+import { openMemoryExport } from './memory-export.js';
 import {
   MAX_FACT_BYTES,
   factByteLength,
@@ -439,6 +440,9 @@ function init() {
     })
   );
   state.els.facts.href = FACTS_HREF;
+  document
+    .getElementById('personalAssistantMemoryExport')
+    ?.addEventListener('click', openMemoryExport);
   // The panel reports the relationship it loaded; a review opened later is
   // bound to that state.
   document.addEventListener('personal-assistant:status', event => {

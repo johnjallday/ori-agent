@@ -56,7 +56,7 @@ func (h *Handler) handleCLIChat(w http.ResponseWriter, r *http.Request, provider
 	reasoningEffort := ag.Settings.EffectiveReasoningEffort(providerName)
 
 	start := time.Now()
-	resp, err := provider.Chat(ctx, llm.ChatRequest{
+	resp, err := ag.memoryRecipient.Chat(ctx, provider, llm.ChatRequest{
 		Model:           ag.Settings.Model,
 		Messages:        messages,
 		SystemPrompt:    systemPrompt,

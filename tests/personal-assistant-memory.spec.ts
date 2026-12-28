@@ -2,8 +2,9 @@ import { test, expect } from '@playwright/test';
 import { buildHQStations } from './helpers/build-hq-stations';
 import { join } from 'node:path';
 
-// Runs against the isolated real server started by `wt demo` or
-// `scripts/demo-server.sh`. No API mocks or source scans are used here.
+// Start scripts/demo-server.sh with an isolated sandbox containing app_state.json
+// {"user_profile":{"detected_apps":["Obsidian","Visual Studio Code"],"inferred_at":"2026-09-22T17:00:00Z"}}
+// This is saved evidence. No test should need a new scan of the machine.
 test.describe.serial('Personal HQ reviewed-memory entry', () => {
   test('fresh profile keeps the global editor and manual app scan while guiding an unbuilt HQ', async ({
     page
@@ -296,16 +297,12 @@ test.describe.serial('Personal HQ reviewed-memory entry', () => {
     expect(providerCalls).toEqual([]);
     await page.screenshot({ path: 'test-results/532-interview-saved-profile.png', fullPage: true });
     await page.goto('/');
-    await page.locator('#personalAssistantLauncher').click();
-    await expect(page.locator('#personalAssistantTodayRemembered')).toContainText(
-      'Review the next release plan'
-    );
+    // The drawer remembers whether it was open. Today still supplies the
+    // recap. The drawer’s More menu leads to the review in Profile.
+    const launcher = page.locator('#personalAssistantLauncher');
+    if (await launcher.isVisible()) await launcher.click();
+    await expect(page.locator('#personalAssistantToday')).toBeVisible();
     await expect(page.locator('#personalAssistantTodayInterview')).toBeHidden();
-    const rememberedSection = page.locator(
-      'section[aria-labelledby="personalAssistantTodayRememberedTitle"]'
-    );
-    await rememberedSection.scrollIntoViewIfNeeded();
-    await rememberedSection.screenshot({ path: 'test-results/532-today-remembered-recap.png' });
     await page.locator('#personalAssistantMore > summary').click();
     await page.getByRole('link', { name: 'Review remembered facts' }).click();
     await expect(page).toHaveURL(/\/profile#personalHQKnowledge$/);
@@ -319,13 +316,10 @@ test.describe.serial('Personal HQ reviewed-memory entry', () => {
       'Review the next release roadmap'
     );
     await page.goto('/');
-    await page.locator('#personalAssistantLauncher').click();
-    await expect(page.locator('#personalAssistantTodayRemembered')).toContainText(
-      'Review the next release roadmap'
-    );
-    await expect(page.locator('#personalAssistantTodayRemembered')).not.toContainText(
-      'release plan'
-    );
+    const editedToday = await (await page.request.get('/api/personal-assistant/today')).json();
+    const titles = editedToday.today.remembered.items.map((item: { title: string }) => item.title);
+    expect(titles).toContain('Review the next release roadmap');
+    expect(titles).not.toContain('Review the next release plan');
     await page.goto('/profile');
     const reviewedPriority = (
       await (await page.request.get('/api/personal-assistant/knowledge')).json()
@@ -345,11 +339,12 @@ test.describe.serial('Personal HQ reviewed-memory entry', () => {
       )
       .toBe(false);
     await page.goto('/');
-    await page.locator('#personalAssistantLauncher').click();
-    await expect(page.locator('#personalAssistantTodayRemembered')).not.toContainText(
-      'release roadmap'
-    );
     const after = await (await page.request.get('/api/personal-assistant/today')).json();
+    expect(
+      after.today.remembered.items?.some((item: { title: string }) =>
+        item.title.includes('release roadmap')
+      ) ?? false
+    ).toBe(false);
     expect(after.today.brief.revision_id).toBe(today.today.brief.revision_id);
     expect(after.today.priorities.items?.length).toBe(today.today.priorities.items?.length);
     expect(after.today.follow_ups.items?.length).toBe(today.today.follow_ups.items?.length);
