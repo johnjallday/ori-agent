@@ -15114,3 +15114,52 @@ test('a remount during layout loading preserves the pending Base camera only in 
   assert.deepEqual({ ...map.getCamera() }, baseCamera);
   assert.equal(map.getSelectedId(), 'deep');
 });
+
+test('Base landmarks yield to saved buildings, nested districts and agents, even on an empty lot', () => {
+  const map = loadOriWorkspaceMap();
+  const landmarks = [
+    { key: 'shelf', label: 'Resources' },
+    { key: 'board', label: 'Ideas & links' }
+  ];
+  const group = SCOPED_WORLD[0];
+  const members = Array.from({ length: 48 }, (_, i) => ({
+    id: 'p' + i,
+    parent_id: 'g',
+    name: 'Project ' + i
+  }));
+  const positions = { ...MEMBER_POSITIONS, 'agent:g:boss': { x: 64, y: -205 } };
+  for (const rows of [
+    [group],
+    [group, ...members],
+    map.scopeWorkspacesToGroup(SCOPED_WORLD, 'g')
+  ]) {
+    for (const units of [[], map.normalizeScopeUnits(AGENT_UNITS)]) {
+      const opts = { scope: { groupId: 'g' }, positions, units };
+      const before = map.computeWorldLayout(rows, opts);
+      const layout = map.computeWorldLayout(rows, { ...opts, landmarks });
+      for (const field of ['nodes', 'districts', 'units', 'hiddenNodes'])
+        assert.deepEqual(layout[field], before[field], field);
+      assert.equal(layout.landmarks.length, 2);
+      const frame = map.scopedFrameBounds(layout, 'g');
+      for (const site of layout.landmarks) {
+        assert.ok(site.x >= frame.minX && site.x + 176 <= frame.maxX);
+        assert.ok(site.y >= frame.minY && site.y + 170 <= frame.maxY);
+        for (const other of [
+          ...layout.nodes,
+          ...units.map(u => layout.units.find(v => v.id === u.id)),
+          ...layout.landmarks,
+          ...layout.districts
+        ]) {
+          if (other === site || other.id === 'g') continue;
+          assert.ok(
+            other.x >= site.x + 176 ||
+              other.x + (other.width || 176) <= site.x ||
+              other.y >= site.y + 170 ||
+              other.y + (other.height || 170) <= site.y
+          );
+        }
+      }
+    }
+  }
+  assert.equal(map.computeWorldLayout(SCOPED_WORLD, { landmarks }).landmarks.length, 0);
+});

@@ -2479,10 +2479,28 @@
     // saved positions, collapsed districts and signs have claimed their space.
     var privateSite =
       !scope && opts.privateHQ ? vaultBesideHQ(nodes, districts, opts.privateHQ) : null;
-    var bounds = worldBounds(nodes.concat(units), districts, hqSite || privateSite);
+    // Base landmarks take no address in the layout. They yield to every
+    // workspace, district and agent, including ones the owner moves later.
+    var landmarks = [];
+    if (scope && opts.landmarks?.length) {
+      const frame = districts.find(d => d.id === scope.groupId);
+      if (frame) {
+        const width = opts.landmarks.length * CELL_W;
+        const x = frame.x + (frame.width - width) / 2;
+        let y = frame.y + (frame.height - CELL_H) / 2;
+        const others = districts.filter(d => d !== frame);
+        for (const place of nodes.concat(units, others)) {
+          if (place.x < x + width && place.x + (place.width || CELL_W) > x)
+            y = Math.min(y, place.y - CELL_H);
+        }
+        landmarks = opts.landmarks.map((site, i) => ({ ...site, x: x + i * CELL_W, y }));
+      }
+    }
+    var bounds = worldBounds(nodes.concat(units, landmarks), districts, hqSite || privateSite);
     return {
       nodes: nodes,
       units: units,
+      landmarks: landmarks,
       // Kept for the movement path, which has to translate hidden descendants
       // atomically with the collapsed district they belong to (FR-113).
       hiddenNodes: hiddenNodes,
@@ -3170,7 +3188,7 @@
       maxY: found.y + found.height
     };
     // The agents stand on the same ground, so the opening view includes them.
-    ((layout && layout.units) || []).forEach(function (unit) {
+    (layout.units || []).concat(layout.landmarks || []).forEach(function (unit) {
       bounds.minX = Math.min(bounds.minX, unit.x);
       bounds.minY = Math.min(bounds.minY, unit.y);
       bounds.maxX = Math.max(bounds.maxX, unit.x + CELL_W);
@@ -4387,7 +4405,8 @@
       hqSite: site.show,
       privateHQ: hqWorkspaceId,
       scope: scopeGroupId ? { groupId: scopeGroupId, nested: scopeNested } : null,
-      units: scopeGroupId ? scopeUnits : null
+      units: scopeGroupId ? scopeUnits : null,
+      landmarks: opts.landmarks
     });
     // Nodes carry their raw world coordinates into the DOM; the world layer's
     // camera transform is the only thing standing between world space and the
@@ -4464,8 +4483,13 @@
       if (typeof document !== 'undefined' && typeof window.requestAnimationFrame === 'function')
         window.requestAnimationFrame(() => window.OriPrivateHome?.refreshBuilding());
     }
+    layout.landmarks.forEach(site => {
+      parts.push(`<button type="button" class="ws-map-landmark" data-base-landmark="${escapeHtml(site.key)}"
+        style="left:${site.x}px;top:${site.y}px"><span>${escapeHtml(site.label)}</span></button>`);
+    });
     var vacantLot = null;
-    if (scopeGroupId && !layout.nodes.length && layout.units.length) {
+    var emptyGroup = scopeGroupId && !layout.nodes.length && !layout.landmarks.length;
+    if (emptyGroup && layout.units.length) {
       layout.districts.forEach(function (district) {
         if (district.id === scopeGroupId) vacantLot = district.expandedFrame || district;
       });
@@ -4522,9 +4546,7 @@
         // A group with no members yet says so in screen space, where the copy
         // stays readable at any zoom; the host's toolbar carries Build and Add
         // existing (group-map-build FR-27).
-        (scopeGroupId && !layout.nodes.length && !vacantLot
-          ? scopedEmptyHTML(scopeGroupId, '', '')
-          : '') +
+        (emptyGroup && !vacantLot ? scopedEmptyHTML(scopeGroupId, '', '') : '') +
         placementControlsHTML() +
         // The resize overlay lives OUTSIDE the world layer on purpose. Inside
         // it, the camera transform would scale the handles with the map, so at
@@ -6804,6 +6826,7 @@
   // district's label sits inside the district outline.
   function resolveMenuTarget(node, workspaces) {
     if (!node || typeof node.closest !== 'function') return null;
+    if (node.closest('[data-base-landmark]')) return null;
     var hq = node.closest('[data-hq-site]');
     if (hq) return { type: 'hq', view: hqSiteView(hqStatus), element: hq };
     var unitEl = node.closest('.ws-map-unit[data-unit-id]');
@@ -7036,6 +7059,13 @@
   }
 
   function bindTiles(container, workspaces, options) {
+    Array.prototype.forEach.call(container.querySelectorAll('[data-base-landmark]'), button => {
+      button.addEventListener('click', event => {
+        event.stopPropagation();
+        if (!placementSession && !moveState)
+          options?.onLandmark?.(button.getAttribute('data-base-landmark'));
+      });
+    });
     // Open is distinct from selecting the group name or changing its layout.
     Array.prototype.forEach.call(
       container.querySelectorAll('[data-group-open]'),
@@ -8550,6 +8580,7 @@
         cancelResize('Resize cancelled. The group is back at its saved size.');
         return;
       }
+      if (event.target?.closest?.('[data-base-landmark]') && !moveState) return;
       // Move mode merges pointer and keyboard placement behind one safe-default
       // control. The first arrow lazily starts a keyboard transaction for the
       // current selection; without Move mode, arrows keep panning the camera.
@@ -13417,6 +13448,9 @@
     // A wait mark that has the keyboard keeps it across the redraw: the id of
     // its place is remembered, and focus returns to that mark afterwards (or to
     // the place itself when the mark is gone).
+    const focusedSite = canvasBefore
+      ?.querySelector?.('[data-base-landmark]:focus')
+      ?.getAttribute('data-base-landmark');
     var focusedMark =
       typeof document !== 'undefined' &&
       document &&
@@ -13466,6 +13500,10 @@
       var canvasAfter = container.querySelector('[data-ws-map-viewport]');
       if (canvasAfter && canvasAfter.focus) canvasAfter.focus();
     }
+    if (focusedSite && isSafeSelectorValue(focusedSite))
+      container
+        .querySelector('[data-base-landmark="' + focusedSite + '"]')
+        ?.focus({ preventScroll: true });
     if (focusedMark && isSafeSelectorValue(focusedMark)) {
       var markAfter =
         container.querySelector('[data-wait-mark="' + focusedMark + '"]') ||

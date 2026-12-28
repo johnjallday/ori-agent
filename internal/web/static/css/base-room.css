@@ -217,3 +217,42 @@
     font-size: 0.68rem;
   }
 }
+
+/* One map cell each. The two signs stay readable against either terrain. */
+.ws-map-landmark {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 176px;
+  height: 170px;
+  padding: 0;
+  background: none;
+  color: #fff7df;
+  border: 0;
+  cursor: pointer;
+}
+.ws-map-landmark::before {
+  content: "";
+  width: 144px;
+  height: 112px;
+  background: url("/icons/base-landmarks.svg") left center no-repeat;
+}
+.ws-map-landmark:is([data-base-landmark="board"], [data-base-landmark="guitar"])::before {
+  background-position: right center;
+}
+.ws-map-landmark span {
+  background: #2c463f;
+  border: 1px solid #e8c28b;
+  box-shadow: 0 2px 3px #281c1566;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font:
+    600 14px/1.2 system-ui,
+    sans-serif;
+}
+.ws-map-landmark:is(:focus-visible, :hover) span {
+  background: #62412a;
+  outline: 3px solid #ffcb72;
+}

@@ -36,6 +36,27 @@ export const studyObjects = [
   ['cabinet', 'Cabinet', 'Projects', 83, 59]
 ];
 
+export const travelObjects = studyObjects.map(([key, object, , x, y]) => [
+  key,
+  object,
+  { board: 'Trip ideas & links', shelf: 'Saved places', desk: 'Current focus', cabinet: 'Trips' }[
+    key
+  ],
+  x,
+  y
+]);
+
+// Only host-owned labels travel to the map, never a note, folder or song.
+export function baseLandmarks(c) {
+  const kind = baseKind(c);
+  if (!kind) return [];
+  const travel =
+    c.baseCollection?.id === c.workspaceId() && c.baseCollection.collected?.appearance === 'travel';
+  const objects = kind === 'studio' ? studioObjects : travel ? travelObjects : studyObjects;
+  const keys = kind === 'studio' ? ['records', 'guitar'] : ['shelf', 'board'];
+  return keys.map(key => ({ key, label: objects.find(o => o[0] === key)[2] }));
+}
+
 export function roomHTML({ objects, title, actions, art, markers = true }) {
   function control([key, object, name, x, y], kind) {
     const spot = kind === 'spot';
@@ -150,6 +171,12 @@ export function bindRoom(c, root) {
     small.removeEventListener('change', resize);
     if (c.viewMode !== 'details') state.open = false;
   };
+  const destination = c.roomDestination;
+  c.roomDestination = null;
+  if (destination?.id === id && control('link-' + destination.key)) {
+    control('link-' + destination.key).click();
+    return;
+  }
   const selected = buttons.find(b => b.dataset.roomOpen === state.selected) || buttons[0];
   if (selected) show(selected.dataset.roomOpen);
 }

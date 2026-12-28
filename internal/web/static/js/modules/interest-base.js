@@ -1,7 +1,7 @@
 // General Bases share Music's private collection and explicit copy review.
 // Appearance changes labels only. It cannot activate a plugin or import places.
 import { chromeText as text } from './workspace-command-chrome.js';
-import { roomHTML, studyObjects } from './base-room.js';
+import { roomHTML, studyObjects, travelObjects } from './base-room.js';
 import { openMusicProject } from './music-project.js';
 import { collectedPanel } from './music-base-overview.js';
 import {
@@ -13,16 +13,6 @@ import {
 
 const press = (key, label) =>
   `<button type="button" data-home-press="${text(key)}">${text(label)}</button>`;
-
-const travelObjects = studyObjects.map(([key, object, , x, y]) => [
-  key,
-  object,
-  { board: 'Trip ideas & links', shelf: 'Saved places', desk: 'Current focus', cabinet: 'Trips' }[
-    key
-  ],
-  x,
-  y
-]);
 
 function shelf(items, travel, desk) {
   const heading = desk ? 'Current focus' : travel ? 'Saved places' : 'Resources';

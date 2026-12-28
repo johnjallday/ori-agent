@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { baseKind, roomHTML, studyObjects } from './base-room.js';
+import { baseKind, baseLandmarks, roomHTML, studyObjects } from './base-room.js';
 
 test('only a verified current group gets Base landmarks', () => {
   const group = { id: 'one', name: 'Travel', kind: 'group' };
@@ -12,11 +12,19 @@ test('only a verified current group gets Base landmarks', () => {
   }
   group.navigation_kind = 'base';
   assert.equal(baseKind(c), 'study');
+  c.baseCollection = { id: 'other', collected: { appearance: 'travel' } };
+  const labels = () => baseLandmarks(c).map(site => site.label);
+  assert.deepEqual(labels(), ['Resources', 'Ideas & links']);
+  c.baseCollection.id = 'one';
+  assert.deepEqual(labels(), ['Saved places', 'Trip ideas & links']);
   page.interestBase = false;
+  assert.deepEqual(labels(), []);
   assert.equal(baseKind(c), '');
   group.navigation_kind = 'music';
   assert.equal(baseKind(c), 'studio');
+  assert.deepEqual(labels(), ['Song library', 'Ideas & links']);
   page.membersPanel.readFailed = true;
+  assert.deepEqual(labels(), []);
   assert.equal(baseKind(c), '');
   page.membersPanel.readFailed = false;
   group.id = 'two';

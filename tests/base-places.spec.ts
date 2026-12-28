@@ -115,6 +115,38 @@ const mode = (page: Page, key: string) =>
   page.locator('[data-cmd-view-mode="' + key + '"]').click();
 const back = (page: Page) => page.getByRole('link', { name: 'Back to Base', exact: true }).click();
 
+const mapStatus = (page: Page) =>
+  page.evaluate(() => {
+    const map = (window as any).OriWorkspaceMap;
+    return { ...map.getCamera(), selected: map.getSelectedId(), scope: map.getScopeGroupId() };
+  });
+
+async function checkMapReturn(page: Page, child: string, name: string) {
+  const tile = page.locator('.ws-map-tile[data-ws-id="' + child + '"]');
+  const canvas = page.locator('.ws-map-canvas');
+  await expect(tile).toBeVisible();
+  await page.waitForFunction(
+    () => (window as any).OriWorkspaceMap.getLayoutState().status === 'ready'
+  );
+  const initial = await mapStatus(page);
+  await page.locator('[data-map-zoom-in]').click();
+  await expect.poll(async () => (await mapStatus(page)).zoom).toBeGreaterThan(initial.zoom);
+  await canvas.press('ArrowRight');
+  await expect.poll(async () => (await mapStatus(page)).centerX).not.toEqual(initial.centerX);
+  await tile.click();
+  await expect.poll(async () => (await mapStatus(page)).selected).toBe(child);
+  const state = await mapStatus(page);
+  await shot(page, name);
+  await tile.press('Enter');
+  await expect(page.locator('body')).toHaveAttribute('data-workspace-id', child);
+  await back(page);
+  await expect(tile).toBeVisible();
+  await expect.poll(() => mapStatus(page)).toEqual(state);
+  await page.reload();
+  await expect(tile).toBeVisible();
+  await expect.poll(() => mapStatus(page)).toEqual(state);
+}
+
 test('focus, independent copies and explicit Travel survive lost replies', async ({
   page,
   request
@@ -186,7 +218,14 @@ test('focus, independent copies and explicit Travel survive lost replies', async
     expect(await children()).toEqual([]);
     await mode(page, 'map');
     await expect(page.locator('.ws-cmd-base-count')).toHaveText('0 workspaces');
-    await mode(page, 'details');
+    const sites = page.locator('[data-base-landmark]');
+    await expect(sites).toHaveText(
+      travel ? ['Saved places', 'Trip ideas & links'] : ['Resources', 'Ideas & links']
+    );
+    await expect(page.locator('.ws-map-tile')).toHaveCount(0);
+    await shot(page, travel ? '18-travel-empty' : '17-study-empty');
+    await sites.first().press('Enter');
+    await expect(page.locator('.base-room-side .base-shelf')).toContainText(names[0]);
     await control(page, 'link-desk').click();
     await start();
     await page.route(
@@ -224,6 +263,10 @@ test('focus, independent copies and explicit Travel survive lost replies', async
       await expect(desk.locator('li')).toHaveCount(1);
     }
     expect(await originals()).toEqual(before);
+    await mode(page, 'map');
+    await expect(sites).toHaveCount(2);
+    await expect(page.locator('.ws-cmd-base-count')).toHaveText('1 workspace');
+    await checkMapReturn(page, created[0].id, travel ? '20-trip' : '19-study-project');
   }
   expect(opened).toEqual([]);
 });
@@ -323,6 +366,14 @@ test('studio activation, review and inactivation keep exactly one linked workspa
   expect(await children()).toEqual([]);
   await expect(page.locator('.music-console')).toContainText('Music 01');
   await shot(page, '12-active');
+  await mode(page, 'map');
+  const sites = page.locator('[data-base-landmark]');
+  await expect(sites).toHaveText(['Song library', 'Ideas & links']);
+  await expect(page.locator('.ws-cmd-base-count')).toHaveText(/0 workspaces/);
+  await expect(page.locator('[data-cmd-setup-active]')).toBeVisible();
+  await shot(page, '21-studio-empty');
+  await sites.first().click();
+  await expect(page.locator('.base-room-side .music-base-library')).toBeVisible();
   const choose = async () => {
     await control(page, 'spot-record').click();
     await page
@@ -358,7 +409,9 @@ test('studio activation, review and inactivation keep exactly one linked workspa
   await setActive(false);
   await mode(page, 'map');
   await expect(page.locator('.ws-map-tile[data-ws-id="' + created[0].id + '"]')).toHaveCount(1);
+  await expect(sites).toHaveCount(2);
   await shot(page, '14-inactive');
+  await checkMapReturn(page, created[0].id, '22-studio-project');
   expect(await children()).toHaveLength(1);
   expect((await current()).details_on).toBeFalsy();
   expect(changedFiles(join(sandbox!, 'home'))).toEqual([]);

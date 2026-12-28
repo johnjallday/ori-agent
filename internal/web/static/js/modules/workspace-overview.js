@@ -244,13 +244,14 @@ export function quietAddHTML(state, { active, add }) {
 // Home has members (an empty Home's lot carries the same button) and its shelf
 // has projects that are not on the map yet. A quiet Base (quietMapState) has
 // no count: "Add N active songs" and "Add song" instead.
-export function setupProjectsChipHTML(state, memberCount) {
+export function setupProjectsChipHTML(state, memberCount, hasLandmarks = false) {
+  const show = memberCount || hasLandmarks;
   if (state?.quiet)
-    return memberCount
+    return show
       ? quietAddHTML(state, { active: 'data-cmd-setup-active', add: 'data-cmd-setup-projects' })
       : '';
   const toSetUp = Number(state?.toSetUp);
-  if (!memberCount || !Number.isInteger(toSetUp) || toSetUp < 1) return '';
+  if (!show || !Number.isInteger(toSetUp) || toSetUp < 1) return '';
   return (
     '<button type="button" class="ws-cmd-map-setup-projects" data-cmd-setup-projects>' +
     '<b>' +
