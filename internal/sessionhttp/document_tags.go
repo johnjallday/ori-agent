@@ -66,6 +66,20 @@ func (h *Handler) tagScope(r *http.Request, owner, id string) (filesearch.TagSco
 
 func (h *Handler) handleDocumentTags(w http.ResponseWriter, r *http.Request, id string) {
 	w.Header().Set("Cache-Control", "no-store")
+	// Probe only the current seat. Ordinary Files pages must not start a
+	// listing, request tag data or turn into an editing surface.
+	if r.Method == http.MethodGet {
+		if h.folderSearch != nil && h.workspaceStore != nil && r.URL.RawQuery == "" {
+			if ws, err := h.workspaceStore.Get(id); err == nil && ws != nil && ws.ID == id {
+				if scope, e := h.tagScope(r, ws.OwnerUserID, id); e == nil {
+					orihttp.WriteJSON(w, map[string]string{"reference": scope.Reference, "manager": scope.Manager})
+					return
+				}
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if !orihttp.RequireMethod(w, r, http.MethodPost) {
 		return
 	}

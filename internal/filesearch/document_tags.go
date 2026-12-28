@@ -258,6 +258,9 @@ func (s *Service) DocumentTags(ctx context.Context, owner string, resolve func()
 		}
 		return TagView{Revision: rev, Reference: scope.Reference, Options: options, Limited: limited}, nil
 	case "draft", "apply", "change", "undo":
+		if q.Action == "change" && q.Reference == "" {
+			return no, ErrRequest
+		}
 		if err = t.edit(ctx, q); err != nil {
 			return no, err
 		}

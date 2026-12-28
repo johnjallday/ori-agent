@@ -1,6 +1,15 @@
 import { renderReview } from './document-tag-review.js';
 import { node, button } from './away-file.js';
 
+const changes =
+  typeof window !== 'undefined' && window.BroadcastChannel
+    ? new window.BroadcastChannel('ori-document-tags')
+    : null;
+export function watchTags(refresh, signal) {
+  document.addEventListener('document-tags-changed', refresh, { signal });
+  changes?.addEventListener('message', refresh, { signal });
+}
+
 export async function tagsRequest(id, action, fields = {}, signal) {
   const res = await fetch(`/api/workspaces/${encodeURIComponent(id)}/document-tags`, {
     method: 'POST',
@@ -15,7 +24,12 @@ export async function tagsRequest(id, action, fields = {}, signal) {
         ? 'Check access to Documents and its current manager.'
         : 'The files or review may have changed. Check your choices again.'
     );
-  return res.json();
+  const data = await res.json();
+  if (['apply', 'undo', 'names', 'text', 'ai', 'change'].includes(action)) {
+    document.dispatchEvent(new Event('document-tags-changed'));
+    changes?.postMessage('changed');
+  }
+  return data;
 }
 
 export function line(...children) {

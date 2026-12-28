@@ -1,3 +1,4 @@
+import { attachTagPreview } from './file-tags.js';
 // home-tree-pane.js — the tabs and the reading pane beside the Home file tree.
 //
 // PRD: tasks/prd-home-file-tree.md, sections 4.D ("Opening items and tabs") and
@@ -1034,6 +1035,7 @@ export function mountPane(host, state, callbacks, { focusTitle = false } = {}) {
         ? `${active.label || 'Open item'}`
         : 'Nothing open'
   );
+  attachTagPreview(panel, resultsActive ? null : active);
   drawn.set(host, { strip: stripHTML, panel: panelHTML, key: activeKey });
 
   // The listener is bound once per host and always reads the latest callbacks.
