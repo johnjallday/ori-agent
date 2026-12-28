@@ -90,7 +90,7 @@ func ResetRecordTables() []string {
 		// Reverse deletion clears children before their owner epoch.
 		"learning_owners", "learning_sources", "learning_instances", "learning_operations", "learning_reviews", "learning_evidence",
 		// Search consent and derived names are local app records, not workspace data.
-		"filename_sources", "filename_entries", "filename_workspace_links", "library_sources", "library_views",
+		"filename_sources", "filename_entries", "filename_workspace_links", "library_sources", "library_views", "document_tags",
 		// Reset deletes in reverse order. Count decisions before file cleanup triggers run.
 		"away_sessions", "away_coverage", "away_files", "away_inventory", "away_decisions", "away_learning", "away_preferences", "away_ai", "away_history", "away_seen", "away_sharing", "away_connections", "away_epochs", "away_scan_hits", "away_saved_scans", "away_saved_links", "away_collections", "away_collection_choices",
 		// Links a person kept with Save to Ori, the pictures they kept for them,
