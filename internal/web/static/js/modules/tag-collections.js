@@ -50,6 +50,21 @@ export async function collectionRequest(id, action = 'list', fields = {}) {
 
 export const filesLabel = n => n + (n === 1 ? ' file' : ' files');
 
+// Small spine marks on the book covers. The paths are fixed artwork.
+export function coverFor(c) {
+  const subject = [c.name, ...c.tags].join(' ');
+  if (/music|studio|audio/i.test(subject))
+    return ['jade', 'M9 17V6l11-3v13M9 9l11-3M9 17a3 3 0 1 1-3-3h3M20 16a3 3 0 1 1-3-3h3'];
+  if (/finance|tax|receipts?|invoice/i.test(subject))
+    return ['rust', 'M5 3h14v18l-3-2-4 2-4-2-3 2zM8 8h8m-8 4h5m-5 4h8'];
+  if (/travel|trip/i.test(subject))
+    return ['blue', 'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16'];
+  return ['plum', 'M3 5q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1zM12 6v15'];
+}
+
+export const ruleLabel = c =>
+  (c.tags.length > 1 ? (c.any ? 'Any of · ' : 'All of · ') : 'Saved tag · ') + c.tags.join(', ');
+
 export function tagShelves(ui, shelves) {
   const { id, body, node, button, dialog, run, manager } = ui;
   const controller = new AbortController();
@@ -92,6 +107,43 @@ export function tagShelves(ui, shelves) {
         )
       );
   }
+  function openHome(key) {
+    run(
+      'shelves',
+      'Collection',
+      () => collectionRequest(id),
+      v => home(v, key)
+    );
+  }
+  function home(v, key) {
+    const c = v.collections.find(entry => entry.id === key);
+    if (!c) return shelves();
+    const box = page(c.name, v);
+    box.append(button('Back to Shelves', shelves), node('p', ruleLabel(c)));
+    const members = new Set(c.members);
+    if (!members.size) box.append(node('p', 'No accessible files match this rule right now.'));
+    for (const f of v.files) if (members.has(f.version)) box.append(node('p', f.path));
+  }
+  function card(c) {
+    const b = button('', () => openHome(c.id));
+    b.className = 'tag-book';
+    b.setAttribute('aria-label', 'Open ' + c.name + ' · ' + filesLabel(c.members.length));
+    const [tint, path] = coverFor(c);
+    b.dataset.tint = tint;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    const art = document.createElementNS(svg.namespaceURI, 'path');
+    art.setAttribute('d', path);
+    svg.append(art);
+    b.append(
+      svg,
+      node('span', filesLabel(c.members.length)),
+      node('strong', c.name),
+      node('small', ruleLabel(c))
+    );
+    return b;
+  }
   function mount() {
     const box = panel(body);
     box.textContent = 'Checking saved tags…';
@@ -100,9 +152,21 @@ export function tagShelves(ui, shelves) {
         if (!box.isConnected || !dialog.open) return;
         box.replaceChildren(node('h4', 'From saved tags'));
         coverage(box, v);
-        for (const c of v.collections)
-          box.append(node('p', c.name + ' · ' + filesLabel(c.members.length)));
-        box.append(button(manager.name + '’s collection ideas', () => ideas(v)));
+        const grid = node('div', '');
+        grid.className = 'tag-books';
+        for (const c of v.collections) grid.append(card(c));
+        if (v.collections.length) box.append(grid);
+        else
+          box.append(
+            node(
+              'p',
+              'No tag collections yet. Save private tags in Files to group documents across folders. No indexing needed.'
+            )
+          );
+        const actions = line(button(manager.name + '’s collection ideas', () => ideas(v)));
+        if (v.files.some(f => f.tags.length))
+          actions.append(button('New tag collection', () => editor(v)));
+        box.append(actions);
       })
       .catch(() => {
         if (box.isConnected)

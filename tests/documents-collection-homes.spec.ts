@@ -140,6 +140,17 @@ test('private tag collections follow verified originals across Documents and Hom
     await button('Not now').click();
     expect((await list()).collections.map((c: any) => c.members.length)).toEqual([2, 1]);
   }
-  await expect(room).toContainText('Music Production');
+  const music = button('Open Music Production · 2 files');
+  await expect(music).toBeVisible();
+  await expect(button('Open Finance · 1 file')).toBeVisible();
+  await shot('shelves');
+  await music.press('Enter');
+  await expect(room).toContainText(manual);
+  await expect(room).toContainText(receipt);
+  await expect(room).not.toContainText(pending);
+  await button('Back to Shelves').click();
+  await button('Open Finance · 1 file').click();
+  await expect(room).toContainText(receipt);
+  await expect(room).not.toContainText(manual);
   expect(errors).toEqual([]);
 });

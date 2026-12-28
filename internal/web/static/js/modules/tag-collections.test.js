@@ -27,3 +27,11 @@ test('combined previews count a file once and preserve exceptions', () => {
   );
   assert.deepEqual(matchesRule(files, { tags: [] }), []);
 });
+
+import { coverFor, ruleLabel } from './tag-collections.js';
+test('shelves identify a subject and explain all versus any', () => {
+  const rule = { name: 'Production', tags: ['Music', 'Receipts'] };
+  assert.notEqual(coverFor(rule)[0], coverFor({ name: 'Finance', tags: [] })[0]);
+  assert.equal(ruleLabel(rule), 'All of · Music, Receipts');
+  assert.equal(ruleLabel({ ...rule, any: true }), 'Any of · Music, Receipts');
+});

@@ -349,3 +349,66 @@
 .tag-shelf input {
   width: 100%;
 }
+.tag-books {
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  margin-block: 0.9rem 1.1rem;
+}
+.documents-library .tag-book {
+  --cover: #355e53;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: start;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 1rem 1rem 1rem 1.55rem;
+  color: #fff8e8;
+  background: var(--cover);
+  border: 1px solid #fffcf347;
+  border-radius: 0.25rem 0.7rem 0.7rem 0.25rem;
+  box-shadow:
+    inset 0.34rem 0 #0002,
+    inset 0.42rem 0 #ffefbf77,
+    0 2px 0 var(--rule);
+  text-align: start;
+  min-width: 0;
+}
+.tag-book[data-tint="rust"] {
+  --cover: #884533;
+}
+.tag-book[data-tint="blue"] {
+  --cover: #37567c;
+}
+.tag-book[data-tint="plum"] {
+  --cover: #684d68;
+}
+.documents-library .tag-book:hover {
+  background: var(--cover);
+  filter: brightness(1.12);
+}
+.tag-book svg {
+  width: 1.65rem;
+  fill: none;
+  stroke: #fbd690;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.tag-book span {
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.82rem;
+}
+.tag-book strong,
+.tag-book small {
+  grid-column: 1/-1;
+  font-weight: 400;
+  min-width: 0;
+}
+.tag-book strong {
+  font:
+    600 1.4rem/1.18 Georgia,
+    serif;
+  margin-top: 0.4rem;
+}

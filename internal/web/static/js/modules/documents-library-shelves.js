@@ -14,9 +14,24 @@ export function relatedCopies(docs) {
 export function libraryShelves(ui) {
   const { body, id, node, button, run, load, status, notify } = ui;
   const tags = tagShelves(ui, () => open());
-  const open = () => run('shelves', 'Collections', () => load('shelves'), render);
+  const open = () =>
+    run(
+      'shelves',
+      'Collections',
+      () => load('shelves').catch(() => ({ unavailable: true })),
+      render
+    );
   function render(result) {
     tags.mount();
+    if (result.unavailable) {
+      body.append(
+        node(
+          'p',
+          'Folder shortcuts and hand-picked documents are unavailable. Check Library access.'
+        )
+      );
+      return;
+    }
     const names = scopeNames(result.folders || []);
     const docs = (result.folders || []).flatMap(f =>
       (f.documents || []).map(d => ({ ...d, label: names.get(f.id) + ' / ' + d.path }))
@@ -40,8 +55,8 @@ export function libraryShelves(ui) {
             () => ui.collection()
           )
         );
-      body.append(node('h4', 'Documents'));
     }
+    body.append(node('h4', 'Hand-picked documents'));
     body.append(
       node(
         'p',
@@ -118,7 +133,9 @@ export function libraryShelves(ui) {
     }
     if (docs.length) body.append(button('New collection', () => edit()));
     else
-      body.append(node('p', 'No documents available. Check local indexing at the reading desk.'));
+      body.append(
+        node('p', 'To pick individual documents here, review local indexing at the reading desk.')
+      );
     for (const v of [...(result.views || []), ...relatedCopies(docs)]) {
       const detail = node('details', '');
       detail.append(node('summary', (v.kept ? '' : 'Possible related copies · ') + v.title));
