@@ -18,7 +18,10 @@ test('My Memory uses the same approved facts on the bookshelf and Profile', asyn
     'worktree=' + (await realpath('.'))
   );
   expect((await (await request.get('/api/settings/system-paths')).json()).home_dir).toBe(root);
+  page.setDefaultTimeout(10000);
   await installLocalCdn(page);
+  await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+  const clipboard = () => page.evaluate(()=> navigator.clipboard.readText());
   const path = await freshGuidedHQ(request);
   expect((await request.post('/api/personal-hq/first-visit-state',{data:{state:'done'}})).ok()).toBeTruthy();
   const capture = (name: string) => page.screenshot({path:'tasks/evidence-my-memory/'+name+'.png',animations:'disabled'});
@@ -43,6 +46,23 @@ test('My Memory uses the same approved facts on the bookshelf and Profile', asyn
     await expect(facts).toContainText(text);
   }
   await capture('saved');
+  const flow = page.locator('.memory-flow');
+  const act = (name: string) => flow.getByRole('button',{name,exact:true});
+  const selectTravel = async () => {
+    await expect(flow.getByRole('checkbox')).toHaveCount(3);
+    await expect(flow.locator(':checked')).toHaveCount(0);
+    await expect(act('Preview text')).toBeDisabled();
+    await flow.getByLabel(trip).check();
+    await flow.getByLabel(train).check();
+  };
+  await page.locator('#personalHQKnowledgeStatus button').click();
+  await selectTravel();
+  await capture('selection');
+  const before = await clipboard();
+  await act('Preview text').click();
+  await expect(flow.locator('pre')).toContainText(train);
+  await act('Cancel').click();
+  expect(await clipboard()).toBe(before);
   const friday = facts.locator('article').filter({hasText:'Friday routine'});
   await friday.getByText('Edit',{exact:true}).click();
   await friday.locator('textarea').fill(routine);
@@ -58,5 +78,28 @@ test('My Memory uses the same approved facts on the bookshelf and Profile', asyn
   for (const text of [trip,train,routine]) await expect(facts).toContainText(text);
   await memory.scrollIntoViewIfNeeded();
   await capture('profile');
+  await page.locator('#exportMemory').click();
+  await selectTravel();
+  await act('Preview text').click();
+  const expected = '- '+trip+'\n- '+train;
+  await expect(flow.locator('pre')).toHaveText(expected);
+  await capture('copy-preview');
+  await page.evaluate(() => {
+    const target = navigator.clipboard;
+    const write = target.writeText.bind(target);
+    target.writeText = () => {
+      target.writeText = write;
+      return Promise.reject(new Error('clipboard denied'));
+    };
+  });
+  await act('Copy text').click();
+  await expect(act('Retry copy')).toBeVisible();
+  expect(await clipboard()).toBe(before);
+  await capture('copy-denied');
+  await act('Retry copy').click();
+  await expect(flow).toContainText('Copied to clipboard');
+  expect(await clipboard()).toBe(expected);
+  await capture('copied');
+  await act('Done').click();
   expect(errors).toEqual([]);
 });

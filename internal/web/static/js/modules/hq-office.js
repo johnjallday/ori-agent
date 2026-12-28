@@ -1,5 +1,6 @@
 // Personal HQ Overview. The furniture is navigation, independent of which
 // stations a person has built on the Map. All writes stay with their owners.
+import { openMemoryExport } from './memory-export.js';
 import { chromeText as escape } from './workspace-command-chrome.js';
 import { workspaceRootURL } from './workspace-routes.js';
 import { dailyBriefStatus } from './daily-brief-station.js';
@@ -448,7 +449,7 @@ export class HQOffice {
       `<div class="office-list">
         ${button('my-memory', row(tile('book'), 'My Memory', 'Add, edit or forget facts you approved'), 'row')}
         ${button('hq-memory', row(tile('journal-bookmark'), 'HQ memory', 'Manage what agents use in this workspace'), 'row')}
-      </div><div class="office-actions"><a class="office-link" href="/profile#personalHQKnowledge">Assistant memory in Profile</a><a class="office-primary" href="/profile#personalHQInterview">Tell me about yourself</a>${this.ask()}</div>`
+      </div><div class="office-actions">${button('export-memory', 'Use with another AI', 'secondary')}<a class="office-link" href="/profile#personalHQKnowledge">Assistant memory in Profile</a><a class="office-primary" href="/profile#personalHQInterview">Tell me about yourself</a>${this.ask()}</div>`
     );
   }
 
@@ -464,6 +465,8 @@ export class HQOffice {
         return;
       case 'notes':
         return this.owner.openNotesStation(trigger, true);
+      case 'export-memory':
+        return openMemoryExport();
       case 'my-memory':
         return openMemoryShelf();
       case 'hq-memory':

@@ -1,3 +1,4 @@
+import { openMemoryExport } from './memory-export.js';
 import { renderDossierSources, safeDossierRoute } from './personal-hq-sources.js';
 import { factByteLength, newRequestID, reviewTextValid } from './personal-hq-fact.js';
 import { MEMORY_STATION } from './memory-station.js';
@@ -457,7 +458,8 @@ export function mountPersonalHQKnowledge(root = document) {
         explicitRetry = undefined;
         addText.value = '';
         addLimit.textContent = '0 / 500 UTF-8 bytes';
-        setStatus('Saved your exact fact in Personal HQ. You can edit or forget it below.');
+        setStatus('Saved in My Memory. You can edit or forget this fact below.');
+        status.append(' ', actionButton('Use with another AI', openMemoryExport));
       }
     } catch (error) {
       setStatus(
@@ -887,6 +889,7 @@ export function mountPersonalHQKnowledge(root = document) {
   addText?.addEventListener('input', () => {
     addLimit.textContent = `${factByteLength(addText.value)} / 500 UTF-8 bytes`;
   });
+  root.getElementById('exportMemory')?.addEventListener('click', openMemoryExport);
   addForm?.addEventListener('submit', saveExplicit);
   document.addEventListener('personal-assistant-knowledge-changed', () => {
     if (!busy) void reload();

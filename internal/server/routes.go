@@ -1504,6 +1504,7 @@ func registerPersonalAssistantRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/interview/defer", s.Handlers.PersonalAssistant.DeferKnowledgeInterview)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/interview/save", s.Handlers.PersonalAssistant.SaveKnowledgeInterview)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/interview/suggest", s.Handlers.PersonalAssistant.SuggestKnowledgeInterview)
+		mux.HandleFunc("POST /api/personal-assistant/knowledge/export", s.Handlers.PersonalAssistant.ExportMemory)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/explicit", s.Handlers.PersonalAssistant.SaveExplicitKnowledge)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/check-saved-apps", s.Handlers.PersonalAssistant.CheckSavedAppSuggestions)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/{item_id}/resume-forget", s.Handlers.PersonalAssistant.ResumeKnowledgeForget)
