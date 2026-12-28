@@ -73,7 +73,7 @@ export function renderHome(tools, view, c, filter = {}) {
       node(
         'p',
         members.length
-          ? 'No overlap with other tag collections.'
+          ? 'No shared files in the collections you can see.'
           : 'No accessible files match this rule right now.'
       )
     );

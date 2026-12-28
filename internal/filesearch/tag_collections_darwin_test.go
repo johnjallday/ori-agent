@@ -2,6 +2,7 @@ package filesearch
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -299,5 +300,33 @@ func TestTagCollectionsIncludeUnreviewedFileAndKeepItAcrossReviews(t *testing.T)
 	v = c.run(t, CollectionRequest{Action: "undo", ID: q.ID})
 	if v.Collections[0].Exceptions[q.Version] != "include" {
 		t.Fatal(v)
+	}
+}
+
+func TestTagCollectionsLargeOverlappingRulesAcrossSelections(t *testing.T) {
+	c := collectionSetup(t)
+	ctx := t.Context()
+	book, rev, err := c.loadTags(ctx, "local", c.scope.Root.Witness)
+	must(t, err)
+	for i := range tagScanLimit + 1 {
+		path := fmt.Sprintf("Note %04d.txt", i)
+		must(t, os.WriteFile(filepath.Join(c.docs, path), nil, 0600))
+		file, ok := c.scope.Root.tagFile(ctx, path)
+		if !ok {
+			t.Fatal(path)
+		}
+		r := book.observe(file)
+		r.Tags["large"] = Tag{Name: "Large", State: "saved"}
+		if i%2 == 0 {
+			r.Tags["even"] = Tag{Name: "Even", State: "saved"}
+		}
+	}
+	_, err = c.saveTags(ctx, "local", c.scope.Root.Witness, rev, book)
+	must(t, err)
+	c.run(t, CollectionRequest{Action: "list"})
+	c.run(t, CollectionRequest{Action: "save", Name: "Both", Tags: []string{"Large", "Even"}})
+	v := c.run(t, CollectionRequest{Action: "save", Name: "Either", Tags: []string{"Large", "Even"}, Any: true})
+	if len(v.Collections[0].Members) != 501 || len(v.Collections[1].Members) != 1001 {
+		t.Fatal("last selection truncated the results or overlap counted twice")
 	}
 }

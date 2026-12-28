@@ -119,7 +119,7 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
       const result = await read();
       if (!current(n)) return;
       status.textContent = '';
-      if (result.folders) desk.update(result);
+      if (result?.folders) desk.update(result);
       paint(result);
     } catch (error) {
       if (!current(n)) return;
