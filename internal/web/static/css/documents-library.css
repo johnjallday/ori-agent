@@ -432,3 +432,19 @@
   font-variant-numeric: tabular-nums;
   color: var(--accent);
 }
+.tag-original [data-pane-title] {
+  display: block;
+  font:
+    600 1.2rem Georgia,
+    serif;
+  margin-block: 1rem;
+}
+.tag-original img {
+  max-width: 100%;
+}
+.tag-original > button {
+  margin: 0.4rem 0.4rem 0 0;
+}
+.tag-home [data-tag] {
+  font-size: 0.86rem;
+}

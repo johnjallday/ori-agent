@@ -163,8 +163,60 @@ test('private tag collections follow verified originals across Documents and Hom
   await button('All files').click();
   await expect(room).toContainText(receipt);
   await shot('home');
+  const search = room.getByRole('searchbox', { name: 'Search this collection' });
+  await search.fill('0042');
+  await button('Receipts · 1').click();
+  await expect(room).toContainText(receipt);
+  await expect(room).not.toContainText(manual);
+  await button('Include indexed passages').click();
+  await expect(room).toContainText('0 of 2 files');
+  await shot('search');
+  await button('View ' + receipt + ' in Files').click();
+  await expect(room).toContainText('Private tags');
+  await shot('original');
+  await button('Back to collection').click();
+  await expect(search).toHaveValue('0042');
+  await expect(button('Receipts · 1')).toHaveAttribute('aria-pressed', 'true');
+  await button('Clear filters').click();
+  await search.fill('studio/');
+  await button('View ' + manual + ' in Files').click();
+  await button('Preview original').click();
+  await expect(room).toContainText('A studio manual for equalization');
+  await button('Back to collection').click();
+  await expect(search).toHaveValue('studio/');
   await button('Back to Shelves').click();
   await button('Open Finance · 1 file').click();
+  await expect(room).toContainText(receipt);
+  await expect(room).not.toContainText(manual);
+  const tagDialog = page.locator('dialog.doc-tags');
+  async function combine() {
+    await tagDialog.getByRole('button', { name: 'Music production', exact: true }).click();
+    await tagDialog.getByRole('button', { name: 'Receipts', exact: true }).click();
+    await expect(tagDialog).toContainText('1 saved match');
+    await tagDialog.getByRole('button', { name: 'Save as collection' }).click();
+    await expect(room.getByLabel('Match tags')).toHaveValue('all');
+    await expect(room).toContainText('1 file match');
+  }
+  await page.goto('/?view=tree');
+  const rootRow = page.locator('[data-tree-row="' + ws + '"]');
+  if ((await rootRow.getAttribute('aria-expanded')) === 'false')
+    await rootRow.locator('[data-tree-toggle]').click();
+  await page
+    .locator('[data-tree-row^="' + ws + '/l/"]')
+    .getByText('Find by tag')
+    .click();
+  await combine();
+  await shot('home-files');
+  await page.goto('/workspaces/documents?mode=files');
+  await page.locator('.wf-tree').getByText('Find by tag').click();
+  await combine();
+  await room.getByLabel('Collection name').fill('Studio receipts');
+  await room.getByLabel('Match tags').selectOption('any');
+  await expect(room).toContainText('2 files match');
+  await shot('any');
+  await room.getByLabel('Match tags').selectOption('all');
+  await button('Save to Shelves').click();
+  await expect(room.getByRole('heading', { name: 'Studio receipts' })).toBeVisible();
   await expect(room).toContainText(receipt);
   await expect(room).not.toContainText(manual);
   expect(errors).toEqual([]);

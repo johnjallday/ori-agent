@@ -1,3 +1,4 @@
+import { visitOriginal } from './tag-collection-original.js';
 import { renderHome } from './tag-collection-home.js';
 import { notifyTags, watchTags } from './document-tags.js';
 
@@ -45,7 +46,7 @@ export async function collectionRequest(id, action = 'list', fields = {}) {
         : 'The collection, tags or files may have changed. Reopen Shelves and check the name and rule.'
     );
   const view = await res.json();
-  if (action !== 'list') notifyTags();
+  if (!['list', 'passages'].includes(action)) notifyTags();
   return view;
 }
 
@@ -71,9 +72,10 @@ export function tagShelves(ui, shelves) {
   const controller = new AbortController();
   const signal = controller.signal;
   dialog.addEventListener('close', () => controller.abort(), { once: true });
+  let refresh;
   const active = () => dialog.open && body.querySelector('.tag-shelf');
   watchTags(() => {
-    if (active()) shelves();
+    if (active()) (refresh || shelves)();
   }, signal);
   document.addEventListener(
     'visibilitychange',
@@ -108,12 +110,15 @@ export function tagShelves(ui, shelves) {
         )
       );
   }
-  function openHome(key) {
+  function openHome(key, filter = {}) {
     run(
       'shelves',
       'Collection',
-      () => collectionRequest(id),
-      v => home(v, key)
+      () =>
+        filter.passages && filter.term
+          ? collectionRequest(id, 'passages', { id: key, term: filter.term })
+          : collectionRequest(id),
+      v => home(v, key, filter)
     );
   }
   function home(v, key, filter) {
@@ -121,8 +126,26 @@ export function tagShelves(ui, shelves) {
     if (!c) return shelves();
     const box = page(c.name, v);
     box.append(button('Back to Shelves', shelves), node('p', ruleLabel(c)));
+    function visit(file, filter) {
+      refresh = () => openHome(key, filter);
+      visitOriginal(ui, c, file, () => collectionRequest(id), refresh);
+    }
     renderHome(
-      { node, button, manager, line, box, openHome, commit, home, filesLabel },
+      {
+        node,
+        button,
+        manager,
+        line,
+        box,
+        openHome,
+        commit,
+        home,
+        filesLabel,
+        visit,
+        onFilter: state => {
+          refresh = () => openHome(key, state);
+        }
+      },
       v,
       c,
       filter
@@ -149,6 +172,7 @@ export function tagShelves(ui, shelves) {
     return b;
   }
   function mount() {
+    refresh = null;
     const box = panel(body);
     box.textContent = 'Checking saved tags…';
     collectionRequest(id)
@@ -178,6 +202,7 @@ export function tagShelves(ui, shelves) {
       });
   }
   function page(title, v) {
+    refresh = null;
     ui.show('shelves', title);
     const box = panel(body);
     dialog.querySelector('h3').focus();
@@ -235,6 +260,10 @@ export function tagShelves(ui, shelves) {
   }
   function editor(v, rule = { tags: [] }) {
     const box = page('New tag collection', v);
+    if (rule.fromFiles)
+      box.append(
+        node('p', 'Only the selected tags become the rule. The search in Files stays temporary.')
+      );
     const name = node('input', '');
     name.maxLength = 60;
     name.setAttribute('aria-label', 'Collection name');
@@ -254,7 +283,9 @@ export function tagShelves(ui, shelves) {
     const values = () => ({ name: name.value.trim(), tags: [...tags], any: mode.value === 'any' });
     const save = button('Save to Shelves', () => {
       const draft = values();
-      commit(v, 'save', draft, next => ideas(next, draft.name + ' saved to Shelves.'));
+      commit(v, 'save', draft, next =>
+        rule.fromFiles ? home(next, next.selected) : ideas(next, draft.name + ' saved to Shelves.')
+      );
     });
     save.className = 'library-primary';
     function draw() {
@@ -297,5 +328,6 @@ export function tagShelves(ui, shelves) {
     draw();
     name.focus();
   }
+  ui.tagRule = (v, tags) => editor(v, { tags, fromFiles: true });
   return { mount };
 }

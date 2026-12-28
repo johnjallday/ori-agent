@@ -63,3 +63,24 @@ test('home dates sort independently and overlap ignores nonmembers', () => {
     ['manual']
   );
 });
+
+import { filterMembers } from './tag-collection-home.js';
+import { listedOriginal } from './tag-collection-original.js';
+test('temporary terms and additional tags constrain passage matches too', () => {
+  assert.deepEqual(filterMembers(files, ['Finance'], 'filed/'), [files[0]]);
+  assert.deepEqual(filterMembers(files, ['Finance'], 'license', { receipt: {}, manual: {} }), [
+    files[0]
+  ]);
+  assert.deepEqual(filterMembers(files, [], 'MANUAL'), [files[1]]);
+});
+test('Files must freshly list the exact original in the authorized link', () => {
+  const original = { path: 'Filed/X', file_stamp: 'seen' };
+  const row = {
+    kind: 'linkedFile',
+    workspaceId: 'docs',
+    meta: { dirId: 'dir', path: 'Filed/X', fileStamp: 'seen' }
+  };
+  assert.equal(listedOriginal([row], original, 'dir', 'docs'), row);
+  assert.equal(listedOriginal([row], original, 'other', 'docs'), undefined);
+  assert.equal(listedOriginal([row], { ...original, file_stamp: 'new' }, 'dir', 'docs'), undefined);
+});

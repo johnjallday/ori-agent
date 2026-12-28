@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/johnjallday/ori-agent/internal/directoryid"
 )
 
 // Rules and decisions live inside the owner/root tag book. This gives a tag
@@ -21,6 +23,7 @@ type tagCollection struct {
 }
 
 type CollectionRequest struct {
+	Term     string   `json:"term,omitempty"`
 	Action   string   `json:"action"`
 	Revision string   `json:"revision"`
 	ID       string   `json:"id,omitempty"`
@@ -31,10 +34,11 @@ type CollectionRequest struct {
 }
 
 type CollectionFile struct {
-	Path     string   `json:"path"`
-	Version  string   `json:"version"`
-	Modified int64    `json:"modified"`
-	Tags     []string `json:"tags"`
+	FileStamp string   `json:"file_stamp"`
+	Path      string   `json:"path"`
+	Version   string   `json:"version"`
+	Modified  int64    `json:"modified"`
+	Tags      []string `json:"tags"`
 }
 
 type CollectionSummary struct {
@@ -48,6 +52,9 @@ type CollectionSummary struct {
 	Exceptions map[string]string `json:"exceptions"`
 }
 type CollectionView struct {
+	Reference   string              `json:"reference"`
+	Manager     string              `json:"manager"`
+	Search      *CollectionSearch   `json:"search,omitempty"`
 	Revision    string              `json:"revision"`
 	Files       []CollectionFile    `json:"files"`
 	Collections []CollectionSummary `json:"collections"`
@@ -85,6 +92,7 @@ type collectionSession struct {
 func (s *collectionSession) collect(ctx context.Context) {
 	s.live = make(map[string]string)
 	s.tags = make(map[string]string)
+	s.view.Reference, s.view.Manager = s.scope.Reference, s.scope.Manager
 	s.view.Files = []CollectionFile{}
 	s.view.Partial = s.Coverage.Limited || s.ScanSkipped > 0
 	// Last is the latest First look selection, not the membership universe.
@@ -96,6 +104,7 @@ func (s *collectionSession) collect(ctx context.Context) {
 			continue
 		}
 		row := CollectionFile{Path: f.Path, Version: tagDigest(f), Modified: time.Unix(0, f.Modified).UnixMilli(), Tags: []string{}}
+		row.FileStamp = directoryid.FileListingStamp(s.scope.Workspace, s.scope.Reference, f.Path, f.Witness, f.Modified, f.Changed)
 		s.live[row.Version] = id
 		for key, tag := range r.Tags {
 			if tag.State != "saved" {
@@ -247,7 +256,13 @@ func (s *Service) DocumentCollections(ctx context.Context, owner string, resolve
 	t := collectionSession{tagBook: book, scope: scope}
 	t.collect(ctx)
 	v := t.project(rev)
-	write := q.Action != "list"
+	write := q.Action != "list" && q.Action != "passages"
+	if q.Action == "passages" {
+		v.Search, err = s.searchCollection(ctx, owner, scope, v, q)
+		if err != nil {
+			return no, err
+		}
+	}
 	if write {
 		if q.Revision != v.Revision {
 			return no, ErrChoice

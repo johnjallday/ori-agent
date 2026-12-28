@@ -177,7 +177,8 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
   page.library = dialog;
   document.body.append(dialog);
   dialog.showModal();
-  if (options.collection || options.room === 'review') ui.collection(options.collection);
+  if (options.tagRule) ui.tagRule(options.tagRule.view, options.tagRule.tags);
+  else if (options.collection || options.room === 'review') ui.collection(options.collection);
   else if (options.room === 'ungrouped') ui.ungrouped();
   else if (options.weekly) board(options.weekly);
   else if (options.access) desk.access();

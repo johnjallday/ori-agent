@@ -140,9 +140,27 @@ export function openTags(id, options = {}) {
     declined = true;
     review();
   };
+  async function saveRule(names) {
+    const current = seq;
+    const [{ collectionRequest }, { openDocumentsLibrary }] = await Promise.all([
+      import('./tag-collections.js'),
+      import('./documents-library.js')
+    ]);
+    const view = await collectionRequest(id);
+    if (!dialog.open || current !== seq) return;
+    const key = name => name.normalize('NFC').toLowerCase();
+    const available = new Map(view.files.flatMap(f => f.tags.map(t => [key(t), t])));
+    const tags = names.map(t => available.get(key(t)));
+    if (tags.some(t => !t)) throw Error('Check the selected tags.');
+    close();
+    openDocumentsLibrary({ workspaceId: id }, null, {
+      quickManager: { name: view.manager },
+      tagRule: { view, tags }
+    });
+  }
   const browse = tag =>
     request('browse', { paths: options.paths, reference: options.reference }, view =>
-      browseTags(view, { page, line, check, review, close }, tag)
+      browseTags(view, { page, line, check, review, close, saveRule }, tag)
     );
   const choose = () => request('options', {}, scope);
   function show(view) {

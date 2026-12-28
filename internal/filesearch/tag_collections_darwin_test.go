@@ -200,3 +200,33 @@ func TestTagCollectionsDatesPinsAndUndo(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestTagCollectionsOnlySearchAuthorizedMemberPassages(t *testing.T) {
+	c := collectionSetup(t)
+	ctx := t.Context()
+	v := c.run(t, CollectionRequest{Action: "save", Name: "Music", Tags: []string{"Music"}})
+	q := CollectionRequest{Action: "passages", ID: v.Selected, Term: "original"}
+	if v.Search != nil || c.run(t, q).Search.Checked != 0 {
+		t.Fatal("implicit content access")
+	}
+	_, err := c.choose(t, "documents")
+	must(t, err)
+	source := c.await(t, "ready")
+	grant := LibraryRequest{Action: "index", Source: source.ID, Generation: source.Generation}
+	must(t, c.changeLibrary(ctx, "local", grant))
+	// A document added after the approved index has filename coverage only.
+	must(t, os.WriteFile(filepath.Join(c.docs, "Studio/Manual.txt"), []byte("changed"), 0600))
+	v = c.run(t, q)
+	if v.Search.Checked != 1 || len(v.Search.Hits) != 1 || v.Search.Hits[v.Files[1].Version].Text != "original" {
+		t.Fatal(v.Search)
+	}
+	if c.run(t, CollectionRequest{Action: "list"}).Search != nil {
+		t.Fatal("leaked text on open")
+	}
+	grant.Action = "revoke"
+	must(t, c.DB.QueryRowContext(ctx, "SELECT epoch FROM library_sources WHERE source=?", source.ID).Scan(&grant.Epoch))
+	must(t, c.changeLibrary(ctx, "local", grant))
+	if c.run(t, q).Search.Checked != 0 {
+		t.Fatal("revoked passage remained")
+	}
+}

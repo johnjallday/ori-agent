@@ -1,3 +1,4 @@
+import { passageLabel } from './documents-library-desk.js';
 // Everything here is a projection of one authorized snapshot. A reload, pin
 // or return from Files must get a fresh snapshot before drawing again.
 export function describeHome(view, collection) {
@@ -37,6 +38,14 @@ export function orderedMembers(files, collection, section) {
   return files;
 }
 
+export function filterMembers(files, tags, term, hits = {}) {
+  const key = s => s.normalize('NFC').toLowerCase();
+  const query = key(term.trim());
+  return files.filter(
+    f => tags.every(t => f.tags.includes(t)) && (key(f.path).includes(query) || hits[f.version])
+  );
+}
+
 export function renderHome(tools, view, c, filter = {}) {
   const { node, button, manager, line, box, openHome, commit, home, filesLabel } = tools;
   box.classList.add('tag-home');
@@ -71,14 +80,42 @@ export function renderHome(tools, view, c, filter = {}) {
   box.append(summary);
   if (!members.length) return;
   const section = filter.section || 'All files';
-  const selected = new Set(filter.tags || []);
+  const selected = new Set((filter.tags || []).filter(name => related.some(([t]) => t === name)));
+  const search = node('input', '');
+  search.type = 'search';
+  search.maxLength = 128;
+  search.value = filter.term || '';
+  search.placeholder = 'Search by filename or folder';
+  search.setAttribute('aria-label', 'Search this collection');
+  let passages = view.search;
+  const also = button('Include indexed passages', () =>
+    openHome(c.id, { ...state(), passages: true })
+  );
+  const coverage = node('small', '');
+  const clear = button('Clear filters', () => {
+    search.value = '';
+    selected.clear();
+    current = 'All files';
+    passages = null;
+    draw();
+    search.focus();
+  });
+  search.oninput = () => {
+    passages = null;
+    draw();
+  };
   const tabs = line();
   const chips = line();
   const list = node('div', '');
   const count = node('p', '');
   count.setAttribute('role', 'status');
   let current = section;
-  const state = () => ({ section: current, tags: [...selected] });
+  const state = () => ({
+    section: current,
+    tags: [...selected],
+    term: search.value,
+    passages: !!passages
+  });
   const date = stamp =>
     new Date(stamp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   function renderFile(file) {
@@ -88,12 +125,15 @@ export function renderHome(tools, view, c, filter = {}) {
     const action = pinned ? 'Unpin' : 'Pin';
     const pin = button(action, () =>
       commit(view, action.toLowerCase(), { id: c.id, version: file.version }, next =>
-        home(next, c.id, state())
+        passages ? openHome(c.id, state()) : home(next, c.id, state())
       )
     );
     pin.setAttribute('aria-label', action + ' ' + file.path);
+    const original = button('View in Files', () => tools.visit(file, state()));
+    original.setAttribute('aria-label', 'View ' + file.path + ' in Files');
     row.append(
       node('strong', file.path),
+      original,
       pin,
       node(
         'small',
@@ -110,6 +150,8 @@ export function renderHome(tools, view, c, filter = {}) {
         ].join(' · ')
       )
     );
+    const hit = passages?.hits[file.version];
+    if (hit) row.append(node('blockquote', hit.text), node('small', passageLabel(hit)));
     list.append(row);
   }
   function draw() {
@@ -117,8 +159,23 @@ export function renderHome(tools, view, c, filter = {}) {
       tab.setAttribute('aria-pressed', String(tab.dataset.section === current));
     for (const chip of chips.children)
       chip.setAttribute('aria-pressed', String(selected.has(chip.dataset.tag)));
-    const files = orderedMembers(members, c, current).filter(f =>
-      [...selected].every(t => f.tags.includes(t))
+    also.disabled = !search.value.trim() || !!passages;
+    coverage.textContent = passages
+      ? 'Searched indexed passages in ' +
+        passages.checked +
+        ' of ' +
+        members.length +
+        ' files · ' +
+        passages.partial +
+        ' partial. Other files use names and folders only.'
+      : 'Passages use existing Library access only.';
+    clear.hidden = !selected.size && !search.value;
+    tools.onFilter(state());
+    const files = filterMembers(
+      orderedMembers(members, c, current),
+      [...selected],
+      search.value,
+      passages?.hits
     );
     count.textContent =
       filesLabel(files.length) + (current.startsWith('Recently') ? ' · newest first' : '');
@@ -156,6 +213,7 @@ export function renderHome(tools, view, c, filter = {}) {
     b.dataset.section = name;
     tabs.append(b);
   }
+  box.append(line(search, also, clear), coverage);
   if (related.length) {
     box.append(node('h4', 'Related tags'), chips);
     for (const [tag, n] of related) {
