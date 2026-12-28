@@ -46,7 +46,7 @@ func (a AwayRoot) tagOptions(ctx context.Context) ([]TagOption, bool, error) {
 			continue
 		}
 		token := tagDigest([]any{a, name, objectWitness(a.Witness, &child), child.Ctim.Nano()})
-		options = append(options, TagOption{name, folder, token})
+		options = append(options, TagOption{name, folder, token, objectWitness(a.Witness, &child)})
 	}
 	slices.SortFunc(options, func(a, b TagOption) int {
 		if a.Folder != b.Folder {

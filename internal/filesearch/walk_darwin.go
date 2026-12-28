@@ -314,7 +314,7 @@ func walkFrom(ctx context.Context, v Source, excluded []string, library bool, pu
 						continue
 					}
 					rel := filepath.Join(d.rel, name)
-					if excludedPath(rel, excluded) {
+					if excludedPath(rel, excluded) || (away != nil && away.include != nil && !away.include(rel)) {
 						continue
 					}
 					if len(rel) > 4096 {
@@ -334,7 +334,7 @@ func walkFrom(ctx context.Context, v Source, excluded []string, library bool, pu
 					}
 					switch child.Mode & unix.S_IFMT {
 					case unix.S_IFDIR:
-						if skipDirectory(name) {
+						if skipDirectory(name) || (away != nil && away.enter != nil && !away.enter(rel, objectWitness(v.witness, &child))) {
 							continue
 						}
 						if d.depth >= 32 || (away == nil && dirs >= 4096) {

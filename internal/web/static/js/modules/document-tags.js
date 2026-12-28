@@ -104,14 +104,75 @@ export function openTags(id, options = {}) {
   const review = () => request('review', {}, show);
   const choose = () => request('options', {}, scope);
   function show(view) {
-    page(
-      'Your tags',
-      node(
-        'p',
-        view.files.length ? `${view.files.length} files in this review` : 'No files reviewed yet.'
-      ),
-      button('Choose files', choose, true)
+    const c = view.coverage;
+    const stats = node(
+      'p',
+      c.names
+        ? `${c.names} filenames · ${c.text ? `${c.read} read locally · ${c.partial} partial · ${c.unreadable} unreadable` : 'No text read'} · ${c.skipped} skipped · ${view.unavailable} unavailable`
+        : 'No scan yet. Start with filenames or edit tags in Files.'
     );
+    if (c.limited) stats.append(' Partial scan · up to 1,000 files per selection.');
+    const more = line(button('Choose files', choose));
+    if (c.names) {
+      const assist = kind =>
+        request('offer-' + kind, { revision: view.revision }, offer => {
+          const ai = kind === 'ai';
+          const preview = offer.preview;
+          if (ai && !preview) {
+            page(
+              'AI assistance unavailable',
+              node(
+                'p',
+                'This manager has no compatible provider configured. You can keep reviewing on this Mac.'
+              ),
+              button('Continue locally', review, true)
+            );
+            return;
+          }
+          const evidence = node(
+            'pre',
+            ai ? preview.system + '\n\n' + preview.payload : offer.selected.join('\n')
+          );
+          const confirm = button(
+            ai ? 'Send once' : 'Read text once',
+            () => request(kind, { revision: offer.revision, approval: offer.approval }, show),
+            true
+          );
+          page(
+            ai ? `Send to ${preview.provider} · ${preview.model}?` : 'Read text on this Mac?',
+            node(
+              'p',
+              ai
+                ? 'Only the instructions and evidence below will be sent. The response can suggest tags. You choose what to save.'
+                : 'Read these originals once, up to 8 MiB each, including local OCR where available. Ori keeps matched words and reasons privately. No index or provider request.'
+            ),
+            node(
+              'small',
+              (offer.limited || preview?.limited ? 'Limited selection · ' : '') +
+                `${offer.selected.length} files`
+            ),
+            evidence,
+            line(confirm, button(ai ? 'Decline AI' : 'Cancel read', review))
+          );
+        });
+      more.prepend(
+        button('Review local text', () => assist('text')),
+        button('Preview AI request', () => assist('ai')),
+        button('No AI', review)
+      );
+    }
+    const list = node('div');
+    for (const file of view.files) {
+      const row = node('article');
+      row.append(node('strong', file.path));
+      for (const t of file.tags)
+        row.append(
+          node('p', `${t.state === 'saved' ? '✓' : '?'} ${t.name} · ${t.reason || 'Added by you'}`)
+        );
+      if (!file.tags.length) row.append(node('p', 'No suggestions'));
+      list.append(row);
+    }
+    page('Your tags', stats, more, list, button('Pause review', close));
   }
   function scope(view) {
     const choices = node('fieldset');

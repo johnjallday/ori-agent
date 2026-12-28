@@ -34,24 +34,31 @@ type TaggedFile struct {
 	Tags    []Tag  `json:"tags"`
 }
 type TagOption struct {
-	Name   string `json:"name"`
-	Folder bool   `json:"folder"`
-	Token  string `json:"token"`
+	Name     string `json:"name"`
+	Folder   bool   `json:"folder"`
+	Token    string `json:"token"`
+	identity string
 }
 
 type TagView struct {
-	Options     []TagOption  `json:"options,omitempty"`
-	Limited     bool         `json:"limited,omitempty"`
-	Reference   string       `json:"reference"`
-	Revision    string       `json:"revision"`
-	Files       []TaggedFile `json:"files"`
-	Unavailable int          `json:"unavailable"`
+	Coverage    TagCoverage     `json:"coverage"`
+	Approval    string          `json:"approval,omitempty"`
+	Preview     *LibraryPreview `json:"preview,omitempty"`
+	Selected    []string        `json:"selected,omitempty"`
+	Options     []TagOption     `json:"options,omitempty"`
+	Limited     bool            `json:"limited,omitempty"`
+	Reference   string          `json:"reference"`
+	Revision    string          `json:"revision"`
+	Files       []TaggedFile    `json:"files"`
+	Unavailable int             `json:"unavailable"`
 }
 type TagRequest struct {
-	Action    string   `json:"action"`
-	Reference string   `json:"reference"`
-	Revision  string   `json:"revision"`
-	Paths     []string `json:"paths"`
+	Selection *TagSelection `json:"selection,omitempty"`
+	Approval  string        `json:"approval,omitempty"`
+	Action    string        `json:"action"`
+	Reference string        `json:"reference"`
+	Revision  string        `json:"revision"`
+	Paths     []string      `json:"paths"`
 }
 
 type tagRecord struct {
@@ -60,7 +67,9 @@ type tagRecord struct {
 }
 
 type tagBook struct {
-	Records map[string]*tagRecord
+	Last     []AwayFile
+	Coverage TagCoverage
+	Records  map[string]*tagRecord
 }
 
 func tagDigest(value any) string {
@@ -167,7 +176,7 @@ type tagSession struct {
 // Return only freshly verified rows. Explicit Files rows may rediscover a
 // move. Never attach the old record to a replacement at its previous path.
 func (t *tagSession) view(ctx context.Context, paths []string) (TagView, bool) {
-	v := TagView{Reference: t.scope.Reference, Revision: t.revision, Files: []TaggedFile{}}
+	v := TagView{Coverage: t.Coverage, Reference: t.scope.Reference, Revision: t.revision, Files: []TaggedFile{}}
 	root := t.scope.Root
 	all := paths == nil
 	if all {
@@ -225,6 +234,10 @@ func (s *Service) DocumentTags(ctx context.Context, owner string, resolve func()
 	}
 	t := tagSession{book, scope, rev, current}
 	var paths []string
+	changed := false
+	if q.Action != "rows" && q.Action != "review" && q.Action != "options" && q.Revision != rev {
+		return no, ErrChoice
+	}
 	switch q.Action {
 	case "rows":
 		if len(q.Paths) == 0 || len(q.Paths) > 1000 || q.Reference == "" {
@@ -237,6 +250,20 @@ func (s *Service) DocumentTags(ctx context.Context, owner string, resolve func()
 			return no, ErrLink
 		}
 		return TagView{Revision: rev, Reference: scope.Reference, Options: options, Limited: limited}, nil
+	case "names":
+		if err = t.scanNames(ctx, q.Selection); err != nil {
+			return no, err
+		}
+		changed = true
+	case "offer-text", "text", "offer-ai", "ai":
+		offer, e := s.tagAssistance(ctx, owner, &t, q)
+		if e != nil || !current() {
+			return no, ErrChoice
+		}
+		if offer != nil {
+			return *offer, nil
+		}
+		changed = true
 	case "review":
 	default:
 		return no, ErrRequest
@@ -245,7 +272,7 @@ func (s *Service) DocumentTags(ctx context.Context, owner string, resolve func()
 	if !current() {
 		return no, ErrLink
 	}
-	if moved {
+	if changed || moved {
 		view.Revision, err = s.saveTags(ctx, owner, scope.Root.Witness, rev, t.tagBook)
 		if err != nil {
 			return no, err
