@@ -74,6 +74,7 @@ test('the empty Music Base gets one studio and one place in a mixed build, even 
     id: 'base',
     kind: 'group',
     name: 'My studio',
+    navigation_kind: 'music',
     entry_agent_name: 'Lyra',
     group_template: {
       kind: 'managed_home',
@@ -110,18 +111,38 @@ test('the empty Music Base gets one studio and one place in a mixed build, even 
   const unrelated = {
     ...ws,
     name: 'Music Production',
+    navigation_kind: '',
     group_template: { ...ws.group_template, plugin_id: 'other' }
   };
-  for (const changes of [
-    { ws: unrelated },
-    { nested: true },
-    { collapsed: true },
-    { bare: true },
-    { memberCount: 1 }
-  ])
+  assert.match(render({ collapsed: true }), /ws-map-base-building/);
+  for (const changes of [{ ws: unrelated }, { nested: true }, { bare: true }, { memberCount: 1 }])
     assert.doesNotMatch(render(changes), /ws-map-base-building/);
   assert.equal(map.additionPins([hq, unrelated], ['base'], {}), null);
   assert.equal(map.additionPins([hq, ws, { id: 'song', parent_id: 'base' }], ['base'], {}), null);
+});
+
+test('only tree-verified Bases get a building, with plain labels, actions and local art', () => {
+  const map = loadOriWorkspaceMap();
+  for (const [name, kind, variant] of [
+    ['Personal Knowledge', 'base', 'library'],
+    ['Software Development', 'base', 'lab'],
+    ['Music Production', 'base', 'house'],
+    ['Renamed', 'music', 'recording'],
+    ['<Custom>', 'provider', 'house']
+  ]) {
+    const ws = { id: 'g', name, kind: 'group', navigation_kind: kind };
+    const district = map.computeWorldLayout([ws]).districts[0];
+    assert.equal(district.sign, undefined);
+    const html = map.districtHTML(district, '', {});
+    assert.ok(html.includes('data-building-variant="' + variant + '"'));
+    assert.doesNotMatch(html, /<Custom>|ws-map-tile-team/);
+    assert.match(html, /data-group-menu="g"/);
+    assert.equal(html.match(/data-group-open="g"/g).length, 1);
+    assert.doesNotMatch(
+      map.districtHTML({ ...district, ws: { ...ws, navigation_kind: '' } }, '', {}),
+      /ws-map-base-building/
+    );
+  }
 });
 
 // Load the IIFE in a sandbox and grab the exposed pure layout function.

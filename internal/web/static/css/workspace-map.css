@@ -6056,3 +6056,76 @@
   font-weight: 600;
   color: var(--ws-ink);
 }
+
+/* On Home the facade opens the Base. The caption retains group selection,
+   status and the actions menu, without a floating district sign. */
+.ws-map-district.ws-map-base-plot {
+  border: 0;
+  background: none;
+}
+.ws-map-base-plot .ws-map-district-open.ws-map-base-building {
+  top: 10px;
+  translate: -50% 0;
+  margin: 0;
+  padding: 6px 0;
+}
+.ws-map-base-plot .ws-map-struct {
+  display: block;
+  margin: auto;
+  width: 108px;
+  height: 80px;
+}
+.ws-map-base-plot .ws-map-district-header {
+  inset: 102px 2px auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 0;
+  z-index: 1;
+}
+.ws-map-base-plot .ws-map-district-header .ws-map-district-tag {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  max-width: 100%;
+  color: var(--ws-ink);
+  padding: 1px 0;
+  gap: 1px;
+  border: 0;
+  background: transparent;
+}
+.ws-map-base-plot .ws-map-district-tag .ws-map-district-name {
+  display: block;
+  max-width: 100%;
+  font: 800 12px/17px var(--ws-font, sans-serif);
+  letter-spacing: 0.25px;
+  text-transform: uppercase;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ws-map-base-plot .ws-map-district-count {
+  font-size: 11px;
+  line-height: 15px;
+}
+.ws-map-base-plot .ws-map-district-more,
+.ws-map-base-plot .ws-map-district-collapse {
+  position: absolute;
+  top: -102px;
+  left: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ws-ink);
+}
+.ws-map-base-plot .ws-map-district-collapse {
+  top: 3px;
+  left: auto;
+  right: 0;
+}
+.ws-map-base-plot .ws-map-district-more:is(:hover, :focus-visible),
+.ws-map-base-plot .ws-map-district-collapse:is(:hover, :focus-visible),
+.ws-map-base-plot .ws-map-district-header .ws-map-district-tag:is(:hover, :focus-visible, .is-selected) {
+  background: rgba(var(--ws-district-accent), 0.17);
+}

@@ -3014,7 +3014,7 @@
       .concat(districts);
     var gap = 6;
     districts.forEach(function (d) {
-      if (d.parentId) return; // Nested controls already have an interior band.
+      if (d.parentId || basePlot(d)) return; // Nested controls already have an interior band.
       var width = Math.max(232, Math.min(360, d.width - 2 * gap));
       // Name, notice lane and 44px actions. A wait can arrive in place; next
       // to a library badge its words have less width and can wrap again.
@@ -4130,15 +4130,15 @@
     return ws.kind === 'group' && ['base', 'music', 'provider'].includes(ws.navigation_kind);
   }
 
-  // Before the first song gets a tile, the Base itself occupies its empty
-  // district. It keeps the group's identity and Open action, never a child ID.
-  function isMusicBase(ws) {
-    const template = ws.group_template;
+  function basePlot(d) {
     return (
-      ws.kind === 'group' &&
-      template?.kind === 'managed_home' &&
-      template.program_id === 'music-producer-assistant' &&
-      template.plugin_id === 'music-project-management'
+      baseDistrict(d.ws) &&
+      !d.parentId &&
+      !d.nested &&
+      !d.bare &&
+      !d.conflict &&
+      !moveModeEnabled &&
+      (d.collapsed || d.memberCount === 0)
     );
   }
 
@@ -4185,10 +4185,8 @@
     // charge rather than as one more building (FR13, FR15).
     var nested = !!d.nested;
     var commander = nested ? String(ws.entry_agent_name || '').trim() : '';
-    const studio =
-      !nested && !collapsed && !d.bare && !conflict && d.memberCount === 0 && isMusicBase(ws)
-        ? window.OriWorkspaceBuildingArt?.svgForVariant('recording', { context: 'map' })
-        : '';
+    const art = window.OriWorkspaceBuildingArt;
+    const building = basePlot(d) && art?.svgForVariant(art.variantForBase(ws), { context: 'map' });
     return (
       '<div class="ws-map-district ws-map-accent-' +
       accent +
@@ -4196,6 +4194,7 @@
       theme +
       (nested ? ' is-nested' : '') +
       (d.sign ? ' has-group-sign' : '') +
+      (building ? ' ws-map-base-plot' : '') +
       (nested && width < NESTED_WIDE_W ? ' is-narrow' : '') +
       (collapsed ? ' is-collapsed' : '') +
       (templateType && width < 320 ? ' is-compact' : '') +
@@ -4253,7 +4252,7 @@
       '<span class="ws-map-district-name">' +
       escapeHtml(name) +
       '</span>' +
-      (!base && !studio && templateType && templateType !== name
+      (!base && templateType && templateType !== name
         ? '<span class="ws-map-district-type">' + escapeHtml(templateType) + '</span>'
         : '') +
       '<span class="ws-map-district-count">' +
@@ -4269,7 +4268,7 @@
       '</button>' +
       // A wait under this header stands here, beside the Commander's name: a
       // sibling of the tag, as the library badge is (see waitMarkHTML).
-      (music && d.sign
+      (music && (d.sign || building)
         ? '<span class="ws-map-song-count">' +
           escapeHtml(
             songCount ||
@@ -4279,19 +4278,16 @@
         : '') +
       waitMarkHTML(ws.id, name) +
       libraryBadgeHTML(ws.id) +
-      (!studio && (d.bare || d.sign)
+      (!building && (d.bare || d.sign)
         ? districtOpenHTML(ws.id, name, base ? 'Open Base' : d.sign ? 'Open group' : 'Open')
         : '') +
-      (d.bare ? '' : districtLayoutControlsHTML(ws.id, name, collapsed)) +
+      (d.bare || (building && !d.memberCount)
+        ? ''
+        : districtLayoutControlsHTML(ws.id, name, collapsed)) +
       districtMenuButtonHTML(ws.id, name) +
       '</div>' +
-      (studio
-        ? districtOpenHTML(
-            ws.id,
-            name,
-            base ? 'Open Base' : 'Open group',
-            studio + tileTeamHTML(ws, options)
-          )
+      (building
+        ? districtOpenHTML(ws.id, name, 'Open Base', building + tileTeamHTML(ws, options))
         : '') +
       districtConflictHTML(conflict) +
       '</div>'
@@ -4364,9 +4360,8 @@
       '" title="' +
       escapeHtml('Open ' + name) +
       '">' +
-      (building || '') +
-      text +
-      '<span aria-hidden="true"> ›</span></button>'
+      (building || text + '<span aria-hidden="true"> ›</span>') +
+      '</button>'
     );
   }
 
@@ -9517,7 +9512,10 @@
     for (const id of pending) {
       const ws = workspaces.find(row => row.id === id);
       if (!ws || ws.parent_id) return null;
-      if (ws.kind === 'group' && (!isMusicBase(ws) || workspaces.some(row => row.parent_id === id)))
+      if (
+        ws.kind === 'group' &&
+        (!baseDistrict(ws) || workspaces.some(row => row.parent_id === id))
+      )
         return null;
     }
     const world = computeWorldLayout(

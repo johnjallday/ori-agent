@@ -85,6 +85,48 @@
           <path fill="#f39a32" d="M61 2q5-2 10 0t10 0l-4 4 4 4q-5 2-10 0t-10 0z"/>
         </g>`
     }),
+    library: Object.freeze({
+      color: '#dc92cd',
+      markup: `
+        <g data-build-part="foundation"><path fill="#754e72" d="M7 63l53-18 53 18-53 22z"/><path fill="#eec6e8" d="M7 60l53-18 53 18-53 21z"/></g>
+        <g data-build-part="walls">
+          <path fill="#fce4f2" d="M20 36h80v28l-40 12-40-12z"/><path fill="#dda2cf" d="M60 42l40-6v28L60 76z"/>
+          <path fill="#60405f" d="M26 44l17 5v16l-17-5zm51 5l17-5v16l-17 5zM51 73V59a9 9 0 0 1 18 0v14l-9 3z"/>
+        </g>
+        <g data-build-part="roof"><path fill="#a465a0" d="M13 38l47-27 47 27-47 12z"/><path fill="#dc92cd" d="M13 38l47-27v39z"/></g>
+        <g data-build-part="finish" data-building-emblem="books">
+   <path stroke="#ffcd8a" stroke-width="3" d="M30 48v11m5-8v10m4-8v9m42-9v10m5-13v11m4-13v11"/>
+   <g stroke="#634261" stroke-width="2.1" stroke-linejoin="round">
+     <rect x="43" y="17" width="10" height="26" rx="1.5" fill="#fff9de"/>
+     <rect x="53" y="12" width="10" height="31" rx="1.5" fill="#ffdc99"/>
+     <path d="M63 20l9-2.5L79 41l-9 2.5z" fill="#fff9de"/>
+     <path d="M44 23h8m2 13h8m3-11 8-2" fill="none"/>
+   </g>
+ </g>`
+    }),
+    lab: Object.freeze({
+      color: '#64ace1',
+      markup: `
+        <g data-build-part="foundation"><path fill="#33546f" d="M5 63l55-17 55 17-55 22z"/><path fill="#94c6e6" d="M5 60l55-17 55 17-55 21z"/></g>
+        <g data-build-part="walls"><path fill="#d6efff" d="M18 35h84v28L60 76 18 63z"/><path fill="#7fb5df" d="M60 40l42-5v28L60 76z"/><path fill="#263f5c" d="M25 46l21 6v11l-21-6zm43 8l23-7v19l-23 7z"/></g>
+        <g data-build-part="roof"><path fill="#346e9e" d="M11 32l49-16 49 16v8L60 54 11 40z"/><path fill="#64ace1" d="M11 32l49-16 49 16-49 14z"/></g>
+        <g data-build-part="finish" data-building-emblem="code">
+   <rect x="39" y="10" width="42" height="29" rx="4" fill="#effaff" stroke="#294968" stroke-width="2.4"/>
+   <path d="M51 20l-5 5 5 5m18-10 5 5-5 5m-7-13-5 15" stroke="#294968" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+   <path d="M32 49v10m7-8v10m40-10v18" fill="none" stroke="#85c1e8" stroke-width="2"/>
+ </g>`
+    }),
+    house: Object.freeze({
+      color: '#75ad98',
+      markup: `
+        <g data-build-part="foundation"><path fill="#375c54" d="M5 63l55-17 55 17-55 22z"/><path fill="#b1daca" d="M5 60l55-17 55 17-55 21z"/></g>
+        <g data-build-part="walls">
+          <path fill="#eff6df" d="M20 37h80v27L60 76 20 64z"/><path fill="#a7c9b9" d="M60 46l40-9v27L60 76z"/>
+          <path fill="#344d47" d="M28 46l16 5v12l-16-5zm48 5 16-5v12l-16 5zM51 73V59a9 9 0 0 1 18 0v14l-9 3z"/>
+        </g>
+        <g data-build-part="roof"><path fill="#477d70" d="M12 39l48-28 48 28-48 12z"/><path fill="#82b9a0" d="M12 39l48-28v40z"/></g>
+        <g data-build-part="finish"><path fill="#fff5c4" stroke="#34574e" stroke-width="2.5" d="M49 34l11-11 11 11-11 11z"/><path stroke="#c7dfc4" stroke-width="2" d="M36 48v13m48-13v13"/></g>`
+    }),
     documents: Object.freeze({
       color: '#ac94df',
       markup: `
@@ -412,6 +454,18 @@
     return /\b(album|ep|single|music|recording)\b/i.test(name) ? 'recording' : 'neutral';
   }
 
+  // Caller has already verified a Base in the visible tree. A title can
+  // choose a facade but cannot identify a provider or grant a route.
+  function variantForBase(workspace) {
+    if (workspace.navigation_kind === 'music') return 'recording';
+    const name = String(workspace.name || '')
+      .trim()
+      .toLowerCase();
+    if (name === 'personal knowledge') return 'library';
+    if (name === 'software development') return 'lab';
+    return 'house';
+  }
+
   function variantForWorkspace(workspace) {
     if (!workspace) return '';
     if (['documents', 'downloads', 'desktop'].includes(workspace.everyday_folder))
@@ -465,6 +519,7 @@
     variantForBlueprint,
     variantForInterest,
     journeyVariant,
+    variantForBase,
     variantForWorkspace,
     svgForVariant
   });
