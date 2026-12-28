@@ -1,6 +1,7 @@
 // All source changes go through their existing owner controls. The interview
 // can offer titles to share. It never fetches a web page or reads file bodies.
 import { node, button } from './personal-vault.js';
+import { iconHTML } from './home-tree-icons.js';
 import { openCollectedForm } from './music-collected.js';
 import { openChooseFolder } from './workspace-link-folder.js';
 import { directMembers } from './workspace-detail-members.js';
@@ -64,13 +65,15 @@ export function folderReceipt({ directory, reused }) {
 const sourceChoices = [
   [
     'folder',
+    'linked',
     'Link a folder',
     'Agents can read files in place. Existing permissions stay in effect.'
   ],
-  ['file', 'Add files', 'Copy files into this Base where agents can use them.'],
-  ['reference', 'Save a URL', 'Keep a private bookmark. Ori won’t open the page.'],
-  ['idea', 'Add a note', 'Save a private idea or reminder.'],
+  ['file', 'file', 'Add files', 'Copy files into this Base where agents can use them.'],
+  ['reference', 'linkedFolders', 'Save a URL', 'Keep a private bookmark. Ori won’t open the page.'],
+  ['idea', 'pencil', 'Add a note', 'Save a private idea or reminder.'],
   [
+    'workspace',
     'workspace',
     'Add an existing workspace',
     'Move a workspace under this Base. Its contents stay separate.'
@@ -174,10 +177,15 @@ export function sourcePicker(c, env, section) {
       }
     });
   }
-  for (const [key, title, copy] of sourceChoices) {
+  for (const [key, icon, title, copy] of sourceChoices) {
     const b = button('', () => choose(key, b));
     b.dataset.source = key;
-    b.append(node('strong', title), node('small', copy));
+    const heading = node('strong', title);
+    heading.insertAdjacentHTML(
+      'afterbegin',
+      iconHTML(icon, { size: 21, className: 'guide-source-icon' })
+    );
+    b.append(heading, node('small', copy));
     grid.append(b);
   }
   const labels = sourceLabels(

@@ -116,6 +116,12 @@ test('a custom Base learns from selected titles and keeps only reviewed preferen
     await use('Continue').click();
     await expect(sheet).toContainText('What do you already have?');
     await expect(sheet).not.toContainText('BACKLOG.md');
+    const icons = sheet.locator('[data-source] strong svg[aria-hidden="true"][focusable="false"]');
+    await expect(icons).toHaveCount(5);
+    const iconPaths = await icons
+      .locator('path')
+      .evaluateAll(nodes => nodes.map(n => n.getAttribute('d')));
+    expect(new Set(iconPaths).size).toBe(5);
     await shot('03-materials');
     await sheet.locator('[data-source=reference]').click();
     const form = page.locator('dialog.music-collected[open]');
@@ -265,6 +271,7 @@ test('a custom Base learns from selected titles and keeps only reviewed preferen
     await room.locator('.music-add > summary').click();
     await room.getByRole('button', { name: 'Folders, files & workspaces' }).click();
     await expect(sheet).toContainText('Blue tile');
+    await expect(icons).toHaveCount(5);
     await use('Done').click();
     await offer.getByRole('button', { name: 'Talk to Alex ' + token }).click();
     await expect(page.locator('#personalAssistantPanelName')).toContainText('Alex ' + token);
