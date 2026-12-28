@@ -795,7 +795,8 @@ dialog.home-review {
 }
 .studio-progress {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   width: 100%;
   padding: 0;
   margin: 0.5rem 0 0;
@@ -1294,6 +1295,50 @@ body:has(.ws-cmd .home-experience) #personalAssistantLauncher .personal-assistan
 .ws-cmd .music-base .home-experience-panel p:empty {
   margin: 0;
 }
+.ws-cmd :is(.music-focus, .music-findings) {
+  border-top: 1px solid var(--ws-line);
+  margin-top: 0.8rem;
+  padding-top: 0.45rem;
+  color: var(--ws-ink-dim);
+  font-size: 0.92rem;
+}
+.ws-cmd .music-focus {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.65rem;
+}
+.ws-cmd .music-focus p {
+  flex-basis: 100%;
+  margin: 0.35rem 0;
+}
+.ws-cmd .music-focus button[data-home-press] {
+  padding-inline: 0;
+}
+.ws-cmd .home-experience button[data-home-press="review-tags"] {
+  min-height: 0;
+  padding: 0.2rem 0;
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.ws-cmd .music-findings summary {
+  padding-block: 0.7rem;
+  cursor: pointer;
+  color: var(--ws-ink);
+  font-weight: 600;
+}
+.ws-cmd .music-findings li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.ws-cmd .music-findings li button[data-home-press] {
+  width: auto;
+  max-width: 100%;
+  padding: 0.4rem;
+  font-size: 0.9rem;
+}
 .ws-cmd .music-base-shortlist li {
   display: flex;
   align-items: center;
@@ -1320,6 +1365,11 @@ body:has(.ws-cmd .home-experience) #personalAssistantLauncher .personal-assistan
   border: 0;
   margin-top: 0.4rem;
   color: var(--ws-ink-dim);
+}
+.ws-cmd .music-base-library .music-base-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
 }
 .ws-cmd .home-experience .music-base-foot button[data-home-press] {
   padding-inline: 0;

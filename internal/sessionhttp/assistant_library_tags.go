@@ -18,20 +18,20 @@ import (
 // field (none declared, or its package turned off) has no round.
 
 // The ask redraws the same sitting, including first=new, on the server.
-func tagRoundQuery(w http.ResponseWriter, r *http.Request) (start time.Time, newFirst, ok bool) {
+func tagRoundQuery(w http.ResponseWriter, r *http.Request) (start time.Time, first string, ok bool) {
 	values := r.URL.Query()
 	for name, list := range values {
 		if (name != "time_zone" && name != "sitting" && name != "first") || len(list) != 1 {
 			_ = orihttp.RespondBadRequest(w, "Invalid tagging round request")
-			return start, false, false
+			return start, "", false
 		}
 	}
 	// first=new: a round opened from the lead's line about new songs with no
 	// tags puts those songs first (lead-brings-up-tags).
-	newFirst = values.Has("first")
-	if newFirst && values.Get("first") != "new" {
+	first = values.Get("first")
+	if values.Has("first") && first != "new" && first != "listed" {
 		_ = orihttp.RespondBadRequest(w, "Invalid tagging round request")
-		return start, false, false
+		return start, "", false
 	}
 	// The browser echoes the server clock verbatim (including sub-millisecond
 	// precision). It never compares device clocks or stores a sitting.
@@ -43,10 +43,10 @@ func tagRoundQuery(w http.ResponseWriter, r *http.Request) (start time.Time, new
 		start, err = time.Parse(time.RFC3339Nano, sitting)
 		if err != nil || start.IsZero() || start.After(time.Now()) {
 			_ = orihttp.RespondBadRequest(w, "Invalid tagging round sitting")
-			return start, false, false
+			return start, "", false
 		}
 	}
-	return start, newFirst, true
+	return start, first, true
 }
 
 // LibraryTagField resolves the current enabled package's field for an ask.
@@ -60,7 +60,7 @@ func (h *Handler) GetAssistantLibraryTagRound(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	start, newFirst, ok := tagRoundQuery(w, r)
+	start, first, ok := tagRoundQuery(w, r)
 	if !ok {
 		return
 	}
@@ -74,8 +74,11 @@ func (h *Handler) GetAssistantLibraryTagRound(w http.ResponseWriter, r *http.Req
 		return
 	}
 	read := h.assistantLibraryStore().TagRoundByKind
-	if newFirst {
+	switch first {
+	case "new":
 		read = h.assistantLibraryStore().TagRoundNewFirst
+	case "listed":
+		read = h.assistantLibraryStore().ListedTagRound
 	}
 	round, err := read(scope, tags.ID, tags.TagKinds, r.URL.Query().Get("time_zone"), start)
 	if err != nil {
@@ -120,7 +123,7 @@ func (h *Handler) AskAssistantLibraryTags(w http.ResponseWriter, r *http.Request
 	if !decodeLibraryAction(w, r, &ask) {
 		return
 	}
-	ask.Sitting, ask.NewFirst, ask.TimeZone = start, first, r.URL.Query().Get("time_zone")
+	ask.Sitting, ask.NewFirst, ask.Listed, ask.TimeZone = start, first == "new", first == "listed", r.URL.Query().Get("time_zone")
 	refuse := func(reason, message string) {
 		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{"error": message, "reason": reason})
 	}

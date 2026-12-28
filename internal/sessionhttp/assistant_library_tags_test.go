@@ -257,3 +257,58 @@ func TestLibraryTagsHTTP_AHomeWithoutTagsRefusesThem(t *testing.T) {
 		t.Fatalf("a pass without tags: %d %s", code, body)
 	}
 }
+
+func TestLibraryTagRoundHTTP_ListedReviewCarriesTheSameScopeToTheManager(t *testing.T) {
+	h, station, _ := tagsHome(t, true)
+	calls := 0
+	h.SetLibraryTagAsker(func(_ context.Context, scope projectlibrary.Scope, ask projectlibrary.TagAsk) (projectlibrary.TagAnswer, error) {
+		calls++
+		if !ask.Listed || ask.NewFirst || scope.HomeID != station.ID || ask.Sitting.IsZero() {
+			t.Fatalf("lost the linked library scope: %+v", ask)
+		}
+		return projectlibrary.TagAnswer{}, projectlibrary.ErrNoManagerModel
+	})
+	code, round, body := tagRound(t, h, station.ID, "?sitting=new&first=listed")
+	if code != http.StatusOK || round.Sitting == "" || calls != 0 {
+		t.Fatalf("read should not make a model call: %d %s", code, body)
+	}
+	for _, invalid := range []string{"?first=listed&first=new", "?first=other"} {
+		if code, _, _ := tagRound(t, h, station.ID, invalid); code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", invalid, code)
+		}
+	}
+	response := httptest.NewRecorder()
+	h.AskAssistantLibraryTags(response, assistantProgramRequest(http.MethodPost, "/library/tags/round/ask?first=listed&sitting="+round.Sitting, station.ID, `{"lead":"Rowan","rows":[{"id":"fast","entry_revision":1,"fields_revision":0}]}`))
+	if response.Code != http.StatusConflict || calls != 1 {
+		t.Fatalf("listed ask: %d %s", response.Code, response.Body)
+	}
+}
+
+func TestLibraryTagsHTTP_OnlyTheMusicSongBrowserGetsSuggestions(t *testing.T) {
+	h, store, home := musicBaseWithSongs(t)
+	card := musicProjectCard()
+	card.Fields = append(card.Fields, projecttemplates.ProjectCardField{ID: "tags", Label: "Tags", Kind: projecttemplates.ProjectCardFieldTags})
+	pinProjectCardPackage(t, h, store, home, card)
+	code, body := tagsBulk(t, h, home.ID, `{"entries":[{"entry_id":"gone","if_fields_revision":0}],"patch":{"tags":{"id":"tags","add":["alpha"]}},"idempotency_key":"seed-alpha"}`)
+	if code != http.StatusOK {
+		t.Fatalf("fixture: %d %s", code, body)
+	}
+	if page := tagsList(t, h, home.ID); page.TagReview != nil {
+		t.Fatal("owner picker should not compute suggestions")
+	}
+	read := func(options string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		h.SearchAssistantLibrary(response, assistantProgramRequest(http.MethodGet, "/library/projects?"+options, home.ID, ""))
+		return response
+	}
+	r := read("folder_sections=1&tag_review=1&view=suggested")
+	var page projectlibrary.SearchPage
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &page) != nil || page.TagReview == nil || page.TagReview.Suggested != 1 || page.TagReview.All != 3 || page.Untagged != 2 || len(page.Rows) != 1 || page.Rows[0].ID != "alpha" || !reflect.DeepEqual(page.Rows[0].SuggestedTags, []string{"alpha"}) {
+		t.Fatalf("music browser: %d %s", r.Code, r.Body)
+	}
+	for _, invalid := range []string{"tag_review=1", "folder_sections=1&tag_review=0", "folder_sections=1&tag_review=1&tag_review=1"} {
+		if r := read(invalid); r.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", invalid, r.Code, r.Body)
+		}
+	}
+}

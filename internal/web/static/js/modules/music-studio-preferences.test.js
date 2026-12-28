@@ -92,7 +92,7 @@ test('resume hints are scoped, allowlisted and never authorize a save', () => {
   const store = {
     getItem: key => (key === 'ori.music.setup.one' ? 'songs' : 'confirm')
   };
-  assert.equal(studioStep('one', store), 'songs');
+  assert.equal(studioStep('one', store), 'studio');
   assert.equal(studioStep('two', store), '');
 });
 

@@ -264,7 +264,11 @@ func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	view.Library, err = h.assistantLibraryStore().HomeOverview(scope, suggestions, details)
+	var tags projectlibrary.WordsField
+	if music && !view.ReadOnly {
+		tags, _ = view.Words.TagsField()
+	}
+	view.Library, err = h.assistantLibraryStore().OverviewWithLabels(scope, suggestions, details, tags, e.Overview.Stages)
 	if err != nil && !errors.Is(err, projectlibrary.ErrNotInitialized) {
 		respondLibraryReadError(w, err)
 		return

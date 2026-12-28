@@ -144,7 +144,7 @@ export function roundProgress(start, now) {
 }
 
 /** What the round's last screen says, once no batch is left. */
-export function roundEndView(round, { field, words }) {
+export function roundEndView(round, { field, words, listed = false }) {
   const passed = count(round?.passed);
   const name = field.label.toLowerCase();
   if (passed) {
@@ -153,6 +153,7 @@ export function roundEndView(round, { field, words }) {
       again: `Go through ${passed === 1 ? 'it' : 'them'} again`
     };
   }
+  if (listed) return { text: 'No more listed songs need tags.', again: '' };
   return { text: `That was the last batch: every ${noun(words, 1)} has ${name} now.`, again: '' };
 }
 
@@ -530,6 +531,83 @@ function button(label, className = 'modern-btn modern-btn-secondary') {
   return element;
 }
 
+// Suggestions on a library row are drafts. The editor submits exactly the
+// list shown, and a dismissal uses the round's existing pass, without tags.
+export function inlineTagReview(row, field, save) {
+  const tags = row.tags_passed ? [] : row.suggested_tags || [];
+  const song = row.name || 'this song';
+  const box = node('div', 'project-library-inline-tags');
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-label', `Tags for ${song}`);
+  box.addEventListener('click', event => event.stopPropagation());
+  // Wrap the draft and its controls independently so an extra tag doesn't
+  // shift Accept, Edit and Dismiss across consecutive songs.
+  const actions = node('div', 'library-tag-actions');
+  const controls = node('div', 'library-tag-controls');
+  const action = (label, description, onClick) => {
+    const control = button(label, 'library-tag-action');
+    control.setAttribute('aria-label', `${description} for ${song}`);
+    control.addEventListener('click', () => onClick(control));
+    controls.append(control);
+    return control;
+  };
+  if (tags.length) {
+    const draft = node('div', 'library-tag-draft');
+    draft.append(node('span', 'library-tag-hint', 'Suggested'));
+    for (const tag of tags) draft.append(node('span', 'project-library-tag', '#' + tag));
+    actions.append(draft);
+    const accept = action('Accept', 'Accept suggested tags', trigger => save({ tags }, trigger));
+    accept.classList.add('library-tag-accept');
+  }
+  const edit = action(
+    tags.length ? 'Edit' : '+ Add tag',
+    tags.length ? 'Edit suggested tags' : 'Add tags',
+    () => {
+      const form = node('form', 'library-tag-editor');
+      const input = node('input', 'form-control');
+      input.type = 'text';
+      input.autocomplete = 'off';
+      input.placeholder = 'Separate tags with commas';
+      input.setAttribute('aria-label', `Tags for ${song}, separated by commas`);
+      input.value = tags.join(', ');
+      input.addEventListener('input', () => input.setCustomValidity(''));
+      const submit = button('Save', 'library-tag-action library-tag-accept');
+      submit.type = 'submit';
+      submit.setAttribute('aria-label', `Save tags for ${song}`);
+      const cancel = button('Cancel', 'library-tag-action');
+      const back = () => {
+        box.replaceChildren(actions);
+        edit.focus();
+      };
+      cancel.addEventListener('click', back);
+      form.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        back();
+      });
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        const result = typedTags(input.value);
+        if (result.error) {
+          input.setCustomValidity(typedError(field, result.error));
+          input.reportValidity();
+          return;
+        }
+        save(result, submit);
+      });
+      form.append(input, submit, cancel);
+      box.replaceChildren(form);
+      input.focus();
+    }
+  );
+  if (tags.length)
+    action('Dismiss', 'Dismiss suggested tags', trigger => save({ pass: true }, trigger));
+  actions.append(controls);
+  box.append(actions);
+  return box;
+}
+
 let inputs = 0;
 
 /**
@@ -713,20 +791,37 @@ export function renderTagRound(section, view, on) {
     note.id = 'tagRoundLeadNote';
     ask.setAttribute('aria-describedby', note.id);
     line.append(ask, note);
+    if (view.listed) {
+      const label = node('label', 'tag-round-note');
+      const follow = node('input');
+      follow.type = 'checkbox';
+      follow.checked = view.follow;
+      follow.disabled = disabled;
+      follow.dataset.roundFocus = 'follow';
+      follow.setAttribute('aria-describedby', note.id);
+      follow.addEventListener('change', () => on.follow(follow.checked));
+      label.append(
+        follow,
+        ' Ask automatically for each batch in this review. Model usage may apply.'
+      );
+      line.append(label);
+    }
     status.before(line);
   } else {
     status.before(
       node(
         'p',
         'tag-round-note',
-        'Ori goes by folders, save dates and what it read from each project file. It does not hear the songs, and it writes nothing until you press Save.'
+        view.listed
+          ? 'Suggestions match words in song and folder names. Review each tag before saving. No audio is read.'
+          : 'Ori goes by folders, save dates and what it read from each project file. It does not hear the songs, and it writes nothing until you press Save.'
       )
     );
   }
   const announcement = lead ? view.leadMessage || '' : '';
   if (status.textContent !== announcement) status.textContent = announcement;
   if (!batch || !draft?.rows.length) {
-    const end = roundEndView(round, { field, words });
+    const end = roundEndView(round, { field, words, listed: view.listed });
     const box = node('div', 'tag-round-end');
     box.append(node('p', '', end.text));
     const actions = node('div', 'tag-round-actions');
@@ -1059,7 +1154,8 @@ export class TagRoundView {
   async begin({ first = '' } = {}) {
     this.open = true;
     this.busy = false;
-    this.first = first === 'new' ? 'new' : '';
+    this.first = ['new', 'listed'].includes(first) ? first : '';
+    this.followLead = null;
     this.start = {};
     this.round = null;
     this.editing = false;
@@ -1094,6 +1190,7 @@ export class TagRoundView {
       round = await this.host.request(`/tags/round?${this.roundQuery()}`);
     } catch (error) {
       if (!this.open || this.start !== start) return;
+      this.followLead = null;
       if (error?.status === 409) {
         this.close('This Base has no tags to add now, so the round was closed.');
         return;
@@ -1104,6 +1201,13 @@ export class TagRoundView {
     }
     if (!this.open || this.start !== start) return;
     this.round = round;
+    if (
+      !round.lead ||
+      this.readOnly() ||
+      this.host.visible?.() === false ||
+      this.followLead !== this.leadScope()
+    )
+      this.followLead = null;
     this.asking = false;
     this.leadMessage = '';
     if (!start.sitting)
@@ -1140,6 +1244,8 @@ export class TagRoundView {
         words,
         progress: roundProgress(this.start, this.round),
         asking: this.asking,
+        listed: this.first === 'listed',
+        follow: Boolean(this.followLead),
         leadMessage: this.leadMessage,
         readOnly: this.readOnly(),
         busy: this.busy,
@@ -1167,6 +1273,7 @@ export class TagRoundView {
       },
       {
         ask: () => void this.ask(),
+        follow: on => void this.follow(on),
         editList: () => {
           this.editing = !this.editing;
           this.listMessage = '';
@@ -1406,6 +1513,28 @@ export class TagRoundView {
     }
   }
 
+  // Permission lasts for one open review, the same lead and the same
+  // disclosed details. A link, reload, Undo or ordinary read never asks.
+  leadScope() {
+    const { lead, details, names } = this.round;
+    return JSON.stringify([lead, Boolean(details), Boolean(names)]);
+  }
+
+  async follow(on) {
+    this.followLead = null;
+    if (
+      !on ||
+      !this.open ||
+      this.first !== 'listed' ||
+      this.host.visible?.() === false ||
+      this.readOnly() ||
+      !this.round?.lead
+    )
+      return;
+    this.followLead = this.leadScope();
+    if (!this.asking) await this.ask();
+  }
+
   async ask() {
     const draft = this.draft;
     const lead = this.round?.lead;
@@ -1433,10 +1562,15 @@ export class TagRoundView {
     }
     if (!this.open || this.draft !== draft || !this.asking) return;
     this.asking = false;
+    // An empty answer also covers a refused or timed-out turn. Stop the
+    // automatic requests until the owner chooses to ask again.
+    const stopped = this.followLead && !answer?.suggestions;
+    if (stopped) this.followLead = null;
     const n = this.readOnly() ? 0 : draft.applySuggestions(answer?.suggestions, lead);
     this.leadMessage = n
       ? `${lead} suggested ${name} for ${n} of ${songs(this.host.words(), rows.length)}. Nothing is saved until you press Save.`
       : refusal || 'Nothing was suggested. Your choices are unchanged.';
+    if (stopped) this.leadMessage += ' Automatic requests stopped.';
     this.renderAsk();
   }
 
@@ -1444,6 +1578,7 @@ export class TagRoundView {
     const field = this.host.field();
     if (this.busy || this.readOnly() || !field || !entries.length) return;
     this.busy = true;
+    if (this.asking) this.followLead = null;
     this.asking = false;
     this.leadMessage = '';
     // Keyboard focus comes back to the pressed button once the next batch is
@@ -1468,6 +1603,7 @@ export class TagRoundView {
     } catch (error) {
       if (!this.open || this.start !== start) return;
       this.busy = false;
+      this.followLead = null;
       this.message = error?.message || 'Nothing was saved. Try again.';
       this.render();
       this.restore = '';
@@ -1480,17 +1616,21 @@ export class TagRoundView {
       skip
     });
     this.setUndo(undoEntries(outcome, field));
+    const prior = this.draft;
     await this.load({ message: said });
     if (!this.open || this.start !== start) return;
     this.busy = false;
+    if (outcome?.skipped?.length || this.host.visible?.() === false) this.followLead = null;
     this.render();
     this.restore = '';
+    if (this.followLead && this.draft !== prior && this.draft?.rows.length) void this.ask();
   }
 
   async revert() {
     const undo = this.undo;
     const start = this.start;
     if (!undo || this.busy) return;
+    this.followLead = null;
     this.asking = false;
     this.leadMessage = '';
     this.clearUndo();
@@ -1528,7 +1668,7 @@ export class TagRoundView {
   async again() {
     if (this.busy || this.readOnly()) return;
     // A new sitting offers old passes without clearing Not now after Open.
-    await this.begin();
+    await this.begin({ first: this.first === 'listed' ? 'listed' : '' });
   }
 
   setUndo(entries) {
@@ -1550,6 +1690,7 @@ export class TagRoundView {
   close(message = '') {
     if (!this.open) return;
     this.open = false;
+    this.followLead = null;
     this.busy = false;
     this.clearUndo();
     this.clearListUndo();

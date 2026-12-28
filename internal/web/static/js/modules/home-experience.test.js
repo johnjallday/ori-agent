@@ -142,7 +142,7 @@ test('one Music invitation supports self-guided setup and resumes without displa
   assert.match(draw(), /Continue setup/);
   v.library.total = 2;
   v.manual = { choose_active: 'Choose active songs' };
-  assert.match(draw(), /Choose active songs[\s\S]*Continue setup[\s\S]*home-experience-panel/);
+  assert.match(draw(), /Continue setup[\s\S]*home-experience-panel[\s\S]*Choose active songs/);
   v.setup = 'listing';
   assert.doesNotMatch(draw(), /music-setup|music-folders/);
   v.setup = 'result';
@@ -536,4 +536,60 @@ test('recovery uses the native mode switch only while setup is still pending', a
   c.homeExperience.setup = 'result';
   await press();
   assert.deepEqual(moves, ['map']);
+});
+
+test('one browser leads the whole listed library until an active song or an open session takes priority', () => {
+  const c = view();
+  const v = c.homeExperience;
+  Object.assign(c.groupTemplateStatus, {
+    provider: { plugin_id: 'music-project-management' },
+    program_id: 'music-producer-assistant'
+  });
+  v.words = { noun: 'Song', noun_plural: 'Songs', roster_title: 'Songs' };
+  v.manual = { choose_active: 'Choose active songs', plan_session: 'Plan a session' };
+  const song = { id: 'a', name: '<song>', folder: 'A & B' };
+  const hints = {
+    untagged: 7,
+    suggested: 2,
+    similar: 1,
+    pairs: [[song, { id: 'b', name: 'song v2' }]],
+    stages: [{ ...song, stage: 'Mixing' }]
+  };
+  v.library = {
+    total: 8,
+    listed: 7,
+    linked_folders: 2,
+    active: 0,
+    projects: [],
+    highlights: hints
+  };
+  const html = () => experienceHTML(c, () => '');
+  assert.match(
+    html(),
+    /Your music at a glance[\s\S]*7 songs listed · 2 folders linked[\s\S]*2 songs with suggested tags[\s\S]*Browse songs[\s\S]*Choose active songs/
+  );
+  assert.match(
+    html(),
+    /Possible versions \(1 group\)[\s\S]*&lt;song&gt; · A &amp; B[\s\S]*Mixing\?/
+  );
+  assert.doesNotMatch(html(), /<song>/);
+  assert.equal(html().match(/data-home-press="review-tags"/g).length, 1);
+  assert.match(html(), /Check for changes/);
+  c.musicWatch = { id: 'base' };
+  assert.match(html(), /Stop automatic checks/);
+  v.library.active = 1;
+  assert.doesNotMatch(html(), /Your music at a glance/);
+  assert.match(html(), /2 songs with suggested tags/);
+  v.library.active = 0;
+  v.library.offers = [
+    { action: 'recap', evidence: 'open_goal', title: 'Finish your session', label: 'Recap' }
+  ];
+  assert.match(html(), /Finish your session/);
+  assert.doesNotMatch(html(), /Your music at a glance/);
+  v.library.offers = [];
+  hints.suggested = 0;
+  assert.match(html(), /Browse songs/);
+  assert.doesNotMatch(html(), /review-tags|Review suggested tags|Add tags/);
+  v.read_only = true;
+  assert.doesNotMatch(html(), /Add tags|Check for changes|Stop automatic checks|Possible versions/);
 });

@@ -253,3 +253,100 @@ test('Remove sends the tag, and a read-only Home or no ticked song sends nothing
   await empty.applyBulkTags('add', ['x'], null);
   assert.equal(bodies.length, 1);
 });
+
+test('inline tags use only the reviewed row and Undo restores it without changing other picks', async t => {
+  const elements = barDom(t);
+  const row = song('a', { suggested_tags: ['beat'] });
+  const panel = barPanel([row, song('b')]);
+  panel.tagReview = { all: 2, suggested: 1 };
+  panel.browserQuery = () => ({ view: 'suggested' });
+  const writes = [];
+  panel.post = async (path, body) => {
+    assert.equal(path, '/projects/fields/bulk');
+    writes.push(body);
+    return {
+      updated: [
+        {
+          entry_id: 'a',
+          fields: {
+            revision: writes.length + 1,
+            extra: { tags: body.patch?.tags.add || body.entries[0].tags.set }
+          }
+        }
+      ]
+    };
+  };
+  await panel.answerTagAsk(row, { tags: ['jazz', 'live'] }, null, { inline: true });
+  assert.deepEqual(writes[0].patch, { tags: { id: 'tags', add: ['jazz', 'live'] } });
+  assert.deepEqual(writes[0].entries, [{ entry_id: 'a', if_fields_revision: 1 }]);
+  assert.equal(elements.get('projectLibraryBulkUndo').hidden, false);
+  assert.deepEqual([...panel.selectedProjects], ['b']);
+  assert.equal(row.suggested_tags, undefined);
+  await panel.undoBulk();
+  assert.equal(writes[1].patch, undefined);
+  assert.deepEqual(writes[1].entries, [
+    { entry_id: 'a', if_fields_revision: 2, tags: { id: 'tags', set: [] } }
+  ]);
+  assert.deepEqual(row.tags, []);
+});
+
+test('inline dismissal keeps tags empty and can only undo the exact pass', async t => {
+  barDom(t);
+  const row = song('a', { suggested_tags: ['beat'] });
+  const panel = barPanel([row]);
+  const writes = [];
+  const stamp = { at: '2026-12-27T15:00:00Z' };
+  panel.post = async (path, body) => {
+    writes.push(body);
+    return {
+      updated: [
+        {
+          entry_id: 'a',
+          fields: { revision: 1 },
+          tags_passed: writes.length === 1,
+          undo_pass: writes.length === 1 ? stamp : null
+        }
+      ]
+    };
+  };
+  const dismiss = target => panel.answerTagAsk(target, { pass: true }, null, { inline: true });
+  await dismiss(row);
+  panel.tagReview = { all: 1, suggested: 1 };
+  await dismiss({ ...row });
+  panel.state.provider_read_only = true;
+  await dismiss(row);
+  assert.equal(writes.length, 0);
+  panel.state.provider_read_only = false;
+  await dismiss(row);
+  assert.deepEqual(writes[0].entries, [{ entry_id: 'a', if_fields_revision: 1, pass: true }]);
+  assert.equal(writes[0].patch, undefined);
+  assert.equal(row.tags_passed, true);
+  assert.deepEqual(row.tags, []);
+  await panel.undoBulk();
+  assert.deepEqual(writes[1].entries, [
+    { entry_id: 'a', if_fields_revision: 1, pass: false, undo_pass: stamp }
+  ]);
+  assert.equal(writes[1].patch, undefined);
+  assert.equal(row.tags_passed, false);
+});
+
+test('a stale tag review refreshes the row and offers no undo of somebody else’s edit', async t => {
+  const elements = barDom(t);
+  const row = song('a', { suggested_tags: ['beat'] });
+  const panel = barPanel([row]);
+  panel.tagReview = { all: 1, suggested: 1 };
+  let refreshed = 0;
+  let message;
+  panel.status = s => {
+    message = s;
+  };
+  panel.refreshBrowserMetadata = async () => {
+    refreshed++;
+  };
+  panel.post = async () => ({ skipped: [{ entry_id: 'a', reason: 'revision_changed' }] });
+  await panel.answerTagAsk(row, { tags: ['beat'] }, null, { inline: true });
+  assert.equal(refreshed, 1);
+  assert.match(message, /changed somewhere else/);
+  assert.equal(elements.get('projectLibraryBulkUndo').hidden, true);
+  assert.equal(panel.bulkUndo, null);
+});

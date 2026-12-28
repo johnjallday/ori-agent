@@ -3,7 +3,7 @@ import { node } from './personal-vault.js';
 // Between screens the preceding dialog is already closed. Block re-entry
 // through Overview until the next screen has finished loading.
 const loading = new WeakSet();
-const steps = ['folders', 'songs', 'studio', 'goal'];
+const steps = ['folders', 'studio', 'goal'];
 const key = id => 'ori.music.setup.' + id;
 
 // Only a navigation hint lives in this browser. Never recover paths, permissions,
@@ -11,6 +11,7 @@ const key = id => 'ori.music.setup.' + id;
 export function studioStep(id, store) {
   try {
     const value = (store || localStorage).getItem(key(id));
+    if (value === 'songs') return 'studio'; // Resume older setups after the saved listing.
     return steps.includes(value) || value === 'review' ? value : '';
   } catch {
     return '';
@@ -65,17 +66,6 @@ export function startStudioJourney({ view, trigger, current, read, done }) {
         openMusicLinks({ id, trigger, active: current, journey });
         return;
       }
-      if (step === 'songs' && fresh.library.total) {
-        const { openActiveSongs } = await import('./home-active-songs.js');
-        openActiveSongs({
-          view: fresh,
-          offer: { label: 'Which songs are you working on?' },
-          trigger,
-          current,
-          journey
-        });
-        return;
-      }
       const { openStudioPreferences } = await import('./music-studio-preferences.js');
       if (current())
         await openStudioPreferences({ id, step, journey, current, read, library: fresh.library });
@@ -87,7 +77,5 @@ export function startStudioJourney({ view, trigger, current, read, done }) {
     }
   }
   const step = studioStep(id);
-  // An unlinked last folder leaves no song picker to resume.
-  if (step === 'songs' && !view.library.total && !view.library.linked_folders) return go('folders');
   return go(step || (view.studio_setup === 'resume' ? 'studio' : 'folders'));
 }

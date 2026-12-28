@@ -643,7 +643,7 @@ func (h *Handler) SearchAssistantLibrary(w http.ResponseWriter, r *http.Request)
 	allowed := map[string]bool{"text": true, "stage": true, "status": true, "format": true,
 		"connection": true, "availability": true, "root_id": true, "priority": true,
 		"sort": true, "direction": true, "page_size": true, "cursor": true,
-		"view": true, "collection_id": true, "collection_revision": true, "folder_sections": true,
+		"view": true, "collection_id": true, "collection_revision": true, "folder_sections": true, "tag_review": true,
 		// The Songs dialog's headings (home-songs-group); the library refuses
 		// them on any read but the owner's own (folder_sections=1).
 		"group": true, "heading": true, "time_zone": true, "song": true}
@@ -719,6 +719,11 @@ func (h *Handler) SearchAssistantLibrary(w http.ResponseWriter, r *http.Request)
 		}
 		query.PageSize = value
 	}
+	// Other owner reads (setup, Find, the active picker) need no tag matches.
+	if values.Has("tag_review") && (values.Get("tag_review") != "1" || !values.Has("folder_sections")) {
+		_ = orihttp.RespondBadRequest(w, "Invalid tag review option")
+		return
+	}
 	readPage := h.assistantLibraryStore().Query
 	var app *projectAppDisplay
 	if values.Has("folder_sections") {
@@ -733,6 +738,7 @@ func (h *Handler) SearchAssistantLibrary(w http.ResponseWriter, r *http.Request)
 		// the Home's words declare a tags field (home-songs-style).
 		if tags, declared := h.projectCardWords(station).TagsField(); declared {
 			query.TagsField = tags.ID
+			query.TagReview = values.Has("tag_review") && isMusicBase(scope)
 			// And the Base's list of words by kind, when the field declares
 			// kinds (tags-by-kind): on this owner's read only.
 			query.TagKinds = tags.TagKinds

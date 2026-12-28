@@ -42,6 +42,7 @@ type TagAsk struct {
 	Names    bool      `json:"names,omitempty"`
 	TimeZone string    `json:"-"`
 	Sitting  time.Time `json:"-"`
+	Listed   bool      `json:"-"`
 	NewFirst bool      `json:"-"`
 }
 
@@ -132,7 +133,13 @@ func (r *ManagerRunner) suggestTags(ctx context.Context, tool *tagAnswerTool, ch
 	if grant, _ := songFactsGrantOf(state); grant != tool.grant {
 		return runSkipped, "superseded", ErrConflict
 	}
-	round := r.library.drawTagRound(tool.scope, doc, state, field.ID, field.TagKinds, ask.TimeZone, ask.Sitting, ask.NewFirst)
+	mode := ""
+	if ask.NewFirst {
+		mode = "new"
+	} else if ask.Listed {
+		mode = "listed"
+	}
+	round := r.library.drawTagRound(tool.scope, doc, state, field.ID, field.TagKinds, ask.TimeZone, ask.Sitting, mode)
 	if !ask.matches(round.Batch) {
 		return runSkipped, "superseded", ErrConflict
 	}

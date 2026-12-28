@@ -501,6 +501,9 @@ func TestEveryRawEntryReadIsAccountedFor(t *testing.T) {
 		// stay left out by their folder (requirement 25).
 		"projectlibrary/reconcile.go": 23, "projectlibrary/link_association.go": 7, "projectlibrary/model.go": 6,
 		"projectlibrary/scans.go": 7, "projectlibrary/split.go": 4,
+		// A tree check compares all observations used by reconciliation. A
+		// left-out song is still on disk, so it is not new on every check.
+		"projectlibrary/tree_scan.go":    1,
 		"projectlibrary/arrangements.go": 1, "projectlibrary/collection_effects.go": 3,
 		"projectlibrary/collection_correction.go": 2, "projectlibrary/collection_review_page.go": 2,
 		"projectlibrary/fields.go": 3, "projectlibrary/fields_bulk.go": 6, "projectlibrary/song_details.go": 3,

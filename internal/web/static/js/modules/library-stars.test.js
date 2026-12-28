@@ -185,4 +185,11 @@ test('asking for the shortlist or for all songs overrides what the dialog showed
   assert.equal(inputs.projectLibrarySort.value, 'name');
   assert.deepEqual(await show('all', { view: 'shortlist', text: '' }), ['all', '']);
   assert.deepEqual(await show('all', typed), ['archived', 'old'], 'other filters are remembered');
+  assert.deepEqual(await show('suggested', typed), ['suggested', '']);
+  for (const view of ['suggested', 'untagged']) {
+    const saved = navigationIntent({ query: { view, text: 'Dawn' } }).query;
+    assert.equal(saved.view, view);
+    assert.deepEqual(await show('', saved), [view, 'Dawn'], 'Songs remembers the review');
+    assert.deepEqual(await show('all', saved), ['all', ''], 'Browse songs leaves the tag filter');
+  }
 });

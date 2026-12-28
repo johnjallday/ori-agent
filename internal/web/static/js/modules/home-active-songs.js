@@ -128,16 +128,16 @@ export function projectPath(row, roots) {
 const preferenceKey = id => `ori:active-songs-create:${id}`;
 function preferCreate(id) {
   try {
-    return globalThis.localStorage?.getItem(preferenceKey(id)) !== '0';
+    return globalThis.localStorage?.getItem(preferenceKey(id)) === '1';
   } catch (_) {
-    return true;
+    return false;
   }
 }
 function rememberCreate(id, on) {
   try {
     globalThis.localStorage?.setItem(preferenceKey(id), on ? '1' : '0');
   } catch (_) {
-    /* A preference that cannot be kept starts checked next time. */
+    /* A preference that cannot be kept starts unchecked next time. */
   }
 }
 
@@ -146,16 +146,7 @@ function rememberCreate(id, on) {
  * fresh experience, offer the press's choose_active offer; current() says the
  * Overview is still this Base's; done(message) runs after a save closes it.
  */
-export function openActiveSongs({
-  view,
-  offer,
-  trigger,
-  current,
-  done,
-  fetchImpl,
-  reviewTools,
-  journey
-}) {
+export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl, reviewTools }) {
   const doc = trigger.ownerDocument;
   if (!current() || doc.querySelector('dialog.home-review[open]')) return null;
   const words = view.words;
@@ -199,26 +190,11 @@ export function openActiveSongs({
   footer.append(back, submit);
   form.append(body, footer);
   dialog.append(header, form);
-  const skip = make('button', '', view.library.active ? 'Keep current songs' : 'Skip songs');
-  if (journey) {
-    journey.header(header, close, 'songs');
-    back.textContent = 'Back';
-    skip.type = 'button';
-    skip.addEventListener('click', () => {
-      if (!busy && mode === 'pick') dialog.close('next');
-    });
-    footer.insertBefore(skip, submit);
-    if (journey.message) pick.append(make('p', 'home-review-hint', journey.message));
-  }
-
-  // ---- The picker ----------------------------------------------------------
   pick.append(
     make(
       'p',
       '',
-      journey
-        ? 'Choose your focus for sessions. This won’t create workspaces or open project files.'
-        : 'Select what you’re working on. You can change this anytime.'
+      'Ori suggests these songs when you plan a session. Your whole library stays organized, even if you choose none.'
     )
   );
   const counts = make('div', 'active-songs-count');
@@ -253,19 +229,17 @@ export function openActiveSongs({
   const filter = make('input');
   const empty = make('p', '', 'No matches in the songs shown so far.');
   empty.hidden = true;
-  if (journey) {
-    filter.type = 'search';
-    filter.placeholder = 'Filter loaded songs by name, app or path';
-    filter.setAttribute('aria-label', 'Filter loaded songs');
-    filter.addEventListener('input', showRows);
-    pick.append(filter);
-  }
+  filter.type = 'search';
+  filter.placeholder = 'Filter loaded songs by name, app or path';
+  filter.setAttribute('aria-label', 'Filter loaded songs');
+  filter.addEventListener('input', showRows);
+  pick.append(filter);
   pick.append(counts, empty, list, more, createBox, retention);
 
   const draft = {
     selected: new Set(),
     edits: new Map(),
-    create: !journey && preferCreate(view.workspace_id)
+    create: preferCreate(view.workspace_id)
   };
   createInput.checked = draft.create;
   // Each song as it showed, by id, in the order the list shows them.
@@ -432,7 +406,7 @@ export function openActiveSongs({
   function updateChoice() {
     const changes = draftChanges([...rows.values()], draft);
     updateSelection();
-    const option = !journey && createOption(changes, words);
+    const option = createOption(changes, words);
     createBox.hidden = !option;
     if (option) {
       createTitle.textContent = option.label;
@@ -562,7 +536,7 @@ export function openActiveSongs({
   list.addEventListener('change', onEdit);
   list.addEventListener('input', onEdit);
   createInput.addEventListener('change', () => {
-    draft.create = !journey && createInput.checked;
+    draft.create = createInput.checked;
     updateChoice();
   });
   more.addEventListener('click', async () => {
@@ -829,7 +803,6 @@ export function openActiveSongs({
       : 'Your project files stay unchanged. No tickets start and no AI model runs.';
     review.append(make('p', 'active-songs-note', pending.note));
     mode = 'review';
-    skip.hidden = true;
     pick.hidden = true;
     result.hidden = progress.hidden = true;
     review.hidden = false;
@@ -872,8 +845,7 @@ export function openActiveSongs({
     review.hidden = true;
     result.hidden = progress.hidden = true;
     pick.hidden = false;
-    skip.hidden = false;
-    back.textContent = journey ? 'Back' : 'Cancel';
+    back.textContent = 'Cancel';
     submit.textContent = 'Review changes';
     submit.hidden = false;
     setAlert('');
@@ -991,7 +963,7 @@ export function openActiveSongs({
       close.disabled = false;
     }
     if (outcome.complete) {
-      if (!journey) rememberCreate(view.workspace_id, draft.create);
+      rememberCreate(view.workspace_id, draft.create);
       message = outcomeMessage(outcome, words);
       // New workspaces stay on screen a moment, so the last one is seen ready.
       // Closing meanwhile is fine: everything is saved.
@@ -1083,12 +1055,6 @@ export function openActiveSongs({
     if (reviewingTools) return;
     doc.removeEventListener(BASE_LEARNING_EVENT, onLearning);
     dialog.remove();
-    if (journey) {
-      if (dialog.returnValue === 'back') void journey.go('folders');
-      else if (dialog.returnValue === 'next') void journey.go('studio', message);
-      else void journey.leave(message);
-      return;
-    }
     if (message) {
       void done(message);
       return;

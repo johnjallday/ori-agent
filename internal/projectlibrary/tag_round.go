@@ -96,7 +96,8 @@ type roundCandidate struct {
 	revision int64
 	group    *roundGroup
 	passedAt time.Time // zero sorts never-passed songs first
-	first    bool      // a new song a round opened from the lead's line puts first
+	first    bool      // a new song or a listed song with matching tags
+	matches  []string
 }
 
 // TagRound reads a sitting without storing it. Passes before startedAt go to
@@ -111,7 +112,7 @@ func (s *Store) TagRound(scope Scope, fieldID, timeZone string, startedAt time.T
 // any word of that list, starter words included (tags-by-kind R13).
 func (s *Store) TagRoundByKind(scope Scope, fieldID string, kinds *projecttemplates.ProjectCardTagKinds, timeZone string,
 	startedAt time.Time) (TagRound, error) {
-	return s.tagRound(scope, fieldID, kinds, timeZone, startedAt, false)
+	return s.tagRound(scope, fieldID, kinds, timeZone, startedAt, "")
 }
 
 // TagRoundNewFirst is TagRoundByKind for a round opened from the lead's line
@@ -122,11 +123,17 @@ func (s *Store) TagRoundByKind(scope Scope, fieldID string, kinds *projecttempla
 // it again, so a song tagged or passed meanwhile simply leaves it.
 func (s *Store) TagRoundNewFirst(scope Scope, fieldID string, kinds *projecttemplates.ProjectCardTagKinds, timeZone string,
 	startedAt time.Time) (TagRound, error) {
-	return s.tagRound(scope, fieldID, kinds, timeZone, startedAt, true)
+	return s.tagRound(scope, fieldID, kinds, timeZone, startedAt, "new")
+}
+
+// ListedTagRound reviews only untagged songs with a live source.
+// Name matches lead, retaining the usual folder grouping and passes.
+func (s *Store) ListedTagRound(scope Scope, fieldID string, kinds *projecttemplates.ProjectCardTagKinds, timeZone string, startedAt time.Time) (TagRound, error) {
+	return s.tagRound(scope, fieldID, kinds, timeZone, startedAt, "listed")
 }
 
 func (s *Store) tagRound(scope Scope, fieldID string, kinds *projecttemplates.ProjectCardTagKinds, timeZone string,
-	startedAt time.Time, newFirst bool) (TagRound, error) {
+	startedAt time.Time, mode string) (TagRound, error) {
 	if !extraFieldIDPattern.MatchString(fieldID) || (timeZone != "" && !timeZoneName.MatchString(timeZone)) {
 		return TagRound{}, ErrConflict
 	}
@@ -134,13 +141,13 @@ func (s *Store) tagRound(scope Scope, fieldID string, kinds *projecttemplates.Pr
 	if err != nil {
 		return TagRound{}, err
 	}
-	return s.drawTagRound(scope, doc, state, fieldID, kinds, timeZone, startedAt, newFirst), nil
+	return s.drawTagRound(scope, doc, state, fieldID, kinds, timeZone, startedAt, mode), nil
 }
 
 // drawTagRound also lets an ask check the batch and build its reference from
 // one snapshot, without accepting names, facts or list words from the client.
 func (s *Store) drawTagRound(scope Scope, doc Document, state *workspace.AssistantProgramState, fieldID string,
-	kinds *projecttemplates.ProjectCardTagKinds, timeZone string, startedAt time.Time, newFirst bool) TagRound {
+	kinds *projecttemplates.ProjectCardTagKinds, timeZone string, startedAt time.Time, mode string) TagRound {
 	round := TagRound{Tags: doc.TagUses(fieldID), Revision: doc.Revision}
 	round.TagList = drawListFor(fieldID, kinds, doc.TagList, round.Tags)
 	known := round.Tags
@@ -148,10 +155,14 @@ func (s *Store) drawTagRound(scope Scope, doc Document, state *workspace.Assista
 		known = listCandidates(round.Tags, round.TagList)
 	}
 	var first map[string]bool
-	if newFirst {
+	if mode == "new" {
 		first = doc.newSongsToTag(state, fieldID)
 	}
-	groups, songs, passed := s.roundCandidates(scope, doc, state, fieldID, timeZone, startedAt, first)
+	var listed *listingLabels
+	if mode == "listed" {
+		listed = newListingLabels(doc, state, known)
+	}
+	groups, songs, passed := s.roundCandidates(scope, doc, state, fieldID, timeZone, startedAt, first, listed)
 	round.Left, round.Passed = len(songs), passed
 	if len(songs) == 0 {
 		return round
@@ -172,15 +183,18 @@ func (s *Store) drawTagRound(scope Scope, doc Document, state *workspace.Assista
 		if song.group != group || song.passedAt.IsZero() != songs[0].passedAt.IsZero() || song.first != songs[0].first {
 			break // never mix fresh songs with the pass queue, or new songs with the rest, in one batch
 		}
-		batch.Rows = append(batch.Rows, TagRoundRow{SearchRow: song.row, EntryRevision: song.revision,
-			FromName: tagsFromName(song.row.Name, folder, known)})
+		picks := song.matches
+		if listed == nil {
+			picks = tagsFromName(song.row.Name, folder, known)
+		}
+		batch.Rows = append(batch.Rows, TagRoundRow{SearchRow: song.row, EntryRevision: song.revision, FromName: picks})
 	}
 	round.Batch = batch
 	return round
 }
 
 func (s *Store) roundCandidates(scope Scope, doc Document, state *workspace.AssistantProgramState, fieldID, timeZone string,
-	startedAt time.Time, first map[string]bool) (map[string]*roundGroup, []roundCandidate, int) {
+	startedAt time.Time, first map[string]bool, listed *listingLabels) (map[string]*roundGroup, []roundCandidate, int) {
 	linked := make(map[string]bool, len(state.LinkedProjectIDs))
 	for _, id := range state.LinkedProjectIDs {
 		linked[id] = true
@@ -200,6 +214,9 @@ func (s *Store) roundCandidates(scope Scope, doc Document, state *workspace.Assi
 	var songs []roundCandidate
 	passed := 0
 	for _, entry := range doc.KeptEntries() {
+		if listed != nil && !listed.has(entry) {
+			continue
+		}
 		row := s.projectSearchRowInRoot(scope, entry, roots, linked, inactive, "", factsOn)
 		source := uniqueFolderSource(entry, roots, inactive, "")
 		row.setGroup(source, index)
@@ -224,6 +241,10 @@ func (s *Store) roundCandidates(scope Scope, doc Document, state *workspace.Assi
 			continue
 		}
 		song := roundCandidate{group: group, row: row, revision: entry.Revision, first: first[entry.ID]}
+		if listed != nil && entry.TagsPassedAt == nil {
+			song.matches = listed.match(row.Name, listed.folder(entry))
+			song.first = len(song.matches) > 0
+		}
 		if at := entry.TagsPassedAt; at != nil {
 			if !at.Before(startedAt) {
 				passed++
