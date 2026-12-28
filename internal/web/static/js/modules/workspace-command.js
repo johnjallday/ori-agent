@@ -250,6 +250,7 @@ import { WORK_LABELS, startFromBacklogLabel } from './work-labels.js';
 import { hqNeedsYouRows } from './hq-attention.js';
 import { createHQReview, reviewPanel, reviewRows } from './hq-review.js';
 import { openDocumentsLibrary } from './documents-library.js';
+import { HQOffice } from './hq-office.js';
 import { builtHQStations, openStationCatalog, visibleHQStations } from './hq-station-catalog.js';
 import { hqStationCards, hqStationGroups, stationsNeedingYou } from './hq-stations-grid.js';
 import {
@@ -274,6 +275,7 @@ const HQ_SETUP_MOUNTS = [
 ];
 // The HQ controls whose focus a re-render carries to their replacement.
 const HQ_FOCUS_ATTRS = [
+  'data-office-action',
   'data-hq-firstvisit',
   'data-hq-firstvisit-action',
   'data-cmd-hq-rail-more',
@@ -530,13 +532,19 @@ export class WorkspaceCommandView {
     // names a view still opens what it names (home-song-tree R32). The server
     // decides it from the Home's declaration, never from a plugin's name.
     this.fileTreeHome = document.body?.dataset?.fileTree === '1';
+    // A bare Personal HQ link opens the office, independently of the last
+    // ordinary workspace. Explicit Map, Files and other destinations win.
     // A clean history entry for Overview must survive a reload even when
     // this Home normally opens on Files.
     const entry = this.page?.baseVisit;
     this.baseMapReturnAllowed = canRestoreBaseMap(entry, globalThis.window);
     this.viewMode = resolveEffectiveMode(
       this._urlBootState?.mode || (entry?.mode === 'details' ? 'details' : null),
-      this.fileTreeHome ? 'files' : this.readCommandViewModePreference()
+      document.body?.dataset?.guidedHq
+        ? 'details'
+        : this.fileTreeHome
+          ? 'files'
+          : this.readCommandViewModePreference()
     );
     forwardRecentProjectsAnchor();
     // The HQ Map's arrangement, Flow or Free (PRD 767 FR3). Remembered per
@@ -3331,6 +3339,8 @@ export class WorkspaceCommandView {
     const ws = (this.page && this.page.workspace) || {};
     if (!this.isPersonalHQ() || this.hqReview?.hq !== this.watchtowerWorkspaceID()) {
       this.hqReview = null;
+      this.hqOffice?.dispose();
+      this.hqOffice = null;
       this.hqNeedsYouExpanded = false;
     }
     if (
@@ -3425,7 +3435,10 @@ export class WorkspaceCommandView {
     this.bindBuildSummary();
     this.bindReadout();
     this.bindMissionPanel();
-    if (hqDetails) this.bindHQDetails();
+    if (hqDetails) {
+      this.bindHQDetails();
+      this.hqOffice?.mount(this.container.querySelector('[data-hq-office]'));
+    }
     if (hqDetails || (this.viewMode === 'map' && this.isPersonalHQ())) {
       this.firstVisit?.bind();
       this.container
@@ -4129,11 +4142,13 @@ export class WorkspaceCommandView {
       return this.firstVisit?.door() || null;
     }
     if (trigger.isConnected !== false) return trigger;
-    const attr = has('data-cmd-hq-card')
-      ? 'data-cmd-hq-card'
-      : has('data-cmd-flow-node')
-        ? 'data-cmd-flow-node'
-        : 'data-cmd-hq-station';
+    const attr = has('data-office-action')
+      ? 'data-office-action'
+      : has('data-cmd-hq-card')
+        ? 'data-cmd-hq-card'
+        : has('data-cmd-flow-node')
+          ? 'data-cmd-flow-node'
+          : 'data-cmd-hq-station';
     const key = typeof trigger.getAttribute === 'function' ? trigger.getAttribute(attr) : '';
     if (!key || !this.container || typeof this.container.querySelectorAll !== 'function') {
       return null;
@@ -17639,7 +17654,7 @@ export class WorkspaceCommandView {
   }
 
   // ── Personal HQ Details (PRD 766) ──────────────────────────────────────
-  // The HQ's Details mode is station-first: the header, then a main column of
+  // The HQ's Details mode opens in the office, followed by a main column of
   // panels (Needs you, Notes, Follow-ups, stations) and a regrouped rail. It
   // never draws the agent deck, the work-first strip or the admin block. Every
   // other workspace keeps the composition in render().
@@ -17649,13 +17664,19 @@ export class WorkspaceCommandView {
   // follow-ups are, so a background refresh never rebuilds them.
 
   renderHQDetails() {
+    if (this.hqReview) this.hqOffice ||= new HQOffice(this, this.hqReview.hq);
     return (
+      (this.hqOffice
+        ? '<section class="hq-office" data-hq-office aria-label="Personal HQ office"></section>'
+        : '') +
       this.renderHQGitHubHost() +
       '<div class="ws-cmd-layout is-hq">' +
       '<main class="ws-cmd-main ws-hq-main">' +
       this.hqNeedsYouHTML() +
       (this.firstVisit?.receiptHTML?.() || '') +
-      (this.firstVisit?.view().layout.notes === false ? '' : this.renderHQNotesHost()) +
+      (this.firstVisit?.view().layout.notes === false || this.hqOffice?.showCapture() === false
+        ? ''
+        : this.renderHQNotesHost()) +
       this.renderFollowUpsHost() +
       this.hqStationsGridHTML() +
       '</main>' +
@@ -18800,6 +18821,7 @@ export class WorkspaceCommandView {
     if (!this.active || !['details', 'map'].includes(this.viewMode) || !this.isPersonalHQ()) return;
     const root = this.container;
     if (!root || typeof root.querySelector !== 'function') return;
+    this.hqOffice?.paint();
     const strip = root.querySelector('[data-hq-review-strip]');
     if (strip && strip.innerHTML !== this.hqReviewStrip()) {
       this.rememberHQFocus();
@@ -18888,8 +18910,16 @@ export class WorkspaceCommandView {
     if (typeof window !== 'undefined') {
       window.addEventListener?.('ori:tickets-changed', refresh);
       window.addEventListener?.('focus', refresh);
+      const reports = () => this.hqOffice?.refresh();
+      window.addEventListener?.('focus', () => {
+        reports();
+        if (this.active && this.isPersonalHQ()) void window.WorkspaceFollowUps?.refresh?.();
+      });
+      window.addEventListener?.('ori:folder-agent-changed', reports);
+      window.addEventListener?.('ori:team-report-seen', reports);
     }
     [
+      'personal-assistant:status',
       'ori:workspace-goal-state',
       'ori:followups-changed',
       'ori:workspace-continuity-changed',
@@ -19190,6 +19220,10 @@ export class WorkspaceCommandView {
 
   // Suggestions point at the quick capture, never create a second editor.
   focusHQNoteCapture(trigger) {
+    if (this.hqOffice && !this.hqNotesHost()) {
+      this.hqOffice.captureRequested = true;
+      this.render();
+    }
     if (!this.hqQuickCapture?.focus()) this.openNotesStation(trigger);
   }
 

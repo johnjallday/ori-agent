@@ -163,6 +163,6 @@ test('HQ receipt uses only canonical workspace facts, schedule and selected dire
       {},
       ''
     )[0].route,
-    '/workspaces/my%20hq?mode=map'
+    '/workspaces/my%20hq?mode=details'
   );
 });

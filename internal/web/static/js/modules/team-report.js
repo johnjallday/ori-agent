@@ -27,7 +27,17 @@ export function reportHQ() {
 
 /** Sends one action about the report. Answers it, or null when there is none. */
 export async function teamReport(action = 'report', extra = {}, fetchImpl = globalThis.fetch) {
-  const hq = reportHQ();
+  const answer = await requestTeam(reportHQ(), action, extra, fetchImpl);
+  return action === 'report_press' ? answer : answer?.report || null;
+}
+
+// The workspace knows its HQ before the assistant drawer finishes loading.
+// A preview must never create the report, acknowledge it or press an offer.
+export function previewTeamReport(hq, fetchImpl = globalThis.fetch) {
+  return requestTeam(hq, 'report', {}, fetchImpl);
+}
+
+export async function requestTeam(hq, action, extra = {}, fetchImpl = globalThis.fetch) {
   if (!hq) return null;
   const response = await fetchImpl(ENDPOINT, {
     method: 'POST',
@@ -35,9 +45,7 @@ export async function teamReport(action = 'report', extra = {}, fetchImpl = glob
     body: JSON.stringify({ hq, action, ...extra })
   });
   if (!response.ok) throw new Error('What your team found is unavailable');
-  const answer = await response.json();
-  // A press answers with a notice too; every other action is only the report.
-  return action === 'report_press' ? answer : answer.report || null;
+  return response.json();
 }
 
 /** The places without a row, sorted into what the card says of them. */

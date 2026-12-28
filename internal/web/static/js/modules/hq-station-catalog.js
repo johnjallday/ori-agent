@@ -17,12 +17,11 @@ export function builtHQStations(workspace) {
   return Array.isArray(list) ? list : null;
 }
 
-// The build receipt's Explore link opens the grounds. Keep old receipts and
-// named destinations (such as the guided Overview return) on their own paths.
+// Explore always enters the office. Explicit Map and station links stay independent.
 export function hqExploreRoute(workspace) {
   const slug = String(workspace?.folder_slug || '').trim();
   if (!slug) return '';
-  return `/workspaces/${encodeURIComponent(slug)}?mode=${builtHQStations(workspace) === null ? 'details' : 'map'}`;
+  return `/workspaces/${encodeURIComponent(slug)}?mode=details`;
 }
 
 export function visibleHQStations(registry, built) {

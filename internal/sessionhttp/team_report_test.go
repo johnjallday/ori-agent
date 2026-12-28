@@ -96,8 +96,13 @@ func TestTeamReportSaysThreeThingsWhenTheLineEnds(t *testing.T) {
 	e.allow(t, offer, "Vault")
 	for i := range 4 {
 		e.arrive(t)
-		if i > 0 && e.report(t, everydayRequest{}) != nil {
-			t.Fatal("a report while the line runs")
+		w := everydayPost(e.h, `{"hq":"hq","action":"report"}`)
+		var preview struct {
+			Report  *teamReport
+			Running bool
+		}
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &preview) != nil || preview.Report != nil || !preview.Running {
+			t.Fatalf("office preview while the line runs: %d %s", w.Code, w.Body)
 		}
 		if i == 3 { // Notes, the last: the one before it has a question
 			e.change(t, ids["Code"], func(r *folderagent.Record) { r.Sections.Question = "Which of these is current?" })
