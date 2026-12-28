@@ -74,6 +74,7 @@ test('the empty Music Base gets one studio and one place in a mixed build, even 
     id: 'base',
     kind: 'group',
     name: 'My studio',
+    navigation_kind: 'music',
     entry_agent_name: 'Lyra',
     group_template: {
       kind: 'managed_home',
@@ -110,18 +111,38 @@ test('the empty Music Base gets one studio and one place in a mixed build, even 
   const unrelated = {
     ...ws,
     name: 'Music Production',
+    navigation_kind: '',
     group_template: { ...ws.group_template, plugin_id: 'other' }
   };
-  for (const changes of [
-    { ws: unrelated },
-    { nested: true },
-    { collapsed: true },
-    { bare: true },
-    { memberCount: 1 }
-  ])
+  assert.match(render({ collapsed: true }), /ws-map-base-building/);
+  for (const changes of [{ ws: unrelated }, { nested: true }, { bare: true }, { memberCount: 1 }])
     assert.doesNotMatch(render(changes), /ws-map-base-building/);
   assert.equal(map.additionPins([hq, unrelated], ['base'], {}), null);
   assert.equal(map.additionPins([hq, ws, { id: 'song', parent_id: 'base' }], ['base'], {}), null);
+});
+
+test('only tree-verified Bases get a building, with plain labels, actions and local art', () => {
+  const map = loadOriWorkspaceMap();
+  for (const [name, kind, variant] of [
+    ['Personal Knowledge', 'base', 'library'],
+    ['Software Development', 'base', 'lab'],
+    ['Music Production', 'base', 'house'],
+    ['Renamed', 'music', 'recording'],
+    ['<Custom>', 'provider', 'house']
+  ]) {
+    const ws = { id: 'g', name, kind: 'group', navigation_kind: kind };
+    const district = map.computeWorldLayout([ws]).districts[0];
+    assert.equal(district.sign, undefined);
+    const html = map.districtHTML(district, '', {});
+    assert.ok(html.includes('data-building-variant="' + variant + '"'));
+    assert.doesNotMatch(html, /<Custom>|ws-map-tile-team/);
+    assert.match(html, /data-group-menu="g"/);
+    assert.equal(html.match(/data-group-open="g"/g).length, 1);
+    assert.doesNotMatch(
+      map.districtHTML({ ...district, ws: { ...ws, navigation_kind: '' } }, '', {}),
+      /ws-map-base-building/
+    );
+  }
 });
 
 // Load the IIFE in a sandbox and grab the exposed pure layout function.
@@ -15216,4 +15237,243 @@ test('compact Base rows keep clear of an unrelated manually positioned footprint
         a.id + ' overlaps ' + b.id
       );
     }
+});
+
+test('Home reserves one bounded plot per Base, even with far away custom positions', () => {
+  const map = loadOriWorkspaceMap();
+  const base = { id: 'g', kind: 'group', navigation_kind: 'base', name: 'Knowledge' };
+  const positions = {
+    g: { x: 20, y: 20 },
+    p1: { x: 10000, y: 10000 },
+    p4: { x: 25000, y: -40000 },
+    loose: { x: 200, y: 200 }
+  };
+  const frame = { x: 20, y: 20, width: 5000, height: 5000 };
+  const build = (count, collapsed = false) => {
+    const rows = [
+      base,
+      { id: 'loose' },
+      ...Array.from({ length: count }, (_, i) => ({
+        id: 'p' + i,
+        parent_id: 'g',
+        created_at: i === 2 ? '1999-01-01' : '2026-12-01'
+      })).reverse()
+    ];
+    const options = {
+      positions,
+      groupPresentations: { g: { sizing_mode: 'custom', frame, collapsed } }
+    };
+    return map.homeLayout(rows, options, map.computeWorldLayout(rows, options));
+  };
+  for (const count of [0, 1, 2, 3, 4, 10, 130]) {
+    const world = build(count);
+    const district = world.districts[0];
+    assert.equal(district.memberCount, count);
+    assert.equal(district.sizingMode, 'custom');
+    assert.equal(world.nodes.filter(n => n.preview).length, count > 3 ? 2 : count);
+    const html = map.districtHTML(district, '', {});
+    assert.match(html, /ws-map-base-building/);
+    assert.equal(html.includes('ws-map-preview-lines'), count > 0);
+    assert.equal(html.includes('data-base-more='), count > 3);
+    assert.equal(world.hiddenNodes.length, count > 3 ? count - 2 : 0);
+    if (count > 3) {
+      assert.deepEqual(
+        Array.from(
+          world.nodes.filter(n => n.pinned).sort((a, b) => a.x - b.x),
+          n => n.id
+        ),
+        ['p2', 'p0']
+      );
+      assert.ok(html.includes('+' + (count - 2) + ' more'));
+      assert.deepEqual(world.bounds, build(4).bounds);
+    }
+    assert.ok(world.bounds.maxX - world.bounds.minX < 1400);
+    assert.ok(world.bounds.maxY - world.bounds.minY < 1200);
+    const loose = world.nodes.find(n => n.id === 'loose');
+    assert.deepEqual({ x: loose.x, y: loose.y }, positions.loose);
+    assert.ok(
+      district.y + district.height <= loose.y ||
+        district.x + district.width <= loose.x ||
+        district.y >= loose.y + 160 ||
+        district.x >= loose.x + 168
+    );
+  }
+  const closed = build(10, true);
+  const open = build(10).districts[0];
+  assert.equal(closed.districts[0].y, open.y);
+  assert.equal(closed.districts[0].x + 88, open.x + open.width / 2);
+  assert.equal(closed.nodes.length, 1);
+  assert.equal(closed.hiddenNodes.length, 10);
+  assert.match(map.districtHTML(closed.districts[0], '', {}), /ws-map-base-building/);
+  assert.equal(positions.p4.y, -40000);
+  assert.equal(frame.width, 5000);
+});
+
+test('Home counts real nested projects and excludes listings, ideas and group containers', () => {
+  const map = loadOriWorkspaceMap();
+  const rows = [
+    { id: 'g', kind: 'group', navigation_kind: 'music' },
+    { id: 'folder', kind: 'group', parent_id: 'g' },
+    { id: 'song-project', parent_id: 'folder' },
+    { id: 'travel', kind: 'group', name: 'Personal Knowledge' },
+    { id: 'trip', parent_id: 'travel' }
+  ];
+  const world = map.homeLayout(rows, {}, map.computeWorldLayout(rows));
+  assert.equal(world.districts.length, 2);
+  assert.equal(world.districts.find(d => d.id === 'g').memberCount, 1);
+  assert.equal(world.nodes.find(n => n.id === 'song-project').preview, true);
+  assert.equal(world.nodes.find(n => n.id === 'trip').preview, undefined);
+  const html = map.districtHTML(
+    world.districts.find(d => d.id === 'g'),
+    '',
+    { metadata: { songCounts: { g: '42 songs listed' } } }
+  );
+  assert.match(html, /42 songs listed/);
+  assert.match(html, /1 workspace</);
+});
+
+test('hidden Base activity reaches its building while grouping still sees real project anchors', async () => {
+  const workspaces = [
+    {
+      id: 'g',
+      kind: 'group',
+      navigation_kind: 'base',
+      name: 'Field work',
+      home_pins: { ids: ['a', 'd'] }
+    },
+    ...['a', 'b', 'c', 'd'].map(id => ({ id, name: 'Journal ' + id, parent_id: 'g' }))
+  ];
+  const { map, feed, district } = await activityHarness({
+    workspaces,
+    layout: { schema_version: 1, positions: {} },
+    tiles: ['a', 'd'],
+    districts: ['g']
+  });
+  assert.deepEqual(
+    { ...map.activity.targetFor('b') },
+    { key: 'group:g', kind: 'district', id: 'g' }
+  );
+  assert.equal(map.activity.targetFor('d').id, 'd');
+  const anchors = map.captureGroupingAnchors(['a', 'b', 'c', 'd']);
+  for (const { id, x, y } of map.computeWorldLayout(workspaces).nodes) {
+    assert.deepEqual({ ...anchors[id] }, { x, y }, id);
+  }
+  feed.connect();
+  feed.change(
+    'b',
+    activityView('b', [runningActivity({ workspace_id: 'b' })], {
+      phase: 'started',
+      kind: 'task',
+      agent_name: 'Theo',
+      task_id: 't1',
+      workspace_id: 'b'
+    })
+  );
+  assert.ok(overlayOf(district('g'))?.classList.contains('is-lit'));
+});
+
+test('three populated Bases share a row and keep the HQ site out of all three plots', () => {
+  const map = loadOriWorkspaceMap();
+  const rows = ['a', 'b', 'c'].flatMap(id => [
+    { id, kind: 'group', navigation_kind: 'base' },
+    ...[1, 2, 3, 4].map(n => ({ id: id + n, parent_id: id }))
+  ]);
+  const options = { hqSite: true };
+  const world = map.homeLayout(rows, options, map.computeWorldLayout(rows, options));
+  assert.equal(new Set(world.districts.map(d => d.y)).size, 1);
+  assert.equal(new Set(world.districts.map(d => d.x)).size, 3);
+  assert.ok(world.districts.every(d => d.y + d.height <= world.hqSite.y));
+});
+
+function distantBase() {
+  const rows = [
+    {
+      id: 'g',
+      kind: 'group',
+      navigation_kind: 'base',
+      name: 'Writing',
+      home_pins: { ids: ['p1', 'p2'] }
+    },
+    ...[1, 2, 3, 4].map(n => ({ id: 'p' + n, parent_id: 'g', name: 'Draft ' + n }))
+  ];
+  return { rows, positions: { g: { x: 20, y: 20 }, p4: { x: 10000, y: 10000 } } };
+}
+
+test('Move frames distant full geometry and returns to the original Home camera', async () => {
+  const { rows, positions } = distantBase();
+  const map = loadMapWithFetch(() =>
+    jsonResponse({ schema_version: 1, positions, groups: { g: { collapsed: true } } })
+  );
+  const h = createCameraHarness({ tiles: ['p1', 'p2', 'p3', 'p4'], districts: ['g'] });
+  mountWithCamera(map, h, rows);
+  await flush();
+  const home = { ...map.getCamera() };
+  assert.ok(home.centerX < 1000);
+  enableDragMode(h);
+  assert.ok(map.getCamera().centerX > 9000);
+  h.control('[data-map-drag]').click();
+  assert.deepEqual({ ...map.getCamera() }, home);
+  assert.equal(map.beginMove('p4'), true, 'the deep link reveals the folded member');
+  assert.ok(map.getCamera().centerX > 9000);
+  h.control('[data-map-drag]').click();
+  assert.deepEqual({ ...map.getCamera() }, home);
+  assert.equal(map.getLayoutState().groups.g.collapsed, true);
+});
+
+test('adding a neighbour stays near Home and avoids distant hidden members', () => {
+  const map = loadOriWorkspaceMap();
+  const { rows, positions } = distantBase();
+  positions.hq = { x: 640, y: 100 };
+  rows.push({ id: 'hq' }, { id: 'outside' });
+  const pins = map.additionPins(rows, ['outside'], positions);
+  assert.ok(pins.outside.x < 1200 && pins.outside.y < 1000);
+  assert.ok(!pins.p4 && !pins.g);
+  const options = { positions: { ...positions, ...pins } };
+  const full = map.computeWorldLayout(rows, options);
+  assert.equal(full.districts[0].conflict, null);
+  const home = map.homeLayout(rows, options, full);
+  assert.ok(home.bounds.maxY < 1000);
+  assert.deepEqual({ ...options.positions.p4 }, { x: 10000, y: 10000 });
+});
+
+test('a nested Base keeps its building, pins and bounded outline inside its ordinary parent', () => {
+  const map = loadOriWorkspaceMap();
+  const { rows } = distantBase();
+  rows[0].parent_id = 'ordinary';
+  rows.unshift({ id: 'ordinary', kind: 'group', name: 'Personal Knowledge' });
+  const world = map.homeLayout(rows, {}, map.computeWorldLayout(rows));
+  const base = world.districts.find(d => d.id === 'g');
+  const parent = world.districts.find(d => d.id === 'ordinary');
+  assert.equal(base.parentId, parent.id);
+  assert.equal(base.memberCount, 4);
+  assert.ok(base.x >= parent.x && base.y >= parent.y);
+  assert.ok(
+    base.x + base.width <= parent.x + parent.width &&
+      base.y + base.height <= parent.y + parent.height
+  );
+  assert.match(map.districtHTML({ ...base, nested: true }, '', {}), /ws-map-base-building/);
+  assert.deepEqual(
+    Array.from(
+      world.nodes.filter(node => node.pinned),
+      node => node.id
+    ).sort(),
+    ['p1', 'p2']
+  );
+  assert.equal(parent.preview, undefined);
+});
+
+test('unavailable preferences show a warning and never label the fallback as pinned', () => {
+  const map = loadOriWorkspaceMap();
+  const { rows } = distantBase();
+  delete rows[0].home_pins;
+  rows[0].home_pins_unavailable = true;
+  const world = map.homeLayout(rows, {}, map.computeWorldLayout(rows));
+  assert.equal(world.nodes.length, 2);
+  assert.equal(
+    world.nodes.some(n => n.pinned),
+    false
+  );
+  const html = map.districtHTML(world.districts[0], '', {});
+  assert.match(html, /Pins unavailable/);
+  assert.match(html, /data-base-more/);
 });

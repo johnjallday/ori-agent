@@ -1475,3 +1475,16 @@ dialog.home-review.music-project[open] {
 .ws-cmd .interest-base .home-experience-panel p:empty {
   display: none;
 }
+
+.base-pin-choices {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.home-review .base-pin-choices button[type="button"] {
+  background: var(--hr-inset);
+  border: 1px solid var(--hr-line);
+  min-height: 48px;
+  overflow-wrap: anywhere;
+  text-align: left;
+}

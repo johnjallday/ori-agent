@@ -2723,6 +2723,7 @@ func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		workspaces = h.hydrateWorkspaceRows(workspaces, owner)
+		h.attachBaseHomePins(r.Context(), owner, workspaces)
 		w.Header().Set("Cache-Control", "private, no-store")
 
 		orihttp.WriteJSON(w, map[string]any{
@@ -2794,6 +2795,8 @@ func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) *ag
 	}
 	// A previous projection is not proof that this read succeeded.
 	workspace.NavigationKind = ""
+	workspace.HomePins = nil
+	workspace.HomePinsUnavailable = false
 	workspace.TaskSummaryAvailable = false
 	workspace.DownloadsDirectoryID = ""
 	workspace.EverydayFolder = ""

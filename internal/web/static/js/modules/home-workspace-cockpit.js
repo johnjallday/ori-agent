@@ -132,6 +132,7 @@ import {
 } from './home-welcome.js';
 import { inviteToDiscover, deferDiscovery, discoveryPreference } from './project-discovery.js';
 import { prepareVisit } from './base-place.js';
+import { showOnMap } from './find-map.js';
 import { isBase, showDestinations } from './workspace-navigation.js';
 import { workspacePageURL } from './workspace-routes.js';
 import {
@@ -141,6 +142,7 @@ import {
 import { MEET_ASSISTANT_AGENTS_ROUTE } from './personal-assistant-hire.js';
 import {
   folderIndependentMapKey,
+  resolveParentGroup,
   normalizeKind,
   isGroupWorkspace,
   flattenWorkspaceTree,
@@ -3206,7 +3208,17 @@ import {
   // up when the user comes back to this one — at most once every 30 seconds.
   let lastReturnReload = Date.now();
 
-  function reloadTreeOnReturn() {
+  function reloadOnReturn() {
+    // Pins live in the tree response. A badge refresh alone cannot see a
+    // replacement made from another tab. Coalesce focus and visibility.
+    if (
+      state.view === VIEW_MAP &&
+      document.visibilityState !== 'hidden' &&
+      state.flattened.some(row => row.home_pins || row.home_pins_unavailable)
+    ) {
+      scheduleRealtimeRefresh();
+      return;
+    }
     if (state.view !== VIEW_TREE || document.visibilityState === 'hidden' || !treeHandle) return;
     const now = Date.now();
     if (!shouldReloadOnReturn(now, lastReturnReload)) return;
@@ -5878,7 +5890,7 @@ import {
     }
   }
 
-  function openItem(id, { overview = false } = {}) {
+  function openItem(id, { overview = false, baseMap = false } = {}) {
     if (!id) return;
     const workspace = findWorkspace(state.flattened, id);
     const slug = String(workspace?.folder_slug || '').trim();
@@ -5889,7 +5901,12 @@ import {
     fireTTFA('open-workspace');
     prepareVisit(id);
     window.location.href = workspaceRootURL(slug, {
-      search: overview || isBase(workspace) ? '?mode=details' : ''
+      search:
+        baseMap && isBase(workspace)
+          ? '?mode=map'
+          : overview || isBase(workspace)
+            ? '?mode=details'
+            : ''
     });
   }
 
@@ -6712,7 +6729,7 @@ import {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       void refreshLibraryBadges();
-      reloadTreeOnReturn();
+      reloadOnReturn();
     } else {
       // A note being edited in the Tree pane is saved when the browser tab is
       // put in the background, as the note page does (home-file-tree FR43).
@@ -6720,7 +6737,7 @@ import {
     }
   });
   // Coming back from another window does not change visibility, only focus.
-  window.addEventListener('focus', () => reloadTreeOnReturn());
+  window.addEventListener('focus', () => reloadOnReturn());
   // Leaving Home: a last save that can outlive the page. Both events are
   // listened for, as on the note page, because neither fires in every case.
   window.addEventListener('pagehide', () => noteController.keepalive());
@@ -7201,6 +7218,28 @@ import {
       Boolean(
         moveID ? window.OriWorkspaceMap?.beginMove?.(id) : window.OriWorkspaceMap?.reveal?.(id)
       );
+    // A Show link to a hidden project uses the same verified arrival as
+    // Find on map. It never changes the chosen pair or unfolds the Base.
+    if (
+      !started &&
+      !moveID &&
+      state.view === VIEW_MAP &&
+      window.OriWorkspaceMap?.getLayoutState?.().status === 'ready'
+    ) {
+      const parent = resolveParentGroup(state.flattened, id);
+      if (parent?.base) {
+        const base = findWorkspace(state.flattened, parent.id);
+        const url = new URL(window.location.href);
+        url.searchParams.delete('show_on_map');
+        window.history.replaceState(window.history.state, '', url);
+        try {
+          showOnMap(base, { id });
+        } catch {
+          openItem(base.id, { baseMap: true });
+        }
+        return;
+      }
+    }
     if (started) {
       selectItem(id, { fromMap: true, openModal: false });
       // The arrow keys go to the canvas, whatever the rail drew meanwhile.
