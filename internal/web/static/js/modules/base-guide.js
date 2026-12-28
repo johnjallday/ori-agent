@@ -187,7 +187,8 @@ function openGuide(c, env, state) {
   const omitted = new Set();
   let purpose = saved?.purpose || '';
   let areas = [...(saved?.areas || [])];
-  const help = new Set(saved?.help);
+  // An empty selection in a draft or confirmed setup is intentional.
+  const help = new Set(saved ? saved.help : ['Organize resources', 'Suggest next steps']);
   let step = guided ? state.data.step || 1 : 2;
   let preview = null;
   let beforeHelp = areas.length ? 3 : 2;
@@ -278,12 +279,15 @@ function openGuide(c, env, state) {
     state.data = data;
     saveFailed = false;
   }
+  // Only replace the old areas when a change of purpose actually saves.
+  const purposeChanged = () =>
+    step === 1 && purpose.trim() !== (state.data.draft || state.data.confirmed)?.purpose;
   const pause = ask =>
     run(async () => {
-      await write('pause', step);
+      await write('pause', step, purposeChanged() ? [] : areas);
       leave(ask);
     });
-  const go = (to, nextAreas = areas) =>
+  const go = (to, nextAreas = purposeChanged() ? [] : areas) =>
     run(async () => {
       await write('pause', to, nextAreas);
       areas = nextAreas;
@@ -375,12 +379,19 @@ function openGuide(c, env, state) {
         'Your draft stays private on this device. You decide what to send for suggestions.'
       )
     );
+    const reset = node(
+      'small',
+      'Changing your purpose clears the focus areas in this draft when you continue or pause.'
+    );
+    reset.hidden = true;
+    body.append(reset);
     const ask = button('Talk to ' + manager, () => pause(true));
     body.append(ask, node('small', 'Pauses setup and opens chat without sending your draft.'));
     const advance = next('Continue', () => go(2));
     advance.disabled = !purpose.trim();
     input.oninput = () => {
       purpose = input.value;
+      reset.hidden = !purposeChanged() || !areas.some(area => area.trim());
       advance.disabled = !purpose.trim();
     };
     input.onkeydown = e => {
@@ -457,18 +468,10 @@ function openGuide(c, env, state) {
       );
     suggestionActions('Send and suggest', requestAreas);
   }
-  function areaStep() {
-    heading.textContent = 'What should we focus on?';
-    body.append(
-      node(
-        'p',
-        'Choose up to six areas for this Base. These guide our conversations. They won’t move files or create projects.'
-      )
-    );
+  function areaEditor() {
     const rows = node('div', '', 'guide-editor');
     function paint() {
       rows.replaceChildren();
-      if (!areas.length) areas.push('');
       areas.forEach((value, i) => {
         const row = node('div');
         const input = node('input');
@@ -482,7 +485,8 @@ function openGuide(c, env, state) {
         const remove = button('Remove', () => {
           areas.splice(i, 1);
           paint();
-          rows.querySelector('input').focus();
+          const inputs = rows.querySelectorAll('input');
+          (inputs[i] || inputs[i - 1] || rows.querySelector('button')).focus();
         });
         remove.setAttribute('aria-label', 'Remove area ' + (i + 1));
         row.append(input, remove);
@@ -498,29 +502,38 @@ function openGuide(c, env, state) {
         );
     }
     paint();
+    return rows;
+  }
+  function areaStep() {
+    heading.textContent = 'What should we focus on?';
     body.append(
-      rows,
+      node(
+        'p',
+        'Choose up to six areas for this Base. These guide our conversations. They won’t move files or create projects.'
+      )
+    );
+    if (!areas.length) areas.push('');
+    body.append(
+      areaEditor(),
       button('Skip areas', () => go(4, []))
     );
     next('Continue', () => go(4));
   }
   function helpStep() {
-    heading.textContent = 'How can I help going forward?';
+    heading.textContent = 'Here’s how I can help';
     const summary = node('div', '', 'guide-summary');
-    summary.append(
-      node('small', 'Your purpose'),
-      node('strong', purpose.trim()),
-      node('small', 'Focus areas'),
-      node(
-        'span',
-        areas
-          .map(a => a.trim())
-          .filter(Boolean)
-          .join(' · ') || 'None'
-      )
-    );
-    if (beforeHelp === 2 && areas.some(area => area.trim()))
-      summary.append(button('Edit focus areas', () => go(3)));
+    summary.append(node('small', 'Your purpose'), node('strong', purpose.trim()));
+    areas = areas.map(area => area.trim()).filter(Boolean);
+    if (areas.length) {
+      const names = node('span', areas.join(' · '));
+      const edit = button('Edit focus areas', () => {
+        const editor = areaEditor();
+        names.replaceWith(editor);
+        edit.remove();
+        editor.querySelector('input').focus();
+      });
+      summary.append(node('small', 'Focus areas'), names, edit);
+    }
     body.append(summary);
     for (const option of helpOptions) {
       const label = node('label');
@@ -536,7 +549,7 @@ function openGuide(c, env, state) {
         'p',
         'Saving shares these preferences with ' +
           manager +
-          ' in your Base chats. Nothing will run in the background.'
+          ' in your Base chats. You can change them anytime. Nothing runs in the background.'
       )
     );
     next('Save setup', () =>

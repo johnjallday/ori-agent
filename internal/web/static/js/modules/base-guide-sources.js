@@ -2,9 +2,31 @@
 // can offer titles to share. It never fetches a web page or reads file bodies.
 import { node, button } from './personal-vault.js';
 import { iconHTML } from './home-tree-icons.js';
+import { isHiddenPath } from './home-tree-sources.js';
 import { openCollectedForm } from './music-collected.js';
 import { openChooseFolder } from './workspace-link-folder.js';
 import { directMembers } from './workspace-detail-members.js';
+
+// Overview and setup use the same workspace snapshot. Only Overview needs
+// the source identity. Keep paths and IDs out of the guide's material list.
+export function baseFileSources(page) {
+  const folders = [];
+  const files = [];
+  for (const dir of page.directories || []) {
+    if (dir.internal || dir.missing || dir.source !== 'reference') continue;
+    const title = dir.name || dir.path?.split(/[\\/]/).filter(Boolean).pop();
+    folders.push({ kind: 'Folder', id: dir.id, title });
+  }
+  for (const file of page.files || []) {
+    const meta = file.file_meta;
+    if (!meta || file.vault_reference || file.deleted_at || meta.status === 'missing') continue;
+    if (file.workspace_id && file.workspace_id !== page.workspaceId) continue;
+    const path = meta.relative_path;
+    if (path === 'BACKLOG.md' || (path && isHiddenPath(path))) continue;
+    files.push({ kind: 'File', id: file.id, title: file.title || meta.name, path });
+  }
+  return { folders, files };
+}
 
 // Count saved items separately from shareable names. Two items with the
 // same name each count, but only one copy of that name goes into the review.
@@ -15,19 +37,9 @@ export function sourceMaterials(page, items) {
   }
   for (const item of items || [])
     add({ resource: 'Resource', reference: 'Link', idea: 'Note' }[item.kind] || 'Note', item.title);
-  for (const dir of page.directories || []) {
-    if (!dir.internal && !dir.missing && dir.source === 'reference')
-      add('Folder', dir.name || dir.path?.split(/[\\/]/).pop());
-  }
-  for (const file of page.files || []) {
-    if (
-      file.file_meta &&
-      !file.vault_reference &&
-      file.file_meta.status !== 'missing' &&
-      file.file_meta.relative_path !== 'BACKLOG.md'
-    )
-      add('File', file.title || file.file_meta.name);
-  }
+  const { folders, files } = baseFileSources(page);
+  for (const item of folders) add(item.kind, item.title);
+  for (const item of files) add(item.kind, item.title);
   const panel = page.membersPanel;
   if (page.workspaceId && !panel?.readFailed && panel?.group?.id === page.workspaceId)
     for (const member of directMembers(panel.group)) add('Workspace', member.name);

@@ -462,6 +462,38 @@ const linkedRow = (owner, dirId, meta = {}) => ({
   meta: { dirId, dirName: dirId, path: '', ...meta }
 });
 
+test('opening a stored file expands its parents and previews only the exact current Base path', () => {
+  const view = new WorkspaceFilesView({}, { id: 'album' });
+  view.controller = new AbortController();
+  view.expanded.clear();
+  view.saved = { key: 'album/f/brief.txt' };
+  view.refreshLinks = view.scrollRowIntoPage = view.focusRow = () => {};
+  const selections = [];
+  view.select = (row, options) => selections.push([row.id, options.restore]);
+  const path = 'Rooms/Closet/brief.txt';
+  view.refreshStored(path, { preview: true });
+  assert.equal(view.saved, null);
+  for (const id of [
+    'album',
+    'album/s/stored-contents',
+    'album/s/files',
+    'album/s/stored',
+    'album/d/Rooms',
+    'album/d/Rooms/Closet'
+  ])
+    assert.ok(view.expanded.has(id));
+  view.rows = [{ id: 'album/f/brief.txt' }, { id: 'another/f/' + path }];
+  view.settleReveal();
+  assert.deepEqual(selections, []);
+  view.rows.push({ id: 'album/f/' + path });
+  view.settleReveal();
+  view.settleReveal();
+  assert.deepEqual(selections, [['album/f/' + path, false]]);
+  view.refreshStored('brief.txt');
+  view.settleReveal();
+  assert.deepEqual(selections.at(-1), ['album/f/brief.txt', true]);
+});
+
 // A linked folder that was just linked is shown selected and open once the read
 // that holds it arrives, and not before.
 test('a folder linked here is revealed selected and expanded when its row arrives', () => {
@@ -481,6 +513,39 @@ test('a folder linked here is revealed selected and expanded when its row arrive
   assert.equal(view.branchSelection, 'album/l/demos');
   assert.ok(view.expanded.has('album/l/demos'));
   assert.deepEqual(focused, ['album/l/demos']);
+});
+
+test('a nested link follows only its own containing folders and opens the placed row', () => {
+  const view = new WorkspaceFilesView({}, { id: 'album' });
+  const target = linkedRow('album', 'plans');
+  target.inside = { workspace_id: 'album', id: 'quotes', path: 'Closet/Plans' };
+  const parent = linkedRow('album', 'quotes');
+  view.disk = { nested: new Map([[parent.id, [target]]]) };
+  view.paintTree = view.paintPreview = view.syncExpanded = view.focusRow = () => {};
+  view.revealLinked('plans');
+  const closet = {
+    id: 'album/ld/quotes/Closet',
+    workspaceId: 'album',
+    kind: 'linkedFolder',
+    meta: { dirId: 'quotes', path: 'Closet' }
+  };
+  view.rows = [parent];
+  view.settleReveal();
+  assert.ok(view.expanded.has(parent.id));
+  view.rows.push(
+    { ...closet, id: 'foreign', workspaceId: 'other' },
+    { ...closet, id: 'unrelated', meta: { dirId: 'quotes', path: 'Close' } },
+    closet
+  );
+  view.settleReveal();
+  assert.ok(view.expanded.has(closet.id));
+  assert.ok(!view.expanded.has('foreign') && !view.expanded.has('unrelated'));
+  const placed = { ...closet, id: closet.id + '/Plans', contentsSource: target };
+  view.rows.push(placed);
+  view.settleReveal();
+  assert.equal(view.branchSelection, placed.id);
+  assert.ok(view.expanded.has(placed.id));
+  assert.equal(view.reveal, null);
 });
 
 test('collection arrival selects only a freshly stamped folder and leaves it closed', () => {

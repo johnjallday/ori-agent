@@ -4418,6 +4418,18 @@ export class WorkspaceCommandView {
       lookSign: dirId => this.folderLookSign(dirId),
       lookAction: dirId => this.linkedLookActionLabel(dirId),
       runLook: (dirId, trigger) => this.runLinkedLook(dirId, trigger),
+      // A Base upload can have a storage prefix. Keep the actual path in
+      // the breadcrumb and use the familiar title above the preview.
+      storedFileTitle: (owner, path) => {
+        if (!page?.interestBase || page.workspaceId !== owner || !path) return '';
+        return page.files?.find(
+          file =>
+            !file.vault_reference &&
+            !file.deleted_at &&
+            file.workspace_id === owner &&
+            file.file_meta?.relative_path === path
+        )?.title;
+      },
       addFiles: trigger => page?.showFileModal?.(trigger),
       linkFolder: (trigger, onLinked) => page?.showLinkFolderDialog?.({ onLinked }),
       unlinkFolder: id => page?.deleteDirectory?.(id, 'reference'),
@@ -7666,7 +7678,7 @@ export class WorkspaceCommandView {
   // Files with what was just added in view: Stored in Ori and its Files open.
   openFilesAtStored(path = '') {
     this.setCommandViewMode('files');
-    this.filesView?.refreshStored(path);
+    this.filesView?.refreshStored(path, { preview: true });
   }
 
   // A folder linked from the Add dialog: say so, and put focus on its

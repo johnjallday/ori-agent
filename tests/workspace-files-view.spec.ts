@@ -96,11 +96,13 @@ async function ready(page: Page) {
 }
 
 async function musicGroup(page: Page) {
-  const home = await workspace(page, 'Music Production Home', '', true);
-  const demo = await workspace(page, 'Ori Music Demo', home.id, true);
+  // The previous case's workspaces can still be in the demo's Trash.
+  const suffix = randomUUID().slice(0, 6);
+  const home = await workspace(page, 'Music Production Home ' + suffix, '', true);
+  const demo = await workspace(page, 'Ori Music Demo ' + suffix, home.id, true);
   const albums = [];
   for (const n of [4, 5]) {
-    const album = await workspace(page, `ALBUM-${n}`, demo.id);
+    const album = await workspace(page, `ALBUM-${n} ${suffix}`, demo.id);
     albums.push(album);
     writeFileSync(
       join(await files(page, album.id), 'Mix notes.md'),
@@ -845,10 +847,9 @@ test('group keeps its identity while reading same-named files in linked albums',
     await keyed(page, album.id).click();
     await keyed(page, `${album.id}/s/files`).click();
     await keyed(page, `${album.id}/f/Mix notes.md`).click();
-    await expect(reader(page).locator('.wf-crumb')).toHaveText(
-      `${album.name} / Files / Mix notes.md`
-    );
-    await expect(reader(page).locator('.wf-body')).toContainText(
+    const preview = reader(page).getByRole('article', { name: 'Item preview' });
+    await expect(preview.locator('.wf-crumb')).toHaveText(`${album.name} / Files / Mix notes.md`);
+    await expect(preview.locator('.wf-body')).toContainText(
       i ? 'Watch the bass.' : 'Lift the chorus.'
     );
     await expect(page.locator('.ws-cmd-title h2')).toHaveText(home.name);
@@ -935,7 +936,7 @@ test('phone returns to a keyboard-selected row, then reconciles a removed file',
     .evaluate(el => el.scrollTop);
   expect(scroll).toBeGreaterThan(0);
   await page.keyboard.press('Enter');
-  await expect(reader(page).locator('.wf-body')).toHaveText('Session 109');
+  await expect(reader(page).locator('.wf-preview .wf-body pre')).toHaveText('Session 109');
   await expect(reader(page).locator('.wf-preview h2')).toBeFocused();
   await expect(last).toBeHidden();
   await shot(page, 'phone-preview');

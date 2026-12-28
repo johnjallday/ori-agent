@@ -136,7 +136,18 @@ test('a custom Base summarizes materials and shares only the names kept at revie
     await expect(sheet).toContainText('only your goal');
     await expect(shared).toHaveCount(0);
     await skip.click();
-    await expect(sheet).toContainText('How can I help going forward?');
+    const organize = sheet.getByLabel('Organize resources');
+    const suggestNext = sheet.getByLabel('Suggest next steps');
+    const trackDecisions = sheet.getByLabel('Track decisions and progress');
+    const defaults = async () => {
+      await expect(sheet).toContainText('Here’s how I can help');
+      await expect(organize).toBeChecked();
+      await expect(suggestNext).toBeChecked();
+      await expect(trackDecisions).not.toBeChecked();
+      await expect(sheet.getByLabel('Keep track of new information')).not.toBeChecked();
+    };
+    await defaults();
+    await expect(use('Edit focus areas')).toHaveCount(0);
     await use('Back').click();
     await expect(suggest).toBeVisible();
     expect(calls).toHaveLength(0);
@@ -215,7 +226,69 @@ test('a custom Base summarizes materials and shares only the names kept at revie
     await expect(counts).toHaveText(summary);
     await use('Pause').click();
     await expect(offer).toContainText('Continue setup');
+    const files = room.getByRole('region', { name: 'Folders and files' });
+    const folderLink = files.getByRole('button', { name: 'Quotes ' + token });
+    const fileLink = files.getByRole('button', { name: /brief\.txt/ });
+    await expect(folderLink).toHaveCount(1);
+    await expect(fileLink).toBeVisible();
     await page.reload();
+    await expect(files).toContainText('Folders & files (2)');
+    await expect(files).not.toContainText('BACKLOG.md');
+    await expect(files).not.toContainText('private-estimate');
+    await expect(files).not.toContainText('Private file text');
+    await shot('05b-overview');
+    const reader = page.locator('#workspace-files-view');
+    const overview = page.locator('[data-cmd-view-mode="details"]');
+    await folderLink.click();
+    const ref = directories.find((item: any) => item.name === 'Quotes ' + token);
+    const linked = reader.locator('[data-key="' + id + '/l/' + ref.id + '"]');
+    await expect(linked).toHaveAttribute('aria-expanded', 'true');
+    await expect(linked).toHaveAttribute('aria-selected', 'true');
+    await expect(reader.getByText('private-estimate.txt', { exact: true })).toBeVisible();
+    await expect(linked).toBeInViewport({ ratio: 1 });
+    await expect(reader.getByText('private-estimate.txt', { exact: true })).toBeInViewport({
+      ratio: 1
+    });
+    await shot('05c-linked-folder');
+    await overview.click();
+    await fileLink.focus();
+    await fileLink.press('Enter');
+    // Files uses the stored path, which can differ from the displayed title.
+    const attachment = (await get(api)).attachments.find((a: any) => a.title === 'brief.txt');
+    const uploaded = reader.locator(
+      '[data-key="' + id + '/f/' + attachment.file_meta.relative_path + '"]'
+    );
+    await expect(uploaded).toHaveAttribute('aria-selected', 'true');
+    await expect(reader.locator('.wf-preview')).toContainText('Private file text');
+    await expect(reader.locator('.wf-preview h2')).toHaveText('brief.txt');
+    await expect(reader.locator('.wf-preview .wf-crumb')).toContainText(
+      attachment.file_meta.relative_path
+    );
+    await shot('05d-uploaded-file');
+    await overview.click();
+    const desktop = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await files.getByRole('button', { name: 'View all in Files' }).click();
+    await expect(reader.getByRole('tree')).toBeVisible();
+    await expect(uploaded).toBeVisible();
+    await expect(linked).toBeVisible();
+    await expect(reader.getByText('private-estimate.txt', { exact: true })).toBeVisible();
+    await expect(reader.locator('[data-key="' + id + '"]')).toBeFocused();
+    const index = Number(await uploaded.getAttribute('data-row'));
+    for (let i = 0; i < index; i++) await page.keyboard.press('ArrowDown');
+    await expect(uploaded).toBeFocused();
+    await expect
+      .poll(() =>
+        uploaded.evaluate(el => {
+          const box = el.getBoundingClientRect();
+          return el.contains(
+            document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+          );
+        })
+      )
+      .toBeTruthy();
+    await page.setViewportSize(desktop);
+    await overview.click();
     await button('Continue setup').click();
     await expect(counts).toHaveText(summary);
     await expect(sheet.getByRole('checkbox')).toHaveCount(0);
@@ -283,13 +356,29 @@ test('a custom Base summarizes materials and shares only the names kept at revie
     await expect(sheet.getByLabel('Area 2', { exact: true })).toHaveValue('Bathroom inspiration');
     await use('Continue').click();
     await expect(sheet).toContainText('Bathroom inspiration');
-    await sheet.getByLabel('Organize resources').check();
-    await sheet.getByLabel('Track decisions and progress').check();
+    await defaults();
     await shot('09-review');
+    await use('Edit focus areas').click();
+    await expect(sheet).toContainText('Step 4 of 4');
+    await sheet.getByLabel('Area 1', { exact: true }).fill('Kitchen layout');
+    await use('Remove area 2').click();
+    await shot('09a-edit');
+    await organize.uncheck();
+    await suggestNext.uncheck();
+    await use('Pause').click();
+    await button('Continue setup').click();
+    await expect(sheet).toContainText('Kitchen layout');
+    await expect(sheet).not.toContainText('Bathroom inspiration');
+    await expect(sheet.locator('input:checked')).toHaveCount(0);
+    await use('Edit focus areas').click();
+    await use('Add area').click();
+    await sheet.getByLabel('Area 2', { exact: true }).fill('Bathroom inspiration');
+    await organize.check();
+    await trackDecisions.check();
     await use('Save setup').click();
     await expect(offer).toContainText('Bathroom inspiration');
     await page.reload();
-    await expect(offer).toContainText('Kitchen design');
+    await expect(offer).toContainText('Kitchen layout');
     await expect(offer).not.toContainText('Contractors');
     await expect(page.locator('.ws-cmd-topbar')).toHaveCSS('opacity', '1');
     await expect(page.locator('.ws-cmd-title h2')).toHaveText(name);
@@ -297,24 +386,43 @@ test('a custom Base summarizes materials and shares only the names kept at revie
     const result = await get(api + '/base-guide');
     expect(result.confirmed).toEqual({
       purpose,
-      areas: ['Kitchen design', 'Bathroom inspiration'],
+      areas: ['Kitchen layout', 'Bathroom inspiration'],
       help: ['Organize resources', 'Track decisions and progress']
     });
     expect(result.draft).toBeUndefined();
     expect(JSON.stringify(result)).not.toContain('Blue tile');
     expect(visits).toEqual([]);
     expect(readFileSync(join(folder, 'private-estimate.txt'), 'utf8')).toBe('No automatic reads.');
-    // Another tab saved a draft while this one was editing.
     await button('Edit setup').click();
+    const goal = sheet.getByLabel('Your purpose');
+    const reset = sheet.getByText(/Changing your purpose clears/);
+    await goal.fill('Build a closet.');
+    await expect(reset).toBeVisible();
+    await goal.fill(purpose);
+    await expect(reset).toBeHidden();
     await use('Continue').click();
     await expect(sheet).toContainText('What do you already have?');
     await skip.click();
     await expect(sheet).toContainText('Bathroom inspiration');
+    await expect(trackDecisions).toBeChecked();
+    await expect(suggestNext).not.toBeChecked();
     await use('Edit focus areas').click();
     await expect(sheet.getByLabel('Area 2', { exact: true })).toHaveValue('Bathroom inspiration');
     await use('Back').click();
     await expect(suggest).toBeVisible();
+    await use('Back').click();
+    await goal.fill('Build a closet.');
+    await use('Continue').click();
+    await skip.click();
+    await expect(sheet).toContainText('Build a closet.');
+    await expect(sheet).not.toContainText('Bathroom inspiration');
+    await expect(use('Edit focus areas')).toHaveCount(0);
+    await expect(trackDecisions).toBeChecked();
+    await use('Back').click();
+    // Another tab saved a draft while this one was editing.
     const edit = await get(api + '/base-guide');
+    expect(edit.confirmed.purpose).toBe(purpose);
+    expect(edit.draft.areas).toHaveLength(0);
     await post(api + '/base-guide', {
       action: 'pause',
       step: 1,
@@ -342,6 +450,16 @@ test('a custom Base summarizes materials and shares only the names kept at revie
       await expect(sheet.locator('.guide-titles')).toContainText(name);
     await expect(icons).toHaveCount(5);
     await use('Done').click();
+
+    // A second linked folder can sit inside the first in the Files tree.
+    const nested = join(folder, 'Closet', 'Plans');
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(join(nested, 'dimensions.txt'), 'Fixture', { flag: 'wx' });
+    await post(api + '/directories', { name: 'Plans', path: nested });
+    await page.reload();
+    await files.getByRole('button', { name: /Plans/ }).click();
+    await expect(reader.getByText('dimensions.txt', { exact: true })).toBeVisible();
+    await overview.click();
     await offer.getByRole('button', { name: 'Talk to Alex ' + token }).click();
     await expect(page.locator('#personalAssistantPanelName')).toContainText('Alex ' + token);
     await expect(page.locator('#personalAssistantInput')).toHaveValue('');

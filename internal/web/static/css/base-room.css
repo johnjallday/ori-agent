@@ -286,6 +286,38 @@
   }
 }
 
+.ws-cmd .interest-base .base-files {
+  padding: 0.45rem 1rem 0.9rem;
+}
+.base-files > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: 0.5rem;
+}
+.ws-cmd .base-files > div button[data-home-press] {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  min-width: 0;
+  border: 1px solid var(--ws-line);
+  padding: 0.55rem 0.75rem;
+}
+.ws-cmd .base-files > div button[data-home-press]:hover {
+  border-color: currentColor;
+  text-decoration: none;
+}
+.base-files button span {
+  flex: 1;
+  min-width: 0;
+}
+.base-files button strong {
+  display: block;
+  color: var(--ws-ink);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* The offer sits above the room, with the same manager face as Team. */
 .ws-cmd .base-offer,
 .base-offer .guide-buttons,
@@ -398,6 +430,7 @@ dialog.home-review.base-guide[open] {
   align-items: center;
   gap: 0.45rem;
 }
+.base-files .guide-source-icon,
 .base-guide .guide-source-icon {
   flex: none;
   fill: none;
