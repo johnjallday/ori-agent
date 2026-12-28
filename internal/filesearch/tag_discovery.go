@@ -139,7 +139,7 @@ var tagClues = []struct {
 	name  string
 	match *regexp.Regexp
 }{
-	{"Music production", regexp.MustCompile(`(?i)\b(fabfilter|pro[- ]q\s*[2-4]?|ableton|logic pro|reaper|midi|synthesizers?|audio plug[- ]?ins?|music production|uad)\b`)},
+	{"Music production", regexp.MustCompile(`(?i)\b(fabfilter|pro[- ]q\s*[2-4]?|ableton|logic pro|midi|synthesizers?|audio plug[- ]?ins?|music production|uad)\b`)},
 	{"FabFilter", regexp.MustCompile(`(?i)\bfabfilter\b`)},
 	{"Software licenses", regexp.MustCompile(`(?i)\b(software licen[cs]es?|licen[cs]e key|plug[- ]?in licen[cs]es?)\b`)},
 	{"Travel", regexp.MustCompile(`(?i)\b(itinerar(y|ies)|flight booking|boarding pass|hotel reservation|airfare|airline tickets?)\b`)},
