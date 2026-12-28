@@ -230,13 +230,20 @@ export async function reviewTeam(
       const interest = ws.music ? 'audio' : ws.interest || ws.shared_data?.discovery_interest;
       const proposal = ws.root ? folderRole(ws.root) : options.discovery_roles?.[interest];
       if (!proposal) continue;
-      const role = ws.base
+      const role = ws.music
         ? {
             ...proposal,
             role: ws.managerLabel,
-            pitch: ws.description || 'Open the Base to check your team.'
+            pitch:
+              'I’ll guide you through your song library, studio preferences and first session goal. You decide which folders to link.'
           }
-        : proposal;
+        : ws.base
+          ? {
+              ...proposal,
+              role: ws.managerLabel,
+              pitch: ws.description || 'Open the Base to check your team.'
+            }
+          : proposal;
       const receipt = team.data.refs.find(ref => ref.id === ws.id);
       const draft = drafts.get(ws.id) || {
         selected: true,
@@ -430,7 +437,11 @@ export async function reviewTeam(
     update();
     const missing = !model && fresh.length;
     status.textContent =
-      (rows.length === 1 ? 'Your workspace is ready. ' : 'Your workspaces are ready. ') +
+      (rows.length === 1 && rows[0].music
+        ? 'Your Music Base is ready. '
+        : rows.length === 1
+          ? 'Your workspace is ready. '
+          : 'Your workspaces are ready. ') +
       (missing
         ? 'Choose a default model in Settings before hiring.'
         : inputs.length
@@ -439,7 +450,9 @@ export async function reviewTeam(
     summary.hidden = false;
     summary.textContent =
       (inputs.length ? (model.label || model.model) + ' · ' : '') +
-      'No folder access. You can hire later in each workspace.';
+      (rows.length === 1 && rows[0].music
+        ? 'Hire for guided setup, or set up your studio yourself. Hiring grants no folder access.'
+        : 'No folder access. You can hire later in each workspace.');
     if (inputs.length) actions.append(later, hire);
     else {
       if (missing) actions.append(button('Check again', () => run(load)));

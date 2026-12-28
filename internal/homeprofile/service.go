@@ -77,7 +77,7 @@ type Dependencies struct {
 	// TemplatesApp resolves the one application whose templates this Home can
 	// list. It runs nothing.
 	TemplatesApp func(home *workspace.Workspace) (TemplatesApp, bool)
-	// StudioManager names a bound, enabled Manager for display only.
+	// StudioManager names the enabled primary manager outside the store lock.
 	StudioManager func(home *workspace.Workspace) string
 	// StudioFolder offers a declared, owner-only catalog folder destination.
 	StudioFolder func(home *workspace.Workspace) *StudioFolder

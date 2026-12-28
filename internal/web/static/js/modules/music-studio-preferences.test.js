@@ -119,3 +119,41 @@ test('two presses while setup is loading start just one review', async () => {
   await open();
   assert.equal(reads, 2);
 });
+
+test('a missing or replaced manager stops a guided journey instead of switching to solo', async () => {
+  for (const lead of [null, { name: 'Mel' }]) {
+    let message;
+    await startStudioJourney({
+      view: { workspace_id: 'base', lead: { name: 'Sam' } },
+      trigger: { ownerDocument: { querySelector: () => null } },
+      current: () => true,
+      read: async () => ({ workspace_id: 'base', studio_setup: 'start', lead }),
+      done: text => {
+        message = text;
+      }
+    });
+    assert.match(message, /manager changed/);
+  }
+});
+
+test('only explicit guided confirmation names a manager', async () => {
+  const writes = [];
+  const panel = {
+    view: { revision: 0 },
+    async post(_, body) {
+      writes.push(body);
+      return { revision: body.if_revision + 1, studio_listing: {} };
+    }
+  };
+  await saveStudioAnswers(
+    panel,
+    { goal: { no_preference: true }, confirm: true },
+    () => true,
+    'Sam'
+  );
+  await saveStudioAnswers(panel, { confirm: true }, () => true);
+  assert.deepEqual(
+    writes.map(w => w.guided_by),
+    [undefined, 'Sam', undefined]
+  );
+});

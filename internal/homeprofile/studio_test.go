@@ -279,3 +279,51 @@ func TestStudioDraftIsPrivateResumableAndRevisionChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStudioGuidedConfirmationNeedsTheEnabledBoundManager(t *testing.T) {
+	f := newFixture(t)
+	for i, input := range []StudioInput{
+		{DAWs: &workspace.StudioDAWs{NoPreference: true}},
+		{Templates: &workspace.StudioTemplates{Mode: "scratch"}},
+		{Resources: &workspace.StudioResources{NoPreference: true}},
+		{Workflow: &workspace.StudioWorkflow{NoPreference: true}},
+		{Goal: &workspace.StudioGoal{Text: "Track vocals"}},
+	} {
+		if _, err := f.studio(int64(i), input); err != nil {
+			t.Fatal(err)
+		}
+	}
+	confirm := StudioInput{Confirm: true, GuidedBy: "Mel"}
+	checkChanged := func() {
+		t.Helper()
+		if _, err := f.studio(5, confirm); !errors.Is(err, ErrChanged) {
+			t.Fatalf("expected stale manager, got %v", err)
+		}
+	}
+	checkChanged()
+	name := "Other"
+	f.service.deps.StudioManager = func(*workspace.Workspace) string { f.outside("manager lookup"); return name }
+	checkChanged()
+	name = "Mel"
+	checkChanged() // display name alone is insufficient
+	bind := func(revision int64) {
+		t.Helper()
+		if err := f.store.Update(testHome, func(home *workspace.Workspace) error {
+			state := home.GetAssistantProgramState()
+			state.Declaration = &workspace.AssistantProgramDeclaration{Roles: []workspace.AssistantProgramRoleSpec{{ID: "portfolio_manager", Scope: workspace.AssistantRoleScopeHome, Primary: true, Required: true}}}
+			state.HomeBindings = workspace.AssistantRoleBindingSet{StateRevision: revision, Bindings: []workspace.AssistantRoleBinding{{RoleID: "portfolio_manager", AgentInstanceID: "guide", AgentName: "Mel"}}}
+			home.AgentInstances = []workspace.AgentInstance{{ID: "guide", Name: "Mel", RoleID: "portfolio_manager"}}
+			home.SetAssistantProgramState(state)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bind(1)
+	f.beforeUpdate = func() { bind(2) }
+	checkChanged()
+	view, err := f.studio(5, confirm)
+	if err != nil || view.Profile.Studio.Goal.Text != "Track vocals" || view.Profile.StudioDraft != nil {
+		t.Fatalf("lost draft or failed to confirm: %v", err)
+	}
+}

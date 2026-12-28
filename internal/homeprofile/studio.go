@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
+	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -16,6 +17,7 @@ func SupportsStudio(state *workspace.AssistantProgramState, declared Declared) b
 
 // StudioInput carries one answer, not a replacement profile or a grant.
 type StudioInput struct {
+	GuidedBy   string                     `json:"guided_by,omitempty"`
 	RequestID  string                     `json:"request_id"`
 	IfRevision *int64                     `json:"if_revision"`
 	DAWs       *workspace.StudioDAWs      `json:"daws"`
@@ -46,6 +48,9 @@ func (s *Service) SaveStudio(owner, id string, input StudioInput) (View, error) 
 		if present {
 			count++
 		}
+	}
+	if input.GuidedBy != "" && !input.Confirm {
+		return View{}, ErrInvalid
 	}
 	if input.IfRevision == nil || *input.IfRevision < 0 || count != 1 {
 		return View{}, ErrInvalid
@@ -95,6 +100,12 @@ func (s *Service) SaveStudio(owner, id string, input StudioInput) (View, error) 
 }
 
 func (s *Service) saveStudio(owner, id string, home *workspace.Workspace, input StudioInput, signatures []Option, listing *workspace.StudioListing) (View, error) {
+	// Local enablement is independent of the Home record. Resolve it before
+	// the store lock. The binding itself is rechecked inside the update.
+	if input.GuidedBy != "" && (s.deps.StudioManager == nil || s.deps.StudioManager(home) != input.GuidedBy) {
+		return View{}, ErrChanged
+	}
+	bindings := home.GetAssistantProgramState().HomeBindings.StateRevision
 	app, _ := s.templatesApp(home)
 	linked := home.GetAssistantProgramState().LinkedProjectIDs
 	tie := providerTie(home)
@@ -108,6 +119,10 @@ func (s *Service) saveStudio(owner, id string, home *workspace.Workspace, input 
 				return ErrChanged
 			}
 			if input.Confirm {
+				if input.GuidedBy != "" && (current.GetAssistantProgramState().HomeBindings.StateRevision != bindings ||
+					projectlibrary.BoundManagerName(current) != input.GuidedBy) {
+					return ErrChanged
+				}
 				return confirmStudio(profile, app.AppID, listing, signatures, now)
 			}
 			if profile.StudioDraft == nil {

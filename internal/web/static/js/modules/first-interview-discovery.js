@@ -46,9 +46,16 @@ export function addMusicBase(dialog) {
   if (pa?.state !== 'active' || !hq)
     throw Error('Set up your personal assistant and Personal HQ before adding Music Production.');
   const team = firstTeam(hq);
-  if (firstSetup(hq).current || Number.isInteger(team.data.adding) || team.data.stage === 'team')
+  const pending = firstSetup(hq).current;
+  const additions = team.additions(pending?.first ?? team.data.adding);
+  const refs = additions.data.refs;
+  if (
+    team.data.stage === 'team' ||
+    (pending &&
+      (!pending.adding || pending.items.length !== 1 || !pending.items[0].musicRequest)) ||
+    (Number.isInteger(team.data.adding) && (refs.length !== 1 || !refs[0].music))
+  )
     throw Error('Resume your unfinished setup in First steps before adding another Base.');
-  const additions = team.additions();
   dialog.close();
   const surface = sheet('Music Production');
   surface.fromAddBase = true;

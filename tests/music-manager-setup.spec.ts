@@ -37,8 +37,23 @@ test('Add Base reviews Music and opens only the verified Base', async ({
     await expect(wizard).toContainText('0 linked folders', { timeout: 35000 });
     await shot('plugin-review');
     expect(plans).toEqual(['review']);
+    const options = '**/api/workspace-team-options';
+    await page.route(options, async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), models: [] } });
+    });
     await button(/^(Download & set up|Create) Base$/).click();
     await expect(wizard).toContainText('Meet your manager', { timeout: 75000 });
+    await expect(wizard).toContainText('Choose a default model');
+    await expect(wizard.getByRole('button', { name: /^Hire/ })).toHaveCount(0);
+    await shot('missing-model');
+    await page.unroute(options);
+    await page.reload();
+    await expect(button('First steps')).toBeVisible();
+    await button('Add Base').click();
+    await page.locator('#addBaseDialog [data-music-base]').click();
+    await expect(button('Hire Lyra')).toBeVisible();
+    await expect(wizard).toContainText('Music Portfolio Manager');
     await shot('hire');
     await button('Hire Lyra').click();
     await expect(button('Set up my studio')).toBeVisible({ timeout: 25000 });

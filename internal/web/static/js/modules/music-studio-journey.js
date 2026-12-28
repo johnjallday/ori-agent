@@ -46,6 +46,7 @@ export function studioHeader(header, close, step, trigger) {
 
 export function startStudioJourney({ view, trigger, current, read, done }) {
   const id = view.workspace_id;
+  const guide = view.lead?.name;
   const header = (el, close, step) => studioHeader(el, close, step, trigger);
   const leave = (message = '') => done(message);
   async function go(step, message = '') {
@@ -60,7 +61,11 @@ export function startStudioJourney({ view, trigger, current, read, done }) {
         await leave('Studio setup changed. Check the latest settings.');
         return;
       }
-      const journey = { header, go, leave, message, remember: value => remember(id, value) };
+      if (fresh.workspace_id !== id || fresh.lead?.name !== guide) {
+        await leave('Your manager changed. Reopen setup to continue with your saved answers.');
+        return;
+      }
+      const journey = { guide, header, go, leave, message, remember: value => remember(id, value) };
       if (step === 'folders') {
         const { openMusicLinks } = await import('./music-links.js');
         openMusicLinks({ id, trigger, active: current, journey });

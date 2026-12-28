@@ -34,13 +34,17 @@ export function studioDefaults(view) {
 
 // The profile service accepts one field per revision. A partial save is
 // resumable. Never continue over a write made by another tab.
-export async function saveStudioAnswers(panel, answers, current) {
+export async function saveStudioAnswers(panel, answers, current, guide) {
   for (const [field, value] of Object.entries(answers)) {
     if (!current()) return;
     const draft = panel.view.profile?.studio_draft;
     if (!value || JSON.stringify(draft?.[field]) === JSON.stringify(value)) continue;
     const revision = panel.view.revision;
-    const next = await panel.post('/studio', { if_revision: revision, [field]: value });
+    const next = await panel.post('/studio', {
+      if_revision: revision,
+      [field]: value,
+      ...(field === 'confirm' && guide ? { guided_by: guide } : {})
+    });
     if (next.revision !== revision + 1 || next.read_only || !next.studio_listing) {
       throw Object.assign(Error('Your studio changed. Reopen setup to see the latest answers.'), {
         code: 'home_profile_changed'
@@ -239,6 +243,7 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
   panel.view = await panel.request();
   if (!current() || document.querySelector('dialog.home-review[open]')) return;
   if (
+    (panel.view.studio_manager || undefined) !== journey.guide ||
     !panel.view.studio_listing ||
     panel.view.read_only ||
     (panel.view.studio_answers && !panel.view.profile?.studio_draft)
@@ -331,12 +336,17 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
       if (target === 'confirm') {
         const fresh = await read();
         if (!active()) return abandon();
+        if (fresh?.lead?.name !== journey.guide)
+          throw Object.assign(
+            Error('Your manager changed. Close setup and reopen it from Overview.'),
+            { code: 'home_profile_changed' }
+          );
         if (!fresh || fresh.library.revision !== library.revision)
           throw Object.assign(
             Error('Your song list changed. Review the latest setup before confirming.'),
             { code: 'home_profile_changed' }
           );
-        await saveStudioAnswers(panel, { confirm: true }, active);
+        await saveStudioAnswers(panel, { confirm: true }, active, journey.guide);
         if (active()) journey.remember('');
       } else if (!review && (dirty || target === 'next' || target === 'skip')) {
         const data =

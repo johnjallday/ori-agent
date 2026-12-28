@@ -388,8 +388,8 @@ export function experienceHTML(c, teamHTML, more = '', workspaces = '') {
         ? 'Your folders are linked. Open Manage folders to list their songs whenever you’re ready.'
         : welcome && welcome !== 'edit'
           ? lead
-            ? 'Link your project folders and tell me how you make music. I’ll help you plan your next session.'
-            : 'Link project folders and choose your studio preferences at your own pace. No manager required.'
+            ? 'I’ll guide you through your song library, studio and first session goal. You can skip folders and finish later.'
+            : 'Hire a manager below for guided setup, or choose your studio preferences yourself. No manager required.'
           : 'Link folders to list your projects where they are, or start with an idea.'
       : discovery
         ? text(discovery.copy) + (discovery.shortcut ? ' · ' + discovery.shortcut : '')
@@ -398,7 +398,7 @@ export function experienceHTML(c, teamHTML, more = '', workspaces = '') {
     ? c.agentCharacterHTML({ name: lead.name, tone: 'idle', appearance: lead.appearance }, 'roster')
     : '';
   const who = lead
-    ? `<div class="home-experience-lead">${face}<span><strong>${text(lead.name)}</strong><small>Lead manager</small></span></div>`
+    ? `<div class="home-experience-lead">${face}<span><strong>${text(lead.name)}</strong><small>${music && view.studio_setup ? 'Music Portfolio Manager' : 'Lead manager'}</small></span></div>`
     : '';
   // The separate song-details consent moves below the active list once a focus exists.
   const details = pending || view.read_only || count(library.active) ? '' : detailsHTML(view);
@@ -715,6 +715,8 @@ export function bindExperience(c, root) {
       };
       if (press === 'music-setup') {
         if (!fresh.studio_setup || fresh.studio_setup === 'edit') return done('');
+        if (fresh.lead?.name !== previous.lead?.name)
+          return done('Your manager changed. Reopen setup to continue.');
         return startStudioJourney({
           view: fresh,
           trigger,
