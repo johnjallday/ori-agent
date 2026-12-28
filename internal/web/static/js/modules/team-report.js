@@ -27,7 +27,16 @@ export function reportHQ() {
 
 /** Sends one action about the report. Answers it, or null when there is none. */
 export async function teamReport(action = 'report', extra = {}, fetchImpl = globalThis.fetch) {
-  const hq = reportHQ();
+  return requestReport(reportHQ(), action, extra, fetchImpl);
+}
+
+// The workspace knows its HQ before the assistant drawer finishes loading.
+// A preview must never create the report, acknowledge it or press an offer.
+export function previewTeamReport(hq, fetchImpl = globalThis.fetch) {
+  return requestReport(hq, 'report', {}, fetchImpl);
+}
+
+async function requestReport(hq, action, extra, fetchImpl) {
   if (!hq) return null;
   const response = await fetchImpl(ENDPOINT, {
     method: 'POST',

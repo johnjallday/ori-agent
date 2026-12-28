@@ -545,6 +545,7 @@ export async function wireWorkspaceFollowUps({
   toast,
   locationSearch = '',
   storage = defaultStorage(),
+  onPreview,
   now = () => new Date()
 }) {
   const controller = { refocus: () => false, reload: async () => {} };
@@ -628,6 +629,15 @@ export async function wireWorkspaceFollowUps({
     // The Personal HQ header counts follow-ups without a second request: the
     // count rides on the mount, and the change is announced (PRD 766 FR7).
     if (mount.dataset) mount.dataset.followupCount = String(view.count);
+    // The office previews the same list, without fetching it a second time.
+    onPreview?.(
+      groupFollowUps(view.items, current).flatMap(group =>
+        group.items.map(item => ({
+          title: item.title,
+          due: dueChip(item, current)?.text || group.label
+        }))
+      )
+    );
     if (typeof doc.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
       doc.dispatchEvent(
         new CustomEvent('ori:followups-changed', { detail: { count: view.count } })
@@ -668,7 +678,11 @@ export async function wireWorkspaceFollowUps({
     }
   };
 
+  let preview = null;
   const ready = wireWorkspaceFollowUps({
+    onPreview: rows => {
+      preview = rows;
+    },
     doc: document,
     workspaceId: String(workspaceId).trim(),
     mount,
@@ -682,6 +696,7 @@ export async function wireWorkspaceFollowUps({
     // deep-linked card is scrolled into view in its new place (FR4).
     window.WorkspaceFollowUps = {
       ready,
+      preview: id => (id === workspaceId ? preview : null),
       refocus: () => ready.then(controller => controller.refocus()),
       reload: () => ready.then(controller => controller.reload())
     };

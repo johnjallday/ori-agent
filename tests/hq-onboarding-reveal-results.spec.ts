@@ -32,9 +32,10 @@ for (const theme of ['light', 'dark'])
       await expect(host).toBeVisible();
       await expect(page.locator('#personalAssistantPanel')).toBeHidden();
       await expect(host.locator('textarea')).toHaveCount(0);
-      await expect(host.getByRole('button', { name: /Show me a project folder/ })).toBeVisible();
+      await expect(host.getByRole('button', { name: 'Set up my Vault' })).toBeVisible();
+      await expect(host.getByRole('button', { name: 'Maybe later' })).toBeVisible();
       const explore = host.getByRole('link', { name: 'Explore HQ' });
-      await expect(explore).toHaveAttribute('href', workspaceRoute + '?mode=map');
+      await expect(explore).toHaveAttribute('href', workspaceRoute + '?mode=details');
       await host.locator('summary').click();
       await expect(host.locator('#personalAssistantHQReceipt')).toBeVisible();
       expect(await host.evaluate(n => n.scrollWidth <= n.clientWidth + 1)).toBe(true);
@@ -50,6 +51,7 @@ for (const theme of ['light', 'dark'])
       ).toEqual([]);
       await explore.press('Enter');
       await page.waitForURL(url => url.pathname === workspaceRoute);
+      await expect(page.locator('[data-hq-office]')).toBeVisible();
       expect(await page.evaluate(() => localStorage.getItem('ori.hq.firstAction.v1'))).toBeNull();
     });
   }

@@ -3919,6 +3919,7 @@ export class WorkspaceDetailPage {
     const request = this.beginResourceRequest('children', parent);
     if (!request) return;
     this.currentDestination = null;
+    this.officeFolders = null;
     // A failed or empty read leaves the parent cleared; Home stays the way out.
     this.publishParentGroup(null);
     try {
@@ -3942,6 +3943,13 @@ export class WorkspaceDetailPage {
       const rows = flattenWorkspaceTree(data.folders || []);
       const currentWorkspace = rows.find(row => row.id === request.workspaceId);
       this.currentDestination = currentWorkspace;
+      if (currentWorkspace?.designation === 'personal_hq') {
+        this.officeFolders = rows.filter(row =>
+          ['desktop', 'documents', 'downloads'].includes(
+            row.navigation_kind || row.quick_setup_ready_folder
+          )
+        );
+      }
       this.children = currentWorkspace?.children || [];
       this.renderChildren();
       this.publishParentGroup(resolveParentGroup(rows, request.workspaceId));
@@ -3951,6 +3959,8 @@ export class WorkspaceDetailPage {
       showDestinations(null, request.workspaceId);
       this.children = [];
       this.renderChildren();
+    } finally {
+      if (this.isResourceRequestCurrent(request)) window.workspaceCommand?.hqOffice?.paint();
     }
   }
 
