@@ -12,7 +12,7 @@
  * published on window.OriAssistantHire at the end of this file.
  */
 
-import { reviewHireModel } from './memory-provider.js';
+import { hireMemoryNotice } from './memory-provider.js';
 
 // The route Ori's deterministic Personal HQ walkthrough activates on.
 export const HQ_QUEST_ROUTE = '/?quest=build-hq';
@@ -84,6 +84,7 @@ export function hireModelView(name, status) {
     case 'ready':
       return {
         settled: true,
+        memory: hireMemoryNotice(status.provider, status.approvedMemoryAllowed),
         face: status.notRunning ? 'asleep' : 'awake',
         line: status.notRunning
           ? `${who} will think with ${status.modelLabel} once ${status.notRunning} is running.`
@@ -727,7 +728,6 @@ if (typeof window !== 'undefined') {
     personalAssistantRecoveryView,
     getOrCreateHireRequestId,
     clearHireRequestId,
-    reviewHireModel,
     submitHire,
     submitRepair,
     fetchRecoveryDiagnosis,

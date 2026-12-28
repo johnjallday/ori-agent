@@ -246,6 +246,7 @@ async function getJSON(fetchImpl, url) {
 //   state        'loading' | 'failed' | 'none' (no provider) | 'no-models'
 //                (this provider lists none) | 'ready' (selection() is set)
 //   modelLabel   the chosen model as the picker names it
+//   provider, approvedMemoryAllowed   ready only, for display, never a permission change
 //   ai           the chosen AI inside a sentence, as its card names it
 //   thinksWith   what the assistant would think with, naming that AI
 //   notRunning   the chosen local program, when it is not running
@@ -269,6 +270,7 @@ export function createDefaultModelPicker({
     provider: '',
     models: [],
     model: '',
+    approvedMemoryAllowed: undefined,
     reasoning: reasoningFor(initial?.provider, initial?.reasoning_effort),
     message: '',
     failed: false,
@@ -1316,7 +1318,13 @@ export function createDefaultModelPicker({
       state: name,
       modelLabel,
       ...(ai ? { ai: ai.phrase } : {}),
-      ...(name === 'ready' && ai ? { thinksWith: thinksWith(ai, modelLabel) } : {}),
+      ...(name === 'ready' && ai
+        ? {
+            thinksWith: thinksWith(ai, modelLabel),
+            provider: state.provider,
+            approvedMemoryAllowed: state.approvedMemoryAllowed
+          }
+        : {}),
       // The chosen model's local AI is not running: right to keep, not usable yet.
       ...(name === 'ready' && provider?.ready === false ? { notRunning: ai.phrase } : {}),
       defaultModel: state.defaultModel
@@ -1383,6 +1391,7 @@ export function createDefaultModelPicker({
     state.loading = true;
     state.models = [];
     state.model = '';
+    state.approvedMemoryAllowed = undefined;
     state.message = '';
     state.modelsFailed = false;
     changed();
@@ -1393,6 +1402,8 @@ export function createDefaultModelPicker({
         `/api/settings/available-models?provider=${encodeURIComponent(provider)}`
       );
       if (mine !== generation) return;
+      if (data?.provider === provider && typeof data.approved_memory_allowed === 'boolean')
+        state.approvedMemoryAllowed = data.approved_memory_allowed;
       options =
         data?.available === false ? [] : normalizeModelOptions(data?.model_options, data?.models);
       if (!options.length) state.message = NO_MODELS_TEXT;

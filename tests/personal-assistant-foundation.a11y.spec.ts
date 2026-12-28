@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { confirmDefaultModelPreview } from './helpers/default-model-preview';
+import { installLocalCdn } from './helpers/offline-cdn';
 
 async function contrastRatio(page: Page, selector: string) {
   return page.locator(selector).evaluate(element => {
@@ -794,6 +794,7 @@ test.describe('Personal Assistant Foundation accessibility', () => {
   // labelled, focus starts in the name, Hire is the one confirmation and says
   // when it is busy, and a failure is announced where focus lands.
   test('the hire preset is labelled, announces busy, and focuses its error', async ({ page }) => {
+    await installLocalCdn(page);
     await page.setViewportSize({ width: 1280, height: 900 });
     let hireCalls = 0;
     const requestIDs: string[] = [];
@@ -820,6 +821,8 @@ test.describe('Personal Assistant Foundation accessibility', () => {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
+          provider: 'openai',
+          approved_memory_allowed: true,
           available: true,
           model_options: [{ id: 'gpt-small', label: 'Small', recommended: true }]
         })
@@ -889,18 +892,13 @@ test.describe('Personal Assistant Foundation accessibility', () => {
     await expect(hire).toHaveAccessibleName('Hire Atlas');
     await expect(name).toBeFocused();
 
-    await hire.click();
-    await expect(page.locator('#createSubmit')).toHaveAttribute('aria-busy', 'true');
-    const preview = page.getByRole('dialog', { name: 'Provider preview' });
-    await expect(preview.getByRole('checkbox')).toBeDisabled();
-    await expect(preview.getByRole('heading')).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect(preview).toBeHidden();
-    await expect(hire).toBeEnabled();
+    await expect(hire).toHaveAccessibleDescription(
+      /Sharing approved facts with OpenAI is on.*My Memory/
+    );
     expect(hireCalls).toBe(0);
-    await hire.click();
-    await confirmDefaultModelPreview(page);
+    await hire.press('Enter');
     await expect(hire).toHaveAttribute('aria-busy', 'true');
+    await expect(page.getByRole('dialog', { name: 'Provider preview' })).toHaveCount(0);
     await expect(page.locator('#createSubmit')).toBeDisabled();
     const alert = page.getByRole('alert').filter({ hasText: 'conflicts' });
     await expect(alert).toBeVisible();
@@ -909,7 +907,6 @@ test.describe('Personal Assistant Foundation accessibility', () => {
     await expect(page.locator('#createSubmit')).toBeEnabled();
 
     await page.locator('#createSubmit').click();
-    await confirmDefaultModelPreview(page);
     await page.waitForURL(url => url.pathname === '/');
     expect(hireCalls).toBe(2);
     // The retry replays the same request, so it can never hire a second assistant.
