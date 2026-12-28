@@ -1,0 +1,145 @@
+import { expect, test } from '@playwright/test';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { freshGuidedHQ } from './helpers/fresh-guided-hq';
+import { installLocalCdn } from './helpers/offline-cdn';
+import { textStatementPDF } from './helpers/statement-pdf';
+
+const sandbox = process.env.ORI_COLLECTION_SANDBOX;
+test.skip(!sandbox, 'requires an isolated split-profile wt demo');
+test('private tag collections follow verified originals across Documents and Home', async ({
+  page,
+  request,
+  baseURL
+}) => {
+  test.setTimeout(90000);
+  page.setDefaultTimeout(7000);
+  expect(baseURL).toMatch(/^http:\/\/localhost:\d+$/);
+  const base = await realpath(sandbox!);
+  expect(base).toMatch(/\/ori-demo\.[^/]+$/);
+  expect((await readFile(join(base, '.ori-demo-owner'), 'utf8')).trim()).toBe(
+    'worktree=' + (await realpath('.'))
+  );
+  const home = join(base, 'home');
+  expect((await (await request.get('/api/settings/system-paths')).json()).home_dir).toBe(home);
+  expect(await realpath(home)).toBe(home);
+  const root = join(home, 'Documents');
+  const receipt = 'Filed/Scan 0042.pdf';
+  const manual = 'Studio/Manual.txt';
+  const pending = 'Ableton notes.txt';
+  const extra = 'Loose.txt';
+  const stage = process.env.ORI_COLLECTION_STAGE || 'start';
+  async function post(url: string, data: object) {
+    const res = await request.post('/api/' + url, { headers: { Origin: baseURL! }, data });
+    expect(res.status(), await res.text()).toBe(200);
+    return res.json();
+  }
+  const state = join(base, 'collection-workspace');
+  if (stage === 'start') {
+    await freshGuidedHQ(request);
+    await mkdir(root);
+    await mkdir(join(root, 'Filed'));
+    await mkdir(join(root, 'Studio'));
+    await writeFile(join(root, receipt), textStatementPDF(['FabFilter Pro-Q purchase receipt']));
+    await writeFile(join(root, manual), 'A studio manual for equalization');
+    await writeFile(join(root, pending), 'Waiting for review');
+    await writeFile(join(root, extra), 'Loose file');
+    const hq = (await (await request.get('/api/personal-hq/status')).json()).status.workspace.id;
+    const quick = async (action: string, fields = {}) =>
+      (await post('personal-assistant/everyday-folders', { hq, action, ...fields })).folders.find(
+        (f: any) => f.key === 'documents'
+      );
+    const review = await quick('review');
+    const setup = await quick('setup', { selected: { documents: review.review } });
+    const row = await quick('hire', {
+      hires: {
+        documents: {
+          name: 'Arthur',
+          character: setup.character,
+          workspace_id: setup.workspace_id,
+          review: setup.hire_review
+        }
+      }
+    });
+    expect(row.manager).toBe('Arthur');
+    await writeFile(state, setup.workspace_id);
+  }
+  const ws = await readFile(state, 'utf8');
+  const tags = (action: string, fields = {}) =>
+    post('workspaces/' + ws + '/document-tags', { action, ...fields });
+  const list = () => post('workspaces/' + ws + '/document-collections', { action: 'list' });
+  await installLocalCdn(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const errors: string[] = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const room = page.locator('dialog.documents-library');
+  const button = (name: string) => room.getByRole('button', { name, exact: true });
+  const shot = async (name: string) => {
+    await room.locator('h3').evaluate(e => e.scrollIntoView({ block: 'start' }));
+    await page.screenshot({
+      animations: 'disabled',
+      path: 'tasks/evidence-documents-collection-homes/' + name + '.png'
+    });
+  };
+  await page.goto('/workspaces/documents?mode=map');
+  if (stage === 'start' || stage === 'seed') {
+    const card = page.locator('#workspaceDocumentsLook');
+    await page.locator('[data-cmd-documents-manager]:visible').first().click();
+    await card.getByRole('button', { name: 'Documents first look…' }).click();
+    await Promise.all([
+      page.waitForEvent('load'),
+      card.getByRole('button', { name: 'Start first look' }).click()
+    ]);
+    const options = await tags('options');
+    const review = await tags('names', {
+      selection: { tokens: options.options.map((o: any) => o.token), subfolders: true },
+      revision: options.revision
+    });
+    const edits = [];
+    for (const [path, names] of Object.entries({
+      [receipt]: ['Music production', 'Finance', 'Receipts'],
+      [manual]: ['Music production', 'Manuals']
+    })) {
+      const file = review.files.find((f: any) => f.path === path);
+      for (const name of names) edits.push({ action: 'add', path, version: file.version, name });
+    }
+    await tags('change', { reference: review.reference, revision: review.revision, edits });
+    expect((await tags('browse')).files.find((f: any) => f.path === pending).tags).toContainEqual(
+      expect.objectContaining({ state: 'pending', name: 'Music production' })
+    );
+  }
+  const open = async () => {
+    await page.locator('[data-cmd-library]:visible').first().click();
+    await room.locator('[data-room=shelves]').click();
+    await expect(room).toContainText('From saved tags');
+  };
+  await open();
+  if (['start', 'seed', 'ideas'].includes(stage)) {
+    const offer = button('Arthur’s collection ideas');
+    await offer.click();
+    await expect(room).toContainText('Music production · 2 files');
+    await expect(room).not.toContainText(pending);
+    await shot('ideas');
+    await button('Not now').press('Enter');
+    expect((await list()).collections).toHaveLength(0);
+    await offer.click();
+    await button('Dismiss Finance').click();
+    await expect(button('Review Finance')).toHaveCount(0);
+    await button('Not now').click();
+    await offer.click();
+    await room.getByText('Dismissed ideas').click();
+    await button('Restore Finance').click();
+    await button('Review Music production').click();
+    await room.getByLabel('Collection name').fill('Music Production');
+    await shot('rule');
+    await button('Save to Shelves').click();
+    await expect(room).toContainText('Music Production saved to Shelves');
+    await button('Review Finance').click();
+    await button('Save to Shelves').click();
+    await expect(room).toContainText('Finance saved to Shelves');
+    await button('Not now').click();
+    expect((await list()).collections.map((c: any) => c.members.length)).toEqual([2, 1]);
+  }
+  await expect(room).toContainText('Music Production');
+  expect(errors).toEqual([]);
+});

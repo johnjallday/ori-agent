@@ -75,13 +75,14 @@ type tagRecord struct {
 }
 
 type tagBook struct {
-	Collections []tagCollection
-	Draft       []TagEdit
-	History     []tagUndo
-	Last        []AwayFile
-	ScanSkipped int
-	Coverage    TagCoverage
-	Records     map[string]*tagRecord
+	Collections          []tagCollection
+	DismissedCollections map[string]bool
+	Draft                []TagEdit
+	History              []tagUndo
+	Last                 []AwayFile
+	ScanSkipped          int
+	Coverage             TagCoverage
+	Records              map[string]*tagRecord
 }
 
 func tagDigest(value any) string {

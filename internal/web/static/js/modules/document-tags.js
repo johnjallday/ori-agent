@@ -11,6 +11,11 @@ export function watchTags(refresh, signal) {
   changes?.addEventListener('message', refresh, { signal });
 }
 
+export function notifyTags() {
+  document.dispatchEvent(new Event('document-tags-changed'));
+  changes?.postMessage('changed');
+}
+
 export async function tagsRequest(id, action, fields = {}, signal) {
   const res = await fetch(`/api/workspaces/${encodeURIComponent(id)}/document-tags`, {
     method: 'POST',
@@ -27,8 +32,7 @@ export async function tagsRequest(id, action, fields = {}, signal) {
     );
   const data = await res.json();
   if (['apply', 'undo', 'names', 'text', 'ai', 'change'].includes(action)) {
-    document.dispatchEvent(new Event('document-tags-changed'));
-    changes?.postMessage('changed');
+    notifyTags();
   }
   return data;
 }

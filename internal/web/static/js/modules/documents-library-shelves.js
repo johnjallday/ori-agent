@@ -1,3 +1,4 @@
+import { tagShelves } from './tag-collections.js';
 import { scopeNames } from './file-search-api.js';
 
 export function relatedCopies(docs) {
@@ -12,8 +13,10 @@ export function relatedCopies(docs) {
 }
 export function libraryShelves(ui) {
   const { body, id, node, button, run, load, status, notify } = ui;
+  const tags = tagShelves(ui, () => open());
   const open = () => run('shelves', 'Collections', () => load('shelves'), render);
   function render(result) {
+    tags.mount();
     const names = scopeNames(result.folders || []);
     const docs = (result.folders || []).flatMap(f =>
       (f.documents || []).map(d => ({ ...d, label: names.get(f.id) + ' / ' + d.path }))

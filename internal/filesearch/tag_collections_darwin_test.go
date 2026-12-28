@@ -128,3 +128,23 @@ func TestTagCollectionsConflictAndRecheckManager(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTagCollectionsDismissalOnlyProjectsAccessibleTopics(t *testing.T) {
+	c := collectionSetup(t)
+	c.run(t, CollectionRequest{Action: "dismiss", Name: "Receipts"})
+	v := c.run(t, CollectionRequest{Action: "list"})
+	if !slices.Equal(v.Dismissed, []string{"Receipts"}) || len(v.Collections) > 0 {
+		t.Fatal(v)
+	}
+	c.scope.Root.Exclude = []string{"Filed"}
+	v = c.run(t, CollectionRequest{Action: "list"})
+	if len(v.Dismissed) != 0 {
+		t.Fatal("excluded evidence", v)
+	}
+	c.scope.Root.Exclude = nil
+	c.run(t, CollectionRequest{Action: "list"})
+	v = c.run(t, CollectionRequest{Action: "restore", Name: "Receipts"})
+	if len(v.Dismissed) != 0 {
+		t.Fatal(v)
+	}
+}

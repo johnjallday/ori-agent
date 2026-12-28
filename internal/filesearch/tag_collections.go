@@ -48,6 +48,7 @@ type CollectionView struct {
 	Files       []CollectionFile    `json:"files"`
 	Collections []CollectionSummary `json:"collections"`
 	Unavailable int                 `json:"unavailable"`
+	Dismissed   []string            `json:"dismissed,omitempty"`
 	Partial     bool                `json:"partial"`
 	Selected    string              `json:"selected,omitempty"`
 }
@@ -115,6 +116,12 @@ func (s *collectionSession) collect(ctx context.Context) {
 func (s *collectionSession) project(revision string) CollectionView {
 	v := s.view
 	v.Revision = tagDigest([]any{revision, s.scope, v.Files})
+	for key := range s.DismissedCollections {
+		if name := s.tags[key]; name != "" {
+			v.Dismissed = append(v.Dismissed, name)
+		}
+	}
+	slices.Sort(v.Dismissed)
 	v.Collections = []CollectionSummary{}
 	for _, c := range s.Collections {
 		item := CollectionSummary{ID: c.ID, Name: c.Name, Tags: slices.Clone(c.Tags), Any: c.Any, Members: []string{}, Exceptions: map[string]string{}}
@@ -163,6 +170,20 @@ func (s *collectionSession) create(q CollectionRequest) error {
 
 func (s *collectionSession) change(q CollectionRequest) error {
 	switch q.Action {
+	case "dismiss", "restore":
+		key := folded(q.Name)
+		if s.tags[key] == "" || s.DismissedCollections[key] == (q.Action == "dismiss") {
+			return ErrChoice
+		}
+		if q.Action == "restore" {
+			delete(s.DismissedCollections, key)
+		} else {
+			if s.DismissedCollections == nil {
+				s.DismissedCollections = map[string]bool{}
+			}
+			s.DismissedCollections[key] = true
+		}
+		return nil
 	case "save":
 		return s.create(q)
 	case "include", "exclude", "reset":
