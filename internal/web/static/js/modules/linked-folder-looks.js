@@ -384,6 +384,7 @@ export function openLinkedReport(
     onChange,
     onDownloads,
     readDownloadsAnswer,
+    tags,
     fetchImpl,
     openPlace = view => openFolderAgentPlace(view)
   } = {}
@@ -410,6 +411,7 @@ export function openLinkedReport(
   const host = doc.createElement('div');
   host.className = 'linked-look-report__card';
   dialog.append(header, host);
+  if (tags) dialog.append(tags());
   let stopFollow = () => {};
   let acting = false;
   let keepOnClose = null;

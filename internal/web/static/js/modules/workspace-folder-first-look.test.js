@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hasDocumentsReview, renderDocumentsLook } from './workspace-folder-first-look.js';
+import {
+  offersReportTags,
+  hasDocumentsReview,
+  renderDocumentsLook
+} from './workspace-folder-first-look.js';
 
 function fixture(t, draft = {}) {
   const elements = new Map();
@@ -154,4 +158,18 @@ test('an uncertain start never resubmits and leaves a status action', async t =>
   await f.get('action').onclick();
   assert.equal(f.calls.length, 2);
   assert.equal(f.reloadCount(), 1);
+});
+
+test('verified guided and hired reports offer tags without a duplicate Quick setup introduction', () => {
+  const report = { look_ticket: 'ticket', look_state: 'reported' };
+  assert.equal(offersReportTags(report), true);
+  assert.equal(offersReportTags({ ...report, existing_report: true }), true);
+  for (const extra of [
+    { first_look: {} },
+    { everyday_documents: true },
+    { verify_folder: 'verify' },
+    { look_state: 'looking' },
+    { library_unavailable: true }
+  ])
+    assert.equal(offersReportTags({ ...report, ...extra }), false);
 });

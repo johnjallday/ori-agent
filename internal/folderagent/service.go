@@ -1005,7 +1005,9 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 	if rec.DocumentsLook != nil {
 		// Never give this turn the generic look tool: only an owner can list a branch.
 		rec.Map = m
-		rec.DocumentsLook.Advice, err = s.reviewDocumentsNames(ctx, rec)
+		if !rec.DocumentsLook.LocalOnly {
+			rec.DocumentsLook.Advice, err = s.reviewDocumentsNames(ctx, rec)
+		}
 		if err != nil || !s.rootCurrent(ctx, rec, root) {
 			fail("The folder or manager changed. The suggestion was not saved.", nil)
 			return

@@ -1,6 +1,7 @@
 package folderagent
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -21,6 +22,11 @@ func documentsFixture(t *testing.T, folders ...string) (*linkedHarness, *Everyda
 }
 
 func documentsFixtureWith(t *testing.T, prepare func(*Service, *EverydayLook), folders ...string) (*linkedHarness, *EverydayLook, DocumentsSummary) {
+	t.Helper()
+	return startDocumentsFixture(t, prepare, (*Service).StartEverydayLook, folders...)
+}
+
+func startDocumentsFixture(t *testing.T, prepare func(*Service, *EverydayLook), start func(*Service, context.Context, EverydayLook) error, folders ...string) (*linkedHarness, *EverydayLook, DocumentsSummary) {
 	t.Helper()
 	l := newLinkedHarness(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -45,7 +51,7 @@ func documentsFixtureWith(t *testing.T, prepare func(*Service, *EverydayLook), f
 	if prepare != nil {
 		prepare(l.svc, look)
 	}
-	if err := l.svc.StartEverydayLook(t.Context(), *look); err != nil {
+	if err := start(l.svc, t.Context(), *look); err != nil {
 		t.Fatal(err)
 	}
 	l.svc.Wait()

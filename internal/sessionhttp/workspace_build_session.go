@@ -439,11 +439,15 @@ func (h *Handler) respondBuildSession(ctx context.Context, w http.ResponseWriter
 }
 
 func decodeBuildBody(w http.ResponseWriter, r *http.Request, target any) bool {
+	return decodeBodyLimit(w, r, target, workspaceBuildMaxBody)
+}
+
+func decodeBodyLimit(w http.ResponseWriter, r *http.Request, target any, limit int64) bool {
 	if r.Body == nil {
 		_ = orihttp.RespondBadRequest(w, "Request body is required")
 		return false
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, workspaceBuildMaxBody))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		_ = orihttp.RespondBadRequest(w, "Invalid build request")

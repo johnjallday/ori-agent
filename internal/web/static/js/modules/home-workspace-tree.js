@@ -1,3 +1,4 @@
+import { attachTagRows } from './file-tags.js';
 // home-workspace-tree.js — the Tree peer view for the Home cockpit.
 //
 // PRDs: tasks/prd-home-workspace-cockpit.md §4.4 (the Tree as Map's peer) and
@@ -1184,6 +1185,7 @@ export function mountTree(container, state, callbacks) {
   redrawing.add(container);
   container.innerHTML = toolbarHTML + belowToolbarHTML;
   redrawing.delete(container);
+  attachTagRows(container, rows);
 
   const scroller = container.querySelector('.cockpit-tree-scroll');
   if (scroller && scrollTop) scroller.scrollTop = scrollTop;

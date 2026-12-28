@@ -6,6 +6,7 @@
  */
 /* global escapeHtml */
 
+import { tagIntroduction } from './document-tags.js';
 import { anchorFolder } from './workspace-folder-shape.js';
 import { isOrdinaryWorkspace } from './ordinary-workspace.js';
 import { emptyRosterWords, showHireLookSentence } from './hire-look.js';
@@ -865,6 +866,10 @@ export class WorkspaceDetailPage {
     const raw = (this.linkedLooks?.views() || []).find(view => view.link === link);
     if (!raw) return false;
     openLinkedReport(raw, {
+      tags:
+        this.documentsManager?.linkedFolder === link
+          ? () => tagIntroduction(this.workspaceId, this.documentsManager.name)
+          : null,
       trigger: trigger || document.activeElement,
       readDownloadsAnswer: this.linkedLooks.downloads?.report,
       onDownloads: (dirId, place) => window.workspaceCommand?.openFilesAtFolder(dirId, place),

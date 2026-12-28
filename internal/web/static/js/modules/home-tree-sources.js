@@ -363,6 +363,7 @@ function nestFileRows(workspaceId, entries, fileKind, { scope = '', extra = {} }
       row(workspaceId, fileKind, idOf(path), text(entry.name) || path.slice(cut + 1), {
         ...extra,
         path,
+        ...(entry.file_stamp ? { fileStamp: entry.file_stamp } : {}),
         url: text(entry.url),
         size: Number.isFinite(Number(entry.size)) ? Number(entry.size) : null
       })
@@ -834,6 +835,7 @@ export async function loadLinkedPage(parent, { fetchImpl, asking = false } = {})
           path: entry.path,
           // A project folder is listed as one row and never opened into.
           ...(entry.kind === 'project' ? { project: true } : {}),
+          ...(entry.file_stamp ? { fileStamp: entry.file_stamp } : {}),
           selection: entry.selection,
           openLabel: entry.open_label,
           previewSelection: entry.preview_selection,

@@ -161,6 +161,7 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 		ChatSelection string             `json:"chat_selection,omitempty"`
 		ChatVersion   string             `json:"chat_version,omitempty"`
 		Ticket        *downloadTicketRef `json:"ticket,omitempty"`
+		FileStamp     string             `json:"file_stamp,omitempty"`
 		FolderStamp   string             `json:"folder_stamp,omitempty"`
 	}
 	var seen map[string]bool
@@ -178,6 +179,10 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 	expires := time.Now().Add(linkedSelectionTTL).Unix()
 	for _, entry := range listing.Entries {
 		item := listedEntry{DirectoryEntry: entry}
+		if local && entry.Kind == "file" {
+			v := entry.Version
+			item.FileStamp = directoryid.FileListingStamp(source.WorkspaceID, source.ID, entry.RelativePath, v.Identity, v.Modified, v.Changed)
+		}
 		// A project folder is stamped from the listing's own no-follow stat: it
 		// is never opened, and a song's mark finds it by that identity.
 		if entry.folderVerified || entry.Kind == DirectoryEntryProject {
