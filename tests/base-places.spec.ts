@@ -104,3 +104,120 @@ test('a solo study keeps the first idea and returns keyboard focus from the smal
   expect(notes[0].tags).toContain('owner-only');
   expect((await get('/api/workspaces/' + id + '/roles')).roles.filled_count).toBe(0);
 });
+
+const mode = (page: Page, key: string) =>
+  page.locator('[data-cmd-view-mode="' + key + '"]').click();
+const back = (page: Page) => page.getByRole('link', { name: 'Back to Base', exact: true }).click();
+
+test('focus, independent copies and explicit Travel survive lost replies', async ({
+  page,
+  request
+}) => {
+  const { get } = client(request);
+  const opened: string[] = [];
+  page.on('request', req => {
+    if (req.url().includes('example.com/')) opened.push(req.url());
+  });
+  for (const travel of [false, true]) {
+    if (!travel) await page.goto('/workspaces/photography?mode=details');
+    const id = travel
+      ? await newBase(page, 'Travel')
+      : (await page.locator('body').getAttribute('data-interest-base'))!;
+    const api = '/api/workspaces/' + id;
+    const originals = async () => (await get(api + '/notes')).notes;
+    const children = async () =>
+      (await get('/api/workspaces')).folders.filter((w: any) => w.parent_id === id);
+    const look = control(page, 'appearance');
+    await expect(look).toHaveValue('study');
+    if (travel) {
+      await look.selectOption('travel');
+      await expect(control(page, 'link-shelf')).toHaveText('Saved places');
+      await save(page, 'Add trip idea', 'Walk along the river');
+    }
+    await save(page, 'Save link', 'Sunrise times', 'https://example.com/dawn');
+    const names = travel
+      ? ['Cliff walk', 'Pilot house', 'Ferry pier']
+      : ['Window light', 'Lens notes', 'A long label ' + 'through the viewfinder '.repeat(4)];
+    await control(page, 'spot-shelf').click();
+    for (const name of names)
+      await save(page, travel ? 'Save place' : 'Save resource', name.trim());
+    const shelf = page.locator('.base-shelf');
+    for (const name of names.slice(0, 2)) {
+      const pin = shelf.getByRole('button', { name: 'Pin to Current focus · ' + name });
+      await pin.click();
+      await expect(
+        shelf.getByRole('button', { name: 'Remove from Current focus · ' + name })
+      ).toBeVisible();
+    }
+    await shot(page, travel ? '05-places' : '03-bookshelf');
+    await page.reload();
+    await control(page, 'spot-desk').press('Enter');
+    const desk = page.locator('.base-focus');
+    await expect(desk.locator('li')).toHaveCount(2);
+    await expect(desk).toContainText(names[0]);
+    await expect(desk).toContainText(names[1]);
+    expect(await children()).toEqual([]);
+    const before = await originals();
+    expect(before).toHaveLength(5);
+    expect(before.every((n: any) => n.tags.includes('owner-only'))).toBeTruthy();
+    await shot(page, travel ? '06-travel-desk' : '04-focus');
+    const review = page.locator('dialog.music-project[open]');
+    const project = travel ? 'Coastal trip' : 'Light study';
+    const start = async () => {
+      await desk.getByRole('button', { name: names[0], exact: true }).press('Enter');
+      await page
+        .locator('dialog.music-collected[open]')
+        .getByRole('button', { name: 'Start project' })
+        .click();
+      await expect(review.getByLabel(new RegExp(names[0]))).toBeChecked();
+      await expect(review.getByRole('checkbox', { checked: true })).toHaveCount(1);
+      await review.getByLabel('Workspace name').fill(project);
+      await review.getByRole('button', { name: 'Review choices' }).click();
+      await expect(review).toContainText('Copies · 1');
+    };
+    await start();
+    await review.getByRole('button', { name: 'Cancel' }).click();
+    expect(await children()).toEqual([]);
+    await mode(page, 'map');
+    await expect(page.locator('.ws-cmd-base-count')).toHaveText('0 workspaces');
+    await mode(page, 'details');
+    await control(page, 'link-desk').click();
+    await start();
+    await page.route(
+      '**/assistant-program/project/confirm',
+      async route => {
+        const response = await route.fetch();
+        expect(response.ok(), await response.text()).toBeTruthy();
+        await route.abort();
+      },
+      { times: 1 }
+    );
+    await review.getByRole('button', { name: 'Create workspace' }).click();
+    await expect(review.getByRole('alert')).toContainText('Retry');
+    const created = await children();
+    expect(created).toHaveLength(1);
+    await shot(page, travel ? '08-trip-retry' : '07-retry');
+    await review.getByRole('button', { name: 'Retry', exact: true }).press('Enter');
+    await expect(page.locator('body')).toHaveAttribute('data-workspace-id', created[0].id);
+    expect(await children()).toHaveLength(1);
+    const copies = (await get('/api/workspaces/' + created[0].id + '/notes')).notes;
+    expect(copies.map((n: any) => n.name)).toEqual([names[0]]);
+    expect(before.some((n: any) => n.id === copies[0].id)).toBeFalsy();
+    await back(page);
+    await expect(page.locator('.ws-cmd-linked-workspaces')).toContainText(project);
+    await expect(page.locator('[data-destination="' + created[0].id + '"]')).toHaveCount(1);
+    await control(page, 'link-desk').click();
+    await expect(desk.locator('li')).toHaveCount(2);
+    if (travel) {
+      await look.selectOption('study');
+      await expect(control(page, 'link-shelf')).toHaveText('Resources');
+      await expect(desk.locator('li')).toHaveCount(2);
+      await look.selectOption('travel');
+      await expect(control(page, 'link-shelf')).toHaveText('Saved places');
+      await desk.getByRole('button', { name: 'Remove from Current focus · ' + names[1] }).click();
+      await expect(desk.locator('li')).toHaveCount(1);
+    }
+    expect(await originals()).toEqual(before);
+  }
+  expect(opened).toEqual([]);
+});

@@ -1,38 +1,119 @@
-// The same owner-only notes as Music, without a provider, song picker or
-// library. The workspace's canonical members panel owns the projects.
+// General Bases share Music's private collection and explicit copy review.
+// Appearance changes labels only. It cannot activate a plugin or import places.
+import { chromeText as text } from './workspace-command-chrome.js';
 import { roomHTML, studyObjects } from './base-room.js';
 import { openMusicProject } from './music-project.js';
 import { collectedPanel } from './music-base-overview.js';
-import { openCollected, openCollectedForm, readCollected } from './music-collected.js';
+import {
+  openCollected,
+  openCollectedForm,
+  readBaseRoom,
+  updateBaseRoom
+} from './music-collected.js';
+
+const press = (key, label) =>
+  `<button type="button" data-home-press="${text(key)}">${text(label)}</button>`;
+
+const travelObjects = studyObjects.map(([key, object, , x, y]) => [
+  key,
+  object,
+  { board: 'Trip ideas & links', shelf: 'Saved places', desk: 'Current focus', cabinet: 'Trips' }[
+    key
+  ],
+  x,
+  y
+]);
+
+function shelf(items, travel, desk) {
+  const heading = desk ? 'Current focus' : travel ? 'Saved places' : 'Resources';
+  const resource = travel ? 'place' : 'resource';
+  const rows = items
+    .map(item => {
+      const action = item.pinned ? 'Remove from Current focus' : 'Pin to Current focus';
+      return `<li><button type="button" data-home-press="${desk ? 'focus' : 'resource'}-${text(item.id)}"><span><strong>${text(item.title)}</strong></span></button>
+      <button type="button" class="base-pin" aria-label="${action} · ${text(item.title)}" data-home-press="${desk ? 'desk' : 'shelf'}-pin-${text(item.id)}">${item.pinned ? 'Unpin' : 'Pin'}</button></li>`;
+    })
+    .join('');
+  const intro = desk
+    ? 'Pin a ' + resource + ' from the bookshelf to keep it on your desk.'
+    : travel
+      ? 'Save a place here when you choose. Your My Places list stays separate.'
+      : 'Save a book, a technique or anything you want to return to.';
+  return `<section class="home-experience-panel ${desk ? 'base-focus' : 'base-shelf'}"><header><h3 tabindex="-1">${heading} (${items.length})</h3></header>
+    ${rows ? `<ul>${rows}</ul>` : `<p>${intro}</p>`}
+    ${desk ? '' : press('resource', travel ? 'Save place' : 'Save resource')}
+    <p role="status"></p></section>`;
+}
 
 export function interestBaseHTML(c) {
   if (!c.page?.interestBase || !c.isGroupWorkspace()) return '';
   const state = c.baseCollection;
   const ready = state?.id === c.workspaceId() && state.notes === c.page.notes && state.loaded;
-  const collection = ready
-    ? collectedPanel({ collected: state.collected })
-    : '<p class="music-base-collected" role="status">Loading ideas and references…</p>';
+  const view = ready && state.collected;
+  const travel = view?.appearance === 'travel';
+  const resources = view && view.items.filter(item => item.kind === 'resource');
+  const board = view && view.items.filter(item => item.kind !== 'resource');
   const hire = c.baseManagerRole()
     ? '<button type="button" data-home-press="hire-manager" data-cmd-roster-offer data-cmd-hire-role="group-manager" aria-haspopup="dialog">Hire a manager</button>'
     : '';
-  const actions = `<div class="home-experience-actions">
-      <details class="music-add"><summary>Add to Base</summary><div>
-        <button type="button" data-home-press="add-idea">Idea</button>
-        <button type="button" data-home-press="add-reference">Web reference</button>
-        <button type="button" data-home-press="add-project">New project</button>
+  const add = view
+    ? `<details class="music-add"><summary>Add to Base</summary><div>
+      ${press('add-resource', travel ? 'Place' : 'Resource')}
+      ${press('add-idea', travel ? 'Trip idea' : 'Idea')}
+      ${press('add-reference', 'Web reference')}
+      ${press('add-project', travel ? 'New trip' : 'New project')}
       </div></details>
-      <button type="button" data-home-press="idea">Add idea</button>
-      <button type="button" data-home-press="reference">Save link</button>
-      <button type="button" data-home-press="project">Start project</button>
-      ${hire}
-    </div>`;
+      ${press('idea', travel ? 'Add trip idea' : 'Add idea')}
+      ${press('reference', 'Save link')}
+      ${press('project', travel ? 'Start trip' : 'Start project')}`
+    : '';
+  const selector = view
+    ? `<label>Appearance <select data-room-control="appearance">
+      <option value="study">Study</option><option value="travel" ${travel ? 'selected' : ''}>Travel</option>
+    </select></label>`
+    : '';
   const room = roomHTML({
-    title: 'Study',
-    actions,
-    objects: studyObjects,
-    art: '<img src="/icons/base-study.svg" alt="Study with a pinboard above the desk and a project cabinet on the right">'
+    title: travel ? 'Travel' : 'Study',
+    actions: `<div class="home-experience-actions">${selector}${add}${hire}</div>`,
+    objects: travel ? travelObjects : studyObjects,
+    art: `<img src="/icons/base-study.svg${travel ? '#travel' : ''}" alt="Bookshelf on the left, pinboard above the desk and project cabinet on the right">`
   });
-  return `<div class="interest-base home-experience">${room}${collection}</div>`;
+  const panels = view
+    ? collectedPanel(
+        { collected: { items: board, total: board.length } },
+        travel ? 'Trip ideas & links' : 'Ideas & references'
+      ) +
+      shelf(resources, travel, false) +
+      shelf(
+        resources.filter(item => item.pinned),
+        travel,
+        true
+      )
+    : ['music-base-collected', 'base-shelf', 'base-focus']
+        .map(
+          name => `<section class="home-experience-panel ${name}">
+    <p role="status">${ready ? 'Your collection could not be read.' : 'Loading your collection…'}</p>${ready ? press('retry', 'Try again') : ''}</section>`
+        )
+        .join('');
+  return `<div class="interest-base home-experience">${room}<div class="base-material">${panels}</div></div>`;
+}
+
+// A late read must never replace another room's contents or a later save.
+export function loadBaseRoom(c) {
+  const id = c.workspaceId();
+  if (c.baseCollection?.id === id && c.baseCollection.notes === c.page.notes)
+    return c.baseCollection.read;
+  const state = { id, notes: c.page.notes, loaded: false };
+  c.baseCollection = state;
+  state.read = readBaseRoom(id)
+    .catch(() => null)
+    .then(collected => {
+      state.collected = collected;
+      state.loaded = true;
+      if (c.active && c.workspaceId() === id && c.page.interestBase && c.baseCollection === state)
+        c.render();
+    });
+  return state.read;
 }
 
 export function bindInterestBase(c, root) {
@@ -40,30 +121,49 @@ export function bindInterestBase(c, root) {
   if (!host) return;
   const id = c.workspaceId();
   const active = () => c.active && c.workspaceId() === id && c.page.interestBase;
-  const focus = press => {
+  const focus = key => {
     if (!active()) return;
     const panel = c.container.querySelector('.interest-base');
     const button = [...(panel?.querySelectorAll('[data-home-press]') || [])].find(
-      el => el.dataset.homePress === press
+      el => el.dataset.homePress === key
     );
-    (button || panel?.querySelector('h3'))?.focus();
+    (
+      button || panel?.querySelector('.base-room-side h3, .base-room-sheet[open] h3, summary')
+    )?.focus();
   };
-
-  // Reuse a read through Overview redraws. Invalidate it when the workspace
-  // reloads its notes, and never publish an older response over a newer one.
-  if (c.baseCollection?.id !== id || c.baseCollection.notes !== c.page.notes) {
-    const state = { id, notes: c.page.notes, loaded: false };
-    c.baseCollection = state;
-    state.read = readCollected(id)
-      .then(page => ({ ...page, items: page.items.slice(0, 5) }))
-      .catch(() => null)
-      .then(collected => {
-        state.collected = collected;
-        state.loaded = true;
-        if (active() && c.baseCollection === state) c.render();
-      });
-  }
-
+  void loadBaseRoom(c);
+  const view = c.baseCollection.collected;
+  const refresh = async () => {
+    c.baseCollection = null;
+    await loadBaseRoom(c);
+  };
+  const update = async (trigger, change) => {
+    if (!active() || !view || c.roomSaving) return;
+    c.roomSaving = true;
+    trigger.disabled = true;
+    try {
+      await updateBaseRoom(id, change);
+      if (!active()) return;
+      await refresh();
+      if (!active()) return;
+      if (change.appearance) c.container.querySelector('[data-room-control="appearance"]')?.focus();
+      else focus(trigger.dataset.homePress);
+    } catch (error) {
+      if (!active()) return;
+      const panel = c.container.querySelector(
+        '.base-room-sheet[open],.base-room-side:not(:empty),.base-material'
+      );
+      const status = panel?.querySelector('[role="status"]');
+      if (status) status.textContent = error.message;
+      if (change.appearance) trigger.value = view.appearance;
+    } finally {
+      trigger.disabled = false;
+      c.roomSaving = false;
+    }
+  };
+  host.querySelector('select[data-room-control]')?.addEventListener('change', event => {
+    void update(event.target, { appearance: event.target.value });
+  });
   host.addEventListener('keydown', event => {
     const menu = event.key === 'Escape' && event.target.closest('.music-add[open]');
     if (!menu) return;
@@ -76,10 +176,18 @@ export function bindInterestBase(c, root) {
     if (!trigger || !active()) return;
     const menu = trigger.closest('.music-add');
     if (menu) menu.open = false;
-    const press = trigger.dataset.homePress.replace(/^add-/, '');
-    if (press === 'hire-manager') {
+    const action = trigger.dataset.homePress.replace(/^add-/, '');
+    if (action === 'hire-manager') {
       const row = c.baseManagerRole();
       if (row) c.openRoleCreateModal(row.roleId, row);
+      return;
+    }
+    if (action === 'retry') return refresh();
+    if (!view) return;
+    const pin = action.match(/^(?:desk|shelf)-pin-(.+)$/);
+    if (pin) {
+      const item = view.items.find(row => row.kind === 'resource' && row.id === pin[1]);
+      if (item) await update(trigger, { note_id: item.id, pinned: !item.pinned });
       return;
     }
     const common = {
@@ -88,33 +196,44 @@ export function bindInterestBase(c, root) {
       active,
       restoreFocus: () => {
         if (menu && active()) c.container.querySelector('.interest-base summary')?.focus();
-        else focus(press);
+        else focus(action);
       }
     };
     const startProject = initialItem => openMusicProject({ ...common, general: true, initialItem });
-    if (press === 'project') startProject();
-    else if (press === 'idea' || press === 'reference') {
+    if (action === 'project') startProject();
+    else if (['idea', 'reference', 'resource'].includes(action)) {
       openCollectedForm({
         ...common,
-        kind: press,
+        kind: action,
         general: true,
+        travel: view.appearance === 'travel',
         done: async (message, itemId) => {
           if (!active()) return;
+          c.baseRoom.selected = action === 'resource' ? 'shelf' : 'board';
           await c.page.loadNotes();
           if (!active()) return;
-          c.render();
-          await c.baseCollection?.read;
+          await loadBaseRoom(c);
           if (!active()) return;
-          const status = c.container.querySelector('.interest-base .music-collected-status');
+          const status = c.container.querySelector(
+            action === 'resource'
+              ? '.base-shelf [role="status"]'
+              : '.interest-base .music-collected-status'
+          );
           if (status) status.textContent = message;
-          focus('collected-' + itemId);
+          if (
+            action === 'resource' &&
+            window.matchMedia('(max-width: 900px)').matches &&
+            !c.baseRoom.open
+          )
+            c.container.querySelector('[data-room-control="link-shelf"]')?.click();
+          focus((action === 'resource' ? 'resource-' : 'collected-') + itemId);
         }
       });
-    } else if (/^collected(-|$)/.test(press)) {
+    } else if (/^(collected|focus|resource)(-|$)/.test(action)) {
       await openCollected({
         ...common,
         slug: c.workspaceSlug(),
-        itemId: press.slice('collected-'.length),
+        itemId: action.replace(/^[^-]+-?/, ''),
         writable: false,
         startProject
       });

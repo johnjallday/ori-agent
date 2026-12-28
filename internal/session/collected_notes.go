@@ -11,6 +11,7 @@ import (
 // workspace.NoteTagOwnerOnly, which the save adds: a person's own "song-idea"
 // tag on any other note changes nothing.
 const (
+	NoteTagBaseResource  = "base-resource"
 	NoteTagBaseIdea      = "base-idea"
 	NoteTagBaseReference = "base-reference"
 	NoteTagSongIdea      = "song-idea"
@@ -19,7 +20,7 @@ const (
 
 // CollectedNoteTag is the collected kind of a note with these tags, or "".
 func CollectedNoteTag(tags []string) string {
-	for _, tag := range []string{NoteTagSongReference, NoteTagBaseReference, NoteTagSongIdea, NoteTagBaseIdea} {
+	for _, tag := range []string{NoteTagSongReference, NoteTagBaseReference, NoteTagSongIdea, NoteTagBaseIdea, NoteTagBaseResource} {
 		if slices.Contains(tags, tag) {
 			return tag
 		}

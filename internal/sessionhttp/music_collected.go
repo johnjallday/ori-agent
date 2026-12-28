@@ -29,6 +29,7 @@ const (
 	// A note grown in the notes editor is read there in full.
 	maxCollectedShown = 20000
 
+	collectedResource  = "resource"
 	collectedIdea      = "idea"
 	collectedReference = "reference"
 )
@@ -57,6 +58,8 @@ type collectedView struct {
 
 func collectedKind(tags []string) string {
 	switch session.CollectedNoteTag(tags) {
+	case session.NoteTagBaseResource:
+		return collectedResource
 	case session.NoteTagSongReference, session.NoteTagBaseReference:
 		return collectedReference
 	case session.NoteTagSongIdea, session.NoteTagBaseIdea:
@@ -191,8 +194,13 @@ func respondCollectedSong(w http.ResponseWriter, err error) {
 // ListMusicCollected handles
 // GET /api/workspaces/{workspaceID}/assistant-program/collected?offset=N.
 func (h *Handler) ListMusicCollected(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	scope, _, ok := h.baseCollectionScope(w, r)
 	if !ok {
+		return
+	}
+	if r.URL.Query().Get("room") == "1" && !isMusicBase(scope) {
+		h.showBaseRoom(w, r, scope)
 		return
 	}
 	offset := 0
@@ -243,6 +251,8 @@ func (c collectedRequest) note(scope projectlibrary.Scope) (*session.WorkspaceNo
 	}
 	note := &session.WorkspaceNote{ID: c.ID, WorkspaceID: scope.HomeID, Name: title, Content: text, CreatedAt: now, UpdatedAt: now}
 	switch {
+	case c.Kind == collectedResource && c.Address == "" && !isMusicBase(scope):
+		note.Tags = []string{session.NoteTagBaseResource, workspace.NoteTagOwnerOnly}
 	case c.Kind == collectedIdea && c.Address == "":
 		note.Tags = []string{idea, workspace.NoteTagOwnerOnly}
 	case c.Kind == collectedReference:

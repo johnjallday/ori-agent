@@ -164,3 +164,25 @@
     min-height: 2.25rem;
   }
 }
+.base-room select {
+  color: var(--ws-ink);
+  background: var(--ws-panel);
+  padding: 0.45rem;
+  border: 1px solid var(--ws-line);
+  border-radius: 0.5rem;
+}
+.base-material > :is(.base-shelf, .base-focus),
+.base-material:not(:has(> .music-base-collected)) {
+  display: none;
+}
+.ws-cmd .home-experience-panel li button.base-pin[data-home-press] {
+  width: auto;
+  color: var(--ws-faction);
+}
+.base-room .home-experience-panel ul {
+  max-height: 23rem;
+  overflow-y: auto;
+}
+.base-room .home-experience-panel li button {
+  min-width: 0;
+}

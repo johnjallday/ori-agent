@@ -163,7 +163,7 @@ export function libraryPanel(view, writable, watching = false) {
  * collectedPanel is the newest ideas and web references. Notes that could not
  * be read are told as that, never as none.
  */
-export function collectedPanel(view) {
+export function collectedPanel(view, heading = 'Ideas & references') {
   const { collected } = view;
   const total = count(collected?.total);
   const rows = (collected?.items || [])
@@ -178,7 +178,7 @@ export function collectedPanel(view) {
   const more = total
     ? '<button type="button" data-home-press="collected">View all <span aria-hidden="true">→</span></button>'
     : '';
-  return `<section class="home-experience-panel music-base-collected" aria-labelledby="musicBaseCollected"><header><h3 id="musicBaseCollected" tabindex="-1">Ideas &amp; references${collected ? ` (${total})` : ''}</h3>${more}</header>
+  return `<section class="home-experience-panel music-base-collected" aria-labelledby="musicBaseCollected"><header><h3 id="musicBaseCollected" tabindex="-1">${text(heading)}${collected ? ` (${total})` : ''}</h3>${more}</header>
     ${rows ? '<ul>' + rows + '</ul>' : none}<p role="status" class="music-collected-status"></p></section>`;
 }
 

@@ -12,12 +12,16 @@ export function baseKind(c) {
 }
 
 const selectors = {
+  shelf: '.base-shelf',
+  desk: '.base-focus',
   board: '.music-base-collected',
   cabinet: '.ws-cmd-linked-workspaces'
 };
 
 export const studyObjects = [
   ['board', 'Pinboard', 'Ideas & links', 67, 29],
+  ['shelf', 'Bookshelf', 'Resources', 20, 43],
+  ['desk', 'Desk', 'Current focus', 51, 62],
   ['cabinet', 'Cabinet', 'Projects', 83, 59]
 ];
 

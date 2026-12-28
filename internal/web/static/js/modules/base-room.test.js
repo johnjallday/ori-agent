@@ -33,3 +33,52 @@ test('every object has a text control, even without matching artwork', () => {
     }
   }
 });
+
+test('room changes send an explicit state and a failed read never invents an empty study', async () => {
+  const { readBaseRoom, updateBaseRoom } = await import('./music-collected.js');
+  const requests = [];
+  const send = async (url, options) => {
+    requests.push([url, options.body]);
+    return { ok: true, json: async () => ({ saved: true }) };
+  };
+  await assert.rejects(readBaseRoom('a/b', send), /could not be read/);
+  await updateBaseRoom('a/b', { note_id: 'abc', pinned: false }, send);
+  assert.deepEqual(requests, [
+    ['/api/workspaces/a%2Fb/assistant-program/collected?room=1', undefined],
+    ['/api/workspaces/a%2Fb/assistant-program/collected/room', '{"note_id":"abc","pinned":false}']
+  ]);
+});
+
+test('an earlier collection read cannot replace another Base or render after navigation', async () => {
+  const { loadBaseRoom } = await import('./interest-base.js');
+  const original = globalThis.fetch;
+  let resolve;
+  const delayed = new Promise(done => {
+    resolve = done;
+  });
+  let id = 'one';
+  const renders = [];
+  const c = {
+    active: true,
+    workspaceId: () => id,
+    page: { interestBase: true, notes: [] },
+    render: () => renders.push(id)
+  };
+  const answer = title => ({
+    ok: true,
+    json: async () => ({ appearance: 'study', items: [{ title }] })
+  });
+  try {
+    globalThis.fetch = () => delayed;
+    const old = loadBaseRoom(c);
+    id = 'two';
+    globalThis.fetch = async () => answer('new');
+    await loadBaseRoom(c);
+    resolve(answer('old'));
+    await old;
+    assert.deepEqual(renders, ['two']);
+    assert.deepEqual(c.baseCollection.collected.items, [{ title: 'new' }]);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
