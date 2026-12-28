@@ -1778,3 +1778,48 @@
     transition: none;
   }
 }
+
+.memory-dialog {
+  width: min(62rem, 94vw);
+  max-height: 90dvh;
+  padding: 0 clamp(1rem, 3vw, 2rem) 1.5rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg, 18px);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+.memory-dialog::backdrop {
+  background: rgb(12 21 33 / 48%);
+}
+
+.memory-dialog .profile-knowledge {
+  margin-top: 0;
+  padding-top: 0;
+  border: 0;
+}
+
+.memory-close {
+  display: flex;
+  justify-content: end;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0.8rem 0;
+  background: var(--bg-primary);
+}
+
+.memory-add summary {
+  padding: 0.5rem 0 1rem;
+  font-weight: 650;
+}
+
+.memory-dialog .profile-knowledge-header {
+  flex-wrap: wrap;
+}
+
+.memory-dialog .reviewed-knowledge-add-fields {
+  grid-template-columns: minmax(0, 1fr);
+}

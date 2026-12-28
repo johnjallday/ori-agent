@@ -39,6 +39,12 @@
     window.currentWorkspaceSlug = document.body.dataset.workspaceSlug || '';
   </script>
   {{template "navbar.tmpl" .}}
+  {{if .Extra.IsPersonalHQ}}
+  <dialog id="memoryShelf" class="memory-dialog" aria-label="My Memory">
+    <form method="dialog" class="memory-close"><button class="modern-btn modern-btn-secondary">Close</button></form>
+    {{template "my-memory.tmpl" .}}
+  </dialog>
+  {{end}}
 
   <aside data-workspace-navigation hidden></aside>
   <div class="main-content-wrapper">

@@ -8,6 +8,7 @@ import { builtHQStations } from './hq-station-catalog.js';
 import { previewTeamReport, reportHQ } from './team-report.js';
 import { rowWords } from './everyday-looks.js';
 import { reviewLine } from './hq-review.js';
+import { openMemoryShelf } from './personal-hq-knowledge.js';
 import { addFollowUp, reviewLooks } from './hq-office-dialogs.js';
 
 const furniture = [
@@ -445,9 +446,9 @@ export class HQOffice {
         'Choose what your assistant remembers across workspaces. My Notes stays separate.'
       ) +
       `<div class="office-list">
-        <a class="office-row" href="/profile#personalHQKnowledge">${row(tile('book'), 'Assistant memory', 'Review, edit or forget saved details')}</a>
+        ${button('my-memory', row(tile('book'), 'My Memory', 'Add, edit or forget facts you approved'), 'row')}
         ${button('hq-memory', row(tile('journal-bookmark'), 'HQ memory', 'Manage what agents use in this workspace'), 'row')}
-      </div><div class="office-actions"><a class="office-primary" href="/profile#personalHQInterview">Tell me about yourself</a>${this.ask()}</div>`
+      </div><div class="office-actions"><a class="office-link" href="/profile#personalHQKnowledge">Assistant memory in Profile</a><a class="office-primary" href="/profile#personalHQInterview">Tell me about yourself</a>${this.ask()}</div>`
     );
   }
 
@@ -463,6 +464,8 @@ export class HQOffice {
         return;
       case 'notes':
         return this.owner.openNotesStation(trigger, true);
+      case 'my-memory':
+        return openMemoryShelf();
       case 'hq-memory':
         return this.owner.openMemoryPanel(trigger);
       case 'tower':
