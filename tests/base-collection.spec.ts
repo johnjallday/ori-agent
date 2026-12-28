@@ -70,3 +70,41 @@ test('a selected interest follows the Base independently of name and appearance'
     await expect(page.locator('[data-room-control=appearance]')).toHaveValue('study');
   }
 });
+
+test('setup starts with materials and a goal needs a separate note confirmation', async ({
+  page,
+  request
+}) => {
+  const api = await addBase(page);
+  const sheet = page.locator('dialog.base-guide[open]');
+  const { get } = client(request);
+  const saved = async () => (await get(api + '/assistant-program/collected?room=1')).items;
+  await page.locator('[data-guide=open]').press('Enter');
+  for (const title of ['Link folders', 'Add files', 'Save a link', 'Write a note'])
+    await expect(sheet.getByText(title, { exact: true })).toBeVisible();
+  await expect(sheet.getByLabel('Your goal')).toHaveCount(0);
+  await shot(page, '02-materials');
+  await sheet.getByRole('button', { name: 'Maybe later' }).press('Enter');
+  await page.reload();
+  await page.locator('[data-guide=open]').press('Enter');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot(page, '02-mobile');
+  await sheet.getByText('I’m starting from scratch').press('Enter');
+  await sheet.getByLabel('Your goal').fill('Restore the garden');
+  await shot(page, '02-goal');
+  await sheet.getByRole('button', { name: 'Save goal' }).press('Enter');
+  const form = page.locator('dialog.music-collected[open]');
+  await expect(form.locator('textarea')).toHaveValue(/Restore the garden/);
+  await expect(form.locator('textarea')).toHaveJSProperty('rows', 9);
+  await shot(page, '02-first-note');
+  expect(await saved()).toHaveLength(0);
+  await form.getByText('Cancel').press('Enter');
+  await page.reload();
+  await expect(page.locator('.base-offer')).toContainText('Restore the garden');
+  await page.getByText('Draft a note', { exact: true }).press('Enter');
+  await form.getByLabel('Title').fill('Seeds');
+  await form.locator('textarea').fill('Try marigolds');
+  await form.getByText('Save note', { exact: true }).click();
+  await expect(form).toHaveCount(0);
+  expect((await saved()).map((x: any) => x.title)).toEqual(['Seeds']);
+});

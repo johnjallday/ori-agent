@@ -127,6 +127,14 @@ test('a custom Base summarizes materials and shares only the names kept at revie
     await expect(offer.getByRole('button', { name: 'Let’s set up' })).toBeInViewport();
     await expect(page.locator('.ws-cmd-topbar')).toHaveCSS('opacity', '1');
     await shot('01-offer');
+    // A saved draft from before the collection-first guide must still resume.
+    const initial = await get(api + '/base-guide');
+    await post(api + '/base-guide', {
+      action: 'pause',
+      step: 1,
+      revision: initial.revision,
+      preferences: { purpose: '', help: ['Organize resources', 'Suggest next steps'] }
+    });
     await button('Let’s set up').click();
     const sheet = page.locator('dialog.base-guide[open]');
     const use = (label: string) => sheet.getByRole('button', { name: label, exact: true });

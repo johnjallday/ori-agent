@@ -443,8 +443,17 @@ dialog.home-review.base-guide[open] {
   text-decoration: none;
   border-color: var(--hr-accent);
 }
-.base-guide .guide-sources button:last-child {
+.base-guide .guide-sources:not(.guide-collection) button:last-child {
   grid-column: 1 / -1;
+}
+.base-guide .guide-collection .guide-source-icon {
+  color: var(--hr-accent);
+  width: 1.7rem;
+  height: 1.7rem;
+}
+.base-guide .guide-collection strong {
+  color: var(--hr-accent);
+  font-size: 1.05rem;
 }
 .base-guide .guide-sources small {
   color: var(--hr-text);
