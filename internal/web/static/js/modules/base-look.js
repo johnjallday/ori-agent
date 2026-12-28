@@ -265,7 +265,7 @@ export function reviewBase({
       body.append(
         node(
           'p',
-          'Names, types, dates and project markers only. No paths, addresses, private drafts or file contents.'
+          'Only names, types, hierarchy and project markers. Dates stay on this device. No paths, addresses, private drafts or file contents.'
         )
       );
       if (payload.partial)
@@ -284,7 +284,7 @@ export function reviewBase({
           node('strong', item.title),
           node(
             'small',
-            [item.kind, parent && 'In ' + parent, item.modified, item.marker, item.status]
+            [item.kind, parent && 'In ' + parent, item.marker, item.status]
               .filter(Boolean)
               .join(' · ')
           )
@@ -319,14 +319,30 @@ export function reviewBase({
       recommendations(result, look, plan, advice);
     });
   }
-  function recommendations(result, look, plan, advice) {
+  function recommendations(result, look, plan, advice, saved = null) {
     screen('What stands out');
     const choices = lookChoices(advice, plan);
     body.append(
+      node(
+        'small',
+        'Suggestions based on the selected names and structure. Check the details before acting.'
+      ),
       node('p', advice.observation),
       node('strong', advice.question),
       node('p', 'Choose a suggestion to review it. Nothing has been saved or started.')
     );
+    if (advice.documents?.length) {
+      const decide = button('Investigate this question', () =>
+        investigate(result, look, plan, advice)
+      );
+      body.append(decide);
+      if (saved)
+        body.append(
+          button('Review excerpt', () =>
+            excerpt(result, look, plan, advice, saved.q, saved.preview)
+          )
+        );
+    }
     const top = catalog.labels.filter(row => selected.has(row.key));
     const keys = plan.positions.filter(n => n <= top.length).map(n => top[n - 1].key);
     for (const choice of choices) {
@@ -370,6 +386,101 @@ export function reviewBase({
       button('Dismiss', () => leave())
     );
   }
+  function investigate(result, look, plan, advice) {
+    screen('Which document could help?');
+    body.append(
+      node('strong', advice.question),
+      node(
+        'p',
+        'Choose one document to read locally. Ori reads up to 1 MiB and shows up to 1,536 bytes of text. Sharing is a separate choice.'
+      )
+    );
+    const { items } = JSON.parse(plan.payload);
+    const back = () => recommendations(result, look, plan, advice);
+    footer.replaceChildren(
+      button('Back to suggestions', back),
+      button('Back to first look', () => summary(result, look))
+    );
+    for (const doc of advice.documents) {
+      const row = items[doc.id - 1];
+      const owner = items[row.parent - 1];
+      const card = node('div', '', 'guide-summary look-choice');
+      const q = { document: doc.id, question: advice.question, proof: advice.proof };
+      card.append(
+        node('strong', row.title),
+        node(
+          'small',
+          'In ' + owner.title + ' · ' + result.labels[plan.positions[doc.id - 1] - 1].modified
+        ),
+        node('p', doc.reason),
+        button('Read ' + row.title + ' locally', () =>
+          run('Reading only ' + row.title + '…', async signal => {
+            const preview = await request(
+              'look_read',
+              { ...look, investigate: q },
+              plan.review,
+              signal
+            );
+            if (current()) excerpt(result, look, plan, advice, q, preview);
+          })
+        )
+      );
+      body.append(card);
+    }
+  }
+  function excerpt(result, look, plan, advice, q, preview) {
+    screen('Your local excerpt');
+    const data = JSON.parse(preview.payload);
+    const { excerpt: text, truncated } = data;
+    if (
+      !text ||
+      data.question !== q.question ||
+      data.title !== JSON.parse(plan.payload).items[q.document - 1].title
+    )
+      throw Error('Couldn’t verify this excerpt. Return to your first look.');
+    body.append(
+      node('strong', data.title),
+      node('p', data.question),
+      node('blockquote', text, 'look-quote'),
+      node('small', truncated ? 'Truncated · Only the beginning is shown.' : 'End of excerpt')
+    );
+    body.append(
+      node(
+        'p',
+        'Check for private details. Only this question, document name and excerpt will be shared. No other documents or earlier summary.'
+      )
+    );
+    disclosure(body, preview);
+    const back = () => recommendations(result, look, plan, advice, { q, preview });
+    footer.replaceChildren(button('Keep on this device', back));
+    primary('Share this excerpt', () =>
+      run('Asking ' + manager + ' about this excerpt…', async signal => {
+        footer.replaceChildren(
+          button('Back to suggestions', back),
+          button('Back to first look', () => summary(result, look))
+        );
+        const response = await request(
+          'look_follow',
+          { ...look, investigate: { ...q, excerpt: text, truncated } },
+          preview.review,
+          signal
+        );
+        if (!current()) return;
+        screen('What the excerpt tells us');
+        body.append(
+          node('strong', data.question),
+          node('p', response.answer),
+          node('small', 'From ' + data.title),
+          node('blockquote', response.quote, 'look-quote')
+        );
+        footer.replaceChildren(
+          button('Back to first look', () => summary(result, look)),
+          button('Done', () => leave())
+        );
+      })
+    );
+  }
+
   screen('Review my Base');
   const load = () =>
     run('Checking saved materials…', async signal => {

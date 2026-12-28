@@ -53,8 +53,9 @@ export async function guideRequest(id, body, request = fetch, signal) {
         'Couldn’t verify setup. Reopen to check.'
     );
   if (body?.action?.startsWith('look_')) {
+    if (body.action === 'look_follow' && data.answer && data.quote) return data;
     if (
-      body.action === 'look_preview' &&
+      (body.action === 'look_preview' || body.action === 'look_read') &&
       data.provider &&
       data.model &&
       data.payload &&

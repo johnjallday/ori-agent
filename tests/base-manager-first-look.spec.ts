@@ -269,7 +269,60 @@ test('live manager receives only reviewed evidence and offers a confirmed next s
     await form.getByText('Cancel').press('Enter');
     await expect(form).toHaveCount(0);
     await expect(note).toBeFocused();
-    await press('Dismiss');
+    const reads: number[] = [];
+    page.on('request', r => {
+      if (r.method() === 'POST' && r.url().endsWith('/base-guide')) {
+        const data = r.postDataJSON();
+        if (data.action === 'look_read') reads.push(data.look.investigate.document);
+      }
+    });
+    await press('Investigate this question');
+    await expect(sheet.getByText('Read Launch checklist.txt locally')).toBeVisible();
+    await expect(sheet).not.toContainText('Unapproved checklist content');
+    await shot(page, '05-choose');
+    await press('Back to suggestions');
+    expect(reads).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await press('Investigate this question');
+    await press('Read Roadmap.md locally');
+    await expect(sheet.locator('.look-quote')).toContainText('rehearsal on Tuesday');
+    expect(reads).toEqual([
+      JSON.parse(payload).items.find((item: { title: string }) => item.title === 'Roadmap.md').id
+    ]);
+    const [approved, instructions] = await sheet.locator('.look-payload pre').allTextContents();
+    expect(JSON.parse(approved)).toEqual({
+      question: expect.any(String),
+      title: 'Roadmap.md',
+      excerpt: 'Plan a rehearsal on Tuesday. Confirm speakers.',
+      truncated: false
+    });
+    await shot(page, '05-local-mobile');
+    await press('Keep on this device');
+    await expect(sheet.getByText('Review excerpt')).toBeVisible();
+    expect(relay.turns).toHaveLength(1);
+    await press('Review excerpt');
+    await expect(sheet.locator('.look-payload pre').first()).toHaveText(approved);
+    await press('Share this excerpt');
+    await expect(
+      sheet
+        .locator('h2,[role=alert]')
+        .filter({ hasText: /What the excerpt tells us|No answer|changed|unavailable/i })
+        .first()
+    ).toBeVisible({ timeout: 50000 });
+    expect(relay.turns).toHaveLength(2);
+    expect(relay.turns[1].messages.map(({ role, content }) => ({ role, content }))).toEqual([
+      { role: 'system', content: instructions },
+      { role: 'user', content: approved }
+    ]);
+    expect(relay.turns[1].tools ?? []).toEqual([]);
+    expect(relay.turns[1].model).toBe(model);
+    await expect(sheet.getByRole('heading')).toHaveText('What the excerpt tells us');
+    expect(JSON.parse(approved).excerpt).toContain(await sheet.locator('.look-quote').innerText());
+    await shot(page, '05-answer');
+    expect(reads).toHaveLength(1);
+    await press('Back to first look');
+    await expect(sheet).toContainText('Roadmap.md');
+    await press('Done');
     await expect(sheet).toHaveCount(0);
     const room = await get(api + '/assistant-program/collected?room=1');
     expect(room.items).toHaveLength(1);

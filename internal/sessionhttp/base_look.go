@@ -11,12 +11,13 @@ import (
 )
 
 type lookRequest struct {
-	Omit       []int    `json:"omit,omitempty"`
-	Exclude    []string `json:"exclude,omitempty"`
-	Pages      int      `json:"pages,omitempty"`
-	Inspection string   `json:"inspection,omitempty"`
-	Snapshot   string   `json:"snapshot"`
-	Selection  []string `json:"selection"`
+	Investigate *lookInvestigation `json:"investigate,omitempty"`
+	Omit        []int              `json:"omit,omitempty"`
+	Exclude     []string           `json:"exclude,omitempty"`
+	Pages       int                `json:"pages,omitempty"`
+	Inspection  string             `json:"inspection,omitempty"`
+	Snapshot    string             `json:"snapshot"`
+	Selection   []string           `json:"selection"`
 }
 
 type lookCatalog struct {
@@ -92,6 +93,10 @@ const lookChanged = "Your Base or selection changed. Reopen Review my Base to ch
 func (h *Handler) reviewBase(w http.ResponseWriter, r *http.Request, ws *workspace.Workspace, g *baseGuide, a guideAction) {
 	if a.Look == nil || a.Preferences != nil || a.Titles != nil || a.Organize != nil || a.Step != 0 {
 		_ = orihttp.RespondBadRequest(w, "Choose materials from this Base.")
+		return
+	}
+	if (a.Action == "look_read" || a.Action == "look_follow") != (a.Look.Investigate != nil) {
+		_ = orihttp.RespondBadRequest(w, "Choose one reviewed document.")
 		return
 	}
 	catalog, err := h.lookSources(r.Context(), ws, g)

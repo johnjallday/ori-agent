@@ -732,3 +732,12 @@ dialog.base-guide > p:empty {
 .base-guide .look-choice button {
   justify-self: start;
 }
+.base-guide .look-quote {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  border-inline-start: 3px solid var(--hr-accent);
+  background: var(--hr-inset);
+  border-radius: 0.25rem;
+}

@@ -56,7 +56,7 @@ func TestBaseLookSendsExactReviewedSummaryOnce(t *testing.T) {
 	welcomePost(t, ws.ID, h.BaseGuide, a, 409, nil)
 	a.Action = "look_preview"
 	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &preview)
-	for _, bad := range []string{atlas, "/", "status", "Inspected", "Launch", "Private", "Excluded", "Undisclosed", ".org", ".com", "destination", ws.ID} {
+	for _, bad := range []string{atlas, "/", "modified", "status", "Inspected", "Launch", "Private", "Excluded", "Undisclosed", ".org", ".com", "destination", ws.ID} {
 		if strings.Contains(preview.Payload, bad) {
 			t.Fatalf("leaked %q: %s", bad, preview.Payload)
 		}

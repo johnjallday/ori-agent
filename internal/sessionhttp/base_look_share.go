@@ -78,6 +78,9 @@ func (l *lookResult) summary(omit []int) (lookSummary, []int) {
 		// Listing progress is local UI state. A manager could misread it as
 		// evidence of project progress or of a document having been read.
 		row.Status = ""
+		// Dates remain useful locally but can be absent on saved titles.
+		// Share structure alone, without inviting guesses about recency.
+		row.Modified = ""
 		row.ID = len(positions) + 1
 		row.Parent = included[row.Parent]
 		summary.Items = append(summary.Items, row)
@@ -100,7 +103,7 @@ func (p *lookPreview) bind(inspection string, omit []int) bool {
 		return false
 	}
 	p.Provider, p.Model, p.CodexCLI = planner.Provider, planner.Model, planner.CodexCLI
-	p.Review = baseProof("base-review", inspection, omit, p.Provider, p.Model, p.CodexCLI, planner.Pin, p.Instructions, p.Payload)
+	p.Review = baseProof("base-review", inspection, omit, p.Provider, p.Model, p.CodexCLI, planner.Pin, p.Instructions, p.Payload, p.Positions)
 	return p.Review != ""
 }
 
@@ -137,6 +140,12 @@ type lookChoice struct {
 	Evidence []int  `json:"evidence"`
 }
 
+type lookProposal struct {
+	lookAdvice
+	Documents []lookDocument `json:"documents,omitempty"`
+	Proof     string         `json:"proof"`
+}
+
 type lookAdvice struct {
 	Observation string       `json:"observation"`
 	Question    string       `json:"question"`
@@ -162,7 +171,7 @@ func cleanLookText(s string) string {
 
 // A coverage qualifier ("not a complete inventory") says nothing about
 // whether work on a project has finished.
-var lookCoverage = regexp.MustCompile(`(?i)\bcomplete (?:inventory|list|picture|view|summary|snapshot|coverage)\b`)
+var lookCoverage = regexp.MustCompile(`(?i)\b(?:complete (?:inventory|list|picture|view|summary|snapshot|coverage)|to complete)\b`)
 
 func lookText(s string) bool {
 	return welcomeText(s, 600) && !lookStatusClaim.MatchString(lookCoverage.ReplaceAllString(s, ""))
@@ -231,6 +240,10 @@ func (h *Handler) shareLook(w http.ResponseWriter, r *http.Request, ws *workspac
 		_ = orihttp.RespondServiceUnavailable(w, "Your manager’s model is unavailable. You can still use the local review.")
 		return
 	}
+	if req.Investigate != nil {
+		h.investigateLook(w, r, ws, g, a, result, p)
+		return
+	}
 	if a.Action == "look_preview" {
 		_ = orihttp.RespondSuccess(w, p)
 		return
@@ -251,5 +264,5 @@ func (h *Handler) shareLook(w http.ResponseWriter, r *http.Request, ws *workspac
 		_ = orihttp.RespondConflict(w, lookReviewChanged)
 		return
 	}
-	_ = orihttp.RespondSuccess(w, advice)
+	_ = orihttp.RespondSuccess(w, lookProposal{lookAdvice: *advice, Documents: result.documents(p.Positions), Proof: baseProof("look-question", p.Review, advice.Question)})
 }
