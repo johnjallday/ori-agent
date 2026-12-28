@@ -1,6 +1,6 @@
 import { chromeText as text } from './workspace-command-chrome.js';
 import { node, button } from './personal-vault.js';
-import { sourcePicker } from './base-guide-sources.js';
+import { sourcePicker, reviewNames, reviewNameList } from './base-guide-sources.js';
 
 const helpOptions = [
   'Keep track of new information',
@@ -184,12 +184,13 @@ function openGuide(c, env, state) {
   const active = () => dialog.open && env.active() && (!state || offerState(c) === state);
   const manager = state?.manager;
   const saved = state?.data.draft || state?.data.confirmed;
-  const selected = new Set();
+  const omitted = new Set();
   let purpose = saved?.purpose || '';
   let areas = [...(saved?.areas || [])];
   const help = new Set(saved?.help);
   let step = guided ? state.data.step || 1 : 2;
   let preview = null;
+  let beforeHelp = areas.length ? 3 : 2;
   let locked = false;
   let saveFailed = false;
   const header = node('header');
@@ -251,7 +252,12 @@ function openGuide(c, env, state) {
     } catch (error) {
       if (!active()) return;
       status(error.message || 'Couldn’t verify setup. Reopen to check.', true);
-      if (saving && !saveFailed) {
+      if (!saving) {
+        // The preview can replace the focused Remove button or fail while the
+        // footer is inert. Leave the keyboard on a way to continue offline.
+        busy(false);
+        footer.querySelector('.guide-skip')?.focus();
+      } else if (!saveFailed) {
         saveFailed = true;
         header.append(button('Close', () => leave()));
       }
@@ -281,6 +287,7 @@ function openGuide(c, env, state) {
     run(async () => {
       await write('pause', to, nextAreas);
       areas = nextAreas;
+      if (to === 4) beforeHelp = step;
       step = to;
       preview = null;
       render();
@@ -291,22 +298,53 @@ function openGuide(c, env, state) {
     footer.append(b);
     return b;
   };
-  function requestAreas(send) {
+  // The server binds each review to the exact names, goal and model. A
+  // change needs a new local preview. Only the final Send calls the model.
+  function reviewMaterials(labels, changed = null) {
     return run(async () => {
-      status(send ? 'Asking ' + manager + '…' : 'Checking the model…');
+      status('Checking the model…');
+      const plan = reviewNames(labels, omitted);
+      const titles = plan.included.map(item => item.title);
+      try {
+        const result = await guideRequest(id, {
+          action: 'preview',
+          revision: state.data.revision,
+          preferences: { purpose: purpose.trim() },
+          titles
+        });
+        if (!active()) return;
+        preview = { ...result, labels, plan, titles };
+      } catch (error) {
+        // A failed update must never leave an older Send action available.
+        if (preview && active()) {
+          preview = null;
+          render();
+        }
+        throw error;
+      }
+      render();
+      if (changed) {
+        const focusIndex = plan.included.indexOf(changed.item);
+        const rows = body.querySelectorAll('.guide-sharing > .guide-name button');
+        const target =
+          rows[focusIndex] ||
+          rows[Math.min(changed.index, rows.length - 1)] ||
+          body.querySelector('.guide-sharing summary');
+        target?.focus();
+      }
+    }, false);
+  }
+  function requestAreas() {
+    return run(async () => {
+      status('Asking ' + manager + '…');
       const result = await guideRequest(id, {
-        action: send ? 'suggest' : 'preview',
+        action: 'suggest',
         revision: state.data.revision,
         preferences: { purpose: purpose.trim() },
-        titles: [...selected],
-        ...(send ? { review: preview.review } : {})
+        titles: preview.titles,
+        review: preview.review
       });
       if (!active()) return;
-      if (!send) {
-        preview = result;
-        render();
-        return;
-      }
       areas = result.areas;
       step = 3;
       preview = null;
@@ -352,31 +390,41 @@ function openGuide(c, env, state) {
       }
     };
   }
+  function suggestionActions(label, fn) {
+    const skip = button('Skip for now', () => go(4));
+    skip.className = 'guide-skip';
+    footer.append(skip);
+    return next(label, fn);
+  }
   function sourcesStep() {
     heading.textContent = guided ? 'What do you already have?' : 'Add to Base';
-    body.append(
-      node(
-        'p',
-        'Add anything useful. Each item is saved separately and stays here if you leave setup.'
-      )
-    );
-    sourcePicker(c, { ...env, active, busy, render, status, guided, selected }, body);
+    const labels = sourcePicker(c, { ...env, active, busy, render, status, guided }, body);
     if (!guided) {
       next('Done', () => leave());
       return;
     }
-    body.append(
-      button('Enter my own areas', () => go(3)),
-      button('Skip to preferences', () => go(4))
+    body.append(node('strong', 'Would you like me to suggest how to organize this Base?'));
+    const action = suggestionActions('Suggest organization', () => reviewMaterials(labels));
+    const hint = node(
+      'small',
+      labels.length
+        ? 'You’ll review the names before sharing.'
+        : 'You’ll review your goal before sharing.',
+      'guide-disclosure'
     );
-    next('Review for suggestions', () => requestAreas(false));
+    hint.id = 'guide-disclosure';
+    action.setAttribute('aria-describedby', hint.id);
+    footer.append(hint);
   }
   function reviewSend() {
-    heading.textContent = 'Share this for suggestions?';
+    heading.textContent = 'Review before sharing';
+    const { labels, plan } = preview;
     body.append(
       node(
         'p',
-        'Send only this purpose and the titles below to ' +
+        'I’ll send ' +
+          (plan.included.length ? 'your goal and the names below' : 'only your goal') +
+          ' to ' +
           preview.provider +
           ' · ' +
           preview.model +
@@ -384,13 +432,15 @@ function openGuide(c, env, state) {
       )
     );
     const summary = node('div', '', 'guide-summary');
-    summary.append(
-      node('small', 'Purpose'),
-      node('strong', purpose.trim()),
-      node('small', 'Titles'),
-      node('span', [...selected].join(' · ') || 'None selected')
-    );
+    summary.append(node('small', 'Your goal'), node('strong', purpose.trim()));
     body.append(summary);
+    reviewNameList(body, plan, (items, include) => {
+      for (const { title } of items) {
+        if (include) omitted.delete(title.toLowerCase());
+        else omitted.add(title.toLowerCase());
+      }
+      reviewMaterials(labels, { item: items[0], index: plan.included.indexOf(items[0]) });
+    });
     if (preview.codex_cli)
       body.append(
         node(
@@ -405,8 +455,7 @@ function openGuide(c, env, state) {
           'New suggestions will replace the areas in this draft. Your confirmed preferences stay in effect until you save.'
         )
       );
-    body.append(button('Enter my own areas', () => go(3)));
-    next('Send and suggest areas', () => requestAreas(true));
+    suggestionActions('Send and suggest', requestAreas);
   }
   function areaStep() {
     heading.textContent = 'What should we focus on?';
@@ -470,6 +519,8 @@ function openGuide(c, env, state) {
           .join(' · ') || 'None'
       )
     );
+    if (beforeHelp === 2 && areas.some(area => area.trim()))
+      summary.append(button('Edit focus areas', () => go(3)));
     body.append(summary);
     for (const option of helpOptions) {
       const label = node('label');
@@ -512,7 +563,7 @@ function openGuide(c, env, state) {
             render();
           } else if (step === 1) leave();
           else {
-            step--;
+            step = step === 4 ? beforeHelp : step - 1;
             render();
           }
         })

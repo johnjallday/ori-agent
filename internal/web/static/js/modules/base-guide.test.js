@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { guideManager, baseGuideHTML, guideRequest } from './base-guide.js';
-import { sourceLabels, copySources, folderReceipt } from './base-guide-sources.js';
+import {
+  sourceMaterials,
+  materialSummary,
+  sourceLabels,
+  reviewNames,
+  copySources,
+  folderReceipt
+} from './base-guide-sources.js';
 
 function staffed() {
   const role = {
@@ -57,7 +64,7 @@ test('later is quiet, a draft stays off Overview, confirmed choices are escaped'
   assert.match(baseGuideHTML(c), /Edit setup/);
   assert.doesNotMatch(baseGuideHTML(c), /<img>|<script>/);
 });
-test('only selectable display titles, never contents, addresses, paths or vault labels', () => {
+test('only eligible display names, never contents, addresses, paths or vault labels', () => {
   const page = {
     workspaceId: 'b',
     files: [
@@ -71,11 +78,12 @@ test('only selectable display titles, never contents, addresses, paths or vault 
     ],
     membersPanel: { group: { id: 'b', children: [{ name: 'Flooring' }] } }
   };
-  const labels = sourceLabels(page, [
+  const materials = sourceMaterials(page, [
     { kind: 'reference', title: 'Faucet', address: 'https://example.com', text: 'notes' },
     { kind: 'idea', title: 'faucet' }
   ]);
-  assert.deepEqual(labels, [
+  assert.equal(materialSummary(materials), '1 folder, 1 file, 1 web link, 1 note and 1 workspace');
+  assert.deepEqual(sourceLabels(materials), [
     { kind: 'Link', title: 'Faucet' },
     { kind: 'Folder', title: 'Quotes' },
     { kind: 'File', title: 'costs.csv' },
@@ -83,7 +91,7 @@ test('only selectable display titles, never contents, addresses, paths or vault 
   ]);
   page.membersPanel.readFailed = true;
   assert.equal(
-    sourceLabels(page).some(l => l.title === 'Flooring'),
+    sourceLabels(sourceMaterials(page)).some(l => l.title === 'Flooring'),
     false
   );
 });
@@ -140,4 +148,33 @@ test('the folder receipt distinguishes an existing write grant from a new read l
   );
   assert.match(folderReceipt({ directory: { access: 'write' } }), /permission to change/);
   assert.match(folderReceipt({ directory: {} }), /Check access/);
+});
+
+test('material counts reflect saved items even when names repeat or cannot be shared', () => {
+  assert.equal(materialSummary([]), '');
+  assert.equal(
+    materialSummary([{ kind: 'File' }, { kind: 'Folder' }, { kind: 'Link' }]),
+    '1 folder, 1 file and 1 web link'
+  );
+  const items = sourceMaterials({}, [
+    { kind: 'idea', title: 'Plan' },
+    { kind: 'idea', title: 'plan' },
+    { kind: 'reference', title: 'a'.repeat(161) },
+    { kind: 'reference', title: 'x\u0007y' }
+  ]);
+  assert.equal(materialSummary(items), '2 web links and 2 notes');
+  assert.deepEqual(sourceLabels(items), [{ kind: 'Note', title: 'Plan' }]);
+});
+
+test('review starts with the first 20 names and never fills a removed slot silently', () => {
+  const labels = Array.from({ length: 22 }, (_, i) => ({ kind: 'Link', title: 'Link ' + i }));
+  const omitted = new Set();
+  assert.deepEqual(reviewNames(labels, omitted).included, labels.slice(0, 20));
+  omitted.add('link 0');
+  const fewer = reviewNames(labels, omitted);
+  assert.deepEqual(fewer.included, labels.slice(1, 20));
+  assert.deepEqual(fewer.excluded, [labels[0], labels[20], labels[21]]);
+  omitted.delete('link 21');
+  assert.deepEqual(reviewNames(labels, omitted).included, [...labels.slice(1, 20), labels[21]]);
+  assert.equal(reviewNames([{ title: 'LINK 0' }], omitted).included.length, 0);
 });

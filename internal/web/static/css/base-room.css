@@ -418,7 +418,7 @@ dialog.home-review.base-guide[open] {
   margin-top: 0.22rem;
 }
 .base-guide .guide-editor > div,
-.base-guide .guide-titles > :is(label, div) {
+.base-guide .guide-name {
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -431,11 +431,61 @@ dialog.home-review.base-guide[open] {
   overflow: auto;
   padding-inline: 0.3rem;
 }
-.base-guide .guide-titles small {
+.base-guide .guide-name small {
+  flex: none;
   margin-inline-start: auto;
 }
-.base-guide .guide-titles input {
-  flex: none;
+.base-guide .guide-counts {
+  font-weight: 600;
+}
+.base-guide .guide-name-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.base-guide .guide-name-heading h3 {
+  margin: 0 0 0.25rem;
+}
+.base-guide .guide-sharing > small {
+  margin-bottom: 0.6rem;
+}
+.base-guide .guide-sharing .guide-name {
+  padding-block: 0.2rem;
+  border-top: 1px solid var(--hr-line);
+}
+.base-guide .guide-sharing .guide-name span {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.base-guide .guide-sharing details {
+  border-top: 1px solid var(--hr-line);
+  margin-bottom: 0.6rem;
+}
+.base-guide .guide-sharing summary {
+  padding-block: 0.65rem;
+  color: var(--hr-accent);
+  font-weight: 600;
+}
+.base-guide footer:has(.guide-skip) {
+  row-gap: 0.25rem;
+}
+.base-guide .guide-skip {
+  margin-inline-start: auto;
+}
+.base-guide footer .guide-skip + button {
+  margin-inline-start: 0;
+}
+.base-guide .guide-disclosure {
+  flex-basis: 100%;
+  text-align: end;
+}
+@media (max-width: 510px) {
+  .base-guide footer .guide-skip + button {
+    flex-basis: 100%;
+  }
+  .base-guide .guide-disclosure {
+    text-align: center;
+  }
 }
 .base-guide .guide-summary small:not(:first-child) {
   margin-top: 0.7rem;

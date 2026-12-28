@@ -34,7 +34,7 @@ func guideSuggestions(raw string) []string {
 // shown in the preview. This endpoint cannot resolve URLs, file paths or IDs.
 func (h *Handler) suggestBaseAreas(w http.ResponseWriter, r *http.Request, ws *workspace.Workspace, g *baseGuide, a guideAction) {
 	if !a.Preferences.valid(false) || !guideLabels(a.Titles, 20, 160) {
-		_ = orihttp.RespondBadRequest(w, "Enter a purpose and choose up to 20 different titles.")
+		_ = orihttp.RespondBadRequest(w, "Check your goal and the names to share. You can include up to 20 different names.")
 		return
 	}
 	var planner WelcomePlanner
@@ -42,8 +42,13 @@ func (h *Handler) suggestBaseAreas(w http.ResponseWriter, r *http.Request, ws *w
 		planner = h.welcomePlanner(ws.ID, g.Manager)
 	}
 	if planner.Send == nil || planner.Provider == "" || planner.Model == "" || planner.Pin == "" {
-		_ = orihttp.RespondServiceUnavailable(w, "This manager’s model is unavailable. You can enter your own areas.")
+		_ = orihttp.RespondServiceUnavailable(w, "This manager’s model is unavailable. Choose Skip for now to continue without suggestions.")
 		return
+	}
+	// Omitting all names and explicitly sending an empty list mean the
+	// same thing. Bind both forms to the same purpose-only review.
+	if a.Titles == nil {
+		a.Titles = []string{}
 	}
 	payload, _ := json.Marshal(struct {
 		Purpose string   `json:"purpose"`
@@ -63,7 +68,7 @@ func (h *Handler) suggestBaseAreas(w http.ResponseWriter, r *http.Request, ws *w
 	raw, err := planner.Send(ctx, guideInstructions, string(payload))
 	areas := guideSuggestions(raw)
 	if err != nil || ctx.Err() != nil || len(areas) == 0 {
-		_ = orihttp.RespondServiceUnavailable(w, "No usable suggestions came back. Try again or enter your own areas.")
+		_ = orihttp.RespondServiceUnavailable(w, "No usable suggestions came back. Try again or choose Skip for now.")
 		return
 	}
 	current, err := h.workspaceTaskStore.Get(ws.ID)

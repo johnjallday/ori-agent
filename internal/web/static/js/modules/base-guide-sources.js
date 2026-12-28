@@ -6,12 +6,12 @@ import { openCollectedForm } from './music-collected.js';
 import { openChooseFolder } from './workspace-link-folder.js';
 import { directMembers } from './workspace-detail-members.js';
 
-export function sourceLabels(page, items) {
-  const labels = new Map();
+// Count saved items separately from shareable names. Two items with the
+// same name each count, but only one copy of that name goes into the review.
+export function sourceMaterials(page, items) {
+  const materials = [];
   function add(kind, title) {
-    const clean = title?.trim();
-    if (!clean || clean.length > 160 || /[\r\n\t]/.test(clean)) return;
-    if (!labels.has(clean.toLowerCase())) labels.set(clean.toLowerCase(), { kind, title: clean });
+    materials.push({ kind, title: title?.trim() || '' });
   }
   for (const item of items || [])
     add({ resource: 'Resource', reference: 'Link', idea: 'Note' }[item.kind] || 'Note', item.title);
@@ -29,9 +29,99 @@ export function sourceLabels(page, items) {
       add('File', file.title || file.file_meta.name);
   }
   const panel = page.membersPanel;
-  if (!panel?.readFailed && panel?.group?.id === page.workspaceId)
+  if (page.workspaceId && !panel?.readFailed && panel?.group?.id === page.workspaceId)
     for (const member of directMembers(panel.group)) add('Workspace', member.name);
+  return materials;
+}
+
+export function materialSummary(materials) {
+  const kinds = {
+    Folder: 'folder',
+    File: 'file',
+    Link: 'web link',
+    Note: 'note',
+    Resource: 'resource',
+    Workspace: 'workspace'
+  };
+  const counts = [];
+  for (const [kind, name] of Object.entries(kinds)) {
+    const n = materials.filter(item => item.kind === kind).length;
+    if (n) counts.push(n + ' ' + name + (n === 1 ? '' : 's'));
+  }
+  return new Intl.ListFormat('en-GB').format(counts);
+}
+
+export function sourceLabels(materials) {
+  const labels = new Map();
+  for (const item of materials) {
+    const name = item.title;
+    if (!name || [...name].length > 160 || /\p{Cc}/u.test(name)) continue;
+    if (!labels.has(name.toLowerCase())) labels.set(name.toLowerCase(), item);
+  }
   return [...labels.values()];
+}
+
+const maxNames = 20;
+
+// Keep the overflow out of this request even after another name is removed.
+// Only an explicit Include can bring a name back into the review.
+export function reviewNames(labels, omitted) {
+  const included = [];
+  const excluded = [];
+  for (const item of labels) {
+    const key = item.title.toLowerCase();
+    if (included.length === maxNames) omitted.add(key);
+    if (omitted.has(key)) excluded.push(item);
+    else included.push(item);
+  }
+  return { included, excluded };
+}
+
+function nameRow({ kind, title }) {
+  const row = node('div', '', 'guide-name');
+  row.append(node('span', title), node('small', kind));
+  return row;
+}
+
+export function reviewNameList(section, plan, change) {
+  const { included, excluded } = plan;
+  if (!included.length && !excluded.length) return;
+  const list = node('div', '', 'guide-sharing');
+  const heading = node('div', '', 'guide-name-heading');
+  heading.append(node('h3', 'Names to share (' + included.length + ')'));
+  if (included.length > 1) heading.append(button('Remove all', () => change(included, false)));
+  list.append(heading);
+  if (included.length) {
+    list.append(
+      node('small', 'Remove a name to leave it out of this request. Everything stays in your Base.')
+    );
+    for (const item of included) {
+      const row = nameRow(item);
+      const remove = button('Remove', () => change([item], false));
+      remove.setAttribute('aria-label', 'Remove ' + item.title + ' from suggestions');
+      row.append(remove);
+      list.append(row);
+    }
+  } else {
+    list.append(node('p', 'I’ll use your goal alone. All your items stay in this Base.'));
+  }
+  if (excluded.length) {
+    const details = node('details');
+    details.append(node('summary', 'Left out (' + excluded.length + ')'));
+    const full = included.length === maxNames;
+    if (full)
+      list.append(node('small', 'You can share up to 20 names. Remove one to include another.'));
+    for (const item of excluded) {
+      const row = nameRow(item);
+      const include = button('Include', () => change([item], true));
+      include.setAttribute('aria-label', 'Include ' + item.title + ' in suggestions');
+      include.disabled = full;
+      row.append(include);
+      details.append(row);
+    }
+    list.append(details);
+  }
+  section.append(list);
 }
 
 // Upload only to this Base's own Files. Ignore any last-used folder in the
@@ -188,19 +278,15 @@ export function sourcePicker(c, env, section) {
     b.append(heading, node('small', copy));
     grid.append(b);
   }
-  const labels = sourceLabels(
+  const materials = sourceMaterials(
     page,
     c.baseCollection?.id === id && c.baseCollection.collected?.items
   );
-  const available = new Set(labels.map(item => item.title));
-  // These are the user's explicit choices in this dialog. A failed refresh
-  // must not silently drop them or disguise an old title as a fresh result.
-  const earlier = [...env.selected].filter(title => !available.has(title));
   const failed =
     c.baseCollection?.id === id && c.baseCollection.loaded && !c.baseCollection.collected;
   if (failed) {
     section.append(
-      node('p', 'Couldn’t refresh notes and links. Your selections are still here.'),
+      node('p', 'Couldn’t refresh notes and links. They’re missing from this view.'),
       button('Refresh notes and links', async () => {
         busy(true);
         try {
@@ -211,44 +297,19 @@ export function sourcePicker(c, env, section) {
         }
       })
     );
+  } else if (guided && materials.length) {
+    section.append(node('p', 'You’ve added ' + materialSummary(materials) + '.', 'guide-counts'));
+  } else {
+    section.append(
+      node('p', 'Add anything useful. Each item stays in this Base even if you leave setup.')
+    );
   }
   section.append(grid, detail);
-  if (earlier.length) {
-    section.append(
-      node(
-        'p',
-        'We couldn’t verify the earlier selections below. Uncheck any titles you no longer want to share.'
-      )
-    );
-    labels.unshift(...earlier.map(title => ({ kind: 'Earlier selection', title })));
-  }
+  const labels = sourceLabels(materials);
+  if (guided) return labels;
   if (!labels.length) return;
   const items = node('div', '', 'guide-titles');
-  section.append(node('h3', guided ? 'Which titles can I use for suggestions?' : 'In this Base'));
-  if (guided)
-    section.append(
-      node(
-        'p',
-        'Optional · Choose up to 20. You’ll review them before sending. Pausing clears these checkboxes.'
-      )
-    );
-  for (const { kind, title } of labels) {
-    const label = node(guided ? 'label' : 'div');
-    if (guided) {
-      const box = node('input');
-      box.type = 'checkbox';
-      box.checked = env.selected.has(title);
-      box.onchange = () => {
-        if (box.checked && env.selected.size >= 20) {
-          box.checked = false;
-          status('Choose at most 20 titles.');
-        } else if (box.checked) env.selected.add(title);
-        else env.selected.delete(title);
-      };
-      label.append(box);
-    }
-    label.append(node('span', title), node('small', kind));
-    items.append(label);
-  }
+  section.append(node('h3', 'In this Base'));
+  for (const item of labels) items.append(nameRow(item));
   section.append(items);
 }

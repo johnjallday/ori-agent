@@ -12,7 +12,7 @@ import { client, sandboxHome } from './helpers/music-shortlist-base';
 const sandbox = process.env.ORI_BASE_GUIDE_SANDBOX;
 test.skip(!sandbox, 'Requires an isolated Base setup demo');
 
-test('a custom Base learns from selected titles and keeps only reviewed preferences', async ({
+test('a custom Base summarizes materials and shares only the names kept at review', async ({
   page,
   request,
   baseURL
@@ -122,37 +122,63 @@ test('a custom Base learns from selected titles and keeps only reviewed preferen
       .locator('path')
       .evaluateAll(nodes => nodes.map(n => n.getAttribute('d')));
     expect(new Set(iconPaths).size).toBe(5);
+    const suggest = use('Suggest organization');
+    const send = use('Send and suggest');
+    const skip = use('Skip for now');
+    const counts = sheet.locator('.guide-counts');
+    const shared = sheet.locator('.guide-sharing > .guide-name');
+    const remove = (name: string) => use('Remove ' + name + ' from suggestions');
+    const include = (name: string) => use('Include ' + name + ' in suggestions');
+    await expect(sheet.getByRole('checkbox')).toHaveCount(0);
+    await expect(sheet).not.toContainText('Enter my own areas');
     await shot('03-materials');
+    await suggest.click();
+    await expect(sheet).toContainText('only your goal');
+    await expect(shared).toHaveCount(0);
+    await skip.click();
+    await expect(sheet).toContainText('How can I help going forward?');
+    await use('Back').click();
+    await expect(suggest).toBeVisible();
+    expect(calls).toHaveLength(0);
     await sheet.locator('[data-source=reference]').click();
     const form = page.locator('dialog.music-collected[open]');
     await form.getByLabel('Web address').fill('https://example.com/tiles');
     await form.getByLabel('Title').fill('Blue tile');
     await form.getByLabel('What to remember').fill('Private description');
     await form.getByRole('button', { name: 'Save reference' }).click();
-    await expect(sheet).toContainText('Blue tile');
-    const bookmark = sheet.getByRole('checkbox', { name: /Blue tile/ });
-    await bookmark.check();
+    await expect(counts).toHaveText('You’ve added 1 web link.');
+    await suggest.click();
+    await remove('Blue tile').click();
+    await expect(sheet).toContainText('only your goal');
+    await use('Back').click();
     const collection = '**/assistant-program/collected?room=1';
     await page.route(collection, route => route.fulfill({ status: 503, json: {} }));
     await sheet.locator('[data-source=idea]').click();
     await form.getByLabel('Title').fill('Private idea');
     await form.getByRole('button', { name: 'Save idea' }).click();
     await expect(sheet).toContainText('Couldn’t refresh notes and links.');
-    await expect(bookmark).toBeChecked();
-    await expect(sheet).toContainText('Earlier selection');
+    await expect(counts).toHaveCount(0);
     await expect(use('Refresh notes and links')).toBeInViewport({ ratio: 1 });
+    await expect(suggest).toHaveAccessibleDescription(/review .* before sharing/);
+    await expect(sheet.locator('.guide-disclosure')).toBeInViewport({ ratio: 1 });
     await shot('03a-refresh');
     await page.unroute(collection);
     await use('Refresh notes and links').click();
-    await expect(sheet).toContainText('Private idea');
-    await expect(bookmark).toBeChecked();
+    await expect(counts).toHaveText('You’ve added 1 web link and 1 note.');
+    await suggest.click();
+    await expect(shared).toHaveCount(1);
+    await expect(remove('Private idea')).toBeVisible();
+    await sheet.locator('.guide-sharing summary').click();
+    await include('Blue tile').click();
+    await expect(shared).toHaveCount(2);
+    await use('Back').click();
     await sheet.locator('[data-source=folder]').click();
     const picker = page.locator('dialog.folder-path-dialog');
     await picker.locator('input').fill(folder);
     await shot('04-folder');
     await picker.getByRole('button', { name: 'Use this path' }).click();
     await expect(picker).toBeHidden();
-    await expect(sheet).toContainText('Quotes ' + token);
+    await expect(counts).toHaveText('You’ve added 1 folder, 1 web link and 1 note.');
     await expect(sheet).toContainText('Agents have read-only access.');
     await sheet.locator('[data-source=folder]').click();
     await picker.locator('input').fill(folder);
@@ -168,7 +194,7 @@ test('a custom Base learns from selected titles and keeps only reviewed preferen
       buffer: Buffer.from('Private file text')
     });
     await use('Upload copies').click();
-    await expect(sheet).toContainText('brief.txt');
+    await expect(counts).toHaveText('You’ve added 1 folder, 1 file, 1 web link and 1 note.');
     await sheet.locator('[data-source=workspace]').click();
     await expect(sheet).toContainText('can move its folder');
     await sheet.getByLabel('Workspace to add').selectOption({ label: project });
@@ -185,22 +211,58 @@ test('a custom Base learns from selected titles and keeps only reviewed preferen
     await shot('05a-refusal');
     await use('Add').click();
     await expect(sheet).toContainText('Workspace added to Projects.');
-    await expect(sheet).toContainText(project);
+    const summary = 'You’ve added 1 folder, 1 file, 1 web link, 1 note and 1 workspace.';
+    await expect(counts).toHaveText(summary);
     await use('Pause').click();
     await expect(offer).toContainText('Continue setup');
     await page.reload();
     await button('Continue setup').click();
-    await expect(bookmark).not.toBeChecked();
-    await bookmark.check();
-    await sheet.getByRole('checkbox', { name: /Quotes/ }).check();
-    await shot('06-titles');
-    await use('Review for suggestions').click();
-    await expect(sheet).toContainText('Share this for suggestions?');
+    await expect(counts).toHaveText(summary);
+    await expect(sheet.getByRole('checkbox')).toHaveCount(0);
+    await expect(sheet).not.toContainText('Enter my own areas');
+    await expect(suggest).toHaveAccessibleDescription('You’ll review the names before sharing.');
+    await shot('06-summary');
+    await suggest.click();
+    await expect(sheet).toContainText('Review before sharing');
+    await expect(sheet).not.toContainText('Enter my own areas');
     await expect(sheet).toContainText('local-guide');
-    await expect(sheet).not.toContainText('Private idea');
-    await shot('07-send');
+    await expect(shared).toHaveCount(5);
+    await shot('07-review');
+
+    // A failed local preview must leave no way to send the old list.
+    await page.route(
+      '**' + api + '/base-guide',
+      route => route.fulfill({ status: 503, json: { message: 'Could not refresh the review.' } }),
+      { times: 1 }
+    );
+    await remove('Private idea').click();
+    await expect(sheet.getByRole('alert')).toContainText('Could not refresh the review.');
+    await expect(send).toHaveCount(0);
+    await expect(skip).toBeFocused();
+    await suggest.click();
+    await expect(shared).toHaveCount(4);
+    await expect(remove('Private idea')).toHaveCount(0);
+    await remove('brief.txt').click();
+    await expect(shared).toHaveCount(3);
+    await remove(project).click();
+    await expect(shared).toHaveCount(2);
+    await use('Back').click();
+    await expect(counts).toHaveText(summary);
+    await suggest.click();
+    await expect(shared).toHaveCount(2);
+    await use('Remove all').click();
+    await expect(sheet).toContainText('only your goal');
+    await expect(shared).toHaveCount(0);
+    await shot('07a-goal-only');
+    for (const title of ['Blue tile', 'Quotes ' + token]) {
+      await sheet.locator('.guide-sharing summary').click();
+      await include(title).click();
+      await expect(remove(title)).toBeFocused();
+    }
+    await expect(shared).toHaveCount(2);
+    await shot('07b-send');
     expect(calls).toHaveLength(0);
-    await use('Send and suggest areas').click();
+    await send.click();
     await expect(sheet.getByLabel('Area 1', { exact: true })).toHaveValue('Kitchen design');
     expect(calls).toHaveLength(1);
     expect(JSON.parse(JSON.parse(calls[0]).messages.at(-1).content)).toEqual({
@@ -246,6 +308,12 @@ test('a custom Base learns from selected titles and keeps only reviewed preferen
     await button('Edit setup').click();
     await use('Continue').click();
     await expect(sheet).toContainText('What do you already have?');
+    await skip.click();
+    await expect(sheet).toContainText('Bathroom inspiration');
+    await use('Edit focus areas').click();
+    await expect(sheet.getByLabel('Area 2', { exact: true })).toHaveValue('Bathroom inspiration');
+    await use('Back').click();
+    await expect(suggest).toBeVisible();
     const edit = await get(api + '/base-guide');
     await post(api + '/base-guide', {
       action: 'pause',
@@ -270,7 +338,8 @@ test('a custom Base learns from selected titles and keeps only reviewed preferen
     await expect(offer).toContainText('Bathroom inspiration');
     await room.locator('.music-add > summary').click();
     await room.getByRole('button', { name: 'Folders, files & workspaces' }).click();
-    await expect(sheet).toContainText('Blue tile');
+    for (const name of ['Blue tile', 'Private idea', 'Quotes ' + token, 'brief.txt', project])
+      await expect(sheet.locator('.guide-titles')).toContainText(name);
     await expect(icons).toHaveCount(5);
     await use('Done').click();
     await offer.getByRole('button', { name: 'Talk to Alex ' + token }).click();

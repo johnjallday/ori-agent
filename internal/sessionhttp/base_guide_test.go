@@ -204,3 +204,32 @@ func TestBaseGuideRefusesNonlocalDraftReadsAndWrites(t *testing.T) {
 	h.SetHireLookCheck(func(*http.Request) bool { return false })
 	getGuide(t, h, ws.ID, http.StatusForbidden)
 }
+
+func TestBaseGuideRemovingEveryNameRequiresFreshReview(t *testing.T) {
+	h, ws, g := newGuidedBase(t)
+	calls := 0
+	h.SetWelcomePlanner(func(id, name string) WelcomePlanner {
+		return WelcomePlanner{Provider: "test", Model: "local", Pin: "model", Send: func(_ context.Context, _, payload string) (string, error) {
+			calls++
+			if payload != `{"purpose":"Renovate","titles":[]}` {
+				t.Fatalf("unexpected request %s", payload)
+			}
+			return `{"areas":["Design"]}`, nil
+		}}
+	})
+	a := guideAction{Action: "preview", Revision: g.Revision, Preferences: &basePreferences{Purpose: "Renovate"}, Titles: []string{"Removed"}}
+	var result struct{ Review string }
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &result)
+	a.Action, a.Review, a.Titles = "suggest", result.Review, []string{}
+	welcomePost(t, ws.ID, h.BaseGuide, a, 409, nil)
+	a.Action, a.Review = "preview", ""
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &result)
+	if calls != 0 {
+		t.Fatal("preview contacted the model")
+	}
+	a.Action, a.Review = "suggest", result.Review
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, nil)
+	if calls != 1 {
+		t.Fatal("expected a single purpose-only suggestion request")
+	}
+}
