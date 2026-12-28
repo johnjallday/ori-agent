@@ -149,6 +149,23 @@
     document.title = `${heading} · Ori`;
     restart.hidden = !showRestart;
     renderArchive(op.hq_archive);
+    const trash = byID('reset-workspace-trash');
+    if (trash) {
+      const result = op.workspace_trash;
+      trash.hidden = !result;
+      if (result) {
+        const folders =
+          result.count === 1 ? '1 workspace folder' : result.count + ' workspace folders';
+        setText(
+          trash,
+          result.outcome === 'completed'
+            ? `Moved ${folders} to Trash.`
+            : result.outcome === 'pending'
+              ? `Waiting to move ${folders} to Trash.`
+              : `Ori could not verify the move to Trash for ${folders}.`
+        );
+      }
+    }
     const newBlockers = (op.blockers || []).map(blocker => {
       const item = row(blocker.recovery || '');
       const label = document.createElement('strong');
@@ -274,6 +291,8 @@
       !op.blockers?.length &&
       op.results.length > 0 &&
       (!op.hq_archive || (op.hq_archive.outcome === 'completed' && op.hq_archive.destination)) &&
+      (!op.workspace_trash ||
+        (op.workspace_trash.outcome === 'completed' && op.workspace_trash.count > 0)) &&
       op.results.every(
         result =>
           ['completed', 'preserved'].includes(result.outcome) &&

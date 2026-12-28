@@ -90,7 +90,7 @@ func RecoverBeforeStores(ctx context.Context, lease *resetstate.Lease, options R
 		return ErrJournalInvalid
 	}
 	lease.ExpectOperation()
-	if j.Archive != nil && j.AcceptedBy == lease.Identity() {
+	if (j.Archive != nil || j.Trash != nil) && j.AcceptedBy == lease.Identity() {
 		return ErrRecoveryIncomplete // Never move a folder in the accepting process.
 	}
 
@@ -104,7 +104,8 @@ func RecoverBeforeStores(ctx context.Context, lease *resetstate.Lease, options R
 		// scope; unlike a completed one it claims no category verified.
 		return lease.AuthorizeRecoveredRuntime()
 	case StateBlocked:
-		if j.Archive == nil || j.Operation.Blockers[0].Code != "hq_archive_recovery" {
+		if (j.Archive == nil || j.Operation.Blockers[0].Code != "hq_archive_recovery") &&
+			(j.Trash == nil || j.Operation.Blockers[0].Code != "workspace_trash_recovery") {
 			return ErrRecoveryIncomplete
 		}
 		// A clean new launch may recheck the same archive. This is not a
@@ -121,7 +122,9 @@ func RecoverBeforeStores(ctx context.Context, lease *resetstate.Lease, options R
 
 	targets, configManager, pluginPaths, err := validateRecoveryScope(ctx, lease, j, options)
 	if err != nil {
-		if j.Archive != nil && j.Archive.Stage != archiveVerified && allResultsPending(j.Operation.Results) {
+		if j.Trash != nil && j.Trash.Stage != archiveVerified {
+			blockTrashRecovery(j, options.Now())
+		} else if j.Archive != nil && j.Archive.Stage != archiveVerified && allResultsPending(j.Operation.Results) {
 			blockArchiveRecovery(j, options.Now())
 		} else if allResultsPending(j.Operation.Results) {
 			blockRecovery(j, "recovery_scope_changed", options.Now(), "Reset scope changed before pre-start application; no pending category was applied.")
@@ -157,6 +160,9 @@ func RecoverBeforeStores(ctx context.Context, lease *resetstate.Lease, options R
 
 	j.Operation.State = StateApplying
 	j.Operation.Blockers = []Blocker{}
+	if j.Trash != nil && j.Trash.Stage != archiveVerified {
+		j.Operation.WorkspaceTrash.Outcome = OutcomePending
+	}
 	if j.Archive != nil && j.Archive.Stage != archiveVerified {
 		j.Operation.HQArchive = publicArchiveResult(j, OutcomePending)
 	}
@@ -164,6 +170,13 @@ func RecoverBeforeStores(ctx context.Context, lease *resetstate.Lease, options R
 	j.Operation.UpdatedAt = options.Now().UTC()
 	if err := persistRecoveryJournal(lease, j); err != nil {
 		return err
+	}
+	if err := applyWorkspaceTrash(ctx, lease, j, options.Now, options.archiveHooks); err != nil {
+		if errors.Is(err, ErrAdmissionUncertain) {
+			return err
+		}
+		blockTrashRecovery(j, options.Now())
+		return finishRecovery(lease, j)
 	}
 	if err := applyHQArchive(ctx, lease, j, options.Now, options.archiveHooks); err != nil {
 		if errors.Is(err, ErrAdmissionUncertain) {
@@ -259,6 +272,9 @@ func validateRecoveryScope(ctx context.Context, lease *resetstate.Lease, j *jour
 	if err != nil || len(report.Problems) != 0 || report.SchemaDigest != j.Plan.Evidence.DatabaseSchema || report.Version != j.Plan.Evidence.DatabaseSchemaVersion {
 		return nil, nil, noPlugins, ErrScopeChanged
 	}
+	if err := validateTrashRecoveryScope(ctx, j, expected["settings_fields"], report); err != nil {
+		return nil, nil, noPlugins, err
+	}
 	if err := validateArchiveRecoveryScope(ctx, j, expected, report); err != nil {
 		return nil, nil, noPlugins, err
 	}
@@ -307,7 +323,7 @@ func validatePluginRecoveryScope(root string, j *journal, options RecoveryOption
 	if err != nil {
 		return plugin.ResetPaths{}, err
 	}
-	if (j.Operation.State == StateAwaitingRestart || (j.Archive != nil && j.Archive.Stage != archiveVerified)) && allResultsPending(j.Operation.Results) {
+	if (j.Operation.State == StateAwaitingRestart || (j.Trash != nil && j.Trash.Stage != archiveVerified) || (j.Archive != nil && j.Archive.Stage != archiveVerified)) && allResultsPending(j.Operation.Results) {
 		inventory, problems := plugin.InspectReset(paths)
 		if len(problems) != 0 || inventory.RegistryDigest != evidence.RegistryDigest {
 			return plugin.ResetPaths{}, ErrScopeChanged
@@ -674,6 +690,12 @@ func protectedDigestsUnchanged(ctx context.Context, evidence resolvedEvidence) b
 		if err != nil || resolved != fingerprint.Path {
 			return false
 		}
+		if trash := evidence.WorkspaceTrash; trash != nil && evidence.trashRemainder != "" && fingerprint.Path == trash.Root {
+			if !evidence.trashRemainderIntact(ctx) {
+				return false
+			}
+			continue
+		}
 		if archive := evidence.HQArchive; evidence.archiveRemainder != "" && archive != nil && fingerprint.Path == archive.Root {
 			digest, err := evidence.digestArchiveRemainder(ctx)
 			if err != nil || digest != evidence.archiveRemainder {
@@ -769,6 +791,9 @@ func blockArchiveRecovery(j *journal, now time.Time) {
 }
 
 func blockRecovery(j *journal, code string, now time.Time, message string) {
+	if j.Trash != nil && j.Trash.Stage != archiveVerified {
+		j.Operation.WorkspaceTrash.Outcome = OutcomeFailed
+	}
 	if j.Archive != nil && j.Archive.Stage != archiveVerified {
 		j.Operation.HQArchive = publicArchiveResult(j, OutcomeFailed)
 	}

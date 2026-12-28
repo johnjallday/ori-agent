@@ -74,15 +74,31 @@ Personal HQ here.
 
 ## After resetting Ori
 
-**Reset Selected Data** with **Conversation & app records** selected, and
-**Start Fresh**, leave workspace folders in place by default. Choosing the
-same Workspace Directory again in Welcome keeps your old Personal HQ
+**Start Fresh** initially selects **Move Ori-managed workspaces to Trash** on
+supported local Mac and Linux volumes. Review the Workspace Directory and the
+list of folders. Each folder moves with everything inside it, including any
+saved history and nested workspaces. Personal HQ follows the same choice.
+Confirm the move separately before you type **RESET**. A move can also
+remove a synced folder from your other devices.
+
+Ori moves only verified folders on relaunch. Linked, imported or unverified
+folders, mixed groups, vault packages and unrelated items beside your
+workspaces stay in place. When a safe move is unavailable, Ori keeps the
+folders. If the reviewed folders change during restart, leave the directory
+and Trash intact and follow the recovery message. Ori never falls back to
+permanently deleting a workspace folder.
+
+Choose **Keep my workspace folders** to disconnect all of them instead.
+**Reset Selected Data** with **Conversation & app records** selected also
+leaves workspace folders in place by default. Both choices still clear the
+app records listed in the review. Choosing the same Workspace Directory
+again in Welcome keeps your old Personal HQ
 disconnected, even if it had no checkpoint yet. You can meet a new assistant
 or use **Import Folder** to review and restore the old HQ. Other retained
 checkpoints also wait for an explicit import.
 
-If your current Personal HQ is eligible, you can check **Archive my old
-Personal HQ** in the reset review. Ori shows the source and the proposed
+In **Reset Selected Data**, if your current Personal HQ is eligible, you can
+check **Archive my old Personal HQ** in the review. Ori shows the source and the proposed
 archive location before you confirm. On full relaunch, Ori moves just that
 folder, intact, outside the Workspace Directory. The reset result gives its
 exact location under Ori’s data directory (`hq-archive-<operation-id>-<folder>`).

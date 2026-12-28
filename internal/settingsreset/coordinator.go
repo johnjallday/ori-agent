@@ -18,8 +18,9 @@ var (
 	ErrActiveWork           = errors.New("active or unowned work prevents reset; finish that work and review again")
 	// ErrAgentsFolderUnconfirmed rejects a reset that removes the agents
 	// folder without the second confirmation naming that folder.
-	ErrAgentsFolderUnconfirmed = errors.New("this reset removes the agents in your Workspace Directory; confirm that folder too, then reset again")
-	ErrHQArchiveUnconfirmed    = errors.New("confirm the Personal HQ archive in the current review, or review the reset without it")
+	ErrAgentsFolderUnconfirmed   = errors.New("this reset removes the agents in your Workspace Directory; confirm that folder too, then reset again")
+	ErrWorkspaceTrashUnconfirmed = errors.New("confirm the reviewed workspace folders before moving them to Trash")
+	ErrHQArchiveUnconfirmed      = errors.New("confirm the Personal HQ archive in the current review, or review the reset without it")
 )
 
 // Lifecycle is supplied by runtime construction, never by HTTP. TryFence must
@@ -51,7 +52,8 @@ func NewCoordinator(lease *resetstate.Lease, planner *Planner, lifecycle Lifecyc
 
 func ValidateExecuteRequest(req ExecuteRequest) error {
 	if req.Confirmation != "RESET" || !validID(req.PreviewID) || !validID(req.RequestID) || len(req.ConfirmAgentsFolder) > 4096 ||
-		(req.ConfirmHQArchive != "" && !validArchiveDigest(req.ConfirmHQArchive)) {
+		(req.ConfirmHQArchive != "" && !validArchiveDigest(req.ConfirmHQArchive)) ||
+		(req.ConfirmWorkspaceTrash != "" && !validArchiveDigest(req.ConfirmWorkspaceTrash)) {
 		return ErrInvalidRequest
 	}
 	return nil
@@ -74,6 +76,9 @@ func (c *Coordinator) Stage(ctx context.Context, req ExecuteRequest) (Operation,
 		if existing != nil {
 			operation = c.publicOperation(existing)
 			if existing.Plan.Preview.ID == req.PreviewID && existing.RequestID == req.RequestID {
+				if !confirmedWorkspaceTrash(existing.Plan, req.ConfirmWorkspaceTrash) {
+					return ErrWorkspaceTrashUnconfirmed
+				}
 				if !confirmedHQArchive(existing.Plan, req.ConfirmHQArchive) {
 					return ErrHQArchiveUnconfirmed
 				}
@@ -117,6 +122,9 @@ func (c *Coordinator) Stage(ctx context.Context, req ExecuteRequest) (Operation,
 		// Directory's agents.
 		if folder := plan.Evidence.AgentsFolder; folder != "" && req.ConfirmAgentsFolder != folder {
 			return ErrAgentsFolderUnconfirmed
+		}
+		if !confirmedWorkspaceTrash(plan, req.ConfirmWorkspaceTrash) {
+			return ErrWorkspaceTrashUnconfirmed
 		}
 		if !confirmedHQArchive(plan, req.ConfirmHQArchive) {
 			return ErrHQArchiveUnconfirmed
@@ -180,6 +188,13 @@ func (c *Coordinator) Stage(ctx context.Context, req ExecuteRequest) (Operation,
 	return operation, err
 }
 
+func confirmedWorkspaceTrash(plan resolvedPlan, supplied string) bool {
+	if plan.Evidence.WorkspaceTrash == nil {
+		return supplied == ""
+	}
+	return supplied == plan.Preview.ScopeDigest
+}
+
 func confirmedHQArchive(plan resolvedPlan, supplied string) bool {
 	if plan.Evidence.HQArchive == nil {
 		return supplied == ""
@@ -190,6 +205,9 @@ func confirmedHQArchive(plan resolvedPlan, supplied string) bool {
 func capturePostDrainEvidence(ctx context.Context, j *journal) error {
 	if err := refreshProtectedDigests(ctx, &j.Plan.Evidence); err != nil {
 		return err
+	}
+	if j.Trash != nil {
+		return captureTrashBaseline(ctx, j)
 	}
 	if j.Archive == nil {
 		return nil
@@ -234,6 +252,10 @@ func newJournal(plan resolvedPlan, requestID, identity string, now time.Time) *j
 	j := &journal{Version: SchemaVersion, AcceptedBy: identity, RequestID: requestID, Plan: plan,
 		Operation: Operation{SchemaVersion: SchemaVersion, ID: plan.Preview.OperationID, Intent: plan.Preview.Intent,
 			State: StatePreparing, Revision: 1, Results: []CategoryResult{}, Blockers: []Blocker{}, Restart: plan.Preview.Restart, CreatedAt: now, UpdatedAt: now}}
+	if trash := plan.Evidence.WorkspaceTrash; trash != nil {
+		j.Trash = &trashJournal{archiveJournal: archiveJournal{Consent: j.trashConsent(), Stage: archivePending}}
+		j.Operation.WorkspaceTrash = &WorkspaceTrashResult{Outcome: OutcomePending, Count: len(trash.Folders)}
+	}
 	if plan.Evidence.HQArchive != nil {
 		j.Archive = &archiveJournal{Stage: archivePending, Consent: archiveConsent(j)}
 		j.Operation.HQArchive = publicArchiveResult(j, OutcomePending)
@@ -250,6 +272,9 @@ func newJournal(plan resolvedPlan, requestID, identity string, now time.Time) *j
 }
 
 func blockAdmission(j *journal, code string) {
+	if j.Trash != nil {
+		j.Operation.WorkspaceTrash.Outcome = OutcomeFailed
+	}
 	if j.Archive != nil {
 		j.Operation.HQArchive = publicArchiveResult(j, OutcomeFailed)
 	}
@@ -259,6 +284,9 @@ func blockAdmission(j *journal, code string) {
 }
 
 func uncertainOperation(op Operation) Operation {
+	if t := op.WorkspaceTrash; t != nil && t.Outcome != OutcomeCompleted {
+		op.WorkspaceTrash = &WorkspaceTrashResult{Outcome: OutcomeUnknown, Count: t.Count}
+	}
 	if op.HQArchive != nil && op.HQArchive.Outcome != OutcomeCompleted {
 		op.HQArchive = &HQArchiveResult{Outcome: OutcomeUnknown, Destination: op.HQArchive.Destination,
 			Message: "Ori has not verified the archive outcome. Keep both locations and the reset receipt for recovery."}

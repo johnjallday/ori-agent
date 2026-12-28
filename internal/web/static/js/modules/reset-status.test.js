@@ -16,6 +16,7 @@ function response({
   verified = true,
   blockers = [],
   archive,
+  trash,
   status = 200,
   mime = 'application/json',
   results,
@@ -43,6 +44,7 @@ function response({
         schema_version: 1,
         blockers,
         hq_archive: archive,
+        workspace_trash: trash,
         cancellation,
         restart: managed === undefined ? undefined : { managed },
         results: results ?? [
@@ -572,4 +574,19 @@ test('a canceled receipt is not ready without the normal app header or with cont
     if (check < 5) await h.tick();
   }
   assert.deepEqual(h.applied, []);
+});
+
+test('a verified move to Trash is required before showing reset success', async () => {
+  const h = harness([
+    response({ intent: 'start_fresh', trash: { count: 2, outcome: 'pending' } }),
+    response({ intent: 'start_fresh', revision: 4, trash: { count: 2, outcome: 'completed' } })
+  ]);
+  await h.idle();
+  assert.equal(h.element('reset-setup').hidden, true);
+  await h.tick();
+  assert.match(
+    h.element('reset-workspace-trash').textContent,
+    /Moved 2 workspace folders to Trash/
+  );
+  assert.equal(h.element('reset-setup').hidden, false);
 });

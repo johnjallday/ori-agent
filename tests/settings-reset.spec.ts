@@ -871,4 +871,67 @@ test.describe.serial('Settings reset on an owned installation', () => {
     });
     expect((await assistant()).display_name).toBe('Bea');
   });
+
+  test('Start Fresh binds the reviewed folders, clears consent on Keep and moves only confirmed workspaces', async ({
+    page,
+    request
+  }) => {
+    const projects = join(realpathSync(root), 'trash-review-projects');
+    mkdirSync(projects, { mode: 0o750 });
+    const post = async (route: string, data: unknown) => {
+      const res = await request.post(origin + route, { data });
+      expect(res.ok(), await res.text()).toBeTruthy();
+      return res.json();
+    };
+    await post('/api/settings/workspace-root', { workspace_root: projects });
+    const created = await post('/api/workspaces', { name: 'Sketchbook' });
+    const source = join(projects, 'sketchbook');
+    const loose = join(projects, 'unrelated.txt');
+    writeFileSync(loose, 'outside');
+    writeFileSync(join(source, 'song.txt'), 'inside');
+    await post(`/api/workspaces/${created.folder.id}/continuity/prepare`, {});
+    await openSettings(page, request);
+    await page.locator('#startFreshBtn').click();
+    const review = page.locator('#resetWorkspaceReview');
+    await expect(review).toBeVisible();
+    const reason = await page.locator('#resetWorkspaceNotice').innerText();
+    test.skip(reason.includes('System Trash is unavailable'), 'requires local rename-based Trash');
+    const trash = page.locator('#resetWorkspaceTrash');
+    const consent = page.locator('#resetWorkspaceCheck');
+    const confirmation = page.locator('#resetConfirmInput');
+    await expect(trash).toBeChecked();
+    await expect(page.locator('#resetWorkspaceList li')).toHaveText(['sketchbook']);
+    await expect(page.locator('#resetArchiveReview')).toBeHidden();
+    await consent.check();
+    await confirmation.fill('RESET');
+    await page.locator('#resetWorkspaceKeep').check();
+    await expect(consent).toBeHidden();
+    await expect(confirmation).toHaveValue('');
+    await trash.check();
+    await expect(consent).toBeVisible();
+    await expect(consent).not.toBeChecked();
+    await confirmation.fill('RESET');
+    await page.locator('#resetAgentsFolderCheck').check();
+    await expect(page.locator('#confirmResetBtn')).toBeDisabled();
+    await consent.check();
+    await page.locator('#confirmResetBtn').click();
+    const url = await stagedStatus(page);
+    expect(existsSync(source)).toBe(true);
+    await stopServer();
+    await startServer();
+    await expect(page.getByRole('heading', { name: 'Welcome to Ori.' })).toBeVisible({
+      timeout: 20000
+    });
+    await expect(page.locator('#reset-workspace-trash')).toHaveText(
+      'Moved 1 workspace folder to Trash.'
+    );
+    const dir =
+      process.platform === 'darwin'
+        ? join(root, 'home', '.Trash')
+        : join(root, 'home', '.local', 'share', 'Trash', 'files');
+    const dest = join(dir, `sketchbook (Ori ${new URL(url).searchParams.get('operation')})`);
+    expect(readFileSync(join(dest, 'song.txt'), 'utf8')).toBe('inside');
+    expect(existsSync(source)).toBe(false);
+    expect(readFileSync(loose, 'utf8')).toBe('outside');
+  });
 });

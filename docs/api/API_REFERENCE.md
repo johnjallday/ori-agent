@@ -1056,6 +1056,27 @@ admitted: `409` `{"code": "agents_folder_confirmation_required"}`. The reset
 removes each agent folder (one holding `agent_settings.json`) and all runtime
 state in `<data dir>/agent_state/`; every other file in `Agents/` is kept.
 
+### Start Fresh workspace folders
+
+Settings initially requests
+`GET /api/reset/preview?intent=start_fresh&workspace_folders=trash`.
+The response includes `workspace_folders.root`, a list of direct child names
+in `workspace_folders.folders`, and the count of registered workspaces left
+in place in `workspace_folders.kept`. Each listed folder moves intact, including
+any verified nested workspaces. An empty list grants no move authority.
+
+For a nonempty list the client must explicitly confirm the move and send
+`confirm_workspace_trash` equal to that preview's `scope_digest` on
+`POST /api/reset`, alongside the usual confirmations. A missing or mismatched
+confirmation returns 409 with `workspace_trash_confirmation_required`.
+The operation reports `workspace_trash.count` and `workspace_trash.outcome`
+separately from the app data categories.
+
+To keep folders, request a new preview with `workspace_folders=keep` and
+omit the move confirmation. Omitting the option preserves legacy behavior.
+The option is exclusive to Start Fresh and cannot be combined with
+`archive_personal_hq`. The client never supplies folder paths for a move.
+
 ## Vault API
 
 Vault endpoints manage encrypted private records, workspace-scoped persistent grants, and password-protected exports.

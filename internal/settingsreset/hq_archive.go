@@ -215,6 +215,13 @@ func verifyHQArchiveScope(ctx context.Context, plan resolvedPlan, root, operatio
 }
 
 func verifyArchiveWorkspaceFile(ctx context.Context, source string, record database.ResetHQRecord) error {
+	return verifyNativeFolder(ctx, source, database.ResetWorkspace{ID: record.ID, Slug: record.Slug, Kind: "workspace", Status: "active"})
+}
+
+// The ordinary workspace creation path can omit the local owner from the
+// folder mirror. Only a matching native local SQLite registration permits
+// that omission. The separate HQ archive still requires an explicit owner.
+func verifyNativeFolder(ctx context.Context, source string, record database.ResetWorkspace) error {
 	if canonical, err := resolvePath(source); err != nil || canonical != source {
 		return errArchiveWorkspace
 	}
@@ -232,8 +239,13 @@ func verifyArchiveWorkspaceFile(ctx context.Context, source string, record datab
 		Project string         `json:"project_path"`
 		Shared  map[string]any `json:"shared_data"`
 	}
-	if json.Unmarshal(data, &disk) != nil || disk.ID != record.ID || disk.Owner != "local" ||
-		disk.Parent != "" || disk.Slug != record.Slug || disk.Kind == "group" || disk.Status != "active" ||
+	if json.Unmarshal(data, &disk) != nil {
+		return errArchiveWorkspace
+	}
+	ownerMatches := disk.Owner == "local" || (record.Native && disk.Owner == "")
+	kindMatches := disk.Kind == record.Kind || (disk.Kind == "" && record.Kind == "workspace")
+	if !ownerMatches || !kindMatches || disk.ID != record.ID ||
+		disk.Parent != record.Parent || disk.Slug != record.Slug || disk.Status != record.Status ||
 		workspace.ShapeFromSharedData(disk.Shared) != workspace.ShapeManaged {
 		return errArchiveWorkspace
 	}
@@ -297,6 +309,12 @@ func openArchiveParents(source, destination string) (archiveParents, error) {
 // Archive hashing refuses nested mounts and workspaces even when not loaded
 // in the live cache. Symlinks are kept as links; we never open their targets.
 func archiveTreeDigest(ctx context.Context, path string, wanted archiveEntry) (string, error) {
+	return managedTreeDigest(ctx, path, wanted, nil)
+}
+
+// A group can move intact only when every nested workspace marker belongs to
+// a verified member. The ordinary HQ archive never permits nested markers.
+func managedTreeDigest(ctx context.Context, path string, wanted archiveEntry, members map[string]database.ResetWorkspace) (string, error) {
 	root, err := os.OpenRoot(path) // #nosec G703 -- canonical native HQ or deterministic archive path.
 	if err != nil {
 		return "", errArchiveContents
@@ -308,9 +326,14 @@ func archiveTreeDigest(ctx context.Context, path string, wanted archiveEntry) (s
 			if err != nil || entry.Mount != wanted.Mount || entry.Identity.Device != wanted.Identity.Device {
 				return errArchiveVolume
 			}
-			if current != path && (strings.HasSuffix(strings.ToLower(info.Name()), ".orivault") ||
-				(strings.EqualFold(info.Name(), workspace.WorkspaceConfigFile) && filepath.Dir(current) != path)) {
+			if current != path && strings.HasSuffix(strings.ToLower(info.Name()), ".orivault") {
 				return errArchiveOverlap
+			}
+			if strings.EqualFold(info.Name(), workspace.WorkspaceConfigFile) && filepath.Dir(current) != path {
+				rel, err := filepath.Rel(path, filepath.Dir(current))
+				if _, ok := members[rel]; err != nil || !ok || info.Name() != workspace.WorkspaceConfigFile {
+					return errArchiveOverlap
+				}
 			}
 			return nil
 		},

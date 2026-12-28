@@ -21,6 +21,9 @@ func (op Operation) VerifiedComplete() bool {
 	if op.HQArchive != nil && (op.HQArchive.Outcome != OutcomeCompleted || op.HQArchive.Destination == "") {
 		return false
 	}
+	if t := op.WorkspaceTrash; t != nil && (op.Intent != IntentStartFresh || op.HQArchive != nil || t.Outcome != OutcomeCompleted || t.Count <= 0) {
+		return false
+	}
 	resultIDs := make([]CategoryID, 0, len(op.Results))
 	for _, result := range op.Results {
 		if !verifiedCategory(result) {

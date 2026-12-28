@@ -630,10 +630,39 @@ facts only.
   explicit preflight blocker with manual recovery. A default path is not proof
   of exclusive ownership of shared HOME usage or legacy stores.
 
+## Start Fresh workspace folders
+
+The Start Fresh dialog requests `workspace_folders=trash` first. The person
+must confirm the exact list and the sync warning before submitting. Choosing
+`keep` refreshes the review and clears every confirmation. Omitting the option
+keeps the legacy contract. An older receipt can never authorize a Trash move.
+The independent agent, skill and plugin list removals still require their own
+confirmation. See the [API contract](../api/API_REFERENCE.md#start-fresh-workspace-folders).
+
+The read-only inventory joins local workspace records to the live FileStore,
+canonical folder names and disk identities. An existing attachment must be
+native and ordinary. A newly created local record awaiting its first
+attachment also requires its own exact primary directory binding. An unrelated
+reference to the same folder protects it. Groups move as a unit only when
+every nested workspace is verified. Linked or imported workspaces, unregistered
+folders, pending mutations, nested mounts and vault packages cannot be carried
+along. The confirmed Workspace Directory itself stays in place.
+
+Recovery independently checks the installation, registration inventory,
+folder identities and contents, the remainder of the directory and the home
+Trash location. It records intent before the first exclusive, same-volume
+rename. Each move has a deterministic destination containing the operation ID
+in the Mac or FreeDesktop Trash. Linux also gets a matching restore record.
+There is no fallback to copying or permanent deletion. If interrupted, Ori can
+resume only with each reviewed folder intact in exactly one expected location.
+It verifies the batch before clearing app records. Later category retries do
+not depend on the user keeping verified folders in Trash.
+
 ## Optional Personal HQ archive
 
-This is an opt-in within **Conversation & app records**, also available in
-**Start Fresh**. It is not a category and never broadens the category selection.
+This is an opt-in within **Conversation & app records** in **Reset Selected
+Data**. Legacy Start Fresh requests without the workspace choice can also
+review it. It is not a category and never broadens the category selection.
 The default (also `archive_personal_hq=false`) does not move any files. Preview
 accepts an explicit `archive_personal_hq=true`, never a source or destination.
 The reviewed plan includes the exact pair, native workspace ID, directory/file
@@ -680,9 +709,9 @@ for explicit import and the limits of file-only preservation.
 accepts repeated `category` parameters. Legacy boolean query options normalize
 only to their original families; mixed forms, duplicate/unknown keys, missing
 intent on the new form, empty selections, arbitrary paths and oversized queries
-are rejected before reading owners. Start Fresh accepts only
-`intent=start_fresh` with no client category list; the server supplies its fixed
-category set and exact owner inventory. Responses are `Cache-Control: no-store`
+are rejected before reading owners. Start Fresh accepts `intent=start_fresh`
+and the optional workspace choice described above. The server supplies its
+fixed category set and exact owner inventory. Responses are `Cache-Control: no-store`
 and inspection has a five-second context.
 
 - The builder supplies its real config, agent, setup, session DB/upload, folder,
