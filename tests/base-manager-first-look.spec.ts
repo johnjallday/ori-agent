@@ -45,7 +45,13 @@ async function shot(page: Page, name: string) {
   ).toBeTruthy();
 }
 
-async function start(page: Page, request: APIRequestContext, code = false, model = '') {
+async function start(
+  page: Page,
+  request: APIRequestContext,
+  code = false,
+  model = '',
+  collection = false
+) {
   const root = realpathSync(sandbox!);
   expect(readFileSync(join(root, '.ori-demo-owner'), 'utf8').trim()).toBe(
     'worktree=' + realpathSync('.')
@@ -70,23 +76,26 @@ async function start(page: Page, request: APIRequestContext, code = false, model
   await expect(page.locator('.interest-base .base-offer')).toBeVisible();
   const api = '/api/workspaces/' + (await page.locator('body').getAttribute('data-interest-base'));
   const sheet = page.locator('dialog.base-guide[open]');
-  const press = async (name: string) =>
+  const press = async (name: string | RegExp) =>
     sheet.getByRole('button', { name, exact: true }).press('Enter');
   const dir = join(home, 'Work ' + randomUUID().slice(0, 8));
   mkdirSync(dir);
-  for (const name of ['Atlas', 'Private']) mkdirSync(join(dir, name));
-  writeFileSync(
-    join(dir, 'Atlas', 'Roadmap.md'),
-    'Plan a rehearsal on Tuesday. Confirm speakers.',
-    { flag: 'wx' }
-  );
-  writeFileSync(join(dir, 'Atlas', 'Launch checklist.txt'), 'Unapproved checklist content', {
-    flag: 'wx'
-  });
+  const main = collection ? 'Projects' : 'Atlas';
+  for (const name of [main, 'Private']) mkdirSync(join(dir, name));
+  if (!collection) {
+    writeFileSync(
+      join(dir, 'Atlas', 'Roadmap.md'),
+      'Plan a rehearsal on Tuesday. Confirm speakers.',
+      { flag: 'wx' }
+    );
+    writeFileSync(join(dir, 'Atlas', 'Launch checklist.txt'), 'Unapproved checklist content', {
+      flag: 'wx'
+    });
+  }
   writeFileSync(join(dir, 'Private', 'Secret.txt'), 'Never inspect', { flag: 'wx' });
   await page.locator('[data-guide=open]').press('Enter');
   if (code) await press('Add other folders, files, links or notes');
-  for (const name of ['Atlas', 'Private']) {
+  for (const name of [main, 'Private']) {
     await sheet.locator('[data-source=folder]').click();
     const picker = page.locator('dialog.folder-path-dialog');
     await picker.locator('input').fill(join(dir, name));
@@ -136,11 +145,11 @@ test('choose materials from setup, skip and return from Overview without inspect
   expect((await get(api + '/base-guide')).draft).toBeUndefined();
 });
 
-test('continue a local look, skip nested folders, and recover from interruption', async ({
+test('stop automatic batches, exclude nested folders and refuse stale resume', async ({
   page,
   request
 }) => {
-  const { dir, press, sheet } = await start(page, request, true);
+  const { dir, press, sheet, api } = await start(page, request, true);
   for (const name of ['Plans', 'Restricted', 'node_modules']) {
     mkdirSync(join(dir, 'Atlas', name));
     writeFileSync(join(dir, 'Atlas', name, name + ' file.txt'), 'Private file contents', {
@@ -151,12 +160,34 @@ test('continue a local look, skip nested folders, and recover from interruption'
   await press('Review my Base');
   await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
   await sheet.getByLabel(/Skip inside folders/).fill('Restricted');
-  await press('Inspect on this device');
-  await expect(sheet.getByRole('heading')).toHaveText('Partial first look');
+  const pause = async () => {
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => (release = resolve));
+    const endpoint = '**' + api + '/base-guide';
+    await page.route(endpoint, async route => {
+      const data = route.request().postDataJSON();
+      if (data?.action === 'look_inspect' && data.look.pages) {
+        await hold;
+        return route.abort();
+      }
+      return route.continue();
+    });
+    await press('Inspect on this device');
+    await expect(sheet.getByRole('status')).toContainText('found so far');
+    await shot(page, '07-progress');
+    await press('Stop');
+    release();
+    await page.unroute(endpoint);
+    await expect(sheet).toContainText('Partial overview');
+  };
+  await pause();
   await expect(sheet).toContainText('2 skipped');
-  await expect(sheet).not.toContainText('Plans file.txt');
+  await expect(sheet.locator('.look-tree')).toHaveCount(0);
   await shot(page, '02-partial');
-  await press('Continue');
+  await press('Resume inspection');
+  await expect(sheet).toContainText('Inside Atlas');
+  await expect(sheet.locator('.look-tree')).toHaveCount(0);
+  await sheet.getByText('View inspection details').press('Enter');
   await expect(sheet).toContainText('Plans file.txt');
   await expect(sheet).toContainText('Go module');
   await expect(sheet).not.toContainText(
@@ -166,13 +197,13 @@ test('continue a local look, skip nested folders, and recover from interruption'
   await press('Change materials');
   await expect(sheet.getByLabel(/Skip inside folders/)).toHaveValue('Restricted');
   await expect(sheet.getByRole('checkbox', { name: /Private/ })).not.toBeChecked();
-  await press('Inspect on this device');
-  await expect(sheet.getByRole('heading')).toHaveText('Partial first look');
+  await pause();
   writeFileSync(join(dir, 'Atlas', 'added.txt'), 'Changed', { flag: 'wx' });
-  await press('Continue');
+  await press('Resume inspection');
   await expect(sheet.getByRole('alert')).toContainText('changed');
   await press('Change materials');
   await press('Inspect on this device');
+  await sheet.getByText('View inspection details').press('Enter');
   await expect(sheet).toContainText('added.txt');
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
@@ -191,7 +222,7 @@ test('rebuild a reduced preview, decline, then reject changed evidence', async (
   await press('Review my Base');
   await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
   await press('Inspect on this device');
-  await press('Review what to share');
+  await press(/^Ask .+ to summarize$/);
   await expect(sheet).toContainText('stand-in-one');
   await sheet
     .getByRole('button', { name: 'Remove Launch checklist.txt from summary' })
@@ -202,14 +233,16 @@ test('rebuild a reduced preview, decline, then reject changed evidence', async (
   await expect(sheet).not.toContainText('Checking the manager');
   await shot(page, '03-reduced');
   await press('Back to first look');
+  await sheet.getByText('View inspection details').press('Enter');
   await expect(sheet).toContainText('Launch checklist.txt');
-  await press('Review what to share');
+  await press(/^Ask .+ to summarize$/);
+  await expect(sheet.getByRole('button', { name: 'Send and summarize' })).toBeVisible();
   await expect(sheet).not.toContainText('Launch checklist.txt');
   expect(actions).not.toContain('look_suggest');
   writeFileSync(join(dir, 'Atlas', 'Roadmap.md'), 'Replaced');
-  await press('Send to manager');
+  await press('Send and summarize');
   await expect(sheet.getByRole('alert')).toContainText('changed');
-  await expect(sheet.getByText('Send to manager')).toHaveCount(0);
+  await expect(sheet.getByText('Send and summarize')).toHaveCount(0);
   await shot(page, '03-stale');
   await press('Skip');
   await expect(sheet).toHaveCount(0);
@@ -227,22 +260,23 @@ test('retry preserves removals and exact folder names containing commas', async 
   await press('Review my Base');
   await sheet.getByLabel(/Skip inside folders/).fill('Taxes, 2025\nBackups');
   await press('Inspect on this device');
-  await press('Continue');
   await expect(sheet).toContainText('1 skipped · 1 unavailable');
+  await sheet.getByText('View inspection details').press('Enter');
+  await expect(sheet).toContainText('Roadmap.md');
   await expect(sheet).not.toContainText(/Taxes|Returns/);
   await shot(page, '06-unavailable');
-  await press('Review what to share');
+  await press(/^Ask .+ to summarize$/);
   await press('Remove Roadmap.md from summary');
   await expect(sheet.getByRole('button', { name: 'Restore removed items' })).toBeVisible();
   await expect(sheet).not.toContainText('Roadmap.md');
   await press('Back to first look');
   writeFileSync(join(project, 'A.txt'), 'New', { flag: 'wx' });
   await press('Retry');
-  await press('Continue');
   await expect(sheet.getByRole('button', { name: 'Continue' })).toHaveCount(0);
   await expect(sheet).toContainText('1 skipped · 1 unavailable');
+  await sheet.getByText('View inspection details').press('Enter');
   await expect(sheet).toContainText('A.txt');
-  await press('Review what to share');
+  await press(/^Ask .+ to summarize$/);
   const payload = sheet.locator('.look-payload pre').first();
   await expect(payload).toContainText('A.txt');
   await expect(payload).not.toContainText(/Roadmap|Taxes|Returns|Private/);
@@ -265,11 +299,12 @@ test('an unavailable model leaves the local review intact', async ({ page, reque
   await press('Review my Base');
   await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
   await press('Inspect on this device');
-  await press('Review what to share');
+  await press(/^Ask .+ to summarize$/);
   await expect(sheet.getByRole('alert')).toContainText('unavailable');
-  await expect(sheet.getByText('Send to manager')).toHaveCount(0);
+  await expect(sheet.getByText('Send and summarize')).toHaveCount(0);
   await shot(page, '03-offline');
   await press('Back to first look');
+  await sheet.getByText('View inspection details').press('Enter');
   await expect(sheet).toContainText('Roadmap.md');
   await press('Done');
   await expect(sheet).toHaveCount(0);
@@ -312,10 +347,12 @@ test('close during inspection, then finish locally with the model offline', asyn
   await page.locator('[data-guide=look]').press('Enter');
   await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
   await press('Inspect on this device');
+  await sheet.getByText('View inspection details').press('Enter');
   await expect(sheet).toContainText('Roadmap.md');
   await expect(sheet).not.toContainText('Secret');
+  await sheet.getByText('View inspection details').press('Enter');
   await shot(page, '06-local-dark');
-  await press('Review what to share');
+  await press(/^Ask .+ to summarize$/);
   await press('Back to first look');
   expect(actions).toEqual([
     'look_sources',
@@ -324,14 +361,15 @@ test('close during inspection, then finish locally with the model offline', asyn
     'look_inspect',
     'look_preview'
   ]);
-  await press('Review what to share');
-  const send = sheet.getByRole('button', { name: 'Send to manager' });
+  await press(/^Ask .+ to summarize$/);
+  const send = sheet.getByRole('button', { name: 'Send and summarize' });
   await expect(send.or(sheet.getByRole('alert'))).toBeVisible();
-  if (await send.isVisible()) await press('Send to manager');
+  if (await send.isVisible()) await press('Send and summarize');
   await expect(sheet.getByRole('alert')).toContainText(/unavailable|No usable reply/);
   await expect(send).toHaveCount(0);
   await shot(page, '06-disconnected');
   await press('Back to first look');
+  await sheet.getByText('View inspection details').press('Enter');
   await expect(sheet).toContainText('Roadmap.md');
   await press('Done');
   await expect(sheet).toHaveCount(0);
@@ -376,9 +414,9 @@ test('live manager receives only reviewed evidence and offers a confirmed next s
         otherWrites.push(path);
     });
     await press('Inspect on this device');
-    await press('Continue');
+    await sheet.getByText('View inspection details').press('Enter');
     await expect(sheet).toContainText('Meeting.txt');
-    await press('Review what to share');
+    await press(/^Ask .+ to summarize$/);
     await expect(sheet).toContainText(model!);
     await sheet.getByRole('button', { name: 'Remove Meeting.txt from summary' }).press('Enter');
     const exact = sheet.locator('.look-payload pre');
@@ -392,7 +430,7 @@ test('live manager receives only reviewed evidence and offers a confirmed next s
     expect(relay.turns).toHaveLength(0);
     await sheet.getByText('Exact request').press('Enter');
     await shot(page, '04-live-preview');
-    await press('Send to manager');
+    await press('Send and summarize');
     await expect(sheet.locator('.look-choice, [role=alert]').first()).toBeVisible({
       timeout: 50000
     });
@@ -465,6 +503,7 @@ test('live manager receives only reviewed evidence and offers a confirmed next s
     await shot(page, '05-answer');
     expect(reads).toHaveLength(1);
     await press('Back to first look');
+    await sheet.getByText('View inspection details').press('Enter');
     await expect(sheet).toContainText('Roadmap.md');
     await press('Done');
     await expect(sheet).toHaveCount(0);
@@ -507,8 +546,8 @@ test('cancel a note by keyboard and carry only reviewed names into grouping', as
   await press('Review my Base');
   await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
   await press('Inspect on this device');
-  await press('Review what to share');
-  await press('Send to manager');
+  await press(/^Ask .+ to summarize$/);
+  await press('Send and summarize');
   await press('Draft a priority note');
   await form.getByText('Cancel').press('Enter');
   await expect(sheet.getByText('Draft a priority note')).toBeFocused();
@@ -521,4 +560,169 @@ test('cancel a note by keyboard and carry only reviewed names into grouping', as
   const room = await get(api + '/assistant-program/collected?room=1');
   expect(room.items).toHaveLength(1);
   expect(room.collection.groups).toBeUndefined();
+});
+
+test('a wide collection keeps examples and can focus beyond the first preview', async ({
+  page,
+  request
+}) => {
+  const { dir, sheet, press } = await start(page, request, false, '', true);
+  const names = Array.from({ length: 60 }, (_, i) => 'Project ' + String(i).padStart(2, '0'));
+  for (const name of names) {
+    const folder = join(dir, 'Projects', name);
+    mkdirSync(folder);
+    for (const file of ['README.md', 'go.mod'])
+      writeFileSync(join(folder, file), 'Not shared', { flag: 'wx' });
+  }
+  await press('Review my Base');
+  await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
+  await press('Inspect on this device');
+  await expect(sheet).toContainText('60 likely projects', { timeout: 20000 });
+  await expect(sheet).toContainText('Your manager picks up to six highlights from the preview.');
+  await expect(sheet).toContainText('Show 55 more');
+  await shot(page, '07-wide');
+  await press(/^Ask .+ to summarize$/);
+  const exact = sheet.locator('.look-payload pre').first();
+  await expect(exact).toContainText('README.md');
+  const payload = await exact.textContent();
+  const { items } = JSON.parse(payload!);
+  expect(items).toHaveLength(48);
+  expect(items.filter((item: { title: string }) => item.title === 'README.md')).toHaveLength(6);
+  const hidden = names.find(name => !payload!.includes(name))!;
+  await press('Back to first look');
+  await press('Choose projects');
+  const boxes = sheet.getByRole('checkbox');
+  await expect(boxes).toHaveCount(60);
+  await sheet.getByRole('checkbox', { name: new RegExp(hidden) }).press('Space');
+  for (const box of (await boxes.all()).slice(0, 6)) {
+    if (!(await box.isChecked()) && (await box.isEnabled())) await box.press('Space');
+  }
+  await expect(sheet).toContainText('6 of 6 selected');
+  await expect(sheet.locator('input:disabled')).toHaveCount(54);
+  await press('Review selection');
+  await expect(exact).toContainText(hidden);
+  const focused = JSON.parse((await exact.textContent())!);
+  expect(focused.folders).toHaveLength(6);
+  expect(focused.items).toHaveLength(18);
+  await expect(exact).not.toContainText(/Projects|Private|Not shared/);
+  await press('Back to first look');
+  await press('Done');
+});
+
+test('live manager summarizes selected projects and only the approved README', async ({
+  page,
+  request
+}) => {
+  const model = process.env.ORI_LOOK_OLLAMA;
+  test.skip(!model, 'Requires an explicit local model');
+  test.setTimeout(150000);
+  const relay = await observeLocalManager(process.env.OLLAMA_BASE_URL!);
+  try {
+    const { dir, sheet, press } = await start(page, request, true, model, true);
+    const projects = join(dir, 'Projects');
+    const add = (file: string, text: string) =>
+      writeFileSync(join(projects, file), text, { flag: 'wx' });
+    for (const name of ['Atlas', 'Atlas/src', 'Atlas/tests', 'Beacon', 'Archive', 'Confidential'])
+      mkdirSync(join(projects, name));
+    for (let i = 1; i <= 90; i++) add('Atlas/record-' + i + '.csv', 'Unapproved records');
+    add('Atlas/pyproject.toml', 'private data');
+    add('Atlas/README.md', 'Unapproved Atlas description');
+    add('Beacon/go.mod', 'private module');
+    add('Beacon/README.md', 'Beacon turns short journal entries into a printable travel log.');
+    add('Archive/package.json', 'unapproved package');
+    add('Confidential/Budget.csv', 'Private figures');
+    const before = snapshot(dir);
+    const actions: string[] = [];
+    page.on('request', r => {
+      if (r.method() === 'POST' && r.url().endsWith('/base-guide'))
+        actions.push(r.postDataJSON().action);
+    });
+    await press('Review my Base');
+    await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
+    await sheet.getByLabel(/Skip inside folders/).fill('Confidential');
+    await press('Inspect on this device');
+    await expect(sheet.getByRole('heading', { level: 2 })).toHaveText('Inside Projects');
+    await expect(sheet).toContainText('3 likely projects');
+    await expect(sheet).toContainText('92 files');
+    await expect(sheet).toContainText('Go module');
+    await expect(sheet).toContainText('Python project');
+    await expect(sheet).not.toContainText(/record-1|Budget|Confidential/);
+    await expect(sheet.locator('.look-tree')).toHaveCount(0);
+    expect(actions.filter(a => a === 'look_inspect').length).toBeGreaterThan(1);
+    expect(relay.turns).toHaveLength(0);
+    await shot(page, '07-projects');
+    await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot(page, '07-projects-mobile');
+    await press(/^Ask .+ to summarize$/);
+    const exact = sheet.locator('.look-payload pre');
+    await expect(exact.first()).toContainText('Archive');
+    await expect(exact.first()).toContainText('Beacon');
+    await expect(exact.first()).toContainText('Atlas');
+    await press('Back to first look');
+    await press('Choose projects');
+    for (const project of ['Atlas', 'Beacon'])
+      await sheet.getByRole('checkbox', { name: new RegExp(project) }).press('Space');
+    await shot(page, '07-focus');
+    await press('Review selection');
+    await expect(exact.first()).toContainText('Beacon');
+    const [payload, instructions] = await exact.allTextContents();
+    expect(payload).not.toMatch(
+      /Projects|Archive|Budget|Confidential|Private|journal|Unapproved|private module|travel log|\//
+    );
+    const data = JSON.parse(payload);
+    expect(data.folders).toHaveLength(2);
+    expect(data.items.filter((row: { title: string }) => row.title === 'README.md')).toHaveLength(
+      2
+    );
+    expect(data.items.length).toBeLessThan(20);
+    expect(relay.turns).toHaveLength(0);
+    await page.setViewportSize({ width: 1280, height: 880 });
+    await shot(page, '07-project-preview');
+    await press('Send and summarize');
+    await expect(sheet.locator('.look-choice, [role=alert]').first()).toBeVisible({
+      timeout: 50000
+    });
+    expect(relay.turns).toHaveLength(1);
+    expect(relay.turns[0].messages.map(m => m.content)).toEqual([instructions, payload]);
+    expect(relay.turns[0].tools ?? []).toEqual([]);
+    await expect(sheet.locator('.look-highlights')).toContainText('Atlas');
+    await expect(sheet.locator('.look-highlights')).toContainText('Beacon');
+    await shot(page, '07-project-summary');
+    await press('Summarize from a document');
+    await expect(sheet).toContainText('Read Projects › Beacon › README.md locally');
+    expect(actions).not.toContain('look_read');
+    await shot(page, '07-readme-choices');
+    await press('Read Projects › Beacon › README.md locally');
+    await expect(sheet.locator('.look-quote')).toContainText('travel log');
+    expect(actions.filter(a => a === 'look_read')).toHaveLength(1);
+    const [approved, followup] = await exact.allTextContents();
+    expect(approved).not.toMatch(/Atlas|Archive|private module|go.mod/);
+    expect(relay.turns).toHaveLength(1);
+    await press('Keep on this device');
+    await press('Review excerpt');
+    await expect(exact.first()).toHaveText(approved);
+    expect(relay.turns).toHaveLength(1);
+    await press('Share this excerpt');
+    await expect(
+      sheet
+        .locator('h2, [role=alert]')
+        .filter({ hasText: /Project summary|No answer|changed|unavailable/i })
+        .first()
+    ).toBeVisible({ timeout: 50000 });
+    expect(relay.turns).toHaveLength(2);
+    expect(relay.turns[1].messages.map(m => m.content)).toEqual([followup, approved]);
+    expect(relay.turns[1].tools ?? []).toEqual([]);
+    await expect(sheet).toContainText('From Projects › Beacon › README.md');
+    expect(JSON.parse(approved).excerpt).toContain(await sheet.locator('.look-quote').innerText());
+    await shot(page, '07-project-answer');
+    await press('Back to summary');
+    await expect(sheet.locator('.look-highlights')).toContainText('Beacon');
+    await press('Dismiss');
+    expect(snapshot(dir)).toEqual(before);
+    expect(actions.filter(a => a === 'look_read')).toHaveLength(1);
+    expect(relay.turns).toHaveLength(2);
+  } finally {
+    await relay.stop();
+  }
 });

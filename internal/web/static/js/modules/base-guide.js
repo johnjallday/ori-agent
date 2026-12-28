@@ -66,7 +66,7 @@ export async function guideRequest(id, body, request = fetch, signal) {
       return data;
     if (
       body.action === 'look_suggest' &&
-      data.observation &&
+      (data.observation || data.summaries?.length) &&
       data.question &&
       data.choices?.length >= 2
     )

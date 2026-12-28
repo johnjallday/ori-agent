@@ -35,6 +35,7 @@ type lookFile struct {
 }
 
 type lookResult struct {
+	Folders     []lookBrief `json:"folders,omitempty"`
 	Labels      []lookEntry `json:"labels"`
 	Skipped     int         `json:"skipped"`
 	Unavailable int         `json:"unavailable"`
@@ -262,7 +263,7 @@ func (h *Handler) inspectBase(ctx context.Context, c lookCatalog, req lookReques
 		return nil, workspace.ErrSourceChanged
 	}
 	if advance {
-		// One initial page, then up to four more per explicit Continue.
+		// One initial page, then up to four more per subsequent batch.
 		limit := 1
 		if req.Inspection != "" {
 			limit = req.Pages + 4

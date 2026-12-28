@@ -1,5 +1,13 @@
 import { node, button } from './personal-vault.js';
 import { reviewRows } from './base-groups.js';
+import {
+  chooseFolders,
+  directCounts,
+  folderOptions,
+  folderSignals,
+  showFolders,
+  showHighlights
+} from './base-look-overview.js';
 
 export function lookCounts(result) {
   const counts = new Map();
@@ -144,17 +152,24 @@ export function reviewBase({
     footer.append(b);
     return b;
   }
-  async function run(message, work) {
+  async function run(message, work, stoppable = false) {
     if (pending || !current()) return;
     const controller = new AbortController();
     pending = controller;
-    body.inert = footer.inert = true;
+    body.inert = true;
+    footer.inert = !stoppable;
+    if (stoppable) {
+      const stop = button('Stop', () => controller.abort());
+      footer.replaceChildren(stop);
+      stop.focus();
+    }
     status(message);
     try {
       await work(controller.signal);
       if (current()) status('');
     } catch (error) {
-      if (current()) status(error.message || 'Couldn’t check your materials. Try again.', true);
+      if (current() && !controller.signal.aborted)
+        status(error.message || 'Couldn’t check your materials. Try again.', true);
     } finally {
       pending = null;
       body.inert = footer.inert = false;
@@ -166,7 +181,7 @@ export function reviewBase({
     body.append(
       node(
         'p',
-        'Inspect names, dates and project markers in selected folders, up to three levels deep. Files and saved links stay closed. Nothing is sent.'
+        'Ori will check names, dates and project markers up to three levels deep. Inspection runs in batches until you stop or reach the limit. Files stay closed. Nothing is sent.'
       )
     );
     if (!catalog.labels.length) {
@@ -229,48 +244,120 @@ export function reviewBase({
     if (catalog.labels.some(row => row.kind === 'Folder')) body.append(exclude);
     update();
   }
-  function inspectMore(look) {
-    return run('Checking names on this device…', async signal => {
-      const result = await request('look_inspect', look, undefined, signal);
-      if (!current()) return;
-      const locations = lookLocations(result.labels, catalog.labels, selected);
-      result.labels.forEach((row, i) => (row.location = locations[i]));
-      summary(result, { ...look, pages: result.pages, inspection: result.inspection });
-    });
+  function inspectMore(look, previous) {
+    if (pending || !current()) return;
+    screen('Inspecting on this device');
+    const progress = node('progress', '', 'look-progress');
+    progress.setAttribute('aria-label', 'Checking selected folders');
+    body.append(
+      progress,
+      node(
+        'p',
+        'Reading names and project markers only. Stop at any time to see what Ori has found.'
+      )
+    );
+    return run(
+      'Checking names on this device…',
+      async signal => {
+        let result = previous;
+        try {
+          do {
+            const batch = await request('look_inspect', look, undefined, signal);
+            if (!current() || signal.aborted) break;
+            if (batch.more && batch.pages <= (look.pages || 0))
+              throw Error('Inspection stalled. Try again.');
+            result = batch;
+            look = { ...look, pages: result.pages, inspection: result.inspection };
+            if (result.more) status(lookCounts(result) + ' found so far. Checking more folders…');
+          } while (result.more);
+        } finally {
+          if (current()) {
+            if (result) {
+              const locations = lookLocations(result.labels, catalog.labels, selected);
+              result.labels.forEach((row, i) => (row.location = locations[i]));
+              summary(result, look);
+            } else choose();
+          }
+        }
+      },
+      true
+    );
   }
   function summary(result, look) {
-    screen(result.partial ? 'Partial first look' : 'Your first look');
-    const counts = node('div', '', 'guide-summary');
+    const roots = result.labels.filter(row => !row.parent);
+    const title =
+      roots.length === 1 && roots[0].kind === 'Folder'
+        ? 'Inside ' + roots[0].title
+        : 'Your Base at a glance';
+    screen(title);
+    const options = folderOptions(result);
+    const counts = node('div', '', 'look-stats');
     counts.append(
       node('strong', lookCounts(result)),
-      node('span', result.skipped + ' skipped · ' + result.unavailable + ' unavailable')
+      node('small', result.skipped + ' skipped · ' + result.unavailable + ' unavailable')
     );
     body.append(counts);
-    if (result.more)
-      body.append(
-        node('p', 'More entries are available. Continue to inspect the next batch or stop here.')
-      );
-    else if (result.partial)
-      body.append(
+    if (result.partial) {
+      const coverage = node('div', '', 'look-coverage');
+      coverage.append(
         node(
-          'p',
-          'Some items were unavailable or beyond the review limit. You can retry with fewer folders.'
+          'small',
+          result.more
+            ? 'Partial overview. Inspection stopped before all folders were checked.'
+            : 'Partial overview. Some folders were unavailable or beyond the inspection limit.'
         )
       );
-    body.append(
-      node('small', 'On this device only. No file contents opened.'),
-      localTree(result.labels)
-    );
+      if (result.more)
+        coverage.append(button('Resume inspection', () => inspectMore(look, result)));
+      if (result.unavailable)
+        coverage.append(
+          button('Retry', () =>
+            inspectMore({
+              snapshot: look.snapshot,
+              selection: look.selection,
+              exclude: look.exclude
+            })
+          )
+        );
+      body.append(coverage);
+    }
+    const select = () => {
+      screen('Choose folders to summarize');
+      // A resumed inspection can reveal projects inside a previously
+      // selectable parent. Never preselect an invisible checkbox.
+      const selection = new Set(
+        options.filter(row => look.focus?.includes(row.id)).map(row => row.id)
+      );
+      footer.replaceChildren(button('Back to first look', () => summary(result, look)));
+      const next = primary('Review selection', () =>
+        preview(result, { ...look, focus: [...selection] })
+      );
+      chooseFolders(body, result, options, selection, next);
+    };
+    showFolders(body, result, options, select);
+    const details = node('details', '', 'look-inspection');
+    details.append(node('summary', 'View inspection details'));
+    details.ontoggle = () => {
+      if (details.open && details.childElementCount === 1) details.append(localTree(result.labels));
+    };
+    body.append(details);
+    if (look.focus?.length)
+      body.append(
+        button('Use all materials', () => summary(result, { ...look, focus: undefined }))
+      );
     footer.replaceChildren(
+      node(
+        'small',
+        look.focus?.length
+          ? 'Still on this device. Next, review the selected folders before sending.'
+          : 'Still on this device. Next, preview what to share before sending.',
+        'look-safety'
+      ),
       button('Change materials', choose),
       button('Done', () => leave())
     );
-    if (result.more) primary('Continue', () => inspectMore(look));
-    const share = button('Review what to share', () => preview(result, look));
-    if (!result.more) share.type = 'submit';
-    footer.append(share);
-    if (result.unavailable)
-      footer.append(button('Retry', () => inspectMore({ ...look, pages: 0, inspection: '' })));
+    if (result.labels.some(row => !['Unavailable', 'Skipped', 'Pending'].includes(row.status)))
+      primary('Ask ' + manager + ' to summarize', () => preview(result, look));
   }
   function preview(result, inspection) {
     // A fresh listing can reorder entries. Resolve local exclusions by
@@ -293,14 +380,14 @@ export function reviewBase({
       body.append(
         node(
           'p',
-          'Only names, types, hierarchy and project markers. Dates stay on this device. No paths, addresses, private drafts or file contents.'
+          'Your manager will summarize the folders and suggest next steps using the names, counts and project markers below. Dates, paths, addresses, private drafts and file contents stay on this device.'
         )
       );
       if (payload.partial)
         body.append(
           node(
             'small',
-            'Partial summary. Only the listed items are included, up to 48. Removing a folder leaves out everything inside it.'
+            'Partial summary. Counts cover direct entries seen. Up to 48 names are sampled across folders. Removing a folder also removes its contents.'
           )
         );
       const list = node('div', '', 'base-name-list');
@@ -308,11 +395,18 @@ export function reviewBase({
         const row = node('div', '', 'guide-name');
         const info = node('div');
         const { parent, title } = result.labels[plan.positions[i] - 1].location;
+        const brief = payload.folders?.find(folder => folder.id === item.id);
         info.append(
           node('strong', title),
           node(
             'small',
-            [item.kind, parent && 'In ' + parent, item.marker, item.status]
+            [
+              item.kind,
+              item.parent && parent && 'In ' + parent,
+              item.marker,
+              brief && folderSignals(brief),
+              brief && directCounts(brief)
+            ]
               .filter(Boolean)
               .join(' · ')
           )
@@ -337,7 +431,7 @@ export function reviewBase({
             preview(result, look);
           })
         );
-      if (plan.positions.length) primary('Send to manager', () => suggest(result, look, plan));
+      if (plan.positions.length) primary('Send and summarize', () => suggest(result, look, plan));
     });
   }
   function suggest(result, look, plan) {
@@ -354,29 +448,33 @@ export function reviewBase({
     });
   }
   function recommendations(result, look, plan, advice, saved = null) {
-    screen('What stands out');
+    screen(manager + '’s summary');
     const choices = lookChoices(advice, plan, result.labels);
+    if (advice.observation) body.append(node('p', advice.observation, 'look-intro'));
     body.append(
       node(
         'small',
-        'Suggestions based on the selected names and structure. Check the details before acting.'
-      ),
-      node('p', advice.observation),
-      node('strong', advice.question),
-      node('p', 'Choose a suggestion to review it. Nothing has been saved or started.')
+        'Based on the names and structure you shared. Counts cover visible entries only. No file contents were used.'
+      )
     );
-    if (advice.documents?.length) {
-      const decide = button('Investigate this question', () =>
-        investigate(result, look, plan, advice)
+    showHighlights(body, result, plan, advice);
+    if (advice.guides?.length)
+      body.append(
+        button('Summarize from a document', () => investigate(result, look, plan, advice, true))
       );
-      body.append(decide);
-      if (saved)
-        body.append(
-          button('Review excerpt', () =>
-            excerpt(result, look, plan, advice, saved.q, saved.preview)
-          )
-        );
-    }
+    if (saved)
+      body.append(
+        button('Review excerpt', () => excerpt(result, look, plan, advice, saved.q, saved.preview))
+      );
+    body.append(node('h3', advice.question));
+    if (advice.documents?.length)
+      body.append(
+        button('Investigate this question', () => investigate(result, look, plan, advice))
+      );
+    body.append(
+      node('h3', 'Possible next steps'),
+      node('small', 'Choose a suggestion to review it. Nothing has been saved or started.')
+    );
     const top = catalog.labels.filter(row => selected.has(row.key));
     const keys = plan.positions.filter(n => n <= top.length).map(n => top[n - 1].key);
     for (const choice of choices) {
@@ -420,10 +518,12 @@ export function reviewBase({
       button('Dismiss', () => leave())
     );
   }
-  function investigate(result, look, plan, advice) {
-    screen('Which document could help?');
+  function investigate(result, look, plan, advice, guides = false) {
+    screen(guides ? 'Understand a project' : 'Which document could help?');
+    const documents = guides ? advice.guides : advice.documents;
+    const question = guides ? documents[0].question : advice.question;
     body.append(
-      node('strong', advice.question),
+      node('strong', question),
       node(
         'p',
         'Choose one document to read locally. Ori reads up to 1 MiB and shows up to 1,536 bytes of text. Sharing is a separate choice.'
@@ -435,16 +535,16 @@ export function reviewBase({
       button('Back to suggestions', back),
       button('Back to first look', () => summary(result, look))
     );
-    for (const doc of advice.documents) {
+    for (const doc of documents) {
       const row = items[doc.id - 1];
       const local = result.labels[plan.positions[doc.id - 1] - 1];
       const card = node('div', '', 'guide-summary look-choice');
-      const q = { document: doc.id, question: advice.question, proof: doc.proof };
+      const q = { document: doc.id, question, proof: doc.proof };
       card.append(
         node('strong', row.title),
         node('small', 'In ' + local.location.parent + ' · ' + local.modified),
         node('p', doc.reason),
-        button('Read ' + row.title + ' locally', () =>
+        button('Read ' + (guides ? local.location.trail : row.title) + ' locally', () =>
           run('Reading only ' + row.title + '…', async signal => {
             const preview = await request(
               'look_read',
@@ -500,7 +600,7 @@ export function reviewBase({
           signal
         );
         if (!current()) return;
-        screen('What the excerpt tells us');
+        screen(q.question === advice.question ? 'What the excerpt tells us' : 'Project summary');
         body.append(
           node('strong', data.question),
           node('p', response.answer),
@@ -508,6 +608,7 @@ export function reviewBase({
           node('blockquote', response.quote, 'look-quote')
         );
         footer.replaceChildren(
+          button('Back to summary', () => recommendations(result, look, plan, advice)),
           button('Back to first look', () => summary(result, look)),
           button('Done', () => leave())
         );

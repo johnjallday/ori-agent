@@ -26,9 +26,10 @@ type lookInvestigation struct {
 }
 
 type lookDocument struct {
-	ID     int    `json:"id"`
-	Reason string `json:"reason"`
-	Proof  string `json:"proof"`
+	Question string `json:"question,omitempty"`
+	ID       int    `json:"id"`
+	Reason   string `json:"reason"`
+	Proof    string `json:"proof"`
 }
 
 func (l *lookResult) readableDocument(pos int) bool {
@@ -97,7 +98,28 @@ func (l *lookResult) documents(p lookPreview, advice lookAdvice) []lookDocument 
 		default:
 			continue
 		}
-		docs = append(docs, lookDocument{i + 1, reason, baseProof("look-document", p.Review, advice.Question, i+1)})
+		docs = append(docs, lookDocument{ID: i + 1, Reason: reason, Proof: baseProof("look-document", p.Review, advice.Question, i+1)})
+	}
+	return docs
+}
+
+// A project description is a separate, owner-chosen question. A README
+// need not have been cited by the model's unrelated suggested next steps.
+// Only offer explicitly reviewed names and require both existing approvals.
+func (l *lookResult) projectGuides(p lookPreview) []lookDocument {
+	const question = "What does this project do, and how would someone use it? Summarize only what this excerpt explains."
+	var docs []lookDocument
+	for i, pos := range p.Positions {
+		row := l.Labels[pos-1]
+		stem := strings.ToLower(strings.TrimSuffix(row.Title, filepath.Ext(row.Title)))
+		if !l.readableDocument(pos) || !(lookReadme(row) || stem == "overview" || stem == "project brief") {
+			continue
+		}
+		docs = append(docs, lookDocument{
+			ID: i + 1, Question: question,
+			Reason: "This document may explain the project’s purpose and how to use it.",
+			Proof:  baseProof("look-document", p.Review, question, i+1),
+		})
 	}
 	return docs
 }
@@ -114,6 +136,7 @@ func parseLookAnswer(raw, text string) *lookAnswer {
 		return nil
 	}
 	var response lookAnswer
+	raw = lookJSON(raw)
 	d := json.NewDecoder(strings.NewReader(raw))
 	d.DisallowUnknownFields()
 	if d.Decode(&response) != nil || strings.TrimSpace(raw[d.InputOffset():]) != "" || !welcomeText(response.Answer, 800) || !welcomeText(response.Quote, 400) || !strings.Contains(text, response.Quote) {
@@ -171,7 +194,7 @@ func (h *Handler) investigateLook(w http.ResponseWriter, r *http.Request, ws *wo
 	p.Payload = string(payload)
 	p.Instructions = excerptInstructions
 	p.Positions = []int{pos + 1}
-	if !p.bind(req.Inspection, req.Omit) || !h.currentLook(r.Context(), ws, g, req, p) {
+	if !p.bind(req) || !h.currentLook(r.Context(), ws, g, req, p) {
 		conflict()
 		return
 	}

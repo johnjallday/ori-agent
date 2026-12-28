@@ -84,7 +84,7 @@ func TestBaseLookOmitPrunesDescendantsAndDoesNotRefill(t *testing.T) {
 	for range maxLookItems {
 		l.Labels = append(l.Labels, lookEntry{Title: "Item"})
 	}
-	summary, ids := l.summary([]int{1})
+	summary, ids := l.summary(lookRequest{Omit: []int{1}})
 	if !summary.Partial || len(ids) != maxLookItems-2 || ids[0] != 3 || summary.Items[1].Parent != 1 {
 		t.Fatalf("%+v", summary)
 	}

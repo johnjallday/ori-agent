@@ -296,3 +296,27 @@ test('documents stay distinguishable after exclusions without sending local labe
   assert.equal(locations[2].parent, 'Atlas (Folder · 2 of 2) › Docs');
   assert.equal(labels[0].title, 'Atlas');
 });
+
+test('a projects folder offers disjoint choices with recognizable projects first', async () => {
+  const { folderOptions, directCounts, folderSignals } = await import('./base-look-overview.js');
+  const result = {
+    labels: [{}, { parent: 1 }, { parent: 1 }, { parent: 1 }, { parent: 3 }],
+    folders: [
+      { id: 1, files: 0, subfolders: 3 },
+      { id: 2, files: 8, subfolders: 0 },
+      { id: 3, files: 3, subfolders: 1 },
+      { id: 4, files: 1, subfolders: 2, readme: true },
+      { id: 5, files: 5, subfolders: 1, markers: ['Go module'], readme: true }
+    ]
+  };
+  const rows = folderOptions(result);
+  assert.deepEqual(
+    rows.map(row => row.id),
+    [5, 4, 2]
+  );
+  assert.equal(folderSignals(rows[0]), 'Go module · README');
+  assert.equal(directCounts(rows[0]), '5 files · 1 subfolder');
+  assert.equal(directCounts({ files: 1 }), '1 file');
+  assert.equal(directCounts({}), 'No examples shown');
+  assert.deepEqual(folderOptions({ labels: [] }), []);
+});

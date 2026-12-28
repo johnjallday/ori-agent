@@ -11,6 +11,7 @@ import (
 )
 
 type lookRequest struct {
+	Focus       []int              `json:"focus,omitempty"`
 	Investigate *lookInvestigation `json:"investigate,omitempty"`
 	Omit        []int              `json:"omit,omitempty"`
 	Exclude     []string           `json:"exclude,omitempty"`
@@ -109,11 +110,14 @@ func (h *Handler) reviewBase(w http.ResponseWriter, r *http.Request, ws *workspa
 		return
 	}
 	result, err := h.inspectBase(r.Context(), catalog, *a.Look, a.Action == "look_inspect")
-	if err != nil || len(a.Look.Omit) > maxLookItems {
+	// Removing items across multiple project selections can exceed one
+	// preview's limit. The inspection still bounds the full set of removals.
+	if err != nil || len(a.Look.Omit) > len(result.Labels) || len(a.Look.Focus) > maxLookHighlights {
 		_ = orihttp.RespondConflict(w, lookChanged)
 		return
 	}
 	if a.Action == "look_inspect" {
+		result.Folders = result.briefs(nil)
 		_ = orihttp.RespondSuccess(w, result)
 		return
 	}

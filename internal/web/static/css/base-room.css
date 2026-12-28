@@ -742,3 +742,118 @@ dialog.base-guide > p:empty {
   background: var(--hr-inset);
   border-radius: 0.25rem;
 }
+
+/* A short local overview precedes the optional file tree. */
+.base-guide .look-progress {
+  width: 100%;
+  height: 0.45rem;
+  accent-color: var(--hr-accent);
+  margin-block: 0.45rem 0.9rem;
+}
+.base-guide footer .look-safety {
+  flex-basis: 100%;
+  font-size: 0.84rem;
+}
+.base-guide :is(.look-stats, .look-folder-header, .look-coverage) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.75rem;
+  justify-content: space-between;
+}
+.base-guide .look-stats {
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 0.85rem;
+}
+.base-guide .look-stats strong,
+.base-guide .look-folder div small {
+  color: var(--hr-accent);
+}
+.base-guide .look-coverage {
+  border-inline-start: 0.2rem solid var(--hr-accent);
+  padding: 0.5rem 0.75rem;
+  margin-block: 0.75rem;
+  background: var(--hr-inset);
+}
+.base-guide .look-coverage small {
+  flex: 1 1 13rem;
+}
+.base-guide :is(.look-lead, .look-intro) {
+  font-size: 1rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.base-guide .look-folders {
+  margin-block: 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+.base-guide .look-folder-header {
+  padding-block: 0.3rem;
+}
+.base-guide .look-folder-header button:not(.btn-close) {
+  padding-inline: 0.25rem;
+}
+.home-review.base-guide .look-folder {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  border-top: 1px solid var(--hr-line);
+  padding-block: 0.65rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.base-guide label.look-folder {
+  cursor: pointer;
+}
+.base-guide .look-folder input {
+  flex: none;
+  accent-color: var(--hr-accent);
+  width: 1.15rem;
+  height: 1.15rem;
+}
+.base-guide .look-folder > div {
+  min-width: 0;
+  flex: 1;
+}
+.base-guide .look-folder > small {
+  text-align: end;
+  max-width: 42%;
+}
+.base-guide :is(.look-inspection, .look-folders) summary {
+  cursor: pointer;
+  color: var(--hr-accent);
+  font-weight: 600;
+  padding-block: 0.6rem;
+}
+.base-guide .look-inspection {
+  border-block: 1px solid var(--hr-line);
+  margin-block: 0.8rem;
+}
+.base-guide .look-inspection .look-tree summary {
+  padding-block: 0;
+}
+.base-guide .look-highlights {
+  margin-block: 1rem 0.5rem;
+}
+.base-guide .look-highlights > div {
+  padding-block: 0.65rem;
+  border-top: 1px solid var(--hr-line);
+  overflow-wrap: anywhere;
+}
+.base-guide .look-highlights strong {
+  color: var(--hr-accent);
+}
+.base-guide .look-highlights p {
+  margin-block: 0.18rem;
+}
+.base-guide :is(h2, h3, header strong, footer button, .look-choice button) {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 510px) {
+  .base-guide:has(.look-inspection) footer {
+    gap: 0.25rem;
+  }
+  .base-guide:has(.look-inspection) footer button[type="submit"] {
+    flex-basis: 100%;
+  }
+}

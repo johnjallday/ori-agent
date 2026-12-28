@@ -235,7 +235,7 @@ func TestBaseLookNestedLinksAreListedOnlyOnce(t *testing.T) {
 	if len(second.Labels) != 4 || second.Labels[3].Title != "Excluded.txt" || second.Labels[3].Parent != 2 {
 		t.Fatal(second.Labels)
 	}
-	summary, _ := second.summary([]int{2})
+	summary, _ := second.summary(lookRequest{Omit: []int{2}})
 	if len(summary.Items) != 2 || summary.Items[0].Title != "Atlas" || summary.Items[1].Title != "go.mod" {
 		t.Fatal(summary)
 	}
@@ -263,7 +263,7 @@ func TestBaseLookUnavailableEntriesAreSeparateFromSkips(t *testing.T) {
 			t.Fatal(result.Labels)
 		}
 	}
-	summary, _ := result.summary(nil)
+	summary, _ := result.summary(lookRequest{})
 	if len(summary.Items) != 2 {
 		t.Fatal(summary)
 	}
