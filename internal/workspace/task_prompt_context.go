@@ -179,7 +179,7 @@ func (h *LLMTaskHandler) resolveTaskAgentBasePrompt(ctx context.Context, ag *res
 
 func (h *LLMTaskHandler) reviewedTaskMemorySection(ctx context.Context, task Task, agentName string) string {
 	if h == nil || h.reviewedMemory == nil || strings.TrimSpace(task.WorkspaceID) == "" ||
-		strings.TrimSpace(agentName) == "" {
+		strings.TrimSpace(agentName) == "" || !strings.EqualFold(strings.TrimSpace(task.To), agentName) {
 		return ""
 	}
 	// Resolve the concrete assignee from the server's workspace attachment;
@@ -205,7 +205,7 @@ func (h *LLMTaskHandler) reviewedTaskMemorySection(ctx context.Context, task Tas
 	if userID == "" {
 		return ""
 	}
-	section, err := h.reviewedMemory.Section(ctx, userID, task.WorkspaceID, instanceID)
+	section, err := ReviewedSection(ctx, agentName, userID, task.WorkspaceID, instanceID)
 	if err != nil {
 		return ""
 	}

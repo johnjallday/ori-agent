@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"maps"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -54,11 +55,30 @@ type PersonalAssistantWorkContext struct {
 	ConversationAgent string
 	UserProfile       string
 	HQMemory          string
+	ApprovedMemory    string            `json:"-"`
+	AllowsMemory      func(string) bool `json:"-"`
 	// ExternalMemory is the delimited block of what the user's other coding
 	// agents remember about them (externalmemory.RenderContextBlock): data
 	// for the hired assistant only.
 	ExternalMemory string
 	Sources        map[string]PersonalAssistantContextSource
+}
+
+// forRecipient leaves ordinary HQ memory independent. Only an outbound
+// request to a known, allowed provider gets the matching reviewed block.
+func (c *PersonalAssistantWorkContext) forRecipient(provider string) *PersonalAssistantWorkContext {
+	if c == nil || c.ApprovedMemory == "" {
+		return c
+	}
+	out := *c
+	out.ApprovedMemory = ""
+	if c.State == "active" && provider != "" && c.AllowsMemory != nil && c.AllowsMemory(provider) {
+		out.HQMemory = strings.TrimSpace(strings.TrimSpace(c.HQMemory) + "\n" + c.ApprovedMemory)
+	} else {
+		out.Sources = maps.Clone(c.Sources)
+		delete(out.Sources, "reviewed_personal_hq_memory")
+	}
+	return &out
 }
 
 // MayRecallExternalMemory reports whether this turn's assistant may search

@@ -129,7 +129,7 @@ func (h *HomeAssistantAskHandler) bindWorkspaceTurn(ctx context.Context, prompt 
 		// in its place, and the overview says which case this is.
 		overview.Sources["knowledge"] = assistantcontext.SourceStatus{Status: assistantcontext.Unsupported, Reason: "workspace_memory_has_no_eligible_reader"}
 		if overview.Workspace.ID == work.HQWorkspaceID {
-			overview.Sources["knowledge"] = assistantcontext.SourceStatus{Status: assistantcontext.Available, Reason: "reviewed_memory_supplied_with_assistant_context"}
+			overview.Sources["knowledge"] = assistantcontext.SourceStatus{Status: assistantcontext.Available, Reason: "hq_memory_subject_to_source_and_provider_permissions"}
 		}
 	}
 	return &assistantWorkspaceTurn{

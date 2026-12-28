@@ -123,10 +123,11 @@ test('Save is enabled only with a selection, and saving emits, refreshes, and cl
   const picker = fakePicker();
   const emitted = [];
   const saved = [];
+  const memory = { allowed: false, review: 'local-review' };
   const requests = [];
   const closed = openChooseModelDialog({
     documentImpl: doc,
-    review: async () => true,
+    review: async () => ({ memory }),
     createPicker: picker.create,
     fetchImpl: async (url, options) => {
       requests.push([url, JSON.parse(options.body)]);
@@ -146,7 +147,10 @@ test('Save is enabled only with a selection, and saving emits, refreshes, and cl
   const result = await closed;
   assert.equal(result.saved, true);
   assert.deepEqual(requests, [
-    ['/api/settings/system-model', { provider: 'codex', model: 'gpt-x', reasoning_effort: 'high' }]
+    [
+      '/api/settings/system-model',
+      { provider: 'codex', model: 'gpt-x', reasoning_effort: 'high', memory }
+    ]
   ]);
   assert.deepEqual(emitted, [{ provider: 'codex', model: 'gpt-x', reasoning_effort: 'high' }]);
   assert.deepEqual(saved, emitted);

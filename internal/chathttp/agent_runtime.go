@@ -42,6 +42,8 @@ func (h *Handler) SetCalendarOpsPreference(pref chatCalendarOpsPreference) {
 }
 
 type resolvedChatAgent struct {
+	memoryRecipient *workspace.MemoryRecipient
+	authoredPrompt  *string
 	*agent.Agent
 	// ownModel is the agent's own settings when the turn runs on Ori's default
 	// model because it has none (appliedProvider/appliedModel). persistAgent
@@ -326,6 +328,10 @@ func (h *Handler) persistAgent(agentName string, ag *resolvedChatAgent) error {
 	}
 
 	saved := cloneAgentForChat(ag.Agent)
+	// Expanded variables can contain private context for this turn only.
+	if ag.authoredPrompt != nil {
+		saved.Settings.SystemPrompt = *ag.authoredPrompt
+	}
 	// A turn that ran on Ori's default model saves the agent with no model of
 	// its own again, unless the turn itself changed the model.
 	if own := ag.ownModel; own != nil && saved.Settings.Provider == ag.appliedProvider && saved.Settings.Model == ag.appliedModel {

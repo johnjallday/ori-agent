@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/johnjallday/ori-agent/internal/sensitive"
-
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -16,13 +15,23 @@ import (
 // markers; this reader checks the current server-resolved principal, source
 // eligibility and canonical bytes rather than trusting sidecar revision text.
 type KnowledgeContextReader struct {
-	store     *KnowledgeStore
-	memory    *workspace.MemoryStore
-	authority KnowledgeSourceAuthority
+	store      *KnowledgeStore
+	memory     *workspace.MemoryStore
+	authority  KnowledgeSourceAuthority
+	permission func(string) bool
 }
 
 func NewKnowledgeContextReader(store *KnowledgeStore, memory *workspace.MemoryStore, authority KnowledgeSourceAuthority) *KnowledgeContextReader {
 	return &KnowledgeContextReader{store: store, memory: memory, authority: authority}
+}
+
+// SetProviderPermission wires the local settings reader at startup. No
+// configured reader means there is no permission to send reviewed facts.
+func (r *KnowledgeContextReader) SetProviderPermission(allowed func(string) bool) {
+	r.permission = allowed
+}
+func (r *KnowledgeContextReader) AllowsMemory(provider string) bool {
+	return r != nil && r.permission != nil && r.permission(provider)
 }
 
 // HomeMemoryLimit applies to the combined, unescaped Home memory element.

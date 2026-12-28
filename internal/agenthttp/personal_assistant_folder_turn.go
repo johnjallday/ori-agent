@@ -292,14 +292,16 @@ func (h *HomeAssistantAskHandler) answerFolderTurn(ctx context.Context, prompt s
 	if contents && !h.workspaceFilesReadable(conversation.turn) {
 		answer = folderContentsRefusal
 	} else {
-		user := buildAssistantConversationUserPrompt(prompt, workContext) + savedDraft + contextText + linkTurnFrom(ctx).prompt()
+		suffix := savedDraft + contextText + linkTurnFrom(ctx).prompt()
 		if contents {
-			user += folderContentsAuthority
+			suffix += folderContentsAuthority
 		}
 		answer, err = h.runModel(ctx, modelTurn{
 			system:  buildAssistantConversationSystemPrompt(workContext) + instructions + folderReplyPresentation(conversation, turn),
 			history: conversation.history,
-			user:    user,
+			user: func(provider string) string {
+				return buildAssistantConversationUserPrompt(prompt, workContext.forRecipient(provider)) + suffix
+			},
 			sources: h.Sources, temperature: 0.6,
 		})
 		if err != nil {

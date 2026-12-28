@@ -63,30 +63,35 @@ func TestMyMemorySelectionRequiresCurrentApprovals(t *testing.T) {
 	}
 }
 
+func localMemoryPost(t *testing.T, f *draftServerFixture, path string, body any, want int) map[string]any {
+	t.Helper()
+	data, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "http://localhost"+path, bytes.NewReader(data))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://localhost")
+	req.RemoteAddr = "127.0.0.1:1234"
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	if rec.Code != want {
+		t.Fatalf("got %d want %d: %s", rec.Code, want, rec.Body.String())
+	}
+	var reply map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+		t.Fatal(err)
+	}
+	return reply
+}
+
 func TestMyMemoryFolderBoundToDirectoryAndRevision(t *testing.T) {
 	f := newDraftServerFixture(t)
 	trip := addMemory(t, f, "May trip to Lisbon")
 	addMemory(t, f, "Other facts")
 	call := func(action string, body any, want int) map[string]any {
 		t.Helper()
-		data, err := json.Marshal(body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req := httptest.NewRequest(http.MethodPost, "http://localhost"+knowledgePath+"/folder-"+action, bytes.NewReader(data))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Origin", "http://localhost")
-		req.RemoteAddr = "127.0.0.1:1234"
-		rec := httptest.NewRecorder()
-		f.handler.ServeHTTP(rec, req)
-		if rec.Code != want {
-			t.Fatalf("got %d want %d: %s", rec.Code, want, rec.Body.String())
-		}
-		var reply map[string]any
-		if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
-			t.Fatal(err)
-		}
-		return reply
+		return localMemoryPost(t, f, knowledgePath+"/folder-"+action, body, want)
 	}
 	path := filepath.Join(t.TempDir(), "chosen")
 	if err := os.Mkdir(path, 0700); err != nil {
@@ -176,6 +181,12 @@ func TestMyMemoryPreviewMatchesOrdinaryRequest(t *testing.T) {
 	if current["review"] == empty["review"] || len(provider.requests) != 0 {
 		t.Fatal("preview stale or sent a request")
 	}
+	for _, check := range []struct {
+		review any
+		status int
+	}{{empty["review"], 409}, {current["review"], 200}, {current["review"], 409}} {
+		localMemoryPost(t, f, knowledgePath+"/provider-choice", map[string]any{"provider": "claude", "allowed": true, "review": check.review}, check.status)
+	}
 	code, body := f.call(t, http.MethodPost, "/api/home-assistant/ask", map[string]any{"prompt": "Help me think through my week.", "intent": "assistant_conversation"})
 	if code != 200 || len(provider.requests) != 1 {
 		t.Fatal(code, body, len(provider.requests))
@@ -202,5 +213,87 @@ func TestMyMemoryPreviewMatchesOrdinaryRequest(t *testing.T) {
 	}
 	if shown == 0 || omitted == 0 || shown+omitted != 11 {
 		t.Fatal(shown, omitted)
+	}
+}
+
+func TestMyMemorySwitchAndRestart(t *testing.T) {
+	root := newServerFixtureRoot(t)
+	const fact = "I prefer trains to flights"
+	const ordinary = "The blue book is here"
+	// The two subtests drain and reopen the whole application over the
+	// same data. Neither phase has keys or a live model.
+	for _, phase := range []string{"choose", "restart"} {
+		t.Run(phase, func(t *testing.T) {
+			t.Chdir(root)
+			isolateBuilderPaths(t, root, root)
+			b, err := NewServerBuilder()
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.WithDesktopOpener(discardDesktopOpener{})
+			b.integrationReleases = noReviewedTestReleases{}
+			handler := buildFixtureServer(t, b).Handler()
+			f := &draftServerFixture{builder: b, handler: handler}
+			if phase == "choose" {
+				f = seedDraftServerFixture(t, b, handler)
+				addMemory(t, f, fact)
+				err := workspace.NewMemoryStore(b.workspaceFileStore).Append(f.hqID, workspace.MemoryEntry{Type: workspace.MemoryTypeFact, Date: "2026-12-01", Provenance: "user", Text: ordinary})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			claude, other := &memoryRecipient{name: "claude"}, &memoryRecipient{name: "openai"}
+			for _, p := range []*memoryRecipient{claude, other} {
+				b.llmFactory.Register(p.name, p)
+			}
+			preview := func(p *memoryRecipient) map[string]any {
+				t.Helper()
+				code, data := f.call(t, http.MethodGet, knowledgePath+"/provider-preview?provider="+p.name, nil)
+				if code != 200 || len(data["facts"].([]any)) != 1 {
+					t.Fatal(code, data)
+				}
+				return data
+			}
+			change := func(p *memoryRecipient, allowed bool) {
+				t.Helper()
+				localMemoryPost(t, f, "/api/settings/system-model", map[string]any{"provider": p.name, "model": "sonnet", "memory": map[string]any{"review": preview(p)["review"], "allowed": allowed}}, 200)
+			}
+			ask := func(p *memoryRecipient, allowed bool) {
+				t.Helper()
+				before := len(p.requests)
+				code, body := f.call(t, http.MethodPost, "/api/home-assistant/ask", map[string]any{"prompt": "Help me think through my week.", "intent": "assistant_conversation"})
+				if code != 200 || len(p.requests) != before+1 {
+					t.Fatal(code, body)
+				}
+				prompt := p.requests[before].Messages[0].Content
+				if !strings.Contains(prompt, ordinary) || strings.Contains(prompt, fact) != allowed || strings.Contains(prompt, "Global memory (Personal HQ") != allowed {
+					t.Fatalf("%s approved section present=%t, ordinary=%t", p.name, strings.Contains(prompt, fact), strings.Contains(prompt, ordinary))
+				}
+			}
+			if phase == "choose" {
+				change(claude, true)
+				ask(claude, true)
+				change(claude, false)
+				ask(claude, false)
+				change(other, true)
+				ask(other, true)
+				// A model change from an older client leaves permissions alone.
+				localMemoryPost(t, f, "/api/settings/system-model", map[string]any{"provider": "claude", "model": "sonnet"}, 200)
+			}
+			if preview(claude)["allowed"] != false || preview(other)["allowed"] != true {
+				t.Fatal("provider choices lost")
+			}
+			ask(claude, false)
+			// A provider registered under another name gets only its own choice.
+			b.llmFactory.Register("claude", other)
+			ask(other, true)
+			unknown := &memoryRecipient{name: "unknown"}
+			b.llmFactory.Register("claude", unknown)
+			ask(unknown, false)
+			localMemoryPost(t, f, "/api/settings/system-model", map[string]any{"provider": "claude", "model": "sonnet", "memory": map[string]any{"review": preview(claude)["review"], "allowed": true}}, 400)
+			if b.configManager.AllowsMemory("claude") {
+				t.Fatal("mismatched save granted access")
+			}
+		})
 	}
 }

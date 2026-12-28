@@ -2,12 +2,15 @@ package chathttp
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
+	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -17,6 +20,8 @@ type reviewedPromptSpy struct {
 	calls      int
 	workspaces []string
 }
+
+func (*reviewedPromptSpy) AllowsMemory(provider string) bool { return provider == "claude" }
 
 func (s *reviewedPromptSpy) Section(_ context.Context, userID, workspaceID, instanceID string) (string, error) {
 	s.calls++
@@ -43,23 +48,35 @@ func TestReviewedHQChatPromptRequiresUniqueRespondingInstanceForStructuredAndRaw
 	h := &Handler{fileStore: folders, workspaceStore: folders, userProvider: userprofile.LocalUserProvider{}}
 	h.SetReviewedMemoryReader(spy)
 	route := normalizedChatRouteContext{Surface: "workspace_detail", WorkspaceID: ws.ID, AgentName: "Atlas", PagePath: "/workspaces/hq"}
-	structured := h.buildWorkspaceMemoryPrompt(context.Background(), route, false)
+	ctx, recipient := workspace.WithMemoryRecipient(context.Background(), "claude", "Atlas", spy)
+	denied, _ := workspace.WithMemoryRecipient(context.Background(), "openai", "Atlas", spy)
+	for _, unauthorized := range []context.Context{context.Background(), denied} {
+		base := &resolvedChatAgent{Agent: &agent.Agent{Settings: types.Settings{SystemPrompt: "Context {{workspace.memory}}"}}}
+		h.resolveAgentBasePromptVars(unauthorized, route, base)
+		if strings.Contains(base.Settings.SystemPrompt+h.buildWorkspaceMemoryPrompt(unauthorized, route, false), "trusted") || spy.calls != 0 {
+			t.Fatal("unapproved chat recipient read reviewed memory")
+		}
+	}
+	structured := h.buildWorkspaceMemoryPrompt(ctx, route, false)
 	if strings.Count(structured, `user approved: "trusted"`) != 1 {
 		t.Fatalf("structured reviewed section missing or duplicated: %q", structured)
 	}
 	prompt := &resolvedChatAgent{Agent: &agent.Agent{Settings: types.Settings{SystemPrompt: "Context {{workspace.memory}}"}}}
-	if !h.resolveAgentBasePromptVars(context.Background(), route, prompt) || strings.Count(prompt.Settings.SystemPrompt, `user approved: "trusted"`) != 1 {
+	if !h.resolveAgentBasePromptVars(ctx, route, prompt) || strings.Count(prompt.Settings.SystemPrompt, `user approved: "trusted"`) != 1 {
 		t.Fatalf("raw variable missed reviewed section: %q", prompt.Settings.SystemPrompt)
+	}
+	if recipient.Check("openai") == nil || recipient.Check("claude") != nil {
+		t.Fatal("prepared memory allowed a different recipient")
 	}
 	other := route
 	other.AgentName = "Helper"
-	if section := h.buildWorkspaceMemoryPrompt(context.Background(), other, false); strings.Contains(section, "trusted") {
+	if section := h.buildWorkspaceMemoryPrompt(ctx, other, false); strings.Contains(section, "trusted") {
 		t.Fatalf("other HQ agent received reviewed memory: %q", section)
 	}
 	noAgent := route
 	noAgent.AgentName = ""
 	before := spy.calls
-	if section := h.buildWorkspaceMemoryPrompt(context.Background(), noAgent, false); strings.Contains(section, "trusted") || spy.calls != before {
+	if section := h.buildWorkspaceMemoryPrompt(ctx, noAgent, false); strings.Contains(section, "trusted") || spy.calls != before {
 		t.Fatalf("unresolved agent was authorized: %q calls=%d", section, spy.calls-before)
 	}
 }
@@ -114,10 +131,11 @@ func TestProjectWorkspaceChatPromptNeverCarriesGlobalMemory(t *testing.T) {
 	h := &Handler{fileStore: folders, workspaceStore: folders, userProvider: userprofile.LocalUserProvider{}}
 	h.SetReviewedMemoryReader(spy)
 	for _, agentName := range []string{"Scout", "Atlas"} {
+		ctx, _ := workspace.WithMemoryRecipient(context.Background(), "claude", agentName, spy)
 		route := normalizedChatRouteContext{Surface: "workspace_detail", WorkspaceID: album.ID, AgentName: agentName, PagePath: "/workspaces/album"}
-		structured := h.buildWorkspaceMemoryPrompt(context.Background(), route, true)
+		structured := h.buildWorkspaceMemoryPrompt(ctx, route, true)
 		prompt := &resolvedChatAgent{Agent: &agent.Agent{Settings: types.Settings{SystemPrompt: "Context {{workspace.memory}}"}}}
-		h.resolveAgentBasePromptVars(context.Background(), route, prompt)
+		h.resolveAgentBasePromptVars(ctx, route, prompt)
 		for _, text := range []string{structured, prompt.Settings.SystemPrompt} {
 			if !strings.Contains(text, "-14 LUFS") {
 				t.Fatalf("%s lost its own workspace memory: %q", agentName, text)
@@ -132,6 +150,55 @@ func TestProjectWorkspaceChatPromptNeverCarriesGlobalMemory(t *testing.T) {
 	for _, asked := range spy.workspaces {
 		if asked == hq.ID {
 			t.Fatalf("a project workspace prompt asked for the HQ's reviewed facts: %v", spy.workspaces)
+		}
+	}
+}
+
+func TestReviewedHQChatSendsOnlyToPermittedRecipientAndKeepsTemplate(t *testing.T) {
+	folders, err := workspace.NewFileStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Home"})
+	ws.ID = "hq"
+	ws.OwnerUserID = userprofile.LocalUserID
+	ws.AgentInstances = []workspace.AgentInstance{{ID: "entry", Name: "cli-agent", EntryPoint: true}}
+	if err := folders.Save(ws); err != nil {
+		t.Fatal(err)
+	}
+	if err := workspace.NewMemoryStore(folders).Append(ws.ID, workspace.MemoryEntry{Type: workspace.MemoryTypeFact, Date: "2026-12-01", Provenance: "user", Text: "Ordinary workspace note"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, base := range []string{"You are helpful.", "Use {{workspace.memory}}"} {
+		p := &scriptedChatProvider{name: "claude", responses: []llm.ChatResponse{{Content: "First."}, {Content: "Second."}}}
+		h, _ := newCLIChatTestHandler(t, "codex", "gpt-5.3-codex", p)
+		h.workspaceStore, h.fileStore, h.userProvider = folders, folders, userprofile.LocalUserProvider{}
+		h.SetReviewedMemoryReader(&reviewedPromptSpy{})
+		ag, _ := h.store.GetAgent("cli-agent")
+		ag.Settings.SystemPrompt = base
+		if err := h.store.SetAgent("cli-agent", ag); err != nil {
+			t.Fatal(err)
+		}
+		for i, name := range []string{"claude", "codex"} {
+			p.name = name
+			req := httptest.NewRequest(http.MethodPost, "/api/chat", strings.NewReader(`{"agent_name":"cli-agent","question":"Help me plan my week.","route_context":{"surface":"workspace_detail","workspace_id":"hq","page_path":"/workspaces/hq"}}`))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			h.ChatHandler(rec, req)
+			if rec.Code != 200 {
+				t.Fatal(rec.Body.String())
+			}
+			if len(p.requests) != i+1 {
+				t.Fatalf("%d calls", len(p.requests))
+			}
+			prompt := p.requests[i].SystemPrompt
+			if !strings.Contains(prompt, "Ordinary workspace note") || strings.Contains(prompt, `user approved: "trusted"`) != (name == "claude") {
+				t.Fatalf("agent template %q to %s sent ordinary=%t, approved=%t", base, name, strings.Contains(prompt, "Ordinary workspace note"), strings.Contains(prompt, `user approved: "trusted"`))
+			}
+			saved, _ := h.store.GetAgent("cli-agent")
+			if saved.Settings.SystemPrompt != base {
+				t.Fatal("saved the rendered prompt")
+			}
 		}
 	}
 }

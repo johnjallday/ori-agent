@@ -2388,7 +2388,13 @@ async function saveConfigChanges() {
   }
   if (currentAgent.system_model_linked) {
     const { reviewProviderMemory } = await import('./modules/memory-provider.js');
-    if (!(await reviewProviderMemory({ provider: fields.llm_provider, model: fields.model })))
+    if (
+      !(await reviewProviderMemory({
+        linked: true,
+        provider: fields.llm_provider,
+        model: fields.model
+      }))
+    )
       return;
   }
   editSession.setDraft('configuration', fields);

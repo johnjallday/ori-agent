@@ -417,6 +417,7 @@ func (h *LLMTaskHandler) runTaskOnProvider(ctx context.Context, providerName, re
 			Repair:     &TaskRepairAction{Code: "choose_runtime_agent", Label: "Choose compatible agent"},
 		}
 	}
+	ctx, recipient := WithMemoryRecipient(ctx, provider.Name(), agentName, h.reviewedMemory)
 	modelName := h.normalizeModelForProvider(providerName, requestedModel)
 
 	// Local providers get the compact system-prompt tier (WS5). Skills are injected
@@ -486,6 +487,17 @@ func (h *LLMTaskHandler) runTaskOnProvider(ctx context.Context, providerName, re
 	contextWindow := llm.ResolveModelContextWindow(provider, modelName)
 	segments := h.buildTaskPromptSegments(ctx, task, reviewedInBase)
 	trims, overflow := budgetPromptSegments(contextWindow, taskSystemPrompt, tools, segments)
+	// Never ship a cut-off fact when the ordinary memory segment is trimmed.
+	if recipient.included && !reviewedInBase {
+		for _, trim := range trims {
+			if trim.Label == "memory" {
+				recipient.included = false
+				segments = h.buildTaskPromptSegments(ctx, task, true)
+				trims, overflow = budgetPromptSegments(contextWindow, taskSystemPrompt, tools, segments)
+				break
+			}
+		}
+	}
 	if overflow {
 		return "", h.buildContextOverflowError(task, contextWindow, trimmableSegmentLabels(segments))
 	}
@@ -739,7 +751,7 @@ func (h *LLMTaskHandler) executeTaskConversation(
 		if nativeMCPActive {
 			callCtx, cancelCall = context.WithTimeout(ctx, h.effectiveNativeMCPExecTimeout())
 		}
-		resp, err := provider.Chat(callCtx, chatReq)
+		resp, err := memoryRecipientFrom(ctx).Chat(callCtx, provider, chatReq)
 		if cancelCall != nil {
 			cancelCall()
 		}
@@ -760,7 +772,7 @@ func (h *LLMTaskHandler) executeTaskConversation(
 				systemPrompt += textToolProtocolInstruction
 				chatReq.SystemPrompt = systemPrompt
 			}
-			resp, err = provider.Chat(ctx, chatReq)
+			resp, err = memoryRecipientFrom(ctx).Chat(ctx, provider, chatReq)
 		}
 		// Cold-load retry (WS6.26): a first-round local failure that looks like the
 		// model still loading (or a dropped/timed-out connection to a reachable
@@ -774,7 +786,7 @@ func (h *LLMTaskHandler) executeTaskConversation(
 			case <-ctx.Done():
 				return "", ctx.Err()
 			}
-			resp, err = provider.Chat(ctx, chatReq)
+			resp, err = memoryRecipientFrom(ctx).Chat(ctx, provider, chatReq)
 		}
 		// Offline classification (WS8.31): a local provider that is unreachable
 		// surfaces as an actionable blocked state (which Execute may turn into a

@@ -143,6 +143,7 @@ func (h *Handler) resolveAgentBasePromptVars(ctx context.Context, routeCtx norma
 		Tools:       tools,
 	})
 	if hadVars {
+		ag.authoredPrompt = &prompt
 		ag.Agent.Settings.SystemPrompt = resolved
 	}
 	return hadVars
@@ -246,7 +247,7 @@ func (h *Handler) reviewedHQMemorySection(ctx context.Context, routeCtx normaliz
 	if err != nil || strings.TrimSpace(userID) == "" {
 		return ""
 	}
-	section, err := h.reviewedMemory.Section(ctx, userID, ws.ID, principal)
+	section, err := workspace.ReviewedSection(ctx, routeCtx.AgentName, userID, ws.ID, principal)
 	if err != nil {
 		return ""
 	}

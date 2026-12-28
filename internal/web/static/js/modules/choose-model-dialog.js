@@ -23,7 +23,7 @@ const SAVE_ERROR = 'Ori could not save that model. Check the provider, then try 
 
 // saveDefaultModel is the Settings save: the same request and the same
 // reasoning rule (Codex only). It resolves { ok, model, error }.
-export async function saveDefaultModel(selection, { fetchImpl = globalThis.fetch } = {}) {
+export async function saveDefaultModel(selection, { fetchImpl = globalThis.fetch, memory } = {}) {
   if (!selection || !selection.provider || !selection.model) {
     return { ok: false, model: null, error: 'Choose a provider and a model first.' };
   }
@@ -36,7 +36,7 @@ export async function saveDefaultModel(selection, { fetchImpl = globalThis.fetch
     const response = await fetchImpl('/api/settings/system-model', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
+      body: JSON.stringify({ ...body, memory })
     });
     if (!response.ok) {
       // A tool that has gone is not a provider to check: Ori says which.
@@ -133,11 +133,12 @@ export function openChooseModelDialog({
       save.disabled = true;
       error.hidden = true;
       const selection = picker.selection();
-      if (!(await review(selection)) || closed) {
+      const choice = await review(selection);
+      if (!choice || closed) {
         save.disabled = !picker.selection();
         return;
       }
-      const result = await saveDefaultModel(selection, { fetchImpl });
+      const result = await saveDefaultModel(selection, { fetchImpl, memory: choice.memory });
       if (!result.ok) {
         error.textContent = result.error;
         error.hidden = false;

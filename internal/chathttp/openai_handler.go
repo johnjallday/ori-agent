@@ -76,7 +76,7 @@ func (h *Handler) handleOpenAIChat(
 	setOpenAIChatTemperature(&params, ag.Settings.Model, ag.Settings.Temperature)
 
 	start := time.Now()
-	resp, err := requestOpenAICompletionWithRetry(ctx, agentClient, params)
+	resp, err := ag.requestOpenAICompletionWithRetry(ctx, agentClient, params)
 	if err != nil {
 		errorResponse := attachPlannerDecision(attachRouteMetadata(map[string]any{
 			"response": fmt.Sprintf("❌ **Error**: %v", err),
@@ -126,7 +126,7 @@ func (h *Handler) handleOpenAIChat(
 			),
 		}
 		setOpenAIChatTemperature(&fallbackParams, ag.Settings.Model, ag.Settings.Temperature)
-		respFB, errFB := agentClient.Chat.Completions.New(fbCtx, fallbackParams)
+		respFB, errFB := ag.openAICompletion(fbCtx, agentClient, fallbackParams)
 		if errFB == nil && respFB != nil && len(respFB.Choices) > 0 {
 			choice = respFB.Choices[0].Message
 
@@ -220,7 +220,7 @@ func (h *Handler) handleOpenAIToolCalls(
 						Tools: openaiTools,
 					}
 					setOpenAIChatTemperature(&params, ag.Settings.Model, ag.Settings.Temperature)
-					resp2, err := requestOpenAICompletionWithRetry(ctx, agentClient, params)
+					resp2, err := ag.requestOpenAICompletionWithRetry(ctx, agentClient, params)
 					if err != nil {
 						return "", nil, err
 					}
@@ -254,7 +254,7 @@ func (h *Handler) handleOpenAIToolCalls(
 						),
 					}
 					setOpenAIChatTemperature(&params, ag.Settings.Model, ag.Settings.Temperature)
-					resp2, err := requestOpenAICompletionWithRetry(ctx, agentClient, params)
+					resp2, err := ag.requestOpenAICompletionWithRetry(ctx, agentClient, params)
 					if err != nil {
 						return "", err
 					}
@@ -388,12 +388,19 @@ func injectRuntimeSystemPrompt(
 	return withRuntime
 }
 
-func requestOpenAICompletionWithRetry(
+func (ag *resolvedChatAgent) openAICompletion(ctx context.Context, client openai.Client, params openai.ChatCompletionNewParams) (*openai.ChatCompletion, error) {
+	if err := ag.memoryRecipient.Check("openai"); err != nil {
+		return nil, err
+	}
+	return client.Chat.Completions.New(ctx, params)
+}
+
+func (ag *resolvedChatAgent) requestOpenAICompletionWithRetry(
 	ctx context.Context,
 	agentClient openai.Client,
 	params openai.ChatCompletionNewParams,
 ) (*openai.ChatCompletion, error) {
-	resp, err := agentClient.Chat.Completions.New(ctx, params)
+	resp, err := ag.openAICompletion(ctx, agentClient, params)
 	if err == nil {
 		return resp, nil
 	}
@@ -416,7 +423,7 @@ func requestOpenAICompletionWithRetry(
 		case <-timer.C:
 		}
 
-		resp, err = agentClient.Chat.Completions.New(ctx, params)
+		resp, err = ag.openAICompletion(ctx, agentClient, params)
 		if err == nil {
 			return resp, nil
 		}

@@ -23,6 +23,7 @@ type hqCheckpoint struct {
 	provider, model string
 	next            int
 	messages        []llm.Message
+	userIndex       int
 	writes          []HQWrite
 	positions       []int
 }

@@ -29,15 +29,18 @@ export function fitSummary(facts) {
 export function reviewProviderMemory(selection = null) {
   const { dialog, show, status, cancel } = memoryDialog('Provider preview');
   const modelChange = Boolean(selection);
+  const linked = selection?.linked === true;
   let generation = 0;
+  let confirmation = null;
   const read = provider =>
     memoryRequest(
       '/api/personal-assistant/knowledge/provider-preview?provider=' + encodeURIComponent(provider)
     );
   const done = new Promise(resolve => {
-    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'));
+    dialog.addEventListener('close', () => resolve(confirmation));
   });
-  function accept() {
+  function accept(choice) {
+    confirmation = choice;
     dialog.close('confirm');
   }
   async function load(provider, stale = false) {
@@ -58,11 +61,12 @@ export function reviewProviderMemory(selection = null) {
     let data;
     try {
       data = await read(provider);
-      if (!Array.isArray(data.facts) || !data.review) throw new Error();
+      if (!Array.isArray(data.facts) || !data.review || typeof data.allowed !== 'boolean')
+        throw new Error();
     } catch {
       if (request !== generation || !dialog.open) return;
       const controls = [button('Refresh', () => load(provider))];
-      if (modelChange) controls.push(button('Keep memory settings and continue', accept));
+      if (modelChange) controls.push(button('Keep memory settings and continue', () => accept({})));
       show(title, [label, context], controls);
       status.textContent =
         'My Memory is unavailable. Check your assistant and Personal HQ in Profile. The facts that would fit are unknown.';
@@ -98,27 +102,84 @@ export function reviewProviderMemory(selection = null) {
       'Estimate for an ordinary Home reply with approved memory on. Other HQ entries use space first. Your profile, workspace memory, recent conversation and connected sources may still accompany a request.',
       'reviewed-knowledge-footnote'
     );
-    const controls = [button('Refresh', () => load(data.provider))];
-    if (modelChange) {
-      const confirm = button(
-        'Continue with this model',
-        async () => {
-          confirm.disabled = true;
-          const check = ++generation;
+    const choice = node('div', '', 'memory-choices');
+    const toggle = node('input');
+    toggle.type = 'checkbox';
+    toggle.checked = data.allowed;
+    toggle.disabled = linked;
+    const target = names[data.provider] || data.provider;
+    const permission = node('label');
+    permission.append(toggle, node('strong', 'Use approved facts with ' + target));
+    const detail = node('p', '', 'mb-0');
+    choice.append(permission, detail);
+    if (linked)
+      choice.append(
+        node('small', 'Change this choice in My Memory. This agent shares the Default model.')
+      );
+    const refresh = button('Refresh', () => load(data.provider));
+    const confirm = button(
+      modelChange ? 'Continue with this model' : 'Save choice',
+      async () => {
+        const decision = { allowed: toggle.checked, review: data.review };
+        const check = ++generation;
+        confirm.disabled = refresh.disabled = selector.disabled = toggle.disabled = true;
+        if (modelChange) {
           try {
             const fresh = await read(data.provider);
             if (check !== generation || !dialog.open) return;
-            if (fresh.review === data.review) return accept();
+            if (fresh.review === data.review) return accept(linked ? {} : { memory: decision });
           } catch {
-            /* A read failure must go through a fresh review. */
+            /* Reopen with current state if the preview cannot be verified. */
           }
           if (check === generation && dialog.open) void load(data.provider, true);
-        },
-        true
-      );
-      controls.unshift(confirm);
-    } else cancel.textContent = 'Close';
-    show(title, [modelChange ? label : selector, context, preview, note], controls);
+          return;
+        }
+        cancel.disabled = true;
+        dialog.oncancel = event => event.preventDefault();
+        try {
+          const result = await memoryRequest('/api/personal-assistant/knowledge/provider-choice', {
+            provider: data.provider,
+            ...decision
+          });
+          if (!result.saved) throw new Error();
+          await load(data.provider);
+          if (generation === check + 1 && dialog.open && !status.textContent)
+            status.textContent =
+              'Saved. Approved memory is ' +
+              (decision.allowed ? 'on' : 'off') +
+              ' for ' +
+              target +
+              '.';
+        } catch (error) {
+          if (error.status === 409) return void load(data.provider, true);
+          status.textContent = 'Could not confirm the save. Refresh to check or try again.';
+          confirm.disabled = refresh.disabled = selector.disabled = toggle.disabled = false;
+        } finally {
+          cancel.disabled = false;
+          dialog.oncancel = null;
+        }
+      },
+      true
+    );
+    function describe() {
+      status.textContent = '';
+      confirm.disabled = !modelChange && toggle.checked === data.allowed;
+      detail.textContent = toggle.checked
+        ? 'Your assistant can use approved facts with ' +
+          target +
+          ', including facts you approve later.'
+        : 'Off for ' +
+          target +
+          '. Your facts stay saved in Ori. Turn this on to use the facts that fit.';
+    }
+    toggle.onchange = describe;
+    describe();
+    if (!modelChange) cancel.textContent = 'Close';
+    show(
+      title,
+      [modelChange ? label : selector, context, choice, preview, note],
+      [confirm, refresh]
+    );
     if (stale) status.textContent = 'Memory changed. Review the updated preview before confirming.';
   }
   void load(selection?.provider || '');

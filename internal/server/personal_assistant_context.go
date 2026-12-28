@@ -179,9 +179,7 @@ func (a personalAssistantContextAdapter) loadMemory(ctx context.Context, userID 
 		return projection
 	}
 	out.Sources["reviewed_personal_hq_memory"] = agenthttp.PersonalAssistantContextSource{Status: "available"}
-	if out.HQMemory != "" {
-		out.HQMemory = strings.TrimSpace(out.HQMemory) + "\n"
-	}
-	out.HQMemory += projection.Section
+	out.ApprovedMemory = projection.Section
+	out.AllowsMemory = a.knowledge.AllowsMemory
 	return projection
 }

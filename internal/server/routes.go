@@ -515,6 +515,7 @@ func registerSettingsRoutes(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("/api/api-key", s.Handlers.Settings.APIKeyHandler)
 	mux.HandleFunc("/api/providers", s.Handlers.Settings.ProvidersHandler)
 	mux.HandleFunc("/api/settings/plan-tools", s.Handlers.Settings.PlanToolsHandler)
+	s.Handlers.Settings.ReviewMemoryDecision = s.reviewMemoryDecision
 	mux.HandleFunc("/api/settings/system-model", s.Handlers.Settings.SystemModelHandler)
 	mux.HandleFunc("/api/settings/available-models", s.Handlers.Settings.AvailableModelsHandler)
 	mux.HandleFunc("/api/settings/system-paths", s.Handlers.Settings.SystemPathsHandler)
@@ -1506,6 +1507,7 @@ func registerPersonalAssistantRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/interview/suggest", s.Handlers.PersonalAssistant.SuggestKnowledgeInterview)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/folder-preview", s.Handlers.PersonalAssistant.ReviewMemoryFolder)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/folder-save", s.Handlers.PersonalAssistant.SaveMemoryFolder)
+		mux.HandleFunc("POST /api/personal-assistant/knowledge/provider-choice", s.handleMemoryChoice)
 		mux.HandleFunc("GET /api/personal-assistant/knowledge/provider-preview", s.handleMemoryPreview)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/export", s.Handlers.PersonalAssistant.ExportMemory)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/explicit", s.Handlers.PersonalAssistant.SaveExplicitKnowledge)

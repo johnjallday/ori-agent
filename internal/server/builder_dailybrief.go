@@ -384,6 +384,7 @@ func (b *ServerBuilder) initializeDailyBrief() {
 			bindings: resolver, apps: b.onboardingMgr,
 		})
 		b.personalAssistantKnowledge = personalassistant.NewKnowledgeContextReader(knowledge, memoryStore, authority)
+		b.personalAssistantKnowledge.SetProviderPermission(b.configManager.AllowsMemory)
 		if b.chatHandler != nil {
 			b.chatHandler.SetReviewedMemoryReader(b.personalAssistantKnowledge)
 		}

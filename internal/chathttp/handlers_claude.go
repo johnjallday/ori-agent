@@ -46,7 +46,7 @@ func (h *Handler) handleClaudeChat(w http.ResponseWriter, r *http.Request, ag *r
 
 	// Call Claude
 	start := time.Now()
-	resp, err := provider.Chat(ctx, llm.ChatRequest{
+	resp, err := ag.memoryRecipient.Chat(ctx, provider, llm.ChatRequest{
 		Model:        ag.Settings.Model,
 		Messages:     messages,
 		SystemPrompt: systemPrompt,
