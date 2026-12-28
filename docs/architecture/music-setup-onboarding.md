@@ -14,6 +14,29 @@ The journey this makes continuous:
 > select a song → review its exact file and connection → separately approve any
 > project staffing → open the child or return to the same Home.
 
+## Manager-guided Base setup
+
+**Add Base → Music Production** and **First steps → Making music** use
+the same owner-scoped destination check, plugin review and creation receipt.
+A typed Base name has no effect on plugin choice. An interrupted hire resumes
+against the existing Base and its verified primary vacancy. Hiring is optional.
+A solo owner can still use the compact setup form.
+
+With the Music Portfolio Manager hired, Overview guides the owner through
+optional folders, DAWs, templates, resources, workflow, a goal and review.
+The pinned Music Project Management package supplies the questions. Ori owns
+their order, controls, revision checks and the separate approval screens. Only
+a navigation hint is kept in local storage. The private studio draft records
+the next unanswered question, including a pending choice of other DAWs.
+
+The manager's read-only `home_profile_read` tool can report start, resume or
+edit and explain supported choices. It never receives draft answers. **Ask**
+pauses the form and opens that manager's chat without sending a message.
+Guided confirmation checks the current enabled primary manager and binding.
+The owner can edit confirmed answers on return. Overview offers an idea,
+folder listing, active-song choice or session plan according to the library.
+Starting a project remains a separate owner decision.
+
 ## Source setup review presentation
 
 Recognized REAPER songs/collections enter through **Review setup → Review music

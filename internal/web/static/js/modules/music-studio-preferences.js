@@ -425,6 +425,12 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
       line.append(content, edit);
       body.append(line);
     };
+    body.append(
+      node(
+        'small',
+        'Confirming saves these preferences only. Folder access, song details and plugins are separate choices.'
+      )
+    );
     body.append(node('h3', 'Already saved'));
     const n = library.listed || 0;
     row(
@@ -446,18 +452,12 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
         continue;
       }
       if (
+        guided ||
         (value && !(label === 'Other DAWs' && value === 'None')) ||
         ['Main DAW', 'Templates', 'Goal'].includes(label)
       )
         row(label, value, editStep);
-      else if (guided) row(label, value, editStep);
     }
-    body.append(
-      node(
-        'small',
-        'Confirming saves these preferences only. Folder access, song details and plugins are separate choices.'
-      )
-    );
   } else {
     fields = guided
       ? guidedFields(body, panel, library, page)
@@ -520,9 +520,13 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
         footer.replaceChildren(button('Reopen setup', () => dialog.close(page)));
       } else if (target === 'later')
         status.append(button('Leave without this edit', () => dialog.close('later')));
-      status.scrollIntoView({ block: 'nearest' });
+      // The sticky footer can cover the last line of a long review.
+      title.after(status);
+      status.tabIndex = -1;
+      status.scrollIntoView({ block: 'center' });
     } finally {
       busy = form.inert = pause.disabled = false;
+      if (dialog.open && status.textContent) status.focus({ preventScroll: true });
     }
   }
   const back = guided

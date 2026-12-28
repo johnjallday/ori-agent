@@ -852,6 +852,13 @@ dialog.home-review {
   .home-review.music-journey section {
     padding: 1rem;
   }
+  .home-review.music-journey h2 {
+    font-size: 1.5rem;
+    margin-bottom: 0.65rem;
+  }
+  .home-review.music-journey .studio-help {
+    margin-block: 0.5rem;
+  }
 }
 
 .home-review.studio-preferences {
@@ -1280,6 +1287,8 @@ body:has(.ws-cmd .home-experience) #personalAssistantLauncher .personal-assistan
     max-width: calc(100% - 2.3rem);
   }
   .ws-cmd .home-experience-hero h2,
+  .ws-cmd .music-actions button,
+  .ws-cmd .music-actions .music-add,
   .ws-cmd .home-experience-hero .home-experience-actions {
     scroll-margin-block: 5rem;
   }

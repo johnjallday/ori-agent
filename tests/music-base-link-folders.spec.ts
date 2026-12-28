@@ -207,6 +207,7 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     await expect(studio).toBeVisible();
     await shot('04a-skip-studio');
     await button('Skip studio').click();
+    await expect(button('Skip goal')).toBeVisible();
     await shot('04b-skip-goal');
     await button('Skip goal').click();
     await expect(studio).toContainText('No preference');
@@ -410,6 +411,7 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await goal.fill(finalGoal);
   await button('Review setup').click();
   await expect(studio).toContainText(finalGoal);
+  await studio.getByText(finalGoal, { exact: true }).scrollIntoViewIfNeeded();
   await shot('06c-review');
   await button('Confirm studio').click();
   await expect(studio).toBeHidden();
@@ -425,6 +427,8 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await expect(page.locator('.studio-saved')).toContainText(finalGoal);
   await expect(page.locator('.studio-saved')).toContainText('96 BPM');
   await expect(button('Plan your next session')).toBeVisible();
+  await page.locator('.studio-saved').evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await shot('06c-saved');
   const offer = button('Explore REAPER plugin');
   await expect(offer).toBeVisible();
   await offer.scrollIntoViewIfNeeded();
@@ -514,6 +518,7 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await expect(offer).toHaveCount(0);
   await button('Read song details').click();
   await expect(button('Not now')).toBeVisible();
+  await button('Not now').scrollIntoViewIfNeeded();
   await shot('09-reading');
   await button('Not now').click();
   expect((await roots()).roots.filter((r: any) => !r.revoked_at)).toHaveLength(2);

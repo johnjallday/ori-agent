@@ -3,7 +3,7 @@ import { node, button } from './personal-vault.js';
 // Between screens the preceding dialog is already closed. Block re-entry
 // through Overview until the next screen has finished loading.
 const loading = new WeakSet();
-const steps = ['folders', 'studio', 'goal'];
+const steps = ['folders', 'studio', 'goal', 'review'];
 const key = id => 'ori.music.setup.' + id;
 
 // Only a navigation hint lives in this browser. Never recover paths, permissions,
@@ -12,7 +12,7 @@ export function studioStep(id, store) {
   try {
     const value = (store || localStorage).getItem(key(id));
     if (value === 'songs') return 'studio'; // Resume older setups after the saved listing.
-    return steps.includes(value) || value === 'review' ? value : '';
+    return steps.includes(value) ? value : '';
   } catch {
     return '';
   }
@@ -34,7 +34,7 @@ export function studioHeader(header, close, step, trigger) {
   const progress = node('ol', '', 'studio-progress');
   progress.setAttribute('aria-label', 'Studio setup');
   for (const [i, name] of steps.entries()) {
-    const passed = step === 'review' || i < steps.indexOf(step);
+    const passed = i < steps.indexOf(step);
     const item = node('li', '', passed ? 'complete' : '');
     item.append(node('span', passed ? '✓' : String(i + 1)), name[0].toUpperCase() + name.slice(1));
     if (step === name) item.setAttribute('aria-current', 'step');

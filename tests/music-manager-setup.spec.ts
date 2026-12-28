@@ -136,6 +136,34 @@ test('Add Base reviews Music and opens only the verified Base', async ({
     await expect(studio).toContainText('I’d like to try them');
     await shot('logic-review');
     expect(await studio.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    // Removing the lead while the owner reviews must not turn a guided
+    // confirmation into a solo save. The private draft survives the refusal.
+    await page.route(
+      '**/assistant-program/experience',
+      async route => {
+        const response = await route.fetch();
+        const json = await response.json();
+        delete json.experience.lead;
+        await route.fulfill({ response, json });
+      },
+      { times: 1 }
+    );
+    await button('Confirm studio').click();
+    await expect(studio.getByRole('alert')).toContainText('manager changed');
+    expect((await profile()).studio_answers).toBeUndefined();
+    await expect(studio.getByRole('alert')).toBeFocused();
+    await expect(studio.getByRole('alert')).toBeInViewport({ ratio: 1 });
+    expect(
+      await studio.evaluate(
+        dialog =>
+          dialog.querySelector('[role="alert"]')!.getBoundingClientRect().bottom <=
+          dialog.querySelector('footer')!.getBoundingClientRect().top
+      )
+    ).toBe(true);
+    await shot('changed-manager');
+    await button('Finish later').click();
+    await button('Continue setup').click();
+    await expect(heading).toContainText('Does this match');
     await button('Confirm studio').click();
     await expect(studio).toBeHidden();
     await expect(button('Continue setup')).toHaveCount(0);
