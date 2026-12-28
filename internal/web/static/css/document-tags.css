@@ -310,3 +310,23 @@
   outline: 2px solid var(--bs-primary);
   outline-offset: 1px;
 }
+
+.doc-tags button[aria-pressed="true"] {
+  background: var(--ink-tag);
+  color: var(--bs-body-bg);
+}
+.doc-tags button[aria-pressed="true"]::before {
+  content: "✓ ";
+}
+.doc-tag-results {
+  min-height: 6rem;
+  max-height: 40dvh;
+  overflow: auto;
+}
+.doc-tag-results .doc-tags-line {
+  margin-top: 0.45rem;
+}
+.doc-tag-results .doc-tag-chip {
+  padding: 0.22rem 0.6rem;
+  font-size: 0.84rem;
+}

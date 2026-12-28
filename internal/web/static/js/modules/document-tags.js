@@ -1,3 +1,4 @@
+import { browseTags } from './document-tag-browser.js';
 import { renderReview } from './document-tag-review.js';
 import { node, button } from './away-file.js';
 
@@ -117,6 +118,10 @@ export function openTags(id, options = {}) {
     }
   }
   const review = () => request('review', {}, show);
+  const browse = tag =>
+    request('review', { paths: options.paths, reference: options.reference }, view =>
+      browseTags(view, { page, line, check, review, close }, tag)
+    );
   const choose = () => request('options', {}, scope);
   function show(view) {
     const c = view.coverage;
@@ -127,7 +132,10 @@ export function openTags(id, options = {}) {
         : 'No scan yet. Start with filenames or edit tags in Files.'
     );
     if (c.limited) stats.append(' Partial scan · up to 1,000 files per selection.');
-    const more = line(button('Choose files', choose));
+    const more = line(
+      button('Choose files', choose),
+      button('Find by tag', () => browse())
+    );
     if (c.names) {
       const assist = kind =>
         request('offer-' + kind, { revision: view.revision }, offer => {
@@ -272,7 +280,8 @@ export function openTags(id, options = {}) {
     update();
     draw();
   }
-  if (options.review) review();
+  if (options.browse) browse(options.tag);
+  else if (options.review) review();
   else choose();
   return dialog;
 }

@@ -280,11 +280,27 @@ func (s *Service) DocumentTags(ctx context.Context, owner string, resolve func()
 		}
 		changed = true
 	case "review":
+		if len(q.Paths) > 1000 || len(q.Paths) > 0 && q.Reference == "" {
+			return no, ErrRequest
+		}
 	default:
 		return no, ErrRequest
 	}
 	view, moved := t.view(ctx, paths)
 	if paths == nil {
+		if len(q.Paths) > 0 {
+			rows, relocated := t.view(ctx, q.Paths)
+			moved = moved || relocated
+			seen := map[string]bool{}
+			for _, f := range view.Files {
+				seen[f.Path] = true
+			}
+			for _, f := range rows.Files {
+				if !seen[f.Path] {
+					view.Files = append(view.Files, f)
+				}
+			}
+		}
 		t.reviewState(&view)
 	}
 	if moved && changed {

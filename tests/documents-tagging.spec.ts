@@ -196,11 +196,28 @@ test('private tags connect two originals without indexing or AI', async ({
   await expect(pane).toContainText('Studio purchases');
   await expect(pane).not.toContainText('Software licenses');
   await shot('home-files');
+  await pane.getByRole('button', { name: '✓ Music production', exact: true }).click();
+  await expect(dialog).toContainText('2 saved matches');
+  await expect(dialog).toContainText('Filed/Scan 0042.pdf');
+  await expect(dialog).toContainText('Studio/FabFilter manual.txt');
+  await expect(dialog).not.toContainText('Secret receipt');
+  await shot('music');
+  await button('Studio purchases').click();
+  await expect(dialog).toContainText('1 saved match');
+  await dialog.getByText('No saved tags', { exact: true }).first().click();
+  await expect(dialog).toContainText('Untitled.txt');
+  await dialog.getByText('Hide suggestions', { exact: true }).click();
+  await expect(dialog).not.toContainText('Suggested ·');
+  await shot('untagged');
+  await page.keyboard.press('Escape');
+  await expect(pane).toContainText('Studio purchases');
   await page.goto('/workspaces/documents?mode=map');
   await manager.click();
   await card.getByText('Review tags', { exact: true }).click();
   await expect(dialog).toContainText('Studio purchases');
-  await expect(dialog.locator('summary strong').getByText('Software licenses')).toHaveCount(0);
+  await expect(
+    dialog.locator('summary strong').filter({ hasText: 'Software licenses' })
+  ).toHaveCount(0);
   await shot('resumed');
   if (mode === 'home') expect(calls.filter(a => ['names', 'text', 'ai'].includes(a))).toEqual([]);
 });

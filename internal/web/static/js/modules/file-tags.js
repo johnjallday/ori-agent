@@ -66,8 +66,16 @@ function bind(host, rows, render) {
 export function tagLabel(tag) {
   return tag.state === 'saved' ? `✓ ${tag.name}` : `Suggested · ${tag.name}`;
 }
-function chip(id, tag) {
-  const b = button(tagLabel(tag), () => openTags(id, { review: true, tag }));
+function browse(id, view, tag) {
+  openTags(id, {
+    browse: true,
+    tag,
+    reference: view.reference,
+    paths: view.files.map(f => f.path)
+  });
+}
+function chip(id, view, tag) {
+  const b = button(tagLabel(tag), () => browse(id, view, tag));
   b.className = 'doc-tag-chip';
   b.dataset.kind = tag.state;
   b.title = tagLabel(tag);
@@ -93,7 +101,7 @@ export function attachTagRows(host, rows, picks = []) {
       const el = inline();
       el.className = 'doc-tag-row';
       if (row.kind === 'linked') {
-        el.append(button('Tags', () => openTags(id, { review: true })));
+        el.append(button('Find by tag', () => browse(id, view)));
         if (view.files.length)
           el.append(
             button(picked.length > 1 ? `Tag ${picked.length} selected` : 'Edit tags', () => {
@@ -111,7 +119,7 @@ export function attachTagRows(host, rows, picks = []) {
         const pending = file.tags.filter(t => t.state === 'pending');
         for (const tags of [saved, pending])
           if (tags.length) {
-            const b = chip(id, tags[0]);
+            const b = chip(id, view, tags[0]);
             if (tags.length > 1) b.append(` +${tags.length - 1}`);
             el.append(b);
           }
@@ -137,7 +145,7 @@ export function attachTagPreview(host, row) {
     );
     for (const tag of file.tags) {
       const action = (label, kind) => button(label, () => editFiles(id, view, [file], tag, kind));
-      const controls = line(chip(id, tag), action('Edit', 'rename'));
+      const controls = line(chip(id, view, tag), action('Edit', 'rename'));
       if (tag.state === 'pending')
         controls.append(action('Accept', 'accept'), action('Dismiss', 'dismiss'));
       else controls.append(action('Remove', 'remove'));
