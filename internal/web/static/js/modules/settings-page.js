@@ -1582,6 +1582,8 @@ document.getElementById('systemDiagnosticsBtn')?.addEventListener('click', async
     saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Saving...';
 
     try {
+      const { reviewProviderMemory } = await import('./memory-provider.js');
+      if (!(await reviewProviderMemory({ provider, model }))) return;
       const response = await fetch('/api/settings/system-model', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

@@ -19,9 +19,7 @@ type personalAssistantContextAdapter struct {
 	relationship *personalassistant.Service
 	profiles     userprofile.UserStore
 	workspaces   workspace.Store
-	knowledge    interface {
-		HomeSection(ctx context.Context, userID, workspaceID string) (string, error)
-	}
+	knowledge    *personalassistant.KnowledgeContextReader
 	// external renders the block of what the user's other coding agents
 	// remember; nil leaves it out. Only the Home ask handler sets it.
 	external interface {
@@ -137,21 +135,21 @@ func (a personalAssistantContextAdapter) loadProfile(ctx context.Context, userID
 	out.Sources["user_profile"] = agenthttp.PersonalAssistantContextSource{Status: status}
 }
 
-func (a personalAssistantContextAdapter) loadMemory(ctx context.Context, userID string, out *agenthttp.PersonalAssistantWorkContext) {
+func (a personalAssistantContextAdapter) loadMemory(ctx context.Context, userID string, out *agenthttp.PersonalAssistantWorkContext) *personalassistant.MemoryProjection {
 	resolver, ok := a.workspaces.(workspace.FolderResolver)
 	if !ok || resolver == nil {
 		out.Sources["personal_hq_memory"] = agenthttp.PersonalAssistantContextSource{Status: "unavailable", Reason: "store_unavailable"}
-		return
+		return nil
 	}
 	doc, err := workspace.NewMemoryStore(resolver).Read(out.HQWorkspaceID)
 	if err != nil {
 		out.Sources["personal_hq_memory"] = agenthttp.PersonalAssistantContextSource{Status: "unavailable", Reason: "read_failed"}
-		return
+		return nil
 	}
 	rendered := workspace.RenderMemoryPromptSection(doc, false)
 	if sensitive.ContainsSecretLikeText(rendered) {
 		out.Sources["personal_hq_memory"] = agenthttp.PersonalAssistantContextSource{Status: "rejected", Reason: "secret_like_text"}
-		return
+		return nil
 	}
 	// The generic renderer omits every managed marker. Only the relationship-
 	// bound reader below may add a currently eligible, exact canonical revision.
@@ -165,28 +163,25 @@ func (a personalAssistantContextAdapter) loadMemory(ctx context.Context, userID 
 	out.Sources["personal_hq_memory"] = agenthttp.PersonalAssistantContextSource{Status: status}
 	if out.State == string(personalassistant.APIStatePaused) {
 		out.Sources["reviewed_personal_hq_memory"] = agenthttp.PersonalAssistantContextSource{Status: "unavailable", Reason: "assistant_paused"}
-		return
+		return nil
 	}
 	if a.knowledge == nil {
 		out.Sources["reviewed_personal_hq_memory"] = agenthttp.PersonalAssistantContextSource{Status: "unavailable", Reason: "review_store_unavailable"}
-		return
+		return nil
 	}
-	reviewed, err := a.knowledge.HomeSection(ctx, userID, out.HQWorkspaceID)
-	if err != nil {
+	projection, err := a.knowledge.HomeProjection(ctx, userID, out.HQWorkspaceID, rendered)
+	if err != nil || projection == nil {
 		out.Sources["reviewed_personal_hq_memory"] = agenthttp.PersonalAssistantContextSource{Status: "unavailable", Reason: "review_read_failed"}
-		return
+		return nil
 	}
-	if sensitive.ContainsSecretLikeText(reviewed) {
-		out.Sources["reviewed_personal_hq_memory"] = agenthttp.PersonalAssistantContextSource{Status: "rejected", Reason: "secret_like_text"}
-		return
-	}
-	if strings.TrimSpace(reviewed) == "" {
+	if projection.Section == "" {
 		out.Sources["reviewed_personal_hq_memory"] = agenthttp.PersonalAssistantContextSource{Status: "healthy_empty"}
-		return
+		return projection
 	}
 	out.Sources["reviewed_personal_hq_memory"] = agenthttp.PersonalAssistantContextSource{Status: "available"}
 	if out.HQMemory != "" {
-		out.HQMemory += "\n"
+		out.HQMemory = strings.TrimSpace(out.HQMemory) + "\n"
 	}
-	out.HQMemory += reviewed
+	out.HQMemory += projection.Section
+	return projection
 }

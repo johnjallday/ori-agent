@@ -136,5 +136,34 @@ test('My Memory uses the same approved facts on the bookshelf and Profile', asyn
   await capture('picker-off');
   await act('Cancel').click();
   expect(await readFile(file,'utf8')).toBe(markdown);
+  const writes: string[] = [];
+  page.on('request', r => {
+    if (r.method()==='POST' && /system-model|home-assistant\/ask|provider-choice/.test(r.url())) writes.push(r.url());
+  });
+  await page.locator('#previewProviderMemory').click();
+  const provider = flow.getByLabel('AI provider');
+  await expect(provider).toBeVisible();
+  await provider.selectOption('claude');
+  await expect(flow.locator('.memory-fit')).toContainText(trip);
+  await capture('claude-preview');
+  await provider.selectOption('openai');
+  await expect(flow.locator('.memory-fit')).toContainText(routine);
+  await capture('openai-preview');
+  await act('Close').click();
+  expect(writes).toEqual([]);
+
+  // Simulate the presence of an API key in the picker only. Confirmation
+  // here is cancelled, so the server never needs a cloud account.
+  await page.route('**/api/providers', route=>route.fulfill({json:{providers:[{name:'claude',available:true,display_name:'Claude'}]}}));
+  await page.route('**/api/settings/available-models?provider=claude', route=>route.fulfill({json:{available:true,models:['sonnet']}}));
+  await page.goto('/settings#system-model');
+  await page.locator('#systemModelProvider').selectOption('claude');
+  await page.locator('#systemModelModel').selectOption('sonnet');
+  await page.locator('#saveSystemModelBtn').click();
+  await expect(flow).toContainText('Claude · sonnet');
+  await expect(flow).toContainText(train);
+  await capture('model-preview');
+  await act('Cancel').click();
+  expect(writes).toEqual([]);
   expect(errors).toEqual([]);
 });

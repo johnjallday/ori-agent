@@ -8,6 +8,7 @@
  * save: POST /api/settings/system-model, then systemModel:changed so every
  * surface that shows the model (the drawer's chip, Today) reads it again.
  */
+import { reviewProviderMemory } from './memory-provider.js';
 import { createDefaultModelPicker } from './default-model-picker.js';
 
 export const CHOOSE_MODEL_TITLE = 'Choose a model';
@@ -56,6 +57,7 @@ export function openChooseModelDialog({
   documentImpl = globalThis.document,
   fetchImpl = globalThis.fetch,
   createPicker = createDefaultModelPicker,
+  review = reviewProviderMemory,
   assistantName = '',
   onSaved = () => {},
   emit = model => globalThis.EventBus?.emit?.('systemModel:changed', model)
@@ -111,7 +113,8 @@ export function openChooseModelDialog({
     });
 
     const onKey = event => {
-      if (event.key === 'Escape') close({ saved: false, model: null });
+      if (event.key === 'Escape' && !event.target?.closest?.('.memory-flow'))
+        close({ saved: false, model: null });
     };
     doc.addEventListener('keydown', onKey);
     let closed = false;
@@ -129,7 +132,12 @@ export function openChooseModelDialog({
     save.addEventListener('click', async () => {
       save.disabled = true;
       error.hidden = true;
-      const result = await saveDefaultModel(picker.selection(), { fetchImpl });
+      const selection = picker.selection();
+      if (!(await review(selection)) || closed) {
+        save.disabled = !picker.selection();
+        return;
+      }
+      const result = await saveDefaultModel(selection, { fetchImpl });
       if (!result.ok) {
         error.textContent = result.error;
         error.hidden = false;

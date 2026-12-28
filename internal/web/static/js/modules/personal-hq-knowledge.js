@@ -1,3 +1,4 @@
+import { reviewProviderMemory } from './memory-provider.js';
 import { openMemoryExport } from './memory-export.js';
 import { renderDossierSources, safeDossierRoute } from './personal-hq-sources.js';
 import { factByteLength, newRequestID, reviewTextValid } from './personal-hq-fact.js';
@@ -889,6 +890,9 @@ export function mountPersonalHQKnowledge(root = document) {
   addText?.addEventListener('input', () => {
     addLimit.textContent = `${factByteLength(addText.value)} / 500 UTF-8 bytes`;
   });
+  root
+    .getElementById('previewProviderMemory')
+    ?.addEventListener('click', () => reviewProviderMemory());
   root.getElementById('exportMemory')?.addEventListener('click', openMemoryExport);
   addForm?.addEventListener('submit', saveExplicit);
   document.addEventListener('personal-assistant-knowledge-changed', () => {

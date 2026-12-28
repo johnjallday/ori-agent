@@ -1871,3 +1871,17 @@
   flex: none;
   accent-color: var(--primary-color);
 }
+
+.memory-fit h3 {
+  font-size: 1rem;
+  margin-top: 1rem;
+}
+
+.memory-fit li {
+  margin-block: 0.5rem;
+}
+
+.memory-fit small {
+  display: block;
+  color: var(--text-secondary);
+}

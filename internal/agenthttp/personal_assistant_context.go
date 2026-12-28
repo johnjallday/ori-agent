@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/progression"
 	"github.com/johnjallday/ori-agent/internal/sensitive"
 )
@@ -15,7 +16,7 @@ import (
 const (
 	personalAssistantContextMandateLimit = 1000
 	personalAssistantContextProfileLimit = 3000
-	personalAssistantContextMemoryLimit  = 4000
+	personalAssistantContextMemoryLimit  = personalassistant.HomeMemoryLimit
 	// The external memory block has the global-memory section's budget
 	// (workspace.MemoryPromptTokenBudget * 4); its renderer already holds it.
 	personalAssistantContextExternalLimit = 8000

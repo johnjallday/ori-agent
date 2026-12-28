@@ -8,7 +8,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 const knowledgePath = "/api/personal-assistant/knowledge"
@@ -132,5 +135,72 @@ func TestMyMemoryFolderBoundToDirectoryAndRevision(t *testing.T) {
 	}
 	if current, err := os.ReadFile(file); err != nil || !bytes.Equal(saved, current) {
 		t.Fatal("modified earlier copy")
+	}
+}
+
+type memoryRecipient struct {
+	capturingChatProvider
+	name string
+}
+
+func (p *memoryRecipient) Name() string { return p.name }
+
+func TestMyMemoryPreviewMatchesOrdinaryRequest(t *testing.T) {
+	f := newDraftServerFixture(t)
+	provider := &memoryRecipient{name: "claude"}
+	f.builder.llmFactory.Register(provider.name, provider)
+	if code, body := f.call(t, http.MethodPost, "/api/settings/system-model", map[string]string{"provider": provider.name, "model": "sonnet"}); code != 200 {
+		t.Fatal(code, body)
+	}
+	preview := func() map[string]any {
+		t.Helper()
+		status, body := f.call(t, http.MethodGet, knowledgePath+"/provider-preview?provider=claude", nil)
+		if status != 200 || body["provider"] != "claude" {
+			t.Fatal(status, body)
+		}
+		return body
+	}
+	empty := preview()
+	if len(empty["facts"].([]any)) != 0 {
+		t.Fatal(empty)
+	}
+	for i := 0; i < 10; i++ {
+		addMemory(t, f, fmt.Sprintf("Memory %02d %s", i, strings.Repeat("Lisbon ", 60)+"May"))
+	}
+	addMemory(t, f, "Train preference")
+	memory := workspace.NewMemoryStore(f.builder.workspaceFileStore)
+	if err := memory.Append(f.hqID, workspace.MemoryEntry{Type: workspace.MemoryTypeFact, Date: "2026-12-01", Provenance: "user", Text: "Ordinary HQ entry " + strings.Repeat("日", 80)}); err != nil {
+		t.Fatal(err)
+	}
+	current := preview()
+	if current["review"] == empty["review"] || len(provider.requests) != 0 {
+		t.Fatal("preview stale or sent a request")
+	}
+	code, body := f.call(t, http.MethodPost, "/api/home-assistant/ask", map[string]any{"prompt": "Help me think through my week.", "intent": "assistant_conversation"})
+	if code != 200 || len(provider.requests) != 1 {
+		t.Fatal(code, body, len(provider.requests))
+	}
+	prompt := provider.requests[0].Messages[0].Content
+	if !strings.Contains(prompt, "Ordinary HQ entry") {
+		t.Fatalf("ordinary HQ missing: %.500s", prompt)
+	}
+	shown, omitted := 0, 0
+	for _, entry := range current["facts"].([]any) {
+		fact := entry.(map[string]any)
+		value := fact["text"].(string)
+		if fact["omitted"] == "space" {
+			omitted++
+			if strings.Contains(prompt, value[:10]) {
+				t.Fatal("partial fact", value)
+			}
+		} else {
+			shown++
+			if !strings.Contains(prompt, value) {
+				t.Fatal("missing previewed fact", value)
+			}
+		}
+	}
+	if shown == 0 || omitted == 0 || shown+omitted != 11 {
+		t.Fatal(shown, omitted)
 	}
 }

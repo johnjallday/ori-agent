@@ -3517,6 +3517,10 @@ const sessionManager = {
     }
 
     try {
+      if (this.editAgentSystemModelLinked && newName === this.editAgentOriginalName) {
+        const { reviewProviderMemory } = await import('./memory-provider.js');
+        if (!(await reviewProviderMemory({ provider: resolvedProvider, model }))) return;
+      }
       const response = await fetch(
         `/api/agents/${encodeURIComponent(this.editAgentOriginalName)}`,
         {
