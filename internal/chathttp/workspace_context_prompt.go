@@ -78,11 +78,11 @@ func (h *Handler) resolveAgentBasePromptVars(ctx context.Context, routeCtx norma
 	if h == nil || ag == nil || ag.Agent == nil {
 		return false
 	}
-	original := ag.Agent.Settings.SystemPrompt
+	original := ag.Settings.SystemPrompt
 	prompt := workspace.WithoutLegacyReviewedMemory(original)
 	if prompt != original {
 		ag.authoredPrompt = &original
-		ag.Agent.Settings.SystemPrompt = prompt
+		ag.Settings.SystemPrompt = prompt
 	}
 	if !promptvars.HasVariables(prompt) {
 		return false
@@ -149,7 +149,7 @@ func (h *Handler) resolveAgentBasePromptVars(ctx context.Context, routeCtx norma
 	})
 	if hadVars {
 		ag.authoredPrompt = &original
-		ag.Agent.Settings.SystemPrompt = resolved
+		ag.Settings.SystemPrompt = resolved
 	}
 	return hadVars
 }
