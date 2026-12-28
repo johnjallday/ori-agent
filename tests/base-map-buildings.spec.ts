@@ -1,13 +1,22 @@
 import { expect, test, type Page, type APIRequestContext } from '@playwright/test';
-import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  readdirSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
+import { execFileSync } from 'node:child_process';
+
+import { basename, join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { client } from './helpers/music-shortlist-base';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 // Run on a fresh ORI_DEMO_SPLIT_PROFILE=1 wt demo
 // with -g '@empty|@grow|@pin|@guard' before restarting, then run
-// -g '@restart|@matrix|@folders'. Never seed a personal server.
+// -g '@restart|@matrix|@folders|@nested'. Never seed a personal server.
 const sandbox = process.env.ORI_BUILDINGS_SANDBOX;
 test.skip(!sandbox, 'Requires a disposable split-profile demo');
 test.describe.configure({ mode: 'serial', retries: 0, timeout: 100000 });
@@ -185,10 +194,65 @@ const pairAfter = async (page: Page, request: APIRequestContext) => {
   expect(notes.map((note: any) => note.name)).toEqual(['Field notes']);
   return base;
 };
+// Record a witness from the server that actually listened on the demo port.
+// A second Playwright process alone is not a server restart.
+function listener(url: string) {
+  const port = new URL(url).port;
+  const pid = execFileSync('lsof', ['-nP', '-t', '-iTCP:' + port, '-sTCP:LISTEN'], {
+    encoding: 'utf8'
+  }).trim();
+  expect(pid).toMatch(/^\d+$/);
+  return pid;
+}
+const witnessPath = () =>
+  join('.tmp', 'before-restart-' + basename(realpathSync(sandbox!)) + '.json');
+
+function contentsAndGrants(base: any) {
+  const root = join(realpathSync(sandbox!), 'home', 'Ori Workspaces', base.folder_slug);
+  const check = (dir: string, row: any) => {
+    const { id } = row;
+    const meta = JSON.parse(readFileSync(join(dir, 'workspace.json'), 'utf8'));
+    expect(meta.id).toBe(id);
+    // The session adapter normalizes a blank disk owner to local. Startup
+    // materializes that same identity on disk for blank workspaces.
+    expect(meta.owner_user_id || 'local').toBe(row.owner_user_id);
+    return {
+      id,
+      folderMode: statSync(dir).mode,
+      // Ori regenerates BACKLOG.md with a new sync time during startup.
+      // Compare the user's data separately from generated runtime records.
+      files: readdirSync(join(dir, 'files'))
+        .filter(file => file !== 'BACKLOG.md')
+        .sort(),
+      note:
+        id === byName(base, 'Journal 9').id
+          ? readFileSync(join(dir, 'files', 'observations.txt'), 'utf8')
+          : null,
+      backlog:
+        dir === root ? null : readFileSync(join(dir, 'BACKLOG.md'), 'utf8').split('\n# Backlog')[1],
+      access: [
+        row.owner_user_id,
+        meta.allow_native_mcp_cli,
+        meta.mcp_bindings,
+        meta.agent_mcp_access,
+        meta.skill_bindings,
+        meta.agent_skill_access,
+        meta.directory_references
+      ]
+    };
+  };
+  const snapshot = [
+    check(root, base),
+    ...base.children
+      .map((row: any) => check(join(root, 'sub-workspaces', row.folder_slug), row))
+      .sort((a: any, b: any) => a.id.localeCompare(b.id))
+  ];
+  return JSON.parse(JSON.stringify(snapshot));
+}
 test(
   'Find an unpinned project, cancel and replace only the second pin, and return to both maps',
   { tag: '@pin' },
-  async ({ page, request }) => {
+  async ({ page, request, baseURL }) => {
     const base = await baseRow(request);
     const target = byName(base, 'Journal 9');
     const saved = { x: 576, y: 348 };
@@ -210,6 +274,26 @@ test(
         ])
       );
     const original = await projects();
+    const folder = join(
+      realpathSync(sandbox!),
+      'home',
+      'Ori Workspaces',
+      'personal-knowledge',
+      'sub-workspaces',
+      'journal-9',
+      'files'
+    );
+    expect(realpathSync(folder)).toBe(folder);
+    writeFileSync(join(folder, 'observations.txt'), 'Rain, then sunshine.\n', {
+      flag: 'wx',
+      mode: 0o600
+    });
+    const files = contentsAndGrants(base);
+    const other = await page.context().newPage();
+    await installLocalCdn(other);
+    await home(other);
+    await expect(tile(other, byName(base, 'Journal 2').id)).toBeVisible();
+    await page.bringToFront();
     await home(page);
     await fit(page);
     await page.locator('[data-map-zoom-in]').first().click();
@@ -239,6 +323,14 @@ test(
     await expect(tile(page, target.id)).toHaveAccessibleName(/pinned to Home/);
     await expect.poll(() => readMap(page)).toEqual(local);
     await shot(page, '07-pinned');
+    expect(contentsAndGrants(await baseRow(request))).toEqual(files);
+    await other.bringToFront();
+    // Headless windows can stay visible simultaneously.
+    await other.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(tile(other, target.id).locator('.ws-map-home-pin')).toHaveCount(1);
+    await expect(tile(other, byName(base, 'Journal 2').id)).toHaveCount(0);
+    await other.close();
+    await page.bringToFront();
     await tile(page, target.id).press('Enter');
     const back = page.getByRole('link', { name: 'Back to Base', exact: true });
     await expect(back).toHaveAttribute('href', '/workspaces/' + base.folder_slug + '?mode=map');
@@ -255,14 +347,30 @@ test(
     expect(await position(request)).toEqual(before);
     expect(await projects()).toEqual(original);
     await shot(page, '08-home-after');
+    mkdirSync('.tmp', { recursive: true });
+    writeFileSync(
+      witnessPath(),
+      JSON.stringify({
+        pid: listener(baseURL!),
+        base: base.id,
+        files: contentsAndGrants(await baseRow(request))
+      }),
+      { flag: 'wx', mode: 0o600 }
+    );
   }
 );
 test(
   'the same shortcuts and saved coordinates survive a server restart',
   { tag: '@restart' },
-  async ({ page, request }) => {
+  async ({ page, request, baseURL }) => {
+    const previous = JSON.parse(readFileSync(witnessPath(), 'utf8'));
+    expect(listener(baseURL!), 'restart the same demo profile before this phase').not.toBe(
+      previous.pid
+    );
     await home(page);
     const base = await pairAfter(page, request);
+    expect(base.id).toBe(previous.base);
+    expect(contentsAndGrants(base)).toEqual(previous.files);
     expect((await position(request))[byName(base, 'Journal 9').id]).toEqual({ x: 576, y: 348 });
     await fit(page);
     await shot(page, '09-restarted');
@@ -296,6 +404,15 @@ test(
       await pinDialog(page).getByRole('button', { name: 'Close' }).click();
       expect((await baseRow(request)).home_pins).toEqual(base.home_pins);
     }
+    await page.route(endpoint, () => {}, { times: 1 });
+    await pinButton(page).click();
+    await pinDialog(page).getByRole('button', { name: 'Replace Journal 1' }).click();
+    await expect(pinDialog(page).getByRole('alert')).toContainText('Could not confirm', {
+      timeout: 15000
+    });
+    await page.keyboard.press('Escape');
+    await expect(pinDialog(page)).toHaveCount(0);
+    expect((await baseRow(request)).home_pins).toEqual(base.home_pins);
     await page.route('**/api/workspace-map/layout', route =>
       route.fulfill({ status: 503, json: {} })
     );
@@ -305,6 +422,20 @@ test(
     await expect(pinButton(page)).toBeDisabled();
     await shot(page, '11-read-only');
     await page.unroute('**/api/workspace-map/layout');
+    const data = await client(request).get('/api/workspaces?tree=true');
+    for (const rows of [data.folders, data.workspaces]) {
+      const row = rows.find((r: any) => r.id === base.id);
+      delete row.home_pins;
+      row.home_pins_unavailable = true;
+    }
+    await page.route('**/api/workspaces?tree=true', route => route.fulfill({ json: data }));
+    await home(page);
+    await expect(plot(page, base.id)).toContainText('Pins unavailable');
+    await expect(preview(page).locator('.ws-map-home-pin')).toHaveCount(0);
+    await plot(page, base.id).locator('[data-base-more]').press('Enter');
+    await expect(page.getByText(/Home pins unavailable/)).toBeVisible();
+    await expect(pinButton(page)).toHaveCount(0);
+    await page.unroute('**/api/workspaces?tree=true');
     await page.route('**/api/workspaces?tree=true', route =>
       route.fulfill({ status: 503, json: {} })
     );
@@ -469,5 +600,57 @@ test(
     }
     await expect(page.locator('.ws-map-base-building')).toHaveCount(3);
     await shot(page, '18-folders');
+  }
+);
+
+test(
+  'hidden arrivals, a folded Move link and an ordinary group with a verified Base',
+  { tag: '@nested' },
+  async ({ page, request }) => {
+    const base = await baseRow(request);
+    const hidden = byName(base, 'Journal 7');
+    await home(page);
+    const district = plot(page, base.id);
+    await expect(district.locator('[data-base-more]')).toBeVisible();
+    const count = await page.evaluate(
+      ([id, group]) => (window as any).OriWorkspaceMap.framePlaced([id], group),
+      [hidden.id, base.id]
+    );
+    expect(count).toBe(1);
+    await expect(district.locator('[data-base-more]')).toBeInViewport();
+    await district.locator('[data-group-collapse]').press('Enter');
+    await expect(district.locator('[data-group-collapse]')).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    );
+    const before = await position(request);
+    await page.goto('/?view=map&move=' + hidden.id);
+    await expect(tile(page, hidden.id)).toBeInViewport();
+    const viewport = page.locator('[data-ws-map-viewport]');
+    await viewport.press('ArrowDown');
+    await viewport.press('Escape');
+    await home(page);
+    await expect(district.locator('[data-group-collapse]')).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    );
+    expect(await position(request)).toEqual(before);
+    const parent = await baseRow(request, 'Music Production');
+    const lab = await baseRow(request, 'Software Development');
+    const moved = await request.patch('/api/workspaces/' + lab.id, {
+      data: { parent_id: parent.id }
+    });
+    expect(moved.ok(), await moved.text()).toBeTruthy();
+    await home(page);
+    await fit(page);
+    await expect(plot(page, lab.id).locator('[data-group-open]')).toBeVisible();
+    await shot(page, '19-nested');
+    await expect(
+      page.locator('.ws-map-district[data-group-id="' + parent.id + '"] .ws-map-district-conflict')
+    ).toHaveCount(0);
+    await plot(page, lab.id).locator('[data-base-more]').press('Enter');
+    await expect(page.locator('.ws-map-home-pin')).toHaveCount(2);
+    await find(page, 'Bridge');
+    await expect(pinButton(page)).toBeEnabled();
   }
 );

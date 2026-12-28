@@ -24,11 +24,11 @@ type BasePinMember struct {
 func BasePinMembers(ctx context.Context, tx *sql.Tx, owner, base string) ([]BasePinMember, error) {
 	rows, err := tx.QueryContext(ctx, `WITH RECURSIVE members(id,parent_id,kind,created_at) AS (
         SELECT id,parent_id,kind,created_at FROM workspaces
-        WHERE parent_id=? AND owner_user_id=? AND status='active'
+        WHERE parent_id=? AND owner_user_id=? AND COALESCE(status,'') NOT IN ('trashed','missing')
         UNION
         SELECT w.id,w.parent_id,w.kind,w.created_at FROM workspaces w
         JOIN members m ON w.parent_id=m.id
-        WHERE w.owner_user_id=? AND w.status='active'
+        WHERE w.owner_user_id=? AND COALESCE(w.status,'') NOT IN ('trashed','missing')
     ) SELECT id,parent_id,created_at FROM members WHERE COALESCE(kind,'')!='group'`, base, owner, owner)
 	if err != nil {
 		return nil, err

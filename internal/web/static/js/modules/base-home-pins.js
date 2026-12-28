@@ -7,6 +7,7 @@ export function pinChoice(panel, baseId, selectedId) {
   const pins = group?.home_pins;
   if (
     panel?.readFailed ||
+    group?.home_pins_unavailable ||
     !isBase(group) ||
     group.id !== baseId ||
     !pins?.version ||
@@ -86,19 +87,30 @@ export function openHomePin(cmd) {
       return;
     }
     alert.textContent = 'Saving shortcut…';
+    // A lost reply may already have committed. Let the person leave even
+    // if the subsequent tree refresh stalls. Never retry an uncertain write.
+    const controller = new AbortController();
+    const uncertain = 'Could not confirm this shortcut. Refresh the Base map before trying again.';
+    const deadline = setTimeout(() => {
+      controller.abort();
+      fail(uncertain);
+    }, 10000);
     try {
       const response = await fetch('/api/workspaces/' + encodeURIComponent(baseId) + '/home-pins', {
         method: 'POST',
+        signal: controller.signal,
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
         body: JSON.stringify({ version, replace_id: replace.id, workspace_id: selected.id })
       });
       if (response.status === 409) {
         await cmd.handleWorkspacesChanged();
+        if (!saving) return;
         fail('This Base changed. Review the current shortcuts and try again.');
         return;
       }
       if (!response.ok || (await response.json()).saved !== true) throw new Error();
       await cmd.handleWorkspacesChanged();
+      if (!saving) return;
       if (!currentChoice(cmd)?.pair.some(row => row.id === selected.id)) {
         fail('Saved, but the current shortcuts could not be verified. Refresh the Base map.');
         return;
@@ -106,7 +118,9 @@ export function openHomePin(cmd) {
       dialog.close();
       cmd.announceDetachment(selected.name + ' pinned to Home.');
     } catch {
-      fail('Could not confirm this shortcut. Refresh the Base map before trying again.');
+      if (saving) fail(uncertain);
+    } finally {
+      clearTimeout(deadline);
     }
   }
   for (const row of pair) {

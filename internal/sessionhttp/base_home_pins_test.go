@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/session"
 )
 
 func pinFixture(t *testing.T) (*Handler, string, []string) {
@@ -152,5 +154,54 @@ func TestBaseHomePinsFillVacancyWithoutStealingSecondChoice(t *testing.T) {
 	after := navigationRow(t, h, base).HomePins
 	if after == nil || after.IDs != [2]string{row.HomePins.IDs[1], row.HomePins.IDs[0]} {
 		t.Fatalf("stole remaining pin: %+v, members: %v", after, ids)
+	}
+}
+
+func TestBaseHomePinsVisibleMembersAndNestedBase(t *testing.T) {
+	h, base, ids := pinFixture(t)
+	ctx := t.Context()
+	for i, status := range []string{"completed", "failed", "cancelled", "active", "missing", "trashed"} {
+		if _, err := h.store.DB().ExecContext(ctx, "UPDATE workspaces SET status=? WHERE id=?", status, ids[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	top := navigationRow(t, h, base)
+	if top.HomePins == nil || top.HomePins.IDs != [2]string{ids[0], ids[1]} || len(top.Children) != 4 {
+		t.Fatalf("visible members: %+v", top.HomePins)
+	}
+	parent := createTestGroup(t, h, "Writing")
+	patchWorkspaceParent(t, h, base, parent, 200)
+	get := func() *session.BaseHomePins {
+		t.Helper()
+		row := navigationRow(t, h, parent)
+		if len(row.Children) != 1 || row.Children[0].ID != base || row.Children[0].HomePins == nil {
+			t.Fatal("nested Base missing its pair")
+		}
+		return row.Children[0].HomePins
+	}
+	if get().Version == top.HomePins.Version {
+		t.Fatal("moving the Base should invalidate an open review")
+	}
+	for _, i := range []int{4, 5} {
+		if w := tryPin(h, base, replacePin(get().Version, ids[0], ids[i])); w.Code != 409 {
+			t.Fatalf("hidden member: %d", w.Code)
+		}
+	}
+	if w := tryPin(h, base, replacePin(get().Version, ids[0], ids[2])); w.Code != 200 {
+		t.Fatalf("nested pin: %d %s", w.Code, w.Body)
+	}
+	if get().IDs != [2]string{ids[2], ids[1]} {
+		t.Fatalf("nested pair: %+v", get())
+	}
+}
+
+func TestBaseHomePinsReadFailureIsNotADefaultPair(t *testing.T) {
+	h, base, _ := pinFixture(t)
+	if _, err := h.store.DB().ExecContext(t.Context(), "ALTER TABLE base_home_pins RENAME TO offline_pins"); err != nil {
+		t.Fatal(err)
+	}
+	row := navigationRow(t, h, base)
+	if row.HomePins != nil || !row.HomePinsUnavailable || len(row.Children) != 6 {
+		t.Fatalf("preferences unavailable: %+v %t", row.HomePins, row.HomePinsUnavailable)
 	}
 }

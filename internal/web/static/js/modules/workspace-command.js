@@ -15851,9 +15851,11 @@ export class WorkspaceCommandView {
       '" data-map-zone="detachment" role="toolbar" aria-label="Group map controls">' +
       addFilesButtonHTML() +
       '<button type="button" class="ws-cmd-nav-btn" data-find-on-map aria-haspopup="dialog">Find on map</button>' +
-      (owner?.group?.home_pins && isBase(owner.group) && !owner.readFailed
-        ? '<button type="button" class="ws-cmd-nav-btn" data-pin-home aria-haspopup="dialog" disabled>Pin to Home</button>'
-        : '') +
+      (owner?.group?.home_pins_unavailable && !owner.readFailed
+        ? '<span role="status">Home pins unavailable. Refresh this map to try again.</span>'
+        : owner?.group?.home_pins && isBase(owner.group) && !owner.readFailed
+          ? '<button type="button" class="ws-cmd-nav-btn" data-pin-home aria-haspopup="dialog" disabled>Pin to Home</button>'
+          : '') +
       '<span class="ws-map-folder-names" data-cmd-folder-names>' +
       this.mapFolderNamesHTML() +
       '</span>' +
@@ -16124,7 +16126,8 @@ export class WorkspaceCommandView {
           row.name,
           row.folder_slug,
           row.navigation_kind,
-          row.home_pins
+          row.home_pins,
+          row.home_pins_unavailable
         ])
       ) +
       // Who stands on the ground is structure too: a hired or removed agent, or

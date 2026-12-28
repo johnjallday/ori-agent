@@ -15384,3 +15384,96 @@ test('three populated Bases share a row and keep the HQ site out of all three pl
   assert.equal(new Set(world.districts.map(d => d.x)).size, 3);
   assert.ok(world.districts.every(d => d.y + d.height <= world.hqSite.y));
 });
+
+function distantBase() {
+  const rows = [
+    {
+      id: 'g',
+      kind: 'group',
+      navigation_kind: 'base',
+      name: 'Writing',
+      home_pins: { ids: ['p1', 'p2'] }
+    },
+    ...[1, 2, 3, 4].map(n => ({ id: 'p' + n, parent_id: 'g', name: 'Draft ' + n }))
+  ];
+  return { rows, positions: { g: { x: 20, y: 20 }, p4: { x: 10000, y: 10000 } } };
+}
+
+test('Move frames distant full geometry and returns to the original Home camera', async () => {
+  const { rows, positions } = distantBase();
+  const map = loadMapWithFetch(() =>
+    jsonResponse({ schema_version: 1, positions, groups: { g: { collapsed: true } } })
+  );
+  const h = createCameraHarness({ tiles: ['p1', 'p2', 'p3', 'p4'], districts: ['g'] });
+  mountWithCamera(map, h, rows);
+  await flush();
+  const home = { ...map.getCamera() };
+  assert.ok(home.centerX < 1000);
+  enableDragMode(h);
+  assert.ok(map.getCamera().centerX > 9000);
+  h.control('[data-map-drag]').click();
+  assert.deepEqual({ ...map.getCamera() }, home);
+  assert.equal(map.beginMove('p4'), true, 'the deep link reveals the folded member');
+  assert.ok(map.getCamera().centerX > 9000);
+  h.control('[data-map-drag]').click();
+  assert.deepEqual({ ...map.getCamera() }, home);
+  assert.equal(map.getLayoutState().groups.g.collapsed, true);
+});
+
+test('adding a neighbour stays near Home and avoids distant hidden members', () => {
+  const map = loadOriWorkspaceMap();
+  const { rows, positions } = distantBase();
+  positions.hq = { x: 640, y: 100 };
+  rows.push({ id: 'hq' }, { id: 'outside' });
+  const pins = map.additionPins(rows, ['outside'], positions);
+  assert.ok(pins.outside.x < 1200 && pins.outside.y < 1000);
+  assert.ok(!pins.p4 && !pins.g);
+  const options = { positions: { ...positions, ...pins } };
+  const full = map.computeWorldLayout(rows, options);
+  assert.equal(full.districts[0].conflict, null);
+  const home = map.homeLayout(rows, options, full);
+  assert.ok(home.bounds.maxY < 1000);
+  assert.deepEqual({ ...options.positions.p4 }, { x: 10000, y: 10000 });
+});
+
+test('a nested Base keeps its building, pins and bounded outline inside its ordinary parent', () => {
+  const map = loadOriWorkspaceMap();
+  const { rows } = distantBase();
+  rows[0].parent_id = 'ordinary';
+  rows.unshift({ id: 'ordinary', kind: 'group', name: 'Personal Knowledge' });
+  const world = map.homeLayout(rows, {}, map.computeWorldLayout(rows));
+  const base = world.districts.find(d => d.id === 'g');
+  const parent = world.districts.find(d => d.id === 'ordinary');
+  assert.equal(base.parentId, parent.id);
+  assert.equal(base.memberCount, 4);
+  assert.ok(base.x >= parent.x && base.y >= parent.y);
+  assert.ok(
+    base.x + base.width <= parent.x + parent.width &&
+      base.y + base.height <= parent.y + parent.height
+  );
+  assert.match(map.districtHTML({ ...base, nested: true }, '', {}), /ws-map-base-building/);
+  assert.deepEqual(
+    Array.from(
+      world.nodes.filter(node => node.pinned),
+      node => node.id
+    ).sort(),
+    ['p1', 'p2']
+  );
+  assert.equal(parent.preview, undefined);
+});
+
+test('unavailable preferences show a warning and never label the fallback as pinned', () => {
+  const map = loadOriWorkspaceMap();
+  const { rows } = distantBase();
+  delete rows[0].home_pins;
+  rows[0].home_pins_unavailable = true;
+  const world = map.homeLayout(rows, {}, map.computeWorldLayout(rows));
+  assert.equal(world.nodes.length, 2);
+  assert.equal(
+    world.nodes.some(n => n.pinned),
+    false
+  );
+  const html = map.districtHTML(world.districts[0], '', {});
+  assert.match(html, /Pins unavailable/);
+  assert.match(html, /data-base-more/);
+});

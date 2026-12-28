@@ -3208,7 +3208,17 @@ import {
   // up when the user comes back to this one — at most once every 30 seconds.
   let lastReturnReload = Date.now();
 
-  function reloadTreeOnReturn() {
+  function reloadOnReturn() {
+    // Pins live in the tree response. A badge refresh alone cannot see a
+    // replacement made from another tab. Coalesce focus and visibility.
+    if (
+      state.view === VIEW_MAP &&
+      document.visibilityState !== 'hidden' &&
+      state.flattened.some(row => row.home_pins || row.home_pins_unavailable)
+    ) {
+      scheduleRealtimeRefresh();
+      return;
+    }
     if (state.view !== VIEW_TREE || document.visibilityState === 'hidden' || !treeHandle) return;
     const now = Date.now();
     if (!shouldReloadOnReturn(now, lastReturnReload)) return;
@@ -6719,7 +6729,7 @@ import {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       void refreshLibraryBadges();
-      reloadTreeOnReturn();
+      reloadOnReturn();
     } else {
       // A note being edited in the Tree pane is saved when the browser tab is
       // put in the background, as the note page does (home-file-tree FR43).
@@ -6727,7 +6737,7 @@ import {
     }
   });
   // Coming back from another window does not change visibility, only focus.
-  window.addEventListener('focus', () => reloadTreeOnReturn());
+  window.addEventListener('focus', () => reloadOnReturn());
   // Leaving Home: a last save that can outlive the page. Both events are
   // listened for, as on the note page, because neither fires in every case.
   window.addEventListener('pagehide', () => noteController.keepalive());

@@ -161,6 +161,9 @@
   // and keyboard arrows share this one visible mode instead of competing
   // controls; the lower-level drag state keeps its established name.
   var moveModeEnabled = false;
+  // Move edits the full world. Its temporary fit and folds are not Home's.
+  var previewCamera = null;
+  var moveUnfold = new Set();
 
   function isSafeCoordinate(value) {
     return typeof value === 'number' && isFinite(value) && value >= MIN_COORD && value <= MAX_COORD;
@@ -1884,7 +1887,7 @@
         var parts = subs
           .map(function (sub) {
             var own = membersByGroup[sub.id] || [];
-            var size = memberBlock(own.length);
+            var size = opts.plots?.get(sub.id) || memberBlock(own.length);
             return { sub: sub, members: own, w: size.w, h: size.h };
           })
           .concat(
@@ -2342,7 +2345,12 @@
       var cell = placer.place(
         affinity ? placer.cell(0, 0, affinity) : placer.cell(district.col, district.row)
       );
-      recordCluster(district.parentId, cell);
+      const plot = opts.plots?.get(district.id);
+      if (plot) {
+        for (let r = 0; r < plot.h; r++)
+          for (let c = 0; c < plot.w; c++)
+            recordCluster(district.parentId, placer.claim(placer.cell(c, r, cell)));
+      } else recordCluster(district.parentId, cell);
       districtAnchors[district.id] = { x: cell.x - DISTRICT_PAD_X, y: cell.y - DISTRICT_PAD_Y };
     });
 
@@ -2400,6 +2408,12 @@
           return subFrames[child.id];
         })
       });
+      // Include the entire preview in an ordinary parent's outline.
+      const plot = opts.plots?.get(district.id);
+      if (plot && district.parentId) {
+        frame.width = plot.w * CELL_W;
+        frame.height = plot.h * CELL_H;
+      }
       if (district.parentId) subFrames[district.id] = frame;
       resolved[district.id] = { record: record, members: members, frame: frame };
     });
@@ -2470,19 +2484,6 @@
       });
     }
 
-    // A hierarchy change made in Tree or another tab is authoritative: a
-    // workspace reparented into this group can land its frame across an
-    // unrelated building, and the Map's job then is to show what is actually
-    // true and say the layout needs attention — not to quietly move something
-    // to make the picture tidy (#346 FR-87 – FR-89). Marking it is a read-only
-    // observation; nothing here writes. It runs against the VISIBLE nodes: a
-    // building hidden inside a collapsed district is not something a frame can
-    // be seen to enclose (FR-78).
-    districts.forEach(function (district) {
-      var conflict = frameConflict(district, district.id, { nodes: nodes, districts: districts });
-      district.conflict = conflict.blocked ? conflict : null;
-    });
-
     // 6. The reserved Personal HQ site gets a stable automatic anchor from the
     //    same scan, but it is never persisted: it is not a workspace, so it may
     //    not occupy a workspace ID in the saved layout (FR-30).
@@ -2512,6 +2513,20 @@
     }
 
     if (opts.plots) placeBasePreviews(opts.plots, nodes, districts, hiddenNodes, hqSite);
+
+    // A hierarchy change made in Tree or another tab is authoritative: a
+    // workspace reparented into this group can land its frame across an
+    // unrelated building, and the Map's job then is to show what is actually
+    // true and say the layout needs attention — not to quietly move something
+    // to make the picture tidy (#346 FR-87 – FR-89). Marking it is a read-only
+    // observation; nothing here writes. It runs against the VISIBLE nodes: a
+    // building hidden inside a collapsed district is not something a frame can
+    // be seen to enclose (FR-78).
+    districts.forEach(function (district) {
+      var conflict = frameConflict(district, district.id, { nodes: nodes, districts: districts });
+      district.conflict = conflict.blocked ? conflict : null;
+    });
+
     if (!scope) placeGroupSigns(nodes, districts, hqSite);
     // This is scenery with a control, not a workspace ID. Place it last, after
     // saved positions, collapsed districts and signs have claimed their space.
@@ -2562,7 +2577,7 @@
     const groups = { ...(options.groupPresentations || layoutState.groups) };
     const positions = { ...options.positions };
     for (const base of rows) {
-      if (base.parent_id || !baseDistrict(base)) continue;
+      if (!baseDistrict(base)) continue;
       const children = scopeWorkspacesToGroup(rows, base.id).slice(1);
       for (const child of children) hidden.add(child.id);
       const members = children.filter(row => !isGroup(row)).sort(oldestFirst);
@@ -2626,7 +2641,8 @@
       const width = w * CELL_W;
       const height = h * CELL_H;
       const box = { x: district.x, y: district.y, width, height };
-      const blocked = point => occupied.some(other => rectsOverlap(point, other));
+      const blocked = point =>
+        occupied.some(other => other.id !== district.parentId && rectsOverlap(point, other));
       if (blocked(box)) {
         const candidates = [
           { ...box, x: box.x + width },
@@ -2640,6 +2656,10 @@
           for (const other of occupied.slice().sort((a, b) => a.y - b.y))
             if (rectsOverlap(box, other)) box.y = other.y + other.height;
         }
+      }
+      if (district.parentId) {
+        const parent = districts.find(d => d.id === district.parentId);
+        if (parent) Object.assign(parent, unionFrames(parent, box));
       }
       occupied.push({ ...box });
       // A fold must not move the button out from under the pointer. Lay out
@@ -2669,7 +2689,7 @@
           ws,
           groupId: district.id,
           preview: true,
-          pinned: members.length > 3,
+          pinned: members.length > 3 && !district.ws.home_pins_unavailable,
           x: box.x + col * CELL_W + 8,
           y: box.y + CELL_H
         });
@@ -3502,16 +3522,17 @@
   function scheduleCameraSave() {
     // The shared layout's camera is Home's. A group page pans and zooms for
     // this session only.
-    if (scopeGroupId) return;
+    if (scopeGroupId || previewCamera) return;
     if (layoutState.status !== 'ready') return;
     if (typeof setTimeout !== 'function') return;
+    const view = camera;
     if (cameraSaveTimer) clearTimeout(cameraSaveTimer);
     cameraSaveTimer = setTimeout(function () {
       cameraSaveTimer = null;
       patchLayout([
         {
           op: 'set_viewport',
-          viewport: { center_x: camera.centerX, center_y: camera.centerY, zoom: camera.zoom }
+          viewport: { center_x: view.centerX, center_y: view.centerY, zoom: view.zoom }
         }
       ]).catch(function () {
         // Best-effort by design: committed positions are untouched either way.
@@ -4276,8 +4297,7 @@
   function basePlot(d) {
     return (
       baseDistrict(d.ws) &&
-      !d.parentId &&
-      !d.nested &&
+      (d.preview || (!d.parentId && !d.nested)) &&
       !d.bare &&
       !d.conflict &&
       !moveModeEnabled &&
@@ -4322,6 +4342,7 @@
     var label = name + (base ? ' Base' : ' group');
     var countLabel =
       base && d.memberCount === 0 ? '0 workspaces' : districtCountLabel(d.memberCount);
+    if (d.preview && ws.home_pins_unavailable) countLabel += ' · Pins unavailable';
     // A program Home names its template type separately from its editable name.
     // The server derives it from the Home's program state, never from the name.
     var templateType =
@@ -4344,7 +4365,7 @@
     // A district inside another (a folder workspace inside its Home) names its
     // Commander, its own entry agent, so it reads as a place with someone in
     // charge rather than as one more building (FR13, FR15).
-    var nested = !!d.nested;
+    var nested = !!d.nested && !d.preview;
     var commander = nested ? String(ws.entry_agent_name || '').trim() : '';
     const art = window.OriWorkspaceBuildingArt;
     const building = basePlot(d) && art?.svgForVariant(art.variantForBase(ws), { context: 'map' });
@@ -4588,6 +4609,11 @@
       units: scopeGroupId ? scopeUnits : null,
       landmarks: opts.landmarks
     };
+    if (homeDockMode() && moveModeEnabled && moveUnfold.size) {
+      geometry.groupPresentations = { ...layoutState.groups };
+      for (const id of moveUnfold)
+        geometry.groupPresentations[id] = { ...presentationFor(id), collapsed: false };
+    }
     lastWorldLayout = computeWorldLayout(workspaces, geometry);
     const layout =
       homeDockMode() && !moveModeEnabled && !placementSession
@@ -8560,7 +8586,16 @@
     }
     // Moving uses real addresses and all the buildings, including unpinned
     // members. Return to the projection immediately when editing ends.
-    if (homeDockMode() && lastMount?.state.workspaces?.some(baseDistrict)) settleLayout();
+    if (homeDockMode() && (previewCamera || lastMount?.state.workspaces?.some(baseDistrict))) {
+      if (next) previewCamera = { ...camera };
+      else moveUnfold.clear();
+      settleLayout();
+      if (next) fitAll(container);
+      else if (previewCamera) {
+        setCamera(previewCamera, container, { persist: false });
+        previewCamera = null;
+      }
+    }
     updateMoveControl(container);
     announce(
       container,
@@ -9735,19 +9770,31 @@
       )
         return null;
     }
-    const world = computeWorldLayout(
-      workspaces.filter(ws => !pending.has(ws.id)),
-      {
-        positions: saved
-      }
-    );
+    const before = workspaces.filter(ws => !pending.has(ws.id));
+    const world = computeWorldLayout(before, { positions: saved });
     const pins = automaticLayoutPins(world, saved);
-    const bounds = worldBounds(
-      world.nodes.concat(world.hiddenNodes),
-      world.districts.map(d => d.expandedFrame || d)
-    );
-    const x = Math.round((bounds.minX + bounds.maxX - pending.size * CELL_W) / 2);
-    const y = Math.ceil(Math.max(bounds.maxY, world.bounds.maxY) + SNAP_STEP);
+    const home = homeLayout(before, { positions: saved }, world);
+    const frames = world.districts.map(d => d.expandedFrame || d);
+    const nodes = world.nodes.concat(world.hiddenNodes);
+    const bounds = home === world ? worldBounds(nodes, frames) : home.bounds;
+    const width = pending.size * CELL_W;
+    const x = Math.round((bounds.minX + bounds.maxX - width) / 2);
+    let y = Math.ceil(Math.max(bounds.maxY, home.bounds.maxY) + SNAP_STEP);
+    if (home !== world) {
+      // Start near Home, but never place a new building on a real project
+      // or in a hidden district. Distant hidden members cannot pull it away.
+      const occupied = frames.concat(
+        nodes.map(node => ({ ...node, width: CELL_W, height: CELL_H }))
+      );
+      for (const rect of occupied.sort((a, b) => a.y - b.y)) {
+        if (rectsOverlap({ x, y, width, height: CELL_H }, rect))
+          y = Math.ceil(rect.y + rect.height + SNAP_STEP);
+      }
+      // A populated Base has no canonical automatic anchor of its own.
+      // Storing the full frame corner here would import hidden coordinates.
+      for (const district of home.districts)
+        if (district.preview && district.memberCount) delete pins[district.id];
+    }
     if (
       !isSafeCoordinate(x) ||
       !isSafeCoordinate(x + pending.size * CELL_W) ||
@@ -12834,14 +12881,20 @@
     if (!container || !visibleLayout || placementSession || moveState) return 0;
     const drawn = new Map(buildings(container).map(el => [buildingId(el), el]));
     const places = visibleLayout.nodes.concat(visibleLayout.districts.filter(d => drawn.has(d.id)));
-    var bounds = placedBounds(places, workspaceIds);
+    const hidden = visibleLayout.hiddenNodes.filter(
+      node => workspaceIds.includes(node.id) && renderedDistrict(node.groupId)?.preview
+    );
+    // A fourth or later project may have no tile. Frame and pulse its
+    // building, which owns the route to every project in that Base.
+    const targets = Array.from(new Set(workspaceIds.concat(hidden.map(node => node.groupId))));
+    var bounds = placedBounds(places, targets);
     if (!bounds) return 0;
     // Keep the district's name, badge and controls in the frame too: the new
     // tiles sit inside it, and cropping its header leaves no way to tell which
     // Home they joined (FR-17).
     var district = groupId ? renderedDistrict(groupId) : null;
     if (district) {
-      bounds = placedBounds(places.concat(district), workspaceIds.concat(groupId));
+      bounds = placedBounds(places.concat(district), targets.concat(groupId));
     }
     // The Home dock wraps on phones. Fit inside the unobscured canvas just
     // like Fit all, so even a tall stack of new tiles stays reachable.
@@ -12850,7 +12903,9 @@
     framed.zoom = Math.min(1, framed.zoom);
     setCamera(liftAboveControls(framed, viewport.strip), container, { persist: false });
     var count = 0;
-    (Array.isArray(workspaceIds) ? workspaceIds : []).forEach(function (id) {
+    if (hidden.length)
+      announce(container, 'New workspaces are on the Base map. Open the Base to see them all.');
+    targets.forEach(function (id) {
       var tile = drawn.get(id);
       if (!tile) return;
       count++;
@@ -12869,7 +12924,15 @@
     var id = String(workspaceId || '').trim();
     if (!container || !id || layoutState.status !== 'ready' || placementSession) return false;
     const projected = visibleLayout !== lastWorldLayout;
-    if (projected) setMoveMode(container, true);
+    if (projected) {
+      const rows = lastMount.state.workspaces;
+      let parent = findWs(rows, id)?.parent_id;
+      while (parent && !moveUnfold.has(parent)) {
+        moveUnfold.add(parent);
+        parent = findWs(rows, parent)?.parent_id;
+      }
+      setMoveMode(container, true);
+    }
     if (!reveal(id, options)) {
       if (projected) setMoveMode(container, false);
       return false;
@@ -13842,6 +13905,12 @@
     // Clearing lastMount is what makes a layout response still in flight a
     // no-op when it lands: settleLayout has nothing to repaint.
     lastMount = null;
+    if (previewCamera) {
+      camera = previewCamera;
+      previewCamera = null;
+      moveModeEnabled = false;
+      moveUnfold.clear();
+    }
     pendingBaseCamera = null;
     multiSelected = Object.create(null);
     if (scopeGroupId) {

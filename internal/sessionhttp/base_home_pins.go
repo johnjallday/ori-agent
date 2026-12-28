@@ -18,7 +18,7 @@ type homePinReader interface {
 
 // Resolve both valid choices before filling holes. Otherwise losing slot one
 // can also displace slot two when it contains the oldest remaining member.
-func resolveHomePins(ctx context.Context, db homePinReader, owner, base string, members []session.BasePinMember) (*session.BaseHomePins, error) {
+func resolveHomePins(ctx context.Context, db homePinReader, owner, base, parent string, members []session.BasePinMember) (*session.BaseHomePins, error) {
 	if len(members) < 4 {
 		return nil, nil
 	}
@@ -50,7 +50,7 @@ func resolveHomePins(ctx context.Context, db homePinReader, owner, base string, 
 			}
 		}
 	}
-	pins.Version, err = digestJSON([]any{owner, base, revision, pins.IDs, members})
+	pins.Version, err = digestJSON([]any{owner, base, parent, revision, pins.IDs, members})
 	return &pins, err
 }
 
@@ -60,7 +60,8 @@ func (h *Handler) attachBaseHomePins(ctx context.Context, owner string, roots []
 	}
 	for i := range roots {
 		base := &roots[i]
-		if !base.IsGroup() || base.NavigationKind == "" || base.ParentID != "" || base.OwnerUserID != owner {
+		h.attachBaseHomePins(ctx, owner, base.Children)
+		if !base.IsGroup() || base.NavigationKind == "" || base.OwnerUserID != owner {
 			continue
 		}
 		var members []session.BasePinMember
@@ -68,7 +69,8 @@ func (h *Handler) attachBaseHomePins(ctx context.Context, owner string, roots []
 		visit = func(rows []session.Workspace) {
 			for j := range rows {
 				row := &rows[j]
-				if row.OwnerUserID != owner || row.Status != session.WorkspaceStatusActive {
+				// The tree already excludes missing and trashed branches.
+				if row.OwnerUserID != owner {
 					continue
 				}
 				if !row.IsGroup() {
@@ -80,8 +82,10 @@ func (h *Handler) attachBaseHomePins(ctx context.Context, owner string, roots []
 		visit(base.Children)
 		// Missing preferences leave the tree navigable but unable to submit
 		// a replacement. Never issue a new version from a failed read.
-		if pins, err := resolveHomePins(ctx, h.store.DB(), owner, base.ID, members); err == nil {
+		if pins, err := resolveHomePins(ctx, h.store.DB(), owner, base.ID, base.ParentID, members); err == nil {
 			base.HomePins = pins
+		} else {
+			base.HomePinsUnavailable = true
 		}
 	}
 }
@@ -113,7 +117,7 @@ func (h *Handler) ReplaceBaseHomePin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	row, err := h.store.GetWorkspace(ctx, base)
-	if err != nil || row == nil || !row.IsGroup() || row.ParentID != "" || h.navigationKind(owner, row, h.hydrateWorkspaceMetadataInto(row)) == "" {
+	if err != nil || row == nil || !row.IsGroup() || h.navigationKind(owner, row, h.hydrateWorkspaceMetadataInto(row)) == "" {
 		_ = orihttp.RespondNotFound(w, "Base unavailable")
 		return
 	}
@@ -127,7 +131,7 @@ func (h *Handler) ReplaceBaseHomePin(w http.ResponseWriter, r *http.Request) {
 		}
 		var valid bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=? AND kind='group'
-            AND owner_user_id=? AND status='active' AND COALESCE(parent_id,'')='' AND version=?)`, base, owner, home.Version).Scan(&valid); err != nil {
+            AND owner_user_id=? AND status='active' AND COALESCE(parent_id,'')=? AND version=?)`, base, owner, row.ParentID, home.Version).Scan(&valid); err != nil {
 			return err
 		}
 		if !valid {
@@ -137,7 +141,7 @@ func (h *Handler) ReplaceBaseHomePin(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		pins, err := resolveHomePins(ctx, tx, owner, base, members)
+		pins, err := resolveHomePins(ctx, tx, owner, base, row.ParentID, members)
 		if err != nil {
 			return err
 		}

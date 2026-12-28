@@ -2796,6 +2796,7 @@ func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) *ag
 	// A previous projection is not proof that this read succeeded.
 	workspace.NavigationKind = ""
 	workspace.HomePins = nil
+	workspace.HomePinsUnavailable = false
 	workspace.TaskSummaryAvailable = false
 	workspace.DownloadsDirectoryID = ""
 	workspace.EverydayFolder = ""
