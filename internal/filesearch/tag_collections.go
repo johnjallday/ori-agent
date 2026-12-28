@@ -100,6 +100,35 @@ type collectionSession struct {
 	view CollectionView
 }
 
+// Files filters and collection rules use the same Unicode folding and the
+// same display spelling among accessible, saved tags. Never change the
+// spelling in an editable row or in the private record.
+func preferTag(names map[string]string, key, name string) {
+	if previous := names[key]; previous == "" || name < previous {
+		names[key] = name
+	}
+}
+
+func (v *TagView) canonicalizeBrowseTags() {
+	names := map[string]string{}
+	for _, file := range v.Files {
+		for _, tag := range file.Tags {
+			if tag.State == "saved" {
+				preferTag(names, folded(tag.Name), tag.Name)
+			}
+		}
+	}
+	v.TagAliases = map[string]string{}
+	for _, file := range v.Files {
+		for i, tag := range file.Tags {
+			if name := names[folded(tag.Name)]; name != "" && name != tag.Name {
+				v.TagAliases[tag.Name] = name
+				file.Tags[i].Name = name
+			}
+		}
+	}
+}
+
 func (s *collectionSession) collect(ctx context.Context) {
 	s.live = make(map[string]string)
 	s.tags = make(map[string]string)
@@ -121,9 +150,7 @@ func (s *collectionSession) collect(ctx context.Context) {
 			if tag.State != "saved" {
 				continue
 			}
-			if previous := s.tags[key]; previous == "" || tag.Name < previous {
-				s.tags[key] = tag.Name
-			}
+			preferTag(s.tags, key, tag.Name)
 			row.Tags = append(row.Tags, key)
 		}
 		s.view.Files = append(s.view.Files, row)

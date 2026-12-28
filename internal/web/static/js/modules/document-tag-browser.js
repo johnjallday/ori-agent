@@ -24,7 +24,8 @@ export function browseTags(view, { page, line, check, review, close, saveRule },
       tags.set(key(tag.name), tag.name);
       if (tag.state === 'saved') savedNames.add(key(tag.name));
     }
-  const selected = new Set(initial ? [key(initial.name)] : []);
+  const aliases = new Map(Object.entries(view.tag_aliases || {}));
+  const selected = new Set(initial ? [key(aliases.get(initial.name) || initial.name)] : []);
   const filters = line();
   const search = node('input');
   search.type = 'search';

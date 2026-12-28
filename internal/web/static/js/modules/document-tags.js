@@ -11,8 +11,8 @@ export function watchTags(refresh, signal) {
   changes?.addEventListener('message', refresh, { signal });
 }
 
-export function notifyTags() {
-  document.dispatchEvent(new Event('document-tags-changed'));
+export function notifyTags(origin) {
+  document.dispatchEvent(new CustomEvent('document-tags-changed', { detail: origin }));
   changes?.postMessage('changed');
 }
 
@@ -148,14 +148,12 @@ export function openTags(id, options = {}) {
     ]);
     const view = await collectionRequest(id);
     if (!dialog.open || current !== seq) return;
-    const key = name => name.normalize('NFC').toLowerCase();
-    const available = new Map(view.files.flatMap(f => f.tags.map(t => [key(t), t])));
-    const tags = names.map(t => available.get(key(t)));
-    if (tags.some(t => !t)) throw Error('Check the selected tags.');
+    const available = new Set(view.files.flatMap(f => f.tags));
+    if (!names.every(t => available.has(t))) throw Error('Check the selected tags.');
     close();
     openDocumentsLibrary({ workspaceId: id }, null, {
       quickManager: { name: view.manager },
-      tagRule: { view, tags }
+      tagRule: { view, tags: names }
     });
   }
   const browse = tag =>

@@ -37,7 +37,7 @@ export function matchesRule(files, { tags, any, exceptions = {} }) {
   });
 }
 
-export async function collectionRequest(id, action = 'list', fields = {}) {
+export async function collectionRequest(id, action = 'list', fields = {}, origin) {
   const res = await fetch('/api/workspaces/' + encodeURIComponent(id) + '/document-collections', {
     method: 'POST',
     cache: 'no-store',
@@ -51,7 +51,7 @@ export async function collectionRequest(id, action = 'list', fields = {}) {
         : 'The collection, tags or files may have changed. Reopen Shelves and check the name and rule.'
     );
   const view = await res.json();
-  if (!['list', 'passages'].includes(action)) notifyTags();
+  if (!['list', 'passages'].includes(action)) notifyTags(origin);
   return view;
 }
 
@@ -73,14 +73,15 @@ export const ruleLabel = c =>
   (c.tags.length > 1 ? (c.any ? 'Any of · ' : 'All of · ') : 'Saved tag · ') + c.tags.join(', ');
 
 export function tagShelves(ui, shelves) {
-  const { id, body, node, button, dialog, run, manager } = ui;
+  const { id, body, node, button, dialog, manager } = ui;
+  const origin = Symbol();
   const controller = new AbortController();
   const signal = controller.signal;
   dialog.addEventListener('close', () => controller.abort(), { once: true });
   let refresh;
   const active = () => dialog.open && body.querySelector('.tag-shelf');
-  watchTags(() => {
-    if (active()) (refresh || shelves)();
+  watchTags(event => {
+    if (event.detail !== origin && active()) (refresh || shelves)();
   }, signal);
   document.addEventListener(
     'visibilitychange',
@@ -104,6 +105,24 @@ export function tagShelves(ui, shelves) {
     host.append(box);
     return box;
   }
+  // The Library clears the old room before starting a request. Keep a
+  // marker in the new room so hiding the tab or receiving an invalidation
+  // also retires an in-flight response through the Library's revision.
+  function run(room, title, read, paint) {
+    return ui.run(
+      room,
+      title,
+      async () => {
+        const pending = panel(body);
+        try {
+          return await read();
+        } finally {
+          pending.remove();
+        }
+      },
+      paint
+    );
+  }
   function coverage(box, v) {
     if (v.unavailable || v.partial)
       box.append(
@@ -116,6 +135,7 @@ export function tagShelves(ui, shelves) {
       );
   }
   function openHome(key, filter = {}) {
+    refresh = () => openHome(key, filter);
     run(
       'shelves',
       'Collection',
@@ -159,7 +179,7 @@ export function tagShelves(ui, shelves) {
     box.append(actions, node('p', ruleLabel(c)));
     function visit(file, filter) {
       refresh = () => openHome(key, filter);
-      visitOriginal(ui, c, file, () => collectionRequest(id), refresh);
+      visitOriginal({ ...ui, run }, c, file, () => collectionRequest(id), refresh);
     }
     renderHome(
       {
@@ -246,7 +266,7 @@ export function tagShelves(ui, shelves) {
     run(
       'shelves',
       'Collections',
-      () => collectionRequest(id, action, { ...fields, revision: v.revision }),
+      () => collectionRequest(id, action, { ...fields, revision: v.revision }, origin),
       done
     );
   }

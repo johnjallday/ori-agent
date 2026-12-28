@@ -58,7 +58,12 @@ func (s *collectionSession) undoCollection(q CollectionRequest) error {
 		if i < 0 {
 			return ErrChoice
 		}
-		// Evaluate the restored rule against today's tag decisions.
+		// Preserve arrivals and rejoins after this decision. Only a member
+		// lost to the decision needs its old date back.
+		if u.Before.Joined == nil {
+			u.Before.Joined = map[string]int64{}
+		}
+		maps.Copy(u.Before.Joined, s.Collections[i].Joined)
 		u.Before.updateMembers(s.tagBook)
 		s.Collections[i] = *u.Before
 		s.view.Selected = u.ID

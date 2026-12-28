@@ -156,6 +156,17 @@ test('private tag collections follow verified originals across Documents and Hom
       for (const name of names) edits.push({ action: 'add', path, version: file.version, name });
     }
     await tags('change', { reference: review.reference, revision: review.revision, edits });
+    // Narrow First look before the later Files edit. Neither collection
+    // membership nor Undo for the Filed receipt should depend on it.
+    const next = await tags('options');
+    const limited = await tags('names', {
+      selection: {
+        tokens: next.options.filter((o: any) => o.name !== 'Filed').map((o: any) => o.token),
+        subfolders: true
+      },
+      revision: next.revision
+    });
+    expect(limited.files.map((f: any) => f.path)).not.toContain(receipt);
     expect((await tags('browse')).files.find((f: any) => f.path === pending).tags).toContainEqual(
       expect.objectContaining({ state: 'pending', name: 'Music production' })
     );
@@ -362,6 +373,67 @@ test('private tag collections follow verified originals across Documents and Hom
   await expect(room).toContainText('1 of 2 files');
   await expect(room.locator('blockquote')).toContainText('A studio manual for equalization');
   await shot('mixed');
+  await button('Clear filters').click();
+  for (const [start, back] of [
+    ['Edit rule', 'Cancel'],
+    ['Manage files', 'Back to collection']
+  ]) {
+    await button(start).click();
+    await button(back).click();
+    await expect(search).toHaveValue('');
+    await expect(room.locator('blockquote')).toHaveCount(0);
+    await expect(room).toContainText('Passages use existing Library access only.');
+  }
+  // Hold an authorized response while another window excludes the manual.
+  // Releasing it must not put its evidence back on the page.
+  const current = await list();
+  const id = current.collections[0].id;
+  const version = current.files.find((f: any) => f.path === manual).version;
+  let release!: () => void;
+  const resume = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  let ready!: () => void;
+  const held = new Promise<void>(resolve => {
+    ready = resolve;
+  });
+  await page.route(
+    '**/document-collections',
+    async route => {
+      const response = await route.fetch();
+      ready();
+      await resume;
+      await route.fulfill({ response });
+    },
+    { times: 1 }
+  );
+  await search.fill('equalization');
+  await button('Include indexed passages').click();
+  await held;
+  const endpoint = 'workspaces/' + ws + '/document-collections';
+  const changed = await post(endpoint, {
+    action: 'exclude',
+    id,
+    version,
+    revision: current.revision
+  });
+  const fresh = page.waitForResponse(r => r.url().endsWith('/document-collections'));
+  await page.evaluate(() => {
+    const channel = new BroadcastChannel('ori-document-tags');
+    channel.postMessage('changed');
+    channel.close();
+  });
+  await fresh;
+  await expect(room).toContainText('No indexed passages available');
+  const oldReply = page.waitForResponse(r => r.url().endsWith('/document-collections'));
+  release();
+  expect((await (await oldReply).json()).search.hits[version].text).toContain('equalization');
+  await page.evaluate(
+    () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  );
+  await expect(room.locator('blockquote')).toHaveCount(0);
+  await expect(room).not.toContainText(manual);
+  await post(endpoint, { action: 'undo', id, revision: changed.revision });
   await access();
   await room.locator('summary').first().click();
   await room.getByRole('textbox', { name: /Excluded subfolders/ }).fill('Studio');

@@ -330,3 +330,64 @@ func TestTagCollectionsLargeOverlappingRulesAcrossSelections(t *testing.T) {
 		t.Fatal("last selection truncated the results or overlap counted twice")
 	}
 }
+
+func TestTagCollectionsFilesReceiptOutsideLatestReview(t *testing.T) {
+	c := collectionSetup(t)
+	ctx := t.Context()
+	file := c.view.Files[1]
+	call := func(q TagRequest) TagView {
+		t.Helper()
+		view, err := c.DocumentTags(ctx, "local", c.resolve, q)
+		must(t, err)
+		return view
+	}
+	rev := call(TagRequest{Action: "browse"}).Revision
+	call(TagRequest{Action: "change", Reference: "link", Revision: rev,
+		Edits: []TagEdit{{Path: file.Path, Version: file.Version, Action: "remove", From: "Music"}}})
+	c.scope.Root.Exclude = []string{"Filed"}
+	hidden := call(TagRequest{Action: "review"})
+	if hidden.Receipt != nil || !hidden.StaleUndo {
+		t.Fatal("excluded file in receipt", hidden)
+	}
+	c.scope.Root.Exclude = nil
+	visible := call(TagRequest{Action: "review"})
+	if visible.Receipt == nil || visible.StaleUndo || len(visible.Files) != 1 || visible.Files[0].Path != "Pending.txt" {
+		t.Fatal("lost receipt or expanded review", visible)
+	}
+	call(TagRequest{Action: "undo", Revision: visible.Revision})
+	if !slices.Contains(c.run(t, CollectionRequest{Action: "list"}).Files[1].Tags, "MUSIC") {
+		t.Fatal("tag was not restored")
+	}
+}
+
+func TestTagCollectionsUnicodeBrowseAndRuleAgree(t *testing.T) {
+	c := collectionSetup(t)
+	ctx := t.Context()
+	b, rev, err := c.loadTags(ctx, "local", c.scope.Root.Witness)
+	must(t, err)
+	for _, r := range b.Records {
+		for path, name := range map[string]string{"Filed/Receipt.txt": "Straße", "Studio/Manual.txt": "STRASSE"} {
+			if path == r.File.Path {
+				r.Tags[folded(name)] = Tag{Name: name, State: "saved"}
+			}
+		}
+	}
+	_, err = c.saveTags(ctx, "local", c.scope.Root.Witness, rev, b)
+	must(t, err)
+	browse, err := c.DocumentTags(ctx, "local", c.resolve, TagRequest{Action: "browse"})
+	must(t, err)
+	name := browse.TagAliases["Straße"]
+	if name != "STRASSE" || !slices.Contains(browse.Files[1].Tags, Tag{Name: name, State: "saved"}) {
+		t.Fatal("inconsistent filter", browse)
+	}
+	c.run(t, CollectionRequest{Action: "list"})
+	v := c.run(t, CollectionRequest{Action: "save", Name: "Travel", Tags: []string{name}})
+	if len(v.Collections[0].Members) != 2 {
+		t.Fatal(v)
+	}
+	rows, err := c.DocumentTags(ctx, "local", c.resolve, TagRequest{Action: "rows", Reference: "link", Paths: []string{"Filed/Receipt.txt"}})
+	must(t, err)
+	if !slices.Contains(rows.Files[0].Tags, Tag{Name: "Straße", State: "saved"}) {
+		t.Fatal("changed the original spelling", rows)
+	}
+}

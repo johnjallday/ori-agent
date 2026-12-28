@@ -98,6 +98,61 @@ func (h *HTTPHandler) ListLinkedFilePage(w http.ResponseWriter, r *http.Request)
 	h.listLinkedPage(w, r, false)
 }
 
+// A collection can point past the bounded Files page. Recheck just the
+// selected name through held directories. Never enumerate siblings or give
+// this read-only view a selection for moving or trashing an original.
+func (h *HTTPHandler) listLinkedDocument(w http.ResponseWriter, r *http.Request, source DirectoryReference) {
+	unavailable := func() { orihttp.NotFound(w, "Original unavailable") }
+	if !h.linkedDesktop || h.openFile == nil || !linkedOpenLocal(r) {
+		unavailable()
+		return
+	}
+	name, err := url.PathUnescape(r.Header.Get("X-Ori-File-Name"))
+	if err != nil || name == "" || strings.ContainsAny(name, "/\\") {
+		unavailable()
+		return
+	}
+	rel := name
+	if dir := r.URL.Query().Get("path"); dir != "" {
+		rel = dir + "/" + name
+	}
+	if clean, err := ContainedRelativePath(rel); err != nil || clean != rel {
+		unavailable()
+		return
+	}
+	root, id, err := openLinkedRoot(source.Path)
+	if err != nil {
+		unavailable()
+		return
+	}
+	defer func() { _ = root.Close() }()
+	parent, base, release, err := containedParent(root, rel)
+	if err != nil {
+		unavailable()
+		return
+	}
+	defer release()
+	info, err := parent.Lstat(base)
+	if err != nil || !info.Mode().IsRegular() {
+		unavailable()
+		return
+	}
+	v := sourceVersion(info)
+	stamp := directoryid.FileListingStamp(source.WorkspaceID, source.ID, rel, v.Identity, v.Modified, v.Changed)
+	if stamp == "" || stamp != r.Header.Get("X-Ori-File-Stamp") {
+		unavailable()
+		return
+	}
+	entry := DirectoryEntry{Name: name, RelativePath: rel, Kind: "file", Version: v, mode: info.Mode(), ModTime: info.ModTime(), Size: info.Size()}
+	actions := h.linkedActions(source, id, entry, time.Now().Add(linkedSelectionTTL).Unix())
+	row := struct {
+		DirectoryEntry
+		linkedActions
+		FileStamp string `json:"file_stamp"`
+	}{entry, linkedActions{Selection: actions.Selection, OpenLabel: actions.OpenLabel, PreviewSelection: actions.PreviewSelection}, stamp}
+	writeJSON(w, http.StatusOK, map[string]any{"entries": []any{row}, "partial": true, "desktop_disabled": platform.DesktopOpenDisabled()})
+}
+
 // CanSuggestDownloads is Files' half of the linked report's eligibility. The
 // look independently verifies the physical folder and its Downloads policy.
 func (h *HTTPHandler) CanSuggestDownloads(workspaceID, link string) bool {
@@ -136,6 +191,10 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 			orihttp.Forbidden(w, "This Downloads link is not available for moves.")
 			return
 		}
+	}
+	if !asking && (r.Header.Get("X-Ori-File-Stamp") != "" || r.Header.Get("X-Ori-File-Name") != "") {
+		h.listLinkedDocument(w, r, source)
+		return
 	}
 	listing, err := listContainedPage(source.Path, r.URL.Query().Get("path"))
 	if err != nil {

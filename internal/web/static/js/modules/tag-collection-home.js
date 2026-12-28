@@ -87,7 +87,7 @@ export function renderHome(tools, view, c, filter = {}) {
   search.value = filter.term || '';
   search.placeholder = 'Search by filename or folder';
   search.setAttribute('aria-label', 'Search this collection');
-  let passages = view.search;
+  let passages = filter.passages && filter.term?.trim() ? view.search : null;
   const also = button('Include indexed passages', () =>
     openHome(c.id, { ...state(), passages: true })
   );

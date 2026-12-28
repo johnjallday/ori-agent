@@ -34,11 +34,22 @@ export function visitOriginal(ui, collection, file, verify, back) {
     async () => {
       try {
         const { reference } = await check();
-        const path = file.path.split('/').slice(0, -1).join('/');
-        const { rows } = await loadLinkedPage({
-          workspaceId: id,
-          meta: { dirId: reference, path }
-        });
+        const parts = file.path.split('/');
+        const name = parts.pop();
+        const { rows } = await loadLinkedPage(
+          { workspaceId: id, meta: { dirId: reference, path: parts.join('/') } },
+          {
+            fetchImpl: (url, init) =>
+              fetch(url, {
+                ...init,
+                headers: {
+                  ...init.headers,
+                  'X-Ori-File-Name': encodeURIComponent(name),
+                  'X-Ori-File-Stamp': file.file_stamp
+                }
+              })
+          }
+        );
         const row = listedOriginal(rows, file, reference, id);
         if (!row) return null;
         await check();

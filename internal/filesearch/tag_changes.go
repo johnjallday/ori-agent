@@ -168,7 +168,7 @@ func (t *tagSession) undo(ctx context.Context) error {
 	return nil
 }
 
-func (t *tagSession) reviewState(v *TagView) {
+func (t *tagSession) reviewState(ctx context.Context, v *TagView) {
 	versions := map[string]string{}
 	visible := map[string]map[string]bool{}
 	for _, f := range v.Files {
@@ -191,6 +191,13 @@ func (t *tagSession) reviewState(v *TagView) {
 	}
 	last := t.History[len(t.History)-1]
 	for _, edit := range last.Receipt.Edits {
+		// Files can edit an original outside the latest First look. Recheck
+		// the receipt independently, without widening the review or draft.
+		if _, seen := versions[edit.Path]; !seen {
+			if f, ok := t.scope.Root.tagFile(ctx, edit.Path); ok {
+				versions[edit.Path] = tagDigest(f)
+			}
+		}
 		if !current(edit) {
 			v.StaleUndo = true
 			return
