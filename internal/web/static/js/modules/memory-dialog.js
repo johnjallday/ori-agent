@@ -24,7 +24,8 @@ export async function memoryRequest(url, body) {
     })
   });
   const data = await response.json();
-  if (!response.ok) throw Object.assign(new Error(data.error), { status: response.status });
+  if (!response.ok)
+    throw Object.assign(new Error(data.message || data.error), { status: response.status });
   return data;
 }
 

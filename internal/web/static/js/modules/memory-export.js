@@ -49,7 +49,9 @@ export function openMemoryExport() {
   function choose(facts, checked = new Set()) {
     const list = node('div', '', 'memory-choices');
     const copy = button('Preview text', () => preview(), true);
+    const folder = button('Save a folder…', () => destination());
     function update() {
+      folder.disabled = !checked.size;
       copy.disabled = !checked.size;
       status.textContent = checked.size + ' of ' + facts.length + ' selected';
     }
@@ -66,13 +68,100 @@ export function openMemoryExport() {
       label.append(input, node('span', fact.text));
       list.append(label);
     }
-    show('Use with another AI', [intro, list, snapshot], [copy]);
+    show('Use with another AI', [intro, list, snapshot], [copy, folder]);
     update();
 
-    async function preview() {
-      const selected = facts
+    function selection() {
+      return facts
         .filter(fact => checked.has(fact))
         .map(({ id, version, revision_id }) => ({ id, version, revision_id }));
+    }
+
+    function destination() {
+      const label = node('label', 'Or paste the path to an existing folder');
+      const input = node('input', '', 'form-control my-2');
+      input.type = 'text';
+      input.placeholder = '~/Documents';
+      label.append(input);
+      const back = button('Back', () => choose(facts, checked));
+      const pick = button('Choose folder…', () => review(''), true);
+      const typed = button('Preview folder', () => review(input.value.trim()));
+      typed.disabled = true;
+      input.oninput = () => {
+        typed.disabled = !input.value.trim();
+      };
+      const disclosure = node(
+        'p',
+        'Ori creates a new Ori Memory folder with one file, About me.md. Saving gives Ori no ongoing access.'
+      );
+      show('Where should the copy go?', [disclosure, label, snapshot], [pick, typed, back]);
+
+      async function review(path) {
+        back.disabled = pick.disabled = typed.disabled = input.disabled = true;
+        status.textContent = 'Checking the destination…';
+        try {
+          const result = await memoryRequest(knowledge + '/folder-preview', {
+            selected: selection(),
+            path
+          });
+          if (!dialog.open) return;
+          if (result.cancelled) {
+            status.textContent = 'No folder chosen. Nothing was saved.';
+            return;
+          }
+          if (!result.token || !result.path || !result.markdown) throw new Error();
+          const save = button(
+            'Save folder',
+            async () => {
+              save.disabled = change.disabled = cancel.disabled = true;
+              dialog.oncancel = event => event.preventDefault();
+              status.textContent = 'Checking your selection and saving…';
+              try {
+                const response = await memoryRequest(knowledge + '/folder-save', {
+                  token: result.token
+                });
+                if (response.saved !== true) throw new Error();
+                show('Folder saved', [node('p', result.path), snapshot], []);
+                cancel.textContent = 'Done';
+              } catch (error) {
+                if (error.status === 409) return changed();
+                status.textContent = error.status
+                  ? error.message
+                  : 'Could not confirm the save. Check the destination before trying again.';
+                change.disabled = false;
+              } finally {
+                cancel.disabled = false;
+                dialog.oncancel = null;
+              }
+            },
+            true
+          );
+          const change = button('Change folder', destination);
+          show(
+            'Review About me.md',
+            [
+              node('p', result.path),
+              node('p', result.warning),
+              node('pre', result.markdown),
+              snapshot
+            ],
+            [save, change]
+          );
+        } catch (error) {
+          if (error.status === 409) return changed();
+          status.textContent = error.status
+            ? error.message
+            : 'Could not check that folder. Try again.';
+          input.focus();
+        } finally {
+          back.disabled = pick.disabled = input.disabled = false;
+          typed.disabled = !input.value.trim();
+        }
+      }
+    }
+
+    async function preview() {
+      const selected = selection();
       const request = () => memoryRequest(knowledge + '/export', { selected });
       const back = button('Back', () => choose(facts, checked));
       show('Review your copy', [], []);

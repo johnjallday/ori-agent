@@ -1,8 +1,13 @@
 package server
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -52,5 +57,80 @@ func TestMyMemorySelectionRequiresCurrentApprovals(t *testing.T) {
 		}
 		preview(409, step.ref)
 		preview(409, trip, train)
+	}
+}
+
+func TestMyMemoryFolderBoundToDirectoryAndRevision(t *testing.T) {
+	f := newDraftServerFixture(t)
+	trip := addMemory(t, f, "May trip to Lisbon")
+	addMemory(t, f, "Other facts")
+	call := func(action string, body any, want int) map[string]any {
+		t.Helper()
+		data, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "http://localhost"+knowledgePath+"/folder-"+action, bytes.NewReader(data))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", "http://localhost")
+		req.RemoteAddr = "127.0.0.1:1234"
+		rec := httptest.NewRecorder()
+		f.handler.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("got %d want %d: %s", rec.Code, want, rec.Body.String())
+		}
+		var reply map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+			t.Fatal(err)
+		}
+		return reply
+	}
+	path := filepath.Join(t.TempDir(), "chosen")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	preview := map[string]any{"selected": []any{trip}, "path": path}
+	code, _ := f.call(t, http.MethodPost, knowledgePath+"/folder-preview", preview)
+	if code != 403 {
+		t.Fatalf("non-local preview status = %d", code)
+	}
+	first := call("preview", preview, 200)
+	confirm := map[string]any{"token": first["token"]}
+	file := filepath.Join(path, "Ori Memory", "About me.md")
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal("wrote before confirmation")
+	}
+	call("save", map[string]any{"path": path}, 400)
+	if err := os.Rename(path, path+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	call("save", confirm, 500)
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal("wrote to replacement")
+	}
+	reply := call("preview", preview, 200)
+	confirm["token"] = reply["token"]
+	call("save", confirm, 200)
+	call("save", confirm, 409)
+	saved, err := os.ReadFile(file)
+	if err != nil || string(saved) != reply["markdown"] || string(saved) != "# About me\n\n- May trip to Lisbon\n" {
+		t.Fatalf("file = %q %v", saved, err)
+	}
+	call("save", map[string]any{"token": call("preview", preview, 200)["token"]}, 400)
+	preview["path"] = path + "-old"
+	stale := call("preview", preview, 200)
+	status, _ := f.call(t, http.MethodPost, knowledgePath+"/"+trip["id"].(string)+"/forget", map[string]any{"version": trip["version"], "request_id": "forget-lisbon"})
+	if status != 200 {
+		t.Fatal(status)
+	}
+	call("save", map[string]any{"token": stale["token"]}, 409)
+	if entries, err := os.ReadDir(path + "-old"); err != nil || len(entries) != 0 {
+		t.Fatal("wrote stale file")
+	}
+	if current, err := os.ReadFile(file); err != nil || !bytes.Equal(saved, current) {
+		t.Fatal("modified earlier copy")
 	}
 }
