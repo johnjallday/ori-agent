@@ -84,3 +84,11 @@ test('Files must freshly list the exact original in the authorized link', () => 
   assert.equal(listedOriginal([row], original, 'other', 'docs'), undefined);
   assert.equal(listedOriginal([row], { ...original, file_stamp: 'new' }, 'dir', 'docs'), undefined);
 });
+
+import { membershipChanges } from './tag-collection-maintenance.js';
+test('the rule preview shows exact gains and losses with manual choices applied', () => {
+  const preview = matchesRule(files, { tags: ['Manuals'], exceptions: { extra: 'include' } });
+  const { gained, lost } = membershipChanges(files, ['receipt', 'extra'], preview);
+  assert.deepEqual(gained, [files[1]]);
+  assert.deepEqual(lost, [files[0]]);
+});

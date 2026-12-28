@@ -153,6 +153,7 @@ export function attachTagPreview(host, row) {
       line(
         node('strong', 'Private tags'),
         button('Add tag', () => editFiles(id, view, [file], null, 'add')),
+        button('Add to collection', () => addToCollection(id, file)),
         button('Review tags', () => openTags(id, { review: true }))
       )
     );
@@ -287,4 +288,70 @@ function editFiles(id, view, files, tag, kind, preselect) {
     input.focus();
   }
   draw();
+}
+
+// A file need not have been in a previous review to be included explicitly.
+// The tag book rechecks this exact listed version and the collection revision.
+function addToCollection(id, file) {
+  const dialog = node('dialog');
+  dialog.className = 'doc-tags';
+  dialog.setAttribute('aria-label', 'Add to collection');
+  const close = () => dialog.close();
+  const controller = new AbortController();
+  watchTags(close, controller.signal);
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.hidden) close();
+    },
+    { signal: controller.signal }
+  );
+  dialog.onclose = () => {
+    controller.abort();
+    dialog.remove();
+  };
+  const head = node('header');
+  head.append(node('strong', 'Add to collection'), button('Close', close));
+  const box = node('section', 'Checking collections…');
+  dialog.append(head, box);
+  document.body.append(dialog);
+  dialog.showModal();
+  import('./tag-collections.js')
+    .then(async ({ collectionRequest }) => {
+      const v = await collectionRequest(id);
+      if (!dialog.open) return;
+      box.replaceChildren(
+        node('h2', file.path),
+        node(
+          'p',
+          'Include this original even if it does not match the rule. Its tags stay the same.'
+        )
+      );
+      if (!v.collections.length)
+        box.append(node('p', 'Create a collection in Library → Shelves first.'));
+      for (const c of v.collections) {
+        if (c.members.includes(file.version)) {
+          box.append(node('p', c.name + ' · Already included'));
+          continue;
+        }
+        const add = button('Include in ' + c.name, async () => {
+          add.disabled = true;
+          try {
+            await collectionRequest(id, 'include', {
+              id: c.id,
+              revision: v.revision,
+              version: file.version,
+              path: file.path
+            });
+            close();
+          } catch (error) {
+            box.textContent = error.message;
+          }
+        });
+        box.append(line(add));
+      }
+    })
+    .catch(() => {
+      box.textContent = 'Reopen Files to check access.';
+    });
 }

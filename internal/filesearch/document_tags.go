@@ -75,6 +75,7 @@ type tagRecord struct {
 }
 
 type tagBook struct {
+	CollectionHistory    []collectionUndo
 	Collections          []tagCollection
 	DismissedCollections map[string]bool
 	Draft                []TagEdit

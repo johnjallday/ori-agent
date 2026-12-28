@@ -160,15 +160,18 @@ export function renderHome(tools, view, c, filter = {}) {
     for (const chip of chips.children)
       chip.setAttribute('aria-pressed', String(selected.has(chip.dataset.tag)));
     also.disabled = !search.value.trim() || !!passages;
-    coverage.textContent = passages
-      ? 'Searched indexed passages in ' +
-        passages.checked +
-        ' of ' +
-        members.length +
-        ' files · ' +
-        passages.partial +
-        ' partial. Other files use names and folders only.'
-      : 'Passages use existing Library access only.';
+    coverage.textContent =
+      passages && !passages.checked
+        ? 'No indexed passages available. Searching names and folders only.'
+        : passages
+          ? 'Searched indexed passages in ' +
+            passages.checked +
+            ' of ' +
+            members.length +
+            ' files · ' +
+            passages.partial +
+            ' partial. Other files use names and folders only.'
+          : 'Passages use existing Library access only.';
     clear.hidden = !selected.size && !search.value;
     tools.onFilter(state());
     const files = filterMembers(

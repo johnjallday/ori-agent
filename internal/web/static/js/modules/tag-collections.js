@@ -1,3 +1,8 @@
+import {
+  collectionUndo,
+  exceptionEditor,
+  membershipChanges
+} from './tag-collection-maintenance.js';
 import { visitOriginal } from './tag-collection-original.js';
 import { renderHome } from './tag-collection-home.js';
 import { notifyTags, watchTags } from './document-tags.js';
@@ -125,7 +130,33 @@ export function tagShelves(ui, shelves) {
     const c = v.collections.find(entry => entry.id === key);
     if (!c) return shelves();
     const box = page(c.name, v);
-    box.append(button('Back to Shelves', shelves), node('p', ruleLabel(c)));
+    const actions = line(
+      button('Back to Shelves', shelves),
+      button('Edit rule', () => editor(v, c)),
+      button('Manage files', () =>
+        exceptionEditor(
+          { node, button, box: page('Manage files · ' + c.name, v), commit, home },
+          v,
+          c
+        )
+      ),
+      button('Remove collection', () => {
+        const confirm = page('Remove ' + c.name + '?', v);
+        confirm.append(
+          node(
+            'p',
+            'Only this collection and its pins and exceptions will be removed. Originals, tags and other collections stay in place.'
+          ),
+          line(
+            button('Remove from Shelves', () => commit(v, 'remove', { id: c.id }, shelves)),
+            button('Cancel', () => home(v, c.id, filter))
+          )
+        );
+      })
+    );
+    const undo = collectionUndo({ button, commit, home, shelves }, v, c);
+    if (undo) actions.append(undo);
+    box.append(actions, node('p', ruleLabel(c)));
     function visit(file, filter) {
       refresh = () => openHome(key, filter);
       visitOriginal(ui, c, file, () => collectionRequest(id), refresh);
@@ -194,6 +225,8 @@ export function tagShelves(ui, shelves) {
         const actions = line(button(manager.name + '’s collection ideas', () => ideas(v)));
         if (v.files.some(f => f.tags.length))
           actions.append(button('New tag collection', () => editor(v)));
+        const undo = collectionUndo({ button, commit, home, shelves }, v);
+        if (undo) actions.append(undo);
         box.append(actions);
       })
       .catch(() => {
@@ -259,7 +292,7 @@ export function tagShelves(ui, shelves) {
     box.append(actions);
   }
   function editor(v, rule = { tags: [] }) {
-    const box = page('New tag collection', v);
+    const box = page(rule.id ? 'Edit tag collection' : 'New tag collection', v);
     if (rule.fromFiles)
       box.append(
         node('p', 'Only the selected tags become the rule. The search in Files stays temporary.')
@@ -275,33 +308,61 @@ export function tagShelves(ui, shelves) {
       new Option('Match all selected tags', 'all'),
       new Option('Match any selected tag', 'any')
     );
+    mode.value = rule.any ? 'any' : 'all';
     const tags = new Set(rule.tags);
     const choices = line();
     const count = node('p', '');
     count.setAttribute('role', 'status');
     const examples = node('div', '');
-    const values = () => ({ name: name.value.trim(), tags: [...tags], any: mode.value === 'any' });
-    const save = button('Save to Shelves', () => {
+    const values = () => ({
+      id: rule.id,
+      name: name.value.trim(),
+      tags: [...tags],
+      any: mode.value === 'any'
+    });
+    const save = button(rule.id ? 'Save changes' : 'Save to Shelves', () => {
       const draft = values();
       commit(v, 'save', draft, next =>
-        rule.fromFiles ? home(next, next.selected) : ideas(next, draft.name + ' saved to Shelves.')
+        rule.id || rule.fromFiles
+          ? home(next, next.selected)
+          : ideas(next, draft.name + ' saved to Shelves.')
       );
     });
     save.className = 'library-primary';
     function draw() {
       const draft = values();
-      const files = matchesRule(v.files, draft);
+      const files = matchesRule(v.files, { ...draft, exceptions: rule.exceptions });
       count.textContent =
-        filesLabel(files.length) + ' match now. Membership updates when you change saved tags.';
-      examples.replaceChildren(...files.slice(0, 3).map(f => node('p', f.path)));
-      const duplicate = v.collections.some(c => c.name.toLowerCase() === draft.name.toLowerCase());
+        filesLabel(files.length) +
+        (files.length === 1 ? ' matches' : ' match') +
+        ' now. Membership updates when you change saved tags.';
+      if (rule.id) {
+        examples.replaceChildren();
+        const { gained, lost } = membershipChanges(v.files, rule.members, files);
+        for (const [title, rows] of [
+          ['Gained', gained],
+          ['Lost', lost]
+        ]) {
+          const section = node('div', '');
+          section.append(node('strong', title + ' · ' + rows.length));
+          const names = node('ul', '');
+          for (const f of rows) names.append(node('li', f.path));
+          section.append(names);
+          examples.append(section);
+        }
+        if (Object.keys(rule.exceptions).length)
+          examples.append(node('small', 'Manual inclusions and exclusions still apply.'));
+      } else examples.replaceChildren(...files.slice(0, 3).map(f => node('p', f.path)));
+      const duplicate = v.collections.some(
+        c => c.id !== rule.id && c.name.toLowerCase() === draft.name.toLowerCase()
+      );
       if (duplicate)
         count.textContent =
           'Choose a different name. You already have a collection with this name.';
       if (tags.size > 32) count.textContent = 'Choose up to 32 tags.';
       save.disabled = !draft.name || !tags.size || tags.size > 32 || duplicate;
     }
-    for (const tag of [...new Set(v.files.flatMap(f => f.tags))].sort()) {
+    for (const tag of [...new Set([...rule.tags, ...v.files.flatMap(f => f.tags)])].sort()) {
       const toggle = button(tag, () => {
         if (tags.has(tag)) tags.delete(tag);
         else tags.add(tag);
@@ -322,7 +383,7 @@ export function tagShelves(ui, shelves) {
       examples,
       line(
         save,
-        button('Cancel', () => ideas(v))
+        button('Cancel', () => (rule.id ? home(v, rule.id) : ideas(v)))
       )
     );
     draw();

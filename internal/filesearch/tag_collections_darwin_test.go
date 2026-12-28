@@ -230,3 +230,74 @@ func TestTagCollectionsOnlySearchAuthorizedMemberPassages(t *testing.T) {
 		t.Fatal("revoked passage remained")
 	}
 }
+
+func TestTagCollectionsUndoOnlyTheChosenCollection(t *testing.T) {
+	c := collectionSetup(t)
+	v := c.run(t, CollectionRequest{Action: "save", Name: "Studio", Tags: []string{"Music", "Receipts"}})
+	id := v.Selected
+	edit := CollectionRequest{Action: "save", ID: id, Name: "Either", Tags: []string{"Music", "Receipts"}, Any: true}
+	v = c.run(t, edit)
+	if len(v.Collections[0].Members) != 2 || v.Collections[0].Name != "Either" {
+		t.Fatal(v)
+	}
+	undo := CollectionRequest{Action: "undo", ID: id}
+	v = c.run(t, undo)
+	if len(v.Collections[0].Members) != 1 || v.Collections[0].Name != "Studio" {
+		t.Fatal(v)
+	}
+	c.run(t, CollectionRequest{Action: "exclude", ID: id, Version: v.Files[1].Version})
+	v = c.run(t, CollectionRequest{Action: "reset", ID: id, Version: v.Files[1].Version})
+	if len(v.Collections[0].Members) != 1 {
+		t.Fatal(v)
+	}
+	v = c.run(t, undo)
+	if len(v.Collections[0].Members) != 0 {
+		t.Fatal(v)
+	}
+	c.run(t, undo)
+	v = c.run(t, CollectionRequest{Action: "remove", ID: id})
+	if v.Undo == nil || v.Undo.ID != id || len(v.Collections) > 0 {
+		t.Fatal(v)
+	}
+	rev, err := c.DocumentTags(t.Context(), "local", c.resolve, TagRequest{Action: "browse"})
+	must(t, err)
+	file := v.Files[1]
+	_, err = c.DocumentTags(t.Context(), "local", c.resolve, TagRequest{Action: "change", Reference: "link", Revision: rev.Revision, Edits: []TagEdit{{Path: file.Path, Version: file.Version, Action: "remove", From: "Music"}}})
+	must(t, err)
+	if _, err = c.DocumentCollections(t.Context(), "local", c.resolve, CollectionRequest{Action: "undo", ID: id, Revision: v.Revision}); !errors.Is(err, ErrChoice) {
+		t.Fatal("stale undo", err)
+	}
+	c.run(t, CollectionRequest{Action: "list"})
+	v = c.run(t, undo)
+	if len(v.Collections[0].Members) != 0 || len(v.Files[1].Tags) != 1 {
+		t.Fatal("restored an old tag or member", v)
+	}
+	v = c.run(t, undo)
+	if len(v.Collections) > 0 || v.Undo != nil {
+		t.Fatal(v)
+	}
+}
+
+func TestTagCollectionsIncludeUnreviewedFileAndKeepItAcrossReviews(t *testing.T) {
+	c := collectionSetup(t)
+	ctx := t.Context()
+	v := c.run(t, CollectionRequest{Action: "save", Name: "Records", Tags: []string{"Receipts"}})
+	must(t, os.WriteFile(filepath.Join(c.docs, "Other.txt"), []byte("extra"), 0600))
+	rows, err := c.DocumentTags(ctx, "local", c.resolve, TagRequest{Action: "rows", Reference: "link", Paths: []string{"Other.txt"}})
+	must(t, err)
+	q := CollectionRequest{Action: "include", ID: v.Selected, Path: "Other.txt", Version: rows.Files[0].Version}
+	v = c.run(t, q)
+	if len(v.Collections[0].Members) != 2 {
+		t.Fatal(v)
+	}
+	c.run(t, CollectionRequest{Action: "remove", ID: q.ID})
+	opts, err := c.DocumentTags(ctx, "local", c.resolve, TagRequest{Action: "options"})
+	must(t, err)
+	_, err = c.DocumentTags(ctx, "local", c.resolve, TagRequest{Action: "names", Revision: opts.Revision, Selection: &TagSelection{Tokens: []string{opts.Options[0].Token}}})
+	must(t, err)
+	c.run(t, CollectionRequest{Action: "list"})
+	v = c.run(t, CollectionRequest{Action: "undo", ID: q.ID})
+	if v.Collections[0].Exceptions[q.Version] != "include" {
+		t.Fatal(v)
+	}
+}

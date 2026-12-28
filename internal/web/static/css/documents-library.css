@@ -448,3 +448,14 @@
 .tag-home [data-tag] {
   font-size: 0.86rem;
 }
+.tag-shelf ul {
+  max-height: 10rem;
+  overflow: auto;
+}
+.tag-shelf > label {
+  flex-wrap: wrap;
+}
+.documents-library .folder-agent-card__organization button.btn-primary {
+  color: var(--paper);
+  background: var(--accent);
+}

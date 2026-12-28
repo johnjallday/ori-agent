@@ -140,84 +140,145 @@ test('private tag collections follow verified originals across Documents and Hom
     await button('Not now').click();
     expect((await list()).collections.map((c: any) => c.members.length)).toEqual([2, 1]);
   }
-  const music = button('Open Music Production · 2 files');
-  await expect(music).toBeVisible();
-  await expect(button('Open Finance · 1 file')).toBeVisible();
-  await shot('shelves');
-  await music.press('Enter');
+  const tagDialog = page.locator('dialog.doc-tags');
+  if (stage === 'manage') {
+    await button('Open Studio receipts · 1 file').click();
+  } else {
+    const music = button('Open Music Production · 2 files');
+    await expect(music).toBeVisible();
+    await expect(button('Open Finance · 1 file')).toBeVisible();
+    await shot('shelves');
+    await music.press('Enter');
+    await expect(room).toContainText(manual);
+    await expect(room).toContainText(receipt);
+    await expect(room).not.toContainText(pending);
+    await expect(room).toContainText('Finance · 1 in common');
+    await button('Manuals · 1').click();
+    await expect(room).not.toContainText(receipt);
+    if (await button('Pin ' + manual).count()) await button('Pin ' + manual).click();
+    await expect(button('Unpin ' + manual)).toBeVisible();
+    await button('Pinned').click();
+    await shot('pinned');
+    await button('Manuals · 1').click();
+    await button('Recently added').click();
+    await expect(room).toContainText('Added ');
+    await button('Recently modified').click();
+    await expect(room).toContainText('Modified ');
+    await button('All files').click();
+    await expect(room).toContainText(receipt);
+    await shot('home');
+    const search = room.getByRole('searchbox', { name: 'Search this collection' });
+    await search.fill('0042');
+    await button('Receipts · 1').click();
+    await expect(room).toContainText(receipt);
+    await expect(room).not.toContainText(manual);
+    await button('Include indexed passages').click();
+    await expect(room).toContainText('No indexed passages available');
+    await shot('search');
+    await button('View ' + receipt + ' in Files').click();
+    await expect(room).toContainText('Private tags');
+    await shot('original');
+    await button('Back to collection').click();
+    await expect(search).toHaveValue('0042');
+    await expect(button('Receipts · 1')).toHaveAttribute('aria-pressed', 'true');
+    await button('Clear filters').click();
+    await search.fill('studio/');
+    await button('View ' + manual + ' in Files').click();
+    await button('Preview original').click();
+    await expect(room).toContainText('A studio manual for equalization');
+    await button('Back to collection').click();
+    await expect(search).toHaveValue('studio/');
+    await button('Back to Shelves').click();
+    await button('Open Finance · 1 file').click();
+    await expect(room).toContainText(receipt);
+    await expect(room).not.toContainText(manual);
+    async function combine() {
+      await tagDialog.getByRole('button', { name: 'Music production', exact: true }).click();
+      await tagDialog.getByRole('button', { name: 'Receipts', exact: true }).click();
+      await expect(tagDialog).toContainText('1 saved match');
+      await tagDialog.getByRole('button', { name: 'Save as collection' }).click();
+      await expect(room.getByLabel('Match tags')).toHaveValue('all');
+      await expect(room).toContainText('1 file matches');
+    }
+    await page.goto('/?view=tree');
+    const rootRow = page.locator('[data-tree-row="' + ws + '"]');
+    if ((await rootRow.getAttribute('aria-expanded')) === 'false')
+      await rootRow.locator('[data-tree-toggle]').click();
+    await page
+      .locator('[data-tree-row^="' + ws + '/l/"]')
+      .getByText('Find by tag')
+      .click();
+    await combine();
+    await shot('home-files');
+    await page.goto('/workspaces/documents?mode=files');
+    await page.locator('.wf-tree').getByText('Find by tag').click();
+    await combine();
+    await room.getByLabel('Collection name').fill('Studio receipts');
+    await room.getByLabel('Match tags').selectOption('any');
+    await expect(room).toContainText('2 files match');
+    await shot('any');
+    await room.getByLabel('Match tags').selectOption('all');
+    await button('Save to Shelves').click();
+    await expect(room.getByRole('heading', { name: 'Studio receipts' })).toBeVisible();
+    await expect(room).toContainText(receipt);
+    await expect(room).not.toContainText(manual);
+  }
+  await button('Edit rule').click();
+  await room.getByLabel('Match tags').selectOption('any');
+  await expect(room).toContainText('Gained · 1');
   await expect(room).toContainText(manual);
-  await expect(room).toContainText(receipt);
-  await expect(room).not.toContainText(pending);
-  await expect(room).toContainText('Finance · 1 in common');
-  await button('Manuals · 1').click();
-  await expect(room).not.toContainText(receipt);
-  if (await button('Pin ' + manual).count()) await button('Pin ' + manual).click();
-  await expect(button('Unpin ' + manual)).toBeVisible();
-  await button('Pinned').click();
-  await shot('pinned');
-  await button('Manuals · 1').click();
-  await button('Recently added').click();
-  await expect(room).toContainText('Added ');
-  await button('Recently modified').click();
-  await expect(room).toContainText('Modified ');
-  await button('All files').click();
-  await expect(room).toContainText(receipt);
-  await shot('home');
-  const search = room.getByRole('searchbox', { name: 'Search this collection' });
-  await search.fill('0042');
-  await button('Receipts · 1').click();
-  await expect(room).toContainText(receipt);
-  await expect(room).not.toContainText(manual);
-  await button('Include indexed passages').click();
-  await expect(room).toContainText('0 of 2 files');
-  await shot('search');
+  await shot('rule-change');
+  await room.getByLabel('Collection name').fill('Studio records');
+  await button('Save changes').click();
+  await expect(room.getByRole('heading', { name: 'Studio records' })).toBeVisible();
+  await button('Edit rule').click();
+  await room.getByLabel('Match tags').selectOption('all');
+  await expect(room).toContainText('Lost · 1');
+  await button('Cancel').click();
+  await button('Undo save · Studio receipts').click();
+  await expect(room.getByRole('heading', { name: 'Studio receipts' })).toBeVisible();
   await button('View ' + receipt + ' in Files').click();
-  await expect(room).toContainText('Private tags');
-  await shot('original');
-  await button('Back to collection').click();
-  await expect(search).toHaveValue('0042');
-  await expect(button('Receipts · 1')).toHaveAttribute('aria-pressed', 'true');
-  await button('Clear filters').click();
-  await search.fill('studio/');
-  await button('View ' + manual + ' in Files').click();
-  await button('Preview original').click();
-  await expect(room).toContainText('A studio manual for equalization');
-  await button('Back to collection').click();
-  await expect(search).toHaveValue('studio/');
+  await room
+    .locator('.doc-tag-preview > div')
+    .filter({ hasText: 'Music production' })
+    .getByText('Remove', { exact: true })
+    .click();
+  await tagDialog.getByText('Apply changes').click();
+  await expect(room).toContainText('No accessible files match');
+  expect((await list()).collections.map((c: any) => c.members.length)).toEqual([1, 1, 0]);
+  await shot('tag-removed');
   await button('Back to Shelves').click();
   await button('Open Finance · 1 file').click();
-  await expect(room).toContainText(receipt);
-  await expect(room).not.toContainText(manual);
-  const tagDialog = page.locator('dialog.doc-tags');
-  async function combine() {
-    await tagDialog.getByRole('button', { name: 'Music production', exact: true }).click();
-    await tagDialog.getByRole('button', { name: 'Receipts', exact: true }).click();
-    await expect(tagDialog).toContainText('1 saved match');
-    await tagDialog.getByRole('button', { name: 'Save as collection' }).click();
-    await expect(room.getByLabel('Match tags')).toHaveValue('all');
-    await expect(room).toContainText('1 file match');
-  }
-  await page.goto('/?view=tree');
-  const rootRow = page.locator('[data-tree-row="' + ws + '"]');
-  if ((await rootRow.getAttribute('aria-expanded')) === 'false')
-    await rootRow.locator('[data-tree-toggle]').click();
-  await page
-    .locator('[data-tree-row^="' + ws + '/l/"]')
-    .getByText('Find by tag')
-    .click();
-  await combine();
-  await shot('home-files');
-  await page.goto('/workspaces/documents?mode=files');
-  await page.locator('.wf-tree').getByText('Find by tag').click();
-  await combine();
-  await room.getByLabel('Collection name').fill('Studio receipts');
-  await room.getByLabel('Match tags').selectOption('any');
-  await expect(room).toContainText('2 files match');
-  await shot('any');
-  await room.getByLabel('Match tags').selectOption('all');
-  await button('Save to Shelves').click();
-  await expect(room.getByRole('heading', { name: 'Studio receipts' })).toBeVisible();
-  await expect(room).toContainText(receipt);
-  await expect(room).not.toContainText(manual);
+  await button('View ' + receipt + ' in Files').click();
+  await button('Review tags').click();
+  await tagDialog.getByRole('button', { name: 'Undo', exact: true }).click();
+  await tagDialog.getByRole('button', { name: 'Confirm undo' }).click();
+  await expect(tagDialog).toContainText('Review by tag');
+  await page.keyboard.press('Escape');
+  expect((await list()).collections.map((c: any) => c.members.length)).toEqual([2, 1, 1]);
+  await button('Back to Shelves').click();
+  await button('Open Music Production · 2 files').click();
+  await button('Manage files').click();
+  await button('Exclude ' + receipt).click();
+  await expect(room).not.toContainText(receipt);
+  await button('Manage files').click();
+  await shot('exceptions');
+  await button('Include ' + extra).click();
+  await expect(room).toContainText('Included manually');
+  await expect(room).toContainText(extra);
+  await expect(room).not.toContainText(receipt);
+  await expect(button('Unpin ' + manual)).toBeVisible();
+  await shot('manual');
+  await button('Remove collection').click();
+  await button('Remove from Shelves').click();
+  await expect(button('Undo removal · Music Production')).toBeVisible();
+  expect((await list()).collections.map((c: any) => c.name)).toEqual([
+    'Finance',
+    'Studio receipts'
+  ]);
+  await shot('removed');
+  await button('Undo removal · Music Production').click();
+  await expect(room).toContainText('Included manually');
+  await expect(button('Unpin ' + manual)).toBeVisible();
   expect(errors).toEqual([]);
 });

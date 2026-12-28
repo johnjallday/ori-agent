@@ -2,7 +2,6 @@ package filesearch
 
 import (
 	"context"
-	"crypto/rand"
 	"slices"
 	"strings"
 	"time"
@@ -23,6 +22,7 @@ type tagCollection struct {
 }
 
 type CollectionRequest struct {
+	Path     string   `json:"path,omitempty"`
 	Term     string   `json:"term,omitempty"`
 	Action   string   `json:"action"`
 	Revision string   `json:"revision"`
@@ -51,7 +51,13 @@ type CollectionSummary struct {
 	Members    []string          `json:"members"`
 	Exceptions map[string]string `json:"exceptions"`
 }
+type CollectionReceipt struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Action string `json:"action"`
+}
 type CollectionView struct {
+	Undo        *CollectionReceipt  `json:"undo,omitempty"`
 	Reference   string              `json:"reference"`
 	Manager     string              `json:"manager"`
 	Search      *CollectionSearch   `json:"search,omitempty"`
@@ -77,7 +83,12 @@ func (c *tagCollection) matches(id string, r *tagRecord) bool {
 }
 
 func (b *tagBook) keepsOriginal(id string) bool {
-	return slices.ContainsFunc(b.Collections, func(c tagCollection) bool { return c.Exceptions[id] != "" })
+	for _, u := range b.CollectionHistory {
+		if u.Before != nil && (u.Before.Exceptions[id] != "" || u.Before.Pins[id]) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(b.Collections, func(c tagCollection) bool { return c.Exceptions[id] != "" || c.Pins[id] })
 }
 
 type collectionSession struct {
@@ -128,6 +139,10 @@ func (s *collectionSession) collect(ctx context.Context) {
 
 func (s *collectionSession) project(revision string) CollectionView {
 	v := s.view
+	if n := len(s.CollectionHistory); n > 0 {
+		last := s.CollectionHistory[n-1]
+		v.Undo = &CollectionReceipt{ID: last.ID, Name: last.Name, Action: last.Action}
+	}
 	v.Revision = tagDigest([]any{revision, s.scope, v.Files})
 	for key := range s.DismissedCollections {
 		if name := s.tags[key]; name != "" {
@@ -163,81 +178,6 @@ func (s *collectionSession) project(revision string) CollectionView {
 	return v
 }
 
-func (s *collectionSession) create(q CollectionRequest) error {
-	if q.ID != "" || !validTag(q.Name) || len(q.Tags) == 0 || len(q.Tags) > 32 || len(s.Collections) >= 64 {
-		return ErrRequest
-	}
-	for _, c := range s.Collections {
-		if folded(c.Name) == folded(q.Name) {
-			return ErrChoice
-		}
-	}
-	c := tagCollection{ID: rand.Text(), Name: q.Name, Any: q.Any, Exceptions: map[string]string{}}
-	seen := map[string]bool{}
-	for _, name := range q.Tags {
-		key := folded(name)
-		if s.tags[key] == "" || seen[key] {
-			return ErrChoice
-		}
-		seen[key] = true
-		c.Tags = append(c.Tags, s.tags[key])
-	}
-	c.updateMembers(s.tagBook)
-	s.Collections = append(s.Collections, c)
-	s.view.Selected = c.ID
-	return nil
-}
-
-func (s *collectionSession) change(q CollectionRequest) error {
-	switch q.Action {
-	case "dismiss", "restore":
-		key := folded(q.Name)
-		if s.tags[key] == "" || s.DismissedCollections[key] == (q.Action == "dismiss") {
-			return ErrChoice
-		}
-		if q.Action == "restore" {
-			delete(s.DismissedCollections, key)
-		} else {
-			if s.DismissedCollections == nil {
-				s.DismissedCollections = map[string]bool{}
-			}
-			s.DismissedCollections[key] = true
-		}
-		return nil
-	case "save":
-		return s.create(q)
-	case "include", "exclude", "reset", "pin", "unpin":
-		id := s.live[q.Version]
-		i := slices.IndexFunc(s.Collections, func(c tagCollection) bool { return c.ID == q.ID })
-		if i < 0 || id == "" {
-			return ErrChoice
-		}
-		c := &s.Collections[i]
-		switch q.Action {
-		case "pin", "unpin":
-			if !c.matches(id, s.Records[id]) || c.Pins[id] == (q.Action == "pin") {
-				return ErrChoice
-			}
-			if q.Action == "unpin" {
-				delete(c.Pins, id)
-			} else {
-				if c.Pins == nil {
-					c.Pins = map[string]bool{}
-				}
-				c.Pins[id] = true
-			}
-		case "reset":
-			delete(c.Exceptions, id)
-		default:
-			c.Exceptions[id] = q.Action
-		}
-		c.updateMember(id, s.Records[id], time.Now().UnixMilli())
-		s.view.Selected = c.ID
-		return nil
-	}
-	return ErrRequest
-}
-
 func (s *Service) DocumentCollections(ctx context.Context, owner string, resolve func() (TagScope, error), q CollectionRequest) (CollectionView, error) {
 	var no CollectionView
 	release, err := s.Gate.Enter()
@@ -266,6 +206,18 @@ func (s *Service) DocumentCollections(ctx context.Context, owner string, resolve
 	if write {
 		if q.Revision != v.Revision {
 			return no, ErrChoice
+		}
+		// An explicit Files selection can add a previously unreviewed file.
+		// Check its exact Phase 1 version before recording that identity.
+		if q.Action == "include" && q.Path != "" {
+			f, ok := scope.Root.tagFile(ctx, q.Path)
+			if !ok || tagDigest(f) != q.Version {
+				return no, ErrChoice
+			}
+			t.observe(f)
+			t.view = CollectionView{}
+			t.collect(ctx)
+			v = t.project(rev)
 		}
 		if err := t.change(q); err != nil {
 			return no, err
