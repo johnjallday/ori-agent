@@ -3140,7 +3140,9 @@
       var first = document.getElementById('cr-name') || document.getElementById('createSubmit');
       if (first) first.focus();
       window.dispatchEvent(
-        new CustomEvent('ori:agent-create-opened', { detail: { mode: 'assistant' } })
+        new CustomEvent('ori:agent-create-opened', {
+          detail: { mode: view.mode === 'form' ? 'assistant' : view.mode }
+        })
       );
     };
     if (modal.classList.contains('show')) {
@@ -3378,7 +3380,12 @@
       showAssistantFace(model);
       document.getElementById('cr-boundary').textContent = model.boundary;
       // What the model is for is said once there is one.
-      document.getElementById('cr-model-scope').hidden = !assistantModelSelection();
+      var selected = assistantModelSelection();
+      document.getElementById('cr-model-scope').hidden = !selected;
+      submit.setAttribute(
+        'aria-describedby',
+        selected ? think.id + ' cr-model-scope cr-model-memory' : think.id
+      );
       // A name or reasoning edit must not announce the same choice again.
       if (memory.textContent !== (model.memory || '')) {
         memory.hidden = !model.memory;
@@ -3477,7 +3484,6 @@
     line.id = 'cr-think';
     line.className = 'create-preset__think';
     submit.parentNode.insertBefore(line, submit.parentNode.firstChild);
-    submit.setAttribute('aria-describedby', line.id + ' cr-model-memory');
     return line;
   }
 
@@ -3713,18 +3719,18 @@
   // itself, may have hired the assistant after all, and then there is nothing
   // left to do here but continue. Otherwise the view the new state calls for is
   // rendered, keeping the message on screen.
-  function recoverAfterFailedAttempt(message) {
+  function recoverAfterFailedAttempt(message, submit) {
     var api = hireApi();
     loadAssistantState().then(function (current) {
+      if (submit !== document.getElementById('createSubmit')) return;
       if (current && api.personalAssistantNeedsHQ(current)) {
         landAfterAssistantSetup();
         return;
       }
       var mode = assistantPresetView().mode;
-      if (mode !== 'form' && mode !== 'standard' && !document.getElementById('cr-repair')) {
-        renderCreate('assistant');
-        showCreateError(message);
-      }
+      if (mode !== 'form' && mode !== 'standard') renderCreate('assistant');
+      else setAssistantBusy(false);
+      showCreateError(message);
     });
   }
 
@@ -3768,6 +3774,7 @@
       model: model
     });
     showCreateError('');
+    var submit = document.getElementById('createSubmit');
     setAssistantBusy(true, 'Hiring your assistant…');
     api.submitHire({ payload: payload }).then(function (result) {
       if (result.ok) {
@@ -3779,9 +3786,8 @@
         finishAssistantHire(result.needsHQ);
         return;
       }
-      setAssistantBusy(false);
-      showCreateError(result.error);
-      recoverAfterFailedAttempt(result.error);
+      // Keep Hire disabled until we know whether the saved request must resume.
+      recoverAfterFailedAttempt(result.error, submit);
     });
   }
 

@@ -682,6 +682,10 @@ test('presetView shows one Reconnect button for provable orphans and none when b
 });
 
 test('presetView resumes a partial hire instead of offering a second one', () => {
+  const claimed = presetView({ state: 'hiring', display_name: 'Atlas', hire_request_id: 'r-1' });
+  assert.equal(claimed.mode, 'resume');
+  assert.match(claimed.message, /request to hire Atlas/);
+  assert.match(claimed.detail, /keeps your current Default model and memory settings/);
   const resume = presetView({
     state: 'repair_needed',
     repair_step: 'profile_creation',

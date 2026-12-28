@@ -893,7 +893,7 @@ test.describe('Personal Assistant Foundation accessibility', () => {
     await expect(name).toBeFocused();
 
     await expect(hire).toHaveAccessibleDescription(
-      /Sharing approved facts with OpenAI is on.*My Memory/
+      /default for new agents and AI features.*Sharing approved facts with OpenAI is on.*My Memory/
     );
     expect(hireCalls).toBe(0);
     await hire.press('Enter');

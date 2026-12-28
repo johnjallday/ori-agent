@@ -402,6 +402,7 @@ test.describe('Onboarding', () => {
     await openHirePreset(page, [], payloads);
 
     await expect(page.locator('#cr-model-memory')).toBeHidden();
+    await expect(page.locator('#createSubmit')).not.toHaveAccessibleDescription(/new agents|My Memory/);
     await expect(page.locator('#cr-model-connect')).toBeVisible();
     await expect(page.locator('#cr-model-found')).toBeHidden();
     const have = page.getByRole('radio', { name: /Use an API key/ });
@@ -439,6 +440,45 @@ test.describe('Onboarding', () => {
     await page.getByRole('button', { name: 'Hire Assistant', exact: true }).click();
     await expect.poll(() => payloads.length).toBe(1);
     expect(payloads[0]).not.toHaveProperty('model');
+  });
+
+  test('an interrupted hire resumes the saved request without offering a different provider', async ({
+    page
+  }) => {
+    const retries: any[] = [];
+    await openHirePreset(page, [{ name: 'ollama', available: true }], retries);
+    await expect(page.locator('#cr-model')).toHaveValue('llama-balanced');
+    let requestID = '';
+    await page.route(/\/api\/personal-assistant$/, route =>
+      route.fulfill({
+        json: {
+          personal_assistant: {
+            state: 'hiring',
+            state_version: 2,
+            display_name: 'Atlas',
+            hire_request_id: requestID
+          }
+        }
+      })
+    );
+    await page.route(
+      '**/api/personal-assistant/hire',
+      route => {
+        requestID = route.request().postDataJSON().request_id;
+        return route.fulfill({ status: 503, json: { code: 'hire_unavailable', error: 'Retry.' } });
+      },
+      { times: 1 }
+    );
+    await page.locator('#cr-name').fill('Atlas');
+    await page.locator('#createSubmit').click();
+    await expect(page.locator('#cr-repair')).toContainText('keeps your current Default model');
+    await expect(page.locator('#cr-model-group')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Finish setup' }).click();
+    await expect.poll(() => retries.length).toBe(1);
+    expect(requestID).toBeTruthy();
+    expect(retries[0].request_id).toBe(requestID);
+    expect(retries[0]).not.toHaveProperty('model');
+    expect(retries[0]).not.toHaveProperty('memory');
   });
 
   test('with several AIs a plan comes first, and the other ways to connect lose nothing', async ({
