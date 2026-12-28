@@ -80,12 +80,13 @@
           <span><strong>Music Production</strong><small>Review the plugin and set up your studio with a manager</small></span>
           <span aria-hidden="true">›</span>
         </button>
-        <strong>Or name your Base</strong>
+        <strong>Or choose an interest</strong>
         <div class="base-presets">
-          <button type="button" data-preset>Software Development</button>
-          <button type="button" data-preset>Writing</button>
-          <button type="button" data-preset>Travel</button>
+          <button type="button" data-preset="code" aria-pressed="false">Software Development</button>
+          <button type="button" data-preset="manuscript" aria-pressed="false">Writing</button>
+          <button type="button" data-preset="travel" aria-pressed="false">Travel</button>
         </div>
+        <small>Choosing an interest changes setup suggestions. You can rename your Base or deselect the interest.</small>
         <label>Base name<input name="baseName" type="text" placeholder="Choose above or type your own" maxlength="120" required autofocus></label>
       </fieldset>
       <p role="status"></p>

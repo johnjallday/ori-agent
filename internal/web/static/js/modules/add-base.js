@@ -8,8 +8,7 @@ import {
   savedCreationReference
 } from './workspace-creation-operation.js';
 
-// The presets fill one editable name. None selects a blueprint, an assistant,
-// a folder or a discovery preference.
+// Only a pressed preset selects an interest. Editing a name cannot opt in.
 export function mountAddBase(opener, dialog) {
   if (!opener || !dialog) return;
   const form = dialog.querySelector('form');
@@ -17,12 +16,20 @@ export function mountAddBase(opener, dialog) {
   const status = form.querySelector('[role="status"]');
   const submit = form.querySelector('[type="submit"]');
   const cancel = form.querySelector('[data-cancel]');
+  const presets = form.querySelectorAll('[data-preset]');
+  let interest;
+  function choose(key) {
+    interest = key;
+    for (const item of presets)
+      item.setAttribute('aria-pressed', String(item.dataset.preset === key));
+  }
   let busy = false;
   function paint() {
     submit.disabled = busy || !input.value.trim();
   }
   opener.addEventListener('click', () => {
     form.reset();
+    choose();
     status.textContent = '';
     paint();
     dialog.showModal();
@@ -34,9 +41,10 @@ export function mountAddBase(opener, dialog) {
   });
   cancel.addEventListener('click', () => dialog.close());
   input.addEventListener('input', paint);
-  for (const preset of form.querySelectorAll('[data-preset]')) {
+  for (const preset of presets) {
     preset.addEventListener('click', () => {
-      input.value = preset.textContent;
+      choose(interest === preset.dataset.preset ? undefined : preset.dataset.preset);
+      if (interest) input.value = preset.textContent;
       input.focus();
       paint();
     });
@@ -80,6 +88,7 @@ export function mountAddBase(opener, dialog) {
         kind: 'group',
         name,
         interest_base: true,
+        base_interest: interest,
         base_manager: row.manager
       });
       const outcome = await confirmCreationOperation(fetch, localStorage, ref);

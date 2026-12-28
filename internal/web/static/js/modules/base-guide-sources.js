@@ -15,7 +15,14 @@ export function baseFileSources(page) {
   for (const dir of page.directories || []) {
     if (dir.internal || dir.missing || dir.source !== 'reference') continue;
     const title = dir.name || dir.path?.split(/[\\/]/).filter(Boolean).pop();
-    folders.push({ kind: 'Folder', id: dir.id, title });
+    folders.push({
+      kind: 'Folder',
+      id: dir.id,
+      title,
+      itemID: dir.base_collection_id || dir.id,
+      marker: dir.base_project_marker,
+      access: dir.access
+    });
   }
   for (const file of page.files || []) {
     const meta = file.file_meta;
@@ -168,12 +175,17 @@ const sourceChoices = [
   [
     'folder',
     'linked',
-    'Link a folder',
+    'Link folders',
     'Agents can read files in place. Existing permissions stay in effect.'
   ],
   ['file', 'file', 'Add files', 'Copy files into this Base where agents can use them.'],
-  ['reference', 'linkedFolders', 'Save a URL', 'Keep a private bookmark. Ori won’t open the page.'],
-  ['idea', 'pencil', 'Add a note', 'Save a private idea or reminder.'],
+  [
+    'reference',
+    'linkedFolders',
+    'Save a link',
+    'Keep a private bookmark. Ori won’t open the page.'
+  ],
+  ['idea', 'pencil', 'Write a note', 'Save a private idea or reminder.'],
   [
     'workspace',
     'workspace',
@@ -280,6 +292,7 @@ export function sourcePicker(c, env, section) {
     });
   }
   for (const [key, icon, title, copy] of sourceChoices) {
+    if (key === 'workspace' && env.collecting) continue;
     const b = button('', () => choose(key, b));
     b.dataset.source = key;
     const heading = node('strong', title);
@@ -316,12 +329,13 @@ export function sourcePicker(c, env, section) {
       node('p', 'Add anything useful. Each item stays in this Base even if you leave setup.')
     );
   }
+  if (env.collecting) grid.classList.add('guide-collection');
   section.append(grid, detail);
   const labels = sourceLabels(materials);
-  if (guided) return labels;
+  if (guided && !env.collecting) return labels;
   if (!labels.length) return;
   const items = node('div', '', 'guide-titles');
-  section.append(node('h3', 'In this Base'));
+  section.append(node('h3', 'In this Base (' + labels.length + ')'));
   for (const item of labels) items.append(nameRow(item));
   section.append(items);
 }

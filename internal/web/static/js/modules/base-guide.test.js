@@ -178,3 +178,33 @@ test('review starts with the first 20 names and never fills a removed slot silen
   assert.deepEqual(reviewNames(labels, omitted).included, [...labels.slice(1, 20), labels[21]]);
   assert.equal(reviewNames([{ title: 'LINK 0' }], omitted).included.length, 0);
 });
+
+test('only a confirmed goal offers a first note and the draft remains editable text', async () => {
+  const { firstNote } = await import('./base-guide.js');
+  const c = staffed();
+  assert.doesNotMatch(baseGuideHTML(c), /Draft a note/);
+  c.baseGuide.data.confirmed = { purpose: 'Explore the coast' };
+  assert.match(baseGuideHTML(c), /Draft a note/);
+  const note = firstNote(c.baseGuide.data.confirmed.purpose);
+  assert.match(note.text, /^Explore the coast/);
+  note.text = 'Different';
+  assert.equal(c.baseGuide.data.confirmed.purpose, 'Explore the coast');
+  c.baseGuide.data.draft = { purpose: 'Hidden' };
+  assert.doesNotMatch(baseGuideHTML(c), /Draft a note|Hidden/);
+});
+
+test('identical reviewed names remain separate items with stable local labels', async () => {
+  const { reviewRows } = await import('./base-groups.js');
+  const labels = [
+    { title: 'Plan', kind: 'File', key: 'file:1' },
+    { title: 'Plan', kind: 'File', key: 'file:2' }
+  ];
+  assert.deepEqual(reviewRows([...labels].reverse()).reverse(), reviewRows(labels));
+  assert.deepEqual(
+    reviewRows(labels).map(row => [row.key, row.detail]),
+    [
+      ['file:1', 'File · 1 of 2'],
+      ['file:2', 'File · 2 of 2']
+    ]
+  );
+});

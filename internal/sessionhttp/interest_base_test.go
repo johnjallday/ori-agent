@@ -264,3 +264,55 @@ func TestInterestBaseSavedManagerKeepsDefinitionAndRejectsChanges(t *testing.T) 
 	}
 	assertCreationOperationState(t, h, id, "refused")
 }
+
+func TestBaseInterestExplicitChoiceOnly(t *testing.T) {
+	h, _ := baseHandler(t)
+	for _, interest := range []string{"audio", "Code", "unknown"} {
+		req := baseRequest("Software Development")
+		req["base_interest"] = interest
+		w, _ := creationOperationRequest(t, h, "POST", "", map[string]any{"id": uuid.NewString(), "request": req})
+		if w.Code != 400 {
+			t.Fatalf("accepted invalid interest %q: %d", interest, w.Code)
+		}
+	}
+	for _, tt := range []struct{ name, choice string }{{"Software Development", ""}, {"Lab", "code"}} {
+		req := baseRequest(tt.name)
+		if tt.choice != "" {
+			req["base_interest"] = tt.choice
+		}
+		id, digest := reviewCreationOperation(t, h, req)
+		w, result := creationOperationRequest(t, h, "POST", "/"+id+"/confirm", map[string]any{"review_digest": digest})
+		if w.Code != 201 {
+			t.Fatalf("confirm: %d %s", w.Code, w.Body)
+		}
+		base := result["folder"].(map[string]any)["id"].(string)
+		if err := h.workspaceTaskStore.Update(base, func(ws *workspace.Workspace) error {
+			ws.Name = tt.name + " renamed"
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		ws, err := h.workspaceTaskStore.Get(base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := h.readCollection(t.Context(), ws.OwnerUserID, base)
+		if err != nil || c.Interest != tt.choice {
+			t.Fatalf("interest after rename: %+v %v", c, err)
+		}
+		if tt.choice == "" {
+			changeRoom(t, h, base, `{"appearance":"travel"}`, 200)
+			changeRoom(t, h, base, `{"interest":"audio"}`, 400)
+			changeRoom(t, h, base, `{"interest":"code"}`, 200)
+			changeRoom(t, h, base, `{"interest":"travel"}`, 409)
+			again, err := h.readCollection(t.Context(), ws.OwnerUserID, base)
+			if err != nil || again.Interest != "code" {
+				t.Fatal("lost opt-in")
+			}
+			other, err := h.readCollection(t.Context(), "another", base)
+			if err != nil || other.Interest != "" {
+				t.Fatal("leaked interest")
+			}
+		}
+	}
+}

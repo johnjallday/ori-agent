@@ -47,7 +47,10 @@ export function firstSetup(hq, storage) {
         const idea = item.folder
           ? folderIdeas().find(row => row.folder === item.folder)
           : typeof item.name === 'string' && namedInterest(item.name);
-        return idea && idea.name === item.name ? [idea] : [];
+        if (!idea || idea.name !== item.name) return [];
+        // A name restored from an older batch cannot opt into project discovery.
+        if (idea.id === 'code' && item.interest !== 'code') return [{ name: item.name }];
+        return [idea];
       });
     },
     begin(rows, excluded, first, adding) {
@@ -64,6 +67,7 @@ export function firstSetup(hq, storage) {
           if (folder && !folder.link_id) throw Error('Review the folder location again.');
           return {
             name: idea.name,
+            interest: idea.id,
             folder: idea.folder,
             link: folder?.link_id,
             linkRequest: folder ? linkRequest : undefined,
@@ -125,7 +129,7 @@ export function firstSetup(hq, storage) {
         return;
       }
       const place = await createdPlace(hq, reference, outcome, true);
-      record({ ...place, interest: namedInterest(name)?.id || 'custom' });
+      record({ ...place, interest: find(name)?.interest || 'custom' });
       releaseCreationReference(localStorage, reference);
     },
     // The stable link ID alone cannot attribute a concurrent tab's write.

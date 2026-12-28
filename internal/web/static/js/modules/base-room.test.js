@@ -62,7 +62,7 @@ test('a solo Base shows separate shortcuts with escaped names, never paths or un
     isGroupWorkspace: () => true
   };
   const html = interestBaseHTML(c);
-  assert.match(html, /Folders &amp; files \(3\)/);
+  assert.match(html, /Your collection \(3\)/);
   assert.match(html, /base-folder-a" title="Quotes"/);
   assert.match(html, /base-file-file-1" title="Brief &lt;draft&gt;"/);
   assert.match(html, /base-file-file-2" title="Brief &lt;draft&gt;"/);
@@ -73,9 +73,9 @@ test('a solo Base shows separate shortcuts with escaped names, never paths or un
     page.directories.push({ id: 'more-' + i, name: String(i), source: 'reference' });
   }
   const many = interestBaseHTML(c);
-  assert.match(many, /Folders &amp; files \(15\)/);
-  assert.equal(many.match(/data-home-press="base-file-/g).length, 2);
-  assert.equal(many.match(/data-home-press="base-folder-/g).length, 2);
+  assert.match(many, /Your collection \(15\)/);
+  assert.equal(many.match(/data-home-press="base-file-/g).length, 8);
+  assert.equal(many.match(/data-home-press="base-folder-/g).length, 7);
   assert.match(many, /View all in Files/);
   page.workspace.id = 'two';
   assert.doesNotMatch(interestBaseHTML(c), /base-files/);
@@ -142,4 +142,47 @@ test('an earlier collection read cannot replace another Base or render after nav
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test('saved views follow live identities, including equally named projects and references', async () => {
+  const { collectionHTML } = await import('./base-collection.js');
+  const page = {
+    workspace: { id: 'code' },
+    directories: ['a', 'b'].map(id => ({
+      id,
+      name: 'Atlas',
+      source: 'reference',
+      access: 'read',
+      base_project_marker: 'Go module'
+    }))
+  };
+  const c = { page, workspaceId: () => page.workspace.id };
+  const view = {
+    collection: {
+      interest: 'code',
+      stars: { b: true, gone: true },
+      groups: { 'folder:a': 'Clients <A>', 'folder:gone': 'Expired', 'note:x': 'Reading' }
+    },
+    items: [{ id: 'x', title: 'Examples', kind: 'reference' }]
+  };
+  const all = collectionHTML(c, view);
+  assert.match(all, /Clients &lt;A&gt;/);
+  assert.match(all, /Go module · 1 of 2/);
+  assert.match(all, /Go module · 2 of 2/);
+  assert.match(all, /Other items/);
+  assert.doesNotMatch(all, /Examples|Expired|<A>/);
+  c.baseFilter = { id: 'code', value: 'active' };
+  const active = collectionHTML(c, view);
+  assert.match(active, /base-folder-b/);
+  assert.doesNotMatch(active, /base-folder-a|Clients/);
+  c.baseFilter.value = 'ideas';
+  const ideas = collectionHTML(c, view);
+  assert.match(ideas, /Reading/);
+  assert.match(ideas, /Examples/);
+  assert.doesNotMatch(ideas, /Atlas/);
+  view.collection.interest = '';
+  const general = collectionHTML(c, view);
+  assert.doesNotMatch(general, /Unstar|Active projects/);
+  assert.match(general, /base-folder-a/);
+  assert.match(general, /Examples/);
 });

@@ -1,27 +1,37 @@
 package sessionhttp
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
+	"slices"
+	"time"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/session"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 // An index of titles for the room. Full text, validated addresses and project
 // copy versions are still read by the paginated collection on explicit open.
 type roomItem struct {
-	ID     string `json:"id"`
-	Title  string `json:"title"`
-	Kind   string `json:"kind"`
-	Pinned bool   `json:"pinned,omitempty"`
+	DeleteReview string `json:"delete_review"`
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	Kind         string `json:"kind"`
+	Pinned       bool   `json:"pinned,omitempty"`
 }
 
 func (h *Handler) showBaseRoom(w http.ResponseWriter, r *http.Request, scope projectlibrary.Scope) {
 	ctx, db := r.Context(), h.store.DB()
 	fail := func() { _ = orihttp.RespondInternalError(w, "This room could not be read") }
+	collection, readErr := h.readCollection(ctx, scope.OwnerUserID, scope.HomeID)
+	if readErr != nil {
+		fail()
+		return
+	}
 	appearance := "study"
 	err := db.QueryRowContext(ctx, `SELECT appearance FROM base_appearances WHERE owner_id=? AND base_id=?`, scope.OwnerUserID, scope.HomeID).Scan(&appearance)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -54,13 +64,42 @@ func (h *Handler) showBaseRoom(w http.ResponseWriter, r *http.Request, scope pro
 	for _, note := range listed {
 		kind := collectedKind(note.Tags)
 		if kind != "" && note.WorkspaceID == scope.HomeID && note.VaultRef == nil {
-			items = append(items, roomItem{ID: note.ID, Title: note.Name, Kind: kind, Pinned: kind == collectedResource && pins[note.ID]})
+			review := baseNoteReview(scope.OwnerUserID, scope.HomeID, note.ID, note.Name, note.Tags, note.CreatedAt, note.UpdatedAt)
+			items = append(items, roomItem{DeleteReview: review, ID: note.ID, Title: note.Name, Kind: kind, Pinned: kind == collectedResource && pins[note.ID]})
 		}
 	}
-	_ = orihttp.RespondSuccess(w, map[string]any{"appearance": appearance, "items": items})
+	_ = orihttp.RespondSuccess(w, map[string]any{"appearance": appearance, "items": items, "collection": collection, "collection_revision": collection.Revision})
 }
 
-// UpdateBaseRoom accepts either an appearance choice or an absolute pin state.
+func baseNoteReview(owner, base, id, name string, tags []string, created, updated time.Time) string {
+	ordered := slices.Clone(tags)
+	slices.Sort(ordered)
+	return baseProof("delete-note", owner, base, id, name, ordered, created.UTC(), updated.UTC())
+}
+
+func (h *Handler) deleteBaseNote(ctx context.Context, ws *workspace.Workspace, id, review string) error {
+	unlock := session.LockNoteWrite(id)
+	defer unlock()
+	var removed *session.WorkspaceNote
+	err := h.store.DB().InTransaction(ctx, func(tx *sql.Tx) error {
+		var one int
+		if err := tx.QueryRowContext(ctx, `SELECT 1 FROM workspaces WHERE id=? AND owner_user_id=? AND kind='group' AND status='active' AND version=?`, ws.ID, ws.OwnerUserID, ws.Version).Scan(&one); err != nil {
+			return err
+		}
+		var err error
+		removed, err = session.DeleteReviewedNoteTx(ctx, tx, ws.ID, id, func(n *session.WorkspaceNote) bool {
+			return n.VaultRef == nil && collectedKind(n.Tags) != "" &&
+				review == baseNoteReview(ws.OwnerUserID, ws.ID, n.ID, n.Name, n.Tags, n.CreatedAt, n.UpdatedAt)
+		})
+		return err
+	})
+	if err == nil {
+		h.deleteNoteFile(removed)
+	}
+	return err
+}
+
+// UpdateBaseRoom accepts one explicit collection or display choice at a time.
 // Recheck the primary group and note in the write transaction. Never treat a
 // Music provider, ordinary group or another owner's note as a study resource.
 func (h *Handler) UpdateBaseRoom(w http.ResponseWriter, r *http.Request) {
@@ -73,11 +112,66 @@ func (h *Handler) UpdateBaseRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var change struct {
-		Appearance string `json:"appearance"`
-		NoteID     string `json:"note_id"`
-		Pinned     *bool  `json:"pinned"`
+		DeleteReview string  `json:"delete_review"`
+		ProjectID    string  `json:"project_id"`
+		Starred      *bool   `json:"starred"`
+		Interest     *string `json:"interest"`
+		Revision     string  `json:"revision"`
+		Appearance   string  `json:"appearance"`
+		NoteID       string  `json:"note_id"`
+		Pinned       *bool   `json:"pinned"`
 	}
 	if !decodeStrictAction(w, r, &change, "Invalid room change") {
+		return
+	}
+	if change.DeleteReview != "" {
+		if !h.localBasePage(r) {
+			_ = orihttp.RespondForbidden(w, "Open this Base on this device.")
+			return
+		}
+		if change.NoteID == "" || change.Interest != nil || change.Starred != nil || change.ProjectID != "" || change.Appearance != "" || change.Pinned != nil || change.Revision != "" {
+			_ = orihttp.RespondBadRequest(w, "Choose one saved item")
+			return
+		}
+		if err := h.deleteBaseNote(r.Context(), home, change.NoteID, change.DeleteReview); err != nil {
+			_ = orihttp.RespondConflict(w, "Couldn’t delete this item. Reload to check the current version.")
+			return
+		}
+		_ = orihttp.RespondSuccess(w, map[string]bool{"saved": true})
+		return
+	}
+	if change.Interest != nil || change.Starred != nil || change.ProjectID != "" {
+		interest := change.Interest != nil && validBaseInterest(*change.Interest) && change.Starred == nil && change.ProjectID == ""
+		star := change.Interest == nil && change.Starred != nil && change.ProjectID != ""
+		if (!interest && !star) || change.Appearance != "" || change.NoteID != "" || change.Pinned != nil {
+			_ = orihttp.RespondBadRequest(w, "Choose one interest or project")
+			return
+		}
+		c, err := h.readCollection(r.Context(), scope.OwnerUserID, scope.HomeID)
+		if interest {
+			c.Interest = *change.Interest
+		} else {
+			project := slices.ContainsFunc(home.DirectoryReferences, func(ref workspace.DirectoryReference) bool {
+				return ref.BaseItemID() == change.ProjectID && ref.Purpose == "" && ref.BaseProjectMarker != ""
+			})
+			if !project || c.Interest != "code" {
+				_ = orihttp.RespondNotFound(w, "Project not found in this Base")
+				return
+			}
+			if *change.Starred {
+				if c.Stars == nil {
+					c.Stars = make(map[string]bool)
+				}
+				c.Stars[change.ProjectID] = true
+			} else {
+				delete(c.Stars, change.ProjectID)
+			}
+		}
+		if err != nil || c.Revision != change.Revision || h.saveCollection(r.Context(), home, c) != nil {
+			_ = orihttp.RespondConflict(w, "Reopen this Base to check the latest collection.")
+			return
+		}
+		_ = orihttp.RespondSuccess(w, map[string]bool{"saved": true})
 		return
 	}
 	appearance := change.Pinned == nil && change.NoteID == "" &&

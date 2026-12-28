@@ -423,30 +423,25 @@ func (h *HTTPHandler) MoveToTrash(w http.ResponseWriter, r *http.Request) {
 	workspaceID := r.PathValue("workspaceID")
 	attachmentID := r.PathValue("attachmentId")
 
-	workspace, err := h.store.Get(workspaceID)
+	// Change just the selected attachment under the same workspace lock as
+	// unlink. Saving an earlier snapshot could restore a removed folder grant.
+	var attachment *Attachment
+	err := h.store.Update(workspaceID, func(current *Workspace) error {
+		var err error
+		attachment, err = current.GetAttachment(attachmentID)
+		if err != nil {
+			return err
+		}
+		now := time.Now()
+		attachment.DeletedAt = &now
+		return current.UpdateAttachment(*attachment)
+	})
 	if err != nil {
-		orihttp.NotFound(w, fmt.Sprintf("Workspace not found: %v", err))
-		return
-	}
-
-	attachment, err := workspace.GetAttachment(attachmentID)
-	if err != nil {
-		orihttp.NotFound(w, err.Error())
-		return
-	}
-
-	// Set DeletedAt timestamp
-	now := time.Now()
-	attachment.DeletedAt = &now
-	attachment.UpdatedAt = now
-
-	if err := workspace.UpdateAttachment(*attachment); err != nil {
-		orihttp.InternalError(w, fmt.Sprintf("Failed to move attachment to trash: %v", err))
-		return
-	}
-
-	if err := h.store.Save(workspace); err != nil {
-		orihttp.InternalError(w, fmt.Sprintf("Failed to save workspace: %v", err))
+		if attachment == nil {
+			orihttp.NotFound(w, err.Error())
+		} else {
+			orihttp.InternalError(w, fmt.Sprintf("Failed to move attachment to trash: %v", err))
+		}
 		return
 	}
 

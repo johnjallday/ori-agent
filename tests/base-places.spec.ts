@@ -55,7 +55,9 @@ async function newBase(page: Page, name: string) {
     'true'
   );
   await expect(room(page)).toBeVisible();
-  await expect(page.locator('.ws-cmd-linked-workspaces')).toContainText('No projects yet');
+  await expect(page.locator('.ws-cmd-linked-workspaces')).toContainText(
+    'No project workspaces yet'
+  );
   await expect(page.locator('.music-base-collected')).toContainText('(0)');
   return (await page.locator('body').getAttribute('data-interest-base'))!;
 }
@@ -85,6 +87,9 @@ test(
     await post('/api/settings/workspace-root', { workspace_root: default_workspace_root });
     const id = await newBase(page, 'Photography');
     expect(id).toBeTruthy();
+    const roles = async () => (await get('/api/workspaces/' + id + '/roles')).roles;
+    const assigned = (await roles()).entry_agent_name;
+    expect(assigned).toBeTruthy();
     await expect(room(page).locator('img')).toHaveJSProperty('complete', true);
     expect(
       await room(page)
@@ -96,7 +101,7 @@ test(
     await expect(control(page, 'reset')).toHaveText('125%');
     await control(page, 'reset').click();
     await control(page, 'spot-cabinet').press('Enter');
-    await expect(room(page).locator('.base-room-side')).toContainText('No projects yet');
+    await expect(room(page).locator('.base-room-side')).toContainText('No project workspaces yet');
     await control(page, 'link-board').press('Enter');
     await save(page, 'Add idea', 'Morning reflections');
     await expect(page.locator('.music-base-collected li button')).toBeFocused();
@@ -114,7 +119,7 @@ test(
     const notes = (await get('/api/workspaces/' + id + '/notes')).notes;
     expect(notes).toHaveLength(1);
     expect(notes[0].tags).toContain('owner-only');
-    expect((await get('/api/workspaces/' + id + '/roles')).roles.filled_count).toBe(0);
+    expect(await roles()).toMatchObject({ filled_count: 1, entry_agent_name: assigned });
   }
 );
 

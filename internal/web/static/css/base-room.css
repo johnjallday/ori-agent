@@ -289,24 +289,71 @@
 .ws-cmd .interest-base .base-files {
   padding: 0.45rem 1rem 0.9rem;
 }
-.base-files > div {
+
+.base-files .collection-list {
+  max-height: min(24rem, 54vh);
+  overflow-y: auto;
+  scroll-padding-block: 0.5rem;
+  padding: 0.25rem;
+}
+.base-files .collection-group {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
-  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(21rem, 100%), 1fr));
+  column-gap: 1.25rem;
 }
-.ws-cmd .base-files > div button[data-home-press] {
+.base-files .collection-group h4 {
+  grid-column: 1 / -1;
+  font-size: 0.95rem;
+  font-weight: 650;
+  margin: 0.75rem 0 0.45rem;
+  overflow-wrap: anywhere;
+}
+.base-files .base-entry,
+.base-files .collection-filters,
+.ws-cmd .base-files button.collection-open {
   display: flex;
-  gap: 0.65rem;
   align-items: center;
+  gap: 0.5rem;
   min-width: 0;
-  border: 1px solid var(--ws-line);
-  padding: 0.55rem 0.75rem;
 }
-.ws-cmd .base-files > div button[data-home-press]:hover {
-  border-color: currentColor;
-  text-decoration: none;
+.base-files .base-entry {
+  border-top: 1px solid var(--ws-line);
 }
-.base-files button span {
+.base-files .collection-filters {
+  flex-wrap: wrap;
+  padding-block: 0.4rem;
+}
+.base-files .collection-filters span {
+  font-variant-numeric: tabular-nums;
+  margin-left: 0.2rem;
+  font-size: 0.88em;
+}
+.ws-cmd .collection-filters button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--ws-faction) 14%, var(--ws-panel));
+  color: var(--ws-ink);
+}
+.ws-cmd .base-files .collection-star[data-home-press] {
+  font-size: 1.45rem;
+  width: 2.5rem;
+  text-align: center;
+}
+.ws-cmd .base-files .collection-star[aria-pressed="true"] {
+  color: var(--ws-faction);
+  background: color-mix(in srgb, var(--ws-faction) 10%, var(--ws-panel));
+}
+.ws-cmd .base-files .collection-remove {
+  background: none;
+  color: var(--ws-ink-dim);
+  font-size: 0.85rem;
+  border: 0;
+  min-height: 2.75rem;
+}
+.ws-cmd .base-files .collection-remove:hover {
+  text-decoration: underline;
+  color: var(--ws-ink);
+}
+.base-files button.collection-open,
+.base-files .collection-open span {
   flex: 1;
   min-width: 0;
 }
@@ -316,6 +363,18 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+@media (max-width: 600px) {
+  .ws-cmd .interest-base .base-files {
+    padding-inline: 0.65rem;
+  }
+  .base-files .collection-open .guide-source-icon {
+    display: none;
+  }
+  .base-files .collection-filters,
+  .base-files .base-entry {
+    gap: 0.15rem;
+  }
 }
 
 /* The offer sits above the room, with the same manager face as Team. */
@@ -443,8 +502,17 @@ dialog.home-review.base-guide[open] {
   text-decoration: none;
   border-color: var(--hr-accent);
 }
-.base-guide .guide-sources button:last-child {
+.base-guide .guide-sources:not(.guide-collection) button:last-child {
   grid-column: 1 / -1;
+}
+.base-guide .guide-collection .guide-source-icon {
+  color: var(--hr-accent);
+  width: 1.7rem;
+  height: 1.7rem;
+}
+.base-guide .guide-collection strong {
+  color: var(--hr-accent);
+  font-size: 1.05rem;
 }
 .base-guide .guide-sources small {
   color: var(--hr-text);
@@ -559,4 +627,40 @@ dialog.base-guide > p:empty {
   .ws-cmd .base-offer .guide-message {
     flex-basis: 60%;
   }
+}
+
+.base-name-list {
+  display: grid;
+  margin-block: 1rem;
+}
+.home-review .base-name-list label {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  padding: 0.65rem;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--hr-line);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.base-name-list label:has(:checked) {
+  background: var(--hr-inset);
+}
+.base-name-list input {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--hr-accent);
+}
+.base-guide .guide-summary span {
+  display: block;
+  margin-top: 0.45rem;
+  overflow-wrap: anywhere;
+}
+.home-review .base-project-list label {
+  grid-template-columns: auto 1fr;
+  gap: 1rem;
+}
+.base-project-list small {
+  display: block;
+  margin-top: 0.15rem;
 }

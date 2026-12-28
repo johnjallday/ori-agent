@@ -17080,6 +17080,8 @@ export class WorkspaceDetailPage {
           path: ref.path || '',
           missing: ref.missing === true,
           access: ref.access || '',
+          ...(ref.base_collection_id ? { base_collection_id: ref.base_collection_id } : {}),
+          ...(ref.base_project_marker ? { base_project_marker: ref.base_project_marker } : {}),
           internal: ref.internal === true,
           ...(ref.desktop === true ? { desktop: true } : {}),
           ...(ref.desktop_manual === true

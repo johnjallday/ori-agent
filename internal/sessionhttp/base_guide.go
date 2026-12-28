@@ -39,6 +39,7 @@ type baseGuide struct {
 }
 
 type guideAction struct {
+	Organize    *groupRequest    `json:"organize,omitempty"`
 	Action      string           `json:"action"`
 	Revision    string           `json:"revision"`
 	Step        int              `json:"step,omitempty"`
@@ -187,13 +188,17 @@ func (h *Handler) saveBaseGuide(ctx context.Context, ws *workspace.Workspace, g 
 
 const guideChanged = "This Base, manager or setup changed. Reopen setup to check the latest version."
 
+func (h *Handler) localBasePage(r *http.Request) bool {
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	return err == nil && net.ParseIP(peer).IsLoopback() && h.hireLookAllowed != nil && h.hireLookAllowed(r)
+}
+
 // BaseGuide serves the owner's current interview and explicit setup actions.
 func (h *Handler) BaseGuide(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	// A network listener can resolve a visitor to the same local owner.
 	// Require both a loopback peer and Ori's page even for draft reads.
-	peer, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil || !net.ParseIP(peer).IsLoopback() || h.hireLookAllowed == nil || !h.hireLookAllowed(r) {
+	if !h.localBasePage(r) {
 		_ = orihttp.RespondForbidden(w, "Open setup in Ori on this device.")
 		return
 	}
@@ -220,6 +225,14 @@ func (h *Handler) BaseGuide(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.Revision != g.Revision {
 		_ = orihttp.RespondConflict(w, guideChanged)
+		return
+	}
+	if a.Action == "group_preview" || a.Action == "group_suggest" || a.Action == "group_apply" {
+		h.organizeBase(w, r, ws, g, a)
+		return
+	}
+	if a.Organize != nil {
+		_ = orihttp.RespondBadRequest(w, "Check your setup choices.")
 		return
 	}
 	if a.Action == "preview" || a.Action == "suggest" {

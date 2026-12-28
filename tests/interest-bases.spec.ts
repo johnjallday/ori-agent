@@ -55,7 +55,7 @@ async function addTravel(page: Page) {
   await confirmBaseManagers(page);
   await expect(page).toHaveURL(/\/workspaces\/travel\?/);
   await expect(basePanel(page)).toContainText('Ideas & references (0)');
-  await expect(projects(page)).toContainText('No projects yet');
+  await expect(projects(page)).toContainText('No project workspaces yet');
   await expect(hireManager(page)).toHaveCount(0);
   await expect(basePanel(page).locator('.base-offer')).toContainText('Let’s set up');
   await basePanel(page).getByRole('button', { name: 'Maybe later' }).click();
@@ -90,7 +90,9 @@ async function collect(page: Page) {
   await save.click();
   await expect(sheet.getByRole('alert')).toContainText('could not confirm');
   await save.press('Enter');
-  const link = panel.getByRole('button', { name: /Ferry timetable/ });
+  const link = panel
+    .locator('.music-base-collected')
+    .getByRole('button', { name: /Ferry timetable/ });
   await expect(link).toBeFocused();
   await panel.getByRole('button', { name: 'Add idea' }).press('Enter');
   await expect(sheet.getByLabel('Title')).toBeFocused();
@@ -99,7 +101,9 @@ async function collect(page: Page) {
   await expect(sheet).not.toContainText(/song/i);
   await shot(page, '07-idea');
   await sheet.getByRole('button', { name: 'Save idea' }).press('Enter');
-  await expect(panel.getByRole('button', { name: /Walk the coast/ })).toBeFocused();
+  await expect(
+    panel.locator('.music-base-collected').getByRole('button', { name: /Walk the coast/ })
+  ).toBeFocused();
   await expect(panel).toContainText('Ideas & references (2)');
   await link.press('Enter');
   await expect(sheet.getByRole('link', { name: 'https://example.com/ferry' })).toBeVisible();
@@ -219,7 +223,9 @@ async function startTrip(page: Page, request: APIRequestContext, id: string) {
   await expect(start).toBeFocused();
   expect(await children()).toEqual([]);
   await page.setViewportSize({ width: 1360, height: 900 });
-  const saved = basePanel(page).getByRole('button', { name: /Ferry timetable/ });
+  const saved = basePanel(page)
+    .locator('.music-base-collected')
+    .getByRole('button', { name: /Ferry timetable/ });
   const fromSaved = async () => {
     await saved.press('Enter');
     await collection(page).getByRole('button', { name: 'Start project' }).press('Enter');

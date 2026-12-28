@@ -227,6 +227,7 @@ export function openCollectedForm({
   kind,
   songs,
   general,
+  initialNote,
   travel,
   trigger,
   active,
@@ -241,7 +242,9 @@ export function openCollectedForm({
       : 'Save resource'
     : reference
       ? 'Save reference'
-      : 'Save idea';
+      : initialNote
+        ? 'Save note'
+        : 'Save idea';
   const parts = sheet(
     { trigger, active, restoreFocus },
     resource
@@ -249,7 +252,9 @@ export function openCollectedForm({
       : reference
         ? 'Save a web reference'
         : general
-          ? 'Save an idea'
+          ? initialNote
+            ? 'Review your first note'
+            : 'Save an idea'
           : 'Start a song idea'
   );
   if (!parts) return;
@@ -268,8 +273,12 @@ export function openCollectedForm({
   name.maxLength = 120;
   name.required = true;
   const words = node('textarea');
-  words.rows = 4;
+  words.rows = initialNote ? 9 : 4;
   words.maxLength = 8000;
+  if (initialNote) {
+    name.value = initialNote.title;
+    words.value = initialNote.text;
+  }
   const picker = songs ? songPicker(id) : null;
   const status = node('p');
   status.setAttribute('role', 'alert');
@@ -290,7 +299,9 @@ export function openCollectedForm({
         : reference
           ? 'What to remember (optional)'
           : general
-            ? 'Idea (optional)'
+            ? initialNote
+              ? 'Note'
+              : 'Idea (optional)'
             : 'First idea (optional)',
       words
     ),

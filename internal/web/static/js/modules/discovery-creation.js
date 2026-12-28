@@ -21,7 +21,7 @@ export function canCreate(active) {
 }
 
 // Use the ordinary operation journal, with an additional live HQ check on
-// these requests. No discovery metadata is added to the Base itself.
+// these requests. Send only the selected interest, never scan evidence.
 export function discoveryFetch(hq) {
   return (url, init) =>
     fetch(url, {
@@ -101,6 +101,7 @@ export async function createDiscoveryBase(
     kind: 'group',
     name: idea.name,
     interest_base: true,
+    base_interest: idea.id,
     base_manager: manager,
     ...(target.twin ? { trash_twin: TRASH_TWIN_START_FRESH } : {})
   });

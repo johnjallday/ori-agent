@@ -57,7 +57,10 @@ export function destination(idea, { workspaces, owner, hq, groups }) {
       throw Error('Couldn’t verify a Base. Check your map and review again.');
     const candidate = music
       ? kind === 'music'
-      : kind === 'base' && (same || normalized(group.original_name) === normalized(idea.name));
+      : kind === 'base' &&
+        (same ||
+          (idea.id && group.interest === idea.id) ||
+          normalized(group.original_name) === normalized(idea.name));
     if (!candidate && !same && !legacy) continue;
     if (
       !ws.id ||

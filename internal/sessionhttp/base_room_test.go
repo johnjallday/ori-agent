@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/session"
@@ -142,4 +143,62 @@ func TestBaseRoomSectionTotalsAndOffsets(t *testing.T) {
 	if all := listCollected(t, h, base.ID, ""); all.Total != 28 {
 		t.Fatalf("project review lost material %+v", all)
 	}
+}
+
+func TestBaseRoomDeleteChecksTheReviewedNote(t *testing.T) {
+	h, base := newInterestBase(t)
+	h.SetHireLookCheck(func(*http.Request) bool { return true })
+	id := uuid.NewString()
+	if code, _, _ := postCollected(t, h, base.ID, map[string]string{"id": id, "kind": "idea", "title": "Read", "text": "First"}); code != 200 {
+		t.Fatal(code)
+	}
+	review := func() string {
+		w := httptest.NewRecorder()
+		h.ListMusicCollected(w, assistantProgramRequest(http.MethodGet, "/collected?room=1", base.ID, ""))
+		var data struct{ Items []roomItem }
+		if json.Unmarshal(w.Body.Bytes(), &data) != nil || len(data.Items) != 1 || data.Items[0].DeleteReview == "" {
+			t.Fatalf("review: %s", w.Body.String())
+		}
+		return data.Items[0].DeleteReview
+	}
+	remove := func(proof string, want int) {
+		w := httptest.NewRecorder()
+		r := assistantProgramRequest(http.MethodPost, "/collected/room", base.ID, fmt.Sprintf(`{"note_id":%q,"delete_review":%q}`, id, proof))
+		r.RemoteAddr = "127.0.0.1:2222"
+		h.UpdateBaseRoom(w, r)
+		if w.Code != want {
+			t.Fatalf("delete: %d %s", w.Code, w.Body.String())
+		}
+	}
+	old := review()
+	n, err := h.store.GetNote(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.Content = "Edited"
+	n.UpdatedAt = n.UpdatedAt.Add(time.Second)
+	if err = h.store.UpdateNote(t.Context(), n); err != nil {
+		t.Fatal(err)
+	}
+	remove(old, 409)
+	fresh := review()
+	other, err := h.createFromTemplate(t.Context(), createWorkspaceRequest{Name: "Elsewhere", Kind: "group", UnstaffedGroup: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.WorkspaceID = other
+	if err = h.store.UpdateNote(t.Context(), n); err != nil {
+		t.Fatal(err)
+	}
+	remove(fresh, 409)
+	moved, err := h.store.GetNote(t.Context(), id)
+	if err != nil || moved.WorkspaceID != other || moved.Content != "Edited" {
+		t.Fatal("lost moved note")
+	}
+	n.WorkspaceID = base.ID
+	if err = h.store.UpdateNote(t.Context(), n); err != nil {
+		t.Fatal(err)
+	}
+	remove(review(), 200)
+	remove(fresh, 409)
 }

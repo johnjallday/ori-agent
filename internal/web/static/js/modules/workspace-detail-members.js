@@ -677,7 +677,7 @@ export class WorkspaceMembersPanel {
     if (total) total.textContent = '(' + members.length + ')';
     if (members.length === 0) {
       container.innerHTML = this.interestBase
-        ? '<div class="group-detail-empty">No projects yet. Start one whenever you’re ready.</div>'
+        ? '<div class="group-detail-empty">No project workspaces yet. Start one whenever you’re ready.</div>'
         : membersEmptyHTML(this.library, this.libraryQuiet);
       container
         .querySelector('[data-members-setup-projects]')

@@ -127,6 +127,14 @@ test('a custom Base summarizes materials and shares only the names kept at revie
     await expect(offer.getByRole('button', { name: 'Let’s set up' })).toBeInViewport();
     await expect(page.locator('.ws-cmd-topbar')).toHaveCSS('opacity', '1');
     await shot('01-offer');
+    // A saved draft from before the collection-first guide must still resume.
+    const initial = await get(api + '/base-guide');
+    await post(api + '/base-guide', {
+      action: 'pause',
+      step: 1,
+      revision: initial.revision,
+      preferences: { purpose: '', help: ['Organize resources', 'Suggest next steps'] }
+    });
     await button('Let’s set up').click();
     const sheet = page.locator('dialog.base-guide[open]');
     const use = (label: string) => sheet.getByRole('button', { name: label, exact: true });
@@ -246,13 +254,13 @@ test('a custom Base summarizes materials and shares only the names kept at revie
     await expect(counts).toHaveText(summary);
     await use('Pause').click();
     await expect(offer).toContainText('Continue setup');
-    const files = room.getByRole('region', { name: 'Folders and files' });
-    const folderLink = files.getByRole('button', { name: 'Quotes ' + token });
-    const fileLink = files.getByRole('button', { name: /brief\.txt/ });
+    const files = room.getByRole('region', { name: 'Base collection' });
+    const folderLink = files.getByRole('button', { name: new RegExp('^Quotes ' + token) });
+    const fileLink = files.getByRole('button', { name: /^brief\.txt/ });
     await expect(folderLink).toHaveCount(1);
     await expect(fileLink).toBeVisible();
     await page.reload();
-    await expect(files).toContainText('Folders & files (2)');
+    await expect(files).toContainText('Your collection (4)');
     await expect(files).not.toContainText('BACKLOG.md');
     await expect(files).not.toContainText('private-estimate');
     await expect(files).not.toContainText('Private file text');
@@ -477,7 +485,7 @@ test('a custom Base summarizes materials and shares only the names kept at revie
     writeFileSync(join(nested, 'dimensions.txt'), 'Fixture', { flag: 'wx' });
     await post(api + '/directories', { name: 'Plans', path: nested });
     await page.reload();
-    await files.getByRole('button', { name: /Plans/ }).click();
+    await files.getByRole('button', { name: /^Plans/ }).click();
     await expect(reader.getByText('dimensions.txt', { exact: true })).toBeVisible();
     await overview.click();
     await offer.getByRole('button', { name: 'Talk to Alex ' + token }).click();

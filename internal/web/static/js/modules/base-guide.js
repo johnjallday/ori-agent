@@ -1,6 +1,14 @@
 import { chromeText as text } from './workspace-command-chrome.js';
+import { openCollectedForm } from './music-collected.js';
 import { node, button } from './personal-vault.js';
-import { sourcePicker, reviewNames, reviewNameList } from './base-guide-sources.js';
+import { softwareStart } from './base-projects.js';
+import { reviewBaseGroups } from './base-groups.js';
+import {
+  sourcePicker,
+  reviewNames,
+  reviewNameList,
+  baseFileSources
+} from './base-guide-sources.js';
 
 const helpOptions = [
   'Keep track of new information',
@@ -42,6 +50,21 @@ export async function guideRequest(id, body, request = fetch) {
         (typeof data?.error === 'string' && data.error) ||
         'Couldn’t verify setup. Reopen to check.'
     );
+  if (body?.action?.startsWith('group_')) {
+    if (
+      body.action === 'group_preview' &&
+      data.review &&
+      data.snapshot &&
+      Array.isArray(data.labels) &&
+      Array.isArray(data.selection) &&
+      data.provider &&
+      data.model
+    )
+      return data;
+    if (body.action === 'group_suggest' && data.proof && data.groups?.length) return data;
+    if (body.action === 'group_apply' && data.saved === true) return data;
+    throw Error('Couldn’t verify the response. Reopen to check.');
+  }
   if (
     body?.action === 'preview'
       ? !data.review || !data.provider || !data.model
@@ -62,6 +85,15 @@ function offerState(c) {
 const control = (action, label) =>
   `<button type="button" data-guide="${action}">${text(label)}</button>`;
 
+function hasMaterials(c) {
+  const files = baseFileSources(c.page);
+  return Boolean(
+    files.files.length ||
+    files.folders.length ||
+    (c.baseCollection?.id === c.workspaceId() && c.baseCollection.collected?.items.length)
+  );
+}
+
 export function baseGuideHTML(c) {
   const state = offerState(c);
   if (!state) return '';
@@ -71,19 +103,46 @@ export function baseGuideHTML(c) {
   if (!g) return '';
   const saved = g.confirmed;
   const later = g.later && !saved;
+  const review = hasMaterials(c) ? control('groups', 'Review names') : '';
+  const collection =
+    c.baseCollection?.id === c.workspaceId() && c.baseCollection.collected?.collection;
+  const projects =
+    collection?.interest === 'code' && baseFileSources(c.page).folders.filter(row => row.marker);
+  const starred = projects?.length && projects.some(row => collection.stars?.[row.itemID]);
+  const draftNote =
+    saved && !g.draft && !c.baseCollection?.collected?.items?.some(item => item.kind === 'idea');
+  const showActive =
+    starred &&
+    !saved &&
+    !g.draft &&
+    !(c.baseFilter?.id === c.workspaceId() && c.baseFilter.value === 'active');
+  let hint = 'Bring in a folder, a file, a link or a note. You can add more anytime.';
+  if (projects?.length) {
+    hint = starred
+      ? showActive
+        ? 'Pick up where you left off with your starred projects.'
+        : 'Unstar a project when you’re done. It stays in All projects.'
+      : 'Star the projects you’re working on to keep them in Active projects.';
+  } else if (review) {
+    hint = collection?.groups
+      ? 'Add more materials or review names to update your groups.'
+      : 'Want help grouping these items? You choose which names to share.';
+  }
   const title = g.draft
     ? 'Continue setup'
     : saved
       ? 'Edit setup'
       : later
         ? 'Set up with ' + g.manager
-        : 'Let’s set up';
-  if (later) return `<div class="base-offer is-later">${control('open', title)}</div>`;
+        : review
+          ? 'Add more'
+          : 'Let’s set up';
+  if (later) return `<div class="base-offer is-later">${control('open', title)}${review}</div>`;
   const copy = g.draft
     ? 'Ready to pick up where we left off? Step ' + g.step + ' of 4.'
     : saved
       ? saved.purpose
-      : 'I can help you bring your materials together and decide what to focus on.';
+      : hint;
   const action = g.draft
     ? control('discard', 'Discard draft')
     : saved
@@ -93,8 +152,38 @@ export function baseGuideHTML(c) {
       ${c.agentCharacterHTML?.({ name: g.manager }) || ''}
       <div class="guide-message"><strong>${text(g.manager)} · Base manager</strong><p>${text(copy)}</p>
       ${!g.draft && saved?.areas?.length ? '<div class="guide-areas">' + saved.areas.map(area => '<span>' + text(area) + '</span>').join('') + '</div>' : ''}</div>
-      <div class="guide-buttons">${control('open', title)}${action}</div>
+      <div class="guide-buttons">${showActive ? control('active', 'Show active projects') : ''}${review}${draftNote ? control('note', 'Draft a note') : ''}${control('open', title)}${action}</div>
     </section>`;
+}
+
+// A local, editable starting point. Nothing is sent or saved by drafting.
+export function firstNote(goal) {
+  return {
+    title: 'Getting started',
+    text: goal + '\n\nWhat do I already know?\n\nWhat would I like to find out?\n\nMy next step'
+  };
+}
+
+function reviewFirstNote(c, env, state) {
+  const { id, active, refresh } = env;
+  const trigger =
+    c.container.querySelector('[data-guide="note"]') ||
+    c.container.querySelector('[data-guide="open"]');
+  if (!state.data.confirmed || state.data.draft) return;
+  openCollectedForm({
+    id,
+    trigger,
+    general: true,
+    kind: 'idea',
+    initialNote: firstNote(state.data.confirmed.purpose),
+    active: () => active() && offerState(c) === state,
+    done: async () => {
+      if (!active()) return;
+      await c.page.loadNotes();
+      if (active()) await refresh();
+      if (active()) c.container.querySelector('[data-guide="open"]')?.focus();
+    }
+  });
 }
 
 function chat(c, id, manager) {
@@ -123,9 +212,11 @@ export function bindBaseGuide(c, host, env) {
   }
   if (!manager) c.baseGuide = null;
   else if (!offerState(c)) load();
-  host.querySelector('[data-home-press="add-sources"]')?.addEventListener('click', () => {
-    if (active()) openGuide(c, env, null);
-  });
+  for (const trigger of host.querySelectorAll('[data-home-press="add-sources"]')) {
+    trigger.addEventListener('click', () => {
+      if (active()) openGuide(c, env, null);
+    });
+  }
   const offer = host.querySelector('.base-offer');
   if (offer && c.focusBaseOffer === id) {
     c.focusBaseOffer = null;
@@ -147,6 +238,7 @@ export function bindBaseGuide(c, host, env) {
     const action = event.target.closest('[data-guide]')?.dataset.guide;
     const state = offerState(c);
     if (!action || !active() || !state || state.busy) return;
+    if (action === 'active') return host.querySelector('[data-home-press="show-active"]')?.click();
     if (action === 'retry') return load();
     if (
       action === 'discard' &&
@@ -157,12 +249,13 @@ export function bindBaseGuide(c, host, env) {
       return;
     state.busy = true;
     try {
-      const check = action === 'open' || action === 'chat';
+      const check = ['open', 'chat', 'note', 'groups'].includes(action);
       const data = await guideRequest(id, check ? null : { action, revision: state.data.revision });
       if (!active() || offerState(c) !== state) return;
       if (data.manager !== manager) throw Error('Your manager changed. Reload this Base.');
       state.data = data;
-      if (action === 'open') openGuide(c, env, state);
+      if (action === 'open' || action === 'groups') openGuide(c, env, state, action === 'groups');
+      else if (action === 'note') reviewFirstNote(c, env, state);
       else if (action === 'chat') chat(c, id, manager);
       else c.render();
     } catch (error) {
@@ -176,7 +269,7 @@ export function bindBaseGuide(c, host, env) {
   });
 }
 
-function openGuide(c, env, state) {
+function openGuide(c, env, state, organize = false) {
   if (document.querySelector('dialog.home-review[open]')) return;
   const { id } = env;
   const guided = !!state;
@@ -184,6 +277,12 @@ function openGuide(c, env, state) {
   const active = () => dialog.open && env.active() && (!state || offerState(c) === state);
   const manager = state?.manager;
   const saved = state?.data.draft || state?.data.confirmed;
+  // Existing four-step drafts and preference edits keep their exact progress.
+  const collecting = guided && !saved;
+  const software =
+    c.baseCollection?.id === id && c.baseCollection.collected?.collection?.interest === 'code';
+  let materials = false;
+  let scratch = false;
   const omitted = new Set();
   let purpose = saved?.purpose || '';
   let areas = [...(saved?.areas || [])];
@@ -354,6 +453,100 @@ function openGuide(c, env, state) {
       preview = null;
       render('Here are my suggestions. You can edit or remove any of them.');
     }, false);
+  }
+  function groupsStep() {
+    reviewBaseGroups({
+      header,
+      body,
+      heading,
+      footer,
+      manager,
+      active,
+      leave,
+      status,
+      busy,
+      refresh: env.refresh,
+      request: (action, organize, review) =>
+        guideRequest(id, { action, revision: state.data.revision, organize, review })
+    });
+  }
+  function collectionStep() {
+    header.replaceChildren(
+      node('strong', manager + ' · Base manager'),
+      button('Close', () => leave())
+    );
+    heading.textContent = 'Let’s get your Base ready.';
+    body.append(node('p', 'What would you like to bring into ' + c.page.workspace.name + '?'));
+    sourcePicker(c, { ...env, active, busy, render, status, guided, collecting }, body);
+    if (hasMaterials(c)) {
+      footer.append(button('Done', () => leave()));
+      next('Review names', groupsStep);
+      return;
+    }
+    footer.append(
+      button('Maybe later', () =>
+        run(async () => {
+          await write('later');
+          leave();
+        })
+      )
+    );
+    footer.append(
+      button('I’m starting from scratch', () => {
+        scratch = true;
+        render();
+      })
+    );
+    next('Done', () => leave());
+  }
+  function goalStep() {
+    header.replaceChildren(
+      node('strong', manager + ' · Base manager'),
+      button('Close', () => leave())
+    );
+    heading.textContent = 'What would you like to do with this Base?';
+    const field = node('label', 'Your goal for ' + c.page.workspace.name);
+    const input = node('input');
+    input.maxLength = 600;
+    input.value = purpose;
+    input.placeholder = 'A sentence is enough';
+    input.autocomplete = 'off';
+    field.append(input);
+    body.append(
+      field,
+      node(
+        'p',
+        'Saving makes your goal available to ' +
+          manager +
+          ' in Base chats. You can review a first note before saving it.'
+      )
+    );
+    footer.append(
+      button('Back', () => {
+        scratch = false;
+        render();
+      }),
+      button('Skip for now', () => leave())
+    );
+    const save = next('Save goal', () =>
+      run(async () => {
+        help.clear();
+        await write('confirm');
+        leave();
+        if (env.active() && offerState(c) === state) reviewFirstNote(c, env, state);
+      })
+    );
+    save.disabled = !purpose.trim();
+    input.oninput = () => {
+      purpose = input.value;
+      save.disabled = !purpose.trim();
+    };
+    input.onkeydown = event => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        save.click();
+      }
+    };
   }
   function purposeStep() {
     heading.textContent = 'What would you like to do with this Base?';
@@ -565,10 +758,10 @@ function openGuide(c, env, state) {
     header.replaceChildren(
       node('strong', guided ? manager + ' · Step ' + step + ' of 4' : 'Your materials')
     );
-    if (guided) header.append(button('Pause', () => pause(false)));
+    if (guided && !collecting) header.append(button('Pause', () => pause(false)));
     if (saveFailed) header.append(button('Close', () => leave()));
     footer.replaceChildren();
-    if (guided)
+    if (guided && !collecting)
       footer.append(
         button(step === 1 ? 'Cancel' : 'Back', () => {
           if (preview) {
@@ -582,8 +775,56 @@ function openGuide(c, env, state) {
         })
       );
     body.replaceChildren(heading);
-    if (preview) reviewSend();
+    if (software && (collecting || !guided) && !materials && !scratch) {
+      softwareStart({
+        id,
+        header,
+        body,
+        heading,
+        footer,
+        manager,
+        active,
+        busy,
+        status,
+        leave,
+        back: () => render(),
+        ordinary: () => {
+          materials = true;
+          render();
+        },
+        scratch:
+          collecting && !hasMaterials(c)
+            ? () => {
+                scratch = true;
+                render();
+              }
+            : null,
+        later: collecting
+          ? () =>
+              run(async () => {
+                await write('later');
+                leave();
+              })
+          : null,
+        linked: async message => {
+          if (!active()) return;
+          await c.page.loadDirectories();
+          if (active()) await env.refresh();
+          if (active()) render(message);
+        }
+      });
+    } else if (collecting) {
+      if (scratch) goalStep();
+      else collectionStep();
+    } else if (preview) reviewSend();
     else [purposeStep, sourcesStep, areaStep, helpStep][step - 1]();
+    if (software && materials && !scratch)
+      footer.prepend(
+        button('Projects', () => {
+          materials = false;
+          render();
+        })
+      );
     dialog.scrollTop = body.scrollTop = 0;
     heading.focus({ preventScroll: true });
     if (message) status(message);
@@ -595,5 +836,6 @@ function openGuide(c, env, state) {
   dialog.addEventListener('close', () => dialog.remove(), { once: true });
   document.body.append(dialog);
   dialog.showModal();
-  render();
+  if (organize) groupsStep();
+  else render();
 }

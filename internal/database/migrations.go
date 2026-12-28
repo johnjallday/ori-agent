@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 139
+const schemaVersion = 140
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -531,6 +531,8 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 		return db.migration138DocumentTags(ctx)
 	case 139:
 		return db.migration139BaseGuides(ctx)
+	case 140:
+		return db.migration140BaseCollections(ctx)
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)
 	}

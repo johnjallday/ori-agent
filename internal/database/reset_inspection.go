@@ -63,6 +63,7 @@ func ResetRecordTables() []string {
 		"base_focus",
 		"base_home_pins",
 		"base_guides",
+		"base_collections",
 		"music_project_reviews", // outstanding approvals and local recovery receipts
 		"music_recent_projects", // per-Home, installation-local consent and last successful comparison
 		"agent_map_layouts", "agent_map_positions",
