@@ -123,6 +123,7 @@
     'active_work',
     'agents_folder_confirmation_required',
     'hq_archive_confirmation_required',
+    'workspace_trash_confirmation_required',
     'operation_conflict',
     'lifecycle_unavailable',
     'preview_limit'
@@ -158,13 +159,29 @@
   const agentsFolderCheckLabel = byId('resetAgentsFolderCheckLabel');
   const archiveCheck = byId('resetArchiveCheck');
   const archiveOption = byId('resetArchiveOption');
-  let refreshArchive = false;
+  const trashChoice = byId('resetWorkspaceTrash');
+  const keepChoice = byId('resetWorkspaceKeep');
+  const folderOptions = byId('resetWorkspaceOptions');
+  const folderCheck = byId('resetWorkspaceCheck');
+  let refreshingReview = false;
   let phase = 'idle';
   let reviewed = null;
   let reviewFocus = reviewButton;
 
   function agentsFolderUnconfirmed() {
     return Boolean(reviewed?.agents_folder?.confirmation_required) && !agentsFolderCheck?.checked;
+  }
+
+  function movingFolders(preview) {
+    const review = preview?.workspace_folders;
+    return review?.trash && review.folders.length > 0;
+  }
+
+  function folderChoiceUnconfirmed() {
+    const review = reviewed?.workspace_folders;
+    if (!review) return false;
+    if (movingFolders(reviewed)) return !trashChoice?.checked || !folderCheck?.checked;
+    return !review.trash && !keepChoice?.checked;
   }
 
   function archiveChoiceChanged() {
@@ -200,6 +217,10 @@
     if (agentsFolderCheck) {
       agentsFolderCheck.disabled = phase !== 'review' || Boolean(reviewed?.blockers?.length);
     }
+    if (folderOptions) folderOptions.disabled = phase !== 'review' || !reviewed?.workspace_folders;
+    if (folderCheck)
+      folderCheck.disabled =
+        phase !== 'review' || !movingFolders(reviewed) || Boolean(reviewed?.blockers?.length);
     if (archiveCheck) archiveCheck.disabled = phase !== 'review' || !!archiveOption?.hidden;
     if (confirmButton) {
       confirmButton.disabled =
@@ -208,6 +229,7 @@
         !reviewed ||
         Boolean(reviewed.blockers?.length) ||
         agentsFolderUnconfirmed() ||
+        folderChoiceUnconfirmed() ||
         archiveChoiceChanged();
       confirmButton.textContent =
         phase === 'submitting'
@@ -222,7 +244,7 @@
       confirmButton.setAttribute('aria-busy', String(phase === 'submitting'));
     }
     dismissButtons.forEach(node => {
-      if (node) node.disabled = phase === 'submitting' || refreshArchive;
+      if (node) node.disabled = phase === 'submitting' || refreshingReview;
     });
   }
 
@@ -324,7 +346,46 @@
     if (archiveOption) archiveOption.hidden = !eligible && !archive?.requested;
   }
 
+  function renderWorkspaceReview(review) {
+    const section = byId('resetWorkspaceReview');
+    if (!section) return;
+    section.hidden = !review;
+    folderCheck.checked = false;
+    const folders = review?.folders || [];
+    const list = byId('resetWorkspaceList');
+    list.replaceChildren(
+      ...folders.map(folder => {
+        const item = document.createElement('li');
+        const code = document.createElement('code');
+        code.textContent = folder;
+        item.appendChild(code);
+        return item;
+      })
+    );
+    list.hidden = !folders.length;
+    if (!review) return;
+    byId('resetWorkspacePath').textContent = review.root;
+    const moving = review.trash && folders.length > 0;
+    folderOptions.hidden = review.trash && !moving;
+    trashChoice.checked = moving;
+    keepChoice.checked = !moving;
+    byId('resetWorkspaceConfirm').hidden = !moving;
+    const count = folders.length;
+    byId('resetWorkspaceCheckLabel').textContent =
+      `Move ${count === 1 ? 'this folder' : 'these ' + count + ' folders'} to Trash. This can also remove them from synced devices.`;
+    const kept =
+      review.kept > 0 && moving
+        ? `${review.kept} other ${review.kept === 1 ? 'workspace stays' : 'workspaces stay'} in place. `
+        : '';
+    byId('resetWorkspaceNotice').textContent =
+      review.notice ||
+      (folderOptions.hidden
+        ? 'No eligible workspace folders to move. Existing folders stay in place.'
+        : kept + 'Linked folders, vault packages and unrelated files stay in place.');
+  }
+
   function renderPreview(preview) {
+    renderWorkspaceReview(preview.workspace_folders);
     renderArchiveReview(preview.hq_archive);
     items?.replaceChildren();
     for (const row of previewRows(preview)) {
@@ -340,7 +401,7 @@
     if (modalWarning) {
       modalWarning.textContent =
         preview.intent === 'start_fresh'
-          ? 'Warning: Start Fresh permanently removes every reviewed Ori-owned category below. Retained folders and vault packages stay detached.'
+          ? 'Start Fresh permanently clears the app data listed below. Kept workspaces and vaults stay detached.'
           : 'Warning: You are about to permanently delete the reviewed data below.';
     }
     const folder = preview.agents_folder;
@@ -453,7 +514,11 @@
     });
   }
 
-  async function reviewReset(intent, categories, archive = false, updating = false) {
+  async function reviewReset(
+    intent,
+    categories,
+    { archive = false, updating = false, folders = 'trash' } = {}
+  ) {
     if (
       phase !== (updating ? 'review' : 'idle') ||
       (intent === 'selected_data' && !categories.length)
@@ -461,12 +526,13 @@
       return;
     reviewFocus = intent === 'start_fresh' ? startFreshButton : reviewButton;
     phase = 'previewing';
-    refreshArchive = updating;
+    refreshingReview = updating;
     reviewed = null;
     if (input) input.value = '';
     if (updating) {
       clearAgentsFolder();
-      showError('Checking the updated Personal HQ choice…');
+      if (folderCheck) folderCheck.checked = false;
+      showError('Checking your folder choice…');
     } else {
       showResult('Loading the authoritative reset scope. No data is being changed.');
     }
@@ -474,6 +540,7 @@
     try {
       const query = new URLSearchParams({ intent });
       categories.forEach(category => query.append('category', category));
+      if (intent === 'start_fresh') query.set('workspace_folders', folders);
       if (archive) query.set('archive_personal_hq', 'true');
       const response = await fetch(`/api/reset/preview?${query.toString()}`, {
         headers: { 'X-Requested-With': 'XMLHttpRequest' }
@@ -485,6 +552,17 @@
         typeof preview?.operation_id !== 'string' ||
         !operationIDPattern.test(preview.operation_id) ||
         !Array.isArray(preview.categories) ||
+        preview.intent !== intent ||
+        (intent === 'start_fresh' &&
+          (!preview.workspace_folders ||
+            preview.hq_archive ||
+            preview.workspace_folders.trash !== (folders === 'trash') ||
+            !Array.isArray(preview.workspace_folders.folders) ||
+            (movingFolders(preview) &&
+              (!folderCheck ||
+                !preview.workspace_folders.root ||
+                !/^[a-f0-9]{64}$/.test(preview.scope_digest || ''))))) ||
+        (intent !== 'start_fresh' && preview.workspace_folders) ||
         Boolean(preview.hq_archive?.requested) !== archive ||
         (archive && !/^[a-f0-9]{64}$/.test(preview.scope_digest || ''))
       ) {
@@ -494,7 +572,7 @@
       }
       reviewed = preview;
       phase = 'review';
-      refreshArchive = false;
+      refreshingReview = false;
       renderPreview(preview);
       updateControls();
       // getOrCreateInstance, not a fresh Modal: constructing a second instance
@@ -502,9 +580,11 @@
       // listeners, and the competing pair can leave a reviewed dialog stuck open
       // after Cancel — with the destructive controls still behind it.
       if (!updating) bootstrap.Modal.getOrCreateInstance(modalElement).show();
+      else if (preview.workspace_folders)
+        (movingFolders(preview) ? trashChoice : keepChoice)?.focus();
       else archiveCheck?.focus();
     } catch (requestError) {
-      refreshArchive = false;
+      refreshingReview = false;
       const message = requestError?.message || 'Reset preview is unavailable; no data was deleted.';
       if (updating) {
         // The old preview is no longer usable even if the network is down.
@@ -523,15 +603,22 @@
   startFreshButton?.addEventListener('click', () => reviewReset('start_fresh', []));
   archiveCheck?.addEventListener('change', () => {
     if (phase !== 'review' || !reviewed?.hq_archive) return;
-    const intent = reviewed.intent;
-    return reviewReset(
-      intent,
-      intent === 'start_fresh' ? [] : selectedCategories(),
-      archiveCheck.checked,
-      true
-    );
+    return reviewReset(reviewed.intent, selectedCategories(), {
+      archive: archiveCheck.checked,
+      updating: true
+    });
   });
 
+  for (const [choice, folders] of [
+    [trashChoice, 'trash'],
+    [keepChoice, 'keep']
+  ]) {
+    choice?.addEventListener('change', () => {
+      if (phase !== 'review' || !reviewed?.workspace_folders || !choice.checked) return;
+      return reviewReset('start_fresh', [], { folders, updating: true });
+    });
+  }
+  folderCheck?.addEventListener('change', updateControls);
   input?.addEventListener('input', () => {
     if (phase !== 'review' || reviewed?.blockers?.length) return;
     showError('');
@@ -553,6 +640,7 @@
       reviewed.blockers?.length ||
       input?.value !== 'RESET' ||
       agentsFolderUnconfirmed() ||
+      folderChoiceUnconfirmed() ||
       archiveChoiceChanged()
     )
       return;
@@ -581,6 +669,9 @@
           // The reviewed folder, repeated: the server checks it is the same one.
           ...(acceptedPreview.agents_folder
             ? { confirm_agents_folder: acceptedPreview.agents_folder.path }
+            : {}),
+          ...(movingFolders(acceptedPreview)
+            ? { confirm_workspace_trash: acceptedPreview.scope_digest }
             : {}),
           ...(acceptedPreview.hq_archive?.requested
             ? { confirm_hq_archive: acceptedPreview.scope_digest }
@@ -618,12 +709,13 @@
   });
 
   modalElement?.addEventListener('shown.bs.modal', () => {
-    if (phase === 'review' && archiveOption && !archiveOption.hidden) archiveCheck?.focus();
+    if (phase === 'review' && movingFolders(reviewed)) trashChoice.focus();
+    else if (phase === 'review' && archiveOption && !archiveOption.hidden) archiveCheck?.focus();
     else if (phase === 'review' && !reviewed?.blockers?.length) input?.focus();
     else error?.focus?.();
   });
   modalElement?.addEventListener('hide.bs.modal', event => {
-    if (phase === 'submitting' || refreshArchive) event.preventDefault();
+    if (phase === 'submitting' || refreshingReview) event.preventDefault();
   });
   modalElement?.addEventListener('hidden.bs.modal', () => {
     if (phase !== 'review') return;
@@ -632,6 +724,7 @@
     if (input) input.value = '';
     clearAgentsFolder();
     renderArchiveReview(null);
+    renderWorkspaceReview(null);
     showError('');
     updateControls();
     reviewFocus?.focus();

@@ -130,9 +130,12 @@ type resolvedEvidence struct {
 	// beside it, are removed under the same second confirmation, and are
 	// skipped by the retained digests the same way. Omitted otherwise, so
 	// older receipts keep their bytes.
-	SkillsFolder string             `json:"skills_folder,omitempty"`
-	PluginList   string             `json:"plugin_list,omitempty"`
-	HQArchive    *hqArchiveEvidence `json:"hq_archive,omitempty"`
+	SkillsFolder   string                  `json:"skills_folder,omitempty"`
+	PluginList     string                  `json:"plugin_list,omitempty"`
+	HQArchive      *hqArchiveEvidence      `json:"hq_archive,omitempty"`
+	WorkspaceTrash *workspaceTrashEvidence `json:"workspace_trash,omitempty"`
+	trashRemainder string
+	trashPartial   bool
 	// Only pre-start verification may switch the protected-root check from
 	// the entire tree to the separately bound post-move fingerprint.
 	archiveRemainder string
@@ -158,6 +161,9 @@ func NewPlanner(owners func() Owners) *Planner {
 
 type PreviewOptions struct {
 	ArchivePersonalHQ bool
+	// Empty preserves the old API. Only the new Start Fresh review requests
+	// either "trash" or "keep". A generic reset never gains move authority.
+	WorkspaceFolders string
 }
 
 func (p *Planner) Create(ctx context.Context, intent Intent, categories []CategoryID) (Preview, error) {
@@ -166,7 +172,8 @@ func (p *Planner) Create(ctx context.Context, intent Intent, categories []Catego
 
 func (p *Planner) CreateWithOptions(ctx context.Context, intent Intent, categories []CategoryID, options PreviewOptions) (Preview, error) {
 	selected, err := Selection(intent, categories)
-	if err != nil || (options.ArchivePersonalHQ && !archiveSelection(selected)) {
+	if err != nil || (options.ArchivePersonalHQ && !archiveSelection(selected)) ||
+		(options.WorkspaceFolders != "" && (intent != IntentStartFresh || options.ArchivePersonalHQ || (options.WorkspaceFolders != "trash" && options.WorkspaceFolders != "keep"))) {
 		return Preview{}, ErrInvalidSelection
 	}
 	operationID := rand.Text()
@@ -208,6 +215,12 @@ func (p *Planner) Validate(ctx context.Context, id string) (Preview, error) {
 		return Preview{}, ErrPreviewExpired
 	}
 	options := PreviewOptions{ArchivePersonalHQ: saved.Preview.HQArchive != nil && saved.Preview.HQArchive.Requested}
+	if review := saved.Preview.WorkspaceFolders; review != nil {
+		options.WorkspaceFolders = "keep"
+		if review.Trash {
+			options.WorkspaceFolders = "trash"
+		}
+	}
 	current, err := p.inspect(ctx, saved.Preview.Intent, saved.Preview.Selected, saved.Preview.OperationID, options)
 	if err != nil {
 		return Preview{}, err
@@ -244,6 +257,9 @@ func (p *Planner) validatedPlan(ctx context.Context, id string) (resolvedPlan, e
 	// An unselected option is disclosure, never durable move authority.
 	if view.HQArchive != nil && !view.HQArchive.Requested {
 		view.HQArchive = nil
+	}
+	if saved.Evidence.WorkspaceTrash == nil {
+		view.WorkspaceFolders = nil
 	}
 	saved.Preview = view
 	saved.Targets = slices.Clone(saved.Targets)
@@ -453,7 +469,9 @@ func (p *Planner) inspect(ctx context.Context, intent Intent, selected []Categor
 		WorkspaceRootConfirmed: rootConfirmed, Plugins: plugins,
 		AgentsFolder: agentsFolder, SkillsFolder: skillsFolder, PluginList: pluginList,
 	}
-	if archiveSelection(selected) {
+	if options.WorkspaceFolders != "" {
+		reviewWorkspaceFolders(ctx, owners, &plan, options.WorkspaceFolders == "trash")
+	} else if archiveSelection(selected) {
 		review := &HQArchiveReview{Requested: options.ArchivePersonalHQ}
 		view.HQArchive = review
 		archive, err := inspectHQArchive(ctx, owners, plan, operationID, report.VaultPaths)
@@ -491,11 +509,13 @@ func (p *Planner) inspect(ctx context.Context, intent Intent, selected []Categor
 		Plugins *pluginEvidence
 		// A different Workspace Directory means a different agents folder, and
 		// the second confirmation named the reviewed one.
-		AgentsFolder string
-		SkillsFolder string
-		PluginList   string
-		HQArchive    *hqArchiveEvidence `json:",omitempty"`
-	}{SchemaVersion, intent, selected, root, plan.Targets, protectedDigests, report.SchemaDigest, report.Version, databasePath, rootConfirmed, view.Blockers, plugins, agentsFolder, skillsFolder, pluginList, plan.Evidence.HQArchive}
+		AgentsFolder     string
+		SkillsFolder     string
+		PluginList       string
+		HQArchive        *hqArchiveEvidence      `json:",omitempty"`
+		WorkspaceTrash   *workspaceTrashEvidence `json:",omitempty"`
+		WorkspaceFolders *WorkspaceFolderReview  `json:",omitempty"`
+	}{SchemaVersion, intent, selected, root, plan.Targets, protectedDigests, report.SchemaDigest, report.Version, databasePath, rootConfirmed, view.Blockers, plugins, agentsFolder, skillsFolder, pluginList, plan.Evidence.HQArchive, plan.Evidence.WorkspaceTrash, view.WorkspaceFolders}
 	data, err := json.Marshal(binding)
 	if err != nil {
 		return resolvedPlan{}, err

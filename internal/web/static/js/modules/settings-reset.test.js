@@ -148,6 +148,16 @@ function harness({
       'resetAgentsFolderAlso',
       'resetAgentsFolderAlsoList',
       'resetAgentsFolderCheckLabel',
+      'resetWorkspaceReview',
+      'resetWorkspacePath',
+      'resetWorkspaceOptions',
+      'resetWorkspaceKeep',
+      'resetWorkspaceTrash',
+      'resetWorkspaceList',
+      'resetWorkspaceNotice',
+      'resetWorkspaceConfirm',
+      'resetWorkspaceCheck',
+      'resetWorkspaceCheckLabel',
       'resetArchiveCheck',
       'resetArchiveOption',
       'resetArchiveReview',
@@ -339,53 +349,48 @@ const archiveReview = requested => ({
 });
 
 test('archive is off by default; toggling either way invalidates the typed confirmation', async () => {
-  for (const intent of ['selected_data', 'start_fresh']) {
-    let version = 0;
-    const h = harness({
-      previewResult(url) {
-        const params = new URL(url, 'http://local').searchParams;
-        const requested = params.get('archive_personal_hq') === 'true';
-        assert.equal(params.get('intent'), intent);
-        assert.deepEqual(
-          params.getAll('category'),
-          intent === 'selected_data' ? ['app_records'] : []
-        );
-        return {
-          ...preview,
-          intent,
-          id: `preview-${++version}`,
-          scope_digest: (requested ? 'a' : 'b').repeat(64),
-          hq_archive: archiveReview(requested)
-        };
-      }
-    });
-    const e = h.elements;
-    if (intent === 'start_fresh') await e.startFreshBtn.click();
-    else await h.review(['resetSessions']);
-    assert.equal(e.resetArchiveCheck.checked, false);
-    assert.equal(e.resetArchiveOption.hidden, false);
-    assert.equal(e.resetArchiveSource.textContent, '/owned/workspaces/my-hq');
-    for (const requested of [true, false, true]) {
-      e.resetConfirmInput.value = 'RESET';
-      await e.resetConfirmInput.emit('input');
-      e.resetArchiveCheck.checked = requested;
-      await e.resetArchiveCheck.emit('change');
-      assert.equal(e.resetConfirmInput.value, '');
-      assert.equal(e.confirmResetBtn.disabled, true);
-      assert.equal(e.resetArchiveCheck.checked, requested);
-      assert.equal(e.resetArchiveDestination.textContent, archiveReview(requested).destination);
+  const intent = 'selected_data';
+  let version = 0;
+  const h = harness({
+    previewResult(url) {
+      const params = new URL(url, 'http://local').searchParams;
+      const requested = params.get('archive_personal_hq') === 'true';
+      assert.equal(params.get('intent'), intent);
+      assert.deepEqual(params.getAll('category'), ['app_records']);
+      return {
+        ...preview,
+        intent,
+        id: `preview-${++version}`,
+        scope_digest: (requested ? 'a' : 'b').repeat(64),
+        hq_archive: archiveReview(requested)
+      };
     }
+  });
+  const e = h.elements;
+  await h.review(['resetSessions']);
+  assert.equal(e.resetArchiveCheck.checked, false);
+  assert.equal(e.resetArchiveOption.hidden, false);
+  assert.equal(e.resetArchiveSource.textContent, '/owned/workspaces/my-hq');
+  for (const requested of [true, false, true]) {
     e.resetConfirmInput.value = 'RESET';
     await e.resetConfirmInput.emit('input');
-    await e.confirmResetBtn.click();
-    const body = JSON.parse(h.calls.find(call => call.url === '/api/reset').options.body);
-    assert.deepEqual(body, {
-      preview_id: 'preview-4',
-      request_id: 'request-1',
-      confirmation: 'RESET',
-      confirm_hq_archive: 'a'.repeat(64)
-    });
+    e.resetArchiveCheck.checked = requested;
+    await e.resetArchiveCheck.emit('change');
+    assert.equal(e.resetConfirmInput.value, '');
+    assert.equal(e.confirmResetBtn.disabled, true);
+    assert.equal(e.resetArchiveCheck.checked, requested);
+    assert.equal(e.resetArchiveDestination.textContent, archiveReview(requested).destination);
   }
+  e.resetConfirmInput.value = 'RESET';
+  await e.resetConfirmInput.emit('input');
+  await e.confirmResetBtn.click();
+  const body = JSON.parse(h.calls.find(call => call.url === '/api/reset').options.body);
+  assert.deepEqual(body, {
+    preview_id: 'preview-4',
+    request_id: 'request-1',
+    confirmation: 'RESET',
+    confirm_hq_archive: 'a'.repeat(64)
+  });
 });
 
 test('an unavailable candidate reports the reason without requiring archive to reset records', async () => {
@@ -642,10 +647,13 @@ test('Start Fresh names the Skills folder and the plugin list under the agents f
     previewResult: {
       ...agentsPreview,
       intent: 'start_fresh',
+      workspace_folders: { trash: true, folders: [] },
       agents_folder: { ...agentsPreview.agents_folder, also_removed: also }
     }
   });
-  await h.review(['resetAgents']);
+  await h.elements.startFreshBtn.click();
+  h.elements.resetConfirmInput.value = 'RESET';
+  await h.elements.resetConfirmInput.emit('input');
   assert.equal(h.elements.resetAgentsFolderAlso.hidden, false);
   assert.deepEqual(
     h.elements.resetAgentsFolderAlsoList.children.map(item => item.children[0].textContent),
@@ -716,6 +724,7 @@ test('Start Fresh review hands off to its own status without clearing browser st
     id: 'fresh-preview',
     operation_id: 'fresh-operation',
     intent: 'start_fresh',
+    workspace_folders: { trash: true, folders: [] },
     selected: ['settings', 'agents', 'app_records', 'identity_progress'],
     categories: preview.categories
   };
@@ -739,7 +748,7 @@ test('Start Fresh review hands off to its own status without clearing browser st
   });
 
   await h.elements.startFreshBtn.click();
-  assert.equal(h.calls[0].url, '/api/reset/preview?intent=start_fresh');
+  assert.equal(h.calls[0].url, '/api/reset/preview?intent=start_fresh&workspace_folders=trash');
   assert.match(h.elements.confirmResetBtn.textContent, /Start Fresh/i);
   assert.match(h.elements.resetConfirmTitleText.textContent, /Start Fresh/i);
   assert.match(h.elements.resetConfirmWarning.textContent, /detached/i);
@@ -760,7 +769,11 @@ test('Start Fresh review hands off to its own status without clearing browser st
 });
 
 test('pending Start Fresh preserves browser data and its recovery receipt', async () => {
-  const freshPreview = { ...preview, intent: 'start_fresh' };
+  const freshPreview = {
+    ...preview,
+    intent: 'start_fresh',
+    workspace_folders: { trash: true, folders: [] }
+  };
   const pending = operation('awaiting_restart');
   pending.operation.intent = 'start_fresh';
   const h = harness({
@@ -1009,7 +1022,12 @@ test('visiting Settings after a completed reset does not hijack a fresh review',
 });
 
 test('repeated reviews reuse one dialog instance so Cancel always closes it', async () => {
-  const h = harness({ previewResult: pluginPreview });
+  const h = harness({
+    previewResult: url =>
+      url.includes('start_fresh')
+        ? { ...preview, intent: 'start_fresh', workspace_folders: { trash: true, folders: [] } }
+        : pluginPreview
+  });
   await h.review(['resetInstalledPlugins']);
   await h.elements.resetConfirmModal.emit('hidden.bs.modal');
   // A second review of a different scope must not construct a competing dialog
@@ -1044,4 +1062,79 @@ test('the Installed plugins checkbox is described and kept out of Start Fresh', 
     false,
     'Start Fresh must not present itself as the installed-plugins control'
   );
+});
+
+test('Start Fresh defaults to the listed folders and requires a fresh confirmation after each switch', async () => {
+  for (const finalTrash of [true, false]) {
+    let count = 0;
+    const h = harness({
+      previewResult(url) {
+        const trash =
+          new URL(url, 'http://localhost').searchParams.get('workspace_folders') === 'trash';
+        return {
+          ...agentsPreview,
+          intent: 'start_fresh',
+          id: 'review-' + ++count,
+          scope_digest: 'a'.repeat(64),
+          workspace_folders: {
+            root: '/test/Ori Workspaces',
+            trash,
+            folders: trash ? ['personal-hq', 'albums'] : [],
+            kept: 1
+          }
+        };
+      }
+    });
+    const e = h.elements;
+    await e.startFreshBtn.click();
+    assert.equal(e.resetArchiveReview.hidden, true);
+    assert.equal(e.resetWorkspaceTrash.checked, true);
+    assert.equal(e.resetWorkspacePath.textContent, '/test/Ori Workspaces');
+    assert.deepEqual(
+      e.resetWorkspaceList.children.map(li => li.children[0].textContent),
+      ['personal-hq', 'albums']
+    );
+    assert.match(e.resetWorkspaceCheckLabel.textContent, /2 folders/);
+    for (const choice of finalTrash
+      ? [e.resetWorkspaceKeep, e.resetWorkspaceTrash]
+      : [e.resetWorkspaceKeep]) {
+      e.resetAgentsFolderCheck.checked = true;
+      e.resetWorkspaceCheck.checked = true;
+      e.resetConfirmInput.value = 'RESET';
+      await e.resetConfirmInput.emit('input');
+      choice.checked = true;
+      await choice.emit('change');
+      assert.equal(e.resetConfirmInput.value, '');
+      assert.equal(e.resetAgentsFolderCheck.checked, false);
+      assert.equal(e.resetWorkspaceCheck.checked, false);
+      assert.equal(e.confirmResetBtn.disabled, true);
+    }
+    e.resetConfirmInput.value = 'RESET';
+    e.resetAgentsFolderCheck.checked = true;
+    await e.resetConfirmInput.emit('input');
+    assert.equal(e.resetWorkspaceConfirm.hidden, !finalTrash);
+    assert.equal(e.confirmResetBtn.disabled, finalTrash);
+    if (finalTrash) {
+      e.resetWorkspaceCheck.checked = true;
+      await e.resetWorkspaceCheck.emit('change');
+    }
+    await e.confirmResetBtn.click();
+    const body = JSON.parse(h.calls.find(call => call.url === '/api/reset').options.body);
+    assert.equal(body.preview_id, 'review-' + count);
+    assert.equal(body.confirm_workspace_trash, finalTrash ? 'a'.repeat(64) : undefined);
+    assert.equal('confirm_hq_archive' in body, false);
+  }
+});
+
+test('a mismatched keep response cannot authorize Trash', async () => {
+  const h = harness({
+    previewResult: {
+      ...preview,
+      intent: 'start_fresh',
+      workspace_folders: { trash: false, folders: [] }
+    }
+  });
+  await h.elements.startFreshBtn.click();
+  assert.equal(h.elements.confirmResetBtn.disabled, true);
+  assert.match(h.elements.resetOperationStatus.textContent, /unavailable/);
 });

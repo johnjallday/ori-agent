@@ -107,8 +107,19 @@ type Preview struct {
 	// AgentsFolder is present when the reset removes the user's agents from
 	// their Workspace Directory. That folder is visible to the user and may be
 	// synced to other machines, so it needs its own confirmation.
-	AgentsFolder *AgentsFolderReview `json:"agents_folder,omitempty"`
-	HQArchive    *HQArchiveReview    `json:"hq_archive,omitempty"`
+	AgentsFolder     *AgentsFolderReview    `json:"agents_folder,omitempty"`
+	HQArchive        *HQArchiveReview       `json:"hq_archive,omitempty"`
+	WorkspaceFolders *WorkspaceFolderReview `json:"workspace_folders,omitempty"`
+}
+
+// WorkspaceFolderReview names whole folders, relative to Root. Only the
+// server can select them. A keep review carries no move authority.
+type WorkspaceFolderReview struct {
+	Root    string   `json:"root"`
+	Trash   bool     `json:"trash"`
+	Folders []string `json:"folders"`
+	Kept    int      `json:"kept"`
+	Notice  string   `json:"notice,omitempty"`
 }
 
 // HQArchiveReview is display and consent evidence only. Execution never takes
@@ -151,7 +162,8 @@ type ExecuteRequest struct {
 	ConfirmAgentsFolder string `json:"confirm_agents_folder,omitempty"`
 	// ConfirmHQArchive is the reviewed scope digest, repeated only when the
 	// person explicitly opts in. It cannot provide a path or expand scope.
-	ConfirmHQArchive string `json:"confirm_hq_archive,omitempty"`
+	ConfirmHQArchive      string `json:"confirm_hq_archive,omitempty"`
+	ConfirmWorkspaceTrash string `json:"confirm_workspace_trash,omitempty"`
 }
 
 type OperationState string
@@ -213,17 +225,18 @@ type CategoryResult struct {
 // process identity, resolved targets and confirmation tokens never come back
 // as executable input. Revision changes let stale tabs detect an update.
 type Operation struct {
-	SchemaVersion int              `json:"schema_version"`
-	ID            string           `json:"id"`
-	Intent        Intent           `json:"intent"`
-	State         OperationState   `json:"state"`
-	Revision      uint64           `json:"revision"`
-	Results       []CategoryResult `json:"results"`
-	Blockers      []Blocker        `json:"blockers"`
-	Restart       RestartInfo      `json:"restart"`
-	CreatedAt     time.Time        `json:"created_at"`
-	UpdatedAt     time.Time        `json:"updated_at"`
-	HQArchive     *HQArchiveResult `json:"hq_archive,omitempty"`
+	SchemaVersion  int                   `json:"schema_version"`
+	ID             string                `json:"id"`
+	Intent         Intent                `json:"intent"`
+	State          OperationState        `json:"state"`
+	Revision       uint64                `json:"revision"`
+	Results        []CategoryResult      `json:"results"`
+	Blockers       []Blocker             `json:"blockers"`
+	Restart        RestartInfo           `json:"restart"`
+	CreatedAt      time.Time             `json:"created_at"`
+	UpdatedAt      time.Time             `json:"updated_at"`
+	HQArchive      *HQArchiveResult      `json:"hq_archive,omitempty"`
+	WorkspaceTrash *WorkspaceTrashResult `json:"workspace_trash,omitempty"`
 	// Cancellation is present exactly on a canceled receipt and omitted
 	// otherwise, so every earlier receipt keeps its canonical bytes.
 	Cancellation *Cancellation `json:"cancellation,omitempty"`
@@ -248,4 +261,9 @@ type HQArchiveResult struct {
 	Outcome     Outcome `json:"outcome"`
 	Destination string  `json:"destination"`
 	Message     string  `json:"message"`
+}
+
+type WorkspaceTrashResult struct {
+	Outcome Outcome `json:"outcome"`
+	Count   int     `json:"count"`
 }

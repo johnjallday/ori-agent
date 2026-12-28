@@ -138,7 +138,7 @@ func readCancelEvidence(lease *resetstate.Lease) (receipt, policy []byte, err er
 }
 
 // cancelReceipt builds the canceled receipt from a blocked one. Only the state,
-// revision, blocker list, cancellation record and timestamp change: every
+// revision, blocker list, pending Trash result, cancellation record and timestamp change. Every
 // category result stays exactly as it was, still pending, because nothing ran.
 func cancelReceipt(blocked *journal, verdict CancelVerdict, now time.Time) (*journal, error) {
 	if !verdict.Eligible || verdict.OperationID != blocked.Operation.ID || verdict.Revision != blocked.Operation.Revision {
@@ -157,6 +157,9 @@ func cancelReceipt(blocked *journal, verdict CancelVerdict, now time.Time) (*jou
 		PriorBlocker: blocked.Operation.Blockers[0].Code,
 	}
 	canceled.Operation.State = StateCanceled
+	if canceled.Operation.WorkspaceTrash != nil {
+		canceled.Operation.WorkspaceTrash.Outcome = OutcomePending
+	}
 	canceled.Operation.Revision++
 	canceled.Operation.Blockers = []Blocker{}
 	canceled.Operation.UpdatedAt = now.UTC()

@@ -87,6 +87,11 @@ func resetPreviewSelection(raw string) (settingsreset.Intent, []settingsreset.Ca
 			if len(values) != 1 {
 				return "", nil, options, settingsreset.ErrInvalidSelection
 			}
+		case "workspace_folders":
+			if len(values) != 1 || (values[0] != "trash" && values[0] != "keep") || intent != settingsreset.IntentStartFresh || query.Has("archive_personal_hq") {
+				return "", nil, options, settingsreset.ErrInvalidSelection
+			}
+			options.WorkspaceFolders = values[0]
 		case "archive_personal_hq":
 			if len(values) != 1 || (values[0] != "true" && values[0] != "false") {
 				return "", nil, options, settingsreset.ErrInvalidSelection
@@ -108,7 +113,7 @@ func resetPreviewSelection(raw string) (settingsreset.Intent, []settingsreset.Ca
 		}
 	}
 	if hasLegacy {
-		if query.Has("category") || query.Has("archive_personal_hq") {
+		if query.Has("category") || query.Has("archive_personal_hq") || query.Has("workspace_folders") {
 			return "", nil, options, settingsreset.ErrInvalidSelection
 		}
 		if !query.Has("intent") {
