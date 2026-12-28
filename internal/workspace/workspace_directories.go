@@ -79,6 +79,9 @@ func (w *Workspace) UpdateDirectoryReference(dir DirectoryReference) error {
 			}
 			dir.UpdatedAt = time.Now()
 			dir.WorkspaceID = w.ID
+			if dir.Path != w.DirectoryReferences[i].Path {
+				dir.BaseProjectMarker = ""
+			}
 			// Preserve created timestamp
 			dir.CreatedAt = w.DirectoryReferences[i].CreatedAt
 			w.DirectoryReferences[i] = dir

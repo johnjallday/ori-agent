@@ -597,3 +597,11 @@ dialog.base-guide > p:empty {
   margin-top: 0.45rem;
   overflow-wrap: anywhere;
 }
+.home-review .base-project-list label {
+  grid-template-columns: auto 1fr;
+  gap: 1rem;
+}
+.base-project-list small {
+  display: block;
+  margin-top: 0.15rem;
+}

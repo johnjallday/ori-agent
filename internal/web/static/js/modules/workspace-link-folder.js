@@ -127,13 +127,24 @@ export function openChooseFolder({
   fetchImpl,
   copy = CHOOSE_FOLDER_COPY
 } = {}) {
-  const title = 'Choose a folder';
+  return openFolderSelection({
+    workspaceId,
+    title: 'Choose a folder',
+    copy,
+    fetchImpl,
+    onSelected: async selection => {
+      const chosen = await linkChosenFolder(workspaceId, selection, suggestFrom, fetchImpl);
+      await onChosen?.(chosen);
+      return true;
+    }
+  });
+}
+
+// Return only the scoped picker token. A review can use this same native
+// or typed selection without passing through the link action.
+export function openFolderSelection({ workspaceId, title, copy, fetchImpl, onSelected }) {
   const request = fetchImpl || globalThis.fetch;
-  const link = async selection => {
-    const chosen = await linkChosenFolder(workspaceId, selection, suggestFrom, fetchImpl);
-    await onChosen?.(chosen);
-    return true;
-  };
+  const link = token => picker.dialog.open && onSelected(token);
   const picker = openFolderPathDialog({
     heading: title,
     title,

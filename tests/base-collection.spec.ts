@@ -189,3 +189,75 @@ test('live local suggestion groups only reviewed materials, without a goal', asy
   expect(visits).toEqual([]);
   expect((await get(api + '/base-guide')).confirmed).toBeUndefined();
 });
+
+test('discover six projects, exclude one and link only five directories', async ({
+  page,
+  request
+}) => {
+  test.setTimeout(70000);
+  const api = await addBase(page, true);
+  const { get } = client(request);
+  const before = (await get('/api/workspaces')).folders.length;
+  const home = await sandboxHome(request, sandbox!);
+  const root = join(home, 'Development ' + randomUUID().slice(0, 5));
+  mkdirSync(root);
+  const names = ['Atlas', 'Beacon', 'Compass', 'Drift', 'Elm', 'Field'];
+  const markers = [
+    'go.mod',
+    'package.json',
+    'pyproject.toml',
+    'requirements.txt',
+    'Cargo.toml',
+    '.git'
+  ];
+  for (const [i, name] of names.entries()) {
+    mkdirSync(join(root, name));
+    writeFileSync(join(root, name, markers[i]), 'Unchanged', { flag: 'wx' });
+  }
+  const empty = join(root, 'Notes');
+  mkdirSync(empty);
+  const sheet = page.locator('dialog.base-guide[open]');
+  const picker = page.locator('dialog.folder-path-dialog');
+  const choose = async (path: string) => {
+    await picker.locator('input').fill(path);
+    await picker.getByText('Use this path').press('Enter');
+    await expect(picker).toHaveCount(0);
+  };
+  const links = async () =>
+    (await get(api + '/directories')).directories.filter((d: any) => !d.internal);
+  await page.locator('[data-guide=open]').press('Enter');
+  await shot(page, '04-software');
+  await sheet.getByText('Choose a projects folder').click();
+  await choose(empty);
+  await expect(sheet).toContainText('No projects found');
+  await shot(page, '04-empty');
+  await sheet.getByText('Pick individual projects').click();
+  await choose(join(root, 'Atlas'));
+  await expect(sheet).toContainText('Review 1 project');
+  await sheet.getByText('Pick another project').click();
+  await choose(join(root, 'Atlas'));
+  await expect(sheet).toContainText('already in this review');
+  await shot(page, '04-duplicate');
+  await sheet.getByText('Back', { exact: true }).press('Enter');
+  await sheet.getByText('Choose a projects folder').click();
+  await choose(root);
+  await expect(sheet.getByRole('checkbox')).toHaveCount(6);
+  await sheet.getByText('Clear all').click();
+  await expect(sheet.getByText('Link 0 projects')).toBeDisabled();
+  await sheet.getByText('Select all').press('Enter');
+  await sheet.getByRole('checkbox', { name: /Field/ }).press('Space');
+  expect(await links()).toHaveLength(0);
+  await shot(page, '04-projects');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot(page, '04-projects-mobile');
+  await sheet.getByText('Link 5 projects').press('Enter');
+  await expect(sheet).toContainText('5 projects linked.');
+  await sheet.getByText('Done', { exact: true }).press('Enter');
+  await page.reload();
+  const refs = await links();
+  expect(refs.map((d: any) => d.path).sort()).toEqual(names.slice(0, -1).map(n => join(root, n)));
+  expect(refs.every((d: any) => d.access === 'read' && d.base_project_marker)).toBe(true);
+  expect((await get('/api/workspaces')).folders).toHaveLength(before);
+  for (const [i, name] of names.entries())
+    expect(readFileSync(join(root, name, markers[i]), 'utf8')).toBe('Unchanged');
+});

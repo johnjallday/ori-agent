@@ -1142,6 +1142,9 @@ type DirectoryReference struct {
 	// Purpose is empty for user-visible references. sample_library references are
 	// owned by the compiled capability and are never exposed as generic file roots.
 	Purpose string `json:"purpose,omitempty"`
+	// BaseProjectMarker is a display label on an explicitly reviewed Base
+	// link. It never grants access or activates software workspace setup.
+	BaseProjectMarker string `json:"base_project_marker,omitempty"`
 	// AttachedFileStamp compares the exact file selected during project setup.
 	// It grants no access and is never supplied by the desktop-open action.
 	AttachedFileStamp string `json:"attached_file_stamp,omitempty"`

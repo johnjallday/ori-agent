@@ -1,6 +1,7 @@
 import { chromeText as text } from './workspace-command-chrome.js';
 import { openCollectedForm } from './music-collected.js';
 import { node, button } from './personal-vault.js';
+import { softwareStart } from './base-projects.js';
 import { reviewBaseGroups } from './base-groups.js';
 import {
   sourcePicker,
@@ -247,6 +248,9 @@ function openGuide(c, env, state, organize = false) {
   const saved = state?.data.draft || state?.data.confirmed;
   // Existing four-step drafts and preference edits keep their exact progress.
   const collecting = guided && !saved;
+  const software =
+    c.baseCollection?.id === id && c.baseCollection.collected?.collection?.interest === 'code';
+  let materials = false;
   let scratch = false;
   const omitted = new Set();
   let purpose = saved?.purpose || '';
@@ -740,11 +744,55 @@ function openGuide(c, env, state, organize = false) {
         })
       );
     body.replaceChildren(heading);
-    if (collecting) {
+    if (software && (collecting || !guided) && !materials && !scratch) {
+      softwareStart({
+        id,
+        header,
+        body,
+        heading,
+        footer,
+        manager,
+        active,
+        busy,
+        status,
+        leave,
+        back: () => render(),
+        ordinary: () => {
+          materials = true;
+          render();
+        },
+        scratch: collecting
+          ? () => {
+              scratch = true;
+              render();
+            }
+          : null,
+        later: collecting
+          ? () =>
+              run(async () => {
+                await write('later');
+                leave();
+              })
+          : null,
+        linked: async message => {
+          if (!active()) return;
+          await c.page.loadDirectories();
+          if (active()) await env.refresh();
+          if (active()) render(message);
+        }
+      });
+    } else if (collecting) {
       if (scratch) goalStep();
       else collectionStep();
     } else if (preview) reviewSend();
     else [purposeStep, sourcesStep, areaStep, helpStep][step - 1]();
+    if (software && materials && !scratch)
+      footer.prepend(
+        button('Projects', () => {
+          materials = false;
+          render();
+        })
+      );
     dialog.scrollTop = body.scrollTop = 0;
     heading.focus({ preventScroll: true });
     if (message) status(message);
