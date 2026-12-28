@@ -271,3 +271,20 @@ test('manager citations use the reviewed subset, including duplicate names', asy
   const choices = lookChoices({ choices: [{ action: 'explore', evidence: [2, 3] }] }, plan);
   assert.deepEqual(choices[0].titles, ['Roadmap.md', 'Atlas']);
 });
+
+test('documents stay distinguishable after exclusions without sending local labels', async () => {
+  const { lookLocations } = await import('./base-look.js');
+  const catalog = ['folder:two', 'folder:one'].map(key => ({
+    key,
+    kind: 'Folder',
+    title: 'Atlas'
+  }));
+  const labels = [
+    catalog[0],
+    { parent: 1, kind: 'Folder', title: 'Docs' },
+    { parent: 2, kind: 'File', title: 'Roadmap.md' }
+  ];
+  const locations = lookLocations(labels, catalog, new Set(['folder:two']));
+  assert.equal(locations[2].parent, 'Atlas (Folder · 2 of 2) › Docs');
+  assert.equal(labels[0].title, 'Atlas');
+});

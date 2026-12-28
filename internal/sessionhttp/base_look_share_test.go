@@ -95,7 +95,27 @@ func TestBaseLookOmitPrunesDescendantsAndDoesNotRefill(t *testing.T) {
 	}
 }
 
-func TestBaseLookRechecksManagerSourcesAndOwnerAfterSend(t *testing.T) {
+func TestBaseLookRevokedLinkStopsSharingBeforeSend(t *testing.T) {
+	h, ws, a, _ := lookFixture(t)
+	h.SetWelcomePlanner(func(string, string) WelcomePlanner {
+		return WelcomePlanner{Provider: "local", Model: "m", Pin: "one", Send: func(context.Context, string, string) (string, error) {
+			t.Fatal("shared a removed folder")
+			return "", nil
+		}}
+	})
+	a = inspectFixture(t, h, ws, a)
+	var preview lookPreview
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &preview)
+	if err := h.workspaceTaskStore.Update(ws.ID, func(current *workspace.Workspace) error {
+		return current.DeleteDirectoryReference("Atlas")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a.Action, a.Review = "look_suggest", preview.Review
+	welcomePost(t, ws.ID, h.BaseGuide, a, 409, nil)
+}
+
+func TestBaseLookRechecksSourcesAfterSend(t *testing.T) {
 	h, ws, a, atlas := lookFixture(t)
 	a = inspectFixture(t, h, ws, a)
 	calls := 0

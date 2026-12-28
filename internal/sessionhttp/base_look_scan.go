@@ -91,15 +91,12 @@ func (c lookCatalog) scan(rows []groupLabel, req lookRequest, guards folderpath.
 }
 
 func (s *lookScan) blockedRoot(root string) bool {
-	if workspace.BaseReviewExcluded(filepath.Base(root), true) {
-		return true
-	}
-	for path := root; ; path = filepath.Dir(path) {
-		if s.blocked[foldedLookName(path)] || s.omitNames[foldedLookName(filepath.Base(path))] {
+	// A link directly to a child of an ignored directory must not bypass
+	// the same exclusions as a walk from its parent. Stop at HOME itself.
+	for path := root; path != s.guards.HomeDir && filepath.Dir(path) != path; path = filepath.Dir(path) {
+		name := filepath.Base(path)
+		if s.blocked[foldedLookName(path)] || s.omitNames[foldedLookName(name)] || workspace.BaseReviewExcluded(name, true) {
 			return true
-		}
-		if filepath.Dir(path) == path {
-			break
 		}
 	}
 	return false

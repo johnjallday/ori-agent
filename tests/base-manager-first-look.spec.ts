@@ -1,16 +1,39 @@
 import { observeLocalManager } from './helpers/base-look-ollama';
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, realpathSync, mkdirSync, writeFileSync } from 'node:fs';
+import {
+  readFileSync,
+  realpathSync,
+  readdirSync,
+  statSync,
+  mkdirSync,
+  writeFileSync
+} from 'node:fs';
 import { join } from 'node:path';
 import { installLocalCdn } from './helpers/offline-cdn';
 import { client, sandboxHome } from './helpers/music-shortlist-base';
-import { baseManagerModels, confirmBaseManagers } from './helpers/base-managers';
+import { confirmBaseManagers } from './helpers/base-managers';
+import { looksModel } from './helpers/looks-model';
 
 const sandbox = process.env.ORI_LOOK_SANDBOX;
 const evidence = 'tasks/evidence-base-manager-first-look';
 test.skip(!sandbox, 'Requires a split-profile wt demo and a loopback LM Studio stand-in');
-baseManagerModels();
+let standIn: Awaited<ReturnType<typeof looksModel>> | undefined;
+
+function snapshot(dir: string) {
+  return readdirSync(dir, { recursive: true, encoding: 'utf8' })
+    .sort()
+    .map(name => {
+      const path = join(dir, name);
+      const stat = statSync(path);
+      return {
+        name,
+        modified: stat.mtimeMs,
+        inode: stat.ino,
+        contents: stat.isFile() ? readFileSync(path, 'utf8') : null
+      };
+    });
+}
 
 async function shot(page: Page, name: string) {
   await page.screenshot({ path: join(evidence, name + '.png'), animations: 'disabled' });
@@ -75,6 +98,12 @@ async function start(page: Page, request: APIRequestContext, code = false, model
 
 test.beforeEach(async ({ baseURL }) => {
   expect(baseURL).toMatch(/^http:\/\/localhost:\d+$/);
+  standIn = await looksModel(['stand-in-one']);
+});
+
+test.afterEach(async () => {
+  await standIn?.stop();
+  standIn = undefined;
 });
 
 test('choose materials from setup, skip and return from Overview without inspection', async ({
@@ -208,6 +237,71 @@ test('an unavailable model leaves the local review intact', async ({ page, reque
   await expect(sheet).toHaveCount(0);
 });
 
+test('close during inspection, then finish locally with the model offline', async ({
+  page,
+  request
+}) => {
+  const { api, sheet, press, dir, get } = await start(page, request, true);
+  const before = snapshot(dir);
+  const workspaces = (await get('/api/workspaces')).folders.length;
+  await standIn!.stop();
+  standIn = undefined;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+  const actions: string[] = [];
+  page.on('request', r => {
+    if (r.method() === 'POST' && r.url().endsWith('/base-guide'))
+      actions.push(r.postDataJSON().action);
+  });
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => (release = resolve));
+  const endpoint = '**' + api + '/base-guide';
+  await press('Review my Base');
+  await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
+  await page.route(
+    endpoint,
+    async route => {
+      await hold;
+      await route.abort();
+    },
+    { times: 1 }
+  );
+  await press('Inspect on this device');
+  await expect(sheet.getByRole('status')).toContainText('Checking names');
+  await page.keyboard.press('Escape');
+  release();
+  await expect(sheet).toHaveCount(0);
+  await page.locator('[data-guide=look]').press('Enter');
+  await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
+  await press('Inspect on this device');
+  await expect(sheet).toContainText('Roadmap.md');
+  await expect(sheet).not.toContainText('Secret');
+  await shot(page, '06-local-dark');
+  await press('Review what to share');
+  await press('Back to first look');
+  expect(actions).toEqual([
+    'look_sources',
+    'look_inspect',
+    'look_sources',
+    'look_inspect',
+    'look_preview'
+  ]);
+  await press('Review what to share');
+  const send = sheet.getByRole('button', { name: 'Send to manager' });
+  await expect(send.or(sheet.getByRole('alert'))).toBeVisible();
+  if (await send.isVisible()) await press('Send to manager');
+  await expect(sheet.getByRole('alert')).toContainText(/unavailable|No usable reply/);
+  await expect(send).toHaveCount(0);
+  await shot(page, '06-disconnected');
+  await press('Back to first look');
+  await expect(sheet).toContainText('Roadmap.md');
+  await press('Done');
+  await expect(sheet).toHaveCount(0);
+  expect(actions.filter(action => action === 'look_suggest').length).toBeLessThanOrEqual(1);
+  expect(snapshot(dir)).toEqual(before);
+  expect((await get('/api/workspaces')).folders).toHaveLength(workspaces);
+});
+
 test('live manager receives only reviewed evidence and offers a confirmed next step', async ({
   page,
   request
@@ -231,6 +325,17 @@ test('live manager receives only reviewed evidence and offers a confirmed next s
     mkdirSync(join(dir, 'Atlas', 'Briefs'));
     writeFileSync(join(dir, 'Atlas', 'Briefs', 'Meeting.txt'), 'Unapproved discussion', {
       flag: 'wx'
+    });
+    const files = snapshot(dir);
+    const otherWrites: string[] = [];
+    page.on('request', r => {
+      const path = new URL(r.url()).pathname;
+      if (['GET', 'HEAD', 'OPTIONS'].includes(r.method())) return;
+      if (
+        (path.startsWith('/api/workspaces') && path !== api + '/base-guide') ||
+        path.includes('/index')
+      )
+        otherWrites.push(path);
     });
     await press('Inspect on this device');
     await press('Continue');
@@ -328,9 +433,8 @@ test('live manager receives only reviewed evidence and offers a confirmed next s
     expect(room.items).toHaveLength(1);
     expect(room.collection.groups).toBeUndefined();
     expect((await get('/api/workspaces')).folders).toHaveLength(before);
-    expect(readFileSync(join(dir, 'Atlas', 'Roadmap.md'), 'utf8')).toBe(
-      'Plan a rehearsal on Tuesday. Confirm speakers.'
-    );
+    expect(otherWrites).toEqual([]);
+    expect(snapshot(dir)).toEqual(files);
   } finally {
     await relay.stop();
   }

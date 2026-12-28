@@ -14,6 +14,21 @@ export function lookCounts(result) {
   );
 }
 
+// Keep the room's stable ordinal on duplicate top-level labels and the
+// full local ancestry when two projects have e.g. Docs / Roadmap.md.
+// These display labels are never part of the manager's request.
+export function lookLocations(labels, catalog, selected) {
+  const roots = reviewRows(catalog).filter(row => selected.has(row.key));
+  const locations = [];
+  for (const [i, row] of labels.entries()) {
+    const detail = roots[i]?.detail;
+    const title = detail && detail !== row.kind ? row.title + ' (' + detail + ')' : row.title;
+    const parent = row.parent ? locations[row.parent - 1].trail : '';
+    locations.push({ title, parent, trail: parent ? parent + ' › ' + title : title });
+  }
+  return locations;
+}
+
 function localTree(labels) {
   const tree = node('div', '', 'look-tree');
   const children = new Map();
@@ -35,7 +50,10 @@ function localTree(labels) {
       row.status,
       items && items.length + ' listed'
     ];
-    name.append(node('strong', row.title), node('small', detail.filter(Boolean).join(' · ')));
+    name.append(
+      node('strong', row.location.title),
+      node('small', detail.filter(Boolean).join(' · '))
+    );
     block.append(name);
     if (items) {
       block.open = !row.parent || labels.length < 30;
@@ -210,8 +228,10 @@ export function reviewBase({
   function inspectMore(look) {
     return run('Checking names on this device…', async signal => {
       const result = await request('look_inspect', look, undefined, signal);
-      if (current())
-        summary(result, { ...look, pages: result.pages, inspection: result.inspection });
+      if (!current()) return;
+      const locations = lookLocations(result.labels, catalog.labels, selected);
+      result.labels.forEach((row, i) => (row.location = locations[i]));
+      summary(result, { ...look, pages: result.pages, inspection: result.inspection });
     });
   }
   function summary(result, look) {
@@ -279,9 +299,9 @@ export function reviewBase({
       for (const [i, item] of payload.items.entries()) {
         const row = node('div', '', 'guide-name');
         const info = node('div');
-        const parent = item.parent && payload.items[item.parent - 1].title;
+        const { parent, title } = result.labels[plan.positions[i] - 1].location;
         info.append(
-          node('strong', item.title),
+          node('strong', title),
           node(
             'small',
             [item.kind, parent && 'In ' + parent, item.marker, item.status]
@@ -292,7 +312,7 @@ export function reviewBase({
         const remove = button('Remove', () =>
           preview(result, { ...look, omit: [...(look.omit || []), plan.positions[i]] })
         );
-        remove.setAttribute('aria-label', 'Remove ' + item.title + ' from summary');
+        remove.setAttribute('aria-label', 'Remove ' + title + ' from summary');
         row.append(info, remove);
         list.append(row);
       }
@@ -403,15 +423,12 @@ export function reviewBase({
     );
     for (const doc of advice.documents) {
       const row = items[doc.id - 1];
-      const owner = items[row.parent - 1];
+      const local = result.labels[plan.positions[doc.id - 1] - 1];
       const card = node('div', '', 'guide-summary look-choice');
       const q = { document: doc.id, question: advice.question, proof: advice.proof };
       card.append(
         node('strong', row.title),
-        node(
-          'small',
-          'In ' + owner.title + ' · ' + result.labels[plan.positions[doc.id - 1] - 1].modified
-        ),
+        node('small', 'In ' + local.location.parent + ' · ' + local.modified),
         node('p', doc.reason),
         button('Read ' + row.title + ' locally', () =>
           run('Reading only ' + row.title + '…', async signal => {
@@ -440,6 +457,7 @@ export function reviewBase({
       throw Error('Couldn’t verify this excerpt. Return to your first look.');
     body.append(
       node('strong', data.title),
+      node('small', 'In ' + result.labels[preview.positions[0] - 1].location.parent),
       node('p', data.question),
       node('blockquote', text, 'look-quote'),
       node('small', truncated ? 'Truncated · Only the beginning is shown.' : 'End of excerpt')

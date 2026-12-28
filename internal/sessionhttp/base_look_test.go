@@ -142,3 +142,33 @@ func TestBaseLookPagesAndUnavailableLinks(t *testing.T) {
 		t.Fatalf("%+v", missing)
 	}
 }
+
+func TestBaseLookDirectLinksUnderIgnoredFoldersAreSkipped(t *testing.T) {
+	h, ws, a, atlas := lookFixture(t)
+	for _, parent := range []string{"node_modules", ".private", "Generated"} {
+		root := testProjectFolder(t, filepath.Join(atlas, parent), "Docs", "Hidden.txt")
+		if err := h.workspaceTaskStore.Update(ws.ID, func(w *workspace.Workspace) error {
+			return w.AddDirectoryReference(workspace.DirectoryReference{ID: parent, Name: "Docs", Path: root})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.Action, a.Look = "look_sources", &lookRequest{}
+	var catalog lookCatalog
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &catalog)
+	a.Action = "look_inspect"
+	a.Look.Snapshot = catalog.Snapshot
+	a.Look.Selection = []string{"folder:Atlas", "folder:node_modules", "folder:.private", "folder:Generated"}
+	var first, next lookResult
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &first)
+	a.Look.Inspection, a.Look.Pages = first.Inspection, first.Pages
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &next)
+	if next.More || next.Skipped != 7 || next.Unavailable != 0 || len(next.Labels) != 5 {
+		t.Fatalf("unexpected access through a direct link: %+v", next)
+	}
+	for _, row := range next.Labels[1:4] {
+		if row.Status != "Skipped" {
+			t.Fatal(row)
+		}
+	}
+}
