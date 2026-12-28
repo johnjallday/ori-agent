@@ -1222,7 +1222,7 @@
       return;
     }
     var districtEl = activityElement(container, { kind: 'district', id: placeId });
-    var record = ((lastWorldLayout && lastWorldLayout.districts) || []).filter(function (item) {
+    var record = ((visibleLayout && visibleLayout.districts) || []).filter(function (item) {
       return item.id === placeId;
     })[0];
     var tag = districtEl && districtEl.querySelector('.ws-map-district-tag');
@@ -1867,7 +1867,7 @@
         var members = membersByGroup[w.id] || [];
         var subs = members.filter(isSubGroup);
         if (!subs.length) {
-          var block = memberBlock(members.length);
+          var block = opts.plots?.get(w.id) || memberBlock(members.length);
           return { kind: 'group', ws: w, members: members, subs: [], w: block.w, h: block.h };
         }
         // Sub-districts first, each a block of its own members, then the
@@ -1943,7 +1943,7 @@
       }
       // On later shelves leave a lot for the group's sign, instead of drawing
       // its controls across the preceding row. Saved anchors still win.
-      var signRows = isl.kind === 'group' && shelfRow > 0 ? 1 : 0;
+      var signRows = isl.kind === 'group' && !opts.plots?.has(isl.ws.id) && shelfRow > 0 ? 1 : 0;
       var baseCol = col,
         baseRow = shelfRow + signRows;
       if (isl.kind === 'group' && isl.parts) {
@@ -2110,7 +2110,7 @@
     var opts = options || {};
     var savedInput = opts.positions || {};
     var viewport = opts.viewport || DEFAULT_VIEWPORT;
-    var grid = computeMapLayout(workspaces, { maxCols: FALLBACK_COLS });
+    var grid = computeMapLayout(workspaces, { maxCols: FALLBACK_COLS, plots: opts.plots });
 
     // 1. Keep only saved anchors that are safe numbers AND belong to a record
     //    this map is actually drawing. A coordinate for a trashed or deleted
@@ -2496,6 +2496,7 @@
       });
     }
 
+    if (opts.plots) placeBasePreviews(opts.plots, nodes, districts, hiddenNodes, hqSite);
     if (!scope) placeGroupSigns(nodes, districts, hqSite);
     // This is scenery with a control, not a workspace ID. Place it last, after
     // saved positions, collapsed districts and signs have claimed their space.
@@ -2535,6 +2536,118 @@
       bounds: bounds,
       world: expandWorld(bounds, viewport)
     };
+  }
+
+  // Home previews have no addresses. Remove the descendants *before* the
+  // fallback grid claims saved cells, so even a thousand distant projects
+  // cannot move the other buildings, the HQ site or Fit all.
+  function homeLayout(rows, options, full) {
+    const plots = new Map();
+    const hidden = new Set();
+    const groups = { ...(options.groupPresentations || layoutState.groups) };
+    const positions = { ...options.positions };
+    for (const base of rows) {
+      if (base.parent_id || !baseDistrict(base)) continue;
+      const children = scopeWorkspacesToGroup(rows, base.id).slice(1);
+      for (const child of children) hidden.add(child.id);
+      const members = children.filter(row => !isGroup(row)).sort(oldestFirst);
+      const record = safePresentation(groups[base.id]);
+      const count = members.length;
+      plots.set(base.id, {
+        members,
+        children,
+        record,
+        w: Math.max(1, Math.min(3, count)),
+        h: count ? 2 : 1
+      });
+      if (record.frame) positions[base.id] = { x: record.frame.x, y: record.frame.y };
+      groups[base.id] = { ...record, sizingMode: 'auto', frame: null };
+    }
+    if (!plots.size) return full;
+    return computeWorldLayout(
+      rows.filter(row => !hidden.has(row.id)),
+      {
+        ...options,
+        positions,
+        groupPresentations: groups,
+        plots
+      }
+    );
+  }
+
+  function oldestFirst(a, b) {
+    const created = row => Date.parse(row.created_at) || 0;
+    return created(a) - created(b) || (a.id < b.id ? -1 : a.id === b.id ? 0 : 1);
+  }
+
+  // Reserve the whole preview rectangle, including the dotted paths and
+  // overflow button. Saved neighbours always win. Try nearby ground first,
+  // then jump past the blocking rectangles instead of scanning empty space.
+  function placeBasePreviews(plots, nodes, districts, hiddenNodes, hqSite) {
+    const occupied = (hqSite ? nodes.concat(hqSite) : nodes)
+      .map(n => ({
+        x: n.x - DISTRICT_PAD_X,
+        y: n.y - DISTRICT_PAD_Y,
+        width: CELL_W,
+        height: CELL_H
+      }))
+      .concat(districts.filter(d => !plots.has(d.id)));
+    const bases = districts
+      .filter(d => plots.has(d.id))
+      .sort((a, b) => Number(b.saved) - Number(a.saved));
+    for (const district of bases) {
+      const { members, children, record, w, h } = plots.get(district.id);
+      const width = w * CELL_W;
+      const height = h * CELL_H;
+      const box = { x: district.x, y: district.y, width, height };
+      const blocked = point => occupied.some(other => rectsOverlap(point, other));
+      if (blocked(box)) {
+        const candidates = [
+          { ...box, x: box.x - width + CELL_W },
+          { ...box, y: box.y - height },
+          { ...box, x: box.x + CELL_W }
+        ];
+        const free = candidates.find(candidate => !blocked(candidate));
+        if (free) Object.assign(box, free);
+        else {
+          for (const other of occupied.slice().sort((a, b) => a.y - b.y))
+            if (rectsOverlap(box, other)) box.y = other.y + other.height;
+        }
+      }
+      occupied.push({ ...box });
+      // A fold must not move the button out from under the pointer. Lay out
+      // the same island first, then keep only its centred building in bounds.
+      if (district.collapsed) {
+        box.x += (width - CELL_W) / 2;
+        box.width = CELL_W;
+        box.height = CELL_H;
+      }
+      const shown = district.collapsed ? [] : members.length > 3 ? members.slice(0, 2) : members;
+      Object.assign(district, box, {
+        memberCount: members.length,
+        preview: true,
+        conflict: null,
+        sizingMode: record.sizingMode,
+        customFrame: record.frame
+      });
+      for (const ws of children) {
+        const index = shown.indexOf(ws);
+        if (index < 0) {
+          hiddenNodes.push({ id: ws.id, ws, groupId: district.id });
+          continue;
+        }
+        const col = members.length > 3 ? index * 2 : index;
+        nodes.push({
+          id: ws.id,
+          ws,
+          groupId: district.id,
+          preview: true,
+          pinned: members.length > 3,
+          x: box.x + col * CELL_W + 8,
+          y: box.y + CELL_H
+        });
+      }
+    }
   }
 
   // ---------- district effective frames (#346 FR-29 – FR-51) ----------
@@ -3264,7 +3377,11 @@
   var pendingBaseCamera = null;
   // The most recent computed world, held so the camera controls can fit, clamp,
   // and centre without recomputing placement.
+  // Only the complete world supplies coordinates to writes, including
+  // automatic pins, grouping and placement. The camera and activity follow
+  // the drawing, which may have a much smaller footprint on Home.
   var lastWorldLayout = null;
+  var visibleLayout = null;
   // A grouped create briefly emphasizes the exact destination boundary. This
   // is deliberately transient presentation state: it carries no membership or
   // authorization meaning and is never persisted with the layout.
@@ -3298,7 +3415,7 @@
     // anchored to a screen point, so it stops meaning anything the moment the
     // world slides underneath it (FR-18).
     closeContextMenu({ restoreFocus: false });
-    var world = lastWorldLayout ? lastWorldLayout.world : null;
+    var world = visibleLayout ? visibleLayout.world : null;
     camera = world
       ? clampCamera(next, world)
       : { centerX: next.centerX, centerY: next.centerY, zoom: clampZoom(next.zoom) };
@@ -3381,7 +3498,7 @@
   // or unreadable viewport opens on something sensible rather than leaving
   // valid buildings off-screen (FR-45).
   function ensureCamera(container) {
-    if (cameraReady || !lastWorldLayout) return;
+    if (cameraReady || !visibleLayout) return;
     if (layoutState.status === 'loading') return;
     // A Base return belongs only to this scoped mount. Never seed Home's
     // saved camera with it, or read Home's position into a district.
@@ -3392,7 +3509,7 @@
       [returning.centerX, returning.centerY, returning.zoom].every(Number.isFinite) &&
       returning.zoom > 0
     ) {
-      camera = clampCamera(returning, lastWorldLayout.world);
+      camera = clampCamera(returning, visibleLayout.world);
       cameraReady = true;
       return;
     }
@@ -3419,11 +3536,7 @@
     // one thing on screen half-hidden (#329). The create pad used to be the
     // other thing that explicitly did not count here; since #367 it is not
     // drawn at all, so only real content and the HQ site can reach this test.
-    if (
-      !lastWorldLayout.nodes.length &&
-      !lastWorldLayout.districts.length &&
-      !lastWorldLayout.hqSite
-    ) {
+    if (!visibleLayout.nodes.length && !visibleLayout.districts.length && !visibleLayout.hqSite) {
       return;
     }
     var canvas = container && container.querySelector && container.querySelector('.ws-map-canvas');
@@ -3435,9 +3548,9 @@
     // when the canvas acquires its size, so the framing is deferred, not lost.
     if (!viewport.measured) return;
     var fitted = fitBounds(
-      scopeGroupId ? scopedFrameBounds(lastWorldLayout, scopeGroupId) : lastWorldLayout.bounds,
+      scopeGroupId ? scopedFrameBounds(visibleLayout, scopeGroupId) : visibleLayout.bounds,
       viewport,
-      lastWorldLayout.landmarks.length ? 12 : FIT_PADDING
+      visibleLayout.landmarks.length ? 12 : FIT_PADDING
     );
     // Fit All zooms in when there is little content; the opening view does not.
     // Landing at 200% on a two-workspace map is disorienting, and the button is
@@ -3868,6 +3981,7 @@
       '<button type="button" class="ws-map-tile' +
       selected +
       multiCls +
+      (tile.preview ? ' ws-map-preview' : '') +
       (isHQ ? ' is-hq' : '') +
       queuedClasses(ws.id) +
       // A folder agent is working on this tile: the same line that lights its
@@ -3928,6 +4042,7 @@
       // Same badge slot as HQ, so the economy's badges inherit the tile's own
       // custom properties and render correctly in both themes (FR36).
       economyBadgesHTML(ws.id) +
+      (tile.pinned ? homePinHTML() : '') +
       structure +
       '<span class="ws-map-tile-name">' +
       tileNameHTML(ws) +
@@ -4127,7 +4242,7 @@
 
   // The tree classifies the destination. The studio variant below is artwork only.
   function baseDistrict(ws) {
-    return ws.kind === 'group' && ['base', 'music', 'provider'].includes(ws.navigation_kind);
+    return ws?.kind === 'group' && ['base', 'music', 'provider'].includes(ws.navigation_kind);
   }
 
   function basePlot(d) {
@@ -4138,8 +4253,26 @@
       !d.bare &&
       !d.conflict &&
       !moveModeEnabled &&
-      (d.collapsed || d.memberCount === 0)
+      !placementSession &&
+      (d.preview || d.collapsed || d.memberCount === 0)
     );
+  }
+
+  function homePinHTML() {
+    return '<span class="ws-map-home-pin" title="Pinned to Home"><svg aria-hidden="true" width="20" height="20" viewBox="-10 -10 20 20"><path d="M-5-7H5V-4H4L3 0L6 2V3H1L0 9L-1 3H-6V2L-3 0L-4-4H-5Z" fill="#ffda86" stroke="#44331b" stroke-width="2" stroke-linejoin="round" paint-order="stroke"/></svg><span class="visually-hidden">Pinned to Home</span></span>';
+  }
+
+  function previewLinksHTML(d) {
+    if (!d.preview || d.collapsed || !d.memberCount) return '';
+    const count = d.memberCount;
+    const paths =
+      count === 1 ? [0] : count === 2 ? [-88, 88] : count === 3 ? [-176, 0, 176] : [-176, 176];
+    const lines = paths.map(x => `<path d="M${x * 0.4} 1 L${x} 38"/>`).join('');
+    const more =
+      count > 3
+        ? `<button type="button" class="ws-map-preview-more" data-base-more="${escapeHtml(d.ws.id)}" aria-label="+${count - 2} more · View all ${count} workspaces in ${escapeHtml(d.ws.name)}">+${count - 2} more <span aria-hidden="true">›</span></button>`
+        : '';
+    return `<svg class="ws-map-preview-lines" aria-hidden="true" viewBox="-264 0 528 40">${lines}</svg>${more}`;
   }
 
   function districtHTML(d, selectedId, options) {
@@ -4289,6 +4422,7 @@
       (building
         ? districtOpenHTML(ws.id, name, 'Open Base', building + tileTeamHTML(ws, options))
         : '') +
+      previewLinksHTML(d) +
       districtConflictHTML(conflict) +
       '</div>'
     );
@@ -4417,7 +4551,7 @@
   function canvasHTML(workspaces, selectedId, options) {
     var opts = options || {};
     var site = hqSiteView(hqStatus);
-    var layout = computeWorldLayout(workspaces, {
+    const geometry = {
       positions: layoutState.positions,
       viewport: opts.viewport,
       hqSite: site.show,
@@ -4425,12 +4559,18 @@
       scope: scopeGroupId ? { groupId: scopeGroupId, nested: scopeNested } : null,
       units: scopeGroupId ? scopeUnits : null,
       landmarks: opts.landmarks
-    });
+    };
+    lastWorldLayout = computeWorldLayout(workspaces, geometry);
+    const layout =
+      homeDockMode() && !moveModeEnabled && !placementSession
+        ? homeLayout(workspaces, geometry, lastWorldLayout)
+        : lastWorldLayout;
     // Nodes carry their raw world coordinates into the DOM; the world layer's
     // camera transform is the only thing standing between world space and the
     // screen (FR-31). Nothing here subtracts an origin, so panning and zooming
     // move one element rather than rewriting every position.
-    lastWorldLayout = layout;
+    visibleLayout = layout;
+    for (const node of layout.hiddenNodes) delete multiSelected[node.id];
     // Each wait is assigned to the one place this layout draws for it, before
     // any place is drawn: a tile, a header and a name all read the result.
     waitIndex = waitPlaceIndex(layout, workspaces, scopeGroupId);
@@ -4456,6 +4596,7 @@
             width: district.width,
             height: district.height,
             memberCount: district.memberCount,
+            preview: district.preview,
             sign: district.sign,
             collapsed: district.collapsed,
             conflict: district.conflict,
@@ -4476,7 +4617,18 @@
     layout.nodes.forEach(function (node, index) {
       var placed = toLayer(node);
       parts.push(
-        tileHTML({ ws: node.ws, left: placed.left, top: placed.top }, selectedId, index, options)
+        tileHTML(
+          {
+            ws: node.ws,
+            left: placed.left,
+            top: placed.top,
+            preview: node.preview,
+            pinned: node.pinned
+          },
+          selectedId,
+          index,
+          options
+        )
       );
       // The wait mark is the tile's next sibling in the world layer, at the
       // tile's own coordinates, so it pans, zooms and tabs with its tile.
@@ -5547,6 +5699,7 @@
     var panel = opts && opts.panel;
     var query = panel ? '?panel=' + encodeURIComponent(panel) : '';
     if (opts?.overview) query = '?mode=details';
+    if (opts?.baseMap) query = '?mode=map';
     // ?setup=1 opens the workspace's own Setup Wizard on arrival — the same
     // persisted state its banner and dialog show, never a second copy.
     if (opts && opts.setup) query = '?setup=1';
@@ -7077,6 +7230,13 @@
   }
 
   function bindTiles(container, workspaces, options) {
+    Array.prototype.forEach.call(container.querySelectorAll('[data-base-more]'), button => {
+      button.addEventListener('click', event => {
+        event.stopPropagation();
+        if (!placementSession && !moveState)
+          openThroughHost(button.getAttribute('data-base-more'), options, { baseMap: true });
+      });
+    });
     Array.prototype.forEach.call(container.querySelectorAll('[data-base-landmark]'), button => {
       button.addEventListener('click', event => {
         event.stopPropagation();
@@ -7406,14 +7566,14 @@
    * its district. Null when nothing on this map stands for it.
    */
   function activityTargetFor(workspaceId) {
-    if (!lastWorldLayout) return null;
+    if (!visibleLayout) return null;
     var id = String(workspaceId || '');
     var i;
-    var nodes = lastWorldLayout.nodes || [];
+    var nodes = visibleLayout.nodes || [];
     for (i = 0; i < nodes.length; i++) {
       if (nodes[i].id === id) return { key: 'ws:' + id, kind: 'tile', id: id };
     }
-    var hidden = lastWorldLayout.hiddenNodes || [];
+    var hidden = visibleLayout.hiddenNodes || [];
     for (i = 0; i < hidden.length; i++) {
       if (hidden[i].id === id) {
         return hidden[i].groupId
@@ -7436,8 +7596,8 @@
   // On a group's own map its agents stand on the ground, so an activity also
   // lights the unit whose agent is doing the work (FR23).
   function activityUnitTargetsFor(agentName) {
-    if (!scopeGroupId || !lastWorldLayout || !agentName) return [];
-    return (lastWorldLayout.units || [])
+    if (!scopeGroupId || !visibleLayout || !agentName) return [];
+    return (visibleLayout.units || [])
       .filter(function (record) {
         return record.unit && record.unit.name === agentName;
       })
@@ -7666,7 +7826,7 @@
       });
     }
     var container = activityContainer();
-    if (!container || !lastWorldLayout) return;
+    if (!container || !visibleLayout) return;
     if (event && (event.phase === 'parcel' || event.phase === 'parcel_opened')) {
       handleParcelEvent(container, id, event);
       return;
@@ -7679,7 +7839,7 @@
       if (event) {
         targets = targets.concat(activityUnitTargetsFor(agent));
       } else {
-        (lastWorldLayout.units || []).forEach(function (record) {
+        (visibleLayout.units || []).forEach(function (record) {
           if (scopeGroupId && record.unit) {
             targets.push({
               key: 'unit:' + record.id,
@@ -7712,8 +7872,8 @@
   // lamp uses: its own tile, or the collapsed district hiding it (FR20).
   function pileTargetFor(targetId) {
     var id = String(targetId || '');
-    if (!lastWorldLayout || !id) return null;
-    var visible = (lastWorldLayout.nodes || []).some(function (node) {
+    if (!visibleLayout || !id) return null;
+    var visible = (visibleLayout.nodes || []).some(function (node) {
       return node.id === id;
     });
     if (visible) return { key: 'ws:' + id, kind: 'tile', id: id };
@@ -7726,9 +7886,9 @@
   function pileMembers(targetId) {
     var id = String(targetId || '');
     var members = [id];
-    if (lastWorldLayout && renderedDistrict(id)) {
-      (lastWorldLayout.hiddenNodes || []).forEach(function (node) {
-        if (nodeInDistrict(node, id, lastWorldLayout)) members.push(node.id);
+    if (visibleLayout && renderedDistrict(id)) {
+      (visibleLayout.hiddenNodes || []).forEach(function (node) {
+        if (nodeInDistrict(node, id, visibleLayout)) members.push(node.id);
       });
     }
     return members;
@@ -7742,7 +7902,7 @@
   function nodeInDistrict(node, groupId, layout) {
     if (!node || !groupId || !node.groupId) return false;
     if (node.groupId === groupId) return true;
-    var world = layout || lastWorldLayout;
+    var world = layout || visibleLayout;
     var parent = '';
     ((world && world.districts) || []).forEach(function (district) {
       if (district.id === node.groupId) parent = district.parentId || '';
@@ -8204,7 +8364,7 @@
    * change. `force` restores the listing's text flags after a disconnect.
    */
   function paintAllActivity(container, force) {
-    if (!container || typeof container.querySelectorAll !== 'function' || !lastWorldLayout) return;
+    if (!container || typeof container.querySelectorAll !== 'function' || !visibleLayout) return;
     if (!activityConnected && !force) return;
     var painted = Object.create(null);
     function paint(target) {
@@ -8213,15 +8373,15 @@
       syncBubbleToActivity(target);
       paintActivityTarget(container, target, force);
     }
-    (lastWorldLayout.nodes || []).forEach(function (node) {
+    (visibleLayout.nodes || []).forEach(function (node) {
       paint({ key: 'ws:' + node.id, kind: 'tile', id: node.id });
     });
-    (lastWorldLayout.districts || []).forEach(function (district) {
+    (visibleLayout.districts || []).forEach(function (district) {
       if (scopeGroupId && district.id === scopeGroupId) return;
       paint({ key: 'group:' + district.id, kind: 'district', id: district.id });
     });
     if (scopeGroupId) {
-      (lastWorldLayout.units || []).forEach(function (record) {
+      (visibleLayout.units || []).forEach(function (record) {
         if (!record.unit) return;
         paint({ key: 'unit:' + record.id, kind: 'unit', id: record.id, agent: record.unit.name });
       });
@@ -8348,6 +8508,9 @@
       cancelPointerTranslations(container);
       endKeyboardMove(container, false);
     }
+    // Moving uses real addresses and all the buildings, including unpinned
+    // members. Return to the projection immediately when editing ends.
+    if (homeDockMode() && lastMount?.state.workspaces?.some(baseDistrict)) settleLayout();
     updateMoveControl(container);
     announce(
       container,
@@ -8534,9 +8697,9 @@
   // frame so Center selected frames the district, not a tile-sized patch of its
   // corner (#346 FR-47).
   function selectedNodeAnchor() {
-    if (!selectedId || !lastWorldLayout) return null;
+    if (!selectedId || !visibleLayout) return null;
     var node = null;
-    lastWorldLayout.nodes.forEach(function (candidate) {
+    visibleLayout.nodes.forEach(function (candidate) {
       if (candidate.id === selectedId) node = { x: candidate.x, y: candidate.y };
     });
     if (node) return node;
@@ -8550,9 +8713,9 @@
   // renderedDistrict returns the district record currently drawn for a group id,
   // which is where its effective frame lives.
   function renderedDistrict(id) {
-    if (!id || !lastWorldLayout) return null;
+    if (!id || !visibleLayout) return null;
     var found = null;
-    lastWorldLayout.districts.forEach(function (district) {
+    visibleLayout.districts.forEach(function (district) {
       if (district.id === id) found = district;
     });
     return found;
@@ -8741,10 +8904,10 @@
   // the canvas menu and the keyboard — can announce the same thing without
   // each re-deriving it from the resulting camera and drifting apart.
   function fitAll(container) {
-    if (!lastWorldLayout) return null;
+    if (!visibleLayout) return null;
     var canvas = container.querySelector('[data-ws-map-viewport]');
     var framed = framedViewport(canvas);
-    var fitted = fitBounds(lastWorldLayout.bounds, framed);
+    var fitted = fitBounds(visibleLayout.bounds, framed);
     setCamera(liftAboveControls(fitted, framed.strip), container);
     return fitted;
   }
@@ -8765,13 +8928,13 @@
   // It deliberately changes nothing else: no building moves, and the snap
   // preference is untouched (FR-42).
   function resetView(container) {
-    if (!lastWorldLayout) return;
+    if (!visibleLayout) return;
     var canvas = container.querySelector('[data-ws-map-viewport]');
     setCamera(
       liftAboveControls(
         {
-          centerX: (lastWorldLayout.bounds.minX + lastWorldLayout.bounds.maxX) / 2,
-          centerY: (lastWorldLayout.bounds.minY + lastWorldLayout.bounds.maxY) / 2,
+          centerX: (visibleLayout.bounds.minX + visibleLayout.bounds.maxX) / 2,
+          centerY: (visibleLayout.bounds.minY + visibleLayout.bounds.maxY) / 2,
           zoom: DEFAULT_ZOOM
         },
         controlStripHeight(canvas)
@@ -8852,7 +9015,10 @@
     var els = resizeOverlayEls(container);
     if (!els) return;
     var groupId = selectedId;
-    var district = canResizeDistrict(groupId) ? renderedDistrict(groupId) : null;
+    var district =
+      visibleLayout === lastWorldLayout && canResizeDistrict(groupId)
+        ? renderedDistrict(groupId)
+        : null;
     if (!district) {
       els.overlay.hidden = true;
       return;
@@ -9121,6 +9287,7 @@
       announce(container, 'That group cannot be resized right now.');
       return false;
     }
+    if (visibleLayout !== lastWorldLayout) setMoveMode(container, true);
     if (selectedId !== groupId && lastMount) {
       applySelection(container, lastMount.state.workspaces || [], groupId, lastMount.state);
     }
@@ -9145,9 +9312,9 @@
    * (FR-105). The group's own selection is deliberately kept.
    */
   function setGroupCollapsed(container, groupId, collapsed) {
-    if (collapsed && lastWorldLayout) {
-      lastWorldLayout.nodes.forEach(function (node) {
-        if (nodeInDistrict(node, groupId, lastWorldLayout)) delete multiSelected[node.id];
+    if (collapsed && visibleLayout) {
+      visibleLayout.nodes.forEach(function (node) {
+        if (nodeInDistrict(node, groupId, visibleLayout)) delete multiSelected[node.id];
       });
       // The action bar has to stop claiming those workspaces immediately, not
       // after the round-trip: they are about to disappear from the map, and a
@@ -9449,7 +9616,7 @@
     // A district is anchored by the corner of its effective frame, which is
     // checked first because a populated automatic district's stored point means
     // nothing any more — it is not what was drawn (#346 FR-17, FR-46).
-    var district = renderedDistrict(id);
+    var district = lastWorldLayout?.districts.find(d => d.id === id);
     if (district) return { x: district.x, y: district.y };
     // A unit is where it is drawn: a saved anchor a building has since taken
     // is not where the unit stands.
@@ -12444,10 +12611,10 @@
     )
       return false;
     var node = workspaceId
-      ? ((lastWorldLayout && lastWorldLayout.nodes) || []).find(function (item) {
+      ? ((visibleLayout && visibleLayout.nodes) || []).find(function (item) {
           return item.id === workspaceId;
         })
-      : lastWorldLayout && lastWorldLayout.hqSite;
+      : visibleLayout && visibleLayout.hqSite;
     if (!node) return false;
     var framed = centerOn(camera, node);
     setCamera(framed, container, { persist: false });
@@ -12517,8 +12684,8 @@
     )
       return null;
     if (place.unitName)
-      return lastWorldLayout?.units?.find(record => record.unit.name === place.unitName);
-    return renderedDistrict(place.id) || lastWorldLayout?.nodes?.find(node => node.id === place.id);
+      return visibleLayout?.units?.find(record => record.unit.name === place.unitName);
+    return renderedDistrict(place.id) || visibleLayout?.nodes?.find(node => node.id === place.id);
   }
 
   function frameReadable(container, target) {
@@ -12542,7 +12709,7 @@
     var district = renderedDistrict(id);
     var drawn =
       district ||
-      ((lastWorldLayout && lastWorldLayout.nodes) || []).some(function (node) {
+      ((visibleLayout && visibleLayout.nodes) || []).some(function (node) {
         return node.id === id;
       });
     if (!drawn) return false;
@@ -12552,7 +12719,7 @@
     if (options?.frameFolder) {
       // Navigation only. A nested folder may be drawn as a tile rather than
       // a district. Don't enter placement mode or pulse a newly built tile.
-      frameReadable(container, district || lastWorldLayout.nodes.find(node => node.id === id));
+      frameReadable(container, district || visibleLayout.nodes.find(node => node.id === id));
     } else if (district && district.width < 320 && template && template.kind === 'managed_home') {
       // Show the empty Home, not a tiny district left at Fit-all's zoom. Its
       // identity/actions must remain reachable on narrow screens, including
@@ -12614,11 +12781,9 @@
    */
   function framePlaced(workspaceIds, groupId) {
     var container = lastMount && lastMount.container;
-    if (!container || !lastWorldLayout || placementSession || moveState) return 0;
+    if (!container || !visibleLayout || placementSession || moveState) return 0;
     const drawn = new Map(buildings(container).map(el => [buildingId(el), el]));
-    const places = lastWorldLayout.nodes.concat(
-      lastWorldLayout.districts.filter(d => drawn.has(d.id))
-    );
+    const places = visibleLayout.nodes.concat(visibleLayout.districts.filter(d => drawn.has(d.id)));
     var bounds = placedBounds(places, workspaceIds);
     if (!bounds) return 0;
     // Keep the district's name, badge and controls in the frame too: the new
@@ -12653,7 +12818,12 @@
     var container = lastMount && lastMount.container;
     var id = String(workspaceId || '').trim();
     if (!container || !id || layoutState.status !== 'ready' || placementSession) return false;
-    if (!reveal(id, options)) return false;
+    const projected = visibleLayout !== lastWorldLayout;
+    if (projected) setMoveMode(container, true);
+    if (!reveal(id, options)) {
+      if (projected) setMoveMode(container, false);
+      return false;
+    }
     placementReturnOwner = '';
     var workspaces = (lastMount.state && lastMount.state.workspaces) || [];
     setMoveMode(container, true);
@@ -13957,6 +14127,7 @@
     // district effective frames, content bounds, and world sizing, all pure so
     // they can be asserted without a browser (FR-123).
     computeWorldLayout: computeWorldLayout,
+    homeLayout: homeLayout,
     // The one district geometry, exported so frame assertions are written
     // against the implementation's padding rather than against copied numbers
     // that silently drift from it (#346 FR-43).

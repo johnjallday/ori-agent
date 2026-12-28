@@ -85,3 +85,71 @@ test(
     expect((await get('/api/workspaces/' + id + '/notes')).notes).toHaveLength(1);
   }
 );
+
+const baseRow = async (request: APIRequestContext, name = 'Personal Knowledge') => {
+  const tree = (await client(request).get('/api/workspaces?tree=true')).folders;
+  return tree.find((row: any) => row.name === name);
+};
+const addProject = (request: APIRequestContext, base: string, name: string) =>
+  client(request).post('/api/workspaces', {
+    name,
+    parent_id: base,
+    blank: true,
+    create_template_agents: false
+  });
+const fit = async (page: Page) => {
+  await page.locator('[data-map-fit]:visible').first().click();
+  await expect(page.locator('.ws-map-base-building').first()).toBeInViewport();
+};
+const preview = (page: Page) => page.locator('.ws-map-preview');
+test(
+  'from one workspace to ten, Home keeps two shortcuts and Move edits the complete map',
+  { tag: '@grow' },
+  async ({ page, request }) => {
+    const { id } = await baseRow(request);
+    for (let n = 1; n <= 10; n++) {
+      await addProject(request, id, 'Journal ' + n);
+      if (n > 4 && n < 10) continue;
+      await home(page);
+      await fit(page);
+      const district = plot(page, id);
+      await expect(district).toContainText(n + (n === 1 ? ' workspace' : ' workspaces'));
+      await expect(district.locator('.ws-map-preview-lines path')).toHaveCount(n > 3 ? 2 : n);
+      await expect(preview(page)).toHaveCount(n > 3 ? 2 : n);
+      await expect(preview(page).filter({ hasText: 'Journal 1' })).toHaveCount(1);
+      if (n > 3) {
+        await expect(preview(page).filter({ hasText: 'Journal 2' })).toHaveCount(1);
+        await expect(district.locator('[data-base-more]')).toContainText('+' + (n - 2) + ' more');
+        await expect(preview(page).locator('.ws-map-home-pin')).toHaveCount(2);
+      }
+      await shot(page, '02-growth-' + n);
+    }
+    const collapse = plot(page, id).locator('[data-group-collapse]');
+    const facade = plot(page, id).locator('[data-group-open]');
+    const initial = await facade.boundingBox();
+    await collapse.press('Enter');
+    await expect(collapse).toHaveAttribute('aria-expanded', 'false');
+    await expect(preview(page)).toHaveCount(0);
+    await expect(plot(page, id).locator('[data-group-open]')).toBeVisible();
+    await expect.poll(async () => (await facade.boundingBox())?.x).toBeCloseTo(initial!.x, 0);
+    await expect.poll(async () => (await facade.boundingBox())?.y).toBeCloseTo(initial!.y, 0);
+    await shot(page, '03-collapsed');
+    await collapse.click();
+    await expect(preview(page)).toHaveCount(2);
+    const positions = () =>
+      page.evaluate(() => (window as any).OriWorkspaceMap.getLayoutState().positions);
+    const before = await positions();
+    await page.locator('[data-map-arrange]').click();
+    await page.locator('[data-map-drag]').click();
+    await expect(page.locator('.ws-map-tile[data-ws-id]')).toHaveCount(10);
+    await expect(preview(page)).toHaveCount(0);
+    await page.locator('[data-map-drag]').click();
+    await expect(preview(page)).toHaveCount(2);
+    expect(await positions()).toEqual(before);
+    await plot(page, id).locator('[data-base-more]').press('Enter');
+    await expect(page.locator('.ws-cmd-base-count')).toHaveText('10 workspaces');
+    await expect(page.locator('.ws-map-tile[data-ws-id]')).toHaveCount(10);
+    await expect(page.locator('[data-base-landmark]')).toHaveCount(2);
+    await shot(page, '04-full-map');
+  }
+);

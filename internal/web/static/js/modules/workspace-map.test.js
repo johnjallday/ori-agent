@@ -15238,3 +15238,96 @@ test('compact Base rows keep clear of an unrelated manually positioned footprint
       );
     }
 });
+
+test('Home reserves one bounded plot per Base, even with far away custom positions', () => {
+  const map = loadOriWorkspaceMap();
+  const base = { id: 'g', kind: 'group', navigation_kind: 'base', name: 'Knowledge' };
+  const positions = {
+    g: { x: 20, y: 20 },
+    p1: { x: 10000, y: 10000 },
+    p4: { x: 25000, y: -40000 },
+    loose: { x: 200, y: 200 }
+  };
+  const frame = { x: 20, y: 20, width: 5000, height: 5000 };
+  const build = (count, collapsed = false) => {
+    const rows = [
+      base,
+      { id: 'loose' },
+      ...Array.from({ length: count }, (_, i) => ({
+        id: 'p' + i,
+        parent_id: 'g',
+        created_at: i === 2 ? '1999-01-01' : '2026-12-01'
+      })).reverse()
+    ];
+    const options = {
+      positions,
+      groupPresentations: { g: { sizing_mode: 'custom', frame, collapsed } }
+    };
+    return map.homeLayout(rows, options, map.computeWorldLayout(rows, options));
+  };
+  for (const count of [0, 1, 2, 3, 4, 10, 130]) {
+    const world = build(count);
+    const district = world.districts[0];
+    assert.equal(district.memberCount, count);
+    assert.equal(district.sizingMode, 'custom');
+    assert.equal(world.nodes.filter(n => n.preview).length, count > 3 ? 2 : count);
+    const html = map.districtHTML(district, '', {});
+    assert.match(html, /ws-map-base-building/);
+    assert.equal(html.includes('ws-map-preview-lines'), count > 0);
+    assert.equal(html.includes('data-base-more='), count > 3);
+    assert.equal(world.hiddenNodes.length, count > 3 ? count - 2 : 0);
+    if (count > 3) {
+      assert.deepEqual(
+        Array.from(
+          world.nodes.filter(n => n.pinned).sort((a, b) => a.x - b.x),
+          n => n.id
+        ),
+        ['p2', 'p0']
+      );
+      assert.ok(html.includes('+' + (count - 2) + ' more'));
+      assert.deepEqual(world.bounds, build(4).bounds);
+    }
+    assert.ok(world.bounds.maxX - world.bounds.minX < 1400);
+    assert.ok(world.bounds.maxY - world.bounds.minY < 1200);
+    const loose = world.nodes.find(n => n.id === 'loose');
+    assert.deepEqual({ x: loose.x, y: loose.y }, positions.loose);
+    assert.ok(
+      district.y + district.height <= loose.y ||
+        district.x + district.width <= loose.x ||
+        district.y >= loose.y + 160 ||
+        district.x >= loose.x + 168
+    );
+  }
+  const closed = build(10, true);
+  const open = build(10).districts[0];
+  assert.equal(closed.districts[0].y, open.y);
+  assert.equal(closed.districts[0].x + 88, open.x + open.width / 2);
+  assert.equal(closed.nodes.length, 1);
+  assert.equal(closed.hiddenNodes.length, 10);
+  assert.match(map.districtHTML(closed.districts[0], '', {}), /ws-map-base-building/);
+  assert.equal(positions.p4.y, -40000);
+  assert.equal(frame.width, 5000);
+});
+
+test('Home counts real nested projects and excludes listings, ideas and group containers', () => {
+  const map = loadOriWorkspaceMap();
+  const rows = [
+    { id: 'g', kind: 'group', navigation_kind: 'music' },
+    { id: 'folder', kind: 'group', parent_id: 'g' },
+    { id: 'song-project', parent_id: 'folder' },
+    { id: 'travel', kind: 'group', name: 'Personal Knowledge' },
+    { id: 'trip', parent_id: 'travel' }
+  ];
+  const world = map.homeLayout(rows, {}, map.computeWorldLayout(rows));
+  assert.equal(world.districts.length, 2);
+  assert.equal(world.districts.find(d => d.id === 'g').memberCount, 1);
+  assert.equal(world.nodes.find(n => n.id === 'song-project').preview, true);
+  assert.equal(world.nodes.find(n => n.id === 'trip').preview, undefined);
+  const html = map.districtHTML(
+    world.districts.find(d => d.id === 'g'),
+    '',
+    { metadata: { songCounts: { g: '42 songs listed' } } }
+  );
+  assert.match(html, /42 songs listed/);
+  assert.match(html, /1 workspace</);
+});

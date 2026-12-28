@@ -5878,7 +5878,7 @@ import {
     }
   }
 
-  function openItem(id, { overview = false } = {}) {
+  function openItem(id, { overview = false, baseMap = false } = {}) {
     if (!id) return;
     const workspace = findWorkspace(state.flattened, id);
     const slug = String(workspace?.folder_slug || '').trim();
@@ -5889,7 +5889,12 @@ import {
     fireTTFA('open-workspace');
     prepareVisit(id);
     window.location.href = workspaceRootURL(slug, {
-      search: overview || isBase(workspace) ? '?mode=details' : ''
+      search:
+        baseMap && isBase(workspace)
+          ? '?mode=map'
+          : overview || isBase(workspace)
+            ? '?mode=details'
+            : ''
     });
   }
 
