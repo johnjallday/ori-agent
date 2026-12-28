@@ -1,18 +1,21 @@
 import { node, button } from './personal-vault.js';
 
-// Ordinals are local to the review. Two identically named notes or folders
-// remain separate, including when one of the two is left out.
+// Use the same ordinal in the room and the review even when the room
+// sorts by recency. A selection never renumbers the remaining entries.
 export function reviewRows(labels) {
-  const counts = new Map();
-  const keys = labels.map(row => row.title.trim().toLowerCase());
-  for (const key of keys) counts.set(key, (counts.get(key) || 0) + 1);
-  const next = new Map();
-  return labels.map((row, i) => {
-    const key = keys[i];
-    const position = (next.get(key) || 0) + 1;
-    next.set(key, position);
+  const sets = new Map();
+  const name = row => row.title.trim().toLowerCase();
+  for (const row of labels) {
+    const key = name(row);
+    if (!sets.has(key)) sets.set(key, []);
+    sets.get(key).push(row.key);
+  }
+  const positions = new Map();
+  for (const set of sets.values()) set.sort().forEach((id, index) => positions.set(id, index + 1));
+  return labels.map(row => {
+    const count = sets.get(name(row)).length;
     const detail =
-      counts.get(key) > 1 ? row.kind + ' · ' + position + ' of ' + counts.get(key) : row.kind;
+      count > 1 ? row.kind + ' · ' + positions.get(row.key) + ' of ' + count : row.kind;
     return { ...row, detail };
   });
 }

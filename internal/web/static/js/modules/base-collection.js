@@ -1,6 +1,7 @@
 import { chromeText as text } from './workspace-command-chrome.js';
 import { iconHTML } from './home-tree-icons.js';
 import { baseFileSources } from './base-guide-sources.js';
+import { updateBaseRoom } from './music-collected.js';
 import { reviewRows } from './base-groups.js';
 
 function entries(page, view) {
@@ -25,21 +26,27 @@ function entries(page, view) {
       icon: 'linked',
       project,
       kind: project ? folder.marker : 'Linked folder',
-      star: project && !!view.collection.stars?.[folder.id]
+      star: project && !!view.collection.stars?.[folder.itemID]
     });
   }
   for (const file of files) {
     if (file.id && file.path)
       rows.push({ ...file, type: 'file', kind: 'File in this Base', icon: 'file' });
   }
-  return reviewRows(rows.map(row => ({ ...row, title: row.title || row.kind })));
+  return reviewRows(
+    rows.map(row => ({
+      ...row,
+      key: row.type + ':' + (row.itemID || row.id),
+      title: row.title || row.kind
+    }))
+  );
 }
 
 function rowHTML(row) {
   const id = text(row.id);
   const title = text(row.title);
   const star = row.project
-    ? `<button type="button" data-home-press="star-${id}" class="collection-star"
+    ? `<button type="button" data-home-press="star-${text(row.itemID)}" class="collection-star"
     aria-label="${row.star ? 'Unstar' : 'Star'} ${title}" aria-pressed="${row.star}">${row.star ? '★' : '☆'}</button>`
     : '';
   const access =
@@ -86,7 +93,7 @@ export function collectionHTML(c, view) {
   for (const row of rows) {
     if (code && !(filter === 'active' ? row.star : filter === 'ideas' ? !row.project : row.project))
       continue;
-    const group = view?.collection?.groups?.[row.type + ':' + row.id];
+    const group = view?.collection?.groups?.[row.key];
     if (!group) other.push(row);
     else {
       if (!groups.has(group)) groups.set(group, []);
@@ -135,7 +142,15 @@ export async function removeEntry(c, view, trigger, env) {
       if (!res.ok) throw Error('Couldn’t move this file to Trash. Check Files before retrying.');
       if (active()) await c.page.loadFiles();
     } else {
-      await c.page.deleteNote(row.id);
+      if (
+        !row.delete_review ||
+        !window.confirm(
+          'Permanently delete “' + row.title + '” from this Base, including its saved note file?'
+        )
+      )
+        return;
+      await updateBaseRoom(id, { note_id: row.id, delete_review: row.delete_review });
+      if (active()) await c.page.loadNotes();
     }
     if (active()) await refresh();
     if (active())

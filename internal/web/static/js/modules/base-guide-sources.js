@@ -19,6 +19,7 @@ export function baseFileSources(page) {
       kind: 'Folder',
       id: dir.id,
       title,
+      itemID: dir.base_collection_id || dir.id,
       marker: dir.base_project_marker,
       access: dir.access
     });

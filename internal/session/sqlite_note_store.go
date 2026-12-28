@@ -186,6 +186,23 @@ func (s *SQLiteStore) FinishNoteDraft(ctx context.Context, draft *WorkspaceNote,
 	return s.indexNoteLinks(ctx, draft.ID, content, draft.WorkspaceID)
 }
 
+// DeleteReviewedNoteTx checks the current note, including its tags, in the
+// transaction that removes it. A stale view cannot delete a moved or edited note.
+func DeleteReviewedNoteTx(ctx context.Context, tx *sql.Tx, workspaceID, id string, matches func(*WorkspaceNote) bool) (*WorkspaceNote, error) {
+	note, err := getNote(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if note.WorkspaceID != workspaceID || !matches(note) {
+		return nil, ErrNoteNotFound
+	}
+	result, err := tx.ExecContext(ctx, "DELETE FROM workspace_notes WHERE id=? AND workspace_id=?", id, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return note, database.CheckRowsAffectedWithError(result, "note", ErrNoteNotFound)
+}
+
 // DeleteNote removes a note.
 func (s *SQLiteStore) DeleteNote(ctx context.Context, id string) error {
 	result, err := s.db.ExecContext(ctx, "DELETE FROM workspace_notes WHERE id = ?", id)

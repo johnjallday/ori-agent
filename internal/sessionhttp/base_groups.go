@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"path/filepath"
 	"regexp"
@@ -20,6 +21,7 @@ import (
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/workspace"
+	"golang.org/x/net/publicsuffix"
 )
 
 // Review proofs live only for this process. Never put an unapproved list of
@@ -54,10 +56,21 @@ type groupRequest struct {
 
 // A bookmark or imported title may itself be an address. Refuse it rather
 // than showing a redaction and sending a different string.
-var addressLabel = regexp.MustCompile(`(?i)(www\.|[[:alnum:]-]+\.(com|org|net|io|dev|app|co|edu|gov|example|test|local)\b|[a-z][a-z0-9+.-]*:)`)
+var addressLabel = regexp.MustCompile(`(?i)(www\.|[a-z][a-z0-9+.-]*:|[\pL\pN-]+\.(example|test|invalid|local|localhost|internal)\b)`)
+var labelHost = regexp.MustCompile(`[\pL\pN-]+(?:\.[\pL\pN-]+)+`)
 
 func safeGroupLabel(label string) bool {
-	return welcomeText(label, 160) && !strings.ContainsAny(label, "/\\") && !addressLabel.MatchString(label)
+	if !welcomeText(label, 160) || strings.ContainsAny(label, "/\\?#@") || addressLabel.MatchString(label) {
+		return false
+	}
+	// Check bare domains with the offline suffix table, including a title
+	// with a host embedded in prose. Ordinary file extensions still work.
+	for _, host := range labelHost.FindAllString(strings.ToLower(label), -1) {
+		if suffix, icann := publicsuffix.PublicSuffix(host); icann || strings.Contains(suffix, ".") || net.ParseIP(host) != nil {
+			return false
+		}
+	}
+	return true
 }
 
 type noteLabelReader interface {
@@ -74,19 +87,28 @@ func noteGroupLabels(ctx context.Context, db noteLabelReader, id string) ([]grou
 	}
 	defer func() { _ = rows.Close() }()
 	var labels []groupLabel
+	var tags []string
 	for rows.Next() {
 		var key, title, tag string
 		if err := rows.Scan(&key, &title, &tag); err != nil {
 			return nil, err
 		}
-		kind := "Note"
-		switch collectedKind([]string{tag}) {
-		case collectedReference:
-			kind = "Link"
-		case collectedResource:
-			kind = "Resource"
+		id := "note:" + key
+		if len(labels) == 0 || labels[len(labels)-1].Key != id {
+			labels = append(labels, groupLabel{id, "Note", title})
+			tags = tags[:0]
 		}
-		labels = append(labels, groupLabel{"note:" + key, kind, title})
+		tags = append(tags, tag)
+		item := &labels[len(labels)-1]
+		// An item can have several tags. Use the room's precedence.
+		switch collectedKind(tags) {
+		case collectedReference:
+			item.Kind = "Link"
+		case collectedResource:
+			item.Kind = "Resource"
+		default:
+			item.Kind = "Note"
+		}
 	}
 	return labels, rows.Err()
 }
@@ -112,7 +134,7 @@ func (h *Handler) groupLabels(ctx context.Context, ws *workspace.Workspace) ([]g
 		if name == "" {
 			name = filepath.Base(ref.Path)
 		}
-		all = append(all, groupLabel{"folder:" + ref.ID, "Folder", name})
+		all = append(all, groupLabel{"folder:" + ref.BaseItemID(), "Folder", name})
 	}
 	for _, a := range ws.Attachments {
 		if a.File == nil || a.ID == "" || a.WorkspaceID != ws.ID || a.VaultRef != nil || a.DeletedAt != nil || a.File.Status == "missing" {
@@ -249,7 +271,7 @@ func (h *Handler) reviewGroups(ctx context.Context, ws *workspace.Workspace, g *
 	if err != nil {
 		return nil, err
 	}
-	snapshot := baseProof("labels", g.Revision, c.Revision, planner.Provider, planner.Model, planner.CodexCLI, planner.Pin, rows)
+	snapshot := baseProof("labels", ws.Version, g.Revision, c.Revision, planner.Provider, planner.Model, planner.CodexCLI, planner.Pin, rows)
 	if req.Snapshot == "" && req.Selection == nil {
 		req.Selection = []string{}
 		for _, row := range rows[:min(len(rows), 20)] {

@@ -51,6 +51,7 @@ export function applySuggestions(chosen, options, custom, omitted) {
   }
   for (const idea of options) {
     const last = chosen.get(idea.name);
+    if (idea.id === 'code' && last && !last.id) continue;
     if (
       idea.unavailable ||
       (idea.folder && last && idea.review !== last.review) ||
@@ -60,6 +61,19 @@ export function applySuggestions(chosen, options, custom, omitted) {
     else if (last || (!omitted.has(idea.name) && current.has(idea.name)))
       chosen.set(idea.name, idea);
   }
+}
+
+// Naming a Base never checks the Software Development preset. When it
+// is visible, let the person select it themselves. Otherwise the same text
+// is an ordinary custom title.
+export function customActivity(value, options) {
+  const typed = namedInterest(value);
+  if (!typed) return null;
+  const same = value => value?.toLowerCase() === typed.name.toLowerCase();
+  const option = options.find(item => same(item.label) || same(item.name));
+  if (option?.id === 'code') return { preset: option };
+  if (option) return { option };
+  return { custom: typed.id === 'code' ? { name: typed.name } : typed };
 }
 
 export function checklist(body, options, custom, chosen, changed, scanned) {
@@ -167,17 +181,22 @@ export function checklist(body, options, custom, chosen, changed, scanned) {
   field.oninput = () => field.setCustomValidity('');
   form.onsubmit = e => {
     e.preventDefault();
-    const typed = namedInterest(field.value);
-    if (!typed) return field.focus();
-    const same = value => value?.toLowerCase() === typed.name.toLowerCase();
-    if (options.some(item => item.folder && same(item.name))) {
+    const match = customActivity(field.value, [...options, ...custom]);
+    if (!match) return field.focus();
+    if (match.preset) {
+      field.setCustomValidity(
+        'Select Building software to use Software Development, or give your custom Base another name.'
+      );
+      field.reportValidity();
+      return;
+    }
+    if (match.option?.folder) {
       field.setCustomValidity('Choose that folder above, or use another Base name.');
       field.reportValidity();
       return;
     }
-    let idea = [...options, ...custom].find(item => same(item.label) || same(item.name));
-    if (!idea) {
-      idea = typed;
+    const idea = match.option || match.custom;
+    if (match.custom) {
       custom.push(idea);
       line(idea);
       others.append(more);

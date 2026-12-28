@@ -7,12 +7,14 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/session"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 func TestBaseGroupReviewBindsOnlySelectedNamesAndMembership(t *testing.T) {
 	h, ws, g := newGuidedBase(t)
 	var keys []string
-	for _, title := range []string{"Wood", "Wood", "Private", "https://example.org", "See /private/home", "www.example.com"} {
+	for _, title := range []string{"Wood", "Wood", "Private", "https://example.org", "See /private/home", "www.example.com", "private-client.ai?token=abc", "private-client.ai", "See private-client.design"} {
 		id := uuid.NewString()
 		keys = append(keys, "note:"+id)
 		if code, _, _ := postCollected(t, h, ws.ID, map[string]string{"id": id, "kind": "idea", "title": title, "text": "secret"}); code != 200 {
@@ -117,4 +119,70 @@ func TestBaseGroupSuggestionRechecksAfterSend(t *testing.T) {
 	a.Action, a.Review = "group_suggest", p.Review
 	a.Organize.Snapshot, a.Organize.Selection = p.Snapshot, p.Selection
 	welcomePost(t, ws.ID, h.BaseGuide, a, 409, nil)
+}
+
+func TestBaseGroupLabelsFollowRoomTagPrecedence(t *testing.T) {
+	h, ws, _ := newGuidedBase(t)
+	id := uuid.NewString()
+	note := &session.WorkspaceNote{ID: id, WorkspaceID: ws.ID, Name: "Plan", Tags: []string{session.NoteTagBaseResource, session.NoteTagBaseIdea}}
+	if err := h.store.CreateNote(t.Context(), note); err != nil {
+		t.Fatal(err)
+	}
+	labels, _, err := h.groupLabels(t.Context(), ws)
+	if err != nil || len(labels) != 1 || labels[0].Kind != "Note" || labels[0].Key != "note:"+id {
+		t.Fatalf("wrong note: %+v %v", labels, err)
+	}
+}
+
+func TestBaseGroupRefusesRelinkEvenWithSameFolderName(t *testing.T) {
+	h, base, g := newGuidedBase(t)
+	id := uuid.NewString()
+	original := testProjectFolder(t, t.TempDir(), "Atlas", "go.mod")
+	replacement := testProjectFolder(t, t.TempDir(), "Atlas", "go.mod")
+	if err := h.workspaceTaskStore.Update(base.ID, func(w *workspace.Workspace) error {
+		return w.AddDirectoryReference(workspace.DirectoryReference{ID: id, Name: "Atlas", Path: original, BaseProjectMarker: "Go module"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.SetWelcomePlanner(func(string, string) WelcomePlanner {
+		return WelcomePlanner{Provider: "test", Model: "one", Pin: "pin", Send: func(context.Context, string, string) (string, error) { t.Fatal("sent after relink"); return "", nil }}
+	})
+	ws, err := h.workspaceTaskStore.Get(base.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = h.saveCollection(t.Context(), ws, baseCollection{Interest: "code", Stars: map[string]bool{id: true}, Groups: map[string]string{"folder:" + id: "Work"}}); err != nil {
+		t.Fatal(err)
+	}
+	a := guideAction{Action: "group_preview", Revision: g.Revision, Organize: &groupRequest{}}
+	var p groupReview
+	welcomePost(t, base.ID, h.BaseGuide, a, 200, &p)
+	if len(p.Selection) != 1 {
+		t.Fatalf("review %+v", p)
+	}
+	if err = h.workspaceTaskStore.Update(base.ID, func(w *workspace.Workspace) error {
+		dir, err := w.GetDirectoryReference(id)
+		if err != nil {
+			return err
+		}
+		dir.Path = replacement
+		return w.UpdateDirectoryReference(*dir)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a.Action, a.Review = "group_suggest", p.Review
+	a.Organize.Snapshot, a.Organize.Selection = p.Snapshot, p.Selection
+	welcomePost(t, base.ID, h.BaseGuide, a, 409, nil)
+	ws, err = h.workspaceTaskStore.Get(base.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := ws.GetDirectoryReference(id)
+	if err != nil || ref.BaseItemID() == id || ref.BaseProjectMarker != "" {
+		t.Fatal("old identity survived relink")
+	}
+	next, err := h.reviewGroups(t.Context(), ws, &g, groupRequest{})
+	if err != nil || len(next.Selection) != 1 || next.Selection[0] != "folder:"+ref.BaseItemID() || next.collection.Stars[ref.BaseItemID()] || next.collection.Groups[next.Selection[0]] != "" {
+		t.Fatalf("inherited old collection: %v %+v", err, next)
+	}
 }

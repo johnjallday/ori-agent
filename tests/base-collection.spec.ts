@@ -353,6 +353,14 @@ test('discover six projects, exclude one and link only five directories', async 
   await choose(join(root, 'Atlas'));
   await expect(sheet).toContainText('already in this review');
   await shot(page, '04-duplicate');
+  const second = join(empty, 'Atlas');
+  mkdirSync(second);
+  writeFileSync(join(second, 'go.mod'), 'Another', { flag: 'wx' });
+  await sheet.getByText('Pick another project').click();
+  await choose(second);
+  await expect(sheet.getByRole('checkbox', { name: /Atlas/ })).toHaveCount(2);
+  await expect(sheet.getByText(join(root, 'Atlas'), { exact: true })).toBeVisible();
+  await expect(sheet.getByText(second, { exact: true })).toBeVisible();
   await sheet.getByText('Back', { exact: true }).press('Enter');
   await sheet.getByText('Choose a projects folder').click();
   await choose(root);
@@ -367,6 +375,7 @@ test('discover six projects, exclude one and link only five directories', async 
   await shot(page, '04-projects-mobile');
   await sheet.getByText('Link 5 projects').press('Enter');
   await expect(sheet).toContainText('5 projects linked.');
+  await expect(sheet.getByText('I’m starting from scratch')).toHaveCount(0);
   await sheet.getByText('Done', { exact: true }).press('Enter');
   await page.reload();
   const overview = page.getByRole('region', { name: 'Base collection' });

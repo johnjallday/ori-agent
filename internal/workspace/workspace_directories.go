@@ -14,6 +14,14 @@ import (
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
 )
 
+// BaseItemID keeps existing links compatible until their first relink.
+func (d DirectoryReference) BaseItemID() string {
+	if d.BaseCollectionID != "" {
+		return d.BaseCollectionID
+	}
+	return d.ID
+}
+
 // AddDirectoryReference adds a directory reference to the workspace
 func (w *Workspace) AddDirectoryReference(dir DirectoryReference) error {
 	w.mu.Lock()
@@ -79,7 +87,11 @@ func (w *Workspace) UpdateDirectoryReference(dir DirectoryReference) error {
 			}
 			dir.UpdatedAt = time.Now()
 			dir.WorkspaceID = w.ID
+			dir.BaseCollectionID = w.DirectoryReferences[i].BaseCollectionID
 			if dir.Path != w.DirectoryReferences[i].Path {
+				if w.Kind == "group" {
+					dir.BaseCollectionID = uuid.NewString()
+				}
 				dir.BaseProjectMarker = ""
 			}
 			// Preserve created timestamp

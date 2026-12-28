@@ -250,3 +250,16 @@ test('interrupted setup retains a selected code interest but never infers one fr
     assert.equal(firstSetup('hq', storage).choices()[0].id, id);
   }
 });
+
+test('Add your own cannot silently activate software, even after a new scan', async () => {
+  const { customActivity, applySuggestions } = await import('./first-checklist.js');
+  const preset = { id: 'code', name: 'Software Development', label: 'Building software' };
+  for (const typed of [preset.label, preset.name]) {
+    assert.deepEqual(customActivity(typed, [preset]), { preset });
+  }
+  const neutral = { name: preset.name };
+  assert.deepEqual(customActivity(preset.name, []), { custom: neutral });
+  const chosen = new Map([[neutral.name, neutral]]);
+  applySuggestions(chosen, [{ ...preset, evidence: 'Code' }], [neutral], new Set());
+  assert.deepEqual(chosen.get(neutral.name), neutral);
+});

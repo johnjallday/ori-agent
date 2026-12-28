@@ -51,6 +51,8 @@ export function softwareStart({
   linked
 }) {
   const choices = new Map();
+  // Keep picker paths local and separate from the signed rows sent to link.
+  const locations = new Map();
   const selected = new Set();
   let partial = false;
   let saving = false;
@@ -102,7 +104,7 @@ export function softwareStart({
       copy: individual
         ? 'Ori checks the folder you choose for project markers. No files are opened. You’ll review access before linking.'
         : discoveryCopy,
-      onSelected: async token => {
+      onSelected: async (token, path) => {
         if (!active() || !token) return false;
         const result = await projectRequest(id, { selection_token: token, individual });
         if (!active() || !picker.dialog.open) return false;
@@ -118,6 +120,7 @@ export function softwareStart({
             break;
           }
           choices.set(row.key, row);
+          if (path) locations.set(row.key, individual ? path : path + '/' + row.name);
           selected.add(row.key);
         }
         review();
@@ -164,7 +167,8 @@ export function softwareStart({
       confirm.textContent =
         'Link ' + selected.size + (selected.size === 1 ? ' project' : ' projects');
     }
-    for (const row of choices.values()) {
+    const rows = [...choices.values()];
+    for (const [index, row] of rows.entries()) {
       const label = node('label');
       const input = node('input');
       input.type = 'checkbox';
@@ -176,6 +180,12 @@ export function softwareStart({
       };
       const detail = node('span');
       detail.append(node('strong', row.name), node('small', projectAccess(row)));
+      if (
+        rows.some(
+          other => other.key !== row.key && other.name.toLowerCase() === row.name.toLowerCase()
+        )
+      )
+        detail.append(node('small', locations.get(row.key) || 'Selection ' + (index + 1)));
       label.append(input, detail);
       list.append(label);
     }

@@ -140,18 +140,18 @@ export function openChooseFolder({
   });
 }
 
-// Return only the scoped picker token. A review can use this same native
-// or typed selection without passing through the link action.
+// Only the scoped picker token goes back to the API. The local path can
+// distinguish two identically named selections during review.
 export function openFolderSelection({ workspaceId, title, copy, fetchImpl, onSelected }) {
   const request = fetchImpl || globalThis.fetch;
-  const link = token => picker.dialog.open && onSelected(token);
+  const link = (token, path) => picker.dialog.open && onSelected(token, path);
   const picker = openFolderPathDialog({
     heading: title,
     title,
     workspaceId,
     fetchImpl,
     copy: [copy],
-    onSelect: selection => link(selection.selectionToken),
+    onSelect: selection => link(selection.selectionToken, selection.path),
     onChoose: async () => {
       try {
         const response = await request(FOLDER_PATH_ENDPOINT, {
@@ -164,7 +164,7 @@ export function openFolderSelection({ workspaceId, title, copy, fetchImpl, onSel
         if (!response.ok || !result.success)
           throw new Error(result.error || 'The folder dialog could not be opened.');
         if (!result.selected) return false;
-        return await link(String(result.selection_token || ''));
+        return await link(String(result.selection_token || ''), result.path);
       } catch (error) {
         picker.entry.setError(error.message);
         return false;

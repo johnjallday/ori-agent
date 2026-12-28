@@ -199,6 +199,7 @@ test('identical reviewed names remain separate items with stable local labels', 
     { title: 'Plan', kind: 'File', key: 'file:1' },
     { title: 'Plan', kind: 'File', key: 'file:2' }
   ];
+  assert.deepEqual(reviewRows([...labels].reverse()).reverse(), reviewRows(labels));
   assert.deepEqual(
     reviewRows(labels).map(row => [row.key, row.detail]),
     [

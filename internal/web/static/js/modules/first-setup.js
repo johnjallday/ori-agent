@@ -129,7 +129,7 @@ export function firstSetup(hq, storage) {
         return;
       }
       const place = await createdPlace(hq, reference, outcome, true);
-      record({ ...place, interest: namedInterest(name)?.id || 'custom' });
+      record({ ...place, interest: find(name)?.interest || 'custom' });
       releaseCreationReference(localStorage, reference);
     },
     // The stable link ID alone cannot attribute a concurrent tab's write.

@@ -108,7 +108,9 @@ export function baseGuideHTML(c) {
     c.baseCollection?.id === c.workspaceId() && c.baseCollection.collected?.collection;
   const projects =
     collection?.interest === 'code' && baseFileSources(c.page).folders.filter(row => row.marker);
-  const starred = projects?.length && projects.some(row => collection.stars?.[row.id]);
+  const starred = projects?.length && projects.some(row => collection.stars?.[row.itemID]);
+  const draftNote =
+    saved && !g.draft && !c.baseCollection?.collected?.items?.some(item => item.kind === 'idea');
   const showActive =
     starred &&
     !saved &&
@@ -150,7 +152,7 @@ export function baseGuideHTML(c) {
       ${c.agentCharacterHTML?.({ name: g.manager }) || ''}
       <div class="guide-message"><strong>${text(g.manager)} · Base manager</strong><p>${text(copy)}</p>
       ${!g.draft && saved?.areas?.length ? '<div class="guide-areas">' + saved.areas.map(area => '<span>' + text(area) + '</span>').join('') + '</div>' : ''}</div>
-      <div class="guide-buttons">${showActive ? control('active', 'Show active projects') : ''}${review}${!review && saved && !g.draft ? control('note', 'Draft a note') : ''}${control('open', title)}${action}</div>
+      <div class="guide-buttons">${showActive ? control('active', 'Show active projects') : ''}${review}${draftNote ? control('note', 'Draft a note') : ''}${control('open', title)}${action}</div>
     </section>`;
 }
 
@@ -164,8 +166,10 @@ export function firstNote(goal) {
 
 function reviewFirstNote(c, env, state) {
   const { id, active, refresh } = env;
-  const trigger = c.container.querySelector('[data-guide="note"]');
-  if (!trigger || !state.data.confirmed || state.data.draft) return;
+  const trigger =
+    c.container.querySelector('[data-guide="note"]') ||
+    c.container.querySelector('[data-guide="open"]');
+  if (!state.data.confirmed || state.data.draft) return;
   openCollectedForm({
     id,
     trigger,
@@ -788,12 +792,13 @@ function openGuide(c, env, state, organize = false) {
           materials = true;
           render();
         },
-        scratch: collecting
-          ? () => {
-              scratch = true;
-              render();
-            }
-          : null,
+        scratch:
+          collecting && !hasMaterials(c)
+            ? () => {
+                scratch = true;
+                render();
+              }
+            : null,
         later: collecting
           ? () =>
               run(async () => {
