@@ -32,6 +32,9 @@ var ErrPortfolioSetupUnavailable = errors.New("collection setup is unavailable")
 // provider plugin looks like. A catalog that cannot be read at all is not it.
 var ErrPortfolioHomeTemplateNotReady = errors.New("the reviewed Base template is missing or not ready")
 
+// ErrPortfolioManagerIncomplete preserves a created Home for repair in Team.
+var ErrPortfolioManagerIncomplete = errors.New("the reviewed Base manager could not be confirmed")
+
 // PortfolioHomeReview is what reviewing the provider's Home template disclosed.
 type PortfolioHomeReview struct {
 	GroupTemplateID string
@@ -42,6 +45,24 @@ type PortfolioHomeReview struct {
 	Reuse      bool
 	HomeID     string
 	Token      string
+	manager    *groupHomeRoleChoice
+}
+
+func (r PortfolioHomeReview) staffing() []groupHomeRoleChoice {
+	if r.manager == nil {
+		return nil
+	}
+	return []groupHomeRoleChoice{*r.manager}
+}
+
+// PortfolioManagerReady also covers a lost commit reply. Observing a Home
+// alone proves neither the role receipt nor a usable local definition.
+func (h *Handler) PortfolioManagerReady(home *agentworkspace.Workspace, review PortfolioHomeReview) bool {
+	if home == nil || review.manager == nil {
+		return false
+	}
+	_, ok, err := agentworkspace.HomeStaffingReceipt(home.GetAssistantProgramState(), review.manager.RoleID)
+	return err == nil && ok && h.studioManagerName(home) == review.manager.Name
 }
 
 // portfolioHomeTemplate is the one managed Home template whose provider is the
@@ -88,6 +109,19 @@ func (h *Handler) PortfolioHomeManager(ctx context.Context, providerPluginID str
 // ReviewPortfolioHome reviews creating the provider's Home through the same
 // handler the Create Group modal posts to.
 func (h *Handler) ReviewPortfolioHome(ctx context.Context, providerPluginID string) (PortfolioHomeReview, error) {
+	return h.reviewPortfolioHome(ctx, providerPluginID, nil)
+}
+
+// ReviewManagedPortfolioHome adds the one primary manager for a new Base.
+// Existing folder offers use their own separate consent and recovery path.
+func (h *Handler) ReviewManagedPortfolioHome(ctx context.Context, providerPluginID string, manager *BaseManagerChoice) (PortfolioHomeReview, error) {
+	if manager == nil {
+		return PortfolioHomeReview{}, errBaseManager
+	}
+	return h.reviewPortfolioHome(ctx, providerPluginID, manager)
+}
+
+func (h *Handler) reviewPortfolioHome(ctx context.Context, providerPluginID string, manager *BaseManagerChoice) (PortfolioHomeReview, error) {
 	if h == nil {
 		return PortfolioHomeReview{}, ErrPortfolioSetupUnavailable
 	}
@@ -99,18 +133,39 @@ func (h *Handler) ReviewPortfolioHome(ctx context.Context, providerPluginID stri
 	if name == "" {
 		name = strings.TrimSpace(entry.Name)
 	}
+	review := PortfolioHomeReview{
+		GroupTemplateID: entry.ID, Revision: entry.Revision, Name: name, TemplateID: entry.Representative.ID,
+	}
+	var expected string
+	if manager != nil {
+		if entry.RequiredHomeRoles == nil {
+			return PortfolioHomeReview{}, errBaseManager
+		}
+		for _, role := range entry.RequiredHomeRoles.Roles {
+			if !role.Primary {
+				continue
+			}
+			choice, saved, err := h.resolveBaseManager(ctx, manager, role.RoleID)
+			if err != nil || review.manager != nil {
+				return PortfolioHomeReview{}, errBaseManager
+			}
+			expected = saved.Witness
+			review.manager = &groupHomeRoleChoice{RoleID: role.RoleID, Mode: choice.Mode, Name: choice.Name, Provider: choice.Provider, Model: choice.Model, Appearance: choice.Appearance}
+		}
+		if review.manager == nil {
+			return PortfolioHomeReview{}, errBaseManager
+		}
+	}
 	var response struct {
 		Review groupTemplateHomeReview `json:"group_template_review"`
 	}
 	if err := h.postInProcess(ctx, "/api/workspaces/group-templates/review", groupTemplateHomeRequest{
-		GroupTemplateID: entry.ID, Revision: entry.Revision, Name: name,
-	}, h.ReviewGroupTemplateHome, &response); err != nil {
+		GroupTemplateID: entry.ID, Revision: entry.Revision, Name: name, RoleStaffing: review.staffing(),
+	}, func(w http.ResponseWriter, r *http.Request) { h.reviewGroupTemplateHome(w, r, expected) }, &response); err != nil {
 		return PortfolioHomeReview{}, err
 	}
-	return PortfolioHomeReview{
-		GroupTemplateID: entry.ID, Revision: entry.Revision, Name: name, TemplateID: entry.Representative.ID,
-		Reuse: response.Review.Reuse, HomeID: response.Review.HomeWorkspaceID, Token: response.Review.ReviewToken,
-	}, nil
+	review.Reuse, review.HomeID, review.Token = response.Review.Reuse, response.Review.HomeWorkspaceID, response.Review.ReviewToken
+	return review, nil
 }
 
 // CommitPortfolioHome commits a reviewed Home and returns the Home it made.
@@ -120,18 +175,22 @@ func (h *Handler) CommitPortfolioHome(ctx context.Context, review PortfolioHomeR
 	}
 	var response struct {
 		GroupTemplate struct {
-			HomeWorkspaceID        string `json:"home_workspace_id"`
-			CreatedByThisOperation bool   `json:"created_by_this_operation"`
+			HomeWorkspaceID        string                    `json:"home_workspace_id"`
+			CreatedByThisOperation bool                      `json:"created_by_this_operation"`
+			Staffing               *groupHomeStaffingOutcome `json:"home_staffing"`
 		} `json:"group_template"`
 	}
 	if err := h.postInProcess(ctx, "/api/workspaces/group-templates/commit", groupTemplateHomeRequest{
 		GroupTemplateID: review.GroupTemplateID, Revision: review.Revision, Name: review.Name,
-		GroupReviewToken: review.Token, IdempotencyKey: key,
+		GroupReviewToken: review.Token, IdempotencyKey: key, RoleStaffing: review.staffing(),
 	}, h.CommitGroupTemplateHome, &response); err != nil {
 		return "", err
 	}
 	if !response.GroupTemplate.CreatedByThisOperation || strings.TrimSpace(response.GroupTemplate.HomeWorkspaceID) == "" {
 		return "", fmt.Errorf("%w: the Base commit did not create the reviewed Base", ErrPortfolioSetupUnavailable)
+	}
+	if review.manager != nil && (response.GroupTemplate.Staffing == nil || response.GroupTemplate.Staffing.State != "staffed") {
+		return response.GroupTemplate.HomeWorkspaceID, ErrPortfolioManagerIncomplete
 	}
 	return response.GroupTemplate.HomeWorkspaceID, nil
 }
@@ -151,7 +210,7 @@ func (h *Handler) ObservePortfolioHome(ctx context.Context, review PortfolioHome
 	}
 	err := h.postInProcess(ctx, "/api/workspaces/group-templates/observe", groupTemplateHomeRequest{
 		GroupTemplateID: review.GroupTemplateID, Revision: review.Revision, Name: review.Name,
-		GroupReviewToken: review.Token, IdempotencyKey: key,
+		GroupReviewToken: review.Token, IdempotencyKey: key, RoleStaffing: review.staffing(),
 	}, h.ObserveGroupTemplateHome, &response)
 	if err != nil || response.Home.State != "home_ready" || response.Home.ID == "" {
 		return "", false, ErrPortfolioSetupUnavailable

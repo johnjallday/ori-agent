@@ -542,6 +542,11 @@ dialog.base-guide > p:empty {
   display: none;
 }
 @media (max-width: 520px) {
+  /* Keep the last action clear of the floating assistant on a narrow Overview. */
+  .ws-cmd .interest-base .base-room > header .home-experience-actions {
+    padding-inline-end: 3.5rem;
+    scroll-margin-block: 5rem;
+  }
   .home-review.base-guide :is(section, header, footer) {
     padding: 0.8rem 1rem;
   }

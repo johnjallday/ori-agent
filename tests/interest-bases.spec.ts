@@ -7,10 +7,12 @@ import {
   stageReviewedFolderPackages,
   music016StudioQuestions
 } from './helpers/reviewed-folder-packages';
+import { baseManagerModels, confirmBaseManagers, managerReview } from './helpers/base-managers';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 const sandbox = process.env.ORI_INTEREST_BASE_DEMO;
 test.skip(!sandbox, 'Use an isolated wt demo');
+baseManagerModels();
 test.describe.configure({ mode: 'serial', retries: 0, timeout: 90000 });
 const shot = (page: Page, name: string) =>
   page.screenshot({
@@ -49,11 +51,15 @@ async function addTravel(page: Page) {
   await page.getByRole('button', { name: 'Add Base', exact: true }).click();
   const form = page.locator('#addBaseDialog');
   await form.getByRole('button', { name: 'Travel' }).click();
-  await form.getByRole('button', { name: 'Create Base' }).click();
+  await form.getByRole('button', { name: 'Choose manager' }).click();
+  await confirmBaseManagers(page);
   await expect(page).toHaveURL(/\/workspaces\/travel\?/);
   await expect(basePanel(page)).toContainText('Ideas & references (0)');
   await expect(projects(page)).toContainText('No projects yet');
-  await expect(hireManager(page)).toBeInViewport();
+  await expect(hireManager(page)).toHaveCount(0);
+  await expect(basePanel(page).locator('.base-offer')).toContainText('Let’s set up');
+  await basePanel(page).getByRole('button', { name: 'Maybe later' }).click();
+  await expect(basePanel(page).locator('.base-offer')).toContainText('Set up with');
   await shot(page, '05-empty');
   return (await page.locator('body').getAttribute('data-interest-base'))!;
 }
@@ -130,8 +136,7 @@ test('Travel keeps two private notes through retry and reload', async ({ page, r
   await expect(basePanel(page)).toContainText('Ideas & references (2)');
   await expect(projects(page)).toContainText('Projects (0)');
   const api = '/api/workspaces/' + id;
-  await expectManagerRequired(request, api);
-  expect((await get(api + '/roles')).roles.filled_count).toBe(0);
+  expect((await get(api + '/roles')).roles.filled_count).toBe(1);
   const { notes } = await get(api + '/notes');
   expect(notes).toHaveLength(2);
   for (const n of notes) expect(n.tags).toContain('owner-only');
@@ -292,20 +297,22 @@ async function startTrip(page: Page, request: APIRequestContext, id: string) {
   await shot(page, '16-originals');
 }
 
-async function expectManagerRequired(request: APIRequestContext, api: string) {
-  const denied = await request.post(api + '/runs', {
-    headers: { 'X-Requested-With': 'XMLHttpRequest' },
-    data: { profile_id: 'general', executor: { kind: 'ori_agent', ref: 'Other' }, prompt: 'hello' }
-  });
-  expect(denied.status()).toBe(409);
-  expect(await denied.text()).toContain('Manager');
-}
-
-test('add a custom Base, cancel hiring, reopen solo and hire only on confirmation', async ({
+test('a custom Base can go back before creating and assign an existing manager', async ({
   page,
   request
 }) => {
-  const { get } = client(request);
+  const { get, post } = client(request);
+  const saved = 'Devon ' + randomUUID().slice(0, 6);
+  await post('/api/agents', {
+    name: saved,
+    model: 'stand-in-one',
+    llm_provider: 'lmstudio',
+    system_prompt: 'Existing instructions.'
+  });
+  const profile = async () =>
+    (await get('/api/workspace-team-options')).saved.find((a: any) => a.name === saved);
+  const original = await profile();
+  expect(original?.revision).toBeTruthy();
   const before = (await get('/api/workspaces')).folders;
   const name = 'Garden ' + randomUUID().slice(0, 6);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -327,53 +334,38 @@ test('add a custom Base, cancel hiring, reopen solo and hire only on confirmatio
   await add.press('Enter');
   await input.fill(name);
   await input.press('Enter');
+  const review = managerReview(page);
+  await expect(review.getByLabel('Name', { exact: true })).toHaveValue(name + ' Manager');
+  await shot(page, '22-manager-review');
+  await review.getByRole('button', { name: 'Back' }).press('Enter');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(name);
+  expect((await get('/api/workspaces')).folders).toEqual(before);
+  await input.press('Enter');
+  await review.locator('[data-source]').selectOption(saved);
+  await expect(review.getByLabel('Name', { exact: true })).toBeHidden();
+  await expect(review).toContainText('instructions stay unchanged');
+  await shot(page, '22-assignment');
+  await review.getByRole('button', { name: 'Create & assign' }).press('Enter');
   const slug = name.toLowerCase().replace(' ', '-');
   await expect(page).toHaveURL(new RegExp('/workspaces/' + slug));
   const base = (await get('/api/workspaces')).folders.find((w: any) => w.name === name);
   const api = '/api/workspaces/' + base.id;
   await expect(page.locator('body')).toHaveAttribute('data-interest-base', base.id);
-  expect((await get(api + '/roles')).roles.filled_count).toBe(0);
-  await page.reload();
-  await expect(page.locator('.ws-cmd-linked-workspaces h3')).toHaveText('Projects (0)');
   const hire = hireManager(page);
-  await expect(hire).toBeInViewport();
-  await expect(page.locator('.ws-cmd-overview [data-cmd-roster-offer]')).toHaveCount(1);
-  const team = page.locator('.ws-cmd-team');
-  await expect(team.getByRole('button', { name: /Use an agent you have/ })).toBeVisible();
-  await expect(team.getByRole('button', { name: /Create an agent for/ })).toHaveCount(0);
-  await shot(page, '02-solo');
-  await hire.press('Enter');
-  const review = page.getByRole('dialog', { name: 'Hire a manager' });
-  await expect(review.locator('[data-agent-create-field="name"]')).toBeFocused();
-  await expect(review).toContainText('Private ideas and project files stay separate.');
-  await shot(page, '22-manager-review');
-  await review.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
-  await expect(hire).toBeFocused();
-  expect((await get(api + '/roles')).roles.filled_count).toBe(0);
-  await expectManagerRequired(request, api);
+  await expect(hire).toHaveCount(0);
+  await expect(basePanel(page).locator('.base-offer')).toContainText(saved);
+  await expect(page.locator('.ws-cmd-topbar')).toHaveCSS('opacity', '1');
+  await shot(page, '02-assigned');
   await page.setViewportSize({ width: 1360, height: 900 });
   await reopen(page, base.id);
-  await expect(page.locator('.ws-cmd-linked-workspaces h3')).toHaveText('Projects (0)');
-  await expect(page.locator('.ws-cmd-title h2')).toHaveText(name);
-  await expect(page.locator('.ws-cmd-topbar')).toHaveCSS('opacity', '1');
-  await expect(hire).toBeInViewport();
-  await shot(page, '03-reopened');
-  await hire.click();
-  const confirm = review.getByRole('button', { name: 'Hire manager', exact: true });
-  await expect(confirm).toBeVisible();
-  // With connected providers but no default, the existing hire form requires
-  // a model choice. This sets a default only in the disposable demo.
-  if (await confirm.isDisabled()) {
-    await review.locator('[data-agent-create-field="model"]').selectOption({ index: 1 });
-  }
-  await expect(confirm).toBeEnabled();
-  await confirm.click();
-  await expect(review).toBeHidden();
-  await expect(hire).toHaveCount(0);
+  const team = page.locator('.ws-cmd-team');
+  expect(await profile()).toEqual(original);
   const roster = (await get(api + '/roles')).roles;
   expect(roster.filled_count).toBe(1);
   const manager = roster.roles.find((r: any) => r.role_id === 'group-manager');
   expect(manager.state).toBe('filled');
+  expect(manager.agent.name).toBe(saved);
   await page.reload();
   await expect(team).toContainText(manager.agent.name);
   await expect(basePanel(page)).toContainText('Ideas & references (0)');
@@ -383,6 +375,7 @@ test('add a custom Base, cancel hiring, reopen solo and hire only on confirmatio
   await add.click();
   await input.fill(name);
   await input.press('Enter');
+  await confirmBaseManagers(page);
   await expect(dialog.getByRole('status')).toContainText('already in use');
   expect((await get('/api/workspaces')).folders).toHaveLength(before.length + 1);
   await shot(page, '04-collision');

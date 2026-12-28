@@ -364,6 +364,7 @@ type createWorkspaceRequest struct {
 	// groups and cannot be smuggled in through this UI path.
 	GroupRoster            bool                    `json:"group_roster,omitempty"`
 	InterestBase           bool                    `json:"interest_base,omitempty"`
+	BaseManager            *BaseManagerChoice      `json:"base_manager,omitempty"`
 	UnstaffedGroup         bool                    `json:"unstaffed_group,omitempty"`
 	TemplateAgentOverrides []templateAgentOverride `json:"template_agent_overrides,omitempty"`
 	TemplateAgentReview    *templateAgentReview    `json:"template_agent_review,omitempty"`
@@ -500,21 +501,23 @@ func (req *createWorkspaceRequest) UnmarshalJSON(data []byte) error {
 			}
 		}
 	}
+	if !req.InterestBase && req.BaseManager != nil {
+		return errors.New("base_manager requires an interest Base")
+	}
 	if req.InterestBase {
-		// Only the name is a choice. No placement, linked source, provider,
-		// existing team or template can ride along with this opt-in.
+		// Older completed receipts may have no manager. Enforce the new
+		// requirement when reviewing and confirming, not when reading them.
 		if req.Kind != "group" || req.Name == "" || strings.TrimSpace(req.Name) != req.Name ||
 			utf8.RuneCountInString(req.Name) > 120 || strings.ContainsFunc(req.Name, unicode.IsControl) {
 			return errors.New("choose a Base name of up to 120 characters")
 		}
 		for field := range fields {
 			switch field {
-			case "kind", "name", "interest_base", "trash_twin":
+			case "kind", "name", "interest_base", "base_manager", "trash_twin":
 			default:
 				return fmt.Errorf("interest_base cannot include %q", field)
 			}
 		}
-		req.UnstaffedGroup = true
 	} else if req.UnstaffedGroup {
 		// A separate, closed creation shape, not an opt-out from review on
 		// requests that also name agents, templates, offers or capabilities.
@@ -968,7 +971,7 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		resolvedTemplate = teamTemplate
 		templateResolved = true
 	}
-	if kind == session.WorkspaceKindGroup && !req.GroupRoster && !req.UnstaffedGroup {
+	if kind == session.WorkspaceKindGroup && !req.GroupRoster && !req.UnstaffedGroup && !req.InterestBase {
 		_ = orihttp.RespondBadRequest(w, "groups require a reviewed group_roster")
 		return
 	}
@@ -986,6 +989,10 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		}
 		sourceDigest, sourceErr := h.creationSourceDigest(r.Context(), req, resolvedTemplate, templateResolved)
 		if sourceErr != nil || sourceDigest != operation.SourceDigest {
+			if req.InterestBase {
+				refuseBaseManager(w)
+				return
+			}
 			if requestHasStaffingRecommendation(req) {
 				respondStaffingReviewChanged(w)
 				return
@@ -1166,7 +1173,11 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		markPersonalAssistantPresentation(ws, options)
 	}
 
-	if err := h.createWorkspaceWithStaffing(r.Context(), ws, selectedStaffing, req.TemplateID, seed.OwnedSources); err != nil {
+	sources := seed.OwnedSources
+	if op := creationOperationFrom(r.Context()); op != nil && op.baseManager != nil && op.baseManager.saved.Name != "" {
+		sources = append(sources, op.baseManager.saved)
+	}
+	if err := h.createWorkspaceWithStaffing(r.Context(), ws, selectedStaffing, req.TemplateID, sources); err != nil {
 		logger.Error("Failed to create workspace", logger.Fields{"error": err})
 		// The roster was seeded before this point, so without cleanup the user
 		// is left with agents in Your Agents for a workspace that does not
@@ -1204,6 +1215,13 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	}, seed)
 	if responded {
 		return
+	}
+	if req.InterestBase {
+		if err := h.saveBaseManager(r.Context(), ws, sources); err != nil {
+			logger.Warn("Could not verify Base manager", logger.Fields{"id": ws.ID, "error": err})
+			creationOperationError(w, http.StatusConflict, "base_manager_incomplete", "Check the manager in this Base on your map before continuing.")
+			return
+		}
 	}
 	if prov.anchorErr != nil {
 		h.rollbackFailedAttachCreate(r.Context(), ws.ID, seed)
@@ -1507,7 +1525,7 @@ func buildCreateWorkspace(req createWorkspaceRequest, kind session.WorkspaceKind
 		ProjectPath: req.ProjectPath,
 		Tags:        tags,
 	}
-	if req.UnstaffedGroup {
+	if req.UnstaffedGroup || req.InterestBase {
 		ws.SharedData = map[string]any{deferredGroupManagerKey: true}
 	}
 	if templateResolved {
@@ -1560,6 +1578,9 @@ func buildCreateWorkspace(req createWorkspaceRequest, kind session.WorkspaceKind
 // Returns ok=false when an error response has already been written.
 func (h *Handler) selectCreateWorkspaceEntryAgent(ctx context.Context, w http.ResponseWriter, ws *session.Workspace, req createWorkspaceRequest, kind session.WorkspaceKind, tmpl projecttemplates.Template, templateResolved bool, strictTemplate, strictFreshTemplate *projecttemplates.Template) (seedAgentsResult, bool) {
 	var seed seedAgentsResult
+	if req.InterestBase {
+		return h.seedBaseManager(ctx, w, ws)
+	}
 	if quick, ok := ctx.Value(everydayCreateKey{}).(everydayCreate); ok {
 		ws.SharedData[agentworkspace.EverydayVacancyKey] = vacancyReview(quick.folder.witness(quick.owner, quick.hq), workspaceAnchorDirectoryID(ws))
 		return seed, true

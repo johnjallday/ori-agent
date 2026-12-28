@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
+import { baseManagerModels, confirmBaseManagers } from './helpers/base-managers';
 import { installLocalCdn } from './helpers/offline-cdn';
 import {
   findMyProjects,
@@ -13,6 +14,7 @@ import {
 const sandbox = process.env.ORI_WORKSPACE_DISCOVERY_SANDBOX;
 const evidence = 'tasks/evidence-base-first-steps/discovery';
 test.skip(!sandbox, 'Requires an isolated split-profile demo');
+baseManagerModels();
 test.describe.configure({ retries: 0, timeout: 90000 });
 
 test('an interview and a one-time scan suggest interests before any folder grants', async ({
@@ -142,11 +144,12 @@ test('an interview and a one-time scan suggest interests before any folder grant
   await card.getByLabel('Remember this interest on this device').check();
   await shot('create');
   await button('Create Base').press('Enter');
+  await confirmBaseManagers(page);
   await expect(page).toHaveURL(/\/workspaces\/software-development/, { timeout: 20000 });
   const list = async () => (await (await request.get('/api/workspaces')).json()).workspaces;
   const ws = (await list()).find((w: any) => w.name === 'Software Development');
   expect(ws.kind).toBe('group');
-  expect(ws.agent_count).toBe(0);
+  expect(ws.agent_count).toBe(1);
   expect(ws.directory_references.map((ref: any) => ref.path)).toEqual([
     join(home, 'Ori Workspaces', ws.folder_slug, 'files')
   ]);
@@ -184,6 +187,7 @@ test('an interview and a one-time scan suggest interests before any folder grant
   await button('Choose interests instead').click();
   await button('Writing').click();
   await button('Create Base').click();
+  await confirmBaseManagers(page);
   await expect(page).toHaveURL(/\/workspaces\/writing/);
   const writing = (await list()).find((w: any) => w.name === 'Writing');
   const renamed = await request.put('/api/workspaces/' + writing.id, { data: { name: 'Studio' } });
@@ -247,6 +251,7 @@ test('an interview and a one-time scan suggest interests before any folder grant
   await card.getByPlaceholder('e.g. Gardening').fill('Stories');
   await button('Preview').click();
   await button('Create Base').click();
+  await confirmBaseManagers(page);
   await expect(page).toHaveURL(/\/workspaces\/stories/);
   const other = (await list()).find((w: any) => w.name === 'Stories');
   await rename(other.id, 'Writing');

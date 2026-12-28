@@ -91,21 +91,41 @@ test('a custom Base summarizes materials and shares only the names kept at revie
     const button = (label: string) => page.getByRole('button', { name: label, exact: true });
     await button('Add Base').click();
     await page.getByLabel('Base name').fill(name);
-    await button('Create Base').click();
+    const hiring = page.getByRole('dialog', { name: 'Meet your Base manager' });
+    const create = hiring.getByRole('button', { name: 'Create & hire' });
+    await page.route(
+      '**/api/workspace-team-options',
+      route => route.fulfill({ json: { models: [], saved: [], taken: [], complete: true } }),
+      { times: 1 }
+    );
+    await button('Choose manager').click();
+    await expect(hiring.getByRole('link', { name: 'Open Settings' })).toHaveAttribute(
+      'href',
+      '/settings'
+    );
+    await expect(create).toBeDisabled();
+    await hiring.getByRole('button', { name: 'Back' }).click();
+    await expect(page.getByLabel('Base name')).toHaveValue(name);
+    await button('Choose manager').click();
+    await expect(hiring.getByLabel('Name', { exact: true })).toHaveValue(name + ' Manager');
+    await shot('00-manager');
+    await hiring.getByLabel('Name', { exact: true }).fill('Alex ' + token);
+    expect((await get('/api/workspaces')).folders.some((row: any) => row.name === name)).toBe(
+      false
+    );
+    await expect(create).toBeEnabled();
+    await create.press('Enter');
     const room = page.locator('.interest-base');
-    await room.getByRole('button', { name: 'Hire a manager' }).click();
-    const hiring = page.getByRole('dialog', { name: 'Hire a manager' });
-    await hiring.locator('[data-agent-create-field="name"]').fill('Alex ' + token);
-    const hire = hiring.getByRole('button', { name: 'Hire manager', exact: true });
-    if (await hire.isDisabled())
-      await hiring.locator('[data-agent-create-field="model"]').selectOption({ index: 1 });
-    await hire.click();
-    await expect(hiring).toBeHidden();
+    await expect(room).toBeVisible();
+    await expect(room.getByRole('button', { name: 'Hire a manager' })).toHaveCount(0);
+    expect(calls).toHaveLength(0);
     const id = await page.locator('body').getAttribute('data-interest-base');
     const api = '/api/workspaces/' + id;
     const offer = room.locator('.base-offer');
     await expect(offer).toContainText('Let’s set up');
+    await expect(offer).toContainText('Alex ' + token);
     await expect(offer.getByRole('button', { name: 'Let’s set up' })).toBeInViewport();
+    await expect(page.locator('.ws-cmd-topbar')).toHaveCSS('opacity', '1');
     await shot('01-offer');
     await button('Let’s set up').click();
     const sheet = page.locator('dialog.base-guide[open]');

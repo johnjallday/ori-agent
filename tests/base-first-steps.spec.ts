@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync, realpathSync, mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
+import { baseManagerModels, confirmBaseManagers } from './helpers/base-managers';
 import { installLocalCdn } from './helpers/offline-cdn';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { findMyProjects, previewInstalledMusic } from './helpers/project-discovery';
@@ -9,6 +10,7 @@ import { findMyProjects, previewInstalledMusic } from './helpers/project-discove
 const sandbox = process.env.ORI_BASE_STEPS_SANDBOX;
 const evidence = 'tasks/evidence-base-first-steps';
 test.skip(!sandbox, 'Requires an isolated split profile');
+baseManagerModels();
 test.describe.configure({ mode: 'serial', retries: 0, timeout: 90000 });
 
 let home: string;
@@ -78,6 +80,7 @@ test('a changed owner or unavailable Music needs a new review before any write',
     { times: 1 }
   );
   await button('Create 1 Base').click();
+  await confirmBaseManagers(page);
   await expect(panel).toContainText('Couldn’t verify Personal HQ');
   await expect(button('Create 1 Base')).toBeEnabled();
   expect(writes).toEqual([]);
@@ -101,6 +104,7 @@ test('replacing the reviewed Desktop invalidates the link and blocks later choic
   renameSync(join(home, 'Desktop'), join(home, 'Original Desktop'));
   mkdirSync(join(home, 'Desktop'));
   await button('Set up my map').click();
+  await confirmBaseManagers(page);
   await expect(panel).toContainText('This destination changed');
   await expect(button('Set up my map')).toBeHidden();
   await expect(panel).toContainText('Pending');
@@ -148,9 +152,16 @@ test('Trash needs a separate start-fresh choice before linking or creating', asy
   await expect(button('Create 1 Base')).toBeDisabled();
   await panel.getByRole('checkbox', { name: 'Start fresh with Research' }).check();
   await button('Create 1 Base').click();
+  await confirmBaseManagers(page);
   await expect(panel).toContainText('Meet your manager', { timeout: 20000 });
   expect(writes).toEqual([
-    { name: 'Research', kind: 'group', interest_base: true, trash_twin: 'start_fresh' }
+    {
+      name: 'Research',
+      kind: 'group',
+      interest_base: true,
+      base_manager: expect.objectContaining({ mode: 'create', name: 'Iris' }),
+      trash_twin: 'start_fresh'
+    }
   ]);
 });
 test('review a mixed selection and start only a known project', async ({ page, request }) => {

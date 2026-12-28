@@ -2,6 +2,7 @@ import { expect, test, type Page, type Locator } from '@playwright/test';
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
+import { baseManagerModels, confirmBaseManagers } from './helpers/base-managers';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 // One fresh ORI_DEMO_SPLIT_PROFILE=1 wt demo. Never seed a normal home.
@@ -35,6 +36,7 @@ async function checkAccessibility(page: Page) {
 }
 
 test.skip(!sandbox, 'Requires a fresh disposable split profile');
+baseManagerModels();
 test.describe.configure({ mode: 'serial', retries: 0, timeout: 60000 });
 test.beforeAll(async ({ request, baseURL }) => {
   expect(baseURL).toMatch(/^http:\/\/localhost:\d+$/);
@@ -317,6 +319,7 @@ test('Music setup rechecks a stale Base review and never falls back to a blank w
   await button(panel, 'Review 1 choice').click();
   await expect(panel).toContainText('Already enabled');
   await button(panel, 'Create Base').click();
+  await confirmBaseManagers(page, 1);
   await expect(panel).toContainText('The Base changed');
   await button(panel, 'Finish later Music Production').click();
   await button(panel, 'Working style').click();
@@ -347,6 +350,7 @@ test('a partial batch stops at a failed review and preserves verified workspaces
   });
   await button(panel, 'Review 3 choices').click();
   await button(panel, 'Create 3 Bases').click();
+  await confirmBaseManagers(page, 3);
   await expect(panel).toContainText('Review refused', { timeout: 20000 });
   await expect(panel).toContainText('Failed · Review to retry');
   await expect(panel).toContainText('Pending');
@@ -361,7 +365,7 @@ test('a partial batch stops at a failed review and preserves verified workspaces
   await button(panel, 'Skip interview').click();
 });
 
-test('a real scan, two solo Bases and only one reviewed style answer', async ({
+test('a real scan, two managed Bases and only one reviewed style answer', async ({
   page,
   request
 }) => {
@@ -388,6 +392,7 @@ test('a real scan, two solo Bases and only one reviewed style answer', async ({
   await button(panel, 'Leave out Travel').click();
   await screenshot(page, '13-workspaces');
   await button(panel, 'Create 2 Bases').click();
+  await confirmBaseManagers(page, 2);
   await expect(panel).toContainText('Your workspaces are ready', { timeout: 20000 });
   await screenshot(page, '14-added');
   await button(panel, 'View map').click();
@@ -404,7 +409,7 @@ test('a real scan, two solo Bases and only one reviewed style answer', async ({
     expect(matches).toHaveLength(1);
     expect(matches[0]).toMatchObject({
       name,
-      agent_count: 0,
+      agent_count: 1,
       open_task_count: 0,
       kind: 'group'
     });

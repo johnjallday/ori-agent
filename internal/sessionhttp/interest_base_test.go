@@ -9,7 +9,9 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/session"
+	"github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 	"github.com/johnjallday/ori-agent/internal/workspacemanager"
@@ -64,14 +66,31 @@ func TestInterestBaseIdentityAndVisit(t *testing.T) {
 	}
 }
 
-func newInterestBase(t *testing.T) (*Handler, *workspace.Workspace) {
+func baseRequest(name string) map[string]any {
+	return map[string]any{"kind": "group", "name": name, "interest_base": true,
+		"base_manager": BaseManagerChoice{Mode: "create", Name: name + " Manager", Provider: "test", Model: "ready"}}
+}
+
+func baseHandler(t *testing.T) (*Handler, string) {
 	t.Helper()
 	h, cleanup := createTestHandler(t)
 	t.Cleanup(cleanup)
 	files, root := newTestFileStore(t, h)
 	h.SetWorkspaceTaskStore(workspace.NewSyncStore(session.NewWorkspaceStoreAdapter(h.store), files))
 	h.currentUserID = userprofile.LocalUserProvider{}.CurrentUserID
-	id, digest := reviewCreationOperation(t, h, map[string]any{"kind": "group", "interest_base": true, "name": "Travel"})
+	h.SetJourneyModels(func(context.Context) []folderagent.HireModel {
+		return []folderagent.HireModel{{Provider: "test", Model: "ready"}}
+	})
+	h.workspaceBuild = &WorkspaceBuildDeps{ModelAvailable: func(provider, model string) bool { return provider == "test" && model == "ready" }}
+	return h, root
+}
+
+// Reconstruct the persisted solo Base and completed receipt from before
+// manager review was required. No production create path can opt into it.
+func newInterestBase(t *testing.T) (*Handler, *workspace.Workspace) {
+	t.Helper()
+	h, root := baseHandler(t)
+	id, digest := reviewCreationOperation(t, h, map[string]any{"kind": "group", "unstaffed_group": true, "name": "Travel"})
 	before, err := h.workspaceTaskStore.List()
 	if err != nil || len(before) != 0 {
 		t.Fatal("review created a workspace")
@@ -81,6 +100,15 @@ func newInterestBase(t *testing.T) (*Handler, *workspace.Workspace) {
 		t.Fatalf("confirm: %d %s", w.Code, w.Body)
 	}
 	baseID := result["folder"].(map[string]any)["id"].(string)
+	if err := h.workspaceTaskStore.Update(baseID, func(ws *workspace.Workspace) error {
+		ws.SharedData[interestBaseKey] = interestBaseIdentity(ws.ID, ws.OwnerUserID)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.DB().ExecContext(t.Context(), `UPDATE workspace_creation_operations SET request_json=? WHERE id=?`, `{"kind":"group","interest_base":true,"name":"Travel"}`, id); err != nil {
+		t.Fatal(err)
+	}
 	base, err := h.workspaceTaskStore.Get(baseID)
 	if err != nil || !h.OwnsInterestBase(t.Context(), base) || base.ParentID != "" || len(base.GetAgentInstances()) != 0 || len(h.agentStore.ListAgents()) != 0 {
 		t.Fatalf("expected a solo Base: %v, %v", base, err)
@@ -89,7 +117,7 @@ func newInterestBase(t *testing.T) (*Handler, *workspace.Workspace) {
 	return h, base
 }
 
-func TestInterestBaseCreatedAloneAndReopensAfterRename(t *testing.T) {
+func TestInterestBaseLegacySoloReopensAfterRename(t *testing.T) {
 	h, base := newInterestBase(t)
 	ctx := t.Context()
 	for _, extra := range []string{"parent_id", "template_id", "role_staffing", "existing_agent_names", "unstaffed_group", "group_roster", "project_path", "discovery_interest", "shared_data", "owner_user_id"} {
@@ -99,7 +127,7 @@ func TestInterestBaseCreatedAloneAndReopensAfterRename(t *testing.T) {
 			t.Errorf("accepted %s", extra)
 		}
 	}
-	id, digest := reviewCreationOperation(t, h, map[string]any{"kind": "group", "interest_base": true, "name": "TRAVEL"})
+	id, digest := reviewCreationOperation(t, h, baseRequest("TRAVEL"))
 	w, _ := creationOperationRequest(t, h, http.MethodPost, "/"+id+"/confirm", map[string]any{"review_digest": digest})
 	if w.Code != http.StatusConflict {
 		t.Fatalf("collision: %d %s", w.Code, w.Body)
@@ -130,7 +158,7 @@ func TestInterestBaseLeavesExistingFolderAlone(t *testing.T) {
 	if err := os.Mkdir(path, 0750); err != nil {
 		t.Fatal(err)
 	}
-	id, digest := reviewCreationOperation(t, h, map[string]any{"kind": "group", "interest_base": true, "name": "Writing"})
+	id, digest := reviewCreationOperation(t, h, baseRequest("Writing"))
 	w, _ := creationOperationRequest(t, h, http.MethodPost, "/"+id+"/confirm", map[string]any{"review_digest": digest})
 	if w.Code != http.StatusConflict {
 		t.Fatalf("collision: %d %s", w.Code, w.Body)
@@ -148,13 +176,91 @@ func TestInterestBaseLeavesExistingFolderAlone(t *testing.T) {
 
 func TestInterestBaseRefusesRacingSlugWithoutLeavingPendingReview(t *testing.T) {
 	h, _ := newInterestBase(t)
-	id, digest := reviewCreationOperation(t, h, map[string]any{"kind": "group", "name": "Writing", "interest_base": true})
+	id, digest := reviewCreationOperation(t, h, baseRequest("Writing"))
 	original := h.store
 	h.store = failingWorkspaceCreateStore{HybridStore: original, err: session.ErrWorkspaceSlugConflict}
 	w, _ := creationOperationRequest(t, h, http.MethodPost, "/"+id+"/confirm", map[string]any{"review_digest": digest})
 	h.store = original
 	if w.Code != http.StatusConflict {
 		t.Fatalf("racing slug: %d %s", w.Code, w.Body)
+	}
+	assertCreationOperationState(t, h, id, "refused")
+	if len(h.agentStore.ListAgents()) != 0 {
+		t.Fatal("left a manager after refusing the Base")
+	}
+}
+
+func TestInterestBaseRequiresReviewedManager(t *testing.T) {
+	h, root := baseHandler(t)
+	for _, manager := range []any{nil, map[string]any{}, map[string]any{"mode": "assign", "name": "Unknown"}, map[string]any{"mode": "create", "name": "Lee", "provider": "test", "model": "gone"}, map[string]any{"mode": "create", "name": "Lee", "model": "ready", "provider": "test", "system_prompt": "extra"}} {
+		req := baseRequest("Travel")
+		if manager == nil {
+			delete(req, "base_manager")
+		} else {
+			req["base_manager"] = manager
+		}
+		w, _ := creationOperationRequest(t, h, "POST", "", map[string]any{"id": uuid.NewString(), "request": req})
+		if w.Code != 400 && w.Code != 409 {
+			t.Fatalf("admitted %+v: %d", manager, w.Code)
+		}
+	}
+	id, digest := reviewCreationOperation(t, h, baseRequest("Travel"))
+	if list, err := h.workspaceTaskStore.List(); err != nil || len(list) != 0 || len(h.agentStore.ListAgents()) != 0 {
+		t.Fatal("review created a Base or manager")
+	}
+	w, result := creationOperationRequest(t, h, "POST", "/"+id+"/confirm", map[string]any{"review_digest": digest})
+	if w.Code != 201 {
+		t.Fatalf("confirm: %d %s", w.Code, w.Body)
+	}
+	baseID := result["folder"].(map[string]any)["id"].(string)
+	base, err := h.workspaceTaskStore.Get(baseID)
+	if err != nil || !h.OwnsInterestBase(t.Context(), base) || h.RequireManager(baseID) != nil || len(base.GetAgentInstances()) != 1 || base.GetAgentInstances()[0].RoleID != groupManagerRoleID {
+		t.Fatalf("missing Base manager: %v %v", base, err)
+	}
+	if g, err := h.readBaseGuide(t.Context(), base, base.OwnerUserID); err != nil || g.Manager != "Travel Manager" {
+		t.Fatalf("guide not ready at creation: %v", err)
+	}
+	profile, ok := h.agentStore.GetAgent("Travel Manager")
+	if !ok || profile.WorkspaceManager == nil || !profile.WorkspaceManager.ManagesWorkspace(baseID) {
+		t.Fatal("hire not scoped to Base")
+	}
+	assertScopedGroupScaffolding(t, h, baseID, filepath.Join(root, "travel"))
+	assertCreationOperationState(t, h, id, "complete")
+	creationOperationRequest(t, h, "POST", "/"+id+"/confirm", map[string]any{"review_digest": digest})
+	if list, err := h.workspaceTaskStore.List(); err != nil || len(list) != 1 || len(h.agentStore.ListAgents()) != 1 {
+		t.Fatal("duplicate creation on replay")
+	}
+}
+
+func TestInterestBaseSavedManagerKeepsDefinitionAndRejectsChanges(t *testing.T) {
+	h, _ := baseHandler(t)
+	if err := h.agentStore.CreateAgent("Alex", &store.CreateAgentConfig{LLMProvider: "test", Model: "ready", SystemPrompt: "Personal instructions"}); err != nil {
+		t.Fatal(err)
+	}
+	saved, _ := h.welcomeAgents(t.Context(), store.ReadStaffingSnapshot(t.Context(), h.agentStore).Profiles)
+	if len(saved) != 1 {
+		t.Fatal(saved)
+	}
+	req := baseRequest("Travel")
+	req["base_manager"] = BaseManagerChoice{Mode: "assign", Name: saved[0].Name, Revision: saved[0].Revision}
+	id, digest := reviewCreationOperation(t, h, req)
+	w, result := creationOperationRequest(t, h, "POST", "/"+id+"/confirm", map[string]any{"review_digest": digest})
+	if w.Code != 201 {
+		t.Fatalf("confirm: %d %s", w.Code, w.Body)
+	}
+	if err := h.RequireManager(result["folder"].(map[string]any)["id"].(string)); err != nil {
+		t.Fatal(err)
+	}
+	current, _ := h.welcomeAgents(t.Context(), store.ReadStaffingSnapshot(t.Context(), h.agentStore).Profiles)
+	if len(current) != 1 || current[0].Revision != saved[0].Revision {
+		t.Fatal("assignment edited the saved agent")
+	}
+	req["name"] = "Writing"
+	id, digest = reviewCreationOperation(t, h, req)
+	h.workspaceBuild.ModelAvailable = func(string, string) bool { return false }
+	w, _ = creationOperationRequest(t, h, "POST", "/"+id+"/confirm", map[string]any{"review_digest": digest})
+	if w.Code != 409 {
+		t.Fatal("stale agent accepted", w.Code)
 	}
 	assertCreationOperationState(t, h, id, "refused")
 }

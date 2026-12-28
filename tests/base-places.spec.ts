@@ -8,6 +8,7 @@ import {
   rememberScan,
   changedFiles
 } from './helpers/music-shortlist-base';
+import { baseManagerModels, confirmBaseManagers } from './helpers/base-managers';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 // ORI_BASE_PLACES_SANDBOX must be a fresh split-profile wt demo. Run with
@@ -16,6 +17,7 @@ import { installLocalCdn } from './helpers/offline-cdn';
 // and then -g @restartStudio. All screenshots stay in this checkout.
 const sandbox = process.env.ORI_BASE_PLACES_SANDBOX;
 test.skip(!sandbox, 'Needs an isolated split-profile demo');
+baseManagerModels();
 test.describe.configure({ mode: 'serial', retries: 0, timeout: 120000 });
 const shot = (page: Page, name: string) =>
   page.screenshot({
@@ -46,7 +48,8 @@ async function newBase(page: Page, name: string) {
   await page.locator('#cockpitAddBaseBtn').click();
   const form = page.locator('#addBaseDialog');
   await form.locator('[name="baseName"]').fill(name);
-  await form.getByRole('button', { name: 'Create Base' }).click();
+  await form.getByRole('button', { name: 'Choose manager' }).click();
+  await confirmBaseManagers(page);
   await expect(page.locator('[data-cmd-view-mode="details"]')).toHaveAttribute(
     'aria-pressed',
     'true'
@@ -73,7 +76,7 @@ async function save(page: Page, action: string, name: string, address = '') {
 }
 
 test(
-  'a solo study keeps the first idea and returns keyboard focus from the small room',
+  'a study keeps the first idea and returns keyboard focus from the small room',
   { tag: '@study' },
   async ({ page, request }) => {
     const { get, post } = client(request);

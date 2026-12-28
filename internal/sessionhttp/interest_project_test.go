@@ -100,7 +100,7 @@ func TestInterestBaseBlankProject(t *testing.T) {
 
 func TestInterestBaseRefusesUnreviewedProjectInputs(t *testing.T) {
 	h, home := newInterestBase(t)
-	op, digest := reviewCreationOperation(t, h, map[string]any{"kind": "group", "interest_base": true, "name": "Writing"})
+	op, digest := reviewCreationOperation(t, h, baseRequest("Writing"))
 	w, result := creationOperationRequest(t, h, http.MethodPost, "/"+op+"/confirm", map[string]any{"review_digest": digest})
 	if w.Code != http.StatusCreated {
 		t.Fatal(w.Body)

@@ -7,6 +7,7 @@ import {
   twinWarning
 } from './workspace-destination.js';
 
+import { reviewBaseManagers } from './base-manager-review.js';
 import { createDiscoveryBase } from './discovery-creation.js';
 
 // The survey and optional assistant supply evidence, never a workspace name,
@@ -189,17 +190,32 @@ export function discoveryView({
           if (choice) window.location.assign(choice.url);
           return;
         }
+        if (!['new', 'new-music'].includes(target.kind)) return;
+        const row = { idea, target, plan: music };
+        const action =
+          music && music.step !== 'ready'
+            ? musicAction(music)
+            : target.twin
+              ? 'Start fresh'
+              : undefined;
+        if (!(await reviewBaseManagers([row], current, action))) return;
+        if (!(await resolve()) || !current()) return;
         if (target.kind === 'new-music' && music) {
-          const home = await setUpMusic(hq, music, current, (title, detail) => {
-            status.textContent = title + ' ' + detail;
-          });
+          const home = await setUpMusic(
+            hq,
+            { ...music, manager: row.manager },
+            current,
+            (title, detail) => {
+              status.textContent = title + ' ' + detail;
+            }
+          );
           if (!current()) return;
           rememberSurvey(home.id, survey);
           finish();
           window.location.assign(workspaceRootURL(home.slug, { search: '?mode=details' }));
         } else if (target.kind === 'new') {
           status.textContent = 'Creating your Base…';
-          const created = await createDiscoveryBase({ idea, target }, hq, current, { verify });
+          const created = await createDiscoveryBase(row, hq, current, { verify });
           if (!current()) return;
           finish();
           window.location.assign(created.url);
@@ -269,14 +285,14 @@ export function discoveryView({
           );
           music = plan;
           status.textContent =
-            'Start with an empty Base. Choose folders or invite a manager later.';
+            'Choose your Music Portfolio Manager next. You decide which folders to link later.';
           start.textContent = musicAction(plan);
         } else if (target.kind === 'new') {
           status.textContent =
             'Collect ideas and references here. Start a project when you’re ready.';
           body.append(
             element('strong', idea.name + ' Base'),
-            element('small', 'Start solo · 0 projects · 0 linked folders')
+            element('small', 'Choose a manager next · 0 projects · 0 linked folders')
           );
           if (target.twin) body.append(element('small', twinWarning(target.twin)));
           start.textContent = target.twin ? 'Start fresh' : 'Create Base';

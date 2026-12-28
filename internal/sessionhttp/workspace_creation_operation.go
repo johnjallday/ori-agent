@@ -43,6 +43,7 @@ type workspaceCreationOperation struct {
 	project          *projectAcceptance   // chat review; no separate confirmable form operation
 	claimed          bool
 	baseRolledBack   bool
+	baseManager      *baseManagerPlan
 	deferFirstGoal   bool
 	documentsWitness string // host observation at confirmation, never taken from request JSON
 }
@@ -290,6 +291,10 @@ func (h *Handler) reviewWorkspaceCreationOperation(w http.ResponseWriter, r *htt
 	}
 	sourceDigest, err := h.creationSourceDigest(r.Context(), request, template, resolved)
 	if err != nil {
+		if request.InterestBase {
+			refuseBaseManager(w)
+			return
+		}
 		if requestHasStaffingRecommendation(request) {
 			respondStaffingReviewChanged(w)
 			return

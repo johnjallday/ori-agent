@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { join } from 'node:path';
 import { freshMusicDemo } from './helpers/music-demo';
+import { confirmBaseManagers } from './helpers/base-managers';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 // Start an empty split-profile demo with LM_STUDIO_BASE_URL pointing to the
@@ -8,7 +9,7 @@ import { installLocalCdn } from './helpers/offline-cdn';
 const sandbox = process.env.ORI_FIRST_MUSIC_MAP_SANDBOX;
 test.skip(!sandbox, 'Requires an isolated Music setup demo');
 test.describe.configure({ retries: 0, timeout: 150000 });
-test('six hires keep grouped animation for the four map buildings, including the Music Base', async ({
+test('three Base managers are ready before the three optional folder hires', async ({
   page,
   request,
   baseURL
@@ -18,7 +19,7 @@ test('six hires keep grouped animation for the four map buildings, including the
     await installLocalCdn(page);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     const status = page.locator('[data-creation-map-status]');
-    const studio = page.locator('.ws-map-base-building');
+    const studio = page.locator('.ws-map-base-building:has([data-building-variant=recording])');
     const shot = (name: string) =>
       page.screenshot({ path: join('tasks/evidence-base-first-steps/map', name + '.png') });
     const errors: string[] = [];
@@ -47,54 +48,35 @@ test('six hires keep grouped animation for the four map buildings, including the
     await button('Review 6 choices').click();
     await expect(wizard).toContainText('0 linked folders', { timeout: 60000 });
     await button('Download & set up my map').click();
-    await expect(status).toContainText('Building 4 workspaces', { timeout: 85000 });
+    await confirmBaseManagers(page, 3);
+    await expect(status).toContainText('Building 6 workspaces', { timeout: 85000 });
     await expect(wizard).toBeHidden();
-    await expect(page.locator('.ws-map-struct.is-assembling:visible')).toHaveCount(4);
+    await expect(page.locator('.ws-map-struct.is-assembling:visible')).toHaveCount(6);
     await expect(
       studio.locator('[data-building-variant=recording].is-assembling')
     ).toBeInViewport();
     await page.waitForFunction(() =>
       document
-        .querySelector('.ws-map-base-building [data-build-part=walls]')
+        .querySelector(
+          '.ws-map-base-building [data-building-variant=recording] [data-build-part=walls]'
+        )
         ?.getAnimations()
         .some(a => Number(a.currentTime) > 720)
     );
     await status.getByText('Pause').click();
-    await expect(page.locator('.is-assembling.is-paused')).toHaveCount(4);
+    await expect(page.locator('.is-assembling.is-paused')).toHaveCount(6);
     await shot('10-building');
     await status.getByText('Resume').click();
-    await expect(status).toContainText('4 workspaces are ready');
+    await expect(status).toContainText('6 workspaces are ready');
     await expect(page.locator('.is-assembling,.is-awaiting-build')).toHaveCount(0);
-    await expect(button('Hire 6 managers')).toBeVisible({ timeout: 20000 });
+    await expect(button('Hire 3 managers')).toBeVisible({ timeout: 20000 });
+    await expect(wizard.getByText('Hired', { exact: true })).toHaveCount(3);
     expect(plans).toEqual(['review', 'install', 'create']);
-
-    // Hold just the Music hire to verify the map is already visible and
-    // nobody walks or appears in the new portrait slot ahead of confirmation.
-    let release!: () => void;
-    const wait = new Promise<void>(done => {
-      release = done;
-    });
-    await page.route(
-      '**/roles/portfolio_manager',
-      async route => {
-        await wait;
-        await route.continue();
-      },
-      { times: 1 }
-    );
-    await button('Hire 6 managers').click();
-    try {
-      await expect(status).toContainText('Hiring Lyra', { timeout: 15000 });
-      await expect(wizard).toBeHidden();
-      await expect(page.locator('.everyday-walker')).toHaveCount(0);
-      await expect(studio).toHaveClass(/is-awaiting-manager/);
-    } finally {
-      release();
-    }
-    await expect(status).toContainText('4 managers are on their way', { timeout: 15000 });
+    await button('Hire 3 managers').click();
+    await expect(status).toContainText('3 managers are on their way', { timeout: 15000 });
     const walkers = page.locator('.everyday-walker:visible');
-    await expect(walkers).toHaveCount(4);
-    await expect(studio.locator('.ws-map-tile-team')).toBeHidden();
+    await expect(walkers).toHaveCount(3);
+    await expect(studio.locator('.ws-map-tile-team')).toBeVisible();
     await page.waitForFunction(() =>
       document
         .querySelector('.everyday-walker')
@@ -102,10 +84,10 @@ test('six hires keep grouped animation for the four map buildings, including the
         .some(a => Number(a.currentTime) > 760)
     );
     await status.getByText('Pause').click();
-    await expect(walkers).toHaveCount(4);
+    await expect(walkers).toHaveCount(3);
     await shot('11-walking');
     await status.getByText('Resume').click();
-    await expect(status).toContainText('4 managers have arrived');
+    await expect(status).toContainText('3 managers have arrived');
     await expect(wizard).toBeHidden();
     await expect(studio.locator('.ws-map-tile-team')).toBeVisible();
     await expect(studio).toContainText('Lyra');

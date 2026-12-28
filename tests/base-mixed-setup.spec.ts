@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { freshMusicDemo } from './helpers/music-demo';
+import { confirmBaseManagers } from './helpers/base-managers';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 // One fresh split-profile wt demo per mode. Only the reviewed Ori installer
@@ -119,6 +120,7 @@ test('recover two Bases and one Desktop link, then visit Studio and return from 
       { times: 1 }
     );
     await submit.click();
+    await confirmBaseManagers(page, 2);
     await expect(panel).toContainText('Saved · Linked in place', { timeout: 60000 });
     await expect(panel).toContainText('Pending');
     await shot('03-link-saved');
@@ -148,6 +150,7 @@ test('recover two Bases and one Desktop link, then visit Studio and return from 
       { times: 1 }
     );
     await submit.click();
+    await confirmBaseManagers(page, 2);
     await committed;
     const partial = await list();
     expect(partial).toHaveLength(3);
@@ -183,6 +186,7 @@ test('recover two Bases and one Desktop link, then visit Studio and return from 
     });
   }
   await submit.click();
+  await confirmBaseManagers(page, manual ? 2 : 1);
   if (manual) {
     await expect(panel).toContainText('Saved · Music Base', { timeout: 90000 });
     await page.reload();
@@ -192,8 +196,9 @@ test('recover two Bases and one Desktop link, then visit Studio and return from 
     await button('Meet your team').click();
   }
   await expect(panel).toContainText('Meet your team', { timeout: 90000 });
-  await expect(button('Hire 3 managers')).toBeVisible();
-  await shot('05-solo');
+  await expect(button('Hire Luna')).toBeVisible();
+  await expect(panel.getByText('Hired', { exact: true })).toHaveCount(2);
+  await shot('05-managers');
   await button('I’ll decide later').click();
   await expect(button('Review screenshots on Desktop')).toBeVisible();
   await shot('06-activity');
@@ -204,7 +209,7 @@ test('recover two Bases and one Desktop link, then visit Studio and return from 
     base = ws('Music Production'),
     desk = ws('Desktop');
   for (const row of [writing, base, desk]) {
-    expect(row.agent_count).toBe(0);
+    expect(row.agent_count).toBe(row === desk ? 0 : 1);
     expect(row.open_task_count).toBe(0);
     expect(row.parent_id).toBeFalsy();
     expect(row.shared_data?.discovery_interest).toBeUndefined();
@@ -243,7 +248,14 @@ test('recover two Bases and one Desktop link, then visit Studio and return from 
   expect(folders.filter(s => s !== 'review')).toEqual(manual ? ['setup'] : ['scan', 'setup']);
   expect(plans.filter(s => s === 'install').length).toBeLessThanOrEqual(1);
   expect(plans.filter(s => s === 'create')).toHaveLength(1);
-  expect(operations).toEqual([{ kind: 'group', name: 'Writing', interest_base: true }]);
+  expect(operations).toEqual([
+    {
+      kind: 'group',
+      name: 'Writing',
+      interest_base: true,
+      base_manager: expect.objectContaining({ name: 'Piper', mode: 'create' })
+    }
+  ]);
   expect((await list()).map((w: any) => w.id).sort()).toEqual(
     workspaces.map((w: any) => w.id).sort()
   );

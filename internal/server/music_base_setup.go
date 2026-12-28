@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -25,10 +26,11 @@ type musicBaseSetup struct {
 }
 
 type musicBaseRequest struct {
-	HQ      string `json:"hq"`
-	Action  string `json:"action"`
-	Digest  string `json:"digest,omitempty"`
-	Request string `json:"request,omitempty"`
+	HQ      string                         `json:"hq"`
+	Action  string                         `json:"action"`
+	Digest  string                         `json:"digest,omitempty"`
+	Request string                         `json:"request,omitempty"`
+	Manager *sessionhttp.BaseManagerChoice `json:"base_manager,omitempty"`
 }
 
 func (req musicBaseRequest) valid() bool {
@@ -38,7 +40,7 @@ func (req musicBaseRequest) valid() bool {
 			return false
 		}
 	}
-	if req.HQ == "" || len(req.HQ) > 128 {
+	if req.HQ == "" || len(req.HQ) > 128 || (req.Manager != nil) != (req.Action == "create") {
 		return false
 	}
 	switch req.Action {
@@ -189,9 +191,13 @@ func (s *Server) handleMusicBase(w http.ResponseWriter, r *http.Request) {
 	// Only the normal reviewed Group Template operation may create the Home.
 	// Never adopt, initialize or staff a Home created by a concurrent operation.
 	h := b.sessionHandler
-	review, err := h.ReviewPortfolioHome(ctx, provider.PluginID)
+	review, err := h.ReviewManagedPortfolioHome(ctx, provider.PluginID, req.Manager)
+	if err != nil {
+		_ = orihttp.RespondConflict(w, "Couldn’t confirm the Music manager. Review the plugin, choose a connected model or an agent with the required skills, and try again.")
+		return
+	}
 	active, verifyErr := (&musicHomeChoices{b: b}).installedHomeTemplate(p.pin)
-	if err != nil || verifyErr != nil || *active.ProgramHomeOwner != p.pin || review.Reuse || review.TemplateID != p.template || review.Name != p.Name || !current() {
+	if verifyErr != nil || active == nil || active.ProgramHomeOwner == nil || *active.ProgramHomeOwner != p.pin || review.Reuse || review.TemplateID != p.template || review.Name != p.Name || !current() {
 		_ = orihttp.RespondConflict(w, "The Base changed. Check your map and try again.")
 		return
 	}
@@ -199,7 +205,12 @@ func (s *Server) handleMusicBase(w http.ResponseWriter, r *http.Request) {
 	if req.Request != "" {
 		key = sessionhttp.FirstStepsMusicKey(req.HQ, req.Request)
 	}
+	const repairManager = "Your Music Base was created. Open it on the map and finish assigning its manager in Team."
 	id, err := h.CommitPortfolioHome(ctx, review, key)
+	if errors.Is(err, sessionhttp.ErrPortfolioManagerIncomplete) {
+		_ = orihttp.RespondConflict(w, repairManager)
+		return
+	}
 	if err != nil {
 		var created bool
 		id, created, err = h.ObservePortfolioHome(ctx, review, key)
@@ -216,6 +227,10 @@ func (s *Server) handleMusicBase(w http.ResponseWriter, r *http.Request) {
 	state := home.GetAssistantProgramState()
 	if state == nil || state.HomeProvider == nil || *state.HomeProvider != p.pin {
 		_ = orihttp.RespondConflict(w, "The Music plugin changed. Check your Base on the map.")
+		return
+	}
+	if !h.PortfolioManagerReady(home, review) {
+		_ = orihttp.RespondConflict(w, repairManager)
 		return
 	}
 	// Start only the empty song list promised by First steps. An interrupted
