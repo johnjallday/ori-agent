@@ -64,6 +64,7 @@ type choice struct {
 }
 type Service struct {
 	Options
+	tagApprovals     map[string]libraryConsent
 	libraryApprovals map[string]libraryConsent
 	libraryJobs      map[string]context.CancelFunc
 	librarySerial    chan struct{}

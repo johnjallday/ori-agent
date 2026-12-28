@@ -20,15 +20,21 @@ func (f AwayFile) ObjectID() string { return fileIdentity(f.Witness) }
 func (a AwayRoot) source() Source { return Source{root: a.Path, witness: a.Witness} }
 
 type awayWalk struct {
+	// Optional Documents scope is checked before metadata lookup and recursion.
+	include     func(string) bool
+	enter       func(string, string) bool
 	current     func() bool
 	unavailable int
 }
 
 func (a AwayRoot) Inventory(ctx context.Context, current func() bool, publish func([]AwayFile) error) (int, error) {
-	walk := &awayWalk{current: current}
+	return a.inventory(ctx, &awayWalk{current: current}, publish)
+}
+
+func (a AwayRoot) inventory(ctx context.Context, walk *awayWalk, publish func([]AwayFile) error) (int, error) {
 	err := walkAway(ctx, a.source(), a.Exclude, walk, func(batch []entry) error {
 		files := make([]AwayFile, 0, len(batch))
-		if !current() {
+		if !walk.current() {
 			return ErrLink
 		}
 		for _, e := range batch {

@@ -1444,6 +1444,28 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	providerName, providerErr := resolveChatProviderName(current, ag, h.llmFactory)
+	if providerErr != nil {
+		writeJSONResponse(w, attachRouteMetadata(map[string]any{
+			"response": fmt.Sprintf("❌ **Error**: %v", providerErr),
+		}, chatRouteMetadata{
+			Mode:   routeModeAssistantChat,
+			Reason: "agent provider misconfigured",
+		}))
+		return
+	}
+	// OpenAI uses its own client. All other routes use the registered
+	// provider, which can differ from the requested model or the default.
+	var recipient string
+	if providerName == "openai" {
+		recipient = "openai"
+	} else if h.llmFactory != nil {
+		if provider, err := h.llmFactory.GetProvider(providerName); err == nil && provider != nil {
+			recipient = provider.Name()
+		}
+	}
+	ctx, ag.memoryRecipient = workspace.WithMemoryRecipient(ctx, recipient, current, h.reviewedMemory)
+
 	// Resolve any closed-vocabulary variables in the agent's base prompt. When it
 	// used variables, the author placed context explicitly, so the generic
 	// workspace-context layer is suppressed (PRD FR24).
@@ -1495,16 +1517,6 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	if guidance := h.baseManagerPrompt(ctx, r, req.RouteContext, normalizedRouteContext, executionAgent, ag,
 		sessionID, originalQuery); guidance != "" {
 		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + guidance)
-	}
-	providerName, providerErr := resolveChatProviderName(current, ag, h.llmFactory)
-	if providerErr != nil {
-		writeJSONResponse(w, attachRouteMetadata(map[string]any{
-			"response": fmt.Sprintf("❌ **Error**: %v", providerErr),
-		}, chatRouteMetadata{
-			Mode:   routeModeAssistantChat,
-			Reason: "agent provider misconfigured",
-		}))
-		return
 	}
 	h.setPictureLook(ag, current, providerName)
 

@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"maps"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/progression"
 	"github.com/johnjallday/ori-agent/internal/sensitive"
 )
@@ -15,7 +17,7 @@ import (
 const (
 	personalAssistantContextMandateLimit = 1000
 	personalAssistantContextProfileLimit = 3000
-	personalAssistantContextMemoryLimit  = 4000
+	personalAssistantContextMemoryLimit  = personalassistant.HomeMemoryLimit
 	// The external memory block has the global-memory section's budget
 	// (workspace.MemoryPromptTokenBudget * 4); its renderer already holds it.
 	personalAssistantContextExternalLimit = 8000
@@ -53,11 +55,30 @@ type PersonalAssistantWorkContext struct {
 	ConversationAgent string
 	UserProfile       string
 	HQMemory          string
+	ApprovedMemory    string                             `json:"-"`
+	AllowsMemory      func(context.Context, string) bool `json:"-"`
 	// ExternalMemory is the delimited block of what the user's other coding
 	// agents remember about them (externalmemory.RenderContextBlock): data
 	// for the hired assistant only.
 	ExternalMemory string
 	Sources        map[string]PersonalAssistantContextSource
+}
+
+// forRecipient leaves ordinary HQ memory independent. Only an outbound
+// request to a known, allowed provider gets the matching reviewed block.
+func (c *PersonalAssistantWorkContext) forRecipient(ctx context.Context, provider string) *PersonalAssistantWorkContext {
+	if c == nil || c.ApprovedMemory == "" {
+		return c
+	}
+	out := *c
+	out.ApprovedMemory = ""
+	if c.State == "active" && provider != "" && c.AllowsMemory != nil && c.AllowsMemory(ctx, provider) {
+		out.HQMemory = strings.TrimSpace(strings.TrimSpace(c.HQMemory) + "\n" + c.ApprovedMemory)
+	} else {
+		out.Sources = maps.Clone(c.Sources)
+		delete(out.Sources, "reviewed_personal_hq_memory")
+	}
+	return &out
 }
 
 // MayRecallExternalMemory reports whether this turn's assistant may search

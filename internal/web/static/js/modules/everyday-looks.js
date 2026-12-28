@@ -287,7 +287,10 @@ export function looksOffer(surface, ask) {
     const home = control('Back to setup', leave);
     const found = control(
       'See what they found',
-      () => void window.PersonalAssistantPanel?.openTeamReport?.(found),
+      () => {
+        if (surface.openReport) surface.openReport();
+        else void window.PersonalAssistantPanel?.openTeamReport?.(found);
+      },
       true
     );
     actions.replaceChildren(stop, found, rest, again, home);

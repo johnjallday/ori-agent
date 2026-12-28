@@ -86,6 +86,28 @@ test('build a useful HQ without granting access', async ({ request, page }) => {
   await expect(page.locator('[data-cmd-hq-card="calendar-ops"]')).toContainText('Connect calendar');
   await expect(page.locator('[data-cmd-hq-card="email"]')).toHaveCount(0);
 
+  // A connected notebook is available without opting in again. Hide and
+  // restore the office shortcut without replacing a draft or its connection.
+  const notebook = page.locator('[data-office-action="notes"]');
+  await expect(notebook).toBeVisible();
+  const draft = page.locator('#hq-my-notes-draft');
+  await draft.fill('Bring the spare key.');
+  const customize = page.getByRole('dialog', { name: 'Customize office' });
+  for (const visible of [false, true]) {
+    await page.locator('[data-office-action="customize"]').click();
+    await customize.getByRole('switch').setChecked(visible);
+    await customize.getByRole('button', { name: 'Save changes' }).click();
+    await expect(notebook).toHaveCount(visible ? 1 : 0);
+    await expect(draft).toHaveCount(visible ? 1 : 0);
+  }
+  await expect(draft).toHaveValue('Bring the spare key.');
+  await notebook.click();
+  await inventory.getByRole('button', { name: /Check the kitchen window/i }).press('Enter');
+  await expect(inventory.locator('.hq-note-inventory__inspector')).toContainText(
+    'Check the kitchen window.'
+  );
+  await page.keyboard.press('Escape');
+
   // The voluntary Email path never treats a build as consent to mailbox access.
   const writes: string[] = [];
   page.on('request', r => {

@@ -2386,6 +2386,17 @@ async function saveConfigChanges() {
     setConfigStatus('Model is required to save configuration.', 'error');
     return;
   }
+  if (currentAgent.system_model_linked) {
+    const { reviewProviderMemory } = await import('./modules/memory-provider.js');
+    if (
+      !(await reviewProviderMemory({
+        linked: true,
+        provider: fields.llm_provider,
+        model: fields.model
+      }))
+    )
+      return;
+  }
   editSession.setDraft('configuration', fields);
 
   rememberFocus('configuration');

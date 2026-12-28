@@ -31,6 +31,11 @@ func TestResetPreviewValidatesOptionsBeforeReadingRuntime(t *testing.T) {
 		"intent=start_fresh&archive_personal_hq=true&archive_personal_hq=true",
 		"intent=start_fresh&archive_personal_hq=1", "intent=start_fresh&archive_source=/outside",
 		"intent=start_fresh&archive_destination=/outside",
+		"intent=start_fresh&workspace_folders=trash&archive_personal_hq=false",
+		"intent=start_fresh&workspace_folders=keep&workspace_folders=trash",
+		"intent=start_fresh&workspace_folders=/outside",
+		"intent=selected_data&category=app_records&workspace_folders=trash",
+		"sessions=true&workspace_folders=trash",
 		"settings=true&unused=" + strings.Repeat("x", maxResetRequestSize),
 	} {
 		t.Run(query[:min(65, len(query))], func(t *testing.T) {

@@ -78,6 +78,7 @@
       <button id="reset-cancel-button" type="button">Cancel reset</button>
       <p id="reset-cancel-feedback" role="alert" hidden></p>
     </section>
+    <p id="reset-workspace-trash" {{if or (not .Operation.WorkspaceTrash) (eq .Operation.State "canceled")}}hidden{{end}}>{{with .Operation.WorkspaceTrash}}Workspace folders reviewed for Trash ({{.Count}}) · {{.Outcome}}{{end}}</p>
     <section id="reset-hq-archive" aria-labelledby="archive-heading" {{if not .Operation.HQArchive}}hidden{{end}}>
       <h2 id="archive-heading">Personal HQ archive</h2>
       <p id="reset-hq-archive-message">{{with .Operation.HQArchive}}{{.Message}}{{end}}</p>

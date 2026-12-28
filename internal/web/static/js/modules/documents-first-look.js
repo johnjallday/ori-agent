@@ -1,4 +1,5 @@
 import { collectionContext } from './documents-library-history.js';
+import { tagIntroduction } from './document-tags.js';
 import {
   collectionEditor,
   collectionQueue,
@@ -85,6 +86,8 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       status
     );
     if (data.basis) panel.append(node('p', data.basis, 'form-text'));
+    if (!draft.library_unavailable)
+      panel.append(tagIntroduction(draft.workspace_id, draft.manager.name));
     const ungrouped =
       !draft.library_unavailable && openLibrary ? () => openLibrary({ room: 'ungrouped' }) : null;
     discoveryProgress({ node, button, body: panel, ungrouped }, data, () => host.close());

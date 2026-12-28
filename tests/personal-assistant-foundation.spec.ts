@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { confirmDefaultModelPreview } from './helpers/default-model-preview';
 
 test.describe('Personal Assistant Foundation first value', () => {
   test('fresh no-model install hires, replaces preview, and creates one deterministic result', async ({
@@ -126,6 +127,21 @@ test.describe('Personal Assistant Foundation first value', () => {
             }
           }
         })
+      })
+    );
+    // The simulated hire never reaches the backing server. Its Today response
+    // must follow the same relationship when the drawer opens after a reload.
+    await page.route('**/api/personal-assistant/today', route =>
+      route.fulfill({
+        json: {
+          today: {
+            state: relationshipState,
+            relationship_state: relationshipState,
+            display_name: hired() ? 'Atlas' : undefined,
+            hq_workspace_id: active() ? 'hq-1' : undefined,
+            model: { status: 'not_configured', available: false }
+          }
+        }
       })
     );
     // The preset's model block: one provider with a recommended model.
@@ -484,6 +500,9 @@ test.describe('Personal Assistant Foundation first value', () => {
     await page.locator('#cr-model').selectOption('gpt-small');
     expect(hireCalls).toBe(0);
     await page.locator('#createSubmit').click();
+    await expect(page.getByRole('dialog', { name: 'Provider preview' })).toContainText('OpenAI');
+    expect(hireCalls).toBe(0);
+    await confirmDefaultModelPreview(page);
 
     // One hire, with what the preset collected, then back to Home.
     await page.waitForURL(url => url.pathname === '/');
@@ -506,6 +525,7 @@ test.describe('Personal Assistant Foundation first value', () => {
     await expect(launcher).toHaveAccessibleName(/Has a plan for your HQ.*Unread HQ plan/);
     await expect(page.locator('#personalAssistantPanel')).toBeHidden();
     await page.reload();
+    await expect(launcher).toHaveAccessibleName(/Has a plan for your HQ.*Unread HQ plan/);
     await expect(page.locator('#personalAssistantPanel')).toBeHidden();
     await launcher.click();
     await expect(page.locator('#personalAssistantHQCard')).toBeVisible();

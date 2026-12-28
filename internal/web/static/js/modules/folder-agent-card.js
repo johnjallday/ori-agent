@@ -4,6 +4,7 @@
 // sends a path. Words come from the server's view (facts line, stage line,
 // tools); this module only lays them out.
 
+import { reviewHireModel } from './memory-provider.js';
 import {
   baseReviewTitle,
   planWithoutAssistant,
@@ -1280,7 +1281,7 @@ function renderHire(doc, hire, win, fetchImpl, onSelect, brief) {
 export function renderFolderAgentCard(
   view,
   doc = document,
-  { onStart, error = '', win = null, fetchImpl = null } = {}
+  { onStart, error = '', win = null, fetchImpl = null, reviewModel = reviewHireModel } = {}
 ) {
   const card = el(doc, 'article', 'folder-agent-card');
   card.dataset.folderAgentCard = 'choose';
@@ -1316,10 +1317,18 @@ export function renderFolderAgentCard(
   const actions = el(doc, 'div', 'folder-agent-card__actions');
   start.type = 'button';
   start.dataset.folderAgentAction = 'start';
-  start.addEventListener('click', () => {
-    if (!folderAgentHireReady(view.hire)) return;
+  start.addEventListener('click', async () => {
+    if (start.disabled || !folderAgentHireReady(view.hire)) return;
     const choice = folderAgentHireChoice(view.hire) || {};
     if (view.write) choice.write = view.write.checked;
+    if (view.hire?.askModel && choice.model) {
+      start.disabled = true;
+      try {
+        if (!(await reviewModel(choice)) || start.isConnected === false) return;
+      } finally {
+        syncStart();
+      }
+    }
     onStart?.(String(input.value || ''), start, choice);
   });
   actions.append(start);
@@ -3602,6 +3611,7 @@ function renderMusicBaseCard(card, view, doc, options) {
             : { plan_digest: payload.digest };
           const model = asksModel ? picks?.pickedModel?.() : null;
           if (model?.model) {
+            if (!(await options.reviewModel(model))) return;
             body.provider = model.provider;
             body.model = model.model;
           }
@@ -3682,6 +3692,7 @@ export function renderFolderAgentReport(
     onAction,
     error = '',
     fetchImpl = globalThis.fetch,
+    reviewModel = reviewHireModel,
     opening = false,
     now = Date.now(),
     compact = false
@@ -3717,7 +3728,8 @@ export function renderFolderAgentReport(
       fetchImpl,
       opening,
       now,
-      compact
+      compact,
+      reviewModel
     });
   // The steps left ticked, and the plan they make: a tick asks the server
   // for the plan (and digest) with that choice.

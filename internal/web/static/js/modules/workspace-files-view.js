@@ -1,3 +1,4 @@
+import { attachTagRows, attachTagPreview } from './file-tags.js';
 // Workspace detail reader. Browsing never launches an app or changes a file.
 import {
   itemKey,
@@ -1037,6 +1038,7 @@ export class WorkspaceFilesView {
         return `<div role="treeitem" ${color ? `data-folder-color="${color.name}" aria-description="${color.name} folder"` : ''} tabindex="${r.id === this.focusKey ? 0 : -1}" data-row="${i}" ${r.meta?.moveSelection ? 'draggable="true"' : ''} data-key="${esc(r.id)}" aria-level="${r.level}" aria-selected="${this.picked.size ? this.picked.has(r.id) : (this.selected?.id || this.branchSelection) === r.id}" ${branch ? `aria-expanded="${expanded}"` : ''} style="--wf-level:${r.level};${color ? `--wf-folder-color:${color.hex}` : ''}">${branch ? iconHTML(expanded ? 'caretDown' : 'caretRight', { size: 12 }) : '<span class="wf-spacer"></span>'}${iconHTML(icon)}<span>${esc(r.label)}</span>${this.rowMarkHTML(r)}${r.kind === 'linked' ? `<small class="wf-source-label">${r.meta.missing ? 'Folder not found' : r.meta.project ? 'Project, not opened here' : esc([this.isAnchorRow(r) ? 'Anchored folder' : linkedFolderSign(r.meta.access), this.doors.lookSign?.(r.meta.dirId)].filter(Boolean).join(' · '))}</small>` : ''}${columns ? this.rowCellsHTML(r, columns) : ''}${this.projectRowId() === r.id ? `<div class="wf-project-entry">${this.projectHTML}</div>` : ''}</div>`;
       })
       .join('');
+    attachTagRows(this.tree, this.rows, picks);
     if (focused) this.focusRow(this.focusKey);
     this.restoreProjectFocus();
   }
@@ -3167,7 +3169,10 @@ export class WorkspaceFilesView {
   }
 
   paintPreview() {
-    if (this.paintTicketMove()) return;
+    if (this.paintTicketMove()) {
+      attachTagPreview(this.article, null);
+      return;
+    }
     const row = this.selected;
     this.host.classList.toggle('wf-reading', !!row && !!this.showPreview);
     const owner =
@@ -3263,5 +3268,9 @@ export class WorkspaceFilesView {
           `<div class="wf-actions">${row.meta.moveSelection ? `<button type="button" class="wf-action" data-move-linked ${disabled}>Move to…</button>` : ''}${canSuggest([row]) ? `<button type="button" class="wf-action" data-suggest-linked ${disabled} title="Ask your agent using only selected filenames, types and available folder names, with earlier decisions and rules from this folder">Suggest folders…</button>` : ''}${row.meta.selection ? `<button type="button" class="wf-action" data-open-linked ${disabled}>${esc(row.meta.openLabel || 'Open in default app')}</button>` : ''}${row.meta.trashSelection ? `<button type="button" class="wf-action" data-trash-linked ${disabled}>Move to Trash…</button>` : ''}${stale ? '<button type="button" class="wf-action" data-refresh-links>Refresh Files</button>' : ''}</div><p role="status">${esc(pending ? 'Working…' : this.openResult?.message || '')}</p>${pending ? '' : trashAccessHelp(this.openResult?.accessCode)}`
         );
     }
+    attachTagPreview(
+      this.article,
+      this.error || !this.value || this.openResult?.stale ? null : row
+    );
   }
 }

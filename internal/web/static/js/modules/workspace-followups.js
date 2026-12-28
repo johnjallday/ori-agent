@@ -545,6 +545,7 @@ export async function wireWorkspaceFollowUps({
   toast,
   locationSearch = '',
   storage = defaultStorage(),
+  onPreview,
   now = () => new Date()
 }) {
   const controller = { refocus: () => false, reload: async () => {} };
@@ -563,7 +564,10 @@ export async function wireWorkspaceFollowUps({
     return focusManagementCard(focusedCard, focusedTitle);
   };
 
-  const load = async () => {
+  let read = 0;
+  let previous;
+  const load = async (background = false) => {
+    const request = ++read;
     let items = [];
     try {
       const res = await fetchImpl(`/api/workspaces/${encodeURIComponent(workspaceId)}/followups`, {
@@ -575,6 +579,12 @@ export async function wireWorkspaceFollowUps({
     } catch (_) {
       return; // leave the panel as-is on a transient failure
     }
+    if (request !== read) return;
+    // A return from another tab may have completed a follow-up. Keep the
+    // current controls and any ticket chooser intact on an unchanged read.
+    const snapshot = JSON.stringify(items);
+    if (background && snapshot === previous) return;
+    previous = snapshot;
     const act = async (kind, view, place) => {
       if (kind === 'ticket') {
         await startMakeTicket(doc, place.card, place.trigger, view.id, {
@@ -628,6 +638,17 @@ export async function wireWorkspaceFollowUps({
     // The Personal HQ header counts follow-ups without a second request: the
     // count rides on the mount, and the change is announced (PRD 766 FR7).
     if (mount.dataset) mount.dataset.followupCount = String(view.count);
+    // The office previews the same list, without fetching it a second time.
+    onPreview?.(
+      groupFollowUps(view.items, current).flatMap(group =>
+        group.items.map(item => ({
+          title: item.title,
+          due: item.isCandidate
+            ? 'Awaiting confirmation'
+            : dueChip(item, current)?.text || group.label
+        }))
+      )
+    );
     if (typeof doc.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
       doc.dispatchEvent(
         new CustomEvent('ori:followups-changed', { detail: { count: view.count } })
@@ -637,7 +658,8 @@ export async function wireWorkspaceFollowUps({
   // Another surface made follow-ups (the HQ's Notes panel adding its open
   // items): read them again in place, keeping the panel's open state, filter
   // and focus (PRD 766, demo 3.9).
-  controller.reload = load;
+  controller.reload = () => load();
+  controller.refresh = () => load(true);
   await load();
   return controller;
 }
@@ -668,7 +690,11 @@ export async function wireWorkspaceFollowUps({
     }
   };
 
+  let preview = null;
   const ready = wireWorkspaceFollowUps({
+    onPreview: rows => {
+      preview = rows;
+    },
     doc: document,
     workspaceId: String(workspaceId).trim(),
     mount,
@@ -682,7 +708,9 @@ export async function wireWorkspaceFollowUps({
     // deep-linked card is scrolled into view in its new place (FR4).
     window.WorkspaceFollowUps = {
       ready,
+      preview: id => (id === workspaceId ? preview : null),
       refocus: () => ready.then(controller => controller.refocus()),
+      refresh: () => ready.then(controller => controller.refresh()),
       reload: () => ready.then(controller => controller.reload())
     };
   }

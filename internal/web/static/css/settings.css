@@ -1778,3 +1778,110 @@
     transition: none;
   }
 }
+
+.memory-dialog {
+  width: min(62rem, 94vw);
+  max-height: 90dvh;
+  padding: 0 clamp(1rem, 3vw, 2rem) 1.5rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg, 18px);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+.memory-dialog::backdrop {
+  background: rgb(12 21 33 / 48%);
+}
+
+.memory-dialog .profile-knowledge {
+  margin-top: 0;
+  padding-top: 0;
+  border: 0;
+}
+
+.memory-close {
+  display: flex;
+  justify-content: end;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0.8rem 0;
+  background: var(--bg-primary);
+}
+
+.memory-add summary {
+  padding: 0.5rem 0 1rem;
+  font-weight: 650;
+}
+
+.memory-dialog .profile-knowledge-header {
+  flex-wrap: wrap;
+}
+
+.memory-dialog .reviewed-knowledge-add-fields {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.memory-flow {
+  width: min(38rem, 94vw);
+  padding-top: 1.6rem;
+}
+
+.memory-flow h2 {
+  font-size: 1.45rem;
+  margin-bottom: 1rem;
+}
+
+.memory-flow .user-knowledge-status:empty {
+  display: none;
+}
+
+.memory-flow pre {
+  white-space: pre-wrap;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  padding: 1rem;
+  border-radius: var(--radius-md);
+}
+
+.memory-choices {
+  display: grid;
+  gap: 0.55rem;
+  margin: 1rem 0;
+}
+
+.memory-choices label {
+  padding: 0.85rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  cursor: pointer;
+}
+
+.memory-choices label:has(:checked) {
+  background: var(--bg-secondary);
+  border-color: var(--primary-color);
+}
+
+.memory-choices input {
+  flex: none;
+  accent-color: var(--primary-color);
+}
+
+.memory-fit h3 {
+  font-size: 1rem;
+  margin-top: 1rem;
+}
+
+.memory-fit li {
+  margin-block: 0.5rem;
+}
+
+.memory-fit small {
+  display: block;
+  color: var(--text-secondary);
+}

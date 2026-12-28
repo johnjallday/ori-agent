@@ -58,6 +58,11 @@ func newDraftServerFixture(t *testing.T) *draftServerFixture {
 func newDraftServerFixtureWithHome(t *testing.T, home string, configure ...func(*ServerBuilder)) *draftServerFixture {
 	t.Helper()
 	builder, handler := newDailyBriefTestServerWithHome(t, home, configure...)
+	return seedDraftServerFixture(t, builder, handler)
+}
+
+func seedDraftServerFixture(t *testing.T, builder *ServerBuilder, handler http.Handler) *draftServerFixture {
+	t.Helper()
 	f := &draftServerFixture{builder: builder, handler: handler}
 	if status, body := f.call(t, http.MethodPost, "/api/settings/workspace-root", map[string]string{"workspace_root": ""}); status != http.StatusOK {
 		t.Fatalf("workspace root: %d %v", status, body)

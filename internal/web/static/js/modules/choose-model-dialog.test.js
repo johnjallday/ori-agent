@@ -123,9 +123,11 @@ test('Save is enabled only with a selection, and saving emits, refreshes, and cl
   const picker = fakePicker();
   const emitted = [];
   const saved = [];
+  const memory = { allowed: false, review: 'local-review' };
   const requests = [];
   const closed = openChooseModelDialog({
     documentImpl: doc,
+    review: async () => ({ memory }),
     createPicker: picker.create,
     fetchImpl: async (url, options) => {
       requests.push([url, JSON.parse(options.body)]);
@@ -145,7 +147,10 @@ test('Save is enabled only with a selection, and saving emits, refreshes, and cl
   const result = await closed;
   assert.equal(result.saved, true);
   assert.deepEqual(requests, [
-    ['/api/settings/system-model', { provider: 'codex', model: 'gpt-x', reasoning_effort: 'high' }]
+    [
+      '/api/settings/system-model',
+      { provider: 'codex', model: 'gpt-x', reasoning_effort: 'high', memory }
+    ]
   ]);
   assert.deepEqual(emitted, [{ provider: 'codex', model: 'gpt-x', reasoning_effort: 'high' }]);
   assert.deepEqual(saved, emitted);
@@ -159,6 +164,7 @@ test('a failed save keeps the dialog open with the message and emits nothing', a
   const emitted = [];
   const closed = openChooseModelDialog({
     documentImpl: doc,
+    review: async () => true,
     createPicker: picker.create,
     fetchImpl: async () => ({ ok: false }),
     emit: model => emitted.push(model)
@@ -184,6 +190,7 @@ test('a tool that went before Save is named, and the picker asks again', async (
   let reloads = 0;
   const closed = openChooseModelDialog({
     documentImpl: doc,
+    review: async () => true,
     createPicker: options => ({
       ...picker.create(options),
       reload: async () => {
@@ -215,6 +222,7 @@ test('focus goes to the picker’s first control, and to Cancel when it has none
     let asked = 0;
     const closed = openChooseModelDialog({
       documentImpl: doc,
+      review: async () => true,
       createPicker: options => ({
         ...fakePicker().create(options),
         focus: () => {
@@ -237,6 +245,7 @@ test('Cancel and Escape close without saving', async () => {
     const requests = [];
     const closed = openChooseModelDialog({
       documentImpl: doc,
+      review: async () => true,
       createPicker: fakePicker().create,
       fetchImpl: async url => requests.push(url)
     });
@@ -246,4 +255,54 @@ test('Cancel and Escape close without saving', async () => {
     assert.deepEqual(requests, []);
     assert.equal(doc.body.children.length, 0);
   }
+});
+
+test('cancelling the memory review keeps the picker open without changing the model', async () => {
+  const doc = fakeDoc();
+  const picker = fakePicker();
+  const requests = [];
+  const closed = openChooseModelDialog({
+    documentImpl: doc,
+    createPicker: picker.create,
+    review: async selection => {
+      assert.deepEqual(selection, CODEX);
+      return false;
+    },
+    fetchImpl: async url => requests.push(url)
+  });
+  picker.select(CODEX);
+  await find(doc.body, 'chooseModelSave').click();
+  assert.deepEqual(requests, []);
+  assert.equal(find(doc.body, 'chooseModelSave').disabled, false);
+  doc.press('Escape');
+  await closed;
+});
+
+test('Escape and Cancel cannot claim a confirmed save was cancelled in flight', async () => {
+  const doc = fakeDoc();
+  const picker = fakePicker();
+  const events = [];
+  let respond;
+  const closed = openChooseModelDialog({
+    documentImpl: doc,
+    createPicker: picker.create,
+    review: async () => ({ memory: { review: 'current', allowed: false } }),
+    fetchImpl: () =>
+      new Promise(resolve => {
+        respond = resolve;
+      }),
+    emit: model => events.push(model)
+  });
+  picker.select(CODEX);
+  const pending = find(doc.body, 'chooseModelSave').click();
+  await new Promise(resolve => setImmediate(resolve));
+  const cancel = find(doc.body, 'chooseModelCancel');
+  assert.equal(cancel.disabled, true);
+  await cancel.click();
+  doc.press('Escape');
+  assert.equal(doc.body.children.length, 1);
+  respond({ ok: true });
+  await pending;
+  assert.equal((await closed).saved, true);
+  assert.equal(events.length, 1);
 });

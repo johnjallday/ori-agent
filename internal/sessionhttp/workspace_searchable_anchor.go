@@ -195,9 +195,10 @@ func (h *Handler) handleFolderManagerLook(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var choice struct {
-		Agent string `json:"agent"`
-		Link  string `json:"link"`
-		Brief string `json:"brief"`
+		Agent     string `json:"agent"`
+		Link      string `json:"link"`
+		Brief     string `json:"brief"`
+		LocalOnly bool   `json:"local_only"`
 	}
 	if !orihttp.ParseJSONBody(w, r, &choice) {
 		return
@@ -210,6 +211,9 @@ func (h *Handler) handleFolderManagerLook(w http.ResponseWriter, r *http.Request
 		h.everydayMu.Lock()
 		defer h.everydayMu.Unlock()
 		look, start, ok := h.startableLook(r.Context(), ws.OwnerUserID, id)
+		if choice.LocalOnly {
+			start = h.folderManager.StartLocalDocumentsLook
+		}
 		if !ok || look.Agent != choice.Agent || look.Review() != choice.Link || start(r.Context(), look) != nil {
 			_ = orihttp.RespondError(w, http.StatusConflict, "Check the folder and manager again before starting a look.")
 			return

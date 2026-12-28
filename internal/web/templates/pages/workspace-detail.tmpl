@@ -39,6 +39,12 @@
     window.currentWorkspaceSlug = document.body.dataset.workspaceSlug || '';
   </script>
   {{template "navbar.tmpl" .}}
+  {{if .Extra.IsPersonalHQ}}
+  <dialog id="memoryShelf" class="memory-dialog" aria-label="My Memory">
+    <form method="dialog" class="memory-close"><button class="modern-btn modern-btn-secondary">Close</button></form>
+    {{template "my-memory.tmpl" .}}
+  </dialog>
+  {{end}}
 
   <aside data-workspace-navigation hidden></aside>
   <div class="main-content-wrapper">
@@ -234,6 +240,7 @@
         <dialog id="workspaceDocumentsLook" class="documents-look" aria-labelledby="documentsManagerName">
           <header class="documents-look__byline"><span aria-hidden="true" data-documents-face></span><strong id="documentsManagerName" data-documents-manager></strong><button type="button" class="btn btn-sm btn-outline-secondary" data-documents-close>Close</button></header>
           <section data-documents-report aria-label="Documents first look" hidden></section>
+          <div data-documents-tag-intro hidden></div>
           <div data-documents-look-copy hidden>
             <h2>Want me to look around Documents?</h2>
             <p data-documents-description></p>

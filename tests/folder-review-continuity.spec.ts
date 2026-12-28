@@ -1,3 +1,4 @@
+import { confirmDefaultModelPreview } from './helpers/default-model-preview';
 import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { mkdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
@@ -69,6 +70,7 @@ test('the project file is chosen before setup and kept through the separate mana
     await page.locator('#systemModelProvider').selectOption('openai');
     await page.locator('#systemModelModel').selectOption('gpt-5-mini');
     await page.locator('#saveSystemModelBtn').click();
+    await confirmDefaultModelPreview(page);
     await expect(page.locator('#systemModelStatusText')).toHaveText('Default model configured');
   }
   await page.goto('/');
@@ -672,6 +674,7 @@ test('the build pane reopens its own folder and name after restart', async ({ pa
     await page.locator('#systemModelProvider').selectOption('openai');
     await page.locator('#systemModelModel').selectOption('gpt-5-mini');
     await page.locator('#saveSystemModelBtn').click();
+    await confirmDefaultModelPreview(page);
     await expect(page.locator('#systemModelStatusText')).toHaveText('Default model configured');
   }
   await page.goto('/');

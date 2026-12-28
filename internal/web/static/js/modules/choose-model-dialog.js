@@ -8,6 +8,7 @@
  * save: POST /api/settings/system-model, then systemModel:changed so every
  * surface that shows the model (the drawer's chip, Today) reads it again.
  */
+import { reviewProviderMemory } from './memory-provider.js';
 import { createDefaultModelPicker } from './default-model-picker.js';
 
 export const CHOOSE_MODEL_TITLE = 'Choose a model';
@@ -22,7 +23,7 @@ const SAVE_ERROR = 'Ori could not save that model. Check the provider, then try 
 
 // saveDefaultModel is the Settings save: the same request and the same
 // reasoning rule (Codex only). It resolves { ok, model, error }.
-export async function saveDefaultModel(selection, { fetchImpl = globalThis.fetch } = {}) {
+export async function saveDefaultModel(selection, { fetchImpl = globalThis.fetch, memory } = {}) {
   if (!selection || !selection.provider || !selection.model) {
     return { ok: false, model: null, error: 'Choose a provider and a model first.' };
   }
@@ -35,7 +36,7 @@ export async function saveDefaultModel(selection, { fetchImpl = globalThis.fetch
     const response = await fetchImpl('/api/settings/system-model', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
+      body: JSON.stringify({ ...body, memory })
     });
     if (!response.ok) {
       // A tool that has gone is not a provider to check: Ori says which.
@@ -56,6 +57,7 @@ export function openChooseModelDialog({
   documentImpl = globalThis.document,
   fetchImpl = globalThis.fetch,
   createPicker = createDefaultModelPicker,
+  review = reviewProviderMemory,
   assistantName = '',
   onSaved = () => {},
   emit = model => globalThis.EventBus?.emit?.('systemModel:changed', model)
@@ -110,13 +112,15 @@ export function openChooseModelDialog({
       }
     });
 
+    let saving = false;
     const onKey = event => {
-      if (event.key === 'Escape') close({ saved: false, model: null });
+      if (event.key === 'Escape' && !event.target?.closest?.('.memory-flow'))
+        close({ saved: false, model: null });
     };
     doc.addEventListener('keydown', onKey);
     let closed = false;
     function close(result) {
-      if (closed) return;
+      if (closed || (saving && !result.saved)) return;
       closed = true;
       doc.removeEventListener('keydown', onKey);
       overlay.remove();
@@ -127,10 +131,21 @@ export function openChooseModelDialog({
 
     cancel.addEventListener('click', () => close({ saved: false, model: null }));
     save.addEventListener('click', async () => {
+      if (saving || closed) return;
       save.disabled = true;
       error.hidden = true;
-      const result = await saveDefaultModel(picker.selection(), { fetchImpl });
+      const selection = picker.selection();
+      const choice = await review(selection);
+      if (!choice || closed) {
+        save.disabled = !picker.selection();
+        return;
+      }
+      // The save is already confirmed. A late Escape must not report a
+      // cancellation while the server commits the model and permission.
+      saving = cancel.disabled = pickerHost.inert = true;
+      const result = await saveDefaultModel(selection, { fetchImpl, memory: choice.memory });
       if (!result.ok) {
+        saving = cancel.disabled = pickerHost.inert = false;
         error.textContent = result.error;
         error.hidden = false;
         // The tool is gone, so what is connected has changed: ask again.

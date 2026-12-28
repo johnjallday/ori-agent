@@ -304,7 +304,7 @@ func TestHiredHomeUsesCurrentApprovedCanonicalKnowledgeOnly(t *testing.T) {
 		workspaces: builder.workspaceStore, knowledge: builder.server.Storage.PersonalAssistantKnowledge,
 	}
 	before, err := adapter.ResolvePersonalAssistantContext(ctx, "local")
-	if err != nil || strings.Contains(before.HQMemory, "Obsidian") {
+	if err != nil || strings.Contains(before.ApprovedMemory, "Obsidian") {
 		t.Fatalf("pending suggestion entered Home: %+v %v", before, err)
 	}
 	forged := httptest.NewRecorder()
@@ -330,7 +330,7 @@ func TestHiredHomeUsesCurrentApprovedCanonicalKnowledgeOnly(t *testing.T) {
 	}
 	approved := approvedDoc.Items[0]
 	after, err := adapter.ResolvePersonalAssistantContext(ctx, "local")
-	if err != nil || !strings.Contains(after.HQMemory, "Obsidian") ||
+	if err != nil || !strings.Contains(after.ApprovedMemory, "Obsidian") ||
 		after.Sources["reviewed_personal_hq_memory"].Status != "available" {
 		t.Fatalf("approved canonical fact absent: %+v %v", after, err)
 	}
@@ -338,7 +338,7 @@ func TestHiredHomeUsesCurrentApprovedCanonicalKnowledgeOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	revoked, err := adapter.ResolvePersonalAssistantContext(ctx, "local")
-	if err != nil || strings.Contains(revoked.HQMemory, "Obsidian") {
+	if err != nil || strings.Contains(revoked.ApprovedMemory, "Obsidian") {
 		t.Fatalf("missing source evidence leaked approved text: %+v %v", revoked, err)
 	}
 	reviewRevoked := httptest.NewRecorder()
@@ -363,7 +363,7 @@ func TestHiredHomeUsesCurrentApprovedCanonicalKnowledgeOnly(t *testing.T) {
 		t.Fatalf("review forget: %d %s", forgetHTTP.Code, forgetHTTP.Body.String())
 	}
 	forgotten, err := adapter.ResolvePersonalAssistantContext(ctx, "local")
-	if err != nil || strings.Contains(forgotten.HQMemory, "Obsidian") {
+	if err != nil || strings.Contains(forgotten.ApprovedMemory, "Obsidian") {
 		t.Fatalf("forgotten fact reached Home: %+v %v", forgotten, err)
 	}
 	guard := builder.hqVisibilityDeps().MemoryWriteGuard
@@ -393,7 +393,7 @@ func TestHiredHomeUsesCurrentApprovedCanonicalKnowledgeOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	inPause, err := adapter.ResolvePersonalAssistantContext(ctx, "local")
-	if err != nil || strings.Contains(inPause.HQMemory, "Obsidian") ||
+	if err != nil || strings.Contains(inPause.ApprovedMemory, "Obsidian") ||
 		inPause.Sources["reviewed_personal_hq_memory"].Reason != "assistant_paused" {
 		t.Fatalf("paused context: %+v %v", inPause, err)
 	}

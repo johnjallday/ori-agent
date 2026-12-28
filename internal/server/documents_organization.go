@@ -2,7 +2,6 @@ package server
 
 import (
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/folderagent"
@@ -59,25 +58,8 @@ func (b *ServerBuilder) documentsOrganizationAccess(owner, id string) (folderage
 	if err != nil || ref == nil || !filepath.IsAbs(ref.Path) {
 		return folderagent.DocumentsAccess{}, folderagent.ErrWrongState
 	}
-	access, restricted := ws.GetAgentMCPAccess(lead.ID)
-	for _, grant := range ws.GetMCPBindings() {
-		if !grant.Enabled || grant.ID == "" || grant.ServerName != "filesystem" || !grant.ToolAllowed("list_directory") || (!grant.ToolAllowed("read_file") && !grant.ToolAllowed("read_text_file")) || (restricted && !slices.Contains(access.EnabledBindingIDs, grant.ID)) {
-			continue
-		}
-		var root string
-		switch roots := grant.Config["roots"].(type) {
-		case []any:
-			if len(roots) == 1 {
-				root, _ = roots[0].(string)
-			}
-		case []string:
-			if len(roots) == 1 {
-				root = roots[0]
-			}
-		}
-		if root != "" && filepath.Clean(root) == filepath.Clean(ref.Path) {
-			return folderagent.DocumentsAccess{Root: ref.Path, Lead: lead.Name, Binding: strings.Join([]string{lead.ID, ref.ID, grant.ID}, "\x00")}, nil
-		}
+	if grant := folderagent.DocumentsReadBinding(ws, lead.ID, ref.Path, ""); grant != "" {
+		return folderagent.DocumentsAccess{Root: ref.Path, Lead: lead.Name, Binding: strings.Join([]string{lead.ID, ref.ID, grant}, "\x00")}, nil
 	}
 	return folderagent.DocumentsAccess{}, folderagent.ErrWrongState
 }

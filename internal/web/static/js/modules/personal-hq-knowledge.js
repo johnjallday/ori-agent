@@ -1,3 +1,5 @@
+import { reviewProviderMemory } from './memory-provider.js';
+import { openMemoryExport } from './memory-export.js';
 import { renderDossierSources, safeDossierRoute } from './personal-hq-sources.js';
 import { factByteLength, newRequestID, reviewTextValid } from './personal-hq-fact.js';
 import { MEMORY_STATION } from './memory-station.js';
@@ -27,7 +29,12 @@ export function groupReviewedKnowledge(items) {
   const approved = [];
   for (const item of Array.isArray(items) ? items : []) {
     if (!item || typeof item.id !== 'string' || !Number.isSafeInteger(item.version)) continue;
-    if (item.state === 'candidate' || item.state === 'needs_review') queue.push(item);
+    if (
+      item.state === 'candidate' ||
+      item.state === 'needs_review' ||
+      item.review_unavailable === 'operation_pending'
+    )
+      queue.push(item);
     if (item.state === 'approved' && item.text && !item.review_unavailable) approved.push(item);
   }
   return { queue, approved };
@@ -235,6 +242,8 @@ function reviewDate(value) {
 export function mountPersonalHQKnowledge(root = document) {
   const section = root.getElementById('personalHQKnowledge');
   if (!section) return null;
+  const shelf = root.getElementById('memoryShelf');
+  const profileFields = root.getElementById('reviewedProfileFields');
   const queueElement = root.getElementById('reviewedKnowledgeQueue');
   const factsElement = root.getElementById('reviewedKnowledgeFacts');
   const sourcesElement = root.getElementById('reviewedDossierSources');
@@ -247,6 +256,7 @@ export function mountPersonalHQKnowledge(root = document) {
   const addLimit = root.getElementById('personalHQFactLimit');
   const addButton = root.getElementById('savePersonalHQFact');
   const retries = new Map();
+  let read = 0;
   let stateVersion = 0;
   let explicitRetry;
   let busy = false;
@@ -273,15 +283,23 @@ export function mountPersonalHQKnowledge(root = document) {
   let notesConnection = '';
 
   async function reload() {
+    const current = ++read;
     section.setAttribute('aria-busy', 'true');
     try {
-      const payload = await request(REVIEW_API);
-      const capabilities = await request('/api/personal-assistant/capabilities').catch(() => null);
-      if (!Number.isSafeInteger(payload.state_version) || payload.state_version < 1) {
+      const payload = await request(REVIEW_API, { cache: 'no-store' });
+      const capabilities =
+        sourcesElement && (await request('/api/personal-assistant/capabilities').catch(() => null));
+      if (read !== current) return false;
+      if (
+        !Array.isArray(payload.items) ||
+        !Number.isSafeInteger(payload.state_version) ||
+        payload.state_version < 1
+      ) {
         throw new Error('Current assistant state is unavailable');
       }
       stateVersion = payload.state_version;
       const { queue, approved } = groupReviewedKnowledge(payload.items);
+      const facts = approved.filter(item => item.scope === 'personal_hq');
       for (const [category, id] of Object.entries({
         how_you_work: 'reviewedDossierHowYouWork',
         people: 'reviewedDossierPeople',
@@ -306,7 +324,9 @@ export function mountPersonalHQKnowledge(root = document) {
         list.replaceChildren(empty);
       }
       // The notes folder's own status, for its Sources row (FR35).
-      const notes = await request('/api/personal-assistant/second-brain').catch(() => null);
+      const notes =
+        sourcesElement && (await request('/api/personal-assistant/second-brain').catch(() => null));
+      if (read !== current) return false;
       if (notes?.second_brain)
         notesConnection = `${notes.second_brain.status}:${notes.second_brain.source?.name || ''}`;
       renderDossierSources(
@@ -347,26 +367,35 @@ export function mountPersonalHQKnowledge(root = document) {
       } else {
         queue.forEach(item => queueElement.append(renderItem(item)));
       }
-      if (!approved.length) {
+      if (profileFields) {
+        const fields = approved.filter(item => item.scope === 'global_profile');
+        profileFields.hidden = !fields.length;
+        profileFields
+          .querySelector('.reviewed-knowledge-list')
+          .replaceChildren(...fields.map(renderItem));
+      }
+      if (!facts.length) {
         factsElement.append(
           element(
             'p',
             'reviewed-knowledge-empty',
-            'No approved Personal HQ facts yet. Your global profile and other workspace memories remain in their own stores.'
+            'No approved facts yet. Add a fact or review a suggestion to get started.'
           )
         );
       } else {
-        approved.forEach(item => factsElement.append(renderItem(item)));
+        facts.forEach(item => factsElement.append(renderItem(item)));
       }
       buildLink.hidden = true;
       if (addButton) addButton.disabled = false;
-      setStatus(`${queue.length} to review · ${approved.length} approved in Personal HQ`);
+      setStatus(`${queue.length} to review · ${facts.length} approved in My Memory`);
       return true;
     } catch (error) {
+      if (read !== current) return false;
+      stateVersion = 0;
       buildLink.hidden = error.status !== 409;
       // Without an assistant and a Personal HQ there is no global memory to
       // save into; say so instead of letting a save fail.
-      if (addButton && error.status === 409) addButton.disabled = true;
+      if (addButton) addButton.disabled = true;
       if (sourcesElement) {
         const warning =
           error.status === 409
@@ -379,14 +408,14 @@ export function mountPersonalHQKnowledge(root = document) {
       }
       setStatus(
         error.status === 409
-          ? `${GLOBAL_MEMORY_UNAVAILABLE} Your global profile is still available above.`
+          ? `${GLOBAL_MEMORY_UNAVAILABLE} Your profile is still available.`
           : 'Review state is unavailable. The latest approval status is unknown; refresh to verify it.',
         true
       );
       // Do not clear a previously rendered list or an unsaved edit on a failed read.
       return false;
     } finally {
-      section.setAttribute('aria-busy', 'false');
+      if (read === current) section.setAttribute('aria-busy', 'false');
     }
   }
 
@@ -430,7 +459,8 @@ export function mountPersonalHQKnowledge(root = document) {
         explicitRetry = undefined;
         addText.value = '';
         addLimit.textContent = '0 / 500 UTF-8 bytes';
-        setStatus('Saved your exact fact in Personal HQ. You can edit or forget it below.');
+        setStatus('Saved in My Memory. You can edit or forget this fact below.');
+        status.append(' ', actionButton('Use with another AI', openMemoryExport));
       }
     } catch (error) {
       setStatus(
@@ -441,7 +471,7 @@ export function mountPersonalHQKnowledge(root = document) {
       );
     } finally {
       busy = false;
-      addButton.disabled = false;
+      addButton.disabled = !stateVersion;
     }
   }
 
@@ -860,6 +890,10 @@ export function mountPersonalHQKnowledge(root = document) {
   addText?.addEventListener('input', () => {
     addLimit.textContent = `${factByteLength(addText.value)} / 500 UTF-8 bytes`;
   });
+  root
+    .getElementById('previewProviderMemory')
+    ?.addEventListener('click', () => reviewProviderMemory());
+  root.getElementById('exportMemory')?.addEventListener('click', openMemoryExport);
   addForm?.addEventListener('submit', saveExplicit);
   document.addEventListener('personal-assistant-knowledge-changed', () => {
     if (!busy) void reload();
@@ -874,17 +908,34 @@ export function mountPersonalHQKnowledge(root = document) {
     notesConnection = key;
     if (!busy) void reload();
   });
+  root.getElementById('refreshKnowledge')?.addEventListener('click', () => {
+    if (!busy) void reload();
+  });
+  if (shelf) section.querySelector('details').open = false;
   checkButton.addEventListener('click', () =>
     checkSource(checkButton, 'check-saved-apps', 'Saved app evidence')
   );
-  reload();
+  if (!shelf) void reload();
   return { reload };
 }
 
+let shelfController;
+
+export function openMemoryShelf() {
+  const shelf = document.getElementById('memoryShelf');
+  if (!shelf) return window.location.assign('/profile#personalHQKnowledge');
+  shelfController ??= mountPersonalHQKnowledge();
+  shelf.showModal();
+  void shelfController.reload();
+}
+
 if (typeof document !== 'undefined') {
+  const mountProfile = () => {
+    if (!document.getElementById('memoryShelf')) mountPersonalHQKnowledge();
+  };
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => mountPersonalHQKnowledge(), { once: true });
+    document.addEventListener('DOMContentLoaded', mountProfile, { once: true });
   } else {
-    mountPersonalHQKnowledge();
+    mountProfile();
   }
 }

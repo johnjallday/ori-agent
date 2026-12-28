@@ -618,6 +618,21 @@ test('a Create form without a prompt sends no system_prompt; one with a prompt s
     await view.submitRoleCreateModal();
     assert.equal('system_prompt' in bodies[0], false);
     assert.equal(bodies[1].system_prompt, 'Lead well.');
+    view.roleCreateAsksModel = true;
+    view.roleCreateForm = {
+      extract: () => ({
+        valid: true,
+        values: { name: 'Editor', provider: 'claude', model: 'sonnet' }
+      })
+    };
+    await view.submitRoleCreateModal(async body => {
+      assert.equal(body.provider, 'claude');
+      assert.equal(body.model, 'sonnet');
+      return false;
+    });
+    assert.equal(bodies.length, 2, 'cancelling memory review cancelled the hire and default save');
+    await view.submitRoleCreateModal(async () => true);
+    assert.equal(bodies[2].save_default_model, true);
   } finally {
     globalThis.window = originalWindow;
     globalThis.document = originalDocument;

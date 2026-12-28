@@ -2027,7 +2027,7 @@
               <h3 class="h6 mb-2">Personal HQ folder</h3>
               <p class="settings-section-description">
                 Move your current Ori-managed Personal HQ folder and everything inside it to the system Trash.
-                On macOS and Linux, do this before starting a reset if you also want the HQ files removed.
+                You can do this separately on macOS and Linux.
                 Linked folders outside your HQ stay where they are.
               </p>
               <button id="reviewPersonalHQTrashBtn" class="btn btn-outline-danger" type="button">
@@ -2041,9 +2041,9 @@
               <p class="settings-section-description">
                 Return this Ori installation to verified first-run state. This clears app identity, setup and
                 progress, settings and saved provider/search keys, agents, app records, local integrations,
-                Ori-owned templates, activity, and generated runtime state. Workspace/project folders and vault
-                packages stay in place by default and remain detached until you explicitly attach them again.
-                You can choose to archive an eligible Personal HQ in the review. External CLI authentication
+                Ori-owned templates, activity, and generated runtime state. Review which Ori-managed workspace
+                folders will move to Trash, including Personal HQ, or choose to keep them all.
+                Linked folders and vault packages stay in place. External CLI authentication
                 and third-party accounts are not revoked.
               </p>
               <p class="settings-section-description">
@@ -2084,6 +2084,29 @@
                names, which are single unbreakable tokens. Without anywhere-wrap
                they run past the dialog at phone width and the reviewer cannot
                read what is about to be deleted. -->
+          <section id="resetWorkspaceReview" class="modern-card p-3 mb-3" aria-labelledby="resetWorkspaceHeading" style="overflow-wrap: anywhere;" hidden>
+            <h6 id="resetWorkspaceHeading" class="mb-1">Workspace Directory</h6>
+            <code id="resetWorkspacePath" class="d-block mb-3"></code>
+            <fieldset id="resetWorkspaceOptions" disabled>
+              <legend class="visually-hidden">What should happen to your workspace folders?</legend>
+              <div class="form-check">
+                <input class="form-check-input" type="radio" name="resetWorkspaceChoice" id="resetWorkspaceTrash" aria-describedby="resetWorkspaceTrashDetail">
+                <label class="form-check-label fw-semibold" for="resetWorkspaceTrash">Move Ori-managed workspaces to Trash</label>
+              </div>
+              <small class="d-block ms-4" id="resetWorkspaceTrashDetail">Each listed folder moves with all its files and saved history, including Personal HQ when listed.</small>
+              <ul class="ms-4 mt-2 mb-2 ps-3" id="resetWorkspaceList"></ul>
+              <div class="form-check">
+                <input class="form-check-input" type="radio" name="resetWorkspaceChoice" id="resetWorkspaceKeep" aria-describedby="resetWorkspaceKeepDetail">
+                <label class="form-check-label fw-semibold" for="resetWorkspaceKeep">Keep my workspace folders</label>
+              </div>
+              <small class="d-block ms-4 mb-3" id="resetWorkspaceKeepDetail">Disconnect them from Ori. You can import them again later.</small>
+            </fieldset>
+            <p class="mb-0 small" id="resetWorkspaceNotice" aria-live="polite"></p>
+            <div class="form-check mt-3" id="resetWorkspaceConfirm" hidden>
+              <input class="form-check-input" type="checkbox" id="resetWorkspaceCheck" disabled>
+              <label class="form-check-label fw-semibold" for="resetWorkspaceCheck" id="resetWorkspaceCheckLabel"></label>
+            </div>
+          </section>
           <section id="resetArchiveReview" class="modern-card p-3 mb-3" aria-labelledby="resetArchiveTitle" style="overflow-wrap: anywhere;" hidden>
             <h6 id="resetArchiveTitle">Personal HQ folder</h6>
             <p id="resetArchiveSummary" class="mb-2"></p>

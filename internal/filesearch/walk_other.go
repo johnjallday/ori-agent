@@ -39,3 +39,7 @@ func libraryRead(Source, libraryFile, bool) ([]byte, int64, error) { return nil,
 func libraryReadContext(context.Context, Source, libraryFile, bool) ([]byte, int64, error) {
 	return nil, 0, ErrUnavailable
 }
+
+func (AwayRoot) tagOptions(context.Context) ([]TagOption, bool, error) {
+	return nil, false, ErrUnavailable
+}

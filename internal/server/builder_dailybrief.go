@@ -378,11 +378,13 @@ func (b *ServerBuilder) initializeDailyBrief() {
 			learning.SetProfileCAS(cas)
 		}
 		b.personalAssistantHandler.SetKnowledgeReview(learning)
+		b.personalAssistantHandler.SetMemoryFolderRoot(func() string { return resolveWorkspaceRoot(b.configManager) })
 		b.personalAssistantHandler.SetGlobalMemoryWorkspaces(builderWorkspaces{b: b})
 		b.personalAssistantHandler.SetKnowledgeSources(personalKnowledgeSources{
 			bindings: resolver, apps: b.onboardingMgr,
 		})
 		b.personalAssistantKnowledge = personalassistant.NewKnowledgeContextReader(knowledge, memoryStore, authority)
+		b.personalAssistantKnowledge.SetProviderPermission(b.configManager.AllowsMemory)
 		if b.chatHandler != nil {
 			b.chatHandler.SetReviewedMemoryReader(b.personalAssistantKnowledge)
 		}

@@ -820,7 +820,9 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 			conversation:   conversation,
 			system:         buildAssistantConversationSystemPrompt(workContext),
 			history:        history,
-			user:           buildAssistantConversationUserPrompt(prompt, workContext) + savedDraft + linkTurnFrom(ctx).prompt(),
+			user: func(provider string) string {
+				return buildAssistantConversationUserPrompt(prompt, workContext.forRecipient(ctx, provider)) + savedDraft + linkTurnFrom(ctx).prompt()
+			},
 			sources:        promptSources,
 			temperature:    0.6,
 			externalRecall: workContext.MayRecallExternalMemory(),
@@ -1028,9 +1030,11 @@ func (h *HomeAssistantAskHandler) generateAnswer(ctx context.Context, prompt, in
 	// The behavior naturally turns off once they create their first workspace.
 	firstRun := snapshot.Meta.WorkspaceCount == 0
 	return h.runModel(ctx, modelTurn{
-		system:         buildHomeSystemPromptWithAssistant(firstRun, workContext),
-		history:        history,
-		user:           buildHomeUserPromptWithAssistant(prompt, intent, snapshot, workContext),
+		system:  buildHomeSystemPromptWithAssistant(firstRun, workContext),
+		history: history,
+		user: func(provider string) string {
+			return buildHomeUserPromptWithAssistant(prompt, intent, snapshot, workContext.forRecipient(ctx, provider))
+		},
 		sources:        promptSources,
 		temperature:    0.3,
 		externalRecall: workContext.MayRecallExternalMemory(),
@@ -1052,7 +1056,7 @@ type modelTurn struct {
 	messaging      bool                          // the prompt asks for a message to a person
 	system         string
 	history        []llm.Message
-	user           string
+	user           func(provider string) string
 	sources        HomeSnapshotSources
 	temperature    float64
 	// externalRecall offers memory_recall: set only for the hired, active
@@ -1180,8 +1184,17 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 	if recallOffered {
 		recallPrompt = externalRecallPrompt
 	}
-	conversation = append(conversation, llm.NewUserMessage(turn.user+overview+researchEvidence+
-		reviewedIntegrationTurnFromContext(ctx).referencePrompt()+folderPathTurnFromContext(ctx).referencePrompt()+recallPrompt+proposal.prompt()))
+	// Keep the checkpoint free of automatically supplied facts. Render the
+	// current user message only on the outgoing copy, including on resumes
+	// and the final synthesis, after the actual provider is known.
+	userIndex := len(conversation)
+	conversation = append(conversation, llm.NewUserMessage(""))
+	suffix := overview + researchEvidence + reviewedIntegrationTurnFromContext(ctx).referencePrompt() + folderPathTurnFromContext(ctx).referencePrompt() + recallPrompt + proposal.prompt()
+	messages := func() []llm.Message {
+		out := append([]llm.Message(nil), conversation...)
+		out[userIndex] = llm.NewUserMessage(turn.user(provider.Name()) + suffix)
+		return out
+	}
 	if len(tools) == 0 && scope != nil {
 		systemText += "\nThis configured provider cannot execute Ori-brokered readers. Use the validated overview and review controls only; explain any deeper-read limitation without claiming a read happened."
 	}
@@ -1197,7 +1210,10 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 		if provider.Name() != cp.provider || model != cp.model {
 			return "", errAssistantWorkspaceScopeChanged
 		}
-		conversation, start = cp.messages, cp.next
+		conversation, start, userIndex = cp.messages, cp.next, cp.userIndex
+		if userIndex < 0 || userIndex >= len(conversation) {
+			return "", errAssistantWorkspaceScopeChanged
+		}
 		turn.conversation.reads = cp.reads
 		if cp.settled {
 			tools = nil
@@ -1214,7 +1230,7 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 		resp, chatErr := provider.Chat(ctx, llm.ChatRequest{
 			Model:        model,
 			SystemPrompt: assistantSystemPrompt(systemText, operatingSkill),
-			Messages:     conversation,
+			Messages:     messages(),
 			Tools:        tools,
 			Temperature:  turn.temperature,
 		})
@@ -1358,7 +1374,7 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 				cp.captureID, cp.savedNote = capture.requestID, capture.saved
 			}
 			cp.reads = turn.conversation.reads
-			cp.messages = conversation
+			cp.messages, cp.userIndex = conversation, userIndex
 			return "", cp
 		}
 	}
@@ -1376,7 +1392,7 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 	}
 	// The closing reply of an operating turn still needs the skill's rules for
 	// reporting what Ori returned.
-	resp, chatErr := provider.Chat(ctx, llm.ChatRequest{Model: model, SystemPrompt: assistantSystemPrompt(systemText, operatingSkill), Messages: conversation, Temperature: turn.temperature})
+	resp, chatErr := provider.Chat(ctx, llm.ChatRequest{Model: model, SystemPrompt: assistantSystemPrompt(systemText, operatingSkill), Messages: messages(), Temperature: turn.temperature})
 	if chatErr != nil {
 		return "", chatErr
 	}

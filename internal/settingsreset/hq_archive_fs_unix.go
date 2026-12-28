@@ -28,4 +28,11 @@ func archiveInodeAt(dir *os.File, name string) (archiveEntry, error) {
 	return archiveEntryAt(int(dir.Fd()), name)
 }
 
+// A preview must not create a probe file or directory. Check both the
+// owner's mode (including for privileged processes) and effective access.
+func trashParentWritable(dir *os.File) bool {
+	info, err := dir.Stat()
+	return err == nil && info.Mode().Perm()&0o300 == 0o300 && unix.Faccessat(int(dir.Fd()), ".", unix.W_OK|unix.X_OK, 0) == nil
+}
+
 func archiveOwner() int64 { return int64(os.Geteuid()) }

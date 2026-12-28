@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext, type Locator } from '@playwright/test';
+import { confirmDefaultModelPreview } from './helpers/default-model-preview';
 import { createServer, type Server } from 'node:http';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -196,6 +197,7 @@ test('real project-model Settings return preserves the review and requires refre
   await settings.locator('#systemModelProvider').selectOption('lmstudio');
   await settings.locator('#systemModelModel').selectOption('readiness-control-a');
   await settings.locator('#saveSystemModelBtn').click();
+  await confirmDefaultModelPreview(settings);
   await expect(settings.locator('#systemModelStatusText')).toHaveText('Default model configured');
   await page.bringToFront();
   await expect(page.locator('#personalAssistantInput')).toHaveValue(draft);
@@ -236,6 +238,7 @@ test('real project-model Settings return preserves the review and requires refre
 
   await settings.locator('#systemModelModel').selectOption('readiness-control-b');
   await settings.locator('#saveSystemModelBtn').click();
+  await confirmDefaultModelPreview(settings);
   await expect(settings.locator('#systemModelStatusDetails')).toContainText('readiness-control-b');
   const stale = await request.post(
     `/api/personal-assistant/folder-digest/offers/${current.id}/setup`,

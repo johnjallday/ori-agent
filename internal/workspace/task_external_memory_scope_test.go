@@ -71,9 +71,10 @@ func TestTaskPromptsNeverCarryExternalMemory(t *testing.T) {
 
 	for name, task := range map[string]Task{"assistant HQ task": assistantTask, "scheduled run": scheduled, "project task": project} {
 		t.Run(name, func(t *testing.T) {
-			structured := h.buildTaskMemorySection(context.Background(), task, false)
+			ctx, _ := WithMemoryRecipient(context.Background(), "claude", task.To, h.reviewedMemory)
+			structured := h.buildTaskMemorySection(ctx, task, false)
 			ag := &resolvedTaskAgent{Agent: &agent.Agent{Settings: types.Settings{SystemPrompt: "Data: {{workspace.memory}}"}}}
-			raw, _ := h.resolveTaskAgentBasePrompt(context.Background(), ag, task.To, task)
+			raw, _ := h.resolveTaskAgentBasePrompt(ctx, ag, task.To, task)
 			for _, text := range []string{structured, raw} {
 				for _, leaked := range []string{externalmemory.ContextHeading, "trading research tools", "<<<external-memory", externalmemory.RecallToolName} {
 					if strings.Contains(text, leaked) {

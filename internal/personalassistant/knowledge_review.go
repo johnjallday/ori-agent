@@ -108,6 +108,20 @@ func knowledgeReviewSource(item KnowledgeItem, interviewed map[string]bool) Know
 	return source
 }
 
+// A restored MEMORY.md can outlive its approval ledger. Do not claim
+// an empty collection when there are managed entries we cannot account for.
+func missingApprovals(doc KnowledgeDocument, snapshot workspace.MemoryExactSnapshot) bool {
+	if len(doc.Items) > 0 {
+		return false
+	}
+	for _, entry := range snapshot.Entries {
+		if workspace.IsHQManagedProvenance(entry.Entry.Provenance) {
+			return true
+		}
+	}
+	return false
+}
+
 // ReviewItems performs no writes or source detection. A stale canonical
 // target or unavailable source is *displayed* as needing review, but the
 // underlying record stays untouched until an explicit lifecycle action.
@@ -126,6 +140,9 @@ func (s *KnowledgeLearningService) ReviewItems(ctx context.Context, userID strin
 	snapshot, err := s.memory.SnapshotExact(binding.HQWorkspaceID)
 	if err != nil {
 		return nil, err
+	}
+	if missingApprovals(doc, snapshot) {
+		return nil, ErrRepairNeeded
 	}
 	// An interview row that saved to memory records "memory:<item ID>".
 	interviewed := map[string]bool{}

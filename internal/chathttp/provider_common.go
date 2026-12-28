@@ -354,7 +354,7 @@ func (h *Handler) runProviderToolLoop(w http.ResponseWriter, ctx, baseCtx contex
 					if ag.refreshedTools != nil {
 						tools = ag.refreshedTools
 					}
-					resp, err := run.Provider.Chat(ctx, llm.ChatRequest{
+					resp, err := ag.memoryRecipient.Chat(ctx, run.Provider, llm.ChatRequest{
 						Model:           ag.Settings.Model,
 						Messages:        messages,
 						SystemPrompt:    run.FollowUpSystemPrompt,
@@ -377,7 +377,7 @@ func (h *Handler) runProviderToolLoop(w http.ResponseWriter, ctx, baseCtx contex
 					return resp.Content, resp.ToolCalls, nil
 				},
 				RequestFinalResponse: func() (string, error) {
-					resp, err := run.Provider.Chat(ctx, llm.ChatRequest{
+					resp, err := ag.memoryRecipient.Chat(ctx, run.Provider, llm.ChatRequest{
 						Model:           ag.Settings.Model,
 						Messages:        messages,
 						SystemPrompt:    run.FinalSystemPrompt,

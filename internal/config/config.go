@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/authdiscovery"
+	"github.com/johnjallday/ori-agent/internal/durable"
 	"github.com/johnjallday/ori-agent/internal/platform"
 	"github.com/johnjallday/ori-agent/internal/vault"
 )
@@ -68,9 +70,10 @@ type Settings struct {
 	AllowedOrigins          []string `json:"allowed_origins,omitempty"` // CORS allowed origins (defaults to localhost)
 
 	// System model settings - used for internal AI tasks (auto-config, suggestions, etc.)
-	SystemProvider        string `json:"system_provider,omitempty"`         // Provider for system tasks (e.g., "openai", "codex", "claude_code", "claude", "gemini", "ollama", "lmstudio", "mlx_lm")
-	SystemModel           string `json:"system_model,omitempty"`            // Model for system tasks (e.g., "gpt-4o-mini", "claude-haiku-4-5")
-	SystemReasoningEffort string `json:"system_reasoning_effort,omitempty"` // Optional reasoning effort for system tasks (currently used by Codex: low, medium, high, xhigh)
+	ApprovedMemory        map[string]bool `json:"approved_memory,omitempty"`         // Explicit per-provider choices. Missing entries are off.
+	SystemProvider        string          `json:"system_provider,omitempty"`         // Provider for system tasks (e.g., "openai", "codex", "claude_code", "claude", "gemini", "ollama", "lmstudio", "mlx_lm")
+	SystemModel           string          `json:"system_model,omitempty"`            // Model for system tasks (e.g., "gpt-4o-mini", "claude-haiku-4-5")
+	SystemReasoningEffort string          `json:"system_reasoning_effort,omitempty"` // Optional reasoning effort for system tasks (currently used by Codex: low, medium, high, xhigh)
 
 	NativeMCPExecTimeoutSeconds int `json:"native_mcp_exec_timeout_seconds,omitempty"` // Optional timeout (seconds) for native-MCP CLI task runs; 0 uses the built-in default (300s)
 	LibraryManagerTokenBudget   int `json:"library_manager_token_budget,omitempty"`    // Optional token cap for one Manager scan-review turn; 0 or anything above the built-in default (20,000) uses the default
@@ -176,6 +179,9 @@ func (m *Manager) Load() error {
 			m.mu.Unlock()
 			return nil
 		}
+		m.mu.Lock()
+		m.settings.ApprovedMemory = nil
+		m.mu.Unlock()
 		return fmt.Errorf("failed to read config file %s: %w", m.filePath, err)
 	}
 
@@ -186,6 +192,7 @@ func (m *Manager) Load() error {
 	m.settings = defaultSettings()
 
 	if err := json.Unmarshal(data, &m.settings); err != nil {
+		m.settings.ApprovedMemory = nil
 		return fmt.Errorf("failed to parse config file %s: %w", m.filePath, err)
 	}
 
@@ -201,7 +208,11 @@ func (m *Manager) Load() error {
 		}
 	}
 
-	return m.validate()
+	if err := m.validate(); err != nil {
+		m.settings.ApprovedMemory = nil
+		return err
+	}
+	return nil
 }
 
 // defaultSettings returns the default configuration
@@ -587,22 +598,37 @@ func (m *Manager) Save() error {
 
 	settingsForDisk := m.settings
 	m.mu.Unlock()
+	return m.writeSettings(settingsForDisk, m.hasWritableSecretStore())
+}
 
-	if m.hasWritableSecretStore() {
+func (m *Manager) writeSettings(settingsForDisk Settings, sanitize bool) error {
+	if sanitize {
 		sanitizeSecretsForDisk(&settingsForDisk)
 	}
 
 	data, err := json.MarshalIndent(settingsForDisk, "", "  ")
-
 	if err != nil {
 		return fmt.Errorf("failed to marshal config: %w", err)
 	}
 
-	// SECURITY: Use 0600 permissions (owner read/write only) since file contains API keys
-	if err := os.WriteFile(m.filePath, data, 0600); err != nil {
+	// Never truncate the last confirmed permissions on a failed save.
+	tmp, err := os.CreateTemp(filepath.Dir(m.filePath), ".settings-*")
+	if err != nil {
 		return fmt.Errorf("failed to write config file %s: %w", m.filePath, err)
 	}
-
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err = tmp.Write(data); err == nil {
+		err = durable.Sync(tmp)
+	}
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), m.filePath)
+	}
+	if err != nil {
+		return fmt.Errorf("failed to write config file %s: %w", m.filePath, err)
+	}
 	return nil
 }
 
@@ -610,6 +636,7 @@ func (m *Manager) Save() error {
 func (m *Manager) Get() Settings {
 	m.mu.RLock()
 	settings := m.settings
+	settings.ApprovedMemory = maps.Clone(m.settings.ApprovedMemory)
 	settings.ClaudeStatuslineMirrorPrevious = append(json.RawMessage(nil), m.settings.ClaudeStatuslineMirrorPrevious...)
 	secretStore := m.secretStore
 	m.mu.RUnlock()
@@ -627,6 +654,8 @@ func (m *Manager) Update(settings Settings) error {
 	defer m.mu.Unlock()
 	// Restoration metadata belongs to the dedicated installer. A stale whole-
 	// settings update must not erase it or inject a different prior command.
+	// Only a reviewed decision can change provider permissions.
+	settings.ApprovedMemory = m.settings.ApprovedMemory
 	settings.ClaudeStatuslineMirrorInstalled = m.settings.ClaudeStatuslineMirrorInstalled
 	settings.ClaudeStatuslineMirrorPrevious = append(json.RawMessage(nil), m.settings.ClaudeStatuslineMirrorPrevious...)
 	m.settings = settings

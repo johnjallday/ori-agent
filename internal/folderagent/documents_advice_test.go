@@ -201,3 +201,16 @@ func TestDocumentsReviewDiscardsLateReply(t *testing.T) {
 		t.Fatal(next, err)
 	}
 }
+
+func TestDocumentTagsLocalFirstLookNeverRequestsAdvice(t *testing.T) {
+	calls := 0
+	_, _, view := startDocumentsFixture(t, func(s *Service, _ *EverydayLook) {
+		s.deps.AskDocumentsNames = func(context.Context, string, string, string, string) (*llm.ChatResponse, error) {
+			calls++
+			return &llm.ChatResponse{FinishReason: "end_turn", Content: travelReply}, nil
+		}
+	}, (*Service).StartLocalDocumentsLook, "Flights", "Guitar", "Hotels")
+	if calls != 0 || len(view.Folders) != 3 || strings.HasPrefix(view.Basis, "Model review") {
+		t.Fatalf("local look made %d provider requests, view %+v", calls, view)
+	}
+}

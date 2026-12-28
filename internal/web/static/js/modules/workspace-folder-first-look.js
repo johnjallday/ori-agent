@@ -1,3 +1,4 @@
+import { tagIntroduction } from './document-tags.js';
 import { openDocumentsLibrary } from './documents-library.js';
 import { mountDocumentsFirstLook } from './documents-first-look.js';
 import { watchDocumentsReport } from './documents-report-exposure.js';
@@ -18,6 +19,17 @@ export async function folderStaffingDraft(id) {
 }
 
 // A saved look can have progress or a recovery action without a new consent link.
+export function offersReportTags(draft) {
+  return (
+    !draft.first_look &&
+    !draft.everyday_documents &&
+    !draft.verify_folder &&
+    !draft.look_failure &&
+    !draft.library_unavailable &&
+    Boolean(draft.look_ticket && ['reported', 'kept', 'completed'].includes(draft.look_state))
+  );
+}
+
 export function hasDocumentsReview(draft) {
   return Boolean(
     draft.first_look ||
@@ -49,6 +61,7 @@ export function renderDocumentsLook(host, page, draft, current) {
     closeDiscovery?.();
     interview?.close();
     el('report').replaceChildren?.();
+    el('tag-intro')?.replaceChildren?.();
     if (restoreFocus) returnControl()?.focus({ preventScroll: true });
   };
   el('close').onclick = () => close();
@@ -86,6 +99,11 @@ export function renderDocumentsLook(host, page, draft, current) {
   action.classList?.toggle('btn-outline-secondary', Boolean(draft.first_look));
   const existing = draft.existing_report === true;
   const verify = draft.verify_folder;
+  const tags = el('tag-intro');
+  if (tags) {
+    tags.hidden = !offersReportTags(draft);
+    tags.replaceChildren?.();
+  }
   const ticket = draft.look_ticket || '';
   const seenKey = `ori.documentsLook.seen.${scope}.${encodeURIComponent(ticket)}`;
   let seen = page.seenDocumentsReport === seenKey;
@@ -146,7 +164,7 @@ export function renderDocumentsLook(host, page, draft, current) {
     el('description').textContent = verify
       ? 'Confirm that the linked folder is your current Documents folder. Verification saves its identity; it does not list files, enable search, or start a look.'
       : draft.everyday_documents
-        ? 'I’ll list up to 500 top-level entries in Documents and ask my configured model to suggest collections using up to 96 folder and file names (12 KiB). No document contents, indexing or moves. You choose whether to list or review more.'
+        ? 'I’ll look at up to 500 top-level names on this Mac. Then you can group folders or choose files to tag. No indexing or moves. I won’t open files or send names to a model.'
         : 'I’ll check names and folder structure. If a model is configured, it may receive those names and metadata, not document contents. Nothing moves.';
     if (draft.look_failure) {
       status.textContent = draft.look_failure;
@@ -180,6 +198,8 @@ export function renderDocumentsLook(host, page, draft, current) {
           ? '1'
           : '';
       if (draft.first_look) showReport();
+      if (tags && !tags.hidden && tags.replaceChildren)
+        tags.replaceChildren(tagIntroduction(id, draft.manager.name));
       host.showModal();
     }
     if (draft.first_look) el('report').querySelector('h2').focus();
@@ -216,7 +236,12 @@ export function renderDocumentsLook(host, page, draft, current) {
           body: JSON.stringify(
             verify
               ? { verification: verify }
-              : { link: draft.look_link, agent: draft.manager.name, brief: draft.brief }
+              : {
+                  link: draft.look_link,
+                  agent: draft.manager.name,
+                  brief: draft.brief,
+                  ...(draft.everyday_documents && { local_only: true })
+                }
           )
         }
       );

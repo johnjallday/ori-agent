@@ -437,7 +437,7 @@ func TestWorkspaceReaders_OverviewCountsNotesAndFindsTheTaskOnItsRealPage(t *tes
 		t.Fatalf("project memory: %+v", knowledge)
 	}
 	hq := f.handler.bindWorkspaceTurn(context.Background(), "hello", &HomeAssistantRouteContext{WorkspaceID: f.work.HQWorkspaceID, Origin: "personal_assistant_panel"}, f.work).projection.Overview.Sources["knowledge"]
-	if hq.Status != assistantcontext.Available || hq.Reason != "reviewed_memory_supplied_with_assistant_context" {
+	if hq.Status != assistantcontext.Available || hq.Reason != "hq_memory_subject_to_source_and_provider_permissions" {
 		t.Fatalf("HQ memory: %+v", hq)
 	}
 	f.notes.fail = true
