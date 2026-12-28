@@ -39,6 +39,7 @@ type baseGuide struct {
 }
 
 type guideAction struct {
+	Organize    *groupRequest    `json:"organize,omitempty"`
 	Action      string           `json:"action"`
 	Revision    string           `json:"revision"`
 	Step        int              `json:"step,omitempty"`
@@ -220,6 +221,14 @@ func (h *Handler) BaseGuide(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.Revision != g.Revision {
 		_ = orihttp.RespondConflict(w, guideChanged)
+		return
+	}
+	if a.Action == "group_preview" || a.Action == "group_suggest" || a.Action == "group_apply" {
+		h.organizeBase(w, r, ws, g, a)
+		return
+	}
+	if a.Organize != nil {
+		_ = orihttp.RespondBadRequest(w, "Check your setup choices.")
 		return
 	}
 	if a.Action == "preview" || a.Action == "suggest" {

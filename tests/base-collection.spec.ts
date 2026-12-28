@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync, realpathSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { installLocalCdn } from './helpers/offline-cdn';
 import { client, sandboxHome } from './helpers/music-shortlist-base';
@@ -107,4 +107,85 @@ test('setup starts with materials and a goal needs a separate note confirmation'
   await form.getByText('Save note', { exact: true }).click();
   await expect(form).toHaveCount(0);
   expect((await saved()).map((x: any) => x.title)).toEqual(['Seeds']);
+});
+
+test('live local suggestion groups only reviewed materials, without a goal', async ({
+  page,
+  request
+}) => {
+  test.skip(!process.env.ORI_COLLECTION_OLLAMA, 'Explicit local model required');
+  test.setTimeout(100000);
+  const { get, post } = client(request);
+  const home = await sandboxHome(request, sandbox!);
+  const model = process.env.ORI_COLLECTION_OLLAMA!;
+  await post('/api/settings/system-model', { provider: 'ollama', model });
+  const api = await addBase(page);
+  const room = async () => get(api + '/assistant-program/collected?room=1');
+  const sheet = page.locator('dialog.base-guide[open]');
+  const visits: string[] = [];
+  page.on('request', r => {
+    if (r.url().includes('example.com/tiles')) visits.push(r.url());
+  });
+  await page.locator('[data-guide=open]').click();
+  const root = join(home, 'Test ' + randomUUID().slice(0, 5));
+  mkdirSync(root);
+  for (const name of ['Kitchen plans', 'Bathroom estimates']) {
+    const path = join(root, name);
+    mkdirSync(path);
+    writeFileSync(join(path, 'private.txt'), 'Unopened');
+    await sheet.locator('[data-source=folder]').click();
+    const picker = page.locator('dialog.folder-path-dialog');
+    await picker.locator('input').fill(path);
+    await picker.getByText('Use this path').click();
+    await expect(picker).toBeHidden();
+    await expect(sheet).toContainText('read-only access');
+  }
+  await sheet.locator('[data-source=file]').click();
+  await sheet.locator('input[type=file]').setInputFiles({
+    name: 'Kitchen budget.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Private file')
+  });
+  await sheet.getByText('Upload copies').click();
+  await expect(sheet.locator('.guide-counts')).toContainText('1 file');
+  for (const kind of ['reference', 'idea']) {
+    await sheet.locator('[data-source=' + kind + ']').click();
+    const form = page.locator('dialog.music-collected[open]');
+    if (kind === 'reference')
+      await form.getByLabel('Web address').fill('https://example.com/tiles');
+    await form.getByLabel('Title').fill(kind === 'reference' ? 'Tile designs' : 'Excluded note');
+    await form.locator('textarea').fill('Private reminder');
+    await form.locator('button[type=submit]').click();
+    await expect(form).toHaveCount(0);
+  }
+  await expect(sheet.locator('.guide-counts')).toContainText('1 note');
+  await shot(page, '03-added');
+  await sheet.getByText('Done', { exact: true }).click();
+  await page.reload();
+  await page.locator('[data-guide=groups]').click();
+  await expect(sheet).toContainText(model);
+  await expect(sheet.getByRole('checkbox')).toHaveCount(5);
+  await sheet.getByRole('checkbox', { name: /Excluded note/ }).uncheck();
+  await expect(sheet).toContainText('Send and suggest (4)');
+  await shot(page, '03-names');
+  expect((await room()).collection.groups).toBeUndefined();
+  await sheet.getByText('Send and suggest (4)').click();
+  await expect(sheet.locator('input[aria-label="Name of group 1"], [role=alert]')).toBeVisible({
+    timeout: 50000
+  });
+  await expect(sheet.getByLabel('Name of group 1')).toBeVisible();
+  await sheet.getByLabel('Name of group 1').fill('Renovation');
+  await expect(sheet).not.toContainText('Excluded note');
+  await shot(page, '03-suggestion');
+  expect((await room()).collection.groups).toBeUndefined();
+  await sheet.getByText('Use groups').click();
+  await expect(sheet).toHaveCount(0);
+  const saved = await room();
+  expect(Object.values(saved.collection.groups)).toContain('Renovation');
+  expect(Object.keys(saved.collection.groups)).toHaveLength(4);
+  expect(
+    saved.collection.groups['note:' + saved.items.find((x: any) => x.title === 'Excluded note').id]
+  ).toBeUndefined();
+  expect(visits).toEqual([]);
+  expect((await get(api + '/base-guide')).confirmed).toBeUndefined();
 });

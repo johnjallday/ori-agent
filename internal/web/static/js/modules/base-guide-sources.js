@@ -328,7 +328,7 @@ export function sourcePicker(c, env, section) {
   if (guided && !env.collecting) return labels;
   if (!labels.length) return;
   const items = node('div', '', 'guide-titles');
-  section.append(node('h3', 'In this Base'));
+  section.append(node('h3', 'In this Base (' + labels.length + ')'));
   for (const item of labels) items.append(nameRow(item));
   section.append(items);
 }

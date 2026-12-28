@@ -1,7 +1,13 @@
 import { chromeText as text } from './workspace-command-chrome.js';
 import { openCollectedForm } from './music-collected.js';
 import { node, button } from './personal-vault.js';
-import { sourcePicker, reviewNames, reviewNameList } from './base-guide-sources.js';
+import { reviewBaseGroups } from './base-groups.js';
+import {
+  sourcePicker,
+  reviewNames,
+  reviewNameList,
+  baseFileSources
+} from './base-guide-sources.js';
 
 const helpOptions = [
   'Keep track of new information',
@@ -43,6 +49,21 @@ export async function guideRequest(id, body, request = fetch) {
         (typeof data?.error === 'string' && data.error) ||
         'Couldn’t verify setup. Reopen to check.'
     );
+  if (body?.action?.startsWith('group_')) {
+    if (
+      body.action === 'group_preview' &&
+      data.review &&
+      data.snapshot &&
+      Array.isArray(data.labels) &&
+      Array.isArray(data.selection) &&
+      data.provider &&
+      data.model
+    )
+      return data;
+    if (body.action === 'group_suggest' && data.proof && data.groups?.length) return data;
+    if (body.action === 'group_apply' && data.saved === true) return data;
+    throw Error('Couldn’t verify the response. Reopen to check.');
+  }
   if (
     body?.action === 'preview'
       ? !data.review || !data.provider || !data.model
@@ -63,6 +84,15 @@ function offerState(c) {
 const control = (action, label) =>
   `<button type="button" data-guide="${action}">${text(label)}</button>`;
 
+function hasMaterials(c) {
+  const files = baseFileSources(c.page);
+  return Boolean(
+    files.files.length ||
+    files.folders.length ||
+    (c.baseCollection?.id === c.workspaceId() && c.baseCollection.collected?.items.length)
+  );
+}
+
 export function baseGuideHTML(c) {
   const state = offerState(c);
   if (!state) return '';
@@ -72,6 +102,7 @@ export function baseGuideHTML(c) {
   if (!g) return '';
   const saved = g.confirmed;
   const later = g.later && !saved;
+  const review = hasMaterials(c) ? control('groups', 'Review names') : '';
   const title = g.draft
     ? 'Continue setup'
     : saved
@@ -79,7 +110,7 @@ export function baseGuideHTML(c) {
       : later
         ? 'Set up with ' + g.manager
         : 'Let’s set up';
-  if (later) return `<div class="base-offer is-later">${control('open', title)}</div>`;
+  if (later) return `<div class="base-offer is-later">${control('open', title)}${review}</div>`;
   const copy = g.draft
     ? 'Ready to pick up where we left off? Step ' + g.step + ' of 4.'
     : saved
@@ -94,7 +125,7 @@ export function baseGuideHTML(c) {
       ${c.agentCharacterHTML?.({ name: g.manager }) || ''}
       <div class="guide-message"><strong>${text(g.manager)} · Base manager</strong><p>${text(copy)}</p>
       ${!g.draft && saved?.areas?.length ? '<div class="guide-areas">' + saved.areas.map(area => '<span>' + text(area) + '</span>').join('') + '</div>' : ''}</div>
-      <div class="guide-buttons">${saved && !g.draft ? control('note', 'Draft a note') : ''}${control('open', title)}${action}</div>
+      <div class="guide-buttons">${review}${!review && saved && !g.draft ? control('note', 'Draft a note') : ''}${control('open', title)}${action}</div>
     </section>`;
 }
 
@@ -186,12 +217,12 @@ export function bindBaseGuide(c, host, env) {
       return;
     state.busy = true;
     try {
-      const check = ['open', 'chat', 'note'].includes(action);
+      const check = ['open', 'chat', 'note', 'groups'].includes(action);
       const data = await guideRequest(id, check ? null : { action, revision: state.data.revision });
       if (!active() || offerState(c) !== state) return;
       if (data.manager !== manager) throw Error('Your manager changed. Reload this Base.');
       state.data = data;
-      if (action === 'open') openGuide(c, env, state);
+      if (action === 'open' || action === 'groups') openGuide(c, env, state, action === 'groups');
       else if (action === 'note') reviewFirstNote(c, env, state);
       else if (action === 'chat') chat(c, id, manager);
       else c.render();
@@ -206,7 +237,7 @@ export function bindBaseGuide(c, host, env) {
   });
 }
 
-function openGuide(c, env, state) {
+function openGuide(c, env, state, organize = false) {
   if (document.querySelector('dialog.home-review[open]')) return;
   const { id } = env;
   const guided = !!state;
@@ -388,6 +419,22 @@ function openGuide(c, env, state) {
       render('Here are my suggestions. You can edit or remove any of them.');
     }, false);
   }
+  function groupsStep() {
+    reviewBaseGroups({
+      header,
+      body,
+      heading,
+      footer,
+      manager,
+      active,
+      leave,
+      status,
+      busy,
+      refresh: env.refresh,
+      request: (action, organize, review) =>
+        guideRequest(id, { action, revision: state.data.revision, organize, review })
+    });
+  }
   function collectionStep() {
     header.replaceChildren(
       node('strong', manager + ' · Base manager'),
@@ -396,6 +443,11 @@ function openGuide(c, env, state) {
     heading.textContent = 'Let’s get your Base ready.';
     body.append(node('p', 'What would you like to bring into ' + c.page.workspace.name + '?'));
     sourcePicker(c, { ...env, active, busy, render, status, guided, collecting }, body);
+    if (hasMaterials(c)) {
+      footer.append(button('Done', () => leave()));
+      next('Review names', groupsStep);
+      return;
+    }
     footer.append(
       button('Maybe later', () =>
         run(async () => {
@@ -704,5 +756,6 @@ function openGuide(c, env, state) {
   dialog.addEventListener('close', () => dialog.remove(), { once: true });
   document.body.append(dialog);
   dialog.showModal();
-  render();
+  if (organize) groupsStep();
+  else render();
 }

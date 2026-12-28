@@ -192,3 +192,18 @@ test('only a confirmed goal offers a first note and the draft remains editable t
   c.baseGuide.data.draft = { purpose: 'Hidden' };
   assert.doesNotMatch(baseGuideHTML(c), /Draft a note|Hidden/);
 });
+
+test('identical reviewed names remain separate items with stable local labels', async () => {
+  const { reviewRows } = await import('./base-groups.js');
+  const labels = [
+    { title: 'Plan', kind: 'File', key: 'file:1' },
+    { title: 'Plan', kind: 'File', key: 'file:2' }
+  ];
+  assert.deepEqual(
+    reviewRows(labels).map(row => [row.key, row.detail]),
+    [
+      ['file:1', 'File · 1 of 2'],
+      ['file:2', 'File · 2 of 2']
+    ]
+  );
+});

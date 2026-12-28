@@ -11,8 +11,9 @@ import (
 )
 
 type baseCollection struct {
-	Interest string `json:"interest,omitempty"`
-	Revision string `json:"-"`
+	Groups   map[string]string `json:"groups,omitempty"`
+	Interest string            `json:"interest,omitempty"`
+	Revision string            `json:"-"`
 }
 
 // Music Production has its own provider-backed setup.
@@ -41,6 +42,10 @@ func (h *Handler) readCollection(ctx context.Context, owner, base string) (baseC
 // Compare both the owner's view and the workspace version. Never replace
 // another tab's edits, even on the first write after an upgrade.
 func (h *Handler) saveCollection(ctx context.Context, ws *workspace.Workspace, c baseCollection) error {
+	return h.writeCollection(ctx, ws, c, nil)
+}
+
+func (h *Handler) writeCollection(ctx context.Context, ws *workspace.Workspace, c baseCollection, verify func(*sql.Tx) error) error {
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return err
@@ -49,6 +54,11 @@ func (h *Handler) saveCollection(ctx context.Context, ws *workspace.Workspace, c
 		var one int
 		if err := tx.QueryRowContext(ctx, `SELECT 1 FROM workspaces WHERE id=? AND owner_user_id=? AND kind='group' AND status='active' AND version=?`, ws.ID, ws.OwnerUserID, ws.Version).Scan(&one); err != nil {
 			return err
+		}
+		if verify != nil {
+			if err := verify(tx); err != nil {
+				return err
+			}
 		}
 		result, err := tx.ExecContext(ctx, `INSERT INTO base_collections(owner_id,base_id,revision,state) VALUES(?,?,?,?)
 			ON CONFLICT(owner_id,base_id) DO UPDATE SET revision=excluded.revision,state=excluded.state
