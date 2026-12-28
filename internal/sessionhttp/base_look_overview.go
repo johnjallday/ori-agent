@@ -42,9 +42,10 @@ func (l *lookResult) briefs(eligible []bool) []lookBrief {
 		if parent == nil {
 			continue
 		}
-		if row.Kind == "Folder" {
+		switch row.Kind {
+		case "Folder":
 			parent.Subfolders++
-		} else if row.Kind == "File" {
+		case "File":
 			parent.Files++
 			parent.Readme = parent.Readme || lookReadme(row)
 		}
