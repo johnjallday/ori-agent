@@ -56,6 +56,6 @@ func ListBaseReviewPage(root, relative, rootID, folderID string, cursor Director
 	keep := func(entry os.DirEntry) bool {
 		return (entry.IsDir() || entry.Type().IsRegular()) && !BaseReviewExcluded(entry.Name(), entry.IsDir()) && !omit(entry.Name())
 	}
-	page, err := listContainedEntries(root, relative, 1, true, rootID, folderID, &cursor, keep)
+	page, err := listContainedEntries(root, relative, 1, true, rootID, folderID, &cursor, &directoryFilter{keep: keep, baseReview: true})
 	return page, cursor, err
 }

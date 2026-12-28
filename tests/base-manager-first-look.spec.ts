@@ -5,6 +5,7 @@ import {
   readFileSync,
   realpathSync,
   readdirSync,
+  renameSync,
   statSync,
   mkdirSync,
   writeFileSync
@@ -210,6 +211,43 @@ test('rebuild a reduced preview, decline, then reject changed evidence', async (
   await expect(sheet.getByRole('alert')).toContainText('changed');
   await expect(sheet.getByText('Send to manager')).toHaveCount(0);
   await shot(page, '03-stale');
+  await press('Skip');
+  await expect(sheet).toHaveCount(0);
+});
+
+test('retry preserves removals and exact folder names containing commas', async ({
+  page,
+  request
+}) => {
+  const { dir, sheet, press } = await start(page, request);
+  const project = join(dir, 'Atlas');
+  mkdirSync(join(project, 'Taxes, 2025'));
+  writeFileSync(join(project, 'Taxes, 2025', 'Returns.txt'), 'Not included', { flag: 'wx' });
+  renameSync(join(dir, 'Private'), join(dir, 'Offline'));
+  await press('Review my Base');
+  await sheet.getByLabel(/Skip inside folders/).fill('Taxes, 2025\nBackups');
+  await press('Inspect on this device');
+  await press('Continue');
+  await expect(sheet).toContainText('1 skipped · 1 unavailable');
+  await expect(sheet).not.toContainText(/Taxes|Returns/);
+  await shot(page, '06-unavailable');
+  await press('Review what to share');
+  await press('Remove Roadmap.md from summary');
+  await expect(sheet.getByRole('button', { name: 'Restore removed items' })).toBeVisible();
+  await expect(sheet).not.toContainText('Roadmap.md');
+  await press('Back to first look');
+  writeFileSync(join(project, 'A.txt'), 'New', { flag: 'wx' });
+  await press('Retry');
+  await press('Continue');
+  await expect(sheet.getByRole('button', { name: 'Continue' })).toHaveCount(0);
+  await expect(sheet).toContainText('1 skipped · 1 unavailable');
+  await expect(sheet).toContainText('A.txt');
+  await press('Review what to share');
+  const payload = sheet.locator('.look-payload pre').first();
+  await expect(payload).toContainText('A.txt');
+  await expect(payload).not.toContainText(/Roadmap|Taxes|Returns|Private/);
+  await press('Restore removed items');
+  await expect(payload).toContainText('Roadmap.md');
   await press('Skip');
   await expect(sheet).toHaveCount(0);
 });
@@ -422,6 +460,7 @@ test('live manager receives only reviewed evidence and offers a confirmed next s
     expect(relay.turns[1].tools ?? []).toEqual([]);
     expect(relay.turns[1].model).toBe(model);
     await expect(sheet.getByRole('heading')).toHaveText('What the excerpt tells us');
+    await expect(sheet).toContainText('From Atlas › Roadmap.md');
     expect(JSON.parse(approved).excerpt).toContain(await sheet.locator('.look-quote').innerText());
     await shot(page, '05-answer');
     expect(reads).toHaveLength(1);

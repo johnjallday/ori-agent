@@ -42,15 +42,17 @@ func TestBaseLookTwoDecisionsForOneVersionedExcerpt(t *testing.T) {
 	a.Action, a.Review = "look_suggest", preview.Review
 	var proposal lookProposal
 	call(200, &proposal)
-	if len(proposal.Documents) != 2 || proposal.Proof == "" || proposal.Documents[1].Reason == "" {
+	if len(proposal.Documents) != 2 || proposal.Documents[1].Proof == "" || proposal.Documents[1].Reason == "" {
 		t.Fatalf("unexpected choices %+v", proposal)
 	}
 	a.Action = "look_read"
-	q := &lookInvestigation{Question: proposal.Question, Proof: proposal.Proof, Document: 1}
+	q := &lookInvestigation{Question: proposal.Question, Proof: proposal.Documents[1].Proof, Document: 1}
 	a.Look.Investigate = q
 	call(409, nil) // folder
 	q.Document = 2
 	call(409, nil) // unsupported
+	q.Document = proposal.Documents[0].ID
+	call(409, nil) // another readable candidate with the wrong proof
 	q.Document = proposal.Documents[1].ID
 	q.Question += "edited"
 	call(409, nil)
@@ -131,5 +133,37 @@ func TestBaseLookRequiresVerbatimSupport(t *testing.T) {
 		if parseLookAnswer(raw, "here") != nil {
 			t.Fatal(raw)
 		}
+	}
+}
+
+func TestBaseLookDocumentsFollowTheQuestionAndCitedProject(t *testing.T) {
+	l := lookResult{
+		Labels: []lookEntry{
+			{Title: "Atlas", Kind: "Folder"},
+			{Title: "Home", Kind: "Folder"},
+			{Title: "Roadmap.md", Kind: "File", Parent: 1},
+			{Title: "Household expenses.csv", Kind: "File", Parent: 2},
+			{Title: "Roadmap.md", Kind: "File", Parent: 2},
+			{Title: "Shopping.csv", Kind: "File", Parent: 1},
+		},
+		sources: make([]lookFile, 6),
+	}
+	for i := 2; i < len(l.sources); i++ {
+		l.sources[i].Relative = l.Labels[i].Title
+		l.sources[i].Version.Bytes = 32
+	}
+	p := lookPreview{Positions: []int{1, 2, 3, 4, 5, 6}, Review: "review"}
+	a := lookAdvice{Question: "What are the Atlas launch milestones?", Choices: []lookChoice{{Evidence: []int{1, 4}}}}
+	if docs := l.documents(p, a); len(docs) != 1 || docs[0].ID != 3 || !strings.Contains(docs[0].Reason, "milestones") {
+		t.Fatal(docs)
+	}
+	a.Question = "Which Home documents explain household expenses?"
+	if docs := l.documents(p, a); len(docs) != 2 || docs[0].ID != 4 || !strings.Contains(docs[0].Reason, "title") || docs[1].ID != 5 {
+		t.Fatal(docs)
+	}
+	a.Question = "Which part deserves a closer look?"
+	a.Choices[0].Evidence = []int{3}
+	if docs := l.documents(p, a); len(docs) != 1 || docs[0].ID != 3 {
+		t.Fatal(docs)
 	}
 }

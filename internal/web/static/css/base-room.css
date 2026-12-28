@@ -669,8 +669,9 @@ dialog.base-guide > p:empty {
   display: grid;
   gap: 0.4rem;
 }
-.base-guide .look-exclude input {
+.base-guide .look-exclude textarea {
   min-width: 0;
+  resize: vertical;
 }
 .base-guide .look-tree {
   margin-block: 0.75rem;

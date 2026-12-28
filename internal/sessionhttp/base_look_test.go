@@ -172,3 +172,99 @@ func TestBaseLookDirectLinksUnderIgnoredFoldersAreSkipped(t *testing.T) {
 		}
 	}
 }
+
+func TestBaseLookSkipsDirectLinkIntoAnotherWorkspace(t *testing.T) {
+	h, ws, a, _ := lookFixture(t)
+	root := testProjectFolder(t, filepath.Join(h.workspaceStore.BasePath(), "other"), "notes", "Private.md")
+	if err := h.workspaceTaskStore.Update(ws.ID, func(w *workspace.Workspace) error {
+		return w.AddDirectoryReference(workspace.DirectoryReference{ID: "notes", Name: "Notes", Path: root})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a.Action, a.Look = "look_sources", &lookRequest{}
+	var catalog lookCatalog
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &catalog)
+	a.Action = "look_inspect"
+	a.Look.Snapshot, a.Look.Selection = catalog.Snapshot, []string{"folder:notes"}
+	var result lookResult
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &result)
+	if result.Skipped != 1 || len(result.Labels) != 1 || result.Labels[0].Status != "Skipped" {
+		t.Fatal(result)
+	}
+}
+
+func TestBaseLookNeverReplaysAlteredScope(t *testing.T) {
+	h, ws, a, _ := lookFixture(t)
+	a.Look.Exclude = []string{"Private"}
+	var first lookResult
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &first)
+	g := getGuide(t, h, ws.ID, 200)
+	current, err := h.workspaceTaskStore.Get(ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := h.lookSources(t.Context(), current, &g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mutate := range []func(*lookRequest){
+		func(req *lookRequest) { req.Exclude = nil },
+		func(req *lookRequest) { req.Selection = []string{"folder:Private"} },
+		func(req *lookRequest) { req.Pages++ },
+	} {
+		req := *a.Look
+		req.Inspection, req.Pages = first.Inspection, first.Pages
+		mutate(&req)
+		scan := catalog.scan(catalog.selected(req), req, h.everydayGuards())
+		if len(scan.pending) == 0 {
+			t.Fatal("test requires a valid folder selection")
+		}
+		if scan.replay(t.Context(), req) == nil || scan.Pages != 0 || scan.raw != 0 {
+			t.Fatal("altered scope reached directory inspection")
+		}
+	}
+}
+
+func TestBaseLookNestedLinksAreListedOnlyOnce(t *testing.T) {
+	h, ws, a, _ := lookFixture(t)
+	a.Look.Selection = append(a.Look.Selection, "folder:Private")
+	var first, second lookResult
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &first)
+	a.Look.Inspection, a.Look.Pages = first.Inspection, first.Pages
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &second)
+	if len(second.Labels) != 4 || second.Labels[3].Title != "Excluded.txt" || second.Labels[3].Parent != 2 {
+		t.Fatal(second.Labels)
+	}
+	summary, _ := second.summary([]int{2})
+	if len(summary.Items) != 2 || summary.Items[0].Title != "Atlas" || summary.Items[1].Title != "go.mod" {
+		t.Fatal(summary)
+	}
+}
+
+func TestBaseLookUnavailableEntriesAreSeparateFromSkips(t *testing.T) {
+	h, ws, a, atlas := lookFixture(t)
+	for _, name := range []string{"A", "B"} {
+		dir := testProjectFolder(t, atlas, name, "Hidden.txt")
+		if err := os.Chmod(dir, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0750) })
+		if _, err := os.ReadDir(dir); err == nil {
+			t.Skip("this account can read directories with no permissions")
+		}
+	}
+	var result lookResult
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &result)
+	if result.Skipped != 1 || result.Unavailable != 2 || !result.Partial || result.More || len(result.Labels) != 4 || result.Labels[0].Status != "Partial" {
+		t.Fatal(result)
+	}
+	for i, title := range []string{"A", "B"} {
+		if result.Labels[i+1].Status != "Unavailable" || result.Labels[i+1].Title != title {
+			t.Fatal(result.Labels)
+		}
+	}
+	summary, _ := result.summary(nil)
+	if len(summary.Items) != 2 {
+		t.Fatal(summary)
+	}
+}

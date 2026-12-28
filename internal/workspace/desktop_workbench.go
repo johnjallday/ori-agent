@@ -139,7 +139,7 @@ func (h *HTTPHandler) desktopListing(ctx context.Context, ref DirectoryReference
 			return item.Type().IsRegular() && folderdigest.IsScreenshotName(item.Name())
 		}
 	}
-	listing, err := listContainedEntries(ref.Path, "", 1, true, witness, witness, nil, files)
+	listing, err := listContainedEntries(ref.Path, "", 1, true, witness, witness, nil, &directoryFilter{keep: files})
 	if err != nil {
 		return view, err
 	}

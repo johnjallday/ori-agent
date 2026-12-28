@@ -23,8 +23,11 @@ export function lookLocations(labels, catalog, selected) {
   for (const [i, row] of labels.entries()) {
     const detail = roots[i]?.detail;
     const title = detail && detail !== row.kind ? row.title + ' (' + detail + ')' : row.title;
-    const parent = row.parent ? locations[row.parent - 1].trail : '';
-    locations.push({ title, parent, trail: parent ? parent + ' › ' + title : title });
+    const owner = row.parent ? locations[row.parent - 1] : null;
+    const parent = owner?.trail || '';
+    // This key stays local. File names cannot contain NUL.
+    const key = owner ? owner.key + '\0' + row.title : roots[i].key;
+    locations.push({ key, title, parent, trail: parent ? parent + ' › ' + title : title });
   }
   return locations;
 }
@@ -92,11 +95,10 @@ function disclosure(body, plan) {
 
 // Map the model's 1-based citations back through the reviewed subset.
 // No provider value ever becomes an item key, a command or a URL.
-export function lookChoices(advice, plan) {
-  const { items } = JSON.parse(plan.payload);
+export function lookChoices(advice, plan, labels) {
   return advice.choices.map(choice => ({
     ...choice,
-    titles: choice.evidence.map(id => items[id - 1].title)
+    titles: choice.evidence.map(id => labels[plan.positions[id - 1] - 1].location.trail)
   }));
 }
 
@@ -120,6 +122,7 @@ export function reviewBase({
   let pending;
   let exclusions = '';
   const selected = new Set();
+  const removed = new Set();
   const current = () => active() && dialog.open;
   dialog.addEventListener('close', () => pending?.abort(), { once: true });
 
@@ -173,8 +176,9 @@ export function reviewBase({
     const list = node('div', '', 'base-name-list');
     const count = node('small');
     const exclude = node('label', 'Skip inside folders (optional)', 'look-exclude');
-    const field = node('input');
-    field.placeholder = 'Folder or file names, separated by commas';
+    const field = node('textarea');
+    field.rows = 2;
+    field.placeholder = 'One folder or file name per line';
     field.value = exclusions;
     field.autocomplete = 'off';
     field.oninput = () => {
@@ -185,12 +189,12 @@ export function reviewBase({
       field,
       node(
         'small',
-        'Skip matching names everywhere. Hidden items, symlinks and generated folders are left out.'
+        'Enter one name per line to skip it everywhere. Hidden items, symlinks and generated folders are left out.'
       )
     );
     const skipped = () =>
       exclusions
-        .split(',')
+        .split('\n')
         .map(name => name.trim())
         .filter(Boolean);
     const inspect = primary('Inspect on this device', () =>
@@ -268,7 +272,11 @@ export function reviewBase({
     if (result.unavailable)
       footer.append(button('Retry', () => inspectMore({ ...look, pages: 0, inspection: '' })));
   }
-  function preview(result, look) {
+  function preview(result, inspection) {
+    // A fresh listing can reorder entries. Resolve local exclusions by
+    // their selected root and name chain, never an old row number.
+    const omit = result.labels.flatMap((row, i) => (removed.has(row.location.key) ? [i + 1] : []));
+    const look = { ...inspection, omit };
     // Discard the old Send control before starting a new preview, including
     // when the new request fails or comes back after the dialog has closed.
     screen('Review what to share');
@@ -309,9 +317,10 @@ export function reviewBase({
               .join(' · ')
           )
         );
-        const remove = button('Remove', () =>
-          preview(result, { ...look, omit: [...(look.omit || []), plan.positions[i]] })
-        );
+        const remove = button('Remove', () => {
+          removed.add(result.labels[plan.positions[i] - 1].location.key);
+          preview(result, look);
+        });
         remove.setAttribute('aria-label', 'Remove ' + title + ' from summary');
         row.append(info, remove);
         list.append(row);
@@ -321,8 +330,13 @@ export function reviewBase({
           node('p', 'No shareable names remain. Choose other materials or keep your review local.')
         );
       body.append(list);
-      if (look.omit?.length)
-        body.append(button('Restore removed items', () => preview(result, { ...look, omit: [] })));
+      if (removed.size)
+        body.append(
+          button('Restore removed items', () => {
+            removed.clear();
+            preview(result, look);
+          })
+        );
       if (plan.positions.length) primary('Send to manager', () => suggest(result, look, plan));
     });
   }
@@ -341,7 +355,7 @@ export function reviewBase({
   }
   function recommendations(result, look, plan, advice, saved = null) {
     screen('What stands out');
-    const choices = lookChoices(advice, plan);
+    const choices = lookChoices(advice, plan, result.labels);
     body.append(
       node(
         'small',
@@ -425,7 +439,7 @@ export function reviewBase({
       const row = items[doc.id - 1];
       const local = result.labels[plan.positions[doc.id - 1] - 1];
       const card = node('div', '', 'guide-summary look-choice');
-      const q = { document: doc.id, question: advice.question, proof: advice.proof };
+      const q = { document: doc.id, question: advice.question, proof: doc.proof };
       card.append(
         node('strong', row.title),
         node('small', 'In ' + local.location.parent + ' · ' + local.modified),
@@ -452,12 +466,14 @@ export function reviewBase({
     if (
       !text ||
       data.question !== q.question ||
+      preview.positions[0] !== plan.positions[q.document - 1] ||
       data.title !== JSON.parse(plan.payload).items[q.document - 1].title
     )
       throw Error('Couldn’t verify this excerpt. Return to your first look.');
+    const location = result.labels[preview.positions[0] - 1].location;
     body.append(
       node('strong', data.title),
-      node('small', 'In ' + result.labels[preview.positions[0] - 1].location.parent),
+      node('small', 'In ' + location.parent),
       node('p', data.question),
       node('blockquote', text, 'look-quote'),
       node('small', truncated ? 'Truncated · Only the beginning is shown.' : 'End of excerpt')
@@ -488,7 +504,7 @@ export function reviewBase({
         body.append(
           node('strong', data.question),
           node('p', response.answer),
-          node('small', 'From ' + data.title),
+          node('small', 'From ' + location.trail),
           node('blockquote', response.quote, 'look-quote')
         );
         footer.replaceChildren(

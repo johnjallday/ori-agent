@@ -394,9 +394,14 @@ func ListWitnessedRootPage(root, witness string, cursor DirectoryCursor) (Direct
 	return listing, cursor, nil
 }
 
+type directoryFilter struct {
+	keep       func(fs.DirEntry) bool
+	baseReview bool
+}
+
 // Apply the filter before looking up metadata or opening directories. Even
 // entries it rejects count toward the raw page cap.
-func listContainedEntries(root, relativePath string, depth int, page bool, witness, folderWitness string, cursor *DirectoryCursor, keep func(fs.DirEntry) bool) (DirectoryListing, error) {
+func listContainedEntries(root, relativePath string, depth int, page bool, witness, folderWitness string, cursor *DirectoryCursor, filter *directoryFilter) (DirectoryListing, error) {
 	start := "."
 	if strings.TrimSpace(relativePath) != "" && strings.TrimSpace(relativePath) != "." {
 		rel, err := ContainedRelativePath(relativePath)
@@ -410,7 +415,8 @@ func listContainedEntries(root, relativePath string, depth int, page bool, witne
 		return DirectoryListing{}, err
 	}
 	defer func() { _ = folder.Close() }()
-	if cursor != nil && keep != nil && isWorkspaceFolder(folder) {
+	review := filter != nil && filter.baseReview
+	if review && isWorkspaceFolder(folder) {
 		return DirectoryListing{}, ErrSourceExcluded
 	}
 	if witness != "" && rootID != witness {
@@ -439,6 +445,14 @@ func listContainedEntries(root, relativePath string, depth int, page bool, witne
 		}
 	}
 	listing := DirectoryListing{rootIdentity: rootID}
+	// A review distinguishes unreadable entries from deliberate exclusions.
+	// Give them no witness, so they cannot authorize a later read.
+	unavailable := func(item DirectoryEntry) {
+		listing.Incomplete = true
+		if review {
+			listing.Entries = append(listing.Entries, DirectoryEntry{Name: item.Name, Kind: item.Kind})
+		}
+	}
 	var walk func(current *os.Root, dir string, level int) error
 	walk = func(current *os.Root, dir string, level int) error {
 		var entries []fs.DirEntry
@@ -462,7 +476,7 @@ func listContainedEntries(root, relativePath string, depth int, page bool, witne
 		}
 		for _, entry := range entries {
 			name := entry.Name()
-			if ContainedEntryExcluded(name) || (keep != nil && !keep(entry)) {
+			if ContainedEntryExcluded(name) || (filter != nil && filter.keep != nil && !filter.keep(entry)) {
 				continue
 			}
 			if len(listing.Entries) >= DirectoryListMaxEntries {
@@ -486,8 +500,8 @@ func listContainedEntries(root, relativePath string, depth int, page bool, witne
 			// that re-resolves the folder's path, so a folder swapped for a link
 			// in between would describe an excluded entry under a visible name.
 			if info, err := current.Lstat(name); err == nil {
-				if keep != nil && info.Mode().Type() != entry.Type() {
-					listing.Incomplete = true
+				if filter != nil && filter.keep != nil && info.Mode().Type() != entry.Type() {
+					unavailable(item)
 					continue
 				}
 				item.Version = sourceVersion(info)
@@ -498,6 +512,10 @@ func listContainedEntries(root, relativePath string, depth int, page bool, witne
 					item.Size = info.Size()
 				}
 			} else if witness != "" {
+				if review {
+					unavailable(item)
+					continue
+				}
 				listing.Incomplete = true
 			}
 			var sub *os.Root
@@ -509,7 +527,7 @@ func listContainedEntries(root, relativePath string, depth int, page bool, witne
 					continue
 				}
 				if witness != "" && err != nil {
-					listing.Incomplete = true
+					unavailable(item)
 					continue
 				}
 				sub = opened // nil when unreadable or swapped for a link: listed, left unexpanded

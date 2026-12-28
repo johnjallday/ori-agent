@@ -49,6 +49,7 @@ type lookFolder struct {
 	position, depth int
 	source          lookFile
 	cursor          workspace.DirectoryCursor
+	incomplete      bool
 }
 
 type lookScan struct {
@@ -56,6 +57,7 @@ type lookScan struct {
 	pending   []lookFolder
 	raw       int
 	blocked   map[string]bool
+	linked    map[string]bool
 	omitNames map[string]bool
 	guards    folderpath.RootGuards
 }
@@ -63,7 +65,7 @@ type lookScan struct {
 func foldedLookName(name string) string { return strings.ToLower(norm.NFC.String(name)) }
 
 func (c lookCatalog) scan(rows []groupLabel, req lookRequest, guards folderpath.RootGuards) *lookScan {
-	s := &lookScan{blocked: map[string]bool{}, omitNames: map[string]bool{}, guards: guards}
+	s := &lookScan{blocked: map[string]bool{}, linked: map[string]bool{}, omitNames: map[string]bool{}, guards: guards}
 	for _, name := range req.Exclude {
 		s.omitNames[foldedLookName(name)] = true
 	}
@@ -72,8 +74,10 @@ func (c lookCatalog) scan(rows []groupLabel, req lookRequest, guards folderpath.
 		s.blocked[foldedLookName(filepath.Clean(path))] = true
 	}
 	for key, ref := range c.folders {
+		path := foldedLookName(filepath.Clean(ref.Path))
+		s.linked[path] = true
 		if !slices.Contains(req.Selection, key) {
-			s.blocked[foldedLookName(filepath.Clean(ref.Path))] = true
+			s.blocked[path] = true
 		}
 	}
 	for _, row := range rows {
@@ -91,6 +95,14 @@ func (c lookCatalog) scan(rows []groupLabel, req lookRequest, guards folderpath.
 }
 
 func (s *lookScan) blockedRoot(root string) bool {
+	// A direct link into another workspace bypasses the checks performed
+	// while descending from a parent. Protect both sides of each boundary.
+	protected := append([]string{s.guards.WorkspaceRoot}, s.guards.ExtraForbidden...)
+	for _, guard := range protected {
+		if folderpath.RootsOverlap(root, guard) || folderpath.RootsOverlap(root, folderpath.CleanGuard(guard)) {
+			return true
+		}
+	}
 	// A link directly to a child of an ignored directory must not bypass
 	// the same exclusions as a walk from its parent. Stop at HOME itself.
 	for path := root; path != s.guards.HomeDir && filepath.Dir(path) != path; path = filepath.Dir(path) {
@@ -120,7 +132,10 @@ func (s *lookScan) readPage(folder lookFolder) {
 		}
 	}
 	omit := func(name string) bool {
-		return s.omitNames[foldedLookName(name)] || s.blocked[foldedLookName(filepath.Join(source.Root, source.Relative, name))]
+		// A selected child link gets its own row. Never include it a
+		// second time below a parent that could outlive its removal.
+		path := foldedLookName(filepath.Join(source.Root, source.Relative, name))
+		return s.omitNames[foldedLookName(name)] || s.blocked[path] || s.linked[path]
 	}
 	page, cursor, err := workspace.ListBaseReviewPage(source.Root, source.Relative, source.RootID, source.Version.Identity, folder.cursor, omit)
 	if err != nil {
@@ -132,22 +147,35 @@ func (s *lookScan) readPage(folder lookFolder) {
 	count := cursor.Offset - folder.cursor.Offset
 	s.raw += count
 	s.Skipped += count - len(page.Entries)
-	if page.Incomplete {
-		s.Unavailable++
+	folder.incomplete = folder.incomplete || page.Incomplete
+	if folder.incomplete {
 		s.Partial = true
 	}
 	source.Version = cursor.Version
 	s.sources[folder.position] = source
 	entry.Modified = lookDate(cursor.Version)
 	entry.Status = "Inspected"
-	if page.Truncated {
+	if page.Truncated || folder.incomplete {
 		entry.Status = "Partial"
+	}
+	if page.Truncated {
 		folder.cursor = cursor
 		folder.source = source
 		s.pending = append(s.pending, folder)
 	}
 	for _, item := range page.Entries {
-		if item.Version.Placeholder || item.Version.Identity == "" || item.Kind == "file" && item.Version.Links != 1 {
+		if item.Version.Identity == "" {
+			kind := "File"
+			if item.Kind == "folder" {
+				kind = "Folder"
+			}
+			s.Labels = append(s.Labels, lookEntry{Title: item.Name, Kind: kind, Parent: folder.position + 1, Status: "Unavailable"})
+			s.sources = append(s.sources, lookFile{})
+			s.Unavailable++
+			s.Partial = true
+			continue
+		}
+		if item.Version.Placeholder || item.Kind == "file" && item.Version.Links != 1 {
 			s.Skipped++
 			continue
 		}
@@ -193,7 +221,24 @@ func (s *lookScan) run(ctx context.Context, limit int) error {
 }
 
 func (s *lookScan) stamp(req lookRequest) string {
-	return baseProof("inspection", req.Snapshot, req.Selection, req.Exclude, s.Pages, s.Labels, s.sources, s.Skipped, s.Unavailable, s.raw, s.Partial)
+	content := baseProof("inspection", s.Labels, s.sources, s.Skipped, s.Unavailable, s.raw, s.Partial)
+	return content + "." + baseProof("look-scope", req.Snapshot, req.Selection, req.Exclude, s.Pages, content)
+}
+
+func (s *lookScan) replay(ctx context.Context, req lookRequest) error {
+	// Authenticate the requested scope before opening even the first
+	// directory. A changed exclusion must not widen a stale continuation.
+	content, scope, ok := strings.Cut(req.Inspection, ".")
+	if !ok || content == "" || scope != baseProof("look-scope", req.Snapshot, req.Selection, req.Exclude, req.Pages, content) {
+		return workspace.ErrSourceChanged
+	}
+	if err := s.run(ctx, req.Pages); err != nil {
+		return err
+	}
+	if s.Pages != req.Pages || s.stamp(req) != req.Inspection {
+		return workspace.ErrSourceChanged
+	}
+	return nil
 }
 
 func (h *Handler) inspectBase(ctx context.Context, c lookCatalog, req lookRequest, advance bool) (*lookResult, error) {
@@ -210,11 +255,8 @@ func (h *Handler) inspectBase(ctx context.Context, c lookCatalog, req lookReques
 	defer cancel()
 	scan := c.scan(rows, req, h.everydayGuards())
 	if req.Inspection != "" {
-		if err := scan.run(ctx, req.Pages); err != nil {
+		if err := scan.replay(ctx, req); err != nil {
 			return nil, err
-		}
-		if scan.Pages != req.Pages || scan.stamp(req) != req.Inspection {
-			return nil, workspace.ErrSourceChanged
 		}
 	} else if req.Pages != 0 || !advance {
 		return nil, workspace.ErrSourceChanged

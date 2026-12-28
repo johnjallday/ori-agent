@@ -109,29 +109,40 @@ func (p *lookPreview) bind(inspection string, omit []int) bool {
 
 const lookReviewChanged = "The materials, manager or model changed. Start a fresh review before sharing."
 
-func (h *Handler) currentLook(ctx context.Context, ws *workspace.Workspace, g *baseGuide, req lookRequest, p lookPreview) bool {
+func (h *Handler) currentLookCatalog(ctx context.Context, ws *workspace.Workspace, g *baseGuide, req lookRequest) (lookCatalog, bool) {
 	owner, err := h.currentUserID(ctx)
 	if err != nil || owner != ws.OwnerUserID {
-		return false
+		return lookCatalog{}, false
 	}
 	current, err := h.workspaceTaskStore.Get(ws.ID)
 	if err != nil || current == nil || current.ID != ws.ID {
-		return false
+		return lookCatalog{}, false
 	}
 	guide, err := h.readBaseGuide(ctx, current, owner)
 	if err != nil || guide.Revision != g.Revision {
-		return false
+		return lookCatalog{}, false
 	}
 	catalog, err := h.lookSources(ctx, current, guide)
-	if err != nil {
+	return catalog, err == nil && catalog.Snapshot == req.Snapshot && ctx.Err() == nil
+}
+
+func (h *Handler) currentLook(ctx context.Context, ws *workspace.Workspace, g *baseGuide, req lookRequest, p lookPreview) bool {
+	catalog, ok := h.currentLookCatalog(ctx, ws, g, req)
+	if !ok {
 		return false
 	}
-	if _, err = h.inspectBase(ctx, catalog, req, false); err != nil {
+	if _, err := h.inspectBase(ctx, catalog, req, false); err != nil {
 		return false
 	}
 	proof := p.Review
-	p.planner = h.lookPlanner(ws.ID, guide.Manager)
-	return p.bind(req.Inspection, req.Omit) && p.Review == proof
+	p.planner = h.lookPlanner(ws.ID, g.Manager)
+	if !p.bind(req.Inspection, req.Omit) || p.Review != proof {
+		return false
+	}
+	// The bounded replay may take seconds. Recheck authority after it,
+	// immediately before a read, a send or returning private material.
+	_, ok = h.currentLookCatalog(ctx, ws, g, req)
+	return ok
 }
 
 type lookChoice struct {
@@ -143,7 +154,6 @@ type lookChoice struct {
 type lookProposal struct {
 	lookAdvice
 	Documents []lookDocument `json:"documents,omitempty"`
-	Proof     string         `json:"proof"`
 }
 
 type lookAdvice struct {
@@ -264,5 +274,5 @@ func (h *Handler) shareLook(w http.ResponseWriter, r *http.Request, ws *workspac
 		_ = orihttp.RespondConflict(w, lookReviewChanged)
 		return
 	}
-	_ = orihttp.RespondSuccess(w, lookProposal{lookAdvice: *advice, Documents: result.documents(p.Positions), Proof: baseProof("look-question", p.Review, advice.Question)})
+	_ = orihttp.RespondSuccess(w, lookProposal{lookAdvice: *advice, Documents: result.documents(p, *advice)})
 }

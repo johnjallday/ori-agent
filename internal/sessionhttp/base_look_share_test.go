@@ -195,3 +195,30 @@ func TestBaseLookKeepsBoundedExplanationsWithoutInlineIDs(t *testing.T) {
 		t.Fatal("unbounded explanation")
 	}
 }
+
+func TestBaseLookUnlinkDuringFinalValidationStopsSend(t *testing.T) {
+	h, ws, a, _ := lookFixture(t)
+	resolutions := 0
+	h.SetWelcomePlanner(func(string, string) WelcomePlanner {
+		resolutions++
+		if resolutions == 3 { // Preview, send request, then destination check after replay.
+			if err := h.workspaceTaskStore.Update(ws.ID, func(current *workspace.Workspace) error {
+				return current.DeleteDirectoryReference("Atlas")
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return WelcomePlanner{Provider: "local", Model: "m", Pin: "one", Send: func(context.Context, string, string) (string, error) {
+			t.Fatal("sent after revocation during replay")
+			return "", nil
+		}}
+	})
+	a = inspectFixture(t, h, ws, a)
+	var preview lookPreview
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &preview)
+	a.Action, a.Review = "look_suggest", preview.Review
+	welcomePost(t, ws.ID, h.BaseGuide, a, 409, nil)
+	if resolutions != 3 {
+		t.Fatal("did not reach validation boundary")
+	}
+}

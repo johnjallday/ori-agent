@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/johnjallday/ori-agent/internal/fileparser"
@@ -26,18 +28,59 @@ type lookInvestigation struct {
 type lookDocument struct {
 	ID     int    `json:"id"`
 	Reason string `json:"reason"`
+	Proof  string `json:"proof"`
 }
 
-func (l *lookResult) documents(positions []int) []lookDocument {
-	var docs []lookDocument
-	for i, pos := range positions {
+func (l *lookResult) readableDocument(pos int) bool {
+	row, source := l.Labels[pos-1], l.sources[pos-1]
+	return row.Kind == "File" && row.Parent != 0 && source.Relative != "" && fileparser.SupportsReviewFile(row.Title) && source.Version.Bytes > 0 && source.Version.Bytes <= fileparser.ReviewFileBytes
+}
+
+func questionWords(title string) string {
+	words := strings.FieldsFunc(foldedLookName(title), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r)
+	})
+	return " " + strings.Join(words, " ") + " "
+}
+
+// Prefer projects named in the question. Otherwise use the folders the
+// choices cite, or that contain cited documents. A generic file needs a
+// direct mention or citation, even in a related folder.
+func (l *lookResult) documents(p lookPreview, advice lookAdvice) []lookDocument {
+	question := questionWords(advice.Question)
+	named, cited := map[int]bool{}, map[int]bool{}
+	for _, pos := range p.Positions {
 		row := l.Labels[pos-1]
-		source := l.sources[pos-1]
-		if row.Kind != "File" || source.Relative == "" || !fileparser.SupportsReviewFile(row.Title) || source.Version.Bytes > fileparser.ReviewFileBytes || source.Version.Bytes <= 0 {
+		if row.Kind == "Folder" && strings.Contains(question, questionWords(row.Title)) {
+			named[pos] = true
+		}
+	}
+	for _, choice := range advice.Choices {
+		for _, id := range choice.Evidence {
+			pos := p.Positions[id-1]
+			cited[pos] = true
+			if row := l.Labels[pos-1]; row.Kind == "File" && row.Parent > 0 {
+				cited[row.Parent] = true
+			}
+		}
+	}
+	var docs []lookDocument
+	for i, pos := range p.Positions {
+		if !l.readableDocument(pos) {
+			continue
+		}
+		row := l.Labels[pos-1]
+		title := strings.TrimSuffix(row.Title, filepath.Ext(row.Title))
+		mentioned := strings.Contains(question, questionWords(title))
+		related := len(named) == 0 && (mentioned || cited[pos])
+		for parent := row.Parent; parent > 0; parent = l.Labels[parent-1].Parent {
+			related = related || named[parent] || len(named) == 0 && cited[parent]
+		}
+		if !related {
 			continue
 		}
 		name := strings.ToLower(row.Title)
-		reason := "Its location in " + l.Labels[row.Parent-1].Title + " could give context for this question."
+		var reason string
 		switch {
 		case strings.Contains(name, "roadmap"), strings.Contains(name, "plan"):
 			reason = "The name suggests it may describe priorities or the order of milestones."
@@ -47,8 +90,14 @@ func (l *lookResult) documents(positions []int) []lookDocument {
 			reason = "It may explain the project’s scope or how to get started."
 		case strings.Contains(name, "meeting"), strings.Contains(name, "minutes"):
 			reason = "It may record a decision or an open question."
+		case mentioned:
+			reason = "Its title matches the question and may give the missing context."
+		case cited[pos]:
+			reason = "A suggestion cites this file. Its text may help verify that suggestion."
+		default:
+			continue
 		}
-		docs = append(docs, lookDocument{i + 1, reason})
+		docs = append(docs, lookDocument{i + 1, reason, baseProof("look-document", p.Review, advice.Question, i+1)})
 	}
 	return docs
 }
@@ -77,18 +126,11 @@ func (h *Handler) investigateLook(w http.ResponseWriter, r *http.Request, ws *wo
 	req := *a.Look
 	conflict := func() { _ = orihttp.RespondConflict(w, lookReviewChanged) }
 	q := req.Investigate
-	if q == nil || q.Proof == "" || q.Proof != baseProof("look-question", p.Review, q.Question) {
+	if q == nil || q.Document < 1 || q.Document > len(p.Positions) || q.Proof == "" || q.Proof != baseProof("look-document", p.Review, q.Question, q.Document) {
 		conflict()
 		return
 	}
-	found := false
-	for _, doc := range result.documents(p.Positions) {
-		if doc.ID == q.Document {
-			found = true
-			break
-		}
-	}
-	if !found {
+	if !result.readableDocument(p.Positions[q.Document-1]) {
 		conflict()
 		return
 	}

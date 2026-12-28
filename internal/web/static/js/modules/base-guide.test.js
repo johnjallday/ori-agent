@@ -268,8 +268,16 @@ test('manager citations use the reviewed subset, including duplicate names', asy
       items: [{ title: 'Atlas' }, { title: 'Roadmap.md' }, { title: 'Atlas' }]
     })
   };
-  const choices = lookChoices({ choices: [{ action: 'explore', evidence: [2, 3] }] }, plan);
-  assert.deepEqual(choices[0].titles, ['Roadmap.md', 'Atlas']);
+  const labels = [
+    'Other',
+    'Atlas (Folder · 1 of 2)',
+    'Private',
+    'Atlas › Roadmap.md',
+    'Ignored',
+    'Atlas (Folder · 2 of 2)'
+  ].map(trail => ({ location: { trail } }));
+  const choices = lookChoices({ choices: [{ action: 'explore', evidence: [2, 3] }] }, plan, labels);
+  assert.deepEqual(choices[0].titles, ['Atlas › Roadmap.md', 'Atlas (Folder · 2 of 2)']);
 });
 
 test('documents stay distinguishable after exclusions without sending local labels', async () => {
