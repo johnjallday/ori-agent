@@ -41,6 +41,10 @@ type TagOption struct {
 }
 
 type TagView struct {
+	Draft       []TagEdit       `json:"draft,omitempty"`
+	Receipt     *TagReceipt     `json:"receipt,omitempty"`
+	StaleDraft  bool            `json:"stale_draft,omitempty"`
+	StaleUndo   bool            `json:"stale_undo,omitempty"`
 	Coverage    TagCoverage     `json:"coverage"`
 	Approval    string          `json:"approval,omitempty"`
 	Preview     *LibraryPreview `json:"preview,omitempty"`
@@ -53,6 +57,7 @@ type TagView struct {
 	Unavailable int             `json:"unavailable"`
 }
 type TagRequest struct {
+	Edits     []TagEdit     `json:"edits,omitempty"`
 	Selection *TagSelection `json:"selection,omitempty"`
 	Approval  string        `json:"approval,omitempty"`
 	Action    string        `json:"action"`
@@ -67,6 +72,8 @@ type tagRecord struct {
 }
 
 type tagBook struct {
+	Draft    []TagEdit
+	History  []tagUndo
 	Last     []AwayFile
 	Coverage TagCoverage
 	Records  map[string]*tagRecord
@@ -250,6 +257,11 @@ func (s *Service) DocumentTags(ctx context.Context, owner string, resolve func()
 			return no, ErrLink
 		}
 		return TagView{Revision: rev, Reference: scope.Reference, Options: options, Limited: limited}, nil
+	case "draft", "apply", "change", "undo":
+		if err = t.edit(ctx, q); err != nil {
+			return no, err
+		}
+		changed = true
 	case "names":
 		if err = t.scanNames(ctx, q.Selection); err != nil {
 			return no, err
@@ -269,6 +281,12 @@ func (s *Service) DocumentTags(ctx context.Context, owner string, resolve func()
 		return no, ErrRequest
 	}
 	view, moved := t.view(ctx, paths)
+	if paths == nil {
+		t.reviewState(&view)
+	}
+	if moved && changed {
+		return no, ErrChoice
+	}
 	if !current() {
 		return no, ErrLink
 	}

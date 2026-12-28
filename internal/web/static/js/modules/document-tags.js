@@ -1,3 +1,4 @@
+import { renderReview } from './document-tag-review.js';
 import { node, button } from './away-file.js';
 
 export async function tagsRequest(id, action, fields = {}, signal) {
@@ -161,18 +162,7 @@ export function openTags(id, options = {}) {
         button('No AI', review)
       );
     }
-    const list = node('div');
-    for (const file of view.files) {
-      const row = node('article');
-      row.append(node('strong', file.path));
-      for (const t of file.tags)
-        row.append(
-          node('p', `${t.state === 'saved' ? '✓' : '?'} ${t.name} · ${t.reason || 'Added by you'}`)
-        );
-      if (!file.tags.length) row.append(node('p', 'No suggestions'));
-      list.append(row);
-    }
-    page('Your tags', stats, more, list, button('Pause review', close));
+    renderReview(view, { page, request, show, close, line, check }, stats, more);
   }
   function scope(view) {
     const choices = node('fieldset');

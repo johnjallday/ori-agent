@@ -117,4 +117,24 @@ test('private tags connect two originals without indexing or AI', async ({
   await expect(dialog).toContainText('Receipts');
   expect(calls.filter(a => ['text', 'ai'].includes(a))).toEqual(['text']);
   await shot('local');
+  const tagGroup = (name: string) =>
+    dialog.locator('details').filter({ has: page.locator('summary strong', { hasText: name }) });
+  await tagGroup('Music production').locator('summary').click();
+  await shot('group');
+  await tagGroup('Music production').getByText('Accept selected').click();
+  await expect(button('Check changes · 2 files')).toBeVisible();
+  await tagGroup('Receipts').locator('summary').click();
+  await tagGroup('Receipts').getByText('Accept selected').click();
+  await expect(dialog).toContainText('3 choices on 2 files');
+  await button('Pause review').click();
+  await card.getByText('Review tags', { exact: true }).click();
+  await expect(dialog).toContainText('3 choices on 2 files');
+  await button('Check changes · 2 files').click();
+  await expect(dialog.locator('article')).toHaveCount(3);
+  await shot('confirm');
+  await button('Apply changes').click();
+  await expect(dialog).toContainText('Last change · 2 files');
+  await expect(dialog).toContainText('Saved tags');
+  await expect(dialog).toContainText('Suggested tags');
+  await shot('receipt');
 });

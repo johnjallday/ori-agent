@@ -174,3 +174,69 @@
   overflow: auto;
   color: var(--bs-body-color);
 }
+
+.doc-tags details {
+  border-bottom: 1px solid var(--bs-border-color);
+  padding: 0.6rem 0;
+}
+.doc-tags summary {
+  cursor: pointer;
+  padding: 0.25rem 0;
+  color: var(--ink-tag);
+}
+.doc-tags summary span {
+  float: right;
+  font-size: 0.9rem;
+}
+.doc-tags summary small {
+  display: block;
+  color: var(--bs-secondary-color);
+  margin: 0.15rem 0 0.1rem 1rem;
+}
+.doc-tags details[open] > * + * {
+  margin-top: 0.6rem;
+}
+.doc-tags details[open] > fieldset {
+  max-height: 36dvh;
+}
+.doc-tags h3 {
+  margin-top: 0.9rem;
+}
+.doc-tags .doc-tags-line > .form-control {
+  flex: 1 1 12rem;
+}
+.doc-tags .doc-tags-line > details {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.doc-tags fieldset label:has(+ div) {
+  border: 0;
+}
+.doc-tags fieldset label + div {
+  padding-left: 1.65rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+.doc-tags fieldset label + div p {
+  font-weight: 650;
+  color: var(--ink-tag);
+}
+.doc-tags fieldset label + div small {
+  color: var(--bs-secondary-color);
+}
+.doc-tags-changes {
+  max-height: 47dvh;
+  overflow: auto;
+}
+.doc-tags-changes article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem;
+}
+.doc-tags-changes p {
+  grid-column: 1;
+}
+.doc-tags-changes button {
+  grid-area: 1/2/3/3;
+  align-self: center;
+}
