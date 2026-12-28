@@ -40,6 +40,23 @@ export function mountAddBase(opener, dialog) {
       paint();
     });
   }
+  form.querySelector('[data-music-base]').addEventListener('click', async () => {
+    if (busy) return;
+    busy = true;
+    form.querySelector('fieldset').disabled = cancel.disabled = true;
+    paint();
+    status.textContent = 'Checking Music Production…';
+    try {
+      const { addMusicBase } = await import('./first-interview-discovery.js');
+      if (dialog.open) addMusicBase(dialog);
+    } catch (error) {
+      status.textContent = error.message || 'Couldn’t start Music setup. Try again.';
+    } finally {
+      busy = false;
+      form.querySelector('fieldset').disabled = cancel.disabled = false;
+      paint();
+    }
+  });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const name = input.value.trim();
