@@ -95,6 +95,8 @@ export function bindRoom(c, root) {
   const state = c.baseRoom;
   const side = room.querySelector('.base-room-side');
   const sheet = room.querySelector('dialog');
+  const doc = room.ownerDocument;
+  const listeners = new AbortController();
   const small = window.matchMedia('(max-width: 900px)');
   const buttons = [...room.querySelectorAll('[data-room-open]')];
   const control = key => room.querySelector(`[data-room-control="${key}"]`);
@@ -141,7 +143,22 @@ export function bindRoom(c, root) {
     const host = modal ? sheet : side;
     host.setAttribute('aria-label', control('link-' + key).textContent.trim());
     host.append(panel);
-    if (modal && !sheet.open) sheet.showModal();
+    if (modal && !sheet.open) {
+      // A tab returning to the foreground refreshes Overview, including
+      // this sheet. The draft or review outside Overview must stay on top.
+      const draft = doc.querySelector('dialog[open]:not(.base-room-sheet)');
+      if (draft) {
+        draft.addEventListener(
+          'close',
+          () => {
+            if (room.isConnected && state.open && !sheet.open) show(state.selected);
+          },
+          { once: true, signal: listeners.signal }
+        );
+        return;
+      }
+      sheet.showModal();
+    }
     if (focus) {
       const heading = panel.querySelector('h3') || panel;
       heading.tabIndex = -1;
@@ -156,11 +173,19 @@ export function bindRoom(c, root) {
     });
   }
   control('close').onclick = () => sheet.close();
+  // Song tools can temporarily close their own review to run a page-level
+  // installer. No native modal may leave that Bootstrap surface inert.
+  const stepAside = () => {
+    state.open = false;
+    if (sheet.open) sheet.close();
+  };
+  doc.addEventListener('show.bs.modal', stepAside, { capture: true, signal: listeners.signal });
+  if (doc.querySelector('.modal.show')) stepAside();
   sheet.addEventListener('close', () => {
     if (!room.isConnected) return;
     state.open = false;
     show(state.selected);
-    control(state.opener)?.focus();
+    if (!doc.querySelector('.modal.show, dialog[open]')) control(state.opener)?.focus();
   });
   const resize = () => {
     if (!sheet.open) show(state.selected);
@@ -168,6 +193,7 @@ export function bindRoom(c, root) {
   };
   small.addEventListener('change', resize);
   c.leaveRoom = () => {
+    listeners.abort();
     small.removeEventListener('change', resize);
     if (c.viewMode !== 'details') state.open = false;
   };

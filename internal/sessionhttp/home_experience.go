@@ -278,7 +278,7 @@ func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if music && h.store != nil {
-		if collected, err := h.collected(r.Context(), scope, 0, collectedOverview); err != nil {
+		if collected, err := h.collected(r.Context(), scope, 0, collectedOverview, ""); err != nil {
 			logger.Warn("Failed to read ideas and references for the Overview", logger.Fields{"error": err})
 		} else {
 			for i := range collected.Items {

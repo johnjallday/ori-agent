@@ -130,8 +130,8 @@ export function bindInterestBase(c, root) {
     await loadBaseRoom(c);
   };
   const update = async (trigger, change) => {
-    if (!active() || !view || c.roomSaving) return;
-    c.roomSaving = true;
+    // Each note receives an absolute pin state. Keep the other controls usable.
+    if (!active() || !view || trigger.disabled) return;
     trigger.disabled = true;
     try {
       await updateBaseRoom(id, change);
@@ -150,7 +150,6 @@ export function bindInterestBase(c, root) {
       if (change.appearance) trigger.value = view.appearance;
     } finally {
       trigger.disabled = false;
-      c.roomSaving = false;
     }
   };
   host.querySelector('select[data-room-control]')?.addEventListener('change', event => {
@@ -184,7 +183,7 @@ export function bindInterestBase(c, root) {
     }
     const common = {
       id,
-      trigger,
+      trigger: menu?.querySelector('summary') || trigger,
       active,
       restoreFocus: () => {
         if (menu && active()) c.container.querySelector('.interest-base summary')?.focus();
@@ -205,7 +204,7 @@ export function bindInterestBase(c, root) {
           await c.page.loadNotes();
           if (!active()) return;
           await loadBaseRoom(c);
-          if (!active()) return;
+          if (!active() || !c.baseCollection?.collected) return;
           const status = c.container.querySelector(
             action === 'resource'
               ? '.base-shelf [role="status"]'
@@ -226,6 +225,8 @@ export function bindInterestBase(c, root) {
         ...common,
         slug: c.workspaceSlug(),
         itemId: action.replace(/^[^-]+-?/, ''),
+        section: action.startsWith('collected') ? 'board' : 'shelf',
+        travel: view.appearance === 'travel',
         writable: false,
         startProject
       });

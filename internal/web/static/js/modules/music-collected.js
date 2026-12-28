@@ -58,9 +58,12 @@ export async function updateBaseRoom(id, change, fetchImpl) {
   if (!result.saved) throw new Error(failed);
 }
 
-export async function readCollected(id, offset = 0, fetchImpl) {
+export async function readCollected(id, offset = 0, fetchImpl, section = '') {
   const { collected } = await ask(
-    base(id) + '/collected?offset=' + offset,
+    base(id) +
+      '/collected?offset=' +
+      offset +
+      (section ? '&section=' + encodeURIComponent(section) : ''),
     null,
     READ_FAILED,
     fetchImpl
@@ -354,6 +357,8 @@ export async function openCollected({
   id,
   slug,
   itemId,
+  section,
+  travel,
   writable,
   trigger,
   active,
@@ -362,7 +367,15 @@ export async function openCollected({
   restoreFocus,
   done
 }) {
-  const parts = sheet({ trigger, active, restoreFocus }, 'Ideas & references');
+  const heading =
+    section === 'shelf'
+      ? travel
+        ? 'Saved places'
+        : 'Resources'
+      : travel
+        ? 'Trip ideas & links'
+        : 'Ideas & references';
+  const parts = sheet({ trigger, active, restoreFocus }, heading);
   if (!parts) return;
   const { doc, dialog, title, state } = parts;
   const body = node('section');
@@ -375,7 +388,7 @@ export async function openCollected({
   let changed = false;
 
   const load = async () => {
-    const page = await readCollected(id, next);
+    const page = await readCollected(id, next, undefined, section);
     items = [...items, ...page.items.filter(item => !items.some(known => known.id === item.id))];
     next = page.next_offset || 0;
     total = page.total;
@@ -387,7 +400,7 @@ export async function openCollected({
   };
 
   const showList = focusId => {
-    title.textContent = `Ideas & references (${total})`;
+    title.textContent = `${heading} (${total})`;
     const list = node('ul', '', 'music-collected-list');
     for (const item of items) {
       const row = node('li');
@@ -466,7 +479,7 @@ export async function openCollected({
     const edit = node('a', 'Edit note');
     edit.href = workspaceNotePath(slug, item.id);
     footer.replaceChildren(
-      button('All ideas & references', () => showList(item.id)),
+      button('All ' + heading.toLowerCase(), () => showList(item.id)),
       edit,
       close
     );

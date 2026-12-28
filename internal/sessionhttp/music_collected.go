@@ -89,13 +89,25 @@ func collectedFromNote(note *session.WorkspaceNote) collectedItem {
 }
 
 // collected reads one page of the Base's ideas and references, newest first.
-func (h *Handler) collected(ctx context.Context, scope projectlibrary.Scope, offset, limit int) (collectedView, error) {
+func (h *Handler) collected(ctx context.Context, scope projectlibrary.Scope, offset, limit int, section string) (collectedView, error) {
+	// Filter before slicing. The count and next offset belong to the same
+	// section as the page, even when many new resources precede an idea.
+	keep := func(tags []string) bool {
+		kind := collectedKind(tags)
+		switch section {
+		case "board":
+			return kind == collectedIdea || kind == collectedReference
+		case "shelf":
+			return kind == collectedResource
+		}
+		return kind != ""
+	}
 	view := collectedView{Items: []collectedItem{}}
 	listed, err := h.store.ListNotesByWorkspace(ctx, scope.HomeID)
 	if err != nil {
 		return view, err
 	}
-	kept := slices.DeleteFunc(listed, func(n session.WorkspaceNoteListItem) bool { return n.VaultRef != nil || collectedKind(n.Tags) == "" })
+	kept := slices.DeleteFunc(listed, func(n session.WorkspaceNoteListItem) bool { return n.VaultRef != nil || !keep(n.Tags) })
 	view.Total = len(kept)
 	page := kept[min(offset, len(kept)):min(offset+limit, len(kept))]
 	if offset+limit < len(kept) {
@@ -117,7 +129,7 @@ func (h *Handler) collected(ctx context.Context, scope projectlibrary.Scope, off
 		if err != nil {
 			return view, err
 		}
-		if note == nil || note.WorkspaceID != scope.HomeID || note.VaultRef != nil || collectedKind(note.Tags) == "" {
+		if note == nil || note.WorkspaceID != scope.HomeID || note.VaultRef != nil || !keep(note.Tags) {
 			continue // moved or retagged in the notes editor
 		}
 		view.Items = append(view.Items, withSong(collectedFromNote(note), songs))
@@ -211,7 +223,12 @@ func (h *Handler) ListMusicCollected(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	view, err := h.collected(r.Context(), scope, offset, collectedPage)
+	section := r.URL.Query().Get("section")
+	if section != "" && (isMusicBase(scope) || (section != "board" && section != "shelf")) {
+		_ = orihttp.RespondBadRequest(w, "Invalid collection section")
+		return
+	}
+	view, err := h.collected(r.Context(), scope, offset, collectedPage, section)
 	if err != nil {
 		logger.Error("Failed to read ideas and references", logger.Fields{"error": err})
 		_ = orihttp.RespondInternalError(w, "Ideas and references could not be read")

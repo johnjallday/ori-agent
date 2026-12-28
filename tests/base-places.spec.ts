@@ -682,3 +682,116 @@ test(
     await expect(room(page)).toBeVisible();
   }
 );
+
+test(
+  'overlapping pin and appearance requests survive, board scope and cancel focus stay local',
+  { tag: '@restartStudy' },
+  async ({ page, request }) => {
+    const id = await newBase(page, 'Field notes ' + Date.now());
+    const summary = room(page).locator('.music-add > summary');
+    await summary.press('Enter');
+    await press(page, 'New project');
+    const project = page.locator('dialog.music-project[open]');
+    await project.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+    await expect(summary).toBeFocused();
+    await save(page, 'Add idea', 'Blue hour');
+    await control(page, 'link-shelf').click();
+    for (const name of ['Trail', 'Museum']) await save(page, 'Save resource', name);
+    let proceed!: () => void;
+    const paused = new Promise<void>(resolve => {
+      proceed = resolve;
+    });
+    let writes = 0;
+    await page.route('**/assistant-program/collected/room', async route => {
+      writes++;
+      await paused;
+      await route.continue();
+    });
+    try {
+      for (const name of ['Trail', 'Museum'])
+        await page.getByRole('button', { name: 'Pin to Current focus · ' + name }).click();
+      await control(page, 'appearance').selectOption('travel');
+      await expect.poll(() => writes).toBe(3);
+    } finally {
+      proceed();
+    }
+    const read = () =>
+      client(request).get('/api/workspaces/' + id + '/assistant-program/collected?room=1');
+    await expect
+      .poll(async () => {
+        const state = await read();
+        return [state.appearance, state.items.filter((i: any) => i.pinned).length];
+      })
+      .toEqual(['travel', 2]);
+    await page.reload();
+    await expect(control(page, 'appearance')).toHaveValue('travel');
+    await control(page, 'link-desk').click();
+    await expect(page.locator('.base-focus li')).toHaveCount(2);
+    await control(page, 'link-board').click();
+    await page.locator('.base-room-side [data-home-press="collected"]').click();
+    const dialog = page.locator('dialog.music-collected[open]');
+    await expect(dialog).toContainText('Trip ideas & links (1)');
+    await expect(dialog).toContainText('Blue hour');
+    await expect(dialog).not.toContainText('Museum');
+    await shot(page, '33-board');
+  }
+);
+
+test(
+  'a mobile draft keeps focus through redraw and a failed post-save read offers recovery',
+  { tag: '@restartStudy' },
+  async ({ page }) => {
+    await newBase(page, 'Light journal ' + Date.now());
+    await page.setViewportSize({ width: 390, height: 844 });
+    await control(page, 'link-shelf').press('Enter');
+    const sheet = page.locator('dialog.base-room-sheet[open]');
+    await sheet.getByRole('button', { name: 'Save resource' }).press('Enter');
+    const form = page.locator('dialog.music-collected[open]');
+    const title = form.getByLabel('Title');
+    await title.fill('Only once');
+    const original = await sheet.elementHandle();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect.poll(() => original!.evaluate(el => el.isConnected)).toBe(false);
+    await expect(title).toBeFocused();
+    await expect(title).toHaveValue('Only once');
+    await expect(sheet).toHaveCount(0);
+    await shot(page, '34-draft');
+    const query = '**/assistant-program/collected?room=1';
+    await page.route(query, route => route.abort());
+    await form.locator('[type=submit]').press('Enter');
+    await expect(sheet).toContainText('could not be read');
+    await expect(sheet).not.toContainText('is saved');
+    await shot(page, '35-retry-read');
+    await page.unroute(query);
+    await sheet.getByRole('button', { name: 'Try again' }).click();
+    await expect(sheet).toContainText('Only once');
+    await expect(sheet.locator('li')).toHaveCount(1);
+  }
+);
+
+test(
+  'a page-level Bootstrap review can take focus from the mobile Music console',
+  { tag: '@restartStudio' },
+  async ({ page, request }) => {
+    const { slug } = await findBase(request);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/workspaces/' + slug + '?mode=details');
+    await control(page, 'link-console').press('Enter');
+    const sheet = page.locator('dialog.base-room-sheet[open]');
+    await expect(sheet).toBeVisible();
+    // Use the page's Bootstrap implementation without initiating a plugin download.
+    await page.evaluate(() => {
+      const root = document.createElement('div');
+      root.className = 'modal';
+      root.id = 'review-test';
+      root.tabIndex = -1;
+      root.innerHTML = '<div class="modal-dialog"><button>Review plugin</button></div>';
+      document.body.append(root);
+      (window as any).bootstrap.Modal.getOrCreateInstance(root).show();
+    });
+    await expect(sheet).toHaveCount(0);
+    const button = page.locator('#review-test button');
+    await button.focus();
+    await expect(button).toBeFocused();
+  }
+);

@@ -15195,3 +15195,25 @@ test('automatic Base projects share a compact block with Home while manual ancho
     }
   }
 });
+
+test('compact Base rows keep clear of an unrelated manually positioned footprint on Home', () => {
+  const map = loadOriWorkspaceMap();
+  const rows = [
+    { id: 'g', name: 'Photography', kind: 'group', navigation_kind: 'base' },
+    { id: 'a', parent_id: 'g' },
+    { id: 'b', parent_id: 'g' },
+    { id: 'c', parent_id: 'g' },
+    { id: 'loose' }
+  ];
+  const positions = { a: { x: 0, y: 0 }, loose: { x: 180, y: 170 } };
+  const { nodes } = map.computeWorldLayout(rows, { positions });
+  assert.equal(nodes.length, 4);
+  for (const a of nodes)
+    for (const b of nodes) {
+      if (a === b) continue;
+      assert.ok(
+        Math.abs(a.x - b.x) >= 176 || Math.abs(a.y - b.y) >= 170,
+        a.id + ' overlaps ' + b.id
+      );
+    }
+});

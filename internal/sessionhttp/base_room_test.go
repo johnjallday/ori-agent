@@ -116,3 +116,30 @@ func TestBaseRoomRejectsUnrelatedAndAmbiguousChanges(t *testing.T) {
 		t.Fatal("Music saved study resource")
 	}
 }
+
+func TestBaseRoomSectionTotalsAndOffsets(t *testing.T) {
+	h, base := newInterestBase(t)
+	for i := 0; i < 28; i++ {
+		kind := "resource"
+		if i == 0 {
+			kind = "idea"
+		}
+		code, _, _ := postCollected(t, h, base.ID, map[string]string{
+			"id": uuid.NewString(), "kind": kind, "title": fmt.Sprintf("%s %d", kind, i),
+		})
+		if code != 200 {
+			t.Fatalf("save %d returned %d", i, code)
+		}
+	}
+	board := listCollected(t, h, base.ID, "section=board")
+	shelf := listCollected(t, h, base.ID, "section=shelf&offset=25")
+	if board.Total != 1 || len(board.Items) != 1 || board.Items[0].Kind != "idea" || board.NextOffset != 0 {
+		t.Fatalf("wrong board %+v", board)
+	}
+	if shelf.Total != 27 || len(shelf.Items) != 2 || shelf.Items[1].Kind != "resource" {
+		t.Fatalf("wrong shelf %+v", shelf)
+	}
+	if all := listCollected(t, h, base.ID, ""); all.Total != 28 {
+		t.Fatalf("project review lost material %+v", all)
+	}
+}

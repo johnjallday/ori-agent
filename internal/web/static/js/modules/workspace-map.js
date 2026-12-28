@@ -2250,7 +2250,8 @@
     // Fill unplaced Base projects in the same rows as a sub-district.
     // Use the same rule on Home and on the Base map. A deliberately sited
     // Home retains its oldest-first placement above.
-    var baseBlocks = new Set();
+    const baseBlocks = new Set();
+    const savedPoints = Object.values(saved);
     var districtCols = Object.create(null);
     grid.districts.forEach(function (district) {
       districtCols[district.id] = district.w;
@@ -2275,10 +2276,19 @@
           next: 0
         };
       }
-      var index = block.next++;
-      return placer.place(
-        placer.cell(index % block.cols, Math.floor(index / block.cols), block.origin)
-      );
+      // A hand-placed building may be off-grid by just a few pixels. Check
+      // its entire footprint before claiming a cell in the new Base block.
+      const compact = baseBlocks.has(tile.groupId);
+      for (;;) {
+        const index = block.next++;
+        const candidate = placer.cell(
+          index % block.cols,
+          Math.floor(index / block.cols),
+          block.origin
+        );
+        if (compact && savedPoints.some(point => footprintsOverlap(point, candidate))) continue;
+        return placer.place(candidate);
+      }
     }
     var nodes = orderedTiles.map(function (tile) {
       var anchor = saved[tile.id];
