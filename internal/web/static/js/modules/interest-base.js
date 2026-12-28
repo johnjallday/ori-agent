@@ -1,5 +1,6 @@
 // The same owner-only notes as Music, without a provider, song picker or
 // library. The workspace's canonical members panel owns the projects.
+import { roomHTML, studyObjects } from './base-room.js';
 import { openMusicProject } from './music-project.js';
 import { collectedPanel } from './music-base-overview.js';
 import { openCollected, openCollectedForm, readCollected } from './music-collected.js';
@@ -10,19 +11,28 @@ export function interestBaseHTML(c) {
   const ready = state?.id === c.workspaceId() && state.notes === c.page.notes && state.loaded;
   const collection = ready
     ? collectedPanel({ collected: state.collected })
-    : '<p role="status">Loading ideas and references…</p>';
+    : '<p class="music-base-collected" role="status">Loading ideas and references…</p>';
   const hire = c.baseManagerRole()
     ? '<button type="button" data-home-press="hire-manager" data-cmd-roster-offer data-cmd-hire-role="group-manager" aria-haspopup="dialog">Hire a manager</button>'
     : '';
-  return `<div class="interest-base home-experience">
-    <div class="home-experience-actions">
+  const actions = `<div class="home-experience-actions">
+      <details class="music-add"><summary>Add to Base</summary><div>
+        <button type="button" data-home-press="add-idea">Idea</button>
+        <button type="button" data-home-press="add-reference">Web reference</button>
+        <button type="button" data-home-press="add-project">New project</button>
+      </div></details>
       <button type="button" data-home-press="idea">Add idea</button>
       <button type="button" data-home-press="reference">Save link</button>
       <button type="button" data-home-press="project">Start project</button>
       ${hire}
-    </div>
-    ${collection}
-  </div>`;
+    </div>`;
+  const room = roomHTML({
+    title: 'Study',
+    actions,
+    objects: studyObjects,
+    art: '<img src="/icons/base-study.svg" alt="Study with a pinboard above the desk and a project cabinet on the right">'
+  });
+  return `<div class="interest-base home-experience">${room}${collection}</div>`;
 }
 
 export function bindInterestBase(c, root) {
@@ -54,16 +64,33 @@ export function bindInterestBase(c, root) {
       });
   }
 
+  host.addEventListener('keydown', event => {
+    const menu = event.key === 'Escape' && event.target.closest('.music-add[open]');
+    if (!menu) return;
+    event.stopPropagation();
+    menu.open = false;
+    menu.querySelector('summary').focus();
+  });
   host.addEventListener('click', async event => {
     const trigger = event.target.closest('[data-home-press]');
     if (!trigger || !active()) return;
-    const press = trigger.dataset.homePress;
+    const menu = trigger.closest('.music-add');
+    if (menu) menu.open = false;
+    const press = trigger.dataset.homePress.replace(/^add-/, '');
     if (press === 'hire-manager') {
       const row = c.baseManagerRole();
       if (row) c.openRoleCreateModal(row.roleId, row);
       return;
     }
-    const common = { id, trigger, active, restoreFocus: () => focus(press) };
+    const common = {
+      id,
+      trigger,
+      active,
+      restoreFocus: () => {
+        if (menu && active()) c.container.querySelector('.interest-base summary')?.focus();
+        else focus(press);
+      }
+    };
     const startProject = initialItem => openMusicProject({ ...common, general: true, initialItem });
     if (press === 'project') startProject();
     else if (press === 'idea' || press === 'reference') {
