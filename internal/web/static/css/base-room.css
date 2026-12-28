@@ -186,3 +186,34 @@
 .base-room .home-experience-panel li button {
   min-width: 0;
 }
+.ws-cmd .home-experience-hero.studio-welcome {
+  display: block;
+  padding: 1rem 1.25rem;
+}
+.ws-cmd .studio-welcome > div {
+  display: flex;
+  gap: 0.5rem 1rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.ws-cmd .studio-welcome :is(h2, p, .home-experience-lead, .home-experience-actions) {
+  margin: 0;
+}
+.ws-cmd .studio-welcome .home-experience-status:empty {
+  display: none;
+}
+.studio-welcome ~ .base-room {
+  --room-limit: min(62vh, 37rem);
+}
+.ws-cmd .music-console {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ws-cmd .music-console > .home-experience-actions {
+  margin: 0.6rem 0;
+}
+@media (max-width: 520px) {
+  .studio-welcome ~ .base-room button[data-room-control^="spot-"] {
+    font-size: 0.68rem;
+  }
+}

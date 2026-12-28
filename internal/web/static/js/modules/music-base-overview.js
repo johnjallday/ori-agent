@@ -163,7 +163,7 @@ export function libraryPanel(view, writable, watching = false) {
  * collectedPanel is the newest ideas and web references. Notes that could not
  * be read are told as that, never as none.
  */
-export function collectedPanel(view, heading = 'Ideas & references') {
+export function collectedPanel(view, heading = 'Ideas & references', studio = false) {
   const { collected } = view;
   const total = count(collected?.total);
   const rows = (collected?.items || [])
@@ -179,7 +179,8 @@ export function collectedPanel(view, heading = 'Ideas & references') {
     ? '<button type="button" data-home-press="collected">View all <span aria-hidden="true">→</span></button>'
     : '';
   return `<section class="home-experience-panel music-base-collected" aria-labelledby="musicBaseCollected"><header><h3 id="musicBaseCollected" tabindex="-1">${text(heading)}${collected ? ` (${total})` : ''}</h3>${more}</header>
-    ${rows ? '<ul>' + rows + '</ul>' : none}<p role="status" class="music-collected-status"></p></section>`;
+    ${rows ? '<ul>' + rows + '</ul>' : none}
+    ${studio ? press('music-idea', 'Add idea') + press('music-reference', 'Save link') : ''}<p role="status" class="music-collected-status"></p></section>`;
 }
 
 /** addMenu is every way to add something to the Base, folders or not. */

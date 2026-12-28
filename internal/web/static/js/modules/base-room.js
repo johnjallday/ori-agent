@@ -12,11 +12,22 @@ export function baseKind(c) {
 }
 
 const selectors = {
+  records: '.music-base-library',
+  record: '.music-base-shortlist',
+  console: '.music-console',
+  guitar: '.music-base-collected',
   shelf: '.base-shelf',
   desk: '.base-focus',
   board: '.music-base-collected',
   cabinet: '.ws-cmd-linked-workspaces'
 };
+
+export const studioObjects = [
+  ['records', 'Record shelf', 'Song library', 23, 55],
+  ['record', 'Wall record', 'Shortlist', 14, 34],
+  ['console', 'Console', 'Active songs', 56, 45],
+  ['guitar', 'Guitar', 'Ideas & links', 73, 68]
+];
 
 export const studyObjects = [
   ['board', 'Pinboard', 'Ideas & links', 67, 29],

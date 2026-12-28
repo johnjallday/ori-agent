@@ -1,5 +1,6 @@
 // Host-owned presentation. A contribution is inert copy, a checked PNG and
 // an ordered selection of native reviews. It has no window or event channel.
+import { roomHTML, studioObjects } from './base-room.js';
 import { openManagerReview } from './home-manager-review.js';
 import { chromeText as text } from './workspace-command-chrome.js';
 import { OPEN_SONGS_EVENT } from './home-songs.js';
@@ -201,7 +202,7 @@ export function heroLines(view, offer) {
   return [found + ' ' + overview.intro];
 }
 
-function projectPanel(view, listed = true, sessionChoices = false) {
+function projectPanel(view, listed = true) {
   const { library, overview, words } = view;
   const labels = new Map(overview.stages.map(stage => [stage.id, stage.label]));
   const active = count(library.active) > 0;
@@ -232,23 +233,10 @@ function projectPanel(view, listed = true, sessionChoices = false) {
       ? `<button type="button" data-home-press="list">All ${text(library.total)} ${text(plural(words, library.total))} <span aria-hidden="true">→</span></button>`
       : '';
   const mapped = active && (library.projects || []).some(project => project.on_map);
-  const focus = sessionChoices
-    ? actions(view)
-        .map((o, i) =>
-          ['choose_active', 'plan_session'].includes(o.action)
-            ? `<button type="button" data-home-press="offer-${i}">${text(o.label)}</button>`
-            : ''
-        )
-        .join('')
-    : '';
   const foot =
-    (focus
-      ? `<div class="music-focus"><p>Choose active songs for session suggestions, or plan a session with any song.</p>${focus}</div>`
-      : '') +
     (mapped
       ? '<p class="home-experience-foot"><button type="button" data-home-press="map">View on Map <span aria-hidden="true">→</span></button></p>'
-      : '') +
-    (active ? detailsHTML(view) : '');
+      : '') + (active ? detailsHTML(view) : '');
   return `<section class="home-experience-panel"><header><h3>${text(heading)}</h3>${more}</header>
     ${rows ? '<ul>' + rows + '</ul>' : '<p>' + text(library.total ? 'No saved dates available.' : overview.empty) + '</p>'}
     ${foot}</section>`;
@@ -416,19 +404,46 @@ export function experienceHTML(c, teamHTML, more = '', workspaces = '') {
   const details = pending || view.read_only || count(library.active) ? '' : detailsHTML(view);
   const own = musicOverview(c);
   const emptyMusic = own && !library.total;
+  const active = own && count(library.active) > 0;
   const panels = overview.panels
-    .filter(kind => !(emptyMusic && kind === 'projects'))
-    .map(kind =>
-      kind === 'projects' ? projectPanel(view, !own, Boolean(discovery)) : teamHTML(overview.team)
-    )
+    .filter(kind => !((emptyMusic || active) && kind === 'projects'))
+    .map(kind => (kind === 'projects' ? projectPanel(view, !own) : teamHTML(overview.team)))
     .join('');
+  const art = `<img src="${png(view.artwork)}" alt="${text(view.alt)}">`;
   const base = own
-    ? `<div class="music-base"><div>${libraryPanel(view, music, c.musicWatch?.id === view.workspace_id)}${shortlistPanel(view, music)}</div><div>${workspaces}${collectedPanel(view)}</div></div>`
+    ? `<div class="music-base"><div>${libraryPanel(view, music, c.musicWatch?.id === view.workspace_id)}${shortlistPanel(view, music)}</div><div>${workspaces}${collectedPanel(view, 'Ideas & references', music)}</div></div>`
     : '';
+  const room = own
+    ? roomHTML({
+        title: 'Studio',
+        art,
+        markers: view.studio_layout === true,
+        objects: studioObjects,
+        actions: musicActions(c, view)
+      })
+    : '';
+  // A recent song is not necessarily active. Keep the actual session choices
+  // with the console, even before the owner has picked a first song.
+  const choices = discovery
+    ? actions(view)
+        .map((o, i) =>
+          ['choose_active', 'plan_session'].includes(o.action)
+            ? `<button type="button" data-home-press="offer-${i}">${text(o.label)}</button>`
+            : ''
+        )
+        .join('')
+    : '';
+  const consolePanel = own
+    ? `<div class="music-console">
+    ${active ? projectPanel(view, false) : '<section class="home-experience-panel"><h3>Active songs</h3><p>No active songs yet. Choosing a song is separate from creating a workspace.</p></section>'}
+    ${choices ? `<div class="music-focus">${choices}</div>` : active && music ? offersHTML(view) : ''}
+  </div>`
+    : '';
+  const primary = discovery?.controls || (active && music ? '' : offersHTML(view));
   return `<div class="ws-cmd-layout ws-cmd-overview home-experience" ${view.studio_setup ? `data-music-overview="${text(view.studio_setup)}"` : ''} ${emptyMusic ? 'data-empty-music' : ''} data-first="${text(overview.panels[0])}">
-    <section class="home-experience-hero"><div>${who}<h2>${text(heading)}</h2><p>${lines}</p>${details}${discovery?.controls || offersHTML(view)}${musicActions(c, view)}<p role="status" class="home-experience-status"></p></div>
-    <img src="${png(view.artwork)}" alt="${text(view.alt)}"></section>
-    ${music ? pluginCard(view) : ''}${base}${panels}${studioVacancy(c) ? c.groupTemplateStatusHTML() : ''}${more}</div>`;
+    <section class="home-experience-hero${own ? ' studio-welcome' : ''}"><div>${who}<h2>${text(heading)}</h2><p>${lines}</p>${details}${primary}<p role="status" class="home-experience-status"></p></div>
+    ${own ? '' : art}</section>
+    ${room}${music ? pluginCard(view) : ''}${base}${consolePanel}${panels}${studioVacancy(c) ? c.groupTemplateStatusHTML() : ''}${more}</div>`;
 }
 
 async function finishMusic(c, workspaceId, message, listed = false) {
