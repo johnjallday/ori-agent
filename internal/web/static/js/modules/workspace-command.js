@@ -4142,11 +4142,13 @@ export class WorkspaceCommandView {
       return this.firstVisit?.door() || null;
     }
     if (trigger.isConnected !== false) return trigger;
-    const attr = has('data-cmd-hq-card')
-      ? 'data-cmd-hq-card'
-      : has('data-cmd-flow-node')
-        ? 'data-cmd-flow-node'
-        : 'data-cmd-hq-station';
+    const attr = has('data-office-action')
+      ? 'data-office-action'
+      : has('data-cmd-hq-card')
+        ? 'data-cmd-hq-card'
+        : has('data-cmd-flow-node')
+          ? 'data-cmd-flow-node'
+          : 'data-cmd-hq-station';
     const key = typeof trigger.getAttribute === 'function' ? trigger.getAttribute(attr) : '';
     if (!key || !this.container || typeof this.container.querySelectorAll !== 'function') {
       return null;
@@ -18909,7 +18911,10 @@ export class WorkspaceCommandView {
       window.addEventListener?.('ori:tickets-changed', refresh);
       window.addEventListener?.('focus', refresh);
       const reports = () => this.hqOffice?.refresh();
-      window.addEventListener?.('focus', reports);
+      window.addEventListener?.('focus', () => {
+        reports();
+        if (this.active && this.isPersonalHQ()) void window.WorkspaceFollowUps?.refresh?.();
+      });
       window.addEventListener?.('ori:folder-agent-changed', reports);
       window.addEventListener?.('ori:team-report-seen', reports);
     }

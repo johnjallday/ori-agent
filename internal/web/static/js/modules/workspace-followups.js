@@ -564,7 +564,10 @@ export async function wireWorkspaceFollowUps({
     return focusManagementCard(focusedCard, focusedTitle);
   };
 
-  const load = async () => {
+  let read = 0;
+  let previous;
+  const load = async (background = false) => {
+    const request = ++read;
     let items = [];
     try {
       const res = await fetchImpl(`/api/workspaces/${encodeURIComponent(workspaceId)}/followups`, {
@@ -576,6 +579,12 @@ export async function wireWorkspaceFollowUps({
     } catch (_) {
       return; // leave the panel as-is on a transient failure
     }
+    if (request !== read) return;
+    // A return from another tab may have completed a follow-up. Keep the
+    // current controls and any ticket chooser intact on an unchanged read.
+    const snapshot = JSON.stringify(items);
+    if (background && snapshot === previous) return;
+    previous = snapshot;
     const act = async (kind, view, place) => {
       if (kind === 'ticket') {
         await startMakeTicket(doc, place.card, place.trigger, view.id, {
@@ -634,7 +643,9 @@ export async function wireWorkspaceFollowUps({
       groupFollowUps(view.items, current).flatMap(group =>
         group.items.map(item => ({
           title: item.title,
-          due: dueChip(item, current)?.text || group.label
+          due: item.isCandidate
+            ? 'Awaiting confirmation'
+            : dueChip(item, current)?.text || group.label
         }))
       )
     );
@@ -647,7 +658,8 @@ export async function wireWorkspaceFollowUps({
   // Another surface made follow-ups (the HQ's Notes panel adding its open
   // items): read them again in place, keeping the panel's open state, filter
   // and focus (PRD 766, demo 3.9).
-  controller.reload = load;
+  controller.reload = () => load();
+  controller.refresh = () => load(true);
   await load();
   return controller;
 }
@@ -698,6 +710,7 @@ export async function wireWorkspaceFollowUps({
       ready,
       preview: id => (id === workspaceId ? preview : null),
       refocus: () => ready.then(controller => controller.refocus()),
+      refresh: () => ready.then(controller => controller.refresh()),
       reload: () => ready.then(controller => controller.reload())
     };
   }

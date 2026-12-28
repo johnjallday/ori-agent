@@ -742,3 +742,24 @@ test('wireWorkspaceFollowUps keeps the chosen filter across a re-fetch', async (
   );
   assert.equal(pressed.dataset.filter, 'email_thread');
 });
+
+test('office refresh labels suggestions, avoids a needless remount and picks up completion', async () => {
+  const doc = fakeDoc();
+  const mount = doc.createElement('div');
+  let followups = [{ id: 'a', title: 'Ask Sam', status: 'candidate', category: 'waiting_on' }];
+  const previews = [];
+  const wire = await wireWorkspaceFollowUps({
+    doc,
+    workspaceId: 'hq',
+    mount,
+    storage: fakeStorage(),
+    now: () => NOW,
+    fetchImpl: async () => ({ ok: true, json: async () => ({ followups }) }),
+    onPreview: items => previews.push(items)
+  });
+  await wire.refresh();
+  assert.deepEqual(previews, [[{ title: 'Ask Sam', due: 'Awaiting confirmation' }]]);
+  followups = [];
+  await wire.refresh();
+  assert.deepEqual(previews[1], []);
+});

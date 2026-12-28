@@ -8,6 +8,8 @@ import { builtHQStations } from './hq-station-catalog.js';
 import { previewTeamReport, reportHQ } from './team-report.js';
 import { rowWords } from './everyday-looks.js';
 import { reviewLine } from './hq-review.js';
+import { addFollowUp, reviewLooks } from './hq-office-dialogs.js';
+
 const furniture = [
   ['memory', 'Memory', 'book', 'Bookshelf'],
   ['watch', 'Watchtower', 'map', 'Wall map'],
@@ -73,18 +75,54 @@ export function officePlaces(report, folders) {
   return [...places.values()];
 }
 
-export function officeIntro(review, brief, report) {
+function teamBusy(report) {
+  return Boolean(
+    report?.running ||
+    [...(report?.rows || []), ...(report?.more || [])].some(row => row.busy || row.planning) ||
+    report?.places?.some(row => ['looking', 'waiting', 'reading'].includes(row.state))
+  );
+}
+
+export function settledReport(report) {
+  return Boolean(
+    report &&
+    !report.unread &&
+    !report.pending &&
+    !teamBusy(report) &&
+    [...(report.rows || []), ...(report.more || [])].every(row => row.done) &&
+    report.places?.every(row => ['done', 'left_out'].includes(row.state))
+  );
+}
+
+export function officeIntro(review, brief, report, status = 'ready', firstLook = false) {
   if (review.loading) return 'Checking what needs your attention…';
   if (review.partial) return reviewLine(review);
   const first = review.rows[0];
   if (first) return [first.reason, first.title].filter(Boolean).join(' · ');
+  if (status === 'error')
+    return 'I couldn’t check your team’s report. Your workspaces are still available.';
+  if (status !== 'ready') return 'Checking your team’s reports…';
+  if (teamBusy(report))
+    return report.running
+      ? 'Your team is looking around. Their report will appear here.'
+      : 'Your team is updating the report.';
+  if (firstLook)
+    return 'Choose which folders your managers can look at. They’ll wait for your permission.';
   if (report?.unread) {
     const next = report.rows?.find(row => !row.done && row.name);
     return next
       ? `Your team has a new report. Start with ${next.name}.`
       : 'Your team has a new report to review.';
   }
-  if (dailyBriefStatus(brief).today) {
+  if (brief.status === 'loading' || brief.status === 'idle') return 'Checking today’s Daily Brief…';
+  const state = dailyBriefStatus(brief);
+  if (brief.status === 'error' || state.kind === 'failed')
+    return 'Today’s Daily Brief is unavailable. Open it to try again.';
+  if (state.kind === 'preparing') return 'Your Daily Brief is being prepared.';
+  if (settledReport(report))
+    return 'Your team’s reports are here whenever you want to revisit them.';
+  if (report) return 'Check in on the latest from your team.';
+  if (state.today) {
     const opening = parseContent(brief.revision)?.opening_summary;
     if (opening) return opening;
   }
@@ -140,6 +178,7 @@ export class HQOffice {
   }
 
   dispose() {
+    clearTimeout(this.timer);
     this.dialog?.close();
     this.host = null;
   }
@@ -180,6 +219,7 @@ export class HQOffice {
   }
 
   async refresh() {
+    clearTimeout(this.timer);
     if (!this.current()) {
       this.stale = true;
       return;
@@ -188,10 +228,12 @@ export class HQOffice {
     const sequence = ++this.sequence;
     if (this.status === 'idle') this.status = 'loading';
     try {
-      const report = await previewTeamReport(this.hq);
+      const { report, running } = await previewTeamReport(this.hq);
       if (sequence !== this.sequence || this.owner.hqOffice !== this) return;
-      this.report = report;
+      // Before the first report exists, only the progress flag is available.
+      this.report = running ? { ...report, running: true } : report;
       this.status = 'ready';
+      if (teamBusy(this.report)) this.timer = setTimeout(() => void this.refresh(), 2500);
     } catch {
       if (sequence !== this.sequence || this.owner.hqOffice !== this) return;
       this.report = null;
@@ -291,10 +333,27 @@ export class HQOffice {
     );
   }
 
+  canReviewLooks() {
+    if (this.status !== 'ready' || reportHQ() !== this.hq) return false;
+    if (this.report) return this.report.running || this.report.pending;
+    return this.owner.page.officeFolders?.some(
+      ws => ws.everyday_folder && ws.quick_setup_ready_folder
+    );
+  }
+
   teamAction() {
-    return this.report && reportHQ() === this.hq
-      ? button('team', 'Review together ' + icon('arrow-right'), 'primary')
-      : '';
+    if (this.canReviewLooks())
+      return button(
+        'looks',
+        this.report?.running ? 'See progress' : 'Review first look',
+        'primary'
+      );
+    if (!this.report || reportHQ() !== this.hq) return '';
+    return button(
+      'team',
+      settledReport(this.report) ? 'Revisit report' : 'Review together ' + icon('arrow-right'),
+      'primary'
+    );
   }
 
   briefCard() {
@@ -307,17 +366,26 @@ export class HQOffice {
     const when = now.getHours() < 12 ? 'morning' : now.getHours() < 18 ? 'afternoon' : 'evening';
     const name = this.assistant?.display_name || this.owner.commanderName();
     const review = this.owner.hqReview;
-    const intro = officeIntro(review, this.owner.dailyBriefStationData(), this.report);
+    const brief = this.owner.dailyBriefStationData();
+    const intro = officeIntro(review, brief, this.report, this.status, this.canReviewLooks());
+    const caughtUp =
+      settledReport(this.report) &&
+      !review.loading &&
+      !review.partial &&
+      !review.rows.length &&
+      this.owner.hqFollowUpsCount() === 0 &&
+      brief.status === 'ready' &&
+      !['preparing', 'failed'].includes(dailyBriefStatus(brief).kind);
     const primary = review.rows.length
       ? button('review', 'Review next ' + icon('arrow-right'), 'primary')
       : review.partial
         ? button('review-retry', 'Retry review', 'primary')
-        : this.teamAction() || button('full-brief', 'Open Daily Brief', 'primary');
+        : (!caughtUp && this.teamAction()) || button('full-brief', 'Open Daily Brief', 'primary');
     const kind = this.places.some(item => !item.linked) ? 'Team reports' : 'Linked folders';
     return `<div class="office-byline">${this.face(name, this.assistant?.appearance?.character?.catalog_id)}
       <span><strong>${escape(name || 'Your assistant')}</strong><small>Personal assistant</small></span>
       <button class="office-date" type="button" data-office-action="read-brief" title="Open Daily Brief">${icon('sunrise')}${escape(date)}<span class="visually-hidden"> · Open Daily Brief</span></button></div>
-      ${title('Good ' + when + '.', intro)}
+      ${title(caughtUp ? 'You’re caught up.' : 'Good ' + when + '.', intro)}
       ${this.places.length ? `<div class="office-heading">${kind} ${button('watch', 'View all ' + icon('chevron-right'))}</div>` : ''}
       ${this.rows(3)}
       <div class="office-actions">${primary}${this.ask()}</div>`;
@@ -343,13 +411,13 @@ export class HQOffice {
     return `${back}<div class="office-byline">${this.face(place.manager, place.character)}${escape(place.manager || 'Linked folder')}</div>
       ${title(place.name, place.text)}
       ${place.detail ? `<p>${escape(place.detail)}</p>` : ''}
-      <div class="office-actions">${workspace}${place.linked ? '' : this.teamAction() || this.ask()}</div>`;
+      <div class="office-actions">${workspace}${this.teamAction() || this.ask()}</div>`;
   }
 
   followCard() {
     const items = window.WorkspaceFollowUps?.preview?.(this.hq);
     const intro = items?.length
-      ? 'Here’s what’s still open in HQ.'
+      ? 'Here’s what’s open or waiting for confirmation in HQ.'
       : items
         ? 'No open follow-ups in HQ.'
         : 'Follow-ups aren’t available yet.';
@@ -365,7 +433,7 @@ export class HQOffice {
             )
             .join('')}</ul>`
         : '') +
-      `<div class="office-actions">${items?.length ? button('manage', 'Manage follow-ups', 'primary') : items ? '' : button('retry-follow', 'Try again', 'primary')}${this.ask()}</div>`
+      `<div class="office-actions">${items?.length ? button('manage', 'Manage follow-ups', 'primary') : items ? '' : button('retry-follow', 'Try again', 'primary')}${button('add-follow', 'Add follow-up', items?.length ? 'secondary' : 'primary')}${items?.length ? '' : this.ask()}</div>`
     );
   }
 
@@ -399,6 +467,10 @@ export class HQOffice {
         return this.owner.openMemoryPanel(trigger);
       case 'tower':
         return this.owner.openWatchtowerPanel(trigger);
+      case 'looks':
+        return reviewLooks(this);
+      case 'add-follow':
+        return addFollowUp(this);
       case 'manage': {
         const toggle = this.owner.container.querySelector('.workspace-followups-toggle');
         if (toggle?.getAttribute('aria-expanded') === 'false') toggle.click();

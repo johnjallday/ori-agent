@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HQOffice, officeIntro, officePlaces } from './hq-office.js';
+import { HQOffice, officeIntro, officePlaces, settledReport } from './hq-office.js';
 import { previewTeamReport } from './team-report.js';
 
 const ws = { id: 'desk', folder_slug: 'my-desktop', name: 'Desktop', entry_agent_name: 'Lin' };
@@ -26,7 +26,7 @@ test('the desk reads a saved report for the visited HQ without asking for a firs
     return { ok: true, json: async () => ({ report }) };
   };
   assert.equal(await previewTeamReport('', read), null);
-  assert.equal(await previewTeamReport('home', read), report);
+  assert.equal((await previewTeamReport('home', read)).report, report);
   assert.deepEqual(requests, [
     ['/api/personal-assistant/everyday-folders', { hq: 'home', action: 'report' }]
   ]);
@@ -149,4 +149,38 @@ test('manager copy stays text and cannot supply a route or action', t => {
   assert.doesNotMatch(html, /<img|example.com/);
   assert.match(html, /&lt;img/);
   assert.match(html, /href="\/workspaces\/a%20%26%20b"/);
+});
+
+test('the desk waits for a known follow-up count before saying you are caught up', t => {
+  const office = makeOffice();
+  office.status = 'ready';
+  office.report = { rows: [], places: [{ state: 'done' }] };
+  office.places = [];
+  office.owner.commanderName = () => 'Atlas';
+  office.owner.hqReview = { rows: [] };
+  office.owner.dailyBriefStationData = () => ({ status: 'ready' });
+  t.mock.method(office, 'face', () => '');
+  t.mock.method(office, 'canReviewLooks', () => false);
+  t.mock.method(office, 'teamAction', () => '');
+  for (const count of [null, 1, 0]) {
+    office.owner.hqFollowUpsCount = () => count;
+    assert.equal(office.briefCard().includes('You’re caught up.'), count === 0);
+  }
+});
+
+test('catching up requires a read, settled report and a complete brief check', () => {
+  const settled = { rows: [{ done: 'Kept' }], places: [{ state: 'done' }] };
+  assert.equal(settledReport(settled), true);
+  for (const update of [
+    { unread: true },
+    { rows: [{ found: 'a' }] },
+    { more: [{ busy: true }] },
+    { pending: 1 },
+    { running: true },
+    { places: [{ state: 'failed' }] }
+  ])
+    assert.equal(settledReport({ ...settled, ...update }), false);
+  assert.match(officeIntro({ rows: [] }, { generation: 'pending' }, settled), /being prepared/);
+  assert.match(officeIntro({ rows: [] }, {}, null, 'error'), /couldn’t check/);
+  assert.match(officeIntro({ rows: [] }, {}, null, 'ready', true), /permission/);
 });

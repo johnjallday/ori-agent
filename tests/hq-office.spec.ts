@@ -65,22 +65,7 @@ test('the office previews the real team without starting or acknowledging a look
     await setup('Set up 3 workspaces').click();
     await setup('Hire 3 managers').click();
     await expect(setup('Have everyone look around')).toBeVisible();
-    // Another visit between hiring and consent is only a view of links.
-    const linked = await page.context().newPage();
-    await installLocalCdn(linked);
-    await linked.goto(path);
-    const folders = linked.locator('[data-hq-office]');
-    await expect(folders.locator('.office-row')).toHaveCount(3);
-    await expect(folders).toContainText('Linked folders');
-    await expect(folders.locator('[data-office-action="team"]')).toHaveCount(0);
-    expect(model.looks).toHaveLength(0);
-    await linked.screenshot({ path: join(evidence, 'linked.png'), animations: 'disabled' });
-    await linked.close();
-    await page.bringToFront();
-    await setup('Have everyone look around').click();
-    await setup('Allow and start').click();
-    await expect(setup('See what they found')).toBeVisible({ timeout: 60000 });
-    await page.keyboard.press('Escape');
+    await page.locator('#personalAssistantClose').click();
     await expect(page.locator('#personalAssistantPanel')).toBeHidden();
     const endpoint = '/api/personal-assistant/everyday-folders';
     const actions: string[] = [];
@@ -100,9 +85,34 @@ test('the office previews the real team without starting or acknowledging a look
           })
         ).json()
       ).report?.unread;
-    expect(await unread()).toBeTruthy();
+    // Leave Home before permission. Review and stop, then start from HQ.
     await page.goto(path);
     await expect(office.locator('.office-row')).toHaveCount(3);
+    await expect(office).toContainText('Linked folders');
+    await expect(control('looks')).toHaveText('Review first look');
+    await capture('linked');
+    await control('looks').click();
+    const looks = page.locator('dialog.office-looks');
+    await expect(looks.getByRole('checkbox')).toHaveCount(3);
+    await expect(looks).toContainText('Sends');
+    await capture('permission');
+    await looks.getByRole('button', { name: 'Not now' }).click();
+    await expect(looks).toHaveCount(0);
+    expect(model.looks).toHaveLength(0);
+    expect(actions.filter(a => ['look', 'look_rest', 'scan'].includes(a))).toEqual([]);
+    model.hold();
+    await control('looks').click();
+    await looks.getByRole('button', { name: 'Allow and start' }).click();
+    await expect(looks).toContainText('Your team is looking around');
+    await looks.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(office).toContainText('Your team is looking around');
+    await capture('running');
+    model.release();
+    await expect(office).toContainText('Your team has a new report', { timeout: 60000 });
+    expect(actions.filter(a => a === 'look')).toHaveLength(1);
+    expect(await unread()).toBeTruthy();
+    actions.length = 0;
+    await page.reload();
     await expect(office).toContainText('Team reports');
     await expect(office).toContainText('Atlas');
     await expect(control('notes')).toHaveCount(0);
@@ -131,6 +141,7 @@ test('the office previews the real team without starting or acknowledging a look
     await control('tower').click();
     await expect(page.locator('.ws-cmd-modal-panel.is-station')).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(control('tower')).toBeFocused();
     await office.locator('.office-row').filter({ hasText: 'Documents' }).click();
     await expect(office.locator('h3')).toContainText('Documents');
     await expect(office.getByRole('link', { name: 'Open workspace' })).toHaveAttribute(
@@ -147,6 +158,7 @@ test('the office previews the real team without starting or acknowledging a look
     await control('hq-memory').click();
     await expect(page.locator('.ws-cmd-modal-panel.is-memory')).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(control('hq-memory')).toBeFocused();
     await control('follow').click();
     await expect(office).toContainText('No open follow-ups');
     await control('brief').click();
@@ -202,23 +214,34 @@ test('the office previews the real team without starting or acknowledging a look
     await expect(office).toHaveCount(0);
     await page.goto(path);
     await expect(office).toBeVisible();
-    expect(
-      (
-        await request.post('/api/personal-hq/followups', {
-          data: { category: 'needs_decision', title: 'Call the gallery' }
-        })
-      ).ok()
-    ).toBeTruthy();
-    await page.reload();
     await control('follow').click();
+    await control('add-follow').click();
+    const form = page.getByRole('dialog', { name: 'Add follow-up' });
+    await form.getByRole('textbox').fill('Call the gallery');
+    await form.getByRole('combobox').selectOption('needs_decision');
+    await capture('add-follow-up');
+    const response = page.waitForResponse(
+      r => r.url().endsWith('/api/personal-hq/followups') && r.request().method() === 'POST'
+    );
+    await form.getByRole('button', { name: 'Add follow-up' }).click();
+    const item = (await (await response).json()).followup;
+    expect(item.workspace_id).toBe(hq);
     await expect(office).toContainText('Call the gallery');
     await capture('follow-ups');
     await control('manage').click();
     await expect(page.locator('.workspace-followups-toggle')).toBeFocused();
     await expect(page.locator('.workspace-followups .hq-followup-title').first()).toBeInViewport();
     await capture('manage-follow-ups');
+    // Another surface completes it. Returning to HQ must update both views.
+    expect(
+      (await request.post('/api/personal-hq/followups/complete', { data: { id: item.id } })).ok()
+    ).toBeTruthy();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(office).toContainText('No open follow-ups');
+    await expect(page.locator('.workspace-followups .hq-followup-title')).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
+    model.release();
     await model.stop();
   }
 });

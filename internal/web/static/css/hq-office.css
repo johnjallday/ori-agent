@@ -612,3 +612,59 @@ body[data-hq-details]
     display: none;
   }
 }
+.office-looks {
+  width: min(94%, 620px);
+  --hc-line: var(--office-line);
+  --hc-signal: var(--office-ink);
+  --hc-muted: #496356;
+}
+.office-looks .everyday-look {
+  display: grid;
+  min-height: 56px;
+  padding: 9px 0;
+  border: 0;
+  border-top: 1px solid var(--office-line);
+}
+.office-looks .everyday-look small {
+  display: block;
+}
+.office-looks .everyday-look input {
+  width: 18px;
+  height: 18px;
+}
+.office-looks .office-link {
+  display: block;
+  min-height: 35px;
+  margin: 10px auto 0;
+}
+.office-looks .everyday-looks li {
+  font-size: 14px;
+  color: #304c3f;
+}
+.office-looks progress {
+  width: 100%;
+  accent-color: var(--office-ink);
+}
+.office-add-follow label {
+  display: block;
+  border: none;
+  padding: 0;
+  font-weight: 650;
+}
+.office-add-follow :is(input, select) {
+  margin-top: 6px;
+  width: 100%;
+  height: auto;
+  padding: 10px 12px;
+  border: 1px solid #718e7f;
+  border-radius: 9px;
+  color: #153b31;
+  background: #fff;
+}
+.office-dialog button[hidden] {
+  display: none;
+}
+.office-dialog button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

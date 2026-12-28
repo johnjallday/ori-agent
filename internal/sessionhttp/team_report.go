@@ -115,6 +115,11 @@ func (h *Handler) handleTeamReport(w http.ResponseWriter, r *http.Request, owner
 	case "report_press":
 		notice, err = h.runTeamPress(ctx, owner, req.HQ, req.Workspace, req.Press)
 	}
+	// A first look can be in progress before there is any saved report.
+	// Only disclose the calling owner's line. Take this sample before the
+	// read so a finishing line cannot leave the office stuck with no report.
+	mine, _ := h.looks.of(owner, req.HQ)
+	running := mine && h.folderManager.TeamLineRunning()
 	var report *teamReport
 	if err == nil {
 		report, err = h.teamReport(ctx, owner, req.HQ, reads)
@@ -125,6 +130,9 @@ func (h *Handler) handleTeamReport(w http.ResponseWriter, r *http.Request, owner
 		return
 	}
 	answer := map[string]any{"report": report}
+	if req.Action == "report" && running {
+		answer["running"] = true
+	}
 	if notice != "" {
 		answer["notice"] = notice
 	}
