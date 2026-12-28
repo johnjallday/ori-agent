@@ -6129,7 +6129,9 @@
 }
 .ws-map-base-plot .ws-map-district-more:is(:hover, :focus-visible),
 .ws-map-base-plot .ws-map-district-collapse:is(:hover, :focus-visible),
-.ws-map-base-plot .ws-map-district-header .ws-map-district-tag:is(:hover, :focus-visible, .is-selected) {
+.ws-map-base-plot
+  .ws-map-district-header
+  .ws-map-district-tag:is(:hover, :focus-visible, .is-selected) {
   background: rgba(var(--ws-district-accent), 0.17);
 }
 .ws-map-base-plot .ws-map-district-handle {
@@ -6188,7 +6190,8 @@
   text-transform: none;
   letter-spacing: normal;
 }
-.ws-map-tile.ws-map-preview:not(:hover, :focus-visible, .is-selected) > :is(.ws-map-tile-type, .ws-map-tile-meta) {
+.ws-map-tile.ws-map-preview:not(:hover, :focus-visible, .is-selected)
+  > :is(.ws-map-tile-type, .ws-map-tile-meta) {
   visibility: hidden;
 }
 .ws-map-home-pin {
