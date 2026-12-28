@@ -1,4 +1,4 @@
-import { node } from './personal-vault.js';
+import { node, button } from './personal-vault.js';
 
 // Between screens the preceding dialog is already closed. Block re-entry
 // through Overview until the next screen has finished loading.
@@ -44,11 +44,62 @@ export function studioHeader(header, close, step, trigger) {
   header.closest('dialog').classList.add('music-journey');
 }
 
+const explanations = {
+  folders:
+    'Linking remembers only the folders you approve. Listing songs is optional. You can skip both and save an idea instead. Unconfirmed folder selections won’t follow you into chat.',
+  studio:
+    'Your studio preferences help me tailor session suggestions. You can use any DAW and skip questions you don’t need.',
+  goal: 'I can suggest this goal when a song has no next step. A goal on a particular song takes priority.',
+  review:
+    'I can use your preferences after you confirm. Your song list and permissions are managed separately.'
+};
+
+export function matchesGuide(options, id, name) {
+  return Boolean(
+    name &&
+    options?.some(
+      entry =>
+        entry.kind === 'workspace_entry' &&
+        entry.available &&
+        !entry.disabled &&
+        entry.workspaceId === id &&
+        entry.name === name
+    )
+  );
+}
+
+// The manager's existing chat is opened by identity only. No draft, prompt
+// or folder selection is sent to the conversation.
+function guideHelp(id, guide, topic, ask) {
+  const details = node('details', '', 'studio-help');
+  details.append(node('summary', 'Why this step?'), node('p', explanations[topic]));
+  if (canAsk(id, guide)) {
+    details.append(
+      button('Ask ' + guide, ask),
+      node('small', 'Pauses setup and opens chat. Your draft stays private.')
+    );
+  }
+  return details;
+}
+function canAsk(id, guide) {
+  return (
+    window.PersonalAssistantPanel?.openManager &&
+    matchesGuide(window.PersonalAssistantRecipient?.resolution()?.options, id, guide)
+  );
+}
+
 export function startStudioJourney({ view, trigger, current, read, done }) {
   const id = view.workspace_id;
   const guide = view.lead?.name;
   const header = (el, close, step) => studioHeader(el, close, step, trigger);
   const leave = (message = '') => done(message);
+  const help = (topic, ask) => guideHelp(id, guide, topic, ask);
+  async function ask() {
+    await leave('Setup paused. You can continue from Overview.');
+    if (!current() || !canAsk(id, guide)) return;
+    const opener = trigger.ownerDocument.querySelector('[data-home-press="music-setup"]');
+    if (opener) window.PersonalAssistantPanel.openManager(opener, id, guide);
+  }
   async function go(step, message = '') {
     const doc = trigger.ownerDocument;
     if (!current() || loading.has(doc) || doc.querySelector('dialog.home-review[open]')) return;
@@ -65,7 +116,16 @@ export function startStudioJourney({ view, trigger, current, read, done }) {
         await leave('Your manager changed. Reopen setup to continue with your saved answers.');
         return;
       }
-      const journey = { guide, header, go, leave, message, remember: value => remember(id, value) };
+      const journey = {
+        guide,
+        help,
+        ask,
+        header,
+        go,
+        leave,
+        message,
+        remember: value => remember(id, value)
+      };
       if (step === 'folders') {
         const { openMusicLinks } = await import('./music-links.js');
         openMusicLinks({ id, trigger, active: current, journey });

@@ -151,6 +151,19 @@ func fillRequest(fill *projectlibrary.FillStatus) *projectlibrary.FillRequest {
 	return fill.Request
 }
 
+// ManagerStudioSetup reports only which setup action the owner can take.
+// Chat gets no draft fields and no plugin-supplied instructions.
+func (h *Handler) ManagerStudioSetup(home *workspace.Workspace) string {
+	if !h.HasHomeExperience(home) {
+		return ""
+	}
+	state := home.GetAssistantProgramState()
+	if declared, ok := h.homeProfileDeclared(home); ok && homeprofile.SupportsStudio(state, declared) {
+		return studioSetupState(state)
+	}
+	return ""
+}
+
 func studioSetupState(state *workspace.AssistantProgramState) string {
 	profile := state.GetHomeProfile()
 	switch {

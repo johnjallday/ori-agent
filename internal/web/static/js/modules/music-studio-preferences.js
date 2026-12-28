@@ -264,6 +264,7 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
   title.id = 'studio-preferences-title';
   title.tabIndex = -1;
   body.append(title);
+  if (journey.guide) body.append(journey.help(page, () => run('ask')));
   if (journey.message) body.append(node('p', journey.message, 'home-review-hint'));
   const status = node('p');
   status.setAttribute('role', 'alert');
@@ -400,7 +401,8 @@ export async function openStudioPreferences({ id, step, journey, current, read, 
     dialog.remove();
     const target = dialog.returnValue;
     if (target === 'abandon' || !current()) return;
-    if (target === 'confirm')
+    if (target === 'ask') void journey.ask();
+    else if (target === 'confirm')
       void journey.leave('Studio preferences saved. You can edit them in Team and settings.');
     else if (target === 'later') void journey.leave('You can continue setup anytime.');
     else if (target === 'next' || target === 'skip') void journey.go(studio ? 'goal' : 'review');

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { saveStudioAnswers, studioDefaults, studioPage } from './music-studio-preferences.js';
-import { startStudioJourney, studioStep } from './music-studio-journey.js';
+import { matchesGuide, startStudioJourney, studioStep } from './music-studio-journey.js';
 
 test('a suggestion is not confirmation and old defaults survive skipped studio questions', () => {
   const profile = {
@@ -156,4 +156,18 @@ test('only explicit guided confirmation names a manager', async () => {
     writes.map(w => w.guided_by),
     [undefined, 'Sam', undefined]
   );
+});
+
+test('setup chat never falls back to the personal assistant, a different Base or another agent', () => {
+  const here = { kind: 'workspace_entry', workspaceId: 'base', name: 'Pia', available: true };
+  const chat = entry => matchesGuide([{ ...here, ...entry }], 'base', 'Pia');
+  assert.ok(chat({}));
+  for (const changed of [
+    { kind: 'personal' },
+    { workspaceId: 'other' },
+    { name: 'Pat' },
+    { available: false },
+    { disabled: true }
+  ])
+    assert.equal(chat(changed), false);
 });

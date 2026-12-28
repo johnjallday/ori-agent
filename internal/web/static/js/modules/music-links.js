@@ -554,6 +554,7 @@ export function openMusicLinks({
       'Which folders belong here?',
       'Choose folders that contain your projects. You’ll review the links before saving.'
     );
+    if (journey?.guide) body.append(journey.help('folders', () => run(() => dialog.close('ask'))));
     const tabs = node('div', '', 'music-link-tabs');
     const options = token ? [['scan', 'Suggested']] : [];
     options.push(
@@ -725,7 +726,8 @@ export function openMusicLinks({
       dialog.remove();
       if (!active()) return;
       if (journey) {
-        if (dialog.returnValue === 'skip') void journey.go('studio');
+        if (dialog.returnValue === 'ask') void journey.ask();
+        else if (dialog.returnValue === 'skip') void journey.go('studio');
         else if (dialog.returnValue === 'next') void journey.go('studio', message);
         else void journey.leave(message);
       } else if (tools) void reviewTools();

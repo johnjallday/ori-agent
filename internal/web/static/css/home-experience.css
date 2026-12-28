@@ -843,6 +843,25 @@ dialog.home-review {
 .home-review.studio-preferences {
   width: min(38rem, 96vw);
 }
+.home-review .studio-help {
+  padding: 0 0.85rem;
+  margin-block: 0.65rem 1rem;
+  background: var(--hr-inset);
+  border: 0;
+  border-radius: 0.75rem;
+  font-size: 0.93rem;
+}
+.home-review .studio-help summary {
+  padding-block: 0.6rem;
+  color: var(--hr-accent);
+  cursor: pointer;
+  font-weight: 600;
+}
+.home-review .studio-help small {
+  display: block;
+  padding-bottom: 0.65rem;
+}
+
 .studio-preferences details {
   margin: 1.1rem 0;
   border-block: 1px solid var(--hr-line);

@@ -91,6 +91,7 @@ type Handler struct {
 	runtimeResolver          chatRuntimeResolver
 	defaultModel             func() (provider, model string) // Ori's default model, for an agent with none (SetDefaultModel)
 	projectLibraryEvidence   func(projectlibrary.Scope, *workspace.Workspace) bool
+	managerStudioSetup       func(*workspace.Workspace) string
 	homeSheet                func(projectlibrary.Scope) bool
 	homeTagsField            func(projectlibrary.Scope) string // the lead's untagged-songs line (SetHomeTagsField)
 	homeFiller               func() HomeFiller

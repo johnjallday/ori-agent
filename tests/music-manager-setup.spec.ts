@@ -58,6 +58,14 @@ test('Add Base reviews Music and opens only the verified Base', async ({
     await button('Hire Lyra').click();
     await expect(button('Set up my studio')).toBeVisible({ timeout: 25000 });
     await shot('welcome');
+    await button('Set up my studio').click();
+    await page.getByText('Why this step?', { exact: true }).click();
+    const links = page.locator('dialog.music-links[open]');
+    await expect(links).toContainText('Listing songs is optional');
+    await expect(button('Ask Lyra')).toBeVisible();
+    await shot('explain-folders');
+    await button('Finish later').click();
+    await expect(button('Continue setup')).toBeVisible();
     expect(plans.at(-1)).toBe('create');
     await page.goto('/?view=map');
     await expect(button('First steps')).toBeVisible();
@@ -66,7 +74,7 @@ test('Add Base reviews Music and opens only the verified Base', async ({
     await expect(button('Open Music Base')).toBeVisible();
     expect(plans.filter(action => action === 'create')).toHaveLength(1);
     await button('Open Music Base').click();
-    await expect(button('Set up my studio')).toBeVisible();
+    await expect(button('Continue setup')).toBeVisible();
   } finally {
     await model.stop();
   }
