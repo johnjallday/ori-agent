@@ -15839,6 +15839,7 @@ export class WorkspaceCommandView {
     return (
       '<div class="ws-cmd-map-group-bar' +
       (count === 0 ? ' is-empty' : '') +
+      (baseKind(this) ? ' has-base-landmarks' : '') +
       '" data-map-zone="detachment" role="toolbar" aria-label="Group map controls">' +
       addFilesButtonHTML() +
       '<button type="button" class="ws-cmd-nav-btn" data-find-on-map aria-haspopup="dialog">Find on map</button>' +
@@ -16035,14 +16036,27 @@ export class WorkspaceCommandView {
     const stations = Array.from(root.querySelectorAll?.('.ws-cmd-map-hq-station') || [])
       .map(node => node.getBoundingClientRect())
       .filter(rect => rect.height && rect.bottom - base.top <= base.height * 0.6);
+    // On a Base, frame between the two side controls on desktop. On a
+    // phone the vacant manager card sits above the landmarks instead of
+    // taking half the available width as well as the upper band.
+    const room = baseKind(this);
+    const narrow = room && base.width < 560;
+    let right = 0;
+    const above = stations.filter(rect => {
+      if (!room || narrow || rect.left < base.left + 0.7 * base.width) return true;
+      right = Math.max(right, base.left + base.width - rect.left + gap);
+      return false;
+    });
+    const post = rectOf('.ws-cmd-map-command-post');
+    if (narrow && post) above.push(post);
     const top = ['.ws-cmd-map-group-bar', '.ws-cmd-map-toolbar']
       .map(rectOf)
       .filter(Boolean)
-      .concat(stations)
+      .concat(above)
       .reduce((lowest, rect) => Math.max(lowest, rect.bottom - base.top + gap), 0);
-    const post = rectOf('.ws-cmd-map-command-post');
-    const postRight = post ? post.right - base.left + gap : 0;
+    const postRight = post && !narrow ? post.right - base.left + gap : 0;
     return {
+      ...(right ? { right: Math.round(right) } : {}),
       top: Math.round(top),
       left: postRight > 0 && postRight < base.width * 0.6 ? Math.round(postRight) : 0
     };

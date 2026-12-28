@@ -614,13 +614,24 @@ export function bindExperience(c, root) {
     const fresh = await currentExperience(workspaceId);
     c.experienceChecking = false;
     button.removeAttribute('aria-busy');
-    if (
-      !root.isConnected ||
-      revision !== c.experienceRequest ||
-      c.workspaceId() !== workspaceId ||
-      !eligible(c)
-    )
+    if (c.workspaceId() !== workspaceId || !eligible(c)) return;
+    if (!root.isConnected || revision !== c.experienceRequest) {
+      // Closing the library refreshes this same Overview. A quick Browse songs
+      // can race that redraw. Only a fresh, read-only navigation to the same
+      // list survives it. Never replay a stale offer or a write.
+      if (
+        press === 'list' &&
+        c.active &&
+        musicOverview(c) &&
+        fresh?.library.total &&
+        settled(fresh) &&
+        c.homeExperience.library.total
+      )
+        root.ownerDocument.dispatchEvent(
+          new CustomEvent(OPEN_SONGS_EVENT, { detail: { view: 'all' } })
+        );
       return;
+    }
     if (press === 'continue' && fresh?.setup && fresh.setup !== 'result' && !fresh.read_only) {
       c.setCommandViewMode('map');
       return;

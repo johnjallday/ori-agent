@@ -118,7 +118,9 @@ export function bindInterestBase(c, root) {
       el => el.dataset.homePress === key
     );
     (
-      button || panel?.querySelector('.base-room-side h3, .base-room-sheet[open] h3, summary')
+      button ||
+      panel?.querySelector('.base-room-sheet[open] h3, .base-room-side h3') ||
+      panel?.querySelector('summary')
     )?.focus();
   };
   void loadBaseRoom(c);

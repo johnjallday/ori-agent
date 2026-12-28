@@ -491,7 +491,7 @@
   // Screen space a host's own overlays cover along the top and left edges of
   // the canvas. Framing (open, Fit, Reset view) centres content in what is
   // left. Home passes none, so its framing is exactly the unset case.
-  var frameInsets = { top: 0, left: 0 };
+  var frameInsets = { top: 0, left: 0, right: 0 };
   // The group's own agents, drawn on the ground beside its members (PRD §10).
   // Only a scoped mount carries any; Home draws none.
   var scopeUnits = [];
@@ -515,7 +515,11 @@
       var n = Number(value);
       return isFinite(n) && n > 0 ? n : 0;
     };
-    return { top: read(raw && raw.top), left: read(raw && raw.left) };
+    return {
+      top: read(raw && raw.top),
+      left: read(raw && raw.left),
+      right: read(raw && raw.right)
+    };
   }
 
   // An agent anchor is "agent:<workspace id>:<agent key>" — the server
@@ -2243,14 +2247,18 @@
       var members = homeMembers[tile.groupId];
       return members && members.length ? members.shift() : tile;
     });
-    // A sub-district's automatic buildings fill its block row by row, so it
-    // reads as a place (and its header has room) rather than a single column.
+    // Fill unplaced Base projects in the same rows as a sub-district.
+    // Use the same rule on Home and on the Base map. A deliberately sited
+    // Home retains its oldest-first placement above.
+    var baseBlocks = new Set();
     var districtCols = Object.create(null);
     grid.districts.forEach(function (district) {
       districtCols[district.id] = district.w;
+      if (['base', 'music'].includes(district.ws?.navigation_kind) && !homeMembers[district.id])
+        baseBlocks.add(district.id);
     });
     var subBlocks = Object.create(null);
-    function placeInSubDistrict(tile) {
+    function placeInBlock(tile) {
       var block = subBlocks[tile.groupId];
       if (!block) {
         var cols = Math.max(1, districtCols[tile.groupId] || 1);
@@ -2260,7 +2268,7 @@
         var own = groupAffinityOrigin(tile.groupId, placedByGroup);
         var parent = own ? null : groupAffinityOrigin(districtParent[tile.groupId], placedByGroup);
         var base = own || parent || placer.cell(tile.col, tile.row);
-        var band = own ? 0 : nestedHeaderBand(cols * CELL_W);
+        var band = own || !districtParent[tile.groupId] ? 0 : nestedHeaderBand(cols * CELL_W);
         block = subBlocks[tile.groupId] = {
           origin: { x: base.x, y: base.y + band },
           cols: cols,
@@ -2275,8 +2283,12 @@
     var nodes = orderedTiles.map(function (tile) {
       var anchor = saved[tile.id];
       var isSaved = !!anchor;
-      if (!anchor && tile.groupId && districtParent[tile.groupId]) {
-        anchor = placeInSubDistrict(tile);
+      if (
+        !anchor &&
+        tile.groupId &&
+        (districtParent[tile.groupId] || baseBlocks.has(tile.groupId))
+      ) {
+        anchor = placeInBlock(tile);
         recordCluster(tile.groupId, anchor);
       } else if (!anchor) {
         // A member of a group whose cluster already sits somewhere joins that
@@ -3414,7 +3426,8 @@
     if (!viewport.measured) return;
     var fitted = fitBounds(
       scopeGroupId ? scopedFrameBounds(lastWorldLayout, scopeGroupId) : lastWorldLayout.bounds,
-      viewport
+      viewport,
+      lastWorldLayout.landmarks.length ? 12 : FIT_PADDING
     );
     // Fit All zooms in when there is little content; the opening view does not.
     // Landing at 200% on a two-workspace map is disorienting, and the button is
@@ -8669,7 +8682,7 @@
     var viewport = viewportSize(canvas);
     var strip = controlStripHeight(canvas);
     return {
-      width: Math.max(CELL_W, viewport.width - frameInsets.left),
+      width: Math.max(CELL_W, viewport.width - frameInsets.left - frameInsets.right),
       height: Math.max(CELL_H, viewport.height - strip - frameInsets.top),
       measured: viewport.measured,
       strip: strip,
@@ -8713,7 +8726,7 @@
   function liftAboveControls(cam, strip) {
     var bottom = typeof strip === 'number' ? strip : CONTROL_STRIP_HEIGHT;
     return {
-      centerX: cam.centerX - frameInsets.left / 2 / cam.zoom,
+      centerX: cam.centerX - (frameInsets.left - frameInsets.right) / 2 / cam.zoom,
       centerY: cam.centerY + (bottom - frameInsets.top) / 2 / cam.zoom,
       zoom: cam.zoom
     };

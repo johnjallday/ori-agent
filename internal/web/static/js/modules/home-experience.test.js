@@ -621,3 +621,43 @@ test('the Music room keeps text controls for replacement art and never takes aut
   v.setup = 'interrupted';
   assert.doesNotMatch(render(), /data-room-control/);
 });
+
+test('immediate Browse songs survives the close redraw for the same Music Base only', async t => {
+  const c = view();
+  c.groupTemplateStatus.provider = { plugin_id: 'music-project-management' };
+  c.groupTemplateStatus.program_id = 'music-producer-assistant';
+  c.active = true;
+  const fresh = c.homeExperience;
+  let click;
+  const events = [];
+  const root = {
+    matches: () => true,
+    isConnected: true,
+    ownerDocument: { dispatchEvent: e => events.push(e.detail) },
+    addEventListener: (k, fn) => {
+      if (k === 'click') click = fn;
+    }
+  };
+  t.mock.method(globalThis, 'fetch', async () => {
+    root.isConnected = false;
+    c.experienceRequest = Symbol();
+    return { ok: true, json: async () => ({ experience: fresh }) };
+  });
+  bindExperience(c, root);
+  const press = homePress => {
+    root.isConnected = true;
+    return click({
+      target: {
+        closest: () => ({ dataset: { homePress }, setAttribute() {}, removeAttribute() {} })
+      }
+    });
+  };
+  await press('list');
+  await press('details');
+  c.active = false;
+  await press('list');
+  c.active = true;
+  c.viewMode = 'map';
+  await press('list');
+  assert.deepEqual(events, [{ view: 'all' }]);
+});

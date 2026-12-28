@@ -11755,9 +11755,15 @@ async function mountedScopedDrag() {
 
 test('normalizeFrameInsets keeps only positive finite edges', () => {
   const map = loadOriWorkspaceMap();
-  assert.deepEqual({ ...map.normalizeFrameInsets({ top: 84, left: 240 }) }, { top: 84, left: 240 });
-  assert.deepEqual({ ...map.normalizeFrameInsets({ top: -5, left: 'wide' }) }, { top: 0, left: 0 });
-  assert.deepEqual({ ...map.normalizeFrameInsets(null) }, { top: 0, left: 0 });
+  assert.deepEqual(
+    { ...map.normalizeFrameInsets({ top: 84, left: 240, right: 180 }) },
+    { top: 84, left: 240, right: 180 }
+  );
+  assert.deepEqual(
+    { ...map.normalizeFrameInsets({ top: -5, left: 'wide', right: Infinity }) },
+    { top: 0, left: 0, right: 0 }
+  );
+  assert.deepEqual({ ...map.normalizeFrameInsets(null) }, { top: 0, left: 0, right: 0 });
 });
 
 test('frame insets centre the opening view in the clear area, whatever the zoom', async () => {
@@ -11778,6 +11784,8 @@ test('frame insets centre the opening view in the clear area, whatever the zoom'
 
   const plain = await openWith(null);
   const inset = await openWith({ top: 100, left: 240 });
+  const both = await openWith({ top: 100, left: 240, right: 180 });
+  assert.ok(Math.abs(both.x - plain.x - 30) < 0.5);
   // The frame's centre moves by half of each reserved edge: it is centred in
   // the space the overlays leave, and zoom cancels out of that position.
   assert.ok(Math.abs(inset.x - plain.x - 120) < 0.5, 'x shift ' + (inset.x - plain.x));
@@ -15162,4 +15170,28 @@ test('Base landmarks yield to saved buildings, nested districts and agents, even
     }
   }
   assert.equal(map.computeWorldLayout(SCOPED_WORLD, { landmarks }).landmarks.length, 0);
+});
+
+test('automatic Base projects share a compact block with Home while manual anchors win', () => {
+  const map = loadOriWorkspaceMap();
+  const projects = Array.from({ length: 24 }, (_, i) => ({
+    id: 'p' + i,
+    parent_id: 'g',
+    name: 'Field ' + i
+  }));
+  for (const navigation_kind of ['base', 'music']) {
+    const rows = [{ ...SCOPED_WORLD[0], navigation_kind }, ...projects];
+    const home = map.computeWorldLayout(rows);
+    const scope = { groupId: 'g' };
+    const local = map.computeWorldLayout(rows, { scope });
+    assert.deepEqual(home.nodes, local.nodes);
+    assert.equal(new Set(local.nodes.map(n => n.x)).size, 5);
+    assert.equal(new Set(local.nodes.map(n => n.y)).size, 5);
+    const positions = { p12: { x: 1100, y: 150 }, p9: { x: 780, y: 950 } };
+    const moved = map.computeWorldLayout(rows, { scope, positions });
+    for (const [id, point] of Object.entries(positions)) {
+      const { x, y, saved } = moved.nodes.find(n => n.id === id);
+      assert.deepEqual({ x, y, saved }, { ...point, saved: true });
+    }
+  }
 });
