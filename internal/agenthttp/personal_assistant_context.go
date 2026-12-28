@@ -55,8 +55,8 @@ type PersonalAssistantWorkContext struct {
 	ConversationAgent string
 	UserProfile       string
 	HQMemory          string
-	ApprovedMemory    string            `json:"-"`
-	AllowsMemory      func(string) bool `json:"-"`
+	ApprovedMemory    string                             `json:"-"`
+	AllowsMemory      func(context.Context, string) bool `json:"-"`
 	// ExternalMemory is the delimited block of what the user's other coding
 	// agents remember about them (externalmemory.RenderContextBlock): data
 	// for the hired assistant only.
@@ -66,13 +66,13 @@ type PersonalAssistantWorkContext struct {
 
 // forRecipient leaves ordinary HQ memory independent. Only an outbound
 // request to a known, allowed provider gets the matching reviewed block.
-func (c *PersonalAssistantWorkContext) forRecipient(provider string) *PersonalAssistantWorkContext {
+func (c *PersonalAssistantWorkContext) forRecipient(ctx context.Context, provider string) *PersonalAssistantWorkContext {
 	if c == nil || c.ApprovedMemory == "" {
 		return c
 	}
 	out := *c
 	out.ApprovedMemory = ""
-	if c.State == "active" && provider != "" && c.AllowsMemory != nil && c.AllowsMemory(provider) {
+	if c.State == "active" && provider != "" && c.AllowsMemory != nil && c.AllowsMemory(ctx, provider) {
 		out.HQMemory = strings.TrimSpace(strings.TrimSpace(c.HQMemory) + "\n" + c.ApprovedMemory)
 	} else {
 		out.Sources = maps.Clone(c.Sources)

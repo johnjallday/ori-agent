@@ -121,7 +121,7 @@ func (h *LLMTaskHandler) resolveTaskAgentBasePrompt(ctx context.Context, ag *res
 	if h == nil || ag == nil || ag.Agent == nil {
 		return "", false
 	}
-	prompt := ag.Settings.SystemPrompt
+	prompt := WithoutLegacyReviewedMemory(ag.Settings.SystemPrompt)
 	if !promptvars.HasVariables(prompt) {
 		return "", false
 	}

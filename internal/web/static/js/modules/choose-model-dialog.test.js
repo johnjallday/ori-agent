@@ -277,3 +277,32 @@ test('cancelling the memory review keeps the picker open without changing the mo
   doc.press('Escape');
   await closed;
 });
+
+test('Escape and Cancel cannot claim a confirmed save was cancelled in flight', async () => {
+  const doc = fakeDoc();
+  const picker = fakePicker();
+  const events = [];
+  let respond;
+  const closed = openChooseModelDialog({
+    documentImpl: doc,
+    createPicker: picker.create,
+    review: async () => ({ memory: { review: 'current', allowed: false } }),
+    fetchImpl: () =>
+      new Promise(resolve => {
+        respond = resolve;
+      }),
+    emit: model => events.push(model)
+  });
+  picker.select(CODEX);
+  const pending = find(doc.body, 'chooseModelSave').click();
+  await new Promise(resolve => setImmediate(resolve));
+  const cancel = find(doc.body, 'chooseModelCancel');
+  assert.equal(cancel.disabled, true);
+  await cancel.click();
+  doc.press('Escape');
+  assert.equal(doc.body.children.length, 1);
+  respond({ ok: true });
+  await pending;
+  assert.equal((await closed).saved, true);
+  assert.equal(events.length, 1);
+});

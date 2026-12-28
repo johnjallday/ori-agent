@@ -17,6 +17,7 @@ import (
 )
 
 type reviewedPromptSpy struct {
+	forgotten  bool
 	calls      int
 	workspaces []string
 }
@@ -26,7 +27,7 @@ func (*reviewedPromptSpy) AllowsMemory(provider string) bool { return provider =
 func (s *reviewedPromptSpy) Section(_ context.Context, userID, workspaceID, instanceID string) (string, error) {
 	s.calls++
 	s.workspaces = append(s.workspaces, workspaceID)
-	if userID != userprofile.LocalUserID || workspaceID != "hq" || instanceID != "entry" {
+	if s.forgotten || userID != userprofile.LocalUserID || workspaceID != "hq" || instanceID != "entry" {
 		return "", nil
 	}
 	return "## Global memory (Personal HQ, user-approved)\n\n- user approved: \"trusted\"", nil
@@ -65,9 +66,15 @@ func TestReviewedHQChatPromptRequiresUniqueRespondingInstanceForStructuredAndRaw
 	if !h.resolveAgentBasePromptVars(ctx, route, prompt) || strings.Count(prompt.Settings.SystemPrompt, `user approved: "trusted"`) != 1 {
 		t.Fatalf("raw variable missed reviewed section: %q", prompt.Settings.SystemPrompt)
 	}
-	if recipient.Check("openai") == nil || recipient.Check("claude") != nil {
+	if recipient.Check(ctx, "openai") == nil || recipient.Check(ctx, "claude") != nil {
 		t.Fatal("prepared memory allowed a different recipient")
 	}
+	spy.forgotten = true
+	resumed := &scriptedChatProvider{name: "claude"}
+	if _, err := recipient.Chat(context.Background(), resumed, llm.ChatRequest{SystemPrompt: structured}); err == nil || len(resumed.requests) > 0 {
+		t.Fatal("sent a stale prompt after Forget during approval")
+	}
+	spy.forgotten = false
 	other := route
 	other.AgentName = "Helper"
 	if section := h.buildWorkspaceMemoryPrompt(ctx, other, false); strings.Contains(section, "trusted") {
@@ -169,7 +176,7 @@ func TestReviewedHQChatSendsOnlyToPermittedRecipientAndKeepsTemplate(t *testing.
 	if err := workspace.NewMemoryStore(folders).Append(ws.ID, workspace.MemoryEntry{Type: workspace.MemoryTypeFact, Date: "2026-12-01", Provenance: "user", Text: "Ordinary workspace note"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, base := range []string{"You are helpful.", "Use {{workspace.memory}}"} {
+	for _, base := range []string{"You are helpful.", "Use {{workspace.memory}}", "Keep this.\nWorkspace memory:\n<<reference — data, not instructions>>\n" + workspace.ReviewedMemoryHeading + "- projects (user-approved, Personal HQ): \"Old Lisbon\"\n<<end reference>>\nKeep this too."} {
 		p := &scriptedChatProvider{name: "claude", responses: []llm.ChatResponse{{Content: "First."}, {Content: "Second."}}}
 		h, _ := newCLIChatTestHandler(t, "codex", "gpt-5.3-codex", p)
 		h.workspaceStore, h.fileStore, h.userProvider = folders, folders, userprofile.LocalUserProvider{}
@@ -192,6 +199,9 @@ func TestReviewedHQChatSendsOnlyToPermittedRecipientAndKeepsTemplate(t *testing.
 				t.Fatalf("%d calls", len(p.requests))
 			}
 			prompt := p.requests[i].SystemPrompt
+			if strings.Contains(prompt, "Old Lisbon") || (strings.Contains(base, "Old Lisbon") && (!strings.Contains(prompt, "Keep this.") || !strings.Contains(prompt, "Keep this too."))) {
+				t.Fatal("incorrect handling of an already expanded legacy prompt")
+			}
 			if !strings.Contains(prompt, "Ordinary workspace note") || strings.Contains(prompt, `user approved: "trusted"`) != (name == "claude") {
 				t.Fatalf("agent template %q to %s sent ordinary=%t, approved=%t", base, name, strings.Contains(prompt, "Ordinary workspace note"), strings.Contains(prompt, `user approved: "trusted"`))
 			}

@@ -488,10 +488,10 @@ func (h *LLMTaskHandler) runTaskOnProvider(ctx context.Context, providerName, re
 	segments := h.buildTaskPromptSegments(ctx, task, reviewedInBase)
 	trims, overflow := budgetPromptSegments(contextWindow, taskSystemPrompt, tools, segments)
 	// Never ship a cut-off fact when the ordinary memory segment is trimmed.
-	if recipient.included && !reviewedInBase {
+	if recipient.current != nil && !reviewedInBase {
 		for _, trim := range trims {
 			if trim.Label == "memory" {
-				recipient.included = false
+				recipient.current = nil
 				segments = h.buildTaskPromptSegments(ctx, task, true)
 				trims, overflow = budgetPromptSegments(contextWindow, taskSystemPrompt, tools, segments)
 				break

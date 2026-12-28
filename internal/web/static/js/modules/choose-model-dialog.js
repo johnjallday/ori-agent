@@ -112,6 +112,7 @@ export function openChooseModelDialog({
       }
     });
 
+    let saving = false;
     const onKey = event => {
       if (event.key === 'Escape' && !event.target?.closest?.('.memory-flow'))
         close({ saved: false, model: null });
@@ -119,7 +120,7 @@ export function openChooseModelDialog({
     doc.addEventListener('keydown', onKey);
     let closed = false;
     function close(result) {
-      if (closed) return;
+      if (closed || (saving && !result.saved)) return;
       closed = true;
       doc.removeEventListener('keydown', onKey);
       overlay.remove();
@@ -130,6 +131,7 @@ export function openChooseModelDialog({
 
     cancel.addEventListener('click', () => close({ saved: false, model: null }));
     save.addEventListener('click', async () => {
+      if (saving || closed) return;
       save.disabled = true;
       error.hidden = true;
       const selection = picker.selection();
@@ -138,8 +140,12 @@ export function openChooseModelDialog({
         save.disabled = !picker.selection();
         return;
       }
+      // The save is already confirmed. A late Escape must not report a
+      // cancellation while the server commits the model and permission.
+      saving = cancel.disabled = pickerHost.inert = true;
       const result = await saveDefaultModel(selection, { fetchImpl, memory: choice.memory });
       if (!result.ok) {
+        saving = cancel.disabled = pickerHost.inert = false;
         error.textContent = result.error;
         error.hidden = false;
         // The tool is gone, so what is connected has changed: ask again.

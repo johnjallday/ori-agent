@@ -65,7 +65,7 @@ func TestTaskReviewedMemoryUsesResolvedAssigneeAndRawVariableWithoutDuplicate(t 
 	if section := h.buildTaskMemorySection(ctx, task, true); strings.Contains(section, "trusted") {
 		t.Fatalf("raw variable and structured section would duplicate: %q", section)
 	}
-	if recipient.Check("openai") == nil || recipient.Check("claude") != nil {
+	if recipient.Check(ctx, "openai") == nil || recipient.Check(ctx, "claude") != nil {
 		t.Fatal("prepared memory allowed a different recipient")
 	}
 	untrusted := task

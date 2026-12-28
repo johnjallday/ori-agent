@@ -389,7 +389,7 @@ func injectRuntimeSystemPrompt(
 }
 
 func (ag *resolvedChatAgent) openAICompletion(ctx context.Context, client openai.Client, params openai.ChatCompletionNewParams) (*openai.ChatCompletion, error) {
-	if err := ag.memoryRecipient.Check("openai"); err != nil {
+	if err := ag.memoryRecipient.Check(ctx, "openai"); err != nil {
 		return nil, err
 	}
 	return client.Chat.Completions.New(ctx, params)

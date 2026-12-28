@@ -821,7 +821,7 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 			system:         buildAssistantConversationSystemPrompt(workContext),
 			history:        history,
 			user: func(provider string) string {
-				return buildAssistantConversationUserPrompt(prompt, workContext.forRecipient(provider)) + savedDraft + linkTurnFrom(ctx).prompt()
+				return buildAssistantConversationUserPrompt(prompt, workContext.forRecipient(ctx, provider)) + savedDraft + linkTurnFrom(ctx).prompt()
 			},
 			sources:        promptSources,
 			temperature:    0.6,
@@ -1033,7 +1033,7 @@ func (h *HomeAssistantAskHandler) generateAnswer(ctx context.Context, prompt, in
 		system:  buildHomeSystemPromptWithAssistant(firstRun, workContext),
 		history: history,
 		user: func(provider string) string {
-			return buildHomeUserPromptWithAssistant(prompt, intent, snapshot, workContext.forRecipient(provider))
+			return buildHomeUserPromptWithAssistant(prompt, intent, snapshot, workContext.forRecipient(ctx, provider))
 		},
 		sources:        promptSources,
 		temperature:    0.3,

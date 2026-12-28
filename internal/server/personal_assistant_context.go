@@ -180,6 +180,14 @@ func (a personalAssistantContextAdapter) loadMemory(ctx context.Context, userID 
 	}
 	out.Sources["reviewed_personal_hq_memory"] = agenthttp.PersonalAssistantContextSource{Status: "available"}
 	out.ApprovedMemory = projection.Section
-	out.AllowsMemory = a.knowledge.AllowsMemory
+	out.AllowsMemory = func(sendCtx context.Context, provider string) bool {
+		if !a.knowledge.AllowsMemory(provider) {
+			return false
+		}
+		// A multi-round request or an approval can outlive a fact. Withhold
+		// the prepared section when its current projection has changed.
+		current, err := a.knowledge.HomeProjection(sendCtx, userID, out.HQWorkspaceID, rendered)
+		return err == nil && current != nil && current.Section == projection.Section && a.knowledge.AllowsMemory(provider)
+	}
 	return projection
 }

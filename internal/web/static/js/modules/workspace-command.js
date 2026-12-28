@@ -6,6 +6,7 @@
  * modals and hidden shared hosts — see #workspace-detail-shared-hosts) and
  * renders into #workspaceCommandView.
  */
+import { reviewHireModel } from './memory-provider.js';
 // Shared task-presentation model — single source of truth for task status
 // predicates (and, in later groups, labels/counts/actions). The Map's status
 // predicates delegate here so no surface keeps a parallel copy (FR29).
@@ -6915,7 +6916,7 @@ export class WorkspaceCommandView {
     });
   }
 
-  async submitRoleCreateModal() {
+  async submitRoleCreateModal(reviewModel = reviewHireModel) {
     const form = this.roleCreateForm;
     const roleId = this.roleCreateRoleId;
     if (!form || !roleId) return;
@@ -6951,6 +6952,8 @@ export class WorkspaceCommandView {
     this.roleCreateSubmitting = true;
     let outcome;
     try {
+      if (body.save_default_model && !(await reviewModel(body))) return;
+      if (this.roleCreateForm !== form || this.roleCreateRoleId !== roleId) return;
       outcome = await this.fillRole(roleId, body);
     } finally {
       this.roleCreateSubmitting = false;

@@ -297,3 +297,40 @@ func TestMyMemorySwitchAndRestart(t *testing.T) {
 		})
 	}
 }
+
+func TestMyMemoryCanRevokeWhenApprovalLedgerIsMissing(t *testing.T) {
+	f := newDraftServerFixture(t)
+	addMemory(t, f, "I prefer trains")
+	const provider = "claude"
+	read := func() map[string]any {
+		t.Helper()
+		code, data := f.call(t, http.MethodGet, knowledgePath+"/provider-preview?provider="+provider, nil)
+		if code != 200 {
+			t.Fatal(code, data)
+		}
+		return data
+	}
+	save := func(allowed bool, want int) {
+		t.Helper()
+		localMemoryPost(t, f, knowledgePath+"/provider-choice", map[string]any{"provider": provider, "review": read()["review"], "allowed": allowed}, want)
+	}
+	save(true, 200)
+	path, err := f.builder.workspaceFileStore.GetFolderPath(f.hqID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(path, ".ori", "personal-assistant-knowledge.json"), filepath.Join(path, "ledger-backup")); err != nil {
+		t.Fatal(err)
+	}
+	if code, data := f.call(t, http.MethodGet, knowledgePath, nil); code == 200 {
+		t.Fatalf("shelf treated missing approval records as healthy: %v", data)
+	}
+	if data := read(); data["unavailable"] != true || data["allowed"] != true || len(data["facts"].([]any)) != 0 {
+		t.Fatal(data)
+	}
+	save(false, 200)
+	save(true, 409)
+	if f.builder.configManager.AllowsMemory(provider) {
+		t.Fatal("could not revoke")
+	}
+}

@@ -235,6 +235,33 @@ test('My Memory uses the same approved facts on the bookshelf and Profile', asyn
     await expect(flow.getByRole('status')).toContainText('Saved.');
     expect((await review(name)).allowed).toBe(allowed);
   }
+  // A broken projection must still offer revocation for an existing grant.
+  // Exercise the UI here. The server test removes the ledger and saves for real.
+  await page.route(
+    '**/api/personal-assistant/knowledge/provider-preview?*',
+    route =>
+      route.fulfill({
+        json: {
+          unavailable: true,
+          allowed: true,
+          provider: 'openai',
+          providers: ['openai', 'claude'],
+          facts: [],
+          review: 'withheld'
+        }
+      }),
+    { times: 1 }
+  );
+  await provider.selectOption('openai');
+  await expect(flow).toContainText('My Memory is unavailable');
+  await expect(flow).not.toContainText('No approved facts yet');
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await expect(act('Save choice')).toBeEnabled();
+  await capture('unavailable-revocation');
+  await provider.selectOption('claude');
+  await expect(flow).toContainText(train);
+  await expect(toggle).not.toBeChecked();
   await capture('claude-off');
   await toggle.check();
   await page.route(
@@ -259,6 +286,8 @@ test('My Memory uses the same approved facts on the bookshelf and Profile', asyn
   await act('Preview text').click();
   await expect(flow.locator('pre')).toHaveText(expected);
   await capture('mobile-copy');
+  const sentinel = 'Keep this clipboard content unchanged.';
+  await page.evaluate(text => navigator.clipboard.writeText(text), sentinel);
   const api = '/api/personal-assistant/knowledge';
   const all = (await (await request.get(api)).json()).items;
   const saved = all.find((item: { text: string }) => item.text === trip);
@@ -268,7 +297,7 @@ test('My Memory uses the same approved facts on the bookshelf and Profile', asyn
   expect(forget.ok()).toBeTruthy();
   await act('Copy text').click();
   await expect(flow).toContainText('Review again');
-  expect(await clipboard()).toBe(expected);
+  expect(await clipboard()).toBe(sentinel);
   await capture('stale');
   await act('Review current facts').click();
   await expect(flow.getByRole('checkbox')).toHaveCount(2);

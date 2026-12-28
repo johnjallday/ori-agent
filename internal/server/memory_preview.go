@@ -17,24 +17,20 @@ import (
 )
 
 type memoryPreview struct {
-	Allowed   bool `json:"allowed"`
-	decision  config.MemoryDecision
-	Provider  string                        `json:"provider"`
-	Providers []string                      `json:"providers"`
-	Facts     []personalassistant.MemoryFit `json:"facts"`
-	Review    string                        `json:"review"`
+	Unavailable bool `json:"unavailable,omitempty"`
+	Allowed     bool `json:"allowed"`
+	decision    config.MemoryDecision
+	Provider    string                        `json:"provider"`
+	Providers   []string                      `json:"providers"`
+	Facts       []personalassistant.MemoryFit `json:"facts"`
+	Review      string                        `json:"review"`
 }
 
 // Do not use the assistant status or provider listing here. Both can
 // probe model availability. This is a local simulation of an ordinary turn.
 func (s *Server) memoryPreview(ctx context.Context, provider string) (*memoryPreview, error) {
-	if s.Storage == nil || s.Storage.PersonalAssistant == nil || s.Core == nil || s.Core.ConfigManager == nil {
+	if s.Core == nil || s.Core.ConfigManager == nil {
 		return nil, personalassistant.ErrRepairNeeded
-	}
-	user := userprofile.LocalUserID
-	binding, _, err := s.Storage.PersonalAssistant.ActiveLocalIdentity(ctx, user)
-	if err != nil {
-		return nil, err
 	}
 	defaultProvider, model := s.Core.ConfigManager.GetSystemModel()
 	if provider == "" {
@@ -47,18 +43,30 @@ func (s *Server) memoryPreview(ctx context.Context, provider string) (*memoryPre
 	if provider == "" {
 		return nil, personalassistant.ErrConflict
 	}
-	adapter := personalAssistantContextAdapter{workspaces: s.Storage.WorkspaceStore, knowledge: s.Storage.PersonalAssistantKnowledge}
-	work := &agenthttp.PersonalAssistantWorkContext{HQWorkspaceID: binding.HQWorkspaceID, State: "active", Sources: map[string]agenthttp.PersonalAssistantContextSource{}}
-	projected := adapter.loadMemory(ctx, user, work)
-	if projected == nil {
-		return nil, personalassistant.ErrRepairNeeded
+	// Revocation must remain possible even when there is no usable Home
+	// projection. An unavailable preview can never establish a new grant.
+	result := &memoryPreview{Provider: provider, Providers: config.ValidProviders(), Unavailable: true, Facts: []personalassistant.MemoryFit{}}
+	user := userprofile.LocalUserID
+	var binding personalassistant.KnowledgeBinding
+	var ordinary string
+	if s.Storage != nil && s.Storage.PersonalAssistant != nil {
+		current, _, err := s.Storage.PersonalAssistant.ActiveLocalIdentity(ctx, user)
+		if err == nil {
+			binding = current
+			adapter := personalAssistantContextAdapter{workspaces: s.Storage.WorkspaceStore, knowledge: s.Storage.PersonalAssistantKnowledge}
+			work := &agenthttp.PersonalAssistantWorkContext{HQWorkspaceID: binding.HQWorkspaceID, State: "active", Sources: map[string]agenthttp.PersonalAssistantContextSource{}}
+			if projected := adapter.loadMemory(ctx, user, work); projected != nil {
+				result.Facts = projected.Facts
+				result.Unavailable = false
+				ordinary = work.HQMemory
+			}
+		}
 	}
-	result := &memoryPreview{Provider: provider, Providers: config.ValidProviders(), Facts: projected.Facts}
 	result.Allowed = s.Core.ConfigManager.AllowsMemory(provider)
 	result.decision = config.MemoryDecision{Previous: result.Allowed, DefaultProvider: defaultProvider, DefaultModel: model}
 	// A confirmation becomes stale even if the number of included facts
 	// stays the same. Keep ordinary memory and identity out of the response.
-	data, err := json.Marshal([]any{binding, defaultProvider, model, work.HQMemory, result})
+	data, err := json.Marshal([]any{binding, defaultProvider, model, ordinary, result})
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +89,7 @@ func (s *Server) reviewMemoryDecision(r *http.Request, provider, review string, 
 		return nil, config.ErrMemoryDecisionChanged
 	}
 	current, err := s.memoryPreview(r.Context(), provider)
-	if err != nil || current.Review != review {
+	if err != nil || current.Review != review || (current.Unavailable && allowed && !current.Allowed) {
 		return nil, config.ErrMemoryDecisionChanged
 	}
 	current.decision.Allowed = allowed

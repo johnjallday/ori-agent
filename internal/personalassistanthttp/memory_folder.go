@@ -189,6 +189,15 @@ func (h *Handler) SaveMemoryFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d memoryDestination) write(content string) error {
+	return d.publish(func(file *os.File) error {
+		if _, err := file.WriteString(content); err != nil {
+			return err
+		}
+		return durable.Sync(file)
+	})
+}
+
+func (d memoryDestination) publish(write func(*os.File) error) (err error) {
 	parent, err := os.OpenRoot(d.path) // #nosec G304 G703 -- server-held, rechecked selection, verified below before any writes
 	if err != nil {
 		return err
@@ -205,6 +214,15 @@ func (d memoryDestination) write(content string) error {
 	if err != nil || !info.IsDir() {
 		return os.ErrInvalid
 	}
+	defer func() {
+		// On failure remove only our own new directory, and only if it
+		// is still empty. Never recursively remove user files.
+		if err != nil {
+			if now, e := parent.Lstat(memoryDirectory); e == nil && os.SameFile(now, info) {
+				_ = parent.Remove(memoryDirectory)
+			}
+		}
+	}()
 	dir, err := parent.OpenRoot(memoryDirectory)
 	if err != nil {
 		return err
@@ -214,13 +232,32 @@ func (d memoryDestination) write(content string) error {
 	if err != nil || !os.SameFile(current, info) {
 		return os.ErrInvalid
 	}
-	file, err := dir.OpenFile(memoryFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	// Publish the complete, closed file with a no-replace link. A write
+	// failure cannot expose a partial About me.md to a watching application.
+	stage := ".ori-" + uuid.NewString() + ".tmp"
+	file, err := dir.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
-	_, writeErr := file.WriteString(content)
-	if writeErr == nil {
-		writeErr = durable.Sync(file)
+	staged, statErr := file.Stat()
+	if statErr != nil {
+		return errors.Join(statErr, file.Close())
 	}
-	return errors.Join(writeErr, file.Close())
+	sameStage := func() bool {
+		current, e := dir.Lstat(stage)
+		return e == nil && os.SameFile(current, staged)
+	}
+	defer func() {
+		if sameStage() {
+			err = errors.Join(err, dir.Remove(stage))
+		}
+	}()
+	writeErr := write(file)
+	if e := errors.Join(writeErr, file.Close()); e != nil {
+		return e
+	}
+	if !sameStage() {
+		return os.ErrInvalid
+	}
+	return dir.Link(stage, memoryFile)
 }

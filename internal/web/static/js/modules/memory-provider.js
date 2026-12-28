@@ -24,6 +24,12 @@ export function fitSummary(facts) {
   return { included, skipped };
 }
 
+// Hires can fill an unset Default model. These forms own the hire only,
+// so the existing per-provider choice is visible and never modified here.
+export function reviewHireModel({ provider, model }) {
+  return reviewProviderMemory({ provider, model, linked: true });
+}
+
 // Without a proposed model this is an independent local comparison. In a
 // model editor, return to its own save path only after an explicit decision.
 export function reviewProviderMemory(selection = null) {
@@ -96,7 +102,14 @@ export function reviewProviderMemory(selection = null) {
     }
     list('Likely to fit · ' + included.length, included);
     list('Left out · ' + skipped.length, skipped);
-    if (!data.facts.length) preview.append(node('p', 'No approved facts yet.'));
+    if (data.unavailable) {
+      preview.append(
+        node(
+          'p',
+          'My Memory is unavailable. Check your assistant and Personal HQ in Profile. The facts that would fit are unknown.'
+        )
+      );
+    } else if (!data.facts.length) preview.append(node('p', 'No approved facts yet.'));
     const note = node(
       'p',
       'Estimate for an ordinary Home reply with approved memory on. Other HQ entries use space first. Your profile, workspace memory, recent conversation and connected sources may still accompany a request.',
@@ -106,7 +119,8 @@ export function reviewProviderMemory(selection = null) {
     const toggle = node('input');
     toggle.type = 'checkbox';
     toggle.checked = data.allowed;
-    toggle.disabled = linked;
+    const readOnly = linked || (data.unavailable && !data.allowed);
+    toggle.disabled = readOnly;
     const target = names[data.provider] || data.provider;
     const permission = node('label');
     permission.append(toggle, node('strong', 'Use approved facts with ' + target));
@@ -114,7 +128,7 @@ export function reviewProviderMemory(selection = null) {
     choice.append(permission, detail);
     if (linked)
       choice.append(
-        node('small', 'Change this choice in My Memory. This agent shares the Default model.')
+        node('small', 'This change keeps the saved choice. You can change it in My Memory.')
       );
     const refresh = button('Refresh', () => load(data.provider));
     const confirm = button(
@@ -164,6 +178,14 @@ export function reviewProviderMemory(selection = null) {
     function describe() {
       status.textContent = '';
       confirm.disabled = !modelChange && toggle.checked === data.allowed;
+      if (data.unavailable) {
+        detail.textContent = toggle.checked
+          ? 'Access is on for ' +
+            target +
+            '. Turning it off also stops use in workspace chat and tickets.'
+          : 'Off for ' + target + '. A working preview is needed to turn access on.';
+        return;
+      }
       detail.textContent = toggle.checked
         ? 'Your assistant can use approved facts with ' +
           target +

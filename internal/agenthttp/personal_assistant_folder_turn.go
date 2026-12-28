@@ -300,7 +300,7 @@ func (h *HomeAssistantAskHandler) answerFolderTurn(ctx context.Context, prompt s
 			system:  buildAssistantConversationSystemPrompt(workContext) + instructions + folderReplyPresentation(conversation, turn),
 			history: conversation.history,
 			user: func(provider string) string {
-				return buildAssistantConversationUserPrompt(prompt, workContext.forRecipient(provider)) + suffix
+				return buildAssistantConversationUserPrompt(prompt, workContext.forRecipient(ctx, provider)) + suffix
 			},
 			sources: h.Sources, temperature: 0.6,
 		})
