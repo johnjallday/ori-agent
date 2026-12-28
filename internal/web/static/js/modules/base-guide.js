@@ -1,0 +1,519 @@
+import { chromeText as text } from './workspace-command-chrome.js';
+import { node, button } from './personal-vault.js';
+import { sourcePicker } from './base-guide-sources.js';
+
+const helpOptions = [
+  'Keep track of new information',
+  'Organize resources',
+  'Track decisions and progress',
+  'Suggest next steps'
+];
+
+export function guideManager(c) {
+  const roster = c.roleRoster;
+  if (!c.page?.interestBase || roster?.workspace_id !== c.workspaceId()) return '';
+  const role = roster.roles?.find(
+    r => r.role_id === 'group-manager' && r.primary && r.scope === 'home'
+  );
+  return role?.state === 'filled' &&
+    !role.read_only &&
+    !role.needs_clear &&
+    role.agent?.name === roster.entry_agent_name
+    ? role.agent?.name || ''
+    : '';
+}
+
+export async function guideRequest(id, body, request = fetch) {
+  const response = await request('/api/workspaces/' + encodeURIComponent(id) + '/base-guide', {
+    cache: 'no-store',
+    ...(body
+      ? {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        }
+      : {})
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data)
+    throw Error(
+      data?.error?.message ||
+        data?.message ||
+        (typeof data?.error === 'string' && data.error) ||
+        'Couldn’t verify setup. Reopen to check.'
+    );
+  if (
+    body?.action === 'preview'
+      ? !data.review || !data.provider || !data.model
+      : body?.action === 'suggest'
+        ? !Array.isArray(data.areas) || !data.areas.length
+        : !data.revision || !data.manager
+  )
+    throw Error('Couldn’t verify the response. Reopen to check.');
+  return data;
+}
+
+function offerState(c) {
+  const manager = guideManager(c);
+  const state = c.baseGuide;
+  return manager && state?.id === c.workspaceId() && state.manager === manager ? state : null;
+}
+
+const control = (action, label) =>
+  `<button type="button" data-guide="${action}">${text(label)}</button>`;
+
+export function baseGuideHTML(c) {
+  const state = offerState(c);
+  if (!state) return '';
+  if (state.error)
+    return `<div class="base-offer"><span role="alert">${text(state.error)}</span>${control('retry', 'Check setup')}</div>`;
+  const g = state.data;
+  if (!g) return '';
+  const saved = g.confirmed;
+  const later = g.later && !saved;
+  const title = g.draft
+    ? 'Continue setup'
+    : saved
+      ? 'Edit setup'
+      : later
+        ? 'Set up with ' + g.manager
+        : 'Let’s set up';
+  if (later) return `<div class="base-offer is-later">${control('open', title)}</div>`;
+  const copy = g.draft
+    ? 'Ready to pick up where we left off? Step ' + g.step + ' of 4.'
+    : saved
+      ? saved.purpose
+      : 'I can help you bring your materials together and decide what to focus on.';
+  const action = g.draft
+    ? control('discard', 'Discard draft')
+    : saved
+      ? control('chat', 'Talk to ' + g.manager)
+      : control('later', 'Maybe later');
+  return `<section class="base-offer" aria-label="Base setup">
+      ${c.agentCharacterHTML?.({ name: g.manager }) || ''}
+      <div class="guide-message"><strong>${text(g.manager)} · Base manager</strong><p>${text(copy)}</p>
+      ${!g.draft && saved?.areas?.length ? '<div class="guide-areas">' + saved.areas.map(area => '<span>' + text(area) + '</span>').join('') + '</div>' : ''}</div>
+      <div class="guide-buttons">${control('open', title)}${action}</div>
+    </section>`;
+}
+
+function chat(c, id, manager) {
+  const opener = c.container.querySelector('[data-guide="open"]');
+  if (!opener || !window.PersonalAssistantPanel?.openManager?.(opener, id, manager))
+    window.Toast?.info('Open your manager’s chat from this Base when it’s available.');
+}
+
+export function bindBaseGuide(c, host, env) {
+  const { id, active } = env;
+  const manager = guideManager(c);
+  function load() {
+    const state = { id, manager };
+    c.baseGuide = state;
+    guideRequest(id)
+      .then(data => {
+        if (data.manager !== manager) throw Error('Your manager changed. Reload this Base.');
+        state.data = data;
+      })
+      .catch(error => {
+        state.error = error.message;
+      })
+      .finally(() => {
+        if (active() && offerState(c) === state) c.render();
+      });
+  }
+  if (!manager) c.baseGuide = null;
+  else if (!offerState(c)) load();
+  host.querySelector('[data-home-press="add-sources"]')?.addEventListener('click', () => {
+    if (active()) openGuide(c, env, null);
+  });
+  const offer = host.querySelector('.base-offer');
+  if (offer && c.focusBaseOffer === id) {
+    c.focusBaseOffer = null;
+    // Wait for Bootstrap to release the hire/assign modal's focus trap.
+    const focus = () =>
+      requestAnimationFrame(() => {
+        if (!active() || manager !== guideManager(c)) return;
+        const next = c.container.querySelector('.base-offer [data-guide]');
+        next?.focus({ preventScroll: true });
+        next?.closest('.base-offer')?.scrollIntoView({ block: 'center' });
+      });
+    const modal = document.querySelector(
+      '#addAgentModal.show, #workspace-detail-add-agent-modal.show'
+    );
+    if (modal) modal.addEventListener('hidden.bs.modal', focus, { once: true });
+    else focus();
+  }
+  offer?.addEventListener('click', async event => {
+    const action = event.target.closest('[data-guide]')?.dataset.guide;
+    const state = offerState(c);
+    if (!action || !active() || !state || state.busy) return;
+    if (action === 'retry') return load();
+    if (
+      action === 'discard' &&
+      !window.confirm(
+        'Discard your private setup draft? Saved preferences and materials will stay in this Base.'
+      )
+    )
+      return;
+    state.busy = true;
+    try {
+      const check = action === 'open' || action === 'chat';
+      const data = await guideRequest(id, check ? null : { action, revision: state.data.revision });
+      if (!active() || offerState(c) !== state) return;
+      if (data.manager !== manager) throw Error('Your manager changed. Reload this Base.');
+      state.data = data;
+      if (action === 'open') openGuide(c, env, state);
+      else if (action === 'chat') chat(c, id, manager);
+      else c.render();
+    } catch (error) {
+      if (active() && offerState(c) === state) {
+        state.error = error.message;
+        c.render();
+      }
+    } finally {
+      state.busy = false;
+    }
+  });
+}
+
+function openGuide(c, env, state) {
+  if (document.querySelector('dialog.home-review[open]')) return;
+  const { id } = env;
+  const guided = !!state;
+  const dialog = node('dialog', '', 'home-review base-guide');
+  const active = () => dialog.open && env.active() && (!state || offerState(c) === state);
+  const manager = state?.manager;
+  const saved = state?.data.draft || state?.data.confirmed;
+  const selected = new Set();
+  let purpose = saved?.purpose || '';
+  let areas = [...(saved?.areas || [])];
+  const help = new Set(saved?.help);
+  let step = guided ? state.data.step || 1 : 2;
+  let preview = null;
+  let locked = false;
+  const header = node('header');
+  const body = node('section');
+  const footer = node('footer');
+  const heading = node('h2');
+  const notice = node('p');
+  heading.id = 'guide-question';
+  heading.tabIndex = -1;
+  dialog.setAttribute('aria-labelledby', heading.id);
+  dialog.append(header, body, notice, footer);
+  const status = (message, alert = false) => {
+    notice.setAttribute('role', alert ? 'alert' : 'status');
+    notice.textContent = message;
+    notice.scrollTop = 0;
+  };
+  function busy(value) {
+    locked = value;
+    dialog.setAttribute('aria-busy', String(value));
+    for (const part of [header, body, footer]) part.inert = value;
+  }
+  function leave(ask = false) {
+    dialog.close();
+    if (!env.active()) return;
+    if (state) c.render();
+    const trigger = c.container.querySelector(
+      state ? '[data-guide="open"]' : '.interest-base .music-add > summary'
+    );
+    trigger?.focus();
+    if (ask && state && offerState(c) === state) chat(c, id, manager);
+  }
+  function preferences() {
+    const values = {
+      purpose: purpose.trim(),
+      areas: areas.map(a => a.trim()).filter(Boolean),
+      help: [...help]
+    };
+    if (new Set(values.areas.map(a => a.toLowerCase())).size !== values.areas.length)
+      throw Error('Give each area a different name or clear the extra row.');
+    return values;
+  }
+  async function run(fn) {
+    if (locked) return;
+    if (!active()) return leave();
+    busy(true);
+    status('Saving…');
+    try {
+      await fn();
+    } catch (error) {
+      if (active()) status(error.message || 'Couldn’t verify setup. Reopen to check.', true);
+    } finally {
+      busy(false);
+      if (!active() && dialog.open) leave();
+    }
+  }
+  async function write(action, to) {
+    const data = await guideRequest(id, {
+      action,
+      revision: state.data.revision,
+      step: to,
+      preferences: preferences()
+    });
+    if (!active() || data.manager !== manager)
+      throw Error('Your manager changed. Reopen this Base.');
+    state.data = data;
+  }
+  const pause = ask =>
+    run(async () => {
+      await write('pause', step);
+      leave(ask);
+    });
+  const go = to =>
+    run(async () => {
+      await write('pause', to);
+      step = to;
+      preview = null;
+      render();
+    });
+  const next = (label, fn) => {
+    const b = button(label, fn);
+    b.type = 'submit';
+    footer.append(b);
+    return b;
+  };
+  function requestAreas(send) {
+    return run(async () => {
+      status(send ? 'Asking ' + manager + '…' : 'Checking the model…');
+      const result = await guideRequest(id, {
+        action: send ? 'suggest' : 'preview',
+        revision: state.data.revision,
+        preferences: { purpose: purpose.trim() },
+        titles: [...selected],
+        ...(send ? { review: preview.review } : {})
+      });
+      if (!active()) return;
+      if (!send) {
+        preview = result;
+        render();
+        return;
+      }
+      areas = result.areas;
+      step = 3;
+      preview = null;
+      render('Here are my suggestions. You can edit or remove any of them.');
+    });
+  }
+  function purposeStep() {
+    heading.textContent = 'What would you like to do with this Base?';
+    const input = node('input');
+    input.type = 'text';
+    input.maxLength = 600;
+    input.value = purpose;
+    input.autocomplete = 'off';
+    input.placeholder =
+      c.baseCollection?.collected?.appearance === 'travel'
+        ? 'Plan a trip and collect places to visit'
+        : 'Collect ideas, organize references and plan my next project';
+    const label = node('label', 'Your purpose for ' + c.page.workspace.name);
+    label.append(input);
+    body.append(
+      node(
+        'p',
+        'Tell me what you’re working on in a sentence. I’ll use that to help you organize it.'
+      ),
+      label,
+      node(
+        'small',
+        'Your draft stays private on this device. You decide what to send for suggestions.'
+      )
+    );
+    const ask = button('Talk to ' + manager, () => pause(true));
+    body.append(ask, node('small', 'Pauses setup and opens chat without sending your draft.'));
+    const advance = next('Continue', () => go(2));
+    advance.disabled = !purpose.trim();
+    input.oninput = () => {
+      purpose = input.value;
+      advance.disabled = !purpose.trim();
+    };
+    input.onkeydown = e => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        advance.click();
+      }
+    };
+  }
+  function sourcesStep() {
+    heading.textContent = guided ? 'What do you already have?' : 'Add to Base';
+    body.append(
+      node(
+        'p',
+        'Add anything useful. Each item is saved separately and stays here if you leave setup.'
+      )
+    );
+    sourcePicker(c, { ...env, active, busy, render, status, guided, selected }, body);
+    if (!guided) {
+      next('Done', () => leave());
+      return;
+    }
+    body.append(
+      button('Enter my own areas', () => go(3)),
+      button('Skip to preferences', () => go(4))
+    );
+    next('Review for suggestions', () => requestAreas(false));
+  }
+  function reviewSend() {
+    heading.textContent = 'Share this for suggestions?';
+    body.append(
+      node(
+        'p',
+        'Send only this purpose and the titles below to ' +
+          preview.provider +
+          ' · ' +
+          preview.model +
+          '. No files, web pages or note contents are included.'
+      )
+    );
+    const summary = node('div', '', 'guide-summary');
+    summary.append(
+      node('small', 'Purpose'),
+      node('strong', purpose.trim()),
+      node('small', 'Titles'),
+      node('span', [...selected].join(' · ') || 'None selected')
+    );
+    body.append(summary);
+    if (preview.codex_cli)
+      body.append(
+        node(
+          'p',
+          'Uses your Codex sign-in without tools. Codex controls the connection and may retry. Ori can’t verify the final endpoint or limit generated tokens. Timeout is 45 seconds. Replies up to 16 KiB.'
+        )
+      );
+    if (areas.some(a => a.trim()))
+      body.append(
+        node(
+          'p',
+          'New suggestions will replace the areas in this draft. Your confirmed preferences stay in effect until you save.'
+        )
+      );
+    body.append(button('Enter my own areas', () => go(3)));
+    next('Send and suggest areas', () => requestAreas(true));
+  }
+  function areaStep() {
+    heading.textContent = 'What should we focus on?';
+    body.append(
+      node(
+        'p',
+        'Choose up to six areas for this Base. These guide our conversations. They won’t move files or create projects.'
+      )
+    );
+    const rows = node('div', '', 'guide-editor');
+    function paint() {
+      rows.replaceChildren();
+      if (!areas.length) areas.push('');
+      areas.forEach((value, i) => {
+        const row = node('div');
+        const input = node('input');
+        input.setAttribute('aria-label', 'Area ' + (i + 1));
+        input.maxLength = 80;
+        input.placeholder = 'Area ' + (i + 1);
+        input.value = value;
+        input.oninput = () => {
+          areas[i] = input.value;
+        };
+        const remove = button('Remove', () => {
+          areas.splice(i, 1);
+          paint();
+          rows.querySelector('input').focus();
+        });
+        remove.setAttribute('aria-label', 'Remove area ' + (i + 1));
+        row.append(input, remove);
+        rows.append(row);
+      });
+      if (areas.length < 6)
+        rows.append(
+          button('Add area', () => {
+            areas.push('');
+            paint();
+            [...rows.querySelectorAll('input')].at(-1).focus();
+          })
+        );
+    }
+    paint();
+    body.append(
+      rows,
+      button('Skip areas', () => {
+        areas = [];
+        go(4);
+      })
+    );
+    next('Continue', () => go(4));
+  }
+  function helpStep() {
+    heading.textContent = 'How can I help going forward?';
+    const summary = node('div', '', 'guide-summary');
+    summary.append(
+      node('small', 'Your purpose'),
+      node('strong', purpose.trim()),
+      node('small', 'Focus areas'),
+      node(
+        'span',
+        areas
+          .map(a => a.trim())
+          .filter(Boolean)
+          .join(' · ') || 'None'
+      )
+    );
+    body.append(summary);
+    for (const option of helpOptions) {
+      const label = node('label');
+      const box = node('input');
+      box.type = 'checkbox';
+      box.checked = help.has(option);
+      box.onchange = () => (box.checked ? help.add(option) : help.delete(option));
+      label.append(box, option);
+      body.append(label);
+    }
+    body.append(
+      node(
+        'p',
+        'Saving shares these preferences with ' +
+          manager +
+          ' in your Base chats. Nothing will run in the background.'
+      )
+    );
+    next('Save setup', () =>
+      run(async () => {
+        await write('confirm');
+        leave();
+      })
+    );
+  }
+  function render(message = '') {
+    busy(false);
+    status('');
+    header.replaceChildren(
+      node('strong', guided ? manager + ' · Step ' + step + ' of 4' : 'Your materials')
+    );
+    if (guided) header.append(button('Pause', () => pause(false)));
+    footer.replaceChildren();
+    if (guided)
+      footer.append(
+        button(step === 1 ? 'Cancel' : 'Back', () => {
+          if (preview) {
+            preview = null;
+            render();
+          } else if (step === 1) leave();
+          else {
+            step--;
+            render();
+          }
+        })
+      );
+    body.replaceChildren(heading);
+    if (preview) reviewSend();
+    else [purposeStep, sourcesStep, areaStep, helpStep][step - 1]();
+    dialog.scrollTop = body.scrollTop = 0;
+    heading.focus({ preventScroll: true });
+    if (message) status(message);
+  }
+  dialog.addEventListener('cancel', e => {
+    e.preventDefault();
+    if (!locked) leave();
+  });
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+  render();
+}

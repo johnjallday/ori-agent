@@ -196,7 +196,9 @@ function songPicker(id, chosen = null) {
 
 function sheet({ trigger, active, restoreFocus }, heading) {
   const doc = trigger.ownerDocument;
-  if (!active() || doc.querySelector('dialog.home-review[open]')) return null;
+  const parent = trigger.closest?.('dialog.base-guide[open]');
+  if (!active() || [...doc.querySelectorAll('dialog.home-review[open]')].some(d => d !== parent))
+    return null;
   const dialog = node('dialog', '', 'home-review music-links music-collected');
   const title = node('h2', heading);
   title.id = 'music-collected-heading';

@@ -117,7 +117,13 @@ export async function linkChosenFolder(workspaceId, selectionToken, suggestFrom,
  * form works where the system dialog is off. `onChosen` gets the link; a
  * refusal is shown in the dialog and links nothing; cancelling links nothing.
  */
-export function openChooseFolder({ workspaceId, suggestFrom, onChosen, fetchImpl } = {}) {
+export function openChooseFolder({
+  workspaceId,
+  suggestFrom,
+  onChosen,
+  fetchImpl,
+  copy = CHOOSE_FOLDER_COPY
+} = {}) {
   const title = 'Choose a folder';
   const request = fetchImpl || globalThis.fetch;
   const link = async selection => {
@@ -130,7 +136,7 @@ export function openChooseFolder({ workspaceId, suggestFrom, onChosen, fetchImpl
     title,
     workspaceId,
     fetchImpl,
-    copy: [CHOOSE_FOLDER_COPY],
+    copy: [copy],
     onSelect: selection => link(selection.selectionToken),
     onChoose: async () => {
       try {

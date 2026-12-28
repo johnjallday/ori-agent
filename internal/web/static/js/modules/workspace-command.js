@@ -6784,7 +6784,7 @@ export class WorkspaceCommandView {
     if (contextTitle) contextTitle.textContent = row.label + ' · ' + row.designation;
     if (contextText) {
       contextText.textContent = baseHire
-        ? row.description + ' Choose Hire manager to add this agent to your Base.'
+        ? row.description + ' After hiring, your manager can guide you through setup.'
         : row.description
           ? row.description + ' It is created and attached to this workspace immediately.'
           : 'This agent is created and attached to this workspace immediately.';
@@ -6986,6 +6986,9 @@ export class WorkspaceCommandView {
       const hire = this.container?.querySelector('[data-home-press="hire-manager"]');
       if (hire) return hire.focus();
     }
+    // The successful Base hire hands focus to the invitation in Overview.
+    if (this.page?.interestBase && roleId === 'group-manager' && this.roleRoster?.filled_count)
+      return;
     window.WorkspaceRoleRoster?.focusRole(
       this.container?.querySelector('[data-cmd-role-roster]'),
       roleId
@@ -7029,6 +7032,14 @@ export class WorkspaceCommandView {
         return { ok: true };
       }
       this.roleRoster = data?.roles || this.roleRoster;
+      if (
+        this.page?.interestBase &&
+        roleId === 'group-manager' &&
+        workspaceId === this.workspaceId()
+      ) {
+        this.baseGuide = null;
+        this.focusBaseOffer = workspaceId;
+      }
       this.mountRoleRoster();
       this.announceRoleChange(roleId, body.name + ' now fills');
       void this.ensureGroupTemplateStatus();

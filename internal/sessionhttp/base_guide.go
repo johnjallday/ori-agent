@@ -32,9 +32,9 @@ type guideState struct {
 
 type baseGuide struct {
 	guideState
-	Manager                          string `json:"manager"`
-	Revision                         string `json:"revision"`
-	instance, binding, savedRevision string
+	Manager                string `json:"manager"`
+	Revision               string `json:"revision"`
+	binding, savedRevision string
 }
 
 type guideAction struct {
@@ -107,7 +107,7 @@ func (h *Handler) readBaseGuide(ctx context.Context, ws *workspace.Workspace, ow
 	if err != nil || !ok || agent == nil || agent.Status == types.AgentStatusDisabled {
 		return nil, sql.ErrNoRows
 	}
-	g := &baseGuide{Manager: name, instance: instance, binding: musicDigest(owner, ws.ID, instance, name)}
+	g := &baseGuide{Manager: name, binding: musicDigest(owner, ws.ID, instance, name)}
 	var binding, raw string
 	err = h.store.DB().QueryRowContext(ctx, `SELECT binding, revision, state FROM base_guides WHERE owner_id=? AND base_id=?`, owner, ws.ID).Scan(&binding, &g.savedRevision, &raw)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {

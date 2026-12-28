@@ -2,6 +2,7 @@
 // Appearance changes labels only. It cannot activate a plugin or import places.
 import { chromeText as text } from './workspace-command-chrome.js';
 import { roomHTML, studyObjects, travelObjects } from './base-room.js';
+import { baseGuideHTML, bindBaseGuide } from './base-guide.js';
 import { openMusicProject } from './music-project.js';
 import { collectedPanel } from './music-base-overview.js';
 import {
@@ -48,6 +49,7 @@ export function interestBaseHTML(c) {
     : '';
   const add = view
     ? `<details class="music-add"><summary>Add to Base</summary><div>
+      ${press('add-sources', 'Folders, files & workspaces')}
       ${press('add-resource', travel ? 'Place' : 'Resource')}
       ${press('add-idea', travel ? 'Trip idea' : 'Idea')}
       ${press('add-reference', 'Web reference')}
@@ -85,7 +87,7 @@ export function interestBaseHTML(c) {
     <p role="status">${ready ? 'Your collection could not be read.' : 'Loading your collection…'}</p>${ready ? press('retry', 'Try again') : ''}</section>`
         )
         .join('');
-  return `<div class="interest-base home-experience">${room}<div class="base-material">${panels}</div></div>`;
+  return `<div class="interest-base home-experience">${baseGuideHTML(c)}${room}<div class="base-material">${panels}</div></div>`;
 }
 
 // A late read must never replace another room's contents or a later save.
@@ -129,6 +131,7 @@ export function bindInterestBase(c, root) {
     c.baseCollection = null;
     await loadBaseRoom(c);
   };
+  bindBaseGuide(c, host, { id, active, refresh });
   const update = async (trigger, change) => {
     // Each note receives an absolute pin state. Keep the other controls usable.
     if (!active() || !view || trigger.disabled) return;

@@ -1,0 +1,224 @@
+import { test, expect } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { installLocalCdn } from './helpers/offline-cdn';
+import { client, sandboxHome } from './helpers/music-shortlist-base';
+
+// Run only against a disposable wt demo with LM_STUDIO_BASE_URL pointing to
+// an unused loopback port. The stand-in records the actual provider request.
+const sandbox = process.env.ORI_BASE_GUIDE_SANDBOX;
+test.skip(!sandbox, 'Requires an isolated Base setup demo');
+
+test('a custom Base learns from selected titles and keeps only reviewed preferences', async ({
+  page,
+  request,
+  baseURL
+}) => {
+  test.setTimeout(100000);
+  page.setDefaultTimeout(10000);
+  expect(baseURL).toMatch(/^http:\/\/localhost:\d+$/);
+  const root = realpathSync(sandbox!);
+  expect(readFileSync(join(root, '.ori-demo-owner'), 'utf8').trim()).toBe(
+    'worktree=' + realpathSync('.')
+  );
+  const home = await sandboxHome(request, root);
+  expect([root, join(root, 'home')]).toContain(home);
+  const serverURL = new URL(process.env.LM_STUDIO_BASE_URL!);
+  expect(serverURL.hostname).toBe('127.0.0.1');
+  const calls: string[] = [];
+  const chats: string[] = [];
+  const model = createServer(async (req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/v1/models')
+      return res.end(JSON.stringify({ data: [{ id: 'local-guide', object: 'model' }] }));
+    let raw = '';
+    for await (const piece of req) raw += piece;
+    const query = JSON.parse(raw);
+    const guide = raw.includes('distinct subject headings');
+    if (guide) calls.push(raw);
+    if (raw.includes('Which room should we talk about first?')) chats.push(raw);
+    const content = guide
+      ? JSON.stringify({ areas: ['Kitchen design', 'Bathroom finishes', 'Contractors'] })
+      : 'Ready.';
+    res.end(
+      JSON.stringify({
+        model: query.model,
+        choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content } }]
+      })
+    );
+  });
+  model.listen(Number(serverURL.port), '127.0.0.1');
+  await once(model, 'listening');
+  try {
+    const { post, get } = client(request);
+    const token = randomUUID().slice(0, 5);
+    const folder = join(home, 'Quotes ' + token);
+    mkdirSync(folder);
+    writeFileSync(join(folder, 'private-estimate.txt'), 'No automatic reads.');
+    const paths = await get('/api/settings/workspace-root');
+    expect(paths.default_workspace_root).toBe(join(home, 'Ori Workspaces'));
+    await post('/api/onboarding/skip', {});
+    await post('/api/settings/workspace-root', { workspace_root: paths.default_workspace_root });
+    await post('/api/settings/system-model', { provider: 'lmstudio', model: 'local-guide' });
+    await installLocalCdn(page);
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.message));
+    const visits: string[] = [];
+    page.on('request', r => {
+      if (r.url().includes('example.com/tiles')) visits.push(r.url());
+    });
+    const shots = process.env.ORI_GUIDE_SHOTS || 'tasks/evidence-guided-interest-bases';
+    const shot = async (name: string) => {
+      await page.screenshot({ path: join(shots, name + '.png'), animations: 'disabled' });
+      expect(
+        await page
+          .locator('dialog.base-guide[open]')
+          .evaluateAll(nodes => nodes.every(el => el.scrollWidth <= el.clientWidth + 1))
+      ).toBeTruthy();
+    };
+    const name = 'Home renovation ' + token;
+    const project = 'Kitchen ' + token;
+    await post('/api/workspaces', {
+      name: project,
+      kind: 'workspace',
+      blank: true,
+      create_template_agents: false
+    });
+    await page.goto('/?view=map');
+    const button = (label: string) => page.getByRole('button', { name: label, exact: true });
+    await button('Add Base').click();
+    await page.getByLabel('Base name').fill(name);
+    await button('Create Base').click();
+    const room = page.locator('.interest-base');
+    await room.getByRole('button', { name: 'Hire a manager' }).click();
+    const hiring = page.getByRole('dialog', { name: 'Hire a manager' });
+    await hiring.locator('[data-agent-create-field="name"]').fill('Alex ' + token);
+    const hire = hiring.getByRole('button', { name: 'Hire manager', exact: true });
+    if (await hire.isDisabled())
+      await hiring.locator('[data-agent-create-field="model"]').selectOption({ index: 1 });
+    await hire.click();
+    await expect(hiring).toBeHidden();
+    const id = await page.locator('body').getAttribute('data-interest-base');
+    const api = '/api/workspaces/' + id;
+    const offer = room.locator('.base-offer');
+    await expect(offer).toContainText('Let’s set up');
+    await expect(offer.getByRole('button', { name: 'Let’s set up' })).toBeInViewport();
+    await shot('01-offer');
+    await button('Let’s set up').click();
+    const sheet = page.locator('dialog.base-guide[open]');
+    const use = (label: string) => sheet.getByRole('button', { name: label, exact: true });
+    const purpose = 'Renovate the kitchen and collect ideas for the bathroom.';
+    await sheet.getByLabel('Your purpose').fill(purpose);
+    await shot('02-purpose');
+    await use('Continue').click();
+    await expect(sheet).toContainText('What do you already have?');
+    await expect(sheet).not.toContainText('BACKLOG.md');
+    await shot('03-materials');
+    await sheet.locator('[data-source=reference]').click();
+    const form = page.locator('dialog.music-collected[open]');
+    await form.getByLabel('Web address').fill('https://example.com/tiles');
+    await form.getByLabel('Title').fill('Blue tile');
+    await form.getByLabel('What to remember').fill('Private description');
+    await form.getByRole('button', { name: 'Save reference' }).click();
+    await expect(sheet).toContainText('Blue tile');
+    await sheet.locator('[data-source=idea]').click();
+    await form.getByLabel('Title').fill('Private idea');
+    await form.getByRole('button', { name: 'Save idea' }).click();
+    await expect(sheet).toContainText('Private idea');
+    await sheet.locator('[data-source=folder]').click();
+    const picker = page.locator('dialog.folder-path-dialog');
+    await picker.locator('input').fill(folder);
+    await shot('04-folder');
+    await picker.getByRole('button', { name: 'Use this path' }).click();
+    await expect(picker).toBeHidden();
+    await expect(sheet).toContainText('Quotes ' + token);
+    await sheet.locator('[data-source=file]').click();
+    await sheet.locator('input[type=file]').setInputFiles({
+      name: 'brief.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Private file text')
+    });
+    await use('Upload copies').click();
+    await expect(sheet).toContainText('brief.txt');
+    await sheet.locator('[data-source=workspace]').click();
+    await expect(sheet).toContainText('can move its folder');
+    await sheet.getByLabel('Workspace to add').selectOption({ label: project });
+    await shot('05-workspace');
+    await use('Add').click();
+    await expect(sheet).toContainText('Workspace added to Projects.');
+    await expect(sheet).toContainText(project);
+    await use('Pause').click();
+    await expect(offer).toContainText('Continue setup');
+    await page.reload();
+    await button('Continue setup').click();
+    await sheet.getByRole('checkbox', { name: /Blue tile/ }).check();
+    await sheet.getByRole('checkbox', { name: /Quotes/ }).check();
+    await shot('06-titles');
+    await use('Review for suggestions').click();
+    await expect(sheet).toContainText('Share this for suggestions?');
+    await expect(sheet).toContainText('local-guide');
+    await expect(sheet).not.toContainText('Private idea');
+    await shot('07-send');
+    expect(calls).toHaveLength(0);
+    await use('Send and suggest areas').click();
+    await expect(sheet.getByLabel('Area 1', { exact: true })).toHaveValue('Kitchen design');
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(JSON.parse(calls[0]).messages.at(-1).content)).toEqual({
+      purpose,
+      titles: ['Blue tile', 'Quotes ' + token]
+    });
+    expect(calls[0]).not.toMatch(/private|brief.txt|example.com|private-estimate/i);
+    await shot('08-suggestions');
+    await use('Remove area 3').click();
+    await sheet.getByLabel('Area 2', { exact: true }).fill('Bathroom inspiration');
+    await use('Continue').click();
+    await sheet.getByLabel('Organize resources').check();
+    await sheet.getByLabel('Track decisions and progress').check();
+    await shot('09-review');
+    await use('Save setup').click();
+    await expect(offer).toContainText('Bathroom inspiration');
+    await page.reload();
+    await expect(offer).toContainText('Kitchen design');
+    await expect(offer).not.toContainText('Contractors');
+    await expect(page.locator('.ws-cmd-topbar')).toHaveCSS('opacity', '1');
+    await expect(page.locator('.ws-cmd-title h2')).toHaveText(name);
+    await shot('10-saved');
+    const result = await get(api + '/base-guide');
+    expect(result.confirmed).toEqual({
+      purpose,
+      areas: ['Kitchen design', 'Bathroom inspiration'],
+      help: ['Organize resources', 'Track decisions and progress']
+    });
+    expect(result.draft).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain('Blue tile');
+    expect(visits).toEqual([]);
+    expect(readFileSync(join(folder, 'private-estimate.txt'), 'utf8')).toBe('No automatic reads.');
+    await room.locator('.music-add > summary').click();
+    await room.getByRole('button', { name: 'Folders, files & workspaces' }).click();
+    await expect(sheet).toContainText('Blue tile');
+    await use('Done').click();
+    await offer.getByRole('button', { name: 'Talk to Alex ' + token }).click();
+    await expect(page.locator('#personalAssistantPanelName')).toContainText('Alex ' + token);
+    await expect(page.locator('#personalAssistantInput')).toHaveValue('');
+    await expect(page.locator('#personalAssistantPanel')).toBeVisible();
+    await expect(page.locator('#personalAssistantInput')).toBeInViewport({ ratio: 0.95 });
+    await shot('11-chat');
+    await page.locator('#personalAssistantInput').fill('Which room should we talk about first?');
+    await page.locator('#personalAssistantSend').click();
+    await expect.poll(() => chats.length, { timeout: 15000 }).toBeGreaterThan(0);
+    expect(
+      chats.some(
+        raw => raw.includes('Bathroom inspiration') && raw.includes('Track decisions and progress')
+      )
+    ).toBeTruthy();
+    expect(chats.join(' ')).not.toContain('Private description');
+    expect(errors).toEqual([]);
+  } finally {
+    model.closeAllConnections();
+    model.close();
+    await once(model, 'close');
+  }
+});

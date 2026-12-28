@@ -285,3 +285,172 @@
     top: 72px;
   }
 }
+
+/* The offer sits above the room, with the same manager face as Team. */
+.ws-cmd .base-offer,
+.base-offer .guide-buttons,
+.base-offer .guide-areas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+.ws-cmd .base-offer {
+  background: color-mix(in srgb, var(--ws-faction) 7%, var(--ws-panel));
+  border: 1px solid var(--ws-line);
+  border-radius: 1rem;
+  gap: 0.8rem;
+  padding: 0.85rem 1rem;
+  color: var(--ws-ink);
+}
+.ws-cmd .base-offer.is-later {
+  padding: 0;
+  background: none;
+  border: none;
+}
+.base-offer .guide-message {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.base-offer .guide-message p {
+  color: var(--ws-ink-dim);
+  margin: 0.15rem 0 0;
+}
+.base-offer .guide-areas span {
+  padding: 0.2rem 0.55rem;
+  border-radius: 0.45rem;
+  background: var(--ws-panel);
+  border: 1px solid var(--ws-line);
+  margin-top: 0.35rem;
+  font-size: 0.85rem;
+}
+.ws-cmd .base-offer button {
+  padding: 0.55rem 0.85rem;
+  color: var(--ws-faction);
+  background: transparent;
+  border: 1px solid transparent;
+  font-weight: 600;
+  border-radius: 0.65rem;
+  min-height: 2.6rem;
+}
+.ws-cmd .base-offer .guide-buttons button:first-child {
+  background: var(--ws-faction);
+  color: var(--ws-bg);
+}
+.ws-cmd .base-offer button:hover {
+  border-color: currentColor;
+}
+dialog.home-review.base-guide {
+  width: min(39rem, 94vw);
+}
+dialog.home-review.base-guide[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+.base-guide > section {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 0.65rem;
+}
+.base-guide > header button,
+.base-guide .guide-editor > div > button {
+  flex: none;
+  white-space: nowrap;
+}
+.base-guide header strong {
+  font-size: 0.9rem;
+  color: var(--hr-accent);
+}
+.home-review.base-guide header {
+  padding-block: 0.55rem;
+}
+.home-review.base-guide footer {
+  position: static;
+  grid-row: 4;
+  flex-wrap: wrap;
+}
+.base-guide footer button[type="submit"] {
+  margin-inline-start: auto;
+}
+.base-guide .guide-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: 0.6rem;
+  margin: 1rem 0;
+}
+.home-review .guide-sources button:not(.btn-close),
+.base-guide .guide-summary,
+.base-guide .guide-detail:not(:empty) {
+  text-align: start;
+  border: 1px solid var(--hr-line);
+  background: var(--hr-inset);
+  padding: 0.85rem;
+  border-radius: 0.75rem;
+}
+.home-review .guide-sources button:enabled:hover {
+  text-decoration: none;
+  border-color: var(--hr-accent);
+}
+.base-guide .guide-sources button:last-child {
+  grid-column: 1 / -1;
+}
+.base-guide .guide-sources small {
+  color: var(--hr-text);
+  margin-top: 0.22rem;
+}
+.base-guide .guide-editor > div,
+.base-guide .guide-titles > :is(label, div) {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.base-guide .guide-editor input {
+  min-width: 0;
+}
+.base-guide .guide-titles {
+  max-height: 11rem;
+  overflow: auto;
+  padding-inline: 0.3rem;
+}
+.base-guide .guide-titles small {
+  margin-inline-start: auto;
+}
+.base-guide .guide-titles input {
+  flex: none;
+}
+.base-guide .guide-summary small:not(:first-child) {
+  margin-top: 0.7rem;
+}
+.base-guide .guide-summary {
+  margin-bottom: 1rem;
+}
+.base-guide .guide-detail .d-flex {
+  flex-wrap: wrap;
+}
+dialog.base-guide > p:not(:empty) {
+  grid-row: 3;
+  max-height: 19dvh;
+  overflow-y: auto;
+  margin: 0 1.25rem 1rem;
+  padding: 0.6rem;
+  background: var(--hr-inset);
+  border-radius: 0.5rem;
+}
+dialog.base-guide > p:empty {
+  display: none;
+}
+@media (max-width: 520px) {
+  .home-review.base-guide :is(section, header, footer) {
+    padding: 0.8rem 1rem;
+  }
+  .home-review.base-guide h2 {
+    font-size: 1.5rem;
+  }
+  .home-review .guide-sources button:not(.btn-close) {
+    padding: 0.65rem;
+  }
+  .ws-cmd .base-offer .guide-message {
+    flex-basis: 60%;
+  }
+}

@@ -820,7 +820,7 @@ export class WorkspaceMembersPanel {
    * (group-map-build FR-24). Callers supply the host and the outcome hooks;
    * everything else stays here.
    */
-  renderAddPickerInto(host, { onAdded, onCancel, focus = true } = {}) {
+  renderAddPickerInto(host, { onAdded, onCancel, onBusy, onFailure, focus = true } = {}) {
     if (!host) return false;
     const targets = eligibleAddTargets(this.tree, this.group);
     host.hidden = false;
@@ -843,8 +843,11 @@ export class WorkspaceMembersPanel {
     host.querySelector('[data-member-add-confirm]').addEventListener('click', () => {
       const select = host.querySelector('[data-member-add-select]');
       const id = select && select.value;
+      onBusy?.(true);
       void this.addMember(id).then(added => {
-        if (added && typeof onAdded === 'function') onAdded(id);
+        onBusy?.(false);
+        if (added) onAdded?.(id);
+        else onFailure?.();
       });
     });
     host.querySelector('[data-member-add-cancel]').addEventListener('click', () => {

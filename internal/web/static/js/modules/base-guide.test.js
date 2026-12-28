@@ -1,0 +1,130 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { guideManager, baseGuideHTML, guideRequest } from './base-guide.js';
+import { sourceLabels, copySources } from './base-guide-sources.js';
+
+function staffed() {
+  const role = {
+    state: 'filled',
+    role_id: 'group-manager',
+    scope: 'home',
+    primary: true,
+    agent: { name: 'Alex' }
+  };
+  return {
+    page: { interestBase: true },
+    workspaceId: () => 'a',
+    roleRoster: { workspace_id: 'a', entry_agent_name: 'Alex', roles: [role] },
+    baseGuide: { id: 'a', manager: 'Alex', data: { manager: 'Alex', revision: '1' } }
+  };
+}
+
+test('the offer belongs to this Base and its current primary manager', () => {
+  const c = staffed();
+  assert.equal(guideManager(c), 'Alex');
+  assert.match(baseGuideHTML(c), /Let’s set up/);
+  for (const patch of [
+    { role_id: 'manager' },
+    { scope: 'project' },
+    { read_only: true },
+    { needs_clear: true },
+    { primary: false },
+    { state: 'empty' },
+    { agent: null }
+  ]) {
+    const other = staffed();
+    Object.assign(other.roleRoster.roles[0], patch);
+    assert.equal(baseGuideHTML(other), '');
+  }
+  c.page.interestBase = false;
+  assert.equal(baseGuideHTML(c), '');
+  c.page.interestBase = true;
+  c.roleRoster.workspace_id = 'b';
+  assert.equal(baseGuideHTML(c), '');
+  c.roleRoster.workspace_id = 'a';
+  c.baseGuide.manager = 'old';
+  assert.equal(baseGuideHTML(c), '');
+});
+test('later is quiet, a draft stays off Overview, confirmed choices are escaped', () => {
+  const c = staffed();
+  c.baseGuide.data.later = true;
+  assert.match(baseGuideHTML(c), /Set up with Alex/);
+  assert.doesNotMatch(baseGuideHTML(c), /Maybe later/);
+  c.baseGuide.data = { manager: 'Alex', draft: { purpose: 'Secret' }, step: 2 };
+  assert.match(baseGuideHTML(c), /Step 2 of 4/);
+  assert.doesNotMatch(baseGuideHTML(c), /Secret/);
+  c.baseGuide.data = { manager: 'Alex', confirmed: { purpose: '<img>', areas: ['<script>'] } };
+  assert.match(baseGuideHTML(c), /Edit setup/);
+  assert.doesNotMatch(baseGuideHTML(c), /<img>|<script>/);
+});
+test('only selectable display titles, never contents, addresses, paths or vault labels', () => {
+  const page = {
+    workspaceId: 'b',
+    files: [
+      { file_meta: { name: 'costs.csv' }, body: 'hidden' },
+      { file_meta: { name: 'BACKLOG.md', relative_path: 'BACKLOG.md' } },
+      { file_meta: { name: 'vault' }, vault_reference: { id: 'x' } }
+    ],
+    directories: [
+      { source: 'reference', path: '/private/Quotes' },
+      { source: 'reference', internal: true, name: 'System' }
+    ],
+    membersPanel: { group: { id: 'b', children: [{ name: 'Flooring' }] } }
+  };
+  const labels = sourceLabels(page, [
+    { kind: 'reference', title: 'Faucet', address: 'https://example.com', text: 'notes' },
+    { kind: 'idea', title: 'faucet' }
+  ]);
+  assert.deepEqual(labels, [
+    { kind: 'Link', title: 'Faucet' },
+    { kind: 'Folder', title: 'Quotes' },
+    { kind: 'File', title: 'costs.csv' },
+    { kind: 'Workspace', title: 'Flooring' }
+  ]);
+  page.membersPanel.readFailed = true;
+  assert.equal(
+    sourceLabels(page).some(l => l.title === 'Flooring'),
+    false
+  );
+});
+test('guide reads never send a body, writes carry review and handle refusal', async () => {
+  await guideRequest('a/b', null, async (url, init) => {
+    assert.equal(url, '/api/workspaces/a%2Fb/base-guide');
+    assert.equal(init.cache, 'no-store');
+    assert.equal(init.body, undefined);
+    return Response.json({ manager: 'Alex', revision: 'one' });
+  });
+  const action = { action: 'suggest', review: 'yes', titles: ['OK'] };
+  await assert.rejects(
+    guideRequest('a', action, async (url, init) => {
+      assert.deepEqual(JSON.parse(init.body), action);
+      return Response.json({ error: 'changed' }, { status: 409 });
+    }),
+    /changed/
+  );
+  await assert.rejects(
+    guideRequest('a', { action: 'preview' }, async () => Response.json({})),
+    /verify/
+  );
+});
+test('copies use the requested Base only, stop on a lost response or navigation', async () => {
+  const files = [new Blob(['first']), new Blob(['second'])];
+  let sent = 0;
+  const request = async (url, init) => {
+    sent++;
+    assert.equal(url, '/api/workspaces/b/files');
+    assert.deepEqual([...init.body.keys()], ['file']);
+    return Response.json({ workspace: 'b', attachment: { id: 'stored' } });
+  };
+  assert.equal(await copySources('b', files, () => !sent, request), 1);
+  assert.equal(sent, 1);
+  await assert.rejects(
+    copySources(
+      'b',
+      files,
+      () => true,
+      async () => Response.json({ workspace: 'other', attachment: { id: 'wrong' } })
+    ),
+    /Check Files/
+  );
+});
