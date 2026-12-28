@@ -102,7 +102,10 @@ export async function linkChosenFolder(workspaceId, selectionToken, suggestFrom,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ selection_token: selectionToken, suggest_from: suggestFrom })
+      body: JSON.stringify({
+        selection_token: selectionToken,
+        ...(suggestFrom === undefined ? { reuse_existing: true } : { suggest_from: suggestFrom })
+      })
     }
   );
   const payload = await response.json().catch(() => ({}));

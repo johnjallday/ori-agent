@@ -844,10 +844,9 @@ export class WorkspaceMembersPanel {
       const select = host.querySelector('[data-member-add-select]');
       const id = select && select.value;
       onBusy?.(true);
-      void this.addMember(id).then(added => {
+      void this.addMember(id, onFailure).then(added => {
         onBusy?.(false);
         if (added) onAdded?.(id);
-        else onFailure?.();
       });
     });
     host.querySelector('[data-member-add-cancel]').addEventListener('click', () => {
@@ -859,8 +858,11 @@ export class WorkspaceMembersPanel {
     return true;
   }
 
-  async addMember(memberId) {
-    if (!memberId) return false;
+  async addMember(memberId, onFailure) {
+    if (!memberId) {
+      onFailure?.('Choose a workspace to add.');
+      return false;
+    }
     try {
       await this.sendJson(
         `/api/workspaces/${encodeURIComponent(memberId)}`,
@@ -872,8 +874,13 @@ export class WorkspaceMembersPanel {
       await this.reload();
       return true;
     } catch (err) {
-      console.error('Failed to add member:', err);
-      this.showError(err.message || 'Failed to add member.');
+      if (onFailure) {
+        // A lost reply or failed reload cannot prove the move was refused.
+        onFailure(err.status >= 400 && err.status < 500 ? err.message : '');
+      } else {
+        console.error('Failed to add member:', err);
+        this.showError(err.message || 'Failed to add member.');
+      }
       return false;
     }
   }
@@ -1197,7 +1204,17 @@ export class WorkspaceMembersPanel {
     });
     if (!res.ok) {
       const text = await res.text().catch(() => '');
-      throw new Error(text || failMessage);
+      let message = text;
+      try {
+        const data = JSON.parse(text);
+        message =
+          data?.error?.message || data?.message || (typeof data?.error === 'string' && data.error);
+      } catch {
+        // This endpoint can also return a plain-text refusal.
+      }
+      const error = new Error(message || failMessage);
+      error.status = res.status;
+      throw error;
     }
     return res;
   }

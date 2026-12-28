@@ -15,6 +15,7 @@ import (
 func getGuide(t *testing.T, h *Handler, id string, code int) baseGuide {
 	t.Helper()
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.RemoteAddr = "[::1]:1234"
 	r.SetPathValue("workspaceID", id)
 	w := httptest.NewRecorder()
 	h.BaseGuide(w, r)
@@ -31,8 +32,8 @@ func getGuide(t *testing.T, h *Handler, id string, code int) baseGuide {
 func newGuidedBase(t *testing.T) (*Handler, *workspace.Workspace, baseGuide) {
 	t.Helper()
 	h, base := newInterestBase(t)
-	getGuide(t, h, base.ID, 404)
 	h.SetHireLookCheck(func(*http.Request) bool { return true })
+	getGuide(t, h, base.ID, 404)
 	if err := h.fillOrdinaryWorkspaceRole(base, roleStaffingInput{RoleID: groupManagerRoleID, Mode: roleStaffingModeCreate, Name: "Alex"}); err != nil {
 		t.Fatal(err)
 	}
@@ -171,4 +172,35 @@ func TestBaseGuideRacingFirstSaveAndManagerChange(t *testing.T) {
 	if fresh := getGuide(t, h, ws.ID, 200); fresh.Confirmed != nil || fresh.Revision == g.Revision {
 		t.Fatal("new manager inherited prior preferences")
 	}
+}
+
+func TestBaseGuideCanPauseBeforeAnswering(t *testing.T) {
+	h, ws, g := newGuidedBase(t)
+	a := guideAction{Action: "pause", Revision: g.Revision, Step: 1, Preferences: &basePreferences{}}
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &g)
+	if g.Draft == nil || g.Draft.Purpose != "" || g.Step != 1 {
+		t.Fatal("missing empty draft")
+	}
+	a.Revision, a.Step = g.Revision, 2
+	welcomePost(t, ws.ID, h.BaseGuide, a, 400, nil)
+	a.Action = "confirm"
+	welcomePost(t, ws.ID, h.BaseGuide, a, 400, nil)
+}
+
+func TestBaseGuideRefusesNonlocalDraftReadsAndWrites(t *testing.T) {
+	h, ws, g := newGuidedBase(t)
+	a := guideAction{Action: "pause", Step: 1, Revision: g.Revision, Preferences: &basePreferences{Purpose: "Private plan"}}
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, nil)
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		r := httptest.NewRequest(method, "http://localhost/", nil)
+		r.RemoteAddr = "192.0.2.1:1234"
+		r.SetPathValue("workspaceID", ws.ID)
+		w := httptest.NewRecorder()
+		h.BaseGuide(w, r)
+		if w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "Private plan") {
+			t.Fatalf("nonlocal %s returned %d %s", method, w.Code, w.Body)
+		}
+	}
+	h.SetHireLookCheck(func(*http.Request) bool { return false })
+	getGuide(t, h, ws.ID, http.StatusForbidden)
 }

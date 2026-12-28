@@ -53,8 +53,20 @@ export async function copySources(id, files, active, request = fetch) {
   return count;
 }
 
+export function folderReceipt({ directory, reused }) {
+  const linked = reused ? 'Folder already linked.' : 'Folder linked.';
+  if (directory.access === 'write')
+    return linked + ' Agents already have permission to change files here.';
+  if (directory.access === 'read') return linked + ' Agents have read-only access.';
+  return linked + ' Check access in Files.';
+}
+
 const sourceChoices = [
-  ['folder', 'Link a folder', 'Agents can read files in place. The link is read-only.'],
+  [
+    'folder',
+    'Link a folder',
+    'Agents can read files in place. Existing permissions stay in effect.'
+  ],
   ['file', 'Add files', 'Copy files into this Base where agents can use them.'],
   ['reference', 'Save a URL', 'Keep a private bookmark. Ori won’t open the page.'],
   ['idea', 'Add a note', 'Save a private idea or reminder.'],
@@ -125,7 +137,8 @@ export function sourcePicker(c, env, section) {
     const offered = panel.renderAddPickerInto(picker, {
       onCancel: () => collapse(trigger),
       onBusy: busy,
-      onFailure: () => status('Couldn’t confirm the move. Check Projects before trying again.'),
+      onFailure: reason =>
+        status(reason || 'Couldn’t confirm the move. Check Projects before trying again.', true),
       onAdded: () => done('Workspace added to Projects.')
     });
     if (!offered) detail.append(button('Close', () => collapse(trigger)));
@@ -139,10 +152,10 @@ export function sourcePicker(c, env, section) {
     if (kind === 'folder') {
       openChooseFolder({
         workspaceId: id,
-        copy: 'Link this folder in place. Agents in this Base can read its files. The link is read-only and setup won’t scan the folder.',
-        onChosen: async () => {
+        copy: 'Agents in this Base can read files in place. This adds no write access. If agents can already change files here or through a parent folder, they still can. Setup won’t scan the folder.',
+        onChosen: async result => {
           if (active()) await page.loadDirectories();
-          done('Folder linked. Review access in Files.');
+          done(folderReceipt(result));
         }
       });
       return;
@@ -167,19 +180,49 @@ export function sourcePicker(c, env, section) {
     b.append(node('strong', title), node('small', copy));
     grid.append(b);
   }
-  section.append(grid, detail);
   const labels = sourceLabels(
     page,
     c.baseCollection?.id === id && c.baseCollection.collected?.items
   );
   const available = new Set(labels.map(item => item.title));
-  for (const title of env.selected) if (!available.has(title)) env.selected.delete(title);
+  // These are the user's explicit choices in this dialog. A failed refresh
+  // must not silently drop them or disguise an old title as a fresh result.
+  const earlier = [...env.selected].filter(title => !available.has(title));
+  const failed =
+    c.baseCollection?.id === id && c.baseCollection.loaded && !c.baseCollection.collected;
+  if (failed) {
+    section.append(
+      node('p', 'Couldn’t refresh notes and links. Your selections are still here.'),
+      button('Refresh notes and links', async () => {
+        busy(true);
+        try {
+          await refresh();
+        } finally {
+          busy(false);
+          done('');
+        }
+      })
+    );
+  }
+  section.append(grid, detail);
+  if (earlier.length) {
+    section.append(
+      node(
+        'p',
+        'We couldn’t verify the earlier selections below. Uncheck any titles you no longer want to share.'
+      )
+    );
+    labels.unshift(...earlier.map(title => ({ kind: 'Earlier selection', title })));
+  }
   if (!labels.length) return;
   const items = node('div', '', 'guide-titles');
   section.append(node('h3', guided ? 'Which titles can I use for suggestions?' : 'In this Base'));
   if (guided)
     section.append(
-      node('p', 'Optional · Choose up to 20. You’ll review what goes to the model first.')
+      node(
+        'p',
+        'Optional · Choose up to 20. You’ll review them before sending. Pausing clears these checkboxes.'
+      )
     );
   for (const { kind, title } of labels) {
     const label = node(guided ? 'label' : 'div');

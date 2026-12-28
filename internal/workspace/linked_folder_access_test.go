@@ -806,3 +806,40 @@ func buildSnapshotForTest(t *testing.T, f *linkFixture) string {
 	h := &LLMTaskHandler{workspaceStore: f.store}
 	return h.buildTaskWorkspaceSnapshot(t.Context(), Task{WorkspaceID: "ws-1", To: "Manager"})
 }
+
+func TestBaseGuideReusesFolderAndReportsInheritedAccess(t *testing.T) {
+	f := newLinkFixture(t)
+	parent := realDir(t, f.outside, "Renovation")
+	grant := f.link(parent, LinkedFolderWrite)
+	if grant.Dir.Access != LinkedFolderWrite {
+		t.Fatal("missing parent grant")
+	}
+	child := realDir(t, parent, "Contracts")
+	other := realDir(t, f.outside, "Design")
+	for path, want := range map[string]string{parent: LinkedFolderWrite, child: LinkedFolderWrite, other: LinkedFolderRead} {
+		id := ""
+		for range 2 {
+			token, err := f.selections.IssueFor(path, "ws-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := json.Marshal(map[string]any{"selection_token": token, "reuse_existing": true})
+			out := createDirectory(t, f.handler, "ws-1", string(body))
+			var data struct {
+				Directory directoryView `json:"directory"`
+				Reused    bool          `json:"reused"`
+			}
+			already := id != "" || path == parent
+			if err := json.Unmarshal(out.Body.Bytes(), &data); err != nil || data.Reused != already || data.Directory.Access != want || data.Directory.ID == "" || (id != "" && id != data.Directory.ID) {
+				t.Fatalf("unexpected link for %s: %d %s", path, out.Code, out.Body)
+			}
+			id = data.Directory.ID
+			if path != parent && f.current().hasLinkedFolderGrant(id) {
+				t.Fatal("a selection granted write access")
+			}
+		}
+	}
+	if refs := f.current().DirectoryReferences; len(refs) != 4 {
+		t.Fatalf("unexpected links: %v", refs)
+	}
+}

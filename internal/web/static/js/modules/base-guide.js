@@ -191,6 +191,7 @@ function openGuide(c, env, state) {
   let step = guided ? state.data.step || 1 : 2;
   let preview = null;
   let locked = false;
+  let saveFailed = false;
   const header = node('header');
   const body = node('section');
   const footer = node('footer');
@@ -211,6 +212,16 @@ function openGuide(c, env, state) {
     for (const part of [header, body, footer]) part.inert = value;
   }
   function leave(ask = false) {
+    if (saveFailed && active()) {
+      if (
+        !window.confirm(
+          'Close setup without saving your latest edits? Your last saved setup and added materials will stay.'
+        )
+      )
+        return;
+      // Another tab or a lost response may have changed the saved draft.
+      c.baseGuide = null;
+    }
     dialog.close();
     if (!env.active()) return;
     if (state) c.render();
@@ -220,17 +231,17 @@ function openGuide(c, env, state) {
     trigger?.focus();
     if (ask && state && offerState(c) === state) chat(c, id, manager);
   }
-  function preferences() {
+  function preferences(nextAreas) {
     const values = {
       purpose: purpose.trim(),
-      areas: areas.map(a => a.trim()).filter(Boolean),
+      areas: nextAreas.map(a => a.trim()).filter(Boolean),
       help: [...help]
     };
     if (new Set(values.areas.map(a => a.toLowerCase())).size !== values.areas.length)
       throw Error('Give each area a different name or clear the extra row.');
     return values;
   }
-  async function run(fn) {
+  async function run(fn, saving = true) {
     if (locked) return;
     if (!active()) return leave();
     busy(true);
@@ -238,31 +249,38 @@ function openGuide(c, env, state) {
     try {
       await fn();
     } catch (error) {
-      if (active()) status(error.message || 'Couldn’t verify setup. Reopen to check.', true);
+      if (!active()) return;
+      status(error.message || 'Couldn’t verify setup. Reopen to check.', true);
+      if (saving && !saveFailed) {
+        saveFailed = true;
+        header.append(button('Close', () => leave()));
+      }
     } finally {
       busy(false);
       if (!active() && dialog.open) leave();
     }
   }
-  async function write(action, to) {
+  async function write(action, to, nextAreas = areas) {
     const data = await guideRequest(id, {
       action,
       revision: state.data.revision,
       step: to,
-      preferences: preferences()
+      preferences: preferences(nextAreas)
     });
     if (!active() || data.manager !== manager)
       throw Error('Your manager changed. Reopen this Base.');
     state.data = data;
+    saveFailed = false;
   }
   const pause = ask =>
     run(async () => {
       await write('pause', step);
       leave(ask);
     });
-  const go = to =>
+  const go = (to, nextAreas = areas) =>
     run(async () => {
-      await write('pause', to);
+      await write('pause', to, nextAreas);
+      areas = nextAreas;
       step = to;
       preview = null;
       render();
@@ -293,7 +311,7 @@ function openGuide(c, env, state) {
       step = 3;
       preview = null;
       render('Here are my suggestions. You can edit or remove any of them.');
-    });
+    }, false);
   }
   function purposeStep() {
     heading.textContent = 'What would you like to do with this Base?';
@@ -433,10 +451,7 @@ function openGuide(c, env, state) {
     paint();
     body.append(
       rows,
-      button('Skip areas', () => {
-        areas = [];
-        go(4);
-      })
+      button('Skip areas', () => go(4, []))
     );
     next('Continue', () => go(4));
   }
@@ -487,6 +502,7 @@ function openGuide(c, env, state) {
       node('strong', guided ? manager + ' · Step ' + step + ' of 4' : 'Your materials')
     );
     if (guided) header.append(button('Pause', () => pause(false)));
+    if (saveFailed) header.append(button('Close', () => leave()));
     footer.replaceChildren();
     if (guided)
       footer.append(

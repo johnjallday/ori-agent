@@ -57,7 +57,7 @@ test('a custom Base learns from selected titles and keeps only reviewed preferen
     const token = randomUUID().slice(0, 5);
     const folder = join(home, 'Quotes ' + token);
     mkdirSync(folder);
-    writeFileSync(join(folder, 'private-estimate.txt'), 'No automatic reads.');
+    writeFileSync(join(folder, 'private-estimate.txt'), 'No automatic reads.', { flag: 'wx' });
     const paths = await get('/api/settings/workspace-root');
     expect(paths.default_workspace_root).toBe(join(home, 'Ori Workspaces'));
     await post('/api/onboarding/skip', {});
@@ -124,10 +124,22 @@ test('a custom Base learns from selected titles and keeps only reviewed preferen
     await form.getByLabel('What to remember').fill('Private description');
     await form.getByRole('button', { name: 'Save reference' }).click();
     await expect(sheet).toContainText('Blue tile');
+    const bookmark = sheet.getByRole('checkbox', { name: /Blue tile/ });
+    await bookmark.check();
+    const collection = '**/assistant-program/collected?room=1';
+    await page.route(collection, route => route.fulfill({ status: 503, json: {} }));
     await sheet.locator('[data-source=idea]').click();
     await form.getByLabel('Title').fill('Private idea');
     await form.getByRole('button', { name: 'Save idea' }).click();
+    await expect(sheet).toContainText('Couldn’t refresh notes and links.');
+    await expect(bookmark).toBeChecked();
+    await expect(sheet).toContainText('Earlier selection');
+    await expect(use('Refresh notes and links')).toBeInViewport({ ratio: 1 });
+    await shot('03a-refresh');
+    await page.unroute(collection);
+    await use('Refresh notes and links').click();
     await expect(sheet).toContainText('Private idea');
+    await expect(bookmark).toBeChecked();
     await sheet.locator('[data-source=folder]').click();
     const picker = page.locator('dialog.folder-path-dialog');
     await picker.locator('input').fill(folder);
@@ -135,6 +147,14 @@ test('a custom Base learns from selected titles and keeps only reviewed preferen
     await picker.getByRole('button', { name: 'Use this path' }).click();
     await expect(picker).toBeHidden();
     await expect(sheet).toContainText('Quotes ' + token);
+    await expect(sheet).toContainText('Agents have read-only access.');
+    await sheet.locator('[data-source=folder]').click();
+    await picker.locator('input').fill(folder);
+    await picker.getByRole('button', { name: 'Use this path' }).click();
+    await expect(picker).toBeHidden();
+    await expect(sheet).toContainText('Folder already linked.');
+    const directories = (await get(api + '/directories')).directories;
+    expect(directories.filter((item: any) => item.name === 'Quotes ' + token)).toHaveLength(1);
     await sheet.locator('[data-source=file]').click();
     await sheet.locator('input[type=file]').setInputFiles({
       name: 'brief.txt',
@@ -147,6 +167,16 @@ test('a custom Base learns from selected titles and keeps only reviewed preferen
     await expect(sheet).toContainText('can move its folder');
     await sheet.getByLabel('Workspace to add').selectOption({ label: project });
     await shot('05-workspace');
+    const workspaceId = await sheet.getByLabel('Workspace to add').inputValue();
+    const refusal = 'Stop the running ticket before grouping this workspace.';
+    await page.route(
+      '**/api/workspaces/' + workspaceId,
+      route => route.fulfill({ status: 409, json: { error: { message: refusal } } }),
+      { times: 1 }
+    );
+    await use('Add').click();
+    await expect(sheet.getByRole('alert')).toHaveText(refusal);
+    await shot('05a-refusal');
     await use('Add').click();
     await expect(sheet).toContainText('Workspace added to Projects.');
     await expect(sheet).toContainText(project);
@@ -154,7 +184,8 @@ test('a custom Base learns from selected titles and keeps only reviewed preferen
     await expect(offer).toContainText('Continue setup');
     await page.reload();
     await button('Continue setup').click();
-    await sheet.getByRole('checkbox', { name: /Blue tile/ }).check();
+    await expect(bookmark).not.toBeChecked();
+    await bookmark.check();
     await sheet.getByRole('checkbox', { name: /Quotes/ }).check();
     await shot('06-titles');
     await use('Review for suggestions').click();
@@ -174,7 +205,16 @@ test('a custom Base learns from selected titles and keeps only reviewed preferen
     await shot('08-suggestions');
     await use('Remove area 3').click();
     await sheet.getByLabel('Area 2', { exact: true }).fill('Bathroom inspiration');
+    await page.route(
+      '**' + api + '/base-guide',
+      route => route.fulfill({ status: 503, json: { message: 'Could not save.' } }),
+      { times: 1 }
+    );
+    await use('Skip areas').click();
+    await expect(sheet.getByRole('alert')).toHaveText('Could not save.');
+    await expect(sheet.getByLabel('Area 2', { exact: true })).toHaveValue('Bathroom inspiration');
     await use('Continue').click();
+    await expect(sheet).toContainText('Bathroom inspiration');
     await sheet.getByLabel('Organize resources').check();
     await sheet.getByLabel('Track decisions and progress').check();
     await shot('09-review');
@@ -196,6 +236,32 @@ test('a custom Base learns from selected titles and keeps only reviewed preferen
     expect(JSON.stringify(result)).not.toContain('Blue tile');
     expect(visits).toEqual([]);
     expect(readFileSync(join(folder, 'private-estimate.txt'), 'utf8')).toBe('No automatic reads.');
+    // Another tab saved a draft while this one was editing.
+    await button('Edit setup').click();
+    await use('Continue').click();
+    await expect(sheet).toContainText('What do you already have?');
+    const edit = await get(api + '/base-guide');
+    await post(api + '/base-guide', {
+      action: 'pause',
+      step: 1,
+      revision: edit.revision,
+      preferences: { purpose: 'Private newer draft' }
+    });
+    await use('Pause').click();
+    await expect(sheet.getByRole('alert')).toContainText('Reopen setup');
+    await expect(use('Close')).toBeInViewport();
+    await shot('10a-conflict');
+    page.once('dialog', d => d.dismiss());
+    await use('Close').click();
+    await expect(sheet).toBeVisible();
+    page.once('dialog', d => d.accept());
+    await use('Close').click();
+    await button('Continue setup').click();
+    await expect(sheet.getByLabel('Your purpose')).toHaveValue('Private newer draft');
+    await use('Cancel').click();
+    page.once('dialog', d => d.accept());
+    await button('Discard draft').click();
+    await expect(offer).toContainText('Bathroom inspiration');
     await room.locator('.music-add > summary').click();
     await room.getByRole('button', { name: 'Folders, files & workspaces' }).click();
     await expect(sheet).toContainText('Blue tile');

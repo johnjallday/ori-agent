@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -64,8 +65,11 @@ func guideLabels(values []string, count, limit int) bool {
 }
 
 func (p *basePreferences) valid(allowEmpty bool) bool {
-	if p == nil || (!welcomeText(p.Purpose, 600) && !(allowEmpty && p.Purpose == "")) ||
-		!guideLabels(p.Areas, 6, 80) || !guideLabels(p.Help, len(guideHelp), 64) {
+	if p == nil || !guideLabels(p.Areas, 6, 80) || !guideLabels(p.Help, len(guideHelp), 64) {
+		return false
+	}
+	unanswered := allowEmpty && p.Purpose == ""
+	if !unanswered && !welcomeText(p.Purpose, 600) {
 		return false
 	}
 	for _, help := range p.Help {
@@ -186,6 +190,13 @@ const guideChanged = "This Base, manager or setup changed. Reopen setup to check
 // BaseGuide serves the owner's current interview and explicit setup actions.
 func (h *Handler) BaseGuide(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
+	// A network listener can resolve a visitor to the same local owner.
+	// Require both a loopback peer and Ori's page even for draft reads.
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil || !net.ParseIP(peer).IsLoopback() || h.hireLookAllowed == nil || !h.hireLookAllowed(r) {
+		_ = orihttp.RespondForbidden(w, "Open setup in Ori on this device.")
+		return
+	}
 	ws, owner, ok := h.ownedWorkspace(w, r)
 	if !ok {
 		return
@@ -201,10 +212,6 @@ func (h *Handler) BaseGuide(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodGet {
 		_ = orihttp.RespondSuccess(w, g)
-		return
-	}
-	if h.hireLookAllowed == nil || !h.hireLookAllowed(r) {
-		_ = orihttp.RespondForbidden(w, "Open setup from this Base.")
 		return
 	}
 	var a guideAction

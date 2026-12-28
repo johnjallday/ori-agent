@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -38,6 +39,9 @@ type CreateDirectoryRequest struct {
 	// disk), a folder already linked here is used as it is, and otherwise the
 	// link is read only, with no look. It needs the dialog's selection.
 	SuggestFrom string `json:"suggest_from,omitempty"`
+	// ReuseExisting is for a read link selected during Base setup. It
+	// preserves existing grants and never starts a look or a move.
+	ReuseExisting bool `json:"reuse_existing,omitempty"`
 }
 
 // directoryView is a directory reference with what agents can do there.
@@ -106,6 +110,11 @@ func (h *HTTPHandler) CreateDirectory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.ReuseExisting && (strings.TrimSpace(req.SelectionToken) == "" || req.Access == LinkedFolderWrite || req.Look || req.SuggestFrom != "") {
+		orihttp.BadRequest(w, "Choose the folder in the folder dialog. Nothing was linked.")
+		return
+	}
+
 	if req.SuggestFrom != "" {
 		if strings.TrimSpace(req.SelectionToken) == "" || req.Access == LinkedFolderWrite || req.Look {
 			orihttp.BadRequest(w, "Choose the folder in the folder dialog. Nothing was linked.")
@@ -118,12 +127,7 @@ func (h *HTTPHandler) CreateDirectory(w http.ResponseWriter, r *http.Request) {
 		}
 		if existing != nil {
 			// Already linked: used as it is, with the access it already has.
-			writeJSON(w, http.StatusOK, map[string]any{
-				"message":   "That folder is already linked.",
-				"directory": h.viewDirectory(workspace, *existing),
-				"reused":    true,
-				"workspace": workspaceID,
-			})
+			h.reusedFolder(w, workspace, *existing)
 			return
 		}
 	}
@@ -148,6 +152,31 @@ func (h *HTTPHandler) CreateDirectory(w http.ResponseWriter, r *http.Request) {
 		}
 		workspace, note = linked, linkedNote
 		fromDoor = req.Look
+	} else if req.ReuseExisting {
+		// Check and add under one lock. Returning the existing link must
+		// neither increment the workspace version nor publish a new event.
+		reused := errors.New("folder already linked")
+		var existing *DirectoryReference
+		err := h.store.Update(workspaceID, func(current *Workspace) error {
+			workspace = current
+			var refusal string
+			existing, refusal = existingFolderLink(current.DirectoryReferences, dir.Path, dir.Name)
+			if refusal != "" {
+				return errors.New(refusal)
+			}
+			if existing != nil {
+				return reused
+			}
+			return current.AddDirectoryReference(dir)
+		})
+		if errors.Is(err, reused) {
+			h.reusedFolder(w, workspace, *existing)
+			return
+		}
+		if err != nil {
+			orihttp.InternalError(w, "Could not confirm the link. Check Files before trying again.")
+			return
+		}
 	} else {
 		if err := workspace.AddDirectoryReference(dir); err != nil {
 			orihttp.BadRequest(w, fmt.Sprintf("Failed to add directory: %v", err))
@@ -193,6 +222,15 @@ func (h *HTTPHandler) CreateDirectory(w http.ResponseWriter, r *http.Request) {
 	}); encErr != nil {
 		logger.Error("Failed to encode response", logger.Fields{"error": encErr})
 	}
+}
+
+func (h *HTTPHandler) reusedFolder(w http.ResponseWriter, ws *Workspace, ref DirectoryReference) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"message":   "That folder is already linked.",
+		"directory": h.viewDirectory(ws, ref),
+		"reused":    true,
+		"workspace": ws.ID,
+	})
 }
 
 // ListDirectories handles GET /api/workspaces/:id/directories

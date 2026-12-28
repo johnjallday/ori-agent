@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { guideManager, baseGuideHTML, guideRequest } from './base-guide.js';
-import { sourceLabels, copySources } from './base-guide-sources.js';
+import { sourceLabels, copySources, folderReceipt } from './base-guide-sources.js';
 
 function staffed() {
   const role = {
@@ -127,4 +127,17 @@ test('copies use the requested Base only, stop on a lost response or navigation'
     ),
     /Check Files/
   );
+});
+
+test('the folder receipt distinguishes an existing write grant from a new read link', () => {
+  assert.equal(
+    folderReceipt({ directory: { access: 'read' } }),
+    'Folder linked. Agents have read-only access.'
+  );
+  assert.equal(
+    folderReceipt({ directory: { access: 'write' }, reused: true }),
+    'Folder already linked. Agents already have permission to change files here.'
+  );
+  assert.match(folderReceipt({ directory: { access: 'write' } }), /permission to change/);
+  assert.match(folderReceipt({ directory: {} }), /Check access/);
 });
