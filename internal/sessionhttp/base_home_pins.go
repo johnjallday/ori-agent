@@ -90,7 +90,7 @@ func (h *Handler) attachBaseHomePins(ctx context.Context, owner string, roots []
 	}
 }
 
-var errHomePinsChanged = errors.New("Base shortcuts or membership changed")
+var errHomePinsChanged = errors.New("base shortcuts or membership changed")
 
 // ReplaceBaseHomePin changes a single reviewed shortcut. No owner, second
 // choice, file, desk resource, map anchor or membership is supplied by the UI.
