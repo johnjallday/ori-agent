@@ -45,9 +45,25 @@ export async function relateCollected(id, noteId, entryId, fetchImpl) {
   return item;
 }
 
-export async function readCollected(id, offset = 0, fetchImpl) {
+export async function readBaseRoom(id, fetchImpl) {
+  const data = await ask(base(id) + '/collected?room=1', null, READ_FAILED, fetchImpl);
+  if (!Array.isArray(data.items) || !['study', 'travel'].includes(data.appearance))
+    throw new Error(READ_FAILED);
+  return data;
+}
+
+export async function updateBaseRoom(id, change, fetchImpl) {
+  const failed = 'Could not confirm the change. Reload to check your room.';
+  const result = await ask(base(id) + '/collected/room', change, failed, fetchImpl);
+  if (!result.saved) throw new Error(failed);
+}
+
+export async function readCollected(id, offset = 0, fetchImpl, section = '') {
   const { collected } = await ask(
-    base(id) + '/collected?offset=' + offset,
+    base(id) +
+      '/collected?offset=' +
+      offset +
+      (section ? '&section=' + encodeURIComponent(section) : ''),
     null,
     READ_FAILED,
     fetchImpl
@@ -79,6 +95,7 @@ export async function findSongs(id, words, fetchImpl) {
 
 /** kindLine is what an item is, and for a reference where it leads. */
 export function kindLine(item) {
+  if (item.kind === 'resource') return 'Resource';
   return item.kind === 'reference'
     ? ['Web reference', item.host].filter(Boolean).join(' · ')
     : 'Idea';
@@ -208,15 +225,30 @@ export function openCollectedForm({
   kind,
   songs,
   general,
+  travel,
   trigger,
   active,
   done,
   restoreFocus
 }) {
   const reference = kind === 'reference';
+  const resource = general && kind === 'resource';
+  const saveLabel = resource
+    ? travel
+      ? 'Save place'
+      : 'Save resource'
+    : reference
+      ? 'Save reference'
+      : 'Save idea';
   const parts = sheet(
     { trigger, active, restoreFocus },
-    reference ? 'Save a web reference' : general ? 'Save an idea' : 'Start a song idea'
+    resource
+      ? saveLabel
+      : reference
+        ? 'Save a web reference'
+        : general
+          ? 'Save an idea'
+          : 'Start a song idea'
   );
   if (!parts) return;
   const { doc, dialog, title, state } = parts;
@@ -249,17 +281,21 @@ export function openCollectedForm({
     ...(reference ? [field('Web address', address)] : []),
     field(reference || general ? 'Title' : 'Working title', name),
     field(
-      reference
-        ? 'What to remember (optional)'
-        : general
-          ? 'Idea (optional)'
-          : 'First idea (optional)',
+      resource
+        ? travel
+          ? 'Address or notes (optional)'
+          : 'Notes (optional)'
+        : reference
+          ? 'What to remember (optional)'
+          : general
+            ? 'Idea (optional)'
+            : 'First idea (optional)',
       words
     ),
     ...(picker ? [picker.el] : []),
     status
   );
-  const save = node('button', reference ? 'Save reference' : 'Save idea');
+  const save = node('button', saveLabel);
   save.type = 'submit';
   const ready = () => !!name.value.trim() && (!reference || !!address.value.trim());
   address.addEventListener('input', () => {
@@ -295,7 +331,12 @@ export function openCollectedForm({
       });
       state.returnFocus = false;
       dialog.close();
-      await done(`${item.title} is saved in Ideas & references.`, item.id);
+      await done(
+        general
+          ? `${item.title} is saved in this Base.`
+          : `${item.title} is saved in Ideas & references.`,
+        item.id
+      );
     } catch (error) {
       state.busy = form.inert = false;
       status.textContent = error.message;
@@ -316,6 +357,8 @@ export async function openCollected({
   id,
   slug,
   itemId,
+  section,
+  travel,
   writable,
   trigger,
   active,
@@ -324,7 +367,15 @@ export async function openCollected({
   restoreFocus,
   done
 }) {
-  const parts = sheet({ trigger, active, restoreFocus }, 'Ideas & references');
+  const heading =
+    section === 'shelf'
+      ? travel
+        ? 'Saved places'
+        : 'Resources'
+      : travel
+        ? 'Trip ideas & links'
+        : 'Ideas & references';
+  const parts = sheet({ trigger, active, restoreFocus }, heading);
   if (!parts) return;
   const { doc, dialog, title, state } = parts;
   const body = node('section');
@@ -337,7 +388,7 @@ export async function openCollected({
   let changed = false;
 
   const load = async () => {
-    const page = await readCollected(id, next);
+    const page = await readCollected(id, next, undefined, section);
     items = [...items, ...page.items.filter(item => !items.some(known => known.id === item.id))];
     next = page.next_offset || 0;
     total = page.total;
@@ -349,7 +400,7 @@ export async function openCollected({
   };
 
   const showList = focusId => {
-    title.textContent = `Ideas & references (${total})`;
+    title.textContent = `${heading} (${total})`;
     const list = node('ul', '', 'music-collected-list');
     for (const item of items) {
       const row = node('li');
@@ -428,7 +479,7 @@ export async function openCollected({
     const edit = node('a', 'Edit note');
     edit.href = workspaceNotePath(slug, item.id);
     footer.replaceChildren(
-      button('All ideas & references', () => showList(item.id)),
+      button('All ' + heading.toLowerCase(), () => showList(item.id)),
       edit,
       close
     );

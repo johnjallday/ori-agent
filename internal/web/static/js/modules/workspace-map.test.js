@@ -11755,9 +11755,15 @@ async function mountedScopedDrag() {
 
 test('normalizeFrameInsets keeps only positive finite edges', () => {
   const map = loadOriWorkspaceMap();
-  assert.deepEqual({ ...map.normalizeFrameInsets({ top: 84, left: 240 }) }, { top: 84, left: 240 });
-  assert.deepEqual({ ...map.normalizeFrameInsets({ top: -5, left: 'wide' }) }, { top: 0, left: 0 });
-  assert.deepEqual({ ...map.normalizeFrameInsets(null) }, { top: 0, left: 0 });
+  assert.deepEqual(
+    { ...map.normalizeFrameInsets({ top: 84, left: 240, right: 180 }) },
+    { top: 84, left: 240, right: 180 }
+  );
+  assert.deepEqual(
+    { ...map.normalizeFrameInsets({ top: -5, left: 'wide', right: Infinity }) },
+    { top: 0, left: 0, right: 0 }
+  );
+  assert.deepEqual({ ...map.normalizeFrameInsets(null) }, { top: 0, left: 0, right: 0 });
 });
 
 test('frame insets centre the opening view in the clear area, whatever the zoom', async () => {
@@ -11778,6 +11784,8 @@ test('frame insets centre the opening view in the clear area, whatever the zoom'
 
   const plain = await openWith(null);
   const inset = await openWith({ top: 100, left: 240 });
+  const both = await openWith({ top: 100, left: 240, right: 180 });
+  assert.ok(Math.abs(both.x - plain.x - 30) < 0.5);
   // The frame's centre moves by half of each reserved edge: it is centred in
   // the space the overlays leave, and zoom cancels out of that position.
   assert.ok(Math.abs(inset.x - plain.x - 120) < 0.5, 'x shift ' + (inset.x - plain.x));
@@ -15113,4 +15121,99 @@ test('a remount during layout loading preserves the pending Base camera only in 
   await flush();
   assert.deepEqual({ ...map.getCamera() }, baseCamera);
   assert.equal(map.getSelectedId(), 'deep');
+});
+
+test('Base landmarks yield to saved buildings, nested districts and agents, even on an empty lot', () => {
+  const map = loadOriWorkspaceMap();
+  const landmarks = [
+    { key: 'shelf', label: 'Resources' },
+    { key: 'board', label: 'Ideas & links' }
+  ];
+  const group = SCOPED_WORLD[0];
+  const members = Array.from({ length: 48 }, (_, i) => ({
+    id: 'p' + i,
+    parent_id: 'g',
+    name: 'Project ' + i
+  }));
+  const positions = { ...MEMBER_POSITIONS, 'agent:g:boss': { x: 64, y: -205 } };
+  for (const rows of [
+    [group],
+    [group, ...members],
+    map.scopeWorkspacesToGroup(SCOPED_WORLD, 'g')
+  ]) {
+    for (const units of [[], map.normalizeScopeUnits(AGENT_UNITS)]) {
+      const opts = { scope: { groupId: 'g' }, positions, units };
+      const before = map.computeWorldLayout(rows, opts);
+      const layout = map.computeWorldLayout(rows, { ...opts, landmarks });
+      for (const field of ['nodes', 'districts', 'units', 'hiddenNodes'])
+        assert.deepEqual(layout[field], before[field], field);
+      assert.equal(layout.landmarks.length, 2);
+      const frame = map.scopedFrameBounds(layout, 'g');
+      for (const site of layout.landmarks) {
+        assert.ok(site.x >= frame.minX && site.x + 176 <= frame.maxX);
+        assert.ok(site.y >= frame.minY && site.y + 170 <= frame.maxY);
+        for (const other of [
+          ...layout.nodes,
+          ...units.map(u => layout.units.find(v => v.id === u.id)),
+          ...layout.landmarks,
+          ...layout.districts
+        ]) {
+          if (other === site || other.id === 'g') continue;
+          assert.ok(
+            other.x >= site.x + 176 ||
+              other.x + (other.width || 176) <= site.x ||
+              other.y >= site.y + 170 ||
+              other.y + (other.height || 170) <= site.y
+          );
+        }
+      }
+    }
+  }
+  assert.equal(map.computeWorldLayout(SCOPED_WORLD, { landmarks }).landmarks.length, 0);
+});
+
+test('automatic Base projects share a compact block with Home while manual anchors win', () => {
+  const map = loadOriWorkspaceMap();
+  const projects = Array.from({ length: 24 }, (_, i) => ({
+    id: 'p' + i,
+    parent_id: 'g',
+    name: 'Field ' + i
+  }));
+  for (const navigation_kind of ['base', 'music']) {
+    const rows = [{ ...SCOPED_WORLD[0], navigation_kind }, ...projects];
+    const home = map.computeWorldLayout(rows);
+    const scope = { groupId: 'g' };
+    const local = map.computeWorldLayout(rows, { scope });
+    assert.deepEqual(home.nodes, local.nodes);
+    assert.equal(new Set(local.nodes.map(n => n.x)).size, 5);
+    assert.equal(new Set(local.nodes.map(n => n.y)).size, 5);
+    const positions = { p12: { x: 1100, y: 150 }, p9: { x: 780, y: 950 } };
+    const moved = map.computeWorldLayout(rows, { scope, positions });
+    for (const [id, point] of Object.entries(positions)) {
+      const { x, y, saved } = moved.nodes.find(n => n.id === id);
+      assert.deepEqual({ x, y, saved }, { ...point, saved: true });
+    }
+  }
+});
+
+test('compact Base rows keep clear of an unrelated manually positioned footprint on Home', () => {
+  const map = loadOriWorkspaceMap();
+  const rows = [
+    { id: 'g', name: 'Photography', kind: 'group', navigation_kind: 'base' },
+    { id: 'a', parent_id: 'g' },
+    { id: 'b', parent_id: 'g' },
+    { id: 'c', parent_id: 'g' },
+    { id: 'loose' }
+  ];
+  const positions = { a: { x: 0, y: 0 }, loose: { x: 180, y: 170 } };
+  const { nodes } = map.computeWorldLayout(rows, { positions });
+  assert.equal(nodes.length, 4);
+  for (const a of nodes)
+    for (const b of nodes) {
+      if (a === b) continue;
+      assert.ok(
+        Math.abs(a.x - b.x) >= 176 || Math.abs(a.y - b.y) >= 170,
+        a.id + ' overlaps ' + b.id
+      );
+    }
 });

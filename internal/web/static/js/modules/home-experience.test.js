@@ -593,3 +593,71 @@ test('one browser leads the whole listed library until an active song or an open
   v.read_only = true;
   assert.doesNotMatch(html(), /Add tags|Check for changes|Stop automatic checks|Possible versions/);
 });
+
+test('the Music room keeps text controls for replacement art and never takes authority from the image', () => {
+  const c = view();
+  const v = c.homeExperience;
+  v.studio_layout = true;
+  const render = () => experienceHTML(c, () => '');
+  assert.doesNotMatch(render(), /data-room-control/);
+  Object.assign(c.groupTemplateStatus, {
+    program_id: 'music-producer-assistant',
+    provider: { plugin_id: 'music-project-management' }
+  });
+  v.lead = { name: 'Mai & Jo' };
+  c.agentCharacterHTML = () => '<span>portrait</span>';
+  v.library.active = 0;
+  const rendered = render();
+  assert.match(rendered, /portrait.*Mai &amp; Jo/);
+  assert.match(rendered, /No active songs yet/);
+  for (const key of ['records', 'record', 'guitar', 'console'])
+    assert.ok(rendered.includes('spot-' + key));
+  v.studio_layout = false;
+  assert.doesNotMatch(render(), /spot-/);
+  assert.match(render(), /link-records/);
+  v.read_only = true;
+  assert.match(render(), /read-only/);
+  assert.doesNotMatch(render(), /data-home-press="(music-|offer-|unstar-)/);
+  v.setup = 'interrupted';
+  assert.doesNotMatch(render(), /data-room-control/);
+});
+
+test('immediate Browse songs survives the close redraw for the same Music Base only', async t => {
+  const c = view();
+  c.groupTemplateStatus.provider = { plugin_id: 'music-project-management' };
+  c.groupTemplateStatus.program_id = 'music-producer-assistant';
+  c.active = true;
+  const fresh = c.homeExperience;
+  let click;
+  const events = [];
+  const root = {
+    matches: () => true,
+    isConnected: true,
+    ownerDocument: { dispatchEvent: e => events.push(e.detail) },
+    addEventListener: (k, fn) => {
+      if (k === 'click') click = fn;
+    }
+  };
+  t.mock.method(globalThis, 'fetch', async () => {
+    root.isConnected = false;
+    c.experienceRequest = Symbol();
+    return { ok: true, json: async () => ({ experience: fresh }) };
+  });
+  bindExperience(c, root);
+  const press = homePress => {
+    root.isConnected = true;
+    return click({
+      target: {
+        closest: () => ({ dataset: { homePress }, setAttribute() {}, removeAttribute() {} })
+      }
+    });
+  };
+  await press('list');
+  await press('details');
+  c.active = false;
+  await press('list');
+  c.active = true;
+  c.viewMode = 'map';
+  await press('list');
+  assert.deepEqual(events, [{ view: 'all' }]);
+});

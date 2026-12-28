@@ -1,5 +1,6 @@
 import { chromeText as text } from './workspace-command-chrome.js';
 import { experienceHTML, musicOverview, bindExperience } from './home-experience.js';
+import { bindRoom } from './base-room.js';
 import { bindInterestBase, interestBaseHTML } from './interest-base.js';
 import { directMembers } from './workspace-detail-members.js';
 import { linkedAgents, placesLine } from './linked-agents.js';
@@ -243,13 +244,14 @@ export function quietAddHTML(state, { active, add }) {
 // Home has members (an empty Home's lot carries the same button) and its shelf
 // has projects that are not on the map yet. A quiet Base (quietMapState) has
 // no count: "Add N active songs" and "Add song" instead.
-export function setupProjectsChipHTML(state, memberCount) {
+export function setupProjectsChipHTML(state, memberCount, hasLandmarks = false) {
+  const show = memberCount || hasLandmarks;
   if (state?.quiet)
-    return memberCount
+    return show
       ? quietAddHTML(state, { active: 'data-cmd-setup-active', add: 'data-cmd-setup-projects' })
       : '';
   const toSetUp = Number(state?.toSetUp);
-  if (!memberCount || !Number.isInteger(toSetUp) || toSetUp < 1) return '';
+  if (!show || !Number.isInteger(toSetUp) || toSetUp < 1) return '';
   return (
     '<button type="button" class="ws-cmd-map-setup-projects" data-cmd-setup-projects>' +
     '<b>' +
@@ -367,7 +369,7 @@ export function overviewHTML(c) {
     '<main class="ws-cmd-main">' +
     welcomeHTML(c) +
     interiorHTML(c) +
-    (base ? interestBaseHTML(c) + linkedWorkspacesHTML(c, 'Projects') : '') +
+    (base ? linkedWorkspacesHTML(c, 'Projects') : '') +
     c.firstFolderHTML() +
     c.renderMissionPanel() +
     c.renderFollowUpsHost() +
@@ -388,6 +390,7 @@ export function overviewHTML(c) {
   if (experience) return experience;
   return (
     '<div class="ws-cmd-layout ws-cmd-overview">' +
+    (base ? interestBaseHTML(c) : '') +
     main +
     '<aside class="ws-cmd-context">' +
     compactTeamHTML(c) +
@@ -397,6 +400,8 @@ export function overviewHTML(c) {
 }
 
 export function captureOverview(c) {
+  c.leaveRoom?.();
+  c.leaveRoom = null;
   const menu = c.container?.querySelector?.('[data-cmd-add-workspace]');
   if (menu) c.addWorkspaceOpen = menu.open;
   const conversations = c.container?.querySelector?.('[data-cmd-conversations]');
@@ -409,6 +414,7 @@ export function captureOverview(c) {
     c.detachmentPickerDraft = { value: choice.value, focused: choice === active };
   if (!active || !c.container?.contains?.(active)) return;
   for (const attribute of [
+    'data-room-control',
     'data-home-press',
     'data-cmd-team-agent',
     'data-cmd-team-toggle',
@@ -463,6 +469,7 @@ export function bindOverview(c) {
   if (c.viewMode !== 'details' || c.isPersonalHQ()) return;
   const root = c.container?.querySelector?.('.ws-cmd-overview');
   if (!root) return;
+  bindRoom(c, root);
   bindExperience(c, root);
   if (c.page?.interestBase) bindInterestBase(c, root);
   bindWelcome(c, root);

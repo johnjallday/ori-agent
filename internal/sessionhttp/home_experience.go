@@ -19,25 +19,26 @@ import (
 // The native owner view is never a dashboard read. No source, prompt, grant,
 // arbitrary URL or filesystem path is part of its response.
 type homeExperienceView struct {
-	StudioSetup string                        `json:"studio_setup,omitempty"`
-	Shared      []string                      `json:"shared,omitempty"`
-	Filling     bool                          `json:"filling,omitempty"`
-	LastFill    *projectlibrary.FillCounts    `json:"last_fill,omitempty"`
-	Manual      map[string]string             `json:"manual,omitempty"`
-	Words       projectlibrary.Words          `json:"words"`
-	WorkspaceID string                        `json:"workspace_id"`
-	Artwork     string                        `json:"artwork"`
-	Alt         string                        `json:"alt"`
-	Overview    projecttemplates.HomeOverview `json:"overview"`
-	Library     projectlibrary.HomeOverview   `json:"library"`
-	Lead        *libraryLeadView              `json:"lead,omitempty"`
-	ReadOnly    bool                          `json:"read_only"`
-	Setup       string                        `json:"setup,omitempty"`
-	Listed      *int                          `json:"listed,omitempty"`
-	Partial     bool                          `json:"partial,omitempty"`
-	DefaultGoal string                        `json:"default_goal"`
-	Steps       []string                      `json:"steps"`
-	MusicTools  *musicToolsOffer              `json:"music_tools,omitempty"`
+	StudioLayout bool                          `json:"studio_layout,omitempty"`
+	StudioSetup  string                        `json:"studio_setup,omitempty"`
+	Shared       []string                      `json:"shared,omitempty"`
+	Filling      bool                          `json:"filling,omitempty"`
+	LastFill     *projectlibrary.FillCounts    `json:"last_fill,omitempty"`
+	Manual       map[string]string             `json:"manual,omitempty"`
+	Words        projectlibrary.Words          `json:"words"`
+	WorkspaceID  string                        `json:"workspace_id"`
+	Artwork      string                        `json:"artwork"`
+	Alt          string                        `json:"alt"`
+	Overview     projecttemplates.HomeOverview `json:"overview"`
+	Library      projectlibrary.HomeOverview   `json:"library"`
+	Lead         *libraryLeadView              `json:"lead,omitempty"`
+	ReadOnly     bool                          `json:"read_only"`
+	Setup        string                        `json:"setup,omitempty"`
+	Listed       *int                          `json:"listed,omitempty"`
+	Partial      bool                          `json:"partial,omitempty"`
+	DefaultGoal  string                        `json:"default_goal"`
+	Steps        []string                      `json:"steps"`
+	MusicTools   *musicToolsOffer              `json:"music_tools,omitempty"`
 	// Details is the Overview's one line about reading song details, or nil
 	// when there is nothing to say: never asked and nothing to read, the owner
 	// said Not now, or the Base is read-only.
@@ -216,6 +217,9 @@ func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
 	}
 	music := scope.ProviderID == musicProviderID && scope.ProgramID == musicProgramID
 	if music {
+		// Only the reviewed studio drawing has known furniture coordinates.
+		// The verified Home, never this image, supplies all available actions.
+		view.StudioLayout = e.Artwork.SHA256 == "a25977849fe22d9a1a32fe267a1a9d528e8ee770d3b0c4950837008ffbd89843"
 		view.Lead = h.studioManager(home)
 		view.DetailsOn = librarySongDetails(home).State == workspace.SongDetailsOn
 	} else {
@@ -274,7 +278,7 @@ func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if music && h.store != nil {
-		if collected, err := h.collected(r.Context(), scope, 0, collectedOverview); err != nil {
+		if collected, err := h.collected(r.Context(), scope, 0, collectedOverview, ""); err != nil {
 			logger.Warn("Failed to read ideas and references for the Overview", logger.Fields{"error": err})
 		} else {
 			for i := range collected.Items {

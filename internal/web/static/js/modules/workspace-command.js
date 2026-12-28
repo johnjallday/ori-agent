@@ -44,6 +44,8 @@ import {
   prepareVisit,
   restoreBaseMap
 } from './base-place.js';
+import { baseKind, baseLandmarks } from './base-room.js';
+import { loadBaseRoom } from './interest-base.js';
 import { libraryToSetUp, songCountLabel } from './home-library-badges.js';
 import {
   searchWithoutSetupArrival,
@@ -820,6 +822,7 @@ export class WorkspaceCommandView {
     const nextMode = this.normalizeCommandViewMode(mode);
     if (nextMode === this.viewMode) return;
     this.viewMode = nextMode;
+    if (nextMode !== 'details') this.roomDestination = null;
     this.persistCommandViewMode(nextMode);
     if (nextMode !== 'map' && this.capabilityInspector?.open) {
       this.resetCapabilityInspector();
@@ -15836,6 +15839,7 @@ export class WorkspaceCommandView {
     return (
       '<div class="ws-cmd-map-group-bar' +
       (count === 0 ? ' is-empty' : '') +
+      (baseKind(this) ? ' has-base-landmarks' : '') +
       '" data-map-zone="detachment" role="toolbar" aria-label="Group map controls">' +
       addFilesButtonHTML() +
       '<button type="button" class="ws-cmd-nav-btn" data-find-on-map aria-haspopup="dialog">Find on map</button>' +
@@ -15850,7 +15854,7 @@ export class WorkspaceCommandView {
       // Projects on the Home's shelf not on the map yet: set up from here.
       // Its own slot, refreshed in place when the count arrives.
       '<span class="ws-cmd-map-setup-slot" data-cmd-setup-projects-slot>' +
-      setupProjectsChipHTML(this.homeWideSetupState(), count) +
+      setupProjectsChipHTML(this.homeWideSetupState(), count, baseKind(this) === 'studio') +
       '</span>' +
       addWorkspaceMenuHTML(this) +
       (count === null
@@ -16032,14 +16036,27 @@ export class WorkspaceCommandView {
     const stations = Array.from(root.querySelectorAll?.('.ws-cmd-map-hq-station') || [])
       .map(node => node.getBoundingClientRect())
       .filter(rect => rect.height && rect.bottom - base.top <= base.height * 0.6);
+    // On a Base, frame between the two side controls on desktop. On a
+    // phone the vacant manager card sits above the landmarks instead of
+    // taking half the available width as well as the upper band.
+    const room = baseKind(this);
+    const narrow = room && base.width < 560;
+    let right = 0;
+    const above = stations.filter(rect => {
+      if (!room || narrow || rect.left < base.left + 0.7 * base.width) return true;
+      right = Math.max(right, base.left + base.width - rect.left + gap);
+      return false;
+    });
+    const post = rectOf('.ws-cmd-map-command-post');
+    if (narrow && post) above.push(post);
     const top = ['.ws-cmd-map-group-bar', '.ws-cmd-map-toolbar']
       .map(rectOf)
       .filter(Boolean)
-      .concat(stations)
+      .concat(above)
       .reduce((lowest, rect) => Math.max(lowest, rect.bottom - base.top + gap), 0);
-    const post = rectOf('.ws-cmd-map-command-post');
-    const postRight = post ? post.right - base.left + gap : 0;
+    const postRight = post && !narrow ? post.right - base.left + gap : 0;
     return {
+      ...(right ? { right: Math.round(right) } : {}),
       top: Math.round(top),
       left: postRight > 0 && postRight < base.width * 0.6 ? Math.round(postRight) : 0
     };
@@ -16079,7 +16096,7 @@ export class WorkspaceCommandView {
 
   // What the mounted map is currently showing. A re-mount costs the camera and
   // the selection, so it happens only when membership actually changed.
-  detachmentMountKey(workspaces, units = []) {
+  detachmentMountKey(workspaces, units = [], landmarks = []) {
     const groupId = this.workspaceId();
     const map = typeof window === 'undefined' ? null : window.OriWorkspaceMap;
     const scoped =
@@ -16096,6 +16113,8 @@ export class WorkspaceCommandView {
       // a new Commander, needs a place to stand.
       '::' +
       units.map(unit => unit.id + (unit.commander ? '*' : '')).join('|') +
+      '::' +
+      JSON.stringify(landmarks) +
       // The empty lot's library count is drawn by the mount, so a changed
       // count is a reason to re-mount too.
       '::' +
@@ -16509,7 +16528,7 @@ export class WorkspaceCommandView {
     const owner = this.page?.membersPanel;
     const count = owner?.group && !owner.readFailed ? this.detachmentMemberCount() : 0;
     const state = this.homeWideSetupState();
-    const html = setupProjectsChipHTML(state, count);
+    const html = setupProjectsChipHTML(state, count, baseKind(this) === 'studio');
     // A button already there keeps its element (and so its focus, and a sheet
     // placed beside it): only its number changes.
     const number = html && !state?.quiet && slot.querySelector?.('[data-cmd-setup-projects] b');
@@ -16784,7 +16803,9 @@ export class WorkspaceCommandView {
       return;
     }
     const units = this.detachmentUnits();
-    const key = this.detachmentMountKey(workspaces, units);
+    if (baseKind(this) === 'study') loadBaseRoom(this);
+    const landmarks = baseLandmarks(this);
+    const key = this.detachmentMountKey(workspaces, units, landmarks);
     const saved =
       this.baseMapReturnAllowed && !this.pendingDetachmentSelectionId
         ? restoreBaseMap(this.page?.baseVisit, this.page?.membersPanel?.group, members)
@@ -16816,6 +16837,12 @@ export class WorkspaceCommandView {
       baseChild: saved && this.page?.baseVisit?.child,
       units,
       scopeGroupId: this.workspaceId(),
+      landmarks,
+      onLandmark: key => {
+        if (this.viewMode !== 'map' || !baseLandmarks(this).some(site => site.key === key)) return;
+        this.roomDestination = { id: this.workspaceId(), key };
+        this.setCommandViewMode('details', { focus: false });
+      },
       sourceFolders:
         this.page?.membersPanel?.workspaceId === this.workspaceId()
           ? this.page.membersPanel.sourceFolders

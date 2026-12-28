@@ -491,7 +491,7 @@
   // Screen space a host's own overlays cover along the top and left edges of
   // the canvas. Framing (open, Fit, Reset view) centres content in what is
   // left. Home passes none, so its framing is exactly the unset case.
-  var frameInsets = { top: 0, left: 0 };
+  var frameInsets = { top: 0, left: 0, right: 0 };
   // The group's own agents, drawn on the ground beside its members (PRD §10).
   // Only a scoped mount carries any; Home draws none.
   var scopeUnits = [];
@@ -515,7 +515,11 @@
       var n = Number(value);
       return isFinite(n) && n > 0 ? n : 0;
     };
-    return { top: read(raw && raw.top), left: read(raw && raw.left) };
+    return {
+      top: read(raw && raw.top),
+      left: read(raw && raw.left),
+      right: read(raw && raw.right)
+    };
   }
 
   // An agent anchor is "agent:<workspace id>:<agent key>" — the server
@@ -2243,14 +2247,19 @@
       var members = homeMembers[tile.groupId];
       return members && members.length ? members.shift() : tile;
     });
-    // A sub-district's automatic buildings fill its block row by row, so it
-    // reads as a place (and its header has room) rather than a single column.
+    // Fill unplaced Base projects in the same rows as a sub-district.
+    // Use the same rule on Home and on the Base map. A deliberately sited
+    // Home retains its oldest-first placement above.
+    const baseBlocks = new Set();
+    const savedPoints = Object.values(saved);
     var districtCols = Object.create(null);
     grid.districts.forEach(function (district) {
       districtCols[district.id] = district.w;
+      if (['base', 'music'].includes(district.ws?.navigation_kind) && !homeMembers[district.id])
+        baseBlocks.add(district.id);
     });
     var subBlocks = Object.create(null);
-    function placeInSubDistrict(tile) {
+    function placeInBlock(tile) {
       var block = subBlocks[tile.groupId];
       if (!block) {
         var cols = Math.max(1, districtCols[tile.groupId] || 1);
@@ -2260,23 +2269,36 @@
         var own = groupAffinityOrigin(tile.groupId, placedByGroup);
         var parent = own ? null : groupAffinityOrigin(districtParent[tile.groupId], placedByGroup);
         var base = own || parent || placer.cell(tile.col, tile.row);
-        var band = own ? 0 : nestedHeaderBand(cols * CELL_W);
+        var band = own || !districtParent[tile.groupId] ? 0 : nestedHeaderBand(cols * CELL_W);
         block = subBlocks[tile.groupId] = {
           origin: { x: base.x, y: base.y + band },
           cols: cols,
           next: 0
         };
       }
-      var index = block.next++;
-      return placer.place(
-        placer.cell(index % block.cols, Math.floor(index / block.cols), block.origin)
-      );
+      // A hand-placed building may be off-grid by just a few pixels. Check
+      // its entire footprint before claiming a cell in the new Base block.
+      const compact = baseBlocks.has(tile.groupId);
+      for (;;) {
+        const index = block.next++;
+        const candidate = placer.cell(
+          index % block.cols,
+          Math.floor(index / block.cols),
+          block.origin
+        );
+        if (compact && savedPoints.some(point => footprintsOverlap(point, candidate))) continue;
+        return placer.place(candidate);
+      }
     }
     var nodes = orderedTiles.map(function (tile) {
       var anchor = saved[tile.id];
       var isSaved = !!anchor;
-      if (!anchor && tile.groupId && districtParent[tile.groupId]) {
-        anchor = placeInSubDistrict(tile);
+      if (
+        !anchor &&
+        tile.groupId &&
+        (districtParent[tile.groupId] || baseBlocks.has(tile.groupId))
+      ) {
+        anchor = placeInBlock(tile);
         recordCluster(tile.groupId, anchor);
       } else if (!anchor) {
         // A member of a group whose cluster already sits somewhere joins that
@@ -2479,10 +2501,28 @@
     // saved positions, collapsed districts and signs have claimed their space.
     var privateSite =
       !scope && opts.privateHQ ? vaultBesideHQ(nodes, districts, opts.privateHQ) : null;
-    var bounds = worldBounds(nodes.concat(units), districts, hqSite || privateSite);
+    // Base landmarks take no address in the layout. They yield to every
+    // workspace, district and agent, including ones the owner moves later.
+    var landmarks = [];
+    if (scope && opts.landmarks?.length) {
+      const frame = districts.find(d => d.id === scope.groupId);
+      if (frame) {
+        const width = opts.landmarks.length * CELL_W;
+        const x = frame.x + (frame.width - width) / 2;
+        let y = frame.y + (frame.height - CELL_H) / 2;
+        const others = districts.filter(d => d !== frame);
+        for (const place of nodes.concat(units, others)) {
+          if (place.x < x + width && place.x + (place.width || CELL_W) > x)
+            y = Math.min(y, place.y - CELL_H);
+        }
+        landmarks = opts.landmarks.map((site, i) => ({ ...site, x: x + i * CELL_W, y }));
+      }
+    }
+    var bounds = worldBounds(nodes.concat(units, landmarks), districts, hqSite || privateSite);
     return {
       nodes: nodes,
       units: units,
+      landmarks: landmarks,
       // Kept for the movement path, which has to translate hidden descendants
       // atomically with the collapsed district they belong to (FR-113).
       hiddenNodes: hiddenNodes,
@@ -3170,7 +3210,7 @@
       maxY: found.y + found.height
     };
     // The agents stand on the same ground, so the opening view includes them.
-    ((layout && layout.units) || []).forEach(function (unit) {
+    (layout.units || []).concat(layout.landmarks || []).forEach(function (unit) {
       bounds.minX = Math.min(bounds.minX, unit.x);
       bounds.minY = Math.min(bounds.minY, unit.y);
       bounds.maxX = Math.max(bounds.maxX, unit.x + CELL_W);
@@ -3396,7 +3436,8 @@
     if (!viewport.measured) return;
     var fitted = fitBounds(
       scopeGroupId ? scopedFrameBounds(lastWorldLayout, scopeGroupId) : lastWorldLayout.bounds,
-      viewport
+      viewport,
+      lastWorldLayout.landmarks.length ? 12 : FIT_PADDING
     );
     // Fit All zooms in when there is little content; the opening view does not.
     // Landing at 200% on a two-workspace map is disorienting, and the button is
@@ -4387,7 +4428,8 @@
       hqSite: site.show,
       privateHQ: hqWorkspaceId,
       scope: scopeGroupId ? { groupId: scopeGroupId, nested: scopeNested } : null,
-      units: scopeGroupId ? scopeUnits : null
+      units: scopeGroupId ? scopeUnits : null,
+      landmarks: opts.landmarks
     });
     // Nodes carry their raw world coordinates into the DOM; the world layer's
     // camera transform is the only thing standing between world space and the
@@ -4464,8 +4506,13 @@
       if (typeof document !== 'undefined' && typeof window.requestAnimationFrame === 'function')
         window.requestAnimationFrame(() => window.OriPrivateHome?.refreshBuilding());
     }
+    layout.landmarks.forEach(site => {
+      parts.push(`<button type="button" class="ws-map-landmark" data-base-landmark="${escapeHtml(site.key)}"
+        style="left:${site.x}px;top:${site.y}px"><span>${escapeHtml(site.label)}</span></button>`);
+    });
     var vacantLot = null;
-    if (scopeGroupId && !layout.nodes.length && layout.units.length) {
+    var emptyGroup = scopeGroupId && !layout.nodes.length && !layout.landmarks.length;
+    if (emptyGroup && layout.units.length) {
       layout.districts.forEach(function (district) {
         if (district.id === scopeGroupId) vacantLot = district.expandedFrame || district;
       });
@@ -4522,9 +4569,7 @@
         // A group with no members yet says so in screen space, where the copy
         // stays readable at any zoom; the host's toolbar carries Build and Add
         // existing (group-map-build FR-27).
-        (scopeGroupId && !layout.nodes.length && !vacantLot
-          ? scopedEmptyHTML(scopeGroupId, '', '')
-          : '') +
+        (emptyGroup && !vacantLot ? scopedEmptyHTML(scopeGroupId, '', '') : '') +
         placementControlsHTML() +
         // The resize overlay lives OUTSIDE the world layer on purpose. Inside
         // it, the camera transform would scale the handles with the map, so at
@@ -6804,6 +6849,7 @@
   // district's label sits inside the district outline.
   function resolveMenuTarget(node, workspaces) {
     if (!node || typeof node.closest !== 'function') return null;
+    if (node.closest('[data-base-landmark]')) return null;
     var hq = node.closest('[data-hq-site]');
     if (hq) return { type: 'hq', view: hqSiteView(hqStatus), element: hq };
     var unitEl = node.closest('.ws-map-unit[data-unit-id]');
@@ -7036,6 +7082,13 @@
   }
 
   function bindTiles(container, workspaces, options) {
+    Array.prototype.forEach.call(container.querySelectorAll('[data-base-landmark]'), button => {
+      button.addEventListener('click', event => {
+        event.stopPropagation();
+        if (!placementSession && !moveState)
+          options?.onLandmark?.(button.getAttribute('data-base-landmark'));
+      });
+    });
     // Open is distinct from selecting the group name or changing its layout.
     Array.prototype.forEach.call(
       container.querySelectorAll('[data-group-open]'),
@@ -8550,6 +8603,7 @@
         cancelResize('Resize cancelled. The group is back at its saved size.');
         return;
       }
+      if (event.target?.closest?.('[data-base-landmark]') && !moveState) return;
       // Move mode merges pointer and keyboard placement behind one safe-default
       // control. The first arrow lazily starts a keyboard transaction for the
       // current selection; without Move mode, arrows keep panning the camera.
@@ -8638,7 +8692,7 @@
     var viewport = viewportSize(canvas);
     var strip = controlStripHeight(canvas);
     return {
-      width: Math.max(CELL_W, viewport.width - frameInsets.left),
+      width: Math.max(CELL_W, viewport.width - frameInsets.left - frameInsets.right),
       height: Math.max(CELL_H, viewport.height - strip - frameInsets.top),
       measured: viewport.measured,
       strip: strip,
@@ -8682,7 +8736,7 @@
   function liftAboveControls(cam, strip) {
     var bottom = typeof strip === 'number' ? strip : CONTROL_STRIP_HEIGHT;
     return {
-      centerX: cam.centerX - frameInsets.left / 2 / cam.zoom,
+      centerX: cam.centerX - (frameInsets.left - frameInsets.right) / 2 / cam.zoom,
       centerY: cam.centerY + (bottom - frameInsets.top) / 2 / cam.zoom,
       zoom: cam.zoom
     };
@@ -13417,6 +13471,9 @@
     // A wait mark that has the keyboard keeps it across the redraw: the id of
     // its place is remembered, and focus returns to that mark afterwards (or to
     // the place itself when the mark is gone).
+    const focusedSite = canvasBefore
+      ?.querySelector?.('[data-base-landmark]:focus')
+      ?.getAttribute('data-base-landmark');
     var focusedMark =
       typeof document !== 'undefined' &&
       document &&
@@ -13466,6 +13523,10 @@
       var canvasAfter = container.querySelector('[data-ws-map-viewport]');
       if (canvasAfter && canvasAfter.focus) canvasAfter.focus();
     }
+    if (focusedSite && isSafeSelectorValue(focusedSite))
+      container
+        .querySelector('[data-base-landmark="' + focusedSite + '"]')
+        ?.focus({ preventScroll: true });
     if (focusedMark && isSafeSelectorValue(focusedMark)) {
       var markAfter =
         container.querySelector('[data-wait-mark="' + focusedMark + '"]') ||
