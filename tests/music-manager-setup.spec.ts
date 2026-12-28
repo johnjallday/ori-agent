@@ -64,7 +64,11 @@ test('Add Base reviews Music and opens only the verified Base', async ({
     await expect(links).toContainText('Listing songs is optional');
     await expect(button('Ask Lyra')).toBeVisible();
     await shot('explain-folders');
-    await button('Finish later').click();
+    await button('Ask Lyra').click();
+    await expect(page.locator('#personalAssistantPanel')).toBeVisible();
+    await expect(page.locator('#personalAssistantPanelName')).toContainText('Lyra');
+    await expect(page.locator('#personalAssistantInput')).toHaveValue('');
+    await page.locator('#personalAssistantClose').click();
     await expect(button('Continue setup')).toBeVisible();
     expect(plans.at(-1)).toBe('create');
     await page.goto('/?view=map');
@@ -75,6 +79,80 @@ test('Add Base reviews Music and opens only the verified Base', async ({
     expect(plans.filter(action => action === 'create')).toHaveLength(1);
     await button('Open Music Base').click();
     await expect(button('Continue setup')).toBeVisible();
+    const libraryPosts: unknown[] = [];
+    page.on('request', r => {
+      if (r.method() === 'POST' && r.url().includes('/assistant-program/library/'))
+        libraryPosts.push({ action: r.url().split('/library/')[1], data: r.postDataJSON() });
+    });
+    const studio = page.locator('dialog.studio-preferences[open]');
+    const heading = studio.locator('h2');
+    const places = async () => (await (await request.get('/api/workspaces')).json()).workspaces;
+    const base = (await places()).find((ws: { name: string }) => ws.name === 'Music Production');
+    const profile = async () =>
+      (await request.get('/api/workspaces/' + base.id + '/assistant-program/profile')).json();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await button('Continue setup').click();
+    await button('Skip folders').click();
+    await expect(heading).toHaveText('What’s your main DAW for making music?');
+    await expect(heading).toBeFocused();
+    await expect(studio.getByLabel(/templates/)).toHaveCount(0);
+    await studio.getByLabel(/main DAW/).selectOption('logic-pro');
+    await shot('logic-main');
+    await button('Continue').click();
+    await expect(heading).toContainText('other DAWs');
+    await expect(studio.getByRole('checkbox', { name: 'Logic Pro' })).toHaveCount(0);
+    await button('Finish later').click();
+    expect((await profile()).profile.studio_draft.daws).toMatchObject({
+      primary: 'logic-pro',
+      pending_others: true
+    });
+    await page.reload();
+    await button('Continue setup').click();
+    await expect(heading).toContainText('other DAWs');
+    await button('Skip').click();
+    await expect(heading).toContainText('project templates');
+    await expect(studio).toContainText('Logic Pro');
+    await expect(studio).not.toContainText('REAPER');
+    await studio.getByLabel(/start songs from project templates/).selectOption('scratch');
+    await button('Continue').click();
+    await expect(heading).toContainText('reach for');
+    await studio.getByRole('checkbox', { name: 'Loops' }).check();
+    await button('Continue').click();
+    await expect(heading).toContainText('usually start a song');
+    await shot('workflow');
+    await button('Skip').click();
+    await button('Build a loop into a verse').click();
+    await button('Review setup').click();
+    await expect(heading).toContainText('Does this match');
+    await expect(studio).toContainText('Logic Pro');
+    await expect(studio).toContainText('Build a loop into a verse');
+    await button('Edit Templates').click();
+    await expect(heading).toContainText('project templates');
+    await studio
+      .getByLabel(/start songs from project templates/)
+      .selectOption('wants_to_try_templates');
+    await button('Continue').click();
+    await expect(heading).toContainText('Does this match');
+    await expect(studio).toContainText('I’d like to try them');
+    await shot('logic-review');
+    expect(await studio.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await button('Confirm studio').click();
+    await expect(studio).toBeHidden();
+    await expect(button('Continue setup')).toHaveCount(0);
+    expect((await profile()).studio_answers).toMatchObject({
+      daws: { primary: 'logic-pro', apps: ['logic-pro'] },
+      templates: { mode: 'wants_to_try_templates' },
+      resources: { items: ['loops'] },
+      goal: { text: 'Build a loop into a verse' }
+    });
+    // POST also serves the read-only list of workspace candidates.
+    expect(libraryPosts).toEqual([{ action: 'roots/music', data: { source: 'workspaces' } }]);
+    const roots = await request.get(
+      '/api/workspaces/' + base.id + '/assistant-program/library/roots'
+    );
+    expect((await roots.json()).total_roots).toBe(0);
+    expect(await places()).toHaveLength(2);
+    await shot('logic-ready');
   } finally {
     await model.stop();
   }

@@ -47,8 +47,16 @@ export function studioHeader(header, close, step, trigger) {
 const explanations = {
   folders:
     'Linking remembers only the folders you approve. Listing songs is optional. You can skip both and save an idea instead. Unconfirmed folder selections won’t follow you into chat.',
-  studio:
-    'Your studio preferences help me tailor session suggestions. You can use any DAW and skip questions you don’t need.',
+  main_daw:
+    'A DAW is your recording and editing app. I’ll use your choice when suggesting how to work on a song. It won’t install anything.',
+  other_daws:
+    'Choose other apps you regularly use so I can account for mixed sessions. Leave out apps you only have installed.',
+  templates:
+    'This tells me whether to suggest starting from scratch or using your usual tracks and routing. Templates stay private unless you grant access separately.',
+  resources:
+    'I can suggest where to start a session, like building a verse around a loop. Your answer doesn’t link or scan any files.',
+  workflow:
+    'These defaults help me plan new songs. Leave anything you decide song by song empty. Existing projects keep their own settings.',
   goal: 'I can suggest this goal when a song has no next step. A goal on a particular song takes priority.',
   review:
     'I can use your preferences after you confirm. Your song list and permissions are managed separately.'

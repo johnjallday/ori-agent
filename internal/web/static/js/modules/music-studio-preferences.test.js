@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { saveStudioAnswers, studioDefaults, studioPage } from './music-studio-preferences.js';
+import {
+  guidedPage,
+  skipQuestion,
+  saveStudioAnswers,
+  studioDefaults,
+  studioPage
+} from './music-studio-preferences.js';
 import { matchesGuide, startStudioJourney, studioStep } from './music-studio-journey.js';
 
 test('a suggestion is not confirmation and old defaults survive skipped studio questions', () => {
@@ -170,4 +176,35 @@ test('setup chat never falls back to the personal assistant, a different Base or
     { disabled: true }
   ])
     assert.equal(chat(changed), false);
+});
+
+test('guided resume cannot jump ahead or re-ask completed questions after an edit', () => {
+  const draft = {};
+  const view = { profile: { studio_draft: draft } };
+  const next = () => guidedPage('studio', view);
+  for (const step of ['main_daw', 'other_daws', 'templates', 'resources', 'workflow', 'goal']) {
+    assert.equal(next(), step);
+    assert.equal(guidedPage('review', view), step);
+    Object.assign(draft, skipQuestion(step, view));
+  }
+  assert.equal(next(), 'review');
+  assert.equal(guidedPage('templates', view), 'templates');
+  draft.templates = { mode: 'preferred', picks: [{ key: 'gone' }] };
+  assert.equal(next(), 'templates');
+  view.studio_template_start = true;
+  delete draft.workflow;
+  assert.equal(next(), 'review');
+});
+
+test('skipping retains confirmed and existing values including the main DAW across a pause', () => {
+  const view = {
+    profile: { main_app: { id: 'logic-pro', confirmed_at: 'today' }, defaults: { tempo_bpm: 91 } }
+  };
+  const first = skipQuestion('main_daw', view);
+  assert.deepEqual(first.daws, { apps: ['logic-pro'], primary: 'logic-pro', pending_others: true });
+  view.profile.studio_draft = first;
+  assert.deepEqual(skipQuestion('other_daws', view), {
+    daws: { apps: ['logic-pro'], primary: 'logic-pro' }
+  });
+  assert.deepEqual(skipQuestion('workflow', view), { workflow: { tempo_bpm: 91 } });
 });

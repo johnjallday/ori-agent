@@ -378,7 +378,14 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await expect(studio.getByLabel(/main DAW/)).toHaveValue('');
   await shot('06a-studio');
   await button('Use REAPER').click();
+  await button('Continue').click();
+  await studio.getByRole('checkbox', { name: 'No other DAWs' }).check();
+  await button('Continue').click();
   await studio.getByLabel(/start songs from project templates/).selectOption('uses_templates');
+  await button('Continue').click();
+  await expect(studio.locator('h2')).toContainText('reach for');
+  await button('Skip').click();
+  await studio.getByLabel('Tempo (BPM)').fill('96');
   await button('Continue').click();
   await button('Prepare a rough mix').click();
   const goal = studio.getByLabel('Session goal');
