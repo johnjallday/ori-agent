@@ -148,3 +148,55 @@ func TestTagCollectionsDismissalOnlyProjectsAccessibleTopics(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestTagCollectionsDatesPinsAndUndo(t *testing.T) {
+	c := collectionSetup(t)
+	ctx := t.Context()
+	v := c.run(t, CollectionRequest{Action: "save", Name: "Music", Tags: []string{"music"}})
+	q := CollectionRequest{Action: "pin", ID: v.Selected, Version: v.Files[2].Version, Revision: v.Revision}
+	if _, err := c.DocumentCollections(ctx, "local", c.resolve, q); !errors.Is(err, ErrChoice) {
+		t.Fatal("nonmember pin", err)
+	}
+	file := v.Files[1]
+	q.Version = file.Version
+	v = c.run(t, q)
+	initial := v.Collections[0].Joined[file.Version]
+	if initial == 0 || !slices.Equal(v.Collections[0].Pins, []string{file.Version}) {
+		t.Fatal(v)
+	}
+	// Give the saved date a deterministic distance from a later write.
+	book, rev, err := c.loadTags(ctx, "local", c.scope.Root.Witness)
+	must(t, err)
+	for id, r := range book.Records {
+		if r.File.Path == file.Path {
+			book.Collections[0].Joined[id] = 123
+		}
+	}
+	rev, err = c.saveTags(ctx, "local", c.scope.Root.Witness, rev, book)
+	must(t, err)
+	change, err := c.DocumentTags(ctx, "local", c.resolve, TagRequest{Action: "change", Reference: "link", Revision: rev, Edits: []TagEdit{{Path: file.Path, Version: file.Version, Action: "remove", From: "Music"}}})
+	must(t, err)
+	v = c.run(t, CollectionRequest{Action: "list"})
+	if len(v.Collections[0].Pins) != 0 || len(v.Collections[0].Joined) != 1 {
+		t.Fatal(v)
+	}
+	_, err = c.DocumentTags(ctx, "local", c.resolve, TagRequest{Action: "undo", Revision: change.Revision})
+	must(t, err)
+	v = c.run(t, CollectionRequest{Action: "list"})
+	if v.Collections[0].Joined[file.Version] != 123 || len(v.Collections[0].Pins) != 1 {
+		t.Fatal(v)
+	}
+	must(t, os.Rename(filepath.Join(c.docs, file.Path), filepath.Join(c.docs, "Moved.txt")))
+	must(t, os.WriteFile(filepath.Join(c.docs, file.Path), []byte("original"), 0600))
+	v = c.run(t, CollectionRequest{Action: "list"})
+	if len(v.Collections[0].Pins) != 0 {
+		t.Fatal("replacement inherited pin")
+	}
+	rows, err := c.DocumentTags(ctx, "local", c.resolve, TagRequest{Action: "rows", Reference: "link", Paths: []string{"Moved.txt"}})
+	must(t, err)
+	v = c.run(t, CollectionRequest{Action: "list"})
+	version := rows.Files[0].Version
+	if v.Collections[0].Joined[version] != 123 || !slices.Equal(v.Collections[0].Pins, []string{version}) {
+		t.Fatal(v)
+	}
+}

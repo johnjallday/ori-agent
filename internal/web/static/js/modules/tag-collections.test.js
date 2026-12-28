@@ -35,3 +35,31 @@ test('shelves identify a subject and explain all versus any', () => {
   assert.equal(ruleLabel(rule), 'All of · Music, Receipts');
   assert.equal(ruleLabel({ ...rule, any: true }), 'Any of · Music, Receipts');
 });
+
+import { describeHome, orderedMembers } from './tag-collection-home.js';
+test('home dates sort independently and overlap ignores nonmembers', () => {
+  const c = {
+    id: 'c',
+    tags: ['Music'],
+    members: ['receipt', 'manual'],
+    joined: { receipt: 10, manual: 20 },
+    pins: ['extra', 'manual']
+  };
+  const view = {
+    files: files.map((f, i) => ({ ...f, modified: 10 - i })),
+    collections: [c, { id: 'other', members: ['receipt', 'extra'] }]
+  };
+  const report = describeHome(view, c);
+  assert.equal(report.folders, 2);
+  assert.equal(report.overlaps[0].count, 1);
+  assert.deepEqual(
+    report.related.map(([tag]) => tag),
+    ['Finance', 'Receipts', 'Manuals']
+  );
+  assert.equal(orderedMembers(report.members, c, 'Recently added')[0].version, 'manual');
+  assert.equal(orderedMembers(report.members, c, 'Recently modified')[0].version, 'receipt');
+  assert.deepEqual(
+    orderedMembers(report.members, c, 'Pinned').map(f => f.version),
+    ['manual']
+  );
+});

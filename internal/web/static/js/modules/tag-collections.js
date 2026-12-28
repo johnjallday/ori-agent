@@ -1,3 +1,4 @@
+import { renderHome } from './tag-collection-home.js';
 import { notifyTags, watchTags } from './document-tags.js';
 
 export function subjects({ files, collections, dismissed = [] }) {
@@ -115,14 +116,17 @@ export function tagShelves(ui, shelves) {
       v => home(v, key)
     );
   }
-  function home(v, key) {
+  function home(v, key, filter) {
     const c = v.collections.find(entry => entry.id === key);
     if (!c) return shelves();
     const box = page(c.name, v);
     box.append(button('Back to Shelves', shelves), node('p', ruleLabel(c)));
-    const members = new Set(c.members);
-    if (!members.size) box.append(node('p', 'No accessible files match this rule right now.'));
-    for (const f of v.files) if (members.has(f.version)) box.append(node('p', f.path));
+    renderHome(
+      { node, button, manager, line, box, openHome, commit, home, filesLabel },
+      v,
+      c,
+      filter
+    );
   }
   function card(c) {
     const b = button('', () => openHome(c.id));

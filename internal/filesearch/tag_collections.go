@@ -12,6 +12,8 @@ import (
 // edit and its effects on every shelf one commit and one conflict boundary.
 // Object IDs stay private and never grant access, even on undo.
 type tagCollection struct {
+	Joined     map[string]int64
+	Pins       map[string]bool
 	ID, Name   string
 	Tags       []string
 	Any        bool
@@ -36,6 +38,8 @@ type CollectionFile struct {
 }
 
 type CollectionSummary struct {
+	Joined     map[string]int64  `json:"joined"`
+	Pins       []string          `json:"pins"`
 	ID         string            `json:"id"`
 	Name       string            `json:"name"`
 	Tags       []string          `json:"tags"`
@@ -124,7 +128,7 @@ func (s *collectionSession) project(revision string) CollectionView {
 	slices.Sort(v.Dismissed)
 	v.Collections = []CollectionSummary{}
 	for _, c := range s.Collections {
-		item := CollectionSummary{ID: c.ID, Name: c.Name, Tags: slices.Clone(c.Tags), Any: c.Any, Members: []string{}, Exceptions: map[string]string{}}
+		item := CollectionSummary{Joined: map[string]int64{}, Pins: []string{}, ID: c.ID, Name: c.Name, Tags: slices.Clone(c.Tags), Any: c.Any, Members: []string{}, Exceptions: map[string]string{}}
 		for i, tag := range item.Tags {
 			if name := s.tags[folded(tag)]; name != "" {
 				item.Tags[i] = name
@@ -134,6 +138,12 @@ func (s *collectionSession) project(revision string) CollectionView {
 			id := s.live[f.Version]
 			if c.matches(id, s.Records[id]) {
 				item.Members = append(item.Members, f.Version)
+				if joined := c.Joined[id]; joined != 0 {
+					item.Joined[f.Version] = joined
+				}
+				if c.Pins[id] {
+					item.Pins = append(item.Pins, f.Version)
+				}
 			}
 			if choice := c.Exceptions[id]; choice != "" {
 				item.Exceptions[f.Version] = choice
@@ -163,6 +173,7 @@ func (s *collectionSession) create(q CollectionRequest) error {
 		seen[key] = true
 		c.Tags = append(c.Tags, s.tags[key])
 	}
+	c.updateMembers(s.tagBook)
 	s.Collections = append(s.Collections, c)
 	s.view.Selected = c.ID
 	return nil
@@ -186,18 +197,32 @@ func (s *collectionSession) change(q CollectionRequest) error {
 		return nil
 	case "save":
 		return s.create(q)
-	case "include", "exclude", "reset":
+	case "include", "exclude", "reset", "pin", "unpin":
 		id := s.live[q.Version]
 		i := slices.IndexFunc(s.Collections, func(c tagCollection) bool { return c.ID == q.ID })
 		if i < 0 || id == "" {
 			return ErrChoice
 		}
 		c := &s.Collections[i]
-		if q.Action == "reset" {
+		switch q.Action {
+		case "pin", "unpin":
+			if !c.matches(id, s.Records[id]) || c.Pins[id] == (q.Action == "pin") {
+				return ErrChoice
+			}
+			if q.Action == "unpin" {
+				delete(c.Pins, id)
+			} else {
+				if c.Pins == nil {
+					c.Pins = map[string]bool{}
+				}
+				c.Pins[id] = true
+			}
+		case "reset":
 			delete(c.Exceptions, id)
-		} else {
+		default:
 			c.Exceptions[id] = q.Action
 		}
+		c.updateMember(id, s.Records[id], time.Now().UnixMilli())
 		s.view.Selected = c.ID
 		return nil
 	}
