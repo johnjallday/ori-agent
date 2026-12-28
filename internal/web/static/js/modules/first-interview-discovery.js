@@ -1,3 +1,4 @@
+import { reviewBaseManagers } from './base-manager-review.js';
 import { firstSetup } from './first-setup.js';
 import { projectStep } from './first-project.js';
 import { canCreate } from './discovery-creation.js';
@@ -430,6 +431,23 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
       () =>
         run(async () => {
           if (!active()) return;
+          const bases = newBases(rows, excluded);
+          const music = musicRow();
+          if (music) bases.push(music);
+          try {
+            canCreate(active);
+            const combined =
+              bases.length > 1 ||
+              links(rows, excluded).length ||
+              (music && music.plan.step !== 'ready');
+            if (
+              !(await reviewBaseManagers(bases, active, combined ? create.textContent : undefined))
+            )
+              return;
+          } catch (e) {
+            if (active()) error.textContent = e.message;
+            return;
+          }
           const build = beginBuild(hq, dialog, active);
           const record = ref => {
             const known = team.data.refs.some(previous => previous.id === ref.id);
@@ -483,7 +501,7 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
                 await recheckDestination(idea, hq, target);
                 const home = await setUpMusic(
                   hq,
-                  { ...plan, request: setup.musicRequest },
+                  { ...plan, request: setup.musicRequest, manager: musicRow().manager },
                   active,
                   (title, detail) => {
                     status.textContent = title;
@@ -505,6 +523,8 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
           }
           if (!active()) return;
           if (issue) return preview(issue);
+          if (surface.fromAddBase && team.data.refs.length === 1 && team.data.refs[0].music)
+            return done();
           await ready();
         }),
       true
@@ -674,7 +694,7 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
             ? '0 songs · 0 linked folders'
             : folder
               ? 'Link in place · ' + folder.path
-              : 'New Base · Solo · 0 projects · 0 linked folders';
+              : 'New Base · Choose a manager next · 0 projects · 0 linked folders';
         entry.querySelector(':scope > div > span').textContent =
           (pending && !held ? (failed ? 'Failed · Review to retry · ' : 'Pending · ') : '') +
           detail;
@@ -686,10 +706,10 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
       node(
         'p',
         places.length
-          ? 'Files stay in place. Managers need separate permission to explore a folder. No projects or tickets will be created.'
+          ? 'Choose a manager for each new Base. Files stay in place. Managers need separate permission to explore a folder.'
           : musicRow()
             ? 'Meet your Music Portfolio Manager next. You decide which folders to link. No songs or projects will be created.'
-            : 'New Bases start solo. Invite a manager, add projects or choose folders later.',
+            : 'Choose a manager for each new Base before creating it. Guided setup is optional.',
         'first-scope'
       )
     );

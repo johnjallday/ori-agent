@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { basename, join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { client } from './helpers/music-shortlist-base';
+import { baseManagerModels, confirmBaseManagers } from './helpers/base-managers';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 // Run on a fresh ORI_DEMO_SPLIT_PROFILE=1 wt demo
@@ -19,6 +20,7 @@ import { installLocalCdn } from './helpers/offline-cdn';
 // -g '@restart|@matrix|@folders|@nested'. Never seed a personal server.
 const sandbox = process.env.ORI_BUILDINGS_SANDBOX;
 test.skip(!sandbox, 'Requires a disposable split-profile demo');
+baseManagerModels();
 test.describe.configure({ mode: 'serial', retries: 0, timeout: 100000 });
 const shot = (page: Page, name: string) =>
   page.screenshot({
@@ -38,7 +40,8 @@ async function createBase(page: Page, name: string) {
   await page.locator('#cockpitAddBaseBtn').click();
   const dialog = page.locator('#addBaseDialog');
   await dialog.locator('[name="baseName"]').fill(name);
-  await dialog.getByRole('button', { name: 'Create Base' }).press('Enter');
+  await dialog.getByRole('button', { name: 'Choose manager' }).press('Enter');
+  await confirmBaseManagers(page);
   await expect(page.locator('.base-room')).toBeVisible();
   return (await page.locator('body').getAttribute('data-interest-base'))!;
 }

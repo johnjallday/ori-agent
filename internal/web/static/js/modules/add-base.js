@@ -1,3 +1,4 @@
+import { reviewBaseManagers } from './base-manager-review.js';
 import { currentRoute } from './blank-workspace.js';
 import { savedGroupedCreationReference } from './grouped-creation-operation.js';
 import {
@@ -64,16 +65,22 @@ export function mountAddBase(opener, dialog) {
     busy = true;
     form.querySelector('fieldset').disabled = cancel.disabled = true;
     paint();
-    status.textContent = 'Creating Base…';
+    status.textContent = '';
     try {
       if (savedCreationReference(localStorage) || savedGroupedCreationReference(localStorage)) {
         status.textContent = 'Check your previous request in New Workspace before adding a Base.';
         return;
       }
+      const row = { idea: { name } };
+      if (!(await reviewBaseManagers([row], () => dialog.open))) return;
+      if (savedCreationReference(localStorage) || savedGroupedCreationReference(localStorage))
+        throw Error('Check your previous request in New Workspace before adding a Base.');
+      status.textContent = 'Creating Base…';
       const ref = await reviewCreationOperation(fetch, crypto.randomUUID(), {
         kind: 'group',
         name,
-        interest_base: true
+        interest_base: true,
+        base_manager: row.manager
       });
       const outcome = await confirmCreationOperation(fetch, localStorage, ref);
       if (outcome.state === 'complete') {

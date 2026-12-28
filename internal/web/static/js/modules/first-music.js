@@ -18,14 +18,14 @@ const steps = {
   enable: ['Enable & set up', 'Enable the installed plugin', 'Enabling Music Project Management…'],
   ready: ['Create', 'Already enabled']
 };
-async function request(hq, action, digest, receipt) {
+async function request(hq, action, digest, receipt, manager) {
   let response;
   try {
     response = await fetch(endpoint, {
       method: 'POST',
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ hq, action, digest, request: receipt })
+      body: JSON.stringify({ hq, action, digest, request: receipt, base_manager: manager })
     });
   } catch {
     throw Error('Connection interrupted. Check your map before retrying Music setup.');
@@ -160,6 +160,8 @@ export async function setUpMusic(
   guard();
   checked(plan);
   const receipt = plan.request;
+  const manager = plan.manager;
+  if (!manager) throw Error('Choose a Music Portfolio Manager before setting up Music.');
   if (plan.step !== 'ready') {
     progress(steps[plan.step][2], 'Step 1 of 2 · Your folders stay unlinked.');
     const next = checked(await send(hq, 'install', plan.digest));
@@ -178,7 +180,7 @@ export async function setUpMusic(
     'Building ' + plan.name + ' Base…',
     'Music Project Management enabled · 0 linked folders'
   );
-  const home = await send(hq, 'create', plan.digest, ...(receipt ? [receipt] : []));
+  const home = await send(hq, 'create', plan.digest, receipt, manager);
   if (!home?.id || home.name !== plan.name || !home.folder_slug)
     throw Error('Couldn’t verify your Base. Check your map.');
   resumeMusic(hq, false);

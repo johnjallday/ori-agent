@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { join } from 'node:path';
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
+import { confirmBaseManagers } from './helpers/base-managers';
 import { installLocalCdn } from './helpers/offline-cdn';
 import { looksModel } from './helpers/looks-model';
 
@@ -130,23 +131,24 @@ test('one approved scan, an editable map and team, then a separate first look', 
   }
   await pick(/^Documents/).uncheck();
   await button('Review 3 choices').click();
-  await expect(panel).toContainText('New Base · Solo');
+  await expect(panel).toContainText('New Base · Choose a manager next');
   await expect(panel).toContainText('/Downloads');
   await shot(page, '05-review');
   await button('Back').click();
   await expect(pick(/^Documents/)).not.toBeChecked();
   await button('Review 3 choices').click();
-  // Only the two folder buildings animate. The Base is a district.
+  // The two folder buildings and the staffed Base assemble together.
   const status = page.locator('[data-creation-map-status]');
   await button('Set up my map').click();
+  await confirmBaseManagers(page);
   const assembling = page.locator('.ws-map-struct.is-assembling');
-  await expect(status).toContainText('Building 2 workspaces', { timeout: 20000 });
+  await expect(status).toContainText('Building 3 workspaces', { timeout: 20000 });
   await status.getByText('Pause').click();
   await expect(status).toContainText('Downloads · Desktop');
   await expect(panel).toBeHidden();
   await expect(page.locator('dialog:modal')).toHaveCount(0);
-  await expect(assembling).toHaveCount(2);
-  await expect(page.locator('.is-assembling.is-paused:visible')).toHaveCount(2);
+  await expect(assembling).toHaveCount(3);
+  await expect(page.locator('.is-assembling.is-paused:visible')).toHaveCount(3);
   await expect(page.locator('.ws-map-tile.is-awaiting-build')).toHaveCount(0);
   await status.getByText('Resume').click();
   await page.waitForFunction(() => {
@@ -159,7 +161,7 @@ test('one approved scan, an editable map and team, then a separate first look', 
     );
   });
   await shot(page, '05-construction');
-  await expect(panel).toContainText('3 of 3 selected', { timeout: 20000 });
+  await expect(panel).toContainText('2 of 2 selected', { timeout: 20000 });
   await expect(panel).toBeVisible();
   await expect(status).toBeHidden();
   await expect(page.locator('.is-assembling,.is-awaiting-build')).toHaveCount(0);
@@ -184,19 +186,19 @@ test('one approved scan, an editable map and team, then a separate first look', 
   await denyReview();
   await button('First steps').click();
   await expect(panel).toContainText('couldn’t be verified');
-  await expect(button('Hire Ada')).toBeEnabled();
+  await expect(panel).toContainText('Joined Software Development');
   await shot(page, '06-unavailable');
   await button('Try again').click();
-  await expect(panel).toContainText('3 of 3 selected');
+  await expect(panel).toContainText('2 of 2 selected');
   await shot(page, '06-team');
   const clerk = panel.getByRole('textbox', { name: 'Downloads mail clerk name' });
   await expect(clerk).toHaveValue('Finn');
   await expect(panel.getByRole('textbox', { name: 'Desktop organizer name' })).toHaveValue('Luna');
   await clerk.fill(' ada ');
-  await expect(button('Hire 3 managers')).toBeDisabled();
+  await expect(button('Hire 2 managers')).toBeDisabled();
   await clerk.fill('Finley');
   await pick(/Luna/).uncheck();
-  await button('Hire 2 managers').click();
+  await button('Hire Finley').click();
   await expect(status).toContainText('1 of 1 · Finley', { timeout: 15000 });
   const walkers = page.locator('.everyday-walker');
   await expect(walkers).toHaveCount(1);

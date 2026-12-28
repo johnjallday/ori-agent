@@ -99,10 +99,11 @@ export async function reviewManager({
   onConfirm,
   specialist,
   interest,
+  base,
   standalone = false
 }) {
   const { dialog, form, content, error, confirm, back, lock } = welcomeSheet(
-    specialist ? 'Invite a specialist' : 'Meet your manager'
+    base?.heading || (specialist ? 'Invite a specialist' : 'Meet your manager')
   );
   content.textContent = 'Checking available models and agents…';
   let options;
@@ -110,11 +111,24 @@ export async function reviewManager({
   try {
     [options] = await Promise.all([teamOptions(), catalog?.load()]);
   } catch {
+    if (base && dialog.open) {
+      content.textContent = 'Couldn’t check your managers. Go back and try again.';
+      await new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+      return;
+    }
     content.textContent = 'Could not load this team. Go back to work solo or try again.';
     return;
   }
   if (!dialog.open) return;
-  const suggested = options.discovery_roles?.[interest];
+  const interestRole = options.discovery_roles?.[interest];
+  const suggested = base
+    ? {
+        ...base.proposal,
+        name: interestRole && interest !== 'custom' ? interestRole.name : base.proposal.name,
+        character: interestRole?.character
+      }
+    : interestRole;
+  if (base) options.taken = [...(options.taken || []), ...base.reserved];
   const proposal = specialist || suggested || managerProposal(name, goal);
   const saved = specialist ? [] : options.saved || [];
   const models = options.models || [];
@@ -128,12 +142,13 @@ export async function reviewManager({
         ? 'Hire & assign'
         : 'Hire manager';
   content.innerHTML = `<div class="journey-intro"><img alt="" hidden><div><strong>${text(proposal.role)} · ${text(name)}</strong><p>${text(proposal.pitch)}</p></div></div>
-    <label ${saved.length ? '' : 'hidden'}>Team member<select class="form-select" data-source><option value="">New hire</option></select></label>
+    <label ${saved.length ? '' : 'hidden'}>${base ? 'Manager' : 'Team member'}<select class="form-select" data-source><option value="">New hire</option></select></label>
     <fieldset><label>Name<input class="form-control" required maxlength="60" autocomplete="off"></label>
     <label>Appearance<select class="form-select" data-face><option value="">Generated portrait</option></select></label>
     <label>Model<select class="form-select" required data-model><option value="">Choose a connected model</option></select></label></fieldset>
     <p data-existing></p><p data-availability></p>
-    <p>${linked ? (creating ? 'First Ori creates the workspace solo and links the folder read-only. Then it adds the manager. ' : '') + 'A first look is a separate choice. ' : ''}Nothing runs, gets scheduled or is published.</p>`;
+    ${base ? '<p>' + text(base.disclosure) + '</p>' : ''}
+    <p>${linked ? (creating ? 'First Ori creates the workspace solo and links the folder read-only. Then it adds the manager. ' : '') + 'A first look is a separate choice. ' : ''}${base ? 'Creating the Base won’t start a chat or schedule work.' : 'Nothing runs, gets scheduled or is published.'}</p>`;
   const source = form.querySelector('[data-source]');
   const field = form.querySelector('fieldset');
   const input = form.querySelector('input');
@@ -157,6 +172,7 @@ export async function reviewManager({
     choice?.model ? m.provider === choice.provider && m.model === choice.model : m.default
   );
   if (selected >= 0) model.value = String(selected);
+  else if (base && !choice && models.length === 1) model.value = '0';
   const existing = () => saved.find(a => a.name === source.value);
   function paint() {
     const agent = existing();
@@ -168,14 +184,36 @@ export async function reviewManager({
     form.querySelector('[data-existing]').textContent = agent
       ? `${agent.provider} · ${agent.model}. Their existing appearance, model and instructions stay unchanged.`
       : '';
-    form.querySelector('[data-availability]').textContent =
+    const availability = form.querySelector('[data-availability]');
+    availability.textContent =
       !agent && !models.length
-        ? 'No connected model. Add a provider in Settings, or go back and work solo.'
+        ? base
+          ? saved.length
+            ? 'Choose a saved manager or connect a model in Settings.'
+            : 'Connect a model in Settings, then come back to choose your manager.'
+          : 'No connected model. Add a provider in Settings, or go back and work solo.'
         : !options.complete
           ? 'Some saved agents could not be checked.'
           : '';
-    confirm.textContent = agent ? (creating ? 'Create & assign' : 'Assign manager') : suffix;
-    confirm.disabled = !agent && (!models.length || !input.value.trim() || model.value === '');
+    if (base && !agent && !models.length) {
+      const settings = document.createElement('a');
+      settings.href = '/settings';
+      settings.target = '_blank';
+      settings.rel = 'noopener';
+      settings.textContent = 'Open Settings';
+      availability.append(' ', settings);
+    }
+    const taken =
+      base &&
+      !agent &&
+      options.taken.some(n => n.toLowerCase() === input.value.trim().toLowerCase());
+    if (taken)
+      availability.textContent =
+        'That name is taken. Enter another name or choose a saved manager.';
+    confirm.textContent =
+      base?.action || (agent ? (creating ? 'Create & assign' : 'Assign manager') : suffix);
+    confirm.disabled =
+      !agent && (taken || !models.length || !input.value.trim() || model.value === '');
   }
   function draft() {
     const agent = existing();

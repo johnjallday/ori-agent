@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"path/filepath"
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
+	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/setupjourney"
 	"github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/types"
@@ -44,6 +46,72 @@ func wireReviewedGroupStaffingWithGrants(t *testing.T, h *Handler, workspaces wo
 		return adapter.StaffRoleOnWorkspace(ctx, id, roles)
 	})
 	return adapter
+}
+
+func TestManagedPortfolioHomeManagerReview(t *testing.T) {
+	for _, mode := range []string{"create", "assign", "interrupted"} {
+		t.Run(mode, func(t *testing.T) {
+			h, workspaces, _, _, cleanup := newGroupTemplateHomeHandler(t)
+			defer cleanup()
+			newBuildFixtureOn(t, h, false)
+			h.SetJourneyModels(func(context.Context) []folderagent.HireModel {
+				return []folderagent.HireModel{{Provider: "scripted", Model: "scripted-1"}}
+			})
+			wireReviewedGroupStaffing(t, h, workspaces)
+			if _, err := h.ReviewManagedPortfolioHome(t.Context(), "neutral", nil); err == nil {
+				t.Fatal("missing manager admitted")
+			}
+			choice := BaseManagerChoice{Name: "New Guide", Mode: "create", Provider: "scripted", Model: "scripted-1"}
+			if mode == "assign" {
+				if err := h.agentStore.UpdateAgent("Scout", func(a *agent.Agent) error {
+					a.Settings.Provider, a.Settings.Model = "scripted", "scripted-1"
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+				profiles, _ := h.welcomeAgents(t.Context(), store.ReadStaffingSnapshot(t.Context(), h.agentStore).Profiles)
+				choice = BaseManagerChoice{Mode: "assign", Name: "Scout", Revision: "stale"}
+				if _, err := h.ReviewManagedPortfolioHome(t.Context(), "neutral", &choice); err == nil {
+					t.Fatal("accepted stale saved profile")
+				}
+				for _, a := range profiles {
+					if a.Name == "Scout" {
+						choice.Revision = a.Revision
+					}
+				}
+			}
+			review, err := h.ReviewManagedPortfolioHome(t.Context(), "neutral", &choice)
+			if err != nil || review.manager == nil || review.manager.RoleID != "home-lead" {
+				t.Fatalf("manager review: %v %+v", err, review)
+			}
+			if mode == "interrupted" {
+				h.SetAssistantWorkspaceRoleStaffer(func(context.Context, string, []RoleStaffingFill) error { return errors.New("unavailable") })
+			}
+			id, err := h.CommitPortfolioHome(t.Context(), review, "test-manager")
+			if id == "" {
+				t.Fatal(err)
+			}
+			if mode == "interrupted" {
+				if !errors.Is(err, ErrPortfolioManagerIncomplete) {
+					t.Fatalf("lost incomplete manager: %v", err)
+				}
+				wireReviewedGroupStaffing(t, h, workspaces)
+				retry, retryErr := h.CommitPortfolioHome(t.Context(), review, "test-manager")
+				if retry != id || retryErr != nil {
+					t.Fatalf("could not resume same manager: %v %v", retry, retryErr)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			home, err := workspaces.Get(id)
+			if err != nil || !h.PortfolioManagerReady(home, review) {
+				t.Fatalf("primary manager not confirmed: %v", err)
+			}
+			if observed, created, err := h.ObservePortfolioHome(t.Context(), review, "test-manager"); err != nil || observed != id || !created {
+				t.Fatalf("lost reply: %s %v %v", observed, created, err)
+			}
+		})
+	}
 }
 
 func TestGroupTemplateHomeReviewedTeamCommitsExactEffectsAndReplaysAfterProfileRestart(t *testing.T) {

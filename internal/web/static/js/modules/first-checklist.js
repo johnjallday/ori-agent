@@ -129,7 +129,7 @@ export function checklist(body, options, custom, chosen, changed, scanned) {
   const suggested = found.childElementCount > 0;
   const target = section(
     suggested ? 'Suggested Bases' : 'Bases for your interests',
-    'Collect ideas here. New Bases start solo with no projects or folders.',
+    'Choose a manager for each new Base. Add projects and folders when you’re ready.',
     'box',
     suggested ? found : others
   );

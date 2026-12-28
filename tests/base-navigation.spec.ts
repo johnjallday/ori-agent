@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import { baseManagerModels, confirmBaseManagers } from './helpers/base-managers';
 import { installLocalCdn } from './helpers/offline-cdn';
 import { stageReviewedFolderPackages } from './helpers/reviewed-folder-packages';
 import {
@@ -16,6 +17,7 @@ import {
 // that disposable server. Nothing on the host Desktop or Music folder is used.
 const sandbox = process.env.ORI_BASE_NAV_SANDBOX;
 test.skip(!sandbox, 'Requires a fresh split-profile demo');
+baseManagerModels();
 test.describe.configure({ mode: 'serial', retries: 0, timeout: 240000 });
 const shot = (page: Page, name: string) =>
   page.screenshot({
@@ -99,14 +101,15 @@ test('direct solo creation', async ({ page }) => {
   await expect(places(page)).toBeVisible();
 });
 
-test('open an empty general Base without hiring', async ({ page }) => {
+test('open an empty general Base with a manager', async ({ page }) => {
   await page.goto('/workspaces/sketchbook');
   await destination(page, '').click();
   await expect(destination(page, '')).toHaveAttribute('aria-current', 'page');
   await page.locator('#cockpitAddBaseBtn').click();
   const form = page.locator('#addBaseDialog');
   await form.getByRole('button', { name: 'Travel' }).click();
-  await form.getByRole('button', { name: 'Create Base' }).click();
+  await form.getByRole('button', { name: 'Choose manager' }).click();
+  await confirmBaseManagers(page);
   await expect(page.locator('.interest-base')).toContainText('Ideas & references (0)');
   await expect(page.locator('.ws-cmd-linked-workspaces')).toContainText('No projects yet');
 });

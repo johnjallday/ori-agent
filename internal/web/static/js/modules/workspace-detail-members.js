@@ -820,7 +820,7 @@ export class WorkspaceMembersPanel {
    * (group-map-build FR-24). Callers supply the host and the outcome hooks;
    * everything else stays here.
    */
-  renderAddPickerInto(host, { onAdded, onCancel, focus = true } = {}) {
+  renderAddPickerInto(host, { onAdded, onCancel, onBusy, onFailure, focus = true } = {}) {
     if (!host) return false;
     const targets = eligibleAddTargets(this.tree, this.group);
     host.hidden = false;
@@ -843,8 +843,10 @@ export class WorkspaceMembersPanel {
     host.querySelector('[data-member-add-confirm]').addEventListener('click', () => {
       const select = host.querySelector('[data-member-add-select]');
       const id = select && select.value;
-      void this.addMember(id).then(added => {
-        if (added && typeof onAdded === 'function') onAdded(id);
+      onBusy?.(true);
+      void this.addMember(id, onFailure).then(added => {
+        onBusy?.(false);
+        if (added) onAdded?.(id);
       });
     });
     host.querySelector('[data-member-add-cancel]').addEventListener('click', () => {
@@ -856,8 +858,11 @@ export class WorkspaceMembersPanel {
     return true;
   }
 
-  async addMember(memberId) {
-    if (!memberId) return false;
+  async addMember(memberId, onFailure) {
+    if (!memberId) {
+      onFailure?.('Choose a workspace to add.');
+      return false;
+    }
     try {
       await this.sendJson(
         `/api/workspaces/${encodeURIComponent(memberId)}`,
@@ -869,8 +874,13 @@ export class WorkspaceMembersPanel {
       await this.reload();
       return true;
     } catch (err) {
-      console.error('Failed to add member:', err);
-      this.showError(err.message || 'Failed to add member.');
+      if (onFailure) {
+        // A lost reply or failed reload cannot prove the move was refused.
+        onFailure(err.status >= 400 && err.status < 500 ? err.message : '');
+      } else {
+        console.error('Failed to add member:', err);
+        this.showError(err.message || 'Failed to add member.');
+      }
       return false;
     }
   }
@@ -1194,7 +1204,17 @@ export class WorkspaceMembersPanel {
     });
     if (!res.ok) {
       const text = await res.text().catch(() => '');
-      throw new Error(text || failMessage);
+      let message = text;
+      try {
+        const data = JSON.parse(text);
+        message =
+          data?.error?.message || data?.message || (typeof data?.error === 'string' && data.error);
+      } catch {
+        // This endpoint can also return a plain-text refusal.
+      }
+      const error = new Error(message || failMessage);
+      error.status = res.status;
+      throw error;
     }
     return res;
   }

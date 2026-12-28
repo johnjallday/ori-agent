@@ -33,9 +33,14 @@ func (h *Handler) SetHomeTagsField(field func(projectlibrary.Scope) string) {
 	}
 }
 
-func (h *Handler) untaggedSongsPrompt(ctx context.Context, r *http.Request, requested *chatRouteContext,
+// SetBaseGuideContext supplies confirmed preferences for a verified general Base.
+func (h *Handler) SetBaseGuideContext(read func(context.Context, string, string, string, string) string) {
+	h.baseGuideContext = read
+}
+
+func (h *Handler) baseManagerPrompt(ctx context.Context, r *http.Request, requested *chatRouteContext,
 	route normalizedChatRouteContext, agent executionAgentResolution, ag *resolvedChatAgent, sessionID, question string) string {
-	if h == nil || h.homeTagsField == nil || h.projectLibraryEvidence == nil || h.workspaceStore == nil ||
+	if h == nil || h.workspaceStore == nil ||
 		h.sessionStore == nil || h.userProvider == nil || r == nil || !workspace.ExactLocalOrigin(r) || sessionID == "" {
 		return ""
 	}
@@ -68,6 +73,12 @@ func (h *Handler) untaggedSongsPrompt(ctx context.Context, r *http.Request, requ
 	conversation, err := h.sessionStore.GetSession(ctx, sessionID)
 	if err != nil || conversation == nil || conversation.ID != sessionID || conversation.FolderID != who.HomeID ||
 		conversation.AgentName != who.AgentName {
+		return ""
+	}
+	if home.Kind == "group" && home.GetAssistantProgramState() == nil && h.baseGuideContext != nil {
+		return h.baseGuideContext(ctx, owner, who.HomeID, who.AgentName, who.AgentInstanceID)
+	}
+	if h.homeTagsField == nil || h.projectLibraryEvidence == nil {
 		return ""
 	}
 	// Only the Base's own bound primary lead, on a writable Base whose package

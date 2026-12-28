@@ -31,6 +31,59 @@ test('only a verified current group gets Base landmarks', () => {
   assert.equal(baseKind(c), '');
 });
 
+test('a solo Base shows separate shortcuts with escaped names, never paths or unavailable items', async () => {
+  const { interestBaseHTML } = await import('./interest-base.js');
+  const file = (id, path) => ({ id, title: 'Brief <draft>', file_meta: { relative_path: path } });
+  const page = {
+    workspaceId: 'one',
+    workspace: { id: 'one' },
+    interestBase: true,
+    directories: [
+      { id: 'a', path: '/private/Quotes', source: 'reference' },
+      { id: 'b', name: 'Hidden', source: 'reference', internal: true },
+      { id: 'c', name: 'Gone', source: 'reference', missing: true },
+      { id: 'd', name: 'Legacy', source: 'attachment' }
+    ],
+    files: [
+      file('file-1', 'private/brief.txt'),
+      file('file-2', 'second/brief.txt'),
+      file('list', 'BACKLOG.md'),
+      file('hidden', '.ori/config'),
+      { ...file('vault', 'bank'), vault_reference: {} },
+      { ...file('trashed', 'old'), deleted_at: 'yesterday' },
+      { ...file('foreign', 'other'), workspace_id: 'two' },
+      { id: 'missing', file_meta: { relative_path: 'moved', status: 'missing' } }
+    ]
+  };
+  const c = {
+    page,
+    workspaceId: () => 'one',
+    baseManagerRole: () => null,
+    isGroupWorkspace: () => true
+  };
+  const html = interestBaseHTML(c);
+  assert.match(html, /Folders &amp; files \(3\)/);
+  assert.match(html, /base-folder-a" title="Quotes"/);
+  assert.match(html, /base-file-file-1" title="Brief &lt;draft&gt;"/);
+  assert.match(html, /base-file-file-2" title="Brief &lt;draft&gt;"/);
+  assert.doesNotMatch(html, /<draft>|private\/|brief\.txt|Hidden|Gone|Legacy/);
+  assert.ok(html.indexOf('base-files') < html.indexOf('class="base-room"'));
+  for (let i = 0; i < 6; i++) {
+    page.files.push(file('new-' + i, i + '.txt'));
+    page.directories.push({ id: 'more-' + i, name: String(i), source: 'reference' });
+  }
+  const many = interestBaseHTML(c);
+  assert.match(many, /Folders &amp; files \(15\)/);
+  assert.equal(many.match(/data-home-press="base-file-/g).length, 2);
+  assert.equal(many.match(/data-home-press="base-folder-/g).length, 2);
+  assert.match(many, /View all in Files/);
+  page.workspace.id = 'two';
+  assert.doesNotMatch(interestBaseHTML(c), /base-files/);
+  page.workspace.id = 'one';
+  page.files = page.directories = [];
+  assert.doesNotMatch(interestBaseHTML(c), /base-files/);
+});
+
 test('every object has a text control, even without matching artwork', () => {
   const options = { objects: studyObjects, title: 'Study', art: '', actions: '' };
   for (const markers of [true, false]) {

@@ -414,6 +414,7 @@ export function captureOverview(c) {
     c.detachmentPickerDraft = { value: choice.value, focused: choice === active };
   if (!active || !c.container?.contains?.(active)) return;
   for (const attribute of [
+    'data-guide',
     'data-room-control',
     'data-home-press',
     'data-cmd-team-agent',

@@ -189,6 +189,12 @@ func (h *Handler) prepareGroupTemplateHome(ctx context.Context, w http.ResponseW
 // It returns an inert receipt for the selected canonical group and, when
 // explicitly supplied, its exact Home-role choices. Advice alone selects none.
 func (h *Handler) ReviewGroupTemplateHome(w http.ResponseWriter, r *http.Request) {
+	h.reviewGroupTemplateHome(w, r, "")
+}
+
+// A saved manager selected before a plugin install must still be the same
+// definition when the Home review freezes its private staffing intent.
+func (h *Handler) reviewGroupTemplateHome(w http.ResponseWriter, r *http.Request, managerWitness string) {
 	request, ok := decodeGroupTemplateHomeRequest(w, r, false)
 	if !ok {
 		return
@@ -203,6 +209,10 @@ func (h *Handler) ReviewGroupTemplateHome(w http.ResponseWriter, r *http.Request
 		team, err := h.reviewGroupHomeTeam(r.Context(), input, request)
 		if err != nil {
 			respondGroupRequirementError(w, err)
+			return
+		}
+		if managerWitness != "" && (team == nil || len(team.Roles) != 1 || team.Roles[0].SourceWitness != managerWitness) {
+			respondGroupRequirementError(w, grouprequirements.ErrReviewStale)
 			return
 		}
 		input.HomeStaffing = team

@@ -76,12 +76,19 @@ func (h *HTTPHandler) chooseFolderToLink(workspaceID, sourceID, picked, name str
 	if err != nil {
 		return nil, "Linked folders are unavailable now. Nothing was linked."
 	}
-	// The same folder, however its path is spelled (a Mac volume ignores case).
+	return existingFolderLink(refs, picked, name)
+}
+
+// Match a chosen folder by disk identity, including on case-insensitive volumes.
+func existingFolderLink(refs []DirectoryReference, picked, name string) (*DirectoryReference, string) {
 	pickedInfo, err := os.Stat(picked) // #nosec G304 G703 -- the folder dialog's checked selection; compared by identity only
 	if err != nil {
 		return nil, name + " is not available on this Mac now. Nothing was linked."
 	}
 	for _, ref := range refs {
+		if ref.Purpose != "" {
+			continue
+		}
 		if info, err := os.Stat(ref.Path); err == nil && os.SameFile(info, pickedInfo) { // #nosec G304 G703 -- a linked folder, compared by identity only
 			return &ref, ""
 		}

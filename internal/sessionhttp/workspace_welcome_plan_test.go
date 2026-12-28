@@ -20,6 +20,7 @@ func welcomePost(t *testing.T, id string, handler http.HandlerFunc, input any, s
 		t.Fatal(err)
 	}
 	r := httptest.NewRequest("POST", "/", bytes.NewReader(data))
+	r.RemoteAddr = "127.0.0.1:1234"
 	r.Header.Set("Content-Type", "application/json")
 	r.SetPathValue("workspaceID", id)
 	w := httptest.NewRecorder()

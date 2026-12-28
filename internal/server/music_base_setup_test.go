@@ -19,6 +19,9 @@ func TestMusicBaseRequestRejectsOtherTargetsAndUnreviewedChanges(t *testing.T) {
 		`{"action":"review","hq":"here","request":"eccc8bfe-01f0-45e0-b799-41324783cf3d"}`,
 		`{"action":"create","hq":"here","request":"not-a-uuid","digest":"` + strings.Repeat("a", 64) + `"}`,
 		`{"action":"link","hq":"here"}`,
+		`{"action":"create","hq":"here","digest":"` + strings.Repeat("a", 64) + `"}`,
+		`{"action":"install","hq":"here","base_manager":{"name":"Alex"},"digest":"` + strings.Repeat("a", 64) + `"}`,
+		`{"action":"create","hq":"here","base_manager":{"role_id":"other"},"digest":"` + strings.Repeat("a", 64) + `"}`,
 	} {
 		r := httptest.NewRequest("POST", "/", strings.NewReader(raw))
 		var req musicBaseRequest

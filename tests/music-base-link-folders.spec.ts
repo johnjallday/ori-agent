@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { freshMusicDemo } from './helpers/music-demo';
+import { confirmBaseManagers } from './helpers/base-managers';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 // Run only on a fresh split-profile demo with LM_STUDIO_BASE_URL pointing
@@ -80,7 +81,8 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   await shot('01-setup');
   expect(plans).toEqual(['review']);
   const proceed = button(/^(Download & set up (Base|my map)|Create (Base|2 Bases))$/);
-  if ((await proceed.textContent())?.includes('Download')) {
+  const downloading = (await proceed.textContent())?.includes('Download');
+  if (downloading) {
     // A network failure cannot silently fall back to an ordinary workspace.
     await page.route(
       '**/api/personal-assistant/music-base',
@@ -91,6 +93,7 @@ test('First steps creates one empty Music Base, then the owner links selected fo
       { times: 1 }
     );
     await proceed.click();
+    await confirmBaseManagers(page, manual ? 2 : 1);
     await expect(wizard).toContainText('Interrupted download', { timeout: 60000 });
     expect(plans).toEqual(['review', 'install', 'review']);
     const saved = (await (await request.get('/api/workspaces')).json()).workspaces;
@@ -98,10 +101,11 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     if (manual) expect(saved.some((ws: any) => ws.name === 'Software Development')).toBe(true);
   }
   await proceed.click();
+  await confirmBaseManagers(page, manual && !downloading ? 2 : 1);
   await expect(wizard).toContainText(manual ? 'Meet your team' : 'Meet your manager', {
     timeout: 85000
   });
-  await expect(button(manual ? 'Hire 2 managers' : 'Hire Lyra')).toBeVisible();
+  await expect(wizard).toContainText('Joined Music Production');
   await shot('02-manager');
   expect(plans.at(-1)).toBe('create');
   const workspaces = (await (await request.get('/api/workspaces')).json()).workspaces;
@@ -116,7 +120,7 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     ).json();
   expect(await roots()).toMatchObject({ initialized: true, total_roots: 0 });
   expect(changes).toEqual([]);
-  await button(manual ? 'I’ll decide later' : 'Hire Lyra').click();
+  await button('Working style').click();
   await expect(wizard).toContainText('Which reply', { timeout: 25000 });
   await button('Skip for now').click();
   await page.locator('.first-start').filter({ hasText: 'Music Production' }).click();
@@ -135,8 +139,8 @@ test('First steps creates one empty Music Base, then the owner links selected fo
   }
   if (manual) {
     expect(workspaces).toHaveLength(3);
-    await expect(page.locator('.home-experience-lead')).toHaveCount(0);
-    await expect(page.locator('.home-experience [data-cmd-group-template-setup]')).toBeVisible();
+    await expect(page.locator('.home-experience-lead')).toContainText('Lyra');
+    await expect(page.locator('.home-experience [data-cmd-group-template-setup]')).toBeHidden();
     await button('Set up my studio').focus();
     await page.keyboard.press('Enter');
     const dialog = page.locator('dialog.music-links[open]');
@@ -193,20 +197,27 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     );
     await button('Continue setup').click();
     await expect(studio).toContainText('A saved template is unavailable');
-    await button('Skip studio').click();
+    await button('Skip').click();
     await expect(studio.getByRole('alert')).toContainText('Choose another template answer');
     await button('Continue').click();
     await expect(studio.getByRole('alert')).toContainText('Choose another template answer');
-    await studio.locator('summary').click();
-    await expect(studio.getByRole('checkbox', { name: 'No preference' })).toBeChecked();
-    await expect(studio.getByLabel('Tempo (BPM)')).toHaveValue('');
+    await expect(studio.getByRole('heading')).toContainText('project templates');
+    await expect(studio.getByLabel('Tempo (BPM)')).toHaveCount(0);
     await button('Finish later').click();
     await expect(studio).toBeHidden();
+    await expect(page.locator('.studio-welcome')).toContainText('You can continue setup anytime');
     expect((await profile()).revision).toBe(before.revision);
     await button('Continue setup').click();
     await expect(studio).toBeVisible();
     await shot('04a-skip-studio');
-    await button('Skip studio').click();
+    // A managed studio asks each question separately.
+    for (let i = 0; i < 5; i++) {
+      const title = await studio.getByRole('heading').innerText();
+      await button('Skip').click();
+      await expect(studio.getByRole('heading')).not.toHaveText(title);
+      await expect(studio).toBeVisible();
+      if (await button('Skip goal').isVisible()) break;
+    }
     await expect(button('Skip goal')).toBeVisible();
     await shot('04b-skip-goal');
     await button('Skip goal').click();

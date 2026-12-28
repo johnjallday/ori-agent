@@ -18,6 +18,32 @@ export function diskLayout(folders, allowed) {
   return { roots, nested };
 }
 
+// A direct link can be partway down a collapsed tree. Follow only the
+// current layout's verified placements and expand one visible parent at a
+// time. The Files reader still obtains each listing through the owning row.
+export function collapsedLinkParent(layout, rows, expanded, key) {
+  if (!layout?.nested?.size) return;
+  const parents = new Map();
+  for (const [parent, grants] of layout.nested)
+    for (const grant of grants) parents.set(grant.id, { parent, inside: grant.inside });
+  while (parents.has(key)) {
+    const { parent, inside } = parents.get(key);
+    parents.delete(key);
+    const branch = rows.find(row => {
+      if (expanded.has(row.id)) return false;
+      if ((row.contentsSource || row).id === parent) return true;
+      return (
+        row.kind === 'linkedFolder' &&
+        row.workspaceId === inside.workspace_id &&
+        row.meta.dirId === inside.id &&
+        inside.path.startsWith(row.meta.path + '/')
+      );
+    });
+    if (branch) return branch;
+    key = parent;
+  }
+}
+
 export function placedEntries(parent, entries, layout) {
   const source = parent.contentsSource || parent;
   const sourceKey = `${source.workspaceId}/l/${source.meta.dirId}`;

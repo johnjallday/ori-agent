@@ -88,18 +88,20 @@ export async function createdPlace(hq, reference, outcome, base) {
 }
 
 export async function createDiscoveryBase(
-  { idea, target },
+  { idea, target, manager },
   hq,
   active,
   { verify, pending, record } = {}
 ) {
   canCreate(active);
-  if (target.kind !== 'new' || idea.id === 'audio') throw Error('Review your Base again.');
+  if (!manager || target.kind !== 'new' || idea.id === 'audio')
+    throw Error('Review your Base again.');
   const send = discoveryFetch(hq);
   const reference = await reviewCreationOperation(send, crypto.randomUUID(), {
     kind: 'group',
     name: idea.name,
     interest_base: true,
+    base_manager: manager,
     ...(target.twin ? { trash_twin: TRASH_TWIN_START_FRESH } : {})
   });
   const outcome = await confirmDiscovery(

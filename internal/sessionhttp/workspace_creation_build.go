@@ -50,6 +50,9 @@ func (h *Handler) checkCreationBuildFolder(ctx context.Context, owner string, bu
 }
 
 func (h *Handler) creationSourceDigest(ctx context.Context, req createWorkspaceRequest, template projecttemplates.Template, resolved bool) (string, error) {
+	if req.InterestBase {
+		return h.baseManagerDigest(ctx, req)
+	}
 	base, err := workspaceCreationSourceDigest(req, template, resolved)
 	if requestHasStaffingRecommendation(req) && req.BuildReviewVersion == 0 {
 		return "", errStaffingReviewChanged

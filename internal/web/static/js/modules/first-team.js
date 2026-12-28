@@ -440,7 +440,9 @@ export async function reviewTeam(
       (rows.length === 1 && rows[0].music
         ? 'Your Music Base is ready. '
         : rows.length === 1
-          ? 'Your workspace is ready. '
+          ? rows[0].base
+            ? 'Your Base is ready. '
+            : 'Your workspace is ready. '
           : 'Your workspaces are ready. ') +
       (missing
         ? 'Choose a default model in Settings before hiring.'
@@ -449,10 +451,14 @@ export async function reviewTeam(
           : 'Open a workspace to meet its team.');
     summary.hidden = false;
     summary.textContent =
-      (inputs.length ? (model.label || model.model) + ' · ' : '') +
-      (rows.length === 1 && rows[0].music
-        ? 'Hire for guided setup, or set up your studio yourself. Hiring grants no folder access.'
-        : 'No folder access. You can hire later in each workspace.');
+      rows.length && rows.every(ws => (ws.base || ws.music) && ws.manager)
+        ? rows.length === 1
+          ? 'Your manager is ready. Open your Base for optional guided setup.'
+          : 'Your managers are ready. Open a Base for optional guided setup.'
+        : (inputs.length ? (model.label || model.model) + ' · ' : '') +
+          (rows.length === 1 && rows[0].music
+            ? 'Hire for guided setup, or set up your studio yourself. Hiring grants no folder access.'
+            : 'No folder access. You can hire later in each workspace.');
     if (inputs.length) actions.append(later, hire);
     else {
       if (missing) actions.append(button('Check again', () => run(load)));

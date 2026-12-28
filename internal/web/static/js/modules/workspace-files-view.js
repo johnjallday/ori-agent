@@ -1,6 +1,7 @@
 import { attachTagRows, attachTagPreview } from './file-tags.js';
 // Workspace detail reader. Browsing never launches an app or changes a file.
 import {
+  itemKey,
   loadFilePreview,
   loadFilesLayout,
   loadLinkedPage,
@@ -57,7 +58,7 @@ import { supportsFolderCopy, copyFolderLabel, openCopyFolder } from './workspace
 import { linkedFolderSign, openChooseFolder } from './workspace-link-folder.js';
 import { prepareVisit } from './base-place.js';
 import { workspacePageURL } from './workspace-routes.js';
-import { diskLayout, placedEntries } from './workspace-files-layout.js';
+import { collapsedLinkParent, diskLayout, placedEntries } from './workspace-files-layout.js';
 import { factCell, lastSavedLabel, openSongChecking, unheldFocus } from './library-open.js';
 import {
   NAME_COLUMN,
@@ -688,6 +689,7 @@ export class WorkspaceFilesView {
     this.members.clear();
     this.membershipStatus = null;
     this.layoutRequest = this.disk = this.layout = this.lastMove = null;
+    this.revealFile = this.reveal = null;
     this.layoutFailed = false;
     this.marksRequest = this.marks = null;
     this.marksSettled = false;
@@ -1358,11 +1360,25 @@ export class WorkspaceFilesView {
     const el = this.tree.children[index];
     el.tabIndex = 0;
     el.focus({ preventScroll: true });
-    // Scroll within Contents, not the entire workspace page.
+    // Keep the current page position while moving inside Contents.
     const box = el.getBoundingClientRect(),
       tree = this.tree.getBoundingClientRect();
     if (box.top < tree.top) this.tree.scrollTop += box.top - tree.top;
     else if (box.bottom > tree.bottom) this.tree.scrollTop += box.bottom - tree.bottom;
+    // On phones the floating chat button can obscure the focused row even
+    // when it fits inside the tree. Check after the tree itself has scrolled.
+    const viewport = el.ownerDocument?.defaultView;
+    if (viewport?.matchMedia('(max-width: 700px)').matches) {
+      const current = el.getBoundingClientRect();
+      const launcher = el.ownerDocument
+        .getElementById('personalAssistantLauncher')
+        ?.getBoundingClientRect();
+      if (
+        current.top < 0 ||
+        current.bottom > (launcher?.height ? launcher.top : viewport.innerHeight)
+      )
+        el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    }
   }
 
   // isAnchorRow says the row is this workspace's own anchored folder: never
@@ -1932,6 +1948,17 @@ export class WorkspaceFilesView {
     this.syncExpanded();
   }
 
+  // View all from Overview should show the list even if the previous visit
+  // ended inside a full-screen preview.
+  revealContents() {
+    if (!this.controller) return;
+    this.saved = this.reveal = this.revealFile = null;
+    this.expanded.add(this.diskKey);
+    this.refreshStored();
+    this.focusRow(this.root.id);
+    this.scrollRowIntoPage(this.root.id);
+  }
+
   /** Show the linked folders: "More folders" on the map lands here. */
   revealLinkedFolders() {
     // Until the layout is read there is no branch to open; settleReveal comes
@@ -1987,13 +2014,14 @@ export class WorkspaceFilesView {
 
   /** Show one linked folder of this workspace, selected and open. */
   revealLinked(dirId, stamp = '', name = '') {
+    this.saved = this.revealFile = null;
+    this.expanded.add(this.root.id);
     this.reveal = dirId;
     this.revealName = name;
     this.revealStamp = stamp;
     if (stamp) {
       // Going to a collection member selects the original, never lists inside
       // it or restores a previously selected document.
-      this.saved = null;
       for (const key of this.expanded)
         if (key.startsWith(`${this.root.id}/ld/${dirId}/`)) this.expanded.delete(key);
     }
@@ -2014,15 +2042,19 @@ export class WorkspaceFilesView {
       this.revealSection(this.reveal.slice('section:'.length));
       return;
     }
-    const row = this.rows.find(
-      r => r.kind === 'linked' && r.workspaceId === this.root.id && r.meta.dirId === this.reveal
+    const key = itemKey(this.root.id, 'linked', this.reveal);
+    const row = this.rows.find(r =>
+      r.kind === 'linked' ? r.id === key : r.kind === 'linkedFolder' && r.contentsSource?.id === key
     );
     if (!row) {
       const branch = this.rows.find(r => r.id === this.diskKey && !this.expanded.has(r.id));
       const files = this.rows.find(
         r => r.id === sectionKey(this.root.id, 'files') && !this.expanded.has(r.id)
       );
-      const next = branch || (!this.disk && files);
+      const next =
+        branch ||
+        (!this.disk && files) ||
+        collapsedLinkParent(this.disk, this.rows, this.expanded, key);
       if (next) {
         this.expanded.add(next.id);
         this.paintTree();
@@ -2118,33 +2150,33 @@ export class WorkspaceFilesView {
     this.syncExpanded();
   }
 
-  /** Files were added somewhere else on the page: show them where they are. */
-  // `path` is a file just added: it is selected and scrolled into view once
-  // the listing that holds it arrives.
-  refreshStored(path = '') {
+  // A direct link opens the preview, including on a narrow screen. A
+  // background upload only selects the new row in the current layout.
+  refreshStored(path = '', { preview = false } = {}) {
     if (!this.controller) return;
-    for (const branch of [this.storedKey, sectionKey(this.root.id, 'files')])
-      this.expanded.add(branch);
-    if (path) this.revealFile = `${this.root.id}/f/${path}`;
-    this.refreshLinks(this.root.id);
+    const id = this.root.id;
+    for (const branch of [id, this.storedKey, sectionKey(id, 'files')]) this.expanded.add(branch);
+    if (path) {
+      this.saved = this.reveal = null;
+      this.expanded.add(sectionKey(id, 'stored'));
+      for (let cut = path.indexOf('/'); cut >= 0; cut = path.indexOf('/', cut + 1))
+        this.expanded.add(itemKey(id, 'folder', path.slice(0, cut)));
+      this.revealFile = { key: itemKey(id, 'file', path), preview };
+    }
+    this.refreshLinks(id);
   }
 
   settleRevealFile() {
-    const key = this.revealFile;
-    if (!key || !this.rows) return;
+    if (!this.revealFile || !this.rows || this.layoutRequest) return;
+    const { key, preview } = this.revealFile;
     const row = this.rows.find(r => r.id === key);
     if (!row) return;
-    this.revealFile = '';
+    this.revealFile = null;
     this.focusKey = row.id;
-    void this.select(row, { restore: true });
+    void this.select(row, { restore: !preview });
+    if (preview && globalThis.window?.matchMedia('(max-width: 700px)').matches) return;
     this.focusRow(row.id);
-    // After the page settles: the listing that holds it may still be growing.
-    const scroll = () =>
-      this.tree
-        ?.querySelector?.(`[data-key="${CSS.escape(row.id)}"]`)
-        ?.scrollIntoView?.({ block: 'center' });
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(scroll);
-    else scroll();
+    this.scrollRowIntoPage(row.id);
   }
 
   async load(row) {
@@ -3157,8 +3189,12 @@ export class WorkspaceFilesView {
           ]
             .filter(Boolean)
             .join(' / ');
+    const title =
+      row?.kind === 'file' && this.doors.storedFileTitle?.(row.workspaceId, row.meta.path);
     this.article.querySelector('h2').textContent =
-      row?.label || (this.picked.size ? `${this.picked.size} selected` : 'Select a file or note');
+      title ||
+      row?.label ||
+      (this.picked.size ? `${this.picked.size} selected` : 'Select a file or note');
     this.article.querySelector('.wf-body').innerHTML = !row
       ? this.picked.size
         ? '<p>Right-click a selected file for actions.</p>'

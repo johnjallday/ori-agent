@@ -621,6 +621,9 @@ func (b *ServerBuilder) initializeHandlers() {
 		b.sessionHandler.SetAssistantReflectionModel(b.assistantReflectionModel)
 		b.sessionHandler.SetJourneyModels(folderAgentHiring{builder: b}.Models)
 		b.sessionHandler.SetWelcomePlanner(b.welcomePlanner)
+		if b.chatHandler != nil {
+			b.chatHandler.SetBaseGuideContext(b.sessionHandler.BaseGuideContext)
+		}
 		b.sessionHandler.SetProjectPlanner(b.managerPlanner)
 		b.sessionHandler.SetAssistantModelValidator(func(providerName, modelName string) error {
 			providerName = strings.ToLower(strings.TrimSpace(providerName))

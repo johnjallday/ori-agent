@@ -1,0 +1,180 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { guideManager, baseGuideHTML, guideRequest } from './base-guide.js';
+import {
+  sourceMaterials,
+  materialSummary,
+  sourceLabels,
+  reviewNames,
+  copySources,
+  folderReceipt
+} from './base-guide-sources.js';
+
+function staffed() {
+  const role = {
+    state: 'filled',
+    role_id: 'group-manager',
+    scope: 'home',
+    primary: true,
+    agent: { name: 'Alex' }
+  };
+  return {
+    page: { interestBase: true },
+    workspaceId: () => 'a',
+    roleRoster: { workspace_id: 'a', entry_agent_name: 'Alex', roles: [role] },
+    baseGuide: { id: 'a', manager: 'Alex', data: { manager: 'Alex', revision: '1' } }
+  };
+}
+
+test('the offer belongs to this Base and its current primary manager', () => {
+  const c = staffed();
+  assert.equal(guideManager(c), 'Alex');
+  assert.match(baseGuideHTML(c), /Let’s set up/);
+  for (const patch of [
+    { role_id: 'manager' },
+    { scope: 'project' },
+    { read_only: true },
+    { needs_clear: true },
+    { primary: false },
+    { state: 'empty' },
+    { agent: null }
+  ]) {
+    const other = staffed();
+    Object.assign(other.roleRoster.roles[0], patch);
+    assert.equal(baseGuideHTML(other), '');
+  }
+  c.page.interestBase = false;
+  assert.equal(baseGuideHTML(c), '');
+  c.page.interestBase = true;
+  c.roleRoster.workspace_id = 'b';
+  assert.equal(baseGuideHTML(c), '');
+  c.roleRoster.workspace_id = 'a';
+  c.baseGuide.manager = 'old';
+  assert.equal(baseGuideHTML(c), '');
+});
+test('later is quiet, a draft stays off Overview, confirmed choices are escaped', () => {
+  const c = staffed();
+  c.baseGuide.data.later = true;
+  assert.match(baseGuideHTML(c), /Set up with Alex/);
+  assert.doesNotMatch(baseGuideHTML(c), /Maybe later/);
+  c.baseGuide.data = { manager: 'Alex', draft: { purpose: 'Secret' }, step: 2 };
+  assert.match(baseGuideHTML(c), /Step 2 of 4/);
+  assert.doesNotMatch(baseGuideHTML(c), /Secret/);
+  c.baseGuide.data = { manager: 'Alex', confirmed: { purpose: '<img>', areas: ['<script>'] } };
+  assert.match(baseGuideHTML(c), /Edit setup/);
+  assert.doesNotMatch(baseGuideHTML(c), /<img>|<script>/);
+});
+test('only eligible display names, never contents, addresses, paths or vault labels', () => {
+  const page = {
+    workspaceId: 'b',
+    files: [
+      { file_meta: { name: 'costs.csv' }, body: 'hidden' },
+      { file_meta: { name: 'BACKLOG.md', relative_path: 'BACKLOG.md' } },
+      { file_meta: { name: 'vault' }, vault_reference: { id: 'x' } }
+    ],
+    directories: [
+      { source: 'reference', path: '/private/Quotes' },
+      { source: 'reference', internal: true, name: 'System' }
+    ],
+    membersPanel: { group: { id: 'b', children: [{ name: 'Flooring' }] } }
+  };
+  const materials = sourceMaterials(page, [
+    { kind: 'reference', title: 'Faucet', address: 'https://example.com', text: 'notes' },
+    { kind: 'idea', title: 'faucet' }
+  ]);
+  assert.equal(materialSummary(materials), '1 folder, 1 file, 1 web link, 1 note and 1 workspace');
+  assert.deepEqual(sourceLabels(materials), [
+    { kind: 'Link', title: 'Faucet' },
+    { kind: 'Folder', title: 'Quotes' },
+    { kind: 'File', title: 'costs.csv' },
+    { kind: 'Workspace', title: 'Flooring' }
+  ]);
+  page.membersPanel.readFailed = true;
+  assert.equal(
+    sourceLabels(sourceMaterials(page)).some(l => l.title === 'Flooring'),
+    false
+  );
+});
+test('guide reads never send a body, writes carry review and handle refusal', async () => {
+  await guideRequest('a/b', null, async (url, init) => {
+    assert.equal(url, '/api/workspaces/a%2Fb/base-guide');
+    assert.equal(init.cache, 'no-store');
+    assert.equal(init.body, undefined);
+    return Response.json({ manager: 'Alex', revision: 'one' });
+  });
+  const action = { action: 'suggest', review: 'yes', titles: ['OK'] };
+  await assert.rejects(
+    guideRequest('a', action, async (url, init) => {
+      assert.deepEqual(JSON.parse(init.body), action);
+      return Response.json({ error: 'changed' }, { status: 409 });
+    }),
+    /changed/
+  );
+  await assert.rejects(
+    guideRequest('a', { action: 'preview' }, async () => Response.json({})),
+    /verify/
+  );
+});
+test('copies use the requested Base only, stop on a lost response or navigation', async () => {
+  const files = [new Blob(['first']), new Blob(['second'])];
+  let sent = 0;
+  const request = async (url, init) => {
+    sent++;
+    assert.equal(url, '/api/workspaces/b/files');
+    assert.deepEqual([...init.body.keys()], ['file']);
+    return Response.json({ workspace: 'b', attachment: { id: 'stored' } });
+  };
+  assert.equal(await copySources('b', files, () => !sent, request), 1);
+  assert.equal(sent, 1);
+  await assert.rejects(
+    copySources(
+      'b',
+      files,
+      () => true,
+      async () => Response.json({ workspace: 'other', attachment: { id: 'wrong' } })
+    ),
+    /Check Files/
+  );
+});
+
+test('the folder receipt distinguishes an existing write grant from a new read link', () => {
+  assert.equal(
+    folderReceipt({ directory: { access: 'read' } }),
+    'Folder linked. Agents have read-only access.'
+  );
+  assert.equal(
+    folderReceipt({ directory: { access: 'write' }, reused: true }),
+    'Folder already linked. Agents already have permission to change files here.'
+  );
+  assert.match(folderReceipt({ directory: { access: 'write' } }), /permission to change/);
+  assert.match(folderReceipt({ directory: {} }), /Check access/);
+});
+
+test('material counts reflect saved items even when names repeat or cannot be shared', () => {
+  assert.equal(materialSummary([]), '');
+  assert.equal(
+    materialSummary([{ kind: 'File' }, { kind: 'Folder' }, { kind: 'Link' }]),
+    '1 folder, 1 file and 1 web link'
+  );
+  const items = sourceMaterials({}, [
+    { kind: 'idea', title: 'Plan' },
+    { kind: 'idea', title: 'plan' },
+    { kind: 'reference', title: 'a'.repeat(161) },
+    { kind: 'reference', title: 'x\u0007y' }
+  ]);
+  assert.equal(materialSummary(items), '2 web links and 2 notes');
+  assert.deepEqual(sourceLabels(items), [{ kind: 'Note', title: 'Plan' }]);
+});
+
+test('review starts with the first 20 names and never fills a removed slot silently', () => {
+  const labels = Array.from({ length: 22 }, (_, i) => ({ kind: 'Link', title: 'Link ' + i }));
+  const omitted = new Set();
+  assert.deepEqual(reviewNames(labels, omitted).included, labels.slice(0, 20));
+  omitted.add('link 0');
+  const fewer = reviewNames(labels, omitted);
+  assert.deepEqual(fewer.included, labels.slice(1, 20));
+  assert.deepEqual(fewer.excluded, [labels[0], labels[20], labels[21]]);
+  omitted.delete('link 21');
+  assert.deepEqual(reviewNames(labels, omitted).included, [...labels.slice(1, 20), labels[21]]);
+  assert.equal(reviewNames([{ title: 'LINK 0' }], omitted).included.length, 0);
+});

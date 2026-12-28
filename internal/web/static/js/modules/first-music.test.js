@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { musicAction, setUpMusic, musicTeam } from './first-music.js';
 import { newBases } from './first-workspaces.js';
 
+const manager = { mode: 'create', name: 'Remy', provider: 'local', model: 'test' };
 const plugin_id = 'music-project-management';
 function plan(step = 'install') {
   return {
     name: 'Music Production',
+    manager,
     digest: step + '-review',
     step,
     plugin: {
@@ -43,9 +45,24 @@ test('the reviewed installation runs once and creation uses its new receipt', as
     assert.deepEqual(ref, { id: 'base', name: home.name, music: true, slug: 'music' });
     assert.deepEqual(calls, [
       ...(step === 'ready' ? [] : [['hq', 'install', step + '-review']]),
-      ['hq', 'create', 'ready-review']
+      ['hq', 'create', 'ready-review', undefined, manager]
     ]);
   }
+});
+test('an absent manager blocks installation and creation', async () => {
+  const calls = [];
+  await assert.rejects(
+    setUpMusic(
+      'hq',
+      { ...plan(), manager: undefined },
+      yes,
+      noop,
+      async (...args) => calls.push(args),
+      storage
+    ),
+    /Manager/
+  );
+  assert.deepEqual(calls, []);
 });
 test('a pending operation, interrupted install, different pin or switched owner stops creation', async () => {
   const calls = [];
