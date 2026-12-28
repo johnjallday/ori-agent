@@ -104,3 +104,45 @@ test('choose materials from setup, skip and return from Overview without inspect
   expect(actions).toEqual(['look_sources', 'look_sources']);
   expect((await get(api + '/base-guide')).draft).toBeUndefined();
 });
+
+test('continue a local look, skip nested folders, and recover from interruption', async ({
+  page,
+  request
+}) => {
+  const { dir, press, sheet } = await start(page, request, true);
+  for (const name of ['Plans', 'Restricted', 'node_modules']) {
+    mkdirSync(join(dir, 'Atlas', name));
+    writeFileSync(join(dir, 'Atlas', name, name + ' file.txt'), 'Private file contents', {
+      flag: 'wx'
+    });
+  }
+  writeFileSync(join(dir, 'Atlas', 'go.mod'), 'module test', { flag: 'wx' });
+  await press('Review my Base');
+  await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
+  await sheet.getByLabel(/Skip inside folders/).fill('Restricted');
+  await press('Inspect on this device');
+  await expect(sheet.getByRole('heading')).toHaveText('Partial first look');
+  await expect(sheet).toContainText('2 skipped');
+  await expect(sheet).not.toContainText('Plans file.txt');
+  await shot(page, '02-partial');
+  await press('Continue');
+  await expect(sheet).toContainText('Plans file.txt');
+  await expect(sheet).toContainText('Go module');
+  await expect(sheet).not.toContainText(
+    /Private|Secret|Restricted|node_modules|rehearsal|file contents\./
+  );
+  await shot(page, '02-tree');
+  await press('Change materials');
+  await expect(sheet.getByLabel(/Skip inside folders/)).toHaveValue('Restricted');
+  await expect(sheet.getByRole('checkbox', { name: /Private/ })).not.toBeChecked();
+  await press('Inspect on this device');
+  await expect(sheet.getByRole('heading')).toHaveText('Partial first look');
+  writeFileSync(join(dir, 'Atlas', 'added.txt'), 'Changed', { flag: 'wx' });
+  await press('Continue');
+  await expect(sheet.getByRole('alert')).toContainText('changed');
+  await press('Change materials');
+  await press('Inspect on this device');
+  await expect(sheet).toContainText('added.txt');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+});

@@ -11,14 +11,18 @@ import (
 )
 
 type lookRequest struct {
-	Snapshot  string   `json:"snapshot"`
-	Selection []string `json:"selection"`
+	Exclude    []string `json:"exclude,omitempty"`
+	Pages      int      `json:"pages,omitempty"`
+	Inspection string   `json:"inspection,omitempty"`
+	Snapshot   string   `json:"snapshot"`
+	Selection  []string `json:"selection"`
 }
 
 type lookCatalog struct {
-	Snapshot string       `json:"snapshot"`
-	Labels   []groupLabel `json:"labels"`
-	folders  map[string]workspace.DirectoryReference
+	Snapshot  string       `json:"snapshot"`
+	Labels    []groupLabel `json:"labels"`
+	folders   map[string]workspace.DirectoryReference
+	protected []string
 }
 
 // Opening a review uses the collection records only. Even the availability
@@ -28,6 +32,11 @@ func (h *Handler) lookSources(ctx context.Context, ws *workspace.Workspace, g *b
 	own, err := h.workspaceStore.GetFolderPath(ws.ID)
 	if err != nil || own == "" {
 		return c, workspace.ErrSourceChanged
+	}
+	for _, ref := range ws.DirectoryReferences {
+		if ref.Purpose != "" || ref.ID == "" || ref.WorkspaceID != "" && ref.WorkspaceID != ws.ID {
+			c.protected = append(c.protected, ref.Path)
+		}
 	}
 	all, _, err := h.collectionLabels(ctx, ws, func(ref workspace.DirectoryReference) bool {
 		if !filepath.IsAbs(ref.Path) || folderpath.RootsOverlap(own, ref.Path) {
@@ -45,7 +54,7 @@ func (h *Handler) lookSources(ctx context.Context, ws *workspace.Workspace, g *b
 			return c, workspace.ErrSourceChanged
 		}
 		seen[row.Key] = true
-		if welcomeText(row.Title, 255) && !workspace.ContainedEntryExcluded(row.Title) {
+		if welcomeText(row.Title, 255) && !workspace.ContainedEntryExcluded(row.Title) && (row.Kind != "File" || !workspace.BaseReviewExcluded(row.Title, false)) {
 			c.Labels = append(c.Labels, row)
 		}
 	}
@@ -53,7 +62,7 @@ func (h *Handler) lookSources(ctx context.Context, ws *workspace.Workspace, g *b
 	if err != nil {
 		return c, err
 	}
-	c.Snapshot = baseProof("base-look", g.Revision, ws.Version, collection.Revision, c.Labels, c.folders)
+	c.Snapshot = baseProof("base-look", g.Revision, ws.Version, collection.Revision, c.Labels, c.folders, c.protected)
 	return c, nil
 }
 
@@ -93,10 +102,10 @@ func (h *Handler) reviewBase(w http.ResponseWriter, r *http.Request, ws *workspa
 		_ = orihttp.RespondSuccess(w, catalog)
 		return
 	}
-	rows := catalog.selected(*a.Look)
-	if len(rows) == 0 || a.Action != "look_inspect" {
+	result, err := h.inspectBase(r.Context(), catalog, *a.Look, a.Action == "look_inspect")
+	if err != nil || a.Action != "look_inspect" {
 		_ = orihttp.RespondConflict(w, lookChanged)
 		return
 	}
-	_ = orihttp.RespondSuccess(w, map[string]any{"labels": rows})
+	_ = orihttp.RespondSuccess(w, result)
 }

@@ -245,3 +245,17 @@ test('first look uses a cancellable, uncached request and rejects an unbound cat
     /verify/
   );
 });
+
+test('local first-look counts separate uninspected folders from actual coverage', async () => {
+  const { lookCounts } = await import('./base-look.js');
+  const labels = [
+    { kind: 'Folder', status: 'Partial' },
+    { kind: 'Folder', status: 'Pending' },
+    { kind: 'Folder', status: 'Unavailable' },
+    { kind: 'Folder', status: 'Skipped' },
+    { kind: 'File' },
+    { kind: 'File' },
+    { kind: 'Note' }
+  ];
+  assert.equal(lookCounts({ labels }), '1 folder · 2 files · 1 note');
+});

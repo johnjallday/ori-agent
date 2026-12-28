@@ -2,6 +2,9 @@ package sessionhttp
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/google/uuid"
@@ -50,4 +53,92 @@ func TestBaseLookSelectionUsesOnlySavedLabels(t *testing.T) {
 	}
 	h.currentUserID = func(context.Context) (string, error) { return "other", nil }
 	welcomePost(t, ws.ID, h.BaseGuide, a, 404, nil)
+}
+
+func lookFixture(t *testing.T) (*Handler, *workspace.Workspace, guideAction, string) {
+	t.Helper()
+	h, ws, g := newGuidedBase(t)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	atlas := testProjectFolder(t, root, "Atlas", "go.mod")
+	private := testProjectFolder(t, atlas, "Private", "Excluded.txt")
+	if err := h.workspaceTaskStore.Update(ws.ID, func(w *workspace.Workspace) error {
+		for _, dir := range []string{atlas, private} {
+			name := filepath.Base(dir)
+			if err := w.AddDirectoryReference(workspace.DirectoryReference{ID: name, Name: name, Path: dir}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a := guideAction{Action: "look_sources", Revision: g.Revision, Look: &lookRequest{}}
+	var c lookCatalog
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &c)
+	a.Action = "look_inspect"
+	a.Look = &lookRequest{Snapshot: c.Snapshot, Selection: []string{"folder:Atlas"}}
+	return h, ws, a, atlas
+}
+
+func TestBaseLookNestedExclusionsAndStaleContinuation(t *testing.T) {
+	h, ws, a, atlas := lookFixture(t)
+	for _, folder := range []string{"Tax", "node_modules", ".secret", "dist", "Drafts"} {
+		testProjectFolder(t, atlas, folder, "Hidden.txt")
+	}
+	testProjectFolder(t, atlas, "Docs", "Roadmap.md")
+	if err := os.Symlink(filepath.Join(atlas, "Private"), filepath.Join(atlas, "Shortcut")); err != nil {
+		t.Fatal(err)
+	}
+	a.Look.Exclude = []string{"Tax", "drafts"}
+	var first lookResult
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &first)
+	if !first.Partial || !first.More || first.Skipped != 7 || len(first.Labels) != 3 || first.Labels[2].Marker == "" || first.Inspection == "" {
+		t.Fatalf("%+v", first)
+	}
+	a.Look.Pages = first.Pages
+	a.Look.Inspection = first.Inspection
+	a.Look.Exclude = []string{"Tax"}
+	welcomePost(t, ws.ID, h.BaseGuide, a, 409, nil)
+	a.Look.Exclude = []string{"Tax", "drafts"}
+	var second lookResult
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &second)
+	if second.Partial || second.Unavailable > 0 || len(second.Labels) != 4 || second.Labels[3].Title != "Roadmap.md" || second.Labels[3].Modified == "" || second.Labels[3].Parent != 2 {
+		t.Fatalf("%+v", second)
+	}
+	if err := os.Rename(filepath.Join(atlas, "go.mod"), filepath.Join(atlas, "Other")); err != nil {
+		t.Fatal(err)
+	}
+	welcomePost(t, ws.ID, h.BaseGuide, a, 409, nil)
+}
+
+func TestBaseLookPagesAndUnavailableLinks(t *testing.T) {
+	h, ws, a, atlas := lookFixture(t)
+	for i := range workspace.DirectoryListMaxEntries {
+		if err := os.WriteFile(filepath.Join(atlas, fmt.Sprintf("Plan-%03d", i)), nil, 0000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var first, second lookResult
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &first)
+	if first.Pages != 1 || !first.More || len(first.Labels) > 501 || !first.Partial {
+		t.Fatal("first page not bounded")
+	}
+	a.Look.Inspection, a.Look.Pages = first.Inspection, first.Pages
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &second)
+	if second.Partial || second.Pages != 2 || len(second.Labels) != 502 || second.Skipped != 1 {
+		t.Fatal("did not finish bounded continuation")
+	}
+	if err := os.Rename(atlas, atlas+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	welcomePost(t, ws.ID, h.BaseGuide, a, 409, nil)
+	a.Look.Inspection, a.Look.Pages = "", 0
+	var missing lookResult
+	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &missing)
+	if missing.Unavailable != 1 || !missing.Partial || missing.Labels[0].Status != "Unavailable" {
+		t.Fatalf("%+v", missing)
+	}
 }

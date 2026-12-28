@@ -394,9 +394,9 @@ func ListWitnessedRootPage(root, witness string, cursor DirectoryCursor) (Direct
 	return listing, cursor, nil
 }
 
-// A non-nil files filter restricts a listing to matching loose files. Apply it
-// before looking up metadata or opening directories, keeping the same raw page cap.
-func listContainedEntries(root, relativePath string, depth int, page bool, witness, folderWitness string, cursor *DirectoryCursor, files func(string) bool) (DirectoryListing, error) {
+// Apply the filter before looking up metadata or opening directories. Even
+// entries it rejects count toward the raw page cap.
+func listContainedEntries(root, relativePath string, depth int, page bool, witness, folderWitness string, cursor *DirectoryCursor, keep func(fs.DirEntry) bool) (DirectoryListing, error) {
 	start := "."
 	if strings.TrimSpace(relativePath) != "" && strings.TrimSpace(relativePath) != "." {
 		rel, err := ContainedRelativePath(relativePath)
@@ -410,6 +410,9 @@ func listContainedEntries(root, relativePath string, depth int, page bool, witne
 		return DirectoryListing{}, err
 	}
 	defer func() { _ = folder.Close() }()
+	if cursor != nil && keep != nil && isWorkspaceFolder(folder) {
+		return DirectoryListing{}, ErrSourceExcluded
+	}
 	if witness != "" && rootID != witness {
 		return DirectoryListing{}, ErrSourceChanged
 	}
@@ -459,7 +462,7 @@ func listContainedEntries(root, relativePath string, depth int, page bool, witne
 		}
 		for _, entry := range entries {
 			name := entry.Name()
-			if ContainedEntryExcluded(name) || (files != nil && (!entry.Type().IsRegular() || !files(name))) {
+			if ContainedEntryExcluded(name) || (keep != nil && !keep(entry)) {
 				continue
 			}
 			if len(listing.Entries) >= DirectoryListMaxEntries {
@@ -483,6 +486,10 @@ func listContainedEntries(root, relativePath string, depth int, page bool, witne
 			// that re-resolves the folder's path, so a folder swapped for a link
 			// in between would describe an excluded entry under a visible name.
 			if info, err := current.Lstat(name); err == nil {
+				if keep != nil && info.Mode().Type() != entry.Type() {
+					listing.Incomplete = true
+					continue
+				}
 				item.Version = sourceVersion(info)
 				item.downloadID = downloadIdentity(info)
 				item.mode = info.Mode()

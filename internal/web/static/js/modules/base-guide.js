@@ -53,7 +53,10 @@ export async function guideRequest(id, body, request = fetch, signal) {
         'Couldn’t verify setup. Reopen to check.'
     );
   if (body?.action?.startsWith('look_')) {
-    if (Array.isArray(data.labels) && (body.action !== 'look_sources' || data.snapshot))
+    if (
+      Array.isArray(data.labels) &&
+      (body.action === 'look_sources' ? data.snapshot : data.inspection)
+    )
       return data;
     throw Error('Couldn’t verify this review. Reopen to check.');
   }

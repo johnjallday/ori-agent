@@ -1,6 +1,52 @@
 import { node, button } from './personal-vault.js';
 import { reviewRows } from './base-groups.js';
 
+export function lookCounts(result) {
+  const counts = new Map();
+  for (const row of result.labels) {
+    if (['Unavailable', 'Skipped', 'Pending', 'Depth limit'].includes(row.status)) continue;
+    counts.set(row.kind, (counts.get(row.kind) || 0) + 1);
+  }
+  return (
+    [...counts]
+      .map(([name, n]) => n + ' ' + name.toLowerCase() + (n === 1 ? '' : 's'))
+      .join(' · ') || 'No inspected items'
+  );
+}
+
+function localTree(labels) {
+  const tree = node('div', '', 'look-tree');
+  const children = new Map();
+  for (const [index, row] of labels.entries()) {
+    const parent = row.parent || 0;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(index + 1);
+  }
+  function branch(id) {
+    const row = labels[id - 1];
+    const items = children.get(id);
+    const block = node(items ? 'details' : 'div', '', 'look-item');
+    const name = node(items ? 'summary' : 'div');
+    const suffix = row.kind === 'File' && row.title.match(/\.([a-z0-9]{1,8})$/i)?.[1];
+    const detail = [
+      suffix ? suffix.toUpperCase() + ' file' : row.kind,
+      row.marker,
+      row.modified,
+      row.status,
+      items && items.length + ' listed'
+    ];
+    name.append(node('strong', row.title), node('small', detail.filter(Boolean).join(' · ')));
+    block.append(name);
+    if (items) {
+      block.open = !row.parent || labels.length < 30;
+      for (const child of items) block.append(branch(child));
+    }
+    return block;
+  }
+  for (const root of children.get(0) || []) tree.append(branch(root));
+  return tree;
+}
+
 // All review data belongs to this dialog. No guide draft, browser storage or
 // conversation is used to resume a review after closing or changing Bases.
 export function reviewBase({
@@ -17,6 +63,7 @@ export function reviewBase({
 }) {
   let catalog;
   let pending;
+  let exclusions = '';
   const selected = new Set();
   const current = () => active() && dialog.open;
   dialog.addEventListener('close', () => pending?.abort(), { once: true });
@@ -60,7 +107,7 @@ export function reviewBase({
     body.append(
       node(
         'p',
-        'Choose materials for a first look on this device. No file contents or web pages will open. Nothing goes to your manager yet.'
+        'Inspect names, dates and project markers in selected folders, up to three levels deep. Files and saved links stay closed. Nothing is sent.'
       )
     );
     if (!catalog.labels.length) {
@@ -69,16 +116,39 @@ export function reviewBase({
     }
     const list = node('div', '', 'base-name-list');
     const count = node('small');
-    const inspect = primary('Review selection', () => {
-      const look = { snapshot: catalog.snapshot, selection: [...selected] };
-      return run('Checking selection…', async signal => {
-        const result = await request('look_inspect', look, undefined, signal);
-        if (current()) summary(result);
-      });
-    });
+    const exclude = node('label', 'Skip inside folders (optional)', 'look-exclude');
+    const field = node('input');
+    field.placeholder = 'Folder or file names, separated by commas';
+    field.value = exclusions;
+    field.autocomplete = 'off';
+    field.oninput = () => {
+      exclusions = field.value;
+      update();
+    };
+    exclude.append(
+      field,
+      node(
+        'small',
+        'Skip matching names everywhere. Hidden items, symlinks and generated folders are left out.'
+      )
+    );
+    const skipped = () =>
+      exclusions
+        .split(',')
+        .map(name => name.trim())
+        .filter(Boolean);
+    const inspect = primary('Inspect on this device', () =>
+      inspectMore({ snapshot: catalog.snapshot, selection: [...selected], exclude: skipped() })
+    );
     function update() {
       count.textContent = selected.size + ' selected · Choose up to 64';
-      inspect.disabled = !selected.size;
+      const names = skipped();
+      const invalid =
+        names.length > 20 ||
+        new Set(names.map(name => name.toLowerCase())).size !== names.length ||
+        names.some(n => /[\\/]/.test(n) || [...n].length > 255);
+      inspect.disabled = !selected.size || invalid;
+      status(invalid ? 'Use up to 20 different names without paths.' : '', invalid);
       for (const check of list.querySelectorAll('input'))
         check.disabled = !check.checked && selected.size >= 64;
     }
@@ -96,16 +166,46 @@ export function reviewBase({
       list.append(label);
     }
     body.append(count, list);
+    if (catalog.labels.some(row => row.kind === 'Folder')) body.append(exclude);
     update();
   }
-  function summary(result) {
-    screen('On this device');
-    for (const row of reviewRows(result.labels))
-      body.append(node('p', row.title + ' · ' + row.detail));
+  function inspectMore(look) {
+    return run('Checking names on this device…', async signal => {
+      const result = await request('look_inspect', look, undefined, signal);
+      if (current())
+        summary(result, { ...look, pages: result.pages, inspection: result.inspection });
+    });
+  }
+  function summary(result, look) {
+    screen(result.partial ? 'Partial first look' : 'Your first look');
+    const counts = node('div', '', 'guide-summary');
+    counts.append(
+      node('strong', lookCounts(result)),
+      node('span', result.skipped + ' skipped · ' + result.unavailable + ' unavailable')
+    );
+    body.append(counts);
+    if (result.more)
+      body.append(
+        node('p', 'More entries are available. Continue to inspect the next batch or stop here.')
+      );
+    else if (result.partial)
+      body.append(
+        node(
+          'p',
+          'Some items were unavailable or beyond the review limit. You can retry with fewer folders.'
+        )
+      );
+    body.append(
+      node('small', 'On this device only. No file contents opened.'),
+      localTree(result.labels)
+    );
     footer.replaceChildren(
       button('Change materials', choose),
       button('Done', () => leave())
     );
+    if (result.more) primary('Continue', () => inspectMore(look));
+    if (result.unavailable)
+      footer.append(button('Retry', () => inspectMore({ ...look, pages: 0, inspection: '' })));
   }
   screen('Review my Base');
   const load = () =>
