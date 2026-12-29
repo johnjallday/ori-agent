@@ -18,6 +18,7 @@ import (
 // Binding is the original reviewed seat, reference, binding and root fingerprint.
 // The root and folder witnesses stay in the map, never in the HTTP response.
 type DocumentsLook struct {
+	Withheld    []string                           `json:"withheld,omitempty"`
 	LocalOnly   bool                               `json:"local_only,omitempty"`
 	Cursor      workspace.DirectoryCursor          `json:"cursor,omitempty"`
 	Gaps        bool                               `json:"gaps,omitempty"`
@@ -58,6 +59,7 @@ type FolderSuggestion struct {
 }
 
 type DocumentsSummary struct {
+	Withheld        []string                    `json:"withheld,omitempty"`
 	Overview        string                      `json:"overview,omitempty"`
 	CheckedNames    []string                    `json:"checked_names,omitempty"`
 	ReviewNames     []string                    `json:"review_names,omitempty"`
@@ -260,6 +262,7 @@ func (r *Record) documentsSummary() DocumentsSummary {
 	checked := r.checkedNames()
 	out.NamesChecked = len(checked)
 	out.CheckedNames = checked
+	out.Withheld = d.Withheld
 	if len(checked) > 0 {
 		out.Overview = d.Advice.Observation
 		for _, name := range checked {

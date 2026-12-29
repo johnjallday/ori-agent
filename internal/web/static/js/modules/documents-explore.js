@@ -10,14 +10,20 @@ export function documentsExplore({
   data,
   start,
   back,
+  recover,
+  excludedExcerpts = new Set(),
   complete,
   access
 }) {
   const revision = data.revision;
   let pending;
+  let sendingNames = false;
   function cancel() {
     pending?.abort();
     pending = null;
+    const interrupted = sendingNames;
+    sendingNames = false;
+    return interrupted;
   }
   function begin(title) {
     cancel();
@@ -128,6 +134,7 @@ export function documentsExplore({
   function share(rows) {
     const excerpts = Boolean(rows);
     begin(excerpts ? 'Choose what to share' : 'Choose names to share');
+    const excluded = excerpts ? excludedExcerpts : new Set(data.withheld);
     const names = rows?.map(r => r.name) || data.review_names || [];
     panel.append(
       node(
@@ -139,7 +146,7 @@ export function documentsExplore({
       )
     );
     if (!excerpts && data.reused?.length)
-      panel.append(node('p', `Earlier names included for context · ${data.reused.join(' · ')}`));
+      panel.append(node('p', `Earlier names available for context · ${data.reused.join(' · ')}`));
     const list = node('div', '', 'doc-checks');
     const count = node('small', '');
     const all = button('Clear selection', () => {
@@ -148,7 +155,7 @@ export function documentsExplore({
       refresh();
     });
     const boxes = names.map(name => {
-      const { label, input } = check(name, true, refresh);
+      const { label, input } = check(name, !excluded.has(name), refresh);
       list.append(label);
       return input;
     });
@@ -167,6 +174,10 @@ export function documentsExplore({
       const job = run();
       send.disabled = true;
       send.onclick = null;
+      for (const box of boxes) {
+        if (box.checked) excluded.delete(box.value);
+        else excluded.add(box.value);
+      }
       const selected = boxes.filter(b => b.checked).map(b => b.value);
       count.textContent = `${selected.length} of ${names.length} selected`;
       all.textContent = selected.length ? 'Clear selection' : 'Select all';
@@ -195,7 +206,10 @@ export function documentsExplore({
           (excerpts
             ? ' Excerpts with sensitive text or names left out of the review can’t be shared.'
             : '');
-        info.append(button('Check again', refresh));
+        info.append(
+          button('Check again', refresh),
+          button('Reload report', () => recover(''))
+        );
         return;
       }
       if (!job.current()) return;
@@ -232,10 +246,13 @@ export function documentsExplore({
         info.textContent = excerpts
           ? 'Checking for connections in the excerpts…'
           : 'Reviewing just the selected names…';
+        sendingNames = !excerpts;
         change.textContent = 'Stop review';
         change.onclick = () => {
-          cancel();
-          back('Review stopped. Anything already sent can’t be recalled.');
+          const stopped = cancel();
+          const message = 'Review stopped. Anything already sent can’t be recalled.';
+          if (stopped) recover(message);
+          else back(message);
         };
         try {
           const result = await job.ask({
@@ -244,11 +261,16 @@ export function documentsExplore({
             approval: plan.approval
           });
           if (!job.current()) return;
+          sendingNames = false;
           complete(result, chosen);
         } catch {
           if (!job.current()) return;
-          info.textContent =
-            'I couldn’t verify a result. The request may have reached the model. Check the selection again before retrying.';
+          const message = 'I couldn’t verify a result. The request may have reached the model.';
+          if (cancel()) {
+            recover(message);
+            return;
+          }
+          info.textContent = message + ' Check the selection again before retrying.';
           change.textContent = 'Back to report';
           change.onclick = leave;
           all.disabled = false;

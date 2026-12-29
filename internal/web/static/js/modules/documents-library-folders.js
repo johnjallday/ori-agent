@@ -1,3 +1,4 @@
+import { documentsExplore } from './documents-explore.js';
 import { miniFolder } from './documents-folder-art.js';
 import { collectionContext } from './documents-library-history.js';
 import { ungroupedFolders } from './documents-library-ungrouped.js';
@@ -76,7 +77,7 @@ export function discoveryProgress({ node, button, body, ungrouped: browse }, dat
 
 // Keep continuation separate from the active editor. Listing never implies
 // consent to send another batch, and declining never changes coverage.
-export function discoveryActions({ node, button, body }, data, choose) {
+export function discoveryActions({ node, button, body }, data, choose, reviewNames) {
   if (data.interrupted)
     body.append(
       node(
@@ -97,14 +98,14 @@ export function discoveryActions({ node, button, body }, data, choose) {
     );
     body.append(row);
   }
-  if (data.can_ask) {
+  if (data.can_ask && reviewNames) {
     const retry = node('details', '');
     const summary = node('summary', 'Review saved names with the manager’s model');
     retry.append(
       summary,
       node(
         'p',
-        `Send ${data.review_count} saved top-level names to the configured model? Up to 96 names and 12 KiB of name text per review. No new scan, file contents or file changes.`
+        `Choose which of ${data.review_count} saved top-level names to send to the configured model. Up to 96 names and 12 KiB of name text per review. No new scan, file contents or file changes.`
       )
     );
     if (data.reused?.length)
@@ -117,7 +118,7 @@ export function discoveryActions({ node, button, body }, data, choose) {
     const actions = node('div', '');
     actions.className = 'documents-look__actions library-actions';
     actions.append(
-      button('Review saved names', () => choose('review_names'), true),
+      button('Review saved names', reviewNames, true),
       button('Not now', () => {
         retry.open = false;
         summary.focus();
@@ -296,6 +297,57 @@ export function libraryCollection(ui, handoff) {
       browse ? showUngrouped : render
     );
   }
+  function publish(data) {
+    if (ui.page.workspaceId === id) ui.page.documentsManager?.updateReport?.(data);
+    document.dispatchEvent(
+      new CustomEvent('ori:documents-look-changed', { detail: { workspaceID: id } })
+    );
+  }
+  function previewNames(data) {
+    const panel = node('div', '', 'doc-library-review');
+    const review = documentsExplore({
+      host: ui.dialog,
+      panel,
+      node,
+      button,
+      manager: ui.manager.name,
+      data,
+      request: (fields, signal) => documentsChoice(id, fields, signal),
+      start: title => {
+        ui.show('shelves', title);
+        body.append(panel);
+        ui.dialog.querySelector('h3').focus();
+      },
+      back: () => open(data.group?.collection_id),
+      recover: message =>
+        run(
+          'shelves',
+          'Folder collection',
+          () => documentsChoice(id, { action: 'collection' }),
+          latest => {
+            publish(latest);
+            ui.status.textContent =
+              latest.revision === data.revision ? message : 'Restored the latest saved report.';
+            render({ data: latest });
+          }
+        ),
+      complete: ({ report }) => {
+        publish(report);
+        ui.show('shelves', 'Folder collection');
+        render({ data: report, previous: data });
+        ui.dialog.querySelector('h3').focus();
+      }
+    });
+    review.share();
+    body.cancelReview = () => {
+      delete body.cancelReview;
+      if (review.cancel()) {
+        void documentsChoice(id, { action: 'collection' })
+          .then(publish)
+          .catch(() => {});
+      }
+    };
+  }
   function submit(previous, choice) {
     const review = choice.action === 'review_selected';
     run(
@@ -305,10 +357,7 @@ export function libraryCollection(ui, handoff) {
         const data = await documentsChoice(id, { revision: previous.revision, ...choice });
         if (data.review_problem)
           return { data: previous, message: data.review_problem, selection: choice.folders };
-        if (ui.page.workspaceId === id) ui.page.documentsManager?.updateReport?.(data);
-        document.dispatchEvent(
-          new CustomEvent('ori:documents-look-changed', { detail: { workspaceID: id } })
-        );
+        publish(data);
         return { data, previous };
       },
       result => {
@@ -343,9 +392,7 @@ export function libraryCollection(ui, handoff) {
     const group = data.group;
     const choose = (action, fields) =>
       submit(data, {
-        suggestion_id: ['list_more', 'review_names'].includes(action)
-          ? undefined
-          : data.suggestion.id,
+        suggestion_id: action === 'list_more' ? undefined : data.suggestion.id,
         action,
         ...fields
       });
@@ -422,7 +469,7 @@ export function libraryCollection(ui, handoff) {
     }
     if (group && !group.collection_id) body.append(button('Undo', () => choose('undo')));
     collectionContext(ui, data, previous);
-    discoveryActions(ui, data, choose);
+    discoveryActions(ui, data, choose, () => previewNames(data));
   }
   return { collection: open, ungrouped: () => open(undefined, true) };
 }

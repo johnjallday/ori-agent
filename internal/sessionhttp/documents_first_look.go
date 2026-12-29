@@ -136,6 +136,11 @@ func (h *Handler) handleDocumentsFirstLook(w http.ResponseWriter, r *http.Reques
 	if !decodeBuildBody(w, r, &choice) {
 		return
 	}
+	// The old unqualified action cannot represent an exact selection.
+	if choice.Action == "review_names" {
+		_ = orihttp.RespondBadRequest(w, "Preview the names before sending.")
+		return
+	}
 	if choice.Selection != nil || choice.Action == "preview_review" || choice.Action == "send_review" {
 		if choice.Selection == nil || choice.Manager != nil || choice.Name != "" || choice.CollectionID != "" || choice.SuggestionID != "" || len(choice.Folders) > 0 ||
 			(choice.Action != "preview_review" && choice.Action != "send_review") || (choice.Action == "send_review") != (choice.Approval != "") {

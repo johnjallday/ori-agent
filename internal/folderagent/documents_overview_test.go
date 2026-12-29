@@ -232,3 +232,73 @@ func TestDocumentsChangingSelectionsDoesNotBlockReads(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDocumentsOverviewExclusionsFollowTheSavedReport(t *testing.T) {
+	f := overview(t)
+	f.read(t)
+	next, err := f.s.DocumentsFirstLook(f.a.Owner, f.a.WorkspaceID)
+	if err != nil || !slices.Equal(next.Withheld, []string{"Left out"}) || !slices.Contains(next.ReviewNames, "Left out") {
+		t.Fatal(err, next)
+	}
+	f.selection = DocumentsSelection{Names: next.ReviewNames}
+	f.reply = `{"observation":"Left out may be separate.","question":"How do you use Left out?","groups":[]}`
+	result, err := f.request(t, f.preview(t).Approval)
+	if err != nil || result.Report == nil || result.Report.NamesChecked != 5 || len(result.Report.Withheld) != 0 {
+		t.Fatal(err, result)
+	}
+}
+
+func TestDocumentsOverviewIndependentTabs(t *testing.T) {
+	f := overview(t)
+	f.read(t)
+	first, second := f.preview(t), f.preview(t)
+	if first.Approval == second.Approval {
+		t.Fatal("shared approval")
+	}
+	original := f.selection
+	f.model.Send = func(_ context.Context, _, _ string) (string, error) {
+		f.readStudio(t)
+		return studioAnswer, nil
+	}
+	for _, p := range []DocumentsPreview{first, second} {
+		f.selection = original
+		if result, err := f.request(t, p.Approval); err != nil || len(result.Connections) != 1 {
+			t.Fatal(err, result)
+		}
+		if _, err := f.request(t, p.Approval); err == nil {
+			t.Fatal("approval replayed")
+		}
+	}
+}
+
+func TestDocumentsOverviewRequiresDistinctMentions(t *testing.T) {
+	for _, quote := range []string{"Open Art Prints", "Art Prints by Arthur", "Open Art Prints and Art2"} {
+		if distinctMentions(quote, "Art", "Art Prints") || distinctMentions(quote, "Art Prints", "Art") {
+			t.Fatal(quote)
+		}
+	}
+	for _, quote := range []string{"Art and Art Prints", "Art Prints,Art", "Art Prints and then Art Prints and Art"} {
+		if !distinctMentions(quote, "Art", "Art Prints") {
+			t.Fatal(quote)
+		}
+	}
+}
+
+func TestDocumentsOverviewExclusionsLeaveRoomForNewNames(t *testing.T) {
+	f := overview(t)
+	f.read(t)
+	r, err := f.s.deps.Store.Read(f.a.WorkspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range maxReviewNames {
+		name := "held" + strconv.Itoa(i) + ".txt"
+		r.DocumentsLook.Files = append(r.DocumentsLook.Files, ObservedName{Name: name})
+		r.DocumentsLook.Withheld = append(r.DocumentsLook.Withheld, name)
+	}
+	r.DocumentsLook.Files = append(r.DocumentsLook.Files, ObservedName{Name: "new.txt"})
+	view := r.documentsSummary()
+	if len(view.ReviewNames) != maxReviewNames || !slices.Contains(view.ReviewNames, "new.txt") {
+		t.Fatal(view.ReviewNames)
+	}
+}

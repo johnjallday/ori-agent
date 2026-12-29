@@ -127,7 +127,7 @@ func (s *Service) documentOffer(proof string, preview bool) (string, error) {
 	// old preview under pressure, never an outstanding local read.
 	oldest := ""
 	for key, offer := range s.documentReads {
-		if !offer.expires.After(now) || offer.proof == proof {
+		if !offer.expires.After(now) {
 			delete(s.documentReads, key)
 		} else if offer.preview && (oldest == "" || offer.expires.Before(s.documentReads[oldest].expires)) {
 			oldest = key

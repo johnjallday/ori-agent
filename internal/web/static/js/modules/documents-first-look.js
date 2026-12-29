@@ -19,7 +19,7 @@ import {
 
 // The owner sees the saved listing, never a live directory browser. Keep the
 // revision with the controls that showed it; a map repaint is not a refresh.
-export function mountDocumentsFirstLook(host, draft, openLibrary) {
+export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
   const panel = host.querySelector('[data-documents-report]');
   const report = draft.first_look;
   panel.hidden = !report;
@@ -70,6 +70,8 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
 
   const request = (fields, signal) => documentsChoice(draft.workspace_id, fields, signal);
   const drafts = new Map();
+  const undoDrafts = new Map();
+  const excludedExcerpts = new Set();
   const ui = { node, button, panel };
   let editing = false;
   let activeId = report.suggestions?.find(g => !g.group)?.id;
@@ -77,8 +79,10 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
   let shared = [];
   let links = [];
   panel.cancelReview = () => {
-    review?.cancel();
+    if (review?.cancel()) void recover(draft.first_look.revision, '');
     drafts.clear();
+    undoDrafts.clear();
+    excludedExcerpts.clear();
     shared = [];
     links = [];
     delete panel.cancelReview;
@@ -97,6 +101,27 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
     host.ownerDocument.dispatchEvent(
       new CustomEvent('ori:documents-look-changed', { detail: { workspaceID: draft.workspace_id } })
     );
+  }
+  // A lost reply can hide a committed names review. Only read saved
+  // state here, never replay the request or authorize another model call.
+  async function recover(revision, message) {
+    const heading = host.open && start('Checking saved report…', 'share');
+    const latest = await refresh();
+    const valid = latest?.first_look && latest.look_ticket === draft.look_ticket;
+    if (valid) accept(latest.first_look, revision);
+    if (!heading || !host.open || !panel.contains(heading)) return;
+    if (!valid) {
+      heading.textContent = 'Couldn’t check the saved report';
+      panel.append(
+        node('p', message),
+        button('Reload report', () => location.reload())
+      );
+      return;
+    }
+    editing = false;
+    const changed = latest.first_look.revision !== revision;
+    if (changed) activeId = latest.first_look.suggestions?.find(g => !g.group && !g.local)?.id;
+    draw(latest.first_look, changed ? 'Restored the latest saved report.' : message);
   }
   function draw(raw, message = '', previous = null) {
     review?.cancel();
@@ -138,6 +163,8 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       data: { ...data, readable: available },
       start,
       back,
+      recover: message => recover(data.revision, message),
+      excludedExcerpts,
       access: library ? () => library({ access: true }) : null,
       complete: (result, chosen) => {
         if (result.report) {
@@ -173,7 +200,19 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
         const next = await request({ revision, action, ...fields });
         accept(next, revision);
         if (!panel.contains(title)) return;
-        if (fields?.suggestion_id) drafts.delete(fields.suggestion_id);
+        const id = fields?.suggestion_id;
+        if (id) {
+          if (!data.group && drafts.has(id)) undoDrafts.set(id, drafts.get(id));
+          drafts.delete(id);
+          if (
+            ['undo', 'undo_collection'].includes(action) &&
+            !next.suggestions?.find(g => g.id === id)?.group &&
+            undoDrafts.has(id)
+          ) {
+            drafts.set(id, undoDrafts.get(id));
+            undoDrafts.delete(id);
+          }
+        }
         draw(next, receipt, data);
         panel.querySelector('h2').focus();
       } catch {

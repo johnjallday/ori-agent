@@ -89,8 +89,23 @@ func (r *Record) selectedNames(names []string, view DocumentsSummary) (documents
 
 // Match whole names, including punctuation, never a substring such as
 // "Art" in "Arthur". No new filename may enter a review through a quote.
+func folderMention(name string) *regexp.Regexp {
+	return regexp.MustCompile(`(?i)(?:^|[^\pL\pN_])(` + regexp.QuoteMeta(name) + `)(?:$|[^\pL\pN_])`)
+}
+
 func mentionsFolder(text, name string) bool {
-	return regexp.MustCompile(`(?i)(^|[^\pL\pN_])` + regexp.QuoteMeta(name) + `($|[^\pL\pN_])`).MatchString(text)
+	return folderMention(name).MatchString(text)
+}
+
+// A lone "Art Prints" cannot establish a connection to "Art". In each
+// possible order, look after the end of the earliest whole first name.
+func distinctMentions(text, a, b string) bool {
+	first, second := folderMention(a), folderMention(b)
+	before := func(left, right *regexp.Regexp) bool {
+		match := left.FindStringSubmatchIndex(text)
+		return match != nil && right.MatchString(text[match[3]:])
+	}
+	return before(first, second) || before(second, first)
 }
 
 func (s *Service) excerptPayload(a EverydayLook, view DocumentsSummary, selected []DocumentsExcerpt) (string, bool) {
@@ -145,9 +160,12 @@ func (r *Record) connections(a EverydayLook, view DocumentsSummary, selected []D
 		seen[c.Document] = true
 		for _, name := range c.Folders {
 			if !slices.Contains(view.Folders, name) || !slices.Contains(view.CheckedNames, name) ||
-				!mentionsFolder(c.Quote, name) || !r.currentDocumentsFolder(a, name) {
+				!r.currentDocumentsFolder(a, name) {
 				return nil, false
 			}
+		}
+		if !distinctMentions(c.Quote, c.Folders[0], c.Folders[1]) {
+			return nil, false
 		}
 	}
 	return result.Connections, true
@@ -251,6 +269,17 @@ func (s *Service) ReviewDocuments(ctx context.Context, owner, id, revision strin
 		if now, ok := s.currentDocumentsLook(live); !ok || now != a {
 			return ErrWrongState
 		}
+		// Preserve exclusions across both entry points and later pages.
+		// Only a confirmed selection changes the saved defaults.
+		excluded := slices.DeleteFunc(slices.Clone(view.Withheld), func(name string) bool {
+			return slices.Contains(selection.Names, name)
+		})
+		for _, name := range view.ReviewNames {
+			if !slices.Contains(selection.Names, name) && !slices.Contains(excluded, name) {
+				excluded = append(excluded, name)
+			}
+		}
+		live.DocumentsLook.Withheld = excluded
 		live.mergeDocumentsAdvice(view, advice)
 		return nil
 	})

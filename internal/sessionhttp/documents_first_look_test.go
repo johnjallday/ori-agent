@@ -48,7 +48,7 @@ func TestEverydayDocumentsDraftRequiresLocalOwnerButNotLibrary(t *testing.T) {
 	if h.DocumentsLibrarian(t.Context(), userprofile.LocalUserID, id) != "" {
 		t.Fatal("a metadata manager gained Library authority")
 	}
-	for _, body := range []string{`{"action":"read_once"}`, `{"action":"review_read","approval":"replay"}`, `{"action":"keep","approval":"replay"}`, `{"action":"list","path":"/"}`, `{"action":"list_more","cursor":500}`, `{"action":"review_names","collection_id":"foreign"}`, `{"action":"collection","suggestion_id":"mixed"}`} {
+	for _, body := range []string{`{"action":"read_once"}`, `{"action":"review_read","approval":"replay"}`, `{"action":"keep","approval":"replay"}`, `{"action":"list","path":"/"}`, `{"action":"list_more","cursor":500}`, `{"action":"review_names"}`, `{"action":"review_names","collection_id":"foreign"}`, `{"action":"collection","suggestion_id":"mixed"}`} {
 		if w := post(body); w.Code != http.StatusBadRequest || w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("mixed or unrecognized choice %s: %d", body, w.Code)
 		}

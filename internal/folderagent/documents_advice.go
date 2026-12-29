@@ -101,14 +101,33 @@ func (r *Record) reviewBatch(checked []string) (documentsNamesInput, []string) {
 		seen[name] = true
 	}
 	reused := slices.Clone(in.Folders)
-	for _, name := range d.Fresh {
-		add(&in.Folders, name)
+	// A long list of unchecked names must not keep the next page of
+	// candidates out of the preview. Offer them again when space permits.
+	held := make(map[string]bool, len(d.Withheld))
+	for _, name := range d.Withheld {
+		held[name] = true
 	}
-	for _, name := range r.documentsFolders() {
-		add(&in.Folders, name)
+	folders := r.documentsFolders()
+	fill := func(excluded bool) {
+		for _, name := range d.Fresh {
+			if held[name] == excluded {
+				add(&in.Folders, name)
+			}
+		}
+		for _, name := range folders {
+			if held[name] == excluded {
+				add(&in.Folders, name)
+			}
+		}
+		for _, f := range d.Files {
+			if held[f.Name] == excluded {
+				add(&in.Files, f.Name)
+			}
+		}
 	}
-	for _, f := range d.Files {
-		add(&in.Files, f.Name)
+	fill(false)
+	if len(held) > 0 {
+		fill(true)
 	}
 	return in, reused
 }

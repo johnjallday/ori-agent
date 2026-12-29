@@ -85,16 +85,21 @@ export function renderDocumentsLook(host, page, draft, current) {
   }
   const saved = draft.look_state;
   const showReport = () =>
-    mountDocumentsFirstLook(host, draft, options => {
-      if (
-        page._destroyed ||
-        page.workspaceId !== id ||
-        page.documentsManager?.ticket !== draft.look_ticket
-      )
-        return;
-      close(false);
-      openDocumentsLibrary(page, returnControl(), options);
-    });
+    mountDocumentsFirstLook(
+      host,
+      draft,
+      options => {
+        if (
+          page._destroyed ||
+          page.workspaceId !== id ||
+          page.documentsManager?.ticket !== draft.look_ticket
+        )
+          return;
+        close(false);
+        openDocumentsLibrary(page, returnControl(), options);
+      },
+      () => folderStaffingDraft(id)
+    );
   if (host.open || !draft.first_look) showReport();
   action.classList?.toggle('btn-primary', !draft.first_look);
   action.classList?.toggle('btn-outline-secondary', Boolean(draft.first_look));

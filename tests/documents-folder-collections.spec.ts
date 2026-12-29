@@ -355,6 +355,10 @@ test('First look and Library share folder decisions without a filename grant', a
     expect(requests).not.toContain('review_names');
     await review.click();
     await lib('Review saved names').press('Enter');
+    await expect(library.locator('.doc-payload')).toContainText('ori-synthetic-model');
+    await expect(library.getByRole('checkbox', { checked: true })).toHaveCount(96);
+    expect(calls).toHaveLength(0);
+    await lib('Send and review').click();
     await expect(library.getByLabel('Collection name')).toHaveValue('Across batches');
     expect(calls).toHaveLength(1);
     expect(calls[0]).toHaveLength(96);
@@ -684,7 +688,20 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(send).toBeEnabled();
     await expect(card.locator('.doc-payload')).not.toContainText('Loose.txt');
     await snapshot('names');
+    // Lose the reply after commit. The browser must recover the saved report
+    // without spending another request or reusing the previous revision.
+    await page.route(
+      '**/documents-first-look',
+      async route => {
+        expect(route.request().postDataJSON().action).toBe('send_review');
+        const response = await route.fetch();
+        expect(response.ok()).toBeTruthy();
+        await route.abort('failed');
+      },
+      { times: 1 }
+    );
     await send.click();
+    await expect(card).toContainText('Restored the latest saved report.');
     await expect(card).toContainText('14 of 15 names reviewed');
     expect(calls).toEqual([names]);
     await expect(card.getByLabel('Collection name')).toHaveCount(0);
@@ -711,6 +728,10 @@ test('First look and Library share folder decisions without a filename grant', a
     await button('Read locally').click();
     await expect(card.locator('blockquote')).toHaveCount(2);
     await check('Release checklist.txt').uncheck();
+    await button('Change files').click();
+    await button('Read locally').click();
+    await expect(button('Change files')).toBeVisible();
+    await expect(check('Release checklist.txt')).not.toBeChecked();
     await expect(card).not.toContainText('never-share-this-excerpt');
     await expect(send).toBeEnabled();
     await expect(card).toContainText('ori-synthetic-model');
@@ -731,10 +752,12 @@ test('First look and Library share folder decisions without a filename grant', a
     await check('Code samples').check();
     const topic = (name: string) => card.locator('.doc-shelf').getByRole('button', { name });
     await topic('Personal records').click();
+    await card.getByLabel('Collection name').fill('Home records');
     await button('Skip this suggestion').click();
     await expect(topic('Personal records')).toContainText('Skipped');
     await button('Undo decision').click();
     await expect(topic('Personal records')).toContainText('3 folders');
+    await expect(card.getByLabel('Collection name')).toHaveValue('Home records');
     await topic('Music production').click();
     await expect(card.getByLabel('Collection name')).toHaveValue('Studio');
     await expect(check('Plugin manuals')).not.toBeChecked();
@@ -750,12 +773,28 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(card).toContainText('already on another shelf');
     await topic('Studio').click();
     await button('Undo decision').click();
+    await expect(card.getByLabel('Collection name')).toHaveValue('Studio');
+    await expect(check('Code samples')).toBeChecked();
+    await expect(check('Plugin manuals')).not.toBeChecked();
     await expect(button('Save collection')).toBeVisible();
     await button('Save collection').click();
     await button('Open collection').click();
     await expect(library.locator('article')).toHaveCount(6);
-    await expect(library).toContainText('Session notes');
+    await expect(library.getByRole('heading', { name: 'Studio', exact: true })).toBeVisible();
+    await expect(lib('Show Session notes in Files')).toBeVisible();
+    await expect(lib('Show Code samples in Files')).toBeVisible();
+    await expect(lib('Show Plugin manuals in Files')).toHaveCount(0);
     await layout(library, 1280, 'light', 'library');
+    await library.getByText('Review saved names with the manager’s model').click();
+    await lib('Review saved names').click();
+    const loose = library.getByRole('checkbox', { name: 'Loose.txt', exact: true });
+    await expect(loose).toBeVisible();
+    await expect(loose).not.toBeChecked();
+    await expect(library.locator('.doc-payload')).toContainText('ori-synthetic-model');
+    await expect(library.locator('.doc-payload')).not.toContainText('Loose.txt');
+    await layout(library, 390, 'light', 'library-preview');
+    await lib('Keep it local').click();
+    await expect(lib('Show Code samples in Files')).toBeVisible();
     const draft = await (await request.get(`${workspace}/folder-manager-draft`)).text();
     expect(draft).not.toContain(quote);
     expect(await grants(workspace)).toBe(grantsBefore);
@@ -909,7 +948,8 @@ test('First look and Library share folder decisions without a filename grant', a
     await card.getByText('Library, weekly review and access').click();
     await button('Documents Library').click();
     await library.locator('[data-room="shelves"]').click();
-    await expect(library).toContainText('No documents available');
+    await expect(lib(`Ungrouped · ${names.length}`)).toBeVisible();
+    await expect(lib('New collection')).toHaveCount(0);
     await expect(lib('Music Production')).toHaveCount(0);
     await expect(lib('Review First look')).toHaveCount(0);
     await lib(`Ungrouped · ${names.length}`).click();
