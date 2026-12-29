@@ -1,4 +1,4 @@
-import { introductionOptions, projectGuideFlow, showGuideOffer } from './base-project-guide.js';
+import { introductionOptions, projectGuideFlow } from './base-project-guide.js';
 import { node, button } from './personal-vault.js';
 import { reviewRows } from './base-groups.js';
 import {
@@ -138,7 +138,21 @@ export function reviewBase({
   const current = () => active() && dialog.open;
   dialog.addEventListener('close', () => pending?.abort(), { once: true });
 
-  function screen(title) {
+  function subject() {
+    const rows = catalog?.labels.filter(row => selected.has(row.key)) || [];
+    return rows.length === 1 ? rows[0].title : 'your Base';
+  }
+  // This line describes the current local selection. It is never executed
+  // as a command, included in the model request or used to resolve a path.
+  function initLine(phase) {
+    const line = node('div', '', 'init-line');
+    const target = node('code');
+    target.append(node('b', '/init'), ' ', node('bdi', subject()));
+    line.append(target, node('span', phase));
+    body.prepend(line);
+    return target.lastChild;
+  }
+  function screen(title, phase) {
     status('');
     header.replaceChildren(
       node('strong', manager + ' · Base manager'),
@@ -146,9 +160,18 @@ export function reviewBase({
     );
     heading.textContent = title;
     body.replaceChildren(heading);
+    if (phase) initLine(phase);
     footer.replaceChildren(button('Skip', () => leave()));
+    footer.inert = Boolean(pending);
     body.scrollTop = 0;
     heading.focus({ preventScroll: true });
+  }
+  function progress(phase, done, now) {
+    screen('Getting to know ' + subject(), phase);
+    const lines = node('div', '', 'init-progress');
+    for (const text of done) lines.append(node('p', text));
+    lines.append(node('p', now));
+    body.append(lines);
   }
   function primary(label, fn) {
     const b = button(label, fn);
@@ -182,10 +205,11 @@ export function reviewBase({
   }
   function choose() {
     screen('Review my Base');
+    const target = initLine('Ready');
     body.append(
       node(
         'p',
-        'Ori will check names, dates and project markers up to three levels deep. Inspection runs in batches until you stop or reach the limit. Files stay closed. Nothing is sent.'
+        'I’ll look for related projects and suggest where to start. First I’ll check names and dates up to three levels deep. I’ll ask before opening files or sending anything.'
       )
     );
     if (!catalog.labels.length) {
@@ -220,6 +244,7 @@ export function reviewBase({
       inspectMore({ snapshot: catalog.snapshot, selection: [...selected], exclude: skipped() })
     );
     function update() {
+      target.textContent = subject();
       count.textContent = selected.size + ' selected · Choose up to 64';
       const names = skipped();
       const invalid =
@@ -250,16 +275,7 @@ export function reviewBase({
   }
   function inspectMore(look, previous) {
     if (pending || !current()) return;
-    screen('Inspecting on this device');
-    const progress = node('progress', '', 'look-progress');
-    progress.setAttribute('aria-label', 'Checking selected folders');
-    body.append(
-      progress,
-      node(
-        'p',
-        'Reading names and project markers only. Stop at any time to see what Ori has found.'
-      )
-    );
+    progress('Inspecting…', [], 'Looking at the folder structure…');
     return run(
       'Checking names on this device…',
       async signal => {
@@ -292,7 +308,7 @@ export function reviewBase({
     // descendant names to recover removals for both kinds of preview.
     return result.labels.flatMap((row, i) => (removed.has(row.location.key) ? [i + 1] : []));
   }
-  function summary(result, look) {
+  function summary(result, look, selectedSources) {
     const inspection = { ...look, omit: exclusionsFor(result) };
     const proposal = introductionOptions(result, inspection);
     const roots = result.labels.filter(row => !row.parent);
@@ -300,8 +316,10 @@ export function reviewBase({
       roots.length === 1 && roots[0].kind === 'Folder'
         ? 'Inside ' + roots[0].title
         : 'Your materials';
-    if (proposal) showGuideOffer(body, screen, proposal);
-    else screen(title);
+    screen(
+      proposal ? 'Getting to know ' + subject() : title,
+      result.more ? 'Paused' : proposal ? 'Ready to read' : 'Local review'
+    );
     const options = folderOptions(result);
     const counts = node('div', '', 'look-stats');
     counts.append(
@@ -345,10 +363,27 @@ export function reviewBase({
       );
       chooseFolders(body, result, options, selection, next);
     };
-    if (!proposal) {
-      if (!options.length)
-        body.append(node('p', lookCounts(result) + ' available for a names-only review.'));
-      showFolders(body, result, options, select);
+    if (proposal) {
+      footer.replaceChildren(
+        button('Change materials', choose),
+        button('Done', () => leave())
+      );
+      projectGuide.begin(
+        proposal,
+        inspection,
+        selection => summary(result, look, selection),
+        result.partial,
+        selectedSources
+      );
+    } else {
+      body.append(
+        node(
+          'p',
+          options.length
+            ? 'No readable project introduction in this selection. I can still review the folder names and project markers.'
+            : lookCounts(result) + ' available for a names-only review.'
+        )
+      );
     }
     const details = node('details', '', 'look-inspection');
     details.append(
@@ -381,6 +416,7 @@ export function reviewBase({
       names.append(button('Ask ' + manager + ' to summarize', () => preview(result, look)));
       details.append(names);
     }
+    if (!proposal) showFolders(details, result, options, select);
     details.ontoggle = () => {
       if (details.open && !details.querySelector('.look-tree'))
         details.append(localTree(result.labels));
@@ -390,23 +426,7 @@ export function reviewBase({
       body.append(
         button('Use all materials', () => summary(result, { ...look, focus: undefined }))
       );
-    if (proposal) {
-      body.append(
-        node(
-          'small',
-          'Reviewing sources won’t open any files. You choose what I can read, share and remember.',
-          'guide-privacy'
-        )
-      );
-      footer.replaceChildren(
-        button('Change materials', choose),
-        button('Done', () => leave())
-      );
-      primary('Review sources', () =>
-        projectGuide.begin(proposal, inspection, () => summary(result, look))
-      );
-      return;
-    }
+    if (proposal) return;
     footer.replaceChildren(
       node(
         'small',
@@ -425,7 +445,7 @@ export function reviewBase({
     const look = { ...inspection, omit: exclusionsFor(result) };
     // Discard the old Send control before starting a new preview, including
     // when the new request fails or comes back after the dialog has closed.
-    screen('Review what to share');
+    screen('Review what to share', 'Names only');
     footer.prepend(button('Back to first look', () => summary(result, look)));
     footer.append(button('Try again', () => preview(result, look)));
     return run('Checking the manager and your selection…', async signal => {
@@ -493,21 +513,56 @@ export function reviewBase({
       if (plan.positions.length) primary('Send and summarize', () => suggest(result, look, plan));
     });
   }
+  // Stopping can't recall a request that has already reached the model.
+  // Ignore late answers and never reuse the Send button after an interruption.
+  function runManagerReview(action, look, plan, recovery, render) {
+    const destination = plan.positions.length + ' approved · ' + plan.provider + ' · ' + plan.model;
+    return run(
+      destination,
+      async signal => {
+        let complete = false;
+        try {
+          const answer = await request(action, look, plan.review, signal);
+          if (!current() || signal.aborted) return;
+          render(answer);
+          complete = true;
+        } finally {
+          if (current() && !complete) {
+            screen(
+              signal.aborted ? 'Review stopped' : 'Review interrupted',
+              signal.aborted ? 'Stopped' : 'Interrupted'
+            );
+            body.append(
+              node(
+                'p',
+                'Nothing was saved. The approved request may already have reached ' +
+                  plan.provider +
+                  '.'
+              )
+            );
+            footer.replaceChildren(...recovery);
+          }
+        }
+      },
+      true
+    );
+  }
   function suggest(result, look, plan) {
-    return run('Asking ' + manager + '…', async signal => {
-      // A failed or interrupted send may already have reached the provider.
-      // Require another preview before sending again.
-      footer.replaceChildren(
-        button('Back to first look', () => summary(result, look)),
-        button('Skip', () => leave())
-      );
-      const advice = await request('look_suggest', look, plan.review, signal);
-      if (!current()) return;
-      recommendations(result, look, plan, advice);
-    });
+    progress(
+      'Reviewing…',
+      ['Checked names on this device'],
+      'Looking for patterns in the approved names…'
+    );
+    return runManagerReview(
+      'look_suggest',
+      look,
+      plan,
+      [button('Back to first look', () => summary(result, look)), button('Skip', () => leave())],
+      advice => recommendations(result, look, plan, advice)
+    );
   }
   function recommendations(result, look, plan, advice, saved = null) {
-    screen(manager + '’s summary');
+    screen('What I found in ' + subject(), 'Names only');
     const choices = lookChoices(advice, plan, result.labels);
     if (advice.observation) body.append(node('p', advice.observation, 'look-intro'));
     body.append(
@@ -682,6 +737,9 @@ export function reviewBase({
     primary,
     run,
     current,
+    subject,
+    progress,
+    runManagerReview,
     request,
     disclosure,
     leave,

@@ -1,6 +1,7 @@
 import { node, button } from './personal-vault.js';
 
 export function guideMeaning(guide) {
+  if (guide.scope === 'context') return '';
   const label = '“' + guide.name + '”';
   if (guide.scope === 'ask') return 'When you say ' + label + ', I’ll ask which projects you mean.';
   if (guide.scope === 'one')
@@ -9,22 +10,75 @@ export function guideMeaning(guide) {
   return label + ' means all ' + guide.projects.length + ' projects together.';
 }
 
-function descriptions(guide, source) {
-  const list = node('div', '', 'guide-descriptions');
-  for (const [i, p] of guide.projects.entries()) {
-    const line = node(source ? 'details' : 'div', '', 'guide-description');
-    const title = node(source ? 'summary' : 'div');
-    title.append(node('strong', p.title), node('span', p.description));
-    line.append(title);
-    if (source) {
-      line.append(
-        node('small', 'From ' + source.active[i].file.location.trail),
-        node('blockquote', source.answer.draft.projects[i].quote, 'look-quote')
-      );
-    }
-    list.append(line);
+// The saved guide contains the approved report, never the evidence drawer.
+function report(guide) {
+  const box = node('div', '', 'init-report');
+  if (guide.overview) box.append(node('p', guide.overview));
+  const multiple = guide.projects.length > 1;
+  const heading = multiple
+    ? ['one', 'ask'].includes(guide.scope) || /^(my )?projects$/i.test(guide.name)
+      ? 'How the projects fit together'
+      : 'How ' + guide.name + ' fits together'
+    : 'About ' + guide.name;
+  box.append(node('h3', heading));
+  for (const p of guide.projects) {
+    const line = node('p');
+    line.append(node('strong', p.title), ' · ', p.description);
+    box.append(line);
   }
-  return list;
+  if (guide.first) {
+    const first = node('p');
+    first.append(node('strong', guide.projects[guide.first - 1].title), ' · ', guide.reason);
+    box.append(node('h3', 'Where I’d start'), first);
+  }
+  if (guideMeaning(guide)) box.append(node('p', guideMeaning(guide), 'init-meaning'));
+  return box;
+}
+
+function sources({ active, answer, total, partial }) {
+  const n = active.length;
+  const label = 'Reviewed ' + n + ' of ' + total + (total === 1 ? ' project' : ' projects');
+  const details = node('details', '', 'init-sources');
+  details.append(node('summary', label + (partial ? ' · Partial coverage' : '')));
+  details.append(
+    node(
+      'small',
+      'Based on the approved introductions. Quotes show the original evidence, including after edits.'
+    )
+  );
+  active.forEach((row, i) => {
+    details.append(
+      node('strong', row.file.location.trail),
+      node('blockquote', answer.draft.projects[i].quote, 'look-quote')
+    );
+  });
+  details.ontoggle = () => {
+    if (details.open) details.scrollIntoView({ block: 'start' });
+  };
+  return details;
+}
+
+function compare(existing, guide) {
+  const old = node('details', '', 'guide-previous init-compare');
+  old.append(
+    node('summary', 'Compare with the saved guide for ' + existing.name),
+    report(existing)
+  );
+  const dropped = existing.projects.filter(p => !guide.projects.some(row => row.title === p.title));
+  const names = dropped.map(p => p.title).join(', ');
+  const changes = dropped.length
+    ? 'Replacing the guide removes ' +
+      (names.length < 48
+        ? names
+        : dropped.length + (dropped.length === 1 ? ' project' : ' projects')) +
+      '.'
+    : 'Replacing the guide updates the saved report.';
+  const meaning = existing.name.length < 40 ? ' of “' + existing.name + '”' : '';
+  const warning =
+    guideMeaning(existing) && guideMeaning(guide) !== guideMeaning(existing)
+      ? changes + ' It also removes the saved meaning' + meaning + '.'
+      : changes;
+  return { old, warning };
 }
 
 function askMeaning(guide, update) {
@@ -57,6 +111,7 @@ function askMeaning(guide, update) {
     label.append(input, node('span', text));
     options.append(label);
   }
+  if (guide.overview) option('context', 'No shorthand');
   const n = guide.projects.length;
   option(
     'all',
@@ -65,34 +120,60 @@ function askMeaning(guide, update) {
   if (n > 1) option('one', 'Just one project');
   option('ask', 'Ask me first');
   box.append(pick);
-  return box;
+  return { box, legend };
 }
 
-function editable(guide, update) {
+function editable(guide, next) {
   const form = node('div', '', 'guide-edits');
-  const title = node('label', 'Name to use in chat');
   const name = node('input');
   name.value = guide.name;
   name.maxLength = 160;
-  name.oninput = () => {
-    guide.name = name.value.trim();
-    update();
-  };
+  const title = node('label', 'Guide name');
   title.append(name);
   form.append(title);
-  for (const p of guide.projects) {
-    const label = node('label', p.title);
+  function update() {
+    next.disabled =
+      !guide.name ||
+      guide.projects.some(p => !p.description) ||
+      Boolean(guide.first && (!guide.overview || !guide.reason));
+  }
+  function area(label, item, key, limit) {
+    const field = node('label', label);
     const input = node('textarea');
     input.rows = 2;
-    input.maxLength = 240;
-    input.value = p.description;
+    input.maxLength = limit;
+    input.value = item[key];
     input.oninput = () => {
-      p.description = input.value.replace(/\s+/g, ' ').trim();
+      item[key] = input.value.replace(/\s+/g, ' ').trim();
       update();
     };
-    label.append(input);
-    form.append(label);
+    field.append(input);
+    form.append(field);
   }
+  if (guide.first) area('Overview', guide, 'overview', 480);
+  for (const p of guide.projects) area(p.title, p, 'description', 240);
+  if (guide.first) {
+    const label = node('label', 'Where I’d start');
+    const first = node('select');
+    guide.projects.forEach((p, i) => first.add(new Option(p.title, String(i + 1))));
+    first.value = String(guide.first);
+    first.onchange = () => {
+      guide.first = Number(first.value);
+    };
+    label.append(first);
+    form.append(label);
+    area('Why start here', guide, 'reason', 320);
+  }
+  const more = node('details', '', 'guide-previous');
+  const { box, legend } = askMeaning(guide, update);
+  more.append(node('summary', 'How to use this name in chat'), box);
+  form.append(more);
+  name.oninput = () => {
+    guide.name = name.value.trim();
+    legend.textContent = 'When you say “' + guide.name + '”, what should I include?';
+    update();
+  };
+  update();
   return form;
 }
 
@@ -106,6 +187,7 @@ export function guideEditor({
   leave,
   manager,
   savedGuide,
+  subject,
   saveGuide,
   refresh
 }) {
@@ -119,26 +201,24 @@ export function guideEditor({
       return;
     }
     screen('What ' + manager + ' remembers');
-    body.append(node('p', guideMeaning(guide), 'look-lead'), descriptions(guide));
+    body.append(report(guide));
     body.append(
       node(
         'small',
-        'These names, descriptions and your answer are available to ' +
-          manager +
-          ' in future chats for this Base.',
+        'This guide is available to ' + manager + ' in future chats for this Base.',
         'guide-privacy'
       )
     );
     const controls = node('div', '', 'guide-edit-actions');
     controls.append(
-      button('Edit guide', () => draft(structuredClone(guide))),
+      button('Edit guide', () => edit(guide)),
       button('Refresh guide', refresh),
       button('Forget guide', () => {
         screen('Forget this guide?');
         body.append(
           node(
             'p',
-            'Remove these saved descriptions and your answer from future chats. Your files, setup and previous chats will stay as they are.'
+            'Remove this guide from future chats. Your files, setup and previous chats will stay as they are.'
           )
         );
         footer.replaceChildren(button('Cancel', open));
@@ -155,25 +235,39 @@ export function guideEditor({
     primary('Talk to ' + manager, () => leave(true));
   }
 
-  function draft(guide, source, editing = !source) {
+  function edit(guide, source) {
+    screen('Edit guide', source && 'Editing');
+    const changes = structuredClone(guide);
+    footer.replaceChildren(button('Cancel', () => (source ? draft(guide, source) : open())));
+    const next = primary('Review changes', () => draft(changes, source));
+    body.append(editable(changes, next));
+  }
+
+  function draft(guide, source) {
     const existing = savedGuide();
     const replacing = source && existing;
-    const title =
-      guide.projects.length === 1
-        ? 'What I learned about ' + guide.name
-        : /projects$/i.test(guide.name)
-          ? 'How these projects fit together'
-          : 'How ' + guide.name + ' fits together';
-    screen(editing ? 'Edit guide' : source ? title : 'Review your guide');
-    footer.replaceChildren(button(source ? 'Back to preview' : 'Cancel', source?.back || open));
-    const label = editing
-      ? 'Review changes'
-      : replacing
-        ? 'Replace saved guide'
-        : 'Save to this Base';
-    const next = primary(label, () => {
-      if (editing) return draft(guide, source, false);
-      return run('Saving your guide…', async () => {
+    screen(source ? 'What I found in ' + subject() : 'Review your guide', source && 'Complete');
+    body.append(report(guide));
+    const controls = node('div', '', 'init-controls');
+    if (source) controls.append(sources(source));
+    else controls.append(button('Cancel', open));
+    controls.append(button('Edit', () => edit(guide, source)));
+    body.append(controls);
+    footer.replaceChildren();
+    if (replacing) {
+      const { old, warning } = compare(existing, guide);
+      body.append(old);
+      footer.append(node('small', warning, 'init-warning look-safety'));
+    }
+    footer.append(
+      node(
+        'small',
+        'Save this report for future chats in this Base. It may repeat source text.',
+        'init-note'
+      )
+    );
+    primary(replacing ? 'Replace saved guide' : 'Save to Base', () =>
+      run('Saving your guide…', async () => {
         await saveGuide(
           source ? 'look_guide_save' : 'edit_guide',
           guide,
@@ -181,59 +275,8 @@ export function guideEditor({
           source?.answer.proof
         );
         if (current()) open();
-      });
-    });
-    function update() {
-      next.disabled =
-        !guide.name || guide.projects.some(p => !p.description) || (!editing && !guide.scope);
-    }
-    if (editing) {
-      body.append(editable(guide, update));
-    } else {
-      if (source) body.append(node('p', source.answer.draft.overview, 'look-lead'));
-      const head = node('div', '', 'look-folder-header');
-      head.append(
-        node(
-          'strong',
-          source
-            ? 'Draft guide · ' +
-                guide.projects.length +
-                ' source' +
-                (guide.projects.length === 1 ? '' : 's')
-            : 'Project descriptions'
-        ),
-        button('Edit guide', () => draft(guide, source, true))
-      );
-      body.append(head, descriptions(guide, source));
-      if (replacing) {
-        const old = node('details', '', 'guide-previous');
-        const dropped = existing.projects.filter(
-          p => !guide.projects.some(row => row.title === p.title)
-        );
-        old.append(
-          node('summary', 'Compare with the saved guide for ' + existing.name),
-          node('p', guideMeaning(existing)),
-          descriptions(existing)
-        );
-        const changes = dropped.length
-          ? 'Replacing the guide removes ' + dropped.map(p => p.title).join(', ') + ' from it.'
-          : 'Replacing the guide updates the project descriptions.';
-        const meaning =
-          existing.name === guide.name
-            ? ' It also updates what “' + existing.name + '” means in chat.'
-            : ' It also removes the saved meaning of “' + existing.name + '” from future chats.';
-        body.append(old, node('small', changes + meaning));
-      }
-      body.append(askMeaning(guide, update));
-      footer.prepend(
-        node(
-          'small',
-          'Future chats in this Base will use these names, descriptions and your answer. Descriptions may repeat source text.',
-          'look-safety'
-        )
-      );
-    }
-    update();
+      })
+    );
   }
   return { open, draft };
 }

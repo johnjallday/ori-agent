@@ -62,7 +62,7 @@ func TestBaseProjectGuideReviewedExcerptsAndExplicitMemory(t *testing.T) {
 			if instructions != preview.Instructions || payload != preview.Payload || strings.Contains(payload, "Beacon") || strings.Contains(payload, "search tool") || strings.Contains(payload, "Private") || strings.Contains(payload, "proof") {
 				t.Fatal(payload)
 			}
-			return `{"overview":"Trip planning","projects":[{"id":1,"description":"Records trips","quote":"travel notebook"}]}`, nil
+			return `{"overview":"Trip planning","projects":[{"id":1,"description":"Records trips","quote":"travel notebook"}],"first":1,"reason":"Read the notebook."}`, nil
 		}}
 	})
 	call(200, &preview)
@@ -88,23 +88,30 @@ func TestBaseProjectGuideReviewedExcerptsAndExplicitMemory(t *testing.T) {
 		t.Fatal("draft became memory or lost proof")
 	}
 	a.Action = "look_guide_save"
-	a.Guide = &projectGuide{Name: "Travel", Scope: "ask", Projects: []guideProject{{Title: "Atlas", Description: "My field notes"}}}
+	a.Guide = &projectGuide{Name: "Travel", Scope: "context", Projects: []guideProject{{Title: "Atlas", Description: "My field notes"}}}
+	a.Guide.guideReport = guideReport{Overview: "Field journal", First: 1, Reason: "Look at my sketches."}
 	call(409, nil) // A preview isn't a reviewed draft.
 	a.Review = answer.Proof
+	a.Guide.First = 2
+	call(400, nil)
+	a.Guide.First = 1
 	a.Guide.Projects[0].Title = "Beacon"
 	call(409, nil)
 	a.Guide.Projects[0].Title = "Atlas"
 	var saved baseGuide
 	call(200, &saved)
 	call(409, nil) // competing tab
-	if calls != 1 || saved.Guide == nil || !strings.Contains(chat(), "My field notes") || !strings.Contains(chat(), "Ask the owner") {
+	if calls != 1 || saved.Guide == nil || saved.Guide.guideReport != a.Guide.guideReport {
+		t.Fatal(saved.Guide, calls)
+	}
+	if !strings.Contains(chat(), "My field notes") || !strings.Contains(chat(), "Look at my sketches.") || !strings.Contains(chat(), "Field journal") || strings.Contains(chat(), "to mean all") {
 		t.Fatal(chat(), calls)
 	}
 	var raw string
 	if err := h.store.DB().QueryRowContext(t.Context(), "SELECT state FROM base_guides WHERE base_id=?", ws.ID).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
-	for _, private := range []string{"Records trips", "Trip planning", "private", "search tool", "travel notebook", "README", answer.Proof} {
+	for _, private := range []string{"Records trips", "Trip planning", "Read the notebook.", "private", "search tool", "travel notebook", "README", answer.Proof} {
 		if strings.Contains(raw+chat(), private) {
 			t.Fatal(private)
 		}
@@ -153,15 +160,62 @@ func TestBaseProjectGuideRejectsSubstitutionAndStaleFiles(t *testing.T) {
 
 func TestBaseProjectGuideDescriptionsRequireMatchingSources(t *testing.T) {
 	evidence := []guideEvidence{{Excerpt: "a camera"}, {Excerpt: "a notebook"}}
-	raw := `{"overview":"Travel","projects":[{"id":2,"description":"Logs","quote":"notebook"},{"id":1,"description":"Photos","quote":"camera"}]}`
+	raw := `{"overview":"Travel","first":2,"reason":"Look at the journal.","projects":[{"id":2,"description":"Logs","quote":"notebook"},{"id":1,"description":"Photos","quote":"camera"}]}`
 	draft := parseGuideDraft(raw, evidence)
-	if draft == nil || draft.Projects[0].Description != "Photos" {
+	if draft == nil || draft.Projects[0].Description != "Photos" || draft.Projects[draft.First-1].Description != "Logs" {
 		t.Fatal(draft)
 	}
-	for _, bad := range []string{strings.Replace(raw, "camera", "notebook", 1), strings.Replace(raw, "2", "1", 1), strings.Replace(raw, "2", "3", 1), raw + "{}", strings.Replace(raw, `"overview"`, `"tools":[],"overview"`, 1)} {
+	for _, bad := range []string{
+		strings.Replace(raw, "camera", "notebook", 1),
+		strings.Replace(raw, `"id":2`, `"id":1`, 1),
+		strings.Replace(raw, `"id":2`, `"id":3`, 1),
+		strings.Replace(raw, "2", "0", 1),
+		strings.Replace(raw, "2", "3", 1),
+		strings.Replace(raw, "Look at the journal.", " ", 1),
+		raw + "{}", strings.Replace(raw, `"overview"`, `"tools":[],"overview"`, 1),
+	} {
 		if parseGuideDraft(bad, evidence) != nil {
 			t.Fatal(bad)
 		}
+	}
+}
+
+func TestBaseProjectGuideDoesNotTreatTheSelectionAsTheFolder(t *testing.T) {
+	const raw = `{"overview":"This folder contains one project. No other project is present.","first":1,"reason":"Explore the maps.","projects":[{"id":1,"description":"A journal","quote":"notebook"}]}`
+	evidence := []guideEvidence{{Excerpt: "a notebook"}}
+	draft := parseGuideDraft(raw, evidence)
+	if draft == nil || draft.Overview != "This review covers one selected project introduction." || draft.Projects[0].Description != "A journal" {
+		t.Fatal(draft)
+	}
+	if parseGuideDraft(strings.Replace(raw, "A journal", "No other projects are present.", 1), evidence) != nil {
+		t.Fatal("unsupported claim about unreviewed projects")
+	}
+	two := strings.Replace(raw, "]}", `,{"id":2,"description":"Maps","quote":"maps"}]}`, 1)
+	draft = parseGuideDraft(two, append(evidence, guideEvidence{Excerpt: "maps"}))
+	if draft == nil || strings.Contains(draft.Overview, "one project") || len(draft.Projects) != 2 {
+		t.Fatal(draft)
+	}
+}
+
+func TestBaseProjectGuideKeepsOldGuidesAndValidatesTheWholeReport(t *testing.T) {
+	guide := projectGuide{Name: "Field notes", Scope: "one", Primary: 1, Projects: []guideProject{{"Atlas", "A notebook"}}}
+	if !guide.valid() {
+		t.Fatal("saved guide from before folder reports was lost")
+	}
+	guide.Scope, guide.Primary = "context", 0
+	for _, report := range []guideReport{
+		{}, {Overview: "Incomplete"}, {Overview: "A notebook", First: 1},
+		{Overview: "A notebook", First: 2, Reason: "Out of bounds"},
+		{Overview: "A notebook", First: 1, Reason: strings.Repeat("x", 321)},
+	} {
+		guide.guideReport = report
+		if guide.valid() {
+			t.Fatal("bad report", report)
+		}
+	}
+	guide.guideReport = guideReport{Overview: "A notebook", First: 1, Reason: "Look at the journal."}
+	if !guide.valid() || strings.Contains(guide.meaning(), "to mean") {
+		t.Fatal("the report should stand alone without a naming decision")
 	}
 }
 

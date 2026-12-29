@@ -338,10 +338,10 @@ test('a nested family is offered first and omitted or unfocused sources stay out
   }
   const offer = introductionOptions(result, {});
   assert.equal(offer.total, 5);
-  assert.equal(offer.parent.title, 'North');
+  assert.equal(offer.suggested[0].parent.title, 'North');
   assert.deepEqual(
     offer.suggested.map(row => row.project.title),
-    ['Beacon', 'Atlas']
+    ['Beacon', 'Atlas', 'Standalone', 'Other', 'More']
   );
   const reduced = introductionOptions(result, { omit: [2] });
   assert.deepEqual(
@@ -355,6 +355,41 @@ test('a nested family is offered first and omitted or unfocused sources stay out
   );
   assert.equal(introductionOptions(result, { focus: [3], omit: [4] }), null);
   assert.equal(introductionOptions({ labels: [] }, {}), null);
+});
+
+test('the folder report saves only the selected findings without assuming an alias', async () => {
+  const { reportGuide } = await import('./base-project-guide.js');
+  const { guideMeaning } = await import('./base-guide-editor.js');
+  const active = ['Atlas', 'Beacon'].map(title => ({
+    project: { title },
+    parent: { title: 'North' },
+    group: 2,
+    file: { title: 'README.md' }
+  }));
+  const draft = {
+    overview: 'Two journals',
+    first: 2,
+    reason: 'Explore its maps.',
+    projects: [
+      { description: 'Travel', quote: 'private' },
+      { description: 'Journal', quote: 'maps' }
+    ]
+  };
+  const report = reportGuide(active, draft);
+  assert.deepEqual(report, {
+    name: 'North',
+    scope: 'context',
+    overview: 'Two journals',
+    first: 2,
+    reason: 'Explore its maps.',
+    projects: [
+      { title: 'Atlas', description: 'Travel' },
+      { title: 'Beacon', description: 'Journal' }
+    ]
+  });
+  assert.equal(guideMeaning(report), '');
+  active[1].group = 3;
+  assert.equal(reportGuide(active, draft).name, 'My projects');
 });
 
 test('the saved guide is reachable with no goal and reveals no private text on Overview', () => {

@@ -743,12 +743,116 @@ dialog.base-guide > p:empty {
   border-radius: 0.25rem;
 }
 
-/* A short local overview precedes the optional file tree. */
-.base-guide .look-progress {
-  width: 100%;
+/* A read-only folder review stays in the Base dialog. */
+.home-review.base-guide:has(.init-line, .init-report) {
+  width: min(42.5rem, 94vw);
+}
+.base-guide :is(.init-line, .init-controls) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.base-guide .init-line {
+  margin-bottom: 1rem;
+  font-size: 0.85rem;
+  color: var(--hr-accent);
+}
+.base-guide .init-line code {
+  color: var(--hr-text);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.base-guide .init-line b {
+  color: var(--hr-accent);
+  margin-inline-end: 0.4rem;
+}
+.base-guide .init-line span {
+  flex: none;
+}
+.base-guide .init-line span::before {
+  content: "";
+  display: inline-block;
+  width: 0.45rem;
   height: 0.45rem;
-  accent-color: var(--hr-accent);
-  margin-block: 0.45rem 0.9rem;
+  border-radius: 50%;
+  margin-inline-end: 0.45rem;
+  background: currentColor;
+  vertical-align: 0.09rem;
+}
+.base-guide .init-progress {
+  padding: 1rem 0 2rem;
+}
+.home-review.base-guide :is(.init-progress, .init-report) p {
+  font-size: 1rem;
+  line-height: 1.55;
+}
+.base-guide .init-progress p::before {
+  content: "✓";
+  display: inline-block;
+  width: 1.5rem;
+  color: var(--hr-accent);
+}
+.base-guide .init-progress p:last-child::before {
+  content: "›";
+}
+@media (prefers-reduced-motion: no-preference) {
+  .base-guide:has(.init-progress) .init-line span::before {
+    animation: init-review-pulse 1s ease-in-out infinite alternate;
+  }
+  @keyframes init-review-pulse {
+    from {
+      opacity: 0.35;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+.base-guide .init-report h3 {
+  margin-block: 1.15rem 0.3rem;
+  font-weight: 700;
+}
+.base-guide .init-report .init-meaning {
+  color: var(--hr-accent);
+}
+.base-guide .init-controls {
+  margin-top: 1.25rem;
+  border-top: 1px solid var(--hr-line);
+  padding-top: 0.35rem;
+}
+.base-guide .init-controls button:not(.btn-close) {
+  flex: none;
+  white-space: nowrap;
+  padding-inline: 0;
+  font-size: 0.9rem;
+}
+.base-guide .init-sources {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.base-guide .init-sources > strong {
+  display: block;
+  margin-top: 0.8rem;
+  font-size: 0.9rem;
+}
+.base-guide .init-sources .look-quote {
+  margin: 0.25rem 0;
+  font-size: 0.9rem;
+}
+.base-guide footer .init-note {
+  flex: 1 1 9rem;
+  font-size: 0.85rem;
+}
+.base-guide .init-compare {
+  padding: 0.75rem 1rem;
+  margin-top: 0.65rem;
+  background: var(--hr-inset);
+  border-radius: 0.7rem;
+}
+.base-guide footer .init-warning {
+  color: var(--hr-text);
+  font-weight: 600;
 }
 .base-guide footer .look-safety {
   flex-basis: 100%;
@@ -867,36 +971,6 @@ dialog.base-guide > p:empty {
   border-radius: 0.75rem;
   background: var(--hr-inset);
 }
-.base-guide .guide-parent {
-  display: block;
-  color: var(--hr-accent);
-}
-.base-guide .guide-branch {
-  margin: 0.2rem 0 0.25rem 0.45rem;
-  padding: 0;
-  list-style: none;
-  font-weight: 600;
-}
-.base-guide .guide-branch li {
-  position: relative;
-  padding: 0.2rem 0 0.2rem 1.4rem;
-}
-.base-guide .guide-branch li::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-inline-start: 1px solid var(--hr-line);
-}
-.base-guide .guide-branch li:last-child::before {
-  bottom: 50%;
-}
-.base-guide .guide-branch li::after {
-  position: absolute;
-  content: "";
-  inset: 50% auto auto 0;
-  width: 0.9rem;
-  border-top: 1px solid var(--hr-line);
-}
 .base-guide .guide-names-only {
   padding: 0.8rem 0;
   border-block: 1px solid var(--hr-line);
@@ -904,7 +978,7 @@ dialog.base-guide > p:empty {
 .base-guide .guide-privacy {
   margin: 0.8rem 0 0.15rem;
 }
-.base-guide :is(.guide-intros, .guide-descriptions) {
+.base-guide .guide-intros {
   margin: 0.5rem 0 1rem;
   border-top: 1px solid var(--hr-line);
 }
@@ -926,38 +1000,7 @@ dialog.base-guide > p:empty {
   max-height: 11rem;
   overflow: auto;
 }
-.base-guide .guide-description {
-  border-bottom: 1px solid var(--hr-line);
-}
-.base-guide .guide-description > :is(div, summary) {
-  display: grid;
-  grid-template-columns: minmax(8rem, 1fr) minmax(0, 1.6fr) 1rem;
-  gap: 0.65rem;
-  align-items: baseline;
-  padding: 0.7rem 0;
-  font-size: 0.95rem;
-}
-.base-guide .guide-description summary {
-  cursor: pointer;
-  list-style: none;
-}
-.base-guide .guide-description summary::-webkit-details-marker {
-  display: none;
-}
-.base-guide .guide-description summary::after {
-  content: "›";
-  font-size: 1.25rem;
-  line-height: 1;
-  color: var(--hr-accent);
-  align-self: center;
-}
-.base-guide .guide-description[open] summary::after {
-  transform: rotate(90deg);
-}
-.base-guide .guide-description span {
-  font-weight: 400;
-  color: var(--hr-text);
-}
+.base-guide .init-sources > summary,
 .base-guide .guide-previous > summary {
   color: var(--hr-accent);
   cursor: pointer;
@@ -997,46 +1040,22 @@ dialog.base-guide > p:empty {
   resize: vertical;
 }
 @media (max-width: 510px) {
-  .base-guide .guide-description > :is(div, summary) {
-    grid-template-columns: 1fr 0.8rem;
-    gap: 0.14rem;
-    padding: 0.58rem 0;
+  .home-review.base-guide .init-report p {
+    font-size: 0.94rem;
+    line-height: 1.47;
   }
-  .base-guide .guide-description span {
-    grid-row: 2;
-  }
-  .base-guide .guide-description summary::after {
-    grid-column: 2;
-    grid-row: 1/3;
+  .base-guide .init-controls {
+    gap: 0.5rem;
+    margin-top: 1rem;
   }
   .base-guide .project-guide-box {
     padding: 0.85rem;
   }
-  .base-guide:has(.guide-intros) footer {
-    gap: 0.35rem;
-  }
-}
-@media (max-width: 510px) {
-  .base-guide:has(.guide-scope) > section {
-    padding: 0.9rem 1.1rem;
-  }
-  .base-guide:has(.guide-scope) :is(h2, .look-lead) {
-    margin-bottom: 0.5rem;
-  }
-  .base-guide:has(.guide-scope) :is(.guide-descriptions, .project-guide-box) {
-    margin-block: 0.35rem;
-  }
-  .base-guide:has(.guide-scope) .look-folder-header button:not(.btn-close) {
-    padding-block: 0.3rem;
-  }
-  .base-guide:has(.guide-scope) .guide-description summary {
-    padding-block: 0.4rem;
-  }
-  .base-guide:has(.guide-scope, .guide-intros) footer {
+  .base-guide:has(.init-line, .guide-scope) footer {
     gap: 0.25rem 0.55rem;
     padding: 0.7rem 1rem;
   }
-  .base-guide:has(.guide-scope, .guide-intros) footer button:not(.btn-close) {
+  .base-guide:has(.init-line, .guide-scope) footer button:not(.btn-close) {
     padding: 0.55rem 0.45rem;
     font-size: 0.9rem;
   }
