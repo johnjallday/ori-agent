@@ -6,7 +6,11 @@ port="${1:-18931}"
 journey="${2:-conversion}"
 case "$journey" in
 	conversion|unavailable|unrelated) ;;
-	music|skip|discovery|large) export LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1 LM_STUDIO_MODEL=ori-synthetic-model ;;
+	live)
+		: "${ORI_DOCUMENTS_OLLAMA:?Choose an installed local Ollama model for synthetic Documents}"
+		export OLLAMA_BASE_URL=http://127.0.0.1:19442
+		;;
+	music|skip|discovery|large|overview) export LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1 LM_STUDIO_MODEL=ori-synthetic-model ;;
 	*) exit 2 ;;
 esac
 [[ $(uname -s) == Darwin && "$port" =~ ^[0-9]+$ ]] || exit 2

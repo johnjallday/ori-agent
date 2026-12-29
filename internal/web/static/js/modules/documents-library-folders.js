@@ -1,12 +1,14 @@
+import { miniFolder } from './documents-folder-art.js';
 import { collectionContext } from './documents-library-history.js';
 import { ungroupedFolders } from './documents-library-ungrouped.js';
 
 // One report revision owns both editors. Never resolve membership by title,
 // filename search or a document ID.
-export async function documentsChoice(id, fields) {
+export async function documentsChoice(id, fields, signal) {
   const response = await fetch(`/api/workspaces/${encodeURIComponent(id)}/documents-first-look`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal,
     body: JSON.stringify(fields)
   });
   if (!response.ok)
@@ -154,7 +156,7 @@ export function collectionQueue({ node, button, body }, data, select) {
   body.append(list);
 }
 
-export function collectionEditor({ node, button, data, choose, cancel, skip }) {
+export function collectionEditor({ node, button, data, choose, cancel, skip, drafts }) {
   const saved = data.group?.collection_id ? data.group : null;
   const form = node('fieldset', '');
   form.className = 'folder-collection-editor';
@@ -163,9 +165,10 @@ export function collectionEditor({ node, button, data, choose, cancel, skip }) {
   name.className = 'form-control';
   name.setAttribute('aria-label', 'Collection name');
   name.maxLength = 64;
-  name.value = saved?.name || data.group_name || data.prefix || '';
+  const draft = drafts?.get(data.suggestion.id);
+  name.value = draft?.name ?? saved?.name ?? data.group_name ?? data.prefix ?? '';
   form.append(node('legend', 'Collection name', 'h6'), name);
-  const selected = new Set(saved?.folders || data.members);
+  const selected = new Set(draft?.folders || saved?.folders || data.members);
   const unavailable = new Set(data.unavailable);
   const extras = node('details', '');
   extras.append(node('summary', 'Add folder'));
@@ -173,7 +176,7 @@ export function collectionEditor({ node, button, data, choose, cancel, skip }) {
   const count = node('small', '');
   count.setAttribute('aria-live', 'polite');
   form.append(count);
-  function checkbox(folder) {
+  function checkbox(folder, illustrated = false) {
     const label = node('label', '');
     const box = node('input', '');
     box.type = 'checkbox';
@@ -183,12 +186,19 @@ export function collectionEditor({ node, button, data, choose, cancel, skip }) {
     box.onchange = () => {
       if (box.checked) selected.add(folder);
       else selected.delete(folder);
-      update();
+      update(true);
     };
+    if (illustrated) {
+      const art = node('span', '', 'doc-mini');
+      art.innerHTML = miniFolder();
+      label.append(art);
+    }
     label.append(box, node('span', folder + (unavailable.has(folder) ? ' · unavailable' : '')));
     return label;
   }
-  for (const folder of choices) form.append(checkbox(folder));
+  const members = drafts ? node('div', '', 'doc-grid') : form;
+  for (const folder of choices) members.append(checkbox(folder, Boolean(drafts)));
+  if (drafts) form.append(members);
   const others = data.folders.filter(f => !choices.has(f));
   if (others.length) {
     const filter = node('input', '');
@@ -227,13 +237,27 @@ export function collectionEditor({ node, button, data, choose, cancel, skip }) {
     true
   );
   save.classList.add('library-primary');
-  function update() {
+  function update(changed = false) {
+    if (changed && drafts)
+      drafts.set(data.suggestion.id, { name: name.value, folders: [...selected] });
     const invalid = [...selected].some(f => unavailable.has(f));
-    count.textContent = invalid
-      ? 'Uncheck unavailable folders to save.'
-      : `${selected.size} selected · Choose at least two folders.`;
+    const duplicate =
+      drafts &&
+      data.suggestions?.some(
+        other =>
+          other.id !== data.suggestion.id &&
+          other.group?.collection_id &&
+          other.group.action !== 'remove_collection' &&
+          other.group.name?.toLowerCase() === name.value.trim().toLowerCase()
+      );
+    count.textContent = duplicate
+      ? 'That name is already on another shelf.'
+      : invalid
+        ? 'Uncheck unavailable folders to save.'
+        : `${selected.size} selected · Choose at least two folders.`;
     save.disabled =
       invalid ||
+      duplicate ||
       !name.value.trim() ||
       selected.size < 2 ||
       (saved &&
@@ -246,8 +270,16 @@ export function collectionEditor({ node, button, data, choose, cancel, skip }) {
   const actions = node('div', '');
   actions.className = 'documents-look__actions library-actions';
   actions.append(save);
-  if (skip) actions.append(button('Skip', skip));
+  if (skip) actions.append(button(drafts ? 'Skip this suggestion' : 'Skip', skip));
   if (cancel) actions.append(button('Cancel', cancel));
+  if (drafts)
+    form.append(
+      node(
+        'p',
+        'Originals stay in place. Saving adds links to Documents Library. No moves, tags, indexing or rules.',
+        'doc-note'
+      )
+    );
   form.append(actions);
   return form;
 }

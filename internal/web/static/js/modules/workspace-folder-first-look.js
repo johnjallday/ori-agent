@@ -60,6 +60,7 @@ export function renderDocumentsLook(host, page, draft, current) {
     if (host.open) return;
     closeDiscovery?.();
     interview?.close();
+    el('report').cancelReview?.();
     el('report').replaceChildren?.();
     el('tag-intro')?.replaceChildren?.();
     if (restoreFocus) returnControl()?.focus({ preventScroll: true });
@@ -164,7 +165,7 @@ export function renderDocumentsLook(host, page, draft, current) {
     el('description').textContent = verify
       ? 'Confirm that the linked folder is your current Documents folder. Verification saves its identity; it does not list files, enable search, or start a look.'
       : draft.everyday_documents
-        ? 'I’ll look at up to 500 top-level names on this Mac. Then you can group folders or choose files to tag. No indexing or moves. I won’t open files or send names to a model.'
+        ? 'I’ll look at up to 500 top-level names on this Mac. I won’t open files or send names to a model. Afterwards, you can keep it local or choose which names to share for collection suggestions. No indexing or moves.'
         : 'I’ll check names and folder structure. If a model is configured, it may receive those names and metadata, not document contents. Nothing moves.';
     if (draft.look_failure) {
       status.textContent = draft.look_failure;

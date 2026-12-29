@@ -1,8 +1,16 @@
+import { documentsExplore } from './documents-explore.js';
+import {
+  reportGroups,
+  overviewLead,
+  namedLine,
+  connectionBrief,
+  shelf,
+  evidence
+} from './documents-overview.js';
 import { collectionContext } from './documents-library-history.js';
 import { tagIntroduction } from './document-tags.js';
 import {
   collectionEditor,
-  collectionQueue,
   discoveryActions,
   discoveryProgress,
   focusSuggestion,
@@ -16,11 +24,13 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
   const report = draft.first_look;
   panel.hidden = !report;
   if (!report) {
+    panel.cancelReview?.();
     panel.replaceChildren?.();
     return;
   }
   if (host.open && panel.dataset.lookTicket === draft.look_ticket && panel.childElementCount)
     return;
+  panel.cancelReview?.();
   panel.dataset.folderAgentCard = 'reported';
   panel.dataset.workspaceId = draft.workspace_id;
   panel.dataset.lookTicket = draft.look_ticket;
@@ -37,36 +47,133 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       `btn btn-sm ${primary ? 'btn-primary' : 'btn-outline-secondary'}`
     );
     control.type = 'button';
+    const icon = {
+      'Explore further': 'search',
+      'View evidence': 'eye',
+      'Back to report': 'arrow-left',
+      'Open Library': 'book',
+      'Read locally': 'display'
+    }[label];
+    if (icon) {
+      const art = node('i', '', 'bi bi-' + icon + ' me-2');
+      art.setAttribute('aria-hidden', 'true');
+      control.prepend(art);
+    }
+    if (['Review collections', 'Send and review'].includes(label)) {
+      const arrow = node('i', '', 'bi bi-arrow-right ms-2');
+      arrow.setAttribute('aria-hidden', 'true');
+      control.append(arrow);
+    }
     control.onclick = fn;
     return control;
   }
-  const request = fields => documentsChoice(draft.workspace_id, fields);
-  function draw(data, message = '', previous = null) {
+
+  const request = (fields, signal) => documentsChoice(draft.workspace_id, fields, signal);
+  const drafts = new Map();
+  const ui = { node, button, panel };
+  let editing = false;
+  let activeId = report.suggestions?.find(g => !g.group)?.id;
+  let review;
+  let shared = [];
+  let links = [];
+  panel.cancelReview = () => {
+    review?.cancel();
+    drafts.clear();
+    shared = [];
+    links = [];
+    delete panel.cancelReview;
+  };
+  function start(label, screen) {
+    const title = node('h2', label, 'doc-title');
+    title.tabIndex = -1;
+    panel.dataset.screen = screen;
+    panel.replaceChildren(title);
+    host.scrollTop = 0;
+    if (host.open) title.focus({ preventScroll: true });
+    return title;
+  }
+  function accept(next, revision) {
+    if (draft.first_look?.revision === revision) draft.first_look = next;
+    host.ownerDocument.dispatchEvent(
+      new CustomEvent('ori:documents-look-changed', { detail: { workspaceID: draft.workspace_id } })
+    );
+  }
+  function draw(raw, message = '', previous = null) {
+    review?.cancel();
+    const groups = reportGroups(raw, links);
+    const active = groups.find(g => g.id === activeId) || groups.find(g => !g.group) || groups[0];
+    const data = active
+      ? {
+          ...focusSuggestion(raw, active),
+          members: active.options,
+          question: raw.question,
+          next: raw.next
+        }
+      : raw;
     const folders = data.folders || [],
       files = data.files || [];
     const pending = folders.filter(name => !Object.hasOwn(data.listed || {}, name));
-    const title = node('h2', 'First look · Documents');
-    title.tabIndex = -1;
-    const status = node('p', message, 'form-text');
+    const title = start(
+      editing
+        ? 'Review collections'
+        : groups.length || data.names_checked
+          ? 'What I found in Documents'
+          : 'Names on this device',
+      editing ? 'editor' : 'report'
+    );
+    const status = node('p', message, 'doc-status');
     status.setAttribute('role', 'status');
+    panel.append(status);
+    const back = (text = '') => {
+      editing = false;
+      draw(raw, text);
+    };
+    const library = draft.library_unavailable ? null : openLibrary;
+    const available = (data.readable || []).filter(name => !shared.some(row => row.name === name));
+    review = documentsExplore({
+      ...ui,
+      host,
+      request,
+      manager: draft.manager.name,
+      data: { ...data, readable: available },
+      start,
+      back,
+      access: library ? () => library({ access: true }) : null,
+      complete: (result, chosen) => {
+        if (result.report) {
+          accept(result.report, data.revision);
+          activeId = result.report.suggestions?.find(g => !g.group && !g.local)?.id;
+          draw(result.report);
+          return;
+        }
+        shared.push(...chosen);
+        const fresh = (result.connections || []).map(c => ({
+          ...c,
+          name: chosen[c.document - 1].name
+        }));
+        links.push(...fresh);
+        const match = reportGroups(raw, fresh).find(g => g.sources.length);
+        if (match) activeId = match.id;
+        back(
+          !fresh.length
+            ? 'I couldn’t verify a connection in those excerpts. Your Library is unchanged.'
+            : !match
+              ? 'I found a connection outside the suggested collections. Review the folders in Ungrouped.'
+              : ''
+        );
+      }
+    });
     async function choose(action, fields, receipt) {
       const revision = data.revision;
       panel.querySelectorAll('button, input').forEach(el => {
         el.disabled = true;
       });
-      status.textContent =
-        action === 'review_names' ? 'Reviewing the saved names…' : 'Checking your selection…';
+      status.textContent = 'Checking your selection…';
       try {
         const next = await request({ revision, action, ...fields });
-        host.ownerDocument.dispatchEvent(
-          new CustomEvent('ori:documents-look-changed', {
-            detail: { workspaceID: draft.workspace_id }
-          })
-        );
-        // Closing the dialog while the model works must not leave the old
-        // revision in the next opening. Never replace a newer editor.
-        if (draft.first_look?.revision === revision) draft.first_look = next;
+        accept(next, revision);
         if (!panel.contains(title)) return;
+        if (fields?.suggestion_id) drafts.delete(fields.suggestion_id);
         draw(next, receipt, data);
         panel.querySelector('h2').focus();
       } catch {
@@ -75,39 +182,132 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
         status.append(button('Reload report', () => location.reload()));
       }
     }
-    panel.replaceChildren(
-      title,
-      node('p', data.observation, 'documents-observation'),
-      node(
-        'p',
-        `${countOf(folders.length, 'folder')} · ${countOf(files.length, 'loose file')} · ${countOf(pending.length, 'folder')} not listed inside. The first look read no file contents.`,
-        'form-text'
-      ),
-      status
+    if (editing) {
+      const bar = node('div', '', 'doc-between');
+      bar.append(
+        button('Back to report', () => back()),
+        node('small', `${data.pending} of ${groups.length} left to review`)
+      );
+      panel.append(bar);
+    }
+    panel.append(
+      namedLine(node, overviewLead(data, groups), folders, 'doc-lead documents-observation')
     );
-    if (data.basis) panel.append(node('p', data.basis, 'form-text'));
-    if (!draft.library_unavailable)
-      panel.append(tagIntroduction(draft.workspace_id, draft.manager.name));
-    const ungrouped =
-      !draft.library_unavailable && openLibrary ? () => openLibrary({ room: 'ungrouped' }) : null;
-    discoveryProgress({ node, button, body: panel, ungrouped }, data, () => host.close());
-    collectionQueue({ node, button, body: panel }, data, selected => {
-      draw(selected);
-      panel.querySelector('[aria-pressed="true"]').focus();
-    });
-    renderGroup({
-      panel,
-      node,
-      button,
-      choose: (action, fields, receipt) =>
-        choose(action, { ...fields, suggestion_id: data.suggestion?.id }, receipt),
-      data,
-      openLibrary: draft.library_unavailable ? null : openLibrary,
-      close: () => host.close(),
-      redraw: () => draw(data)
-    });
-    collectionContext({ body: panel, node, button, id: draft.workspace_id }, data, previous);
-    discoveryActions({ node, button, body: panel }, data, choose);
+    if (active)
+      shelf(ui, groups, active, id => {
+        activeId = id;
+        draw(raw);
+        panel.querySelector('[aria-pressed="true"]').focus();
+      });
+    if (editing && active) {
+      if (!data.group) panel.append(node('p', active.reason, 'form-text'));
+      else if (!data.group.folders)
+        panel.append(node('p', 'I’ve left the folders separate, as you chose.'));
+      const chosen = drafts.get(active.id)?.folders || data.group?.folders;
+      const extra =
+        chosen && active.options.filter(f => !active.folders.includes(f) && !chosen.includes(f));
+      if (extra?.length)
+        panel.append(
+          node(
+            'p',
+            `Your excerpt also mentions ${extra.join(' and ')}. Include these folders only if you want them linked.`,
+            'doc-note'
+          )
+        );
+      renderGroup({
+        panel,
+        node,
+        button,
+        choose: (action, fields, receipt) =>
+          choose(action, { ...fields, suggestion_id: data.suggestion?.id }, receipt),
+        data,
+        openLibrary: draft.library_unavailable ? null : openLibrary,
+        close: () => host.close(),
+        drafts,
+        redraw: () => {
+          drafts.delete(active.id);
+          draw(raw);
+        }
+      });
+      collectionContext({ body: panel, node, button, id: draft.workspace_id }, data, previous);
+
+      if (data.pending && data.group)
+        panel.append(
+          button(
+            'Review next collection',
+            () => {
+              activeId = groups.find(g => !g.group)?.id;
+              draw(raw);
+            },
+            true
+          )
+        );
+    } else {
+      if (active) connectionBrief(ui, { ...data, readable: available }, active);
+      else if (folders.length)
+        panel.append(
+          node(
+            'p',
+            'No collection suggested yet. Choose names to review or group folders yourself in Ungrouped.'
+          )
+        );
+      const basis = node('div', '', 'doc-between doc-basis');
+      const counts = data.names_checked
+        ? `${data.names_checked} of ${data.names_listed} names reviewed`
+        : `${data.names_listed} names listed locally`;
+      basis.append(
+        node(
+          'small',
+          counts +
+            ' · ' +
+            (shared.length
+              ? countOf(shared.length, 'excerpt') + ' shared this visit'
+              : 'First look used names only')
+        ),
+        button('View evidence', () => {
+          start('What ' + draft.manager.name + ' reviewed', 'evidence');
+          evidence(ui, data, shared, () => back());
+        })
+      );
+      panel.append(basis);
+      const actions = node('div', '', 'doc-actions');
+      if (available.length && groups.some(g => !g.group || g.group.collection_id))
+        actions.append(button('Explore further', () => review.read()));
+      else if (library) actions.append(button('Open Library', () => library({})));
+      if (!active && !data.can_ask && data.review_names?.length)
+        actions.append(button('Choose names again', () => review.share(), true));
+      else if (data.can_ask && (!active || !data.names_checked))
+        actions.append(
+          button('Choose names to share', () => review.share(), !data.names_checked || !active)
+        );
+      if (active)
+        actions.append(
+          button(
+            data.pending ? 'Review collections' : 'Revisit collections',
+            () => {
+              editing = true;
+              draw(raw);
+            },
+            Boolean(data.names_checked || !data.can_ask)
+          )
+        );
+      panel.append(actions);
+    }
+    const more = node('div', '', 'doc-more');
+    more.append(
+      node(
+        'small',
+        `${countOf(folders.length, 'folder')} · ${countOf(files.length, 'loose file')} · ${countOf(pending.length, 'folder')} not listed inside. The first look read no file contents.`
+      )
+    );
+    if (!editing && active && data.names_checked && data.can_ask)
+      more.append(button('Choose names to share', () => review.share()));
+    if (data.basis) more.append(node('small', data.basis));
+    const ungrouped = library ? () => library({ room: 'ungrouped' }) : null;
+    discoveryProgress({ node, button, body: more, ungrouped }, data, () => host.close());
+    discoveryActions({ node, button, body: more }, { ...data, can_ask: false }, choose);
+    panel.append(more);
+    if (editing) return;
     if (data.question && draft.organizing_interview) {
       const ask = node('div', '', 'documents-question');
       ask.append(
@@ -172,6 +372,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       if (pending.length) list.append(submit);
       panel.append(list);
     }
+    if (library) panel.append(tagIntroduction(draft.workspace_id, draft.manager.name));
     renderShortcuts({
       panel,
       node,
@@ -182,8 +383,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       openLibrary: draft.library_unavailable ? null : openLibrary
     });
   }
-  const pending = report.suggestions?.find(item => !item.group);
-  draw(pending && pending.id !== report.suggestion?.id ? focusSuggestion(report, pending) : report);
+  draw(report);
 }
 
 function countOf(n, label) {
@@ -370,7 +570,7 @@ function renderShortcuts({ panel, node, button, choose, data, request, openLibra
   panel.append(find, library);
 }
 
-function renderGroup({ panel, node, button, choose, data, openLibrary, close, redraw }) {
+function renderGroup({ drafts, panel, node, button, choose, data, openLibrary, close, redraw }) {
   const group = data.group;
   const actions = node('div', '', 'documents-look__actions');
   const skip = () => choose('dismiss', {}, 'Skipped. Nothing saved.');
@@ -386,14 +586,7 @@ function renderGroup({ panel, node, button, choose, data, openLibrary, close, re
   }
   if (!group && data.members?.length) {
     if (openLibrary) {
-      panel.append(
-        node(
-          'p',
-          'Save links in Documents Library → Shelves. Only the folders you choose are linked. No moves, tags, indexing or rules.',
-          'form-text'
-        ),
-        collectionEditor({ node, button, choose, data, skip })
-      );
+      panel.append(collectionEditor({ node, button, choose, data, skip, drafts }));
     } else {
       panel.append(
         node(
@@ -401,11 +594,12 @@ function renderGroup({ panel, node, button, choose, data, openLibrary, close, re
           'Library unavailable. You can skip this suggestion, but cannot save a collection here.'
         )
       );
-      actions.append(button('Skip', skip));
+      actions.append(button('Skip this suggestion', skip));
     }
   } else if (group?.collection_id && group.folders && openLibrary) {
     const edit = button('Edit collection', () => {
       const editor = collectionEditor({
+        drafts,
         node,
         button,
         data,

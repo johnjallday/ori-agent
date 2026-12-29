@@ -17,6 +17,7 @@ export async function startWorkspaceBuildModel(
     nonBuildReply?: Record<string, unknown>;
     // Only synthetic Documents names, never an agent prompt or transcript.
     documentsReply?: (folders: string[]) => Record<string, unknown>;
+    excerptsReply?: (rows: { name: string; text: string }[]) => Record<string, unknown>;
     nonBuildText?: string;
     forbiddenMarker?: string;
   } = {}
@@ -94,6 +95,29 @@ export async function startWorkspaceBuildModel(
     if (options.documentsReply && payload.includes('folders_by_id_starting_at_1')) {
       const names = JSON.parse(JSON.parse(payload).messages.at(-1).content);
       documentsReply = options.documentsReply(names.folders_by_id_starting_at_1);
+    }
+    // First look uses literal names. Reuse fixtures that also exercise the
+    // older numbered Library batches without changing their contract.
+    if (
+      (options.documentsReply || options.nonBuildReply) &&
+      payload.includes('folder_names') &&
+      payload.includes('loose_files')
+    ) {
+      const { folder_names: folders } = JSON.parse(JSON.parse(payload).messages.at(-1).content);
+      const answer = options.documentsReply?.(folders) || options.nonBuildReply;
+      if (answer)
+        documentsReply = JSON.parse(
+          JSON.stringify(answer, (field, entries) =>
+            (field === 'folders' || field === 'next') && Array.isArray(entries)
+              ? entries.map(id => (typeof id === 'number' ? folders[id - 1] : id))
+              : entries
+          )
+        );
+    }
+    if (options.excerptsReply && payload.includes('Which folders do these excerpts connect?')) {
+      documentsReply = options.excerptsReply(
+        JSON.parse(JSON.parse(payload).messages.at(-1).content)
+      );
     }
     response.end(
       JSON.stringify({

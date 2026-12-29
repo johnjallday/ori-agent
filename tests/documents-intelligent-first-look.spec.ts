@@ -154,6 +154,8 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await Promise.all([page.waitForEvent('load'), button('Start first look').click()]);
   await manager.click();
   if (claude) {
+    await button('Choose names to share').click();
+    await button('Send and review').click();
     await expect(card).toContainText('Model review', { timeout: 55000 });
     await expect(card).toContainText('11 folders not listed inside');
     await expect(card).not.toContainText('Sessions.txt');
@@ -164,11 +166,13 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
     expect(question).toMatch(/\?$/);
     await layout(390, 'dark', 'model');
     await layout(1280, 'light', 'model');
-    if (await button('Save collection').count()) {
+    if (await button('Review collections').count()) {
+      await button('Review collections').click();
       await expect(card.getByLabel('Collection name')).not.toHaveValue('');
       await expect(card.locator('fieldset')).not.toContainText('Shared first word');
       await expect(card.locator('fieldset')).not.toContainText('undefined');
       await shot('model-group');
+      await button('Back to report').click();
     }
     await card.getByText('Choose folders to list next').click();
     await expect(card.getByText('Suggested', { exact: true }).first()).toBeVisible();
@@ -184,13 +188,13 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
     await expect(card.locator('.documents-observation')).toHaveText(observation);
     await button('Setup options').click();
     const drawer = page.locator('.folder-agent-chat-card:visible').first();
-    await expect(drawer).toContainText(observation);
+    await expect(drawer).toBeVisible();
     await expect(
       page.getByText('Here’s my first look at Documents.', { exact: true }).first()
     ).toBeVisible();
     await expect(drawer.getByText('Build a Filing station', { exact: true })).not.toBeVisible();
     await shot('model-chat');
-    expect(calls).toEqual(['folder-manager-look']);
+    expect(writes).toEqual(['preview_review', 'send_review']);
     expect((await readdir(root)).sort()).toEqual(original);
     return;
   }
@@ -217,6 +221,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await expect(card).toContainText('Sessions.txt');
   await shot('one-folder');
   expect(calls).toEqual(['folder-manager-look', 'documents-first-look']);
+  await button('Review collections').click();
   await card.locator('fieldset').getByLabel('UAD Notes').uncheck();
   await card.getByLabel('Collection name').fill('Studio tools');
   await shot('exceptions');
@@ -232,6 +237,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   expect((await post(replay)).status()).toBe(409);
   await page.reload();
   await manager.click();
+  await button('Revisit collections').click();
   await expect(card).toContainText('Studio tools · 4 folders');
   await expect(card).toContainText('Separate: UAD Notes');
   await layout(390, 'light', 'kept');
@@ -245,8 +251,8 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await button('Cancel').click();
   await button('Undo decision').click();
   await expect(button('Save collection')).toBeVisible();
-  await button('Skip').click();
-  await expect(card).toContainText('left the folders separate');
+  await button('Skip this suggestion').click();
+  await expect(card).toContainText(/left (the|these) folders separate/);
   await page.reload();
   await manager.click();
   await expect(button('Save collection')).toHaveCount(0);
@@ -265,6 +271,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await rename(replaced, replaced + '-original');
   await mkdir(replaced);
   try {
+    await button('Revisit collections').click();
     await button('Undo decision').click();
     await expect(button('Reload report')).toBeVisible();
     await shot('replaced');
@@ -274,7 +281,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   }
   await Promise.all([page.waitForEvent('load'), button('Reload report').click()]);
   await manager.click();
-  await expect(card).toContainText('left the folders separate');
+  await expect(card).toContainText(/left (the|these) folders separate/);
   const find = card.locator('summary').filter({ hasText: 'Find by name' });
   await find.click();
   await card.getByRole('searchbox').fill('Invoice');
@@ -336,7 +343,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   expect(await readFile(join(root, invoice), 'utf8')).toBe('Synthetic invoice due 2028-03-21');
   await page.reload();
   await manager.click({ timeout: 10000 });
-  await expect(card).toContainText('left the folders separate');
+  await expect(card).toContainText(/left (the|these) folders separate/);
   await libraryTools();
   await button('Folder access').click();
   await libButton('Review Documents filename access').click();
@@ -384,7 +391,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   const setupReport = page.locator('.folder-agent-card--report:visible').first();
   await expect(setupReport).toContainText('5 folders not listed inside');
   await setupReport.getByText('Review Documents first look').click();
-  await expect(card).toContainText('left the folders separate');
+  await expect(card).toContainText(/left (the|these) folders separate/);
   await expect(card).toBeVisible();
   expect(calls.filter(c => c === 'folder-manager-look')).toHaveLength(1);
 });

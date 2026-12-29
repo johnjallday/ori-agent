@@ -76,3 +76,44 @@ test('the weekly review uses only observed names and a rolling week of non-futur
   });
   assert.deepEqual(weeklyEvidence({}), { recent: [], unlisted: 0, partial: false });
 });
+
+import { reportGroups, overviewLead } from './documents-overview.js';
+
+test('a quote extends a pending suggestion without overwriting a decision or the saved report', () => {
+  const original = { id: 'a', folders: ['Music', 'Recordings'], name: 'Studio' };
+  const source = {
+    name: 'Overview.txt',
+    folders: ['Music', 'Notes'],
+    quote: 'Music drafts in Notes'
+  };
+  const data = {
+    folders: ['Music', 'Recordings', 'Notes'],
+    suggestions: [original],
+    ungrouped_status: { Notes: 'unmatched' }
+  };
+  const groups = reportGroups(data, [source]);
+  assert.match(overviewLead(data, groups), /3 of 3/);
+  assert.deepEqual(groups[0].options, ['Music', 'Recordings', 'Notes']);
+  assert.deepEqual(original.folders, ['Music', 'Recordings']);
+  assert.equal(groups[0].id, original.id);
+  assert.deepEqual(reportGroups(data, [])[0].options, original.folders);
+  data.ungrouped_status.Notes = 'separate';
+  assert.deepEqual(reportGroups(data, [source])[0].options, original.folders);
+  original.group = { action: 'dismiss' };
+  assert.deepEqual(reportGroups(data, [source])[0].sources, []);
+});
+
+test('distinct folder totals account for overlap, exclusions and skipped collections', () => {
+  const data = {
+    folders: ['A', 'B', 'C', 'D'],
+    suggestions: [
+      { folders: ['A', 'B'] },
+      { folders: ['B', 'C'] },
+      { folders: ['C', 'D'], group: { action: 'dismiss' } }
+    ]
+  };
+  const groups = reportGroups(data, []);
+  assert.match(overviewLead(data, groups), /2 collections across 3 of 4/);
+  groups[0].group = { folders: ['A', 'D'], collection_id: 'kept' };
+  assert.match(overviewLead(data, groups), /across 4 of 4/);
+});
