@@ -7,7 +7,7 @@ import {
   selectedNames
 } from './documents-names.js';
 
-export const sendToAILabel = 'Send to AI';
+export const askManagerLabel = manager => `Ask ${manager}`;
 
 // All private text stays in this dialog's lifetime. No excerpt is attached to
 // the persistent draft, to a chat or to a Library save.
@@ -186,8 +186,14 @@ export function documentsExplore({
     const preview = node('section', '', excerpts ? 'doc-payload' : 'doc-payload doc-name-preview');
     const info = node('p', '', 'form-text');
     info.setAttribute('role', 'status');
-    const send = button(sendToAILabel, null, true);
+    const send = button(askManagerLabel(manager), null, true);
     send.setAttribute('aria-description', disclosure.textContent);
+    send.classList.add('doc-review-send');
+    const ready = node('span', '', 'doc-send-label');
+    ready.append(...send.childNodes);
+    const working = node('span', 'Working', 'doc-working');
+    working.append(node('span', '…'));
+    send.append(ready, working);
     const change = button(excerpts ? 'Change files' : 'Keep it local', () =>
       excerpts ? read(names) : leave()
     );
@@ -273,6 +279,7 @@ export function documentsExplore({
       send.disabled = false;
       send.onclick = async () => {
         send.disabled = all.disabled = true;
+        send.setAttribute('aria-busy', 'true');
         boxes.forEach(box => {
           box.disabled = true;
         });
@@ -311,6 +318,8 @@ export function documentsExplore({
             box.disabled = false;
           });
           info.append(button('Check again', refresh));
+        } finally {
+          send.removeAttribute('aria-busy');
         }
       };
     }

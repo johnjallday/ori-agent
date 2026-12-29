@@ -131,7 +131,7 @@ export function selectedNames(node, selected, folders, expanded) {
 
 export function namesPreview({ node, preview, manager }, model, folders) {
   const heading = node('div', '', 'doc-between doc-question');
-  const title = node('strong', `What ${manager} will ask AI`);
+  const title = node('strong', `What you’re asking ${manager}`);
   title.prepend(icon(node, 'chat-left-text'));
   heading.append(title, node('small', model));
   const question =

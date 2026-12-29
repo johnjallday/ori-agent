@@ -360,7 +360,7 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(library.getByRole('heading', { name: 'Choose files and folders' })).toBeFocused();
     await expect(library.getByRole('checkbox').first()).toBeInViewport();
     expect(calls).toHaveLength(0);
-    await lib('Send to AI').click();
+    await lib('Ask Arthur').click();
     await expect(library.getByLabel('Collection name')).toHaveValue('Across batches');
     expect(calls).toHaveLength(1);
     expect(calls[0]).toHaveLength(96);
@@ -673,7 +673,7 @@ test('First look and Library share folder decisions without a filename grant', a
   };
   if (overviewDemo) {
     const grantsBefore = await grants(workspace);
-    const send = button('Send to AI');
+    const send = button('Ask Arthur');
     const check = (name: string) => card.getByRole('checkbox', { name, exact: true });
     const snapshot = async (scene: string) => {
       await card.evaluate(el => (el.scrollTop = 0));
@@ -742,7 +742,7 @@ test('First look and Library share folder decisions without a filename grant', a
     await button('Choose files and folders').click();
     await expect(send).toBeEnabled();
     await expect(send).toHaveAccessibleDescription(/Only the names you approve/);
-    await expect(card.locator('.doc-question')).toContainText('What Arthur will ask AI');
+    await expect(card.locator('.doc-question')).toContainText('What you’re asking Arthur');
     await expect(card.locator('.doc-question')).toContainText('ori-synthetic-model');
     await expect(card.locator('.doc-payload')).toContainText('Which folders go together, and why?');
     await button('Clear selection').click();
@@ -792,6 +792,11 @@ test('First look and Library share folder decisions without a filename grant', a
     expect(payload.loose_files).toEqual(['Release checklist.txt', 'Studio setup.md']);
     await card.getByText('Full instructions and data').click();
     await snapshot('names');
+    // Hold the reply long enough to inspect progress without a timer.
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => {
+      release = resolve;
+    });
     // Lose the reply after commit. The browser must recover the saved report
     // without spending another request or reusing the previous revision.
     await page.route(
@@ -800,12 +805,33 @@ test('First look and Library share folder decisions without a filename grant', a
         expect(route.request().postDataJSON().action).toBe('send_review');
         const response = await route.fetch();
         expect(response.ok()).toBeTruthy();
+        await pending;
         await route.abort('failed');
       },
       { times: 1 }
     );
-    await send.click();
+    const working = card.getByRole('button', { name: /^Working\s*…$/ });
+    const dots = working.locator('.doc-working span');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const width = await send.evaluate(el => el.offsetWidth);
+    try {
+      await send.click();
+      await expect(working).toBeDisabled();
+      await expect(working).toHaveAttribute('aria-busy', 'true');
+      await expect(working).toHaveCSS('opacity', '1');
+      expect(await working.evaluate(el => el.offsetWidth)).toBe(width);
+      await expect(button('Stop review')).toBeEnabled();
+      await expect(dots).toHaveCSS('animation-name', 'documents-working-dots');
+      await snapshot('working');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect(dots).toHaveCSS('animation-name', 'none');
+      await expect(working).toBeVisible();
+    } finally {
+      release();
+      await page.emulateMedia({ reducedMotion: null });
+    }
     await expect(card).toContainText('Restored the latest saved report.');
+    await expect(working).toHaveCount(0);
     await expect(card).toContainText('14 of 15 names reviewed');
     expect(calls).toEqual([names]);
     await expect(card.getByLabel('Collection name')).toHaveCount(0);
@@ -857,6 +883,15 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(card.locator('.doc-lead')).toContainText('selected excerpts and their filenames');
     await expect(card).toContainText('ori-synthetic-model');
     await snapshot('preview');
+    // A failed excerpt request leaves the chooser open. Clear the busy
+    // state, but require a fresh preview before the next send.
+    await page.route('**/documents-first-look', route => route.abort('failed'), { times: 1 });
+    await send.click();
+    await expect(button('Check again')).toBeVisible();
+    await expect(working).toHaveCount(0);
+    await expect(send).toBeDisabled();
+    await button('Check again').click();
+    await expect(send).toBeEnabled();
     expect(excerpts).toHaveLength(0);
     await send.click();
     await expect(card).toContainText('1 excerpt shared');
@@ -913,9 +948,9 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(loose).not.toBeChecked();
     await expect(library.locator('.doc-payload')).toContainText('ori-synthetic-model');
     await expect(library.locator('.doc-payload')).not.toContainText('Loose.txt');
-    await expect(library.locator('.doc-question')).toContainText('What Arthur will ask AI');
-    await expect(lib('Send to AI')).toBeEnabled();
-    await expect(lib('Send to AI')).toHaveAccessibleDescription(/Only the names you approve/);
+    await expect(library.locator('.doc-question')).toContainText('What you’re asking Arthur');
+    await expect(lib('Ask Arthur')).toBeEnabled();
+    await expect(lib('Ask Arthur')).toHaveAccessibleDescription(/Only the names you approve/);
     await layout(library, 390, 'light', 'library-preview');
     await layout(library, 1280, 'dark', 'library-preview');
     await lib('Keep it local').click();
@@ -935,7 +970,7 @@ test('First look and Library share folder decisions without a filename grant', a
   if (musicFixture || phase === 'discovery' || large) {
     expect(calls).toHaveLength(0);
     await button('Choose files and folders').click();
-    await button('Send to AI').click();
+    await button('Ask Arthur').click();
     await expect(card).toContainText('names reviewed');
     await options();
     await expect(card).toContainText('Model review');

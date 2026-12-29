@@ -1,4 +1,4 @@
-import { documentsExplore, sendToAILabel } from './documents-explore.js';
+import { askManagerLabel, documentsExplore } from './documents-explore.js';
 import { chooseNames, insideDocuments } from './documents-names.js';
 import {
   reportGroups,
@@ -61,7 +61,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
       art.setAttribute('aria-hidden', 'true');
       control.prepend(art);
     }
-    if ([chooseNames, sendToAILabel, 'Review collections'].includes(label)) {
+    if ([chooseNames, askManagerLabel(draft.manager.name), 'Review collections'].includes(label)) {
       const arrow = node('i', '', 'bi bi-arrow-right ms-2');
       arrow.setAttribute('aria-hidden', 'true');
       control.append(arrow);

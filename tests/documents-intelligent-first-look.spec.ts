@@ -162,7 +162,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await manager.click();
   if (claude) {
     await button('Choose files and folders').click();
-    await button('Send to AI').click();
+    await button('Ask Arthur').click();
     await expect(card).toContainText('names reviewed', { timeout: 55000 });
     const observation = await card.locator('.documents-observation').innerText();
     await button('View evidence').click();

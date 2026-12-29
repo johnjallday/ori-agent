@@ -840,7 +840,8 @@
       & .doc-title {
         padding-inline: 4rem 3.5rem;
       }
-      & .doc-location .btn i {
+      & .doc-location .btn i,
+      & .doc-question strong i {
         display: none;
       }
       & .doc-names {
@@ -850,8 +851,40 @@
   }
 }
 
-/* The saved-name chooser is shared by First look and Library. */
+@keyframes documents-working-dots {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+/* First look and Library share the review controls. */
 :is([data-documents-report], .doc-library-review) {
+  & .doc-review-send {
+    /* Both labels occupy the same space so the buttons stay put on send. */
+    display: inline-grid;
+    place-items: center;
+    & > span {
+      grid-area: 1 / 1;
+    }
+    /* Disabled prevents duplicate sends. Keep progress as legible as the action. */
+    &[aria-busy="true"] {
+      opacity: 1;
+      cursor: progress;
+    }
+    &:not([aria-busy]) .doc-working,
+    &[aria-busy="true"] .doc-send-label {
+      visibility: hidden;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      &[aria-busy="true"] .doc-working span {
+        display: inline-block;
+        animation: documents-working-dots 1.2s steps(3, jump-start) infinite;
+      }
+    }
+  }
   & .doc-name-folder {
     flex: none;
     width: 1.32rem;
