@@ -857,3 +857,187 @@ dialog.base-guide > p:empty {
     flex-basis: 100%;
   }
 }
+
+/* A suggested relationship stays tentative until the owner defines it. */
+.base-guide .project-guide-box {
+  min-width: 0;
+  margin: 1rem 0;
+  padding: 0.95rem 1.15rem;
+  border: 1px solid var(--hr-line);
+  border-radius: 0.75rem;
+  background: var(--hr-inset);
+}
+.base-guide .guide-parent {
+  display: block;
+  color: var(--hr-accent);
+}
+.base-guide .guide-branch {
+  margin: 0.2rem 0 0.25rem 0.45rem;
+  padding: 0;
+  list-style: none;
+  font-weight: 600;
+}
+.base-guide .guide-branch li {
+  position: relative;
+  padding: 0.2rem 0 0.2rem 1.4rem;
+}
+.base-guide .guide-branch li::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-inline-start: 1px solid var(--hr-line);
+}
+.base-guide .guide-branch li:last-child::before {
+  bottom: 50%;
+}
+.base-guide .guide-branch li::after {
+  position: absolute;
+  content: "";
+  inset: 50% auto auto 0;
+  width: 0.9rem;
+  border-top: 1px solid var(--hr-line);
+}
+.base-guide .guide-names-only {
+  padding: 0.8rem 0;
+  border-block: 1px solid var(--hr-line);
+}
+.base-guide .guide-privacy {
+  margin: 0.8rem 0 0.15rem;
+}
+.base-guide :is(.guide-intros, .guide-descriptions) {
+  margin: 0.5rem 0 1rem;
+  border-top: 1px solid var(--hr-line);
+}
+.home-review.base-guide .guide-intro {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0.8rem 0;
+  border-bottom: 1px solid var(--hr-line);
+  cursor: pointer;
+}
+.base-guide .guide-intro input {
+  margin-top: 0.22rem;
+}
+.base-guide .guide-intro .look-quote {
+  font-weight: 400;
+  margin: 0.45rem 0;
+  max-height: 11rem;
+  overflow: auto;
+}
+.base-guide .guide-description {
+  border-bottom: 1px solid var(--hr-line);
+}
+.base-guide .guide-description > :is(div, summary) {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) minmax(0, 1.6fr) 1rem;
+  gap: 0.65rem;
+  align-items: baseline;
+  padding: 0.7rem 0;
+  font-size: 0.95rem;
+}
+.base-guide .guide-description summary {
+  cursor: pointer;
+  list-style: none;
+}
+.base-guide .guide-description summary::-webkit-details-marker {
+  display: none;
+}
+.base-guide .guide-description summary::after {
+  content: "›";
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--hr-accent);
+  align-self: center;
+}
+.base-guide .guide-description[open] summary::after {
+  transform: rotate(90deg);
+}
+.base-guide .guide-description span {
+  font-weight: 400;
+  color: var(--hr-text);
+}
+.base-guide .guide-previous > summary {
+  color: var(--hr-accent);
+  cursor: pointer;
+  padding-block: 0.4rem;
+}
+.base-guide .project-guide-box legend {
+  float: none;
+  width: auto;
+  padding: 0;
+  margin: 0;
+  transform: translateY(0.55rem);
+  font: 600 1rem/1.4 var(--bs-body-font-family);
+  color: var(--hr-text);
+}
+.base-guide :is(.guide-scope, .guide-edit-actions) {
+  display: flex;
+  gap: 0.45rem 1.1rem;
+  flex-wrap: wrap;
+}
+.home-review .guide-scope label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  cursor: pointer;
+  font-weight: 500;
+  min-height: 2rem;
+}
+.home-review.base-guide .guide-scope input[type="radio"] {
+  margin: 0;
+  padding: 0;
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: var(--hr-accent);
+}
+.base-guide .guide-edits textarea {
+  resize: vertical;
+}
+@media (max-width: 510px) {
+  .base-guide .guide-description > :is(div, summary) {
+    grid-template-columns: 1fr 0.8rem;
+    gap: 0.14rem;
+    padding: 0.58rem 0;
+  }
+  .base-guide .guide-description span {
+    grid-row: 2;
+  }
+  .base-guide .guide-description summary::after {
+    grid-column: 2;
+    grid-row: 1/3;
+  }
+  .base-guide .project-guide-box {
+    padding: 0.85rem;
+  }
+  .base-guide:has(.guide-intros) footer {
+    gap: 0.35rem;
+  }
+}
+@media (max-width: 510px) {
+  .base-guide:has(.guide-scope) > section {
+    padding: 0.9rem 1.1rem;
+  }
+  .base-guide:has(.guide-scope) :is(h2, .look-lead) {
+    margin-bottom: 0.5rem;
+  }
+  .base-guide:has(.guide-scope) :is(.guide-descriptions, .project-guide-box) {
+    margin-block: 0.35rem;
+  }
+  .base-guide:has(.guide-scope) .look-folder-header button:not(.btn-close) {
+    padding-block: 0.3rem;
+  }
+  .base-guide:has(.guide-scope) .guide-description summary {
+    padding-block: 0.4rem;
+  }
+  .base-guide:has(.guide-scope, .guide-intros) footer {
+    gap: 0.25rem 0.55rem;
+    padding: 0.7rem 1rem;
+  }
+  .base-guide:has(.guide-scope, .guide-intros) footer button:not(.btn-close) {
+    padding: 0.55rem 0.45rem;
+    font-size: 0.9rem;
+  }
+}

@@ -452,6 +452,21 @@ func TestResolveAgentBasePromptVars(t *testing.T) {
 	}
 }
 
+func TestBaseGuideLookupExceptionOnlyInBaseChat(t *testing.T) {
+	store := workspace.NewInMemoryStore()
+	for _, kind := range []string{"group", "workspace"} {
+		ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Example " + kind})
+		ws.Kind = kind
+		if err := store.Save(ws); err != nil {
+			t.Fatal(err)
+		}
+		prompt := buildWorkspaceSnapshotPrompt(t.Context(), normalizedChatRouteContext{Surface: "workspace_chat", WorkspaceID: ws.ID}, store, nil)
+		if strings.Contains(prompt, "use the guide directly without tools") != (kind == "group") || !strings.Contains(prompt, "check workspace_notes and workspace_sessions first") {
+			t.Fatal(prompt)
+		}
+	}
+}
+
 func TestBuildWorkspaceSnapshotPrompt_EmptyWorkspace(t *testing.T) {
 	wsStore := workspace.NewInMemoryStore()
 	ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Empty"})

@@ -1,3 +1,4 @@
+import { introductionOptions, projectGuideFlow, showGuideOffer } from './base-project-guide.js';
 import { node, button } from './personal-vault.js';
 import { reviewRows } from './base-groups.js';
 import {
@@ -119,6 +120,9 @@ export function reviewBase({
   heading,
   footer,
   manager,
+  openSaved,
+  savedGuide,
+  saveGuide,
   active,
   leave,
   groups,
@@ -283,28 +287,35 @@ export function reviewBase({
       true
     );
   }
+  function exclusionsFor(result) {
+    // A fresh listing can reorder entries. Use the selected root and
+    // descendant names to recover removals for both kinds of preview.
+    return result.labels.flatMap((row, i) => (removed.has(row.location.key) ? [i + 1] : []));
+  }
   function summary(result, look) {
+    const inspection = { ...look, omit: exclusionsFor(result) };
+    const proposal = introductionOptions(result, inspection);
     const roots = result.labels.filter(row => !row.parent);
     const title =
       roots.length === 1 && roots[0].kind === 'Folder'
         ? 'Inside ' + roots[0].title
-        : 'Your Base at a glance';
-    screen(title);
+        : 'Your materials';
+    if (proposal) showGuideOffer(body, screen, proposal);
+    else screen(title);
     const options = folderOptions(result);
     const counts = node('div', '', 'look-stats');
     counts.append(
       node('strong', lookCounts(result)),
       node('small', result.skipped + ' skipped · ' + result.unavailable + ' unavailable')
     );
-    body.append(counts);
-    if (result.partial) {
+    if (result.more || result.unavailable) {
       const coverage = node('div', '', 'look-coverage');
       coverage.append(
         node(
           'small',
           result.more
-            ? 'Partial overview. Inspection stopped before all folders were checked.'
-            : 'Partial overview. Some folders were unavailable or beyond the inspection limit.'
+            ? 'Partial overview. Inspection stopped early.'
+            : result.unavailable + ' unavailable. Some items couldn’t be inspected.'
         )
       );
       if (result.more)
@@ -334,17 +345,68 @@ export function reviewBase({
       );
       chooseFolders(body, result, options, selection, next);
     };
-    showFolders(body, result, options, select);
+    if (!proposal) {
+      if (!options.length)
+        body.append(node('p', lookCounts(result) + ' available for a names-only review.'));
+      showFolders(body, result, options, select);
+    }
     const details = node('details', '', 'look-inspection');
-    details.append(node('summary', 'View inspection details'));
+    details.append(
+      node('summary', 'View inspection details' + (result.partial ? ' · Partial coverage' : '')),
+      counts
+    );
+    if (result.partial && !result.more) {
+      const depth = result.labels.some(row => row.status === 'Depth limit');
+      const pending = result.labels.some(
+        row => row.status === 'Pending' || row.status === 'Partial'
+      );
+      if (depth || (pending && !result.unavailable))
+        details.append(
+          node(
+            'small',
+            depth
+              ? 'Inspection stopped at three levels. Deeper folders may contain more projects.'
+              : 'Inspection reached its limit. More items may exist.'
+          )
+        );
+    }
+    if (proposal) {
+      const names = node('div', '', 'guide-names-only');
+      names.append(
+        node('strong', 'Use names only'),
+        node('small', 'Preview names, counts and project markers without reading any files.')
+      );
+      if (options.length > 1 || options.some(row => result.labels[row.id - 1].parent))
+        names.append(button('Choose projects', select));
+      names.append(button('Ask ' + manager + ' to summarize', () => preview(result, look)));
+      details.append(names);
+    }
     details.ontoggle = () => {
-      if (details.open && details.childElementCount === 1) details.append(localTree(result.labels));
+      if (details.open && !details.querySelector('.look-tree'))
+        details.append(localTree(result.labels));
     };
     body.append(details);
     if (look.focus?.length)
       body.append(
         button('Use all materials', () => summary(result, { ...look, focus: undefined }))
       );
+    if (proposal) {
+      body.append(
+        node(
+          'small',
+          'Reviewing sources won’t open any files. You choose what I can read, share and remember.',
+          'guide-privacy'
+        )
+      );
+      footer.replaceChildren(
+        button('Change materials', choose),
+        button('Done', () => leave())
+      );
+      primary('Review sources', () =>
+        projectGuide.begin(proposal, inspection, () => summary(result, look))
+      );
+      return;
+    }
     footer.replaceChildren(
       node(
         'small',
@@ -360,10 +422,7 @@ export function reviewBase({
       primary('Ask ' + manager + ' to summarize', () => preview(result, look));
   }
   function preview(result, inspection) {
-    // A fresh listing can reorder entries. Resolve local exclusions by
-    // their selected root and name chain, never an old row number.
-    const omit = result.labels.flatMap((row, i) => (removed.has(row.location.key) ? [i + 1] : []));
-    const look = { ...inspection, omit };
+    const look = { ...inspection, omit: exclusionsFor(result) };
     // Discard the old Send control before starting a new preview, including
     // when the new request fails or comes back after the dialog has closed.
     screen('Review what to share');
@@ -616,14 +675,36 @@ export function reviewBase({
     );
   }
 
-  screen('Review my Base');
-  const load = () =>
-    run('Checking saved materials…', async signal => {
-      catalog = await request('look_sources', {}, undefined, signal);
+  const projectGuide = projectGuideFlow({
+    body,
+    footer,
+    screen,
+    primary,
+    run,
+    current,
+    request,
+    disclosure,
+    leave,
+    manager,
+    savedGuide,
+    saveGuide,
+    refresh: load
+  });
+
+  function load() {
+    screen('Review my Base');
+    footer.append(button('Try again', load));
+    return run('Checking saved materials…', async signal => {
+      const fresh = await request('look_sources', {}, undefined, signal);
       if (!current()) return;
-      for (const item of catalog.labels.slice(0, 64)) selected.add(item.key);
+      if (!catalog) for (const item of fresh.labels.slice(0, 64)) selected.add(item.key);
+      else
+        for (const id of selected)
+          if (!fresh.labels.some(row => row.key === id)) selected.delete(id);
+      catalog = fresh;
       choose();
     });
-  footer.append(button('Try again', load));
-  void load();
+  }
+  if (openSaved) projectGuide.open();
+  else void load();
 }

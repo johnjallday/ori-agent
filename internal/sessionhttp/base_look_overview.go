@@ -163,28 +163,21 @@ func (l *lookResult) sample(eligible []bool, briefs []lookBrief) []bool {
 	return chosen
 }
 
-// Determine the sample before applying preview removals. An explicit choice
-// of projects starts a new preview. Removing a row never introduces a new one.
-func (l *lookResult) summary(req lookRequest) (lookSummary, []int) {
-	summary := lookSummary{Partial: l.Partial, Items: []lookEntry{}}
+func (l *lookResult) eligibleRows(focus []int) []bool {
 	eligible := make([]bool, len(l.Labels)+1)
 	safe := make([]bool, len(eligible))
 	safe[0] = true
-	eligible[0] = len(req.Focus) == 0
+	eligible[0] = len(focus) == 0
 	for i, row := range l.Labels {
 		safe[i+1] = safe[row.Parent] && shareableLookEntry(row)
-		eligible[i+1] = safe[i+1] && (eligible[row.Parent] || inspectedFolder(row) && slices.Contains(req.Focus, i+1))
+		eligible[i+1] = safe[i+1] && (eligible[row.Parent] || inspectedFolder(row) && slices.Contains(focus, i+1))
 	}
-	briefs := l.briefs(eligible)
-	chosen := l.sample(eligible, briefs)
-	described := make([]bool, len(eligible))
-	for _, b := range briefs {
-		described[b.ID] = true
-	}
-	positions := []int{}
-	included := make([]int, len(eligible))
+	return eligible
+}
+
+func (l *lookResult) omitRows(eligible []bool, omit []int) {
 	removed := make([]bool, len(eligible))
-	for _, id := range req.Omit {
+	for _, id := range omit {
 		if id > 0 && id < len(removed) {
 			removed[id] = true
 		}
@@ -195,6 +188,25 @@ func (l *lookResult) summary(req lookRequest) (lookSummary, []int) {
 		if removed[id] {
 			eligible[id] = false
 		}
+	}
+}
+
+// Determine the sample before applying preview removals. An explicit choice
+// of projects starts a new preview. Removing a row never introduces a new one.
+func (l *lookResult) summary(req lookRequest) (lookSummary, []int) {
+	summary := lookSummary{Partial: l.Partial, Items: []lookEntry{}}
+	eligible := l.eligibleRows(req.Focus)
+	briefs := l.briefs(eligible)
+	chosen := l.sample(eligible, briefs)
+	described := make([]bool, len(eligible))
+	for _, b := range briefs {
+		described[b.ID] = true
+	}
+	positions := []int{}
+	included := make([]int, len(eligible))
+	l.omitRows(eligible, req.Omit)
+	for i, row := range l.Labels {
+		id := i + 1
 		if !chosen[id] || !eligible[id] {
 			summary.Partial = true
 			continue

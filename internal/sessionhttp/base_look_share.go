@@ -92,12 +92,20 @@ func (h *Handler) currentLookCatalog(ctx context.Context, ws *workspace.Workspac
 	return catalog, err == nil && catalog.Snapshot == req.Snapshot && ctx.Err() == nil
 }
 
-func (h *Handler) currentLook(ctx context.Context, ws *workspace.Workspace, g *baseGuide, req lookRequest, p lookPreview) bool {
+func (h *Handler) currentLookSources(ctx context.Context, ws *workspace.Workspace, g *baseGuide, req lookRequest) bool {
 	catalog, ok := h.currentLookCatalog(ctx, ws, g, req)
 	if !ok {
 		return false
 	}
 	if _, err := h.inspectBase(ctx, catalog, req, false); err != nil {
+		return false
+	}
+	_, ok = h.currentLookCatalog(ctx, ws, g, req)
+	return ok
+}
+
+func (h *Handler) currentLook(ctx context.Context, ws *workspace.Workspace, g *baseGuide, req lookRequest, p lookPreview) bool {
+	if !h.currentLookSources(ctx, ws, g, req) {
 		return false
 	}
 	proof := p.Review
@@ -107,7 +115,7 @@ func (h *Handler) currentLook(ctx context.Context, ws *workspace.Workspace, g *b
 	}
 	// The bounded replay may take seconds. Recheck authority after it,
 	// immediately before a read, a send or returning private material.
-	_, ok = h.currentLookCatalog(ctx, ws, g, req)
+	_, ok := h.currentLookCatalog(ctx, ws, g, req)
 	return ok
 }
 

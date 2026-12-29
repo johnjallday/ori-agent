@@ -581,6 +581,10 @@ func buildWorkspaceSnapshotPromptForToolCapability(
 	lines = append(lines, "", "Treat this snapshot as current workspace state.")
 
 	if toolCallable {
+		lookup := "- When answering questions, check workspace_notes and workspace_sessions first for existing context."
+		if ws.Kind == "group" && ws.GetAssistantProgramState() == nil && routeCtx.TaskID == "" {
+			lookup = "- For questions answered by an owner-approved Base guide in this prompt, use the guide directly without tools. For other questions, check workspace_notes and workspace_sessions first for existing context."
+		}
 		lines = append(lines,
 			"",
 			"## Workspace Tools",
@@ -609,7 +613,7 @@ func buildWorkspaceSnapshotPromptForToolCapability(
 			"- When you generate useful content (lists, recommendations, plans, research), emit a workspace_save_note tool_call to save it without being asked. Mention a save only after the call returns.",
 			"- Keep one note per subject. Before creating a note, look for one about the same subject: first this conversation's note (named in this prompt when there is one), then the workspace's notes. If one exists, change that note (workspace_save_note with its note_id) instead of creating another. Create a separate note only when the subject is different or the owner asks for a separate note.",
 			"- Changing a note replaces its whole content, so write the whole note: keep everything in it that is still true, and put the new facts under the heading where they belong.",
-			"- When answering questions, check workspace_notes and workspace_sessions first for existing context.",
+			lookup,
 			"- For travel, itinerary, booking, or trip-planning intake requests, do not get stuck repeatedly listing notes or sessions before replying. Use existing notes only when they materially answer the request; otherwise ask the intake questions or continue the planning flow.",
 			"- For short travel preference follow-ups such as 'food', 'pintxos', 'museums', 'budget', 'nightlife', or neighborhood preferences, answer directly from the current plan and only check notes or sessions if the user explicitly asks about something previously saved.",
 			"- When the user confirms a suggestion you made (e.g. says 'yes', 'do it', 'go ahead'), execute the action immediately using the appropriate tool_call.",

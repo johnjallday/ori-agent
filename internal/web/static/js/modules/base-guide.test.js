@@ -320,3 +320,60 @@ test('a projects folder offers disjoint choices with recognizable projects first
   assert.equal(directCounts({}), 'No examples shown');
   assert.deepEqual(folderOptions({ labels: [] }), []);
 });
+
+test('a nested family is offered first and omitted or unfocused sources stay out', async () => {
+  const { introductionOptions } = await import('./base-project-guide.js');
+  const labels = [{ title: 'Projects' }, { title: 'North', parent: 1 }];
+  const result = { labels, introductions: [], folders: [] };
+  for (const [parent, title] of [
+    [1, 'Standalone'],
+    [1, 'Other'],
+    [1, 'More'],
+    [2, 'Beacon'],
+    [2, 'Atlas']
+  ]) {
+    const id = labels.push({ parent, title });
+    result.folders.push({ id, markers: ['Go module'] });
+    result.introductions.push(labels.push({ parent: id, title: 'README.md' }));
+  }
+  const offer = introductionOptions(result, {});
+  assert.equal(offer.total, 5);
+  assert.equal(offer.parent.title, 'North');
+  assert.deepEqual(
+    offer.suggested.map(row => row.project.title),
+    ['Beacon', 'Atlas']
+  );
+  const reduced = introductionOptions(result, { omit: [2] });
+  assert.deepEqual(
+    reduced.options.map(row => row.project.title),
+    ['Standalone', 'Other', 'More']
+  );
+  const single = introductionOptions(result, { focus: [3] });
+  assert.deepEqual(
+    single.suggested.map(row => row.project.title),
+    ['Standalone']
+  );
+  assert.equal(introductionOptions(result, { focus: [3], omit: [4] }), null);
+  assert.equal(introductionOptions({ labels: [] }, {}), null);
+});
+
+test('the saved guide is reachable with no goal and reveals no private text on Overview', () => {
+  const c = staffed();
+  c.baseGuide.data.later = true;
+  c.baseGuide.data.project_guide = {
+    name: 'Journal',
+    projects: [{ title: 'Atlas', description: 'My private description' }]
+  };
+  const html = baseGuideHTML(c);
+  assert.match(html, /data-guide="guide"/);
+  assert.match(html, /Talk to Alex/);
+  assert.doesNotMatch(html, /Atlas|Journal|private description/);
+});
+
+test('manager scope follows the reviewed project name and answer', async () => {
+  const { guideMeaning } = await import('./base-guide-editor.js');
+  const guide = { name: 'North', projects: [{ title: 'Atlas' }, { title: 'Beacon' }] };
+  assert.match(guideMeaning({ ...guide, scope: 'ask' }), /ask which projects/);
+  assert.equal(guideMeaning({ ...guide, scope: 'one', primary: 2 }), '“North” means just Beacon.');
+  assert.equal(guideMeaning({ ...guide, scope: 'all' }), '“North” means all 2 projects together.');
+});

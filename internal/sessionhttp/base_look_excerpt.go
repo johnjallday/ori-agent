@@ -111,9 +111,7 @@ func (l *lookResult) projectGuides(p lookPreview) []lookDocument {
 	var docs []lookDocument
 	for i, pos := range p.Positions {
 		row := l.Labels[pos-1]
-		stem := strings.ToLower(strings.TrimSuffix(row.Title, filepath.Ext(row.Title)))
-		guide := lookReadme(row) || stem == "overview" || stem == "project brief"
-		if !guide || !l.readableDocument(pos) {
+		if !introductoryFile(row) || !l.readableDocument(pos) {
 			continue
 		}
 		docs = append(docs, lookDocument{

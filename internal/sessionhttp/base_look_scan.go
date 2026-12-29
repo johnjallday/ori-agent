@@ -35,15 +35,16 @@ type lookFile struct {
 }
 
 type lookResult struct {
-	Folders     []lookBrief `json:"folders,omitempty"`
-	Labels      []lookEntry `json:"labels"`
-	Skipped     int         `json:"skipped"`
-	Unavailable int         `json:"unavailable"`
-	Pages       int         `json:"pages"`
-	More        bool        `json:"more"`
-	Partial     bool        `json:"partial"`
-	Inspection  string      `json:"inspection"`
-	sources     []lookFile
+	Introductions []int       `json:"introductions,omitempty"`
+	Folders       []lookBrief `json:"folders,omitempty"`
+	Labels        []lookEntry `json:"labels"`
+	Skipped       int         `json:"skipped"`
+	Unavailable   int         `json:"unavailable"`
+	Pages         int         `json:"pages"`
+	More          bool        `json:"more"`
+	Partial       bool        `json:"partial"`
+	Inspection    string      `json:"inspection"`
+	sources       []lookFile
 }
 
 type lookFolder struct {

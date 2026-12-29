@@ -53,9 +53,14 @@ export async function guideRequest(id, body, request = fetch, signal) {
         'Couldn’t verify setup. Reopen to check.'
     );
   if (body?.action?.startsWith('look_')) {
+    if (body.action === 'look_guide_read' && data.introductions?.length) return data;
+    if (body.action === 'look_guide_draft' && data.proof && data.draft?.projects?.length)
+      return data;
+    if (body.action === 'look_guide_save' && data.revision && data.manager && data.project_guide)
+      return data;
     if (body.action === 'look_follow' && data.answer && data.quote) return data;
     if (
-      (body.action === 'look_preview' || body.action === 'look_read') &&
+      ['look_preview', 'look_read', 'look_guide_preview'].includes(body.action) &&
       data.provider &&
       data.model &&
       data.payload &&
@@ -132,7 +137,8 @@ export function baseGuideHTML(c) {
   const g = state.data;
   if (!g) return '';
   const saved = g.confirmed;
-  const later = g.later && !saved;
+  const later = g.later && !saved && !g.project_guide;
+  const guide = g.project_guide ? control('guide', 'Base guide') : '';
   const review = hasMaterials(c)
     ? control('look', 'Review my Base') + control('groups', 'Review names')
     : '';
@@ -160,6 +166,7 @@ export function baseGuideHTML(c) {
       ? 'Add more materials or review names to update your groups.'
       : 'Explore what you’ve collected and decide where to start. You choose what to share.';
   }
+  if (guide) hint = 'Your Base guide is ready. You can review or update it anytime.';
   const title = g.draft
     ? 'Continue setup'
     : saved
@@ -177,14 +184,14 @@ export function baseGuideHTML(c) {
       : hint;
   const action = g.draft
     ? control('discard', 'Discard draft')
-    : saved
+    : saved || guide
       ? control('chat', 'Talk to ' + g.manager)
       : control('later', 'Maybe later');
   return `<section class="base-offer" aria-label="Base setup">
       ${c.agentCharacterHTML?.({ name: g.manager }) || ''}
       <div class="guide-message"><strong>${text(g.manager)} · Base manager</strong><p>${text(copy)}</p>
       ${!g.draft && saved?.areas?.length ? '<div class="guide-areas">' + saved.areas.map(area => '<span>' + text(area) + '</span>').join('') + '</div>' : ''}</div>
-      <div class="guide-buttons">${showActive ? control('active', 'Show active projects') : ''}${review}${draftNote ? control('note', 'Draft a note') : ''}${control('open', title)}${action}</div>
+      <div class="guide-buttons">${showActive ? control('active', 'Show active projects') : ''}${guide}${review}${draftNote ? control('note', 'Draft a note') : ''}${control('open', title)}${action}</div>
     </section>`;
 }
 
@@ -281,12 +288,12 @@ export function bindBaseGuide(c, host, env) {
       return;
     state.busy = true;
     try {
-      const check = ['open', 'chat', 'note', 'groups', 'look'].includes(action);
+      const check = ['open', 'chat', 'note', 'groups', 'look', 'guide'].includes(action);
       const data = await guideRequest(id, check ? null : { action, revision: state.data.revision });
       if (!active() || offerState(c) !== state) return;
       if (data.manager !== manager) throw Error('Your manager changed. Reload this Base.');
       state.data = data;
-      if (['open', 'groups', 'look'].includes(action)) openGuide(c, env, state, action);
+      if (['open', 'groups', 'look', 'guide'].includes(action)) openGuide(c, env, state, action);
       else if (action === 'note') reviewFirstNote(c, env, state);
       else if (action === 'chat') chat(c, id, manager);
       else c.render();
@@ -361,7 +368,7 @@ function openGuide(c, env, state, entry = 'open') {
     const trigger = c.container.querySelector(
       state ? '[data-guide="' + entry + '"]' : '.interest-base .music-add > summary'
     );
-    trigger?.focus();
+    (trigger || c.container.querySelector('[data-guide="open"]'))?.focus();
     if (ask && state && offerState(c) === state) chat(c, id, manager);
   }
   function preferences(nextAreas) {
@@ -497,6 +504,33 @@ function openGuide(c, env, state, entry = 'open') {
       active,
       leave,
       status,
+      openSaved: entry === 'guide',
+      savedGuide: () => state.data.project_guide,
+      saveGuide: async (action, guide, look, review) => {
+        busy(true);
+        try {
+          const data = await guideRequest(id, {
+            action,
+            revision: state.data.revision,
+            project_guide: guide,
+            look,
+            review
+          });
+          if (
+            !active() ||
+            data.manager !== manager ||
+            Boolean(data.project_guide) !== (action !== 'forget_guide')
+          )
+            throw Error('Reopen your Base to check the saved guide.');
+          state.data = data;
+          saveFailed = false;
+        } catch (error) {
+          saveFailed = true;
+          throw error;
+        } finally {
+          busy(false);
+        }
+      },
       groups: keys => groupsStep(keys),
       draft: (trigger, initialNote) =>
         openCollectedForm({
@@ -912,6 +946,6 @@ function openGuide(c, env, state, entry = 'open') {
   document.body.append(dialog);
   dialog.showModal();
   if (entry === 'groups') groupsStep();
-  else if (entry === 'look') lookStep();
+  else if (entry === 'look' || entry === 'guide') lookStep();
   else render();
 }

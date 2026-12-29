@@ -577,10 +577,11 @@ test('a wide collection keeps examples and can focus beyond the first preview', 
   await press('Review my Base');
   await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
   await press('Inspect on this device');
-  await expect(sheet).toContainText('60 likely projects', { timeout: 20000 });
-  await expect(sheet).toContainText('Your manager picks up to six highlights from the preview.');
-  await expect(sheet).toContainText('Show 55 more');
+  await expect(sheet).toContainText('60 possible projects', { timeout: 20000 });
+  await expect(sheet.locator('.guide-branch li')).toHaveCount(6);
+  await expect(sheet.locator('.look-stats')).toBeHidden();
   await shot(page, '07-wide');
+  await sheet.getByText('View inspection details').press('Enter');
   await press(/^Ask .+ to summarize$/);
   const exact = sheet.locator('.look-payload pre').first();
   await expect(exact).toContainText('README.md');
@@ -590,6 +591,7 @@ test('a wide collection keeps examples and can focus beyond the first preview', 
   expect(items.filter((item: { title: string }) => item.title === 'README.md')).toHaveLength(6);
   const hidden = names.find(name => !payload!.includes(name))!;
   await press('Back to first look');
+  await sheet.getByText('View inspection details').press('Enter');
   await press('Choose projects');
   const boxes = sheet.getByRole('checkbox');
   await expect(boxes).toHaveCount(60);
@@ -641,11 +643,12 @@ test('live manager summarizes selected projects and only the approved README', a
     await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
     await sheet.getByLabel(/Skip inside folders/).fill('Confidential');
     await press('Inspect on this device');
-    await expect(sheet.getByRole('heading', { level: 2 })).toHaveText('Inside Projects');
-    await expect(sheet).toContainText('3 likely projects');
-    await expect(sheet).toContainText('92 files');
-    await expect(sheet).toContainText('Go module');
-    await expect(sheet).toContainText('Python project');
+    await expect(sheet.getByRole('heading', { level: 2 })).toHaveText(
+      'Two projects look connected'
+    );
+    await expect(sheet).toContainText('3 possible projects');
+    await expect(sheet.locator('.guide-branch')).toContainText('Beacon');
+    await expect(sheet.locator('.look-stats')).toBeHidden();
     await expect(sheet).not.toContainText(/record-1|Budget|Confidential/);
     await expect(sheet.locator('.look-tree')).toHaveCount(0);
     expect(actions.filter(a => a === 'look_inspect').length).toBeGreaterThan(1);
@@ -654,12 +657,16 @@ test('live manager summarizes selected projects and only the approved README', a
     await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
     await page.setViewportSize({ width: 390, height: 844 });
     await shot(page, '07-projects-mobile');
+    await sheet.getByText('View inspection details').press('Enter');
+    await expect(sheet).toContainText('Go module');
+    await expect(sheet).toContainText('Python project');
     await press(/^Ask .+ to summarize$/);
     const exact = sheet.locator('.look-payload pre');
     await expect(exact.first()).toContainText('Archive');
     await expect(exact.first()).toContainText('Beacon');
     await expect(exact.first()).toContainText('Atlas');
     await press('Back to first look');
+    await sheet.getByText('View inspection details').press('Enter');
     await press('Choose projects');
     for (const project of ['Atlas', 'Beacon'])
       await sheet.getByRole('checkbox', { name: new RegExp(project) }).press('Space');
@@ -725,4 +732,224 @@ test('live manager summarizes selected projects and only the approved README', a
   } finally {
     await relay.stop();
   }
+});
+
+test('live manager drafts a guide from approved introductions and uses the edited meaning in later chat', async ({
+  page,
+  request
+}) => {
+  const model = process.env.ORI_LOOK_OLLAMA;
+  test.skip(!model, 'Requires an explicit local model');
+  test.setTimeout(150000);
+  const relay = await observeLocalManager(process.env.OLLAMA_BASE_URL!);
+  try {
+    const { api, dir, sheet, press, get } = await start(page, request, true, model, true);
+    const collection = join(dir, 'Projects');
+    const projects = join(collection, 'North');
+    mkdirSync(projects);
+    for (const [name, text] of [
+      ['Atlas', 'Atlas is the web interface for browsing the North travel journal.'],
+      ['Beacon', 'Beacon turns entries from the North travel journal into printed booklets.'],
+      ['Compass', 'Compass exports directions for maps. Omitted example.'],
+      ['Hidden', 'Unapproved text.']
+    ]) {
+      const path = join(projects, name);
+      mkdirSync(path);
+      writeFileSync(join(path, 'go.mod'), 'Private module content', { flag: 'wx' });
+      writeFileSync(join(path, 'README.md'), text, { flag: 'wx' });
+    }
+    mkdirSync(join(collection, 'Other'));
+    writeFileSync(join(collection, 'Other', 'README.md'), 'Unrelated example', { flag: 'wx' });
+    writeFileSync(join(collection, 'Other', 'package.json'), '{}', { flag: 'wx' });
+    const before = snapshot(dir);
+    const actions: string[] = [];
+    page.on('request', r => {
+      if (r.method() === 'POST' && r.url().endsWith('/base-guide'))
+        actions.push(r.postDataJSON().action);
+    });
+    await press('Review my Base');
+    await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
+    await sheet.getByLabel(/Skip inside folders/).fill('Hidden');
+    await press('Inspect on this device');
+    await expect(sheet.locator('h2')).toHaveText('Three projects look connected');
+    await expect(sheet.locator('.guide-branch li')).toHaveCount(3);
+    await expect(sheet.locator('.guide-branch')).not.toContainText(/Other|Hidden/);
+    await expect(sheet.locator('.look-stats')).toBeHidden();
+    await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+    await shot(page, '08-start');
+    await press('Review sources');
+    await expect(sheet.getByRole('checkbox', { name: /Other/ })).not.toBeChecked();
+    await expect(sheet.getByRole('checkbox', { name: /Atlas/ })).toBeChecked();
+    await expect(sheet).not.toContainText(/Private module|booklets|Hidden|Unrelated/);
+    expect(actions).not.toContain('look_guide_read');
+    expect(relay.turns).toHaveLength(0);
+    await shot(page, '08-sources');
+    await press('Read locally');
+    await expect(sheet.getByRole('button', { name: 'Send and draft guide' })).toBeVisible();
+    expect(actions.filter(a => a === 'look_guide_read')).toHaveLength(1);
+    await sheet.getByRole('checkbox', { name: /Compass/ }).press('Space');
+    const exact = sheet.locator('.look-payload pre');
+    await expect(exact.first()).not.toContainText('Compass');
+    await expect(sheet.getByRole('button', { name: 'Send and draft guide' })).toBeEnabled();
+    const [payload, system] = await exact.allTextContents();
+    expect(JSON.parse(payload)).toHaveLength(2);
+    expect(payload).not.toMatch(
+      /Compass|Other|Omitted|Hidden|Unapproved|Private|Unrelated|\/|proof|go.mod/
+    );
+    expect(payload).toContain('printed booklets');
+    expect(relay.turns).toHaveLength(0);
+    await expect(sheet.locator('footer .look-safety')).toContainText(model!);
+    await expect(sheet.locator('footer .look-safety')).toBeInViewport({ ratio: 0.98 });
+    await shot(page, '08-preview');
+    await press('Send and draft guide');
+    await expect(sheet.locator('.guide-scope,[role=alert]').first()).toBeVisible({
+      timeout: 50000
+    });
+    expect(relay.turns).toHaveLength(1);
+    expect(relay.turns[0].messages.map(m => m.content)).toEqual([system, payload]);
+    expect(relay.turns[0].tools ?? []).toEqual([]);
+    await expect(sheet.locator('.guide-descriptions')).toContainText('Beacon');
+    await expect(sheet).toContainText('When you say “North”');
+    expect((await get(api + '/base-guide')).project_guide).toBeUndefined();
+    await expect(sheet.getByRole('button', { name: 'Save to this Base' })).toBeDisabled();
+    await sheet.getByText('Both projects').click();
+    await shot(page, '08-draft');
+    await sheet.locator('.guide-description summary').first().press('Enter');
+    await expect(sheet.locator('.guide-description blockquote').first()).toBeVisible();
+    await press('Edit guide');
+    await sheet
+      .getByLabel('Atlas', { exact: true })
+      .fill('Reviewed interface for my violet field journal');
+    await press('Review changes');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(sheet.locator('footer .look-safety')).toBeInViewport({ ratio: 0.98 });
+    await expect(sheet.getByText('Ask me first')).toBeInViewport({ ratio: 0.98 });
+    await shot(page, '08-mobile');
+    await press('Save to this Base');
+    await expect(sheet.locator('h2')).toContainText('remembers');
+    await shot(page, '08-saved');
+    const saved = (await get(api + '/base-guide')).project_guide;
+    expect(saved.scope).toBe('all');
+    expect(JSON.stringify(saved)).not.toMatch(/README|omitted|quote|excerpt|proof|browsing/);
+    await press('Done');
+    await page.reload();
+    await page.locator('[data-guide=guide]').click();
+    await expect(sheet).toContainText('violet field journal');
+    await press('Edit guide');
+    await press('Review changes');
+    await sheet.getByText('Just one project').click();
+    await sheet.getByLabel('Which project').selectOption({ label: 'Atlas' });
+    await press('Save to this Base');
+    await expect(sheet).toContainText('means just Atlas');
+    await page.setViewportSize({ width: 1280, height: 880 });
+    await shot(page, '08-updated');
+    expect(actions.filter(a => a === 'look_guide_read')).toHaveLength(1);
+    expect(snapshot(dir)).toEqual(before);
+    expect(relay.turns).toHaveLength(1);
+    await press(/^Talk to /);
+    await page
+      .locator('#personalAssistantInput')
+      .fill('What do I mean by North in this Base? Use only my approved guide.');
+    await page.locator('#personalAssistantSend').click();
+    await expect
+      .poll(
+        () =>
+          relay.turns.some(turn =>
+            turn.messages.some(m => m.content?.includes('violet field journal'))
+          ),
+        { timeout: 20000 }
+      )
+      .toBe(true);
+    const chat = relay.turns.find(turn =>
+      turn.messages.some(m => m.content?.includes('violet field journal'))
+    )!;
+    expect(JSON.stringify(chat.messages)).not.toMatch(
+      /browsing the North|Omitted example|Unrelated example|Private module content/
+    );
+    await expect(page.locator('#homeAssistantConversation')).toContainText('Atlas', {
+      timeout: 50000
+    });
+    await shot(page, '08-chat');
+    await page.reload();
+    await page.locator('[data-guide=guide]').click();
+    await press('Refresh guide');
+    await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
+    await sheet.getByLabel(/Skip inside folders/).fill('Hidden');
+    await press('Inspect on this device');
+    await press('Review sources');
+    await sheet.getByRole('checkbox', { name: /Atlas/ }).press('Space');
+    await sheet.getByRole('checkbox', { name: /Compass/ }).press('Space');
+    await press('Read locally');
+    await expect(exact.first()).toContainText('Beacon');
+    await expect(exact.first()).not.toContainText(/Atlas|Compass|violet/);
+    await press('Send and draft guide');
+    await expect(sheet.getByText(/Compare with the saved guide/)).toBeVisible({ timeout: 50000 });
+    await sheet.getByText(/Compare with the saved guide/).press('Enter');
+    await expect(sheet).toContainText('Replacing the guide removes Atlas');
+    await expect(sheet).toContainText('removes the saved meaning of “North”');
+    await expect(sheet).toContainText('violet field journal');
+    expect((await get(api + '/base-guide')).project_guide.name).toBe('North');
+    await sheet.getByText('Ask me first').click();
+    await shot(page, '08-refresh');
+    await press('Replace saved guide');
+    await expect(sheet.locator('h2')).toContainText('remembers');
+    await expect(sheet).not.toContainText('violet field journal');
+    const refreshed = (await get(api + '/base-guide')).project_guide;
+    expect(refreshed.scope).toBe('ask');
+    expect(refreshed.projects).toHaveLength(1);
+    expect(refreshed.projects[0].title).toBe('Beacon');
+    await press('Forget guide');
+    await press('Cancel');
+    await expect(sheet).toContainText('Beacon');
+    await press('Forget guide');
+    await press('Forget guide');
+    await expect(sheet).toContainText('No saved guide');
+    await press('Done');
+    await expect(page.locator('[data-guide=guide]')).toHaveCount(0);
+    expect((await get(api + '/base-guide')).project_guide).toBeUndefined();
+    expect(snapshot(dir)).toEqual(before);
+  } finally {
+    await relay.stop();
+  }
+});
+
+test('local introductions can be declined and a changed README blocks guide sharing', async ({
+  page,
+  request
+}) => {
+  const { dir, api, get, press, sheet } = await start(page, request);
+  const readme = join(dir, 'Atlas', 'README.md');
+  writeFileSync(readme, 'My local introduction. ' + 'x'.repeat(1800), { flag: 'wx' });
+  const actions: string[] = [];
+  page.on('request', r => {
+    if (r.method() === 'POST' && r.url().endsWith('/base-guide'))
+      actions.push(r.postDataJSON().action);
+  });
+  await press('Review my Base');
+  await sheet.getByRole('checkbox', { name: /Private/ }).press('Space');
+  await press('Inspect on this device');
+  await expect(sheet.getByText('Get to know Atlas')).toBeVisible();
+  await press('Review sources');
+  const source = sheet.getByRole('checkbox', { name: /README/ });
+  await source.press('Space');
+  await expect(sheet.getByRole('button', { name: 'Read locally' })).toBeDisabled();
+  await press('Back');
+  expect(actions).not.toContain('look_guide_read');
+  await press('Review sources');
+  await press('Read locally');
+  await expect(sheet).toContainText('Truncated');
+  await expect(sheet.locator('.look-quote')).toContainText('My local introduction.');
+  await press('Keep on this device');
+  expect(actions).not.toContain('look_guide_draft');
+  expect((await get(api + '/base-guide')).project_guide).toBeUndefined();
+  await press('Review sources');
+  await press('Read locally');
+  await expect(sheet.getByRole('button', { name: 'Send and draft guide' })).toBeVisible();
+  writeFileSync(readme, 'New text.');
+  await press('Send and draft guide');
+  await expect(sheet.getByRole('alert')).toContainText('changed');
+  await expect(sheet.getByRole('button', { name: 'Send and draft guide' })).toHaveCount(0);
+  await press('Keep on this device');
+  await press('Done');
+  expect((await get(api + '/base-guide')).project_guide).toBeUndefined();
 });

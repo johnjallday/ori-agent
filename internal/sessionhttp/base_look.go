@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"path/filepath"
+	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/folderpath"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
@@ -11,14 +12,15 @@ import (
 )
 
 type lookRequest struct {
-	Focus       []int              `json:"focus,omitempty"`
-	Investigate *lookInvestigation `json:"investigate,omitempty"`
-	Omit        []int              `json:"omit,omitempty"`
-	Exclude     []string           `json:"exclude,omitempty"`
-	Pages       int                `json:"pages,omitempty"`
-	Inspection  string             `json:"inspection,omitempty"`
-	Snapshot    string             `json:"snapshot"`
-	Selection   []string           `json:"selection"`
+	Introductions []guideIntroduction `json:"introductions,omitempty"`
+	Focus         []int               `json:"focus,omitempty"`
+	Investigate   *lookInvestigation  `json:"investigate,omitempty"`
+	Omit          []int               `json:"omit,omitempty"`
+	Exclude       []string            `json:"exclude,omitempty"`
+	Pages         int                 `json:"pages,omitempty"`
+	Inspection    string              `json:"inspection,omitempty"`
+	Snapshot      string              `json:"snapshot"`
+	Selection     []string            `json:"selection"`
 }
 
 type lookCatalog struct {
@@ -100,6 +102,11 @@ func (h *Handler) reviewBase(w http.ResponseWriter, r *http.Request, ws *workspa
 		_ = orihttp.RespondBadRequest(w, "Choose one reviewed document.")
 		return
 	}
+	guide := strings.HasPrefix(a.Action, "look_guide_")
+	if guide != (a.Look.Introductions != nil) || len(a.Look.Introductions) > maxLookHighlights {
+		_ = orihttp.RespondBadRequest(w, "Choose up to six introductions.")
+		return
+	}
 	catalog, err := h.lookSources(r.Context(), ws, g)
 	if err != nil {
 		_ = orihttp.RespondConflict(w, lookChanged)
@@ -118,7 +125,12 @@ func (h *Handler) reviewBase(w http.ResponseWriter, r *http.Request, ws *workspa
 	}
 	if a.Action == "look_inspect" {
 		result.Folders = result.briefs(nil)
+		result.Introductions = result.guideSources(*a.Look)
 		_ = orihttp.RespondSuccess(w, result)
+		return
+	}
+	if guide {
+		h.reviewProjectGuide(w, r, ws, g, a, result)
 		return
 	}
 	h.shareLook(w, r, ws, g, a, result)
