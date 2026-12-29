@@ -11,8 +11,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/types"
+	"github.com/johnjallday/ori-agent/internal/vault"
 )
 
 func TestWelcomePlannerReviewsCodexWithoutAPIOrToolFallback(t *testing.T) {
@@ -116,5 +118,32 @@ func TestWelcomePlannerUsesOnlyTheManagersReviewedDestinationAndText(t *testing.
 	a.Status = types.AgentStatusDisabled
 	if b.welcomePlanner(id, "Avery").Send != nil {
 		t.Fatal("used a disabled manager")
+	}
+}
+
+func TestDocumentsPlannerTracksDefaultOnlyForTheLiveWorkspaceCopy(t *testing.T) {
+	b, id := suggestionLeadWith(t, types.Settings{})
+	b.configManager = config.NewManagerWithSecretStore(filepath.Join(t.TempDir(), "settings.json"), vault.NewMemorySecretStore())
+	b.llmFactory.Register("lmstudio", llm.NewLMStudioProvider(llm.ProviderConfig{BaseURL: "http://127.0.0.1:1234"}))
+	if b.documentsPlanner(id, "Avery").Send != nil {
+		t.Fatal("guessed a default model")
+	}
+	if err := b.configManager.SetSystemModel("lmstudio", "local"); err != nil {
+		t.Fatal(err)
+	}
+	if p := b.documentsPlanner(id, "Avery"); p.Send == nil || p.Pin == "" || p.Model != "local" || !strings.Contains(p.Provider, "127.0.0.1:1234") {
+		t.Fatal("default unavailable")
+	}
+	a, _, err := b.workspaceStore.GetWorkspaceAgent(id, "Avery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Settings = types.Settings{Provider: "lmstudio", Model: "specific"}
+	if b.documentsPlanner(id, "Avery").Model != "specific" {
+		t.Fatal("ignored explicit selection")
+	}
+	a.Status = types.AgentStatusDisabled
+	if b.documentsPlanner(id, "Avery").Send != nil || b.documentsPlanner(id, "Another").Send != nil {
+		t.Fatal("accepted disabled or missing copy")
 	}
 }

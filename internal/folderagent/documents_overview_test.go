@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -37,7 +38,7 @@ func overview(t *testing.T) *overviewFixture {
 	if v.NamesListed != 5 || v.NamesChecked != 0 || len(v.ReviewNames) != 5 || len(v.Readable) != 0 {
 		t.Fatal(v)
 	}
-	f := &overviewFixture{s: l.svc, a: a, view: v, selection: DocumentsSelection{Names: []string{"REAPER Media", "Audio presets", "Session notes", "Studio.md"}}, reply: `{"observation":"Session notes might be separate.","question":"Do you use Session notes for music?","next":[1],"groups":[{"name":"Music","folders":[1,2],"reason":"REAPER Media may go with Audio presets."}]}`}
+	f := &overviewFixture{s: l.svc, a: a, view: v, selection: DocumentsSelection{Names: []string{"REAPER Media", "Audio presets", "Session notes", "Studio.md"}}, reply: `{"observation":"Session notes might be separate.","question":"Do you use Session notes for music?","groups":[{"name":"Music","folders":["REAPER Media","Audio presets"],"reason":"REAPER Media may go with Audio presets."}]}`}
 	f.model = DocumentsDestination{Model: "test", Pin: "configured", Provider: "local", Send: func(ctx context.Context, instructions, payload string) (string, error) {
 		f.calls++
 		f.payload = payload
@@ -194,5 +195,40 @@ func TestDocumentsOverviewRejectsUngroundedAndLateReplies(t *testing.T) {
 	}
 	if _, err := f.request(t, f.preview(t).Approval); err == nil {
 		t.Fatal("late result")
+	}
+}
+
+func TestDocumentsOverviewNeverIncludesLooseFilesOrGuessesPositions(t *testing.T) {
+	in := documentsNamesInput{Folders: []string{"A", "B"}, Files: []string{"C.txt"}}
+	const ok = `{"name":"Studio","folders":["B","A"],"reason":"A and B may be related."}`
+	const bad = `{"name":"Wrong","folders":["A","B","C.txt"],"reason":"A is listed."}`
+	const start = `{"observation":"A stands out.","question":"Where is B?","groups":[`
+	got := in.parseOverview(start + ok + "," + bad + "]}")
+	if got == nil || len(got.Groups) != 1 || got.Groups[0].Name != "Studio" || !slices.Equal(got.Next, []string{"A"}) {
+		t.Fatal(got)
+	}
+	for _, group := range []string{bad, strings.Replace(ok, `"B","A"`, "1,2", 1), strings.Replace(ok, `"B","A"`, `"A","A"`, 1)} {
+		if in.parseOverview(start+group+"]}") != nil {
+			t.Fatalf("accepted %q", group)
+		}
+	}
+}
+
+func TestDocumentsChangingSelectionsDoesNotBlockReads(t *testing.T) {
+	f := overview(t)
+	read, err := f.s.documentOffer("local", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range maxReviewNames {
+		if _, err = f.s.documentOffer(strconv.Itoa(i), true); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	if !f.s.checkDocumentOffer(read, "local", true) {
+		t.Fatal("local read was evicted")
+	}
+	if _, err = f.request(t, f.preview(t).Approval); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -130,15 +130,35 @@ func adviceLine(text string, maxBytes int) bool {
 }
 
 func (in documentsNamesInput) parse(text string) *DocumentsAdvice {
+	return parseDocumentsReply(in, text, in.resolve, false)
+}
+
+// One invalid folder name invalidates the entire proposed set. Other
+// independently grounded sets can still be reviewed, never silently trim one.
+func (in documentsNamesInput) parseOverview(text string) *DocumentsAdvice {
+	resolve := func(names []string) ([]string, bool) {
+		seen := make(map[string]bool)
+		for _, name := range names {
+			if seen[name] || !slices.Contains(in.Folders, name) {
+				return nil, false
+			}
+			seen[name] = true
+		}
+		return names, true
+	}
+	return parseDocumentsReply(in, text, resolve, true)
+}
+
+func parseDocumentsReply[T int | string](in documentsNamesInput, text string, resolve func([]T) ([]string, bool), overview bool) *DocumentsAdvice {
 	type group struct {
 		Name    string `json:"name"`
-		Folders []int  `json:"folders"`
+		Folders []T    `json:"folders"`
 		Reason  string `json:"reason"`
 	}
 	var reply struct {
 		Observation string  `json:"observation"`
 		Question    string  `json:"question"`
-		Next        []int   `json:"next"`
+		Next        []T     `json:"next"`
 		Group       *group  `json:"group"` // single-group replies from older managers
 		Groups      []group `json:"groups"`
 	}
@@ -152,8 +172,8 @@ func (in documentsNamesInput) parse(text string) *DocumentsAdvice {
 	if !slices.ContainsFunc(in.Folders, mentions) && !slices.ContainsFunc(in.Files, mentions) {
 		return nil
 	}
-	next, ok := in.resolve(reply.Next)
-	if !ok || len(next) > 3 || (len(next) == 0 && len(in.Folders) > 0) {
+	next, ok := resolve(reply.Next)
+	if !ok || len(next) > 3 || (!overview && len(next) == 0 && len(in.Folders) > 0) {
 		return nil
 	}
 	out := &DocumentsAdvice{Observation: reply.Observation, Question: reply.Question, Next: next, Limited: in.Partial, Checked: slices.Concat(in.Folders, in.Files)}
@@ -168,7 +188,10 @@ func (in documentsNamesInput) parse(text string) *DocumentsAdvice {
 		return nil
 	}
 	for _, g := range reply.Groups {
-		members, ok := in.resolve(g.Folders)
+		members, ok := resolve(g.Folders)
+		if overview && !ok {
+			continue
+		}
 		if !ok || len(members) < 2 || len(members) > 12 || !adviceLine(g.Reason, 320) ||
 			!slices.ContainsFunc(members, func(name string) bool { return strings.Contains(g.Reason, name) }) ||
 			!safeLookName(g.Name) || strings.TrimSpace(g.Name) != g.Name || utf8.RuneCountInString(g.Name) > 64 {
@@ -177,6 +200,14 @@ func (in documentsNamesInput) parse(text string) *DocumentsAdvice {
 		slices.Sort(members)
 		if !slices.ContainsFunc(out.Groups, func(old FolderSuggestion) bool { return slices.Equal(old.Folders, members) }) {
 			out.Groups = append(out.Groups, FolderSuggestion{Name: g.Name, Folders: members, Reason: g.Reason})
+		}
+	}
+	if overview && len(reply.Groups) > 0 {
+		if len(out.Groups) == 0 {
+			return nil
+		}
+		if len(out.Next) == 0 {
+			out.Next = []string{out.Groups[0].Folders[0]}
 		}
 	}
 	return out

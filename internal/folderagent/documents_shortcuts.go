@@ -2,13 +2,13 @@ package folderagent
 
 import (
 	"context"
-	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/fileparser"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -44,6 +44,7 @@ func (d *DocumentsLook) changeFavorite(q DocumentsChoice) error {
 type documentReadOffer struct {
 	proof   string
 	expires time.Time
+	preview bool
 }
 
 type DocumentRead struct {
@@ -85,7 +86,7 @@ func (s *Service) ReadDocumentOnce(ctx context.Context, owner, id, revision, nam
 	}
 	proof := documentsRef(owner, id, revision, name)
 	if approval == "" {
-		key, err := s.documentOffer(proof)
+		key, err := s.documentOffer(proof, false)
 		return DocumentRead{Approval: key}, err
 	}
 	if !s.checkDocumentOffer(approval, proof, true) {
@@ -104,7 +105,7 @@ func (s *Service) ReadDocumentOnce(ctx context.Context, owner, id, revision, nam
 	}
 	// A receipt witnesses the exact bytes of a local read. It is never a
 	// send approval. No document text is stored in the offer table.
-	receipt, err := s.documentOffer(excerptProof(owner, id, revision, name, excerpt.Text))
+	receipt, err := s.documentOffer(excerptProof(owner, id, revision, name, excerpt.Text), false)
 	if err != nil {
 		return no, err
 	}
@@ -115,23 +116,31 @@ func excerptProof(owner, id, revision, name, text string) string {
 	return scopeHash([]string{"local-excerpt", owner, id, revision, name, text})
 }
 
-func (s *Service) documentOffer(proof string) (string, error) {
+func (s *Service) documentOffer(proof string, preview bool) (string, error) {
 	now := s.deps.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.documentReads == nil {
 		s.documentReads = make(map[string]documentReadOffer)
 	}
+	// Changing any of 96 checkboxes can issue a new preview. Evict an
+	// old preview under pressure, never an outstanding local read.
+	oldest := ""
 	for key, offer := range s.documentReads {
 		if !offer.expires.After(now) || offer.proof == proof {
 			delete(s.documentReads, key)
+		} else if offer.preview && (oldest == "" || offer.expires.Before(s.documentReads[oldest].expires)) {
+			oldest = key
 		}
 	}
 	if len(s.documentReads) >= 64 {
-		return "", ErrUnavailable
+		if oldest == "" {
+			return "", ErrUnavailable
+		}
+		delete(s.documentReads, oldest)
 	}
 	key := newToken()
-	s.documentReads[key] = documentReadOffer{proof, now.Add(5 * time.Minute)}
+	s.documentReads[key] = documentReadOffer{proof, now.Add(5 * time.Minute), preview}
 	return key, nil
 }
 

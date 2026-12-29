@@ -277,6 +277,11 @@ func (r *Record) documentsSummary() DocumentsSummary {
 		out.Reused = reused
 		out.CanAsk = out.ReviewCount > len(reused)
 		out.ReviewNames = slices.Concat(batch.Folders, batch.Files)
+	} else if out.NamesChecked > 0 && len(out.Suggestions) == 0 {
+		// A valid review may have found no collection. Let the owner
+		// try a narrower selection without changing cumulative coverage.
+		batch := r.namesInput()
+		out.ReviewNames = slices.Concat(batch.Folders, batch.Files)
 	}
 	active := out.progress(checked)
 	if len(out.Suggestions) > 0 {
