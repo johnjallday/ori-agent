@@ -1,4 +1,5 @@
 import { illustratedFolder } from './documents-folder-art.js';
+import { canGroupNames, chooseNames, nameIcon } from './documents-names.js';
 
 const many = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
@@ -138,22 +139,30 @@ export function connectionBrief({ node, panel }, active) {
   panel.append(body);
 }
 
-export function evidence({ node, panel, button }, data, shared, back) {
+export function evidence({ node, panel, button }, data, shared, back, share) {
+  const local = !data.names_checked && !data.suggestions?.length;
   panel.append(
     node(
       'p',
-      'The first look used top-level names only. Listing more folders or sharing excerpts requires another choice.',
+      local
+        ? 'These items are directly inside Documents. This list shows their names only.'
+        : 'The first look used top-level names only. Listing more folders or sharing excerpts requires another choice.',
       'doc-lead'
     )
   );
   if (data.overview)
     panel.append(namedLine(node, data.overview, data.folders || [], 'doc-observation'));
   const checked = new Set(data.checked_names);
-  const names = [...(data.folders || []), ...(data.files || []).map(f => f.name)];
+  const folders = new Set(data.folders);
+  const names = [...folders, ...(data.files || []).map(f => f.name)];
   const section = (title, items) => {
     if (!items.length) return;
     const list = node('ul', '', 'doc-evidence');
-    for (const item of items) list.append(node('li', item));
+    for (const item of items) {
+      const row = node('li', '');
+      row.append(nameIcon(node, folders.has(item)), node('span', item));
+      list.append(row);
+    }
     panel.append(node('h3', `${title} · ${items.length}`), list);
   };
   section(
@@ -161,12 +170,17 @@ export function evidence({ node, panel, button }, data, shared, back) {
     names.filter(n => checked.has(n))
   );
   section(
-    'Listed locally without a model review',
+    local ? 'Listed on this Mac' : 'Listed locally without a model review',
     names.filter(n => !checked.has(n))
   );
   if (shared.length) {
     panel.append(node('h3', 'Excerpts shared during this visit'));
     for (const row of shared) panel.append(citation(node, { name: row.name, quote: row.text }));
   }
-  panel.append(button('Back to report', back));
+  const previous = button('Back to report', back);
+  if (local && canGroupNames(data)) {
+    const actions = node('div', '', 'doc-actions doc-intro-actions');
+    actions.append(previous, button(chooseNames, share, true));
+    panel.append(actions);
+  } else panel.append(previous);
 }

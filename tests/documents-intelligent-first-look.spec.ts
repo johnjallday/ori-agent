@@ -161,8 +161,8 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await Promise.all([page.waitForEvent('load'), button('Start first look').click()]);
   await manager.click();
   if (claude) {
-    await button('Choose names to share').click();
-    await button('Send and review').click();
+    await button('Choose files and folders').click();
+    await button('Share selected names').click();
     await expect(card).toContainText('names reviewed', { timeout: 55000 });
     const observation = await card.locator('.documents-observation').innerText();
     await button('View evidence').click();

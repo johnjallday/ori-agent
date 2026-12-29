@@ -300,6 +300,125 @@
       display: grid;
       gap: 0.4rem;
     }
+    & .doc-location {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 0.45rem;
+      & strong,
+      & .doc-location-child {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+      }
+      & strong {
+        color: var(--heading);
+        font-size: 1rem;
+      }
+      & strong .doc-name-folder {
+        width: 1.65rem;
+      }
+      & .btn {
+        grid-area: 1 / 2 / 3;
+        padding-inline: 0;
+        & i {
+          margin-inline-start: 0.5rem;
+        }
+      }
+    }
+    & .doc-location .btn,
+    & .doc-intro-actions .doc-options {
+      background: none !important;
+      color: var(--mint) !important;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    & .doc-location-child {
+      position: relative;
+      padding-inline-start: 2.25rem;
+      font-size: 0.94rem;
+      &::before {
+        content: "";
+        position: absolute;
+        inset: -0.35rem auto auto 0.8rem;
+        width: 1rem;
+        height: 1.1rem;
+        border: solid var(--muted);
+        border-width: 0 0 1px 1px;
+        border-radius: 0 0 0 0.45rem;
+      }
+      & small {
+        background: var(--well);
+        border: 1px solid var(--edge);
+        padding: 0.1rem 0.45rem;
+        border-radius: 0.4rem;
+        font-size: 0.75rem;
+        white-space: nowrap;
+      }
+    }
+    & .doc-intro {
+      border-top: 1px solid var(--edge);
+      margin-block-start: 1.2rem;
+      & h3 {
+        font-size: 1.45rem;
+        text-wrap: balance;
+      }
+      & p + p {
+        margin-top: 0.55rem;
+      }
+    }
+    & .doc-example,
+    & .doc-example-pair,
+    & .doc-example-pair > span {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+    & .doc-example {
+      padding: 0.8rem 1.1rem;
+      margin-block: 0.9rem;
+      border: 1px solid var(--edge);
+      border-radius: 0.75rem;
+      background: var(--well);
+      & small {
+        padding-right: 1.1rem;
+        border-right: 1px solid var(--edge);
+      }
+    }
+    & .doc-example-pair {
+      flex: 1;
+      justify-content: space-evenly;
+      & > span {
+        font-weight: 600;
+        color: var(--heading);
+      }
+      & .doc-name-folder {
+        width: 2.1rem;
+      }
+      & > span:first-child .doc-name-folder {
+        color: #75bce4;
+      }
+      & > span:last-child {
+        color: var(--mint);
+        & i {
+          font-size: 1.85rem;
+          line-height: 1;
+        }
+      }
+      & .bi-arrow-right {
+        font-size: 1.4rem;
+      }
+    }
+    & .doc-intro-actions {
+      justify-content: flex-start;
+      padding-bottom: 0.35rem;
+      & .btn-primary {
+        margin-inline-start: auto;
+      }
+      & .doc-options {
+        padding-inline: 0.65rem;
+      }
+    }
     & .doc-checks,
     & .doc-evidence {
       display: grid;
@@ -319,6 +438,57 @@
       color: var(--heading);
       font-size: 0.94rem;
       align-items: center;
+    }
+    & .doc-evidence li {
+      display: flex;
+      gap: 0.6rem;
+    }
+    & .doc-names {
+      --row: 2.75rem;
+      --gap: 0.3125rem;
+      --rows: 7;
+      grid-auto-rows: minmax(var(--row), auto);
+      gap: var(--gap) 0.75rem;
+      padding: 0;
+      max-height: calc(var(--rows) * (var(--row) + var(--gap)) - var(--gap));
+      @media (max-height: 900px) {
+        --rows: 6;
+      }
+      @media (max-height: 820px) {
+        --rows: 5;
+      }
+      @media (max-height: 785px) {
+        --rows: 4;
+      }
+      @media (max-height: 730px) {
+        --rows: 3;
+      }
+      margin-block-start: 0.25rem;
+      scrollbar-width: thin;
+      & .doc-check {
+        padding: 0.4rem 0.6rem;
+        font-size: 0.875rem;
+        min-width: 0;
+        &:has(:focus-visible) {
+          outline: 2px solid var(--mint);
+          outline-offset: -2px;
+        }
+      }
+    }
+    & .doc-name-preview.doc-payload {
+      padding: 0.8rem 1rem;
+      border-radius: 0.65rem;
+      & > * + * {
+        margin-top: 0.45rem;
+      }
+      & details {
+        border: none;
+        padding: 0;
+        font-size: 0.875rem;
+      }
+      & summary {
+        color: var(--mint);
+      }
     }
     & .doc-check:has(:checked) {
       background: var(--wash);
@@ -465,8 +635,122 @@
   &:not(:has([data-screen="options"])) > .documents-look__actions {
     display: none;
   }
+  @media (max-width: 620px), (max-height: 700px) {
+    & [data-documents-report]:has(.doc-names) {
+      & .doc-title {
+        margin-bottom: 0.5rem;
+      }
+      & > .doc-between {
+        margin-top: 0.25rem;
+      }
+      & .doc-actions {
+        margin-top: 0.5rem;
+        padding-block: 0.55rem 0;
+      }
+      & .doc-name-preview.doc-payload {
+        padding: 0.6rem 0.7rem;
+        & > p {
+          font-size: 0.875rem;
+        }
+        & > * + * {
+          margin-top: 0.35rem;
+        }
+      }
+    }
+  }
   @media (max-width: 620px) {
+    max-width: 96vw;
     scroll-padding-bottom: 5rem;
+    & [data-documents-report] {
+      & .doc-location strong {
+        font-size: 0.92rem;
+        gap: 0.35rem;
+      }
+      & .doc-location .btn {
+        grid-area: 1 / 2;
+        font-size: 0.82rem;
+      }
+      & .doc-location .doc-location-child {
+        grid-column: 1 / -1;
+        padding-inline-start: 1.9rem;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 0.32rem;
+        align-items: start;
+        font-size: 0.89rem;
+        & small {
+          grid-column: 2;
+          justify-self: start;
+        }
+      }
+      & .doc-intro {
+        margin-top: 0.8rem;
+        font-size: 0.94rem;
+        & h3 {
+          margin-top: 0.8rem;
+          font-size: 1.3rem;
+        }
+      }
+      & .doc-example {
+        display: block;
+        padding: 0.5rem;
+        & small {
+          display: block;
+          text-align: center;
+          padding-right: 0;
+          border: none;
+          margin-bottom: 0.32rem;
+        }
+      }
+      & .doc-example-pair {
+        font-size: 0.86rem;
+        gap: 0.25rem;
+        & > span {
+          flex-direction: column;
+          gap: 0.25rem;
+        }
+        & > i {
+          margin-bottom: 1.3rem;
+        }
+      }
+      &:has(.doc-names) .doc-actions,
+      & .doc-actions.doc-intro-actions {
+        position: static;
+        & .btn-primary {
+          flex-basis: 100%;
+          order: -1;
+        }
+      }
+      & .doc-actions.doc-intro-actions {
+        margin-top: 0.6rem;
+        padding-bottom: 0;
+        & .btn:not(.btn-primary) {
+          flex: 1 1 0;
+          font-size: 0.8125rem;
+          padding-inline: 0;
+        }
+      }
+      & .doc-names {
+        --rows: 4;
+      }
+      &:has(.doc-names) > .doc-between {
+        font-size: 0.85rem;
+        gap: 0.25rem;
+        & .btn {
+          padding-inline: 0.1rem;
+          font-size: inherit;
+        }
+      }
+      & .doc-question {
+        gap: 0.15rem 0.5rem;
+        & strong {
+          font-size: 1.05rem;
+        }
+        & small {
+          font-size: 0.77rem;
+        }
+      }
+    }
     & [data-documents-report] .doc-basis {
       gap: 0.1rem;
       margin-top: 0.4rem;
@@ -500,7 +784,9 @@
       height: 3rem;
     }
     & > .documents-look__byline strong {
-      max-width: 54%;
+      flex: 1;
+      min-width: 0;
+      max-width: none;
       font-size: 0.63rem;
     }
     & [data-documents-report] .doc-shelf {
@@ -540,6 +826,78 @@
       flex: 1 1 auto;
       padding-inline: 0.45rem;
       font-size: 0.84rem;
+    }
+  }
+  @media (max-width: 370px) {
+    & > .documents-look__byline {
+      gap: 0.5rem;
+      & [data-documents-face] {
+        width: 2.5rem;
+        height: 2.5rem;
+      }
+    }
+    & [data-documents-report] {
+      & .doc-title {
+        padding-inline: 4rem 3.5rem;
+      }
+      & .doc-location .btn i {
+        display: none;
+      }
+      & .doc-names {
+        --rows: 3;
+      }
+    }
+  }
+}
+
+/* The saved-name chooser is shared by First look and Library. */
+:is([data-documents-report], .doc-library-review) {
+  & .doc-name-folder {
+    flex: none;
+    width: 1.32rem;
+    color: #edb65d;
+    line-height: 1;
+    & svg {
+      display: block;
+      width: 100%;
+    }
+  }
+  & .bi-file-earmark-text-fill {
+    font-size: 1.1rem;
+    line-height: 1;
+  }
+  & .doc-names-privacy {
+    display: flex;
+    gap: 0.45rem;
+    font-size: 0.88rem;
+    & i {
+      color: var(--mint, var(--accent));
+    }
+  }
+  & .doc-question strong {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    color: var(--heading, var(--ink));
+    font:
+      600 1.16rem/1.25 Georgia,
+      serif;
+    & i {
+      color: var(--mint, var(--accent));
+    }
+  }
+  & .doc-selected ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    gap: 0.45rem;
+    list-style: none;
+    padding: 0;
+    margin: 0.6rem 0;
+    & li {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      overflow-wrap: anywhere;
     }
   }
 }

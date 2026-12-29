@@ -1,3 +1,12 @@
+import {
+  chooseNames,
+  nameIcon,
+  namesPreview,
+  namesPrivacy,
+  reviewFolders,
+  selectedNames
+} from './documents-names.js';
+
 // All private text stays in this dialog's lifetime. No excerpt is attached to
 // the persistent draft, to a chat or to a Library save.
 export function documentsExplore({
@@ -12,9 +21,12 @@ export function documentsExplore({
   back,
   recover,
   excludedExcerpts = new Set(),
+  excludedNames = new Set(),
   complete,
   access
 }) {
+  // A recovered report can withhold additional names. Keep local opt-outs too.
+  for (const name of data.withheld || []) excludedNames.add(name);
   const revision = data.revision;
   let pending;
   let sendingNames = false;
@@ -42,14 +54,16 @@ export function documentsExplore({
       ask: fields => request({ revision, ...fields }, signal)
     };
   }
-  function check(name, checked, onchange) {
+  function check(name, checked, onchange, folders) {
     const label = node('label', '', 'doc-check');
     const input = node('input', '');
     input.type = 'checkbox';
     input.checked = checked;
     input.value = name;
     input.onchange = onchange;
-    label.append(input, node('span', name));
+    label.append(input);
+    if (folders) label.append(nameIcon(node, folders.has(name)));
+    label.append(node('span', name));
     return { label, input };
   }
   function footer(left, right) {
@@ -133,42 +147,51 @@ export function documentsExplore({
 
   function share(rows) {
     const excerpts = Boolean(rows);
-    begin(excerpts ? 'Choose what to share' : 'Choose names to share');
-    const excluded = excerpts ? excludedExcerpts : new Set(data.withheld);
+    begin(excerpts ? 'Choose what to share' : chooseNames);
+    const excluded = excerpts ? excludedExcerpts : excludedNames;
     const names = rows?.map(r => r.name) || data.review_names || [];
+    const folders = excerpts ? null : reviewFolders(data);
     panel.append(
-      node(
-        'p',
-        excerpts
-          ? `Read locally. Uncheck any excerpts you want to leave out of ${manager}’s request.`
-          : `Choose which top-level names ${manager} can send to the model. No paths or contents. You can keep the entire list on this device.`,
-        'doc-lead'
-      )
+      excerpts
+        ? node(
+            'p',
+            `Read locally. Uncheck any excerpts you want to leave out of ${manager}’s request.`,
+            'doc-lead'
+          )
+        : namesPrivacy(
+            node,
+            'Only the names you approve will be shared with AI. File contents and paths stay on your Mac.'
+          )
     );
     if (!excerpts && data.reused?.length)
       panel.append(node('p', `Earlier names available for context · ${data.reused.join(' · ')}`));
-    const list = node('div', '', 'doc-checks');
-    const count = node('small', '');
+    const list = node('div', '', excerpts ? 'doc-checks' : 'doc-checks doc-names');
+    list.setAttribute('role', 'group');
+    list.setAttribute('aria-label', excerpts ? 'Excerpts' : 'File and folder names');
+    const count = node(excerpts ? 'small' : 'strong', '');
+    count.setAttribute('aria-live', 'polite');
     const all = button('Clear selection', () => {
       const checked = !boxes.some(box => box.checked);
       for (const box of boxes) box.checked = checked;
       refresh();
     });
     const boxes = names.map(name => {
-      const { label, input } = check(name, !excluded.has(name), refresh);
+      const { label, input } = check(name, !excluded.has(name), refresh, folders);
       list.append(label);
       return input;
     });
     const bar = node('div', '', 'doc-between');
     bar.append(count, all);
-    const preview = node('section', '', 'doc-payload');
+    const preview = node('section', '', excerpts ? 'doc-payload' : 'doc-payload doc-name-preview');
     const info = node('p', '', 'form-text');
     info.setAttribute('role', 'status');
-    const send = button('Send and review', null, true);
+    const send = button(excerpts ? 'Send and review' : 'Share selected names', null, true);
     const change = button(excerpts ? 'Change files' : 'Keep it local', () =>
       excerpts ? read(names) : leave()
     );
-    panel.append(list, bar, preview, info);
+    if (excerpts) panel.append(list, bar);
+    else panel.append(bar, list);
+    panel.append(preview, info);
     footer(change, send);
     async function refresh() {
       const job = run();
@@ -179,12 +202,13 @@ export function documentsExplore({
         else excluded.add(box.value);
       }
       const selected = boxes.filter(b => b.checked).map(b => b.value);
-      count.textContent = `${selected.length} of ${names.length} selected`;
+      count.textContent = `${selected.length} of ${names.length} ${excerpts ? 'excerpts' : 'names'} selected`;
       all.textContent = selected.length ? 'Clear selection' : 'Select all';
       const chosen = rows?.filter(row => selected.includes(row.name));
       const selection = excerpts
         ? { excerpts: chosen.map(({ name, text, receipt }) => ({ name, text, receipt })) }
         : { names: selected };
+      const expanded = preview.querySelector('.doc-selected')?.open;
       preview.replaceChildren();
       for (const row of chosen || []) {
         preview.append(node('strong', row.name), node('blockquote', row.text));
@@ -193,6 +217,16 @@ export function documentsExplore({
       preview.hidden = !selected.length;
       if (!selected.length) {
         info.textContent = 'Nothing selected. Nothing to send.';
+        return;
+      }
+      if (!excerpts) preview.append(selectedNames(node, selected, folders, expanded));
+      // A new grouping needs two folders. A later batch may only have
+      // loose names left to review.
+      const folderCount = folders && selected.filter(name => folders.has(name)).length;
+      if (folders?.size >= 2 && folderCount < 2) {
+        info.textContent = folderCount
+          ? 'Choose one more folder to see a suggestion.'
+          : 'Choose at least two folders to see a suggestion.';
         return;
       }
       info.textContent = 'Checking the selection and destination…';
@@ -213,20 +247,17 @@ export function documentsExplore({
         return;
       }
       if (!job.current()) return;
-      const heading = node('div', '', 'doc-between');
-      heading.append(
-        node('strong', 'Exact request'),
-        node('small', `${plan.provider} · ${plan.model}`)
-      );
-      preview.prepend(
-        heading,
-        node(
-          'p',
-          excerpts
-            ? 'Which folders do these excerpts connect? Use only the text below.'
-            : 'Suggest collections and explain connections using the selected names.'
-        )
-      );
+      const model = `${plan.provider} · ${plan.model}`;
+      if (excerpts) {
+        const heading = node('div', '', 'doc-between');
+        heading.append(node('strong', 'Exact request'), node('small', model));
+        preview.prepend(
+          heading,
+          node('p', 'Which folders do these excerpts connect? Use only the text below.')
+        );
+      } else {
+        namesPreview({ node, preview, manager }, model, folders);
+      }
       const details = node('details', '');
       details.append(
         node('summary', 'Full instructions and data'),

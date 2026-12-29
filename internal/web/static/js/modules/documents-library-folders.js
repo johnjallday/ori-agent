@@ -316,7 +316,6 @@ export function libraryCollection(ui, handoff) {
       start: title => {
         ui.show('shelves', title);
         body.append(panel);
-        ui.dialog.querySelector('h3').focus();
       },
       back: () => open(data.group?.collection_id),
       recover: message =>
@@ -339,6 +338,9 @@ export function libraryCollection(ui, handoff) {
       }
     });
     review.share();
+    const heading = ui.dialog.querySelector('h3');
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: 'start', behavior: 'instant' });
     body.cancelReview = () => {
       delete body.cancelReview;
       if (review.cancel()) {

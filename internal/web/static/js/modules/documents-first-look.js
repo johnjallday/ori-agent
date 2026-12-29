@@ -1,4 +1,5 @@
 import { documentsExplore } from './documents-explore.js';
+import { chooseNames, insideDocuments } from './documents-names.js';
 import {
   reportGroups,
   overviewLead,
@@ -60,7 +61,9 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
       art.setAttribute('aria-hidden', 'true');
       control.prepend(art);
     }
-    if (['Review collections', 'Send and review'].includes(label)) {
+    if (
+      [chooseNames, 'Share selected names', 'Review collections', 'Send and review'].includes(label)
+    ) {
       const arrow = node('i', '', 'bi bi-arrow-right ms-2');
       arrow.setAttribute('aria-hidden', 'true');
       control.append(arrow);
@@ -73,6 +76,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
   const drafts = new Map();
   const undoDrafts = new Map();
   const excludedExcerpts = new Set();
+  const excludedNames = new Set();
   const ui = { node, button, panel };
   let screen = 'report';
   let activeId = report.suggestions?.find(g => !g.group)?.id;
@@ -84,6 +88,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
     drafts.clear();
     undoDrafts.clear();
     excludedExcerpts.clear();
+    excludedNames.clear();
     shared = [];
     links = [];
     delete panel.cancelReview;
@@ -146,7 +151,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
           ? 'Review collections'
           : groups.length || data.names_checked
             ? 'What I found in Documents'
-            : 'Names on this device',
+            : 'Inside Documents',
       screen
     );
     const status = node('p', message, 'doc-status');
@@ -168,6 +173,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
       back,
       recover: message => recover(data.revision, message),
       excludedExcerpts,
+      excludedNames,
       access: library ? () => library({ access: true }) : null,
       complete: (result, chosen) => {
         if (result.report) {
@@ -241,6 +247,32 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
       });
       return;
     }
+    const showOptions = () => {
+      screen = 'options';
+      draw(raw);
+    };
+    const view = () => {
+      start(
+        data.names_checked ? 'What ' + draft.manager.name + ' reviewed' : 'Items in Documents',
+        'evidence'
+      );
+      evidence(
+        ui,
+        data,
+        shared,
+        () => back(),
+        () => review.share()
+      );
+    };
+    if (!active && !data.names_checked) {
+      insideDocuments(ui, data, {
+        view,
+        options: showOptions,
+        library,
+        share: () => review.share()
+      });
+      return;
+    }
     if (editing) {
       const bar = node('div', '', 'doc-between');
       bar.append(
@@ -309,7 +341,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
           node(
             'p',
             data.can_ask
-              ? 'Choose names to share if you’d like collection suggestions.'
+              ? 'Choose more names to look for folders that go together.'
               : 'No collection suggested yet. You can group folders yourself under More options.'
           )
         );
@@ -326,14 +358,8 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
               ? ' · ' + countOf(shared.length, 'excerpt') + ' shared this visit'
               : ' · Names only')
         ),
-        button('View evidence', () => {
-          start('What ' + draft.manager.name + ' reviewed', 'evidence');
-          evidence(ui, data, shared, () => back());
-        }),
-        button('More options', () => {
-          screen = 'options';
-          draw(raw);
-        })
+        button('View evidence', view),
+        button('More options', showOptions)
       );
       panel.append(basis);
       const actions = node('div', '', 'doc-actions');
@@ -344,9 +370,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
       if (!active && !data.can_ask && data.review_names?.length)
         actions.append(button('Choose names again', () => review.share(), true));
       else if (data.can_ask && (!active || !data.names_checked))
-        actions.append(
-          button('Choose names to share', () => review.share(), !data.names_checked || !active)
-        );
+        actions.append(button(chooseNames, () => review.share(), !data.names_checked || !active));
       if (active)
         actions.append(
           button(
@@ -388,7 +412,7 @@ function renderOptions({
       `${countOf(folders.length, 'folder')} · ${countOf(files.length, 'loose file')} · ${countOf(pending.length, 'folder')} not listed inside. The first look read no file contents.`
     )
   );
-  if (data.can_ask) more.append(button('Choose names to share', share));
+  if (data.can_ask) more.append(button(chooseNames, share));
   if (data.basis) more.append(node('small', data.basis));
   const ungrouped = library ? () => library({ room: 'ungrouped' }) : null;
   discoveryProgress({ node, button, body: more, ungrouped }, data, () => host.close());
