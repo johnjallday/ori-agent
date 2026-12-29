@@ -113,7 +113,8 @@ test('distinct folder totals account for overlap, exclusions and skipped collect
     ]
   };
   const groups = reportGroups(data, []);
-  assert.match(overviewLead(data, groups), /2 collections across 3 of 4/);
+  data.overview = 'A looks related to B.';
+  assert.equal(overviewLead(data, groups), 'I see 2 collections across 3 of 4 listed folders.');
   groups[0].group = { folders: ['A', 'D'], collection_id: 'kept' };
   assert.match(overviewLead(data, groups), /across 4 of 4/);
 });

@@ -48,6 +48,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
     );
     control.type = 'button';
     const icon = {
+      'More options': 'three-dots',
       'Explore further': 'search',
       'View evidence': 'eye',
       'Back to report': 'arrow-left',
@@ -73,7 +74,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
   const undoDrafts = new Map();
   const excludedExcerpts = new Set();
   const ui = { node, button, panel };
-  let editing = false;
+  let screen = 'report';
   let activeId = report.suggestions?.find(g => !g.group)?.id;
   let review;
   let shared = [];
@@ -118,13 +119,15 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
       );
       return;
     }
-    editing = false;
+    screen = 'report';
     const changed = latest.first_look.revision !== revision;
     if (changed) activeId = latest.first_look.suggestions?.find(g => !g.group && !g.local)?.id;
     draw(latest.first_look, changed ? 'Restored the latest saved report.' : message);
   }
   function draw(raw, message = '', previous = null) {
     review?.cancel();
+    const editing = screen === 'editor';
+    const options = screen === 'options';
     const groups = reportGroups(raw, links);
     const active = groups.find(g => g.id === activeId) || groups.find(g => !g.group) || groups[0];
     const data = active
@@ -135,22 +138,22 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
           next: raw.next
         }
       : raw;
-    const folders = data.folders || [],
-      files = data.files || [];
-    const pending = folders.filter(name => !Object.hasOwn(data.listed || {}, name));
+    const folders = data.folders || [];
     const title = start(
-      editing
-        ? 'Review collections'
-        : groups.length || data.names_checked
-          ? 'What I found in Documents'
-          : 'Names on this device',
-      editing ? 'editor' : 'report'
+      options
+        ? 'First look options'
+        : editing
+          ? 'Review collections'
+          : groups.length || data.names_checked
+            ? 'What I found in Documents'
+            : 'Names on this device',
+      screen
     );
     const status = node('p', message, 'doc-status');
     status.setAttribute('role', 'status');
     panel.append(status);
     const back = (text = '') => {
-      editing = false;
+      screen = 'report';
       draw(raw, text);
     };
     const library = draft.library_unavailable ? null : openLibrary;
@@ -170,6 +173,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
         if (result.report) {
           accept(result.report, data.revision);
           activeId = result.report.suggestions?.find(g => !g.group && !g.local)?.id;
+          screen = 'report';
           draw(result.report);
           return;
         }
@@ -221,6 +225,22 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
         status.append(button('Reload report', () => location.reload()));
       }
     }
+    if (options) {
+      const bar = node('div', '', 'doc-between');
+      bar.append(button('Back to report', () => back()));
+      panel.append(bar);
+      renderOptions({
+        ...ui,
+        data,
+        draft,
+        request,
+        choose,
+        host,
+        library,
+        share: () => review.share()
+      });
+      return;
+    }
     if (editing) {
       const bar = node('div', '', 'doc-between');
       bar.append(
@@ -228,10 +248,11 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
         node('small', `${data.pending} of ${groups.length} left to review`)
       );
       panel.append(bar);
+    } else {
+      panel.append(
+        namedLine(node, overviewLead(data, groups), folders, 'doc-lead documents-observation')
+      );
     }
-    panel.append(
-      namedLine(node, overviewLead(data, groups), folders, 'doc-lead documents-observation')
-    );
     if (active)
       shelf(ui, groups, active, id => {
         activeId = id;
@@ -282,12 +303,14 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
           )
         );
     } else {
-      if (active) connectionBrief(ui, { ...data, readable: available }, active);
+      if (active) connectionBrief(ui, active);
       else if (folders.length)
         panel.append(
           node(
             'p',
-            'No collection suggested yet. Choose names to review or group folders yourself in Ungrouped.'
+            data.can_ask
+              ? 'Choose names to share if you’d like collection suggestions.'
+              : 'No collection suggested yet. You can group folders yourself under More options.'
           )
         );
       const basis = node('div', '', 'doc-between doc-basis');
@@ -298,21 +321,26 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
         node(
           'small',
           counts +
-            ' · ' +
+            (data.partial || data.more ? ' · Partial listing' : '') +
             (shared.length
-              ? countOf(shared.length, 'excerpt') + ' shared this visit'
-              : 'First look used names only')
+              ? ' · ' + countOf(shared.length, 'excerpt') + ' shared this visit'
+              : ' · Names only')
         ),
         button('View evidence', () => {
           start('What ' + draft.manager.name + ' reviewed', 'evidence');
           evidence(ui, data, shared, () => back());
+        }),
+        button('More options', () => {
+          screen = 'options';
+          draw(raw);
         })
       );
       panel.append(basis);
       const actions = node('div', '', 'doc-actions');
       if (available.length && groups.some(g => !g.group || g.group.collection_id))
         actions.append(button('Explore further', () => review.read()));
-      else if (library) actions.append(button('Open Library', () => library({})));
+      else if (library && (!active || data.names_checked || !data.can_ask))
+        actions.append(button('Open Library', () => library({})));
       if (!active && !data.can_ask && data.review_names?.length)
         actions.append(button('Choose names again', () => review.share(), true));
       else if (data.can_ask && (!active || !data.names_checked))
@@ -324,105 +352,126 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
           button(
             data.pending ? 'Review collections' : 'Revisit collections',
             () => {
-              editing = true;
+              screen = 'editor';
               draw(raw);
             },
             Boolean(data.names_checked || !data.can_ask)
           )
         );
-      panel.append(actions);
+      if (actions.childElementCount) panel.append(actions);
     }
-    const more = node('div', '', 'doc-more');
-    more.append(
-      node(
-        'small',
-        `${countOf(folders.length, 'folder')} · ${countOf(files.length, 'loose file')} · ${countOf(pending.length, 'folder')} not listed inside. The first look read no file contents.`
-      )
-    );
-    if (!editing && active && data.names_checked && data.can_ask)
-      more.append(button('Choose names to share', () => review.share()));
-    if (data.basis) more.append(node('small', data.basis));
-    const ungrouped = library ? () => library({ room: 'ungrouped' }) : null;
-    discoveryProgress({ node, button, body: more, ungrouped }, data, () => host.close());
-    discoveryActions({ node, button, body: more }, { ...data, can_ask: false }, choose);
-    panel.append(more);
-    if (editing) return;
-    if (data.question && draft.organizing_interview) {
-      const ask = node('div', '', 'documents-question');
-      ask.append(
-        node('p', data.question),
-        button(
-          `Answer ${draft.manager.name}`,
-          () => host.querySelector('[data-documents-organize]').click(),
-          !data.members?.length
-        )
-      );
-      panel.append(ask);
-    }
-    if (folders.length) {
-      const suggested = (data.next || []).filter(name => pending.includes(name));
-      const list = node('details', '');
-      list.append(
-        node(
-          'summary',
-          suggested.length
-            ? `Choose folders to list next · ${suggested.length} suggested`
-            : 'Choose folders to list next'
-        ),
-        node(
-          'p',
-          'Pick up to three. I’ll list one level of names and dates, not file contents. Nothing is indexed.',
-          'form-text'
-        )
-      );
-      const boxes = [];
-      const submit = button('List selected folders', () =>
-        choose(
-          'list',
-          { folders: boxes.filter(b => b.checked).map(b => b.value) },
-          'Saved the selected listings.'
-        )
-      );
-      submit.disabled = true;
-      for (const name of [...suggested, ...folders.filter(f => !suggested.includes(f))]) {
-        if (Object.hasOwn(data.listed || {}, name)) {
-          const row = data.listed[name];
-          list.append(
-            node('strong', name),
-            node('p', (row.names || []).map(n => n.name).join(' · ') || 'No visible names.')
-          );
-          if (row.partial) list.append(node('p', 'Partial listing · up to 40 names shown.'));
-          continue;
-        }
-        const label = node('label', '');
-        const box = node('input', '');
-        box.type = 'checkbox';
-        box.value = name;
-        boxes.push(box);
-        box.onchange = () => {
-          const count = boxes.filter(b => b.checked).length;
-          submit.disabled = !count;
-          for (const b of boxes) b.disabled = !b.checked && count >= 3;
-        };
-        label.append(box, name);
-        if (suggested.includes(name)) label.append(node('small', 'Suggested', 'form-text'));
-        list.append(label);
-      }
-      if (pending.length) list.append(submit);
-      panel.append(list);
-    }
-    if (library) panel.append(tagIntroduction(draft.workspace_id, draft.manager.name));
-    renderShortcuts({
-      panel,
-      node,
-      button,
-      choose,
-      data,
-      request,
-      openLibrary: draft.library_unavailable ? null : openLibrary
-    });
   }
   draw(report);
+}
+
+// The optional tools can include thousands of folder controls. Build them
+// only on request and leave the active collection and edits in this dialog.
+function renderOptions({
+  panel,
+  node,
+  button,
+  data,
+  draft,
+  request,
+  choose,
+  host,
+  library,
+  share
+}) {
+  const folders = data.folders || [];
+  const files = data.files || [];
+  const pending = folders.filter(name => !Object.hasOwn(data.listed || {}, name));
+  const more = node('div', '', 'doc-more');
+  more.append(
+    node(
+      'small',
+      `${countOf(folders.length, 'folder')} · ${countOf(files.length, 'loose file')} · ${countOf(pending.length, 'folder')} not listed inside. The first look read no file contents.`
+    )
+  );
+  if (data.can_ask) more.append(button('Choose names to share', share));
+  if (data.basis) more.append(node('small', data.basis));
+  const ungrouped = library ? () => library({ room: 'ungrouped' }) : null;
+  discoveryProgress({ node, button, body: more, ungrouped }, data, () => host.close());
+  discoveryActions({ node, button, body: more }, { ...data, can_ask: false }, choose);
+  panel.append(more);
+  if (data.question && draft.organizing_interview) {
+    const ask = node('div', '', 'documents-question');
+    ask.append(
+      node('p', data.question),
+      button(
+        `Answer ${draft.manager.name}`,
+        () => host.querySelector('[data-documents-organize]').click(),
+        !data.members?.length
+      )
+    );
+    panel.append(ask);
+  }
+  if (folders.length) {
+    const suggested = (data.next || []).filter(name => pending.includes(name));
+    const list = node('details', '');
+    list.append(
+      node(
+        'summary',
+        suggested.length
+          ? `Choose folders to list next · ${suggested.length} suggested`
+          : 'Choose folders to list next'
+      ),
+      node(
+        'p',
+        'Pick up to three. I’ll list one level of names and dates, not file contents. Nothing is indexed.',
+        'form-text'
+      )
+    );
+    const boxes = [];
+    const submit = button('List selected folders', () =>
+      choose(
+        'list',
+        { folders: boxes.filter(b => b.checked).map(b => b.value) },
+        'Saved the selected listings.'
+      )
+    );
+    submit.disabled = true;
+    for (const name of [...suggested, ...folders.filter(f => !suggested.includes(f))]) {
+      if (Object.hasOwn(data.listed || {}, name)) {
+        const row = data.listed[name];
+        list.append(
+          node('strong', name),
+          node('p', (row.names || []).map(n => n.name).join(' · ') || 'No visible names.')
+        );
+        if (row.partial) list.append(node('p', 'Partial listing · up to 40 names shown.'));
+        continue;
+      }
+      const label = node('label', '');
+      const box = node('input', '');
+      box.type = 'checkbox';
+      box.value = name;
+      boxes.push(box);
+      box.onchange = () => {
+        const count = boxes.filter(b => b.checked).length;
+        submit.disabled = !count;
+        for (const b of boxes) b.disabled = !b.checked && count >= 3;
+      };
+      label.append(box, name);
+      if (suggested.includes(name)) label.append(node('small', 'Suggested', 'form-text'));
+      list.append(label);
+    }
+    if (pending.length) list.append(submit);
+    panel.append(list);
+  }
+  if (library) {
+    const tags = node('details', '');
+    tags.append(node('summary', 'Tags'), tagIntroduction(draft.workspace_id, draft.manager.name));
+    panel.append(tags);
+  }
+  renderShortcuts({
+    panel,
+    node,
+    button,
+    choose,
+    data,
+    request,
+    openLibrary: library
+  });
 }
 
 function countOf(n, label) {

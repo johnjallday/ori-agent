@@ -134,6 +134,8 @@ test('private tags connect two originals without indexing or AI', async ({
       card.getByRole('button', { name: 'Start first look' }).click()
     ]);
     await manager.click();
+    await card.getByRole('button', { name: 'More options' }).click();
+    await card.getByText('Tags', { exact: true }).click();
     await expect(card).toContainText('Find related files');
     expect(listing).toEqual([true]);
     await shot('introduction');
@@ -294,6 +296,8 @@ test('private tags connect two originals without indexing or AI', async ({
   await expect(pane).toContainText('Studio purchases');
   await page.goto('/workspaces/documents?mode=map');
   await manager.click();
+  await card.getByRole('button', { name: 'More options' }).click();
+  await card.getByText('Tags', { exact: true }).click();
   await card.getByText('Review tags', { exact: true }).click();
   await expect(dialog).toContainText('Studio purchases');
   await expect(

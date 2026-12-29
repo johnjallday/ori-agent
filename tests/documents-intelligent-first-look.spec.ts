@@ -96,9 +96,16 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   const manager = page.locator('[data-cmd-documents-manager]:visible').first();
   const card = page.locator('#workspaceDocumentsLook');
   const button = (name: string) => card.getByRole('button', { name, exact: true });
-  const libraryTools = () => card.getByText('Library, weekly review and access').click();
+  const options = () => button('More options').click();
+  const libraryTools = async () => {
+    await options();
+    await card.getByText('Library, weekly review and access').click();
+  };
   const shot = (name: string) =>
-    page.screenshot({ path: `tasks/evidence-documents-intelligent-first-look/${name}.png` });
+    page.screenshot({
+      path: `tasks/evidence-documents-intelligent-first-look/${name}.png`,
+      animations: 'disabled'
+    });
   const layout = async (width: number, theme: 'light' | 'dark', scene: string) => {
     await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
     await page.evaluate(
@@ -121,7 +128,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
     ).toBe(true);
     await expect
       .poll(() =>
-        button('Setup options').evaluate(el => {
+        button('Close').evaluate(el => {
           // Check the actual painted button after the theme transition settles.
           const luminance = (color: string) => {
             const [r, g, b] = color
@@ -156,14 +163,22 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   if (claude) {
     await button('Choose names to share').click();
     await button('Send and review').click();
-    await expect(card).toContainText('Model review', { timeout: 55000 });
+    await expect(card).toContainText('names reviewed', { timeout: 55000 });
+    const observation = await card.locator('.documents-observation').innerText();
+    await button('View evidence').click();
+    const modelObservation = await card.locator('.doc-observation').innerText();
+    expect([...names, 'Invoices', invoice].some(name => modelObservation.includes(name))).toBe(
+      true
+    );
+    await button('Back to report').click();
+    await options();
+    await expect(card).toContainText('Model review');
     await expect(card).toContainText('11 folders not listed inside');
     await expect(card).not.toContainText('Sessions.txt');
     await expect(card).toContainText(/Choose folders to list next · [1-3] suggested/);
-    const observation = await card.locator('.documents-observation').innerText();
-    expect([...names, 'Invoices', invoice].some(name => observation.includes(name))).toBe(true);
     const question = await card.locator('.documents-question p').innerText();
     expect(question).toMatch(/\?$/);
+    await button('Back to report').click();
     await layout(390, 'dark', 'model');
     await layout(1280, 'light', 'model');
     if (await button('Review collections').count()) {
@@ -174,6 +189,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
       await shot('model-group');
       await button('Back to report').click();
     }
+    await options();
     await card.getByText('Choose folders to list next').click();
     await expect(card.getByText('Suggested', { exact: true }).first()).toBeVisible();
     await expect(
@@ -186,6 +202,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
     await page.reload();
     await manager.click();
     await expect(card.locator('.documents-observation')).toHaveText(observation);
+    await options();
     await button('Setup options').click();
     const drawer = page.locator('.folder-agent-chat-card:visible').first();
     await expect(drawer).toBeVisible();
@@ -199,16 +216,21 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
     return;
   }
   await expect(card).toContainText('5 folders start with');
-  await expect(card).toContainText('Local summary');
-  await expect(card).toContainText('Do you usually look for these');
-  await expect(card).toContainText('6 folders not listed inside');
+  await expect(
+    card.locator('.documents-question, .discovery-progress, .doc-tags-intro')
+  ).toHaveCount(0);
+  await expect(button('Setup options')).toBeHidden();
   await shot('observation');
-  await expect(button('Setup options')).toBeVisible();
   await expect(card).not.toContainText('Sessions.txt');
   await layout(390, 'light', 'report');
   await layout(390, 'dark', 'report');
   await layout(1280, 'dark', 'report');
   await layout(1280, 'light', 'report');
+  await options();
+  await expect(card).toContainText('Local summary');
+  await expect(card).toContainText('Do you usually look for these');
+  await expect(card).toContainText('6 folders not listed inside');
+  await expect(button('Setup options')).toBeVisible();
   await card.getByText('Choose folders to list next').click();
   await card
     .locator('details')
@@ -221,6 +243,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await expect(card).toContainText('Sessions.txt');
   await shot('one-folder');
   expect(calls).toEqual(['folder-manager-look', 'documents-first-look']);
+  await button('Back to report').click();
   await button('Review collections').click();
   await card.locator('fieldset').getByLabel('UAD Notes').uncheck();
   await card.getByLabel('Collection name').fill('Studio tools');
@@ -283,6 +306,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await manager.click();
   await expect(card).toContainText(/left (the|these) folders separate/);
   const find = card.locator('summary').filter({ hasText: 'Find by name' });
+  await options();
   await find.click();
   await card.getByRole('searchbox').fill('Invoice');
   await expect(card.locator('article')).toHaveCount(1);
@@ -290,6 +314,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await expect(card).toContainText('Favorite saved');
   await page.reload();
   await manager.click();
+  await options();
   await find.click();
   await expect(card.getByRole('article').first()).toContainText('Remove favorite');
   await button('Review one-time read').click();
@@ -315,6 +340,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await libButton('Close').click();
   await manager.click();
   const interview = button('Tell me how you organize');
+  await options();
   await interview.click();
   const answer = card.locator('textarea');
   await answer.fill('Leave open invoices loose.');
@@ -324,6 +350,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await expect(card).toContainText('Saved in workspace Memory');
   await button('Close').click();
   await manager.click();
+  await options();
   await interview.click();
   await expect(card).toContainText('You told me: Leave open invoices loose.');
   await button('Edit current preference').click();
@@ -332,6 +359,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await expect(card).toContainText('Saved in workspace Memory');
   await button('Close').click();
   await manager.click();
+  await options();
   await interview.click();
   await expect(card).toContainText('You told me: Leave invoices loose until paid.');
   page.once('dialog', dialog => dialog.accept());
@@ -361,6 +389,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
     .toBe('ready');
   await libButton('Close').click();
   await manager.click();
+  await options();
   await find.click();
   await card.getByRole('article').first().getByRole('button', { name: 'Find in Library' }).click();
   await expect(library).toContainText('Only filenames were searched.');
@@ -384,6 +413,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await shot('follow-up');
   await libButton('Close').click();
   await manager.click();
+  await options();
   await button('Setup options').click();
   await expect(page.locator('.folder-agent-card--report:visible').first()).toBeVisible({
     timeout: 10000

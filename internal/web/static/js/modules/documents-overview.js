@@ -38,14 +38,7 @@ export function overviewLead(data, groups) {
   if (!count) return 'You’ve left these folders separate. You can revisit your decisions anytime.';
   const possible = groups.some(g => g.group) ? '' : 'possible ';
   const total = data.folders?.length || 0;
-  const summary = `I see ${many(count, possible + 'collection')} across ${included.size} of ${total} listed folders.`;
-  const separate = data.ungrouped?.filter(
-    name => !included.has(name) && data.ungrouped_status?.[name] === 'unmatched'
-  );
-  if (!groups.some(g => g.sources.length) && data.overview) return summary + ' ' + data.overview;
-  if (separate?.length === 1)
-    return summary + ` I’m unsure where “${separate[0]}” fits, so I left it out.`;
-  return summary;
+  return `I see ${many(count, possible + 'collection')} across ${included.size} of ${total} listed folders.`;
 }
 
 export function shelf({ node, button, panel }, groups, active, select) {
@@ -104,41 +97,44 @@ export function namedLine(node, text, names, style = '') {
   return line;
 }
 
-export function connectionBrief({ node, panel }, data, active) {
+export function connectionBrief({ node, panel }, active) {
+  if (active.group && !active.group.folders) return;
   const body = node('section', '', 'doc-brief');
   body.setAttribute('aria-live', 'polite');
   const name = active.group?.name || active.name;
   const extra = active.options.filter(f => !active.folders.includes(f));
-  body.append(node('h3', 'How they connect'));
   if (active.sources.length) {
-    for (const link of active.sources) {
-      body.append(
-        namedLine(node, `${link.name} connects “${link.folders[0]}” and “${link.folders[1]}”.`, [
-          link.name,
-          ...link.folders
-        ]),
-        citation(node, link)
+    const [source, ...others] = active.sources;
+    body.append(
+      namedLine(
+        node,
+        extra.length
+          ? `I’d include ${extra.join(' and ')} in “${name}”.`
+          : `This connects “${source.folders[0]}” and “${source.folders[1]}”.`,
+        [...extra, ...source.folders]
+      ),
+      citation(node, source)
+    );
+    if (others.length) {
+      const details = node('details', '');
+      details.append(
+        node('summary', 'More connections'),
+        ...others.map(link => citation(node, link))
       );
+      body.append(details);
     }
+  } else if (active.group) {
+    body.append(
+      node(
+        'p',
+        active.group.collection_id
+          ? `You saved “${name}” in Documents Library.`
+          : 'You kept this group in First look. You can add it to your Library.'
+      )
+    );
   } else {
     body.append(namedLine(node, active.reason, active.folders));
-    if (!active.folders.every(f => active.reason.includes(f)))
-      body.append(node('p', active.folders.join(' · '), 'doc-members'));
   }
-  body.append(node('h3', 'Where I’d start'));
-  let start = `I’d save links to these folders on one “${name}” shelf in Documents Library. You can leave out anything you prefer to keep separate.`;
-  if (active.group) {
-    start = active.group.folders
-      ? active.group.collection_id
-        ? `You saved “${name}” in Documents Library. You can review its links there.`
-        : 'You kept this group in First look. You can add it to your Library.'
-      : 'You left these folders separate. You can undo that decision in review.';
-  } else if (extra.length) {
-    start = `I’d include ${extra.join(' and ')} in “${name}”. Review the links before saving them to your Library.`;
-  } else if (data.readable?.length && !active.sources.length) {
-    start = `I’d link these folders in “${name}”. If you’re unsure, you can check a short excerpt for a connection first.`;
-  }
-  body.append(namedLine(node, start, extra));
   panel.append(body);
 }
 
@@ -150,6 +146,8 @@ export function evidence({ node, panel, button }, data, shared, back) {
       'doc-lead'
     )
   );
+  if (data.overview)
+    panel.append(namedLine(node, data.overview, data.folders || [], 'doc-observation'));
   const checked = new Set(data.checked_names);
   const names = [...(data.folders || []), ...(data.files || []).map(f => f.name)];
   const section = (title, items) => {

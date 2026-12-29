@@ -83,9 +83,10 @@ test('Documents links can open progress and recovery even without an offer or re
   ]) {
     const draft = { everyday_documents: true, look_link: undefined, ...state };
     assert.equal(hasDocumentsReview(draft), true);
-    f.paint(draft).open(Boolean(draft.look_link));
+    f.paint(draft).openFirstLook(true);
     assert.equal(f.get('action').textContent, action);
   }
+  assert.equal(f.paint({ look_state: 'looking' }).openFirstLook, null);
   assert.equal(hasDocumentsReview({ look_state: 'looking' }), false);
   assert.equal(hasDocumentsReview({ everyday_documents: true }), false);
   assert.equal(hasDocumentsReview({ first_look: {} }), true);

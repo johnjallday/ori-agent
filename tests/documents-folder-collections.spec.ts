@@ -623,12 +623,52 @@ test('First look and Library share folder decisions without a filename grant', a
   });
   expect(row.manager).toBe('Arthur');
   const workspace = `/api/workspaces/${row.workspace_id}`;
-  await page.goto('/workspaces/documents?mode=map');
-  await manager.click();
-  await button('Documents first look…').click();
+  const viaOverview = phase === 'overview' || phase === 'unavailable';
+  const firstLook = page.locator('[data-documents-first-look]');
+  const starts: string[] = [];
+  page.on('request', req => {
+    if (req.method() === 'POST' && req.url().endsWith('/folder-manager-look'))
+      starts.push(req.postDataJSON().agent);
+  });
+  await page.goto(
+    viaOverview ? '/workspaces/documents?mode=details' : '/workspaces/documents?mode=map'
+  );
+  if (viaOverview) {
+    await expect(firstLook).toHaveAccessibleName('First look');
+    if (phase === 'overview') {
+      const room = page.locator('[data-interior="documents"]');
+      await expect(room.getByRole('button', { name: 'First look' })).toBeVisible();
+      await layout(room, 390, 'light', 'overview');
+      // The fixed manager launcher must not cover either action on phones.
+      for (const control of [firstLook, room.locator('[data-interior-action="open"]')]) {
+        await expect(control).toBeEnabled();
+        await control.click({ trial: true });
+      }
+      await layout(room, 1280, 'dark', 'overview');
+    }
+    await firstLook.press('Enter');
+    await expect(button('Start first look')).toBeVisible();
+    await expect(card).toContainText('no names sent to a model');
+    await button('Not now').click();
+    await expect(firstLook).toBeFocused();
+    await firstLook.click();
+    expect(starts).toEqual([]);
+    expect(calls).toHaveLength(0);
+  } else {
+    await manager.click();
+    await button('Documents first look…').click();
+  }
   await Promise.all([page.waitForEvent('load'), button('Start first look').click()]);
-  await manager.click();
-  await expect(card).toContainText('folders not listed inside');
+  await (viaOverview ? firstLook : manager).click();
+  await expect(card.locator('[data-screen=report]')).toBeVisible();
+  await expect(button('Setup options')).not.toBeVisible();
+  await expect(card.locator('.discovery-progress')).toHaveCount(0);
+  expect(starts).toEqual(['Arthur']);
+  const options = async () => {
+    await button('More options').click();
+    await expect(card.locator('[data-screen=options]')).toBeVisible();
+    await expect(card).toContainText('folders not listed inside');
+  };
   if (overviewDemo) {
     const grantsBefore = await grants(workspace);
     const send = button('Send and review');
@@ -706,7 +746,22 @@ test('First look and Library share folder decisions without a filename grant', a
     expect(calls).toEqual([names]);
     await expect(card.getByLabel('Collection name')).toHaveCount(0);
     await expect(card.locator('.doc-shelf button')).toHaveCount(3);
+    await expect(card.locator('.doc-brief p')).toHaveCount(1);
+    await expect(
+      card.locator('.documents-question, .doc-tags-intro, .discovery-progress')
+    ).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(firstLook).toBeFocused();
+    await firstLook.click();
+    await expect(card).toContainText('14 of 15 names reviewed');
+    expect(starts).toEqual(['Arthur']);
     await snapshot('report');
+    await options();
+    await expect(button('Setup options')).toBeVisible();
+    await expect(card.locator('.doc-shelf')).toHaveCount(0);
+    await snapshot('options');
+    await button('Back to report').click();
+    expect(calls).toHaveLength(1);
     await button('View evidence').click();
     await expect(card).toContainText('Listed locally without a model review · 1');
     await snapshot('evidence');
@@ -811,11 +866,16 @@ test('First look and Library share folder decisions without a filename grant', a
     expect(calls).toHaveLength(0);
     await button('Choose names to share').click();
     await button('Send and review').click();
+    await expect(card).toContainText('names reviewed');
+    await options();
     await expect(card).toContainText('Model review');
+    if (large) await expect(card).toContainText('500 names listed · 96 checked by manager');
+    if (phase === 'music') await expect(card).toContainText('11 folders · 1 loose file');
+    await button('Back to report').click();
   }
   if (phase !== 'unrelated' && phase !== 'conversion') await button('Review collections').click();
   if (large) {
-    await expect(card).toContainText('500 names listed · 96 checked by manager');
+    await expect(card.locator('.discovery-progress')).toHaveCount(0);
     await expect(card.getByLabel('Collection name')).toHaveValue('Music Production');
     const data = (await (await request.get(`${workspace}/folder-manager-draft`)).json()).first_look;
     expect(calls).toHaveLength(1);
@@ -845,12 +905,18 @@ test('First look and Library share folder decisions without a filename grant', a
       .filter({ visible: true })
       .uncheck();
     await button('Save collection').press('Enter');
+    await button('Back to report').click();
+    await options();
     await expect(card).toContainText('4 of 500 folders reviewed by you');
+    await button('Back to report').click();
+    await button('Review collections').click();
     await card
       .locator('.collection-queue')
       .getByRole('button', { name: /Travel/ })
       .press('Enter');
     await button('Skip this suggestion').click();
+    await button('Back to report').click();
+    await options();
     await expect(card).toContainText('6 of 500 folders reviewed by you');
     await card.getByText('Ungrouped · 497').click();
     const excluded = calls[0].find(f => f.endsWith('Pro Tools'))!;
@@ -900,9 +966,10 @@ test('First look and Library share folder decisions without a filename grant', a
     await lib('Finish later').press('Enter');
     await expect(library).not.toBeVisible();
   } else if (phase === 'unrelated') {
-    await expect(card).toContainText('No collection suggested');
+    await expect(button('Choose names to share')).toBeVisible();
     await expect(button('Save collection')).toHaveCount(0);
     await shot('no-suggestion');
+    await options();
     await card.getByText(`Ungrouped · ${names.length}`).click();
     await expect(card.locator('.discovery-progress li')).toHaveCount(6);
     await button('Browse Ungrouped').press('Enter');
@@ -939,12 +1006,14 @@ test('First look and Library share folder decisions without a filename grant', a
     await button('Finish').click();
     await page.reload();
     await manager.click();
-    await expect(card).toContainText('left these folders separate');
+    await expect(card.getByText(/left these folders separate/)).toHaveCount(1);
+    await expect(card.locator('.doc-shelf')).toContainText('Skipped');
     await expect(button('Open collection')).toHaveCount(0);
     await shot('skip');
     expect(await (await request.get(`${workspace}/memory`)).text()).not.toContain(
       'documents-organizing-'
     );
+    await options();
     await card.getByText('Library, weekly review and access').click();
     await button('Documents Library').click();
     await library.locator('[data-room="shelves"]').click();
@@ -969,6 +1038,7 @@ test('First look and Library share folder decisions without a filename grant', a
     expect(kept.status()).toBe(200);
     await page.reload();
     await manager.click();
+    await options();
     await card.getByText('Library, weekly review and access').click();
     await button('Documents Library').click();
     await library.locator('[data-room="shelves"]').click();
@@ -995,7 +1065,6 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(library.locator('article')).toHaveCount(3);
     await shot('shelf-return');
   } else if (phase === 'music') {
-    await expect(card).toContainText('11 folders · 1 loose file');
     await expect(card.getByLabel('Collection name')).toHaveValue('Music Production');
     await expect(card.locator('fieldset input:checked')).toHaveCount(4);
     await expect(button('Open collection')).toHaveCount(0);
