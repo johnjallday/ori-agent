@@ -813,13 +813,18 @@ test('First look and Library share folder decisions without a filename grant', a
     const working = card.getByRole('button', { name: /^Working\s*…$/ });
     const dots = working.locator('.doc-working span');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    const width = await send.evaluate(el => el.offsetWidth);
+    await page.setViewportSize({ width: 320, height: 844 });
+    const readyBox = await send.boundingBox();
     try {
       await send.click();
       await expect(working).toBeDisabled();
       await expect(working).toHaveAttribute('aria-busy', 'true');
       await expect(working).toHaveCSS('opacity', '1');
-      expect(await working.evaluate(el => el.offsetWidth)).toBe(width);
+      // Centering the dialog can round a line height by a fraction of a pixel.
+      expect(await working.boundingBox()).toEqual({
+        ...readyBox,
+        y: expect.closeTo(readyBox!.y, 1)
+      });
       await expect(button('Stop review')).toBeEnabled();
       await expect(dots).toHaveCSS('animation-name', 'documents-working-dots');
       await snapshot('working');

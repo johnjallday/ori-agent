@@ -847,6 +847,9 @@
       & .doc-names {
         --rows: 3;
       }
+      & .doc-name-preview + .form-text {
+        min-block-size: 2lh;
+      }
     }
   }
 }
