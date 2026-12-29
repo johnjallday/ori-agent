@@ -45,7 +45,7 @@ async function shot(page: Page, name: string) {
   ).toBeTruthy();
 }
 
-async function start(
+async function openSetup(
   page: Page,
   request: APIRequestContext,
   code = false,
@@ -94,6 +94,19 @@ async function start(
   }
   writeFileSync(join(dir, 'Private', 'Secret.txt'), 'Never inspect', { flag: 'wx' });
   await page.locator('[data-guide=open]').press('Enter');
+  return { api, dir, sheet, press, get };
+}
+
+async function start(
+  page: Page,
+  request: APIRequestContext,
+  code = false,
+  model = '',
+  collection = false
+) {
+  const setup = await openSetup(page, request, code, model, collection);
+  const { dir, press, sheet } = setup;
+  const main = collection ? 'Projects' : 'Atlas';
   if (code) await press('Add other folders, files, links or notes');
   for (const name of [main, 'Private']) {
     await sheet.locator('[data-source=folder]').click();
@@ -103,7 +116,7 @@ async function start(
     await expect(picker).toHaveCount(0);
     await expect(sheet).toContainText('read-only access');
   }
-  return { api, dir, sheet, press, get };
+  return setup;
 }
 
 test.beforeEach(async ({ baseURL }) => {
@@ -734,6 +747,126 @@ test('live manager summarizes selected projects and only the approved README', a
   }
 });
 
+test('live manager reviews independent projects through the projects folder picker', async ({
+  page,
+  request
+}) => {
+  const model = process.env.ORI_LOOK_OLLAMA;
+  test.skip(!model, 'Requires an explicit local model');
+  test.setTimeout(115000);
+  const relay = await observeLocalManager(process.env.OLLAMA_BASE_URL!);
+  try {
+    const { api, dir, sheet, press, get } = await openSetup(page, request, true, model, true);
+    const collection = join(dir, 'Projects');
+    for (const [name, text] of [
+      ['Garden', 'Garden logs the watering of houseplants and sends the records to Sprout.'],
+      ['Sprout', 'Sprout charts watering records from Garden.'],
+      ['Kitchen', 'Kitchen scales recipe ingredients for a dinner party.'],
+      ['Rides', 'Rides records cycling distances.'],
+      ['Audio', ''],
+      ['Hidden', 'Excluded information']
+    ]) {
+      mkdirSync(join(collection, name));
+      writeFileSync(join(collection, name, 'package.json'), 'Private manifest');
+      if (text) writeFileSync(join(collection, name, 'README.md'), text);
+    }
+    mkdirSync(join(collection, 'Notes'));
+    for (let i = 1; i <= 7; i++) {
+      const folder = join(collection, 'Studio', 'Module-' + i);
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, 'go.mod'), 'Private module');
+      writeFileSync(join(folder, 'README.md'), 'Module-' + i + ' exports a printable photo album.');
+    }
+    const before = snapshot(dir);
+    const choose = async (button: string, path: string) => {
+      await sheet.getByRole('button', { name: button }).press('Enter');
+      const picker = page.locator('dialog.folder-path-dialog');
+      await picker.locator('input').fill(path);
+      await picker.getByText('Use this path').press('Enter');
+      await expect(picker).toHaveCount(0);
+    };
+    // Unrelated materials already in the Base must stay unchecked.
+    await choose('Pick individual projects', join(dir, 'Private'));
+    await press('Link 1 project');
+    await expect(sheet).toContainText('1 project linked.');
+    const actions: string[] = [];
+    page.on('request', r => {
+      if (r.method() === 'POST' && r.url().startsWith(new URL(api, page.url()).href + '/')) {
+        if (r.url().endsWith('/base-guide')) actions.push(r.postDataJSON().action);
+        if (r.url().endsWith('/base-projects')) actions.push('discovery');
+        if (r.url().endsWith('/directories')) actions.push('link');
+      }
+    });
+    await choose('Choose a projects folder', collection);
+    await expect(sheet).toContainText('Review the whole folder with /init');
+    await expect(sheet).toContainText('Existing write access stays in effect.');
+    await shot(page, '10-access');
+    await press('Back');
+    expect(actions).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await choose('Choose a projects folder', collection);
+    await expect(sheet.getByText('Link whole folder')).toBeInViewport();
+    await shot(page, '10-access-mobile');
+    await press('Link whole folder');
+    await expect(sheet.locator('.init-line')).toContainText('/init Projects');
+    await expect(sheet).toContainText('read-only access');
+    await expect(sheet.getByRole('checkbox', { name: /Private/ })).not.toBeChecked();
+    expect(actions).toEqual(['link', 'look_sources']);
+    expect(relay.turns).toHaveLength(0);
+    await shot(page, '10-ready');
+    await sheet.getByLabel(/Skip inside folders/).fill('Hidden');
+    await press('Inspect on this device');
+    await expect(sheet).toContainText('12 possible projects');
+    const checked = sheet.locator('.guide-intro:has(input:checked)');
+    await expect(checked).toHaveCount(6);
+    for (const name of ['Garden', 'Kitchen', 'Sprout', 'Rides'])
+      await expect(checked.filter({ hasText: name })).toHaveCount(1);
+    await expect(checked.filter({ hasText: 'Studio' })).toHaveCount(2);
+    await expect(sheet).toContainText('11 with readable introductions');
+    await shot(page, '10-collection-mobile');
+    await page.setViewportSize({ width: 1280, height: 920 });
+    await shot(page, '10-collection');
+    await sheet.getByText('Folders without a readable introduction (2)').press('Enter');
+    await expect(sheet.getByText('Projects › Audio', { exact: true })).toBeVisible();
+    await expect(sheet.getByText('Projects › Notes', { exact: true })).toBeInViewport();
+    await expect(sheet.getByText('No project marker seen')).toBeInViewport();
+    expect(actions).not.toContain('look_guide_read');
+    await shot(page, '10-no-intro');
+    await press('Read locally');
+    await expect(sheet.getByText('Send and review')).toBeEnabled();
+    const [payload, system] = await sheet.locator('.look-payload pre').allTextContents();
+    expect(payload).not.toMatch(/Private|Studio|Audio|Notes|Hidden|Excluded|\/|proof/);
+    const projects = JSON.parse(payload).map((row: { project: string }) => row.project);
+    expect(projects).toHaveLength(6);
+    expect(relay.turns).toHaveLength(0);
+    await press('Send and review');
+    const report = sheet.locator('.init-report');
+    await expect(sheet.locator('.init-report,[role=alert]').first()).toBeVisible({
+      timeout: 50000
+    });
+    expect(relay.turns).toHaveLength(1);
+    expect(relay.turns[0].messages.map(m => m.content)).toEqual([system, payload]);
+    expect(relay.turns[0].tools ?? []).toEqual([]);
+    for (const name of projects)
+      await expect(report.getByText(name, { exact: true }).first()).toBeVisible();
+    await expect(report).toContainText('How they connect');
+    await expect(report).toContainText(/Garden.+Sprout|Sprout.+Garden/);
+    await expect(report).not.toContainText(/the only cross-project/i);
+    await expect(report).not.toContainText(/monorepo|primary repository|contributor guidelines/i);
+    await expect(sheet).toContainText('Reviewed 6 of 12 projects');
+    await shot(page, '10-report');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(sheet.locator('.init-line')).toContainText('Reviewed 6 of 12');
+    await expect(sheet.locator('.init-line span')).toBeInViewport({ ratio: 0.98 });
+    await shot(page, '10-report-mobile');
+    await press('Close');
+    expect((await get(api + '/base-guide')).project_guide).toBeUndefined();
+    expect(snapshot(dir)).toEqual(before);
+  } finally {
+    await relay.stop();
+  }
+});
+
 test('live manager prints an init report and uses the edited guide in later chat', async ({
   page,
   request
@@ -809,11 +942,11 @@ test('live manager prints an init report and uses the edited guide in later chat
     expect(relay.turns).toHaveLength(1);
     expect(relay.turns[0].messages.map(m => m.content)).toEqual([system, payload]);
     expect(relay.turns[0].tools ?? []).toEqual([]);
-    await expect(sheet.locator('.init-line')).toContainText('Complete');
+    await expect(sheet.locator('.init-line')).toContainText('Reviewed 2 of 4');
     await expect(sheet.locator('h2')).toHaveText('What I found in Projects');
     const report = sheet.locator('.init-report');
     await expect(report).toContainText('Beacon');
-    await expect(report).toContainText('How North fits together');
+    await expect(report).toContainText('Projects in North');
     await expect(report).toContainText('Where I’d start');
     await expect(report).not.toContainText(/Compass|Other|Hidden|Private module content/);
     await expect(sheet.getByText('Reviewed 2 of 4 projects')).toBeVisible();
@@ -831,6 +964,9 @@ test('live manager prints an init report and uses the edited guide in later chat
       .fill('A travel journal and a printing companion.');
     await sheet.getByLabel('Why start here').fill('Compare the same journey in two formats.');
     await sheet
+      .getByLabel('Connections (optional)')
+      .fill('Beacon prints the journal shown by Atlas.');
+    await sheet
       .getByLabel('Atlas', { exact: true })
       .fill('Reviewed interface for my violet field journal');
     await press('Review changes');
@@ -847,6 +983,7 @@ test('live manager prints an init report and uses the edited guide in later chat
     expect(saved.scope).toBe('context');
     expect(saved.overview).toBe('A travel journal and a printing companion.');
     expect(saved.reason).toBe('Compare the same journey in two formats.');
+    expect(saved.connections).toBe('Beacon prints the journal shown by Atlas.');
     expect(saved.projects[saved.first - 1]).toBeDefined();
     expect(JSON.stringify(saved)).not.toMatch(/README|omitted|quote|excerpt|proof|browsing/);
     await press('Done');
@@ -855,6 +992,7 @@ test('live manager prints an init report and uses the edited guide in later chat
     await expect(sheet).toContainText('violet field journal');
     await expect(report).toContainText(saved.overview);
     await expect(report).toContainText(saved.reason);
+    await expect(report).toContainText(saved.connections);
     await press('Edit guide');
     await sheet.getByText('How to use this name in chat').press('Enter');
     await sheet.getByText('Just one project').click();
@@ -862,9 +1000,7 @@ test('live manager prints an init report and uses the edited guide in later chat
     await press('Review changes');
     await press('Save to Base');
     await expect(sheet).toContainText('means just Atlas');
-    await expect(sheet.locator('.init-report h3').first()).toHaveText(
-      'How the projects fit together'
-    );
+    await expect(sheet.locator('.init-report h3').first()).toHaveText('What each project does');
     await page.setViewportSize({ width: 1280, height: 880 });
     await shot(page, '09-updated');
     expect(actions.filter(a => a === 'look_guide_read')).toHaveLength(1);
@@ -925,6 +1061,7 @@ test('live manager prints an init report and uses the edited guide in later chat
     const refreshed = (await get(api + '/base-guide')).project_guide;
     expect(refreshed.scope).toBe('context');
     expect(refreshed.projects).toHaveLength(1);
+    expect(refreshed.connections).toBeUndefined();
     expect(refreshed.projects[0].title).toBe('Beacon');
     await press('Forget guide');
     await press('Cancel');

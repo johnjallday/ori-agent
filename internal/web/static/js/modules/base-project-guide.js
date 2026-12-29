@@ -4,24 +4,57 @@ import { guideEditor } from './base-guide-editor.js';
 const limit = 6;
 const key = name => name.trim().toLowerCase();
 
-// Keep sibling introductions together without claiming a shared purpose.
+// Take one introduction per branch before taking siblings. With one
+// Projects folder, each immediate child is a branch. With several links,
+// give each linked root a turn. Never use these local paths in the prompt.
+function balancedIntroductions(labels, projects) {
+  const candidates = projects.map(row => {
+    const path = [];
+    for (let i = row.file.parent; i; i = labels[i - 1].parent) path.unshift(i);
+    return { row, root: path[0], branch: path[1] || path[0] };
+  });
+  const suggested = [];
+  const names = new Set();
+  const used = new Map();
+  const count = id => used.get(id) || 0;
+  for (let turn = 0; turn < limit; turn++) {
+    let next;
+    for (const item of candidates) {
+      if (names.has(key(item.row.project.title))) continue;
+      if (
+        !next ||
+        count(item.root) < count(next.root) ||
+        (count(item.root) === count(next.root) && count(item.branch) < count(next.branch))
+      )
+        next = item;
+    }
+    if (!next) break;
+    suggested.push(next.row);
+    names.add(key(next.row.project.title));
+    used.set(next.root, count(next.root) + 1);
+    if (next.branch !== next.root) used.set(next.branch, count(next.branch) + 1);
+  }
+  return suggested;
+}
+
 export function introductionOptions(result, look) {
   const labels = result.labels;
   const omitted = new Set(look.omit);
   const focus = new Set(look.focus);
-  const groups = new Map();
-  const options = [];
-  const marked = new Set((result.folders || []).filter(f => f.markers?.length).map(f => f.id));
-  for (const id of result.introductions || []) {
-    let included = !focus.size;
+  function included(id) {
+    let match = !focus.size;
     for (let i = id; i; i = labels[i - 1].parent) {
-      if (omitted.has(i)) {
-        included = false;
-        break;
-      }
-      if (focus.has(i)) included = true;
+      if (omitted.has(i)) return false;
+      if (focus.has(i)) match = true;
     }
-    if (!included) continue;
+    return match;
+  }
+  const preferred = new Map();
+  const options = [];
+  const folders = (result.folders || []).filter(folder => included(folder.id));
+  const marked = new Set(folders.filter(f => f.markers?.length).map(f => f.id));
+  for (const id of result.introductions || []) {
+    if (!included(id)) continue;
     const file = labels[id - 1];
     const project = labels[file.parent - 1];
     const group = project.parent || 0;
@@ -34,37 +67,26 @@ export function introductionOptions(result, look) {
       marked: marked.has(file.parent)
     };
     options.push(row);
-    if (!groups.has(group)) groups.set(group, new Map());
-    const projects = groups.get(group);
-    const name = key(project.title);
-    if (!projects.has(name) || /^readme\.md$/i.test(file.title)) projects.set(name, row);
+    if (!preferred.has(file.parent) || /^readme\.md$/i.test(file.title))
+      preferred.set(file.parent, row);
   }
   if (!options.length) return null;
-  const clusters = [...groups.values()].map(rows =>
-    [...rows.values()].sort((a, b) => Number(b.marked) - Number(a.marked))
-  );
-  const rank = rows => {
-    if (rows.length < 2) return 0;
-    if (rows[0].parent?.parent) return 3;
-    return rows[0].group ? 2 : 1;
-  };
-  clusters.sort((a, b) => rank(b) - rank(a) || b.length - a.length);
-  // Review the folder as a whole. Keep related projects together, but
-  // don't drop an independent one when there is room for its introduction.
-  const suggested = [];
-  const names = new Set();
-  for (const row of clusters.flat()) {
-    const name = key(row.project.title);
-    if (names.has(name)) continue;
-    names.add(name);
-    suggested.push(row);
-    if (suggested.length === limit) break;
-  }
+  const projects = [...preferred.values()].sort((a, b) => Number(b.marked) - Number(a.marked));
+  const suggested = balancedIntroductions(labels, projects);
   const ids = new Set(suggested.map(row => row.id));
+  const containers = new Set();
+  for (const folder of folders) {
+    for (let i = labels[folder.id - 1].parent; i; i = labels[i - 1].parent) containers.add(i);
+  }
+  const withoutIntro = folders
+    .filter(({ id }) => !preferred.has(id) && (marked.has(id) || !containers.has(id)))
+    .map(({ id, markers }) => ({ folder: labels[id - 1], markers }));
   return {
     suggested,
     options: [...suggested, ...options.filter(row => !ids.has(row.id))],
-    total: new Set([...marked, ...options.map(row => row.file.parent)]).size
+    total: new Set([...marked, ...preferred.keys()]).size,
+    readable: preferred.size,
+    withoutIntro
   };
 }
 
@@ -80,6 +102,7 @@ export function reportGuide(active, draft) {
     name,
     scope: 'context',
     overview: draft.overview,
+    ...(draft.connections && { connections: draft.connections }),
     first: draft.first,
     reason: draft.reason,
     projects: active.map((row, i) => ({
@@ -105,7 +128,7 @@ export function projectGuideFlow(ui) {
   } = ui;
   const editor = guideEditor(ui);
   function begin(proposal, inspection, returnToInspection, partial, previous) {
-    const { options, suggested, total } = proposal;
+    const { options, suggested, total, readable, withoutIntro } = proposal;
     const selected = previous ?? new Set(suggested.map(row => row.id));
     const back = () => returnToInspection(selected);
     let excerpts = [];
@@ -120,7 +143,11 @@ export function projectGuideFlow(ui) {
       body.append(
         node(
           'p',
-          found + '. Choose up to six introductions to explain what’s here and where to start.',
+          found +
+            (readable < total ? ' · ' + readable + ' with readable introductions' : '') +
+            (readable === 1
+              ? '. I can explain what this introduction says and where to start.'
+              : '. Choose up to six introductions. I’ll explain each project and look for connections.'),
           'look-lead'
         )
       );
@@ -191,6 +218,25 @@ export function projectGuideFlow(ui) {
       }
       body.append(list);
       if (options.length > visible.size) body.append(more);
+      if (withoutIntro.length) {
+        const other = node('details', '', 'init-sources');
+        other.append(
+          node('summary', 'Folders without a readable introduction (' + withoutIntro.length + ')'),
+          node(
+            'small',
+            'These stay out of the report. Open the inspection details to review names and project markers.'
+          )
+        );
+        for (const { folder, markers } of withoutIntro)
+          other.append(
+            node('strong', folder.location.trail),
+            node('small', markers?.length ? markers.join(' · ') : 'No project marker seen')
+          );
+        other.ontoggle = () => {
+          if (other.open) other.scrollIntoView({ block: 'nearest' });
+        };
+        body.append(other);
+      }
       update();
     }
 

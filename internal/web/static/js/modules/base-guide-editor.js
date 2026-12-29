@@ -17,8 +17,8 @@ function report(guide) {
   const multiple = guide.projects.length > 1;
   const heading = multiple
     ? ['one', 'ask'].includes(guide.scope) || /^(my )?projects$/i.test(guide.name)
-      ? 'How the projects fit together'
-      : 'How ' + guide.name + ' fits together'
+      ? 'What each project does'
+      : 'Projects in ' + guide.name
     : 'About ' + guide.name;
   box.append(node('h3', heading));
   for (const p of guide.projects) {
@@ -26,6 +26,7 @@ function report(guide) {
     line.append(node('strong', p.title), ' · ', p.description);
     box.append(line);
   }
+  if (guide.connections) box.append(node('h3', 'How they connect'), node('p', guide.connections));
   if (guide.first) {
     const first = node('p');
     first.append(node('strong', guide.projects[guide.first - 1].title), ' · ', guide.reason);
@@ -142,7 +143,7 @@ function editable(guide, next) {
     const input = node('textarea');
     input.rows = 2;
     input.maxLength = limit;
-    input.value = item[key];
+    input.value = item[key] || '';
     input.oninput = () => {
       item[key] = input.value.replace(/\s+/g, ' ').trim();
       update();
@@ -153,6 +154,7 @@ function editable(guide, next) {
   if (guide.first) area('Overview', guide, 'overview', 480);
   for (const p of guide.projects) area(p.title, p, 'description', 240);
   if (guide.first) {
+    if (guide.projects.length > 1) area('Connections (optional)', guide, 'connections', 320);
     const label = node('label', 'Where I’d start');
     const first = node('select');
     guide.projects.forEach((p, i) => first.add(new Option(p.title, String(i + 1))));
@@ -246,7 +248,11 @@ export function guideEditor({
   function draft(guide, source) {
     const existing = savedGuide();
     const replacing = source && existing;
-    screen(source ? 'What I found in ' + subject() : 'Review your guide', source && 'Complete');
+    const phase =
+      source && source.active.length < source.total
+        ? 'Reviewed ' + source.active.length + ' of ' + source.total
+        : 'Complete';
+    screen(source ? 'What I found in ' + subject() : 'Review your guide', source && phase);
     body.append(report(guide));
     const controls = node('div', '', 'init-controls');
     if (source) controls.append(sources(source));

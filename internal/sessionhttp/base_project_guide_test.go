@@ -197,6 +197,44 @@ func TestBaseProjectGuideDoesNotTreatTheSelectionAsTheFolder(t *testing.T) {
 	}
 }
 
+func TestBaseProjectGuideCoversIndependentProjectsAndLimitsConnectionsToReviewedNames(t *testing.T) {
+	evidence := []guideEvidence{
+		{Project: "Atlas", Excerpt: "Maps trails"},
+		{Project: "Atlas-web", Excerpt: "Displays Atlas trails"},
+		{Project: "Garden", Excerpt: "Logs watering"},
+	}
+	raw := `{"overview":"Trail maps and plant care.","connections":"Atlas-web shows trails from Atlas.","projects":[{"id":1,"description":"Creates maps","quote":"Maps trails"},{"id":2,"description":"Shows trails","quote":"Displays Atlas trails"},{"id":3,"description":"Tracks plant care","quote":"Logs watering"}],"first":3,"reason":"Look at the watering log."}`
+	draft := parseGuideDraft(raw, evidence)
+	if draft == nil || draft.Connections != "Atlas-web shows trails from Atlas." || draft.Projects[2].Description != "Tracks plant care" {
+		t.Fatal(draft)
+	}
+	if parseGuideDraft(raw, append(evidence, guideEvidence{Project: "Kitchen"})) != nil {
+		t.Fatal("allowed the manager to skip a reviewed project")
+	}
+	for _, link := range []string{"Atlas-web connects to Unseen.", "Atlas and Garden form a monorepo.", "The main repository is Atlas."} {
+		revised := parseGuideDraft(strings.Replace(raw, draft.Connections, link, 1), evidence)
+		if revised == nil || revised.Connections != "" || len(revised.Projects) != 3 {
+			t.Fatal(revised)
+		}
+	}
+	draft = parseGuideDraft(strings.Replace(raw, "Trail maps and plant care.", "Atlas is the primary repository.", 1), evidence)
+	if draft == nil || strings.Contains(draft.Overview, "primary repository") {
+		t.Fatal(draft)
+	}
+	risky := strings.Replace(raw, "Look at the watering log.", "Look here since this is the only independent project.", 1)
+	draft = parseGuideDraft(risky, evidence)
+	if draft == nil || strings.Contains(draft.Reason, "the only") || draft.First != 3 || draft.Connections == "" {
+		t.Fatal(draft)
+	}
+	draft = parseGuideDraft(strings.Replace(risky, `"first":3`, `"first":1`, 1), evidence)
+	if draft == nil || !strings.Contains(draft.Reason, "Atlas-web") || strings.Contains(draft.Reason, "the only") {
+		t.Fatal(draft)
+	}
+	if parseGuideDraft(strings.Replace(risky, "Logs watering", "fabricated", 1), evidence) != nil {
+		t.Fatal("kept an unverified project with a fallback starting point")
+	}
+}
+
 func TestBaseProjectGuideKeepsOldGuidesAndValidatesTheWholeReport(t *testing.T) {
 	guide := projectGuide{Name: "Field notes", Scope: "one", Primary: 1, Projects: []guideProject{{"Atlas", "A notebook"}}}
 	if !guide.valid() {
@@ -207,6 +245,7 @@ func TestBaseProjectGuideKeepsOldGuidesAndValidatesTheWholeReport(t *testing.T) 
 		{}, {Overview: "Incomplete"}, {Overview: "A notebook", First: 1},
 		{Overview: "A notebook", First: 2, Reason: "Out of bounds"},
 		{Overview: "A notebook", First: 1, Reason: strings.Repeat("x", 321)},
+		{Overview: "A notebook", First: 1, Reason: "Look at the journal.", Connections: "With another project."},
 	} {
 		guide.guideReport = report
 		if guide.valid() {

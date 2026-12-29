@@ -321,7 +321,7 @@ test('a projects folder offers disjoint choices with recognizable projects first
   assert.deepEqual(folderOptions({ labels: [] }), []);
 });
 
-test('a nested family is offered first and omitted or unfocused sources stay out', async () => {
+test('independent projects get a turn before siblings and exclusions narrow coverage', async () => {
   const { introductionOptions } = await import('./base-project-guide.js');
   const labels = [{ title: 'Projects' }, { title: 'North', parent: 1 }];
   const result = { labels, introductions: [], folders: [] };
@@ -338,23 +338,58 @@ test('a nested family is offered first and omitted or unfocused sources stay out
   }
   const offer = introductionOptions(result, {});
   assert.equal(offer.total, 5);
-  assert.equal(offer.suggested[0].parent.title, 'North');
   assert.deepEqual(
     offer.suggested.map(row => row.project.title),
-    ['Beacon', 'Atlas', 'Standalone', 'Other', 'More']
+    ['Standalone', 'Other', 'More', 'Beacon', 'Atlas']
   );
   const reduced = introductionOptions(result, { omit: [2] });
+  assert.equal(reduced.total, 3);
   assert.deepEqual(
     reduced.options.map(row => row.project.title),
     ['Standalone', 'Other', 'More']
   );
   const single = introductionOptions(result, { focus: [3] });
+  assert.equal(single.total, 1);
   assert.deepEqual(
     single.suggested.map(row => row.project.title),
     ['Standalone']
   );
   assert.equal(introductionOptions(result, { focus: [3], omit: [4] }), null);
   assert.equal(introductionOptions({ labels: [] }, {}), null);
+});
+
+test('a large project family cannot crowd out standalone projects or other links', async () => {
+  const { introductionOptions } = await import('./base-project-guide.js');
+  const labels = [{ title: 'Projects' }, { title: 'Suite', parent: 1 }];
+  const result = { labels, introductions: [], folders: [{ id: 1 }, { id: 2 }] };
+  function add(parent, title, readme = true) {
+    const id = labels.push({ parent, title });
+    result.folders.push({ id, markers: ['Go module'] });
+    if (readme) {
+      for (const file of ['Overview.txt', 'README.md'])
+        result.introductions.push(labels.push({ parent: id, title: file }));
+    }
+  }
+  for (let i = 1; i <= 9; i++) add(2, 'Module ' + i);
+  add(1, 'Book');
+  add(1, 'Garden');
+  add(1, 'Audio', false);
+  const offer = introductionOptions(result, {});
+  assert.equal(offer.total, 12);
+  assert.equal(offer.readable, 11);
+  assert.deepEqual(
+    offer.withoutIntro.map(row => row.folder.title),
+    ['Audio']
+  );
+  assert.deepEqual(
+    offer.suggested.map(row => row.project.title),
+    ['Module 1', 'Book', 'Garden', 'Module 2', 'Module 3', 'Module 4']
+  );
+  assert.ok(offer.suggested.every(row => row.file.title === 'README.md'));
+  add(0, 'Another link');
+  assert.ok(
+    introductionOptions(result, {}).suggested.some(row => row.project.title === 'Another link')
+  );
 });
 
 test('the folder report saves only the selected findings without assuming an alias', async () => {
@@ -368,6 +403,7 @@ test('the folder report saves only the selected findings without assuming an ali
   }));
   const draft = {
     overview: 'Two journals',
+    connections: 'Beacon maps the journeys in Atlas.',
     first: 2,
     reason: 'Explore its maps.',
     projects: [
@@ -380,6 +416,7 @@ test('the folder report saves only the selected findings without assuming an ali
     name: 'North',
     scope: 'context',
     overview: 'Two journals',
+    connections: 'Beacon maps the journeys in Atlas.',
     first: 2,
     reason: 'Explore its maps.',
     projects: [

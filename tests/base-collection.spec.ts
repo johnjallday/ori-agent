@@ -344,6 +344,7 @@ test('discover six projects, exclude one and link only five directories', async 
   await shot(page, '04-software');
   await sheet.getByText('Choose a projects folder').click();
   await choose(empty);
+  await sheet.getByText('Find projects inside').press('Enter');
   await expect(sheet).toContainText('No projects found');
   await shot(page, '04-empty');
   await sheet.getByText('Pick individual projects').click();
@@ -364,6 +365,7 @@ test('discover six projects, exclude one and link only five directories', async 
   await sheet.getByText('Back', { exact: true }).press('Enter');
   await sheet.getByText('Choose a projects folder').click();
   await choose(root);
+  await sheet.getByText('Find projects inside').press('Enter');
   await expect(sheet.getByRole('checkbox')).toHaveCount(6);
   await sheet.getByText('Clear all').click();
   await expect(sheet.getByText('Link 0 projects')).toBeDisabled();

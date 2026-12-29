@@ -493,7 +493,7 @@ function openGuide(c, env, state, entry = 'open') {
       render('Here are my suggestions. You can edit or remove any of them.');
     }, false);
   }
-  function lookStep() {
+  function lookStep({ linkedFolder } = {}) {
     reviewBase({
       dialog,
       header,
@@ -504,6 +504,7 @@ function openGuide(c, env, state, entry = 'open') {
       active,
       leave,
       status,
+      linkedFolder,
       openSaved: entry === 'guide',
       savedGuide: () => state.data.project_guide,
       saveGuide: async (action, guide, look, review) => {
@@ -914,11 +915,15 @@ function openGuide(c, env, state, entry = 'open') {
                 leave();
               })
           : null,
-        linked: async message => {
+        linked: async (message, directory) => {
           if (!active()) return;
           await c.page.loadDirectories();
           if (active()) await env.refresh();
-          if (active()) render(message);
+          if (!active()) return;
+          if (directory && guided) {
+            const key = 'folder:' + (directory.base_collection_id || directory.id);
+            lookStep({ linkedFolder: { key, message } });
+          } else render(message);
         }
       });
       if (guided && hasMaterials(c)) next('Review my Base', lookStep);

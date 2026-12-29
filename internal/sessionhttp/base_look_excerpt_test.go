@@ -166,4 +166,30 @@ func TestBaseLookDocumentsFollowTheQuestionAndCitedProject(t *testing.T) {
 	if docs := l.documents(p, a); len(docs) != 1 || docs[0].ID != 3 {
 		t.Fatal(docs)
 	}
+	a.Question = "Compare Atlas with Household expenses.csv and Roadmap.md?"
+	if docs := l.documents(p, a); len(docs) != 1 || docs[0].ID != 3 {
+		t.Fatal("selected a document from outside the named project", docs)
+	}
+}
+
+func TestBaseLookQuestionCanCompareDocumentsWithASiblingFolder(t *testing.T) {
+	l := lookResult{
+		Labels: []lookEntry{
+			{Title: "Atlas", Kind: "Folder"},
+			{Title: "Briefs", Kind: "Folder", Parent: 1},
+			{Title: "Roadmap.md", Kind: "File", Parent: 1},
+			{Title: "Launch checklist.txt", Kind: "File", Parent: 1},
+			{Title: "Other plan.md", Kind: "File", Parent: 1},
+		},
+		sources: make([]lookFile, 5),
+	}
+	for i := 2; i < len(l.sources); i++ {
+		l.sources[i].Relative = l.Labels[i].Title
+		l.sources[i].Version.Bytes = 32
+	}
+	p := lookPreview{Positions: []int{1, 2, 3, 4, 5}, Review: "review"}
+	a := lookAdvice{Question: "Which should I prioritize first, Launch checklist.txt, Roadmap.md, or the Briefs subfolder?"}
+	if docs := l.documents(p, a); len(docs) != 2 || docs[0].ID != 3 || docs[1].ID != 4 {
+		t.Fatal(docs)
+	}
 }

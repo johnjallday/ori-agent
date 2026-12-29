@@ -120,6 +120,7 @@ export function reviewBase({
   heading,
   footer,
   manager,
+  linkedFolder,
   openSaved,
   savedGuide,
   saveGuide,
@@ -206,10 +207,11 @@ export function reviewBase({
   function choose() {
     screen('Review my Base');
     const target = initLine('Ready');
+    if (linkedFolder) body.append(node('small', linkedFolder.message, 'look-safety'));
     body.append(
       node(
         'p',
-        'I’ll look for related projects and suggest where to start. First I’ll check names and dates up to three levels deep. I’ll ask before opening files or sending anything.'
+        'I’ll explain what each project does, how they connect and where to start. First I’ll check names and dates up to three levels deep. I’ll ask before opening files or sending anything.'
       )
     );
     if (!catalog.labels.length) {
@@ -755,8 +757,14 @@ export function reviewBase({
     return run('Checking saved materials…', async signal => {
       const fresh = await request('look_sources', {}, undefined, signal);
       if (!current()) return;
-      if (!catalog) for (const item of fresh.labels.slice(0, 64)) selected.add(item.key);
-      else
+      if (!catalog && linkedFolder) {
+        // Match the link receipt, never a title or a fallback selection.
+        if (!fresh.labels.some(row => row.kind === 'Folder' && row.key === linkedFolder.key))
+          throw Error('This folder isn’t available for review. Check its link in Files.');
+        selected.add(linkedFolder.key);
+      } else if (!catalog) {
+        for (const item of fresh.labels.slice(0, 64)) selected.add(item.key);
+      } else
         for (const id of selected)
           if (!fresh.labels.some(row => row.key === id)) selected.delete(id);
       catalog = fresh;
