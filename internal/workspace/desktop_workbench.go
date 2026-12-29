@@ -123,7 +123,7 @@ func (h *HTTPHandler) desktopListing(ctx context.Context, ref DirectoryReference
 	if witness == "" {
 		return view, ErrSourceChanged
 	}
-	var files func(string) bool
+	var files func(os.DirEntry) bool
 	if captures {
 		// The original Desktop, even for a solo workspace. The link and system
 		// path may both still match after the folder itself has been replaced.
@@ -135,9 +135,11 @@ func (h *HTTPHandler) desktopListing(ctx context.Context, ref DirectoryReference
 		if !ok || saved != witness {
 			return view, ErrSourceChanged
 		}
-		files = folderdigest.IsScreenshotName
+		files = func(item os.DirEntry) bool {
+			return item.Type().IsRegular() && folderdigest.IsScreenshotName(item.Name())
+		}
 	}
-	listing, err := listContainedEntries(ref.Path, "", 1, true, witness, witness, nil, files)
+	listing, err := listContainedEntries(ref.Path, "", 1, true, witness, witness, nil, &directoryFilter{keep: files})
 	if err != nil {
 		return view, err
 	}

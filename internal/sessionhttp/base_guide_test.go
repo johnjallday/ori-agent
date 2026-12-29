@@ -158,7 +158,7 @@ func TestBaseGuideRacingFirstSaveAndManagerChange(t *testing.T) {
 	}
 	a := guideAction{Action: "confirm", Revision: g.Revision, Preferences: &basePreferences{Purpose: "First plan"}}
 	welcomePost(t, ws.ID, h.BaseGuide, a, 200, &g)
-	if h.saveBaseGuide(ctx, ws, old) == nil {
+	if h.saveBaseGuide(ctx, ws, old, nil) == nil {
 		t.Fatal("stale save won")
 	}
 	a.Revision = g.Revision

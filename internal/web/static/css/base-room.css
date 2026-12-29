@@ -664,3 +664,415 @@ dialog.base-guide > p:empty {
   display: block;
   margin-top: 0.15rem;
 }
+
+.base-guide .look-exclude {
+  display: grid;
+  gap: 0.4rem;
+}
+.base-guide .look-exclude textarea {
+  min-width: 0;
+  resize: vertical;
+}
+.base-guide .look-tree {
+  margin-block: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.look-tree .look-item {
+  padding-block: 0.5rem;
+}
+.look-tree .look-item + .look-item {
+  border-top: 1px solid var(--hr-line);
+}
+.look-tree details > .look-item {
+  margin-inline-start: 0.7rem;
+  padding-inline-start: 0.75rem;
+  border-inline-start: 2px solid var(--hr-line);
+}
+.look-tree small {
+  display: block;
+  margin-top: 0.2rem;
+}
+.look-tree summary {
+  color: var(--hr-accent);
+  cursor: pointer;
+}
+.look-payload {
+  margin-block: 0.85rem;
+}
+.look-payload summary {
+  color: var(--hr-accent);
+  cursor: pointer;
+}
+.look-payload pre {
+  padding: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--hr-inset);
+  color: inherit;
+  border-radius: 0.5rem;
+}
+.base-guide .base-name-list .guide-name {
+  justify-content: space-between;
+  align-items: center;
+  padding-block: 0.7rem;
+  border-bottom: 1px solid var(--hr-line);
+  overflow-wrap: anywhere;
+}
+.base-guide .base-name-list .guide-name small {
+  display: block;
+}
+.base-guide .look-choice {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.7rem;
+  overflow-wrap: anywhere;
+}
+.base-guide .look-choice p {
+  margin: 0;
+}
+.base-guide .look-choice button {
+  justify-self: start;
+}
+.base-guide .look-quote {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  border-inline-start: 3px solid var(--hr-accent);
+  background: var(--hr-inset);
+  border-radius: 0.25rem;
+}
+
+/* A read-only folder review stays in the Base dialog. */
+.home-review.base-guide:has(.init-line, .init-report) {
+  width: min(42.5rem, 94vw);
+}
+.base-guide :is(.init-line, .init-controls) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.base-guide .init-line {
+  margin-bottom: 1rem;
+  font-size: 0.85rem;
+  color: var(--hr-accent);
+}
+.base-guide .init-line code {
+  color: var(--hr-text);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.base-guide .init-line b {
+  color: var(--hr-accent);
+  margin-inline-end: 0.4rem;
+}
+.base-guide .init-line span {
+  flex: none;
+}
+.base-guide .init-line span::before {
+  content: "";
+  display: inline-block;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  margin-inline-end: 0.45rem;
+  background: currentColor;
+  vertical-align: 0.09rem;
+}
+.base-guide .init-progress {
+  padding: 1rem 0 2rem;
+}
+.home-review.base-guide :is(.init-progress, .init-report) p {
+  font-size: 1rem;
+  line-height: 1.55;
+}
+.base-guide .init-progress p::before {
+  content: "✓";
+  display: inline-block;
+  width: 1.5rem;
+  color: var(--hr-accent);
+}
+.base-guide .init-progress p:last-child::before {
+  content: "›";
+}
+@media (prefers-reduced-motion: no-preference) {
+  .base-guide:has(.init-progress) .init-line span::before {
+    animation: init-review-pulse 1s ease-in-out infinite alternate;
+  }
+  @keyframes init-review-pulse {
+    from {
+      opacity: 0.35;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+.base-guide .init-report h3 {
+  margin-block: 1.15rem 0.3rem;
+  font-weight: 700;
+}
+.base-guide .init-report .init-meaning {
+  color: var(--hr-accent);
+}
+.base-guide .init-controls {
+  margin-top: 1.25rem;
+  border-top: 1px solid var(--hr-line);
+  padding-top: 0.35rem;
+}
+.base-guide .init-controls button:not(.btn-close) {
+  flex: none;
+  white-space: nowrap;
+  padding-inline: 0;
+  font-size: 0.9rem;
+}
+.base-guide .init-sources {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.base-guide .init-sources > strong {
+  display: block;
+  margin-top: 0.8rem;
+  font-size: 0.9rem;
+}
+.base-guide .init-sources .look-quote {
+  margin: 0.25rem 0;
+  font-size: 0.9rem;
+}
+.base-guide footer .init-note {
+  flex: 1 1 14rem;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+.base-guide .guide-file-path {
+  margin-top: 0.35rem;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.base-guide .guide-file-path summary {
+  color: var(--hr-accent);
+  font-weight: 600;
+}
+.base-guide .guide-file-path bdi {
+  display: block;
+  max-height: 5rem;
+  overflow: auto;
+  user-select: text;
+}
+.base-guide .init-compare {
+  padding: 0.75rem 1rem;
+  margin-top: 0.65rem;
+  background: var(--hr-inset);
+  border-radius: 0.7rem;
+}
+.base-guide footer .init-warning {
+  color: var(--hr-text);
+  font-weight: 600;
+}
+.base-guide footer .look-safety {
+  flex-basis: 100%;
+  font-size: 0.84rem;
+}
+.base-guide :is(.look-stats, .look-folder-header, .look-coverage) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.75rem;
+  justify-content: space-between;
+}
+.base-guide .look-stats {
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 0.85rem;
+}
+.base-guide .look-stats strong,
+.base-guide .look-folder div small {
+  color: var(--hr-accent);
+}
+.base-guide .look-coverage {
+  border-inline-start: 0.2rem solid var(--hr-accent);
+  padding: 0.5rem 0.75rem;
+  margin-block: 0.75rem;
+  background: var(--hr-inset);
+}
+.base-guide .look-coverage small {
+  flex: 1 1 13rem;
+}
+.base-guide :is(.look-lead, .look-intro) {
+  font-size: 1rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.base-guide .look-folders {
+  margin-block: 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+.base-guide .look-folder-header {
+  padding-block: 0.3rem;
+}
+.base-guide .look-folder-header button:not(.btn-close) {
+  padding-inline: 0.25rem;
+}
+.home-review.base-guide .look-folder {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  border-top: 1px solid var(--hr-line);
+  padding-block: 0.65rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.base-guide label.look-folder {
+  cursor: pointer;
+}
+.base-guide .look-folder input {
+  flex: none;
+  accent-color: var(--hr-accent);
+  width: 1.15rem;
+  height: 1.15rem;
+}
+.base-guide .look-folder > div {
+  min-width: 0;
+  flex: 1;
+}
+.base-guide .look-folder > small {
+  text-align: end;
+  max-width: 42%;
+}
+.base-guide :is(.look-inspection, .look-folders) summary {
+  cursor: pointer;
+  color: var(--hr-accent);
+  font-weight: 600;
+  padding-block: 0.6rem;
+}
+.base-guide .look-inspection {
+  border-block: 1px solid var(--hr-line);
+  margin-block: 0.8rem;
+}
+.base-guide .look-inspection .look-tree summary {
+  padding-block: 0;
+}
+.base-guide .look-highlights {
+  margin-block: 1rem 0.5rem;
+}
+.base-guide .look-highlights > div {
+  padding-block: 0.65rem;
+  border-top: 1px solid var(--hr-line);
+  overflow-wrap: anywhere;
+}
+.base-guide .look-highlights strong {
+  color: var(--hr-accent);
+}
+.base-guide .look-highlights p {
+  margin-block: 0.18rem;
+}
+.base-guide :is(h2, h3, header strong, footer button, .look-choice button) {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 510px) {
+  .base-guide:has(.look-inspection) footer {
+    gap: 0.25rem;
+  }
+  .base-guide:has(.look-inspection) footer button[type="submit"] {
+    flex-basis: 100%;
+  }
+}
+
+/* A suggested relationship stays tentative until the owner defines it. */
+.base-guide .project-guide-box {
+  min-width: 0;
+  margin: 1rem 0;
+  padding: 0.95rem 1.15rem;
+  border: 1px solid var(--hr-line);
+  border-radius: 0.75rem;
+  background: var(--hr-inset);
+}
+.base-guide .guide-names-only {
+  padding: 0.8rem 0;
+  border-block: 1px solid var(--hr-line);
+}
+.base-guide .guide-privacy {
+  margin: 0.8rem 0 0.15rem;
+}
+.base-guide .guide-intros {
+  margin: 0.5rem 0 1rem;
+  border-top: 1px solid var(--hr-line);
+}
+.home-review.base-guide .guide-intro {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0.8rem 0;
+  border-bottom: 1px solid var(--hr-line);
+  cursor: pointer;
+}
+.base-guide .guide-intro input {
+  margin-top: 0.22rem;
+}
+.base-guide .guide-intro .look-quote {
+  font-weight: 400;
+  margin: 0.45rem 0;
+  max-height: 11rem;
+  overflow: auto;
+}
+.base-guide .init-sources > summary,
+.base-guide .guide-previous > summary {
+  color: var(--hr-accent);
+  cursor: pointer;
+  padding-block: 0.4rem;
+}
+.base-guide .project-guide-box legend {
+  float: none;
+  width: auto;
+  padding: 0;
+  margin: 0;
+  transform: translateY(0.55rem);
+  font: 600 1rem/1.4 var(--bs-body-font-family);
+  color: var(--hr-text);
+}
+.base-guide :is(.guide-scope, .guide-edit-actions) {
+  display: flex;
+  gap: 0.45rem 1.1rem;
+  flex-wrap: wrap;
+}
+.home-review .guide-scope label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  cursor: pointer;
+  font-weight: 500;
+  min-height: 2rem;
+}
+.home-review.base-guide .guide-scope input[type="radio"] {
+  margin: 0;
+  padding: 0;
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: var(--hr-accent);
+}
+.base-guide .guide-edits textarea {
+  resize: vertical;
+}
+@media (max-width: 510px) {
+  .home-review.base-guide .init-report p {
+    font-size: 0.94rem;
+    line-height: 1.47;
+  }
+  .base-guide .init-controls {
+    gap: 0.5rem;
+    margin-top: 1rem;
+  }
+  .base-guide .project-guide-box {
+    padding: 0.85rem;
+  }
+  .base-guide:has(.init-line, .guide-scope) footer {
+    gap: 0.25rem 0.55rem;
+    padding: 0.7rem 1rem;
+  }
+  .base-guide:has(.init-line, .guide-scope) footer button:not(.btn-close) {
+    padding: 0.55rem 0.45rem;
+    font-size: 0.9rem;
+  }
+}
