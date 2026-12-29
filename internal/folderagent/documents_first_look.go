@@ -58,6 +58,10 @@ type FolderSuggestion struct {
 }
 
 type DocumentsSummary struct {
+	Overview        string                      `json:"overview,omitempty"`
+	CheckedNames    []string                    `json:"checked_names,omitempty"`
+	ReviewNames     []string                    `json:"review_names,omitempty"`
+	Readable        []string                    `json:"readable,omitempty"`
 	More            bool                        `json:"more,omitempty"`
 	Interrupted     bool                        `json:"interrupted,omitempty"`
 	LimitReached    bool                        `json:"limit_reached,omitempty"`
@@ -255,6 +259,15 @@ func (r *Record) documentsSummary() DocumentsSummary {
 	out.NamesListed = len(out.Folders) + len(out.Files)
 	checked := r.checkedNames()
 	out.NamesChecked = len(checked)
+	out.CheckedNames = checked
+	if len(checked) > 0 {
+		out.Overview = d.Advice.Observation
+		for _, name := range checked {
+			if eligibleExcerpt(name, d.Versions[name]) {
+				out.Readable = append(out.Readable, name)
+			}
+		}
+	}
 	out.LimitReached = r.Map.Stopped == foldermap.StopEntries && (d.Cursor.Offset >= workspace.DirectoryContinuationLimit || out.NamesListed+1 >= foldermap.MaxFolders)
 	out.More = r.Map.Stopped == foldermap.StopEntries && !out.LimitReached
 	out.Interrupted = out.More && (d.Interrupted || d.Cursor.Offset == 0)
@@ -263,6 +276,7 @@ func (r *Record) documentsSummary() DocumentsSummary {
 		out.ReviewCount = len(batch.Folders) + len(batch.Files)
 		out.Reused = reused
 		out.CanAsk = out.ReviewCount > len(reused)
+		out.ReviewNames = slices.Concat(batch.Folders, batch.Files)
 	}
 	active := out.progress(checked)
 	if len(out.Suggestions) > 0 {

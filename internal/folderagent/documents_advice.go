@@ -207,23 +207,27 @@ func (s *Service) reviewDocumentsNames(ctx context.Context, r *Record) (*Documen
 
 // A review can take several seconds. Recheck the manager, root and the
 // original folder identities on both sides of the call, without listing them.
+func (r *Record) currentDocumentsBatch(a EverydayLook, in documentsNamesInput) bool {
+	for _, name := range in.Folders {
+		if !r.currentDocumentsFolder(a, name) {
+			return false
+		}
+	}
+	for _, name := range in.Files {
+		if !workspace.CurrentTopLevelFile(a.Root, a.Identity, name, r.DocumentsLook.Versions[name]) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Service) reviewDocumentsBatch(ctx context.Context, r *Record, in documentsNamesInput) (*DocumentsAdvice, error) {
 	current := func() bool {
 		a, ok := s.currentDocumentsLook(r)
 		if !ok || ctx.Err() != nil {
 			return false
 		}
-		for _, name := range in.Folders {
-			if !r.currentDocumentsFolder(a, name) {
-				return false
-			}
-		}
-		for _, name := range in.Files {
-			if !workspace.CurrentTopLevelFile(a.Root, a.Identity, name, r.DocumentsLook.Versions[name]) {
-				return false
-			}
-		}
-		return true
+		return r.currentDocumentsBatch(a, in)
 	}
 	if !current() {
 		return nil, ErrWrongState

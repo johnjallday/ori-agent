@@ -57,6 +57,7 @@ type Handler struct {
 	focusWrites             sync.Map // one focus change or invitation at a time per workspace
 	journeyModels           func(context.Context) []folderagent.HireModel
 	welcomePlanner          func(string, string) WelcomePlanner
+	documentsPlanner        func(string, string) WelcomePlanner
 	projectPlanner          ProjectPlanner
 	startProjectNote        func(string, *workspace.Ticket) bool
 	folderSearch            *filesearch.Service

@@ -14,6 +14,14 @@ import (
 // Resolve only the manager's workspace copy. Never silently substitute the
 // system planner, a global namesake or a CLI with access to the filesystem.
 func (b *ServerBuilder) welcomePlanner(id, lead string) sessionhttp.WelcomePlanner {
+	return b.localManagerPlanner(id, lead, false)
+}
+
+func (b *ServerBuilder) documentsPlanner(id, lead string) sessionhttp.WelcomePlanner {
+	return b.localManagerPlanner(id, lead, true)
+}
+
+func (b *ServerBuilder) localManagerPlanner(id, lead string, resolveDefault bool) sessionhttp.WelcomePlanner {
 	var none sessionhttp.WelcomePlanner
 	if b.workspaceStore == nil || b.llmFactory == nil || lead == "" {
 		return none
@@ -22,7 +30,19 @@ func (b *ServerBuilder) welcomePlanner(id, lead string) sessionhttp.WelcomePlann
 	if err != nil || !ok || a == nil || a.Status == types.AgentStatusDisabled || a.Settings.APIKey != "" {
 		return none
 	}
-	return b.managerPlanner(lead, a.Settings, 1200)
+	settings := a.Settings
+	if resolveDefault {
+		settings = settings.WithDefaultModel(b.systemModel())
+		if settings.UsesDefaultModel() {
+			return none
+		}
+		// Preview must not probe model servers to guess a destination.
+		settings.Provider = workspaceBuildProviderName(nil, settings.Provider, settings.Model)
+		if settings.Provider == "" {
+			return none
+		}
+	}
+	return b.managerPlanner(lead, settings, 1200)
 }
 
 // Shared by the manual interview and the Assistant project card. Resolve the

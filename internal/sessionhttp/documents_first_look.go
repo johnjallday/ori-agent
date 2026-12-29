@@ -128,11 +128,28 @@ func (h *Handler) handleDocumentsFirstLook(w http.ResponseWriter, r *http.Reques
 	}
 	var choice struct {
 		folderagent.DocumentsChoice
-		Manager      *workspace.ManagerAssignment `json:"manager,omitempty"`
-		Approval     string                       `json:"approval,omitempty"`
-		CollectionID string                       `json:"collection_id,omitempty"`
+		Selection    *folderagent.DocumentsSelection `json:"selection,omitempty"`
+		Manager      *workspace.ManagerAssignment    `json:"manager,omitempty"`
+		Approval     string                          `json:"approval,omitempty"`
+		CollectionID string                          `json:"collection_id,omitempty"`
 	}
 	if !decodeBuildBody(w, r, &choice) {
+		return
+	}
+	if choice.Selection != nil || choice.Action == "preview_review" || choice.Action == "send_review" {
+		if choice.Selection == nil || choice.Manager != nil || choice.Name != "" || choice.CollectionID != "" || choice.SuggestionID != "" || len(choice.Folders) > 0 ||
+			(choice.Action != "preview_review" && choice.Action != "send_review") || (choice.Action == "send_review") != (choice.Approval != "") {
+			_ = orihttp.RespondBadRequest(w, "Choose one review.")
+			return
+		}
+		result, err := h.folderManager.ReviewDocuments(r.Context(), ws.OwnerUserID, id, choice.Revision, *choice.Selection, choice.Approval, func(a folderagent.EverydayLook) folderagent.DocumentsDestination {
+			return h.documentsDestination(r, a)
+		})
+		if err != nil {
+			_ = orihttp.RespondError(w, http.StatusConflict, "Check the manager’s model, access and original files. Reopen the report before trying again.")
+			return
+		}
+		orihttp.WriteJSON(w, result)
 		return
 	}
 	if choice.Manager != nil {
@@ -201,4 +218,34 @@ func (h *Handler) handleDocumentsFirstLook(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	orihttp.WriteJSON(w, summary)
+}
+
+func (h *Handler) SetDocumentsPlanner(resolve func(string, string) WelcomePlanner) {
+	h.documentsPlanner = resolve
+}
+
+// Consult both rosters. A removed seat may still be present in workspace.json.
+func (h *Handler) documentsDestination(r *http.Request, a folderagent.EverydayLook) folderagent.DocumentsDestination {
+	var no folderagent.DocumentsDestination
+	if h.store == nil || h.documentsPlanner == nil || !h.everydayAllowed(r, a.Owner) {
+		return no
+	}
+	ws, err := h.workspaceStore.Get(a.WorkspaceID)
+	if err != nil || ws == nil || ws.ID != a.WorkspaceID || ws.OwnerUserID != a.Owner || ws.AnchorDirectoryReferenceID() != a.Reference {
+		return no
+	}
+	ref, err := ws.GetDirectoryReference(a.Reference)
+	if err != nil || ref == nil || ref.Path != a.Root {
+		return no
+	}
+	db, err := h.store.GetWorkspace(r.Context(), a.WorkspaceID)
+	if err != nil || db == nil || workspaceAnchorDirectoryID(db) != a.Reference {
+		return no
+	}
+	manager, ok := h.folderReviewManager(db, ws, ref)
+	if !ok || manager.Area != "documents" || manager.Name != a.Agent || manager.Instance != a.Instance || manager.Root != a.Identity {
+		return no
+	}
+	p := h.documentsPlanner(a.WorkspaceID, a.Agent)
+	return folderagent.DocumentsDestination{Provider: p.Provider, Model: p.Model, Pin: p.Pin, CodexCLI: p.CodexCLI, Send: p.Send}
 }
