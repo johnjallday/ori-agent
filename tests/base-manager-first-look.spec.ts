@@ -10,7 +10,7 @@ import {
   mkdirSync,
   writeFileSync
 } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { installLocalCdn } from './helpers/offline-cdn';
 import { client, sandboxHome } from './helpers/music-shortlist-base';
 import { confirmBaseManagers } from './helpers/base-managers';
@@ -127,6 +127,65 @@ test.beforeEach(async ({ baseURL }) => {
 test.afterEach(async () => {
   await standIn?.stop();
   standIn = undefined;
+});
+
+function checkedGuidePath(file: string) {
+  const root = realpathSync(join(sandbox!, 'home', 'Ori Workspaces'));
+  expect(dirname(realpathSync(dirname(file)))).toBe(root);
+  expect(basename(file)).toBe('BASE.md');
+  return file;
+}
+
+test('a copied or edited BASE.md needs approval of that exact version', async ({
+  page,
+  request
+}) => {
+  const { api, sheet, press, get, dir } = await openSetup(page, request);
+  const before = snapshot(dir);
+  await press('Close');
+  const state = await get(api + '/base-guide');
+  expect(state.guide_file).toBe('new');
+  const path = checkedGuidePath(state.guide_path);
+  const original =
+    '# Base guide · North\n\nA hiking journal.\n\n## Projects\n\n### Atlas\n\nMaps hiking trails.\n\n## Start with Atlas\n\nChoose a trail.\n';
+  writeFileSync(path, original, { flag: 'wx' });
+  await page.reload();
+  const review = page.getByRole('button', { name: 'Review BASE.md', exact: true });
+  await expect(review).toBeVisible();
+  await expect(page.locator('.base-offer')).not.toContainText('hiking');
+  await review.click();
+  await expect(sheet).toContainText('Maps hiking trails.');
+  await expect(sheet.getByText('Use this guide')).toBeEnabled();
+  await shot(page, '11-copied');
+  await press('Cancel');
+  expect((await get(api + '/base-guide')).project_guide).toBeUndefined();
+  await review.click();
+  await press('Use this guide');
+  await expect(sheet.locator('h2')).toContainText('remembers');
+  expect(readFileSync(path, 'utf8')).toBe(original);
+  await press('Edit guide');
+  await sheet.getByLabel('Overview', { exact: true }).fill('Unsaved local changes.');
+  await press('Review changes');
+  const edited = original.replace('hiking trails', 'winter trails');
+  writeFileSync(path, edited);
+  await press('Save to Base');
+  await expect(sheet.getByRole('alert')).toContainText('didn’t overwrite');
+  await expect(sheet.getByRole('button', { name: 'Save to Base' })).toHaveCount(0);
+  expect(readFileSync(path, 'utf8')).toBe(edited);
+  expect((await get(api + '/base-guide')).project_guide).toBeUndefined();
+  await shot(page, '11-conflict');
+  page.once('dialog', d => d.accept());
+  await page.setViewportSize({ width: 390, height: 844 });
+  await press('Reopen guide');
+  await expect(sheet).toContainText('changed outside Ori');
+  await expect(sheet).toContainText('Maps winter trails.');
+  await shot(page, '11-edited-mobile');
+  await press('Use this guide');
+  await expect(sheet.locator('h2')).toContainText('remembers');
+  expect((await get(api + '/base-guide')).project_guide.projects[0].description).toBe(
+    'Maps winter trails.'
+  );
+  expect(snapshot(dir)).toEqual(before);
 });
 
 test('choose materials from setup, skip and return from Overview without inspection', async ({
@@ -972,6 +1031,13 @@ test('live manager prints an init report and uses the edited guide in later chat
     await press('Review changes');
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(sheet.locator('footer .init-note')).toBeInViewport({ ratio: 0.98 });
+    const file = checkedGuidePath((await get(api + '/base-guide')).guide_path);
+    expect(readdirSync(dirname(file))).not.toContain('BASE.md');
+    await expect(sheet.locator('footer .init-note')).toContainText('Create BASE.md');
+    await sheet.locator('footer .guide-file-path summary').click();
+    await expect(sheet.locator('footer .guide-file-path bdi')).toHaveText(file);
+    await shot(page, '11-destination-mobile');
+    await sheet.locator('footer .guide-file-path summary').click();
     await expect(sheet.getByRole('button', { name: 'Save to Base' })).toBeInViewport({
       ratio: 0.98
     });
@@ -979,6 +1045,13 @@ test('live manager prints an init report and uses the edited guide in later chat
     await press('Save to Base');
     await expect(sheet.locator('h2')).toContainText('remembers');
     await shot(page, '09-saved');
+    const contents = readFileSync(file, 'utf8');
+    expect(contents).toContain('# Base guide · North');
+    expect(contents).toContain('Beacon prints the journal shown by Atlas.');
+    expect(contents).toContain('violet field journal');
+    expect(contents).not.toMatch(
+      /README|omitted|quote|excerpt|proof|browsing|Private|Compass|Hidden/
+    );
     const saved = (await get(api + '/base-guide')).project_guide;
     expect(saved.scope).toBe('context');
     expect(saved.overview).toBe('A travel journal and a printing companion.');
@@ -999,7 +1072,9 @@ test('live manager prints an init report and uses the edited guide in later chat
     await sheet.getByLabel('Which project').selectOption({ label: 'Atlas' });
     await press('Review changes');
     await press('Save to Base');
+    await expect(sheet.locator('h2')).toContainText('remembers');
     await expect(sheet).toContainText('means just Atlas');
+    expect(readFileSync(file, 'utf8')).toContain('Just Atlas.');
     await expect(sheet.locator('.init-report h3').first()).toHaveText('What each project does');
     await page.setViewportSize({ width: 1280, height: 880 });
     await shot(page, '09-updated');
@@ -1058,19 +1133,25 @@ test('live manager prints an init report and uses the edited guide in later chat
     await press('Replace saved guide');
     await expect(sheet.locator('h2')).toContainText('remembers');
     await expect(sheet).not.toContainText('violet field journal');
+    const replacement = readFileSync(file, 'utf8');
+    expect(replacement).toContain('### Beacon');
+    expect(replacement).not.toContain('violet field journal');
     const refreshed = (await get(api + '/base-guide')).project_guide;
     expect(refreshed.scope).toBe('context');
     expect(refreshed.projects).toHaveLength(1);
     expect(refreshed.connections).toBeUndefined();
     expect(refreshed.projects[0].title).toBe('Beacon');
     await press('Forget guide');
+    await expect(sheet).toContainText('BASE.md stays');
+    await shot(page, '11-forget');
     await press('Cancel');
     await expect(sheet).toContainText('Beacon');
     await press('Forget guide');
     await press('Forget guide');
     await expect(sheet).toContainText('No saved guide');
     await press('Done');
-    await expect(page.locator('[data-guide=guide]')).toHaveCount(0);
+    await expect(page.locator('[data-guide=guide]')).toHaveText('Review BASE.md');
+    expect(readFileSync(file, 'utf8')).toBe(replacement);
     expect((await get(api + '/base-guide')).project_guide).toBeUndefined();
     expect(snapshot(dir)).toEqual(before);
   } finally {

@@ -11,6 +11,15 @@ import (
 	"github.com/johnjallday/ori-agent/internal/durable"
 )
 
+// OpenCanonicalDirectory pins an existing directory below a trusted root.
+// The caller owns the returned handle. Every component must be link-free.
+func OpenCanonicalDirectory(root *os.Root, path string) (*os.Root, error) {
+	if root == nil || !canonicalPath(path) {
+		return nil, ErrInvalid
+	}
+	return openDirectory(root, path)
+}
+
 // OpenCanonicalFile opens one confined regular file, with the same no-follow /
 // nonblocking checks as checkpoint reads. It is for canonical native readers
 // that stream their own format; import readers must use bounded read APIs.
@@ -58,6 +67,18 @@ func ReadCanonicalFile(ctx context.Context, directory, path string, limit int) (
 		return nil, ErrUnsafe
 	}
 	defer func() { _ = root.Close() }()
+	return ReadCanonicalFileInRoot(ctx, root, path, limit)
+}
+
+// ReadCanonicalFileInRoot keeps reads and publication on the same pinned
+// directory, even when its previous pathname has been replaced.
+func ReadCanonicalFileInRoot(ctx context.Context, root *os.Root, path string, limit int) ([]byte, error) {
+	if root == nil || !canonicalPath(path) || limit <= 0 || int64(limit) > MaxBlobBytes {
+		return nil, ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	data, err := readFileBounded(root, path, int64(limit))
 	if err != nil {
 		return nil, err

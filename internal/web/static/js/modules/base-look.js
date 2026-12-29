@@ -122,7 +122,7 @@ export function reviewBase({
   manager,
   linkedFolder,
   openSaved,
-  savedGuide,
+  guideState,
   saveGuide,
   active,
   leave,
@@ -746,7 +746,7 @@ export function reviewBase({
     disclosure,
     leave,
     manager,
-    savedGuide,
+    guideState,
     saveGuide,
     refresh: load
   });

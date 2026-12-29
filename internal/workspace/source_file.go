@@ -55,7 +55,7 @@ type ContainedFile struct {
 // folder, and these hold what an ordinary file read must not hand out: reviewed
 // memory (which has its own eligible reader), absolute folder locations, agent
 // definitions and tool-server settings. The names are matched without case.
-var oriRecordFiles = []string{MemoryFileName, "workspace.json", "agent_settings.json", "mcp_servers.json", "skills_state.json"}
+var oriRecordFiles = []string{MemoryFileName, BaseGuideFilename, "workspace.json", "agent_settings.json", "mcp_servers.json", "skills_state.json"}
 
 // ContainedEntryExcluded reports whether one path component is left out of
 // contained listings and reads: a hidden entry or one of Ori's own records.

@@ -45,13 +45,16 @@ export async function guideRequest(id, body, request = fetch, signal) {
       : {})
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok || !data)
-    throw Error(
+  if (!response.ok || !data) {
+    const error = Error(
       data?.error?.message ||
         data?.message ||
         (typeof data?.error === 'string' && data.error) ||
         'Couldn’t verify setup. Reopen to check.'
     );
+    error.status = response.status;
+    throw error;
+  }
   if (body?.action?.startsWith('look_')) {
     if (body.action === 'look_guide_read' && data.introductions?.length) return data;
     if (body.action === 'look_guide_draft' && data.proof && data.draft?.projects?.length)
@@ -100,6 +103,10 @@ export async function guideRequest(id, body, request = fetch, signal) {
     if (body.action === 'group_apply' && data.saved === true) return data;
     throw Error('Couldn’t verify the response. Reopen to check.');
   }
+  if (body?.action === 'preview_guide_file') {
+    if (data.review && data.guide?.projects?.length) return data;
+    throw Error('Couldn’t verify BASE.md. Reopen the file to try again.');
+  }
   if (
     body?.action === 'preview'
       ? !data.review || !data.provider || !data.model
@@ -137,8 +144,12 @@ export function baseGuideHTML(c) {
   const g = state.data;
   if (!g) return '';
   const saved = g.confirmed;
-  const later = g.later && !saved && !g.project_guide;
-  const guide = g.project_guide ? control('guide', 'Base guide') : '';
+  const reviewFile = ['found', 'changed'].includes(g.guide_file);
+  const guide =
+    g.project_guide || g.file_approved || reviewFile
+      ? control('guide', !g.project_guide && reviewFile ? 'Review BASE.md' : 'Base guide')
+      : '';
+  const later = g.later && !saved && !guide;
   const review = hasMaterials(c)
     ? control('look', 'Review my Base') + control('groups', 'Review names')
     : '';
@@ -166,7 +177,10 @@ export function baseGuideHTML(c) {
       ? 'Add more materials or review names to update your groups.'
       : 'Explore what you’ve collected and decide where to start. You choose what to share.';
   }
-  if (guide) hint = 'Your Base guide is ready. You can review or update it anytime.';
+  if (g.project_guide) hint = 'Your Base guide is ready. You can review or update it anytime.';
+  else if (reviewFile) hint = 'Review BASE.md before your manager uses it in chat.';
+  else if (g.file_approved)
+    hint = 'Your manager can’t use this guide. Check BASE.md in the Base folder.';
   const title = g.draft
     ? 'Continue setup'
     : saved
@@ -355,7 +369,7 @@ function openGuide(c, env, state, entry = 'open') {
     if (saveFailed && active()) {
       if (
         !window.confirm(
-          'Close setup without saving your latest edits? Your last saved setup and added materials will stay.'
+          'Close setup? The last save was not confirmed. Reopen the Base to check your changes.'
         )
       )
         return;
@@ -493,7 +507,28 @@ function openGuide(c, env, state, entry = 'open') {
       render('Here are my suggestions. You can edit or remove any of them.');
     }, false);
   }
-  function lookStep({ linkedFolder } = {}) {
+  async function reopenGuide() {
+    if (
+      !active() ||
+      locked ||
+      !window.confirm('Discard the unsaved changes and reopen the current guide?')
+    )
+      return;
+    busy(true);
+    try {
+      const data = await guideRequest(id);
+      if (!active()) return;
+      if (data.manager !== manager) throw Error('Your manager changed. Reload this Base.');
+      state.data = data;
+      saveFailed = false;
+      lookStep({ openSaved: true });
+    } catch (error) {
+      if (active()) status(error.message, true);
+    } finally {
+      busy(false);
+    }
+  }
+  function lookStep({ linkedFolder, openSaved = entry === 'guide' } = {}) {
     reviewBase({
       dialog,
       header,
@@ -505,14 +540,15 @@ function openGuide(c, env, state, entry = 'open') {
       leave,
       status,
       linkedFolder,
-      openSaved: entry === 'guide',
-      savedGuide: () => state.data.project_guide,
+      openSaved,
+      guideState: () => state.data,
       saveGuide: async (action, guide, look, review) => {
         busy(true);
         try {
           const data = await guideRequest(id, {
             action,
             revision: state.data.revision,
+            write_base_md: action === 'look_guide_save' || action === 'edit_guide' || undefined,
             project_guide: guide,
             look,
             review
@@ -527,6 +563,10 @@ function openGuide(c, env, state, entry = 'open') {
           saveFailed = false;
         } catch (error) {
           saveFailed = true;
+          if (error.status === 409 && active()) {
+            for (const control of body.querySelectorAll('button')) control.disabled = true;
+            footer.replaceChildren(button('Reopen guide', reopenGuide));
+          }
           throw error;
         } finally {
           busy(false);

@@ -88,6 +88,7 @@ func TestBaseProjectGuideReviewedExcerptsAndExplicitMemory(t *testing.T) {
 		t.Fatal("draft became memory or lost proof")
 	}
 	a.Action = "look_guide_save"
+	a.WriteFile = true
 	a.Guide = &projectGuide{Name: "Travel", Scope: "context", Projects: []guideProject{{Title: "Atlas", Description: "My field notes"}}}
 	a.Guide.guideReport = guideReport{Overview: "Field journal", First: 1, Reason: "Look at my sketches."}
 	call(409, nil) // A preview isn't a reviewed draft.
@@ -265,7 +266,7 @@ func seedProjectGuide(t *testing.T, h *Handler, ws *workspace.Workspace, guide *
 		t.Fatal(err)
 	}
 	current.Guide = guide
-	if err := h.saveBaseGuide(t.Context(), ws, current); err != nil {
+	if err := h.saveBaseGuide(t.Context(), ws, current, nil); err != nil {
 		t.Fatal(err)
 	}
 	g := getGuide(t, h, ws.ID, 200)
@@ -284,7 +285,7 @@ func TestBaseProjectGuideEditsPreserveGoalAndPrivateDraft(t *testing.T) {
 		welcomePost(t, ws.ID, h.BaseGuide, a, status, nil)
 		g = getGuide(t, h, ws.ID, 200)
 	}
-	post(guideAction{Action: "edit_guide", Guide: guide}, 400)
+	post(guideAction{Action: "edit_guide", Guide: guide, WriteFile: true}, 400)
 	g = seedProjectGuide(t, h, ws, guide)
 	post(guideAction{Action: "confirm", Preferences: &basePreferences{Purpose: "Manage projects"}}, 200)
 	post(guideAction{Action: "pause", Step: 2, Preferences: &basePreferences{Purpose: "Private draft"}}, 200)
@@ -295,7 +296,7 @@ func TestBaseProjectGuideEditsPreserveGoalAndPrivateDraft(t *testing.T) {
 		if i == 1 {
 			status = 200
 		}
-		post(guideAction{Action: "edit_guide", Guide: guide}, status)
+		post(guideAction{Action: "edit_guide", Guide: guide, WriteFile: true}, status)
 	}
 	chat := func() string {
 		return h.BaseGuideContext(t.Context(), ws.OwnerUserID, ws.ID, "Alex", guideInstance(ws, ws.OwnerUserID))

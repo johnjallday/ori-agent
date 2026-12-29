@@ -52,6 +52,24 @@ If the folder changed after you reviewed it, Ori asks you to review it again.
 If an import is interrupted, the report offers **Retry**; nothing is
 duplicated. Importing the same copy twice changes nothing.
 
+## Taking a Base guide with you
+
+In a Base, **Save to Base** writes the reviewed report to `BASE.md` beside
+`workspace.json`. Expand the filename before saving to see the full path.
+Anyone with access to that folder or a synced copy can read the guide.
+Linked project folders stay unchanged. For an older guide stored only in
+Ori, open **Base guide → Save as BASE.md** and confirm the save.
+
+To edit the file in a text editor, keep the headings and use one line per
+description. Open **Review BASE.md** in the Base overview after editing it
+or bringing the file to another computer. **Use this guide** lets the
+current manager use the reviewed version in future chats. Private setup
+drafts and this approval stay on your device.
+
+If an unrelated file already uses that name, Ori leaves it alone. Move or
+rename it before saving a guide there. **Forget guide** stops future use
+by the manager and leaves the file and previous chats in place.
+
 ## What stays on each computer
 
 - **Not copied:** API keys, connected accounts, MCP and tool connections,

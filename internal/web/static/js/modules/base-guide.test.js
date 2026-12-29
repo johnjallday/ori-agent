@@ -442,6 +442,25 @@ test('the saved guide is reachable with no goal and reveals no private text on O
   assert.doesNotMatch(html, /Atlas|Journal|private description/);
 });
 
+test('a copied or changed guide is offered for review without suggesting it is approved', async () => {
+  const c = staffed();
+  for (const file of ['found', 'changed']) {
+    Object.assign(c.baseGuide.data, {
+      later: true,
+      guide_file: file,
+      guide_path: '/Private folder/BASE.md',
+      file_approved: file === 'changed'
+    });
+    const html = baseGuideHTML(c);
+    assert.match(html, /Review BASE\.md/);
+    assert.doesNotMatch(html, /guide is ready|Private folder/);
+  }
+  const request = { action: 'preview_guide_file', revision: '1' };
+  await assert.rejects(guideRequest('a', request, async () => Response.json({ guide: {} })));
+  const preview = { review: 'verified', guide: { projects: [{ title: 'Atlas' }] } };
+  assert.deepEqual(await guideRequest('a', request, async () => Response.json(preview)), preview);
+});
+
 test('manager scope follows the reviewed project name and answer', async () => {
   const { guideMeaning } = await import('./base-guide-editor.js');
   const guide = { name: 'North', projects: [{ title: 'Atlas' }, { title: 'Beacon' }] };

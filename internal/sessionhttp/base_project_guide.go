@@ -348,7 +348,7 @@ func (h *Handler) reviewProjectGuide(w http.ResponseWriter, r *http.Request, ws 
 			return
 		}
 		g.Guide = a.Guide
-		h.commitBaseGuide(w, r, ws, g)
+		h.commitBaseGuide(w, r, ws, g, a.Action)
 	default:
 		_ = orihttp.RespondBadRequest(w, "Choose a guide action.")
 	}

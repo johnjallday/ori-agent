@@ -188,16 +188,106 @@ export function guideEditor({
   current,
   leave,
   manager,
-  savedGuide,
+  guideState,
+  request,
   subject,
   saveGuide,
   refresh
 }) {
+  const canReview = () => ['found', 'changed'].includes(guideState().guide_file);
+  function location() {
+    const path = guideState().guide_path;
+    const details = node('details', '', 'guide-file-path');
+    const name = path.split(/[\\/]/).slice(-2).join('/');
+    details.append(node('summary', name), node('bdi', path));
+    return details;
+  }
+
+  function preview() {
+    screen('Review BASE.md');
+    body.append(location());
+    if (guideState().guide_file === 'changed')
+      body.append(
+        node(
+          'p',
+          'BASE.md changed outside Ori. Your manager won’t use it until you approve this version.',
+          'look-safety'
+        )
+      );
+    footer.replaceChildren(button('Cancel', () => leave()));
+    return run('Reading BASE.md on this device…', async signal => {
+      const { guide, review } = await request('preview_guide_file', undefined, undefined, signal);
+      if (!current()) return;
+      body.append(report(guide));
+      const existing = guideState().project_guide;
+      if (existing) body.append(compare(existing, guide).old);
+      footer.prepend(
+        node(
+          'small',
+          (existing ? 'This replaces the saved guide. ' : '') +
+            'Let ' +
+            manager +
+            ' use this version in future chats. The file stays unchanged.',
+          'look-safety'
+        )
+      );
+      primary('Use this guide', () =>
+        run('Confirming your guide…', async () => {
+          await saveGuide('approve_guide_file', undefined, undefined, review);
+          if (current()) open();
+        })
+      );
+    });
+  }
+
+  function forget() {
+    screen('Forget this guide?');
+    body.append(
+      node(
+        'p',
+        'Remove the guide from future chats. Your setup and previous chats will stay as they are.'
+      )
+    );
+    if (guideState().file_approved) {
+      body.append(node('p', 'BASE.md stays in your Base folder. You can review it again later.'));
+    }
+    footer.replaceChildren(button('Cancel', open));
+    primary('Forget guide', () =>
+      run('Removing the guide…', async () => {
+        await saveGuide('forget_guide');
+        if (!current()) return;
+        screen('No saved guide');
+        body.append(
+          node(
+            'p',
+            canReview()
+              ? 'Your manager will no longer use this guide. BASE.md is still in your Base folder.'
+              : 'Your manager will no longer use this guide.'
+          )
+        );
+        footer.replaceChildren(button('Done', () => leave()));
+      })
+    );
+  }
+
   function open() {
-    const guide = savedGuide();
+    const { project_guide: guide, guide_file: file, file_approved: approved } = guideState();
+    if (!guide && canReview()) {
+      preview();
+      if (approved) body.append(button('Forget guide', forget));
+      return;
+    }
     if (!guide) {
-      screen('No saved guide');
-      body.append(node('p', 'You can create a guide by reviewing your Base.'));
+      screen(approved ? 'Check your Base guide' : 'No saved guide');
+      body.append(
+        node(
+          'p',
+          approved
+            ? 'BASE.md is missing or unavailable. Your manager can’t use it. Restore the file or review your Base again.'
+            : 'You can create a guide by reviewing your Base.'
+        )
+      );
+      if (approved) body.append(button('Forget guide', forget));
       footer.replaceChildren(button('Done', () => leave()));
       primary('Review my Base', refresh);
       return;
@@ -211,27 +301,19 @@ export function guideEditor({
         'guide-privacy'
       )
     );
+    if (file === 'saved') body.append(location());
+    else
+      body.append(
+        node('small', 'This earlier guide is saved in Ori on this device.', 'guide-privacy')
+      );
     const controls = node('div', '', 'guide-edit-actions');
     controls.append(
       button('Edit guide', () => edit(guide)),
       button('Refresh guide', refresh),
-      button('Forget guide', () => {
-        screen('Forget this guide?');
-        body.append(
-          node(
-            'p',
-            'Remove this guide from future chats. Your files, setup and previous chats will stay as they are.'
-          )
-        );
-        footer.replaceChildren(button('Cancel', open));
-        primary('Forget guide', () =>
-          run('Removing the guide…', async () => {
-            await saveGuide('forget_guide');
-            if (current()) open();
-          })
-        );
-      })
+      button('Forget guide', forget)
     );
+    if (canReview()) controls.append(button('Review BASE.md', preview));
+    if (file === 'new') controls.append(button('Save as BASE.md', () => draft(guide)));
     body.append(controls);
     footer.replaceChildren(button('Done', () => leave()));
     primary('Talk to ' + manager, () => leave(true));
@@ -246,7 +328,7 @@ export function guideEditor({
   }
 
   function draft(guide, source) {
-    const existing = savedGuide();
+    const { project_guide: existing, guide_file: file } = guideState();
     const replacing = source && existing;
     const phase =
       source && source.active.length < source.total
@@ -265,13 +347,26 @@ export function guideEditor({
       body.append(old);
       footer.append(node('small', warning, 'init-warning look-safety'));
     }
-    footer.append(
-      node(
-        'small',
-        'Save this report for future chats in this Base. It may repeat source text.',
-        'init-note'
-      )
+    if (!['new', 'saved', 'missing'].includes(file)) {
+      footer.append(
+        node(
+          'small',
+          canReview()
+            ? 'BASE.md already exists. Review it from Overview or rename the file before saving a new guide.'
+            : 'Ori can’t safely save BASE.md. Check your Base folder and reopen the review.',
+          'look-safety'
+        )
+      );
+      footer.append(button('Close review', () => leave()));
+      return;
+    }
+    const note = node('div', '', 'init-note');
+    note.append(
+      (file === 'saved' ? 'Update' : 'Create') +
+        ' BASE.md for future chats. Anyone with access to this folder can read it, including text from sources.',
+      location()
     );
+    footer.append(note);
     primary(replacing ? 'Replace saved guide' : 'Save to Base', () =>
       run('Saving your guide…', async () => {
         await saveGuide(
