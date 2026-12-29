@@ -7,6 +7,8 @@ import {
   selectedNames
 } from './documents-names.js';
 
+export const sendToAILabel = 'Send to AI';
+
 // All private text stays in this dialog's lifetime. No excerpt is attached to
 // the persistent draft, to a chat or to a Library save.
 export function documentsExplore({
@@ -151,18 +153,17 @@ export function documentsExplore({
     const excluded = excerpts ? excludedExcerpts : excludedNames;
     const names = rows?.map(r => r.name) || data.review_names || [];
     const folders = excerpts ? null : reviewFolders(data);
-    panel.append(
-      excerpts
-        ? node(
-            'p',
-            `Read locally. Uncheck any excerpts you want to leave out of ${manager}’s request.`,
-            'doc-lead'
-          )
-        : namesPrivacy(
-            node,
-            'Only the names you approve will be shared with AI. File contents and paths stay on your Mac.'
-          )
-    );
+    const disclosure = excerpts
+      ? node(
+          'p',
+          'Only the selected excerpts and their filenames will be shared with AI.',
+          'doc-lead'
+        )
+      : namesPrivacy(
+          node,
+          'Only the names you approve will be shared with AI. File contents and paths stay on your Mac.'
+        );
+    panel.append(disclosure);
     if (!excerpts && data.reused?.length)
       panel.append(node('p', `Earlier names available for context · ${data.reused.join(' · ')}`));
     const list = node('div', '', excerpts ? 'doc-checks' : 'doc-checks doc-names');
@@ -185,7 +186,8 @@ export function documentsExplore({
     const preview = node('section', '', excerpts ? 'doc-payload' : 'doc-payload doc-name-preview');
     const info = node('p', '', 'form-text');
     info.setAttribute('role', 'status');
-    const send = button(excerpts ? 'Send and review' : 'Share selected names', null, true);
+    const send = button(sendToAILabel, null, true);
+    send.setAttribute('aria-description', disclosure.textContent);
     const change = button(excerpts ? 'Change files' : 'Keep it local', () =>
       excerpts ? read(names) : leave()
     );
