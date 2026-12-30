@@ -69,6 +69,10 @@ export async function guideRequest(id, body, request = fetch, signal) {
     if (body.action === 'group_apply' && data.saved === true) return data;
     throw Error('Couldn’t verify the response. Reopen to check.');
   }
+  if (body?.action === 'open_guide_folder') {
+    if (typeof data.opened === 'boolean') return data;
+    throw Error('Couldn’t confirm the workspace folder opened.');
+  }
   if (body?.action === 'preview_guide_file') {
     if (data.review && data.guide?.projects?.length) return data;
     throw Error('Couldn’t verify BASE.md. Reopen the file to try again.');

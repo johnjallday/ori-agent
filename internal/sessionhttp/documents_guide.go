@@ -4,11 +4,18 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"path/filepath"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/platform"
 	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
+
+// SetGuideFolderOpener supplies the native file manager for local guide reviews.
+func (h *Handler) SetGuideFolderOpener(open func(string) error) {
+	h.openGuideFolder = open
+}
 
 // Only Quick setup Documents shares the portable guide with general Bases.
 // No interview, project setup actions or file access transfer with it.
@@ -34,12 +41,27 @@ func (h *Handler) readManagerGuide(ctx context.Context, ws *workspace.Workspace,
 		return nil, sql.ErrNoRows
 	}
 	key := musicDigest("documents", owner, ws.ID, lead.ID, manager, ref.ID, ws.SharedData[everydayRootKey])
-	return h.readBoundGuide(ctx, ws, owner, key)
+	g, err := h.readBoundGuide(ctx, ws, owner, key)
+	if err == nil && g.FileStatus != "unavailable" && filepath.IsAbs(g.target.Path) {
+		g.WorkspacePath = filepath.Dir(g.target.Path)
+	}
+	return g, err
 }
 
 func (h *Handler) documentsGuideAction(w http.ResponseWriter, r *http.Request, ws *workspace.Workspace, g *baseGuide, a guideAction) {
 	if a.Look == nil && a.Organize == nil && a.Preferences == nil && a.Step == 0 && len(a.Titles) == 0 {
 		switch a.Action {
+		case "open_guide_folder":
+			// BaseGuide checked this revision against the current workspace.
+			// Never accept a path from the browser.
+			if a.Guide == nil && !a.WriteFile && a.Review == "" && g.WorkspacePath != "" {
+				if h.openGuideFolder == nil || h.openGuideFolder(g.WorkspacePath) != nil {
+					_ = orihttp.RespondInternalError(w, "Couldn’t open the workspace folder. Copy the path to open it manually.")
+					return
+				}
+				_ = orihttp.RespondSuccess(w, map[string]bool{"opened": !platform.DesktopOpenDisabled()})
+				return
+			}
 		case "preview_guide_file", "approve_guide_file":
 			if a.Guide == nil && !a.WriteFile {
 				h.reviewGuideFile(w, r, ws, g, a)

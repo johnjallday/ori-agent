@@ -39,6 +39,7 @@ type baseGuide struct {
 	Revision               string `json:"revision"`
 	FileStatus             string `json:"guide_file"`
 	FilePath               string `json:"guide_path,omitempty"`
+	WorkspacePath          string `json:"workspace_path,omitempty"`
 	FileApproved           bool   `json:"file_approved,omitempty"`
 	target                 workspace.BaseGuideFile
 	approved               string

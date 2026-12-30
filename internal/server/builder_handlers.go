@@ -622,6 +622,7 @@ func (b *ServerBuilder) initializeHandlers() {
 		b.sessionHandler.SetJourneyModels(folderAgentHiring{builder: b}.Models)
 		b.sessionHandler.SetWelcomePlanner(b.welcomePlanner)
 		b.sessionHandler.SetDocumentsPlanner(b.documentsPlanner)
+		b.sessionHandler.SetGuideFolderOpener(b.desktopOpener.OpenFolder)
 		if b.chatHandler != nil {
 			b.chatHandler.SetBaseGuideContext(b.sessionHandler.BaseGuideContext)
 		}

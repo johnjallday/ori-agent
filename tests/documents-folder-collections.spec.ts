@@ -795,6 +795,18 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(card).toContainText('Synths');
     await button('Back to guide').click();
     await button('Review BASE.md').click();
+    const guideFolder = join(home, 'Ori Workspaces', 'documents');
+    const location = card.locator('.doc-guide-location');
+    const folderLabel =
+      process.platform === 'darwin'
+        ? 'Open in Finder'
+        : process.platform === 'win32'
+          ? 'Open in Explorer'
+          : 'Open folder';
+    await expect(location.locator('bdi')).toHaveText(guideFolder);
+    await button(folderLabel).click();
+    await expect(location).toContainText('Opening folders is disabled');
+    await expect(stat(join(guideFolder, 'BASE.md'))).rejects.toMatchObject({ code: 'ENOENT' });
     await check('Studio software').uncheck();
     await check('Records').uncheck();
     const saveGuide = button('Save BASE.md');
@@ -812,7 +824,7 @@ test('First look and Library share folder decisions without a filename grant', a
     expect(preview).toContain('Ask about the \\#1 copy.');
     expect(preview).not.toContain('Studio software');
     await snapshot('guide-review');
-    const guidePath = join(home, 'Ori Workspaces', 'documents', 'BASE.md');
+    const guidePath = join(guideFolder, 'BASE.md');
     const guideButton = page.locator('[data-documents-guide]');
     await saveGuide.click();
     await expect(card).toBeHidden();
@@ -824,8 +836,16 @@ test('First look and Library share folder decisions without a filename grant', a
     await guideButton.click();
     await expect(card).toContainText('Ask about the #1 copy.');
     await expect(check('Studio software')).toHaveCount(0);
+    await expect(location.locator('bdi')).toHaveText(guideFolder);
+    await expect(button(folderLabel)).toBeEnabled();
+    await layout(card, 320, 'light', 'workspace-path');
+    await layout(card, 1280, 'dark', 'workspace-path');
     await button('Edit Records').click();
     await field.fill('Check the signed version.');
+    await button(folderLabel).click();
+    await expect(location).toContainText('Opening folders is disabled');
+    await expect(field).toHaveValue('Check the signed version.');
+    expect(await readFile(guidePath, 'utf8')).toEqual(preview);
     await saveGuide.click();
     await expect(card).toBeHidden();
     const askGuide = async () => {
@@ -865,6 +885,7 @@ test('First look and Library share folder decisions without a filename grant', a
     await page.keyboard.press('Escape');
     await guideButton.click();
     await expect(card).not.toContainText('Keep the original.');
+    await expect(location.locator('bdi')).toHaveText(guideFolder);
     await button('View current file').click();
     await expect(card).toContainText('Keep the original.');
     await button('Approve BASE.md').click();

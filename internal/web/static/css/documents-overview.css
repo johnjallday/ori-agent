@@ -1152,6 +1152,39 @@
 
 #workspaceDocumentsLook [data-documents-report][data-screen="guide"] {
   overflow-wrap: anywhere;
+  & .doc-guide-location {
+    margin: 0.8rem 0 0.45rem;
+    padding: 0.65rem 0.8rem;
+    background: var(--well);
+    border: 1px solid var(--edge);
+    border-radius: 0.65rem;
+    font-size: 0.9rem;
+    & > div {
+      min-width: 0;
+      flex: 1 1 16rem;
+    }
+    & strong {
+      color: var(--heading);
+    }
+    & i {
+      color: var(--gold);
+    }
+    & bdi {
+      display: block;
+      margin-top: 0.15rem;
+      font:
+        0.83rem/1.45 ui-monospace,
+        monospace;
+      white-space: pre-wrap;
+      user-select: all;
+    }
+    & small {
+      width: 100%;
+    }
+    & small:empty {
+      display: none;
+    }
+  }
   & .doc-guide {
     margin-block: 0.9rem;
     & details,

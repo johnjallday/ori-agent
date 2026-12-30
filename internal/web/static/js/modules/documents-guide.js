@@ -121,6 +121,46 @@ export function documentsGuide(ui, guide, plan) {
       button('Review BASE.md', open, true)
     );
   }
+  function workspaceLocation(state) {
+    const row = node('div', '', 'doc-between doc-guide-location');
+    if (!state.workspace_path) {
+      row.hidden = true;
+      return row;
+    }
+    const location = node('div', '');
+    const icon = node('i', '', 'bi bi-folder2-open me-2');
+    icon.setAttribute('aria-hidden', 'true');
+    location.append(icon, node('strong', 'Documents workspace'), node('bdi', state.workspace_path));
+    const platform = (navigator.platform || navigator.userAgent || '').toLowerCase();
+    const label = platform.includes('mac')
+      ? 'Open in Finder'
+      : platform.includes('win')
+        ? 'Open in Explorer'
+        : 'Open folder';
+    const notice = node('small', '');
+    notice.setAttribute('role', 'status');
+    const openFolder = button(label, async () => {
+      openFolder.disabled = true;
+      notice.textContent = '';
+      try {
+        const result = await guideRequest(id, {
+          action: 'open_guide_folder',
+          revision: state.revision
+        });
+        if (!result.opened)
+          notice.textContent = 'Opening folders is disabled. You can copy the path above.';
+      } catch (e) {
+        notice.textContent =
+          e.status === 409
+            ? 'The workspace or guide changed. Reopen BASE.md to check its location.'
+            : e.message;
+      } finally {
+        openFolder.disabled = false;
+      }
+    });
+    row.append(location, openFolder, notice);
+    return row;
+  }
   function finish(result) {
     if (
       result.guide_file !== 'saved' ||
@@ -153,7 +193,7 @@ export function documentsGuide(ui, guide, plan) {
         );
         const status = node('p', '', 'doc-status');
         status.setAttribute('role', 'status');
-        panel.append(status);
+        panel.append(workspaceLocation(state), status);
         const view = button(
           'View current file',
           async () => {
@@ -200,6 +240,7 @@ export function documentsGuide(ui, guide, plan) {
             'doc-lead'
           )
         );
+        panel.append(workspaceLocation(state));
         actions(button('Back to report', back), button('Draft BASE.md', draft, true));
         return;
       }
@@ -348,10 +389,10 @@ export function documentsGuide(ui, guide, plan) {
     panel.append(
       list,
       source,
+      workspaceLocation(state),
       node(
         'small',
-        (replacing ? 'Updates' : 'Saves') +
-          ` BASE.md in the Documents workspace. ${manager} can use it in your chats here. Your Documents folder stays unchanged.`
+        `${manager} can use BASE.md in your chats here. Your Documents folder stays unchanged.`
       ),
       status,
       manual

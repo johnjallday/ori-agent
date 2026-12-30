@@ -100,3 +100,45 @@ func TestDocumentsGuideRejectsOtherAnchors(t *testing.T) {
 		getGuide(t, h, staffedEveryday(t, h, i).WorkspaceID, 404)
 	}
 }
+
+func TestDocumentsOpenGuideFolderUsesOnlyCurrentWorkspace(t *testing.T) {
+	h, roots := everydayFixture(t)
+	h.SetHireLookCheck(func(*http.Request) bool { return true })
+	h.currentUserID = func(context.Context) (string, error) { return userprofile.LocalUserID, nil }
+	id := staffedEveryday(t, h, 0).WorkspaceID
+	folder, err := h.workspaceStore.GetFolderPath(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := getGuide(t, h, id, 200)
+	if g.WorkspacePath != folder || g.WorkspacePath == roots["documents"] {
+		t.Fatal(g.WorkspacePath)
+	}
+	t.Setenv("ORI_NO_DESKTOP_OPEN", "0")
+	var calls int
+	h.SetGuideFolderOpener(func(path string) error {
+		calls++
+		if path != folder {
+			t.Fatalf("opened %q instead of %q", path, folder)
+		}
+		return nil
+	})
+	open := guideAction{Action: "open_guide_folder", Revision: g.Revision}
+	welcomePost(t, id, h.BaseGuide, map[string]string{"action": open.Action, "revision": g.Revision, "path": roots["documents"]}, 400, nil)
+	var result struct{ Opened bool }
+	welcomePost(t, id, h.BaseGuide, open, 200, &result)
+	if !result.Opened || calls != 1 || getGuide(t, h, id, 200).Revision != g.Revision {
+		t.Fatal("opening a folder should not write a guide")
+	}
+	if err := os.WriteFile(g.FilePath, []byte("external"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	welcomePost(t, id, h.BaseGuide, open, 409, nil)
+	open.Revision = getGuide(t, h, id, 200).Revision
+	welcomePost(t, id, h.BaseGuide, open, 200, nil)
+	if calls != 2 || getGuide(t, h, id, 200).FileStatus != "found" {
+		t.Fatal("stale request launched or file approved")
+	}
+	h.SetGuideFolderOpener(func(string) error { return os.ErrPermission })
+	welcomePost(t, id, h.BaseGuide, open, 500, nil)
+}
