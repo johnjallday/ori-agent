@@ -282,6 +282,11 @@
       color: var(--heading);
     }
     & .doc-brief {
+      & .doc-members {
+        display: block;
+        overflow-wrap: anywhere;
+        margin-bottom: 0.25rem;
+      }
       line-height: 1.55;
       margin-block: 1rem;
     }

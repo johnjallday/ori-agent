@@ -101,7 +101,7 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
     node(
       'p',
       grouping
-        ? 'Suggest a short name for each group and explain why the folders belong together. Leave out any you’re unsure about.'
+        ? 'Based on these names, suggest a few meaningful tags to help me find related folders. For each tag, list the folders it fits and briefly explain why.'
         : 'Look for patterns in these names. Leave out any you’re unsure about.',
       'doc-request-instructions'
     )
@@ -259,12 +259,11 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
       const total = roots.length + inner.length;
       const number = roots.filter(name => folders.has(name)).length;
       question.textContent = grouping
-        ? `${manager}, which `
+        ? `${manager}, help me organize `
         : `${manager}, what stands out about these names?`;
       if (grouping) {
-        if (number >= 2)
-          question.append('of these ', node('strong', `${number} folders`), ' go together?');
-        else question.append('folders in Documents go together?');
+        if (number >= 2) question.append('these ', node('strong', `${number} folders`), '.');
+        else question.append('my folders.');
       }
       const amount = `${total} ${total === 1 ? 'name' : 'names'}`;
       count.textContent = !total

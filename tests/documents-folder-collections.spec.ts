@@ -777,8 +777,12 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(card.getByRole('heading', { name: 'Your request to Arthur' })).toBeVisible();
     await expect(card.locator('.doc-model')).toContainText('ori-synthetic-model');
     await expect(card.locator('.doc-request-question')).toHaveText(
-      'Arthur, which of these 12 folders go together?'
+      'Arthur, help me organize these 12 folders.'
     );
+    await expect(card.locator('.doc-request-instructions')).toContainText(
+      'suggest a few meaningful tags'
+    );
+    await expect(card.locator('.doc-exact pre').last()).toContainText('one group per tag');
     await expect(exactBody).not.toContainText('context_by_folder');
     await expect(card.locator('.doc-inside')).toHaveCount(0);
     await button('Clear all').click();
@@ -953,6 +957,10 @@ test('First look and Library share folder decisions without a filename grant', a
     expect(contexts).toEqual([payload.context_by_folder]);
     await expect(card.getByLabel('Collection name')).toHaveCount(0);
     await expect(card.locator('.doc-shelf button')).toHaveCount(3);
+    await expect(card.locator('.doc-lead')).toContainText(
+      'I’d suggest 3 tags for 11 of 12 folders.'
+    );
+    await expect(card.locator('.doc-brief .doc-members')).toContainText('REAPER Media');
     await expect(card.locator('.doc-brief p')).toHaveCount(1);
     await expect(
       card.locator('.documents-question, .doc-tags-intro, .discovery-progress')
@@ -1019,6 +1027,9 @@ test('First look and Library share folder decisions without a filename grant', a
     await snapshot('updated');
     await button('Review collections').press('Enter');
     await expect(check('Session notes')).toBeChecked();
+    await expect(card.locator('.folder-collection-editor')).toContainText(
+      'It won’t move or tag any files or folders.'
+    );
     await snapshot('editor');
     await card.getByLabel('Collection name').fill('Studio');
     await check('Plugin manuals').uncheck();
@@ -1067,7 +1078,9 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(library.locator('.doc-model')).toContainText('ori-synthetic-model');
     await expect(library.locator('.doc-exact')).not.toContainText('Loose.txt');
     await expect(library.locator('.doc-exact')).not.toContainText('context_by_folder');
-    await expect(library.locator('.doc-request-question')).toContainText('Arthur, which of these');
+    await expect(library.locator('.doc-request-question')).toContainText(
+      'Arthur, help me organize'
+    );
     await expect(lib('Ask Arthur')).toBeEnabled();
     await expect(lib('Ask Arthur')).toHaveAccessibleDescription(/File contents and full paths/);
     await lib('Include names inside Audio presets').click();

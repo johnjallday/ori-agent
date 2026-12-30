@@ -11,7 +11,7 @@ import (
 const maxInsideNames = 40
 
 const insideInstructions = `
-Use context_by_folder to understand an ambiguous parent folder. Each entry is a sample from that parent only. The child names in subfolders and filenames are clues. If a clue relates to another folder, suggest grouping the PARENT with that folder. Never put a child name in a group or infer file contents.
+Use context_by_folder to understand an ambiguous parent folder. Each entry is a sample from that parent only. Use subfolders and filenames only to decide which tag fits the PARENT folder. Never put a child name in a group or infer file contents.
 Before replying, check each group. Copy at least two different names exactly from folder_names. Omit any group with fewer than two matches. Start each reason with its first folder name. Mention a name from folder_names in the observation.`
 
 // An expansion is transient. Snapshot detects a change to the names, types or

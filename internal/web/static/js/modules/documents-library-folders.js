@@ -276,11 +276,11 @@ export function collectionEditor({ node, button, data, choose, cancel, skip, dra
   actions.append(save);
   if (skip) actions.append(button(drafts ? 'Skip this suggestion' : 'Skip', skip));
   if (cancel) actions.append(button('Cancel', cancel));
-  if (drafts)
+  if (drafts || (!saved && data.names_checked))
     form.append(
       node(
         'p',
-        'Originals stay in place. Saving adds links to Documents Library. No moves, tags, indexing or rules.',
+        'Saving links these folders in Documents Library. It won’t move or tag any files or folders.',
         'doc-note'
       )
     );

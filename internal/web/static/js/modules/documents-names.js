@@ -89,12 +89,9 @@ export function insideDocuments({ node, button, panel }, data, { view, options, 
     const intro = node('section', '', 'doc-intro');
     intro.append(
       node('h3', 'Help me get to know your folders'),
-      node(
-        'p',
-        'I’ll look for patterns in the names you choose and suggest ways to make your folders easier to find.'
-      ),
+      node('p', 'I’ll use the names you choose to suggest tags for related folders.'),
       travelExample(node),
-      node('p', 'Next time you’re looking for travel documents, you’ll know where to look.'),
+      node('p', 'You can save each suggestion as a collection in your Library.'),
       namesPrivacy(
         node,
         'Your files and folders stay exactly where they are. Only the names you approve will be shared with AI.'

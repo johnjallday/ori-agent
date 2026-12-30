@@ -39,6 +39,8 @@ export function overviewLead(data, groups) {
   if (!count) return 'You’ve left these folders separate. You can revisit your decisions anytime.';
   const possible = groups.some(g => g.group) ? '' : 'possible ';
   const total = data.folders?.length || 0;
+  if (data.names_checked && groups.every(g => !g.local && !g.manual && !g.group))
+    return `I’d suggest ${many(count, 'tag')} for ${included.size} of ${total} folders. You can save each suggestion as a Library collection.`;
   return `I see ${many(count, possible + 'collection')} across ${included.size} of ${total} listed folders.`;
 }
 
@@ -133,8 +135,13 @@ export function connectionBrief({ node, panel }, active) {
           : 'You kept this group in First look. You can add it to your Library.'
       )
     );
-  } else {
+  } else if (active.local || active.manual) {
     body.append(namedLine(node, active.reason, active.folders));
+  } else {
+    body.append(
+      node('strong', active.folders.join(' · '), 'doc-members'),
+      node('p', active.reason)
+    );
   }
   panel.append(body);
 }

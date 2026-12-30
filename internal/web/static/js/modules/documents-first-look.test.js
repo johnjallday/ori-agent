@@ -118,6 +118,15 @@ test('a quote extends a pending suggestion without overwriting a decision or the
   assert.deepEqual(reportGroups(data, [source])[0].sources, []);
 });
 
+test('only undecided model suggestions are introduced as tags', () => {
+  const data = { names_checked: 3, folders: ['Flights', 'Hotels', 'Recipes'] };
+  const idea = { options: ['Flights', 'Hotels'] };
+  assert.match(overviewLead(data, [idea]), /suggest 1 tag for 2 of 3 folders/);
+  for (const other of [{ local: true }, { manual: true }, { group: { folders: idea.options } }]) {
+    assert.doesNotMatch(overviewLead(data, [idea, { ...idea, ...other }]), /suggest|tags/);
+  }
+});
+
 test('distinct folder totals account for overlap, exclusions and skipped collections', () => {
   const data = {
     folders: ['A', 'B', 'C', 'D'],
