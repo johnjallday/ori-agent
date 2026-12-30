@@ -345,7 +345,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
         );
       const basis = node('div', '', 'doc-between doc-basis');
       const counts = data.names_checked
-        ? `${data.names_checked} of ${data.names_listed} names reviewed`
+        ? `${data.names_checked} of ${data.names_listed} ${data.used_inside_names ? 'top-level ' : ''}names reviewed`
         : `${data.names_listed} names listed locally`;
       basis.append(
         node(
@@ -407,7 +407,7 @@ function renderOptions({
   more.append(
     node(
       'small',
-      `${countOf(folders.length, 'folder')} · ${countOf(files.length, 'loose file')} · ${countOf(pending.length, 'folder')} not listed inside. The first look read no file contents.`
+      `${countOf(folders.length, 'folder')} · ${countOf(files.length, 'loose file')} · ${countOf(pending.length, 'folder')} ${data.used_inside_names ? 'without saved listings' : 'not listed inside'}. The first look read no file contents.`
     )
   );
   if (data.can_ask) more.append(button(chooseNames, share));
@@ -529,7 +529,7 @@ export function renderRecent(body, node, weekly) {
     node('h4', 'Modified in the last seven days'),
     node(
       'p',
-      `From saved names and modification dates only. ${countOf(weekly.unlisted, 'folder')} not listed inside. This is not a new scan or a scheduled review.`
+      `From saved names and modification dates only. ${countOf(weekly.unlisted, 'folder')} without saved listings. No new scan or scheduled review.`
     )
   );
   if (weekly.partial)

@@ -16,7 +16,7 @@ export async function startWorkspaceBuildModel(
   options: {
     nonBuildReply?: Record<string, unknown>;
     // Only synthetic Documents names, never an agent prompt or transcript.
-    documentsReply?: (folders: string[]) => Record<string, unknown>;
+    documentsReply?: (folders: string[], inside?: unknown) => Record<string, unknown>;
     excerptsReply?: (rows: { name: string; text: string }[]) => Record<string, unknown>;
     nonBuildText?: string;
     forbiddenMarker?: string;
@@ -103,8 +103,10 @@ export async function startWorkspaceBuildModel(
       payload.includes('folder_names') &&
       payload.includes('loose_files')
     ) {
-      const { folder_names: folders } = JSON.parse(JSON.parse(payload).messages.at(-1).content);
-      const answer = options.documentsReply?.(folders) || options.nonBuildReply;
+      const { folder_names: folders, context_by_folder } = JSON.parse(
+        JSON.parse(payload).messages.at(-1).content
+      );
+      const answer = options.documentsReply?.(folders, context_by_folder) || options.nonBuildReply;
       if (answer)
         documentsReply = JSON.parse(
           JSON.stringify(answer, (field, entries) =>

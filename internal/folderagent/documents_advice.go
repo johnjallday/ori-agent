@@ -365,6 +365,12 @@ func (out *DocumentsSummary) applyAdvice(d *DocumentsLook) {
 		if a.Limited {
 			out.Basis = "Model review · only some top-level names were available."
 		}
+		if d.UsedInsideNames {
+			out.Basis = "Model review · includes selected names from inside folders."
+			if a.Limited {
+				out.Basis += " Only some top-level names were included."
+			}
+		}
 		if a.Problem != "" {
 			out.Basis += " Last review interrupted. " + a.Problem + " Coverage unchanged."
 		}

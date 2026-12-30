@@ -18,6 +18,9 @@ import (
 // Binding is the original reviewed seat, reference, binding and root fingerprint.
 // The root and folder witnesses stay in the map, never in the HTTP response.
 type DocumentsLook struct {
+	// Remember the scope of successful reviews without saving the child listings.
+	UsedInsideNames bool `json:"used_inside_names,omitempty"`
+
 	Withheld    []string                           `json:"withheld,omitempty"`
 	LocalOnly   bool                               `json:"local_only,omitempty"`
 	Cursor      workspace.DirectoryCursor          `json:"cursor,omitempty"`
@@ -59,6 +62,7 @@ type FolderSuggestion struct {
 }
 
 type DocumentsSummary struct {
+	UsedInsideNames bool                        `json:"used_inside_names,omitempty"`
 	Withheld        []string                    `json:"withheld,omitempty"`
 	Overview        string                      `json:"overview,omitempty"`
 	CheckedNames    []string                    `json:"checked_names,omitempty"`
@@ -263,6 +267,7 @@ func (r *Record) documentsSummary() DocumentsSummary {
 	out.NamesChecked = len(checked)
 	out.CheckedNames = checked
 	out.Withheld = d.Withheld
+	out.UsedInsideNames = d.UsedInsideNames
 	if len(checked) > 0 {
 		out.Overview = d.Advice.Observation
 		for _, name := range checked {
@@ -552,18 +557,9 @@ func listSelected(r *Record, a EverydayLook, view DocumentsSummary, q DocumentsC
 		listed[name] = DocumentsListing{}
 	}
 	for name := range listed {
-		f, _ := r.Map.Folder(name)
-		page, err := workspace.ListWitnessedPage(a.Root, name, a.Identity, f.BranchWitness)
+		row, _, err := r.listDocumentsFolder(a, name)
 		if err != nil {
-			return nil, ErrWrongState
-		}
-		row := DocumentsListing{Partial: page.Incomplete || page.Truncated}
-		for _, e := range page.Entries {
-			if !keepObserved(e) || len(row.Names) >= 40 {
-				row.Partial = true
-				continue
-			}
-			row.Names = append(row.Names, ObservedName{Folder: e.Kind == "folder", Name: e.Name, Modified: e.ModTime.UTC()})
+			return nil, err
 		}
 		listed[name] = row
 	}

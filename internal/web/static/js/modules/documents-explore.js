@@ -1,11 +1,4 @@
-import {
-  chooseNames,
-  nameIcon,
-  namesPreview,
-  namesPrivacy,
-  reviewFolders,
-  selectedNames
-} from './documents-names.js';
+import { nameRequest } from './documents-request.js';
 
 export const askManagerLabel = manager => `Ask ${manager}`;
 
@@ -56,7 +49,7 @@ export function documentsExplore({
       ask: fields => request({ revision, ...fields }, signal)
     };
   }
-  function check(name, checked, onchange, folders) {
+  function check(name, checked, onchange) {
     const label = node('label', '', 'doc-check');
     const input = node('input', '');
     input.type = 'checkbox';
@@ -64,7 +57,6 @@ export function documentsExplore({
     input.value = name;
     input.onchange = onchange;
     label.append(input);
-    if (folders) label.append(nameIcon(node, folders.has(name)));
     label.append(node('span', name));
     return { label, input };
   }
@@ -147,47 +139,86 @@ export function documentsExplore({
     footer(button('Back to report', leave), submit);
   }
 
-  function share(rows) {
-    const excerpts = Boolean(rows);
-    begin(excerpts ? 'Choose what to share' : chooseNames);
-    const excluded = excerpts ? excludedExcerpts : excludedNames;
-    const names = rows?.map(r => r.name) || data.review_names || [];
-    const folders = excerpts ? null : reviewFolders(data);
-    const disclosure = excerpts
-      ? node(
-          'p',
-          'Only the selected excerpts and their filenames will be shared with AI.',
-          'doc-lead'
-        )
-      : namesPrivacy(
-          node,
-          'Only the names you approve will be shared with AI. File contents and paths stay on your Mac.'
-        );
-    panel.append(disclosure);
-    if (!excerpts && data.reused?.length)
-      panel.append(node('p', `Earlier names available for context · ${data.reused.join(' · ')}`));
-    const list = node('div', '', excerpts ? 'doc-checks' : 'doc-checks doc-names');
+  function excerptRequest(rows, refresh) {
+    const disclosure = node(
+      'p',
+      'Only the selected excerpts and their filenames will be shared with AI.',
+      'doc-lead'
+    );
+    const list = node('div', '', 'doc-checks');
     list.setAttribute('role', 'group');
-    list.setAttribute('aria-label', excerpts ? 'Excerpts' : 'File and folder names');
-    const count = node(excerpts ? 'small' : 'strong', '');
+    list.setAttribute('aria-label', 'Excerpts');
+    const count = node('small', '');
     count.setAttribute('aria-live', 'polite');
     const all = button('Clear selection', () => {
       const checked = !boxes.some(box => box.checked);
       for (const box of boxes) box.checked = checked;
       refresh();
     });
-    const boxes = names.map(name => {
-      const { label, input } = check(name, !excluded.has(name), refresh, folders);
+    const boxes = rows.map(({ name }) => {
+      const { label, input } = check(name, !excludedExcerpts.has(name), refresh);
       list.append(label);
       return input;
     });
     const bar = node('div', '', 'doc-between');
     bar.append(count, all);
-    const preview = node('section', '', excerpts ? 'doc-payload' : 'doc-payload doc-name-preview');
+    const preview = node('section', '', 'doc-payload');
+    panel.append(disclosure, list, bar, preview);
+    return {
+      prepare() {
+        const chosen = rows.filter(({ name }, i) => {
+          if (boxes[i].checked) excludedExcerpts.delete(name);
+          else excludedExcerpts.add(name);
+          return boxes[i].checked;
+        });
+        count.textContent = `${chosen.length} of ${rows.length} excerpts selected`;
+        all.textContent = chosen.length ? 'Clear selection' : 'Select all';
+        preview.replaceChildren();
+        for (const row of chosen) {
+          preview.append(node('strong', row.name), node('blockquote', row.text));
+          if (row.truncated) preview.append(node('small', 'Only the beginning is shown.'));
+        }
+        preview.hidden = !chosen.length;
+        return {
+          chosen,
+          description: disclosure.textContent,
+          selection: {
+            excerpts: chosen.map(({ name, text, receipt }) => ({ name, text, receipt }))
+          },
+          error: chosen.length ? '' : 'Nothing selected. Nothing to send.'
+        };
+      },
+      show(plan, model) {
+        const heading = node('div', '', 'doc-between');
+        heading.append(node('strong', 'Exact request'), node('small', model));
+        preview.prepend(
+          heading,
+          node('p', 'Which folders do these excerpts connect? Use only the text below.')
+        );
+        const details = node('details', '');
+        details.append(
+          node('summary', 'Full instructions and data'),
+          node('pre', plan.instructions),
+          node('pre', plan.payload)
+        );
+        preview.append(details);
+      },
+      disable(disabled) {
+        all.disabled = disabled;
+        for (const box of boxes) box.disabled = disabled;
+      }
+    };
+  }
+
+  function share(rows) {
+    const excerpts = Boolean(rows);
+    begin(excerpts ? 'Choose what to share' : `Your request to ${manager}`);
+    const view = excerpts
+      ? excerptRequest(rows, refresh)
+      : nameRequest({ node, button, panel, manager, data, excludedNames, refresh });
     const info = node('p', '', 'form-text');
     info.setAttribute('role', 'status');
     const send = button(askManagerLabel(manager), null, true);
-    send.setAttribute('aria-description', disclosure.textContent);
     send.classList.add('doc-review-send');
     const ready = node('span', '', 'doc-send-label');
     ready.append(...send.childNodes);
@@ -195,46 +226,33 @@ export function documentsExplore({
     working.append(node('span', '…'));
     send.append(ready, working);
     const change = button(excerpts ? 'Change files' : 'Keep it local', () =>
-      excerpts ? read(names) : leave()
+      excerpts ? read(rows.map(row => row.name)) : leave()
     );
-    if (excerpts) panel.append(list, bar);
-    else panel.append(bar, list);
-    panel.append(preview, info);
+    panel.append(info);
     footer(change, send);
+    if (view.model) change.after(view.model);
     async function refresh() {
       const job = run();
       send.disabled = true;
       send.onclick = null;
-      for (const box of boxes) {
-        if (box.checked) excluded.delete(box.value);
-        else excluded.add(box.value);
-      }
-      const selected = boxes.filter(b => b.checked).map(b => b.value);
-      count.textContent = `${selected.length} of ${names.length} ${excerpts ? 'excerpts' : 'names'} selected`;
-      all.textContent = selected.length ? 'Clear selection' : 'Select all';
-      const chosen = rows?.filter(row => selected.includes(row.name));
-      const selection = excerpts
-        ? { excerpts: chosen.map(({ name, text, receipt }) => ({ name, text, receipt })) }
-        : { names: selected };
-      const expanded = preview.querySelector('.doc-selected')?.open;
-      preview.replaceChildren();
-      for (const row of chosen || []) {
-        preview.append(node('strong', row.name), node('blockquote', row.text));
-        if (row.truncated) preview.append(node('small', 'Only the beginning is shown.'));
-      }
-      preview.hidden = !selected.length;
-      if (!selected.length) {
-        info.textContent = 'Nothing selected. Nothing to send.';
+      const { selection, chosen, description, error, lookup } = view.prepare();
+      send.setAttribute('aria-description', description);
+      if (lookup) {
+        info.textContent = '';
+        let listing;
+        try {
+          listing = await job.ask({ action: 'list_inside', name: lookup });
+        } catch {
+          if (!job.current()) return;
+          view.failed();
+          return;
+        }
+        if (!job.current()) return;
+        view.loaded(lookup, listing);
         return;
       }
-      if (!excerpts) preview.append(selectedNames(node, selected, folders, expanded));
-      // A new grouping needs two folders. A later batch may only have
-      // loose names left to review.
-      const folderCount = folders && selected.filter(name => folders.has(name)).length;
-      if (folders?.size >= 2 && folderCount < 2) {
-        info.textContent = folderCount
-          ? 'Choose one more folder to see a suggestion.'
-          : 'Choose at least two folders to see a suggestion.';
+      if (error) {
+        info.textContent = error;
         return;
       }
       info.textContent = 'Checking the selection and destination…';
@@ -244,7 +262,9 @@ export function documentsExplore({
       } catch {
         if (!job.current()) return;
         info.textContent =
-          'No request sent to a model. Check the manager’s model and the original files.' +
+          (selection.inside?.length
+            ? 'Nothing sent. Check the model or reopen the report if a folder changed.'
+            : 'No request sent to a model. Check the manager’s model and the original files.') +
           (excerpts
             ? ' Excerpts with sensitive text or names left out of the review can’t be shared.'
             : '');
@@ -256,36 +276,18 @@ export function documentsExplore({
       }
       if (!job.current()) return;
       const model = `${plan.provider} · ${plan.model}`;
-      if (excerpts) {
-        const heading = node('div', '', 'doc-between');
-        heading.append(node('strong', 'Exact request'), node('small', model));
-        preview.prepend(
-          heading,
-          node('p', 'Which folders do these excerpts connect? Use only the text below.')
-        );
-      } else {
-        namesPreview({ node, preview, manager }, model, folders);
-      }
-      const details = node('details', '');
-      details.append(
-        node('summary', 'Full instructions and data'),
-        node('pre', plan.instructions),
-        node('pre', plan.payload)
-      );
-      preview.append(details);
+      view.show(plan, model);
       info.textContent = plan.codex_cli
         ? 'Uses your Codex sign-in without tools. Codex controls the connection and may retry. Ori can’t verify the final endpoint or limit generated tokens. Timeout is 45 seconds. Replies up to 8 KiB.'
-        : 'One request. No chat history, tools or ongoing access.';
+        : excerpts
+          ? 'One request. No chat history, tools or ongoing access.'
+          : '';
       send.disabled = false;
       send.onclick = async () => {
-        send.disabled = all.disabled = true;
+        send.disabled = true;
         send.setAttribute('aria-busy', 'true');
-        boxes.forEach(box => {
-          box.disabled = true;
-        });
-        info.textContent = excerpts
-          ? 'Checking for connections in the excerpts…'
-          : 'Reviewing just the selected names…';
+        view.disable(true);
+        info.textContent = excerpts ? 'Checking for connections in the excerpts…' : '';
         sendingNames = !excerpts;
         change.textContent = 'Stop review';
         change.onclick = () => {
@@ -313,10 +315,7 @@ export function documentsExplore({
           info.textContent = message + ' Check the selection again before retrying.';
           change.textContent = 'Back to report';
           change.onclick = leave;
-          all.disabled = false;
-          boxes.forEach(box => {
-            box.disabled = false;
-          });
+          view.disable(false);
           info.append(button('Check again', refresh));
         } finally {
           send.removeAttribute('aria-busy');

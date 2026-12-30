@@ -146,7 +146,9 @@ export function evidence({ node, panel, button }, data, shared, back, share) {
       'p',
       local
         ? 'These items are directly inside Documents. This list shows their names only.'
-        : 'The first look used top-level names only. Listing more folders or sharing excerpts requires another choice.',
+        : data.used_inside_names
+          ? 'The review also used names you selected inside folders. The counts below cover only items directly in Documents.'
+          : 'The first look used top-level names only. Listing more folders or sharing excerpts requires another choice.',
       'doc-lead'
     )
   );

@@ -13,11 +13,12 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-// A request is either a selection from the top-level listing or a selection
-// from recent local reads. Never fill a selection with other context.
+// A request is either a names review, optionally with one level of clues,
+// or a selection from recent local reads. Never mix these approvals.
 type DocumentsSelection struct {
-	Names    []string           `json:"names,omitempty"`
-	Excerpts []DocumentsExcerpt `json:"excerpts,omitempty"`
+	Names    []string                   `json:"names,omitempty"`
+	Inside   []DocumentsInsideSelection `json:"inside,omitempty"`
+	Excerpts []DocumentsExcerpt         `json:"excerpts,omitempty"`
 }
 
 type DocumentsExcerpt struct {
@@ -176,7 +177,7 @@ func (r *Record) connections(a EverydayLook, view DocumentsSummary, selected []D
 // after the call. Only validated names advice can enter the saved report.
 func (s *Service) ReviewDocuments(ctx context.Context, owner, id, revision string, selection DocumentsSelection, approval string, resolve func(EverydayLook) DocumentsDestination) (DocumentsPreview, error) {
 	var no DocumentsPreview
-	if resolve == nil || (len(selection.Names) == 0) == (len(selection.Excerpts) == 0) || ctx.Err() != nil {
+	if resolve == nil || (len(selection.Inside) > 0 && len(selection.Names) == 0) || (len(selection.Names) == 0) == (len(selection.Excerpts) == 0) || ctx.Err() != nil {
 		return no, ErrWrongState
 	}
 	if approval != "" {
@@ -201,12 +202,10 @@ func (s *Service) ReviewDocuments(ctx context.Context, owner, id, revision strin
 		if !ok {
 			return no, ErrWrongState
 		}
-		body, _ := json.Marshal(struct {
-			Folders []string `json:"folder_names"`
-			Files   []string `json:"loose_files"`
-			Partial bool     `json:"partial"`
-		}{batch.Folders, batch.Files, batch.Partial})
-		plan.Instructions, plan.Payload = overviewInstructions, string(body)
+		plan.Instructions = overviewInstructions
+		if len(selection.Inside) > 0 {
+			plan.Instructions += insideInstructions
+		}
 	} else {
 		plan.Instructions = excerptInstructions
 	}
@@ -221,11 +220,15 @@ func (s *Service) ReviewDocuments(ctx context.Context, owner, id, revision strin
 				return dest, ""
 			}
 			plan.Payload = payload
-		} else if !r.currentDocumentsBatch(a, batch) {
-			return dest, ""
+		} else {
+			payload, ok := r.namesPayload(ctx, a, batch, selection)
+			if !ok {
+				return dest, ""
+			}
+			plan.Payload = payload
 		}
 		plan.Provider, plan.Model, plan.CodexCLI = dest.Provider, dest.Model, dest.CodexCLI
-		return dest, scopeHash([]any{"documents-review", a, revision, dest.Pin, plan})
+		return dest, scopeHash([]any{"documents-review", a, revision, dest.Pin, plan, selection.Inside})
 	}
 	dest, proof := current()
 	if proof == "" {
@@ -280,6 +283,11 @@ func (s *Service) ReviewDocuments(ctx context.Context, owner, id, revision strin
 			}
 		}
 		live.DocumentsLook.Withheld = excluded
+		// Coverage is cumulative and counts top-level names only. Remember
+		// whether clues contributed without storing a second directory list.
+		if len(selection.Inside) > 0 {
+			live.DocumentsLook.UsedInsideNames = true
+		}
 		live.mergeDocumentsAdvice(view, advice)
 		return nil
 	})

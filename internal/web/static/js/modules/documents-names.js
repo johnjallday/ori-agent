@@ -109,34 +109,3 @@ export function insideDocuments({ node, button, panel }, data, { view, options, 
   }
   panel.append(actions);
 }
-
-// The selection stays inspectable even when a destination is unavailable.
-export function selectedNames(node, selected, folders, expanded) {
-  const review = node('details', '', 'doc-selected');
-  review.open = expanded;
-  const list = node('ul', '');
-  list.setAttribute('aria-label', 'Names to share');
-  for (const name of selected) {
-    const item = node('li', '');
-    item.append(nameIcon(node, folders.has(name)), node('span', name));
-    list.append(item);
-  }
-  const count = selected.length;
-  review.append(
-    node('summary', `Review ${count} selected ${count === 1 ? 'name' : 'names'}`),
-    list
-  );
-  return review;
-}
-
-export function namesPreview({ node, preview, manager }, model, folders) {
-  const heading = node('div', '', 'doc-between doc-question');
-  const title = node('strong', `What you’re asking ${manager}`);
-  title.prepend(icon(node, 'chat-left-text'));
-  heading.append(title, node('small', model));
-  const question =
-    folders.size >= 2
-      ? '“Which folders go together, and why?”'
-      : '“What stands out about these names?”';
-  preview.prepend(heading, node('p', question));
-}

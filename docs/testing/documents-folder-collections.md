@@ -20,7 +20,7 @@ Open http://localhost:18931 as the local owner. Use only the printed sandbox’s
 1. In a fresh isolated profile, add `Trip A`, `Trip B`, `Trip C`, `Tax A`, `Tax B` and `Tax C` to the example above before starting First look. Check for three suggestions. **More options** shows a **Local summary**, 12 names listed and zero checked by the manager. Use **Back to report → Review collections**. Switch between them by keyboard and check that only one editor appears.
 2. Rename UAD to **Studio tools**, exclude `UAD Bass` and save. Skip Trip and choose **Back to report → More options**. Check progress before choosing **Finish later**. The four UAD and three Trip folders count as reviewed. **Ungrouped** includes `UAD Bass`, all Trip and Tax folders, and `Invoices`. Overlapping links count each folder once.
 3. From **Overview → Resume discovery** or **Documents Library → Shelves → Resume discovery**, check that Tax is next without another listing or model call. Save Tax. Search for both titles separately. Edit and undo Tax; Studio tools must not change. Trip stays skipped until explicitly undone.
-4. For the 1,200-folder journey run `large` below. **List next page** adds up to 500 entries without sending names. If the directory changes, **Restart listing** keeps earlier decisions and rechecks from the beginning. In Library, **Review saved names with the manager’s model → Review saved names → Keep it local** sends nothing. Explicit review includes the disclosed earlier names within 96 names and 12 KiB. **Show in Files** must select a later-page original collapsed and refuse a replacement.
+4. For the 1,200-folder journey run `large` below. **List next page** adds up to 500 entries without sending names. If the directory changes, **Restart listing** keeps earlier decisions and rechecks from the beginning. In Library, **Review saved names with the manager’s model → Review saved names → Keep it local** sends nothing. The prompt includes checkboxes for earlier names. Expanding a checked folder selects the displayed names one level inside. Use **View exact prompt** to verify that only checked names and their grouping by parent are included. All names share the 96-name and 12 KiB limit. **Show in Files** must select a later-page original collapsed and refuse a replacement.
 
 Discovery never moves, tags, indexes, reads file contents, changes permissions or writes preferences. Listing a folder’s children and reading a document remain separate choices. Guided, hired and linked reports retain their own entry points.
 
@@ -32,9 +32,10 @@ Discovery never moves, tags, indexes, reads file contents, changes permissions o
 
 ## Repeatable Chromium journeys
 
-Stop the manual demo first. Run separately with ports 18931 and 8940 free. The music, skip, discovery and large journeys use a local scripted model fixture, not an external provider. Music, discovery and large restart the real server against the same split profile. The large journey checks Music Production, Travel and Tax Records, then a collection spanning two batches. Screenshots go to `tasks/evidence-progressive-collection-discovery/`.
+Stop the manual demo first. Run separately with ports 18931 and 8940 free. The overview, music, skip, discovery and large journeys use a local scripted model fixture, not an external provider. Music, discovery and large restart the real server against the same split profile. The large journey checks Music Production, Travel and Tax Records, then a collection spanning two batches. Screenshots go to `tasks/evidence-progressive-collection-discovery/`.
 
 ```sh
+./scripts/e2e-documents-collections.sh 18931 overview
 ./scripts/e2e-documents-collections.sh 18931 large
 ./scripts/e2e-documents-collections.sh 18931 discovery
 ./scripts/e2e-documents-collections.sh 18931 music

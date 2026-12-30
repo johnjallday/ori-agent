@@ -136,6 +136,19 @@ func (h *Handler) handleDocumentsFirstLook(w http.ResponseWriter, r *http.Reques
 	if !decodeBuildBody(w, r, &choice) {
 		return
 	}
+	if choice.Action == "list_inside" {
+		if choice.Name == "" || choice.Selection != nil || choice.Manager != nil || choice.Approval != "" || choice.CollectionID != "" || choice.SuggestionID != "" || len(choice.Folders) != 0 {
+			_ = orihttp.RespondBadRequest(w, "Choose one folder to look inside.")
+			return
+		}
+		inside, err := h.folderManager.DocumentsInside(r.Context(), ws.OwnerUserID, id, choice.Revision, choice.Name)
+		if err != nil {
+			_ = orihttp.RespondError(w, http.StatusConflict, "Couldn’t check this folder. Reopen the report and try again.")
+			return
+		}
+		orihttp.WriteJSON(w, inside)
+		return
+	}
 	// The old unqualified action cannot represent an exact selection.
 	if choice.Action == "review_names" {
 		_ = orihttp.RespondBadRequest(w, "Preview the names before sending.")

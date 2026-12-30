@@ -41,7 +41,10 @@ export function discoveryProgress({ node, button, body, ungrouped: browse }, dat
   progress.setAttribute('aria-label', 'Discovery progress');
   const folders = data.folders?.length || 0;
   progress.append(
-    node('small', `${data.names_listed} names listed · ${data.names_checked} checked by manager`),
+    node(
+      'small',
+      `${data.names_listed} ${data.used_inside_names ? 'top-level ' : ''}names listed · ${data.names_checked} checked by manager`
+    ),
     node('strong', `${data.folders_reviewed} of ${folders} folders reviewed by you`)
   );
   const meter = node('progress', '');
@@ -105,7 +108,7 @@ export function discoveryActions({ node, button, body }, data, choose, reviewNam
       summary,
       node(
         'p',
-        `Choose which of ${data.review_count} saved top-level names to send to the configured model. Up to 96 names and 12 KiB of name text per review. No new scan, file contents or file changes.`
+        `Choose from ${data.review_count} saved top-level names. Opening a folder adds names one level inside for you to review. Up to 96 names and 12 KiB of name text. File contents stay private.`
       )
     );
     if (data.reused?.length)

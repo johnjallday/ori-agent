@@ -29,7 +29,7 @@ func TestEverydayDocumentsDraftRequiresLocalOwnerButNotLibrary(t *testing.T) {
 	if draft().Code != http.StatusNoContent || post(`{"action":"dismiss"}`).Code != http.StatusForbidden {
 		t.Fatal("non-local request admitted")
 	}
-	for _, action := range []string{"list_more", "review_names", "review_selected", "collection", "create_collection", "save_collection", "undo_collection"} {
+	for _, action := range []string{"list_inside", "list_more", "review_names", "review_selected", "collection", "create_collection", "save_collection", "undo_collection"} {
 		if post(`{"action":"`+action+`"}`).Code != http.StatusForbidden {
 			t.Fatal("non-local report action", action)
 		}
@@ -48,7 +48,12 @@ func TestEverydayDocumentsDraftRequiresLocalOwnerButNotLibrary(t *testing.T) {
 	if h.DocumentsLibrarian(t.Context(), userprofile.LocalUserID, id) != "" {
 		t.Fatal("a metadata manager gained Library authority")
 	}
-	for _, body := range []string{`{"action":"read_once"}`, `{"action":"review_read","approval":"replay"}`, `{"action":"keep","approval":"replay"}`, `{"action":"list","path":"/"}`, `{"action":"list_more","cursor":500}`, `{"action":"review_names"}`, `{"action":"review_names","collection_id":"foreign"}`, `{"action":"collection","suggestion_id":"mixed"}`} {
+	for _, body := range []string{
+		`{"action":"list_inside"}`,
+		`{"action":"list_inside","name":"Notes","approval":"old"}`,
+		`{"action":"list_inside","name":"Notes","selection":{"names":["Notes"]}}`,
+		`{"action":"list_inside","name":"Notes","folders":["Other"]}`,
+		`{"action":"read_once"}`, `{"action":"review_read","approval":"replay"}`, `{"action":"keep","approval":"replay"}`, `{"action":"list","path":"/"}`, `{"action":"list_more","cursor":500}`, `{"action":"review_names"}`, `{"action":"review_names","collection_id":"foreign"}`, `{"action":"collection","suggestion_id":"mixed"}`} {
 		if w := post(body); w.Code != http.StatusBadRequest || w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("mixed or unrecognized choice %s: %d", body, w.Code)
 		}
