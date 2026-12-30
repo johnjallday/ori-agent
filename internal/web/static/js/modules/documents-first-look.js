@@ -178,7 +178,10 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
           accept(result.report, data.revision);
           activeId = result.report.suggestions?.find(g => !g.group && !g.local)?.id;
           screen = 'report';
-          draw(result.report);
+          draw(
+            result.report,
+            result.omitted ? 'I left out suggestions I couldn’t verify against your selection.' : ''
+          );
           return;
         }
         shared.push(...chosen);

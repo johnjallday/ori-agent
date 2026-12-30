@@ -1,6 +1,7 @@
 package sessionhttp
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/johnjallday/ori-agent/internal/filesearch"
@@ -137,11 +138,16 @@ func (h *Handler) handleDocumentsFirstLook(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if choice.Action == "list_inside" {
-		if choice.Name == "" || choice.Selection != nil || choice.Manager != nil || choice.Approval != "" || choice.CollectionID != "" || choice.SuggestionID != "" || len(choice.Folders) != 0 {
-			_ = orihttp.RespondBadRequest(w, "Choose one folder to look inside.")
+		if (choice.Name == "") == (len(choice.Folders) == 0) || choice.Selection != nil || choice.Manager != nil || choice.Approval != "" || choice.CollectionID != "" || choice.SuggestionID != "" {
+			_ = orihttp.RespondBadRequest(w, "Choose folders to look inside.")
 			return
 		}
-		inside, err := h.folderManager.DocumentsInside(r.Context(), ws.OwnerUserID, id, choice.Revision, choice.Name)
+		var inside any
+		if choice.Name != "" {
+			inside, err = h.folderManager.DocumentsInside(r.Context(), ws.OwnerUserID, id, choice.Revision, choice.Name)
+		} else {
+			inside, err = h.folderManager.DocumentsInsideBatch(r.Context(), ws.OwnerUserID, id, choice.Revision, choice.Folders)
+		}
 		if err != nil {
 			_ = orihttp.RespondError(w, http.StatusConflict, "Couldn’t check this folder. Reopen the report and try again.")
 			return
@@ -163,6 +169,14 @@ func (h *Handler) handleDocumentsFirstLook(w http.ResponseWriter, r *http.Reques
 		result, err := h.folderManager.ReviewDocuments(r.Context(), ws.OwnerUserID, id, choice.Revision, *choice.Selection, choice.Approval, func(a folderagent.EverydayLook) folderagent.DocumentsDestination {
 			return h.documentsDestination(r, a)
 		})
+		if errors.Is(err, folderagent.ErrDocumentsReply) {
+			_ = orihttp.RespondError(w, http.StatusUnprocessableEntity, "The reply did not contain a valid folder review.")
+			return
+		}
+		if errors.Is(err, folderagent.ErrDocumentsModel) {
+			_ = orihttp.RespondError(w, http.StatusBadGateway, "The model did not return a complete review.")
+			return
+		}
 		if err != nil {
 			_ = orihttp.RespondError(w, http.StatusConflict, "Check the manager’s model, access and original files. Reopen the report before trying again.")
 			return

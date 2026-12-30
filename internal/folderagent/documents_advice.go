@@ -1,6 +1,7 @@
 package folderagent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,7 @@ type DocumentsNamesChat func(ctx context.Context, id, lead, prompt, payload stri
 // Persist the validated suggestion, not a transcript. A problem is a host
 // explanation, never an error or unvalidated text from the provider.
 type DocumentsAdvice struct {
+	omitted     int                // transient count only, never persist rejected suggestions
 	Checked     []string           `json:"checked,omitempty"`
 	Groups      []FolderSuggestion `json:"groups,omitempty"`
 	Observation string             `json:"observation,omitempty"`
@@ -174,21 +176,24 @@ func parseDocumentsReply[T int | string](in documentsNamesInput, text string, re
 		Folders []T    `json:"folders"`
 		Reason  string `json:"reason"`
 	}
+	// Decode each proposal independently. A bad field in one suggestion must
+	// not discard other verified groups. Older numbered reviews stay atomic.
 	var reply struct {
-		Observation string  `json:"observation"`
-		Question    string  `json:"question"`
-		Next        []T     `json:"next"`
-		Group       *group  `json:"group"` // single-group replies from older managers
-		Groups      []group `json:"groups"`
+		Observation string            `json:"observation"`
+		Question    string            `json:"question"`
+		Next        []T               `json:"next"`
+		Group       *group            `json:"group"`
+		Groups      []json.RawMessage `json:"groups"`
 	}
 	decoder := json.NewDecoder(strings.NewReader(reviewJSON(text)))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&reply) != nil || decoder.Decode(new(any)) != io.EOF ||
-		!adviceLine(reply.Observation, 640) || !adviceLine(reply.Question, 320) || !strings.HasSuffix(reply.Question, "?") {
+	if decoder.Decode(&reply) != nil || decoder.Decode(new(any)) != io.EOF || len(reply.Groups) > 8 {
 		return nil
 	}
 	mentions := func(name string) bool { return strings.Contains(reply.Observation, name) }
-	if !slices.ContainsFunc(in.Folders, mentions) && !slices.ContainsFunc(in.Files, mentions) {
+	observationOK := adviceLine(reply.Observation, 640) && (slices.ContainsFunc(in.Folders, mentions) || slices.ContainsFunc(in.Files, mentions))
+	questionOK := adviceLine(reply.Question, 320) && strings.HasSuffix(reply.Question, "?")
+	if (!observationOK || !questionOK) && (!overview || len(reply.Groups) == 0) {
 		return nil
 	}
 	next, ok := resolve(reply.Next)
@@ -196,34 +201,54 @@ func parseDocumentsReply[T int | string](in documentsNamesInput, text string, re
 		return nil
 	}
 	out := &DocumentsAdvice{Observation: reply.Observation, Question: reply.Question, Next: next, Limited: in.Partial, Checked: slices.Concat(in.Folders, in.Files)}
+	var proposals []group
 	if reply.Group != nil {
 		if reply.Groups != nil {
 			return nil
 		}
 		reply.Group.Reason = reply.Observation
-		reply.Groups = []group{*reply.Group}
+		proposals = append(proposals, *reply.Group)
 	}
-	if len(reply.Groups) > 8 {
-		return nil
-	}
-	for _, g := range reply.Groups {
-		members, ok := resolve(g.Folders)
-		if overview && !ok {
+	for _, raw := range reply.Groups {
+		var g group
+		item := json.NewDecoder(bytes.NewReader(raw))
+		item.DisallowUnknownFields()
+		if err := item.Decode(&g); err != nil {
+			if !overview {
+				return nil
+			}
+			out.omitted++
 			continue
 		}
+		proposals = append(proposals, g)
+	}
+	for _, g := range proposals {
+		members, ok := resolve(g.Folders)
 		if !ok || len(members) < 2 || len(members) > 12 || !adviceLine(g.Reason, 320) ||
 			!slices.ContainsFunc(members, func(name string) bool { return strings.Contains(g.Reason, name) }) ||
 			!safeLookName(g.Name) || strings.TrimSpace(g.Name) != g.Name || utf8.RuneCountInString(g.Name) > 64 {
-			return nil
+			if !overview {
+				return nil
+			}
+			out.omitted++
+			continue
 		}
 		slices.Sort(members)
 		if !slices.ContainsFunc(out.Groups, func(old FolderSuggestion) bool { return slices.Equal(old.Folders, members) }) {
 			out.Groups = append(out.Groups, FolderSuggestion{Name: g.Name, Folders: members, Reason: g.Reason})
 		}
 	}
-	if overview && len(reply.Groups) > 0 {
+	if overview && (reply.Group != nil || len(reply.Groups) > 0) {
 		if len(out.Groups) == 0 {
 			return nil
+		}
+		// Neither the summary nor a follow-up question authorizes a tag.
+		// Replace invalid optional prose with already verified or local text.
+		if !observationOK {
+			out.Observation = out.Groups[0].Reason
+		}
+		if !questionOK {
+			out.Question = "How do you usually find these folders?"
 		}
 		if len(out.Next) == 0 {
 			out.Next = []string{out.Groups[0].Folders[0]}

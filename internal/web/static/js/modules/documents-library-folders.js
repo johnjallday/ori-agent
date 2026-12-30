@@ -12,6 +12,11 @@ export async function documentsChoice(id, fields, signal) {
     signal,
     body: JSON.stringify(fields)
   });
+  if (fields.action === 'send_review' && [422, 502].includes(response.status)) {
+    const failure = Error('Incomplete folder review');
+    failure.reviewStatus = response.status;
+    throw failure;
+  }
   if (!response.ok)
     throw Error(
       'Could not verify this choice. Reopen Shelves to check the collection and folders.'
@@ -108,7 +113,7 @@ export function discoveryActions({ node, button, body }, data, choose, reviewNam
       summary,
       node(
         'p',
-        `Choose from ${data.review_count} saved top-level names. Opening a folder adds names one level inside for you to review. Up to 96 names and 12 KiB of name text. File contents stay private.`
+        `Choose from ${data.review_count} saved top-level names. Names one level inside checked folders are selected by default. Up to 96 names and 12 KiB of name text. File contents stay private.`
       )
     );
     if (data.reused?.length)
@@ -333,10 +338,13 @@ export function libraryCollection(ui, handoff) {
             render({ data: latest });
           }
         ),
-      complete: ({ report }) => {
+      complete: ({ report, omitted }) => {
         publish(report);
         ui.show('shelves', 'Folder collection');
         render({ data: report, previous: data });
+        if (omitted)
+          ui.status.textContent =
+            'Some suggestions didn’t match the selected folders and were left out.';
         ui.dialog.querySelector('h3').focus();
       }
     });

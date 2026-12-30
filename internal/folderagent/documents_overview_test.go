@@ -3,6 +3,7 @@ package folderagent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -300,5 +301,44 @@ func TestDocumentsOverviewExclusionsLeaveRoomForNewNames(t *testing.T) {
 	view := r.documentsSummary()
 	if len(view.ReviewNames) != maxReviewNames || !slices.Contains(view.ReviewNames, "new.txt") {
 		t.Fatal(view.ReviewNames)
+	}
+}
+
+func TestDocumentsOverviewKeepsIndependentValidTags(t *testing.T) {
+	f := overview(t)
+	f.reply = `{"observation":"Unrelated statement","question":"Not a question","groups":[
+		{"name":"Wrong","folders":["Session notes","Audio presets","Studio.md"],"reason":"Session notes matches."},
+		{"name":"Invalid","folders":["Session notes","Session notes"],"reason":"Session notes matches."},
+		{"name":"Invalid","folders":["Session notes","REAPER Media"],"reason":"Everything is related."},
+		{"name":"Invalid","folders":[1,2],"reason":"REAPER Media matches."},
+		{"name":"Invalid","folders":["Session notes","REAPER Media"],"reason":"REAPER Media / secret"},
+		{"name":"Music","folders":["REAPER Media","Audio presets"],"reason":"REAPER Media and Audio presets are for music."}
+	]}`
+	result, err := f.request(t, f.preview(t).Approval)
+	if err != nil || f.calls != 1 || result.Omitted != 5 || result.Report == nil || len(result.Report.Suggestions) != 1 {
+		t.Fatal(result, err, f.calls)
+	}
+	g := result.Report.Suggestions[0]
+	if g.Name != "Music" || result.Report.Overview != g.Reason || !strings.HasSuffix(result.Report.Question, "?") {
+		t.Fatal(result.Report)
+	}
+}
+
+func TestDocumentsOverviewInvalidReplyDoesNotConsumeSelection(t *testing.T) {
+	f := overview(t)
+	valid := f.reply
+	for _, bad := range []string{`{}`, valid + " {}", strings.Replace(valid, "REAPER Media may go with Audio presets.", "Related.", 1)} {
+		f.reply = bad
+		key := f.preview(t).Approval
+		if _, err := f.request(t, key); !errors.Is(err, ErrDocumentsReply) {
+			t.Fatal(err)
+		}
+		if _, err := f.request(t, key); err == nil {
+			t.Fatal("replayed approval")
+		}
+	}
+	f.reply = valid
+	if result, err := f.request(t, f.preview(t).Approval); err != nil || result.Report == nil || f.calls != 4 {
+		t.Fatal(result, err, f.calls)
 	}
 }

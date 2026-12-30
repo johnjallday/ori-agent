@@ -89,7 +89,10 @@ export function insideDocuments({ node, button, panel }, data, { view, options, 
     const intro = node('section', '', 'doc-intro');
     intro.append(
       node('h3', 'Help me get to know your folders'),
-      node('p', 'I’ll use the names you choose to suggest tags for related folders.'),
+      node(
+        'p',
+        'I’ll suggest tags for related folders. File and subfolder names one level down are selected by default.'
+      ),
       travelExample(node),
       node('p', 'You can save each suggestion as a collection in your Library.'),
       namesPrivacy(

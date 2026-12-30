@@ -235,24 +235,19 @@ export function documentsExplore({
       const job = run();
       send.disabled = true;
       send.onclick = null;
-      const { selection, chosen, description, error, lookup } = view.prepare();
+      const { selection, chosen, description, error, lookup, retry } = view.prepare();
       send.setAttribute('aria-description', description);
       if (lookup) {
         info.textContent = '';
-        let listing;
-        try {
-          listing = await job.ask({ action: 'list_inside', name: lookup });
-        } catch {
-          if (!job.current()) return;
-          view.failed();
-          return;
-        }
-        if (!job.current()) return;
-        view.loaded(lookup, listing);
+        const listings = await job
+          .ask({ action: 'list_inside', folders: lookup })
+          .catch(() => ({}));
+        if (job.current()) view.loaded(lookup, listings);
         return;
       }
       if (error) {
         info.textContent = error;
+        if (retry) info.append(button('Try again', retry));
         return;
       }
       info.textContent = 'Checking the selection and destination…';
@@ -305,8 +300,24 @@ export function documentsExplore({
           if (!job.current()) return;
           sendingNames = false;
           complete(result, chosen);
-        } catch {
+        } catch (failure) {
           if (!job.current()) return;
+          if (!excerpts && failure.reviewStatus) {
+            // The server rejected this attempt before saving. Keep the draft
+            // and require a new preview and another click before sending.
+            cancel();
+            view.disable(false);
+            change.textContent = 'Keep it local';
+            change.onclick = leave;
+            send.onclick = null;
+            send.disabled = true;
+            info.textContent =
+              failure.reviewStatus === 422
+                ? 'I couldn’t match my suggestions to the folders you selected. Nothing was saved.'
+                : 'The model didn’t return a complete reply. Your selection is still here.';
+            info.append(button('Check again', refresh));
+            return;
+          }
           const message = 'I couldn’t verify a result. The request may have reached the model.';
           if (cancel()) {
             recover(message);

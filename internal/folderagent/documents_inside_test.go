@@ -205,3 +205,27 @@ func TestDocumentsInsideBoundsAllSelectedNames(t *testing.T) {
 		}
 	}
 }
+
+func TestDocumentsInsideBatchChecksEachParentBeforePreview(t *testing.T) {
+	f := overview(t)
+	pick := addClues(t, f, "Session notes")
+	lookup := func(names ...string) (map[string]DocumentsInsidePreview, error) {
+		return f.s.DocumentsInsideBatch(t.Context(), f.a.Owner, f.a.WorkspaceID, f.view.Revision, names)
+	}
+	rows, err := lookup("Session notes", "REAPER Media")
+	if err != nil || len(rows) != 2 || rows[pick.Folder].Snapshot != pick.Snapshot || len(rows[pick.Folder].Names) != 3 || rows["REAPER Media"].Names == nil || f.calls != 0 {
+		t.Fatal(rows, err, f.calls)
+	}
+	for _, bad := range [][]string{nil, {"Session notes", "Session notes"}, {"REAPER Media", "Studio.md"}, {"Session notes", "../outside"}, make([]string, maxReviewNames+1)} {
+		if got, err := lookup(bad...); err == nil || got != nil {
+			t.Fatal("invalid batch", got)
+		}
+	}
+	if err := os.Rename(filepath.Join(f.a.Root, "REAPER Media"), filepath.Join(f.a.Root, "Renamed")); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = lookup("Session notes", "REAPER Media")
+	if err != nil || len(rows) != 1 || rows[pick.Folder].Snapshot != pick.Snapshot {
+		t.Fatal("unavailable parent was treated as empty", rows, err)
+	}
+}

@@ -10,7 +10,9 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
   };
   const folders = reviewFolders(data);
   const names = data.review_names || [];
-  const opened = new Map();
+  const listings = new Map();
+  const unavailable = new Set();
+  let includeInside = true;
   const toggles = new Map();
   let active = '';
   const compose = node('section', '', 'doc-request');
@@ -19,7 +21,7 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
   const all = link('Clear all', () => {
     const select = !boxes.some(box => box.checked);
     for (const box of boxes) box.checked = select;
-    for (const group of opened.values()) group.selected.clear();
+    if (select) setInside(true);
     close();
   });
   opening.append(question, all);
@@ -32,12 +34,26 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
   const grid = node('div', '', 'doc-request-grid');
   grid.setAttribute('role', 'group');
   grid.setAttribute('aria-label', 'Folders in Documents');
+  const scope = node('div', '', 'doc-request-row doc-inside-scope');
+  const scopeText = node('small', '');
+  const scopeAction = link('', () => {
+    setInside(!includeInside);
+    close();
+  });
+  scope.append(scopeText, scopeAction);
+  function setInside(include) {
+    includeInside = include;
+    unavailable.clear();
+    for (const group of listings.values())
+      group.selected = new Set(include ? group.names.map(item => item.name) : []);
+  }
   const files = node('div', '', 'doc-request-files');
   const inside = node('section', '', 'doc-inside');
   const hint = node('p', '', 'doc-inside-hint');
   const bulk = link('', () => {
-    const group = opened.get(active);
+    const group = listings.get(active);
     const checked = !group.selected.size;
+    if (checked) includeInside = true;
     for (const box of inside.querySelectorAll('input')) {
       box.checked = checked;
       if (checked) group.selected.add(box.value);
@@ -61,10 +77,7 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
   const boxes = names.map(name => {
     const folder = folders.has(name);
     const { label, input } = option(name, folder, !excludedNames.has(name), checked => {
-      if (!checked) {
-        opened.get(name)?.selected.clear();
-        if (active === name) return close();
-      }
+      if (!checked && active === name) return close();
       refresh();
     });
     if (folder) {
@@ -90,7 +103,7 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
     }
     return input;
   });
-  if (folders.size) compose.append(grid);
+  if (folders.size) compose.append(grid, scope);
   if (files.childElementCount) {
     if (files.childElementCount > 1)
       compose.append(node('strong', 'Include these filenames', 'doc-files-heading'));
@@ -116,7 +129,8 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
   }
   function expand(name) {
     active = name;
-    const group = opened.get(name);
+    unavailable.delete(name);
+    const group = listings.get(name);
     const head = node('div', '', 'doc-request-row');
     const title = node('strong', `Inside ${name}`);
     title.prepend(nameIcon(node, true));
@@ -134,8 +148,10 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
           item.folder,
           group.selected.has(item.name),
           checked => {
-            if (checked) group.selected.add(item.name);
-            else group.selected.delete(item.name);
+            if (checked) {
+              includeInside = true;
+              group.selected.add(item.name);
+            } else group.selected.delete(item.name);
             refresh();
           }
         );
@@ -212,23 +228,19 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
       const folder = box.value;
       const toggle = toggles.get(folder);
       if (!toggle) continue;
-      const group = opened.get(folder);
-      const size = group?.selected.size || 0;
+      const group = listings.get(folder);
+      const size = box.checked ? group?.selected.size || 0 : 0;
       const expanded = active === folder;
       toggle.disabled = !box.checked;
       toggle.setAttribute('aria-expanded', String(expanded));
-      toggle.dataset.count = size ? '+' + size : '';
+      toggle.dataset.count = size ? '+' + size : box.checked && unavailable.has(folder) ? '!' : '';
       if (size)
         toggle.setAttribute(
           'aria-description',
           `${size} ${size === 1 ? 'name' : 'names'} selected inside.`
         );
       else toggle.removeAttribute('aria-description');
-      toggle.title = expanded
-        ? `Close ${folder}`
-        : group
-          ? `Look inside ${folder}`
-          : `Include names inside ${folder}`;
+      toggle.title = expanded ? `Close ${folder}` : `Look inside ${folder}`;
       toggle.setAttribute('aria-label', toggle.title);
       if (!group || !box.checked) continue;
       if (expanded) {
@@ -253,11 +265,12 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
         else excludedNames.add(box.value);
       }
       const roots = boxes.filter(box => box.checked).map(box => box.value);
-      all.textContent = roots.length ? 'Clear all' : 'Select top level';
+      all.textContent = roots.length ? 'Clear all' : 'Select all';
       const groups = updateInside();
       const inner = groups.flatMap(g => g.names);
       const total = roots.length + inner.length;
-      const number = roots.filter(name => folders.has(name)).length;
+      const parents = roots.filter(name => folders.has(name));
+      const number = parents.length;
       question.textContent = grouping
         ? `${manager}, help me organize `
         : `${manager}, what stands out about these names?`;
@@ -278,22 +291,61 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
       fallback.hidden = true;
       copy.textContent = 'Copy prompt';
       const selection = groups.length ? { names: roots, inside: groups } : { names: roots };
-      const description = `${count.textContent} ${limits.textContent}`;
-      if (active && !opened.has(active)) return { lookup: active, description };
+      const describe = () => `${count.textContent} ${limits.textContent}`;
+      const lookup = parents.filter(
+        name => (includeInside || name === active) && !listings.has(name) && !unavailable.has(name)
+      );
+      const missing = parents.filter(
+        name => unavailable.has(name) && (includeInside || name === active)
+      );
+      const partial = parents.some(name => listings.get(name)?.partial);
+      scope.hidden =
+        !parents.length ||
+        (includeInside &&
+          !lookup.length &&
+          !missing.length &&
+          !partial &&
+          !parents.some(name => listings.get(name)?.names.length));
+      scopeAction.textContent = includeInside ? 'Top level only' : 'Include all inside';
+      scopeText.textContent = includeInside
+        ? `Includes ${inner.length} ${inner.length === 1 ? 'name' : 'names'} from inside folders${partial ? ' · Partial listing' : ''}`
+        : 'Only top-level names selected';
+      if (lookup.length) {
+        scopeText.textContent = 'Checking names inside folders…';
+        count.textContent = 'Checking names on this device…';
+        return { lookup, description: count.textContent };
+      }
+      if (missing.length) {
+        if (unavailable.has(active)) hint.textContent = 'Couldn’t list this folder.';
+        return {
+          description: describe(),
+          error: `Couldn’t list names inside ${missing.length === 1 ? missing[0] : missing.length + ' folders'}. ${includeInside ? 'Retry or choose Top level only.' : 'Retry or close the folder.'}`,
+          retry: () => {
+            unavailable.clear();
+            refresh();
+          }
+        };
+      }
       const error = requestProblem(roots, inner, grouping, number);
+      if (error && inner.length) count.textContent = `${amount} selected.`;
       if (error && inner.length && active) hint.textContent = error;
-      return { selection, description, error };
+      return { selection, description: describe(), error };
     },
-    loaded(folder, listing) {
-      // Keep the server order within each type, with subfolders first.
-      listing.names.sort((a, b) => Number(Boolean(b.folder)) - Number(Boolean(a.folder)));
-      opened.set(folder, { ...listing, selected: new Set(listing.names.map(item => item.name)) });
-      expand(folder);
-    },
-    failed() {
-      hint.textContent = 'Couldn’t list this folder. Check access or close it to continue.';
-      const retry = link('Try again', () => expand(active));
-      hint.append(retry);
+    loaded(lookup, results) {
+      for (const folder of lookup) {
+        if (!Object.hasOwn(results, folder)) {
+          unavailable.add(folder);
+          continue;
+        }
+        const listing = results[folder];
+        listing.names.sort((a, b) => Number(Boolean(b.folder)) - Number(Boolean(a.folder)));
+        listings.set(folder, {
+          ...listing,
+          selected: new Set(includeInside ? listing.names.map(item => item.name) : [])
+        });
+      }
+      if (active && lookup.includes(active) && listings.has(active)) expand(active);
+      else refresh();
     },
     show(plan, destination) {
       model.textContent = destination;
@@ -306,6 +358,7 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
         '.doc-request input,.doc-request button,.doc-exact button,.doc-request-meta button'
       ))
         el.disabled = disabled;
+      if (!disabled) updateInside();
     }
   };
 }

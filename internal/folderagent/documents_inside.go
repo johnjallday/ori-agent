@@ -11,10 +11,9 @@ import (
 const maxInsideNames = 40
 
 const insideInstructions = `
-Use context_by_folder to understand an ambiguous parent folder. Each entry is a sample from that parent only. Use subfolders and filenames only to decide which tag fits the PARENT folder. Never put a child name in a group or infer file contents.
-Before replying, check each group. Copy at least two different names exactly from folder_names. Omit any group with fewer than two matches. Start each reason with its first folder name. Mention a name from folder_names in the observation.`
+Use context_by_folder only to clarify its parent. Never include a subfolder or filename as a member. Do not infer file contents. Check that every member is in folder_names and every reason starts with a member's exact name.`
 
-// An expansion is transient. Snapshot detects a change to the names, types or
+// A listing is transient. Snapshot detects a change to the names, types or
 // original entries shown in the chooser. It never authorizes a read or a send.
 type DocumentsInsideSelection struct {
 	Folder   string   `json:"folder"`
@@ -61,31 +60,66 @@ func (r *Record) listDocumentsFolder(a EverydayLook, name string) (DocumentsList
 	return row, scopeHash([]any{a, name, f.BranchWitness, row, versions}), nil
 }
 
-// DocumentsInside lists just the requested top-level folder. No report write,
-// model call, file read, or implicit inclusion of earlier listings.
+// DocumentsInside checks one folder on an explicit request.
 func (s *Service) DocumentsInside(ctx context.Context, owner, id, revision, name string) (DocumentsInsidePreview, error) {
-	var no DocumentsInsidePreview
+	rows, err := s.DocumentsInsideBatch(ctx, owner, id, revision, []string{name})
+	if err != nil {
+		return DocumentsInsidePreview{}, err
+	}
+	row, ok := rows[name]
+	if !ok {
+		return DocumentsInsidePreview{}, ErrWrongState
+	}
+	return row, nil
+}
+
+// DocumentsInsideBatch lists only the requested reviewable parents, once per
+// chooser. Missing entries are unavailable, not empty. Never read contents,
+// save these listings, or contact the model here.
+func (s *Service) DocumentsInsideBatch(ctx context.Context, owner, id, revision string, names []string) (map[string]DocumentsInsidePreview, error) {
+	if len(names) == 0 || len(names) > maxReviewNames || ctx.Err() != nil {
+		return nil, ErrWrongState
+	}
 	r, a, err := s.documentsSnapshot(owner, id)
-	if err != nil || ctx.Err() != nil {
-		return no, ErrWrongState
+	if err != nil {
+		return nil, err
 	}
 	view := r.documentsSummary()
-	if view.Revision != revision || !slices.Contains(view.ReviewNames, name) || !slices.Contains(view.Folders, name) {
-		return no, ErrWrongState
+	if view.Revision != revision {
+		return nil, ErrWrongState
 	}
-	row, snapshot, err := r.listDocumentsFolder(a, name)
-	if err != nil || ctx.Err() != nil {
-		return no, ErrWrongState
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		if seen[name] || !slices.Contains(view.ReviewNames, name) || !slices.Contains(view.Folders, name) {
+			return nil, ErrWrongState
+		}
+		seen[name] = true
+	}
+	results := make(map[string]DocumentsInsidePreview, len(names))
+	for _, name := range names {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		row, snapshot, err := r.listDocumentsFolder(a, name)
+		if err != nil {
+			continue
+		}
+		result := DocumentsInsidePreview{Partial: row.Partial, Snapshot: snapshot, Names: make([]DocumentsChild, 0, len(row.Names))}
+		for _, entry := range row.Names {
+			result.Names = append(result.Names, DocumentsChild{Name: entry.Name, Folder: entry.Folder})
+		}
+		results[name] = result
 	}
 	live, now, err := s.documentsSnapshot(owner, id)
-	if err != nil || now != a || live.Revision != r.Revision || !live.currentDocumentsFolder(now, name) {
-		return no, ErrWrongState
+	if err != nil || now != a || live.Revision != r.Revision || ctx.Err() != nil {
+		return nil, ErrWrongState
 	}
-	result := DocumentsInsidePreview{Partial: row.Partial, Snapshot: snapshot, Names: make([]DocumentsChild, 0, len(row.Names))}
-	for _, entry := range row.Names {
-		result.Names = append(result.Names, DocumentsChild{Name: entry.Name, Folder: entry.Folder})
+	for name := range results {
+		if !live.currentDocumentsFolder(now, name) {
+			delete(results, name)
+		}
 	}
-	return result, nil
+	return results, nil
 }
 
 type documentsFolderContext struct {

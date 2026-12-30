@@ -717,7 +717,10 @@ test('First look and Library share folder decisions without a filename grant', a
       };
       await button('Choose files and folders').click();
       await check('Loose.txt').uncheck();
-      await button('Include names inside Session notes').click();
+      await expect(button('Look inside Audio presets')).toHaveAttribute('data-count', '+1');
+      await button('Look inside Audio presets').click();
+      await button('Clear names inside Audio presets').click();
+      await button('Look inside Session notes').click();
       await check('Withheld.md').uncheck();
       await button('Done').click();
       expect(local.turns).toHaveLength(0);
@@ -767,12 +770,36 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(card.locator('.doc-evidence li')).toHaveCount(15);
     await expect(card.locator('.doc-evidence')).not.toContainText('Flights');
     await expect(card.locator('.doc-evidence')).not.toContainText(quote);
+    // One local batch runs before preview. A failed listing cannot authorize a send.
+    await page.route(
+      '**/documents-first-look',
+      async route => {
+        const lookup = route.request().postDataJSON();
+        expect(lookup.action).toBe('list_inside');
+        expect(lookup.folders).toEqual(names);
+        await route.fulfill({ status: 409, body: '{}' });
+      },
+      { times: 1 }
+    );
     await button('Choose files and folders').click();
+    await expect(button('Try again')).toBeVisible();
+    await expect(send).toBeDisabled();
+    await expect(button('View exact prompt')).toBeDisabled();
+    await button('Try again').click();
     await expect(send).toBeEnabled();
     const exact = button('View exact prompt');
     const edit = button('Edit selection');
     const exactBody = card.locator('.doc-exact pre').first();
     const included = card.locator('.doc-inside input:checked');
+    await expect(send).toHaveAccessibleDescription(/19 names.*which folders/);
+    await expect(button('Look inside Audio presets')).toHaveAttribute('data-count', '+1');
+    await expect(button('Look inside Session notes')).toHaveAttribute('data-count', '+3');
+    await expect(card.locator('.doc-inside')).toHaveCount(0);
+    await expect(exactBody).toContainText('Synths');
+    await expect(exactBody).toContainText('Withheld.md');
+    await expect(exactBody).not.toContainText('Deeper.txt');
+    await button('Top level only').click();
+    await expect(send).toBeEnabled();
     await expect(send).toHaveAccessibleDescription(/Only 15 names.*File contents and full paths/);
     await expect(card.getByRole('heading', { name: 'Your request to Arthur' })).toBeVisible();
     await expect(card.locator('.doc-model')).toContainText('ori-synthetic-model');
@@ -814,24 +841,11 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(button('Copy prompt')).toBeFocused();
     await edit.press('Enter');
     await expect(exact).toBeFocused();
-    // An unavailable folder must invalidate the previous preview until the
-    // user retries or closes the expansion. No earlier approval can be sent.
-    await page.route(
-      '**/documents-first-look',
-      async route => {
-        expect(route.request().postDataJSON().action).toBe('list_inside');
-        await route.fulfill({ status: 409, body: '{}' });
-      },
-      { times: 1 }
-    );
-    await button('Include names inside REAPER Media').click();
-    await expect(button('Try again')).toBeVisible();
-    await expect(send).toBeDisabled();
-    await expect(exact).toBeDisabled();
-    await button('Try again').click();
+    await button('Include all inside').click();
+    await button('Look inside REAPER Media').click();
     await expect(card.locator('.doc-inside')).toContainText('No eligible names');
     await button('Done').click();
-    await button('Include names inside Session notes').press('Enter');
+    await button('Look inside Session notes').press('Enter');
     await expect(included).toHaveCount(3);
     await expect(check('Studio takes')).toBeChecked();
     await expect(card).not.toContainText('Deeper.txt');
@@ -858,20 +872,20 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(send).toBeDisabled();
     await check('Session notes').check();
     await expect(send).toBeEnabled();
-    await expect(exactBody).not.toContainText('context_by_folder');
+    await expect(exactBody).toContainText('context_by_folder');
     await snapshot('selected-names');
     await button('Keep it local').click();
     expect(calls).toHaveLength(0);
     await button('Choose files and folders').click();
     await expect(check('Studio setup.md')).not.toBeChecked();
     await button('Clear all').click();
-    await button('Select top level').click();
+    await button('Select all').click();
     await check('Loose.txt').uncheck();
-    await button('Include names inside Session notes').click();
+    await button('Look inside Session notes').click();
     await expect(included).toHaveCount(3);
     await snapshot('inside');
     await check('Withheld.md').uncheck();
-    await button('Include names inside Audio presets').click();
+    await button('Look inside Audio presets').click();
     await expect(included).toHaveCount(1);
     await expect(notesToggle).toHaveAttribute('data-count', '+2');
     await expect(card.locator('.doc-request')).not.toContainText('Mix.md');
@@ -906,6 +920,21 @@ test('First look and Library share folder decisions without a filename grant', a
     await snapshot('exact');
     await edit.click();
     await snapshot('names');
+    // A rejected model reply must keep every opt-out and require a fresh
+    // preview, without losing the draft or retrying automatically.
+    await page.route(
+      '**/documents-first-look',
+      route => route.fulfill({ status: 422, body: '{}' }),
+      { times: 1 }
+    );
+    await send.click();
+    await expect(card).toContainText('I couldn’t match my suggestions');
+    await expect(send).toBeDisabled();
+    await expect(notesToggle).toHaveAttribute('data-count', '+2');
+    await button('Check again').click();
+    await expect(send).toBeEnabled();
+    expect(JSON.parse(await exactBody.innerText())).toEqual(payload);
+    expect(calls).toHaveLength(0);
     // Hold the reply long enough to inspect progress without a timer.
     let release!: () => void;
     const pending = new Promise<void>(resolve => {
@@ -1077,13 +1106,13 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(loose).not.toBeChecked();
     await expect(library.locator('.doc-model')).toContainText('ori-synthetic-model');
     await expect(library.locator('.doc-exact')).not.toContainText('Loose.txt');
-    await expect(library.locator('.doc-exact')).not.toContainText('context_by_folder');
+    await expect(library.locator('.doc-exact')).toContainText('context_by_folder');
     await expect(library.locator('.doc-request-question')).toContainText(
       'Arthur, help me organize'
     );
     await expect(lib('Ask Arthur')).toBeEnabled();
     await expect(lib('Ask Arthur')).toHaveAccessibleDescription(/File contents and full paths/);
-    await lib('Include names inside Audio presets').click();
+    await lib('Look inside Audio presets').click();
     await expect(library.getByRole('checkbox', { name: 'Synths' })).toBeChecked();
     await expect(library.locator('.doc-exact')).toContainText('Synths');
     await layout(library, 390, 'light', 'library-preview');
