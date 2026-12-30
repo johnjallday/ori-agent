@@ -253,16 +253,20 @@ func (s *Service) ReviewDocuments(ctx context.Context, owner, id, revision strin
 	if !s.checkDocumentOffer(approval, proof, true) {
 		return no, ErrWrongState
 	}
-	// A full guide can take longer to draft on local models. Keep the
-	// disclosed CLI deadline and the shorter tag and excerpt requests.
+	// A full guide with questions can take longer to draft on local models.
+	// Keep the disclosed CLI deadline and the shorter tag and excerpt requests.
 	timeout := 45 * time.Second
 	if selection.Guide && !dest.CodexCLI {
-		timeout = 90 * time.Second
+		timeout = 150 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	reply, err := dest.Send(ctx, plan.Instructions, plan.Payload)
-	if err != nil || ctx.Err() != nil || len(reply) > 8192 {
+	limit := 8192
+	if selection.Guide {
+		limit = maxGuideReply
+	}
+	if err != nil || ctx.Err() != nil || len(reply) > limit {
 		return no, ErrDocumentsModel
 	}
 	live, look, err := s.documentsSnapshot(owner, id)
@@ -282,7 +286,12 @@ func (s *Service) ReviewDocuments(ctx context.Context, owner, id, revision strin
 	// The guide is a transient draft. It grants no read access and does
 	// not mark names reviewed or change any saved collection decisions.
 	if selection.Guide {
-		guide := batch.parseGuide(reply)
+		// A clue counts only if it was in the request the owner approved.
+		var sent struct {
+			Inside []documentsFolderContext `json:"context_by_folder"`
+		}
+		_ = json.Unmarshal([]byte(plan.Payload), &sent)
+		guide := batch.parseGuide(reply, sent.Inside)
 		if guide == nil {
 			return no, ErrDocumentsReply
 		}

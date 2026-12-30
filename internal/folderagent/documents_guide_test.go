@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const guideReply = `{"overview":"These names suggest recording projects.","sections":[{"title":"Audio software","names":["REAPER Media"],"observation":"REAPER Media may be application managed.","guidance":"Check references before renaming."},{"title":"Studio notes","names":["Session notes","Studio.md"],"observation":"The names suggest session records.","guidance":"Check which version is current."}],"question":"Is Studio.md the master copy?"}`
+const guideReply = `{"overview":"These names suggest recording projects.","sections":[{"title":"Audio software","names":["REAPER Media"],"observation":"REAPER Media may be application managed.","guidance":"Check references before renaming."},{"title":"Studio notes","names":["Session notes","Studio.md"],"observation":"The names suggest session records.","guidance":"Check which version is current."}],"questions":[{"section":"Studio notes","question":"Which holds the current record?","choices":[{"name":"Session notes","guidance":"Use Session notes for the current record."},{"name":"Studio.md","guidance":"Use Studio.md for the current record."}]}]}`
 
 func TestDocumentsGuideBoundApprovalAndTransientDraft(t *testing.T) {
 	f := overview(t)
@@ -23,7 +23,7 @@ func TestDocumentsGuideBoundApprovalAndTransientDraft(t *testing.T) {
 	}
 	f.reply = guideReply
 	result, err := f.request(t, p.Approval)
-	if err != nil || f.calls != 1 || result.Report != nil || result.Guide == nil || len(result.Guide.Sections) != 2 || result.Guide.Question == "" {
+	if err != nil || f.calls != 1 || result.Report != nil || result.Guide == nil || len(result.Guide.Sections) != 2 || len(result.Guide.Questions) != 1 {
 		t.Fatal(result, err)
 	}
 	if _, err = f.request(t, p.Approval); err == nil || f.calls != 1 {
@@ -46,11 +46,11 @@ func TestDocumentsGuideBoundApprovalAndTransientDraft(t *testing.T) {
 func TestDocumentsGuideRejectsUngroundedSections(t *testing.T) {
 	in := documentsNamesInput{Folders: []string{"REAPER Media", "Session notes"}, Files: []string{"Studio.md"}}
 	caution := strings.Replace(guideReply, "Check references before renaming.", "Never move app folders.", 1)
-	if g := in.parseGuide(caution); g == nil || g.Sections[0].Guidance != "Never move app folders." {
+	if g := in.parseGuide(caution, nil); g == nil || g.Sections[0].Guidance != "Never move app folders." {
 		t.Fatal(g)
 	}
 	unsafe := strings.Replace(guideReply, "Check references before renaming.", "Move everything to a new location.", 1)
-	if g := in.parseGuide(unsafe); g == nil || strings.Contains(g.Sections[0].Guidance, "Move") {
+	if g := in.parseGuide(unsafe, nil); g == nil || strings.Contains(g.Sections[0].Guidance, "Move") {
 		t.Fatal(g)
 	}
 	for _, bad := range []string{
@@ -59,11 +59,11 @@ func TestDocumentsGuideRejectsUngroundedSections(t *testing.T) {
 		strings.Replace(guideReply, "Audio software", "studio notes", 1),
 		strings.Replace(guideReply, "Check references", "<script>", 1),
 	} {
-		if g := in.parseGuide(bad); g == nil || len(g.Sections) != 1 {
+		if g := in.parseGuide(bad, nil); g == nil || len(g.Sections) != 1 {
 			t.Fatal(bad, g)
 		}
 	}
-	if g := (documentsNamesInput{}).parseGuide(guideReply); g != nil {
+	if g := (documentsNamesInput{}).parseGuide(guideReply, nil); g != nil {
 		t.Fatal(g)
 	}
 }
@@ -92,7 +92,7 @@ func TestDocumentsGuideAllowsLongerDraftWithoutChangingCLIDeadline(t *testing.T)
 	f.selection.Guide = true
 	for _, cli := range []bool{false, true} {
 		f.model.CodexCLI = cli
-		want := 90 * time.Second
+		want := 150 * time.Second
 		if cli {
 			want = 45 * time.Second
 		}

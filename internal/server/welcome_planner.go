@@ -30,8 +30,11 @@ func (b *ServerBuilder) localManagerPlanner(id, lead string, resolveDefault bool
 	if err != nil || !ok || a == nil || a.Status == types.AgentStatusDisabled || a.Settings.APIKey != "" {
 		return none
 	}
-	settings := a.Settings
+	settings, limit := a.Settings, 1200
 	if resolveDefault {
+		// A Documents guide holds up to six sections and three questions. An
+		// answer cut off at the limit is refused as incomplete.
+		limit = 3000
 		settings = settings.WithDefaultModel(b.systemModel())
 		if settings.UsesDefaultModel() {
 			return none
@@ -42,7 +45,7 @@ func (b *ServerBuilder) localManagerPlanner(id, lead string, resolveDefault bool
 			return none
 		}
 	}
-	return b.managerPlanner(lead, settings, 1200)
+	return b.managerPlanner(lead, settings, limit)
 }
 
 // Shared by the manual interview and the Assistant project card. Resolve the
