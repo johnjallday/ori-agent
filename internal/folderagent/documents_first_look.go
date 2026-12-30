@@ -66,6 +66,7 @@ type DocumentsSummary struct {
 	Withheld        []string                    `json:"withheld,omitempty"`
 	Overview        string                      `json:"overview,omitempty"`
 	CheckedNames    []string                    `json:"checked_names,omitempty"`
+	GuideNames      []string                    `json:"guide_names,omitempty"`
 	ReviewNames     []string                    `json:"review_names,omitempty"`
 	Readable        []string                    `json:"readable,omitempty"`
 	More            bool                        `json:"more,omitempty"`
@@ -290,6 +291,12 @@ func (r *Record) documentsSummary() DocumentsSummary {
 		// try a narrower selection without changing cumulative coverage.
 		batch := r.namesInput()
 		out.ReviewNames = slices.Concat(batch.Folders, batch.Files)
+	}
+	// Guide drafts cover the first eligible page independently of tag
+	// review progress. Keep the original opt-outs in Withheld.
+	if out.NamesChecked > 0 {
+		batch := r.namesInput()
+		out.GuideNames = slices.Concat(batch.Folders, batch.Files)
 	}
 	active := out.progress(checked)
 	if len(out.Suggestions) > 0 {

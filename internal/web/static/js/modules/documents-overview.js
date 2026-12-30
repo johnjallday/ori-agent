@@ -1,5 +1,5 @@
 import { illustratedFolder } from './documents-folder-art.js';
-import { canGroupNames, chooseNames, nameIcon } from './documents-names.js';
+import { chooseNames, nameIcon } from './documents-names.js';
 
 const many = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
@@ -187,7 +187,7 @@ export function evidence({ node, panel, button }, data, shared, back, share) {
     for (const row of shared) panel.append(citation(node, { name: row.name, quote: row.text }));
   }
   const previous = button('Back to report', back);
-  if (local && canGroupNames(data)) {
+  if (local && data.review_names?.length) {
     const actions = node('div', '', 'doc-actions doc-intro-actions');
     actions.append(previous, button(chooseNames, share, true));
     panel.append(actions);

@@ -32,27 +32,6 @@ export function canGroupNames(data) {
   return Boolean(data.can_ask && reviewFolders(data).size >= 2);
 }
 
-function travelExample(node) {
-  const example = node('div', '', 'doc-example');
-  const pair = node('div', '', 'doc-example-pair');
-  const item = (text, art) => {
-    const label = node('span', text);
-    label.prepend(art);
-    return label;
-  };
-  pair.append(
-    item('Flights', nameIcon(node, true)),
-    icon(node, 'plus-lg'),
-    item('Hotels', nameIcon(node, true)),
-    icon(node, 'arrow-right'),
-    item('Travel', icon(node, 'collection-fill'))
-  );
-  example.append(node('small', 'Example'), pair);
-  return example;
-}
-
-// This view is only for the saved local listing. A real suggestion or model
-// observation takes precedence over the example.
 export function insideDocuments({ node, button, panel }, data, { view, options, library, share }) {
   const file = data.files?.[0]?.name;
   const name = file || data.folders?.[0];
@@ -85,16 +64,15 @@ export function insideDocuments({ node, button, panel }, data, { view, options, 
   const more = button('More options', options);
   more.classList.add('doc-options');
   actions.append(more);
-  if (canGroupNames(data)) {
+  if (data.review_names?.length) {
     const intro = node('section', '', 'doc-intro');
     intro.append(
       node('h3', 'Help me get to know your folders'),
       node(
         'p',
-        'I’ll suggest tags for related folders. File and subfolder names one level down are selected by default.'
+        'I’ll draft a BASE.md guide to what belongs here and what needs special care. You can edit it before downloading.'
       ),
-      travelExample(node),
-      node('p', 'You can save each suggestion as a collection in your Library.'),
+      node('p', 'File and subfolder names one level down are selected by default.'),
       namesPrivacy(
         node,
         'Your files and folders stay exactly where they are. Only the names you approve will be shared with AI.'

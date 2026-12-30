@@ -210,12 +210,24 @@ export function documentsExplore({
     };
   }
 
-  function share(rows) {
+  function share(rows, guide = false) {
     const excerpts = Boolean(rows);
     begin(excerpts ? 'Choose what to share' : `Your request to ${manager}`);
     const view = excerpts
       ? excerptRequest(rows, refresh)
-      : nameRequest({ node, button, panel, manager, data, excludedNames, refresh });
+      : nameRequest({
+          node,
+          button,
+          panel,
+          manager,
+          data:
+            guide && data.guide_names
+              ? { ...data, review_names: data.guide_names, reused: [] }
+              : data,
+          excludedNames,
+          refresh,
+          guide
+        });
     const info = node('p', '', 'form-text');
     info.setAttribute('role', 'status');
     const send = button(askManagerLabel(manager), null, true);
@@ -283,7 +295,7 @@ export function documentsExplore({
         send.setAttribute('aria-busy', 'true');
         view.disable(true);
         info.textContent = excerpts ? 'Checking for connections in the excerpts…' : '';
-        sendingNames = !excerpts;
+        sendingNames = !excerpts && !selection.guide;
         change.textContent = 'Stop review';
         change.onclick = () => {
           const stopped = cancel();
@@ -299,7 +311,7 @@ export function documentsExplore({
           });
           if (!job.current()) return;
           sendingNames = false;
-          complete(result, chosen);
+          complete(result, chosen, plan);
         } catch (failure) {
           if (!job.current()) return;
           if (!excerpts && failure.reviewStatus) {
@@ -313,7 +325,9 @@ export function documentsExplore({
             send.disabled = true;
             info.textContent =
               failure.reviewStatus === 422
-                ? 'I couldn’t match my suggestions to the folders you selected. Nothing was saved.'
+                ? selection.guide
+                  ? 'I couldn’t match a guide to the selected names. Nothing was saved.'
+                  : 'I couldn’t match my suggestions to the folders you selected. Nothing was saved.'
                 : 'The model didn’t return a complete reply. Your selection is still here.';
             info.append(button('Check again', refresh));
             return;
@@ -335,5 +349,5 @@ export function documentsExplore({
     }
     refresh();
   }
-  return { read, share, cancel };
+  return { read, share, guide: () => share(undefined, true), cancel };
 }

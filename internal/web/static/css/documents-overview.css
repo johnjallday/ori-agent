@@ -372,48 +372,6 @@
         margin-top: 0.55rem;
       }
     }
-    & .doc-example,
-    & .doc-example-pair,
-    & .doc-example-pair > span {
-      display: flex;
-      align-items: center;
-      gap: 0.6rem;
-    }
-    & .doc-example {
-      padding: 0.8rem 1.1rem;
-      margin-block: 0.9rem;
-      border: 1px solid var(--edge);
-      border-radius: 0.75rem;
-      background: var(--well);
-      & small {
-        padding-right: 1.1rem;
-        border-right: 1px solid var(--edge);
-      }
-    }
-    & .doc-example-pair {
-      flex: 1;
-      justify-content: space-evenly;
-      & > span {
-        font-weight: 600;
-        color: var(--heading);
-      }
-      & .doc-name-folder {
-        width: 2.1rem;
-      }
-      & > span:first-child .doc-name-folder {
-        color: #75bce4;
-      }
-      & > span:last-child {
-        color: var(--mint);
-        & i {
-          font-size: 1.85rem;
-          line-height: 1;
-        }
-      }
-      & .bi-arrow-right {
-        font-size: 1.4rem;
-      }
-    }
     & .doc-intro-actions {
       justify-content: flex-start;
       padding-bottom: 0.35rem;
@@ -654,28 +612,6 @@
         & h3 {
           margin-top: 0.8rem;
           font-size: 1.3rem;
-        }
-      }
-      & .doc-example {
-        display: block;
-        padding: 0.5rem;
-        & small {
-          display: block;
-          text-align: center;
-          padding-right: 0;
-          border: none;
-          margin-bottom: 0.32rem;
-        }
-      }
-      & .doc-example-pair {
-        font-size: 0.86rem;
-        gap: 0.25rem;
-        & > span {
-          flex-direction: column;
-          gap: 0.25rem;
-        }
-        & > i {
-          margin-bottom: 1.3rem;
         }
       }
       & .doc-actions.doc-intro-actions {
@@ -1210,6 +1146,124 @@
     }
     & .doc-actions .btn {
       padding-inline: 0.1rem;
+    }
+  }
+}
+
+#workspaceDocumentsLook [data-documents-report][data-screen="guide"] {
+  overflow-wrap: anywhere;
+  & .doc-guide {
+    margin-block: 0.9rem;
+    & details,
+    & section {
+      border: 0;
+      border-top: 1px solid var(--edge);
+      padding: 0.7rem 0;
+      margin: 0;
+      background: none;
+      border-radius: 0;
+    }
+    & strong {
+      color: var(--heading);
+    }
+    & summary {
+      display: flex;
+      align-items: center;
+      gap: 0.8rem;
+      cursor: pointer;
+      list-style: none;
+    }
+    & summary::-webkit-details-marker {
+      display: none;
+    }
+    & summary:after {
+      content: "";
+      margin-left: auto;
+      width: 0.55rem;
+      height: 0.55rem;
+      flex: none;
+      border: solid var(--mint);
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+    & details[open] summary:after {
+      transform: rotate(225deg);
+    }
+    & summary i {
+      color: var(--gold);
+      font-size: 1.2rem;
+      display: grid;
+      place-items: center;
+      width: 2.35rem;
+      height: 2.35rem;
+      flex: none;
+      background: var(--well);
+      border-radius: 0.65rem;
+    }
+    & details:nth-child(even) i {
+      color: var(--mint);
+    }
+    & details:nth-child(3n) i {
+      color: var(--violet);
+    }
+    & small {
+      display: block;
+      color: var(--muted);
+      font-weight: 400;
+    }
+    & details > p {
+      margin-top: 0.75rem;
+    }
+    & blockquote strong {
+      color: var(--mint);
+    }
+    & label {
+      display: flex;
+      align-items: baseline;
+      gap: 0.7rem;
+      cursor: pointer;
+      flex: 1;
+      margin: 0;
+      min-width: 0;
+    }
+    & input {
+      accent-color: var(--mint);
+      width: 1.1rem;
+      height: 1.1rem;
+      flex: none;
+      align-self: flex-start;
+      margin-top: 0.2rem;
+    }
+    & label:has(:not(:checked)[type="checkbox"]) strong {
+      color: var(--muted);
+      font-weight: 400;
+    }
+    & .doc-guide-body {
+      padding-left: 1.8rem;
+      white-space: pre-wrap;
+    }
+    & .doc-guide-body textarea {
+      resize: vertical;
+    }
+    @media (min-width: 600px) {
+      & details > p,
+      & blockquote {
+        margin-left: 3.15rem;
+      }
+    }
+  }
+  & .doc-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+  }
+  & .doc-actions small {
+    margin-left: auto;
+  }
+  @media (max-width: 540px) {
+    & .doc-actions small {
+      order: -1;
+      width: 100%;
     }
   }
 }

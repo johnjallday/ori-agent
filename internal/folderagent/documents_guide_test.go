@@ -1,0 +1,86 @@
+package folderagent
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+const guideReply = `{"overview":"These names suggest recording projects.","sections":[{"title":"Audio software","names":["REAPER Media"],"observation":"REAPER Media may be application managed.","guidance":"Check references before renaming."},{"title":"Studio notes","names":["Session notes","Studio.md"],"observation":"The names suggest session records.","guidance":"Check which version is current."}],"question":"Is Studio.md the master copy?"}`
+
+func TestDocumentsGuideBoundApprovalAndTransientDraft(t *testing.T) {
+	f := overview(t)
+	tag := f.preview(t)
+	f.selection.Guide = true
+	if _, err := f.request(t, tag.Approval); err == nil || f.calls != 0 {
+		t.Fatal("reused tag approval")
+	}
+	p := f.preview(t)
+	if p.Instructions != guideInstructions || p.Payload != tag.Payload || strings.Contains(p.Payload, studioQuote) {
+		t.Fatal(p)
+	}
+	f.reply = guideReply
+	result, err := f.request(t, p.Approval)
+	if err != nil || f.calls != 1 || result.Report != nil || result.Guide == nil || len(result.Guide.Sections) != 2 || result.Guide.Question == "" {
+		t.Fatal(result, err)
+	}
+	if _, err = f.request(t, p.Approval); err == nil || f.calls != 1 {
+		t.Fatal("replayed guide")
+	}
+	record, err := f.s.deps.Store.Read(f.a.WorkspaceID)
+	if err != nil || record.documentsSummary().Revision != f.view.Revision || record.DocumentsLook.Advice != nil {
+		t.Fatal("guide changed report", err)
+	}
+	f.reply = `{"groups":[]}`
+	if _, err = f.request(t, f.preview(t).Approval); !errors.Is(err, ErrDocumentsReply) {
+		t.Fatal(err)
+	}
+	f.selection = DocumentsSelection{Guide: true, Excerpts: []DocumentsExcerpt{{Name: "Studio.md"}}}
+	if _, err = f.request(t, ""); err == nil {
+		t.Fatal("guide accepted excerpts")
+	}
+}
+
+func TestDocumentsGuideRejectsUngroundedSections(t *testing.T) {
+	in := documentsNamesInput{Folders: []string{"REAPER Media", "Session notes"}, Files: []string{"Studio.md"}}
+	caution := strings.Replace(guideReply, "Check references before renaming.", "Never move app folders.", 1)
+	if g := in.parseGuide(caution); g == nil || g.Sections[0].Guidance != "Never move app folders." {
+		t.Fatal(g)
+	}
+	unsafe := strings.Replace(guideReply, "Check references before renaming.", "Move everything to a new location.", 1)
+	if g := in.parseGuide(unsafe); g == nil || strings.Contains(g.Sections[0].Guidance, "Move") {
+		t.Fatal(g)
+	}
+	for _, bad := range []string{
+		strings.Replace(guideReply, `"REAPER Media"`, `"REAPER Media","Left out"`, 1),
+		strings.Replace(guideReply, "Audio software", "link.example", 1),
+		strings.Replace(guideReply, "Audio software", "studio notes", 1),
+		strings.Replace(guideReply, "Check references", "<script>", 1),
+	} {
+		if g := in.parseGuide(bad); g == nil || len(g.Sections) != 1 {
+			t.Fatal(bad, g)
+		}
+	}
+	if g := (documentsNamesInput{}).parseGuide(guideReply); g != nil {
+		t.Fatal(g)
+	}
+}
+
+func TestDocumentsGuideAfterSavedTagReview(t *testing.T) {
+	f := overview(t)
+	f.read(t)
+	before := f.view
+	if len(before.GuideNames) != 5 {
+		t.Fatal(before.GuideNames)
+	}
+	f.selection = DocumentsSelection{Guide: true, Names: before.GuideNames}
+	f.reply = guideReply
+	draft, err := f.request(t, f.preview(t).Approval)
+	if err != nil || draft.Guide == nil {
+		t.Fatal(err, draft)
+	}
+	record, err := f.s.deps.Store.Read(f.a.WorkspaceID)
+	if err != nil || record.documentsSummary().Revision != before.Revision {
+		t.Fatal("replaced tag report", err)
+	}
+}

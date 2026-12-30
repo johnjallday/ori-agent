@@ -4,7 +4,7 @@ import { correctionDraft } from './documents-library-history.js';
 import { focusSuggestion } from './documents-library-folders.js';
 import { canGroupNames, reviewFolders } from './documents-names.js';
 
-test('the grouping example needs two reviewable folders in the current batch', () => {
+test('the tag alternative needs two reviewable folders in the current batch', () => {
   const report = {
     can_ask: true,
     folders: ['Flights', 'Hotels', 'Earlier'],

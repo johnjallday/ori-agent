@@ -90,7 +90,7 @@ func (s *Service) DocumentsInsideBatch(ctx context.Context, owner, id, revision 
 	}
 	seen := make(map[string]bool, len(names))
 	for _, name := range names {
-		if seen[name] || !slices.Contains(view.ReviewNames, name) || !slices.Contains(view.Folders, name) {
+		if seen[name] || (!slices.Contains(view.ReviewNames, name) && !slices.Contains(view.GuideNames, name)) || !slices.Contains(view.Folders, name) {
 			return nil, ErrWrongState
 		}
 		seen[name] = true

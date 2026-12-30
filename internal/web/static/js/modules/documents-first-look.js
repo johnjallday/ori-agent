@@ -1,3 +1,4 @@
+import { documentsGuide } from './documents-guide.js';
 import { askManagerLabel, documentsExplore } from './documents-explore.js';
 import { chooseNames, insideDocuments } from './documents-names.js';
 import {
@@ -173,7 +174,11 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
       excludedExcerpts,
       excludedNames,
       access: library ? () => library({ access: true }) : null,
-      complete: (result, chosen) => {
+      complete: (result, chosen, plan) => {
+        if (result.guide) {
+          documentsGuide({ ...ui, start, back: () => back() }, result.guide, plan);
+          return;
+        }
         if (result.report) {
           accept(result.report, data.revision);
           activeId = result.report.suggestions?.find(g => !g.group && !g.local)?.id;
@@ -257,20 +262,14 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
         data.names_checked ? 'What ' + draft.manager.name + ' reviewed' : 'Items in Documents',
         'evidence'
       );
-      evidence(
-        ui,
-        data,
-        shared,
-        () => back(),
-        () => review.share()
-      );
+      evidence(ui, data, shared, () => back(), review.guide);
     };
     if (!active && !data.names_checked) {
       insideDocuments(ui, data, {
         view,
         options: showOptions,
         library,
-        share: () => review.share()
+        share: review.guide
       });
       return;
     }
@@ -368,10 +367,17 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
         actions.append(button('Explore further', () => review.read()));
       else if (library && (!active || data.names_checked || !data.can_ask))
         actions.append(button('Open Library', () => library({})));
+      if (data.guide_names?.length) actions.append(button('Draft BASE.md', review.guide));
       if (!active && !data.can_ask && data.review_names?.length)
         actions.append(button('Choose names again', () => review.share(), true));
       else if (data.can_ask && (!active || !data.names_checked))
-        actions.append(button(chooseNames, () => review.share(), !data.names_checked || !active));
+        actions.append(
+          button(
+            chooseNames,
+            data.names_checked ? () => review.share() : review.guide,
+            !data.names_checked || !active
+          )
+        );
       if (active)
         actions.append(
           button(
@@ -413,7 +419,7 @@ function renderOptions({
       `${countOf(folders.length, 'folder')} · ${countOf(files.length, 'loose file')} · ${countOf(pending.length, 'folder')} ${data.used_inside_names ? 'without saved listings' : 'not listed inside'}. The first look read no file contents.`
     )
   );
-  if (data.can_ask) more.append(button(chooseNames, share));
+  if (data.can_ask) more.append(button(data.names_checked ? chooseNames : 'Suggest tags', share));
   if (data.basis) more.append(node('small', data.basis));
   const ungrouped = library ? () => library({ room: 'ungrouped' }) : null;
   discoveryProgress({ node, button, body: more, ungrouped }, data, () => host.close());

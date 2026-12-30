@@ -17,6 +17,7 @@ import (
 // A request is either a names review, optionally with one level of clues,
 // or a selection from recent local reads. Never mix these approvals.
 type DocumentsSelection struct {
+	Guide    bool                       `json:"guide,omitempty"`
 	Names    []string                   `json:"names,omitempty"`
 	Inside   []DocumentsInsideSelection `json:"inside,omitempty"`
 	Excerpts []DocumentsExcerpt         `json:"excerpts,omitempty"`
@@ -40,6 +41,7 @@ var (
 )
 
 type DocumentsPreview struct {
+	Guide        *DocumentsGuide      `json:"guide,omitempty"`
 	Omitted      int                  `json:"omitted,omitempty"`
 	Provider     string               `json:"provider,omitempty"`
 	Model        string               `json:"model,omitempty"`
@@ -69,9 +71,9 @@ const excerptInstructions = `Which folders do these excerpts connect? Find a pas
 A folder can be named without the word "folder". For example, for the excerpt "Keep invoices in Business accounts. Put proofs in Client notes." return {"connections":[{"document":1,"folders":["Business accounts","Client notes"],"quote":"Keep invoices in Business accounts. Put proofs in Client notes."}]}.
 Return only JSON in this shape. The document number is its 1-based position. Use at most one pair from each excerpt. Copy both names with exact capitalization and one continuous verbatim quote that contains BOTH names, including multiple sentences if necessary. Never combine documents or use example names. If no passage connects two named locations return {"connections":[]}.`
 
-func (r *Record) selectedNames(names []string, view DocumentsSummary) (documentsNamesInput, bool) {
+func (r *Record) selectedNames(names []string, view DocumentsSummary, guide bool) (documentsNamesInput, bool) {
 	batch, _ := r.reviewBatch(view.CheckedNames)
-	if !view.CanAsk {
+	if guide || !view.CanAsk {
 		batch = r.namesInput()
 	}
 	if len(names) == 0 || len(names) > maxReviewNames {
@@ -185,7 +187,7 @@ func (r *Record) connections(a EverydayLook, view DocumentsSummary, selected []D
 // after the call. Only validated names advice can enter the saved report.
 func (s *Service) ReviewDocuments(ctx context.Context, owner, id, revision string, selection DocumentsSelection, approval string, resolve func(EverydayLook) DocumentsDestination) (DocumentsPreview, error) {
 	var no DocumentsPreview
-	if resolve == nil || (len(selection.Inside) > 0 && len(selection.Names) == 0) || (len(selection.Names) == 0) == (len(selection.Excerpts) == 0) || ctx.Err() != nil {
+	if resolve == nil || ((selection.Guide || len(selection.Inside) > 0) && len(selection.Names) == 0) || (len(selection.Names) == 0) == (len(selection.Excerpts) == 0) || ctx.Err() != nil {
 		return no, ErrWrongState
 	}
 	if approval != "" {
@@ -206,12 +208,14 @@ func (s *Service) ReviewDocuments(ctx context.Context, owner, id, revision strin
 	plan := DocumentsPreview{}
 	if len(selection.Names) > 0 {
 		var ok bool
-		batch, ok = r.selectedNames(selection.Names, view)
+		batch, ok = r.selectedNames(selection.Names, view, selection.Guide)
 		if !ok {
 			return no, ErrWrongState
 		}
 		plan.Instructions = overviewInstructions
-		if len(selection.Inside) > 0 {
+		if selection.Guide {
+			plan.Instructions = guideInstructions
+		} else if len(selection.Inside) > 0 {
 			plan.Instructions += insideInstructions
 		}
 	} else {
@@ -268,6 +272,15 @@ func (s *Service) ReviewDocuments(ctx context.Context, owner, id, revision strin
 			return no, ErrUnavailable
 		}
 		return DocumentsPreview{Connections: connections}, nil
+	}
+	// The guide is a transient draft. It grants no read access and does
+	// not mark names reviewed or change any saved collection decisions.
+	if selection.Guide {
+		guide := batch.parseGuide(reply)
+		if guide == nil {
+			return no, ErrDocumentsReply
+		}
+		return DocumentsPreview{Guide: guide}, nil
 	}
 	advice := batch.parseOverview(reply)
 	if advice == nil {

@@ -1,8 +1,17 @@
-import { nameIcon, reviewFolders } from './documents-names.js';
+import { canGroupNames, nameIcon, reviewFolders } from './documents-names.js';
 
 // The checked names form the request. The server supplies the exact instructions,
 // model and payload, and is the only authority for a send approval.
-export function nameRequest({ node, button, panel, manager, data, excludedNames, refresh }) {
+export function nameRequest({
+  node,
+  button,
+  panel,
+  manager,
+  data,
+  excludedNames,
+  refresh,
+  guide = false
+}) {
   const link = (text, action) => {
     const control = button(text, action);
     control.className = 'doc-link';
@@ -109,16 +118,23 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
       compose.append(node('strong', 'Include these filenames', 'doc-files-heading'));
     compose.append(files);
   }
+  // Switching the purpose keeps the checked names but requires a new preview.
   const grouping = folders.size >= 2;
-  compose.append(
-    node(
-      'p',
-      grouping
+  const purpose = link('', () => {
+    guide = !guide;
+    refresh();
+  });
+  const prompt = node('p', '', 'doc-request-instructions');
+  compose.append(prompt);
+  if (guide && canGroupNames(data) && !data.names_checked) compose.append(purpose);
+  function describeRequest() {
+    purpose.textContent = guide ? 'Suggest tags instead' : 'Draft BASE.md instead';
+    prompt.textContent = guide
+      ? 'Explain what these names suggest about Documents. Group items by purpose and how to handle them. Flag possible app dependencies, loose files and similar versions. Show your evidence, distinguish guesses and ask one specific question if needed. Leave everything in place.'
+      : grouping
         ? 'Based on these names, suggest a few meaningful tags to help me find related folders. For each tag, list the folders it fits and briefly explain why.'
-        : 'Look for patterns in these names. Leave out any you’re unsure about.',
-      'doc-request-instructions'
-    )
-  );
+        : 'Look for patterns in these names. Leave out any you’re unsure about.';
+  }
 
   function close(focus = false) {
     const previous = toggles.get(active);
@@ -271,10 +287,13 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
       const total = roots.length + inner.length;
       const parents = roots.filter(name => folders.has(name));
       const number = parents.length;
-      question.textContent = grouping
-        ? `${manager}, help me organize `
-        : `${manager}, what stands out about these names?`;
-      if (grouping) {
+      describeRequest();
+      question.textContent = guide
+        ? `${manager}, draft a short BASE.md guide for Documents.`
+        : grouping
+          ? `${manager}, help me organize `
+          : `${manager}, what stands out about these names?`;
+      if (!guide && grouping) {
         if (number >= 2) question.append('these ', node('strong', `${number} folders`), '.');
         else question.append('my folders.');
       }
@@ -291,6 +310,7 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
       fallback.hidden = true;
       copy.textContent = 'Copy prompt';
       const selection = groups.length ? { names: roots, inside: groups } : { names: roots };
+      if (guide) selection.guide = true;
       const describe = () => `${count.textContent} ${limits.textContent}`;
       const lookup = parents.filter(
         name => (includeInside || name === active) && !listings.has(name) && !unavailable.has(name)
@@ -326,7 +346,7 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
           }
         };
       }
-      const error = requestProblem(roots, inner, grouping, number);
+      const error = requestProblem(roots, inner, !guide && grouping, number);
       if (error && inner.length) count.textContent = `${amount} selected.`;
       if (error && inner.length && active) hint.textContent = error;
       return { selection, description: describe(), error };
