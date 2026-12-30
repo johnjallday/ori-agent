@@ -1,6 +1,6 @@
 # Documents folder collections
 
-First look defaults to a working guide. For model-assisted collections use **Choose files and folders → Suggest tags instead → Ask Arthur**. Locally suggested collections and the Library keep their existing review controls. See [First look checks](documents-intelligent-first-look.md) for the separate `BASE.md` download.
+First look defaults to a working guide. For model-assisted collections use **Choose files and folders → Suggest tags instead → Ask Arthur**. Locally suggested collections and the Library keep their existing review controls. See [First look checks](documents-intelligent-first-look.md) for saving `BASE.md` inside the Documents workspace.
 
 In the feature worktree on macOS, in zsh:
 

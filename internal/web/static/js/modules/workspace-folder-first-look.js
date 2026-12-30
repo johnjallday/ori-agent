@@ -49,6 +49,7 @@ export function renderDocumentsLook(host, page, draft, current) {
     status = el('status');
   const heading = host.querySelector('[data-documents-look-copy] h2');
   const returnControl = () =>
+    (host.dataset?.fromGuide && document.querySelector('[data-documents-guide]')) ||
     (host.dataset?.fromOverview && document.querySelector('[data-documents-first-look]')) ||
     (host.dataset?.fromMarker && document.querySelector('.ws-cmd-map-agent.is-command-node')) ||
     document.querySelector('[data-cmd-documents-manager]');
@@ -199,6 +200,7 @@ export function renderDocumentsLook(host, page, draft, current) {
     restoreFocus = true;
     if (!host.open) {
       if (host.dataset) {
+        host.dataset.fromGuide = '';
         host.dataset.fromOverview = fromOverview ? '1' : '';
         host.dataset.fromMarker = host.ownerDocument.activeElement?.matches(
           '.ws-cmd-map-agent.is-command-node'
@@ -320,6 +322,15 @@ export function renderDocumentsLook(host, page, draft, current) {
       if (current() && draft.first_look) draft.first_look = next;
     },
     open,
+    openGuide:
+      draft.everyday_documents && draft.first_look
+        ? () => {
+            if (!current() || host.open) return;
+            open(false, true);
+            host.dataset.fromGuide = '1';
+            el('report').openGuide?.();
+          }
+        : null,
     // One route for a new invitation, a waiting look and a saved report.
     // Opening the invitation never submits the listing consent.
     openFirstLook: hasDocumentsReview(draft)
@@ -455,6 +466,7 @@ export async function showAssignedFolderLook(page) {
       replaced ||
       page.documentsManager?.libraryUnavailable !== next?.libraryUnavailable ||
       page.documentsManager?.needsVerification !== next?.needsVerification ||
+      Boolean(page.documentsManager?.openGuide) !== Boolean(next?.openGuide) ||
       Boolean(page.documentsManager?.openFirstLook) !== Boolean(next?.openFirstLook) ||
       page.documentsManager?.ticket !== next?.ticket ||
       page.documentsManager?.savedAction !== next?.savedAction;

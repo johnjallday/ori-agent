@@ -141,6 +141,7 @@ test('First look and Library share folder decisions without a filename grant', a
     expect(process.env.LM_STUDIO_BASE_URL).toBe('http://127.0.0.1:8940/v1');
     stop = await startWorkspaceBuildModel({
       forbiddenMarker: 'never-share-this-excerpt',
+      guideMarker: 'Check the signed version.',
       documentsReply: (folders, inside, guide) => {
         if (guide)
           return {
@@ -796,7 +797,7 @@ test('First look and Library share folder decisions without a filename grant', a
     await button('Review BASE.md').click();
     await check('Studio software').uncheck();
     await check('Records').uncheck();
-    const saveGuide = button('Save as BASE.md');
+    const saveGuide = button('Save BASE.md');
     await expect(saveGuide).toBeDisabled();
     await check('Records').check();
     await button('Edit Records').click();
@@ -811,11 +812,65 @@ test('First look and Library share folder decisions without a filename grant', a
     expect(preview).toContain('Ask about the \\#1 copy.');
     expect(preview).not.toContain('Studio software');
     await snapshot('guide-review');
-    const [download] = await Promise.all([page.waitForEvent('download'), saveGuide.click()]);
-    expect(download.suggestedFilename()).toBe('BASE.md');
-    expect(await readFile(await download.path(), 'utf8')).toEqual(preview);
-    await button('Back').click();
-    await button('Back to report').click();
+    const guidePath = join(home, 'Ori Workspaces', 'documents', 'BASE.md');
+    const guideButton = page.locator('[data-documents-guide]');
+    await saveGuide.click();
+    await expect(card).toBeHidden();
+    await expect(
+      page.getByText('BASE.md saved in the Documents workspace.', { exact: true }).first()
+    ).toBeVisible();
+    expect(await readFile(guidePath, 'utf8')).toEqual(preview);
+    await expect(stat(join(root, 'BASE.md'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await guideButton.click();
+    await expect(card).toContainText('Ask about the #1 copy.');
+    await expect(check('Studio software')).toHaveCount(0);
+    await button('Edit Records').click();
+    await field.fill('Check the signed version.');
+    await saveGuide.click();
+    await expect(card).toBeHidden();
+    const askGuide = async () => {
+      const created = await request.post('/api/sessions', {
+        headers,
+        data: { title: 'Guide check', agent_name: 'Arthur', folder_id: row.workspace_id }
+      });
+      expect(created.status()).toBe(201);
+      const { session } = await created.json();
+      const chat = await request.post('/api/chat', {
+        headers: { ...headers, 'X-Session-ID': session.id },
+        data: {
+          agent_name: 'Arthur',
+          question: 'Which guidance should I follow for my records?',
+          route_context: {
+            surface: 'workspace_detail',
+            workspace_id: row.workspace_id,
+            page_path: '/workspaces/documents'
+          }
+        }
+      });
+      expect(chat.ok(), await chat.text()).toBeTruthy();
+    };
+    await askGuide();
+    expect(stop?.guideTurns()).toBe(1);
+    const edited = await readFile(guidePath, 'utf8');
+    expect(edited).toContain('Check the signed version.');
+    await guideButton.click();
+    await expect(saveGuide).toBeEnabled();
+    const external = edited.replace('Check the signed version.', 'Keep the original.');
+    await writeFile(guidePath, external);
+    await askGuide();
+    expect(stop?.guideTurns()).toBe(1);
+    await saveGuide.click();
+    await expect(card).toContainText('workspace changed');
+    expect(await readFile(guidePath, 'utf8')).toEqual(external);
+    await page.keyboard.press('Escape');
+    await guideButton.click();
+    await expect(card).not.toContainText('Keep the original.');
+    await button('View current file').click();
+    await expect(card).toContainText('Keep the original.');
+    await button('Approve BASE.md').click();
+    await expect(card).toBeHidden();
+    await expect(guideButton).toBeFocused();
+    await firstLook.click();
     expect(await grants(workspace)).toBe(grantsBefore);
     expect(await metadata()).toEqual(originals);
     await button('View all 15 items').press('Enter');

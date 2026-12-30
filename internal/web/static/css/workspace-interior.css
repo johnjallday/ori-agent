@@ -112,7 +112,7 @@
 [data-interior="documents"] :is(button, input) {
   scroll-margin-bottom: var(--ori-launcher-clearance-y, 88px);
 }
-[data-interior="documents"] [data-documents-first-look] i {
+[data-interior="documents"] :is([data-documents-first-look], [data-documents-guide]) i {
   color: var(--wi-accent);
   margin-inline-end: 0.25rem;
 }
@@ -208,7 +208,7 @@
   }
 }
 
-@container (max-width: 305px) {
+@container (max-width: 410px) {
   [data-interior="documents"] > header:has([data-documents-first-look]) > div {
     flex-basis: calc(100% - 52px);
   }

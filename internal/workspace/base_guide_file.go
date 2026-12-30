@@ -19,11 +19,28 @@ type BaseGuideFile struct {
 	Exists                 bool
 }
 
+// Anchored workspaces have their own Ori folder. Match its anchor and
+// manager on disk, but never resolve a guide relative to that anchor.
+func sameGuideWorkspace(ws, disk *Workspace) bool {
+	if ws.Shape() == ShapeManaged {
+		return ws.Kind == "group" && disk.Shape() == ShapeManaged
+	}
+	if ws.Kind != "workspace" || ws.Shape() != ShapeAnchored || disk.AnchorDirectoryReferenceID() != ws.AnchorDirectoryReferenceID() {
+		return false
+	}
+	identity, _ := ws.SharedData[EverydayRootKey].(string)
+	manager, ok := ws.FindUniqueAgentInstance(ws.EntryAgentName(), "")
+	current, present := disk.FindUniqueAgentInstance(ws.EntryAgentName(), "")
+	return identity != "" && disk.SharedData[EverydayRootKey] == identity && ok && present && manager.ID != "" && current.ID == manager.ID && current.EntryPoint
+}
+
 func (s *FileStore) openGuideFolder(ctx context.Context, ws *Workspace) (*os.Root, BaseGuideFile, error) {
 	var target BaseGuideFile
 	rel, folder, ok := s.folderFor(ws.ID)
 	base := s.BasePath()
-	if !ok || ws.Kind != "group" || ws.Shape() != ShapeManaged || !filepath.IsLocal(rel) ||
+	managed := ws.Kind == "group" && ws.Shape() == ShapeManaged
+	anchored := ws.Kind == "workspace" && ws.Shape() == ShapeAnchored && ws.SharedData[EverydayRootKey] != nil
+	if !ok || (!managed && !anchored) || !filepath.IsLocal(rel) ||
 		filepath.Join(base, rel) != folder {
 		return nil, target, ErrSourceOutside
 	}
@@ -42,11 +59,11 @@ func (s *FileStore) openGuideFolder(ctx context.Context, ws *Workspace) (*os.Roo
 	if err == nil {
 		disk, readErr := FromJSON(raw)
 		if readErr == nil && disk.ID == ws.ID && disk.Kind == ws.Kind && disk.OwnerUserID == ws.OwnerUserID &&
-			disk.Status == StatusActive && disk.Shape() == ShapeManaged && disk.EntryAgentName() == ws.EntryAgentName() {
+			disk.Status == StatusActive && disk.EntryAgentName() == ws.EntryAgentName() && sameGuideWorkspace(ws, disk) {
 			target.FolderID = baseFolderIdentity(root, folder)
 		}
 	}
-	if target.FolderID == "" {
+	if target.FolderID == "" || (anchored && target.FolderID == ws.SharedData[EverydayRootKey]) {
 		_ = root.Close()
 		return nil, target, ErrSourceChanged
 	}

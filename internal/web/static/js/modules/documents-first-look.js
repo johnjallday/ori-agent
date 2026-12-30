@@ -90,6 +90,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
     excludedNames.clear();
     shared = [];
     links = [];
+    delete panel.openGuide;
     delete panel.cancelReview;
   };
   function start(label, screen) {
@@ -162,6 +163,24 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
     };
     const library = draft.library_unavailable ? null : openLibrary;
     const available = (data.readable || []).filter(name => !shared.some(row => row.name === name));
+    const openGuide = (guide, plan) =>
+      documentsGuide(
+        {
+          ...ui,
+          start,
+          back: () => back(),
+          id: draft.workspace_id,
+          manager: draft.manager.name,
+          draft: () => review.guide(),
+          saved: () => {
+            host.close();
+            globalThis.Toast?.success('BASE.md saved in the Documents workspace.');
+          }
+        },
+        guide,
+        plan
+      );
+    panel.openGuide = () => openGuide();
     review = documentsExplore({
       ...ui,
       host,
@@ -176,7 +195,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
       access: library ? () => library({ access: true }) : null,
       complete: (result, chosen, plan) => {
         if (result.guide) {
-          documentsGuide({ ...ui, start, back: () => back() }, result.guide, plan);
+          openGuide(result.guide, plan);
           return;
         }
         if (result.report) {

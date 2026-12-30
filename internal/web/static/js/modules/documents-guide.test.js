@@ -22,3 +22,25 @@ test('each selected section must fit the Base reader without truncating edits', 
   row.body += '!';
   assert.match(guideExport([row]).error, /240/);
 });
+
+test('reopening a guide preserves the approved overview, links and starting section', () => {
+  const original = {
+    name: 'Documents',
+    scope: 'context',
+    overview: 'Studio projects',
+    projects: [
+      { title: 'Tools', description: 'Keep presets.' },
+      { title: 'Notes', description: 'Read first.' }
+    ],
+    connections: 'Notes describe the tools.',
+    first: 2,
+    reason: 'Check notes before editing.'
+  };
+  const rows = original.projects.map(p => ({ title: p.title, body: p.description, checked: true }));
+  assert.deepEqual(guideExport(rows, original).guide, original);
+  rows[1].checked = false;
+  const update = guideExport(rows, original);
+  assert.equal(update.guide.first, 1);
+  assert.doesNotMatch(update.text, /Notes|How they connect|Check notes/);
+  assert.match(update.text, /## Start with Tools/);
+});

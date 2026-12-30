@@ -24,11 +24,13 @@ export async function startWorkspaceBuildModel(
     excerptsReply?: (rows: { name: string; text: string }[]) => Record<string, unknown>;
     nonBuildText?: string;
     forbiddenMarker?: string;
+    guideMarker?: string;
   } = {}
 ) {
   let sequence = 0;
   let buildCalls = 0;
   let markerSeen = false;
+  let guideTurns = 0;
   let scenario: Scenario = {};
   let barrier: { started: () => void; wait: Promise<void>; release: () => void } | undefined;
   const server = createServer(async (request, response) => {
@@ -47,6 +49,12 @@ export async function startWorkspaceBuildModel(
     let payload = '';
     for await (const chunk of request) payload += chunk.toString();
     if (options.forbiddenMarker && payload.includes(options.forbiddenMarker)) markerSeen = true;
+    if (
+      options.guideMarker &&
+      payload.includes('Owner-approved Base guide') &&
+      payload.includes(options.guideMarker)
+    )
+      guideTurns++;
     const isBuild =
       payload.includes('workspace_build_reply') ||
       payload.includes('Right now you are setting up a new workspace');
@@ -168,6 +176,7 @@ export async function startWorkspaceBuildModel(
   };
   return Object.assign(stop, {
     markerSeen: () => markerSeen,
+    guideTurns: () => guideTurns,
     calls: () => buildCalls,
     totalCalls: () => sequence,
     scenario(value: Scenario = {}) {

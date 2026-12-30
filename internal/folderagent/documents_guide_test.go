@@ -1,9 +1,11 @@
 package folderagent
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 const guideReply = `{"overview":"These names suggest recording projects.","sections":[{"title":"Audio software","names":["REAPER Media"],"observation":"REAPER Media may be application managed.","guidance":"Check references before renaming."},{"title":"Studio notes","names":["Session notes","Studio.md"],"observation":"The names suggest session records.","guidance":"Check which version is current."}],"question":"Is Studio.md the master copy?"}`
@@ -82,5 +84,27 @@ func TestDocumentsGuideAfterSavedTagReview(t *testing.T) {
 	record, err := f.s.deps.Store.Read(f.a.WorkspaceID)
 	if err != nil || record.documentsSummary().Revision != before.Revision {
 		t.Fatal("replaced tag report", err)
+	}
+}
+
+func TestDocumentsGuideAllowsLongerDraftWithoutChangingCLIDeadline(t *testing.T) {
+	f := overview(t)
+	f.selection.Guide = true
+	for _, cli := range []bool{false, true} {
+		f.model.CodexCLI = cli
+		want := 90 * time.Second
+		if cli {
+			want = 45 * time.Second
+		}
+		f.model.Send = func(ctx context.Context, _, _ string) (string, error) {
+			deadline, ok := ctx.Deadline()
+			if left := time.Until(deadline); !ok || left < want-time.Second || left > want {
+				t.Fatalf("CLI=%v: got %v remaining, want about %v", cli, left, want)
+			}
+			return guideReply, nil
+		}
+		if _, err := f.request(t, f.preview(t).Approval); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

@@ -253,7 +253,13 @@ func (s *Service) ReviewDocuments(ctx context.Context, owner, id, revision strin
 	if !s.checkDocumentOffer(approval, proof, true) {
 		return no, ErrWrongState
 	}
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	// A full guide can take longer to draft on local models. Keep the
+	// disclosed CLI deadline and the shorter tag and excerpt requests.
+	timeout := 45 * time.Second
+	if selection.Guide && !dest.CodexCLI {
+		timeout = 90 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	reply, err := dest.Send(ctx, plan.Instructions, plan.Payload)
 	if err != nil || ctx.Err() != nil || len(reply) > 8192 {

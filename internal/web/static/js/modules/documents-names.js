@@ -70,7 +70,7 @@ export function insideDocuments({ node, button, panel }, data, { view, options, 
       node('h3', 'Help me get to know your folders'),
       node(
         'p',
-        'I’ll draft a BASE.md guide to what belongs here and what needs special care. You can edit it before downloading.'
+        'I’ll draft a BASE.md guide to what belongs here and what needs special care. You can edit it before saving it in this workspace.'
       ),
       node('p', 'File and subfolder names one level down are selected by default.'),
       namesPrivacy(

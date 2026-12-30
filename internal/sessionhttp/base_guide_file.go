@@ -63,7 +63,7 @@ func (h *Handler) reviewGuideFile(w http.ResponseWriter, r *http.Request, ws *wo
 		return
 	}
 	guide := parseGuideMarkdown(data)
-	if guide == nil {
+	if guide == nil || (ws.Kind == "workspace" && (guide.Name != "Documents" || guide.Scope != "context")) {
 		_ = orihttp.RespondBadRequest(w, "BASE.md doesn’t match Ori’s guide format. Keep the headings and one line per description, or rename the file to save a new guide.")
 		return
 	}

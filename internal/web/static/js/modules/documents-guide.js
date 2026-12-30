@@ -1,9 +1,32 @@
+import { guideRequest } from './base-guide-request.js';
+
 // Match sessionhttp's Base guide outline. Each field occupies one line.
-// User edits and the generated file stay in the dialog until copy/download.
+// Edits stay in the dialog until the owner saves the reviewed guide.
 const clean = value => value.replace(/\p{Cc}+/gu, ' ').trim();
 const escape = value => clean(value).replace(/[\\*_[\x60\]<>#&~|]|^[-+]/gu, '\\$&');
 
-export function guideExport(rows) {
+function markdown(guide) {
+  const sections = guide.projects
+    .map(p => '### ' + escape(p.title) + '\n\n' + escape(p.description))
+    .join('\n\n');
+  let text =
+    '# Base guide · Documents\n\n' +
+    escape(guide.overview) +
+    '\n\n## Projects\n\n' +
+    sections +
+    '\n';
+  if (guide.connections) text += '\n## How they connect\n\n' + escape(guide.connections) + '\n';
+  return (
+    text +
+    '\n## Start with ' +
+    escape(guide.projects[guide.first - 1].title) +
+    '\n\n' +
+    escape(guide.reason) +
+    '\n'
+  );
+}
+
+export function guideExport(rows, original) {
   const chosen = rows.filter(row => row.checked);
   if (!chosen.length) return { error: 'Choose at least one section.' };
   for (const { title, body } of chosen) {
@@ -11,24 +34,28 @@ export function guideExport(rows) {
     if (Array.from(clean(body)).length > 240)
       return { error: `Shorten “${title}” to 240 characters or fewer.` };
   }
-  const sections = chosen
-    .map(row => '### ' + escape(row.title) + '\n\n' + escape(row.body))
-    .join('\n\n');
-  return {
-    text:
-      '# Base guide · Documents\n\nHow to handle the selected folders in Documents.\n\n## Projects\n\n' +
-      sections +
-      '\n\n## Start with ' +
-      escape(chosen[0].title) +
-      '\n\nReview this guidance before changing related files.\n'
+  const projects = chosen.map(row => ({ title: row.title, description: clean(row.body) }));
+  const first = original?.projects[original.first - 1]?.title;
+  const index = projects.findIndex(p => p.title === first);
+  const guide = {
+    name: 'Documents',
+    scope: 'context',
+    projects,
+    overview: original?.overview || 'How to handle the selected folders in Documents.',
+    first: index < 0 ? 1 : index + 1,
+    reason: index < 0 ? 'Review this guidance before changing related files.' : original.reason
   };
+  if (original?.connections && original.projects.length === projects.length)
+    guide.connections = original.connections;
+  return { guide, text: markdown(guide) };
 }
 
-export function documentsGuide({ node, button, panel, start, back }, guide, plan) {
-  const input = JSON.parse(plan.payload);
-  const covered = new Set(guide.sections.flatMap(s => s.names));
+export function documentsGuide(ui, guide, plan) {
+  const { node, button, panel, start, back, id, manager, saved, draft } = ui;
+  const input = plan ? JSON.parse(plan.payload) : {};
+  const covered = new Set(guide?.sections.flatMap(s => s.names));
   const remaining = (input.folder_names || []).filter(name => !covered.has(name));
-  const rows = guide.sections.map(s => ({
+  let rows = guide?.sections.map(s => ({
     title: s.title,
     body: s.names.join(', ') + ' — ' + s.guidance,
     checked: true
@@ -91,18 +118,123 @@ export function documentsGuide({ node, button, panel, start, back }, guide, plan
     actions(
       button('Back to report', back),
       button('View prompt', prompt),
-      button('Review BASE.md', review, true)
+      button('Review BASE.md', open, true)
     );
   }
-  function review() {
-    start('What should I remember?', 'guide');
+  function finish(result) {
+    if (
+      result.guide_file !== 'saved' ||
+      !result.file_approved ||
+      !result.project_guide ||
+      result.manager !== manager
+    )
+      throw Error('Couldn’t confirm BASE.md. Reopen the guide to check.');
+    saved();
+  }
+  async function open() {
+    const title = start('Opening BASE.md…', 'guide');
+    const previous = () => (guide ? show() : back());
+    try {
+      const state = await guideRequest(id);
+      if (!panel.contains(title)) return;
+      if (state.manager !== manager || state.guide_file === 'unavailable')
+        throw Error('Check the Documents workspace and manager, then reopen BASE.md.');
+      if (['found', 'changed'].includes(state.guide_file)) {
+        title.textContent = 'Review BASE.md';
+        panel.append(
+          node(
+            'p',
+            (state.guide_file === 'changed'
+              ? 'BASE.md changed outside Ori.'
+              : 'This workspace already has a BASE.md file.') +
+              ` ${manager} won’t use it until you approve this version.`,
+            'doc-lead'
+          )
+        );
+        const status = node('p', '', 'doc-status');
+        status.setAttribute('role', 'status');
+        panel.append(status);
+        const view = button(
+          'View current file',
+          async () => {
+            view.disabled = true;
+            try {
+              const check = await guideRequest(id, {
+                action: 'preview_guide_file',
+                revision: state.revision
+              });
+              if (!panel.contains(title)) return;
+              status.before(node('pre', markdown(check.guide)));
+              view.textContent = 'Approve BASE.md';
+              view.disabled = false;
+              view.onclick = async () => {
+                view.disabled = true;
+                try {
+                  const result = await guideRequest(id, {
+                    action: 'approve_guide_file',
+                    revision: state.revision,
+                    review: check.review
+                  });
+                  if (!panel.contains(title)) return;
+                  if (guide) review(result);
+                  else finish(result);
+                } catch (e) {
+                  status.textContent = e.message;
+                }
+              };
+            } catch (e) {
+              status.textContent = e.message;
+            }
+          },
+          true
+        );
+        actions(button('Back', previous), view);
+        return;
+      }
+      if (!guide && state.guide_file !== 'saved') {
+        title.textContent = 'Documents guide';
+        panel.append(
+          node(
+            'p',
+            `Draft a BASE.md guide with ${manager} using the names you choose. You can edit it before saving it in this workspace.`,
+            'doc-lead'
+          )
+        );
+        actions(button('Back to report', back), button('Draft BASE.md', draft, true));
+        return;
+      }
+      review(state);
+    } catch (e) {
+      if (!panel.contains(title)) return;
+      title.textContent = 'Couldn’t open BASE.md';
+      panel.append(node('p', e.message));
+      actions(button('Back', previous), button('Try again', open));
+    }
+  }
+  function review(state) {
+    const replacing = state.guide_file === 'saved';
+    const original = guide ? null : state.project_guide;
+    if (original)
+      rows = original.projects.map(p => ({ title: p.title, body: p.description, checked: true }));
+    const title = start(guide ? 'What should I remember?' : 'Documents guide', 'guide');
     panel.append(
       node(
         'p',
-        'Choose what to include in BASE.md for Documents. Edit any section here.',
+        guide
+          ? 'Choose what to include in BASE.md for Documents. Edit any section here.'
+          : 'Edit the guidance for this workspace. Uncheck a section to remove it.',
         'doc-lead'
       )
     );
+    if (replacing && guide) {
+      const current = node('details', '');
+      current.open = true;
+      current.append(
+        node('summary', 'Current BASE.md'),
+        node('pre', markdown(state.project_guide))
+      );
+      panel.append(current);
+    }
     const list = node('div', '', 'doc-guide');
     const source = node('details', '');
     const preview = node('pre', '');
@@ -129,24 +261,35 @@ export function documentsGuide({ node, button, panel, start, back }, guide, plan
       }
     });
     const save = button(
-      'Save as BASE.md',
-      () => {
-        const link = node('a', '');
-        const url = URL.createObjectURL(
-          new Blob([preview.textContent], { type: 'text/markdown;charset=utf-8' })
+      replacing && guide ? 'Replace BASE.md' : 'Save BASE.md',
+      async () => {
+        const { guide: project } = guideExport(rows, original);
+        const controls = [...panel.querySelectorAll('button,input,textarea')].filter(
+          el => !el.disabled
         );
-        link.download = 'BASE.md';
-        link.href = url;
-        panel.append(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 30000);
-        status.textContent = 'BASE.md download requested.';
+        for (const control of controls) control.disabled = true;
+        status.textContent = 'Saving BASE.md…';
+        try {
+          const result = await guideRequest(id, {
+            action: replacing ? 'replace_documents_guide' : 'save_documents_guide',
+            revision: state.revision,
+            write_base_md: true,
+            project_guide: project
+          });
+          if (panel.contains(title)) finish(result);
+        } catch (e) {
+          if (!panel.contains(title)) return;
+          for (const control of controls) control.disabled = false;
+          status.textContent =
+            e.status === 409
+              ? 'BASE.md or the workspace changed. Copy your edits, then reopen BASE.md to review the latest version.'
+              : e.message;
+        }
       },
       true
     );
     function update() {
-      const { text, error } = guideExport(rows);
+      const { text, error } = guideExport(rows, original);
       count.textContent = `${rows.filter(r => r.checked).length} of ${rows.length} sections`;
       source.hidden = copy.disabled = save.disabled = Boolean(error);
       preview.textContent = text || '';
@@ -205,12 +348,17 @@ export function documentsGuide({ node, button, panel, start, back }, guide, plan
     panel.append(
       list,
       source,
-      node('small', 'Saving downloads a file. It doesn’t change Documents or update memory.'),
+      node(
+        'small',
+        (replacing ? 'Updates' : 'Saves') +
+          ` BASE.md in the Documents workspace. ${manager} can use it in your chats here. Your Documents folder stays unchanged.`
+      ),
       status,
       manual
     );
-    actions(button('Back', show), count, copy, save);
+    actions(button('Back', guide ? show : back), count, copy, save);
     update();
   }
-  show();
+  if (guide) show();
+  else open();
 }

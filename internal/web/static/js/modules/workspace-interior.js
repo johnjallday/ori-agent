@@ -258,8 +258,12 @@ export function interiorHTML(c) {
   const room = interiorFor(c.page, { allowLookOnly: true });
   if (!room) return '';
   const manager = c.page.documentsManager;
+  const guide = manager?.openGuide
+    ? '<button type="button" data-documents-guide aria-haspopup="dialog"><i class="bi bi-file-earmark-text" aria-hidden="true"></i> BASE.md</button>'
+    : '';
   const look = manager?.openFirstLook
-    ? '<button type="button" data-documents-first-look aria-haspopup="dialog"><i class="bi bi-binoculars" aria-hidden="true"></i> First look</button>'
+    ? '<button type="button" data-documents-first-look aria-haspopup="dialog"><i class="bi bi-binoculars" aria-hidden="true"></i> First look</button>' +
+      guide
     : '';
   // A metadata-only manager can still open the report without a Library.
   if (manager?.libraryUnavailable) return look ? `<div class="wi-look-only">${look}</div>` : '';
@@ -315,6 +319,16 @@ function paint(host, room) {
 // A command repaint replaces the DOM, not the current read. Leave the tab or
 // replace the reference and late replies (including dialog returns) go inert.
 export function bindInterior(c) {
+  const guide = c.container?.querySelector?.('[data-documents-guide]');
+  if (guide && c.viewMode === 'details')
+    guide.onclick = () => {
+      if (
+        guide.isConnected &&
+        c.viewMode === 'details' &&
+        interiorFor(c.page, { allowLookOnly: true })?.kind === 'documents'
+      )
+        c.page.documentsManager?.openGuide?.();
+    };
   const firstLook = c.container?.querySelector?.('[data-documents-first-look]');
   if (firstLook && c.viewMode === 'details') {
     firstLook.onclick = () => {

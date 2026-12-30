@@ -317,12 +317,21 @@ func TestAsksAboutTags_WholeWordsOfTheFieldAndTag(t *testing.T) {
 }
 
 func TestBaseGuideOnlyInLocalManagerConversation(t *testing.T) {
+	for _, kind := range []string{"group", "workspace"} {
+		t.Run(kind, func(t *testing.T) { checkGuideConversation(t, kind) })
+	}
+}
+
+func checkGuideConversation(t *testing.T, kind string) {
 	file, err := workspace.NewFileStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	home := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Garden"})
-	home.OwnerUserID, home.Kind = "local", "group"
+	home.OwnerUserID, home.Kind = "local", kind
+	if kind == "workspace" {
+		home.SharedData = map[string]any{workspace.AnchorDirectoryReferenceIDKey: "ref", workspace.EverydayRootKey: "identity"}
+	}
 	if err := file.Save(home); err != nil {
 		t.Fatal(err)
 	}
