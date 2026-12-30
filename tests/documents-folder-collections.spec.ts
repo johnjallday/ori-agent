@@ -834,10 +834,14 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(send).toHaveAccessibleDescription(/5 names.*which folder/);
     await check('Withheld.md').uncheck();
     await button('Done').click();
-    await expect(button('Look inside Session notes')).toBeFocused();
-    await expect(card.locator('.doc-clue')).toHaveCount(2);
-    await button('Remove Mix.md from Session notes').click();
-    await button('Look inside Session notes').click();
+    const notesToggle = button('Look inside Session notes');
+    await expect(notesToggle).toBeFocused();
+    await expect(notesToggle).toHaveAttribute('data-count', '+2');
+    await expect(notesToggle).toHaveAccessibleDescription('2 names selected inside.');
+    await expect(card.locator('.doc-request')).not.toContainText('Mix.md');
+    await notesToggle.press('Enter');
+    await expect(included).toHaveCount(2);
+    await check('Mix.md').uncheck();
     await expect(included).toHaveCount(1);
     await expect(check('Withheld.md')).not.toBeChecked();
     await button('Clear names inside Session notes').click();
@@ -865,9 +869,19 @@ test('First look and Library share folder decisions without a filename grant', a
     await check('Withheld.md').uncheck();
     await button('Include names inside Audio presets').click();
     await expect(included).toHaveCount(1);
-    await expect(card.locator('.doc-clue')).toHaveCount(2);
+    await expect(notesToggle).toHaveAttribute('data-count', '+2');
+    await expect(card.locator('.doc-request')).not.toContainText('Mix.md');
+    await button('Done').click();
+    await expect(button('Look inside Audio presets')).toHaveAttribute('data-count', '+1');
+    await expect(button('Look inside Audio presets')).toHaveAccessibleDescription(
+      '1 name selected inside.'
+    );
+    await expect(card.locator('.doc-request')).not.toContainText('Synths');
+    await button('Look inside Audio presets').click();
     await button('Clear names inside Audio presets').click();
     await button('Done').click();
+    await expect(button('Look inside Audio presets')).toHaveAttribute('data-count', '');
+    await expect(button('Look inside Audio presets')).not.toHaveAttribute('aria-description');
     await expect(send).toBeEnabled();
     await expect(exactBody).not.toContainText('Loose.txt');
     await exact.click();

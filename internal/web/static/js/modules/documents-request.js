@@ -32,7 +32,6 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
   const grid = node('div', '', 'doc-request-grid');
   grid.setAttribute('role', 'group');
   grid.setAttribute('aria-label', 'Folders in Documents');
-  const chosen = node('div', '', 'doc-clues');
   const files = node('div', '', 'doc-request-files');
   const inside = node('section', '', 'doc-inside');
   const hint = node('p', '', 'doc-inside-hint');
@@ -81,20 +80,20 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
     } else {
       input.setAttribute('aria-label', name);
       if (names.length - folders.size === 1) {
-        const line = node('span', 'Use the filename ');
+        const line = node('span', 'Include the filename ');
         const filename = node('strong', '');
         filename.append(...Array.from(label.children).slice(1));
-        line.append(filename, ' as a clue.');
+        line.append(filename, '.');
         label.append(line);
       }
       files.append(label);
     }
     return input;
   });
-  if (folders.size) compose.append(grid, chosen);
+  if (folders.size) compose.append(grid);
   if (files.childElementCount) {
     if (files.childElementCount > 1)
-      compose.append(node('strong', 'Use these filenames as clues', 'doc-files-heading'));
+      compose.append(node('strong', 'Include these filenames', 'doc-files-heading'));
     compose.append(files);
   }
   const grouping = folders.size >= 2;
@@ -142,7 +141,7 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
         );
         input.setAttribute(
           'aria-description',
-          `${item.folder ? 'Folder' : 'File'} name in ${name}. Used as a clue only.`
+          `${item.folder ? 'Folder' : 'File'} name in ${name}.`
         );
         list.append(label);
       }
@@ -209,7 +208,6 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
 
   function updateInside() {
     const selected = [];
-    chosen.replaceChildren();
     for (const box of boxes) {
       const folder = box.value;
       const toggle = toggles.get(folder);
@@ -220,6 +218,12 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
       toggle.disabled = !box.checked;
       toggle.setAttribute('aria-expanded', String(expanded));
       toggle.dataset.count = size ? '+' + size : '';
+      if (size)
+        toggle.setAttribute(
+          'aria-description',
+          `${size} ${size === 1 ? 'name' : 'names'} selected inside.`
+        );
+      else toggle.removeAttribute('aria-description');
       toggle.title = expanded
         ? `Close ${folder}`
         : group
@@ -232,27 +236,11 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
         bulk.setAttribute('aria-label', `${bulk.textContent} names inside ${folder}`);
         hint.textContent =
           (group.partial ? 'Partial listing · Up to 40 names. ' : '') +
-          insideStatus(manager, folder, group.names.length, size);
+          insideStatus(group.names.length, size);
       }
       if (!size) continue;
       const items = group.names.filter(item => group.selected.has(item.name));
       selected.push({ folder, snapshot: group.snapshot, names: items.map(item => item.name) });
-      if (expanded) continue;
-      const row = node('div', '', 'doc-clue-row');
-      row.append(node('strong', `Clues from ${folder}`));
-      for (const item of items) {
-        const chip = button(item.name, () => {
-          group.selected.delete(item.name);
-          refresh();
-          toggle.focus({ preventScroll: true });
-        });
-        chip.className = 'doc-clue';
-        chip.setAttribute('aria-label', `Remove ${item.name} from ${folder}`);
-        chip.prepend(nameIcon(node, item.folder));
-        chip.append(node('i', '', 'bi bi-x'));
-        row.append(chip);
-      }
-      chosen.append(row);
     }
     return selected;
   }
@@ -282,7 +270,7 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
       count.textContent = !total
         ? 'No names selected.'
         : inner.length
-          ? `${manager} will see ${amount}, including which folder each clue is in.`
+          ? `${manager} will see ${amount} and which folders they’re in.`
           : `Only ${amount} ${total === 1 ? 'goes' : 'go'} to ${manager}’s model.`;
       summary.textContent =
         `Selected names · ${amount}` + (inner.length ? ` · ${inner.length} inside folders` : '');
@@ -323,13 +311,12 @@ export function nameRequest({ node, button, panel, manager, data, excludedNames,
   };
 }
 
-function insideStatus(manager, folder, total, count) {
+function insideStatus(total, count) {
   if (!total) return 'No eligible names in this folder.';
   if (!count) return 'No names from inside this folder are included.';
   if (total === 1) return 'One name is included. Uncheck it to leave it out.';
   if (count === total) return `All ${count} names are included. Uncheck any you want to leave out.`;
-  const clues = count === 1 ? 'this name as a clue' : `these ${count} names as clues`;
-  return `${manager} will use ${clues} about ${folder}.`;
+  return `${count} of ${total} names selected.`;
 }
 
 // Match the server's cumulative budget. Never silently trim a user selection.

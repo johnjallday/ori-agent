@@ -991,8 +991,7 @@
       transform: rotate(90deg);
     }
   }
-  & .doc-inside,
-  & .doc-clue-row {
+  & .doc-inside {
     grid-column: 1 / -1;
     background: var(--request-well);
     border: 1px solid var(--request-rule);
@@ -1021,43 +1020,6 @@
       min-height: 2.35rem;
       padding-block: 0.35rem;
       font-size: 0.88rem;
-    }
-  }
-  & .doc-clue-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem;
-    margin-top: 0.5rem;
-    padding: 0.45rem 0.6rem;
-    & strong {
-      font-size: 0.87rem;
-      margin-inline-end: 0.25rem;
-    }
-    & .doc-clue {
-      font-size: 0.82rem;
-      line-height: 1.25;
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
-      min-height: 2rem;
-      max-width: 100%;
-      padding: 0.28rem 0.45rem;
-      border: 1px solid var(--request-rule);
-      border-radius: 0.4rem;
-      background: var(--request-check);
-      color: var(--request-ink);
-      overflow-wrap: anywhere;
-      &:hover {
-        border-color: var(--request-accent);
-      }
-      & .doc-name-folder {
-        width: 1rem;
-      }
-      & .bi-x {
-        font-size: 1rem;
-        color: var(--request-accent);
-      }
     }
   }
   & .doc-files-heading {
