@@ -15,7 +15,7 @@ import { findingTarget } from './away-links.js';
 import { openAwayFiles } from './away-file.js';
 
 // Never infer a room from a title, a path, the first link or the selected agent.
-export function interiorFor(page) {
+export function interiorFor(page, { allowLookOnly = false } = {}) {
   const ws = page?.workspace;
   if (
     !ws ||
@@ -38,7 +38,7 @@ export function interiorFor(page) {
   if (librarian) {
     if (
       !librarian.name ||
-      librarian.libraryUnavailable ||
+      (librarian.libraryUnavailable && !allowLookOnly) ||
       librarian.needsVerification ||
       (dir.overview_room &&
         (dir.overview_room.kind !== 'documents' || dir.overview_room.manager !== librarian.name)) ||
@@ -255,16 +255,27 @@ const rooms = {
 
 export function interiorHTML(c) {
   if (c.isGroupWorkspace()) return '';
-  const room = interiorFor(c.page);
+  const room = interiorFor(c.page, { allowLookOnly: true });
   if (!room) return '';
+  const manager = c.page.documentsManager;
+  const guide = manager?.openGuide
+    ? '<button type="button" data-documents-guide aria-haspopup="dialog"><i class="bi bi-file-earmark-text" aria-hidden="true"></i> BASE.md</button>'
+    : '';
+  const look = manager?.openFirstLook
+    ? '<button type="button" data-documents-first-look aria-haspopup="dialog"><i class="bi bi-binoculars" aria-hidden="true"></i> First look</button>' +
+      guide
+    : '';
+  // A metadata-only manager can still open the report without a Library.
+  if (manager?.libraryUnavailable) return look ? `<div class="wi-look-only">${look}</div>` : '';
   const { title, art } = rooms[room.kind];
   const face = c.agentCharacterHTML({ name: room.manager, tone: 'idle' }, 'roster');
   return `<section class="ws-interior" data-interior="${room.kind}" aria-labelledby="interior-title">
     <img class="wi-scene" src="/icons/interiors/${art}.svg" alt="">
     <header>${face}<div><h2 id="interior-title">${title}</h2><span>${text(room.manager)}</span></div>
+      ${room.kind === 'documents' ? look : ''}
       <button type="button" data-interior-action="chat" hidden aria-label="Chat with ${text(room.manager)}"><i class="bi bi-chat-dots" aria-hidden="true"></i> Chat</button></header>
     <div class="wi-desk"><div role="status"></div>
-    ${room.kind === 'documents' ? '<input data-interior-search type="search" maxlength="128" aria-label="Search documents" placeholder="Collection, filename or passage">' : ''}
+    ${room.kind === 'documents' ? '<input data-interior-search type="search" maxlength="128" aria-label="Search documents" placeholder="Find in Library" title="Collection, filename or passage">' : ''}
     <div class="wi-controls"></div></div>
     <div class="wi-list"></div></section>`;
 }
@@ -308,6 +319,28 @@ function paint(host, room) {
 // A command repaint replaces the DOM, not the current read. Leave the tab or
 // replace the reference and late replies (including dialog returns) go inert.
 export function bindInterior(c) {
+  const guide = c.container?.querySelector?.('[data-documents-guide]');
+  if (guide && c.viewMode === 'details')
+    guide.onclick = () => {
+      if (
+        guide.isConnected &&
+        c.viewMode === 'details' &&
+        interiorFor(c.page, { allowLookOnly: true })?.kind === 'documents'
+      )
+        c.page.documentsManager?.openGuide?.();
+    };
+  const firstLook = c.container?.querySelector?.('[data-documents-first-look]');
+  if (firstLook && c.viewMode === 'details') {
+    firstLook.onclick = () => {
+      const page = c.page;
+      if (
+        firstLook.isConnected &&
+        c.viewMode === 'details' &&
+        interiorFor(page, { allowLookOnly: true })?.kind === 'documents'
+      )
+        page.documentsManager?.openFirstLook?.(true);
+    };
+  }
   const host = c.container?.querySelector?.('.ws-interior');
   const next = host && c.viewMode === 'details' && interiorFor(c.page);
   let room = c.interior;

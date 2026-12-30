@@ -52,14 +52,16 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
   const body = $('[data-content]'),
     status = $('[role=status]'),
     input = $('input');
-  const node = (tag, text) => {
+  const node = (tag, text, style) => {
     const el = document.createElement(tag);
+    if (style) el.className = style;
     el.textContent = text;
     return el;
   };
-  function button(text, fn) {
+  function button(text, fn, primary = false) {
     const b = node('button', text);
     b.type = 'button';
+    if (primary) b.classList.add('library-primary');
     b.onclick = fn;
     return b;
   }
@@ -67,6 +69,7 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
   function show(room, heading = furniture[room][0]) {
     for (const b of dialog.querySelectorAll('[data-room]'))
       b.setAttribute('aria-pressed', String(b.dataset.room === room));
+    body.cancelReview?.();
     $('h3').textContent = heading;
     body.replaceChildren();
     status.textContent = '';
@@ -88,6 +91,7 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
     fn(origin());
   }
   dialog.onclose = () => {
+    body.cancelReview?.();
     revision++;
     if (page.library === dialog) page.library = null;
     dialog.remove();

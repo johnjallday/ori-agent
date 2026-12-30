@@ -33,7 +33,7 @@ func (h *Handler) SetHomeTagsField(field func(projectlibrary.Scope) string) {
 	}
 }
 
-// SetBaseGuideContext supplies confirmed preferences for a verified general Base.
+// SetBaseGuideContext supplies approved context for a verified Base or Documents manager.
 func (h *Handler) SetBaseGuideContext(read func(context.Context, string, string, string, string) string) {
 	h.baseGuideContext = read
 }
@@ -75,7 +75,8 @@ func (h *Handler) baseManagerPrompt(ctx context.Context, r *http.Request, reques
 		conversation.AgentName != who.AgentName {
 		return ""
 	}
-	if home.Kind == "group" && home.GetAssistantProgramState() == nil && h.baseGuideContext != nil {
+	everyday := home.Kind == "workspace" && home.Shape() == workspace.ShapeAnchored && home.SharedData[workspace.EverydayRootKey] != nil
+	if (home.Kind == "group" || everyday) && home.GetAssistantProgramState() == nil && h.baseGuideContext != nil {
 		return h.baseGuideContext(ctx, owner, who.HomeID, who.AgentName, who.AgentInstanceID)
 	}
 	if h.homeTagsField == nil || h.projectLibraryEvidence == nil {

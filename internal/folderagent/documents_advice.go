@@ -1,6 +1,7 @@
 package folderagent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,7 @@ type DocumentsNamesChat func(ctx context.Context, id, lead, prompt, payload stri
 // Persist the validated suggestion, not a transcript. A problem is a host
 // explanation, never an error or unvalidated text from the provider.
 type DocumentsAdvice struct {
+	omitted     int                // transient count only, never persist rejected suggestions
 	Checked     []string           `json:"checked,omitempty"`
 	Groups      []FolderSuggestion `json:"groups,omitempty"`
 	Observation string             `json:"observation,omitempty"`
@@ -101,14 +103,33 @@ func (r *Record) reviewBatch(checked []string) (documentsNamesInput, []string) {
 		seen[name] = true
 	}
 	reused := slices.Clone(in.Folders)
-	for _, name := range d.Fresh {
-		add(&in.Folders, name)
+	// A long list of unchecked names must not keep the next page of
+	// candidates out of the preview. Offer them again when space permits.
+	held := make(map[string]bool, len(d.Withheld))
+	for _, name := range d.Withheld {
+		held[name] = true
 	}
-	for _, name := range r.documentsFolders() {
-		add(&in.Folders, name)
+	folders := r.documentsFolders()
+	fill := func(excluded bool) {
+		for _, name := range d.Fresh {
+			if held[name] == excluded {
+				add(&in.Folders, name)
+			}
+		}
+		for _, name := range folders {
+			if held[name] == excluded {
+				add(&in.Folders, name)
+			}
+		}
+		for _, f := range d.Files {
+			if held[f.Name] == excluded {
+				add(&in.Files, f.Name)
+			}
+		}
 	}
-	for _, f := range d.Files {
-		add(&in.Files, f.Name)
+	fill(false)
+	if len(held) > 0 {
+		fill(true)
 	}
 	return in, reused
 }
@@ -130,53 +151,107 @@ func adviceLine(text string, maxBytes int) bool {
 }
 
 func (in documentsNamesInput) parse(text string) *DocumentsAdvice {
+	return parseDocumentsReply(in, text, in.resolve, false)
+}
+
+// One invalid folder name invalidates the entire proposed set. Other
+// independently grounded sets can still be reviewed, never silently trim one.
+func (in documentsNamesInput) parseOverview(text string) *DocumentsAdvice {
+	resolve := func(names []string) ([]string, bool) {
+		seen := make(map[string]bool)
+		for _, name := range names {
+			if seen[name] || !slices.Contains(in.Folders, name) {
+				return nil, false
+			}
+			seen[name] = true
+		}
+		return names, true
+	}
+	return parseDocumentsReply(in, text, resolve, true)
+}
+
+func parseDocumentsReply[T int | string](in documentsNamesInput, text string, resolve func([]T) ([]string, bool), overview bool) *DocumentsAdvice {
 	type group struct {
 		Name    string `json:"name"`
-		Folders []int  `json:"folders"`
+		Folders []T    `json:"folders"`
 		Reason  string `json:"reason"`
 	}
+	// Decode each proposal independently. A bad field in one suggestion must
+	// not discard other verified groups. Older numbered reviews stay atomic.
 	var reply struct {
-		Observation string  `json:"observation"`
-		Question    string  `json:"question"`
-		Next        []int   `json:"next"`
-		Group       *group  `json:"group"` // single-group replies from older managers
-		Groups      []group `json:"groups"`
+		Observation string            `json:"observation"`
+		Question    string            `json:"question"`
+		Next        []T               `json:"next"`
+		Group       *group            `json:"group"`
+		Groups      []json.RawMessage `json:"groups"`
 	}
 	decoder := json.NewDecoder(strings.NewReader(reviewJSON(text)))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&reply) != nil || decoder.Decode(new(any)) != io.EOF ||
-		!adviceLine(reply.Observation, 640) || !adviceLine(reply.Question, 320) || !strings.HasSuffix(reply.Question, "?") {
+	if decoder.Decode(&reply) != nil || decoder.Decode(new(any)) != io.EOF || len(reply.Groups) > 8 {
 		return nil
 	}
 	mentions := func(name string) bool { return strings.Contains(reply.Observation, name) }
-	if !slices.ContainsFunc(in.Folders, mentions) && !slices.ContainsFunc(in.Files, mentions) {
+	observationOK := adviceLine(reply.Observation, 640) && (slices.ContainsFunc(in.Folders, mentions) || slices.ContainsFunc(in.Files, mentions))
+	questionOK := adviceLine(reply.Question, 320) && strings.HasSuffix(reply.Question, "?")
+	if (!observationOK || !questionOK) && (!overview || len(reply.Groups) == 0) {
 		return nil
 	}
-	next, ok := in.resolve(reply.Next)
-	if !ok || len(next) > 3 || (len(next) == 0 && len(in.Folders) > 0) {
+	next, ok := resolve(reply.Next)
+	if !ok || len(next) > 3 || (!overview && len(next) == 0 && len(in.Folders) > 0) {
 		return nil
 	}
 	out := &DocumentsAdvice{Observation: reply.Observation, Question: reply.Question, Next: next, Limited: in.Partial, Checked: slices.Concat(in.Folders, in.Files)}
+	var proposals []group
 	if reply.Group != nil {
 		if reply.Groups != nil {
 			return nil
 		}
 		reply.Group.Reason = reply.Observation
-		reply.Groups = []group{*reply.Group}
+		proposals = append(proposals, *reply.Group)
 	}
-	if len(reply.Groups) > 8 {
-		return nil
+	for _, raw := range reply.Groups {
+		var g group
+		item := json.NewDecoder(bytes.NewReader(raw))
+		item.DisallowUnknownFields()
+		if err := item.Decode(&g); err != nil {
+			if !overview {
+				return nil
+			}
+			out.omitted++
+			continue
+		}
+		proposals = append(proposals, g)
 	}
-	for _, g := range reply.Groups {
-		members, ok := in.resolve(g.Folders)
+	for _, g := range proposals {
+		members, ok := resolve(g.Folders)
 		if !ok || len(members) < 2 || len(members) > 12 || !adviceLine(g.Reason, 320) ||
 			!slices.ContainsFunc(members, func(name string) bool { return strings.Contains(g.Reason, name) }) ||
 			!safeLookName(g.Name) || strings.TrimSpace(g.Name) != g.Name || utf8.RuneCountInString(g.Name) > 64 {
-			return nil
+			if !overview {
+				return nil
+			}
+			out.omitted++
+			continue
 		}
 		slices.Sort(members)
 		if !slices.ContainsFunc(out.Groups, func(old FolderSuggestion) bool { return slices.Equal(old.Folders, members) }) {
 			out.Groups = append(out.Groups, FolderSuggestion{Name: g.Name, Folders: members, Reason: g.Reason})
+		}
+	}
+	if overview && (reply.Group != nil || len(reply.Groups) > 0) {
+		if len(out.Groups) == 0 {
+			return nil
+		}
+		// Neither the summary nor a follow-up question authorizes a tag.
+		// Replace invalid optional prose with already verified or local text.
+		if !observationOK {
+			out.Observation = out.Groups[0].Reason
+		}
+		if !questionOK {
+			out.Question = "How do you usually find these folders?"
+		}
+		if len(out.Next) == 0 {
+			out.Next = []string{out.Groups[0].Folders[0]}
 		}
 	}
 	return out
@@ -207,23 +282,27 @@ func (s *Service) reviewDocumentsNames(ctx context.Context, r *Record) (*Documen
 
 // A review can take several seconds. Recheck the manager, root and the
 // original folder identities on both sides of the call, without listing them.
+func (r *Record) currentDocumentsBatch(a EverydayLook, in documentsNamesInput) bool {
+	for _, name := range in.Folders {
+		if !r.currentDocumentsFolder(a, name) {
+			return false
+		}
+	}
+	for _, name := range in.Files {
+		if !workspace.CurrentTopLevelFile(a.Root, a.Identity, name, r.DocumentsLook.Versions[name]) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Service) reviewDocumentsBatch(ctx context.Context, r *Record, in documentsNamesInput) (*DocumentsAdvice, error) {
 	current := func() bool {
 		a, ok := s.currentDocumentsLook(r)
 		if !ok || ctx.Err() != nil {
 			return false
 		}
-		for _, name := range in.Folders {
-			if !r.currentDocumentsFolder(a, name) {
-				return false
-			}
-		}
-		for _, name := range in.Files {
-			if !workspace.CurrentTopLevelFile(a.Root, a.Identity, name, r.DocumentsLook.Versions[name]) {
-				return false
-			}
-		}
-		return true
+		return r.currentDocumentsBatch(a, in)
 	}
 	if !current() {
 		return nil, ErrWrongState
@@ -310,6 +389,12 @@ func (out *DocumentsSummary) applyAdvice(d *DocumentsLook) {
 		out.Basis = "Model review · top-level names only."
 		if a.Limited {
 			out.Basis = "Model review · only some top-level names were available."
+		}
+		if d.UsedInsideNames {
+			out.Basis = "Model review · includes selected names from inside folders."
+			if a.Limited {
+				out.Basis += " Only some top-level names were included."
+			}
 		}
 		if a.Problem != "" {
 			out.Basis += " Last review interrupted. " + a.Problem + " Coverage unchanged."

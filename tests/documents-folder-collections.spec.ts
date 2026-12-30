@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, realpath, rename, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { observeLocalManager } from './helpers/base-look-ollama';
 import { startWorkspaceBuildModel } from './helpers/workspace-build-model';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -22,9 +23,11 @@ const all = [
   'Drafts',
   'Drawings'
 ].sort();
+let stopLocal: (() => Promise<void>) | undefined;
 let stop: Awaited<ReturnType<typeof startWorkspaceBuildModel>> | undefined;
 test.afterEach(async () => {
   await stop?.();
+  await stopLocal?.();
 });
 test.skip(!sandbox, 'requires the isolated folder collection demo');
 test('First look and Library share folder decisions without a filename grant', async ({
@@ -54,20 +57,42 @@ test('First look and Library share folder decisions without a filename grant', a
   const shot = (name: string) => page.screenshot({ path: `${evidence}/${name}.png` });
   const large = phase === 'large' || phase === 'continue';
   const subjects = [...music, 'Flights', 'Hotels', 'Tax Returns', 'W2', 'Spare'];
-  const names = large
-    ? Array.from(
-        { length: 1200 },
-        (_, i) => `${String(i).padStart(4, '0')} ${subjects[i % subjects.length]}`
-      )
-    : phase === 'discovery'
-      ? [...music, 'Flights', 'Hotels', 'W2', 'Tax Returns', 'Other'].sort()
-      : phase === 'conversion' || phase === 'unavailable'
-        ? ['UAD A', 'UAD B', 'UAD C', 'Spare']
-        : all;
+  const live = phase === 'live';
+  const overviewDemo = live || phase === 'overview';
+  const names = overviewDemo
+    ? [
+        'REAPER Media',
+        'Audio presets',
+        'FabFilter',
+        'Plugin manuals',
+        'Mixing tutorials',
+        'Ori Agent',
+        'Plugin SDK',
+        'Code samples',
+        'Receipts',
+        'Tax returns',
+        'Insurance',
+        'Session notes'
+      ].sort()
+    : large
+      ? Array.from(
+          { length: 1200 },
+          (_, i) => `${String(i).padStart(4, '0')} ${subjects[i % subjects.length]}`
+        )
+      : phase === 'discovery'
+        ? [...music, 'Flights', 'Hotels', 'W2', 'Tax Returns', 'Other'].sort()
+        : phase === 'conversion' || phase === 'unavailable'
+          ? ['UAD A', 'UAD B', 'UAD C', 'Spare']
+          : all;
   const musicFixture = phase === 'music' || phase === 'skip';
   const metadata = async () =>
     Promise.all(
-      (large ? names : [...names, 'Loose.txt']).map(async name => {
+      (overviewDemo
+        ? [...names, 'Studio setup.md', 'Release checklist.txt', 'Loose.txt']
+        : large
+          ? names
+          : [...names, 'Loose.txt']
+      ).map(async name => {
         const path = join(root, name);
         const info = await stat(path);
         return {
@@ -108,6 +133,73 @@ test('First look and Library share folder decisions without a filename grant', a
       .digest('hex');
   }
   const calls: string[][] = [];
+  const contexts: unknown[] = [];
+  const excerpts: { name: string; text: string }[][] = [];
+  const quote =
+    'After a take, save the audio in REAPER Media. I keep take numbers and mix settings for each song in Session notes.';
+  if (overviewDemo && !live) {
+    expect(process.env.LM_STUDIO_BASE_URL).toBe('http://127.0.0.1:8940/v1');
+    stop = await startWorkspaceBuildModel({
+      forbiddenMarker: 'never-share-this-excerpt',
+      guideMarker: 'Check the signed version.',
+      documentsReply: (folders, inside, guide) => {
+        if (guide)
+          return {
+            overview: 'These names suggest audio projects and personal records.',
+            sections: [
+              {
+                title: 'Studio software',
+                names: ['REAPER Media', 'Audio presets'],
+                observation: 'Synths is inside Audio presets.',
+                guidance: 'Check whether recording tools depend on these locations.'
+              },
+              {
+                title: 'Records',
+                names: ['Receipts', 'Tax returns'],
+                observation: 'Both names suggest financial records.',
+                guidance: 'Ask which version is current.'
+              }
+            ],
+            question: 'Do Session notes belong with the recordings?'
+          };
+        calls.push(folders);
+        contexts.push(inside);
+        const group = (name: string, members: string[], reason: string) => ({
+          name,
+          folders: members.map(f => folders.indexOf(f) + 1),
+          reason
+        });
+        return {
+          observation: 'Session notes could be about recording or meetings, so I left it out.',
+          question: 'Do you keep recording notes with your audio?',
+          next: [1],
+          groups: [
+            group(
+              'Music production',
+              ['REAPER Media', 'Audio presets', 'FabFilter', 'Plugin manuals', 'Mixing tutorials'],
+              'REAPER Media and Audio presets look like working folders. FabFilter, Plugin manuals and Mixing tutorials could be useful references during the same mix.'
+            ),
+            group(
+              'Software projects',
+              ['Ori Agent', 'Plugin SDK', 'Code samples'],
+              'Ori Agent may use tools from Plugin SDK and Code samples.'
+            ),
+            group(
+              'Personal records',
+              ['Tax returns', 'Insurance', 'Receipts'],
+              'Receipts might be useful for insurance claims or tax returns.'
+            )
+          ]
+        };
+      },
+      excerptsReply: rows => {
+        excerpts.push(rows);
+        return {
+          connections: [{ document: 1, folders: ['REAPER Media', 'Session notes'], quote }]
+        };
+      }
+    });
+  }
   if (large) {
     expect(process.env.LM_STUDIO_BASE_URL).toBe('http://127.0.0.1:8940/v1');
     stop = await startWorkspaceBuildModel({
@@ -285,6 +377,12 @@ test('First look and Library share folder decisions without a filename grant', a
     expect(requests).not.toContain('review_names');
     await review.click();
     await lib('Review saved names').press('Enter');
+    await expect(library.locator('.doc-model')).toContainText('ori-synthetic-model');
+    await expect(library.getByRole('checkbox', { checked: true })).toHaveCount(96);
+    await expect(library.getByRole('heading', { name: 'Your request to Arthur' })).toBeFocused();
+    await expect(library.getByRole('checkbox').first()).toBeInViewport();
+    expect(calls).toHaveLength(0);
+    await lib('Ask Arthur').click();
     await expect(library.getByLabel('Collection name')).toHaveValue('Across batches');
     expect(calls).toHaveLength(1);
     expect(calls[0]).toHaveLength(96);
@@ -501,16 +599,38 @@ test('First look and Library share folder decisions without a filename grant', a
     }
     return;
   }
+  const local = live ? await observeLocalManager(process.env.OLLAMA_BASE_URL!) : null;
+  if (local) {
+    test.setTimeout(150000);
+    page.setDefaultTimeout(50000);
+    stopLocal = local.stop;
+  }
   await freshGuidedHQ(request);
-  if (musicFixture || phase === 'discovery' || large) {
+  if (overviewDemo || musicFixture || phase === 'discovery' || large) {
     const model = await request.post('/api/settings/system-model', {
-      data: { provider: 'lmstudio', model: 'ori-synthetic-model' }
+      data: live
+        ? { provider: 'ollama', model: process.env.ORI_DOCUMENTS_OLLAMA }
+        : { provider: 'lmstudio', model: 'ori-synthetic-model' }
     });
     expect(model.ok(), await model.text()).toBeTruthy();
   }
   await mkdir(root);
   for (const name of names) await mkdir(join(root, name));
   if (!large) await writeFile(join(root, 'Loose.txt'), 'Synthetic document', { flag: 'wx' });
+  if (overviewDemo) {
+    const notes = join(root, 'Session notes');
+    await mkdir(join(notes, 'Studio takes'));
+    await writeFile(join(notes, 'Studio takes', 'Deeper.txt'), 'never-share-this-excerpt', {
+      flag: 'wx'
+    });
+    for (const filename of ['Mix.md', 'Withheld.md'])
+      await writeFile(join(notes, filename), 'never-share-this-excerpt', { flag: 'wx' });
+    await mkdir(join(root, 'Audio presets', 'Synths'));
+    await writeFile(join(root, 'Studio setup.md'), quote, { flag: 'wx' });
+    await writeFile(join(root, 'Release checklist.txt'), 'never-share-this-excerpt', {
+      flag: 'wx'
+    });
+  }
   const originals = await metadata();
   const hq = (await (await request.get('/api/personal-hq/status')).json()).status.workspace.id;
   async function quick(action: string, fields = {}) {
@@ -535,14 +655,635 @@ test('First look and Library share folder decisions without a filename grant', a
   });
   expect(row.manager).toBe('Arthur');
   const workspace = `/api/workspaces/${row.workspace_id}`;
-  await page.goto('/workspaces/documents?mode=map');
-  await manager.click();
-  await button('Documents first look…').click();
+  const viaOverview = phase === 'overview' || phase === 'unavailable';
+  const firstLook = page.locator('[data-documents-first-look]');
+  const starts: string[] = [];
+  page.on('request', req => {
+    if (req.method() === 'POST' && req.url().endsWith('/folder-manager-look'))
+      starts.push(req.postDataJSON().agent);
+  });
+  await page.goto(
+    viaOverview ? '/workspaces/documents?mode=details' : '/workspaces/documents?mode=map'
+  );
+  if (viaOverview) {
+    await expect(firstLook).toHaveAccessibleName('First look');
+    if (phase === 'overview') {
+      const room = page.locator('[data-interior="documents"]');
+      await expect(room.getByRole('button', { name: 'First look' })).toBeVisible();
+      await layout(room, 390, 'light', 'overview');
+      // The fixed manager launcher must not cover either action on phones.
+      for (const control of [firstLook, room.locator('[data-interior-action="open"]')]) {
+        await expect(control).toBeEnabled();
+        await control.click({ trial: true });
+      }
+      await layout(room, 1280, 'dark', 'overview');
+    }
+    await firstLook.press('Enter');
+    await expect(button('Start first look')).toBeVisible();
+    await expect(card).toContainText('no names sent to a model');
+    await button('Not now').click();
+    await expect(firstLook).toBeFocused();
+    await firstLook.click();
+    expect(starts).toEqual([]);
+    expect(calls).toHaveLength(0);
+  } else {
+    await manager.click();
+    await button('Documents first look…').click();
+  }
   await Promise.all([page.waitForEvent('load'), button('Start first look').click()]);
-  await manager.click();
-  await expect(card).toContainText('folders not listed inside');
+  await (viaOverview ? firstLook : manager).click();
+  await expect(card.locator('[data-screen=report]')).toBeVisible();
+  await expect(button('Setup options')).not.toBeVisible();
+  await expect(card.locator('.discovery-progress')).toHaveCount(0);
+  expect(starts).toEqual(['Arthur']);
+  const options = async () => {
+    await button('More options').click();
+    await expect(card.locator('[data-screen=options]')).toBeVisible();
+    await expect(card).toContainText(
+      overviewDemo ? 'folders without saved listings' : 'folders not listed inside'
+    );
+  };
+  if (overviewDemo) {
+    const grantsBefore = await grants(workspace);
+    const send = button('Ask Arthur');
+    const check = (name: string) => card.getByRole('checkbox', { name, exact: true });
+    const snapshot = async (scene: string) => {
+      await card.evaluate(el => (el.scrollTop = 0));
+      await layout(card, 390, 'light', scene);
+      await layout(card, 1280, 'dark', scene);
+    };
+    if (local) {
+      const confirm = async () => {
+        await expect(send).toBeEnabled();
+        await expect(card).toContainText(process.env.ORI_DOCUMENTS_OLLAMA!);
+        const [system, payload] = (await card.locator('.doc-payload').count())
+          ? await card.locator('.doc-payload pre').allTextContents()
+          : (await card.locator('.doc-exact pre').allTextContents()).reverse();
+        const prior = local.turns.length;
+        await send.click();
+        await expect(card.locator('[data-screen=report]').or(button('Check again'))).toBeVisible({
+          timeout: 50000
+        });
+        expect(local.turns).toHaveLength(prior + 1);
+        const turn = local.turns.at(-1)!;
+        expect(turn.model).toBe(process.env.ORI_DOCUMENTS_OLLAMA);
+        expect(turn.tools || []).toEqual([]);
+        expect(turn.messages.map(({ role, content }) => ({ role, content }))).toEqual([
+          { role: 'system', content: system },
+          { role: 'user', content: payload }
+        ]);
+        await expect(card.locator('[data-screen=report]')).toBeVisible();
+        return payload;
+      };
+      await button('Choose files and folders').click();
+      await button('Suggest tags instead').click();
+      await check('Loose.txt').uncheck();
+      await expect(button('Look inside Audio presets')).toHaveAttribute('data-count', '+1');
+      await button('Look inside Audio presets').click();
+      await button('Clear names inside Audio presets').click();
+      await button('Look inside Session notes').click();
+      await check('Withheld.md').uncheck();
+      await button('Done').click();
+      expect(local.turns).toHaveLength(0);
+      const listed = await confirm();
+      expect(listed).not.toMatch(
+        /Loose\.txt|never-share-this-excerpt|After a take|Withheld|Deeper/
+      );
+      expect(JSON.parse(listed).context_by_folder).toEqual([
+        {
+          folder: 'Session notes',
+          subfolders: ['Studio takes'],
+          filenames: ['Mix.md'],
+          partial: true
+        }
+      ]);
+      await expect(card).toContainText('14 of 15 top-level names reviewed');
+      await snapshot('live-report');
+      await button('Explore further').click();
+      await check('Studio setup.md').check();
+      await button('Read locally').click();
+      await expect(card.locator('blockquote')).toContainText(quote);
+      expect(local.turns).toHaveLength(1);
+      expect(JSON.parse(await confirm())).toEqual([{ name: 'Studio setup.md', text: quote }]);
+      await snapshot('live-updated');
+      await expect(card.locator('.doc-brief blockquote')).toContainText(quote);
+      await expect(card).toContainText('1 excerpt shared');
+      expect(await grants(workspace)).toBe(grantsBefore);
+      expect(await metadata()).toEqual(originals);
+      return;
+    }
+    await expect(card.getByRole('heading', { name: 'Inside Documents' })).toBeVisible();
+    await expect(card.locator('.doc-location-child')).toContainText('Loose.txt');
+    await expect(card.locator('.doc-location-child small')).toHaveText('Loose file');
+    await expect(
+      card.getByRole('heading', { name: 'Help me get to know your folders' })
+    ).toBeVisible();
+    await expect(card.locator('.doc-intro')).toContainText('BASE.md');
+    await expect(card.locator('.doc-names-privacy')).toContainText('Only the names you approve');
+    await layout(card, 320, 'dark', 'local');
+    await expect(card.locator('.doc-names-privacy')).toBeInViewport({ ratio: 1 });
+    await snapshot('local');
+    await button('Choose files and folders').click();
+    await expect(send).toBeEnabled();
+    await expect(card.locator('.doc-request-question')).toContainText('BASE.md');
+    await expect(card.locator('.doc-exact pre').last()).toContainText('BASE.md');
+    await send.click();
+    await expect(card.getByText('Suggested guidance').first()).toBeVisible();
+    await expect(card).toContainText('Do Session notes');
+    await snapshot('guide');
+    await button('View prompt').click();
+    await expect(card).toContainText('Synths');
+    await button('Back to guide').click();
+    await button('Review BASE.md').click();
+    const guideFolder = join(home, 'Ori Workspaces', 'documents');
+    const location = card.locator('.doc-guide-location');
+    const folderLabel =
+      process.platform === 'darwin'
+        ? 'Open in Finder'
+        : process.platform === 'win32'
+          ? 'Open in Explorer'
+          : 'Open folder';
+    await expect(location.locator('bdi')).toHaveText(guideFolder);
+    await button(folderLabel).click();
+    await expect(location).toContainText('Opening folders is disabled');
+    await expect(stat(join(guideFolder, 'BASE.md'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await check('Studio software').uncheck();
+    await check('Records').uncheck();
+    const saveGuide = button('Save BASE.md');
+    await expect(saveGuide).toBeDisabled();
+    await check('Records').check();
+    await button('Edit Records').click();
+    const field = card.getByLabel('Guidance for Records');
+    await field.fill('Ask about the #1 copy.');
+    await field.press('Escape');
+    await button('Back').click();
+    await button('Review BASE.md').click();
+    await expect(check('Studio software')).not.toBeChecked();
+    await card.getByText('View BASE.md', { exact: true }).click();
+    const preview = await card.locator('details pre').textContent();
+    expect(preview).toContain('Ask about the \\#1 copy.');
+    expect(preview).not.toContain('Studio software');
+    await snapshot('guide-review');
+    const guidePath = join(guideFolder, 'BASE.md');
+    const guideButton = page.locator('[data-documents-guide]');
+    await saveGuide.click();
+    await expect(card).toBeHidden();
+    await expect(
+      page.getByText('BASE.md saved in the Documents workspace.', { exact: true }).first()
+    ).toBeVisible();
+    expect(await readFile(guidePath, 'utf8')).toEqual(preview);
+    await expect(stat(join(root, 'BASE.md'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await guideButton.click();
+    await expect(card).toContainText('Ask about the #1 copy.');
+    await expect(check('Studio software')).toHaveCount(0);
+    await expect(location.locator('bdi')).toHaveText(guideFolder);
+    await expect(button(folderLabel)).toBeEnabled();
+    await layout(card, 320, 'light', 'workspace-path');
+    await layout(card, 1280, 'dark', 'workspace-path');
+    await button('Edit Records').click();
+    await field.fill('Check the signed version.');
+    await button(folderLabel).click();
+    await expect(location).toContainText('Opening folders is disabled');
+    await expect(field).toHaveValue('Check the signed version.');
+    expect(await readFile(guidePath, 'utf8')).toEqual(preview);
+    await saveGuide.click();
+    await expect(card).toBeHidden();
+    const askGuide = async () => {
+      const created = await request.post('/api/sessions', {
+        headers,
+        data: { title: 'Guide check', agent_name: 'Arthur', folder_id: row.workspace_id }
+      });
+      expect(created.status()).toBe(201);
+      const { session } = await created.json();
+      const chat = await request.post('/api/chat', {
+        headers: { ...headers, 'X-Session-ID': session.id },
+        data: {
+          agent_name: 'Arthur',
+          question: 'Which guidance should I follow for my records?',
+          route_context: {
+            surface: 'workspace_detail',
+            workspace_id: row.workspace_id,
+            page_path: '/workspaces/documents'
+          }
+        }
+      });
+      expect(chat.ok(), await chat.text()).toBeTruthy();
+    };
+    await askGuide();
+    expect(stop?.guideTurns()).toBe(1);
+    const edited = await readFile(guidePath, 'utf8');
+    expect(edited).toContain('Check the signed version.');
+    await guideButton.click();
+    await expect(saveGuide).toBeEnabled();
+    const external = edited.replace('Check the signed version.', 'Keep the original.');
+    await writeFile(guidePath, external);
+    await askGuide();
+    expect(stop?.guideTurns()).toBe(1);
+    await saveGuide.click();
+    await expect(card).toContainText('workspace changed');
+    expect(await readFile(guidePath, 'utf8')).toEqual(external);
+    await page.keyboard.press('Escape');
+    await guideButton.click();
+    await expect(card).not.toContainText('Keep the original.');
+    await expect(location.locator('bdi')).toHaveText(guideFolder);
+    await button('View current file').click();
+    await expect(card).toContainText('Keep the original.');
+    await button('Approve BASE.md').click();
+    await expect(card).toBeHidden();
+    await expect(guideButton).toBeFocused();
+    await firstLook.click();
+    expect(await grants(workspace)).toBe(grantsBefore);
+    expect(await metadata()).toEqual(originals);
+    await button('View all 15 items').press('Enter');
+    await expect(card.locator('.doc-evidence li')).toHaveCount(15);
+    await expect(card.locator('.doc-evidence')).not.toContainText('Flights');
+    await expect(card.locator('.doc-evidence')).not.toContainText(quote);
+    // One local batch runs before preview. A failed listing cannot authorize a send.
+    await page.route(
+      '**/documents-first-look',
+      async route => {
+        const lookup = route.request().postDataJSON();
+        expect(lookup.action).toBe('list_inside');
+        expect(lookup.folders).toEqual(names);
+        await route.fulfill({ status: 409, body: '{}' });
+      },
+      { times: 1 }
+    );
+    await button('Choose files and folders').click();
+    await expect(button('Try again')).toBeVisible();
+    await expect(send).toBeDisabled();
+    await expect(button('View exact prompt')).toBeDisabled();
+    await button('Try again').click();
+    await expect(send).toBeEnabled();
+    await button('Suggest tags instead').click();
+    await expect(send).toBeEnabled();
+    const exact = button('View exact prompt');
+    const edit = button('Edit selection');
+    const exactBody = card.locator('.doc-exact pre').first();
+    const included = card.locator('.doc-inside input:checked');
+    await expect(send).toHaveAccessibleDescription(/19 names.*which folders/);
+    await expect(button('Look inside Audio presets')).toHaveAttribute('data-count', '+1');
+    await expect(button('Look inside Session notes')).toHaveAttribute('data-count', '+3');
+    await expect(card.locator('.doc-inside')).toHaveCount(0);
+    await expect(exactBody).toContainText('Synths');
+    await expect(exactBody).toContainText('Withheld.md');
+    await expect(exactBody).not.toContainText('Deeper.txt');
+    await button('Top level only').click();
+    await expect(send).toBeEnabled();
+    await expect(send).toHaveAccessibleDescription(/Only 15 names.*File contents and full paths/);
+    await expect(card.getByRole('heading', { name: 'Your request to Arthur' })).toBeVisible();
+    await expect(card.locator('.doc-model')).toContainText('ori-synthetic-model');
+    await expect(card.locator('.doc-request-question')).toHaveText(
+      'Arthur, help me organize these 12 folders.'
+    );
+    await expect(card.locator('.doc-request-instructions')).toContainText(
+      'suggest a few meaningful tags'
+    );
+    await expect(card.locator('.doc-exact pre').last()).toContainText('one group per tag');
+    await expect(exactBody).not.toContainText('context_by_folder');
+    await expect(card.locator('.doc-inside')).toHaveCount(0);
+    await button('Clear all').click();
+    await expect(send).toBeDisabled();
+    await expect(exact).toBeDisabled();
+    await check('Studio setup.md').check();
+    await expect(send).toBeDisabled();
+    await expect(card).toContainText('Choose at least two folders');
+    await expect(card.locator('.doc-disclosure')).toContainText('Only 1 name');
+    await check('REAPER Media').check();
+    await expect(send).toBeDisabled();
+    await expect(card).toContainText('Choose one more folder');
+    await check('Session notes').check();
+    await expect(send).toBeEnabled();
+    await expect(card.locator('.doc-disclosure')).toContainText('Only 3 names');
+    await check('Studio setup.md').uncheck();
+    await expect(send).toBeEnabled();
+    await expect(exactBody).not.toContainText('Studio setup.md');
+    await layout(card, 320, 'dark', 'selected-names');
+    await exact.focus();
+    await expect(exact).toBeInViewport({ ratio: 1 });
+    await exact.press('Enter');
+    await expect(edit).toBeFocused();
+    expect(JSON.parse(await exactBody.innerText()).folder_names).toEqual([
+      'REAPER Media',
+      'Session notes'
+    ]);
+    await page.keyboard.press('Tab');
+    await expect(button('Copy prompt')).toBeFocused();
+    await edit.press('Enter');
+    await expect(exact).toBeFocused();
+    await button('Include all inside').click();
+    await button('Look inside REAPER Media').click();
+    await expect(card.locator('.doc-inside')).toContainText('No eligible names');
+    await button('Done').click();
+    await button('Look inside Session notes').press('Enter');
+    await expect(included).toHaveCount(3);
+    await expect(check('Studio takes')).toBeChecked();
+    await expect(card).not.toContainText('Deeper.txt');
+    await expect(send).toHaveAccessibleDescription(/5 names.*which folder/);
+    await check('Withheld.md').uncheck();
+    await button('Done').click();
+    const notesToggle = button('Look inside Session notes');
+    await expect(notesToggle).toBeFocused();
+    await expect(notesToggle).toHaveAttribute('data-count', '+2');
+    await expect(notesToggle).toHaveAccessibleDescription('2 names selected inside.');
+    await expect(card.locator('.doc-request')).not.toContainText('Mix.md');
+    await notesToggle.press('Enter');
+    await expect(included).toHaveCount(2);
+    await check('Mix.md').uncheck();
+    await expect(included).toHaveCount(1);
+    await expect(check('Withheld.md')).not.toBeChecked();
+    await button('Clear names inside Session notes').click();
+    await expect(included).toHaveCount(0);
+    await expect(check('Session notes')).toBeChecked();
+    await button('Select all names inside Session notes').click();
+    await expect(included).toHaveCount(3);
+    await check('Session notes').uncheck();
+    await expect(card.locator('.doc-inside')).toHaveCount(0);
+    await expect(send).toBeDisabled();
+    await check('Session notes').check();
+    await expect(send).toBeEnabled();
+    await expect(exactBody).toContainText('context_by_folder');
+    await snapshot('selected-names');
+    await button('Keep it local').click();
+    expect(calls).toHaveLength(0);
+    await button('Choose files and folders').click();
+    await button('Suggest tags instead').click();
+    await expect(check('Studio setup.md')).not.toBeChecked();
+    await button('Clear all').click();
+    await button('Select all').click();
+    await check('Loose.txt').uncheck();
+    await button('Look inside Session notes').click();
+    await expect(included).toHaveCount(3);
+    await snapshot('inside');
+    await check('Withheld.md').uncheck();
+    await button('Look inside Audio presets').click();
+    await expect(included).toHaveCount(1);
+    await expect(notesToggle).toHaveAttribute('data-count', '+2');
+    await expect(card.locator('.doc-request')).not.toContainText('Mix.md');
+    await button('Done').click();
+    await expect(button('Look inside Audio presets')).toHaveAttribute('data-count', '+1');
+    await expect(button('Look inside Audio presets')).toHaveAccessibleDescription(
+      '1 name selected inside.'
+    );
+    await expect(card.locator('.doc-request')).not.toContainText('Synths');
+    await button('Look inside Audio presets').click();
+    await button('Clear names inside Audio presets').click();
+    await button('Done').click();
+    await expect(button('Look inside Audio presets')).toHaveAttribute('data-count', '');
+    await expect(button('Look inside Audio presets')).not.toHaveAttribute('aria-description');
+    await expect(send).toBeEnabled();
+    await expect(exactBody).not.toContainText('Loose.txt');
+    await exact.click();
+    const payload = JSON.parse(await exactBody.innerText());
+    expect(payload.folder_names).toEqual(names);
+    expect(payload.loose_files).toEqual(['Release checklist.txt', 'Studio setup.md']);
+    expect(payload.context_by_folder).toEqual([
+      {
+        folder: 'Session notes',
+        subfolders: ['Studio takes'],
+        filenames: ['Mix.md'],
+        partial: true
+      }
+    ]);
+    expect(JSON.stringify(payload)).not.toMatch(
+      /Withheld|Deeper|Synths|snapshot|never-share-this-excerpt/
+    );
+    await snapshot('exact');
+    await edit.click();
+    await snapshot('names');
+    // A rejected model reply must keep every opt-out and require a fresh
+    // preview, without losing the draft or retrying automatically.
+    await page.route(
+      '**/documents-first-look',
+      route => route.fulfill({ status: 422, body: '{}' }),
+      { times: 1 }
+    );
+    await send.click();
+    await expect(card).toContainText('I couldn’t match my suggestions');
+    await expect(send).toBeDisabled();
+    await expect(notesToggle).toHaveAttribute('data-count', '+2');
+    await button('Check again').click();
+    await expect(send).toBeEnabled();
+    expect(JSON.parse(await exactBody.innerText())).toEqual(payload);
+    expect(calls).toHaveLength(0);
+    // Hold the reply long enough to inspect progress without a timer.
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    // Lose the reply after commit. The browser must recover the saved report
+    // without spending another request or reusing the previous revision.
+    await page.route(
+      '**/documents-first-look',
+      async route => {
+        expect(route.request().postDataJSON().action).toBe('send_review');
+        const response = await route.fetch();
+        expect(response.ok()).toBeTruthy();
+        await pending;
+        await route.abort('failed');
+      },
+      { times: 1 }
+    );
+    const working = card.getByRole('button', { name: /^Working\s*…$/ });
+    const dots = working.locator('.doc-working span');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.setViewportSize({ width: 320, height: 844 });
+    await send.scrollIntoViewIfNeeded();
+    const readyBox = await send.boundingBox();
+    try {
+      await send.click();
+      await expect(working).toBeDisabled();
+      await expect(working).toHaveAttribute('aria-busy', 'true');
+      await expect(working).toHaveCSS('opacity', '1');
+      // Centering the dialog can round a line height by a fraction of a pixel.
+      expect(await working.boundingBox()).toEqual({
+        ...readyBox,
+        y: expect.closeTo(readyBox!.y, 1)
+      });
+      await expect(button('Stop review')).toBeEnabled();
+      await expect(dots).toHaveCSS('animation-name', 'documents-working-dots');
+      await snapshot('working');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect(dots).toHaveCSS('animation-name', 'none');
+      await expect(working).toBeVisible();
+    } finally {
+      release();
+      await page.emulateMedia({ reducedMotion: null });
+    }
+    await expect(card).toContainText('Restored the latest saved report.');
+    await expect(working).toHaveCount(0);
+    await expect(card).toContainText('14 of 15 top-level names reviewed');
+    expect(calls).toEqual([names]);
+    expect(contexts).toEqual([payload.context_by_folder]);
+    await expect(card.getByLabel('Collection name')).toHaveCount(0);
+    await expect(card.locator('.doc-shelf button')).toHaveCount(3);
+    await expect(card.locator('.doc-lead')).toContainText(
+      'I’d suggest 3 tags for 11 of 12 folders.'
+    );
+    await expect(card.locator('.doc-brief .doc-members')).toContainText('REAPER Media');
+    await expect(card.locator('.doc-brief p')).toHaveCount(1);
+    await expect(
+      card.locator('.documents-question, .doc-tags-intro, .discovery-progress')
+    ).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(firstLook).toBeFocused();
+    await firstLook.click();
+    await expect(card).toContainText('14 of 15 top-level names reviewed');
+    expect(starts).toEqual(['Arthur']);
+    await snapshot('report');
+    await button('Draft BASE.md').click();
+    await expect(send).toBeEnabled();
+    await expect(check('Loose.txt')).not.toBeChecked();
+    await expect(card.locator('.doc-exact pre').last()).toContainText('BASE.md');
+    expect(JSON.parse((await exactBody.textContent()) || '{}').folder_names).toEqual(names);
+    await button('Keep it local').click();
+    await expect(card.locator('.doc-shelf button')).toHaveCount(3);
+    await options();
+    await expect(button('Setup options')).toBeVisible();
+    await expect(card.locator('.doc-shelf')).toHaveCount(0);
+    await snapshot('options');
+    await button('Back to report').click();
+    expect(calls).toHaveLength(1);
+    await button('View evidence').click();
+    await expect(card).toContainText('The review also used names you selected inside folders.');
+    await expect(card).toContainText('Listed locally without a model review · 1');
+    await snapshot('evidence');
+    await button('Back to report').click();
+    await button('Explore further').press('Enter');
+    await expect(button('Read locally')).toBeDisabled();
+    await expect(check('Loose.txt')).toHaveCount(0);
+    await check('Studio setup.md').check();
+    await snapshot('choose');
+    await button('Read locally').click();
+    await expect(card.locator('blockquote')).toContainText(quote);
+    await page.keyboard.press('Escape');
+    await expect(card).not.toBeVisible();
+    await manager.click();
+    await expect(card).not.toContainText(quote);
+    await button('Explore further').click();
+    await check('Studio setup.md').check();
+    await check('Release checklist.txt').check();
+    await button('Read locally').click();
+    await expect(card.locator('blockquote')).toHaveCount(2);
+    await check('Release checklist.txt').uncheck();
+    await button('Change files').click();
+    await button('Read locally').click();
+    await expect(button('Change files')).toBeVisible();
+    await expect(check('Release checklist.txt')).not.toBeChecked();
+    await expect(card).not.toContainText('never-share-this-excerpt');
+    await expect(send).toBeEnabled();
+    await expect(send).toHaveAccessibleDescription(/selected excerpts and their filenames/);
+    await expect(card.locator('.doc-lead')).toContainText('selected excerpts and their filenames');
+    await expect(card).toContainText('ori-synthetic-model');
+    await snapshot('preview');
+    // A failed excerpt request leaves the chooser open. Clear the busy
+    // state, but require a fresh preview before the next send.
+    await page.route('**/documents-first-look', route => route.abort('failed'), { times: 1 });
+    await send.click();
+    await expect(button('Check again')).toBeVisible();
+    await expect(working).toHaveCount(0);
+    await expect(send).toBeDisabled();
+    await button('Check again').click();
+    await expect(send).toBeEnabled();
+    expect(excerpts).toHaveLength(0);
+    await send.click();
+    await expect(card).toContainText('1 excerpt shared');
+    expect(excerpts).toEqual([[{ name: 'Studio setup.md', text: quote }]]);
+    await expect(card.locator('.doc-brief blockquote')).toContainText(quote);
+    await expect(card.locator('.doc-topic').first()).toContainText('6 folders');
+    await snapshot('updated');
+    await button('Review collections').press('Enter');
+    await expect(check('Session notes')).toBeChecked();
+    await expect(card.locator('.folder-collection-editor')).toContainText(
+      'It won’t move or tag any files or folders.'
+    );
+    await snapshot('editor');
+    await card.getByLabel('Collection name').fill('Studio');
+    await check('Plugin manuals').uncheck();
+    await card.getByText('Add folder', { exact: true }).click();
+    await check('Code samples').check();
+    const topic = (name: string) => card.locator('.doc-shelf').getByRole('button', { name });
+    await topic('Personal records').click();
+    await card.getByLabel('Collection name').fill('Home records');
+    await button('Skip this suggestion').click();
+    await expect(topic('Personal records')).toContainText('Skipped');
+    await button('Undo decision').click();
+    await expect(topic('Personal records')).toContainText('3 folders');
+    await expect(card.getByLabel('Collection name')).toHaveValue('Home records');
+    await topic('Music production').click();
+    await expect(card.getByLabel('Collection name')).toHaveValue('Studio');
+    await expect(check('Plugin manuals')).not.toBeChecked();
+    await expect(check('Code samples')).toBeChecked();
+    await snapshot('edited');
+    await button('Save collection').press('Enter');
+    await expect(card).toContainText('Studio · 6 folders');
+    await expect(card).not.toContainText('Your excerpt also mentions');
+    await snapshot('saved');
+    await topic('Software projects').click();
+    await card.getByLabel('Collection name').fill('Studio');
+    await expect(button('Save collection')).toBeDisabled();
+    await expect(card).toContainText('already on another shelf');
+    await topic('Studio').click();
+    await button('Undo decision').click();
+    await expect(card.getByLabel('Collection name')).toHaveValue('Studio');
+    await expect(check('Code samples')).toBeChecked();
+    await expect(check('Plugin manuals')).not.toBeChecked();
+    await expect(button('Save collection')).toBeVisible();
+    await button('Save collection').click();
+    await button('Open collection').click();
+    await expect(library.locator('article')).toHaveCount(6);
+    await expect(library.getByRole('heading', { name: 'Studio', exact: true })).toBeVisible();
+    await expect(lib('Show Session notes in Files')).toBeVisible();
+    await expect(lib('Show Code samples in Files')).toBeVisible();
+    await expect(lib('Show Plugin manuals in Files')).toHaveCount(0);
+    await layout(library, 1280, 'light', 'library');
+    await library.getByText('Review saved names with the manager’s model').click();
+    await lib('Review saved names').click();
+    const loose = library.getByRole('checkbox', { name: 'Loose.txt', exact: true });
+    await expect(loose).toBeVisible();
+    await expect(loose).not.toBeChecked();
+    await expect(library.locator('.doc-model')).toContainText('ori-synthetic-model');
+    await expect(library.locator('.doc-exact')).not.toContainText('Loose.txt');
+    await expect(library.locator('.doc-exact')).toContainText('context_by_folder');
+    await expect(library.locator('.doc-request-question')).toContainText(
+      'Arthur, help me organize'
+    );
+    await expect(lib('Ask Arthur')).toBeEnabled();
+    await expect(lib('Ask Arthur')).toHaveAccessibleDescription(/File contents and full paths/);
+    await lib('Look inside Audio presets').click();
+    await expect(library.getByRole('checkbox', { name: 'Synths' })).toBeChecked();
+    await expect(library.locator('.doc-exact')).toContainText('Synths');
+    await layout(library, 390, 'light', 'library-preview');
+    await layout(library, 1280, 'dark', 'library-preview');
+    await lib('Keep it local').click();
+    await expect(lib('Show Code samples in Files')).toBeVisible();
+    const draft = await (await request.get(`${workspace}/folder-manager-draft`)).text();
+    expect(draft).not.toContain(quote);
+    expect(await grants(workspace)).toBe(grantsBefore);
+    expect(await metadata()).toEqual(originals);
+    expect(await (await request.get(`${workspace}/memory`)).text()).not.toContain(
+      'documents-organizing-'
+    );
+    expect(calls).toHaveLength(1);
+    expect(excerpts).toHaveLength(1);
+    expect(stop?.markerSeen()).toBe(false);
+    return;
+  }
+  if (musicFixture || phase === 'discovery' || large) {
+    expect(calls).toHaveLength(0);
+    await button('Choose files and folders').click();
+    await button('Suggest tags instead').click();
+    await button('Ask Arthur').click();
+    await expect(card).toContainText('names reviewed');
+    await options();
+    await expect(card).toContainText('Model review');
+    if (large) await expect(card).toContainText('500 names listed · 96 checked by manager');
+    if (phase === 'music') await expect(card).toContainText('11 folders · 1 loose file');
+    await button('Back to report').click();
+  }
+  if (phase !== 'unrelated' && phase !== 'conversion') await button('Review collections').click();
   if (large) {
-    await expect(card).toContainText('500 names listed · 96 checked by manager');
+    await expect(card.locator('.discovery-progress')).toHaveCount(0);
     await expect(card.getByLabel('Collection name')).toHaveValue('Music Production');
     const data = (await (await request.get(`${workspace}/folder-manager-draft`)).json()).first_look;
     expect(calls).toHaveLength(1);
@@ -572,12 +1313,18 @@ test('First look and Library share folder decisions without a filename grant', a
       .filter({ visible: true })
       .uncheck();
     await button('Save collection').press('Enter');
+    await button('Back to report').click();
+    await options();
     await expect(card).toContainText('4 of 500 folders reviewed by you');
+    await button('Back to report').click();
+    await button('Review collections').click();
     await card
       .locator('.collection-queue')
       .getByRole('button', { name: /Travel/ })
       .press('Enter');
-    await button('Skip').click();
+    await button('Skip this suggestion').click();
+    await button('Back to report').click();
+    await options();
     await expect(card).toContainText('6 of 500 folders reviewed by you');
     await card.getByText('Ungrouped · 497').click();
     const excluded = calls[0].find(f => f.endsWith('Pro Tools'))!;
@@ -598,7 +1345,7 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(card).toContainText('Flights and Hotels are bookings.');
     await expect(card.getByLabel('Collection name')).toHaveCount(1);
     await shot('discovery');
-    await button('Skip').click();
+    await button('Skip this suggestion').click();
     await expect(select('Travel')).toContainText('Skipped');
     await select('Tax Records').click();
     await button('Save collection').click();
@@ -627,9 +1374,10 @@ test('First look and Library share folder decisions without a filename grant', a
     await lib('Finish later').press('Enter');
     await expect(library).not.toBeVisible();
   } else if (phase === 'unrelated') {
-    await expect(card).toContainText('No collection suggested');
+    await expect(button('Choose files and folders')).toBeVisible();
     await expect(button('Save collection')).toHaveCount(0);
     await shot('no-suggestion');
+    await options();
     await card.getByText(`Ungrouped · ${names.length}`).click();
     await expect(card.locator('.discovery-progress li')).toHaveCount(6);
     await button('Browse Ungrouped').press('Enter');
@@ -656,26 +1404,29 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(button('Save collection')).toHaveCount(0);
     await expect(button('Open collection')).toHaveCount(0);
     await shot('unavailable');
-    await button('Skip').click();
+    await button('Skip this suggestion').click();
     await expect(button('Finish')).toBeVisible();
   } else if (phase === 'skip') {
     await expect(card.getByLabel('Collection name')).toHaveValue('Music Production');
-    await button('Skip').press('Enter');
+    await button('Skip this suggestion').press('Enter');
     await expect(button('Finish')).toBeVisible();
     await expect(button('Done')).toHaveCount(0);
     await button('Finish').click();
     await page.reload();
     await manager.click();
-    await expect(card).toContainText('left the folders separate');
+    await expect(card.getByText(/left these folders separate/)).toHaveCount(1);
+    await expect(card.locator('.doc-shelf')).toContainText('Skipped');
     await expect(button('Open collection')).toHaveCount(0);
     await shot('skip');
     expect(await (await request.get(`${workspace}/memory`)).text()).not.toContain(
       'documents-organizing-'
     );
+    await options();
     await card.getByText('Library, weekly review and access').click();
     await button('Documents Library').click();
     await library.locator('[data-room="shelves"]').click();
-    await expect(library).toContainText('No documents available');
+    await expect(lib(`Ungrouped · ${names.length}`)).toBeVisible();
+    await expect(lib('New collection')).toHaveCount(0);
     await expect(lib('Music Production')).toHaveCount(0);
     await expect(lib('Review First look')).toHaveCount(0);
     await lib(`Ungrouped · ${names.length}`).click();
@@ -695,6 +1446,7 @@ test('First look and Library share folder decisions without a filename grant', a
     expect(kept.status()).toBe(200);
     await page.reload();
     await manager.click();
+    await options();
     await card.getByText('Library, weekly review and access').click();
     await button('Documents Library').click();
     await library.locator('[data-room="shelves"]').click();
@@ -721,7 +1473,6 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(library.locator('article')).toHaveCount(3);
     await shot('shelf-return');
   } else if (phase === 'music') {
-    await expect(card).toContainText('11 folders · 1 loose file');
     await expect(card.getByLabel('Collection name')).toHaveValue('Music Production');
     await expect(card.locator('fieldset input:checked')).toHaveCount(4);
     await expect(button('Open collection')).toHaveCount(0);

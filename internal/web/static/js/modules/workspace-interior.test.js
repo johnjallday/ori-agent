@@ -71,6 +71,45 @@ test('Library keeps guided, hired and exact linked owners without accepting inci
   assert.equal(interiorFor(page), null);
 });
 
+test('Overview opens the manager’s first look without granting Library access or reviving a stale anchor', () => {
+  const { page, manager, dir } = fixture('documents');
+  let opens = 0;
+  const control = { isConnected: true };
+  const c = {
+    page,
+    isGroupWorkspace: () => false,
+    agentCharacterHTML: () => 'portrait',
+    viewMode: 'details',
+    container: {
+      querySelector: selector => (selector === '[data-documents-first-look]' ? control : null)
+    }
+  };
+  assert.doesNotMatch(interiorHTML(c), /data-documents-first-look/);
+  page.documentsManager = {
+    name: manager,
+    openFirstLook(fromOverview) {
+      assert.equal(fromOverview, true);
+      opens++;
+    }
+  };
+  assert.match(interiorHTML(c), /data-documents-first-look.*First look/);
+  page.documentsManager.libraryUnavailable = true;
+  assert.equal(interiorFor(page), null);
+  assert.doesNotMatch(interiorHTML(c), /data-interior-search/);
+  assert.match(interiorHTML(c), /data-documents-first-look/);
+  bindInterior(c);
+  assert.equal(opens, 0);
+  control.onclick();
+  assert.equal(opens, 1);
+  dir.missing = true;
+  assert.equal(interiorHTML(c), '');
+  control.onclick();
+  dir.missing = false;
+  c.viewMode = 'map';
+  control.onclick();
+  assert.equal(opens, 1);
+});
+
 test('a collection link cannot open a second Library or take over a guided or unverifiable one', () => {
   const { page, dir, manager } = fixture('documents');
   for (const state of [

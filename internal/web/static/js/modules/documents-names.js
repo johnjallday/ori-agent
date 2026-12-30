@@ -1,0 +1,89 @@
+import { miniFolder } from './documents-folder-art.js';
+
+export const chooseNames = 'Choose files and folders';
+
+function icon(node, name) {
+  const art = node('i', '', 'bi bi-' + name);
+  art.setAttribute('aria-hidden', 'true');
+  return art;
+}
+
+export function nameIcon(node, folder) {
+  if (!folder) return icon(node, 'file-earmark-text-fill');
+  const art = node('span', '', 'doc-name-folder');
+  art.innerHTML = miniFolder();
+  return art;
+}
+
+export function namesPrivacy(node, text) {
+  const note = node('p', text, 'doc-names-privacy');
+  note.prepend(icon(node, 'lock'));
+  return note;
+}
+
+// Use the actual review batch. Some listed names can be outside the current
+// page or ineligible for model review.
+export function reviewFolders(data) {
+  const folders = new Set(data.folders);
+  return new Set(data.review_names?.filter(name => folders.has(name)));
+}
+
+export function canGroupNames(data) {
+  return Boolean(data.can_ask && reviewFolders(data).size >= 2);
+}
+
+export function insideDocuments({ node, button, panel }, data, { view, options, library, share }) {
+  const file = data.files?.[0]?.name;
+  const name = file || data.folders?.[0];
+  const count = data.names_listed;
+  const partial = data.partial || data.more;
+  const location = node('div', '', 'doc-location');
+  const root = node('strong', 'Documents');
+  root.prepend(nameIcon(node, true));
+  location.append(root);
+  if (name) {
+    const label = `${count} ${count === 1 ? 'item' : 'items'}`;
+    const all = button(partial ? `View ${label}` : `View all ${label}`, view);
+    all.append(icon(node, 'chevron-right'));
+    const child = node('div', '', 'doc-location-child');
+    child.append(nameIcon(node, !file), node('span', name));
+    if (file) {
+      const tag = node('small', 'Loose file');
+      tag.title = 'Saved directly in Documents, outside any subfolder.';
+      child.append(tag);
+    }
+    location.append(all, child);
+  }
+  panel.append(location);
+  if (!name) panel.append(node('p', data.observation));
+  if (partial)
+    panel.append(node('p', 'Partial listing. See More options for progress.', 'doc-note'));
+
+  const actions = node('div', '', 'doc-actions doc-intro-actions');
+  if (library) actions.append(button('Open Library', () => library({})));
+  const more = button('More options', options);
+  more.classList.add('doc-options');
+  actions.append(more);
+  if (data.review_names?.length) {
+    const intro = node('section', '', 'doc-intro');
+    intro.append(
+      node('h3', 'Help me get to know your folders'),
+      node(
+        'p',
+        'I’ll draft a BASE.md guide to what belongs here and what needs special care. You can edit it before saving it in this workspace.'
+      ),
+      node('p', 'File and subfolder names one level down are selected by default.'),
+      namesPrivacy(
+        node,
+        'Your files and folders stay exactly where they are. Only the names you approve will be shared with AI.'
+      )
+    );
+    panel.append(intro);
+    actions.append(button(chooseNames, share, true));
+  } else if (name) {
+    panel.append(
+      namesPrivacy(node, 'I’ve only looked at names on this Mac. No files were opened.')
+    );
+  }
+  panel.append(actions);
+}

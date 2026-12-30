@@ -382,7 +382,11 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 			}
 		}
 		v.NextFolders = folderNames(pending)
-		v.FactsLine = fmt.Sprintf("%d %s not listed inside. The first look read no file contents.", len(pending), plural(len(pending), "folder", "folders"))
+		listing := "not listed inside"
+		if summary.UsedInsideNames {
+			listing = "without saved listings"
+		}
+		v.FactsLine = fmt.Sprintf("%d %s %s. The first look read no file contents.", len(pending), plural(len(pending), "folder", "folders"), listing)
 		if summary.Partial {
 			v.FactsLine = "Partial listing. " + v.FactsLine
 		}

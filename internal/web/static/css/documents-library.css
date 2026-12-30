@@ -323,6 +323,28 @@
   accent-color: var(--accent);
 }
 
+.doc-library-review .doc-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0 1rem;
+  padding: 0.4rem;
+  max-height: 32dvh;
+  overflow: auto;
+}
+.doc-library-review :is(.doc-between, .doc-actions) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-block: 0.8rem;
+}
+.doc-library-review .doc-payload {
+  border: 1px solid var(--rule);
+  border-radius: 0.8rem;
+  padding: 0 1rem 0.8rem;
+}
+
 .tag-shelf {
   margin-bottom: 1rem;
   padding-block: 0.4rem 1rem;

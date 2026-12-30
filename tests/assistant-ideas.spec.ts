@@ -595,6 +595,7 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await expect(page).toHaveURL(/#documents-first-look$/);
     const report = page.locator('#workspaceDocumentsLook');
     await expect(report).toBeVisible();
+    await report.getByRole('button', { name: 'Review collections', exact: true }).click();
     await expect(report.getByLabel('Collection name')).toBeVisible();
     await report.getByLabel('Collection name').fill('Studio work');
     await shot('collection-review');

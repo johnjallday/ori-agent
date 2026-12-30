@@ -39,6 +39,7 @@ type baseGuide struct {
 	Revision               string `json:"revision"`
 	FileStatus             string `json:"guide_file"`
 	FilePath               string `json:"guide_path,omitempty"`
+	WorkspacePath          string `json:"workspace_path,omitempty"`
 	FileApproved           bool   `json:"file_approved,omitempty"`
 	target                 workspace.BaseGuideFile
 	approved               string
@@ -129,9 +130,13 @@ func (h *Handler) readBaseGuide(ctx context.Context, ws *workspace.Workspace, ow
 	if err != nil || !ok || agent == nil || agent.Status == types.AgentStatusDisabled {
 		return nil, sql.ErrNoRows
 	}
-	g := &baseGuide{Manager: name, binding: musicDigest(owner, ws.ID, instance, name)}
+	return h.readBoundGuide(ctx, ws, owner, musicDigest(owner, ws.ID, instance, name))
+}
+
+func (h *Handler) readBoundGuide(ctx context.Context, ws *workspace.Workspace, owner, key string) (*baseGuide, error) {
+	g := &baseGuide{Manager: ws.EntryAgentName(), binding: key}
 	var binding, raw string
-	err = h.store.DB().QueryRowContext(ctx, `SELECT binding, revision, state FROM base_guides WHERE owner_id=? AND base_id=?`, owner, ws.ID).Scan(&binding, &g.savedRevision, &raw)
+	err := h.store.DB().QueryRowContext(ctx, `SELECT binding, revision, state FROM base_guides WHERE owner_id=? AND base_id=?`, owner, ws.ID).Scan(&binding, &g.savedRevision, &raw)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -196,7 +201,7 @@ func (h *Handler) saveBaseGuide(ctx context.Context, ws *workspace.Workspace, g 
 	// primary row version protects the owner and team during the write.
 	return h.store.DB().InTransaction(ctx, func(tx *sql.Tx) error {
 		var one int
-		if err := tx.QueryRowContext(ctx, `SELECT 1 FROM workspaces WHERE id=? AND owner_user_id=? AND kind='group' AND status='active' AND version=?`, ws.ID, ws.OwnerUserID, ws.Version).Scan(&one); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT 1 FROM workspaces WHERE id=? AND owner_user_id=? AND kind=? AND status='active' AND version=?`, ws.ID, ws.OwnerUserID, ws.Kind, ws.Version).Scan(&one); err != nil {
 			return err
 		}
 		result, err := tx.ExecContext(ctx, `INSERT INTO base_guides(owner_id,base_id,binding,revision,state) VALUES(?,?,?,?,?)
@@ -239,7 +244,7 @@ func (h *Handler) BaseGuide(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	g, err := h.readBaseGuide(r.Context(), ws, owner)
+	g, err := h.readManagerGuide(r.Context(), ws, owner)
 	if errors.Is(err, sql.ErrNoRows) {
 		_ = orihttp.RespondNotFound(w, "Check the manager in this Base before starting setup.")
 		return
@@ -262,6 +267,10 @@ func (h *Handler) BaseGuide(w http.ResponseWriter, r *http.Request) {
 			message = "The Base or BASE.md changed. This request didn’t overwrite the file. Reopen the guide to check the current version."
 		}
 		_ = orihttp.RespondConflict(w, message)
+		return
+	}
+	if ws.Kind == "workspace" {
+		h.documentsGuideAction(w, r, ws, g, a)
 		return
 	}
 	write := a.Action == "look_guide_save" || a.Action == "edit_guide"
@@ -311,7 +320,7 @@ func (h *Handler) commitBaseGuide(w http.ResponseWriter, r *http.Request, ws *wo
 		return
 	}
 	if err == nil {
-		g, err = h.readBaseGuide(ctx, ws, ws.OwnerUserID)
+		g, err = h.readManagerGuide(ctx, ws, ws.OwnerUserID)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		_ = orihttp.RespondConflict(w, guideChanged)
@@ -326,10 +335,14 @@ func (h *Handler) commitBaseGuide(w http.ResponseWriter, r *http.Request, ws *wo
 // Never include a pending edit, a source list or an unconfirmed suggestion.
 func (h *Handler) BaseGuideContext(ctx context.Context, owner, id, name, instance string) string {
 	ws, err := h.workspaceTaskStore.Get(id)
-	if err != nil || ws == nil || ws.ID != id || ws.EntryAgentName() != name || instance == "" || guideInstance(ws, owner) != instance {
+	if err != nil || ws == nil || ws.ID != id || ws.EntryAgentName() != name || instance == "" {
 		return ""
 	}
-	g, err := h.readBaseGuide(ctx, ws, owner)
+	lead, ok := ws.FindUniqueAgentInstance(name, "")
+	if !ok || lead.ID != instance {
+		return ""
+	}
+	g, err := h.readManagerGuide(ctx, ws, owner)
 	if err != nil {
 		return ""
 	}

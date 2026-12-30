@@ -16,14 +16,21 @@ export async function startWorkspaceBuildModel(
   options: {
     nonBuildReply?: Record<string, unknown>;
     // Only synthetic Documents names, never an agent prompt or transcript.
-    documentsReply?: (folders: string[]) => Record<string, unknown>;
+    documentsReply?: (
+      folders: string[],
+      inside?: unknown,
+      guide?: boolean
+    ) => Record<string, unknown>;
+    excerptsReply?: (rows: { name: string; text: string }[]) => Record<string, unknown>;
     nonBuildText?: string;
     forbiddenMarker?: string;
+    guideMarker?: string;
   } = {}
 ) {
   let sequence = 0;
   let buildCalls = 0;
   let markerSeen = false;
+  let guideTurns = 0;
   let scenario: Scenario = {};
   let barrier: { started: () => void; wait: Promise<void>; release: () => void } | undefined;
   const server = createServer(async (request, response) => {
@@ -42,6 +49,12 @@ export async function startWorkspaceBuildModel(
     let payload = '';
     for await (const chunk of request) payload += chunk.toString();
     if (options.forbiddenMarker && payload.includes(options.forbiddenMarker)) markerSeen = true;
+    if (
+      options.guideMarker &&
+      payload.includes('Owner-approved Base guide') &&
+      payload.includes(options.guideMarker)
+    )
+      guideTurns++;
     const isBuild =
       payload.includes('workspace_build_reply') ||
       payload.includes('Right now you are setting up a new workspace');
@@ -95,6 +108,33 @@ export async function startWorkspaceBuildModel(
       const names = JSON.parse(JSON.parse(payload).messages.at(-1).content);
       documentsReply = options.documentsReply(names.folders_by_id_starting_at_1);
     }
+    // First look uses literal names. Reuse fixtures that also exercise the
+    // older numbered Library batches without changing their contract.
+    if (
+      (options.documentsReply || options.nonBuildReply) &&
+      payload.includes('folder_names') &&
+      payload.includes('loose_files')
+    ) {
+      const { folder_names: folders, context_by_folder } = JSON.parse(
+        JSON.parse(payload).messages.at(-1).content
+      );
+      const answer =
+        options.documentsReply?.(folders, context_by_folder, payload.includes('BASE.md')) ||
+        options.nonBuildReply;
+      if (answer)
+        documentsReply = JSON.parse(
+          JSON.stringify(answer, (field, entries) =>
+            (field === 'folders' || field === 'next') && Array.isArray(entries)
+              ? entries.map(id => (typeof id === 'number' ? folders[id - 1] : id))
+              : entries
+          )
+        );
+    }
+    if (options.excerptsReply && payload.includes('Which folders do these excerpts connect?')) {
+      documentsReply = options.excerptsReply(
+        JSON.parse(JSON.parse(payload).messages.at(-1).content)
+      );
+    }
     response.end(
       JSON.stringify({
         id: 'synthetic',
@@ -136,6 +176,7 @@ export async function startWorkspaceBuildModel(
   };
   return Object.assign(stop, {
     markerSeen: () => markerSeen,
+    guideTurns: () => guideTurns,
     calls: () => buildCalls,
     totalCalls: () => sequence,
     scenario(value: Scenario = {}) {

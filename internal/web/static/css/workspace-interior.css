@@ -97,6 +97,7 @@
   gap: 6px;
   flex-wrap: wrap;
 }
+.wi-look-only button,
 .ws-interior button {
   min-height: 40px;
   padding: 7px 13px;
@@ -106,6 +107,14 @@
   background: var(--ws-panel-2);
   border: 1px solid var(--ws-line);
   border-radius: 8px;
+}
+[data-interior="documents"],
+[data-interior="documents"] :is(button, input) {
+  scroll-margin-bottom: var(--ori-launcher-clearance-y, 88px);
+}
+[data-interior="documents"] :is([data-documents-first-look], [data-documents-guide]) i {
+  color: var(--wi-accent);
+  margin-inline-end: 0.25rem;
 }
 .ws-interior button.wi-primary {
   background: var(--wi-accent);
@@ -173,11 +182,37 @@
   .ws-interior > header {
     gap: 8px;
   }
+  [data-interior="documents"] > header:has([data-documents-first-look]) {
+    flex-wrap: wrap;
+  }
+  [data-interior="documents"] > header:has([data-documents-first-look]) button {
+    padding-inline: 0.55rem;
+  }
+  [data-interior="documents"] > header:has([data-documents-first-look]) i {
+    display: none;
+  }
+  [data-interior="documents"]:has([data-documents-first-look]) .wi-desk {
+    flex-direction: row;
+    gap: 0.5rem;
+    padding-block: 0.75rem;
+  }
+  [data-interior="documents"]:has([data-documents-first-look]) .wi-controls {
+    flex: 1 0 auto;
+  }
   .ws-interior .ws-cmd-character.is-roster {
     width: 40px;
     height: 40px;
   }
   .ws-interior button.wi-primary {
+    flex: 1;
+  }
+}
+
+@container (max-width: 410px) {
+  [data-interior="documents"] > header:has([data-documents-first-look]) > div {
+    flex-basis: calc(100% - 52px);
+  }
+  [data-interior="documents"] > header button {
     flex: 1;
   }
 }

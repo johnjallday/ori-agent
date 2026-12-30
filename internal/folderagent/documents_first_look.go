@@ -18,6 +18,10 @@ import (
 // Binding is the original reviewed seat, reference, binding and root fingerprint.
 // The root and folder witnesses stay in the map, never in the HTTP response.
 type DocumentsLook struct {
+	// Remember the scope of successful reviews without saving the child listings.
+	UsedInsideNames bool `json:"used_inside_names,omitempty"`
+
+	Withheld    []string                           `json:"withheld,omitempty"`
 	LocalOnly   bool                               `json:"local_only,omitempty"`
 	Cursor      workspace.DirectoryCursor          `json:"cursor,omitempty"`
 	Gaps        bool                               `json:"gaps,omitempty"`
@@ -58,6 +62,13 @@ type FolderSuggestion struct {
 }
 
 type DocumentsSummary struct {
+	UsedInsideNames bool                        `json:"used_inside_names,omitempty"`
+	Withheld        []string                    `json:"withheld,omitempty"`
+	Overview        string                      `json:"overview,omitempty"`
+	CheckedNames    []string                    `json:"checked_names,omitempty"`
+	GuideNames      []string                    `json:"guide_names,omitempty"`
+	ReviewNames     []string                    `json:"review_names,omitempty"`
+	Readable        []string                    `json:"readable,omitempty"`
 	More            bool                        `json:"more,omitempty"`
 	Interrupted     bool                        `json:"interrupted,omitempty"`
 	LimitReached    bool                        `json:"limit_reached,omitempty"`
@@ -255,6 +266,17 @@ func (r *Record) documentsSummary() DocumentsSummary {
 	out.NamesListed = len(out.Folders) + len(out.Files)
 	checked := r.checkedNames()
 	out.NamesChecked = len(checked)
+	out.CheckedNames = checked
+	out.Withheld = d.Withheld
+	out.UsedInsideNames = d.UsedInsideNames
+	if len(checked) > 0 {
+		out.Overview = d.Advice.Observation
+		for _, name := range checked {
+			if eligibleExcerpt(name, d.Versions[name]) {
+				out.Readable = append(out.Readable, name)
+			}
+		}
+	}
 	out.LimitReached = r.Map.Stopped == foldermap.StopEntries && (d.Cursor.Offset >= workspace.DirectoryContinuationLimit || out.NamesListed+1 >= foldermap.MaxFolders)
 	out.More = r.Map.Stopped == foldermap.StopEntries && !out.LimitReached
 	out.Interrupted = out.More && (d.Interrupted || d.Cursor.Offset == 0)
@@ -263,6 +285,18 @@ func (r *Record) documentsSummary() DocumentsSummary {
 		out.ReviewCount = len(batch.Folders) + len(batch.Files)
 		out.Reused = reused
 		out.CanAsk = out.ReviewCount > len(reused)
+		out.ReviewNames = slices.Concat(batch.Folders, batch.Files)
+	} else if out.NamesChecked > 0 && len(out.Suggestions) == 0 {
+		// A valid review may have found no collection. Let the owner
+		// try a narrower selection without changing cumulative coverage.
+		batch := r.namesInput()
+		out.ReviewNames = slices.Concat(batch.Folders, batch.Files)
+	}
+	// Guide drafts cover the first eligible page independently of tag
+	// review progress. Keep the original opt-outs in Withheld.
+	if out.NamesChecked > 0 {
+		batch := r.namesInput()
+		out.GuideNames = slices.Concat(batch.Folders, batch.Files)
 	}
 	active := out.progress(checked)
 	if len(out.Suggestions) > 0 {
@@ -530,18 +564,9 @@ func listSelected(r *Record, a EverydayLook, view DocumentsSummary, q DocumentsC
 		listed[name] = DocumentsListing{}
 	}
 	for name := range listed {
-		f, _ := r.Map.Folder(name)
-		page, err := workspace.ListWitnessedPage(a.Root, name, a.Identity, f.BranchWitness)
+		row, _, err := r.listDocumentsFolder(a, name)
 		if err != nil {
-			return nil, ErrWrongState
-		}
-		row := DocumentsListing{Partial: page.Incomplete || page.Truncated}
-		for _, e := range page.Entries {
-			if !keepObserved(e) || len(row.Names) >= 40 {
-				row.Partial = true
-				continue
-			}
-			row.Names = append(row.Names, ObservedName{Folder: e.Kind == "folder", Name: e.Name, Modified: e.ModTime.UTC()})
+			return nil, err
 		}
 		listed[name] = row
 	}
