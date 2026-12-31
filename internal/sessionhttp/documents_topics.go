@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
@@ -30,7 +31,8 @@ const (
 type guideTopic struct {
 	Question folderagent.DocumentsQuestion `json:"question"`
 	State    string                        `json:"state"`
-	// Choice is the one-based choice whose follow-up FollowUp is about.
+	// Choice is the one-based choice the owner picked. FollowUp is about its
+	// follow-up.
 	Choice   int    `json:"choice,omitempty"`
 	FollowUp string `json:"follow_up,omitempty"`
 }
@@ -45,7 +47,7 @@ func (t guideTopic) valid() bool {
 		return false
 	}
 	if t.FollowUp == "" {
-		return t.Choice == 0 && t.State != topicOpen
+		return t.State != topicOpen && (t.Choice == 0 || t.State == topicAnswered && t.Choice > 0 && t.Choice <= len(t.Question.Choices))
 	}
 	return (t.FollowUp == topicSkipped || t.FollowUp == topicAnswered && t.State == topicAnswered) && t.State != topicSkipped &&
 		t.Choice > 0 && t.Choice <= len(t.Question.Choices) && t.Question.Choices[t.Choice-1].FollowUp != nil
@@ -78,8 +80,12 @@ func readGuideTopics(ctx context.Context, db rowReader, owner, id, root string) 
 	return topics, nil
 }
 
-func asksFollowUp(q folderagent.DocumentsQuestion) bool {
-	return slices.ContainsFunc(q.Choices, func(a folderagent.DocumentsAnswer) bool { return a.FollowUp != nil })
+// keepsFollowUp reports whether the owner gave the same answer again to a
+// question that kept its skipped follow-up quiet.
+func (t guideTopic) keepsFollowUp(old guideTopic) bool {
+	return t.State == topicAnswered && t.FollowUp == "" && t.Choice > 0 && old.FollowUp == topicSkipped && old.Choice > 0 &&
+		t.Question.Choices[t.Choice-1].FollowUp == nil &&
+		strings.EqualFold(t.Question.Choices[t.Choice-1].Name, old.Question.Choices[old.Choice-1].Name)
 }
 
 func sameMatter(a, b guideTopic) bool {
@@ -97,16 +103,21 @@ func settleTopics(saved []storedGuideTopic, latest []guideTopic, evidence *folde
 			next.Evidence = old.Evidence
 			switch {
 			case t.State == topicOpen && old.State != topicOpen:
-				// Skipping a follow-up never reopens what it follows.
-				next.State = old.State
-				if old.State == topicSkipped {
-					next.Choice, next.FollowUp = 0, ""
+				// Nothing is saved yet, so the settled answer and what it was
+				// based on stay. The skip counts only for that same answer.
+				if old.State == topicAnswered && old.Choice > 0 &&
+					strings.EqualFold(old.Question.Choices[old.Choice-1].Name, t.Question.Choices[t.Choice-1].Name) {
+					old.Question.Choices = slices.Clone(old.Question.Choices)
+					old.Question.Choices[old.Choice-1].FollowUp = t.Question.Choices[t.Choice-1].FollowUp
+					old.FollowUp = topicSkipped
+					saved[i] = old
 				}
-			case t.State == topicAnswered && t.FollowUp == "" && old.FollowUp == topicSkipped && !asksFollowUp(t.Question):
+				continue
+			case t.keepsFollowUp(old.guideTopic):
 				// The follow-up was kept quiet this time. It is still skipped.
-				section := t.Question.Section
-				next.Question, next.Choice, next.FollowUp = old.Question, old.Choice, old.FollowUp
-				next.Question.Section = section
+				next.Question.Choices = slices.Clone(t.Question.Choices)
+				next.Question.Choices[t.Choice-1].FollowUp = old.Question.Choices[old.Choice-1].FollowUp
+				next.FollowUp = topicSkipped
 			}
 		}
 		if evidence != nil && len(evidence.Known) > 0 {
@@ -123,12 +134,18 @@ func settleTopics(saved []storedGuideTopic, latest []guideTopic, evidence *folde
 
 // leaveOutTopics marks an answer that is no longer in the guide as skipped.
 // The owner removed it, so it is unresolved, and it stays quiet until they
-// come back to it.
+// come back to it. An answer under a new heading is still an answer.
 func leaveOutTopics(topics []storedGuideTopic, guide *projectGuide) {
 	for i := range topics {
-		if topics[i].State == topicAnswered && !slices.ContainsFunc(guide.Projects, func(p guideProject) bool { return p.Title == topics[i].Question.Section }) {
-			topics[i].State, topics[i].Choice, topics[i].FollowUp = topicSkipped, 0, ""
+		t := &topics[i]
+		if t.State != topicAnswered || slices.ContainsFunc(guide.Projects, func(p guideProject) bool { return p.Title == t.Question.Section }) {
+			continue
 		}
+		if at := slices.IndexFunc(guide.Projects, func(p guideProject) bool { return t.Question.SettledIn(p.Description) }); at >= 0 {
+			t.Question.Section = guide.Projects[at].Title
+			continue
+		}
+		t.State, t.Choice, t.FollowUp = topicSkipped, 0, ""
 	}
 }
 

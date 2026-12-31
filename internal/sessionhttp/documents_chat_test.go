@@ -36,9 +36,9 @@ func suggestAgain(t *testing.T, h *Handler, ws *workspace.Workspace, id, section
 	return update
 }
 
-func waiting(t *testing.T, h *Handler, id string) *session.GuideUpdate {
+func waiting(t *testing.T, h *Handler) *session.GuideUpdate {
 	t.Helper()
-	sess, err := h.store.GetSession(t.Context(), id)
+	sess, err := h.store.GetSession(t.Context(), "chat")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,13 +67,13 @@ func TestGuideSuggestionChangesNothingUntilTheOwnerSavesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := suggested(t, h, ws, manager, "chat", "Mixes", "Use Exports.")
-	if got := waiting(t, h, "chat"); got == nil || *got != (session.GuideUpdate{MessageID: first.MessageID, WorkspaceID: ws.ID, Section: "Mixes", Guidance: "Use Exports.", State: "open"}) {
+	if got := waiting(t, h); got == nil || *got != (session.GuideUpdate{MessageID: first.MessageID, WorkspaceID: ws.ID, Section: "Mixes", Guidance: "Use Exports.", State: "open"}) {
 		t.Fatal(got)
 	}
-	if decline(t, h, "another", first.MessageID) != 200 || waiting(t, h, "chat") == nil {
+	if decline(t, h, "another", first.MessageID) != 200 || waiting(t, h) == nil {
 		t.Fatal("another conversation dismissed it")
 	}
-	if decline(t, h, "chat", first.MessageID) != 200 || waiting(t, h, "chat") != nil {
+	if decline(t, h, "chat", first.MessageID) != 200 || waiting(t, h) != nil {
 		t.Fatal("dismissed suggestion came back")
 	}
 	same := func(why string) {
@@ -91,12 +91,12 @@ func TestGuideSuggestionChangesNothingUntilTheOwnerSavesIt(t *testing.T) {
 	apply.Update, apply.Revision = revised.MessageID, "stale"
 	welcomePost(t, ws.ID, h.BaseGuide, apply, 409, nil)
 	same("a stale window changed the guide")
-	if waiting(t, h, "chat") == nil {
+	if waiting(t, h) == nil {
 		t.Fatal("a failed save settled the suggestion")
 	}
 	apply.Revision, apply.Guide = g.Revision, mixGuide("Mixes", "Exports, but only files I called final.") // the owner's own edit
 	welcomePost(t, ws.ID, h.BaseGuide, apply, 200, &g)
-	if g.Guide.Projects[0].Description != "Exports, but only files I called final." || waiting(t, h, "chat") != nil {
+	if g.Guide.Projects[0].Description != "Exports, but only files I called final." || waiting(t, h) != nil {
 		t.Fatal(g.Guide)
 	}
 	apply.Revision = g.Revision

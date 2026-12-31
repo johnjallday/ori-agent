@@ -330,6 +330,113 @@ test('a settled answer gets no other suggestion', () => {
   assert.equal(guideRows({ saved, sections, settled: [mixes()] })[0].suggestion, undefined);
 });
 
+test('a settled answer keeps its section when a draft titles or groups it otherwise', () => {
+  const sections = [
+    {
+      title: 'Audio work',
+      names: ['Stems', 'Exports', 'Prints'],
+      guidance: 'Ask me before choosing between Exports and Prints.'
+    }
+  ];
+  for (const description of [
+    'Prints, Exports — Use Prints for client-ready mixes.',
+    // Corrected in chat, so it no longer names every folder.
+    'Use Exports for client-ready mixes.'
+  ]) {
+    const saved = [{ title: 'Client mixes', description }];
+    const rows = guideRows({ saved, sections, settled: [mixes()] });
+    assert.deepEqual(
+      rows.map(r => [r.title, r.body, r.checked, r.suggestion]),
+      [['Client mixes', description, true, undefined]]
+    );
+  }
+});
+
+test('a new answer never stands beside the opposite one', () => {
+  const body = (description, q, pick = 1) => {
+    const talk = interview([q]);
+    talk.choose(q, pick);
+    const saved = [{ title: 'Client mixes', description }];
+    return guideRows({ saved, sections, talk })[0].body;
+  };
+  // Answered, then skipped when it came back, then answered from Teach.
+  assert.equal(
+    body('Prints, Exports — Use Prints for approved work.', { ...mixes(), again: 'skipped' }),
+    'Prints, Exports — Use Exports for approved work.'
+  );
+  // Taught in chat before First look asked. The rest of it stays.
+  assert.equal(
+    body('Use Exports for client-ready mixes, always. Never send stems.', mixes(), 0),
+    'Use Prints for approved work. Never send stems.'
+  );
+  // Saved while undecided, with the names in the other order.
+  assert.equal(
+    body('Exports, Prints — Ask me before choosing between Exports and Prints.', mixes()),
+    'Exports, Prints — Use Exports for approved work.'
+  );
+  // A name inside a longer word is another matter.
+  assert.equal(
+    body('Label Blueprints by date', mixes()),
+    'Label Blueprints by date. Use Exports for approved work.'
+  );
+});
+
+test('two answers in one section keep each other', () => {
+  const first = mixes({ Prints: which });
+  const second = question('Client mixes', ['Exports', 'Finals']);
+  const talk = interview([first, second]);
+  talk.choose(first, 0);
+  talk.choose(first.choices[0].follow_up, 1);
+  talk.choose(second, 1);
+  const saved = [{ title: 'Client mixes', description: 'Use Exports for everything.' }];
+  assert.equal(
+    guideRows({ saved, sections, talk })[0].body,
+    'Prints, Exports — Use Prints for approved work. Send the MP3 from Prints. Use Finals for approved work.'
+  );
+});
+
+test('an answer in a full guide asks for room instead of being left out', () => {
+  const saved = Array.from({ length: 6 }, (_, i) => ({ title: `S${i}`, description: 'Keep.' }));
+  const q = mixes();
+  const talk = interview([q]);
+  talk.choose(q, 0);
+  const rows = guideRows({ saved, sections, talk });
+  assert.equal(rows.filter(r => r.checked).length, 7);
+  assert.equal(settledTopics(talk, rows)[0].state, 'answered');
+});
+
+test('another section about the same folder is pointed out, never changed', () => {
+  const saved = [
+    { title: 'Delivery', description: 'Use Exports for clients.' },
+    { title: 'Mine', description: 'Call me before a deadline.' }
+  ];
+  const q = mixes();
+  const talk = interview([q]);
+  assert.equal(guideRows({ saved, sections, talk })[0].overlap, undefined);
+  talk.choose(q, 0);
+  const rows = guideRows({ saved, sections, talk });
+  assert.deepEqual(
+    rows.map(r => [r.title, r.overlap]),
+    [
+      ['Delivery', 'Exports'],
+      ['Mine', undefined],
+      ['Client mixes', undefined],
+      ['Records', undefined]
+    ]
+  );
+  assert.equal(rows[0].body, 'Use Exports for clients.');
+});
+
+test('a save says which answer it was, even without a follow-up', () => {
+  const q = mixes();
+  const talk = interview([q]);
+  const settle = () => settledTopics(talk, guideRows({ sections, talk }))[0];
+  talk.choose(q, 1);
+  assert.deepEqual([settle().choice, settle().follow_up], [2, undefined]);
+  talk.choose(q, askFirst);
+  assert.equal(settle().choice, undefined);
+});
+
 test('guidance the owner adds is a full section of the draft', () => {
   const own = [{ title: 'Deadlines', text: 'Tell me two days before.' }];
   const rows = guideRows({ sections, own });

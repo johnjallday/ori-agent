@@ -217,6 +217,24 @@ func TestDocumentsGuideStaysNeutralWhileAQuestionIsOpen(t *testing.T) {
 	if !slices.Equal(g.Sections[0].Names, []string{"Prints", "Exports"}) || !slices.Equal(g.Sections[1].Names, []string{"Receipts"}) {
 		t.Fatalf("%+v", g.Sections)
 	}
+	// The first question can take the whole section of the second, whose first
+	// choice is in no section at all.
+	outside := `{"section":"Exports","question":"Where are masters?","choices":[{"name":"Archive","guidance":"Use Archive for masters."},{"name":"Exports","guidance":"Use Exports for masters."}]}`
+	taken := strings.Replace(strings.Replace(split, `,"Archive"]`, `]`, 1), `]}]}`, `]},`+outside+`]}`, 1)
+	g = mixNames.parseGuide(taken, mixClues)
+	if g == nil || len(g.Questions) != 2 || g.Questions[1].Section != "Prints and Exports" || !slices.Contains(g.Sections[0].Names, "Archive") {
+		t.Fatalf("%+v", g)
+	}
+	// A guess about a contested item goes even when the model wrote it twice.
+	twice := strings.Replace(mixReply(`[`+mixQuestion+`]`), `{"title":"Records","names":["Receipts"]`,
+		`{"title":"Newest work","names":["Exports"],"observation":"Exports holds v7.","guidance":"Use this for the newest version."},
+		{"title":"Paperwork","names":["Receipts","Exports"],"observation":"Both hold forms.","guidance":"Use Exports first."},
+		{"title":"Records","names":["Archive"]`, 1)
+	g = mixNames.parseGuide(twice, mixClues)
+	if g == nil || len(g.Sections) != 3 || g.Sections[1].Title != "Paperwork" || !slices.Equal(g.Sections[1].Names, []string{"Receipts"}) ||
+		g.Sections[1].Guidance != "Ask me before using Receipts." {
+		t.Fatalf("%+v", g)
+	}
 	// With no question the draft keeps its own words.
 	if g = mixNames.parseGuide(mixReply(`[]`), mixClues); g.Sections[0].Guidance != "Check which mix is approved." {
 		t.Fatal(g)

@@ -145,10 +145,55 @@ func TestSkippedFollowUpKeepsItsQuestionOpen(t *testing.T) {
 	asked := first
 	asked.Choices = matter("", "Prints", "Exports").Choices
 	save := guideAction{Action: "save_documents_guide", Revision: g.Revision, WriteFile: true, Guide: mixGuide("Mixes", "Use Prints for approved work."),
-		Topics: []guideTopic{{Question: asked, State: topicAnswered}}, Evidence: evidence}
+		Topics: []guideTopic{{Question: asked, State: topicAnswered, Choice: 1}}, Evidence: evidence}
 	welcomePost(t, ws.ID, h.BaseGuide, save, 200, &g)
 	if topic := g.Topics[0]; topic.State != topicAnswered || topic.FollowUp != topicSkipped || topic.Question.Choices[0].FollowUp == nil {
 		t.Fatal("the skipped follow-up can no longer be revisited", topic)
+	}
+	// Skipping a follow-up to an answer that was never saved leaves the saved
+	// answer and its evidence alone.
+	other := matter("Which is final?", "Prints", "Exports", "Finals")
+	other.Choices[2].FollowUp = &follow
+	skip = guideAction{Action: "skip_guide_topic", Revision: g.Revision, Topics: []guideTopic{{Question: other, State: topicOpen, Choice: 3, FollowUp: topicSkipped}},
+		Evidence: seen(nil, "Prints", "Exports", "Finals")}
+	welcomePost(t, ws.ID, h.BaseGuide, skip, 200, &g)
+	if topic := g.Topics[0]; len(g.Topics) != 1 || topic.State != topicAnswered || topic.Choice != 1 || len(topic.Question.Choices) != 2 {
+		t.Fatal("an unsaved answer replaced the saved one", g.Topics)
+	}
+	again := askedAgain(t, h, ws, seen(nil, "Prints", "Exports", "Finals"), other)
+	if len(again) != 1 || again[0].Changed == "" {
+		t.Fatal("an answer nobody saved settled the new candidate", again)
+	}
+	// Another answer lets go of the follow-up and keeps every candidate.
+	save.Action, save.Revision, save.Evidence = "replace_documents_guide", g.Revision, seen(nil, "Prints", "Exports", "Finals")
+	save.Guide = mixGuide("Mixes", "Use Finals for approved work.")
+	save.Topics = []guideTopic{{Question: again[0], State: topicAnswered, Choice: 3}}
+	welcomePost(t, ws.ID, h.BaseGuide, save, 200, &g)
+	if topic := g.Topics[0]; topic.FollowUp != "" || topic.Choice != 3 || len(topic.Question.Choices) != 3 || topic.Question.Choices[0].FollowUp != nil {
+		t.Fatal("the new answer kept what belonged to the old one", topic)
+	}
+}
+
+func TestGuideTopicFollowsItsAnswerToAnotherHeading(t *testing.T) {
+	h, ws, _ := taughtDocuments(t)
+	first := matter("Which holds client-ready mixes?", "Prints", "Exports")
+	// Any title the guide accepts can hold an answer.
+	first.Section = "Mixes <final>"
+	g := getGuide(t, h, ws.ID, 200)
+	save := guideAction{Action: "save_documents_guide", Revision: g.Revision, WriteFile: true, Guide: mixGuide(first.Section, "Prints, Exports — Use Prints for approved work."),
+		Topics: []guideTopic{{Question: first, State: topicAnswered, Choice: 1}}, Evidence: seen(nil, "Prints", "Exports")}
+	welcomePost(t, ws.ID, h.BaseGuide, save, 200, &g)
+	save.Action, save.Revision, save.Topics = "replace_documents_guide", g.Revision, nil
+	save.Guide = mixGuide("Audio", "Prints, Exports — Use Prints for approved work.")
+	welcomePost(t, ws.ID, h.BaseGuide, save, 200, &g)
+	if topic := g.Topics[0]; topic.State != topicAnswered || topic.Question.Section != "Audio" {
+		t.Fatal("a new heading undid the answer", topic)
+	}
+	// Naming one of the folders elsewhere does not settle the choice.
+	save.Revision, save.Guide = g.Revision, mixGuide("Customs", "Exports holds shipping forms.")
+	welcomePost(t, ws.ID, h.BaseGuide, save, 200, &g)
+	if g.Topics[0].State != topicSkipped {
+		t.Fatal(g.Topics)
 	}
 }
 

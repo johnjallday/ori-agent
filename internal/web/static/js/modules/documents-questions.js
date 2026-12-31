@@ -21,6 +21,9 @@ export function sameMatter(a, b) {
   return new Set(a.map(name => name.toLowerCase()).filter(name => other.has(name))).size > 1;
 }
 
+// The server's neutral line when the names are too long to list.
+const undecidedLong = 'Ask me which of these to use.';
+
 // The line a section holds until its question is answered. It takes no side.
 export const undecided = names =>
   names.length > 1
@@ -102,37 +105,78 @@ const withNames = (names, text) => {
 
 const wordsOf = q => [...q.choices.map(choice => choice.guidance), askEachTime(q)];
 
-// Put a new answer where the earlier one stands, and take out what followed
-// from it. Returns '' when the owner had settled it in other words.
-function replaceAnswer(text, q, next) {
-  const before = q.earlier || q;
-  const words = wordsOf(before).find(line => text.includes(line));
-  if (!words) return '';
-  let rest = text.replace(words, () => '\n');
-  for (const { follow_up: follow } of before.choices)
-    for (const line of follow ? wordsOf(follow) : []) rest = rest.replace(line, () => '');
-  return rest
-    .replace('\n', () => next)
-    .replace(/ {2,}/g, ' ')
-    .trim();
+const sentences = text => text.split(/(?<=[.!?]) +/).filter(Boolean);
+const bare = line => line.replace(/[.!?]+$/, '').toLowerCase();
+const mentions = (text, name) =>
+  new RegExp(
+    `(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`,
+    'iu'
+  ).test(text);
+
+// "Prints, Exports — " says what the guidance is about. It is no answer.
+function opening(text, names) {
+  const end = text.indexOf(' — ');
+  const listed = end < 0 ? [] : text.slice(0, end).toLowerCase().split(', ');
+  return names.some(name => listed.includes(name.toLowerCase())) ? text.slice(0, end + 3) : '';
 }
 
-function answeredText(row, answers, talk) {
-  let text = row.saved && !row.saved.includes(row.neutral) ? row.saved : '';
-  const added = [];
-  for (const q of answers) {
-    const next = oneLine(talk.text(q));
-    const settled = q.changed || q.again === 'answered';
-    const replaced = text && settled && replaceAnswer(text, q, next);
-    if (replaced) text = replaced;
-    else {
-      // The review shows both versions, so nothing is replaced unseen.
-      if (settled) text = '';
-      added.push(next);
-    }
+// Where these exact lines stand among the saved sentences.
+function find(parts, lines) {
+  for (const line of lines) {
+    const words = sentences(line).map(bare);
+    const at = parts.findIndex((_, i) =>
+      words.every(
+        (word, k) => parts[i + k] && !parts[i + k].answer && bare(parts[i + k].text) === word
+      )
+    );
+    if (at >= 0) return [at, words.length];
   }
-  if (!added.length) return text;
-  return text ? `${text} ${added.join(' ')}` : withNames(row.names, added.join(' '));
+  return null;
+}
+
+// Two answers to one question must never stand side by side. A new answer takes
+// the place of the earlier one, or of the saved sentences about the same items
+// when the owner put it in other words. The rest of the section stays, and the
+// review shows both versions, so nothing is replaced unseen.
+function answeredText(row, answers, talk) {
+  const known = q => [...namesOf(q), ...(q.earlier ? namesOf(q.earlier) : [])];
+  const saved = row.saved || '';
+  const lead = opening(saved, answers.flatMap(known));
+  let parts = sentences(saved.slice(lead.length))
+    .filter(line => line !== undecidedLong)
+    .map(text => ({ text }));
+  for (const q of answers) {
+    const before = q.earlier || q;
+    const next = { text: oneLine(talk.text(q)), answer: true };
+    // A follow-up adds to the answer it hangs on. It never replaces it.
+    const follows = q.parent || talk.questions().some(first => talk.followUp(first) === q);
+    const same = find(parts, wordsOf(before));
+    if (same) parts.splice(...same, next);
+    else {
+      const about = parts.filter(
+        part => !part.answer && known(q).some(name => mentions(part.text, name))
+      );
+      const at = parts.indexOf(about[0]);
+      if (follows || (at < 0 && !q.changed && q.again !== 'answered')) parts.push(next);
+      else if (at < 0) parts = [...parts.filter(part => part.answer), next];
+      else {
+        parts[at] = next;
+        parts = parts.filter(part => !about.includes(part));
+      }
+    }
+    // What followed from the earlier answer goes with it.
+    if (!follows)
+      for (const { follow_up: follow } of before.choices)
+        for (const line of follow ? wordsOf(follow) : []) {
+          const gone = find(parts, [line]);
+          if (gone) parts.splice(...gone);
+        }
+  }
+  const text = parts
+    .map((part, i) => part.text + (parts[i + 1] && !/[.!?]$/.test(part.text) ? '.' : ''))
+    .join(' ');
+  if (!lead && !parts.some(part => !part.answer)) return withNames(row.names, text);
+  return size(lead + text) <= guideLimit ? lead + text : text;
 }
 
 // Saved guidance comes first and stays as it is unless the owner changes it.
@@ -151,18 +195,16 @@ export function guideRows({
   const home = new Map();
   for (const s of sections) {
     const suggestion = withNames(s.names, s.guidance);
+    const answer = settled.find(q => sameMatter(namesOf(q), s.names));
+    // A settled answer keeps its section, however the draft words or splits it.
     let row =
       rows.find(r => r.title.toLowerCase() === s.title.toLowerCase()) ||
+      rows.find(r => r.saved && r.title === answer?.section) ||
       rows.find(r => r.saved && s.names.every(name => r.saved.includes(name)));
     if (!row) {
       row = { title: s.title, text: suggestion, spare: rows.length >= maxSections };
       rows.push(row);
-    } else if (
-      row.saved &&
-      !s.opened &&
-      row.saved !== suggestion &&
-      !settled.some(q => sameMatter(namesOf(q), s.names))
-    )
+    } else if (row.saved && !s.opened && row.saved !== suggestion && !answer)
       row.suggestion = suggestion;
     row.names ||= s.names;
     row.neutral ||= s.guidance;
@@ -185,7 +227,14 @@ export function guideRows({
     if (about.length) delete row.dismissed;
     // A skipped question leaves its section out. Nothing is assumed.
     const unsettled = row.skipped.length || row.dismissed;
-    row.checked = !row.spare && Boolean(row.saved || row.answered || !unsettled);
+    // An answer never drops out unseen. A full guide asks what to leave out.
+    row.checked = Boolean(row.answered || (!row.spare && (row.saved || !unsettled)));
+  }
+  // The owner may have taught another section about these items before. Point at
+  // it. Only they can tell whether it still fits the new answer.
+  for (const row of rows.filter(r => r.saved && !r.answered)) {
+    const chosen = rows.flatMap(r => (r.answered ? r.questions.filter(talk.answered) : []));
+    row.overlap = chosen.flatMap(namesOf).find(name => mentions(row.saved, name));
   }
   // Opening an earlier question without answering it adds nothing.
   rows = rows.filter(
@@ -258,8 +307,10 @@ export function settledTopics(talk, rows) {
       ];
     const topic = { question: wire(q, section), state: state(q) };
     const next = talk.followUp(q);
-    if (topic.state === 'answered' && plan.includes(next) && state(next))
-      Object.assign(topic, { choice: talk.picked(q) + 1, follow_up: state(next) });
+    if (topic.state === 'answered' && Number.isInteger(talk.picked(q))) {
+      topic.choice = talk.picked(q) + 1;
+      if (plan.includes(next) && state(next)) topic.follow_up = state(next);
+    }
     return [topic];
   });
 }

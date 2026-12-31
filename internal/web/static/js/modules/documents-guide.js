@@ -661,6 +661,14 @@ export function documentsGuide(ui, guide, plan) {
       offer.append(node('small', `${source} · ${words}`), use);
       body.append(offer);
     }
+    if (row.overlap)
+      part.append(
+        node(
+          'p',
+          `This also mentions “${row.overlap}”. Check that it still fits your new answer.`,
+          'doc-guide-aside'
+        )
+      );
     const waiting = row.skipped[0] || row.dismissed;
     if (waiting) {
       const aside = node('div', '', 'doc-guide-aside');

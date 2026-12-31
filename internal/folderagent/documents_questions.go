@@ -7,6 +7,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -56,6 +57,18 @@ type DocumentsEvidence struct {
 	Kinds map[string][]string `json:"kinds,omitempty"`
 }
 
+// askBefore is guidance that takes no side.
+func askBefore(names []string) string {
+	line := "Ask me before using " + names[0] + "."
+	if last := len(names) - 1; last > 0 {
+		line = "Ask me before choosing between " + strings.Join(names[:last], ", ") + " and " + names[last] + "."
+	}
+	if !boundedLine(line, 240) {
+		return "Ask me which of these to use."
+	}
+	return line
+}
+
 func boundedLine(text string, limit int) bool {
 	return adviceLine(text, limit*utf8.UTFMax) && utf8.RuneCountInString(text) <= limit
 }
@@ -73,7 +86,7 @@ func (a DocumentsAnswer) caption() string {
 func (q DocumentsQuestion) Valid() bool { return q.valid(true) }
 
 func (q DocumentsQuestion) valid(first bool) bool {
-	if !boundedLine(q.Section, maxQuestionRunes) || !boundedLine(q.Question, maxQuestionRunes) ||
+	if !sectionTitle(q.Section) || !boundedLine(q.Question, maxQuestionRunes) ||
 		(q.Context != "" && !boundedLine(q.Context, maxContextRunes)) || len(q.Choices) < 2 || len(q.Choices) > maxAnswers {
 		return false
 	}
@@ -92,6 +105,25 @@ func (a DocumentsAnswer) valid(before []DocumentsAnswer, first bool) bool {
 		!slices.ContainsFunc(before, func(b DocumentsAnswer) bool {
 			return strings.EqualFold(a.caption(), b.caption()) || strings.EqualFold(a.Guidance, b.Guidance) || (first && strings.EqualFold(a.Name, b.Name))
 		})
+}
+
+// sectionTitle accepts any title the guide itself accepts. It names where an
+// answer lives and is never shown to a model.
+func sectionTitle(title string) bool {
+	return title != "" && title == strings.TrimSpace(title) && utf8.RuneCountInString(title) <= maxQuestionRunes &&
+		!strings.ContainsFunc(title, unicode.IsControl)
+}
+
+// SettledIn reports whether guidance still decides between the items of a
+// question, whatever its section is called now.
+func (q DocumentsQuestion) SettledIn(text string) bool {
+	named := 0
+	for i, name := range q.Names() {
+		if !slices.Contains(q.Names()[:i], name) && mentionsFolder(text, name) {
+			named++
+		}
+	}
+	return named > 1
 }
 
 // Names are the items a question asks the owner to choose between.
@@ -267,24 +299,36 @@ func keepUnsettled(sections []DocumentsGuideSection, questions []DocumentsQuesti
 		q := &questions[i]
 		at := slices.IndexFunc(sections, func(s DocumentsGuideSection) bool { return s.Title == q.Section })
 		if at < 0 {
-			// An earlier question took this section's items.
-			at = slices.IndexFunc(sections, func(s DocumentsGuideSection) bool { return slices.Contains(s.Names, q.Choices[0].Name) })
+			// An earlier question took this section's items. A choice need not be
+			// in any section, but the one that tied it to this section still is.
+			at = slices.IndexFunc(sections, func(s DocumentsGuideSection) bool {
+				return slices.ContainsFunc(q.Names(), func(name string) bool { return slices.Contains(s.Names, name) })
+			})
+		}
+		if at < 0 {
+			continue
 		}
 		home := sections[at]
 		alone := len(home.Names) == 1 && strings.EqualFold(home.Title, home.Names[0])
 		for _, name := range q.Names() {
 			taken := claimed[name]
 			claimed[name] = true
-			if taken || slices.Contains(home.Names, name) {
+			if taken {
 				continue
 			}
-			home.Names = append(slices.Clone(home.Names), name)
+			if !slices.Contains(home.Names, name) {
+				home.Names = append(slices.Clone(home.Names), name)
+			}
 			for j, s := range sections {
 				if j != at && slices.Contains(s.Names, name) {
 					sections[j].Names = slices.DeleteFunc(slices.Clone(s.Names), func(n string) bool { return n == name })
 					// An emptied section leaves its evidence behind.
 					if both := home.Observation + " " + s.Observation; len(sections[j].Names) == 0 && adviceLine(both, 960) {
 						home.Observation = both
+					}
+					// What it says about the item was a guess too.
+					if mentionsFolder(s.Guidance, name) && len(sections[j].Names) > 0 {
+						sections[j].Guidance = askBefore(sections[j].Names)
 					}
 				}
 			}
@@ -304,11 +348,7 @@ func keepUnsettled(sections []DocumentsGuideSection, questions []DocumentsQuesti
 			home.Title = title
 		}
 		q.Section = home.Title
-		names := contested[home.Title]
-		home.Guidance = "Ask me before choosing between " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1] + "."
-		if !boundedLine(home.Guidance, 240) {
-			home.Guidance = "Ask me which of these to use."
-		}
+		home.Guidance = askBefore(contested[home.Title])
 		sections[at] = home
 		sections = slices.DeleteFunc(sections, func(s DocumentsGuideSection) bool { return len(s.Names) == 0 })
 	}
