@@ -87,3 +87,21 @@ func TestHomeCategoriesPrivateUntilApprovedAndRevocable(t *testing.T) {
 		t.Fatal("unexpected workspace or hire")
 	}
 }
+
+func TestUnreadableCategoriesBlockNewProviderApproval(t *testing.T) {
+	f := newDraftServerFixtureWithHome(t, t.TempDir())
+	localMemoryPost(t, f, "/api/onboarding/skip", map[string]any{}, 200)
+	s := f.builder.server
+	if _, err := s.Storage.SessionStore.DB().ExecContext(t.Context(), "DROP TABLE home_categories"); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := s.memoryPreview(t.Context(), "claude")
+	if err != nil || !preview.Unavailable || preview.Allowed {
+		t.Fatal(preview, err)
+	}
+	choice := map[string]any{"provider": "claude", "allowed": true, "review": preview.Review}
+	localMemoryPost(t, f, knowledgePath+"/provider-choice", choice, 409)
+	if s.Core.ConfigManager.AllowsMemory("claude") {
+		t.Fatal("incomplete preview enabled provider")
+	}
+}

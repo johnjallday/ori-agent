@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { dirname, join } from 'node:path';
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 // ORI_DEMO_SPLIT_PROFILE=1 wt demo. The marker and server must both
@@ -36,9 +36,14 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     const before = await pa();
     expect(before.state).toBe('needs_hire');
     for (const name of paths) {
-      const dir = dirname(join(home, name));
-      mkdirSync(dir, { recursive: true });
-      expect(realpathSync(dir)).toBe(dir);
+      // Validate each existing parent before creating anything beneath it.
+      let dir = home;
+      for (const part of name.split('/').slice(0, -1)) {
+        dir = join(dir, part);
+        if (!lstatSync(dir, { throwIfNoEntry: false })) mkdirSync(dir);
+        expect(lstatSync(dir).isDirectory()).toBe(true);
+        expect(realpathSync(dir)).toBe(dir);
+      }
       writeFileSync(join(home, name), 'unchanged', { flag: 'wx' });
     }
     const post = async (path: string, data: object) => {
@@ -63,6 +68,7 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
       animations: 'disabled'
     });
   const panel = page.locator('dialog.home-categories[open]');
+  const endpoint = '**/api/personal-assistant/home-categories';
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
   const scans: string[] = [];
   page.on('request', r => {
@@ -114,7 +120,6 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     for (const name of ['Documents', 'Desktop'])
       await panel.getByLabel(name, { exact: true }).check();
     // Hold one request to make Stop reachable even with six tiny folders.
-    const endpoint = '**/api/personal-assistant/home-categories';
     let release!: () => void;
     const held = new Promise<void>(resolve => {
       release = resolve;
@@ -188,6 +193,23 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     await music.check();
     await panel.getByRole('checkbox', { name: /Releases$/ }).check();
     await shot('05-memory');
+    // Lose the reply after the grant is committed. The cached review still
+    // says sharing is off and must never be rendered as a fallback.
+    await page.route(
+      endpoint,
+      async route => {
+        const res = await route.fetch();
+        expect(res.ok()).toBe(true);
+        await route.abort();
+      },
+      { times: 1 }
+    );
+    await button('Save sharing').click();
+    await expect(panel).toContainText('Showing the latest saved');
+    await expect(summary).toContainText('Releases');
+    await shot('15-lost-reply');
+    await button('Assistant memory').click();
+    await expect(panel.locator('input:checked')).toHaveCount(2);
     await button('Save sharing').click();
     await expect(summary).toContainText('Releases');
     await expect(summary).not.toContainText('Studio');
@@ -225,6 +247,39 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
   await shot('07-revoked');
   await button('Choose locations').click();
   await panel.getByLabel('Music', { exact: true }).check();
+  // The server already saved this scan when Stop arrives. A fresh read
+  // must show the partial result, even though the browser missed the reply.
+  let committed!: () => void;
+  const saved = new Promise<void>(resolve => {
+    committed = resolve;
+  });
+  let releaseReply!: () => void;
+  const holdReply = new Promise<void>(resolve => {
+    releaseReply = resolve;
+  });
+  await page.route(
+    endpoint,
+    async route => {
+      const res = await route.fetch();
+      expect(res.ok()).toBe(true);
+      committed();
+      await holdReply;
+      await route.abort().catch(() => {});
+    },
+    { times: 1 }
+  );
+  try {
+    await button('Scan once').click();
+    await saved;
+    await button('Stop scan').click();
+    await expect(panel).toContainText('Showing the latest results');
+    await expect(panel).toContainText('Partial results');
+    await expect(button('Undo')).toHaveCount(0);
+    await shot('16-late-stop');
+  } finally {
+    releaseReply();
+  }
+  await button('Choose locations').click();
   await button('Scan once').click();
   await expect(panel).toContainText('Partial results');
   await expect(panel).toContainText('Couldn’t check the Music folder');

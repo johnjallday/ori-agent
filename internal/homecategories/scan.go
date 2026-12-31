@@ -5,6 +5,7 @@ package homecategories
 import (
 	"crypto/sha256"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 	"unicode"
@@ -28,10 +29,10 @@ type Review struct {
 	Warnings   []string `json:"warnings,omitempty"`
 }
 
-func label(p folderdigest.SurveyPlace) string {
+func label(p folderdigest.SurveyPlace, child bool) string {
 	// Never use the name of a standard location alone as evidence. A
 	// Documents folder full of music projects isn't itself a project.
-	if p.Key == "" {
+	if child {
 		for _, word := range strings.FieldsFunc(strings.ToLower(p.Name), func(r rune) bool { return !unicode.IsLetter(r) }) {
 			switch word {
 			case "tax", "taxes", "taxation":
@@ -100,6 +101,12 @@ func label(p folderdigest.SurveyPlace) string {
 func FromSurvey(scope string, roots []string, survey folderdigest.Survey) Review {
 	out := Review{Roots: roots, Folders: []Folder{}, Categories: []string{}}
 	seen, groups := map[string]bool{}, map[string]bool{}
+	selected := map[string]bool{}
+	for _, p := range survey.Places {
+		if p.Key != "" && p.Path != "" {
+			selected[p.Path] = true
+		}
+	}
 	partial := survey.LeftOut.Unfinished > 0 || survey.LeftOut.Refused > 0 || survey.LeftOut.Cloud || survey.LeftOut.Drives || survey.LeftOut.Deeper
 	for _, p := range survey.Places {
 		if p.State != folderdigest.SurveyRead {
@@ -115,8 +122,11 @@ func FromSurvey(scope string, roots []string, survey folderdigest.Survey) Review
 		if seen[p.Identity] {
 			continue
 		}
-		kind := label(p)
-		if p.Key != "" && kind == "" {
+		// The survey reserves selected roots before walking children. A
+		// nested root must still appear once as a child of its parent.
+		child := p.Key == "" || selected[filepath.Dir(p.Path)]
+		kind := label(p, child)
+		if !child && kind == "" {
 			continue
 		}
 		seen[p.Identity] = true

@@ -68,10 +68,10 @@ func (r Review) currentSharing() Sharing {
 
 // Memory projects only reviewed facts, never the private index. This is a
 // snapshot from the last explicit scan, not a license to access the disk.
-func (s Store) Memory(ctx context.Context, scope string) ([]string, string) {
+func (s Store) Memory(ctx context.Context, scope string) ([]string, string, error) {
 	d, err := s.Read(ctx, scope)
 	if err != nil {
-		return nil, ""
+		return nil, "", err
 	}
 	shared := d.Review.currentSharing()
 	var facts []string
@@ -81,5 +81,5 @@ func (s Store) Memory(ctx context.Context, scope string) ([]string, string) {
 	for _, f := range shared.Locations {
 		facts = append(facts, "Saved location for "+f.Category+": "+f.Path)
 	}
-	return facts, d.Review.Revision
+	return facts, d.Review.Revision, nil
 }

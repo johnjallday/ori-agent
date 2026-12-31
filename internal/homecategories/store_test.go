@@ -123,6 +123,17 @@ func TestRejectStaleOrInventedEdits(t *testing.T) {
 	}
 }
 
+func TestRescanUsesCustomCategorySpelling(t *testing.T) {
+	d := Document{Review: Review{Revision: "one"}}
+	if err := d.Edit(Edit{Kind: "create", To: "music"}); err != nil {
+		t.Fatal(err)
+	}
+	d.Scanned(sample())
+	if !slices.Equal(d.Review.Categories, []string{"Photos", "music"}) || d.Review.Folders[0].Category != "music" {
+		t.Fatal(d.Review)
+	}
+}
+
 func TestSharedLocationsRequireExactMembershipAndNeverReturnOnUndo(t *testing.T) {
 	s := openStore(t, filepath.Join(t.TempDir(), "local.db"))
 	d := load(t, s)
@@ -137,7 +148,10 @@ func TestSharedLocationsRequireExactMembershipAndNeverReturnOnUndo(t *testing.T)
 	}
 	facts := func(want ...string) {
 		t.Helper()
-		got, _ := s.Memory(t.Context(), "one")
+		got, _, err := s.Memory(t.Context(), "one")
+		if err != nil {
+			t.Fatal(err)
+		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("facts %v, want %v", got, want)
 		}

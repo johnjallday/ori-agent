@@ -395,6 +395,13 @@ func (v *surveyor) skipped(info os.FileInfo) bool {
 	return slices.ContainsFunc(v.skip, func(skip os.FileInfo) bool { return os.SameFile(skip, info) })
 }
 
+func (v *surveyor) identity(path string) string {
+	if v.opts.SelectedOnly {
+		return directoryid.Generation(path)
+	}
+	return directoryid.At(path)
+}
+
 // places lists the folders of one listing that are places, by Scan's rules for
 // what it goes into. home is true for the home folder's own listing.
 func (v *surveyor) places(entries []os.DirEntry, dir string, home bool) []SurveyPlace {
@@ -422,7 +429,7 @@ func (v *surveyor) places(entries []os.DirEntry, dir string, home bool) []Survey
 		if ok, _ := v.admit(entry); ok {
 			// Taken before the place is read: what is there later may be another.
 			path := filepath.Join(dir, name)
-			found = append(found, SurveyPlace{Name: name, Path: path, Identity: directoryid.At(path)})
+			found = append(found, SurveyPlace{Name: name, Path: path, Identity: v.identity(path)})
 		}
 	}
 	return found
@@ -465,7 +472,7 @@ func (v *surveyor) root(root SurveyRoot, info os.FileInfo) {
 		v.out.Places = append(v.out.Places, place)
 		return
 	}
-	place.Identity = directoryid.At(root.Path)
+	place.Identity = v.identity(root.Path)
 	if v.skipped(info) {
 		place.State = SurveyPassedOver
 		v.out.Places = append(v.out.Places, place)
@@ -535,7 +542,7 @@ func (v *surveyor) root(root SurveyRoot, info os.FileInfo) {
 		}
 	}
 	v.device = home
-	if v.opts.SelectedOnly && directoryid.At(root.Path) != place.Identity {
+	if v.opts.SelectedOnly && v.identity(root.Path) != place.Identity {
 		// The displayed path no longer names the folder that was read.
 		v.out.Places = v.out.Places[:index+1]
 		place.State, place.Unlisted = SurveyPartial, true
@@ -562,7 +569,7 @@ func (v *surveyor) place(place SurveyPlace, parent map[string]bool) SurveyPlace 
 	default:
 		place.State = SurveyRead
 	}
-	if v.opts.SelectedOnly && directoryid.At(place.Path) != place.Identity {
+	if v.opts.SelectedOnly && v.identity(place.Path) != place.Identity {
 		place.State, place.Unlisted = SurveyPartial, true
 	}
 	v.out.LeftOut.Deeper = v.out.LeftOut.Deeper || t.deeper

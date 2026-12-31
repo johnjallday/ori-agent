@@ -25,11 +25,7 @@ export function openCategories(hq, vaultReady = false) {
   let controller;
   let saved;
   const back = () => review(saved);
-  const edit = data =>
-    run(async () => {
-      const result = await request('edit', { revision: saved.revision, edit: data });
-      review(result);
-    });
+  const edit = data => save('edit', { edit: data });
   function finish() {
     dialog.close();
     if (document.getElementById('homeCockpit')?.dataset.view === 'tree')
@@ -109,6 +105,45 @@ export function openCategories(hq, vaultReady = false) {
     return result;
   }
 
+  // Losing a reply (including Stop) does not mean the write lost the race.
+  // Keep the cached review and its permission summary off screen until we
+  // have the current local revision. If that read fails, allow only a retry.
+  async function refresh(message = '', scanning = false) {
+    const previous = saved?.revision;
+    screen('Categories', 'Checking for a saved grouping…');
+    try {
+      saved = await request('open');
+    } catch {
+      error.textContent =
+        'Couldn’t verify saved categories or sharing. Check again before continuing.';
+      actions.append(button('Check again', () => run(() => refresh(message, scanning)), true));
+      return;
+    }
+    if (!dialog.open) return;
+    if (scanning && saved.revision !== previous) {
+      review(saved);
+      error.textContent = 'The saved grouping changed. Showing the latest results.';
+    } else {
+      if (saved.revision && !scanning) review(saved);
+      else choose();
+      error.textContent = message;
+    }
+  }
+
+  function save(action, data) {
+    return run(async () => {
+      try {
+        review(await request(action, { revision: saved.revision, ...data }));
+      } catch (e) {
+        if (dialog.open)
+          await refresh(
+            'Showing the latest saved categories and sharing. ' +
+              (e instanceof TypeError ? 'The connection was interrupted.' : e.message)
+          );
+      }
+    });
+  }
+
   async function scan() {
     screen(
       'Looking for folders…',
@@ -119,8 +154,7 @@ export function openCategories(hq, vaultReady = false) {
     actions.append(
       button('Stop scan', () => {
         current.abort();
-        choose();
-        error.textContent = 'Scan stopped. You can try again or skip.';
+        void run(() => refresh('Scan stopped. You can try again.', true));
       })
     );
     try {
@@ -132,8 +166,7 @@ export function openCategories(hq, vaultReady = false) {
       if (!current.signal.aborted && dialog.open) review(result);
     } catch (e) {
       if (!current.signal.aborted && dialog.open) {
-        choose();
-        error.textContent = e.message;
+        await run(() => refresh(e.message, true));
       }
     }
   }
@@ -255,14 +288,7 @@ export function openCategories(hq, vaultReady = false) {
     );
     const preview = button('Review provider settings', () => reviewProviderMemory());
     body.append(note, preview);
-    const save = (names, ids) =>
-      run(async () => {
-        const result = await request('share', {
-          revision: saved.revision,
-          choices: { names, ids }
-        });
-        review(result);
-      });
+    const share = (names, ids) => save('share', { choices: { names, ids } });
     for (const name of saved.categories) {
       const group = node('section');
       const paths = node('div', '', 'hc-paths');
@@ -291,8 +317,8 @@ export function openCategories(hq, vaultReady = false) {
       body.append(group);
     }
     actions.append(button('Cancel', back));
-    if (saved.shared.names?.length) actions.append(button('Revoke all', () => save([], [])));
-    actions.append(button('Save sharing', () => save([...names], [...ids]), true));
+    if (saved.shared.names?.length) actions.append(button('Revoke all', () => share([], [])));
+    actions.append(button('Save sharing', () => share([...names], [...ids]), true));
   }
 
   function review(result) {
@@ -338,10 +364,5 @@ export function openCategories(hq, vaultReady = false) {
     actions.append(button('Done', finish, true));
   }
 
-  screen('Categories', 'Checking for a saved grouping…');
-  void run(async () => {
-    saved = await request('open');
-    if (saved.revision) review(saved);
-    else choose();
-  });
+  void run(() => refresh());
 }

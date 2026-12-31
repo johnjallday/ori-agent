@@ -93,14 +93,27 @@ func (d *Document) Scanned(r Review) {
 	r.Shared = d.Review.Shared
 	r.Revision = d.Review.Revision
 	r.Categories = slices.Clone(d.Created)
+	// Reserve the user's spelling first, even when a matching automatic
+	// suggestion appears earlier in the listing.
+	add := func(name string) string {
+		if name == "" {
+			return ""
+		}
+		for _, existing := range r.Categories {
+			if strings.EqualFold(name, existing) {
+				return existing
+			}
+		}
+		r.Categories = append(r.Categories, name)
+		return name
+	}
 	for i, f := range r.Folders {
 		if name, ok := d.Corrections[f.ID]; ok {
-			r.Folders[i].Category = name
+			r.Folders[i].Category = add(name)
 		}
-		name := r.Folders[i].Category
-		if name != "" && !slices.Contains(r.Categories, name) {
-			r.Categories = append(r.Categories, name)
-		}
+	}
+	for i, f := range r.Folders {
+		r.Folders[i].Category = add(f.Category)
 	}
 	if r.Categories == nil {
 		r.Categories = []string{}

@@ -19,7 +19,7 @@ type KnowledgeContextReader struct {
 	memory     *workspace.MemoryStore
 	authority  KnowledgeSourceAuthority
 	permission func(string) bool
-	categories func(context.Context, KnowledgeBinding) ([]string, string)
+	categories func(context.Context, KnowledgeBinding) ([]string, string, error)
 }
 
 func NewKnowledgeContextReader(store *KnowledgeStore, memory *workspace.MemoryStore, authority KnowledgeSourceAuthority) *KnowledgeContextReader {
@@ -53,7 +53,7 @@ type MemoryProjection struct {
 
 // SetHomeCategories wires the local review store only for the personal
 // Assistant's Home turns. Generic workspace and agent Section never use it.
-func (r *KnowledgeContextReader) SetHomeCategories(read func(context.Context, KnowledgeBinding) ([]string, string)) {
+func (r *KnowledgeContextReader) SetHomeCategories(read func(context.Context, KnowledgeBinding) ([]string, string, error)) {
 	r.categories = read
 }
 
@@ -74,7 +74,11 @@ func (r *KnowledgeContextReader) HomeProjection(ctx context.Context, userID, wor
 	if err != nil || out == nil || r.categories == nil {
 		return out, err
 	}
-	facts, revision := r.categories(ctx, binding)
+	facts, revision, err := r.categories(ctx, binding)
+	if err != nil {
+		// A partial preview must never authorize a provider for hidden facts.
+		return nil, ErrRepairNeeded
+	}
 	if len(facts) == 0 {
 		return out, nil
 	}

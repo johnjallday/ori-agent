@@ -387,7 +387,7 @@ func (b *ServerBuilder) initializeDailyBrief() {
 		b.personalAssistantKnowledge = personalassistant.NewKnowledgeContextReader(knowledge, memoryStore, authority)
 		b.personalAssistantKnowledge.SetProviderPermission(b.configManager.AllowsMemory)
 		categories := homecategories.Store{DB: b.sessionStore.DB().DB}
-		b.personalAssistantKnowledge.SetHomeCategories(func(ctx context.Context, binding personalassistant.KnowledgeBinding) ([]string, string) {
+		b.personalAssistantKnowledge.SetHomeCategories(func(ctx context.Context, binding personalassistant.KnowledgeBinding) ([]string, string, error) {
 			return categories.Memory(ctx, homecategories.Scope(binding.UserID, binding.HQWorkspaceID, binding.AssistantID))
 		})
 		if b.chatHandler != nil {
