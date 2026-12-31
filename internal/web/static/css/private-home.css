@@ -1254,3 +1254,72 @@
   opacity: 0.55;
   cursor: default;
 }
+.pv-sheet.home-categories[open] {
+  display: grid;
+  grid-template-areas: "label close" "heading heading" "body body" "error error" "actions actions";
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+}
+.home-categories .pv-eyebrow {
+  grid-area: label;
+  align-self: center;
+}
+.home-categories .pv-close {
+  grid-area: close;
+}
+.home-categories h2 {
+  grid-area: heading;
+}
+.home-categories .pv-body {
+  grid-area: body;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+.home-categories .pv-error {
+  grid-area: error;
+}
+.home-categories .pv-actions {
+  grid-area: actions;
+}
+.home-categories .hc-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.hc-bar h3 {
+  margin-right: auto;
+}
+.hc-bar button {
+  font-size: 0.84rem;
+  padding: 0.35rem 0.6rem;
+  min-height: 34px;
+}
+.hc-row div {
+  min-width: 0;
+  flex: 1;
+}
+.hc-row small {
+  display: block;
+}
+.hc-row select {
+  flex: 0 0 9.5rem;
+  width: 40%;
+  min-width: 0;
+  font-size: 0.9rem;
+}
+@media (max-width: 520px) {
+  .hc-bar h3 {
+    flex-basis: 100%;
+  }
+  .home-categories .hc-row {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .hc-row select {
+    flex: auto;
+    width: 100%;
+  }
+}

@@ -19,6 +19,8 @@ type Folder struct {
 }
 
 type Review struct {
+	Revision   string   `json:"revision"`
+	CanUndo    bool     `json:"can_undo"`
 	Roots      []string `json:"roots"`
 	Folders    []Folder `json:"folders"`
 	Categories []string `json:"categories"`
