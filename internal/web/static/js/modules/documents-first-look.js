@@ -24,24 +24,56 @@ import {
 export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
   const panel = host.querySelector('[data-documents-report]');
   const report = draft.first_look;
-  panel.hidden = !report;
   if (!report) {
+    // Teaching needs no first look. A background refresh leaves it open.
+    if (host.open && !panel.hidden && panel.dataset?.screen === 'teach') return;
+    panel.hidden = true;
     panel.cancelReview?.();
     panel.replaceChildren?.();
+    panel.openGuide = () => {
+      panel.hidden = false;
+      // Closing brings the first look invitation back.
+      panel.cancelReview = () => {
+        panel.hidden = true;
+        delete panel.dataset.screen;
+        delete panel.cancelReview;
+      };
+      teach({ back: () => host.close() });
+    };
     return;
   }
+  panel.hidden = false;
   if (host.open && panel.dataset.lookTicket === draft.look_ticket && panel.childElementCount)
     return;
   panel.cancelReview?.();
   panel.dataset.folderAgentCard = 'reported';
   panel.dataset.workspaceId = draft.workspace_id;
   panel.dataset.lookTicket = draft.look_ticket;
-  const node = (tag, text, style = '') => {
+  function node(tag, text, style = '') {
     const el = host.ownerDocument.createElement(tag);
     el.className = style;
     el.textContent = text;
     return el;
-  };
+  }
+  function teach(options, guide, plan) {
+    documentsGuide(
+      {
+        node,
+        button,
+        panel,
+        start,
+        id: draft.workspace_id,
+        manager: draft.manager.name,
+        saved: () => {
+          host.close();
+          globalThis.Toast?.success('BASE.md saved in the Documents workspace.');
+        },
+        ...options
+      },
+      guide,
+      plan
+    );
+  }
   function button(label, fn, primary = false) {
     const control = node(
       'button',
@@ -164,22 +196,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
     const library = draft.library_unavailable ? null : openLibrary;
     const available = (data.readable || []).filter(name => !shared.some(row => row.name === name));
     const openGuide = (guide, plan) =>
-      documentsGuide(
-        {
-          ...ui,
-          start,
-          back: () => back(),
-          id: draft.workspace_id,
-          manager: draft.manager.name,
-          draft: () => review.guide(),
-          saved: () => {
-            host.close();
-            globalThis.Toast?.success('BASE.md saved in the Documents workspace.');
-          }
-        },
-        guide,
-        plan
-      );
+      teach({ back: () => back(), draft: () => review.guide() }, guide, plan);
     panel.openGuide = () => openGuide();
     review = documentsExplore({
       ...ui,
@@ -192,6 +209,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
       recover: message => recover(data.revision, message),
       excludedExcerpts,
       excludedNames,
+      teach: () => openGuide(),
       access: library ? () => library({ access: true }) : null,
       complete: (result, chosen, plan) => {
         if (result.guide) {

@@ -322,15 +322,15 @@ export function renderDocumentsLook(host, page, draft, current) {
       if (current() && draft.first_look) draft.first_look = next;
     },
     open,
-    openGuide:
-      draft.everyday_documents && draft.first_look
-        ? () => {
-            if (!current() || host.open) return;
-            open(false, true);
-            host.dataset.fromGuide = '1';
-            el('report').openGuide?.();
-          }
-        : null,
+    // The owner can teach the manager at any time, even before a first look.
+    openGuide: draft.everyday_documents
+      ? () => {
+          if (!current() || host.open) return;
+          open(false, true);
+          host.dataset.fromGuide = '1';
+          el('report').openGuide?.();
+        }
+      : null,
     // One route for a new invitation, a waiting look and a saved report.
     // Opening the invitation never submits the listing consent.
     openFirstLook: hasDocumentsReview(draft)

@@ -78,6 +78,10 @@ func readGuideTopics(ctx context.Context, db rowReader, owner, id, root string) 
 	return topics, nil
 }
 
+func asksFollowUp(q folderagent.DocumentsQuestion) bool {
+	return slices.ContainsFunc(q.Choices, func(a folderagent.DocumentsAnswer) bool { return a.FollowUp != nil })
+}
+
 func sameMatter(a, b guideTopic) bool {
 	return folderagent.SameDocumentsMatter(a.Question.Names(), b.Question.Names())
 }
@@ -98,7 +102,7 @@ func settleTopics(saved []storedGuideTopic, latest []guideTopic, evidence *folde
 				if old.State == topicSkipped {
 					next.Choice, next.FollowUp = 0, ""
 				}
-			case t.State == topicAnswered && t.FollowUp == "" && old.FollowUp == topicSkipped:
+			case t.State == topicAnswered && t.FollowUp == "" && old.FollowUp == topicSkipped && !asksFollowUp(t.Question):
 				// The follow-up was kept quiet this time. It is still skipped.
 				section := t.Question.Section
 				next.Question, next.Choice, next.FollowUp = old.Question, old.Choice, old.FollowUp

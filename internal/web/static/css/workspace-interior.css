@@ -116,6 +116,12 @@
   color: var(--wi-accent);
   margin-inline-end: 0.25rem;
 }
+[data-documents-guide] {
+  max-width: min(100%, 17rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ws-interior button.wi-primary {
   background: var(--wi-accent);
   color: var(--wi-on-accent);
@@ -182,13 +188,15 @@
   .ws-interior > header {
     gap: 8px;
   }
-  [data-interior="documents"] > header:has([data-documents-first-look]) {
+  [data-interior="documents"] > header:has([data-documents-first-look], [data-documents-guide]) {
     flex-wrap: wrap;
   }
-  [data-interior="documents"] > header:has([data-documents-first-look]) button {
+  [data-interior="documents"]
+    > header:has([data-documents-first-look], [data-documents-guide])
+    button {
     padding-inline: 0.55rem;
   }
-  [data-interior="documents"] > header:has([data-documents-first-look]) i {
+  [data-interior="documents"] > header:has([data-documents-first-look], [data-documents-guide]) i {
     display: none;
   }
   [data-interior="documents"]:has([data-documents-first-look]) .wi-desk {
@@ -209,7 +217,9 @@
 }
 
 @container (max-width: 410px) {
-  [data-interior="documents"] > header:has([data-documents-first-look]) > div {
+  [data-interior="documents"]
+    > header:has([data-documents-first-look], [data-documents-guide])
+    > div {
     flex-basis: calc(100% - 52px);
   }
   [data-interior="documents"] > header button {

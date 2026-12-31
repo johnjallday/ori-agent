@@ -130,7 +130,7 @@ export function nameRequest({
   function describeRequest() {
     purpose.textContent = guide ? 'Suggest tags instead' : 'Draft BASE.md instead';
     prompt.textContent = guide
-      ? 'Explain what these names suggest about Documents. Group items by purpose and how to handle them. Flag possible app dependencies, loose files and similar versions. Show your evidence, distinguish guesses and ask one specific question if needed. Leave everything in place.'
+      ? 'Explain what these names suggest about Documents. Group items by purpose and how to handle them. Flag possible app dependencies, loose files and similar versions. Show your evidence, distinguish guesses and ask up to three questions where the names leave a choice open. Leave everything in place.'
       : grouping
         ? 'Based on these names, suggest a few meaningful tags to help me find related folders. For each tag, list the folders it fits and briefly explain why.'
         : 'Look for patterns in these names. Leave out any you’re unsure about.';

@@ -90,7 +90,7 @@
       text-overflow: ellipsis;
     }
     & strong::after {
-      content: "   /   First look";
+      content: var(--place, "   /   First look");
       white-space: pre;
     }
     & [data-documents-close] {
@@ -1150,8 +1150,277 @@
   }
 }
 
-#workspaceDocumentsLook [data-documents-report][data-screen="guide"] {
+#workspaceDocumentsLook:has([data-screen="teach"]) {
+  --place: "   /   Guide";
+}
+
+#workspaceDocumentsLook [data-documents-report]:is([data-screen="guide"], [data-screen="teach"]) {
   overflow-wrap: anywhere;
+  & .doc-question-bar {
+    justify-content: flex-start;
+    gap: 0.35rem 0.9rem;
+    & strong {
+      color: var(--gold);
+      font-size: 0.8rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    & .btn {
+      margin-inline-start: auto;
+    }
+  }
+  & .doc-question {
+    margin-top: 0.35rem;
+    font-size: clamp(1.3rem, 3.2vw, 1.65rem);
+    text-wrap: balance;
+    outline: 0;
+  }
+  & .doc-options {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 0.65rem;
+    margin-block: 1.1rem;
+    &:has(.is-item:nth-child(3)) .is-item {
+      grid-column: span 2;
+    }
+  }
+  & .doc-option {
+    grid-column: span 3;
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    margin: 0;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--edge);
+    border-radius: 0.8rem;
+    background: var(--well);
+    color: var(--heading);
+    cursor: pointer;
+    &:hover {
+      border-color: var(--muted);
+    }
+    &:has(input:checked) {
+      border-color: var(--mint);
+      background: var(--wash);
+      box-shadow: inset 0 0 0 1px var(--mint);
+    }
+    &:has(input:focus-visible) {
+      outline: 3px solid var(--mint);
+      outline-offset: 2px;
+    }
+    & input {
+      flex: none;
+      width: 1.15rem;
+      height: 1.15rem;
+      accent-color: var(--mint);
+      outline: 0;
+    }
+    & .doc-option-art {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 4rem;
+      color: var(--gold);
+      font-size: 2.1rem;
+    }
+    & .shelf-art {
+      width: 100%;
+    }
+    & .doc-option-text {
+      min-width: 0;
+      line-height: 1.35;
+    }
+    & small {
+      display: block;
+      margin-top: 0.15rem;
+      color: var(--muted);
+    }
+    &.is-item input {
+      order: 1;
+      margin-inline-start: auto;
+    }
+    &.is-plain {
+      background: none;
+      font-weight: 600;
+    }
+  }
+  & .doc-guidance {
+    padding: 0.7rem 1rem 0.8rem;
+    border: 0;
+    border-inline-start: 3px solid var(--mint);
+    border-radius: 0 0.65rem 0.65rem 0;
+    background: var(--wash);
+    color: var(--heading);
+    &.is-tentative {
+      background: var(--well);
+    }
+    & .doc-between {
+      min-height: 2.1rem;
+    }
+    & strong {
+      color: var(--mint);
+      font-size: 0.9rem;
+    }
+    & p {
+      margin: 0.15rem 0 0;
+    }
+  }
+  & .doc-guidance-field {
+    & textarea {
+      resize: vertical;
+      font-size: 1rem;
+    }
+    & small {
+      display: block;
+      margin-top: 0.3rem;
+      text-align: end;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    & small.is-over {
+      color: var(--gold);
+      font-weight: 600;
+    }
+  }
+  & .doc-guide-preview,
+  & .doc-guide-topics {
+    border: 0;
+    margin: 0.6rem 0 0;
+    padding: 0;
+    & summary {
+      color: var(--mint);
+      width: fit-content;
+      padding-block: 0.35rem;
+    }
+    & pre {
+      margin: 0.3rem 0 0;
+      white-space: pre-wrap;
+    }
+  }
+  & .doc-guide-topics .doc-between {
+    flex-wrap: nowrap;
+    padding-block: 0.35rem;
+    border-top: 1px solid var(--edge);
+    color: var(--heading);
+    & .btn {
+      flex: none;
+    }
+  }
+  & .doc-aside {
+    margin-top: 0.8rem;
+    font-size: 0.86rem;
+  }
+  & .doc-question-actions > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+  & .doc-guide-badge {
+    flex: none;
+    padding: 0.1rem 0.45rem;
+    border-radius: 0.35rem;
+    background: var(--wash);
+    color: var(--mint) !important;
+    font-size: 0.75rem;
+    font-weight: 600 !important;
+  }
+  & .doc-guide-aside {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: 0.55rem;
+    padding: 0.4rem 0.75rem;
+    border-radius: 0.55rem;
+    background: var(--well);
+    & .btn {
+      flex: none;
+      color: var(--mint) !important;
+      background: none !important;
+      border-color: transparent;
+      font-weight: 600;
+    }
+  }
+  & .doc-guide-add {
+    & > .btn {
+      font-weight: 600;
+    }
+    & > label {
+      padding: 0 !important;
+      margin-block: 0.4rem 0.25rem;
+      color: var(--heading);
+      font-weight: 600;
+    }
+    & > input {
+      margin-bottom: 0.6rem;
+    }
+  }
+  & .doc-guide-changes {
+    margin-top: 0.9rem;
+    padding: 0.7rem 1rem;
+    border: 1px solid var(--edge);
+    border-radius: 0.65rem;
+    background: var(--well);
+    & strong {
+      color: var(--heading);
+    }
+    & .doc-guide-change {
+      margin-top: 0.55rem;
+    }
+    & small {
+      margin-inline-start: 0.5rem;
+      color: var(--gold);
+      font-weight: 600;
+    }
+    & del,
+    & ins {
+      display: block;
+      text-decoration: none;
+      padding-inline-start: 0.7rem;
+      border-inline-start: 2px solid var(--edge);
+    }
+    & del {
+      color: var(--muted);
+      text-decoration: line-through;
+    }
+    & ins {
+      color: var(--heading);
+      border-color: var(--mint);
+    }
+  }
+  @media (max-width: 540px) {
+    & .doc-options {
+      gap: 0.5rem;
+      &:has(.is-item:nth-child(3)) .is-item {
+        grid-column: span 3;
+      }
+    }
+    & .doc-option {
+      position: relative;
+      gap: 0.55rem;
+      padding: 0.6rem;
+      font-size: 0.88rem;
+      &.is-item {
+        flex-direction: column;
+        justify-content: center;
+        text-align: center;
+      }
+      &.is-item input {
+        position: absolute;
+        top: 0.55rem;
+        inset-inline-end: 0.55rem;
+      }
+    }
+    & .doc-question-actions > div {
+      flex: 1 1 100%;
+    }
+    & .doc-question-actions .btn {
+      flex: 1;
+    }
+    & .doc-guide-aside {
+      flex-wrap: wrap;
+    }
+  }
   & .doc-guide-location {
     margin: 0.8rem 0 0.45rem;
     padding: 0.65rem 0.8rem;

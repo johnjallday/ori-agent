@@ -259,12 +259,12 @@ export function interiorHTML(c) {
   if (!room) return '';
   const manager = c.page.documentsManager;
   const guide = manager?.openGuide
-    ? '<button type="button" data-documents-guide aria-haspopup="dialog"><i class="bi bi-file-earmark-text" aria-hidden="true"></i> BASE.md</button>'
+    ? `<button type="button" data-documents-guide aria-haspopup="dialog"><i class="bi bi-mortarboard" aria-hidden="true"></i> Teach ${text(manager.name)}</button>`
     : '';
-  const look = manager?.openFirstLook
-    ? '<button type="button" data-documents-first-look aria-haspopup="dialog"><i class="bi bi-binoculars" aria-hidden="true"></i> First look</button>' +
-      guide
-    : '';
+  const look =
+    (manager?.openFirstLook
+      ? '<button type="button" data-documents-first-look aria-haspopup="dialog"><i class="bi bi-binoculars" aria-hidden="true"></i> First look</button>'
+      : '') + guide;
   // A metadata-only manager can still open the report without a Library.
   if (manager?.libraryUnavailable) return look ? `<div class="wi-look-only">${look}</div>` : '';
   const { title, art } = rooms[room.kind];
