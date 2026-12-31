@@ -1,5 +1,38 @@
 import { nameIcon, reviewFolders } from './documents-names.js';
 
+// What the owner left out. It outlives one request, so a retry or another look
+// at the same names never puts anything back. With a `key` this browser keeps it.
+export function nameChoices(key = '') {
+  const choices = {
+    out: new Set(), // at the top of Documents
+    inside: new Map(), // folder → name → checked
+    include: true, // names inside folders
+    rest: true, // a name inside a folder the owner said nothing about
+    keep() {
+      if (!key) return;
+      const inside = [...choices.inside].map(([folder, said]) => [folder, [...said]]);
+      const { include, rest } = choices;
+      try {
+        localStorage.setItem(key, JSON.stringify({ out: [...choices.out], inside, include, rest }));
+      } catch {
+        /* storage unavailable */
+      }
+    }
+  };
+  try {
+    const { out, inside, include, rest } = JSON.parse(key && localStorage.getItem(key));
+    Object.assign(choices, {
+      out: new Set(out),
+      inside: new Map(inside.map(([folder, said]) => [folder, new Map(said)])),
+      include: include !== false,
+      rest: rest !== false
+    });
+  } catch {
+    /* nothing kept yet */
+  }
+  return choices;
+}
+
 // The checked names form the request, here or in the manager's chat (`guide`).
 // The server supplies the exact instructions,
 // model and payload, and is the only authority for a send approval.
@@ -9,7 +42,7 @@ export function nameRequest({
   panel,
   manager,
   data,
-  excludedNames,
+  choices = nameChoices(),
   refresh,
   guide = false
 }) {
@@ -22,7 +55,6 @@ export function nameRequest({
   const names = data.review_names || [];
   const listings = new Map();
   const unavailable = new Set();
-  let includeInside = true;
   const toggles = new Map();
   let active = '';
   const compose = node('section', '', 'doc-request');
@@ -47,15 +79,27 @@ export function nameRequest({
   const scope = node('div', '', 'doc-request-row doc-inside-scope');
   const scopeText = node('small', '');
   const scopeAction = link('', () => {
-    setInside(!includeInside);
+    setInside(!choices.include);
     close();
   });
   scope.append(scopeText, scopeAction);
   function setInside(include) {
-    includeInside = include;
+    choices.include = choices.rest = include;
+    choices.inside.clear();
     unavailable.clear();
-    for (const group of listings.values())
-      group.selected = new Set(include ? group.names.map(item => item.name) : []);
+    for (const [folder, group] of listings) group.selected = chosenIn(folder, group.names);
+  }
+  function chosenIn(folder, list) {
+    const said = choices.inside.get(folder);
+    return new Set(list.map(item => item.name).filter(name => said?.get(name) ?? choices.rest));
+  }
+  function choose(folder, name, checked) {
+    if (checked) choices.include = true;
+    if (!choices.inside.has(folder)) choices.inside.set(folder, new Map());
+    choices.inside.get(folder).set(name, checked);
+    const { selected } = listings.get(folder);
+    if (checked) selected.add(name);
+    else selected.delete(name);
   }
   const files = node('div', '', 'doc-request-files');
   const inside = node('section', '', 'doc-inside');
@@ -63,11 +107,9 @@ export function nameRequest({
   const bulk = link('', () => {
     const group = listings.get(active);
     const checked = !group.selected.size;
-    if (checked) includeInside = true;
     for (const box of inside.querySelectorAll('input')) {
       box.checked = checked;
-      if (checked) group.selected.add(box.value);
-      else group.selected.delete(box.value);
+      choose(active, box.value, checked);
     }
     refresh();
   });
@@ -86,7 +128,7 @@ export function nameRequest({
   }
   const boxes = names.map(name => {
     const folder = folders.has(name);
-    const { label, input } = option(name, folder, !excludedNames.has(name), checked => {
+    const { label, input } = option(name, folder, !choices.out.has(name), checked => {
       if (!checked && active === name) return close();
       refresh();
     });
@@ -159,10 +201,7 @@ export function nameRequest({
           item.folder,
           group.selected.has(item.name),
           checked => {
-            if (checked) {
-              includeInside = true;
-              group.selected.add(item.name);
-            } else group.selected.delete(item.name);
+            choose(name, item.name, checked);
             refresh();
           }
         );
@@ -272,9 +311,10 @@ export function nameRequest({
     model,
     prepare() {
       for (const box of boxes) {
-        if (box.checked) excludedNames.delete(box.value);
-        else excludedNames.add(box.value);
+        if (box.checked) choices.out.delete(box.value);
+        else choices.out.add(box.value);
       }
+      choices.keep();
       const roots = boxes.filter(box => box.checked).map(box => box.value);
       all.textContent = roots.length ? 'Clear all' : 'Select all';
       const groups = updateInside();
@@ -307,21 +347,22 @@ export function nameRequest({
       if (guide) selection.guide = true;
       const describe = () => `${count.textContent} ${limits.textContent}`;
       const lookup = parents.filter(
-        name => (includeInside || name === active) && !listings.has(name) && !unavailable.has(name)
+        name =>
+          (choices.include || name === active) && !listings.has(name) && !unavailable.has(name)
       );
       const missing = parents.filter(
-        name => unavailable.has(name) && (includeInside || name === active)
+        name => unavailable.has(name) && (choices.include || name === active)
       );
       const partial = parents.some(name => listings.get(name)?.partial);
       scope.hidden =
         !parents.length ||
-        (includeInside &&
+        (choices.include &&
           !lookup.length &&
           !missing.length &&
           !partial &&
           !parents.some(name => listings.get(name)?.names.length));
-      scopeAction.textContent = includeInside ? 'Top level only' : 'Include all inside';
-      scopeText.textContent = includeInside
+      scopeAction.textContent = choices.include ? 'Top level only' : 'Include all inside';
+      scopeText.textContent = choices.include
         ? `Includes ${inner.length} ${inner.length === 1 ? 'name' : 'names'} from inside folders${partial ? ' · Partial listing' : ''}`
         : 'Only top-level names selected';
       if (lookup.length) {
@@ -333,7 +374,7 @@ export function nameRequest({
         if (unavailable.has(active)) hint.textContent = 'Couldn’t list this folder.';
         return {
           description: describe(),
-          error: `Couldn’t list names inside ${missing.length === 1 ? missing[0] : missing.length + ' folders'}. ${includeInside ? 'Retry or choose Top level only.' : 'Retry or close the folder.'}`,
+          error: `Couldn’t list names inside ${missing.length === 1 ? missing[0] : missing.length + ' folders'}. ${choices.include ? 'Retry or choose Top level only.' : 'Retry or close the folder.'}`,
           retry: () => {
             unavailable.clear();
             refresh();
@@ -355,7 +396,7 @@ export function nameRequest({
         listing.names.sort((a, b) => Number(Boolean(b.folder)) - Number(Boolean(a.folder)));
         listings.set(folder, {
           ...listing,
-          selected: new Set(includeInside ? listing.names.map(item => item.name) : [])
+          selected: chosenIn(folder, listing.names)
         });
       }
       if (active && lookup.includes(active) && listings.has(active)) expand(active);

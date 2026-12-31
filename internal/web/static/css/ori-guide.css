@@ -3623,9 +3623,20 @@ body.home-command-page .personal-assistant-launcher__avatar[data-assistant-face]
   margin-top: 4px;
   color: var(--pa-ink-dim);
   font-size: 13px;
-  & .documents-talk__quiet {
-    margin-inline-end: -10px;
-  }
+}
+.documents-talk__leave {
+  display: flex;
+  margin-inline: auto -10px;
+}
+/* Asked where a save reports, so it stays beside the button that was pressed. */
+.documents-words-check {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 4px;
+}
+.documents-talk .documents-words-check {
+  margin-inline-start: -10px;
 }
 .documents-talk__row > .documents-talk__quiet:first-child {
   margin-inline-start: -10px;

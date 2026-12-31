@@ -1,12 +1,15 @@
 // The manager asks, in its own chat, what the names in Documents can't say.
 //
 // The questions, the answers and the review are drawn here and stay on this
-// device until the owner saves them. No answer is a chat message, and none
-// reaches a model. Only the owner's own questions are sent, as ordinary chat.
+// device until the owner saves them. No answer is a chat message. A saved guide
+// goes to the manager's model with every chat here, so words the owner typed get
+// the private records check when they save. Their own questions are sent as
+// ordinary chat, which has that check already.
 import { guideRequest } from './base-guide-request.js';
 import { askAboutNames, namesToAskAbout } from './documents-chat-names.js';
 import { reviewContent } from './documents-chat-review.js';
 import { localThread } from './documents-chat-thread.js';
+import { nameChoices } from './documents-request.js';
 import {
   askFirst,
   explain,
@@ -17,6 +20,7 @@ import {
   oneLine,
   openTopic,
   openTopics,
+  plainTitle,
   reviewRows,
   sameMatter,
   settledTopics,
@@ -32,10 +36,7 @@ const capital = text => text[0].toUpperCase() + text.slice(1);
 export function titleFor(text, sections = [], names = []) {
   const named = list =>
     list.filter(name => mentions(text, name)).sort((a, b) => b.length - a.length)[0];
-  const plain = (named(names) || '')
-    .replace(/\.[a-z0-9]{1,5}$/i, '')
-    .replace(/[/\\?#@\s]+/g, ' ')
-    .trim();
+  const plain = plainTitle(named(names) || '');
   return named(sections) || Array.from(plain).slice(0, 80).join('') || 'How I work';
 }
 
@@ -73,7 +74,8 @@ function conversation(id, manager) {
   };
   const thread = localThread({ manager, shown: () => Boolean(panel()?.showsLocalTalk?.(local)) });
   const { node, button, primary, choice, group } = thread;
-  const excluded = new Set();
+  const leftOut = nameChoices(`ori.documentsLook.leftOut.${id}`); // names not to send
+  const drafts = {}; // edits in the guide window, while the owner looks in here
   const notes = new Map(); // the line under each answer
   let ctx = {};
   let state = null; // the guide as saved
@@ -88,6 +90,7 @@ function conversation(id, manager) {
   let paint = () => {};
 
   const saved = () => state?.project_guide?.projects || [];
+  const unsaved = () => round.own.length > 0 || round.talk.questions().some(round.talk.answered);
   const seeGuide = () => button('See my guide', () => ctx.openGuide());
 
   function listen(placeholder, use, remembering = false) {
@@ -113,11 +116,10 @@ function conversation(id, manager) {
           .questions()
           .some(q => round.talk.answered(q) && sameMatter(namesOf(q), namesOf(topic.question)))
     ).length;
-    const unsaved = round.own.length || round.talk.questions().some(round.talk.answered);
     paint(
       waiting
         ? `${waiting} ${waiting === 1 ? 'question' : 'questions'}`
-        : unsaved
+        : unsaved()
           ? 'Not saved yet'
           : ''
     );
@@ -182,7 +184,10 @@ function conversation(id, manager) {
       if (mine === turn) trouble(error, greet);
       return;
     }
-    if (mine !== turn || unapproved(greet)) return;
+    if (mine !== turn) return;
+    // Whatever got in between, their answers come first. Nothing else drops them.
+    if (unsaved()) return next();
+    if (unapproved(greet)) return;
     const waiting = openTopics(state.topics);
     if (saved().length || waiting.length) comeBack(waiting);
     else
@@ -257,13 +262,13 @@ function conversation(id, manager) {
       );
       return;
     }
-    for (const name of look.withheld || []) excluded.add(name);
+    for (const name of look.withheld || []) leftOut.out.add(name);
     stop();
     stop = askAboutNames(thread, {
       id,
       manager: manager.name,
       look,
-      excluded,
+      choices: leftOut,
       greeting,
       present,
       received: guide => void received(guide),
@@ -336,12 +341,18 @@ function conversation(id, manager) {
           choice('Ask me each time', () => answer(q, askFirst))
         )
       );
+    const left = plan.filter(item => !talk.answered(item) && !talk.skipped(item)).length;
     const again = q.again === 'answered';
     content.push(
       group(
         'under',
         node('span', choices.length ? 'Or type your own answer below.' : 'Type your answer below.'),
-        button(again ? 'Keep my answer' : 'Skip', () => skip(q))
+        // The rest stays open, and waits on the Teach button.
+        group(
+          'leave',
+          ...(left > 1 || unsaved() ? [button('Enough for now', enough)] : []),
+          button(again ? 'Keep my answer' : 'Skip', () => skip(q))
+        )
       )
     );
     const row = thread.card(content, heading);
@@ -349,6 +360,11 @@ function conversation(id, manager) {
       answer(q, explain, words)
     );
     present(row, () => question(q));
+  }
+
+  function enough() {
+    listen('');
+    void review();
   }
 
   const redo = (label, q) => {
@@ -389,23 +405,30 @@ function conversation(id, manager) {
     );
     notes.set(q, row);
     if (!kept && !q.parent && state)
-      guideRequest(id, {
+      dismiss(topic, round.evidence).catch(() => {
+        row.querySelector('span span').textContent =
+          'I couldn’t save that you skipped this, so I may ask it again.';
+      });
+    next();
+  }
+
+  // A guide saved elsewhere in the meantime is no reason to lose a skip.
+  async function dismiss(topic, evidence, retry = true) {
+    try {
+      const result = await guideRequest(id, {
         action: 'skip_guide_topic',
         revision: state.revision,
         topics: [topic],
-        ...(round.evidence && { evidence: round.evidence })
-      }).then(
-        result => {
-          if (state.revision !== result.revision) return;
-          state.topics = result.topics;
-          changed();
-        },
-        () => {
-          row.querySelector('span span').textContent =
-            'I couldn’t save that you skipped this, so I may ask it again.';
-        }
-      );
-    next();
+        ...(evidence && { evidence })
+      });
+      if (state.revision !== result.revision) return;
+      state.topics = result.topics;
+      changed();
+    } catch (error) {
+      if (error.status !== 409 || !retry) throw error;
+      await load();
+      await dismiss(topic, evidence, false);
+    }
   }
 
   function tell() {
@@ -512,6 +535,7 @@ function conversation(id, manager) {
     const row = thread.card(
       reviewContent(thread, {
         rows,
+        manager: manager.name,
         kept: round.kept,
         original: state.project_guide,
         title,
@@ -630,7 +654,8 @@ function conversation(id, manager) {
   });
 
   return {
-    excluded,
+    choices: leftOut,
+    drafts,
     use(context) {
       ctx = context;
     },

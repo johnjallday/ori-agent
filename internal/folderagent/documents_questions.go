@@ -122,14 +122,33 @@ func (s DocumentsGuideSection) MentionedIn(text string) bool {
 	return slices.ContainsFunc(s.Names, func(name string) bool { return mentionsFolder(text, name) })
 }
 
-// DefersGuidance reports whether saved guidance only puts a decision off, with
-// or without the names it opens with.
+// DefersGuidance reports whether saved guidance leaves a decision open, with or
+// without the names it opens with. "Confirm which one is final" does, whatever
+// stands beside it. "Check with me before sending" only does on its own. Being
+// asked each time is a decision.
 func DefersGuidance(text string) bool {
 	if _, rest, ok := strings.Cut(text, " — "); ok {
 		text = rest
 	}
-	return guideDefers.MatchString(text)
+	decided := false
+	for _, line := range sentenceEnd.Split(text, -1) {
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "":
+		case askEachTime.MatchString(line) || !guideDefers.MatchString(line):
+			decided = true
+		case openChoice.MatchString(line):
+			return true
+		}
+	}
+	return !decided
 }
+
+var (
+	sentenceEnd = regexp.MustCompile(`[.!?]+(?:\s+|$)`)
+	askEachTime = regexp.MustCompile(`(?i)^(?:(?:please|always) )?ask me (?:each|every) time\b`)
+	openChoice  = regexp.MustCompile(`(?i)\b(?:which|whether)\b`)
+)
 
 // SettledIn reports whether guidance still answers a question, whatever its
 // section is called now. Naming one of several items is not enough.

@@ -9,6 +9,7 @@ import {
   interview,
   openTopic,
   openTopics,
+  plainTitle,
   reviewRows,
   sameMatter,
   settledTopics,
@@ -392,9 +393,13 @@ test('a new answer never stands beside the opposite one', () => {
     body('Prints, Exports — Use Prints for approved work.', { ...mixes(), again: 'skipped' }),
     'Prints, Exports — Use Exports for approved work.'
   );
-  // Taught in chat before First look asked. The rest of it stays.
+  // Answered before, and put in other words since. The rest of it stays.
   assert.equal(
-    body('Use Exports for client-ready mixes, always. Never send stems.', mixes(), 0),
+    body(
+      'Use Exports for client-ready mixes, always. Never send stems.',
+      { ...mixes(), earlier: mixes() },
+      0
+    ),
     'Use Prints for approved work. Never send stems.'
   );
   // A name inside a longer word is another matter.
@@ -402,6 +407,32 @@ test('a new answer never stands beside the opposite one', () => {
     body('Label Blueprints by date', mixes()),
     'Label Blueprints by date. Use Exports for approved work.'
   );
+});
+
+test('an answer never takes out what the owner taught without being asked', () => {
+  const row = (description, pick = 0) =>
+    reviewRows({
+      saved: [{ title: 'Client mixes', description }],
+      talk: answered(mixes(), pick)
+    })[0];
+  const rule = 'Never send anything in Prints without a signed contract.';
+  const kept = row(rule);
+  assert.equal(kept.body, `${rule} Use Prints for approved work.`);
+  assert.equal(kept.overlap, 'Prints');
+  const first = 'Ask me before sending Prints.';
+  assert.equal(row(first).body, `${first} Use Prints for approved work.`);
+  // A line that only put the choice off has its answer now.
+  const open = row('Confirm whether Prints or Exports is approved.');
+  assert.equal(open.body, 'Prints, Exports — Use Prints for approved work.');
+  assert.equal(open.overlap, undefined);
+});
+
+test('a heading made from a file name is one the host accepts', () => {
+  assert.equal(plainTitle('Notes.md'), 'Notes');
+  assert.equal(plainTitle('studio.example.com: old'), 'studio example com old');
+  const talk = answered(question('Records', ['Receipts', 'Statements']), 0);
+  const notes = { title: 'Records', names: ['Notes.md'], guidance: 'Skip it.' };
+  assert.equal(reviewRows({ talk, guesses: [notes] })[1].title, 'Records (Notes)');
 });
 
 test('two answers in one section keep each other', () => {
@@ -414,7 +445,7 @@ test('two answers in one section keep each other', () => {
   const saved = [{ title: 'Client mixes', description: 'Use Exports for everything.' }];
   assert.equal(
     reviewRows({ saved, talk })[0].body,
-    'Prints, Exports, Finals — Use Prints for approved work. Send the MP3 from Prints. Use Finals for approved work.'
+    'Use Exports for everything. Use Prints for approved work. Send the MP3 from Prints. Use Finals for approved work.'
   );
 });
 

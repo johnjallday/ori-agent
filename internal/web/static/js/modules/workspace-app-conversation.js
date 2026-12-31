@@ -522,12 +522,20 @@ if (typeof window !== 'undefined') {
   window.addEventListener?.('ori:vault-locked', event => active?.conceal?.(event.detail));
   window.addEventListener?.('pagehide', () => active?.conceal?.());
 }
+function recordsHere() {
+  const host = globalThis.document?.querySelector?.('.workspace-design-slot');
+  const ws = globalThis.window?.workspaceCommand?.page?.workspace;
+  return host ? !host.blank : Boolean(ws && isOrdinaryWorkspace(ws));
+}
+// The check a message gets, for words that reach a model in another way.
+export const mayBePrivate = text => Boolean(operationRoute(text, recordsHere()));
+
 export function routeRecordTurn(text, context, entry, choose, unavailable) {
   const host = document.querySelector('.workspace-design-slot');
   const ws = window.workspaceCommand?.page?.workspace;
   const kind = operationRoute(
     text,
-    host ? !host.blank : Boolean(ws && isOrdinaryWorkspace(ws)),
+    recordsHere(),
     active?.card.isConnected && active.accepts?.(text)
   );
   if (!kind) return false;

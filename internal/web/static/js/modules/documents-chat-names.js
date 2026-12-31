@@ -11,13 +11,17 @@ export const namesToAskAbout = look => look?.guide_names || look?.review_names |
 // questions, and `instead` lets them teach the manager without a model.
 export function askAboutNames(
   thread,
-  { id, manager, look, excluded, greeting, present, received, instead, again }
+  { id, manager, look, choices, greeting, present, received, instead, again }
 ) {
   const { node, button, primary, group } = thread;
   let job = null;
+  let place = 'my model';
   const where = node('p', '');
-  const say = place => {
-    where.textContent = `OK if I look for questions? The names go to ${place}. I won’t open any files.`;
+  // Names inside folders go too, so the card says so before anything is opened.
+  const say = (top = 0, inside = 0) => {
+    const deep = inside ? ` and ${inside} one level inside its folders` : '';
+    const which = top ? ` That’s ${top} at the top of Documents${deep}.` : '';
+    where.textContent = `OK if I look for questions? The names go to ${place}.${which} I won’t open any files.`;
   };
   const how = node('details', '', 'documents-talk__how');
   how.hidden = true;
@@ -38,7 +42,7 @@ export function askAboutNames(
     panel: names,
     manager,
     data: look.guide_names ? { ...look, review_names: look.guide_names, reused: [] } : look,
-    excludedNames: excluded,
+    choices,
     refresh: () => void refresh(),
     guide: true
   });
@@ -57,10 +61,10 @@ export function askAboutNames(
       if (!signal.aborted) view.loaded(lookup, listings);
       return;
     }
-    const total = selection
-      ? selection.names.length +
-        (selection.inside || []).reduce((sum, folder) => sum + folder.names.length, 0)
-      : 0;
+    const top = selection?.names.length || 0;
+    const inside = (selection?.inside || []).reduce((sum, folder) => sum + folder.names.length, 0);
+    const total = top + inside;
+    say(top, inside);
     send.textContent = total
       ? `Ask me about ${total === 1 ? 'this name' : `these ${total} names`}`
       : 'Choose at least one name';
@@ -83,9 +87,9 @@ export function askAboutNames(
       return;
     }
     if (signal.aborted) return;
-    const model = `${plan.provider} · ${plan.model}`;
-    view.show(plan, model);
-    say(model);
+    place = `${plan.provider} · ${plan.model}`;
+    view.show(plan, place);
+    say(top, inside);
     how.hidden = !plan.codex_cli;
     how.replaceChildren(node('summary', 'How it’s sent'), node('p', codex));
     send.disabled = false;
@@ -152,7 +156,7 @@ export function askAboutNames(
     }
   }
 
-  say('my model');
+  say();
   const actions = group('row', send, pick);
   const row = thread.card(
     [...greeting.map(text => node('p', text)), where, how, names, status, actions],

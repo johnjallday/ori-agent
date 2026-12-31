@@ -1,5 +1,6 @@
 import { guideRequest } from './base-guide-request.js';
 import { guidanceField } from './documents-guidance-field.js';
+import { checkWords, typedWords } from './documents-private-words.js';
 import {
   guideChanges,
   guideLimit,
@@ -67,7 +68,9 @@ export function titleProblem(value, taken) {
   const title = oneLine(value);
   if (!title) return 'Name what this guidance is about.';
   if (Array.from(title).length > 80) return 'Use a shorter name.';
-  if (/[/\\?#@]/.test(title)) return 'Leave out / \\ ? # and @.';
+  if (/[/\\?#@:]/.test(title)) return 'Leave out / \\ ? # @ and :';
+  if (/[\p{L}\p{N}-]\.[\p{L}\p{N}-]|www\./iu.test(title))
+    return 'Leave out dots inside words, as in a web address or a file name.';
   if (taken.some(name => name.toLowerCase() === title.toLowerCase()))
     return `“${title}” is already in the guide. Edit it above.`;
   return '';
@@ -75,11 +78,33 @@ export function titleProblem(value, taken) {
 
 // The whole guide in one window: read it, edit it, add to it, and approve a
 // BASE.md that came from outside Ori. Questions are asked in the chat (`talk`).
-export function documentsGuide({ node, button, panel, start, back, id, manager, saved, talk }) {
-  const kept = new Map(); // edits and exclusions, by section title
-  const own = []; // guidance the owner added
-  let adding = null;
+export function documentsGuide({
+  node,
+  button,
+  panel,
+  start,
+  back,
+  id,
+  manager,
+  saved,
+  talk,
+  drafts = {}
+}) {
+  // Edits last as long as the window. Going to the chat from here keeps them
+  // for the way back.
+  const {
+    kept,
+    own,
+    adding: unfinished = null
+  } = drafts.kept ? drafts : { kept: new Map(), own: [] };
+  const resumed = Boolean(kept.size || own.length || unfinished);
+  for (const key of Object.keys(drafts)) delete drafts[key];
+  let adding = unfinished;
   let state;
+  const ask = topic => {
+    Object.assign(drafts, { kept, own, adding });
+    talk(topic);
+  };
 
   const icon = (name, style = '') => {
     const art = node('i', '', `bi bi-${name} ${style}`);
@@ -233,6 +258,7 @@ export function documentsGuide({ node, button, panel, start, back, id, manager, 
         'doc-lead'
       )
     );
+    if (resumed) panel.append(node('p', 'Your unsaved changes are still here.', 'doc-note'));
 
     const list = node('div', '', 'doc-guide');
     const source = node('details', '', 'doc-guide-preview');
@@ -262,36 +288,44 @@ export function documentsGuide({ node, button, panel, start, back, id, manager, 
     });
     const save = button(
       'Save BASE.md',
-      async () => {
-        const { guide: project } = guideExport(rows, original);
-        const controls = [...panel.querySelectorAll('button,input,textarea')].filter(
-          el => !el.disabled
-        );
-        for (const control of controls) control.disabled = true;
-        status.textContent = 'Saving BASE.md…';
-        try {
-          const result = await guideRequest(id, {
-            action: replacing ? 'replace_documents_guide' : 'save_documents_guide',
-            revision: state.revision,
-            write_base_md: true,
-            project_guide: project
-          });
-          if (panel.contains(title)) finish(result);
-        } catch (e) {
-          if (!panel.contains(title)) return;
-          for (const control of controls) control.disabled = false;
-          status.textContent = e.message;
-          if (e.status !== 409) return;
-          status.textContent =
-            'BASE.md or the workspace changed, so nothing was saved. Your changes are still here. ';
-          const latest = button('Review the latest version', open);
-          status.append(latest);
-          save.disabled = true;
-          latest.focus();
-        }
-      },
+      () =>
+        checkWords(typedWords(rows), {
+          manager,
+          status,
+          button,
+          save: write,
+          back: () => save.focus()
+        }),
       true
     );
+    async function write() {
+      const { guide: project } = guideExport(rows, original);
+      const controls = [...panel.querySelectorAll('button,input,textarea')].filter(
+        el => !el.disabled
+      );
+      for (const control of controls) control.disabled = true;
+      status.textContent = 'Saving BASE.md…';
+      try {
+        const result = await guideRequest(id, {
+          action: replacing ? 'replace_documents_guide' : 'save_documents_guide',
+          revision: state.revision,
+          write_base_md: true,
+          project_guide: project
+        });
+        if (panel.contains(title)) finish(result);
+      } catch (e) {
+        if (!panel.contains(title)) return;
+        for (const control of controls) control.disabled = false;
+        status.textContent = e.message;
+        if (e.status !== 409) return;
+        status.textContent =
+          'BASE.md or the workspace changed, so nothing was saved. Your changes are still here. ';
+        const latest = button('Review the latest version', open);
+        status.append(latest);
+        save.disabled = true;
+        latest.focus();
+      }
+    }
     function update() {
       const { guide: project, text, error } = guideExport(rows, original);
       const total = rows.filter(r => r.checked).length;
@@ -341,7 +375,7 @@ export function documentsGuide({ node, button, panel, start, back, id, manager, 
       status,
       button('Close', back),
       count,
-      ...(talk ? [button(`Talk with ${manager}`, () => talk())] : []),
+      ...(talk ? [button(`Talk with ${manager}`, () => ask())] : []),
       copy,
       save
     );
@@ -511,7 +545,7 @@ export function documentsGuide({ node, button, panel, start, back, id, manager, 
             action === 'Answer' ? saved : { question: saved.question, state: 'answered' };
           const { question } = openTopic(topic);
           const row = node('div', '', 'doc-between');
-          const control = button(action, () => talk(topic));
+          const control = button(action, () => ask(topic));
           control.setAttribute('aria-label', `${action}: ${question}`);
           row.append(node('span', question), control);
           box.append(row);

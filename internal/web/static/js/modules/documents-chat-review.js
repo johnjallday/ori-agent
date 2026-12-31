@@ -1,16 +1,23 @@
 import { guidanceField } from './documents-guidance-field.js';
 import { guideExport, titleProblem } from './documents-guide.js';
+import { checkWords, typedWords } from './documents-private-words.js';
 import { guideOf, oneLine } from './documents-questions.js';
 
 // The one place anything is saved: what the owner said, checked, then what the
 // manager only guesses, unchecked. Returns the card's content.
-export function reviewContent(thread, { rows, kept, original, title, notice, save, later }) {
+export function reviewContent(
+  thread,
+  { rows, manager, kept, original, title, notice, save, later }
+) {
   const { node, button, primary, group } = thread;
   const status = node('p', '', 'documents-talk__status');
   status.setAttribute('role', 'status');
   let working = false;
   let stale = notice;
-  const keep = primary('', async () => {
+  const keep = primary('', () =>
+    checkWords(typedWords(rows), { manager, status, button, save: write, back: () => keep.focus() })
+  );
+  async function write() {
     const { guide } = guideExport(guideOf(rows), original);
     working = true;
     status.textContent = 'Saving BASE.md…';
@@ -19,7 +26,7 @@ export function reviewContent(thread, { rows, kept, original, title, notice, sav
     working = false;
     stale = problem || '';
     total();
-  });
+  }
   const leave = button('Not now', later);
 
   function total() {
@@ -126,7 +133,12 @@ export function reviewContent(thread, { rows, kept, original, title, notice, sav
     part.append(text, editor);
     if (row.overlap)
       part.append(
-        node('small', `This also mentions “${row.overlap}”. Check that it still fits your answer.`)
+        node(
+          'small',
+          row.kind === 'told'
+            ? `What you taught me about “${row.overlap}” before is still here. Check that it fits your new answer.`
+            : `This also mentions “${row.overlap}”. Check that it still fits your answer.`
+        )
       );
     return part;
   }
@@ -146,7 +158,9 @@ export function reviewContent(thread, { rows, kept, original, title, notice, sav
   if (saved.length) {
     const box = node('details', '', 'documents-talk__saved');
     box.append(node('summary', `Already in your guide · ${saved.length}`), ...saved);
-    box.open = rows.some(row => row.overlap) || rows.filter(row => row.checked).length > 6;
+    box.open =
+      rows.some(row => row.kind === 'saved' && row.overlap) ||
+      rows.filter(row => row.checked).length > 6;
     content.push(box);
   }
   content.push(
@@ -154,7 +168,7 @@ export function reviewContent(thread, { rows, kept, original, title, notice, sav
     group('row', keep, leave),
     node(
       'p',
-      'Saved as BASE.md in this workspace. It never lets me open, move or share your files.',
+      'Saved as BASE.md in this workspace. My model reads it in every chat here. It never lets me open, move or share your files.',
       'documents-talk__foot'
     )
   );

@@ -14,6 +14,14 @@ const fits = value => size(value) > 0 && size(value) <= guideLimit;
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 const askEachTime = q => `Ask me each time: ${q.question}`;
 
+// The host accepts a short plain title. A file name can hold an ending, or look
+// like a web address.
+export const plainTitle = name =>
+  name
+    .replace(/\.[a-z0-9]{1,5}$/i, '')
+    .replace(/[/\\?#@:.\s]+/g, ' ')
+    .trim();
+
 export const namesOf = q => q.about || [];
 
 // The server's rule for telling a reworded question from a new one.
@@ -104,6 +112,12 @@ const withNames = (names, text) => {
 const wordsOf = q => [...(q.choices || []).map(choice => choice.guidance), askEachTime(q)];
 
 const sentences = text => text.split(/(?<=[.!?]) +/).filter(Boolean);
+// A sentence that only puts the choice off, such as "Confirm which one is final".
+// Any answer takes its place. "Ask me before sending" is a rule, and stays.
+const defers = text =>
+  /^(?:(?:please|always|first) )*(?:ask|confirm|clarify|verify|check|find out)\b.*\b(?:which|whether|what)\b/i.test(
+    text
+  );
 const bare = line => line.replace(/[.!?]+$/, '').toLowerCase();
 export const mentions = (text, name) =>
   new RegExp(
@@ -134,13 +148,14 @@ function find(parts, lines) {
 
 // Two answers to one question must never stand side by side. A new answer takes
 // the place of the earlier one, or of the saved sentences about the same items
-// when the owner put it in other words. The rest of the section stays, and the
-// review shows both versions, so nothing is replaced unseen.
+// when the owner has since put it in other words. The rest of the section stays,
+// and the review shows both versions, so nothing is replaced unseen.
 function answeredText(row, talk) {
   const known = q => [...namesOf(q), ...(q.earlier ? namesOf(q.earlier) : [])];
   const saved = row.saved || '';
   const lead = opening(saved, row.questions.flatMap(known));
   let parts = sentences(saved.slice(lead.length)).map(text => ({ text }));
+  row.overlap = undefined;
   for (const q of row.questions) {
     const before = q.earlier || q;
     const next = { text: talk.guidance(q), answer: true };
@@ -156,8 +171,15 @@ function answeredText(row, talk) {
         part => !part.answer && known(q).some(name => mentions(part.text, name))
       );
       const at = parts.indexOf(about[0]);
-      if (follows || (at < 0 && !q.changed && q.again !== 'answered')) parts.push(next);
-      else if (at < 0) parts = [...parts.filter(part => part.answer), next];
+      const renewed = q.earlier || q.changed || q.again === 'answered';
+      if (follows) parts.push(next);
+      else if (!renewed) {
+        // They taught this without being asked. Only they can tell whether it
+        // still fits, so it stays and is pointed out.
+        const stays = about.filter(part => !defers(part.text));
+        parts = [...parts.filter(part => !about.includes(part) || stays.includes(part)), next];
+        if (stays.length) row.overlap = known(q).find(name => mentions(stays[0].text, name));
+      } else if (at < 0) parts = [...parts.filter(part => part.answer), next];
       else {
         parts[at] = next;
         parts = parts.filter(part => !about.includes(part));
@@ -181,7 +203,7 @@ function answeredText(row, talk) {
 function freeTitle(rows, title, names) {
   const taken = name => rows.some(row => same(row.title, name));
   if (!taken(title)) return title;
-  const plain = (names[0] || '').replace(/[/\\?#@]+/g, ' ').trim();
+  const plain = plainTitle(names[0] || '');
   const options = [
     ...(plain ? [`${title} (${plain})`] : []),
     ...Array.from({ length: maxSections + 1 }, (_, i) => `${title} ${i + 2}`)
@@ -234,7 +256,12 @@ export function reviewRows({
     row.names = [...new Set([...(row.names || []), ...namesOf(q)])];
   }
   for (const row of rows.filter(r => r.questions))
-    Object.assign(row, { kind: 'told', text: answeredText(row, talk), checked: true });
+    Object.assign(row, {
+      kind: 'told',
+      text: answeredText(row, talk),
+      checked: true,
+      typed: row.questions.some(q => talk.picked(q) === explain)
+    });
   for (const item of own) {
     let row = rows.find(r => same(r.title, item.title));
     if (row) row.text = `${row.text}${/[.!?]$/.test(row.text) ? '' : '.'} ${item.text}`;
@@ -242,7 +269,7 @@ export function reviewRows({
       row = { title: item.title, text: item.text, checked: true };
       rows.push(row);
     }
-    Object.assign(row, { kind: 'told', own: item });
+    Object.assign(row, { kind: 'told', own: item, typed: true });
   }
   for (const s of guesses)
     rows.push({
@@ -275,7 +302,7 @@ export function guideRows({ saved = [], own = [], kept = new Map() }) {
   const rows = remembered(
     [
       ...saved.map(p => ({ title: p.title, saved: p.description, text: p.description })),
-      ...own.map(item => ({ title: item.title, text: item.text, own: item }))
+      ...own.map(item => ({ title: item.title, text: item.text, own: item, typed: true }))
     ].map(row => ({ ...row, checked: true })),
     kept
   );

@@ -1,4 +1,4 @@
-import { nameRequest } from './documents-request.js';
+import { nameChoices, nameRequest } from './documents-request.js';
 
 export const askManagerLabel = manager => `Ask ${manager}`;
 
@@ -16,12 +16,12 @@ export function documentsExplore({
   back,
   recover,
   excludedExcerpts = new Set(),
-  excludedNames = new Set(),
+  choices = nameChoices(),
   complete,
   access
 }) {
   // A recovered report can withhold additional names. Keep local opt-outs too.
-  for (const name of data.withheld || []) excludedNames.add(name);
+  for (const name of data.withheld || []) choices.out.add(name);
   const revision = data.revision;
   let pending;
   let sendingNames = false;
@@ -221,7 +221,7 @@ export function documentsExplore({
           panel,
           manager,
           data,
-          excludedNames,
+          choices,
           refresh
         });
     const info = node('p', '', 'form-text');

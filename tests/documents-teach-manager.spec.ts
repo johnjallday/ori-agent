@@ -30,6 +30,7 @@ const choice = (name: string, use: string) => ({
   guidance: `Use ${name} for ${use}.`
 });
 const sendWhich = 'Which mix should I send the client?';
+const notPrivate = 'Not private, save it';
 // A repeated request comes back with other titles, another order of names and
 // choices, and other questions. The matters stay the same.
 const wording = (first: boolean) => {
@@ -101,6 +102,8 @@ test('Arthur asks in chat, keeps only what is saved and waits when a question wa
   const root = join(home, 'Documents');
   const saved = join(home, 'Ori Workspaces', 'documents', 'BASE.md');
   let turns = 0;
+  const sent: string[] = [];
+  let release = () => {};
   const systems: string[] = [];
   const asked: string[] = [];
   const suggestions = [
@@ -113,9 +116,17 @@ test('Arthur asks in chat, keeps only what is saved and waits when a question wa
   let suggesting = false;
   stop = await startWorkspaceBuildModel({
     guideMarker: 'Use Prints for client-ready mixes.',
-    documentsReply: (_folders, _inside, guide) => {
+    // The first request is stopped and the second gets no usable reply.
+    documentsReply: (folders, inside, guide) => {
       expect(guide).toBe(true);
-      return wording(phase === 'teach' && ++turns === 1);
+      sent.push(JSON.stringify({ folders, inside }));
+      turns++;
+      if (phase === 'teach' && turns === 1)
+        return new Promise(resolve => {
+          release = () => resolve({});
+        });
+      if (phase === 'teach' && turns === 2) return {};
+      return wording(phase === 'teach' && turns === 3);
     },
     chatReply: ({ tools, system, last }) => {
       if (last.role === 'user') asked.push(last.content);
@@ -200,12 +211,26 @@ test('Arthur asks in chat, keeps only what is saved and waits when a question wa
     await expect(latest.getByRole('heading')).toHaveText('What if Exports has a newer mix?');
     await chat('Tell you first').click();
     await expect(latest.getByRole('heading')).toHaveText('Where do unread papers go?');
-    await chat('Reading').click();
+    // They can stop here and keep what they said. The rest stays open.
+    await shots('enough');
+    await chat('Enough for now').click();
     await expect(latest).toContainText('Here’s what I’d add');
+    await expect(chat('Save 1 to my guide')).toBeEnabled();
+    await expect(waiting).toHaveText('1 question');
+    await chat('Not now').click();
+    await teach.press('Enter');
+    await expect(keep('Client mixes')).toBeChecked();
     // What the owner already saved is folded away, and the change shows both.
     await expect(latest.locator('del')).toContainText('Use Prints for client-ready mixes.');
-    await chat('Save 2 to my guide').click();
-    await expect(latest).toContainText('I’ll use both in every chat here');
+    await chat('Save 1 to my guide').click();
+    await expect(latest).toContainText('I’ll use it in every chat here');
+    await expect(waiting).toHaveText('1 question');
+    await teach.press('Enter');
+    await expect(latest).toContainText('One question is still open:');
+    await chat('Answer it now').click();
+    await chat('Reading').click();
+    await chat('Save 1 to my guide').click();
+    await expect(latest).toContainText('I’ll use it in every chat here');
     await expect(waiting).toBeHidden();
     expect(await guide()).toContain('Use Reading for papers to read.');
     expect(await guide()).toContain('Tell me when Exports is newer.');
@@ -323,18 +348,39 @@ test('Arthur asks in chat, keeps only what is saved and waits when a question wa
   await expect(askThem).toBeEnabled();
   await expect(latest).toContainText(/The names go to lmstudio .*· ori-synthetic-model\./);
   await expect(latest).toContainText('I won’t open any files.');
+  await expect(latest).toContainText('That’s 7 at the top of Documents and 7 one level inside');
   await shots('consent');
   await chat('Choose names').click();
   await shots('names');
-  await drawer.getByRole('checkbox', { name: 'Travel', exact: true }).uncheck();
-  await expect(askThem).toBeEnabled();
-  await drawer.getByRole('checkbox', { name: 'Travel', exact: true }).check();
-  await expect(askThem).toBeEnabled();
+  await drawer.getByRole('checkbox', { name: 'Statements', exact: true }).uncheck();
+  await expect(chat('Ask me about these 12 names')).toBeEnabled();
+  await drawer.getByRole('checkbox', { name: 'Statements', exact: true }).check();
+  await chat('Look inside Travel').click();
+  await drawer.getByRole('checkbox', { name: 'Itinerary.pdf' }).uncheck();
+  await chat('Done').click();
+  await expect(chat('Ask me about these 13 names')).toBeEnabled();
   await chat('Hide names').click();
   expect(turns).toBe(0);
+
+  // A name left out stays out, however often the owner has to try again.
   await askThem.click();
+  await expect.poll(() => turns).toBe(1);
+  await chat('Stop').click();
+  await expect(latest).toContainText('Stopped. Anything already sent can’t be taken back.');
+  release();
+  await chat('Try again').click();
+  await expect(latest).toContainText('7 at the top of Documents and 6 one level inside');
+  await chat('Ask me about these 13 names').click();
+  await expect(latest).toContainText('Nothing was saved.');
+  await expect(stat(saved)).rejects.toMatchObject({ code: 'ENOENT' });
+  await chat('Try again').click();
+  await chat('Ask me about these 13 names').click();
   await expect(latest).toContainText('Question 1 of 3');
-  expect(turns).toBe(1);
+  expect(turns).toBe(3);
+  for (const names of sent) {
+    expect(names).toContain('Harbor v7.wav');
+    expect(names).not.toContain('Itinerary.pdf');
+  }
   const heading = latest.getByRole('heading');
   await expect(heading).toHaveText('Which folder holds client-ready mixes, Prints or Exports?');
   await expect(latest).toContainText('Exports has a newer file');
@@ -352,7 +398,7 @@ test('Arthur asks in chat, keeps only what is saved and waits when a question wa
   const noted = drawer.locator('.documents-talk__noted');
   await expect(noted.first()).toContainText('Use Prints for client-ready mixes.');
 
-  // The owner’s own words are an answer too, and never leave this Mac.
+  // The owner’s own words are an answer too, and are no chat message.
   await chat(/^Change: Which folder holds client-ready mixes/).click();
   await expect(noted).toHaveCount(0);
   await type('x'.repeat(241));
@@ -400,6 +446,15 @@ test('Arthur asks in chat, keeps only what is saved and waits when a question wa
   await keep('Trips').check();
   await expect(stat(saved)).rejects.toMatchObject({ code: 'ENOENT' });
   await chat('Save 3 to my guide').click();
+  // Words they typed are checked before they can reach a model in the guide.
+  await expect(latest).toContainText('Is anything you wrote about private records?');
+  await expect(chat(notPrivate)).toBeFocused();
+  await expect(stat(saved)).rejects.toMatchObject({ code: 'ENOENT' });
+  await shots('private');
+  await chat('Go back').click();
+  await expect(chat('Save 3 to my guide')).toBeFocused();
+  await chat('Save 3 to my guide').click();
+  await chat(notPrivate).click();
   await expect(latest).toContainText('Saved. I’ll use all three in every chat here');
   const first = await guide();
   expect(first).toContain('Use Prints for client-ready mixes.');
@@ -448,17 +503,12 @@ test('Arthur asks in chat, keeps only what is saved and waits when a question wa
   await chat('Look for new questions').click();
   await askThem.click();
   await expect(drawer).toContainText('I have one question.');
-  expect(turns).toBe(2);
+  expect(turns).toBe(4);
+  expect(sent.at(-1)).not.toContain('Itinerary.pdf');
   await expect(heading).toHaveText('Where do unread papers go?');
-  const skipped = page.waitForResponse(
-    r => r.url().endsWith('/base-guide') && r.request().method() === 'POST'
-  );
-  await chat('Skip').click();
-  expect((await skipped).status()).toBe(200);
-  await expect(drawer).toContainText('There’s nothing to keep this time.');
   expect(await guide()).toBe(first);
 
-  // An older tab can neither replace nor dismiss what was saved since.
+  // A guide saved in another tab meanwhile costs no skip.
   const replaceElsewhere = async (overview: string) => {
     const url = `/api/workspaces/${row.workspace_id}/base-guide`;
     const state = await (await request.get(url, { headers })).json();
@@ -473,6 +523,20 @@ test('Arthur asks in chat, keeps only what is saved and waits when a question wa
     });
     expect(other.status(), await other.text()).toBe(200);
   };
+  await replaceElsewhere('Saved during the questions.');
+  const answers: number[] = [];
+  const skipped = page.waitForResponse(r => {
+    if (!r.url().endsWith('/base-guide') || r.request().method() !== 'POST') return false;
+    answers.push(r.status());
+    return r.status() === 200;
+  });
+  await chat('Skip').click();
+  await skipped;
+  expect(answers).toEqual([409, 200]);
+  await expect(drawer).toContainText('There’s nothing to keep this time.');
+  await expect(drawer).not.toContainText('I couldn’t save that you skipped this');
+
+  // An older tab can never replace what was saved since.
   await closeChat();
   await teach.click();
   await chat('Tell you something new').click();
@@ -480,12 +544,26 @@ test('Arthur asks in chat, keeps only what is saved and waits when a question wa
   await expect(keep('Archive')).toBeChecked();
   await replaceElsewhere('Saved in another tab.');
   await chat('Save 1 to my guide').click();
+  await chat(notPrivate).click();
   await expect(latest).toContainText('Your guide changed, so nothing was saved.');
   await expect(latest).toContainText('Never open anything in Archive.');
   await shots('conflict');
+
+  // BASE.md is edited outside Ori before they try again. What they said waits.
+  await writeFile(saved, (await guide()).replace('Saved in another tab.', 'Edited by hand.'));
+  await chat('Save 1 to my guide').click();
+  await expect(latest).toContainText('BASE.md changed outside Ori');
+  await closeChat();
+  await teach.click();
+  await expect(latest).toContainText('BASE.md changed outside Ori');
+  await chat('Check BASE.md').click();
+  await inCard('View current file').click();
+  await inCard('Approve BASE.md').click();
+  await expect(card).toBeHidden();
+  await expect(keep('Archive')).toBeChecked();
   await chat('Save 1 to my guide').click();
   await expect(latest).toContainText('I’ll use it in every chat here');
-  expect(await guide()).toContain('Saved in another tab.');
+  expect(await guide()).toContain('Edited by hand.');
   expect(await guide()).toContain('Never open anything in Archive.');
 
   // The guide window shows it all, and gives the chat its place back.
@@ -494,9 +572,17 @@ test('Arthur asks in chat, keeps only what is saved and waits when a question wa
   await expect(card.getByText('Questions still open · 2')).toBeVisible();
   await inCard('Edit Archive').click();
   await card.getByLabel('Guidance for Archive').fill('My unsaved edit.');
+  // A look at the chat does not cost the edit.
+  await inCard('Talk with Arthur').click();
+  await expect(card).toBeHidden();
+  await chat('See my guide').last().click();
+  await expect(card).toContainText('Your unsaved changes are still here.');
+  await expect(card).toContainText('My unsaved edit.');
   await replaceElsewhere('Saved behind the window.');
   await shots('guide', card);
   await inCard('Save BASE.md').click();
+  await shots('guide-private', card);
+  await inCard(notPrivate).click();
   await expect(card.getByText('nothing was saved')).toBeInViewport();
   await expect(inCard('Review the latest version')).toBeFocused();
   await inCard('Review the latest version').click();
@@ -558,6 +644,8 @@ test('Arthur asks in chat, keeps only what is saved and waits when a question wa
     .fill('Use Prints for client-ready mixes. Say so if Exports is newer.');
   await replaceElsewhere('Saved while the card was open.');
   await update.getByRole('button', { name: 'Save to BASE.md' }).click();
+  await shots('chat-private');
+  await update.getByRole('button', { name: notPrivate }).click();
   await expect(update).toContainText('nothing was saved');
   expect(await guide()).not.toContain('Say so if');
   await update.getByRole('button', { name: 'Save to BASE.md' }).click();

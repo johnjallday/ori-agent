@@ -814,6 +814,8 @@ test('First look and Library share folder decisions without a filename grant', a
     await layout(drawer, 1280, 'dark', 'guide-review');
     await expect(stat(guidePath)).rejects.toMatchObject({ code: 'ENOENT' });
     await chat('Save 1 to my guide').click();
+    // The wording is the owner’s now, so it is checked for private records.
+    await chat('Not private, save it').click();
     await expect(drawer).toContainText('Saved. I’ll use it in every chat here');
     expect(await readFile(guidePath, 'utf8')).toContain('Ask about the \\#1 copy.');
     expect(await readFile(guidePath, 'utf8')).not.toContain('Studio software');
@@ -847,6 +849,7 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(field).toHaveValue('Check the signed version.');
     expect(await readFile(guidePath, 'utf8')).toEqual(preview);
     await saveGuide.click();
+    await button('Not private, save it').click();
     await expect(card).toBeHidden();
     const askGuide = async () => {
       const created = await request.post('/api/sessions', {

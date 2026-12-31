@@ -20,7 +20,7 @@ export async function startWorkspaceBuildModel(
       folders: string[],
       inside?: unknown,
       guide?: boolean
-    ) => Record<string, unknown>;
+    ) => Record<string, unknown> | Promise<Record<string, unknown>>;
     excerptsReply?: (rows: { name: string; text: string }[]) => Record<string, unknown>;
     nonBuildText?: string;
     forbiddenMarker?: string;
@@ -112,7 +112,7 @@ export async function startWorkspaceBuildModel(
     let documentsReply;
     if (options.documentsReply && payload.includes('folders_by_id_starting_at_1')) {
       const names = JSON.parse(JSON.parse(payload).messages.at(-1).content);
-      documentsReply = options.documentsReply(names.folders_by_id_starting_at_1);
+      documentsReply = await options.documentsReply(names.folders_by_id_starting_at_1);
     }
     // First look uses literal names. Reuse fixtures that also exercise the
     // older numbered Library batches without changing their contract.
@@ -125,11 +125,11 @@ export async function startWorkspaceBuildModel(
         JSON.parse(payload).messages.at(-1).content
       );
       const answer =
-        options.documentsReply?.(
+        (await options.documentsReply?.(
           folders,
           context_by_folder,
           payload.includes('You look after the Documents folder')
-        ) || options.nonBuildReply;
+        )) || options.nonBuildReply;
       if (answer)
         documentsReply = JSON.parse(
           JSON.stringify(answer, (field, entries) =>

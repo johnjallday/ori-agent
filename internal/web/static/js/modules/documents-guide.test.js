@@ -13,7 +13,16 @@ test('a guide holds six sections and a new one needs its own plain title', () =>
   assert.ok(guideExport(rows).text);
   assert.equal(titleProblem('Invoices', ['Mixes']), '');
   assert.match(titleProblem('mixes', ['Mixes']), /already/);
-  for (const bad of ['', '  ', 'a/b', 'x'.repeat(81)]) assert.ok(titleProblem(bad, []));
+  for (const bad of [
+    '',
+    '  ',
+    'a/b',
+    'x'.repeat(81),
+    'Taxes: 2026',
+    'Records (Notes.md)',
+    'studio.example'
+  ])
+    assert.ok(titleProblem(bad, []));
 });
 
 test('the BASE.md preview and start section use only checked guidance', () => {

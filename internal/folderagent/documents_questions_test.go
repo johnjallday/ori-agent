@@ -283,6 +283,19 @@ func TestDocumentsGuideAsksInsteadOfDeferring(t *testing.T) {
 			t.Errorf("%q: defers = %v", text, !defers)
 		}
 	}
+	// What the owner saved is read as a whole.
+	for text, defers := range map[string]bool{
+		"Prints, Exports — Confirm which one is approved.":                     true,
+		"Keep versions together. Confirm which one is approved.":               true,
+		"Check with me before sending.":                                        true,
+		"Use Exports for client-ready mixes. Check with me before sending.":    false,
+		"Ask me each time which mix to send from Prints or Exports.":           false,
+		"Prints, Exports — Ask me each time: Which folder holds client mixes?": false,
+	} {
+		if DefersGuidance(text) != defers {
+			t.Errorf("%q: saved guidance defers = %v", text, !defers)
+		}
+	}
 	// Nothing to ask and nothing to guess is an answer too.
 	if g = guideOf(t, `[]`); len(g.Questions) != 0 || g.Sections == nil || len(g.Sections) != 0 {
 		t.Fatalf("%+v", g)

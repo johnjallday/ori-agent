@@ -2,6 +2,7 @@ import { documentsGuide } from './documents-guide.js';
 import { askManagerLabel, documentsExplore } from './documents-explore.js';
 import { namesToAskAbout } from './documents-chat-names.js';
 import { chooseNames, insideDocuments } from './documents-names.js';
+import { nameChoices } from './documents-request.js';
 import {
   reportGroups,
   overviewLead,
@@ -68,6 +69,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh, chat)
       id: draft.workspace_id,
       manager: draft.manager.name,
       talk: chat.open,
+      drafts: chat.drafts,
       saved() {
         host.close();
         chat.refreshed();
@@ -113,8 +115,8 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh, chat)
   const drafts = new Map();
   const undoDrafts = new Map();
   const excludedExcerpts = new Set();
-  // A name withheld here stays withheld in the chat, and the other way round.
-  const excludedNames = chat?.excluded || new Set();
+  // A name left out here stays out in the chat, and the other way round.
+  const choices = chat?.choices || nameChoices();
   const ui = { node, button, panel };
   let screen = 'report';
   let activeId = report.suggestions?.find(g => !g.group)?.id;
@@ -214,7 +216,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh, chat)
       back,
       recover: message => recover(data.revision, message),
       excludedExcerpts,
-      excludedNames,
+      choices,
       access: library ? () => library({ access: true }) : null,
       complete: (result, chosen) => {
         if (result.report) {

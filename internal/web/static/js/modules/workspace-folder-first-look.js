@@ -133,7 +133,8 @@ export function renderDocumentsLook(host, page, draft, current) {
       talk && {
         open: topic => teach(null, topic),
         refreshed: talk.refreshed,
-        excluded: talk.excluded
+        choices: talk.choices,
+        drafts: talk.drafts
       }
     );
   if (host.open || !draft.first_look) showReport();

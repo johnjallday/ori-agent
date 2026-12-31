@@ -7,6 +7,7 @@
 
 import { guideRequest } from './base-guide-request.js';
 import { guideExport } from './documents-guide.js';
+import { checkWords } from './documents-private-words.js';
 import { guideLimit, maxSections, oneLine, size } from './documents-questions.js';
 import { NOT_NOW } from './personal-assistant-reply-offer.js';
 
@@ -129,7 +130,25 @@ export function showGuideUpdate(
     event.stopPropagation();
     (save.disabled ? later : save).focus();
   });
-  save.addEventListener('click', async () => {
+  save.addEventListener('click', () => {
+    const { guide } = redraw();
+    if (working || !guide) return undefined;
+    // The manager wrote the suggestion. An edit is in the owner's own words.
+    const edited = oneLine(area.value) !== oneLine(update.guidance);
+    return checkWords(edited ? [area.value] : [], {
+      manager: state.manager,
+      status,
+      button(label, fn) {
+        const control = node('button', label, 'action');
+        control.type = 'button';
+        control.addEventListener('click', fn);
+        return control;
+      },
+      save: write,
+      back: () => area.focus()
+    });
+  });
+  async function write() {
     const { guide } = redraw();
     if (working || !guide) return;
     working = true;
@@ -161,7 +180,7 @@ export function showGuideUpdate(
       }
       area.focus();
     }
-  });
+  }
   later.addEventListener('click', async () => {
     if (working) return;
     working = true;
