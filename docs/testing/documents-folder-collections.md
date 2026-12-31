@@ -34,7 +34,7 @@ Discovery never moves, tags, indexes, reads file contents, changes permissions o
 
 ## Repeatable Chromium journeys
 
-Stop the manual demo first. Run separately with ports 18931 and 8940 free. The overview, music, skip, discovery and large journeys use a local scripted model fixture, not an external provider. Music, discovery and large restart the real server against the same split profile. The large journey checks Music Production, Travel and Tax Records, then a collection spanning two batches. Screenshots go to `tasks/evidence-progressive-collection-discovery/`.
+Stop the manual demo first. Run separately with ports 18931 and 8940 free. The overview, music, skip, discovery, large and teach journeys use a local scripted model fixture, not an external provider. Music, discovery, large and teach restart the real server against the same split profile. The large journey checks Music Production, Travel and Tax Records, then a collection spanning two batches. Screenshots go to `tasks/evidence-progressive-collection-discovery/`. The teach journey writes to `tasks/evidence-teach-my-manager/`.
 
 ```sh
 ./scripts/e2e-documents-collections.sh 18931 overview
@@ -45,4 +45,5 @@ Stop the manual demo first. Run separately with ports 18931 and 8940 free. The o
 ./scripts/e2e-documents-collections.sh 18931 skip
 ./scripts/e2e-documents-collections.sh 18931 unrelated
 ./scripts/e2e-documents-collections.sh 18931 unavailable
+./scripts/e2e-documents-collections.sh 18931 teach
 ```

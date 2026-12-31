@@ -10,7 +10,7 @@ case "$journey" in
 		: "${ORI_DOCUMENTS_OLLAMA:?Choose an installed local Ollama model for synthetic Documents}"
 		export OLLAMA_BASE_URL=http://127.0.0.1:19442
 		;;
-	music|skip|discovery|large|overview) export LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1 LM_STUDIO_MODEL=ori-synthetic-model ;;
+	music|skip|discovery|large|overview|teach) export LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1 LM_STUDIO_MODEL=ori-synthetic-model ;;
 	*) exit 2 ;;
 esac
 [[ $(uname -s) == Darwin && "$port" =~ ^[0-9]+$ ]] || exit 2
@@ -48,12 +48,14 @@ stop() {
 	wait "$server" || true
 }
 trap stop EXIT
+spec=tests/documents-folder-collections.spec.ts
+[[ "$journey" != teach ]] || spec=tests/documents-teach-manager.spec.ts
 phase() {
 	./scripts/e2e.sh --wait 120 --port "$port" --env "ORI_COLLECTION_DEMO=$home" \
-		--env "ORI_COLLECTION_PHASE=$1" tests/documents-folder-collections.spec.ts -- --retries=0 --reporter=line
+		--env "ORI_COLLECTION_PHASE=$1" "$spec" -- --retries=0 --reporter=line
 }
 phase "$journey"
-if [[ "$journey" == music || "$journey" == discovery || "$journey" == large ]]; then
+if [[ "$journey" == music || "$journey" == discovery || "$journey" == large || "$journey" == teach ]]; then
 	stop
 	./scripts/demo-server.sh "$port" "$home" >"$run/restart.log" 2>&1 &
 	server=$!
@@ -61,5 +63,6 @@ if [[ "$journey" == music || "$journey" == discovery || "$journey" == large ]]; 
 		music) phase restart ;;
 		discovery) phase resume ;;
 		large) phase continue ;;
+		teach) phase teach-restart ;;
 	esac
 fi

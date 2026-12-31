@@ -160,7 +160,7 @@ test('First look and Library share folder decisions without a filename grant', a
                 guidance: 'Ask which version is current.'
               }
             ],
-            question: 'Do Session notes belong with the recordings?'
+            questions: []
           };
         calls.push(folders);
         contexts.push(inside);
@@ -789,7 +789,8 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(card.locator('.doc-exact pre').last()).toContainText('BASE.md');
     await send.click();
     await expect(card.getByText('Suggested guidance').first()).toBeVisible();
-    await expect(card).toContainText('Do Session notes');
+    // Clear evidence asks nothing.
+    await expect(card.getByRole('radio')).toHaveCount(0);
     await snapshot('guide');
     await button('View prompt').click();
     await expect(card).toContainText('Synths');

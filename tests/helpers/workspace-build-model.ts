@@ -25,6 +25,12 @@ export async function startWorkspaceBuildModel(
     nonBuildText?: string;
     forbiddenMarker?: string;
     guideMarker?: string;
+    // One chat turn of an agent that was offered tools: say something, or call one.
+    chatReply?: (turn: {
+      tools: string[];
+      system: string;
+      last: { role: string; content: string };
+    }) => { text?: string; call?: { name: string; arguments: unknown } } | undefined;
   } = {}
 ) {
   let sequence = 0;
@@ -135,6 +141,17 @@ export async function startWorkspaceBuildModel(
         JSON.parse(JSON.parse(payload).messages.at(-1).content)
       );
     }
+    const chat = options.chatReply && payload.includes('"tools"') ? JSON.parse(payload) : undefined;
+    const said = chat?.messages
+      ? options.chatReply!({
+          tools: (chat.tools || []).map((t: { function: { name: string } }) => t.function.name),
+          system: chat.messages
+            .filter((m: { role: string }) => m.role === 'system')
+            .map((m: { content: string }) => m.content)
+            .join('\n'),
+          last: chat.messages.at(-1)
+        })
+      : undefined;
     response.end(
       JSON.stringify({
         id: 'synthetic',
@@ -146,8 +163,9 @@ export async function startWorkspaceBuildModel(
             index: 0,
             message: {
               role: 'assistant',
-              content:
-                !isBuild && options.nonBuildText !== undefined
+              content: said
+                ? said.text || ''
+                : !isBuild && options.nonBuildText !== undefined
                   ? options.nonBuildText
                   : selected.mode === 'failure'
                     ? 'not valid JSON'
@@ -155,9 +173,21 @@ export async function startWorkspaceBuildModel(
                         isBuild
                           ? selected.reply || reply
                           : documentsReply || options.nonBuildReply || reply
-                      )
+                      ),
+              ...(said?.call && {
+                tool_calls: [
+                  {
+                    id: `call-${suffix}`,
+                    type: 'function',
+                    function: {
+                      name: said.call.name,
+                      arguments: JSON.stringify(said.call.arguments)
+                    }
+                  }
+                ]
+              })
             },
-            finish_reason: 'stop'
+            finish_reason: said?.call ? 'tool_calls' : 'stop'
           }
         ],
         usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }
