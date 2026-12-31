@@ -197,6 +197,42 @@ func TestGuideTopicFollowsItsAnswerToAnotherHeading(t *testing.T) {
 	}
 }
 
+// The answer is the last write of a save. When it fails, neither the new guide
+// nor the answer counts, in the file or in chat.
+func TestFailedDocumentsSaveKeepsTheEarlierGuideAndAnswer(t *testing.T) {
+	h, ws, _ := taughtDocuments(t)
+	first := matter("Which holds client-ready mixes?", "Prints", "Exports")
+	evidence := seen(nil, "Prints", "Exports")
+	g := getGuide(t, h, ws.ID, 200)
+	save := guideAction{Action: "save_documents_guide", Revision: g.Revision, WriteFile: true, Guide: mixGuide("Mixes", "Use Prints for approved work."),
+		Topics: []guideTopic{{Question: first, State: topicAnswered, Choice: 1}}, Evidence: evidence}
+	welcomePost(t, ws.ID, h.BaseGuide, save, 200, &g)
+	lead, _ := ws.FindUniqueAgentInstance(ws.EntryAgentName(), "")
+	chat := func() string {
+		return h.BaseGuideContext(t.Context(), ws.OwnerUserID, ws.ID, ws.EntryAgentName(), lead.ID)
+	}
+	file, err := os.ReadFile(g.FilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	told := chat()
+	if !strings.Contains(told, "Use Prints") {
+		t.Fatal(told)
+	}
+	if _, err := h.store.DB().ExecContext(t.Context(), "CREATE TRIGGER reject_topics BEFORE UPDATE ON base_guide_topics BEGIN SELECT RAISE(ABORT, 'refused'); END"); err != nil {
+		t.Fatal(err)
+	}
+	save.Action, save.Revision, save.Guide = "replace_documents_guide", g.Revision, mixGuide("Mixes", "Use Exports for approved work.")
+	save.Topics = []guideTopic{{Question: first, State: topicAnswered, Choice: 2}}
+	welcomePost(t, ws.ID, h.BaseGuide, save, 500, nil)
+	if now, err := os.ReadFile(g.FilePath); err != nil || string(now) != string(file) {
+		t.Fatal("a failed save changed BASE.md", err, string(now))
+	}
+	if after := getGuide(t, h, ws.ID, 200); after.Revision != g.Revision || len(after.Topics) != 1 || after.Topics[0].Choice != 1 || chat() != told {
+		t.Fatal("a failed save changed the guide", after.Topics, chat())
+	}
+}
+
 func TestGuideTopicsBelongToTheOwnerAndFolder(t *testing.T) {
 	h, ws, _ := taughtDocuments(t)
 	first := matter("Which holds client-ready mixes?", "Prints", "Exports")
