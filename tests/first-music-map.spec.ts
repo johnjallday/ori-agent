@@ -34,6 +34,7 @@ test('three Base managers are ready before the three optional folder hires', asy
     await page.goto('/?view=map');
     await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
     await button('First steps').click();
+    await button('Other first steps').click();
     const wizard = page.locator('dialog.first-discovery[open]');
     await button('Choose without scanning').click();
     for (const name of [

@@ -34,6 +34,7 @@ test('deferral, cancellation, existing storage and cross-tab lock', async ({ pag
   await press('Maybe later');
   await press('Skip for now');
   await press('First steps');
+  await press('Other first steps');
   await expect(page.getByRole('button', { name: /^Discover on my/ })).toBeVisible();
   await expect(page.locator('#everydayFolders')).toBeHidden();
   await expect(page.getByRole('button', { name: 'Start with Mira', exact: true })).toBeVisible();

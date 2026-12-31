@@ -14,11 +14,15 @@ function check(text, checked, change) {
   return label;
 }
 
-export function openCategories(hq, vaultReady = false) {
+export function openCategories(hq, vaultReady = false, otherSteps) {
   if (document.querySelector('dialog[open]')) return;
   const { dialog, body, actions, heading, error, run } = sheet(
     'Choose where to look',
-    vaultReady ? 'Personal Vault ready · Categories' : 'Home · Categories'
+    vaultReady
+      ? 'Personal Vault ready · Categories'
+      : otherSteps
+        ? 'First steps · Categories'
+        : 'Home · Categories'
   );
   dialog.classList.add('home-categories');
   const selected = new Set();
@@ -30,6 +34,15 @@ export function openCategories(hq, vaultReady = false) {
     dialog.close();
     if (document.getElementById('homeCockpit')?.dataset.view === 'tree')
       document.querySelector('[data-desk-destination="map"]')?.click();
+  }
+  function offerOtherSteps() {
+    if (!otherSteps) return;
+    actions.append(
+      button('Other first steps', () => {
+        dialog.close();
+        void otherSteps();
+      })
+    );
   }
   const ownerChanged = event => {
     const pa = event.detail?.personalAssistant;
@@ -85,7 +98,10 @@ export function openCategories(hq, vaultReady = false) {
         )
       );
       actions.append(button('Back', back));
-    } else actions.append(button('Skip for now', finish));
+    } else {
+      offerOtherSteps();
+      actions.append(button('Skip for now', finish));
+    }
     actions.append(start);
   }
 
@@ -359,6 +375,7 @@ export function openCategories(hq, vaultReady = false) {
         name,
         folders.filter(f => f.category === name)
       );
+    offerOtherSteps();
     actions.append(button('Choose locations', choose));
     if (categories.length) actions.append(button('Assistant memory', memory));
     actions.append(button('Done', finish, true));

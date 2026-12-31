@@ -63,6 +63,7 @@ test('First steps creates one empty Music Base, then the owner links selected fo
     page.getByRole('button', { name, exact: typeof name === 'string' });
   await page.goto('/?view=map');
   await button('First steps').click();
+  await button('Other first steps').click();
   const wizard = page.locator('dialog.first-discovery[open]');
   if (manual) {
     await button('Choose without scanning').click();

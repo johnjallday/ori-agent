@@ -115,6 +115,15 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     });
     expect(await opened.json()).toMatchObject({ revision: '', shared: {} });
     await shot('08-home');
+    await page.locator('[data-first-activity]').click();
+    await expect(panel).toContainText('First steps · Categories');
+    await expect(panel).toContainText('Choose where to look');
+    await expect(button('Scan once')).toBeDisabled();
+    await expect(page.locator('dialog.first-discovery[open]')).toHaveCount(0);
+    expect(scans).toEqual([]);
+    await shot('17-first-steps');
+    await button('Skip for now').click();
+    await noPrompt();
     await page.goto('/?view=tree');
     await open();
     for (const name of ['Documents', 'Desktop'])
@@ -291,13 +300,13 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
   await noPrompt();
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.locator('[data-first-activity]').click();
-  await expect(page.locator('dialog.first-discovery[open]')).toBeVisible();
-  await page
-    .locator('dialog.first-discovery[open]')
-    .getByRole('button', { name: 'Categories' })
-    .click();
   await expect(summary).toContainText('sharing is off');
+  await expect(category('Releases')).toHaveValue('Music');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot('18-first-steps-saved');
+  await expect(button('Other first steps')).toBeVisible();
   await done.click();
+  await page.setViewportSize({ width: 1366, height: 900 });
   await page.locator('#cockpitNewWorkspaceBtn').click();
   await expect(page.locator('#nameWorkspaceModal')).toBeVisible();
   await page.keyboard.press('Escape');

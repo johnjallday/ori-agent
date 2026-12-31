@@ -34,6 +34,7 @@ test('deferral, invitation cancellation and lock after stream recovery', async (
   await press('Maybe later');
   await press('Skip for now');
   await press('First steps');
+  await press('Other first steps');
   await press('Skip interview');
   await press('Optional: Observe in Chrome');
   const panel = page.locator('ori-observe');

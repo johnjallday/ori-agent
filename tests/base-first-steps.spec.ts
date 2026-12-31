@@ -36,6 +36,7 @@ test('skip adds nothing and never requests a scan', async ({ page, request }) =>
   const before = await rows();
   await page.goto('/?view=map');
   await page.getByRole('button', { name: 'First steps', exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Other first steps', exact: true }).press('Enter');
   await page.getByRole('button', { name: 'Skip interview', exact: true }).press('Enter');
   await expect(page.locator('.pv-choices')).toBeVisible();
   expect(calls).toEqual([]);
@@ -58,6 +59,7 @@ test('a changed owner or unavailable Music needs a new review before any write',
   const panel = page.locator('.first-discovery[open]');
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
   await page.getByRole('button', { name: 'First steps', exact: true }).click();
+  await page.getByRole('button', { name: 'Other first steps', exact: true }).click();
   await button('Choose without scanning').click();
   await page.route('**/api/personal-assistant/music-base', route =>
     route.fulfill({ status: 503, json: { message: 'Music is unavailable.' } })
@@ -97,6 +99,7 @@ test('replacing the reviewed Desktop invalidates the link and blocks later choic
   const panel = page.locator('.first-discovery[open]');
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
   await page.getByRole('button', { name: 'First steps', exact: true }).click();
+  await page.getByRole('button', { name: 'Other first steps', exact: true }).click();
   await button('Choose without scanning').click();
   for (const name of [/^Desktop/, /^Writing/]) await panel.getByRole('checkbox', { name }).check();
   await button('Review 2 choices').click();
@@ -134,6 +137,7 @@ test('Trash needs a separate start-fresh choice before linking or creating', asy
   const panel = page.locator('.first-discovery[open]');
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
   await page.getByRole('button', { name: 'First steps', exact: true }).click();
+  await page.getByRole('button', { name: 'Other first steps', exact: true }).click();
   await button('Start a project').click();
   await panel.getByLabel('Project name').fill('Old project');
   await button('Review project').click();
@@ -159,6 +163,7 @@ test('Trash needs a separate start-fresh choice before linking or creating', asy
       name: 'Research',
       kind: 'group',
       interest_base: true,
+      base_interest: 'corpus',
       base_manager: expect.objectContaining({ mode: 'create', name: 'Iris' }),
       trash_twin: 'start_fresh'
     }
@@ -186,6 +191,7 @@ test('review a mixed selection and start only a known project', async ({ page, r
     await panel.screenshot({ path: join(evidence, name + '.png') });
   };
   await page.getByRole('button', { name: 'First steps', exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Other first steps', exact: true }).press('Enter');
   await shot('01-welcome');
   await previewInstalledMusic(page);
   await button('Choose without scanning').press('Enter');

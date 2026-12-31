@@ -83,7 +83,9 @@ test(`everyday folders: ${journey} owner can decline all exploration`, async ({
     await expect(card.locator('h3')).toHaveText(/^(Add everyday folders|All three workspaces)/, {
       timeout: 15000
     });
-    await expect(card.getByRole('button', { name: /^Look at my|^Find my projects/ })).toHaveCount(0);
+    await expect(card.getByRole('button', { name: /^Look at my|^Find my projects/ })).toHaveCount(
+      0
+    );
   };
   const shot = async (state: string) =>
     page.screenshot({ path: `tasks/evidence-everyday-folder-quick-setup/${journey}-${state}.png` });
@@ -222,6 +224,7 @@ test(`everyday folders: ${journey} owner can decline all exploration`, async ({
   await expect(firstSteps).toBeVisible();
   await expect(quick).toBeHidden();
   await firstSteps.click();
+  await page.getByRole('button', { name: 'Other first steps' }).click();
   await page.getByRole('button', { name: 'Skip interview' }).click();
   await page.getByRole('button', { name: 'Organize my files' }).click();
   await everydayOnly();

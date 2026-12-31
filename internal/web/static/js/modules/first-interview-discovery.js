@@ -239,15 +239,6 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
     note.prepend(icon('shield'));
     body.append(note);
     if (pa?.mandate?.trim()) body.append(goalAction(hq, dialog, name));
-    const categories = node('div', '', 'first-between');
-    categories.append(
-      node('strong', 'See how your folders fit together'),
-      button('Categories', () => {
-        dialog.close();
-        openCategories(hq);
-      })
-    );
-    body.append(categories);
     projectButton(welcome);
     actions.append(
       button('Choose without scanning', manual),
@@ -821,10 +812,10 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
   } else if (adding) manual();
   else if (team.data.stage === 'team') void run(ready);
   else if (resumed) style(team.data.refs.length ? backToTeam : pick);
-  else if (surface.automatic) {
-    // Only a fresh handoff from the Vault decision starts here. The
-    // interrupted interview, setup, team and style branches above win.
+  else if (surface.otherSteps) {
+    // A fresh First steps click and the Vault handoff start in Categories.
+    // The interrupted interview, setup, team and style branches above win.
     dialog.close();
-    openCategories(hq, surface.justSelectedVault);
+    openCategories(hq, surface.justSelectedVault, surface.otherSteps);
   } else welcome();
 }

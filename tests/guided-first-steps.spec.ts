@@ -118,6 +118,7 @@ test('Vault → assistant suggestion → local screenshot cleanup → assistant 
     });
     await button('Skip for now').click();
     await button('First steps').click();
+    await button('Other first steps').click();
     const discover = page.getByRole('button', { name: /^Discover on my/ });
     await expect(discover).toBeVisible({ timeout: 15000 });
     await shot('01-vault');

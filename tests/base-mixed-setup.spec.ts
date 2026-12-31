@@ -85,6 +85,7 @@ test('recover two Bases and one Desktop link, then visit Studio and return from 
   const list = async () => (await (await request.get('/api/workspaces')).json()).workspaces;
   await page.goto('/?view=map');
   await button('First steps').click();
+  await button('Other first steps').click();
   if (manual) await button('Choose without scanning').click();
   else {
     await button(/^Discover on my/).click();

@@ -54,6 +54,7 @@ test('review three managers before creating anything and skip setup separately',
   });
   await page.goto('/?view=map');
   await button('First steps').click();
+  await button('Other first steps').click();
   await button('Choose without scanning').click();
   for (const name of ['Collecting notes', 'Building software', 'Planning travel'])
     await panel.getByRole('checkbox', { name }).check();
@@ -155,6 +156,7 @@ test('an interrupted batch retries only missing Bases and respects reduced motio
   });
   await page.goto('/?view=map');
   await button('First steps').click();
+  await button('Other first steps').click();
   await button('Choose without scanning').click();
   for (const name of ['Collecting notes', 'Learning a skill', 'Writing'])
     await panel.getByRole('checkbox', { name }).check();
@@ -187,6 +189,7 @@ test('custom Bases have distinct proposals and can defer setup', async ({ page, 
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await page.goto('/?view=map');
   await button('First steps').click();
+  await button('Other first steps').click();
   await button('Choose without scanning').click();
   for (const name of ['Woodworking', 'Gardening']) {
     await button('+ Add your own').click();
@@ -227,6 +230,7 @@ test('reload between creations keeps the first workspace and a name collision ca
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await page.goto('/?view=map');
   await button('First steps').click();
+  await button('Other first steps').click();
   await button('Choose without scanning').click();
   for (const name of ['Doing research', 'Managing money'])
     await panel.getByRole('checkbox', { name }).check();
