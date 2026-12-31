@@ -181,8 +181,8 @@ func (h *Handler) handleDocumentsFirstLook(w http.ResponseWriter, r *http.Reques
 			_ = orihttp.RespondError(w, http.StatusConflict, "Check the manager’s model, access and original files. Reopen the report before trying again.")
 			return
 		}
-		if g := result.Guide; g != nil && len(g.Questions) > folderagent.MaxDocumentsQuestions {
-			g.Questions = g.Questions[:folderagent.MaxDocumentsQuestions]
+		if result.Guide != nil {
+			h.askOnlyOpen(r.Context(), ws.OwnerUserID, id, result.Guide)
 		}
 		orihttp.WriteJSON(w, result)
 		return

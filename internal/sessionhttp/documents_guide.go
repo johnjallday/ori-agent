@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"net/http"
 	"path/filepath"
+	"slices"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/platform"
@@ -42,15 +43,31 @@ func (h *Handler) readManagerGuide(ctx context.Context, ws *workspace.Workspace,
 	}
 	key := musicDigest("documents", owner, ws.ID, lead.ID, manager, ref.ID, ws.SharedData[everydayRootKey])
 	g, err := h.readBoundGuide(ctx, ws, owner, key)
-	if err == nil && g.FileStatus != "unavailable" && filepath.IsAbs(g.target.Path) {
+	if err != nil {
+		return nil, err
+	}
+	if g.FileStatus != "unavailable" && filepath.IsAbs(g.target.Path) {
 		g.WorkspacePath = filepath.Dir(g.target.Path)
 	}
-	return g, err
+	// The manager is left out on purpose: a dismissal is the owner's.
+	g.root = musicDigest("documents-topics", owner, ws.ID, ref.ID, ws.SharedData[everydayRootKey])
+	g.topics, g.topicsError = readGuideTopics(ctx, h.store.DB(), owner, ws.ID, g.root)
+	for _, t := range g.topics {
+		g.Topics = append(g.Topics, t.guideTopic)
+	}
+	return g, nil
 }
 
 func (h *Handler) documentsGuideAction(w http.ResponseWriter, r *http.Request, ws *workspace.Workspace, g *baseGuide, a guideAction) {
-	if a.Look == nil && a.Organize == nil && a.Preferences == nil && a.Step == 0 && len(a.Titles) == 0 {
+	settles := slices.Contains([]string{"skip_guide_topic", "save_documents_guide", "replace_documents_guide"}, a.Action)
+	if a.Look == nil && a.Organize == nil && a.Preferences == nil && a.Step == 0 && len(a.Titles) == 0 &&
+		(settles || len(a.Topics) == 0 && a.Evidence == nil) && validGuideTopics(a.Topics, a.Evidence) {
 		switch a.Action {
+		case "skip_guide_topic":
+			if a.Guide == nil && !a.WriteFile && a.Review == "" {
+				h.skipGuideTopics(w, r, ws, g, a)
+				return
+			}
 		case "open_guide_folder":
 			// BaseGuide checked this revision against the current workspace.
 			// Never accept a path from the browser.
@@ -71,7 +88,7 @@ func (h *Handler) documentsGuideAction(w http.ResponseWriter, r *http.Request, w
 			create := a.Action == "save_documents_guide" && (g.FileStatus == "new" || g.FileStatus == "missing")
 			replace := a.Action == "replace_documents_guide" && g.FileStatus == "saved"
 			if (create || replace) && a.WriteFile && a.Review == "" && a.Guide.valid() && a.Guide.Name == "Documents" && a.Guide.Scope == "context" {
-				g.Guide = a.Guide
+				g.Guide, g.settling, g.evidence = a.Guide, a.Topics, a.Evidence
 				h.commitBaseGuide(w, r, ws, g, "edit_guide")
 				return
 			}

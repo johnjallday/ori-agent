@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/folderagent"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -44,6 +45,15 @@ type baseGuide struct {
 	target                 workspace.BaseGuideFile
 	approved               string
 	binding, savedRevision string
+
+	// Documents only. Topics is for the owner's page, never for chat.
+	Topics      []guideTopic `json:"topics,omitempty"`
+	root        string
+	topics      []storedGuideTopic
+	topicsError error
+	settling    []guideTopic
+	evidence    *folderagent.DocumentsEvidence
+	publishing  bool
 }
 
 // Older installations saved the guide inline. After explicit publication
@@ -64,6 +74,9 @@ type guideAction struct {
 	Preferences *basePreferences `json:"preferences,omitempty"`
 	Titles      []string         `json:"titles,omitempty"`
 	Review      string           `json:"review,omitempty"`
+
+	Topics   []guideTopic                   `json:"topics,omitempty"`
+	Evidence *folderagent.DocumentsEvidence `json:"evidence,omitempty"`
 }
 
 var guideHelp = []string{"Keep track of new information", "Organize resources", "Track decisions and progress", "Suggest next steps"}
@@ -217,6 +230,9 @@ func (h *Handler) saveBaseGuide(ctx context.Context, ws *workspace.Workspace, g 
 		if n != 1 {
 			return sql.ErrNoRows
 		}
+		if err := writeGuideTopics(ctx, tx, ws, g); err != nil {
+			return err
+		}
 		if publish != nil {
 			return publish()
 		}
@@ -271,6 +287,10 @@ func (h *Handler) BaseGuide(w http.ResponseWriter, r *http.Request) {
 	}
 	if ws.Kind == "workspace" {
 		h.documentsGuideAction(w, r, ws, g, a)
+		return
+	}
+	if len(a.Topics) > 0 || a.Evidence != nil {
+		_ = orihttp.RespondBadRequest(w, "Check your setup choices.")
 		return
 	}
 	write := a.Action == "look_guide_save" || a.Action == "edit_guide"

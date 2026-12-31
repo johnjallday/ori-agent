@@ -62,7 +62,7 @@ func ResetRecordTables() []string {
 		"base_appearances",
 		"base_focus",
 		"base_home_pins",
-		"base_guides",
+		"base_guides", "base_guide_topics", // the owner's guide approval, and which questions they answered or dismissed
 		"base_collections",
 		"music_project_reviews", // outstanding approvals and local recovery receipts
 		"music_recent_projects", // per-Home, installation-local consent and last successful comparison
@@ -87,7 +87,7 @@ func ResetRecordTables() []string {
 		// A reply kept as a note and an offer attached to a reply: local records
 		// beside their messages and notes, listed after both so reverse deletion
 		// clears them first. So is a note's kept copy for Undo.
-		"chat_reply_notes", "chat_reply_offers", "chat_note_undo", "chat_pasted_links", "note_review_copies",
+		"chat_reply_notes", "chat_reply_offers", "chat_guide_updates", "chat_note_undo", "chat_pasted_links", "note_review_copies",
 		// Local learning consent and evidence never travel with workspaces.
 		// Reverse deletion clears children before their owner epoch.
 		"learning_owners", "learning_sources", "learning_instances", "learning_operations", "learning_reviews", "learning_evidence",

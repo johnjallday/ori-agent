@@ -166,8 +166,8 @@ func TestDocumentsEvidenceChangesOnlyWhenItMatters(t *testing.T) {
 		{"an old name now offered", mixNames, mixClues, []string{"Prints", "Exports", "Archive"}, ""},
 		{"another kind of file", mixNames, clues("Budget.xlsx"), names, "Prints"},
 	} {
-		if got := c.in.evidence(c.inside).Changed(c.offered, was); got != c.want {
-			t.Errorf("%s: changed = %q, want %q", c.name, got, c.want)
+		if got, fresh := c.in.evidence(c.inside).Changed(c.offered, was); got != c.want || fresh != (c.want == "Finals") {
+			t.Errorf("%s: changed = %q (new %v), want %q", c.name, got, fresh, c.want)
 		}
 	}
 	raw, _ := json.Marshal(was)

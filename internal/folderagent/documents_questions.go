@@ -34,6 +34,8 @@ type DocumentsQuestion struct {
 	Question string            `json:"question"`
 	Context  string            `json:"context,omitempty"`
 	Choices  []DocumentsAnswer `json:"choices"`
+	// Changed says why a settled matter is asked again. Only the host sets it.
+	Changed string `json:"changed,omitempty"`
 }
 
 // DocumentsAnswer is one choice. Guidance is only a suggestion until the
@@ -71,7 +73,7 @@ func (a DocumentsAnswer) caption() string {
 func (q DocumentsQuestion) Valid() bool { return q.valid(true) }
 
 func (q DocumentsQuestion) valid(first bool) bool {
-	if !boundedLine(q.Section, maxQuestionRunes) || !guideTitle.MatchString(q.Section) || !boundedLine(q.Question, maxQuestionRunes) ||
+	if !boundedLine(q.Section, maxQuestionRunes) || !boundedLine(q.Question, maxQuestionRunes) ||
 		(q.Context != "" && !boundedLine(q.Context, maxContextRunes)) || len(q.Choices) < 2 || len(q.Choices) > maxAnswers {
 		return false
 	}
@@ -209,17 +211,17 @@ func (e DocumentsEvidence) For(names []string) DocumentsEvidence {
 // on earlier evidence: a candidate the owner had not approved then, or one
 // that held one kind of file and now holds entirely another. A listing the
 // owner chose to share less of proves nothing.
-func (e DocumentsEvidence) Changed(names []string, earlier DocumentsEvidence) string {
+func (e DocumentsEvidence) Changed(names []string, earlier DocumentsEvidence) (name string, candidate bool) {
 	for _, name := range names {
 		if !slices.Contains(earlier.Known, knownName(name)) {
-			return name
+			return name, true
 		}
 		now, then := e.kindsOf(name), earlier.kindsOf(name)
 		if len(now) > 0 && len(then) > 0 && !slices.ContainsFunc(now, func(kind string) bool { return slices.Contains(then, kind) }) {
-			return name
+			return name, false
 		}
 	}
-	return ""
+	return "", false
 }
 
 type questionReply struct {
