@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Ori adapter behavior without a tool clone, real builds, agents or secrets."""
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -219,6 +220,7 @@ raise SystemExit(int(os.environ.get('SERVER_EXIT', '0')))
         result = self.adapter("provision", self.dev, "inherit")
         copied = self.feature / "tasks/prototypes"
         self.assertEqual(result.stdout.count("tasks/prototypes/reviewed"), 1)
+        self.assertNotIn("missing prototype", result.stderr)
         self.assertEqual({p.name for p in copied.iterdir()}, {"reviewed", "single.html"})
         self.assertFalse((copied / "reviewed/.env").exists())
         for name in ("reviewed/later.html", "reviewed/screens/Home view.png",
@@ -254,6 +256,52 @@ raise SystemExit(int(os.environ.get('SERVER_EXIT', '0')))
         (tasks / "prd-demo.md").write_text("Follow the prototype.")
         self.adapter("provision", self.dev, "bypassPermissions")
         self.assertEqual((self.feature / "tasks/prototypes/demo/index.html").read_text(), "demo")
+
+    def test_provision_reports_a_missing_prototype_root_or_reviewed_screen(self):
+        tasks = self.planned_feature()
+        (tasks / "tasks-demo.md").write_text("[reviewed](prototypes/library/later.html#done)")
+        missing = self.adapter("provision", self.dev, "inherit")
+        self.assertIn("prototypes is missing", missing.stderr)
+        self.assertIn("library", missing.stderr)
+        prototypes = tasks / "prototypes"
+        prototypes.symlink_to(self.root / "dangling")
+        self.adapter("provision", self.dev, "inherit", status=1)
+        prototypes.unlink()
+        (prototypes / "library").mkdir(parents=True)
+        (prototypes / "library/index.html").write_text("still usable")
+        partial = self.adapter("provision", self.dev, "inherit")
+        self.assertIn("missing prototype reference tasks/prototypes/library/later.html", partial.stderr)
+        self.assertEqual((self.feature / "tasks/prototypes/library/index.html").read_text(), "still usable")
+
+    def test_replacing_planning_directories_cannot_redirect_a_copy_in_progress(self):
+        tasks = self.planned_feature()
+        (tasks / "tasks-demo.md").write_text("prototypes/a.html prototypes/b.html")
+        source = tasks / "prototypes"
+        target = self.feature / "tasks/prototypes"
+        source.mkdir()
+        (source / "a.html").write_text("first")
+        (source / "b.html").write_text("second")
+        other = self.root / "other"
+        other.mkdir()
+        (other / "b.html").write_text("unrelated")
+        spec = importlib.util.spec_from_file_location("prototypes", ROOT / "scripts/lib/feature-prototypes.py")
+        helper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helper)
+        original = helper.copy_entry
+
+        def swap_after_first(name, staged, parent):
+            original(name, staged, parent)
+            if name == "a.html":
+                for folder in (source, target):
+                    folder.rename(folder.with_name("original"))
+                    folder.symlink_to(other)
+
+        helper.copy_entry = swap_after_first
+        helper.provision(self.feature, self.dev)
+        self.assertEqual(list(other.iterdir()), [other / "b.html"])
+        self.assertEqual((other / "b.html").read_text(), "unrelated")
+        self.assertEqual((target.parent / "original/a.html").read_text(), "first")
+        self.assertEqual((target.parent / "original/b.html").read_text(), "second")
 
     def test_provision_does_not_follow_links_or_read_arbitrary_paths(self):
         tasks = self.planned_feature()

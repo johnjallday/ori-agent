@@ -4,9 +4,15 @@ function ori_devtools_provision {
   local target="$1" env_source="$2" mode="$3"
   # wt moves the plan after provisioning. Snapshot its local references
   # while the checklist and PRD are still together in the dev checkout.
-  if [[ -n "$env_source" && -d "$env_source/tasks/prototypes" && -f "$target/.git" &&
+  if [[ -n "$env_source" && -f "$target/.git" &&
+        ( -f "$env_source/tasks/tasks-${target:t}.md" || -f "$env_source/tasks/prd-${target:t}.md" ) &&
         "$(git -C "$target" branch --show-current)" == "feature/${target:t}" ]]; then
-    python3 "$target/scripts/lib/feature-prototypes.py" "$target" "$env_source" || return 1
+    local helper="$target/scripts/lib/feature-prototypes.py"
+    if [[ -f "$helper" ]]; then
+      python3 "$helper" "$target" "$env_source" || return 1
+    else
+      print -u2 -- "Warning: cannot check prototype references without $helper"
+    fi
   fi
   python3 "$target/scripts/lib/feature-claude-profile.py" "$target" "$env_source" "$mode" || return 2
   if [[ -f "$target/scripts/build-folder-picker.sh" ]]; then
