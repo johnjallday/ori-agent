@@ -1195,3 +1195,62 @@
     min-width: 44%;
   }
 }
+
+.pv-sheet.home-categories {
+  width: min(42rem, 94vw);
+}
+.home-categories .hc-places {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+.home-categories label,
+.home-categories .hc-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0;
+  padding: 0.65rem 0;
+}
+.hc-places label {
+  padding: 0.9rem;
+  border: 1px solid var(--pv-rule);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.hc-places label:has(:checked) {
+  border-color: var(--pv-accent);
+  background: color-mix(in srgb, var(--pv-accent) 9%, transparent);
+}
+.home-categories input[type="checkbox"] {
+  flex: none;
+  width: 1.2rem;
+  height: 1.2rem;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--pv-accent);
+}
+.home-categories section {
+  border-top: 1px solid var(--pv-rule);
+  margin-top: 1rem;
+  padding-top: 1rem;
+}
+.home-categories h3 {
+  font:
+    600 1.15rem Georgia,
+    serif;
+  color: var(--pv-accent);
+  margin: 0;
+}
+.home-categories .hc-warning {
+  border-inline-start: 3px solid #c18a31;
+  padding-inline-start: 0.8rem;
+}
+.home-categories .pv-actions {
+  justify-content: flex-end;
+}
+.home-categories button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

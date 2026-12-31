@@ -461,3 +461,42 @@ func TestSurveyRootActivityCountsOnlyVisibleLooseFiles(t *testing.T) {
 		t.Fatalf("Desktop %+v, Downloads %+v", desktop, downloads)
 	}
 }
+
+func TestSurveySelectedOnlyNeverListsAnUnselectedLocation(t *testing.T) {
+	home := surveyHome(t, "Documents/Tax Returns/", "Documents/Nested/Tracks/mix.wav", "Desktop/Secret/song.rpp", "Documents/Refused/")
+	docs := filepath.Join(home, "Documents")
+	if err := os.Symlink(filepath.Join(home, "Desktop"), filepath.Join(docs, "shortcut")); err != nil {
+		t.Fatal(err)
+	}
+	calls := map[string]int{}
+	got := survey(t, home, SurveyOptions{SelectedOnly: true, Roots: []SurveyRoot{
+		{"documents", docs}, {"again", docs}, {"nested", filepath.Join(docs, "Nested")},
+	}, list: func(p string) ([]os.DirEntry, error) {
+		calls[p]++
+		if filepath.Base(p) == "Refused" {
+			return nil, fs.ErrPermission
+		}
+		return os.ReadDir(p)
+	}})
+	if len(calls) != 5 || len(got.Apps) > 0 {
+		t.Fatalf("unexpected listings %v, apps %v", calls, got.Apps)
+	}
+	for path, n := range calls {
+		if n != 1 || (path != docs && !strings.HasPrefix(path, docs+string(os.PathSeparator))) {
+			t.Fatalf("unexpected listing %v", calls)
+		}
+	}
+	if placeNamed(t, got, "Tax Returns").Identity == "" || placeNamed(t, got, "Tracks").FileTypes[".wav"] != 1 || placeNamed(t, got, "Refused").State != SurveyRefused {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestSurveySelectedStoppedBeforeListing(t *testing.T) {
+	home := surveyHome(t, "Desktop/Tax/")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	got, err := SurveyHome(ctx, home, SurveyOptions{Roots: everydayRoots(home), SelectedOnly: true})
+	if err != nil || got.End != SurveyStopped || len(got.Places) > 0 {
+		t.Fatalf("%+v %v", got, err)
+	}
+}

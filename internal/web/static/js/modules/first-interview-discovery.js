@@ -1,3 +1,4 @@
+import { openCategories } from './home-categories.js';
 import { reviewBaseManagers } from './base-manager-review.js';
 import { firstSetup } from './first-setup.js';
 import { projectStep } from './first-project.js';
@@ -238,6 +239,15 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
     note.prepend(icon('shield'));
     body.append(note);
     if (pa?.mandate?.trim()) body.append(goalAction(hq, dialog, name));
+    const categories = node('div', '', 'first-between');
+    categories.append(
+      node('strong', 'See how your folders fit together'),
+      button('Categories', () => {
+        dialog.close();
+        openCategories(hq);
+      })
+    );
+    body.append(categories);
     projectButton(welcome);
     actions.append(
       button('Choose without scanning', manual),
