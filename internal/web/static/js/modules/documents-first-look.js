@@ -24,9 +24,10 @@ import {
 export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
   const panel = host.querySelector('[data-documents-report]');
   const report = draft.first_look;
+  // Teaching needs no first look. One that starts or finishes behind it leaves
+  // what is being written alone. The report is there when the dialog reopens.
+  if (host.open && !panel.hidden && panel.dataset?.screen === 'teach') return;
   if (!report) {
-    // Teaching needs no first look. A background refresh leaves it open.
-    if (host.open && !panel.hidden && panel.dataset?.screen === 'teach') return;
     panel.hidden = true;
     panel.cancelReview?.();
     panel.replaceChildren?.();

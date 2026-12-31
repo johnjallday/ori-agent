@@ -35,8 +35,31 @@ const section = (title: string, names: string[]) => ({
   observation: `${names.join(' and ')} hold files with the same name.`,
   guidance: `Use ${names[0]}.`
 });
-// The wording changes with every request. The matter does not.
-const draft = (turn: number) => ({
+// A repeated request comes back with other titles, another order of names and
+// choices, and other questions. The matters stay the same.
+const retitled: Record<string, string> = {
+  'Client mixes': 'Audio work',
+  Records: 'Paperwork',
+  'Reading room': 'Papers'
+};
+const draft = (turn: number) => {
+  const { overview, sections, questions } = wording(turn);
+  if (turn === 1) return { overview, sections, questions };
+  return {
+    overview,
+    sections: sections.map(s => ({
+      ...s,
+      title: retitled[s.title],
+      names: [...s.names].reverse()
+    })),
+    questions: questions.map(q => ({
+      ...q,
+      section: retitled[q.section],
+      choices: [...q.choices].reverse()
+    }))
+  };
+};
+const wording = (turn: number) => ({
   overview: 'These names suggest mixes, records and reading.',
   sections: [
     section('Client mixes', ['Prints', 'Exports']),
@@ -175,7 +198,11 @@ test('Arthur learns, stays quiet about it and waits when a question was skipped'
     await expect(card.getByRole('radio')).toHaveCount(0);
     await button('Review BASE.md').click();
     // The skipped question left nothing behind, and it says so.
-    await expect(check('Reading room')).not.toBeChecked();
+    await expect(check('Papers')).not.toBeChecked();
+    // What was settled keeps its section. The new titles add nothing to it.
+    await expect(card.locator('.doc-guide input[type=checkbox]')).toHaveCount(3);
+    await expect(check('Client mixes')).toBeChecked();
+    await expect(check('Records')).toBeChecked();
     await expect(card).toContainText('You skipped this before');
     await page.keyboard.press('Escape');
     await teach.click();
@@ -186,7 +213,7 @@ test('Arthur learns, stays quiet about it and waits when a question was skipped'
     await button('Answer: Where do unread papers go?').click();
     await radio('Reading').check();
     await button('Use this answer').click();
-    await expect(check(/Reading room/)).toBeChecked();
+    await expect(check(/Papers/)).toBeChecked();
     await expect(card.locator('.doc-guide-changes')).toContainText('Added');
     await button('Save BASE.md').click();
     await expect(card).toBeHidden();
@@ -267,7 +294,41 @@ test('Arthur learns, stays quiet about it and waits when a question was skipped'
   await firstLook.click();
   await expect(button('Start first look')).toBeVisible();
   await expect(card.locator('[data-documents-report]')).toBeHidden();
-  await Promise.all([page.waitForEvent('load'), button('Start first look').click()]);
+  await page.keyboard.press('Escape');
+
+  // The first look runs in another tab while guidance is being written here.
+  await teach.click();
+  await button('Add guidance').click();
+  await card.getByLabel('What is it about?').fill('Deadlines');
+  await card.getByLabel('Your guidance').fill('Still being written.');
+  const tab = await page.context().newPage();
+  await installLocalCdn(tab);
+  await tab.goto('/workspaces/documents?mode=details');
+  await tab.locator('[data-documents-first-look]').click();
+  await Promise.all([
+    tab.waitForEvent('load'),
+    tab.getByRole('button', { name: 'Start first look' }).click()
+  ]);
+  await tab.locator('[data-documents-first-look]').click();
+  await expect(tab.getByRole('button', { name: 'Choose files and folders' })).toBeVisible();
+  await tab.close();
+  const refreshed = await page.evaluate(async () => {
+    const { showAssignedFolderLook } = await import(
+      '/js/modules/workspace-folder-first-look.js' as string
+    );
+    const { page: detail } = (
+      window as unknown as { workspaceCommand: { page: { documentsManager: unknown } } }
+    ).workspaceCommand;
+    const manager = detail.documentsManager;
+    await showAssignedFolderLook(detail);
+    return manager !== detail.documentsManager;
+  });
+  expect(refreshed).toBe(true);
+  await expect(card.getByLabel('Your guidance')).toBeVisible();
+  await expect(card.getByLabel('Your guidance')).toHaveValue('Still being written.');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(card).toBeHidden();
 
   await look();
   expect(turns).toBe(1);
@@ -358,7 +419,7 @@ test('Arthur learns, stays quiet about it and waits when a question was skipped'
   );
   await button('Skip this question').click();
   expect((await skipped).status()).toBe(200);
-  await expect(check(/Reading room/)).not.toBeChecked();
+  await expect(check(/Papers/)).not.toBeChecked();
   await expect(card).toContainText('Nothing is assumed until you answer.');
   await expect(check(/Client mixes/)).toBeChecked();
   await expect(button('Replace BASE.md')).toBeVisible();
