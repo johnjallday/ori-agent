@@ -28,6 +28,7 @@ type UtilityRouteDecision struct {
 var (
 	urlPattern = regexp.MustCompile(`https?://[^\s]+`)
 	ianaTZRe   = regexp.MustCompile(`\b[A-Za-z_]+/[A-Za-z_]+\b`)
+	howOftenRe = regexp.MustCompile(`\b(?:each|every|next|last|first|this|another) time\b`)
 )
 
 var commonCityTimezones = map[string]string{
@@ -97,7 +98,8 @@ func classifyUtilityRoute(prompt string) UtilityRouteDecision {
 
 func classifyTimeRoute(original, lower string) (UtilityRouteDecision, bool) {
 	// Use word-boundary matching for "time" to avoid false matches on "times", "sometime", etc.
-	if !containsWholeWord(lower, "time") && !containsAnyPhrase(lower, []string{"timezone", "clock"}) {
+	// "Ask me each time" is about how often, not about the clock.
+	if !containsWholeWord(howOftenRe.ReplaceAllString(lower, ""), "time") && !containsAnyPhrase(lower, []string{"timezone", "clock"}) {
 		return UtilityRouteDecision{}, false
 	}
 

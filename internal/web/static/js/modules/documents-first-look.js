@@ -1,6 +1,8 @@
 import { documentsGuide } from './documents-guide.js';
 import { askManagerLabel, documentsExplore } from './documents-explore.js';
+import { namesToAskAbout } from './documents-chat-names.js';
 import { chooseNames, insideDocuments } from './documents-names.js';
+import { nameChoices } from './documents-request.js';
 import {
   reportGroups,
   overviewLead,
@@ -21,27 +23,61 @@ import {
 
 // The owner sees the saved listing, never a live directory browser. Keep the
 // revision with the controls that showed it; a map repaint is not a refresh.
-export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
+// `chat` continues in the manager's chat, where the questions are.
+export function mountDocumentsFirstLook(host, draft, openLibrary, refresh, chat) {
   const panel = host.querySelector('[data-documents-report]');
   const report = draft.first_look;
-  panel.hidden = !report;
+  // Teaching needs no first look. One that starts or finishes behind it leaves
+  // what is being written alone. The report is there when the dialog reopens.
+  if (host.open && !panel.hidden && panel.dataset?.screen === 'teach') return;
   if (!report) {
+    panel.hidden = true;
     panel.cancelReview?.();
     panel.replaceChildren?.();
+    panel.openGuide = () => {
+      panel.hidden = false;
+      // Closing brings the first look invitation back.
+      panel.cancelReview = () => {
+        panel.hidden = true;
+        delete panel.dataset.screen;
+        delete panel.cancelReview;
+      };
+      teach(() => host.close());
+    };
     return;
   }
+  panel.hidden = false;
   if (host.open && panel.dataset.lookTicket === draft.look_ticket && panel.childElementCount)
     return;
   panel.cancelReview?.();
   panel.dataset.folderAgentCard = 'reported';
   panel.dataset.workspaceId = draft.workspace_id;
   panel.dataset.lookTicket = draft.look_ticket;
-  const node = (tag, text, style = '') => {
+  function node(tag, text, style = '') {
     const el = host.ownerDocument.createElement(tag);
     el.className = style;
     el.textContent = text;
     return el;
-  };
+  }
+  function teach(back) {
+    documentsGuide({
+      node,
+      button,
+      panel,
+      start,
+      back,
+      id: draft.workspace_id,
+      manager: draft.manager.name,
+      talk: chat.open,
+      drafts: chat.drafts,
+      saved() {
+        host.close();
+        chat.refreshed();
+        globalThis.Toast?.success('BASE.md saved in the Documents workspace.');
+      }
+    });
+  }
+  const talkLabel = `Talk it through with ${draft.manager.name}`;
   function button(label, fn, primary = false) {
     const control = node(
       'button',
@@ -62,7 +98,11 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
       art.setAttribute('aria-hidden', 'true');
       control.prepend(art);
     }
-    if ([chooseNames, askManagerLabel(draft.manager.name), 'Review collections'].includes(label)) {
+    if (
+      [chooseNames, talkLabel, askManagerLabel(draft.manager.name), 'Review collections'].includes(
+        label
+      )
+    ) {
       const arrow = node('i', '', 'bi bi-arrow-right ms-2');
       arrow.setAttribute('aria-hidden', 'true');
       control.append(arrow);
@@ -75,7 +115,8 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
   const drafts = new Map();
   const undoDrafts = new Map();
   const excludedExcerpts = new Set();
-  const excludedNames = new Set();
+  // A name left out here stays out in the chat, and the other way round.
+  const choices = chat?.choices || nameChoices();
   const ui = { node, button, panel };
   let screen = 'report';
   let activeId = report.suggestions?.find(g => !g.group)?.id;
@@ -87,7 +128,6 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
     drafts.clear();
     undoDrafts.clear();
     excludedExcerpts.clear();
-    excludedNames.clear();
     shared = [];
     links = [];
     delete panel.openGuide;
@@ -163,24 +203,9 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
     };
     const library = draft.library_unavailable ? null : openLibrary;
     const available = (data.readable || []).filter(name => !shared.some(row => row.name === name));
-    const openGuide = (guide, plan) =>
-      documentsGuide(
-        {
-          ...ui,
-          start,
-          back: () => back(),
-          id: draft.workspace_id,
-          manager: draft.manager.name,
-          draft: () => review.guide(),
-          saved: () => {
-            host.close();
-            globalThis.Toast?.success('BASE.md saved in the Documents workspace.');
-          }
-        },
-        guide,
-        plan
-      );
-    panel.openGuide = () => openGuide();
+    panel.openGuide = () => teach(() => host.close());
+    const onward = () =>
+      namesToAskAbout(data).length ? button(talkLabel, () => chat.open(), true) : null;
     review = documentsExplore({
       ...ui,
       host,
@@ -191,13 +216,9 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
       back,
       recover: message => recover(data.revision, message),
       excludedExcerpts,
-      excludedNames,
+      choices,
       access: library ? () => library({ access: true }) : null,
-      complete: (result, chosen, plan) => {
-        if (result.guide) {
-          openGuide(result.guide, plan);
-          return;
-        }
+      complete: (result, chosen) => {
         if (result.report) {
           accept(result.report, data.revision);
           activeId = result.report.suggestions?.find(g => !g.group && !g.local)?.id;
@@ -281,14 +302,14 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
         data.names_checked ? 'What ' + draft.manager.name + ' reviewed' : 'Items in Documents',
         'evidence'
       );
-      evidence(ui, data, shared, () => back(), review.guide);
+      evidence(ui, data, shared, () => back(), onward());
     };
     if (!active && !data.names_checked) {
       insideDocuments(ui, data, {
         view,
         options: showOptions,
         library,
-        share: review.guide
+        onward: onward()
       });
       return;
     }
@@ -386,17 +407,13 @@ export function mountDocumentsFirstLook(host, draft, openLibrary, refresh) {
         actions.append(button('Explore further', () => review.read()));
       else if (library && (!active || data.names_checked || !data.can_ask))
         actions.append(button('Open Library', () => library({})));
-      if (data.guide_names?.length) actions.append(button('Draft BASE.md', review.guide));
+      if (data.names_checked && data.guide_names?.length)
+        actions.append(button(talkLabel, () => chat.open()));
       if (!active && !data.can_ask && data.review_names?.length)
         actions.append(button('Choose names again', () => review.share(), true));
-      else if (data.can_ask && (!active || !data.names_checked))
-        actions.append(
-          button(
-            chooseNames,
-            data.names_checked ? () => review.share() : review.guide,
-            !data.names_checked || !active
-          )
-        );
+      else if (!data.names_checked && onward()) actions.append(onward());
+      else if (data.can_ask && !active)
+        actions.append(button(chooseNames, () => review.share(), true));
       if (active)
         actions.append(
           button(

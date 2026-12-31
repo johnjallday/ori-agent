@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -29,6 +30,8 @@ func welcomePost(t *testing.T, id string, handler http.HandlerFunc, input any, s
 		t.Fatalf("got %d want %d: %s", w.Code, status, w.Body)
 	}
 	if output != nil {
+		// A reused struct would keep what this response leaves out.
+		reflect.ValueOf(output).Elem().SetZero()
 		if err := json.Unmarshal(w.Body.Bytes(), output); err != nil {
 			t.Fatal(err)
 		}

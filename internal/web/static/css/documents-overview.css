@@ -90,7 +90,7 @@
       text-overflow: ellipsis;
     }
     & strong::after {
-      content: "   /   First look";
+      content: var(--place, "   /   First look");
       white-space: pre;
     }
     & [data-documents-close] {
@@ -295,6 +295,16 @@
     }
     & .doc-basis small {
       margin-inline-end: auto;
+    }
+    & .doc-actions > .doc-status {
+      flex: 1 0 100%;
+      grid-column: 1 / -1;
+      margin: 0;
+    }
+    /* Out of the row, not hidden: a live region has to exist before it speaks. */
+    & .doc-actions > .doc-status:empty {
+      display: block;
+      position: absolute;
     }
     & .doc-actions > :only-child {
       margin-inline-start: auto;
@@ -736,8 +746,8 @@
   }
 }
 
-/* First look and Library share the review controls. */
-:is([data-documents-report], .doc-library-review) {
+/* First look, Library and the manager's chat share the review controls. */
+:is([data-documents-report], .doc-library-review, .documents-talk__names) {
   & .doc-review-send {
     /* Both labels occupy the same space so the buttons stay put on send. */
     display: inline-grid;
@@ -786,7 +796,7 @@
 }
 
 /* The checked names are part of the question in both review surfaces. */
-:is([data-documents-report], .doc-library-review):has(.doc-request) {
+:is([data-documents-report], .doc-library-review, .documents-talk__names):has(.doc-request) {
   --request-ink: var(--heading, var(--ink));
   --request-accent: var(--mint, var(--accent));
   --request-rule: var(--edge, var(--rule));
@@ -1150,8 +1160,122 @@
   }
 }
 
-#workspaceDocumentsLook [data-documents-report][data-screen="guide"] {
+#workspaceDocumentsLook:has([data-screen="teach"]) {
+  --place: "   /   Guide";
+}
+
+#workspaceDocumentsLook [data-documents-report][data-screen="teach"] {
   overflow-wrap: anywhere;
+  & .doc-guidance-field {
+    & textarea {
+      resize: vertical;
+      font-size: 1rem;
+    }
+    & small {
+      display: block;
+      margin-top: 0.3rem;
+      text-align: end;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    & small.is-over {
+      color: var(--gold);
+      font-weight: 600;
+    }
+  }
+  & .doc-guide-preview,
+  & .doc-guide-topics {
+    border: 0;
+    margin: 0.6rem 0 0;
+    padding: 0;
+    & summary {
+      color: var(--mint);
+      width: fit-content;
+      padding-block: 0.35rem;
+    }
+    & pre {
+      margin: 0.3rem 0 0;
+      white-space: pre-wrap;
+    }
+  }
+  & .doc-guide-topics .doc-between {
+    flex-wrap: nowrap;
+    padding-block: 0.35rem;
+    border-top: 1px solid var(--edge);
+    color: var(--heading);
+    & .btn {
+      flex: none;
+    }
+  }
+  & .doc-guide-aside {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: 0.55rem;
+    padding: 0.4rem 0.75rem;
+    border-radius: 0.55rem;
+    background: var(--well);
+    & .btn {
+      flex: none;
+      color: var(--mint) !important;
+      background: none !important;
+      border-color: transparent;
+      font-weight: 600;
+    }
+  }
+  & .doc-guide-add {
+    & > .btn {
+      font-weight: 600;
+    }
+    & > label {
+      padding: 0 !important;
+      margin-block: 0.4rem 0.25rem;
+      color: var(--heading);
+      font-weight: 600;
+    }
+    & > input {
+      margin-bottom: 0.6rem;
+    }
+  }
+  & .doc-guide-changes {
+    margin-top: 0.9rem;
+    padding: 0.7rem 1rem;
+    border: 1px solid var(--edge);
+    border-radius: 0.65rem;
+    background: var(--well);
+    & strong {
+      color: var(--heading);
+    }
+    & .doc-guide-change {
+      margin-top: 0.55rem;
+    }
+    & small {
+      margin-inline-start: 0.5rem;
+      color: var(--gold);
+      font-weight: 600;
+    }
+    & del,
+    & ins {
+      display: block;
+      text-decoration: none;
+      padding-inline-start: 0.7rem;
+      border-inline-start: 2px solid var(--edge);
+    }
+    & del {
+      color: var(--muted);
+      text-decoration: line-through;
+    }
+    & ins {
+      color: var(--heading);
+      border-color: var(--mint);
+    }
+  }
+  @media (max-width: 540px) {
+    & .doc-guide-aside {
+      flex-wrap: wrap;
+    }
+  }
   & .doc-guide-location {
     margin: 0.8rem 0 0.45rem;
     padding: 0.65rem 0.8rem;

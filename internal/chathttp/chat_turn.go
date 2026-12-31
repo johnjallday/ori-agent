@@ -29,6 +29,9 @@ type chatTurnRecord struct {
 	// that offer once stored with the reply.
 	offer      *session.ReplyOffer
 	savedOffer *session.ReplyOffer
+	// guideUpdate is the one change to the Documents guide suggested in this
+	// turn (propose_guide_update). It has a message id once stored.
+	guideUpdate *session.GuideUpdate
 	// notes are the notes this turn created or changed (conversation-note
 	// FR1), in the order first saved, waiting for the reply they belong to;
 	// savedNotes are their records once stored, and conversationNote the
@@ -150,16 +153,17 @@ func (t *chatTurnRecord) acceptOffer(offer session.ReplyOffer) bool {
 	return true
 }
 
-// dropOffer forgets an accepted offer that has no reply of the agent's own to
-// go with: the host is about to store its own sentence (an empty answer, or
-// tool output after the loop stopped) in the reply's place (FR33).
+// dropOffer forgets an accepted offer or guide suggestion that has no reply of
+// the agent's own to go with: the host is about to store its own sentence (an
+// empty answer, or tool output after the loop stopped) in the reply's place
+// (FR33).
 func (t *chatTurnRecord) dropOffer() {
 	if t == nil {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.offer = nil
+	t.offer, t.guideUpdate = nil, nil
 }
 
 // modelWroteReply reports whether a tool loop ended in text the model wrote,
@@ -256,6 +260,9 @@ func attachReplyRecord(ctx context.Context, payload map[string]any) map[string]a
 	}
 	if offer := turn.storedOfferView(); offer != nil && offer.MessageID == id {
 		payload["reply_offer"] = offer
+	}
+	if update := turn.guideUpdateFor(id); update != nil {
+		payload["guide_update"] = update
 	}
 	if records, conversation := turn.storedNotesView(); len(records) > 0 {
 		payload["reply_notes"] = records

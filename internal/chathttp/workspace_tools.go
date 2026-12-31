@@ -65,6 +65,9 @@ type WorkspaceToolProvider struct {
 	// replyOffer is request-local: ChatHandler sets it only for the owner's
 	// own drawer turn with the workspace's entry agent (reply_offer_tool.go).
 	replyOffer *replyOfferSlot
+	// guideUpdate is request-local too: only the owner's drawer turn with the
+	// current Documents manager (guide_update_tool.go).
+	guideUpdate *guideUpdateSlot
 
 	// pictureLook is request-local: the provider and model this chat turn runs
 	// on, for looking at pictures in a linked folder. A ticket or goal run
@@ -350,6 +353,9 @@ func (p *WorkspaceToolProvider) Tools() []toolapi.Tool {
 	}
 	if p.replyOfferEnabled() {
 		tools = append(tools, p.replyOfferTool())
+	}
+	if p.guideUpdateEnabled() {
+		tools = append(tools, p.guideUpdateTool())
 	}
 
 	return tools

@@ -2,20 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { correctionDraft } from './documents-library-history.js';
 import { focusSuggestion } from './documents-library-folders.js';
-import { canGroupNames, reviewFolders } from './documents-names.js';
+import { reviewFolders } from './documents-names.js';
 
-test('the tag alternative needs two reviewable folders in the current batch', () => {
+test('only folders in the current batch can be grouped', () => {
   const report = {
     can_ask: true,
     folders: ['Flights', 'Hotels', 'Earlier'],
     review_names: ['Flights', 'Notes.txt']
   };
   assert.deepEqual([...reviewFolders(report)], ['Flights']);
-  assert.equal(canGroupNames(report), false);
-  report.review_names.push('Hotels');
-  assert.equal(canGroupNames(report), true);
-  assert.equal(canGroupNames({ ...report, can_ask: false }), false);
-  assert.equal(canGroupNames({}), false);
+  assert.deepEqual([...reviewFolders({})], []);
 });
 
 test('switching suggestions keeps the revision and never carries corrections across collections', () => {

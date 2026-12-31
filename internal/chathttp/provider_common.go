@@ -99,19 +99,20 @@ type boundedToolLoopResult struct {
 	StopReason          string
 	Err                 error
 	// OfferTurnContent is the text the model wrote beside a tool batch that
-	// only attached an offer (offer_next_step). A model often writes its reply
+	// only attached an offer or a guide suggestion. A model often writes its reply
 	// and then attaches the button, and says nothing more once the tool
 	// answers; that text is then the reply.
 	OfferTurnContent string
 }
 
-// onlyReplyOffer reports whether a tool batch does nothing but attach an offer.
+// onlyReplyOffer reports whether a tool batch does nothing but attach an offer
+// or a guide suggestion to the reply.
 func onlyReplyOffer(calls []llm.ToolCall) bool {
 	if len(calls) == 0 {
 		return false
 	}
 	for _, call := range calls {
-		if strings.TrimSpace(call.Name) != "offer_next_step" {
+		if name := strings.TrimSpace(call.Name); name != "offer_next_step" && name != "propose_guide_update" {
 			return false
 		}
 	}

@@ -557,6 +557,12 @@ func (h *Handler) HandleSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// "Not now" on a suggested change to the Documents guide.
+	if sessionID, ok := strings.CutSuffix(path, "/guide-update/decline"); ok && !strings.Contains(sessionID, "/") {
+		h.handleGuideUpdateDecline(w, r, sessionID)
+		return
+	}
+
 	// Handle collection-level requests
 	switch r.Method {
 	case http.MethodGet:

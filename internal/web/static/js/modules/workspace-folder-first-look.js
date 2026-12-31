@@ -1,5 +1,6 @@
 import { tagIntroduction } from './document-tags.js';
 import { openDocumentsLibrary } from './documents-library.js';
+import { documentsTalk } from './documents-chat-interview.js';
 import { mountDocumentsFirstLook } from './documents-first-look.js';
 import { watchDocumentsReport } from './documents-report-exposure.js';
 import { chatRefOf, folderAgentChat } from './folder-agent-chat.js';
@@ -49,10 +50,38 @@ export function renderDocumentsLook(host, page, draft, current) {
     status = el('status');
   const heading = host.querySelector('[data-documents-look-copy] h2');
   const returnControl = () =>
+    (host.dataset?.fromChat && document.getElementById('personalAssistantInput')) ||
     (host.dataset?.fromGuide && document.querySelector('[data-documents-guide]')) ||
     (host.dataset?.fromOverview && document.querySelector('[data-documents-first-look]')) ||
     (host.dataset?.fromMarker && document.querySelector('.ws-cmd-map-agent.is-command-node')) ||
     document.querySelector('[data-cmd-documents-manager]');
+  // The questions are asked in the manager's chat. The guide window is for
+  // reading and editing the whole guide, and the way in when chat is not.
+  const openGuide = (fromChat = false) => {
+    if (!current() || host.open) return;
+    open(false, true);
+    host.dataset[fromChat ? 'fromChat' : 'fromGuide'] = '1';
+    el('report').openGuide?.();
+  };
+  const talk =
+    draft.everyday_documents &&
+    documentsTalk({
+      id,
+      manager: draft.manager,
+      look: () => draft.first_look,
+      openGuide: () => openGuide(true),
+      firstLook: hasDocumentsReview(draft)
+        ? () => {
+            open(!draft.first_look && Boolean(draft.look_link));
+            host.dataset.fromChat = '1';
+          }
+        : null
+    });
+  const teach = (trigger, topic) => {
+    if (!current()) return;
+    if (host.open) close(false);
+    if (!talk.start(trigger || returnControl(), topic)) openGuide();
+  };
   let restoreFocus = true;
   const close = (restore = true) => {
     restoreFocus = restore;
@@ -100,7 +129,13 @@ export function renderDocumentsLook(host, page, draft, current) {
         close(false);
         openDocumentsLibrary(page, returnControl(), options);
       },
-      () => folderStaffingDraft(id)
+      () => folderStaffingDraft(id),
+      talk && {
+        open: topic => teach(null, topic),
+        refreshed: talk.refreshed,
+        choices: talk.choices,
+        drafts: talk.drafts
+      }
     );
   if (host.open || !draft.first_look) showReport();
   action.classList?.toggle('btn-primary', !draft.first_look);
@@ -201,6 +236,7 @@ export function renderDocumentsLook(host, page, draft, current) {
     if (!host.open) {
       if (host.dataset) {
         host.dataset.fromGuide = '';
+        host.dataset.fromChat = '';
         host.dataset.fromOverview = fromOverview ? '1' : '';
         host.dataset.fromMarker = host.ownerDocument.activeElement?.matches(
           '.ws-cmd-map-agent.is-command-node'
@@ -322,15 +358,9 @@ export function renderDocumentsLook(host, page, draft, current) {
       if (current() && draft.first_look) draft.first_look = next;
     },
     open,
-    openGuide:
-      draft.everyday_documents && draft.first_look
-        ? () => {
-            if (!current() || host.open) return;
-            open(false, true);
-            host.dataset.fromGuide = '1';
-            el('report').openGuide?.();
-          }
-        : null,
+    // The owner can teach the manager at any time, even before a first look.
+    teach: talk ? teach : null,
+    watchQuestions: talk?.watch,
     // One route for a new invitation, a waiting look and a saved report.
     // Opening the invitation never submits the listing consent.
     openFirstLook: hasDocumentsReview(draft)
@@ -466,7 +496,7 @@ export async function showAssignedFolderLook(page) {
       replaced ||
       page.documentsManager?.libraryUnavailable !== next?.libraryUnavailable ||
       page.documentsManager?.needsVerification !== next?.needsVerification ||
-      Boolean(page.documentsManager?.openGuide) !== Boolean(next?.openGuide) ||
+      Boolean(page.documentsManager?.teach) !== Boolean(next?.teach) ||
       Boolean(page.documentsManager?.openFirstLook) !== Boolean(next?.openFirstLook) ||
       page.documentsManager?.ticket !== next?.ticket ||
       page.documentsManager?.savedAction !== next?.savedAction;

@@ -277,6 +277,7 @@ export function createTranscript({
     send() {
       beforeChange();
       following = true;
+      userIntent = false; // the tap or key that sent it was not reading
       announce.textContent = '';
       target = unread = null;
       updateUnread();

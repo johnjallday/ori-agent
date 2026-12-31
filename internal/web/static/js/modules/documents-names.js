@@ -28,11 +28,7 @@ export function reviewFolders(data) {
   return new Set(data.review_names?.filter(name => folders.has(name)));
 }
 
-export function canGroupNames(data) {
-  return Boolean(data.can_ask && reviewFolders(data).size >= 2);
-}
-
-export function insideDocuments({ node, button, panel }, data, { view, options, library, share }) {
+export function insideDocuments({ node, button, panel }, data, { view, options, library, onward }) {
   const file = data.files?.[0]?.name;
   const name = file || data.folders?.[0];
   const count = data.names_listed;
@@ -64,22 +60,21 @@ export function insideDocuments({ node, button, panel }, data, { view, options, 
   const more = button('More options', options);
   more.classList.add('doc-options');
   actions.append(more);
-  if (data.review_names?.length) {
+  if (onward) {
     const intro = node('section', '', 'doc-intro');
     intro.append(
       node('h3', 'Help me get to know your folders'),
       node(
         'p',
-        'I’ll draft a BASE.md guide to what belongs here and what needs special care. You can edit it before saving it in this workspace.'
+        'Names only tell me so much. I’ll ask you a few questions in our chat, and keep what you tell me for this workspace. You can check every word first.'
       ),
-      node('p', 'File and subfolder names one level down are selected by default.'),
       namesPrivacy(
         node,
         'Your files and folders stay exactly where they are. Only the names you approve will be shared with AI.'
       )
     );
     panel.append(intro);
-    actions.append(button(chooseNames, share, true));
+    actions.append(onward);
   } else if (name) {
     panel.append(
       namesPrivacy(node, 'I’ve only looked at names on this Mac. No files were opened.')

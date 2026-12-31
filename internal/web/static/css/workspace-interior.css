@@ -116,6 +116,27 @@
   color: var(--wi-accent);
   margin-inline-end: 0.25rem;
 }
+[data-documents-guide] {
+  display: inline-flex;
+  align-items: center;
+  max-width: min(100%, 22rem);
+  white-space: nowrap;
+}
+/* A long name gives way before the waiting questions do. */
+.wi-teach {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wi-waiting {
+  flex: none;
+  margin-inline-start: 0.35rem;
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--wi-accent);
+  color: var(--wi-on-accent);
+  font-size: 12px;
+}
 .ws-interior button.wi-primary {
   background: var(--wi-accent);
   color: var(--wi-on-accent);
@@ -167,6 +188,18 @@
 .wi-list li span {
   text-align: end;
 }
+[data-interior="documents"] > header:has([data-documents-first-look], [data-documents-guide]) {
+  flex-wrap: wrap;
+  & > div {
+    flex-basis: 8rem;
+  }
+}
+/* A waiting question makes Teach wider. Give the name a row of its own then. */
+@container (max-width: 700px) {
+  [data-interior="documents"] > header:has(.wi-waiting:not([hidden])) > div {
+    flex-basis: calc(100% - 68px);
+  }
+}
 @container (max-width: 480px) {
   .wi-desk,
   .wi-list li {
@@ -182,13 +215,12 @@
   .ws-interior > header {
     gap: 8px;
   }
-  [data-interior="documents"] > header:has([data-documents-first-look]) {
-    flex-wrap: wrap;
-  }
-  [data-interior="documents"] > header:has([data-documents-first-look]) button {
+  [data-interior="documents"]
+    > header:has([data-documents-first-look], [data-documents-guide])
+    button {
     padding-inline: 0.55rem;
   }
-  [data-interior="documents"] > header:has([data-documents-first-look]) i {
+  [data-interior="documents"] > header:has([data-documents-first-look], [data-documents-guide]) i {
     display: none;
   }
   [data-interior="documents"]:has([data-documents-first-look]) .wi-desk {
@@ -209,10 +241,15 @@
 }
 
 @container (max-width: 410px) {
-  [data-interior="documents"] > header:has([data-documents-first-look]) > div {
+  [data-interior="documents"]
+    > header:has([data-documents-first-look], [data-documents-guide])
+    > div {
     flex-basis: calc(100% - 52px);
   }
   [data-interior="documents"] > header button {
-    flex: 1;
+    flex: 1 1 auto;
+    justify-content: center;
+    max-width: 100%;
+    white-space: nowrap;
   }
 }

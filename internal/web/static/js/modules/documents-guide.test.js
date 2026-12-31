@@ -1,6 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { guideExport } from './documents-guide.js';
+import { guideExport, titleProblem } from './documents-guide.js';
+
+test('a guide holds six sections and a new one needs its own plain title', () => {
+  const rows = Array.from({ length: 7 }, (_, i) => ({
+    title: `S${i}`,
+    body: 'Keep.',
+    checked: true
+  }));
+  assert.match(guideExport(rows).error, /up to 6/);
+  rows[0].checked = false;
+  assert.ok(guideExport(rows).text);
+  assert.equal(titleProblem('Invoices', ['Mixes']), '');
+  assert.match(titleProblem('mixes', ['Mixes']), /already/);
+  for (const bad of [
+    '',
+    '  ',
+    'a/b',
+    'x'.repeat(81),
+    'Taxes: 2026',
+    'Records (Notes.md)',
+    'studio.example'
+  ])
+    assert.ok(titleProblem(bad, []));
+});
 
 test('the BASE.md preview and start section use only checked guidance', () => {
   const rows = [

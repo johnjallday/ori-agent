@@ -86,6 +86,7 @@ func (h *Handler) commitGuideFile(ctx context.Context, ws *workspace.Workspace, 
 		data = g.Guide.markdown()
 		g.approved = workspacecontinuity.Digest(data)
 	}
+	g.publishing = true
 	return h.workspaceStore.CommitBaseGuideFile(ctx, ws, g.target, data, func(publish func() error) error {
 		return h.saveBaseGuide(ctx, ws, g, publish)
 	})

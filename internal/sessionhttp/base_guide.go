@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/folderagent"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -44,6 +45,17 @@ type baseGuide struct {
 	target                 workspace.BaseGuideFile
 	approved               string
 	binding, savedRevision string
+
+	// Documents only. Topics is for the owner's page, never for chat.
+	Topics      []guideTopic `json:"topics,omitempty"`
+	root        string
+	topics      []storedGuideTopic
+	topicsError error
+	settling    []guideTopic
+	evidence    *folderagent.DocumentsEvidence
+	publishing  bool
+	asking      bool   // settling holds the questions of a new review
+	update      string // the chat message whose suggestion this save settles
 }
 
 // Older installations saved the guide inline. After explicit publication
@@ -64,6 +76,10 @@ type guideAction struct {
 	Preferences *basePreferences `json:"preferences,omitempty"`
 	Titles      []string         `json:"titles,omitempty"`
 	Review      string           `json:"review,omitempty"`
+
+	Topics   []guideTopic                   `json:"topics,omitempty"`
+	Evidence *folderagent.DocumentsEvidence `json:"evidence,omitempty"`
+	Update   string                         `json:"update,omitempty"`
 }
 
 var guideHelp = []string{"Keep track of new information", "Organize resources", "Track decisions and progress", "Suggest next steps"}
@@ -217,6 +233,12 @@ func (h *Handler) saveBaseGuide(ctx context.Context, ws *workspace.Workspace, g 
 		if n != 1 {
 			return sql.ErrNoRows
 		}
+		if err := writeGuideTopics(ctx, tx, ws, g); err != nil {
+			return err
+		}
+		if err := settleGuideUpdate(ctx, tx, ws, g); err != nil {
+			return err
+		}
 		if publish != nil {
 			return publish()
 		}
@@ -271,6 +293,10 @@ func (h *Handler) BaseGuide(w http.ResponseWriter, r *http.Request) {
 	}
 	if ws.Kind == "workspace" {
 		h.documentsGuideAction(w, r, ws, g, a)
+		return
+	}
+	if len(a.Topics) > 0 || a.Evidence != nil || a.Update != "" {
+		_ = orihttp.RespondBadRequest(w, "Check your setup choices.")
 		return
 	}
 	write := a.Action == "look_guide_save" || a.Action == "edit_guide"
@@ -334,16 +360,8 @@ func (h *Handler) commitBaseGuide(w http.ResponseWriter, r *http.Request, ws *wo
 // BaseGuideContext is only for this manager's foreground conversation.
 // Never include a pending edit, a source list or an unconfirmed suggestion.
 func (h *Handler) BaseGuideContext(ctx context.Context, owner, id, name, instance string) string {
-	ws, err := h.workspaceTaskStore.Get(id)
-	if err != nil || ws == nil || ws.ID != id || ws.EntryAgentName() != name || instance == "" {
-		return ""
-	}
-	lead, ok := ws.FindUniqueAgentInstance(name, "")
-	if !ok || lead.ID != instance {
-		return ""
-	}
-	g, err := h.readManagerGuide(ctx, ws, owner)
-	if err != nil {
+	_, g := h.chatGuide(ctx, owner, id, name, instance)
+	if g == nil {
 		return ""
 	}
 	var parts []string
