@@ -164,7 +164,9 @@ var nativeToolSideEffects = map[string]SideEffect{
 	"time":                                 SideEffectRead,
 	// Records a suggested next message for the reply being written; it writes
 	// nothing anywhere and needs no confirmation (keep-reply-as-note FR30).
-	"offer_next_step":                     SideEffectRead,
+	"offer_next_step": SideEffectRead,
+	// Suggests a guide change beside the reply. Only the owner's save applies it.
+	"propose_guide_update":                SideEffectRead,
 	"workspace_save_note":                 SideEffectWrite,
 	"github_propose_change":               SideEffectWrite,
 	MemoryWriteToolName:                   SideEffectWrite,

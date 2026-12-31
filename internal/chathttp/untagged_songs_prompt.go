@@ -38,41 +38,52 @@ func (h *Handler) SetBaseGuideContext(read func(context.Context, string, string,
 	h.baseGuideContext = read
 }
 
-func (h *Handler) baseManagerPrompt(ctx context.Context, r *http.Request, requested *chatRouteContext,
-	route normalizedChatRouteContext, agent executionAgentResolution, ag *resolvedChatAgent, sessionID, question string) string {
+// ownManagerChat is the owner's own conversation with the agent that runs a
+// Base. The workspace is nil for every other turn.
+func (h *Handler) ownManagerChat(ctx context.Context, r *http.Request, requested *chatRouteContext, route normalizedChatRouteContext,
+	agent executionAgentResolution, ag *resolvedChatAgent, sessionID string) (who projectlibrary.ManagerAuthority, owner string, _ *workspace.Workspace) {
 	if h == nil || h.workspaceStore == nil ||
 		h.sessionStore == nil || h.userProvider == nil || r == nil || !workspace.ExactLocalOrigin(r) || sessionID == "" {
-		return ""
+		return who, "", nil
 	}
 	// The owner's own conversation on the Base's own chat surface: no ticket,
 	// no task run, no scan review, and a route the request asked for itself.
 	if requested == nil || route.WorkspaceID == "" || requested.WorkspaceID != route.WorkspaceID || route.TaskID != "" ||
 		(route.Surface != "workspace_detail" && route.Surface != "workspace_chat") {
-		return ""
+		return who, "", nil
 	}
 	if ag == nil || !ag.WorkspaceCopy || ag.WorkspaceTools == nil || !agent.isResolved() || agent.usesCompatibilityFallback() {
-		return ""
+		return who, "", nil
 	}
 	p := ag.WorkspaceTools
 	if !p.ownerHomeChat || p.taskID != "" || p.runTaskID != "" || p.managerRun != (projectlibrary.ManagerRunContext{}) ||
 		p.executingInstanceID == "" || p.workspaceID != route.WorkspaceID {
-		return ""
+		return who, "", nil
 	}
-	who := p.managerAuthority()
+	who = p.managerAuthority()
 	if who.HomeID != route.WorkspaceID || who.AgentName != agent.Name {
-		return ""
+		return who, "", nil
 	}
 	owner, err := h.userProvider.CurrentUserID(ctx)
 	if err != nil || owner == "" {
-		return ""
+		return who, "", nil
 	}
 	home, err := h.workspaceStore.Get(who.HomeID)
 	if err != nil || home == nil || home.OwnerUserID != owner {
-		return ""
+		return who, "", nil
 	}
 	conversation, err := h.sessionStore.GetSession(ctx, sessionID)
 	if err != nil || conversation == nil || conversation.ID != sessionID || conversation.FolderID != who.HomeID ||
 		conversation.AgentName != who.AgentName {
+		return who, "", nil
+	}
+	return who, owner, home
+}
+
+func (h *Handler) baseManagerPrompt(ctx context.Context, r *http.Request, requested *chatRouteContext,
+	route normalizedChatRouteContext, agent executionAgentResolution, ag *resolvedChatAgent, sessionID, question string) string {
+	who, owner, home := h.ownManagerChat(ctx, r, requested, route, agent, ag, sessionID)
+	if home == nil {
 		return ""
 	}
 	everyday := home.Kind == "workspace" && home.Shape() == workspace.ShapeAnchored && home.SharedData[workspace.EverydayRootKey] != nil

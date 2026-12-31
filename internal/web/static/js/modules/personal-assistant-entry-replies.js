@@ -998,12 +998,34 @@ function drawOffer(conversation, offer, { doc, win, fetchImpl }) {
     doc,
     send: value => win?.PersonalAssistantPanel?.sendPrepared?.(value) ?? false,
     dismiss: () => dismissOffer(sessionID, view.messageID, { fetchImpl }),
-    // Focus returns to the message box rather than falling to the page.
-    afterClose: () => {
-      const input = doc.getElementById?.('personalAssistantInput');
-      if (input && !input.disabled) input.focus();
-    }
+    afterClose: () => focusInput(doc)
   });
+}
+
+/**
+ * Draws the change to the Documents guide a manager suggested under a reply.
+ * Only a conversation that has one loads the card.
+ */
+async function drawGuideUpdate(conversation, update, { doc, fetchImpl }) {
+  const { declineGuideUpdate, showGuideUpdate } =
+    await import('./personal-assistant-guide-update.js');
+  const row = Array.from(conversation.children || []).find(
+    node => text(node?.dataset?.leadMessageId) === text(update.message_id)
+  );
+  const sessionID = text(row?.dataset?.leadSessionId);
+  if (!sessionID) return null;
+  return showGuideUpdate(conversation, row, update, {
+    doc,
+    request: fetchImpl,
+    decline: () => declineGuideUpdate(sessionID, update.message_id, fetchImpl),
+    afterClose: () => focusInput(doc)
+  });
+}
+
+// Focus returns to the message box rather than falling to the page.
+function focusInput(doc) {
+  const input = doc.getElementById?.('personalAssistantInput');
+  if (input && !input.disabled) input.focus();
 }
 
 /**
@@ -1014,7 +1036,8 @@ function drawOffer(conversation, offer, { doc, win, fetchImpl }) {
  * made, on that reply or on the reply a typed save saved (conversation-note
  * FR7, FR9); `conversationNote` is the note "Add to" names (null: none;
  * undefined: unchanged); `offer` is the session read's reply_offer, or a new
- * reply's. Returns the rows decorated.
+ * reply's; `guideUpdate` is a guide_update from either. Returns the rows
+ * decorated.
  */
 export function decorateEntryReplies(
   conversation,
@@ -1023,6 +1046,7 @@ export function decorateEntryReplies(
     newNotes,
     conversationNote,
     offer,
+    guideUpdate,
     doc = globalThis.document,
     win = globalThis.window,
     fetchImpl = typeof fetch === 'function' ? (url, init) => fetch(url, init) : null
@@ -1059,6 +1083,7 @@ export function decorateEntryReplies(
     );
   }
   if (offer) drawOffer(conversation, offer, { doc, win, fetchImpl });
+  if (guideUpdate) void drawGuideUpdate(conversation, guideUpdate, { doc, fetchImpl });
   return rows;
 }
 

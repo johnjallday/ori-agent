@@ -625,6 +625,7 @@ func (b *ServerBuilder) initializeHandlers() {
 		b.sessionHandler.SetGuideFolderOpener(b.desktopOpener.OpenFolder)
 		if b.chatHandler != nil {
 			b.chatHandler.SetBaseGuideContext(b.sessionHandler.BaseGuideContext)
+			b.chatHandler.SetGuideTeacher(b.sessionHandler)
 		}
 		b.sessionHandler.SetProjectPlanner(b.managerPlanner)
 		b.sessionHandler.SetAssistantModelValidator(func(providerName, modelName string) error {

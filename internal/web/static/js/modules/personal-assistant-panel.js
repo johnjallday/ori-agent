@@ -1734,7 +1734,8 @@ async function hydrateEntryConversation({ force = false, exact = false } = {}) {
       notes: Array.isArray(loaded.session?.reply_notes) ? loaded.session.reply_notes : [],
       // "Add to <note>" names the conversation's note (conversation-note FR21).
       conversationNote: loaded.session?.conversation_note || null,
-      offer: loaded.session?.reply_offer || null
+      offer: loaded.session?.reply_offer || null,
+      guideUpdate: loaded.session?.guide_update || null
     });
   } finally {
     transcript?.endHydration?.();

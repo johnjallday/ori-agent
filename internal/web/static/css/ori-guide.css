@@ -3440,6 +3440,45 @@ body.home-command-page .personal-assistant-launcher__avatar[data-assistant-face]
   display: none;
 }
 
+/* A suggested change to the Documents guide (personal-assistant-guide-update.js):
+   what BASE.md says now, the editable suggestion, Save and Not now. */
+.personal-assistant-guide-update {
+  & h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  & p {
+    margin: 2px 0 6px;
+    font-size: 12px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  & del {
+    display: block;
+    margin-bottom: 6px;
+    padding-inline-start: 8px;
+    border-inline-start: 2px solid var(--border-color, var(--ori-line));
+    font-size: 13px;
+    opacity: 0.8;
+    overflow-wrap: anywhere;
+  }
+  & del[hidden] {
+    display: none;
+  }
+  & textarea {
+    resize: vertical;
+    font-size: 14px;
+  }
+  & small {
+    display: block;
+    margin: 2px 0 6px;
+    font-size: 12px;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
 /* Remember… is secondary: it reads as a quieter action than saving a draft. */
 .personal-assistant-message__action--secondary {
   border-style: dashed;

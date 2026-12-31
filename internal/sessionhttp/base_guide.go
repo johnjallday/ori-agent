@@ -54,6 +54,7 @@ type baseGuide struct {
 	settling    []guideTopic
 	evidence    *folderagent.DocumentsEvidence
 	publishing  bool
+	update      string // the chat message whose suggestion this save settles
 }
 
 // Older installations saved the guide inline. After explicit publication
@@ -77,6 +78,7 @@ type guideAction struct {
 
 	Topics   []guideTopic                   `json:"topics,omitempty"`
 	Evidence *folderagent.DocumentsEvidence `json:"evidence,omitempty"`
+	Update   string                         `json:"update,omitempty"`
 }
 
 var guideHelp = []string{"Keep track of new information", "Organize resources", "Track decisions and progress", "Suggest next steps"}
@@ -233,6 +235,9 @@ func (h *Handler) saveBaseGuide(ctx context.Context, ws *workspace.Workspace, g 
 		if err := writeGuideTopics(ctx, tx, ws, g); err != nil {
 			return err
 		}
+		if err := settleGuideUpdate(ctx, tx, ws, g); err != nil {
+			return err
+		}
 		if publish != nil {
 			return publish()
 		}
@@ -289,7 +294,7 @@ func (h *Handler) BaseGuide(w http.ResponseWriter, r *http.Request) {
 		h.documentsGuideAction(w, r, ws, g, a)
 		return
 	}
-	if len(a.Topics) > 0 || a.Evidence != nil {
+	if len(a.Topics) > 0 || a.Evidence != nil || a.Update != "" {
 		_ = orihttp.RespondBadRequest(w, "Check your setup choices.")
 		return
 	}
@@ -354,16 +359,8 @@ func (h *Handler) commitBaseGuide(w http.ResponseWriter, r *http.Request, ws *wo
 // BaseGuideContext is only for this manager's foreground conversation.
 // Never include a pending edit, a source list or an unconfirmed suggestion.
 func (h *Handler) BaseGuideContext(ctx context.Context, owner, id, name, instance string) string {
-	ws, err := h.workspaceTaskStore.Get(id)
-	if err != nil || ws == nil || ws.ID != id || ws.EntryAgentName() != name || instance == "" {
-		return ""
-	}
-	lead, ok := ws.FindUniqueAgentInstance(name, "")
-	if !ok || lead.ID != instance {
-		return ""
-	}
-	g, err := h.readManagerGuide(ctx, ws, owner)
-	if err != nil {
+	_, g := h.chatGuide(ctx, owner, id, name, instance)
+	if g == nil {
 		return ""
 	}
 	var parts []string

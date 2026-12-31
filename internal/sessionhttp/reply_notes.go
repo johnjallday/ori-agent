@@ -300,6 +300,9 @@ type sessionView struct {
 	ReplyNotes       []replyNoteView     `json:"reply_notes,omitempty"`
 	ConversationNote *replyNoteView      `json:"conversation_note,omitempty"`
 	ReplyOffer       *session.ReplyOffer `json:"reply_offer,omitempty"`
+	// GuideUpdate is the newest suggested change to the Documents guide while
+	// the owner has not answered it.
+	GuideUpdate *session.GuideUpdate `json:"guide_update,omitempty"`
 }
 
 // replyNoteView is one reply record as the drawer reads it. Kind says what
@@ -355,5 +358,6 @@ func (h *Handler) sessionReplyView(ctx context.Context, sess *session.Session) a
 	} else {
 		logger.Debug("Reply offer could not be read", logger.Fields{"session_id": sess.ID, "error": err})
 	}
+	view.GuideUpdate = h.openUpdateFor(ctx, sess)
 	return view
 }

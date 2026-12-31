@@ -76,6 +76,7 @@ type Handler struct {
 	sessionStore     session.HybridStore
 	documentsContext func(context.Context, string, string, string) string
 	baseGuideContext func(context.Context, string, string, string, string) string
+	guideTeacher     GuideTeacher
 	// songFacts gives a Home's app assistant, inside one song's workspace, that
 	// song's saved facts for each turn. The reader decides who may have them.
 	songFacts                workspace.SongFactsReader
@@ -432,6 +433,7 @@ func (h *Handler) storeMessageInSession(ctx context.Context, sessionID, role, co
 			turn.scanCard = turn.scan.Bind(ctx, sessionID, msg.ID)
 		}
 		h.saveTurnOffer(ctx, turn, msg.ID, content)
+		h.saveTurnGuideUpdate(ctx, turn, msg.ID, content)
 		h.saveTurnNotes(ctx, turn, sessionID, msg.ID)
 	}
 }
@@ -1392,6 +1394,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	normalizedRouteContext.AgentName = current
 	documents := h.documentsChatSection(ctx, normalizedRouteContext)
 	adviceOnly := documents != "" && invokedSkill == nil && len(req.Files) == 0 && documentsAdviceQuestion(originalQuery)
+	teaching := h.guideTeachingFor(ctx, r, req.RouteContext, normalizedRouteContext, executionAgent, ag, sessionID)
 	var plannerDecision *types.PlannerDecision
 	var tools []llm.Tool
 	if !adviceOnly {
@@ -1408,6 +1411,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		// Likewise the offer button: only the owner's own drawer turn with
 		// the workspace's entry agent (reply_offer_tool.go, FR34).
 		h.attachReplyOffer(r, req.RouteContext, normalizedRouteContext, executionAgent, ag)
+		h.attachGuideUpdate(r, req.RouteContext, normalizedRouteContext, executionAgent, ag, sessionID, teaching)
 		if turn.scan != nil {
 			ag.WorkspaceTools.scan = turn.scan
 		}
@@ -1516,6 +1520,9 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	// confirmed preferences (general Bases) or a tagging hint (Music).
 	if guidance := h.baseManagerPrompt(ctx, r, req.RouteContext, normalizedRouteContext, executionAgent, ag,
 		sessionID, originalQuery); guidance != "" {
+		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + guidance)
+	}
+	if guidance := h.guideTeachingPrompt(ctx, teaching, ag, sessionID); guidance != "" {
 		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + guidance)
 	}
 	h.setPictureLook(ag, current, providerName)

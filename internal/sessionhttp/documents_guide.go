@@ -59,9 +59,9 @@ func (h *Handler) readManagerGuide(ctx context.Context, ws *workspace.Workspace,
 }
 
 func (h *Handler) documentsGuideAction(w http.ResponseWriter, r *http.Request, ws *workspace.Workspace, g *baseGuide, a guideAction) {
-	settles := slices.Contains([]string{"skip_guide_topic", "save_documents_guide", "replace_documents_guide"}, a.Action)
-	if a.Look == nil && a.Organize == nil && a.Preferences == nil && a.Step == 0 && len(a.Titles) == 0 &&
-		(settles || len(a.Topics) == 0 && a.Evidence == nil) && validGuideTopics(a.Topics, a.Evidence) {
+	saves := slices.Contains([]string{"save_documents_guide", "replace_documents_guide"}, a.Action)
+	if a.Look == nil && a.Organize == nil && a.Preferences == nil && a.Step == 0 && len(a.Titles) == 0 && (saves || a.Update == "") &&
+		(saves || a.Action == "skip_guide_topic" || len(a.Topics) == 0 && a.Evidence == nil) && validGuideTopics(a.Topics, a.Evidence) {
 		switch a.Action {
 		case "skip_guide_topic":
 			if a.Guide == nil && !a.WriteFile && a.Review == "" {
@@ -88,7 +88,12 @@ func (h *Handler) documentsGuideAction(w http.ResponseWriter, r *http.Request, w
 			create := a.Action == "save_documents_guide" && (g.FileStatus == "new" || g.FileStatus == "missing")
 			replace := a.Action == "replace_documents_guide" && g.FileStatus == "saved"
 			if (create || replace) && a.WriteFile && a.Review == "" && a.Guide.valid() && a.Guide.Name == "Documents" && a.Guide.Scope == "context" {
-				g.Guide, g.settling, g.evidence = a.Guide, a.Topics, a.Evidence
+				g.Guide, g.settling, g.evidence, g.update = a.Guide, a.Topics, a.Evidence, a.Update
+				if g.update != "" && openGuideUpdate(r.Context(), h.store.DB(), ws, g) != nil {
+					_ = orihttp.RespondJSON(w, http.StatusGone, map[string]any{"error": "guide_update_settled",
+						"message": "This suggestion was already saved or dismissed. Nothing was changed."})
+					return
+				}
 				h.commitBaseGuide(w, r, ws, g, "edit_guide")
 				return
 			}
