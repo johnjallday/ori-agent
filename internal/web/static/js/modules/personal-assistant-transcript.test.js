@@ -169,6 +169,25 @@ test('intentional scroll-away preserves a row/offset and focus; only a reply bec
   assert.equal(f.pane.scrollTop, 750);
 });
 
+test('a card tapped in the thread can shrink without losing sight of what follows it', () => {
+  const f = fixture(Array(8).fill(100));
+  f.owner.send();
+  f.flush();
+  assert.equal(f.pane.scrollTop, 500);
+  // The tap, then the card without its buttons: the browser clamps the pane.
+  f.listeners.get('pane:pointerdown')();
+  f.transcript.children.at(-1).height = 20;
+  f.owner.send();
+  f.pane.scrollTop = 420;
+  const next = f.row(200);
+  f.transcript.append(next);
+  f.owner.reply(next);
+  f.listeners.get('pane:scroll')();
+  f.flush();
+  assert.equal(f.pane.scrollTop, 620);
+  assert.equal(f.jump.hidden, true);
+});
+
 test('native setup focus while waiting preserves its within-row offset through metadata reflow', () => {
   const f = fixture(Array(8).fill(100));
   f.owner.send();
