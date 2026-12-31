@@ -19,6 +19,19 @@ func TestClassifyUtilityRoute_TimeTokyo(t *testing.T) {
 	}
 }
 
+func TestClassifyUtilityRoute_TimeIsNotAlwaysTheClock(t *testing.T) {
+	for prompt, clock := range map[string]bool{
+		"Ask me each time which mix to send.":                   false,
+		"Finished audio is in Prints, keep that for next time.": false,
+		"What time is it?":                 true,
+		"Tell me the time each time I ask": true,
+	} {
+		if got := classifyUtilityRoute(prompt).ToolName == "time"; got != clock {
+			t.Errorf("%q: clock = %v", prompt, got)
+		}
+	}
+}
+
 func TestClassifyUtilityRoute_Weather(t *testing.T) {
 	decision := classifyUtilityRoute("weather in San Francisco")
 	if decision.Mode != UtilityRouteDirect {
