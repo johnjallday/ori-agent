@@ -1,3 +1,4 @@
+import { reviewProviderMemory } from './memory-provider.js';
 import { button, node, sheet } from './personal-vault.js';
 
 const locations = ['Documents', 'Desktop', 'Downloads', 'Music'];
@@ -236,6 +237,59 @@ export function openCategories(hq) {
     body.append(group);
   }
 
+  function memory() {
+    screen(
+      'What may your Assistant remember?',
+      'Choose category names, then any locations to include for later questions. This gives no file or manager access.'
+    );
+    const names = new Set(saved.shared.names);
+    const ids = new Set(saved.shared.locations?.map(f => f.id));
+    const note = node(
+      'p',
+      'Providers you allow in My Memory can receive these details in Home replies. Revoking them stops future sharing here. Past replies stay in your chat.'
+    );
+    const preview = button('Review provider settings', () => reviewProviderMemory());
+    body.append(note, preview);
+    const save = (names, ids) =>
+      run(async () => {
+        const result = await request('share', {
+          revision: saved.revision,
+          choices: { names, ids }
+        });
+        review(result);
+      });
+    for (const name of saved.categories) {
+      const group = node('section');
+      const paths = node('div', '', 'hc-paths');
+      const members = saved.folders.filter(f => f.category === name);
+      paths.hidden = !names.has(name);
+      const toggle = check(name, names.has(name), on => {
+        paths.hidden = !on;
+        if (on) names.add(name);
+        else {
+          names.delete(name);
+          for (const f of members) ids.delete(f.id);
+          paths.querySelectorAll('input').forEach(input => {
+            input.checked = false;
+          });
+        }
+      });
+      if (members.length) paths.append(node('small', 'Include specific locations (optional)'));
+      for (const f of members)
+        paths.append(
+          check(f.path, ids.has(f.id), on => {
+            if (on) ids.add(f.id);
+            else ids.delete(f.id);
+          })
+        );
+      group.append(toggle, paths);
+      body.append(group);
+    }
+    actions.append(button('Cancel', back));
+    if (saved.shared.names?.length) actions.append(button('Revoke all', () => save([], [])));
+    actions.append(button('Save sharing', () => save([...names], [...ids]), true));
+  }
+
   function review(result) {
     saved = result;
     selected.clear();
@@ -250,6 +304,19 @@ export function openCategories(hq) {
           : 'No folders found in the selected locations.'
     );
     for (const message of warnings) body.append(node('p', message, 'hc-warning'));
+    const names = result.shared.names || [];
+    const locations = result.shared.locations || [];
+    const summary = node('div', '', 'hc-memory');
+    summary.setAttribute('role', 'status');
+    summary.append(
+      node('strong', names.length ? 'Assistant remembers' : 'Assistant sharing is off')
+    );
+    if (names.length) {
+      summary.append(node('div', names.join(' · ')));
+      for (const f of locations) summary.append(node('small', f.category + ' · ' + f.path));
+      summary.append(node('small', 'Changed names and locations need your approval again.'));
+    }
+    if (categories.length) body.append(summary);
     const tools = node('div', '', 'hc-bar');
     tools.append(button('New category', () => change('create')));
     if (result.can_undo) tools.append(button('Undo', () => edit({ kind: 'undo' })));
@@ -261,7 +328,9 @@ export function openCategories(hq) {
         name,
         folders.filter(f => f.category === name)
       );
-    actions.append(button('Choose locations', choose), button('Done', close, true));
+    actions.append(button('Choose locations', choose));
+    if (categories.length) actions.append(button('Assistant memory', memory));
+    actions.append(button('Done', close, true));
   }
 
   screen('Categories', 'Checking for a saved grouping…');

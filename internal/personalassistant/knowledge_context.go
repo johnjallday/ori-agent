@@ -19,6 +19,7 @@ type KnowledgeContextReader struct {
 	memory     *workspace.MemoryStore
 	authority  KnowledgeSourceAuthority
 	permission func(string) bool
+	categories func(context.Context, KnowledgeBinding) ([]string, string)
 }
 
 func NewKnowledgeContextReader(store *KnowledgeStore, memory *workspace.MemoryStore, authority KnowledgeSourceAuthority) *KnowledgeContextReader {
@@ -50,6 +51,12 @@ type MemoryProjection struct {
 	Section string
 }
 
+// SetHomeCategories wires the local review store only for the personal
+// Assistant's Home turns. Generic workspace and agent Section never use it.
+func (r *KnowledgeContextReader) SetHomeCategories(read func(context.Context, KnowledgeBinding) ([]string, string)) {
+	r.categories = read
+}
+
 // HomeProjection and actual Home prompts use the same ordinary HQ prefix,
 // safety checks and whole-line limits. No provider is contacted.
 func (r *KnowledgeContextReader) HomeProjection(ctx context.Context, userID, workspaceID, ordinary string) (*MemoryProjection, error) {
@@ -63,7 +70,48 @@ func (r *KnowledgeContextReader) HomeProjection(ctx context.Context, userID, wor
 	if workspaceID != binding.HQWorkspaceID || binding.Paused {
 		return nil, ErrConflict
 	}
-	return r.project(ctx, binding, &ordinary)
+	out, err := r.project(ctx, binding, &ordinary)
+	if err != nil || out == nil || r.categories == nil {
+		return out, err
+	}
+	facts, revision := r.categories(ctx, binding)
+	if len(facts) == 0 {
+		return out, nil
+	}
+	// Apply the same whole-fact limits after ordinary and reviewed HQ
+	// memory. The local preview and send-time recheck share this projection.
+	prefix := strings.TrimSpace(ordinary)
+	if prefix != "" {
+		prefix += "\n"
+	}
+	section := out.Section
+	if section == "" {
+		section = approvedHeading
+	}
+	used := utf8.RuneCountInString(prefix + section)
+	for i, text := range facts {
+		fit := MemoryFit{ID: "home-category-" + strconv.Itoa(i), Revision: revision, Text: text}
+		line := "- Folder grouping (user-approved, Personal HQ): " + strconv.Quote(text) + "\n"
+		chars := utf8.RuneCountInString(line)
+		switch {
+		case sensitive.ContainsSecretLikeText(line):
+			fit.Text, fit.Omitted = "", "sensitive"
+		case len(section)+len(line) > workspace.MemoryPromptTokenBudget*4 || used+chars > HomeMemoryLimit:
+			fit.Omitted = "space"
+		default:
+			section += line
+			used += chars
+			out.Section = section
+		}
+		out.Facts = append(out.Facts, fit)
+	}
+	if sensitive.ContainsSecretLikeText(prefix + out.Section) {
+		return nil, ErrRepairNeeded
+	}
+	if err := r.store.checkBinding(ctx, binding); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // IsPersonalAssistant reports whether entryInstanceID answering in workspaceID

@@ -122,3 +122,67 @@ func TestRejectStaleOrInventedEdits(t *testing.T) {
 		t.Fatal(other, err)
 	}
 }
+
+func TestSharedLocationsRequireExactMembershipAndNeverReturnOnUndo(t *testing.T) {
+	s := openStore(t, filepath.Join(t.TempDir(), "local.db"))
+	d := load(t, s)
+	d.Scanned(sample())
+	d = saved(t, s, d)
+	share := func() {
+		t.Helper()
+		if err := d.Share(Choices{Names: []string{"Music"}, IDs: []string{"a"}}); err != nil {
+			t.Fatal(err)
+		}
+		d = saved(t, s, d)
+	}
+	facts := func(want ...string) {
+		t.Helper()
+		got, _ := s.Memory(t.Context(), "one")
+		if !slices.Equal(got, want) {
+			t.Fatalf("facts %v, want %v", got, want)
+		}
+	}
+	facts()
+	for _, invalid := range []Choices{{Names: []string{"Unknown"}}, {IDs: []string{"a"}}, {Names: []string{"Music"}, IDs: []string{"d"}}} {
+		if d.Share(invalid) == nil {
+			t.Fatal(invalid)
+		}
+	}
+	share()
+	facts("Folder category: Music", "Saved location for Music: /Documents/Albums")
+	changed := sample()
+	changed.Folders[0].Path = "/Desktop/Albums"
+	d.Scanned(changed)
+	d = saved(t, s, d)
+	facts("Folder category: Music")
+	d.Scanned(sample())
+	d = saved(t, s, d)
+	facts("Folder category: Music")
+	share()
+	for _, e := range []Edit{{Kind: "assign", To: "Photos", IDs: []string{"a"}}, {Kind: "undo"}} {
+		if err := d.Edit(e); err != nil {
+			t.Fatal(err)
+		}
+		d = saved(t, s, d)
+		facts("Folder category: Music")
+	}
+	share()
+	for _, e := range []Edit{{Kind: "rename", From: "Music", To: "Sounds"}, {Kind: "undo"}} {
+		if err := d.Edit(e); err != nil {
+			t.Fatal(err)
+		}
+		d = saved(t, s, d)
+		facts()
+	}
+	share()
+	if _, err := s.DB.Exec("CREATE TRIGGER fail_update BEFORE UPDATE ON home_categories BEGIN SELECT RAISE(ABORT,'failed'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Share(Choices{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Save(t.Context(), "one", d); err == nil {
+		t.Fatal("save should fail")
+	}
+	facts("Folder category: Music", "Saved location for Music: /Documents/Albums")
+}

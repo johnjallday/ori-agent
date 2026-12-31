@@ -19,11 +19,12 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		HQ       string               `json:"hq"`
-		Action   string               `json:"action"`
-		Revision string               `json:"revision"`
-		Roots    []string             `json:"roots"`
-		Edit     *homecategories.Edit `json:"edit"`
+		Choices  *homecategories.Choices `json:"choices"`
+		HQ       string                  `json:"hq"`
+		Action   string                  `json:"action"`
+		Revision string                  `json:"revision"`
+		Roots    []string                `json:"roots"`
+		Edit     *homecategories.Edit    `json:"edit"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	dec.DisallowUnknownFields()
@@ -60,6 +61,11 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.Scanned(review)
+	case "share":
+		if req.Choices == nil || d.Share(*req.Choices) != nil {
+			_ = orihttp.RespondBadRequest(w, "Review which category names and locations to remember.")
+			return
+		}
 	case "edit":
 		if req.Edit == nil || d.Edit(*req.Edit) != nil {
 			_ = orihttp.RespondBadRequest(w, "Check your folder choices and use a unique category name of up to 60 characters.")

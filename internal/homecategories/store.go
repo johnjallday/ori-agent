@@ -62,6 +62,7 @@ func (s Store) Read(ctx context.Context, scope string) (Document, error) {
 // Save replaces the entire state in one compare-and-swap. A slow scan or
 // stale tab cannot overwrite a later decision, including a revocation.
 func (s Store) Save(ctx context.Context, scope string, d Document) (Review, error) {
+	d.Review.Shared = d.Review.currentSharing()
 	previous := d.Review.Revision
 	d.Review.Revision = rand.Text()
 	d.Review.CanUndo = len(d.Undo) > 0
@@ -89,6 +90,7 @@ func (s Store) Save(ctx context.Context, scope string, d Document) (Review, erro
 }
 
 func (d *Document) Scanned(r Review) {
+	r.Shared = d.Review.Shared
 	r.Revision = d.Review.Revision
 	r.Categories = slices.Clone(d.Created)
 	for i, f := range r.Folders {

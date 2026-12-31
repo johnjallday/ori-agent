@@ -19,6 +19,7 @@ type Folder struct {
 }
 
 type Review struct {
+	Shared     Sharing  `json:"shared"`
 	Revision   string   `json:"revision"`
 	CanUndo    bool     `json:"can_undo"`
 	Roots      []string `json:"roots"`
