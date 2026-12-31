@@ -207,6 +207,7 @@ export async function firstActivity(hq, { styleOnly = false, result, automatic =
   if (!styleOnly && (step === 'choices' || result)) return choices(hq, result);
   const surface = sheet('First steps', 'Optional interview');
   const { dialog, body, actions } = surface;
+  surface.automatic = automatic;
   if (automatic && progress(hq).id) surface.justSelectedVault = true;
   const skip = () => {
     dialog.close();

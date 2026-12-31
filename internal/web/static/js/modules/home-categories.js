@@ -14,10 +14,11 @@ function check(text, checked, change) {
   return label;
 }
 
-export function openCategories(hq) {
+export function openCategories(hq, vaultReady = false) {
+  if (document.querySelector('dialog[open]')) return;
   const { dialog, body, actions, heading, error, run } = sheet(
     'Choose where to look',
-    'Home · Categories'
+    vaultReady ? 'Personal Vault ready · Categories' : 'Home · Categories'
   );
   dialog.classList.add('home-categories');
   const selected = new Set();
@@ -29,10 +30,14 @@ export function openCategories(hq) {
       const result = await request('edit', { revision: saved.revision, edit: data });
       review(result);
     });
-  const close = () => dialog.close();
+  function finish() {
+    dialog.close();
+    if (document.getElementById('homeCockpit')?.dataset.view === 'tree')
+      document.querySelector('[data-desk-destination="map"]')?.click();
+  }
   const ownerChanged = event => {
     const pa = event.detail?.personalAssistant;
-    if (pa?.state !== 'active' || pa.hq_workspace_id !== hq) close();
+    if (pa?.state !== 'active' || pa.hq_workspace_id !== hq) dialog.close();
   };
   document.addEventListener('personal-assistant:status', ownerChanged);
   dialog.addEventListener('close', () => {
@@ -84,7 +89,7 @@ export function openCategories(hq) {
         )
       );
       actions.append(button('Back', back));
-    } else actions.append(button('Skip for now', close));
+    } else actions.append(button('Skip for now', finish));
     actions.append(start);
   }
 
@@ -330,7 +335,7 @@ export function openCategories(hq) {
       );
     actions.append(button('Choose locations', choose));
     if (categories.length) actions.append(button('Assistant memory', memory));
-    actions.append(button('Done', close, true));
+    actions.append(button('Done', finish, true));
   }
 
   screen('Categories', 'Checking for a saved grouping…');

@@ -821,5 +821,10 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
   } else if (adding) manual();
   else if (team.data.stage === 'team') void run(ready);
   else if (resumed) style(team.data.refs.length ? backToTeam : pick);
-  else welcome();
+  else if (surface.automatic) {
+    // Only a fresh handoff from the Vault decision starts here. The
+    // interrupted interview, setup, team and style branches above win.
+    dialog.close();
+    openCategories(hq, surface.justSelectedVault);
+  } else welcome();
 }

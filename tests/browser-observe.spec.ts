@@ -32,6 +32,8 @@ test('deferral, invitation cancellation and lock after stream recovery', async (
   await page.locator('[data-home-welcome-action=primary]').click();
   await page.locator('#personalAssistantHQBuild').click();
   await press('Maybe later');
+  await press('Skip for now');
+  await press('First steps');
   await press('Skip interview');
   await press('Optional: Observe in Chrome');
   const panel = page.locator('ori-observe');

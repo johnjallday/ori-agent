@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 // ORI_DEMO_SPLIT_PROFILE=1 wt demo. The marker and server must both
@@ -30,14 +29,30 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
   ];
   const pa = async () =>
     (await (await request.get('/api/personal-assistant')).json()).personal_assistant;
-  if ((await pa()).state === 'needs_hire') {
+  // Set ORI_CATEGORIES_PHASE=before, restart on this same sandbox, then
+  // rerun with ORI_CATEGORIES_PHASE=after to check process persistence.
+  const phase = process.env.ORI_CATEGORIES_PHASE;
+  if (phase !== 'after') {
+    const before = await pa();
+    expect(before.state).toBe('needs_hire');
     for (const name of paths) {
       const dir = dirname(join(home, name));
       mkdirSync(dir, { recursive: true });
       expect(realpathSync(dir)).toBe(dir);
       writeFileSync(join(home, name), 'unchanged', { flag: 'wx' });
     }
-    await freshGuidedHQ(request);
+    const post = async (path: string, data: object) => {
+      const res = await request.post(path, { data });
+      expect(res.ok(), await res.text()).toBeTruthy();
+    };
+    await post('/api/onboarding/skip', {});
+    await post('/api/settings/workspace-root', { workspace_root: '' });
+    await post('/api/personal-assistant/hire', {
+      request_id: 'category-hire',
+      if_version: before.state_version || 0,
+      display_name: 'Atlas',
+      focus_areas: ['plan_my_day']
+    });
   }
   await installLocalCdn(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -48,97 +63,156 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
       animations: 'disabled'
     });
   const panel = page.locator('dialog.home-categories[open]');
-  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const button = (name: string) => panel.getByRole('button', { name, exact: true });
   const scans: string[] = [];
   page.on('request', r => {
     if (/\/(everyday-folders|home-categories)$/.test(r.url()) && r.postDataJSON().action === 'scan')
       scans.push(r.url());
   });
-  await page.goto('/?view=map');
-  const open = async () => {
-    await button('First steps').click();
-    await button('Categories').click();
-    await expect(panel).toBeVisible();
-  };
-  await open();
-  await expect(button('Scan once')).toBeDisabled();
-  await shot('01-choose');
-  await button('Skip for now').click();
-  expect(scans).toEqual([]);
-  await open();
-  for (const name of ['Documents', 'Desktop'])
-    await panel.getByLabel(name, { exact: true }).check();
-  await button('Scan once').click();
-  for (const name of [
-    'Music',
-    'Software',
-    'Tax',
-    'Tax Returns',
-    'Releases',
-    'Unknown',
-    'Demos',
-    'Studio'
-  ])
-    await expect(panel).toContainText(name);
-  await expect(panel).not.toContainText('Downloads');
-  expect(scans).toHaveLength(1);
-  await shot('02-scan');
+  const workspaceIDs = async () =>
+    (await (await request.get('/api/workspaces')).json()).workspaces
+      .map((w: { id: string }) => w.id)
+      .sort();
   const category = (name: string) =>
     panel.getByRole('combobox', { name: new RegExp('/' + name + '$') });
-  await category('Releases').selectOption('Music');
-  await expect(category('Releases')).toHaveValue('Music');
-  await button('Undo').click();
-  await expect(category('Releases')).toHaveValue('');
-  await button('New category').click();
-  await panel.getByLabel('Category name').fill('Concerts');
-  await button('Save changes').click();
-  await button('Rename Concerts').click();
-  await panel.getByLabel('Category name').fill('Stage');
-  await button('Save changes').click();
-  await button('Merge Stage').click();
-  await panel.getByLabel('Merge into').selectOption('Music');
-  await button('Save changes').click();
-  await button('Split Music').click();
-  await panel.getByRole('checkbox', { name: /Studio$/ }).check();
-  await panel.getByLabel('Category name').fill('Sessions');
-  await shot('03-split');
-  await button('Save changes').click();
-  await expect(category('Studio')).toHaveValue('Sessions');
-  await button('Undo').click();
-  await expect(category('Studio')).toHaveValue('Music');
-  await category('Releases').selectOption('Music');
-  await expect(category('Releases')).toHaveValue('Music');
-  await expect(category('Unknown')).toHaveValue('');
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.evaluate(() => (document.documentElement.dataset.bsTheme = 'dark'));
-  await shot('04-narrow');
-  await category('Tax Returns').scrollIntoViewIfNeeded();
-  await expect(category('Tax Returns')).toBeInViewport();
-  await button('Assistant memory').click();
-  await expect(panel.locator('input:checked')).toHaveCount(0);
-  const music = panel.getByRole('checkbox', { name: 'Music', exact: true });
-  await music.check();
-  await panel.getByRole('checkbox', { name: /Releases$/ }).check();
-  await shot('05-memory');
-  await button('Save sharing').click();
   const summary = panel.locator('.hc-memory');
-  await expect(summary).toContainText('Releases');
-  await expect(summary).not.toContainText('Studio');
-  await expect(summary).not.toContainText('Tax');
-  await shot('06-approved');
   const done = panel.getByRole('button', { name: 'Done', exact: true });
-  await done.click();
-  await page.reload();
+  const map = page.locator('#homeCockpit');
+  const unchanged = () => {
+    for (const name of paths) expect(readFileSync(join(home, name), 'utf8')).toBe('unchanged');
+  };
+  const noPrompt = async () => {
+    await expect(map).toHaveAttribute('data-view', 'map');
+    await expect(
+      page.locator('dialog[open], .modal.show, #projectInvitation:not([hidden])')
+    ).toHaveCount(0);
+  };
+  const open = async () => {
+    await page.locator('[data-home-categories]').click();
+    await expect(panel).toBeVisible();
+  };
+  if (phase !== 'after') {
+    await page.goto('/');
+    await page.locator('#cockpitWelcome [data-home-welcome-action="primary"]').click();
+    await page.locator('#personalAssistantHQBuild').click();
+    await page.locator('[data-private-defer]').click();
+    await expect(panel).toBeVisible({ timeout: 15000 });
+    const before = await workspaceIDs();
+    await expect(button('Scan once')).toBeDisabled();
+    await shot('01-choose');
+    await button('Skip for now').click();
+    expect(scans).toEqual([]);
+    await noPrompt();
+    const opened = await request.post('/api/personal-assistant/home-categories', {
+      headers: { Origin: baseURL! },
+      data: { hq: (await pa()).hq_workspace_id, action: 'open' }
+    });
+    expect(await opened.json()).toMatchObject({ revision: '', shared: {} });
+    await shot('08-home');
+    await page.goto('/?view=tree');
+    await open();
+    for (const name of ['Documents', 'Desktop'])
+      await panel.getByLabel(name, { exact: true }).check();
+    await button('Scan once').click();
+    for (const name of [
+      'Music',
+      'Software',
+      'Tax',
+      'Tax Returns',
+      'Releases',
+      'Unknown',
+      'Demos',
+      'Studio'
+    ])
+      await expect(panel).toContainText(name);
+    await expect(panel).not.toContainText('Downloads');
+    expect(scans).toHaveLength(1);
+    await shot('02-scan');
+    await category('Releases').selectOption('Music');
+    await expect(category('Releases')).toHaveValue('Music');
+    await button('Undo').click();
+    await expect(category('Releases')).toHaveValue('');
+    await button('New category').click();
+    await panel.getByLabel('Category name').fill('Concerts');
+    await button('Save changes').click();
+    await button('Rename Concerts').click();
+    await panel.getByLabel('Category name').fill('Stage');
+    await button('Save changes').click();
+    await button('Merge Stage').click();
+    await panel.getByLabel('Merge into').selectOption('Music');
+    await button('Save changes').click();
+    await button('Split Music').click();
+    await panel.getByRole('checkbox', { name: /Studio$/ }).check();
+    await panel.getByLabel('Category name').fill('Sessions');
+    await shot('03-split');
+    await button('Save changes').click();
+    await expect(category('Studio')).toHaveValue('Sessions');
+    await button('Undo').click();
+    await expect(category('Studio')).toHaveValue('Music');
+    await category('Releases').selectOption('Music');
+    await expect(category('Releases')).toHaveValue('Music');
+    await expect(category('Unknown')).toHaveValue('');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => (document.documentElement.dataset.bsTheme = 'dark'));
+    await shot('04-narrow');
+    await category('Tax Returns').scrollIntoViewIfNeeded();
+    await expect(category('Tax Returns')).toBeInViewport();
+    await button('Assistant memory').click();
+    await expect(panel.locator('input:checked')).toHaveCount(0);
+    const music = panel.getByRole('checkbox', { name: 'Music', exact: true });
+    await music.check();
+    await panel.getByRole('checkbox', { name: /Releases$/ }).check();
+    await shot('05-memory');
+    await button('Save sharing').click();
+    await expect(summary).toContainText('Releases');
+    await expect(summary).not.toContainText('Studio');
+    await expect(summary).not.toContainText('Tax');
+    await shot('06-approved');
+    await done.click();
+    await noPrompt();
+    await shot('09-map-narrow');
+    unchanged();
+    expect(await workspaceIDs()).toEqual(before);
+    if (phase === 'before') return;
+  }
+  await page.goto('/?view=map');
+  const before = await workspaceIDs();
   await open();
   await expect(category('Releases')).toHaveValue('Music');
   await expect(category('Unknown')).toHaveValue('');
   await expect(summary).toContainText('Releases');
   await button('Assistant memory').click();
   await expect(panel.locator('input:checked')).toHaveCount(2);
+  await shot('10-memory-desktop');
   await button('Revoke all').click();
   await expect(summary).toContainText('sharing is off');
   await expect(category('Releases')).toHaveValue('Music');
   await shot('07-revoked');
+  await button('Choose locations').click();
+  await panel.getByLabel('Music', { exact: true }).check();
+  await button('Scan once').click();
+  await expect(panel).toContainText('Partial results');
+  await expect(category('Releases')).toHaveValue('Music');
+  await shot('11-partial');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot('12-partial-narrow');
   await done.click();
-  for (const name of paths) expect(readFileSync(join(home, name), 'utf8')).toBe('unchanged');
+  await noPrompt();
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.locator('[data-first-activity]').click();
+  await expect(page.locator('dialog.first-discovery[open]')).toBeVisible();
+  await page
+    .locator('dialog.first-discovery[open]')
+    .getByRole('button', { name: 'Categories' })
+    .click();
+  await expect(summary).toContainText('sharing is off');
+  await done.click();
+  await page.locator('#cockpitNewWorkspaceBtn').click();
+  await expect(page.locator('#nameWorkspaceModal')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('#cockpitQuickSetup').click();
+  await expect(page.locator('#everydayFolders')).toBeVisible();
+  await shot('13-quick-setup');
+  unchanged();
+  expect(await workspaceIDs()).toEqual(before);
 });
