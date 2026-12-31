@@ -200,7 +200,7 @@ func SurveyHome(ctx context.Context, home string, opts SurveyOptions) (Survey, e
 	if opts.grace <= 0 {
 		opts.grace = surveyGrace
 	}
-	if opts.list == nil {
+	if opts.list == nil && !opts.SelectedOnly {
 		opts.list = os.ReadDir
 	}
 	if opts.dataless == nil {
@@ -315,8 +315,9 @@ func (v *surveyor) read(dir string) ([]os.DirEntry, error) {
 		err     error
 	}
 	answer := make(chan listing, 1)
+	list := v.opts.list
 	go func() {
-		entries, err := v.opts.list(dir)
+		entries, err := list(dir)
 		answer <- listing{entries, err}
 	}()
 	timer := time.NewTimer(v.opts.grace)
@@ -427,6 +428,32 @@ func (v *surveyor) places(entries []os.DirEntry, dir string, home bool) []Survey
 	return found
 }
 
+// selectedListing confines every listing to the selected directory, even
+// if a subfolder is replaced with a symlink after admission. Open inside
+// read's cancellable operation: a permission prompt can delay OpenRoot too.
+func selectedListing(path string, expected os.FileInfo) func(string) ([]os.DirEntry, error) {
+	return func(dir string) ([]os.DirEntry, error) {
+		rel, err := filepath.Rel(path, dir)
+		if err != nil || !filepath.IsLocal(rel) {
+			return nil, fs.ErrPermission
+		}
+		root, err := os.OpenRoot(path) // #nosec G304 G703 -- selected host location, checked by identity before listing
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = root.Close() }()
+		info, err := root.Stat(".")
+		if err != nil || !os.SameFile(info, expected) {
+			return nil, fs.ErrPermission
+		}
+		child, err := root.Lstat(rel)
+		if err != nil || !child.IsDir() {
+			return nil, fs.ErrPermission
+		}
+		return fs.ReadDir(root.FS(), filepath.ToSlash(rel))
+	}
+}
+
 // root reads a folder the caller already offers: what lies directly in it, and
 // every folder in it as a place of its own.
 func (v *surveyor) root(root SurveyRoot, info os.FileInfo) {
@@ -450,6 +477,10 @@ func (v *surveyor) root(root SurveyRoot, info os.FileInfo) {
 		v.out.LeftOut.Cloud = true
 		v.out.Places = append(v.out.Places, place)
 		return
+	}
+	if v.opts.list == nil {
+		v.opts.list = selectedListing(root.Path, info)
+		defer func() { v.opts.list = nil }()
 	}
 	v.report(place.Name, false)
 	entries, err := v.read(root.Path)
@@ -504,6 +535,11 @@ func (v *surveyor) root(root SurveyRoot, info os.FileInfo) {
 		}
 	}
 	v.device = home
+	if v.opts.SelectedOnly && directoryid.At(root.Path) != place.Identity {
+		// The displayed path no longer names the folder that was read.
+		v.out.Places = v.out.Places[:index+1]
+		place.State, place.Unlisted = SurveyPartial, true
+	}
 	place.Holds, place.Newest = holdings(t.total), t.newest
 	v.out.Places[index] = place
 }
@@ -525,6 +561,9 @@ func (v *surveyor) place(place SurveyPlace, parent map[string]bool) SurveyPlace 
 		place.State = SurveyPartial
 	default:
 		place.State = SurveyRead
+	}
+	if v.opts.SelectedOnly && directoryid.At(place.Path) != place.Identity {
+		place.State, place.Unlisted = SurveyPartial, true
 	}
 	v.out.LeftOut.Deeper = v.out.LeftOut.Deeper || t.deeper
 	place.Holds, place.Newest = holdings(t.total), t.newest

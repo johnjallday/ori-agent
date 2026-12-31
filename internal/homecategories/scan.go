@@ -107,7 +107,7 @@ func FromSurvey(scope string, roots []string, survey folderdigest.Survey) Review
 		}
 		if p.Unlisted || p.Identity == "" || (p.State != folderdigest.SurveyRead && p.State != folderdigest.SurveyPartial) {
 			if p.Key != "" {
-				out.Warnings = append(out.Warnings, "Couldn’t check "+p.Key+".")
+				out.Warnings = append(out.Warnings, "Couldn’t check the "+strings.ToUpper(p.Key[:1])+p.Key[1:]+" folder.")
 			}
 			partial = true
 			continue

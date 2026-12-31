@@ -500,3 +500,26 @@ func TestSurveySelectedStoppedBeforeListing(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
+
+func TestSurveySelectedFolderReplacedByALink(t *testing.T) {
+	home := surveyHome(t, "Documents/Releases/", "Desktop/Private/song.rpp")
+	docs := filepath.Join(home, "Documents")
+	folder := filepath.Join(docs, "Releases")
+	swapped := false
+	got := survey(t, home, SurveyOptions{SelectedOnly: true, Roots: []SurveyRoot{{"documents", docs}}, Progress: func(p SurveyProgress) {
+		if p.Folder != "Releases" || swapped {
+			return
+		}
+		swapped = true
+		if err := os.Rename(folder, folder+"-old"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(home, "Desktop"), folder); err != nil {
+			t.Fatal(err)
+		}
+	}})
+	child := placeNamed(t, got, "Releases")
+	if !swapped || !child.Unlisted || child.Projects() != 0 || len(child.FileTypes) > 0 {
+		t.Fatalf("listed a replacement: %+v", child)
+	}
+}

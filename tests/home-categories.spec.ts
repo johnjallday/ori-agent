@@ -11,7 +11,7 @@ test.describe.configure({ retries: 0, timeout: 50000 });
 test('Home Categories uses only the requested folders', async ({ page, request, baseURL }) => {
   expect(baseURL).toMatch(/^http:\/\/localhost:\d+$/);
   const root = realpathSync(sandbox!);
-  expect(root).toMatch(/\/ori-demo\.[^/]+$/);
+  expect(root).toMatch(/\/ori-(?:demo|e2e)\.[^/]+$/);
   expect(readFileSync(join(root, '.ori-demo-owner'), 'utf8').trim()).toBe(
     'worktree=' + realpathSync('.')
   );
@@ -113,6 +113,30 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     await open();
     for (const name of ['Documents', 'Desktop'])
       await panel.getByLabel(name, { exact: true }).check();
+    // Hold one request to make Stop reachable even with six tiny folders.
+    const endpoint = '**/api/personal-assistant/home-categories';
+    let release!: () => void;
+    const held = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    await page.route(
+      endpoint,
+      async route => {
+        await held;
+        await route.abort().catch(() => {});
+      },
+      { times: 1 }
+    );
+    try {
+      const pending = page.waitForRequest(endpoint);
+      await button('Scan once').click();
+      await pending;
+      await button('Stop scan').click();
+      await expect(panel).toContainText('Scan stopped');
+      await shot('14-stop');
+    } finally {
+      release();
+    }
     await button('Scan once').click();
     for (const name of [
       'Music',
@@ -126,7 +150,8 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     ])
       await expect(panel).toContainText(name);
     await expect(panel).not.toContainText('Downloads');
-    expect(scans).toHaveLength(1);
+    expect(scans).toHaveLength(2);
+    expect(scans.every(url => url.endsWith('/home-categories'))).toBe(true);
     await shot('02-scan');
     await category('Releases').selectOption('Music');
     await expect(category('Releases')).toHaveValue('Music');
@@ -184,14 +209,25 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
   await button('Assistant memory').click();
   await expect(panel.locator('input:checked')).toHaveCount(2);
   await shot('10-memory-desktop');
+  const preview = async () => {
+    const res = await request.get('/api/personal-assistant/knowledge/provider-preview');
+    expect(res.ok()).toBe(true);
+    return (await res.json()).facts.map((f: { text: string }) => f.text);
+  };
+  expect(await preview()).toEqual([
+    'Folder category: Music',
+    'Saved location for Music: ' + join(home, 'Documents/Releases')
+  ]);
   await button('Revoke all').click();
   await expect(summary).toContainText('sharing is off');
   await expect(category('Releases')).toHaveValue('Music');
+  expect(await preview()).toEqual([]);
   await shot('07-revoked');
   await button('Choose locations').click();
   await panel.getByLabel('Music', { exact: true }).check();
   await button('Scan once').click();
   await expect(panel).toContainText('Partial results');
+  await expect(panel).toContainText('Couldn’t check the Music folder');
   await expect(category('Releases')).toHaveValue('Music');
   await shot('11-partial');
   await page.setViewportSize({ width: 390, height: 844 });
