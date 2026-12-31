@@ -390,6 +390,9 @@ test('Arthur learns, stays quiet about it and waits when a question was skipped'
   await replaceElsewhere('Saved in another tab.');
   await button('Save BASE.md').click();
   await expect(card).toContainText('nothing was saved');
+  // The reason stays in view beside Save, however long the guide is.
+  await expect(card.getByText('nothing was saved')).toBeInViewport();
+  await expect(button('Review the latest version')).toBeFocused();
   await shots('conflict');
   await button('Review the latest version').click();
   await expect(card).toContainText('My unsaved edit.');

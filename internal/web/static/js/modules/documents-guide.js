@@ -516,8 +516,10 @@ export function documentsGuide(ui, guide, plan) {
           if (e.status !== 409) return;
           status.textContent =
             'BASE.md or the workspace changed, so nothing was saved. Your draft is still here. ';
-          status.append(button('Review the latest version', open));
+          const latest = button('Review the latest version', open);
+          status.append(latest);
           save.disabled = true;
+          latest.focus();
         }
       },
       true
@@ -566,10 +568,11 @@ export function documentsGuide(ui, guide, plan) {
         'small',
         `${manager} can use BASE.md in your chats here. It never gives permission to open, share or change files. Your Documents folder stays unchanged.`
       ),
-      status,
       manual
     );
+    // The bar stays in view, so a refused save is never out of sight.
     actions(
+      status,
       button(guide ? 'Back' : draft ? 'Back to report' : 'Close', previous),
       count,
       ...(!guide && draft ? [button('Draft BASE.md', draft)] : []),

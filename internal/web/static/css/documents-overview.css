@@ -296,6 +296,16 @@
     & .doc-basis small {
       margin-inline-end: auto;
     }
+    & .doc-actions > .doc-status {
+      flex: 1 0 100%;
+      grid-column: 1 / -1;
+      margin: 0;
+    }
+    /* Out of the row, not hidden: a live region has to exist before it speaks. */
+    & .doc-actions > .doc-status:empty {
+      display: block;
+      position: absolute;
+    }
     & .doc-actions > :only-child {
       margin-inline-start: auto;
     }
