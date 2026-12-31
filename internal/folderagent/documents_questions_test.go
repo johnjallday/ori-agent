@@ -14,14 +14,15 @@ var mixClues = []documentsFolderContext{
 	{Folder: "Exports", Filenames: []string{"Harbor v7.wav"}, Subfolders: []string{"Stems"}},
 }
 
-const mixQuestion = `{"section":"Client mixes","question":"Which folder holds client-ready mixes?","context":"Harbor is in Prints and in Exports.","choices":[
-	{"name":"Prints","clue":"Harbor v6.wav","guidance":"Use Prints for client-ready mixes, even if Exports has a newer one."},
-	{"name":"Exports","clue":"Harbor v7.wav","guidance":"Use Exports for client-ready mixes, even if Prints has another one."}]}`
+const mixQuestion = `{"section":"Client mixes","about":["Prints","Exports"],"question":"Which folder holds client-ready mixes?","context":"Harbor is in Prints and in Exports.","choices":[
+	{"label":"Prints","guidance":"Use Prints for client-ready mixes, even if Exports has a newer one."},
+	{"label":"Exports","guidance":"Use Exports for client-ready mixes, even if Prints has another one."}],"example":"Which Harbor mix is ready?"}`
+
+const receiptsQuestion = `{"section":"Records","about":["Receipts"],"question":"Is Receipts for your own spending or for clients?","choices":[{"label":"My own","guidance":"Use Receipts for your own spending."}]}`
 
 func mixReply(questions string) string {
 	return `{"overview":"These names suggest music work.","sections":[
-		{"title":"Client mixes","names":["Prints","Exports"],"observation":"Harbor appears in Prints and Exports.","guidance":"Check which mix is approved."},
-		{"title":"Records","names":["Receipts"],"observation":"Receipts suggests records.","guidance":"Ask which year is needed."}],"questions":` + questions + `}`
+		{"title":"Old work","names":["Archive"],"observation":"Archive suggests finished work.","guidance":"Leave Archive out unless asked for old work."}],"questions":` + questions + `}`
 }
 
 func asked(t *testing.T, questions string) []DocumentsQuestion {
@@ -33,25 +34,24 @@ func asked(t *testing.T, questions string) []DocumentsQuestion {
 	return g.Questions
 }
 
-func TestDocumentsQuestionsAreGroundedInApprovedNames(t *testing.T) {
-	got := asked(t, `[`+mixQuestion+`]`)
-	if len(got) != 1 || got[0].Section != "Client mixes" || got[0].Choices[0].Clue != "Harbor v6.wav" || !got[0].Valid() {
+func TestDocumentsQuestionsAreAboutApprovedNames(t *testing.T) {
+	got := asked(t, `[`+mixQuestion+`,`+receiptsQuestion+`]`)
+	if len(got) != 2 || got[0].Section != "Client mixes" || got[0].Example != "Which Harbor mix is ready?" || len(got[0].Choices) != 2 || !got[0].Valid() {
 		t.Fatal(got)
 	}
-	replace := func(old, next string) string { return `[` + strings.Replace(mixQuestion, old, next, 1) + `]` }
+	// A manager may ask about one item, not only which of two to use.
+	if !slices.Equal(got[1].About, []string{"Receipts"}) || len(got[1].Choices) != 1 || !got[1].Valid() {
+		t.Fatal(got[1])
+	}
 	for name, questions := range map[string]string{
-		"none":                    `[]`,
-		"missing":                 `null`,
-		"text instead of a list":  `"Which folder?"`,
-		"text entries":            `["Which folder?"]`,
-		"one real choice left":    replace(`"name":"Exports"`, `"name":"Left out"`),
-		"a nested name as choice": replace(`"name":"Exports"`, `"name":"Stems"`),
-		"the same item twice":     replace(`"name":"Exports"`, `"name":"Prints"`),
-		"answers that agree":      replace(`Use Exports for client-ready mixes, even if Prints has another one.`, `Use Prints for client-ready mixes, even if Exports has a newer one.`),
-		"an answer that acts":     replace(`Use Exports for client-ready mixes, even if Prints has another one.`, `Send the mix in Exports.`),
-		"markup":                  replace(`Which folder holds client-ready mixes?`, `<b>Which?</b>`),
-		"no question":             replace(`Which folder holds client-ready mixes?`, ``),
-		"about another section":   strings.NewReplacer(`"Prints"`, `"Archive"`, `"Exports"`, `"Mix log.md"`).Replace(`[` + mixQuestion + `]`),
+		"none":                      `[]`,
+		"missing":                   `null`,
+		"text instead of a list":    `"Which folder?"`,
+		"text entries":              `["Which folder?"]`,
+		"markup":                    `[` + strings.Replace(mixQuestion, `Which folder holds client-ready mixes?`, `<b>Which?</b>`, 1) + `]`,
+		"no question":               `[` + strings.Replace(mixQuestion, `Which folder holds client-ready mixes?`, ``, 1) + `]`,
+		"about nothing approved":    `[{"section":"Taxes","about":["Left out"],"question":"What is Left out for?","choices":[]}]`,
+		"about a nested name alone": `[{"section":"Stems","about":["Stems"],"question":"What are Stems for?","choices":[]}]`,
 	} {
 		if got := asked(t, questions); len(got) != 0 {
 			t.Errorf("%s: kept %+v", name, got)
@@ -59,40 +59,69 @@ func TestDocumentsQuestionsAreGroundedInApprovedNames(t *testing.T) {
 	}
 }
 
-func TestDocumentsQuestionsRepairOnlyWhatTheHostKnows(t *testing.T) {
-	// A clue that was not in the request is dropped, never shown as evidence.
-	got := asked(t, `[`+strings.Replace(mixQuestion, "Harbor v7.wav", "Harbor final.wav", 1)+`]`)
-	if len(got) != 1 || got[0].Choices[1].Clue != "" || got[0].Choices[0].Clue == "" {
-		t.Fatal(got)
+// The owner can always answer in their own words, so a poor choice costs only
+// itself. The question stays.
+func TestDocumentsQuestionsKeepOnlyRealChoices(t *testing.T) {
+	replace := func(old, next string) string { return `[` + strings.Replace(mixQuestion, old, next, 1) + `]` }
+	second := `Use Exports for client-ready mixes, even if Prints has another one.`
+	for name, questions := range map[string]string{
+		"an answer that acts":        replace(second, `Send the mix in Exports.`),
+		"answers that agree":         replace(second, `Use Prints for client-ready mixes, even if Exports has a newer one.`),
+		"the same label twice":       replace(`"label":"Exports"`, `"label":"Prints"`),
+		"an answer that only defers": replace(second, `Confirm which mix is approved.`),
+		"no answer at all":           replace(`"label":"Exports"`, `"label":"It depends"`),
+		"ask me, which Ori adds":     replace(`"label":"Exports"`, `"label":"Ask me each time"`),
+	} {
+		if got := asked(t, questions); len(got) != 1 || len(got[0].Choices) != 1 || got[0].Choices[0].Label != "Prints" {
+			t.Errorf("%s: %+v", name, got)
+		}
 	}
-	// The section comes from the names when its title is wrong, and a rule
-	// always says which item it is about.
-	got = asked(t, `[`+strings.NewReplacer(`"section":"Client mixes"`, `"section":"Mixes"`, "Use Exports for client-ready mixes, even if Prints has another one.", "Look here for client-ready mixes.").Replace(mixQuestion)+`]`)
-	if len(got) != 1 || got[0].Section != "Client mixes" || got[0].Choices[1].Guidance != "Exports: Look here for client-ready mixes." {
-		t.Fatal(got)
+	open := asked(t, `[{"section":"Client mixes","about":["Prints"],"question":"What do you use Prints for?","choices":[]}]`)
+	if len(open) != 1 || len(open[0].Choices) != 0 || !open[0].Valid() {
+		t.Fatal("dropped an open question", open)
 	}
-	// One unusable choice does not take the other two with it.
-	got = asked(t, `[`+strings.Replace(mixQuestion, `"choices":[`, `"choices":[{"name":"Invented","guidance":"Use Invented for mixes."},`, 1)+`]`)
-	if len(got) != 1 || !slices.Equal(got[0].Names(), []string{"Prints", "Exports"}) {
+	fourth := strings.Replace(mixQuestion, `"choices":[`, `"choices":[{"label":"Both","guidance":"Use Prints and Exports alike."},{"label":"The newest","guidance":"Use the newest mix in either folder."},`, 1)
+	if got := asked(t, `[`+fourth+`]`); len(got) != 1 || len(got[0].Choices) != 3 {
 		t.Fatal(got)
 	}
 }
 
+func TestDocumentsQuestionsRepairOnlyWhatTheHostKnows(t *testing.T) {
+	// Names the model left out of the list are read from its own words.
+	got := asked(t, `[`+strings.Replace(mixQuestion, `"about":["Prints","Exports"]`, `"about":["Stems"]`, 1)+`]`)
+	if len(got) != 1 || !slices.Equal(got[0].About, []string{"Prints", "Exports"}) {
+		t.Fatal(got)
+	}
+	// A question that names nothing says what it is about.
+	got = asked(t, `[{"section":"a/b","about":["Mix log.md"],"question":"Is this one still in use?"}]`)
+	if len(got) != 1 || got[0].Context != "About “Mix log.md”." || got[0].Section != "Mix log" {
+		t.Fatal(got)
+	}
+	// An invented item is left out. The rest of the question is still real.
+	got = asked(t, `[`+strings.Replace(mixQuestion, `"about":[`, `"about":["Invented",`, 1)+`]`)
+	if len(got) != 1 || !slices.Equal(got[0].About, []string{"Prints", "Exports"}) {
+		t.Fatal(got)
+	}
+	if got = asked(t, `[`+strings.Replace(mixQuestion, `Which Harbor mix is ready?`, `Send Harbor to the client`, 1)+`]`); got[0].Example != "" {
+		t.Fatal("suggested a request that acts", got)
+	}
+	for name, want := range map[string]string{"Lease.pdf": "Lease", "2026_taxes (old)": "2026 taxes old", "???": "Other items"} {
+		if got := titleFrom(name); got != want {
+			t.Errorf("title of %q: %q", name, got)
+		}
+	}
+}
+
 func TestDocumentsQuestionsFollowOneAnswer(t *testing.T) {
-	follow := `,"follow_up":{"question":"What if Prints has no mix of a song?","choices":[{"label":"Ask me","name":"Prints","guidance":"Ask me when Prints has no mix of a song."},{"label":"Use the newest export","name":"Exports","guidance":"Use the newest mix in Exports when Prints has none."}]}}`
+	follow := `,"follow_up":{"question":"What if Prints has no mix of a song?","choices":[{"label":"Say so","guidance":"Say so when Prints has no mix of a song."},{"label":"Use the newest export","guidance":"Use the newest mix in Exports when Prints has none."}]}}`
 	with := strings.Replace(mixQuestion, `has a newer one."}`, `has a newer one."`+follow, 1)
 	got := asked(t, `[`+with+`]`)
 	if len(got) != 1 || got[0].Choices[0].FollowUp == nil || got[0].Choices[1].FollowUp != nil {
 		t.Fatal(got)
 	}
 	next := got[0].Choices[0].FollowUp
-	if next.Section != "Client mixes" || next.Choices[0].Label != "Ask me" || !got[0].Valid() {
+	if next.Section != "Client mixes" || !slices.Equal(next.About, got[0].About) || len(next.Choices) != 2 || !got[0].Valid() {
 		t.Fatal(next)
-	}
-	// Two answers about one item make a follow-up, never a question.
-	same := strings.Replace(with, `"label":"Use the newest export","name":"Exports","guidance":"Use the newest mix in Exports when Prints has none."`, `"label":"Check older mixes","name":"Prints","guidance":"Check older mixes in Prints first."`, 1)
-	if got = asked(t, `[`+same+`]`); len(got) != 1 || got[0].Choices[0].FollowUp == nil {
-		t.Fatal(got)
 	}
 	// An unusable follow-up leaves its question.
 	for _, bad := range []string{`{"question":"Anything else?","choices":[]}`, `"none"`, `null`, `{}`} {
@@ -118,10 +147,13 @@ func TestDocumentsMatterIgnoresWording(t *testing.T) {
 		"Which folder holds client-ready mixes?", "Where do approved mixes live?",
 		"Harbor is in Prints and in Exports.", "Two versions of Harbor.",
 		`"section":"Client mixes"`, `"section":"Records"`,
-		"Harbor v7.wav", "Harbor v9.wav",
 	).Replace(mixQuestion)
 	if got := asked(t, `[`+mixQuestion+`,`+reworded+`]`); len(got) != 1 {
 		t.Fatal("asked a paraphrase twice", got)
+	}
+	// A narrower question about an item of the first adds nothing.
+	if got := asked(t, `[`+mixQuestion+`,{"section":"Prints","about":["Prints"],"question":"What are Prints?"}]`); len(got) != 1 {
+		t.Fatal(got)
 	}
 	for _, c := range []struct {
 		a, b []string
@@ -130,14 +162,15 @@ func TestDocumentsMatterIgnoresWording(t *testing.T) {
 		{[]string{"Prints", "Exports"}, []string{"exports", "Prints"}, true},
 		{[]string{"Prints", "Exports"}, []string{"Prints", "Exports", "Archive"}, true},
 		{[]string{"Prints", "Exports"}, []string{"Prints", "Archive"}, false},
-		{[]string{"Prints", "prints"}, []string{"Prints", "Exports"}, false},
+		{[]string{"Prints"}, []string{"prints"}, true},
+		{[]string{"Prints"}, []string{"Prints", "Exports"}, false},
 		{nil, nil, false},
 	} {
 		if SameDocumentsMatter(c.a, c.b) != c.same || SameDocumentsMatter(c.b, c.a) != c.same {
 			t.Error(c)
 		}
 	}
-	other := strings.NewReplacer("Which folder holds client-ready mixes?", "Where do receipts go?", `"name":"Exports"`, `"name":"Receipts"`, "Use Exports for client-ready mixes, even if Prints has another one.", "Use Receipts for records.").Replace(mixQuestion)
+	other := strings.Replace(receiptsQuestion, `"about":["Receipts"]`, `"about":["Prints","Receipts"]`, 1)
 	if got := asked(t, `[`+mixQuestion+`,`+other+`]`); len(got) != 2 {
 		t.Fatal("dropped a different matter", got)
 	}
@@ -179,74 +212,89 @@ func TestDocumentsEvidenceChangesOnlyWhenItMatters(t *testing.T) {
 	}
 }
 
-// Skipping a question must not save the model's own guess. Models often give
-// each item a section that already takes a side.
-func TestDocumentsGuideStaysNeutralWhileAQuestionIsOpen(t *testing.T) {
-	split := `{"overview":"Music work.","sections":[
-		{"title":"Exports","names":["Exports"],"observation":"Exports holds Harbor v7.wav.","guidance":"Use this for the newest version."},
-		{"title":"Prints","names":["Prints"],"observation":"Prints holds Harbor v6.wav.","guidance":"Only older versions are here."},
-		{"title":"Records","names":["Receipts","Archive"],"observation":"Receipts suggests records.","guidance":"Ask which year is needed."}],
-		"questions":[` + strings.Replace(mixQuestion, "Client mixes", "Prints", 1) + `]}`
-	g := mixNames.parseGuide(split, mixClues)
-	if g == nil || len(g.Sections) != 2 || len(g.Questions) != 1 {
-		t.Fatal(g)
+func section(title, guidance string, names ...string) DocumentsGuideSection {
+	return DocumentsGuideSection{Title: title, Names: names, Observation: names[0] + " is one of the names.", Guidance: guidance}
+}
+
+func guideOf(t *testing.T, questions string, sections ...DocumentsGuideSection) *DocumentsGuide {
+	t.Helper()
+	raw, _ := json.Marshal(sections)
+	g := mixNames.parseGuide(`{"overview":"Music work.","sections":`+string(raw)+`,"questions":`+questions+`}`, mixClues)
+	if g == nil {
+		t.Fatal("no guide")
 	}
-	open := g.Sections[0]
-	if open.Title != "Prints and Exports" || open.Observation != "Prints holds Harbor v6.wav. Exports holds Harbor v7.wav." || g.Questions[0].Section != open.Title || !slices.Equal(open.Names, []string{"Prints", "Exports"}) ||
-		open.Guidance != "Ask me before choosing between Prints and Exports." || g.Sections[1].Guidance != "Ask which year is needed." {
-		t.Fatalf("%+v", g)
+	return g
+}
+
+func titles(g *DocumentsGuide) (list []string) {
+	for _, s := range g.Sections {
+		list = append(list, s.Title)
 	}
-	// An item two questions share stays with the first one. Both sections
-	// still say which items to ask about.
-	second := `{"section":"Records","question":"Where are signed copies?","choices":[{"name":"Exports","guidance":"Use Exports for signed copies."},{"name":"Archive","guidance":"Use Archive for signed copies."}]}`
-	g = mixNames.parseGuide(mixReply(`[`+mixQuestion+`,`+strings.Replace(second, `"Archive"`, `"Receipts"`, 1)+`]`), mixClues)
-	if g == nil || len(g.Questions) != 2 {
-		t.Fatal(g)
-	}
-	for _, q := range g.Questions {
-		i := slices.IndexFunc(g.Sections, func(s DocumentsGuideSection) bool { return s.Title == q.Section })
-		if i < 0 || !strings.HasPrefix(g.Sections[i].Guidance, "Ask me before choosing between ") || !q.Valid() {
-			t.Fatalf("%+v", g)
-		}
-		for _, name := range q.Names() {
-			if !strings.Contains(g.Sections[i].Guidance, name) {
-				t.Fatalf("%s left out of %+v", name, g.Sections[i])
-			}
-		}
-	}
-	if !slices.Equal(g.Sections[0].Names, []string{"Prints", "Exports"}) || !slices.Equal(g.Sections[1].Names, []string{"Receipts"}) {
+	return list
+}
+
+// Models often write the answer they expect next to the question. Skipping the
+// question must never leave that guess behind.
+func TestDocumentsGuideMakesNoGuessAboutAnOpenQuestion(t *testing.T) {
+	g := guideOf(t, `[`+mixQuestion+`]`,
+		section("Newest work", "Use this for the newest version.", "Exports"),
+		section("Paperwork", "Use Exports first.", "Receipts", "Exports"),
+		section("Reference", "Treat these as finished work.", "Archive", "Prints"),
+		section("Money", "Look in Receipts for tax papers.", "Receipts"))
+	if !slices.Equal(titles(g), []string{"Reference", "Money"}) || !slices.Equal(g.Sections[0].Names, []string{"Archive"}) {
 		t.Fatalf("%+v", g.Sections)
 	}
-	// The first question can take the whole section of the second, whose first
-	// choice is in no section at all.
-	outside := `{"section":"Exports","question":"Where are masters?","choices":[{"name":"Archive","guidance":"Use Archive for masters."},{"name":"Exports","guidance":"Use Exports for masters."}]}`
-	taken := strings.Replace(strings.Replace(split, `,"Archive"]`, `]`, 1), `]}]}`, `]},`+outside+`]}`, 1)
-	g = mixNames.parseGuide(taken, mixClues)
-	if g == nil || len(g.Questions) != 2 || g.Questions[1].Section != "Prints and Exports" || !slices.Contains(g.Sections[0].Names, "Archive") {
+}
+
+// "Confirm which mix is approved" is what a model writes when it does not
+// know. It is a question, never something the manager learned.
+func TestDocumentsGuideAsksInsteadOfDeferring(t *testing.T) {
+	g := guideOf(t, `[]`,
+		section("Client mixes", "Confirm which mix is approved before using one.", "Prints", "Exports"),
+		section("Records", "Look in Receipts for tax papers.", "Receipts"))
+	if len(g.Questions) != 1 || !slices.Equal(titles(g), []string{"Records"}) {
 		t.Fatalf("%+v", g)
 	}
-	// A guess about a contested item goes even when the model wrote it twice.
-	twice := strings.Replace(mixReply(`[`+mixQuestion+`]`), `{"title":"Records","names":["Receipts"]`,
-		`{"title":"Newest work","names":["Exports"],"observation":"Exports holds v7.","guidance":"Use this for the newest version."},
-		{"title":"Paperwork","names":["Receipts","Exports"],"observation":"Both hold forms.","guidance":"Use Exports first."},
-		{"title":"Records","names":["Archive"]`, 1)
-	g = mixNames.parseGuide(twice, mixClues)
-	if g == nil || len(g.Sections) != 3 || g.Sections[1].Title != "Paperwork" || !slices.Equal(g.Sections[1].Names, []string{"Receipts"}) ||
-		g.Sections[1].Guidance != "Ask me before using Receipts." {
+	q := g.Questions[0]
+	if q.Question != "What should I know about “Prints” and “Exports”?" || q.Context != "Prints is one of the names." || q.Section != "Client mixes" || len(q.Choices) != 0 || !q.Valid() {
+		t.Fatalf("%+v", q)
+	}
+	// It never repeats a question the model asked itself, or asks a fourth.
+	g = guideOf(t, `[`+mixQuestion+`]`, section("Mixes", "Ask which one is final.", "Prints"))
+	if len(g.Questions) != 1 || len(g.Sections) != 0 {
 		t.Fatalf("%+v", g)
 	}
-	// With no question the draft keeps its own words.
-	if g = mixNames.parseGuide(mixReply(`[]`), mixClues); g.Sections[0].Guidance != "Check which mix is approved." {
-		t.Fatal(g)
+	full := `[{"section":"A","about":["Prints"],"question":"What is Prints?"},{"section":"B","about":["Exports"],"question":"What is Exports?"},{"section":"C","about":["Archive"],"question":"What is Archive?"}]`
+	if g = guideOf(t, full, section("Records", "Check which year is needed.", "Receipts")); len(g.Questions) != MaxDocumentsQuestions || len(g.Sections) != 0 {
+		t.Fatalf("%+v", g)
+	}
+	for text, defers := range map[string]bool{
+		"Confirm which version is current.":              true,
+		"Always ask the owner first.":                    true,
+		"Check references before renaming.":              true,
+		"Keep versions together, and confirm which one.": true,
+		"Verify the year.":                               true,
+		"Check Invoices first for bills.":                false,
+		"Use the newest Harbor mix.":                     false,
+		"Leave Archive out unless asked for old work.":   false,
+		"Treat Reading as other people's papers.":        false,
+	} {
+		if guideDefers.MatchString(text) != defers {
+			t.Errorf("%q: defers = %v", text, !defers)
+		}
+	}
+	// Nothing to ask and nothing to guess is an answer too.
+	if g = guideOf(t, `[]`); len(g.Questions) != 0 || g.Sections == nil || len(g.Sections) != 0 {
+		t.Fatalf("%+v", g)
 	}
 }
 
 func TestDocumentsGuideQuestionsStayWithinTheApprovedRequest(t *testing.T) {
 	f := overview(t)
 	f.selection.Guide = true
-	f.reply = `{"overview":"These names suggest recording projects.","sections":[{"title":"Audio","names":["REAPER Media","Audio presets"],"observation":"REAPER Media suggests audio.","guidance":"Check references first."}],"questions":[
-		{"section":"Audio","question":"Where do shared sounds live?","choices":[{"name":"REAPER Media","guidance":"Use REAPER Media for shared sounds."},{"name":"Audio presets","guidance":"Use Audio presets for shared sounds."}]},
-		{"section":"Audio","question":"Is anything kept elsewhere?","choices":[{"name":"REAPER Media","guidance":"Use REAPER Media for takes."},{"name":"Left out","guidance":"Use Left out for takes."}]}]}`
+	f.reply = `{"overview":"These names suggest recording projects.","sections":[],"questions":[
+		{"section":"Audio","about":["REAPER Media","Left out"],"question":"Where do shared sounds live?","choices":[{"label":"REAPER Media","guidance":"Use REAPER Media for shared sounds."},{"label":"Audio presets","guidance":"Use Audio presets for shared sounds."}]},
+		{"section":"Takes","about":["Left out"],"question":"Is anything kept elsewhere?","choices":[]}]}`
 	p := f.preview(t)
 	result, err := f.request(t, p.Approval)
 	if err != nil || f.calls != 1 || f.payload != p.Payload || len(result.Guide.Questions) != 1 {

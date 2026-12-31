@@ -253,10 +253,10 @@ func (s *Service) ReviewDocuments(ctx context.Context, owner, id, revision strin
 	if !s.checkDocumentOffer(approval, proof, true) {
 		return no, ErrWrongState
 	}
-	// A full guide with questions can take longer to draft on local models.
-	// Keep the disclosed CLI deadline and the shorter tag and excerpt requests.
+	// Questions about a long list of names take longer than tags or excerpts,
+	// on a local model and through a CLI. The page says how long it waits.
 	timeout := 45 * time.Second
-	if selection.Guide && !dest.CodexCLI {
+	if selection.Guide {
 		timeout = 150 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)

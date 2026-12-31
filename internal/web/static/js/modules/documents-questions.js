@@ -1,5 +1,5 @@
-// What the owner has answered so far, and what that does to the draft guide.
-// Nothing here is saved, sent or drawn. The page keeps it until Save.
+// What the owner has answered so far, and what that would put in the guide.
+// Nothing here is saved, sent or drawn. The chat keeps it until Save.
 export const guideLimit = 240;
 export const maxSections = 6;
 export const askFirst = 'ask';
@@ -11,24 +11,17 @@ export const oneLine = value =>
     .trim();
 export const size = value => Array.from(oneLine(value)).length;
 const fits = value => size(value) > 0 && size(value) <= guideLimit;
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 const askEachTime = q => `Ask me each time: ${q.question}`;
 
-export const namesOf = q => [...new Set(q.choices.map(choice => choice.name))];
+export const namesOf = q => q.about || [];
 
 // The server's rule for telling a reworded question from a new one.
 export function sameMatter(a, b) {
   const other = new Set(b.map(name => name.toLowerCase()));
-  return new Set(a.map(name => name.toLowerCase()).filter(name => other.has(name))).size > 1;
+  const shared = new Set(a.map(name => name.toLowerCase()).filter(name => other.has(name))).size;
+  return shared > 1 || (shared === 1 && a.length === 1 && b.length === 1);
 }
-
-// The server's neutral line when the names are too long to list.
-const undecidedLong = 'Ask me which of these to use.';
-
-// The line a section holds until its question is answered. It takes no side.
-export const undecided = names =>
-  names.length > 1
-    ? `Ask me before choosing between ${names.slice(0, -1).join(', ')} and ${names.at(-1)}.`
-    : `Ask me before using ${names[0]}.`;
 
 // One review asks at most `limit` questions, follow-ups included. A follow-up
 // takes the place of the least useful question left, never of one already
@@ -39,12 +32,13 @@ export function interview(questions = [], limit = 3) {
   const answers = new Map();
   const opened = new Set(); // by the owner, so outside the limit
   const answer = q => {
-    if (!answers.has(q)) answers.set(q, { edits: {} });
+    if (!answers.has(q)) answers.set(q, { words: '' });
     return answers.get(q);
   };
+  const picked = q => (answers.get(q)?.skipped ? undefined : answers.get(q)?.pick);
   const followUp = q => {
-    const { pick, skipped } = answers.get(q) || {};
-    return !skipped && Number.isInteger(pick) ? q.choices[pick].follow_up || null : null;
+    const pick = picked(q);
+    return Number.isInteger(pick) ? q.choices[pick].follow_up || null : null;
   };
   function plan() {
     let room = limit - shown.size;
@@ -56,12 +50,11 @@ export function interview(questions = [], limit = 3) {
       }
     return list;
   }
-  const picked = q => (answers.get(q)?.skipped ? undefined : answers.get(q)?.pick);
+  // What the owner said, as they see it under their answer.
   function text(q) {
-    const { pick, edits } = answers.get(q) || {};
+    const pick = picked(q);
     if (pick === undefined) return '';
-    if (edits[pick] !== undefined) return edits[pick];
-    if (pick === explain) return '';
+    if (pick === explain) return answers.get(q).words;
     return pick === askFirst ? askEachTime(q) : q.choices[pick].guidance;
   }
   return {
@@ -69,28 +62,33 @@ export function interview(questions = [], limit = 3) {
     followUp,
     picked,
     text,
+    // What the guide would say. Their own words often mean nothing without the
+    // question, such as "The newest one".
+    guidance(q) {
+      const full = `${q.question} ${text(q)}`;
+      return picked(q) === explain && size(full) <= guideLimit ? full : text(q);
+    },
     questions: () => [...asked],
-    opened: q => opened.has(q),
+    parentOf: q => asked.find(first => followUp(first) === q),
     add(q) {
       asked.push(q);
-      for (const next of [q, ...q.choices.map(choice => choice.follow_up)]) opened.add(next);
+      for (const next of [q, ...(q.choices || []).map(choice => choice.follow_up)])
+        opened.add(next);
       return q;
     },
     show(q) {
       if (!opened.has(q)) shown.add(q);
     },
-    // Changing an answer keeps the words typed for the others.
-    choose(q, pick) {
-      Object.assign(answer(q), { pick, skipped: false });
-    },
-    edit(q, value) {
-      const a = answer(q);
-      a.edits[a.pick] = value;
+    choose(q, pick, words = '') {
+      Object.assign(answer(q), { pick, words: oneLine(words), skipped: false });
     },
     skip(q) {
       answer(q).skipped = true;
     },
+    // A follow-up goes with the answer it belonged to.
     clear(q) {
+      const next = followUp(q);
+      if (next) answers.delete(next);
       answers.delete(q);
     },
     skipped: q => Boolean(answers.get(q)?.skipped),
@@ -103,11 +101,11 @@ const withNames = (names, text) => {
   return names.length && size(full) <= guideLimit ? full : text;
 };
 
-const wordsOf = q => [...q.choices.map(choice => choice.guidance), askEachTime(q)];
+const wordsOf = q => [...(q.choices || []).map(choice => choice.guidance), askEachTime(q)];
 
 const sentences = text => text.split(/(?<=[.!?]) +/).filter(Boolean);
 const bare = line => line.replace(/[.!?]+$/, '').toLowerCase();
-const mentions = (text, name) =>
+export const mentions = (text, name) =>
   new RegExp(
     `(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`,
     'iu'
@@ -138,20 +136,21 @@ function find(parts, lines) {
 // the place of the earlier one, or of the saved sentences about the same items
 // when the owner put it in other words. The rest of the section stays, and the
 // review shows both versions, so nothing is replaced unseen.
-function answeredText(row, answers, talk) {
+function answeredText(row, talk) {
   const known = q => [...namesOf(q), ...(q.earlier ? namesOf(q.earlier) : [])];
   const saved = row.saved || '';
-  const lead = opening(saved, answers.flatMap(known));
-  let parts = sentences(saved.slice(lead.length))
-    .filter(line => line !== undecidedLong)
-    .map(text => ({ text }));
-  for (const q of answers) {
+  const lead = opening(saved, row.questions.flatMap(known));
+  let parts = sentences(saved.slice(lead.length)).map(text => ({ text }));
+  for (const q of row.questions) {
     const before = q.earlier || q;
-    const next = { text: oneLine(talk.text(q)), answer: true };
+    const next = { text: talk.guidance(q), answer: true };
     // A follow-up adds to the answer it hangs on. It never replaces it.
-    const follows = q.parent || talk.questions().some(first => talk.followUp(first) === q);
-    const same = find(parts, wordsOf(before));
-    if (same) parts.splice(...same, next);
+    const follows = q.parent || talk.parentOf(q);
+    const said = find(parts, wordsOf(before));
+    // Their own words follow the question they answered.
+    const own = !said && find(parts, [before.question]);
+    if (said) parts.splice(...said, next);
+    else if (own) parts = [...parts.filter((part, i) => part.answer || i < own[0]), next];
     else {
       const about = parts.filter(
         part => !part.answer && known(q).some(name => mentions(part.text, name))
@@ -166,7 +165,7 @@ function answeredText(row, answers, talk) {
     }
     // What followed from the earlier answer goes with it.
     if (!follows)
-      for (const { follow_up: follow } of before.choices)
+      for (const { follow_up: follow } of before.choices || [])
         for (const line of follow ? wordsOf(follow) : []) {
           const gone = find(parts, [line]);
           if (gone) parts.splice(...gone);
@@ -179,81 +178,124 @@ function answeredText(row, answers, talk) {
   return size(lead + text) <= guideLimit ? lead + text : text;
 }
 
-// Saved guidance comes first and stays as it is unless the owner changes it.
-// A drafted section about the same items is offered beside it, never instead.
-// What the owner already answered needs no other suggestion.
-export function guideRows({
+function freeTitle(rows, title, names) {
+  const taken = name => rows.some(row => same(row.title, name));
+  if (!taken(title)) return title;
+  const plain = (names[0] || '').replace(/[/\\?#@]+/g, ' ').trim();
+  const options = [
+    ...(plain ? [`${title} (${plain})`] : []),
+    ...Array.from({ length: maxSections + 1 }, (_, i) => `${title} ${i + 2}`)
+  ];
+  return options.find(name => Array.from(name).length <= 80 && !taken(name)) || title;
+}
+
+// Everything the guide would hold: what the owner said, what the manager only
+// guesses, and what is saved already. Nothing a manager guessed is chosen for
+// them. Saved guidance stays as it is unless they changed it.
+export function reviewRows({
   saved = [],
-  sections = [],
+  guesses = [],
   talk = interview(),
-  dismissed = [],
   settled = [],
   own = [],
   kept = new Map()
 }) {
-  let rows = saved.map(p => ({ title: p.title, saved: p.description, text: p.description }));
-  const home = new Map();
-  for (const s of sections) {
-    const suggestion = withNames(s.names, s.guidance);
-    const answer = settled.find(q => sameMatter(namesOf(q), s.names));
-    // A settled answer keeps its section, however the draft words or splits it.
-    let row =
-      rows.find(r => r.title.toLowerCase() === s.title.toLowerCase()) ||
-      rows.find(r => r.saved && r.title === answer?.section) ||
-      rows.find(r => r.saved && s.names.every(name => r.saved.includes(name)));
+  const rows = saved.map(p => ({
+    kind: 'saved',
+    title: p.title,
+    saved: p.description,
+    text: p.description,
+    checked: true
+  }));
+  // Where the answer to this question already lives, if anywhere.
+  function home(q) {
+    const names = namesOf(q);
+    const earlier = settled.find(other => sameMatter(namesOf(other), names));
+    return (
+      rows.find(row => row.saved && same(row.title, q.section)) ||
+      rows.find(row => earlier && row.saved && same(row.title, earlier.section)) ||
+      rows.find(row => row.questions?.some(other => sameMatter(namesOf(other), names))) ||
+      rows.find(
+        row =>
+          row.saved &&
+          (names.length > 1
+            ? names.every(name => mentions(row.saved, name))
+            : opening(row.saved, names))
+      )
+    );
+  }
+  for (const q of talk.plan().filter(talk.answered)) {
+    let row = home(q);
     if (!row) {
-      row = { title: s.title, text: suggestion, spare: rows.length >= maxSections };
+      row = { title: freeTitle(rows, q.section, namesOf(q)) };
       rows.push(row);
-    } else if (row.saved && !s.opened && row.saved !== suggestion && !answer)
-      row.suggestion = suggestion;
-    row.names ||= s.names;
-    row.neutral ||= s.guidance;
-    row.dismissed ||= dismissed.find(q => sameMatter(namesOf(q), s.names));
-    home.set(s.title, row);
-  }
-  for (const q of talk.plan()) {
-    const row = home.get(q.section);
-    if (row) row.questions = [...(row.questions || []), q];
-  }
-  for (const row of rows) {
-    const about = row.questions || [];
-    const answers = about.filter(talk.answered);
-    row.answered = answers.length > 0;
-    row.skipped = about.filter(talk.skipped);
-    if (row.answered) {
-      row.text = answeredText(row, answers, talk);
-      delete row.suggestion;
     }
-    if (about.length) delete row.dismissed;
-    // A skipped question leaves its section out. Nothing is assumed.
-    const unsettled = row.skipped.length || row.dismissed;
-    // An answer never drops out unseen. A full guide asks what to leave out.
-    row.checked = Boolean(row.answered || (!row.spare && (row.saved || !unsettled)));
+    row.questions = [...(row.questions || []), q];
+    row.names = [...new Set([...(row.names || []), ...namesOf(q)])];
   }
+  for (const row of rows.filter(r => r.questions))
+    Object.assign(row, { kind: 'told', text: answeredText(row, talk), checked: true });
+  for (const item of own) {
+    let row = rows.find(r => same(r.title, item.title));
+    if (row) row.text = `${row.text}${/[.!?]$/.test(row.text) ? '' : '.'} ${item.text}`;
+    else {
+      row = { title: item.title, text: item.text, checked: true };
+      rows.push(row);
+    }
+    Object.assign(row, { kind: 'told', own: item });
+  }
+  for (const s of guesses)
+    rows.push({
+      kind: 'guess',
+      title: freeTitle(rows, s.title, s.names),
+      text: withNames(s.names, s.guidance),
+      checked: false
+    });
   // The owner may have taught another section about these items before. Point at
   // it. Only they can tell whether it still fits the new answer.
-  for (const row of rows.filter(r => r.saved && !r.answered)) {
-    const chosen = rows.flatMap(r => (r.answered ? r.questions.filter(talk.answered) : []));
+  const chosen = rows.flatMap(row => row.questions || []);
+  for (const row of rows.filter(r => r.kind === 'saved'))
     row.overlap = chosen.flatMap(namesOf).find(name => mentions(row.saved, name));
-  }
-  // Opening an earlier question without answering it adds nothing.
-  rows = rows.filter(
-    r => r.saved || r.answered || !r.questions?.length || !r.questions.every(q => q.again)
-  );
-  for (const item of own)
-    rows.push({ title: item.title, text: item.text, checked: true, skipped: [], own: item });
+  return remembered(rows, kept);
+}
+
+// Edits and exclusions survive a change to an answer. An edit belongs to the
+// wording it changed, so a new answer starts fresh.
+function remembered(rows, kept) {
   for (const row of rows) {
     const choice = kept.get(row.title);
     if (choice?.checked !== undefined) row.checked = choice.checked;
-    // An edit belongs to the wording it changed. A new answer starts fresh and
-    // the old edit comes back with the old answer.
     row.body = choice?.edits?.[row.text] ?? row.text;
-    // The saved text changed underneath an edit. Offer the edit, never apply it.
-    if (row.saved && !row.answered && choice?.edits && !Object.hasOwn(choice.edits, row.text))
-      row.earlierEdit = Object.values(choice.edits).at(-1);
   }
   return rows;
 }
+
+// The sections of the guide editor: what is saved, and what the owner adds.
+export function guideRows({ saved = [], own = [], kept = new Map() }) {
+  const rows = remembered(
+    [
+      ...saved.map(p => ({ title: p.title, saved: p.description, text: p.description })),
+      ...own.map(item => ({ title: item.title, text: item.text, own: item }))
+    ].map(row => ({ ...row, checked: true })),
+    kept
+  );
+  // The saved text changed underneath an edit. Offer the edit, never apply it.
+  for (const row of rows) {
+    const edits = kept.get(row.title)?.edits;
+    if (row.saved && edits && !Object.hasOwn(edits, row.text))
+      row.earlierEdit = Object.values(edits).at(-1);
+  }
+  return rows;
+}
+
+// What these rows leave in the guide. A new answer the owner unchecks leaves
+// what was saved before it.
+export const guideOf = rows =>
+  rows.map(row =>
+    row.kind === 'told' && row.saved && !row.checked
+      ? { ...row, body: row.saved, checked: true }
+      : row
+  );
 
 // What saving would do to the guide the manager uses now.
 export function guideChanges(saved = [], projects = []) {
@@ -267,11 +309,18 @@ export function guideChanges(saved = [], projects = []) {
   ];
 }
 
-const wire = ({ question, context, choices }, section) => ({ section, question, context, choices });
+const wire = ({ question, about, context, choices, example }, section) => ({
+  section,
+  about,
+  question,
+  context,
+  choices,
+  example
+});
 
 // A dismissal of one question, or of the follow-up to an answer.
 export function skippedTopic(talk, q) {
-  const parent = talk.questions().find(first => talk.followUp(first) === q);
+  const parent = talk.parentOf(q);
   return parent
     ? {
         question: wire(parent, parent.section),
@@ -283,14 +332,17 @@ export function skippedTopic(talk, q) {
 }
 
 // Which matters this save settles. An answer the owner left out of the guide
-// is a dismissal. A question nobody reached stays open and is not recorded.
+// is a dismissal, unless an earlier one stays. A question nobody reached stays
+// open and is not recorded.
 export function settledTopics(talk, rows) {
   const plan = talk.plan();
-  const rowOf = q => rows.find(r => r.questions?.includes(q));
+  const rowOf = q => rows.find(row => row.questions?.includes(q));
   function state(q) {
-    if (talk.skipped(q)) return 'skipped';
-    if (!talk.answered(q) || !rowOf(q)) return '';
-    return rowOf(q).checked ? 'answered' : 'skipped';
+    // The owner came back to an answer and left it as it is.
+    if (talk.skipped(q)) return q.again === 'answered' ? '' : 'skipped';
+    const row = rowOf(q);
+    if (!talk.answered(q) || !row) return '';
+    return row.checked ? 'answered' : row.saved ? '' : 'skipped';
   }
   return talk.questions().flatMap(q => {
     if (!plan.includes(q) || !state(q)) return [];
@@ -315,9 +367,13 @@ export function settledTopics(talk, rows) {
   });
 }
 
+// What the owner has not decided yet: asked and not reached, or skipped.
+export const openTopics = (topics = []) =>
+  topics.filter(t => t.state !== 'answered' || t.follow_up === 'skipped');
+
 // A question the owner comes back to. A skipped follow-up is asked on its own
 // once the question before it is answered. It belongs to `section` as the
-// page shows it now.
+// guide shows it now.
 export function openTopic(topic, section = topic.question.section) {
   const { question: first, state, choice, follow_up: next } = topic;
   if (state === 'answered' && next === 'skipped')
@@ -331,10 +387,6 @@ export function openTopic(topic, section = topic.question.section) {
   return {
     ...first,
     section,
-    choices: first.choices.map(c => ({
-      ...c,
-      ...(c.follow_up && { follow_up: { ...c.follow_up, section } })
-    })),
     again: state === 'answered' ? 'answered' : 'skipped'
   };
 }

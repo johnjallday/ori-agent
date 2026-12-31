@@ -161,8 +161,8 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await Promise.all([page.waitForEvent('load'), button('Start first look').click()]);
   await manager.click();
   if (claude) {
-    await button('Choose files and folders').click();
-    await button('Suggest tags instead').click();
+    await button('More options').click();
+    await button('Suggest tags').click();
     await button('Ask Arthur').click();
     await expect(card).toContainText('names reviewed', { timeout: 55000 });
     const observation = await card.locator('.documents-observation').innerText();

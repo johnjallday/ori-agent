@@ -780,6 +780,7 @@ export function createActionMenu({ button, menu, doc, items = [] }) {
 
 const state = {
   view: personalAssistantPanelView(null),
+  localTalk: null,
   personalAssistant: null,
   today: null,
   pending: false,
@@ -1737,6 +1738,7 @@ async function hydrateEntryConversation({ force = false, exact = false } = {}) {
       offer: loaded.session?.reply_offer || null,
       guideUpdate: loaded.session?.guide_update || null
     });
+    localTalk()?.draw();
   } finally {
     transcript?.endHydration?.();
   }
@@ -1863,11 +1865,28 @@ function startNewEntryConversation() {
     setStatus(`Wait for ${who.name} to reply before starting a new conversation.`);
     return false;
   }
+  localTalk()?.clear();
   recipients()?.forgetSession?.();
   setStatus('');
   renderEntrySessionBar();
   state.els?.input?.focus();
   return true;
+}
+
+/**
+ * What the workspace page asks in its manager's thread without a model. It draws
+ * its own rows whenever the thread is drawn, and takes the words typed while it
+ * waits for an answer.
+ */
+function localTalk() {
+  const talk = state.localTalk;
+  const current = talk && recipients()?.current?.();
+  return current?.kind === RECIPIENT_WORKSPACE_ENTRY &&
+    current.available &&
+    current.workspaceId === talk.workspaceId &&
+    current.name === talk.manager
+    ? talk
+    : null;
 }
 
 /** Who the drawer is addressed to now, as the launcher and header show it. */
@@ -2002,7 +2021,7 @@ function renderIdentity() {
     ? composerPlaceholder(who, state.folderPlaceholder)
     : brief.on
       ? brief.placeholder
-      : who.placeholder;
+      : localTalk()?.placeholder() || who.placeholder;
   if (els.inputLabel) els.inputLabel.textContent = composerLabel(who);
   els.send.textContent = brief.on ? brief.sendLabel : 'Send';
   els.form?.toggleAttribute?.('data-brief-mode', brief.on);
@@ -2722,7 +2741,7 @@ function clearConversation(who) {
   }
   if (fresh?.disabled) {
     clearComposer();
-    setStatus('Nothing to clear.');
+    setStatus(localTalk()?.clear() ? '' : 'Nothing to clear.');
     return true;
   }
   // Capture the verified notice before New retires the local attachment and
@@ -2761,6 +2780,13 @@ async function submit(event) {
   const typed = composerDraft.trim();
   if (rejectBridgeSecret(typed)) return false;
   if (composerCommand(typed) === 'clear') return clearConversation(who);
+  // An answer to a question asked on this device stays on it.
+  const kept = Boolean(typed) && localTalk()?.take(typed);
+  if (kept) {
+    setStatus(kept === true ? '' : kept);
+    if (kept === true) clearComposer();
+    return kept === true;
+  }
   if (typed && WORKSPACE_PAGE_PATH.test(window.location.pathname)) {
     const unavailable = () =>
       setStatus(
@@ -2843,6 +2869,19 @@ async function sendPrepared(text) {
     typed: message,
     prepared: true
   });
+}
+
+// The owner's own words from a question card, sent as if from the message box:
+// the same checks for private records apply.
+function sendTyped(text) {
+  const { input } = state.els || {};
+  if (!input || !identity().available) return false;
+  if (input.value.trim() && input.value.trim() !== text) {
+    setStatus('Send or clear the message you are writing first.');
+    return false;
+  }
+  input.value = text;
+  return submit();
 }
 
 async function deliver({
@@ -3573,15 +3612,22 @@ const api = {
       chooseRecipient(RECIPIENT_WORKSPACE_ENTRY)
     );
   },
-  openManager(trigger, workspaceId, name) {
+  openManager(trigger, workspaceId, name, options) {
     return managerHandoff(
       workspaceId,
       name,
       () => recipients()?.resolution?.(),
       chooseRecipient,
-      () => open(trigger)
+      () => open(trigger, options)
     );
   },
+  setLocalTalk(talk) {
+    state.localTalk = talk;
+    renderIdentity();
+  },
+  showsLocalTalk: talk => localTalk() === talk,
+  sendTyped,
+  focusComposer: () => state.els?.input?.focus(),
   // The face the drawer's header draws for a workspace's Commander (see
   // commanderAvatarMarkup), at any size: the line above a message in the thread
   // draws the same one. '' when no renderer is loaded.

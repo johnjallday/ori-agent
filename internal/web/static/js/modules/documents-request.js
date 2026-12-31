@@ -1,6 +1,7 @@
-import { canGroupNames, nameIcon, reviewFolders } from './documents-names.js';
+import { nameIcon, reviewFolders } from './documents-names.js';
 
-// The checked names form the request. The server supplies the exact instructions,
+// The checked names form the request, here or in the manager's chat (`guide`).
+// The server supplies the exact instructions,
 // model and payload, and is the only authority for a send approval.
 export function nameRequest({
   node,
@@ -118,23 +119,17 @@ export function nameRequest({
       compose.append(node('strong', 'Include these filenames', 'doc-files-heading'));
     compose.append(files);
   }
-  // Switching the purpose keeps the checked names but requires a new preview.
-  const grouping = folders.size >= 2;
-  const purpose = link('', () => {
-    guide = !guide;
-    refresh();
-  });
-  const prompt = node('p', '', 'doc-request-instructions');
-  compose.append(prompt);
-  if (guide && canGroupNames(data) && !data.names_checked) compose.append(purpose);
-  function describeRequest() {
-    purpose.textContent = guide ? 'Suggest tags instead' : 'Draft BASE.md instead';
-    prompt.textContent = guide
-      ? 'Explain what these names suggest about Documents. Group items by purpose and how to handle them. Flag possible app dependencies, loose files and similar versions. Show your evidence, distinguish guesses and ask up to three questions where the names leave a choice open. Leave everything in place.'
-      : grouping
-        ? 'Based on these names, suggest a few meaningful tags to help me find related folders. For each tag, list the folders it fits and briefly explain why.'
-        : 'Look for patterns in these names. Leave out any you’re unsure about.';
-  }
+  const grouping = !guide && folders.size >= 2;
+  if (!guide)
+    compose.append(
+      node(
+        'p',
+        grouping
+          ? 'Based on these names, suggest a few meaningful tags to help me find related folders. For each tag, list the folders it fits and briefly explain why.'
+          : 'Look for patterns in these names. Leave out any you’re unsure about.',
+        'doc-request-instructions'
+      )
+    );
 
   function close(focus = false) {
     const previous = toggles.get(active);
@@ -287,13 +282,12 @@ export function nameRequest({
       const total = roots.length + inner.length;
       const parents = roots.filter(name => folders.has(name));
       const number = parents.length;
-      describeRequest();
       question.textContent = guide
-        ? `${manager}, draft a short BASE.md guide for Documents.`
+        ? 'Names to ask about'
         : grouping
           ? `${manager}, help me organize `
           : `${manager}, what stands out about these names?`;
-      if (!guide && grouping) {
+      if (grouping) {
         if (number >= 2) question.append('these ', node('strong', `${number} folders`), '.');
         else question.append('my folders.');
       }
@@ -346,7 +340,7 @@ export function nameRequest({
           }
         };
       }
-      const error = requestProblem(roots, inner, !guide && grouping, number);
+      const error = requestProblem(roots, inner, grouping, number);
       if (error && inner.length) count.textContent = `${amount} selected.`;
       if (error && inner.length && active) hint.textContent = error;
       return { selection, description: describe(), error };

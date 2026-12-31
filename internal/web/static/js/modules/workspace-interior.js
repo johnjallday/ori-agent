@@ -258,8 +258,8 @@ export function interiorHTML(c) {
   const room = interiorFor(c.page, { allowLookOnly: true });
   if (!room) return '';
   const manager = c.page.documentsManager;
-  const guide = manager?.openGuide
-    ? `<button type="button" data-documents-guide aria-haspopup="dialog"><i class="bi bi-mortarboard" aria-hidden="true"></i> Teach ${text(manager.name)}</button>`
+  const guide = manager?.teach
+    ? `<button type="button" data-documents-guide aria-haspopup="dialog"><i class="bi bi-mortarboard" aria-hidden="true"></i> <span class="wi-teach">Teach ${text(manager.name)}</span> <span class="wi-waiting" hidden></span></button>`
     : '';
   const look =
     (manager?.openFirstLook
@@ -320,15 +320,21 @@ function paint(host, room) {
 // replace the reference and late replies (including dialog returns) go inert.
 export function bindInterior(c) {
   const guide = c.container?.querySelector?.('[data-documents-guide]');
-  if (guide && c.viewMode === 'details')
+  if (guide && c.viewMode === 'details') {
+    const waiting = guide.querySelector('.wi-waiting');
+    c.page.documentsManager?.watchQuestions?.(label => {
+      waiting.textContent = label;
+      waiting.hidden = !label;
+    });
     guide.onclick = () => {
       if (
         guide.isConnected &&
         c.viewMode === 'details' &&
         interiorFor(c.page, { allowLookOnly: true })?.kind === 'documents'
       )
-        c.page.documentsManager?.openGuide?.();
+        c.page.documentsManager?.teach?.(guide);
     };
+  }
   const firstLook = c.container?.querySelector?.('[data-documents-first-look]');
   if (firstLook && c.viewMode === 'details') {
     firstLook.onclick = () => {

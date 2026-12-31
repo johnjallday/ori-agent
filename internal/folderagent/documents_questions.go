@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -21,20 +22,26 @@ const (
 	maxLabelRunes    = 80
 	maxAnswerRunes   = 160
 	maxAnswers       = 3
+	maxAbout         = 6
 )
 
-const questionInstructions = `
-Use "questions" for what the names cannot settle. Ask when two or three top-level items could serve the same purpose and a later request would go wrong with the wrong one. Two items that hold versions or copies of the same work always need a question about which one to use and for what. The section guidance for those items stays neutral: say to ask which one, never pick. Do not ask when the items have different purposes, and never ask about contents or counts. Use "questions":[] when no items compete.
-Ask at most 3, most useful first. Each choice is a different top-level item. Limit question to 100 characters and context to 140. Write each choice's guidance as a rule for a future assistant that names the item and the purpose, under 130 characters, like "Use Item A for signed copies, even if Item B has a newer one." Do not begin it with move, rename, delete, send or share.
-Only if an answer would still leave a later request unclear, add to that choice "follow_up":{"question":"...","context":"...","choices":[{"label":"short answer","name":"exact top-level name","guidance":"..."}]}. Most need none.`
+const questionInstructions = `Questions matter most. Ask 1 to 3, most useful first, about what the names leave open and a later answer depends on. Good questions are: which of several versions, copies or formats to use, and for what; what a folder with an unclear or personal name is for; what loose files are for; which of several similar places new things belong in; which work is active and which is finished; what to leave out unless they ask for it. Never ask about contents or counts, or about something a name already says. Use "questions":[] only when every name is plain.
+Speak to the owner as "you". Name the items in the question. Limit question to 100 characters and context to 140. "about" lists every top-level item the answer applies to, at most 6. Each question is about different items.
+Give 2 or 3 "choices" that are different, likely answers. Leave out answers such as "ask me", "it depends" or "something else". The owner can always say those. Use "choices":[] when you can't think of likely answers. Write guidance as a rule for you, under 130 characters, that names the item and what to use it for, like "Use Item A for signed copies, even if Item B has a newer one." Do not begin it with move, rename, delete, send or share. "example" is a short request the owner could type later that this answer settles, under 80 characters, like "Which contract is the signed one?"
+Only if one answer would still leave a later request unclear, add to that choice "follow_up":{"question":"...","context":"...","choices":[{"label":"...","guidance":"..."}],"example":"..."}. Most need none.`
 
-// DocumentsQuestion asks the owner to choose between approved names. Its
-// wording is the model's. What it settles is decided by the names alone.
+// DocumentsQuestion asks the owner what the names cannot say. Its wording is
+// the model's. What it is about is decided by approved names alone.
 type DocumentsQuestion struct {
-	Section  string            `json:"section"`
-	Question string            `json:"question"`
-	Context  string            `json:"context,omitempty"`
-	Choices  []DocumentsAnswer `json:"choices"`
+	Section  string   `json:"section"`
+	About    []string `json:"about"`
+	Question string   `json:"question"`
+	Context  string   `json:"context,omitempty"`
+	// Choices can be empty. The owner can always answer in their own words, or
+	// say to ask each time.
+	Choices []DocumentsAnswer `json:"choices,omitempty"`
+	// Example is a request this answer settles, to try once it is saved.
+	Example string `json:"example,omitempty"`
 	// Changed says why a settled matter is asked again. Only the host sets it.
 	Changed string `json:"changed,omitempty"`
 }
@@ -42,9 +49,7 @@ type DocumentsQuestion struct {
 // DocumentsAnswer is one choice. Guidance is only a suggestion until the
 // owner saves a guide that contains it.
 type DocumentsAnswer struct {
-	Name     string             `json:"name"`
-	Label    string             `json:"label,omitempty"`
-	Clue     string             `json:"clue,omitempty"`
+	Label    string             `json:"label"`
 	Guidance string             `json:"guidance"`
 	FollowUp *DocumentsQuestion `json:"follow_up,omitempty"`
 }
@@ -57,41 +62,39 @@ type DocumentsEvidence struct {
 	Kinds map[string][]string `json:"kinds,omitempty"`
 }
 
-// askBefore is guidance that takes no side.
-func askBefore(names []string) string {
-	line := "Ask me before using " + names[0] + "."
-	if last := len(names) - 1; last > 0 {
-		line = "Ask me before choosing between " + strings.Join(names[:last], ", ") + " and " + names[last] + "."
-	}
-	if !boundedLine(line, 240) {
-		return "Ask me which of these to use."
-	}
-	return line
-}
+// answerDefers finds a choice that is no answer. The owner can always say it.
+var answerDefers = regexp.MustCompile(`(?i)^(?:(?:please )?ask (?:me|first|each)|it depends|depends|other|something else|neither|none of|not sure|unsure|i don['’]t know|let me)\b`)
 
 func boundedLine(text string, limit int) bool {
 	return adviceLine(text, limit*utf8.UTFMax) && utf8.RuneCountInString(text) <= limit
 }
 
-func (a DocumentsAnswer) caption() string {
-	if a.Label != "" {
-		return a.Label
+func quotedNames(names []string) string {
+	quoted := make([]string, len(names))
+	for i, name := range names {
+		quoted[i] = "“" + name + "”"
 	}
-	return a.Name
+	if last := len(quoted) - 1; last > 0 {
+		return strings.Join(quoted[:last], ", ") + " and " + quoted[last]
+	}
+	return strings.Join(quoted, "")
 }
 
 // Valid checks the shape alone, for a question that comes back from the page.
-// A follow-up may offer two answers about one item. A question may not: its
-// distinct names are its identity.
 func (q DocumentsQuestion) Valid() bool { return q.valid(true) }
 
 func (q DocumentsQuestion) valid(first bool) bool {
-	if !sectionTitle(q.Section) || !boundedLine(q.Question, maxQuestionRunes) ||
-		(q.Context != "" && !boundedLine(q.Context, maxContextRunes)) || len(q.Choices) < 2 || len(q.Choices) > maxAnswers {
+	if !sectionTitle(q.Section) || !boundedLine(q.Question, maxQuestionRunes) || (q.Context != "" && !boundedLine(q.Context, maxContextRunes)) ||
+		(q.Example != "" && !boundedLine(q.Example, maxLabelRunes)) || len(q.About) == 0 || len(q.About) > maxAbout || len(q.Choices) > maxAnswers {
 		return false
 	}
+	for i, name := range q.About {
+		if !safeLookName(name) || sharedNames(q.About[:i], []string{name}) > 0 {
+			return false
+		}
+	}
 	for i, a := range q.Choices {
-		if !a.valid(q.Choices[:i], first) || (a.FollowUp != nil && (!first || !a.FollowUp.valid(false))) {
+		if !a.valid(q.Choices[:i]) || (a.FollowUp != nil && (!first || !a.FollowUp.valid(false))) {
 			return false
 		}
 	}
@@ -99,11 +102,10 @@ func (q DocumentsQuestion) valid(first bool) bool {
 }
 
 // valid checks one choice against the ones offered before it.
-func (a DocumentsAnswer) valid(before []DocumentsAnswer, first bool) bool {
-	return safeLookName(a.Name) && (a.Label == "" || boundedLine(a.Label, maxLabelRunes)) && (a.Clue == "" || safeLookName(a.Clue)) &&
-		boundedLine(a.Guidance, maxAnswerRunes) && !guideChange.MatchString(a.Guidance) &&
+func (a DocumentsAnswer) valid(before []DocumentsAnswer) bool {
+	return boundedLine(a.Label, maxLabelRunes) && boundedLine(a.Guidance, maxAnswerRunes) && !guideChange.MatchString(a.Guidance) &&
 		!slices.ContainsFunc(before, func(b DocumentsAnswer) bool {
-			return strings.EqualFold(a.caption(), b.caption()) || strings.EqualFold(a.Guidance, b.Guidance) || (first && strings.EqualFold(a.Name, b.Name))
+			return strings.EqualFold(a.Label, b.Label) || strings.EqualFold(a.Guidance, b.Guidance)
 		})
 }
 
@@ -114,31 +116,34 @@ func sectionTitle(title string) bool {
 		!strings.ContainsFunc(title, unicode.IsControl)
 }
 
-// SettledIn reports whether guidance still decides between the items of a
-// question, whatever its section is called now.
+// MentionedIn reports whether guidance already says something about one of the
+// items of this guess.
+func (s DocumentsGuideSection) MentionedIn(text string) bool {
+	return slices.ContainsFunc(s.Names, func(name string) bool { return mentionsFolder(text, name) })
+}
+
+// DefersGuidance reports whether saved guidance only puts a decision off, with
+// or without the names it opens with.
+func DefersGuidance(text string) bool {
+	if _, rest, ok := strings.Cut(text, " — "); ok {
+		text = rest
+	}
+	return guideDefers.MatchString(text)
+}
+
+// SettledIn reports whether guidance still answers a question, whatever its
+// section is called now. Naming one of several items is not enough.
 func (q DocumentsQuestion) SettledIn(text string) bool {
 	named := 0
-	for i, name := range q.Names() {
-		if !slices.Contains(q.Names()[:i], name) && mentionsFolder(text, name) {
+	for _, name := range q.About {
+		if mentionsFolder(text, name) {
 			named++
 		}
 	}
-	return named > 1
+	return named > 1 || named == 1 && len(q.About) == 1
 }
 
-// Names are the items a question asks the owner to choose between.
-func (q DocumentsQuestion) Names() []string {
-	names := make([]string, 0, len(q.Choices))
-	for _, a := range q.Choices {
-		names = append(names, a.Name)
-	}
-	return names
-}
-
-// SameDocumentsMatter reports whether two questions ask the owner to decide
-// between the same items. Wording, order, titles and clues take no part, so a
-// paraphrase or a newer version number is still the same matter.
-func SameDocumentsMatter(a, b []string) bool {
+func sharedNames(a, b []string) int {
 	shared := 0
 	for i, name := range a {
 		same := func(other string) bool { return strings.EqualFold(name, other) }
@@ -146,7 +151,21 @@ func SameDocumentsMatter(a, b []string) bool {
 			shared++
 		}
 	}
-	return shared > 1
+	return shared
+}
+
+// SameDocumentsMatter reports whether two questions are about the same items.
+// Wording, order, titles and answers take no part, so a paraphrase or a newer
+// version number is still the same matter.
+func SameDocumentsMatter(a, b []string) bool {
+	shared := sharedNames(a, b)
+	return shared > 1 || shared == 1 && len(a) == 1 && len(b) == 1
+}
+
+// WithinDocumentsMatter reports whether a question is only about items that an
+// earlier one covered.
+func WithinDocumentsMatter(names, earlier []string) bool {
+	return len(names) > 0 && sharedNames(names, earlier) == len(names)
 }
 
 func knownName(name string) string {
@@ -257,30 +276,30 @@ func (e DocumentsEvidence) Changed(names []string, earlier DocumentsEvidence) (n
 }
 
 type questionReply struct {
-	Section  string `json:"section"`
-	Question string `json:"question"`
-	Context  string `json:"context"`
+	Section  string   `json:"section"`
+	About    []string `json:"about"`
+	Question string   `json:"question"`
+	Context  string   `json:"context"`
+	Example  string   `json:"example"`
 	Choices  []struct {
-		Name     string          `json:"name"`
 		Label    string          `json:"label"`
-		Clue     string          `json:"clue"`
 		Guidance string          `json:"guidance"`
 		FollowUp json.RawMessage `json:"follow_up"`
 	} `json:"choices"`
 }
 
 // Every part of a question is optional to the guide. Drop what the approved
-// names do not support, and the question with it when no real choice is left.
-func (in documentsNamesInput) questions(raw json.RawMessage, sections []DocumentsGuideSection, inside []documentsFolderContext) []DocumentsQuestion {
+// names do not support, and the question with it when it is about none of them.
+func (in documentsNamesInput) questions(raw json.RawMessage) []DocumentsQuestion {
 	var replies []json.RawMessage
 	if json.Unmarshal(raw, &replies) != nil {
 		return nil
 	}
 	var kept []DocumentsQuestion
 	for _, reply := range replies {
-		q := in.question(reply, "", sections, inside)
+		q := in.question(reply, nil)
 		if q == nil || slices.ContainsFunc(kept, func(other DocumentsQuestion) bool {
-			return strings.EqualFold(other.Question, q.Question) || SameDocumentsMatter(other.Names(), q.Names())
+			return strings.EqualFold(other.Question, q.Question) || SameDocumentsMatter(other.About, q.About) || WithinDocumentsMatter(q.About, other.About)
 		}) {
 			continue
 		}
@@ -289,131 +308,94 @@ func (in documentsNamesInput) questions(raw json.RawMessage, sections []Document
 	return kept
 }
 
-// keepUnsettled puts the items of each question in one section and replaces its
-// guidance with a neutral line. The model may have written its own guess there,
-// and a question the owner skips must never save one.
-func keepUnsettled(sections []DocumentsGuideSection, questions []DocumentsQuestion) []DocumentsGuideSection {
-	contested := map[string][]string{}
-	claimed := map[string]bool{} // an item stays with the first question about it
-	for i := range questions {
-		q := &questions[i]
-		at := slices.IndexFunc(sections, func(s DocumentsGuideSection) bool { return s.Title == q.Section })
-		if at < 0 {
-			// An earlier question took this section's items. A choice need not be
-			// in any section, but the one that tied it to this section still is.
-			at = slices.IndexFunc(sections, func(s DocumentsGuideSection) bool {
-				return slices.ContainsFunc(q.Names(), func(name string) bool { return slices.Contains(s.Names, name) })
-			})
-		}
-		if at < 0 {
-			continue
-		}
-		home := sections[at]
-		alone := len(home.Names) == 1 && strings.EqualFold(home.Title, home.Names[0])
-		for _, name := range q.Names() {
-			taken := claimed[name]
-			claimed[name] = true
-			if taken {
-				continue
-			}
-			if !slices.Contains(home.Names, name) {
-				home.Names = append(slices.Clone(home.Names), name)
-			}
-			for j, s := range sections {
-				if j != at && slices.Contains(s.Names, name) {
-					sections[j].Names = slices.DeleteFunc(slices.Clone(s.Names), func(n string) bool { return n == name })
-					// An emptied section leaves its evidence behind.
-					if both := home.Observation + " " + s.Observation; len(sections[j].Names) == 0 && adviceLine(both, 960) {
-						home.Observation = both
-					}
-					// What it says about the item was a guess too.
-					if mentionsFolder(s.Guidance, name) && len(sections[j].Names) > 0 {
-						sections[j].Guidance = askBefore(sections[j].Names)
-					}
-				}
-			}
-		}
-		for _, name := range q.Names() {
-			if !slices.Contains(contested[home.Title], name) {
-				contested[home.Title] = append(contested[home.Title], name)
-			}
-		}
-		if title := home.Names[0] + " and " + home.Names[len(home.Names)-1]; alone && len(home.Names) == 2 && boundedLine(title, maxQuestionRunes) && guideTitle.MatchString(title) {
-			contested[title] = contested[home.Title]
-			for j := range questions {
-				if questions[j].Section == home.Title {
-					questions[j].Section = title
-				}
-			}
-			home.Title = title
-		}
-		q.Section = home.Title
-		home.Guidance = askBefore(contested[home.Title])
-		sections[at] = home
-		sections = slices.DeleteFunc(sections, func(s DocumentsGuideSection) bool { return len(s.Names) == 0 })
-	}
-	for i := range questions {
-		for j := range questions[i].Choices {
-			if next := questions[i].Choices[j].FollowUp; next != nil {
-				next.Section = questions[i].Section
-			}
+// subject is the approved items a question is about: the ones the model
+// listed, or else the ones its own words name.
+func (in documentsNamesInput) subject(reply questionReply) []string {
+	var about []string
+	add := func(name string) {
+		if len(about) < maxAbout && sharedNames(about, []string{name}) == 0 {
+			about = append(about, name)
 		}
 	}
-	return sections
+	all := slices.Concat(in.Folders, in.Files)
+	for _, name := range reply.About {
+		if slices.Contains(all, name) {
+			add(name)
+		}
+	}
+	if len(about) > 0 {
+		return about
+	}
+	words := reply.Question + " " + reply.Context
+	for _, c := range reply.Choices {
+		words += " " + c.Label + " " + c.Guidance
+	}
+	for _, name := range all {
+		if mentionsFolder(words, name) {
+			add(name)
+		}
+	}
+	return about
 }
 
-// A follow-up passes the section of the question it hangs on.
-func (in documentsNamesInput) question(raw json.RawMessage, section string, sections []DocumentsGuideSection, inside []documentsFolderContext) *DocumentsQuestion {
+// A follow-up is about the same items, in the same section, as the question it
+// hangs on.
+func (in documentsNamesInput) question(raw json.RawMessage, parent *DocumentsQuestion) *DocumentsQuestion {
 	var reply questionReply
 	if len(raw) == 0 || json.Unmarshal(raw, &reply) != nil {
 		return nil
 	}
-	first := section == ""
-	q := &DocumentsQuestion{Section: section, Question: reply.Question, Context: reply.Context}
+	q := &DocumentsQuestion{Question: reply.Question, Context: reply.Context, Example: reply.Example}
+	if parent != nil {
+		q.Section, q.About = parent.Section, parent.About
+	} else {
+		q.Section, q.About = reply.Section, in.subject(reply)
+		if !plainTitle(q.Section) && len(q.About) > 0 {
+			q.Section = titleFrom(q.About[0])
+		}
+	}
 	if !boundedLine(q.Context, maxContextRunes) {
 		q.Context = ""
 	}
+	if !boundedLine(q.Example, maxLabelRunes) || guideChange.MatchString(q.Example) {
+		q.Example = ""
+	}
+	// "Which one is current?" says nothing on its own. Name what it is about.
+	if parent == nil && !slices.ContainsFunc(q.About, func(name string) bool { return mentionsFolder(q.Question+" "+q.Context, name) }) {
+		if named := strings.TrimSpace("About " + quotedNames(q.About) + ". " + q.Context); boundedLine(named, maxContextRunes) {
+			q.Context = named
+		}
+	}
 	var followUps []json.RawMessage
 	for _, c := range reply.Choices {
-		if len(q.Choices) == maxAnswers {
-			break
-		}
-		if !slices.Contains(in.Folders, c.Name) && !slices.Contains(in.Files, c.Name) {
+		a := DocumentsAnswer{Label: strings.TrimRight(c.Label, ". "), Guidance: c.Guidance}
+		if len(q.Choices) == maxAnswers || !a.valid(q.Choices) || answerDefers.MatchString(a.Label) || guideDefers.MatchString(a.Guidance) {
 			continue
 		}
-		a := DocumentsAnswer{Name: c.Name, Label: c.Label, Clue: c.Clue, Guidance: c.Guidance}
-		// The names are the choices. Only a follow-up has answers of its own.
-		if first || !boundedLine(a.Label, maxLabelRunes) || a.Label == a.Name {
-			a.Label = ""
-		}
-		if !slices.ContainsFunc(inside, func(group documentsFolderContext) bool {
-			return group.Folder == a.Name && (slices.Contains(group.Filenames, a.Clue) || slices.Contains(group.Subfolders, a.Clue))
-		}) {
-			a.Clue = ""
-		}
-		// A rule that does not say which item it means is no use in a chat.
-		if a.Guidance != "" && !guideChange.MatchString(a.Guidance) && !mentionsFolder(a.Guidance, a.Name) {
-			a.Guidance = a.Name + ": " + a.Guidance
-		}
-		if a.valid(q.Choices, first) {
-			q.Choices = append(q.Choices, a)
-			followUps = append(followUps, c.FollowUp)
-		}
+		q.Choices = append(q.Choices, a)
+		followUps = append(followUps, c.FollowUp)
 	}
-	// The question has to be about an item in the section it would change.
-	for _, s := range sections {
-		if first && (q.Section == "" || strings.EqualFold(s.Title, reply.Section)) &&
-			slices.ContainsFunc(q.Choices, func(a DocumentsAnswer) bool { return slices.Contains(s.Names, a.Name) }) {
-			q.Section = s.Title
-		}
-	}
-	if !q.valid(first) {
+	if !q.valid(parent == nil) || parent != nil && len(q.Choices) == 0 {
 		return nil
 	}
-	if first {
+	if parent == nil {
 		for i, raw := range followUps {
-			q.Choices[i].FollowUp = in.question(raw, q.Section, sections, inside)
+			q.Choices[i].FollowUp = in.question(raw, q)
 		}
 	}
 	return q
+}
+
+// titleFrom makes a plain section title out of a name such as "Lease.pdf".
+func titleFrom(name string) string {
+	if extension := path.Ext(name); fileKinds[strings.ToLower(extension)] != "" {
+		name = strings.TrimSuffix(name, extension)
+	}
+	title := strings.Join(strings.FieldsFunc(name, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.IsMark(r)
+	}), " ")
+	if !plainTitle(title) {
+		return "Other items"
+	}
+	return title
 }

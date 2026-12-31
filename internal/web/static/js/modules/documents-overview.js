@@ -1,5 +1,5 @@
 import { illustratedFolder } from './documents-folder-art.js';
-import { chooseNames, nameIcon } from './documents-names.js';
+import { nameIcon } from './documents-names.js';
 
 const many = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
@@ -146,7 +146,7 @@ export function connectionBrief({ node, panel }, active) {
   panel.append(body);
 }
 
-export function evidence({ node, panel, button }, data, shared, back, share) {
+export function evidence({ node, panel, button }, data, shared, back, onward) {
   const local = !data.names_checked && !data.suggestions?.length;
   panel.append(
     node(
@@ -187,9 +187,9 @@ export function evidence({ node, panel, button }, data, shared, back, share) {
     for (const row of shared) panel.append(citation(node, { name: row.name, quote: row.text }));
   }
   const previous = button('Back to report', back);
-  if (local && data.review_names?.length) {
+  if (local && onward) {
     const actions = node('div', '', 'doc-actions doc-intro-actions');
-    actions.append(previous, button(chooseNames, share, true));
+    actions.append(previous, onward);
     panel.append(actions);
   } else panel.append(previous);
 }

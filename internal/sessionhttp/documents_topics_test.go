@@ -27,9 +27,9 @@ func taughtDocuments(t *testing.T) (*Handler, *workspace.Workspace, map[string]s
 }
 
 func matter(wording string, names ...string) folderagent.DocumentsQuestion {
-	q := folderagent.DocumentsQuestion{Section: "Mixes", Question: wording}
+	q := folderagent.DocumentsQuestion{Section: "Mixes", About: names, Question: wording}
 	for _, name := range names {
-		q.Choices = append(q.Choices, folderagent.DocumentsAnswer{Name: name, Guidance: "Use " + name + " for approved work."})
+		q.Choices = append(q.Choices, folderagent.DocumentsAnswer{Label: name, Guidance: "Use " + name + " for approved work."})
 	}
 	return q
 }
@@ -47,11 +47,102 @@ func mixGuide(title, description string) *projectGuide {
 	return &projectGuide{Name: "Documents", Scope: "context", guideReport: guideReport{Overview: "Recording work.", First: 1, Reason: "Review this first."}, Projects: []guideProject{{title, description}}}
 }
 
+func reviewed(t *testing.T, h *Handler, ws *workspace.Workspace, guide *folderagent.DocumentsGuide) *folderagent.DocumentsGuide {
+	t.Helper()
+	h.askOnlyOpen(t.Context(), ws.OwnerUserID, ws.ID, guide)
+	return guide
+}
+
+// topicStates is every topic the owner's page would show, as "state: question".
+func topicStates(g baseGuide) (list []string) {
+	for _, t := range g.Topics {
+		list = append(list, t.State+": "+t.Question.Question)
+	}
+	return list
+}
+
+// A question the owner has not dealt with is there when they come back, and a
+// new review brings its own questions in place of the last ones.
+func TestOpenGuideQuestionsWaitForTheOwner(t *testing.T) {
+	h, ws, _ := taughtDocuments(t)
+	mixes, papers := matter("Which holds client-ready mixes?", "Prints", "Exports"), matter("What is Reading for?", "Reading")
+	papers.Section, papers.Choices = "Reading", nil // answered in their own words
+	evidence := seen(nil, "Prints", "Exports", "Reading")
+	if got := askedAgain(t, h, ws, evidence, mixes, papers); len(got) != 2 {
+		t.Fatal(got)
+	}
+	g := getGuide(t, h, ws.ID, 200)
+	if got := topicStates(g); len(got) != 2 || got[0] != "waiting: "+mixes.Question || got[1] != "waiting: "+papers.Question || g.FileStatus != "new" {
+		t.Fatal(got)
+	}
+	lead, _ := ws.FindUniqueAgentInstance(ws.EntryAgentName(), "")
+	if chat := h.BaseGuideContext(t.Context(), ws.OwnerUserID, ws.ID, ws.EntryAgentName(), lead.ID); chat != "" {
+		t.Fatal("an open question reached chat", chat)
+	}
+	// Answering one leaves the other waiting.
+	save := guideAction{Action: "save_documents_guide", Revision: g.Revision, WriteFile: true, Guide: mixGuide("Reading", "Reading — Other people's papers."),
+		Topics: []guideTopic{{Question: papers, State: topicAnswered}}}
+	welcomePost(t, ws.ID, h.BaseGuide, save, 200, &g)
+	if got := topicStates(g); len(got) != 2 || got[0] != "waiting: "+mixes.Question || got[1] != "answered: "+papers.Question {
+		t.Fatal(got)
+	}
+	// The next review does not repeat the answer, and drops what it no longer asks.
+	taxes := matter("Which year counts?", "Taxes")
+	if got := askedAgain(t, h, ws, seen(nil, "Prints", "Exports", "Reading", "Taxes"), taxes, papers); len(got) != 1 || got[0].Question != taxes.Question {
+		t.Fatal(got)
+	}
+	g = getGuide(t, h, ws.ID, 200)
+	if got := topicStates(g); len(got) != 2 || got[0] != "answered: "+papers.Question || got[1] != "waiting: "+taxes.Question {
+		t.Fatal(got)
+	}
+	// A skip settles a waiting question like any other.
+	welcomePost(t, ws.ID, h.BaseGuide, guideAction{Action: "skip_guide_topic", Revision: g.Revision, Topics: []guideTopic{{Question: taxes, State: topicSkipped}}}, 200, &g)
+	if got := topicStates(g); len(got) != 2 || got[1] != "skipped: "+taxes.Question {
+		t.Fatal(got)
+	}
+}
+
+// The manager's own guesses never compete with what the owner said, skipped or
+// is being asked.
+func TestGuideGuessesLeaveOutWhatTheOwnerSettled(t *testing.T) {
+	h, ws, _ := taughtDocuments(t)
+	g := getGuide(t, h, ws.ID, 200)
+	skipped := matter("What is Archive for?", "Archive")
+	save := guideAction{Action: "save_documents_guide", Revision: g.Revision, WriteFile: true, Guide: mixGuide("Mixes", "Prints, Exports — Use Prints for approved work."),
+		Topics: []guideTopic{{Question: skipped, State: topicSkipped}}, Evidence: seen(nil, "Prints", "Exports", "Archive")}
+	welcomePost(t, ws.ID, h.BaseGuide, save, 200, &g)
+	guess := func(title string, names ...string) folderagent.DocumentsGuideSection {
+		return folderagent.DocumentsGuideSection{Title: title, Names: names, Guidance: "Use this for new work."}
+	}
+	got := reviewed(t, h, ws, &folderagent.DocumentsGuide{Evidence: *seen(nil, "Prints", "Archive", "Reading", "Taxes"), Sections: []folderagent.DocumentsGuideSection{
+		guess("Newest", "Exports"), guess("Old", "Archive"), guess("mixes", "Taxes"), guess("Papers", "Reading")}})
+	if len(got.Sections) != 1 || got.Sections[0].Title != "Papers" {
+		t.Fatal(got.Sections)
+	}
+	// Something they taught without a question is settled too.
+	evidence := seen(nil, "Prints", "Exports", "Archive", "Reading")
+	if got := askedAgain(t, h, ws, evidence, matter("Which is final?", "Prints", "Exports")); len(got) != 0 {
+		t.Fatal("asked what the guide already answers", got)
+	}
+	// A line that only puts the choice off is not an answer.
+	save.Action, save.Revision, save.Topics = "replace_documents_guide", g.Revision, nil
+	save.Guide = mixGuide("Mixes", "Prints, Exports — Confirm which one is approved.")
+	welcomePost(t, ws.ID, h.BaseGuide, save, 200, &g)
+	if got := askedAgain(t, h, ws, evidence, matter("Which is final?", "Prints", "Exports")); len(got) != 1 {
+		t.Fatal("took a line that defers for an answer", got)
+	}
+	// When Ori cannot tell what was settled, it guesses nothing.
+	if _, err := h.store.DB().ExecContext(t.Context(), `UPDATE base_guide_topics SET state='{'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := reviewed(t, h, ws, &folderagent.DocumentsGuide{Evidence: *evidence, Sections: []folderagent.DocumentsGuideSection{guess("Papers", "Reading")}}); len(got.Sections) != 0 || got.Sections == nil {
+		t.Fatal(got.Sections)
+	}
+}
+
 func askedAgain(t *testing.T, h *Handler, ws *workspace.Workspace, evidence *folderagent.DocumentsEvidence, questions ...folderagent.DocumentsQuestion) []folderagent.DocumentsQuestion {
 	t.Helper()
-	guide := &folderagent.DocumentsGuide{Questions: questions, Evidence: *evidence}
-	h.askOnlyOpen(t.Context(), ws.OwnerUserID, ws.ID, guide)
-	return guide.Questions
+	return reviewed(t, h, ws, &folderagent.DocumentsGuide{Questions: questions, Evidence: *evidence}).Questions
 }
 
 func TestGuideTopicsStayQuietUntilTheEvidenceChanges(t *testing.T) {
@@ -111,7 +202,7 @@ func TestSkippedGuideTopicWaitsForTheOwner(t *testing.T) {
 	// A later save of something else leaves it skipped.
 	save := guideAction{Action: "save_documents_guide", Revision: g.Revision, WriteFile: true, Guide: mixGuide("Receipts", "Ask for the year.")}
 	welcomePost(t, ws.ID, h.BaseGuide, save, 200, &g)
-	if len(g.Topics) != 1 || g.Topics[0].State != topicSkipped {
+	if got := topicStates(g); len(got) != 2 || got[0] != "skipped: "+first.Question || got[1] != "waiting: Papers?" {
 		t.Fatal(g.Topics)
 	}
 	// Only the owner's own answer settles it.
@@ -119,13 +210,13 @@ func TestSkippedGuideTopicWaitsForTheOwner(t *testing.T) {
 	save.Guide = mixGuide("Mixes", "Use Prints for approved work.")
 	save.Topics = []guideTopic{{Question: first, State: topicAnswered}}
 	welcomePost(t, ws.ID, h.BaseGuide, save, 200, &g)
-	if len(g.Topics) != 1 || g.Topics[0].State != topicAnswered {
+	if got := topicStates(g); len(got) != 2 || got[1] != "answered: "+first.Question {
 		t.Fatal(g.Topics)
 	}
 	// Removing the answer from the guide leaves the matter unresolved.
 	save.Revision, save.Topics, save.Guide = g.Revision, nil, mixGuide("Receipts", "Ask for the year.")
 	welcomePost(t, ws.ID, h.BaseGuide, save, 200, &g)
-	if g.Topics[0].State != topicSkipped {
+	if got := topicStates(g); len(got) != 2 || got[1] != "skipped: "+first.Question {
 		t.Fatal(g.Topics)
 	}
 }
@@ -275,7 +366,7 @@ func TestStaleOrCrossedGuideTopicsAreRefused(t *testing.T) {
 	old := getGuide(t, h, ws.ID, 200)
 	skipped := []guideTopic{{Question: first, State: topicSkipped}}
 	answered := []guideTopic{{Question: first, State: topicAnswered}}
-	broken := matter("Which?", "Prints")
+	broken := matter("Which?")
 	for _, bad := range []guideAction{
 		{Action: "skip_guide_topic"},
 		{Action: "skip_guide_topic", Topics: answered},
@@ -283,6 +374,7 @@ func TestStaleOrCrossedGuideTopicsAreRefused(t *testing.T) {
 		{Action: "skip_guide_topic", Topics: []guideTopic{{Question: broken, State: topicSkipped}}},
 		{Action: "skip_guide_topic", Topics: []guideTopic{{Question: first, State: topicOpen, Choice: 1, FollowUp: topicSkipped}}},
 		{Action: "skip_guide_topic", Topics: []guideTopic{{Question: first, State: "settled"}}},
+		{Action: "skip_guide_topic", Topics: []guideTopic{{Question: first, State: topicWaiting}}},
 		{Action: "open_guide_folder", Topics: skipped},
 	} {
 		bad.Revision = old.Revision

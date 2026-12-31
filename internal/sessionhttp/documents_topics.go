@@ -12,6 +12,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -20,6 +21,9 @@ const (
 	topicSkipped  = "skipped"
 	// topicOpen holds only a skipped follow-up. Its question is still open.
 	topicOpen = "open"
+	// topicWaiting was asked and not dealt with yet. Only the host sets it, so
+	// the owner can come back to it after closing the page.
+	topicWaiting = "waiting"
 
 	maxGuideTopics = 48
 )
@@ -42,6 +46,7 @@ type storedGuideTopic struct {
 	Evidence folderagent.DocumentsEvidence `json:"evidence"`
 }
 
+// valid checks a topic that comes back from the page.
 func (t guideTopic) valid() bool {
 	if !t.Question.Valid() || !slices.Contains([]string{topicAnswered, topicSkipped, topicOpen}, t.State) {
 		return false
@@ -80,16 +85,20 @@ func readGuideTopics(ctx context.Context, db rowReader, owner, id, root string) 
 	return topics, nil
 }
 
-// keepsFollowUp reports whether the owner gave the same answer again to a
-// question that kept its skipped follow-up quiet.
-func (t guideTopic) keepsFollowUp(old guideTopic) bool {
-	return t.State == topicAnswered && t.FollowUp == "" && t.Choice > 0 && old.FollowUp == topicSkipped && old.Choice > 0 &&
-		t.Question.Choices[t.Choice-1].FollowUp == nil &&
-		strings.EqualFold(t.Question.Choices[t.Choice-1].Name, old.Question.Choices[old.Choice-1].Name)
+// picked is the answer the owner chose, or nil for one in their own words.
+func (t guideTopic) picked() *folderagent.DocumentsAnswer {
+	if t.Choice < 1 || t.Choice > len(t.Question.Choices) {
+		return nil
+	}
+	return &t.Question.Choices[t.Choice-1]
+}
+
+func sameAnswer(a, b guideTopic) bool {
+	return a.picked() != nil && b.picked() != nil && strings.EqualFold(a.picked().Label, b.picked().Label)
 }
 
 func sameMatter(a, b guideTopic) bool {
-	return folderagent.SameDocumentsMatter(a.Question.Names(), b.Question.Names())
+	return folderagent.SameDocumentsMatter(a.Question.About, b.Question.About)
 }
 
 // settleTopics puts the owner's latest choices over the earlier ones.
@@ -102,26 +111,29 @@ func settleTopics(saved []storedGuideTopic, latest []guideTopic, evidence *folde
 			old := saved[i]
 			next.Evidence = old.Evidence
 			switch {
-			case t.State == topicOpen && old.State != topicOpen:
+			case t.State == topicWaiting:
+				// Asking again settles nothing. What the owner chose before stays
+				// until they answer.
+				continue
+			case t.State == topicOpen && (old.State == topicAnswered || old.State == topicSkipped):
 				// Nothing is saved yet, so the settled answer and what it was
 				// based on stay. The skip counts only for that same answer.
-				if old.State == topicAnswered && old.Choice > 0 &&
-					strings.EqualFold(old.Question.Choices[old.Choice-1].Name, t.Question.Choices[t.Choice-1].Name) {
+				if old.State == topicAnswered && sameAnswer(old.guideTopic, t) {
 					old.Question.Choices = slices.Clone(old.Question.Choices)
-					old.Question.Choices[old.Choice-1].FollowUp = t.Question.Choices[t.Choice-1].FollowUp
+					old.Question.Choices[old.Choice-1].FollowUp = t.picked().FollowUp
 					old.FollowUp = topicSkipped
 					saved[i] = old
 				}
 				continue
-			case t.keepsFollowUp(old.guideTopic):
+			case t.State == topicAnswered && t.FollowUp == "" && old.FollowUp == topicSkipped && sameAnswer(old.guideTopic, t) && t.picked().FollowUp == nil:
 				// The follow-up was kept quiet this time. It is still skipped.
 				next.Question.Choices = slices.Clone(t.Question.Choices)
-				next.Question.Choices[t.Choice-1].FollowUp = old.Question.Choices[old.Choice-1].FollowUp
+				next.Question.Choices[t.Choice-1].FollowUp = old.picked().FollowUp
 				next.FollowUp = topicSkipped
 			}
 		}
 		if evidence != nil && len(evidence.Known) > 0 {
-			next.Evidence = evidence.For(t.Question.Names())
+			next.Evidence = evidence.For(t.Question.About)
 		}
 		saved = slices.DeleteFunc(saved, func(old storedGuideTopic) bool { return sameMatter(old.guideTopic, t) })
 		saved = append(saved, next)
@@ -159,7 +171,12 @@ func writeGuideTopics(ctx context.Context, tx *sql.Tx, ws *workspace.Workspace, 
 	if err != nil {
 		saved = nil // unreadable: replaced by what the owner just chose
 	}
-	topics := settleTopics(saved, g.settling, g.evidence)
+	topics := saved
+	if g.asking {
+		// A new review brings its own questions in place of the last ones.
+		topics = slices.DeleteFunc(slices.Clone(saved), func(t storedGuideTopic) bool { return t.State == topicWaiting })
+	}
+	topics = settleTopics(topics, g.settling, g.evidence)
 	if g.publishing {
 		leaveOutTopics(topics, g.Guide)
 	}
@@ -208,12 +225,15 @@ func (h *Handler) skipGuideTopics(w http.ResponseWriter, r *http.Request, ws *wo
 	}
 }
 
-// askOnlyOpen drops the questions the owner already dealt with. Only evidence
-// that really changed reopens an answer, and nothing but the owner reopens a
-// skipped question. When Ori cannot tell, it asks nothing.
+// askOnlyOpen drops the questions the owner already dealt with, and every
+// guess about something they taught or skipped. Only evidence that really
+// changed reopens an answer, and nothing but the owner reopens a skipped
+// question. When Ori cannot tell, it asks nothing and guesses nothing.
+//
+// What is left to ask waits for the owner, who may close the page first.
 func (h *Handler) askOnlyOpen(ctx context.Context, owner, id string, guide *folderagent.DocumentsGuide) {
-	proposed := guide.Questions
-	guide.Questions = nil
+	proposed, guesses := guide.Questions, guide.Sections
+	guide.Questions, guide.Sections = nil, []folderagent.DocumentsGuideSection{}
 	ws, err := h.workspaceTaskStore.Get(id)
 	if err != nil || ws == nil || ws.ID != id || ws.OwnerUserID != owner {
 		return
@@ -224,17 +244,37 @@ func (h *Handler) askOnlyOpen(ctx context.Context, owner, id string, guide *fold
 	}
 	for _, q := range proposed {
 		if len(guide.Questions) == folderagent.MaxDocumentsQuestions {
-			return
+			break
 		}
 		if g.open(&q, guide.Evidence) {
 			guide.Questions = append(guide.Questions, q)
+			g.settling = append(g.settling, guideTopic{Question: q, State: topicWaiting})
 		}
 	}
+	for _, s := range guesses {
+		if g.guessable(s) {
+			guide.Sections = append(guide.Sections, s)
+		}
+	}
+	g.asking, g.evidence = true, &guide.Evidence
+	if err := h.store.DB().InTransaction(ctx, func(tx *sql.Tx) error { return writeGuideTopics(ctx, tx, ws, g) }); err != nil {
+		// They can still be answered now. They only won't be there later.
+		logger.Warn("Documents guide: open questions were not kept", logger.Fields{"workspace_id": id, "error": err.Error()})
+	}
+}
+
+// The guide is where answers live. Without the file there are none.
+func (g *baseGuide) taught() []guideProject {
+	if g.Guide == nil || g.FileStatus == "new" || g.FileStatus == "missing" {
+		return nil
+	}
+	return g.Guide.Projects
 }
 
 func (g *baseGuide) open(q *folderagent.DocumentsQuestion, evidence folderagent.DocumentsEvidence) bool {
 	for _, t := range g.topics {
-		if !folderagent.SameDocumentsMatter(t.Question.Names(), q.Names()) {
+		if t.State == topicWaiting ||
+			!folderagent.SameDocumentsMatter(t.Question.About, q.About) && !folderagent.WithinDocumentsMatter(q.About, t.Question.About) {
 			continue
 		}
 		if t.State == topicSkipped {
@@ -246,11 +286,10 @@ func (g *baseGuide) open(q *folderagent.DocumentsQuestion, evidence folderagent.
 				q.Choices[i].FollowUp = nil
 			}
 		}
-		// The answer lived in BASE.md. Without the file there is no answer.
 		if t.State != topicAnswered || g.FileStatus == "new" || g.FileStatus == "missing" {
 			continue
 		}
-		name, candidate := evidence.Changed(q.Names(), t.Evidence)
+		name, candidate := evidence.Changed(q.About, t.Evidence)
 		if name == "" {
 			return false
 		}
@@ -259,5 +298,19 @@ func (g *baseGuide) open(q *folderagent.DocumentsQuestion, evidence folderagent.
 			q.Changed = "“" + name + "” is new since you answered this."
 		}
 	}
-	return true
+	// The owner may have taught it without a question: an accepted guess, or
+	// something they said in chat. A line that only defers taught nothing.
+	return q.Changed != "" || !slices.ContainsFunc(g.taught(), func(p guideProject) bool {
+		return q.SettledIn(p.Title+". "+p.Description) && !folderagent.DefersGuidance(p.Description)
+	})
+}
+
+func (g *baseGuide) guessable(s folderagent.DocumentsGuideSection) bool {
+	return !slices.ContainsFunc(g.topics, func(t storedGuideTopic) bool {
+		return t.State != topicWaiting && slices.ContainsFunc(s.Names, func(name string) bool {
+			return folderagent.WithinDocumentsMatter([]string{name}, t.Question.About)
+		})
+	}) && !slices.ContainsFunc(g.taught(), func(p guideProject) bool {
+		return strings.EqualFold(p.Title, s.Title) || s.MentionedIn(p.Title+". "+p.Description)
+	})
 }

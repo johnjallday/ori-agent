@@ -54,6 +54,7 @@ type baseGuide struct {
 	settling    []guideTopic
 	evidence    *folderagent.DocumentsEvidence
 	publishing  bool
+	asking      bool   // settling holds the questions of a new review
 	update      string // the chat message whose suggestion this save settles
 }
 

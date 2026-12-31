@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
@@ -16,7 +16,8 @@ const files: Record<string, string> = {
   Receipts: 'March.pdf',
   Statements: 'March.pdf',
   Reading: 'Essay.pdf',
-  Archive: 'Essay.pdf'
+  Archive: 'Essay.pdf',
+  Travel: 'Itinerary.pdf'
 };
 let stop: Awaited<ReturnType<typeof startWorkspaceBuildModel>> | undefined;
 test.afterEach(async () => {
@@ -24,91 +25,70 @@ test.afterEach(async () => {
 });
 test.skip(!sandbox || !phase?.startsWith('teach'), 'requires the isolated teach demo');
 
-const choice = (name: string, use: string, clue = files[name]) => ({
-  name,
-  clue,
+const choice = (name: string, use: string) => ({
+  label: name,
   guidance: `Use ${name} for ${use}.`
 });
-const section = (title: string, names: string[]) => ({
-  title,
-  names,
-  observation: `${names.join(' and ')} hold files with the same name.`,
-  guidance: `Use ${names[0]}.`
-});
+const sendWhich = 'Which mix should I send the client?';
 // A repeated request comes back with other titles, another order of names and
 // choices, and other questions. The matters stay the same.
-const retitled: Record<string, string> = {
-  'Client mixes': 'Audio work',
-  Records: 'Paperwork',
-  'Reading room': 'Papers'
-};
-const draft = (turn: number) => {
-  const { overview, sections, questions } = wording(turn);
-  if (turn === 1) return { overview, sections, questions };
+const wording = (first: boolean) => {
+  const about = (...names: string[]) => (first ? names : names.reverse());
   return {
-    overview,
-    sections: sections.map(s => ({
-      ...s,
-      title: retitled[s.title],
-      names: [...s.names].reverse()
-    })),
-    questions: questions.map(q => ({
-      ...q,
-      section: retitled[q.section],
-      choices: [...q.choices].reverse()
-    }))
+    overview: 'These names suggest mixes, records and reading.',
+    questions: [
+      {
+        section: first ? 'Client mixes' : 'Audio work',
+        about: about('Prints', 'Exports'),
+        question: first
+          ? 'Which folder holds client-ready mixes, Prints or Exports?'
+          : 'Where are the finished mixes?',
+        context: 'Exports has a newer file, but the names don’t say which one a client gets.',
+        choices: about('Prints', 'Exports').map(name => ({
+          ...choice(name, 'client-ready mixes'),
+          ...(name === 'Prints' && {
+            follow_up: {
+              question: 'What if Exports has a newer mix?',
+              choices: [
+                { label: 'Still send Prints', guidance: 'Prints wins over a newer mix.' },
+                { label: 'Tell you first', guidance: 'Tell me when Exports is newer.' }
+              ]
+            }
+          })
+        })),
+        example: sendWhich
+      },
+      {
+        section: first ? 'Records' : 'Paperwork',
+        about: about('Receipts', 'Statements'),
+        question: first ? 'Which should I use for taxes?' : 'Which record counts?',
+        choices: about('Receipts', 'Statements').map(name => choice(name, 'taxes')),
+        example: 'Find my tax papers for March.'
+      },
+      {
+        section: first ? 'Reading room' : 'Papers',
+        about: about('Reading', 'Archive'),
+        question: first ? 'Which holds papers to read next?' : 'Where do unread papers go?',
+        choices: about('Reading', 'Archive').map(name => choice(name, 'papers to read'))
+      }
+    ],
+    sections: [
+      {
+        title: first ? 'Trips' : 'Journeys',
+        names: ['Travel'],
+        observation: 'Travel holds an itinerary.',
+        guidance: 'Look in Travel first for bookings.'
+      }
+    ]
   };
 };
-const wording = (turn: number) => ({
-  overview: 'These names suggest mixes, records and reading.',
-  sections: [
-    section('Client mixes', ['Prints', 'Exports']),
-    section('Records', ['Receipts', 'Statements']),
-    section('Reading room', ['Reading', 'Archive'])
-  ],
-  questions: [
-    {
-      section: 'Client mixes',
-      question:
-        turn > 1 ? 'Where are the finished mixes?' : 'Which folder holds client-ready mixes?',
-      context: 'Exports has a newer file, but the names don’t say which one a client gets.',
-      choices: [
-        {
-          ...choice('Prints', 'client-ready mixes'),
-          follow_up: {
-            question: 'What if Exports has a newer mix?',
-            choices: [
-              {
-                name: 'Prints',
-                label: 'Still send Prints',
-                guidance: 'Prints wins over a newer mix.'
-              },
-              { name: 'Exports', label: 'Check with me', guidance: 'Ask me when Exports is newer.' }
-            ]
-          }
-        },
-        choice('Exports', 'client-ready mixes')
-      ]
-    },
-    {
-      section: 'Records',
-      question: turn > 1 ? 'Which record counts?' : 'Which should I use for taxes?',
-      choices: [choice('Receipts', 'taxes'), choice('Statements', 'taxes')]
-    },
-    {
-      section: 'Reading room',
-      question: turn > 1 ? 'Where do unread papers go?' : 'Which holds papers to read next?',
-      choices: [choice('Reading', 'papers to read'), choice('Archive', 'papers to read')]
-    }
-  ]
-});
 
-test('Arthur learns, stays quiet about it and waits when a question was skipped', async ({
+test('Arthur asks in chat, keeps only what is saved and waits when a question was skipped', async ({
   page,
   request,
   baseURL
 }) => {
-  test.setTimeout(90000);
+  test.setTimeout(120000);
   page.setDefaultTimeout(10000);
   const base = await realpath(sandbox!);
   expect(base).toMatch(/\/ori-demo\.[^/]+$/);
@@ -122,6 +102,7 @@ test('Arthur learns, stays quiet about it and waits when a question was skipped'
   const saved = join(home, 'Ori Workspaces', 'documents', 'BASE.md');
   let turns = 0;
   const systems: string[] = [];
+  const asked: string[] = [];
   const suggestions = [
     { section: 'client mixes', guidance: 'Use Exports for client-ready mixes.' },
     {
@@ -129,14 +110,17 @@ test('Arthur learns, stays quiet about it and waits when a question was skipped'
       guidance: 'Use Prints for client-ready mixes. Tell me if Exports is newer.'
     }
   ];
+  let suggesting = false;
   stop = await startWorkspaceBuildModel({
     guideMarker: 'Use Prints for client-ready mixes.',
     documentsReply: (_folders, _inside, guide) => {
       expect(guide).toBe(true);
-      return draft(++turns + (phase === 'teach' ? 0 : 5));
+      return wording(phase === 'teach' && ++turns === 1);
     },
     chatReply: ({ tools, system, last }) => {
-      if (!tools.includes('propose_guide_update')) return { text: 'Send Harbor v6 from Prints.' };
+      if (last.role === 'user') asked.push(last.content);
+      if (!suggesting || !tools.includes('propose_guide_update'))
+        return { text: 'Send Harbor v6 from Prints.' };
       expect(system).toContain('never gives permission to open, send, share, move or change');
       if (last.role === 'tool') return { text: 'Understood. You can keep that for next time.' };
       systems.push(system);
@@ -144,13 +128,36 @@ test('Arthur learns, stays quiet about it and waits when a question was skipped'
     }
   });
   const card = page.locator('#workspaceDocumentsLook');
-  const button = (name: string | RegExp) =>
+  const inCard = (name: string | RegExp) =>
     card.getByRole('button', { name, exact: typeof name === 'string' });
-  const radio = (name: string | RegExp) => card.getByRole('radio', { name });
-  const check = (name: string | RegExp) => card.getByRole('checkbox', { name });
+  const drawer = page.locator('#personalAssistantPanel');
+  const chat = (name: string | RegExp) =>
+    drawer.getByRole('button', { name, exact: typeof name === 'string' });
+  const keep = (name: string | RegExp) => drawer.getByRole('checkbox', { name });
+  const composer = page.locator('#personalAssistantInput');
+  const latest = drawer.locator('.documents-talk--wide').last();
   const teach = page.locator('[data-documents-guide]');
+  // The drawer lies over the Overview on this width.
+  const closeChat = () => page.locator('#personalAssistantClose').click();
+  const waiting = teach.locator('.wi-waiting');
   const firstLook = page.locator('[data-documents-first-look]');
-  const shots = async (scene: string, target = card) => {
+  const type = async (text: string) => {
+    await composer.fill(text);
+    await page.locator('#personalAssistantSend').click();
+  };
+  const fits = async (target: Locator, scene: string) => {
+    expect(
+      await target.evaluate(el => {
+        const wide = [el, ...el.querySelectorAll('.documents-talk, .documents-talk__noted')];
+        return wide
+          .filter(row => row.scrollWidth > row.clientWidth + 1)
+          .concat(el.getBoundingClientRect().right > innerWidth + 1 ? [el] : [])
+          .map(row => row.className);
+      }),
+      scene
+    ).toEqual([]);
+  };
+  const shots = async (scene: string, target: Locator = drawer) => {
     for (const [width, theme] of [
       [390, 'light'],
       [320, 'dark'],
@@ -162,16 +169,12 @@ test('Arthur learns, stays quiet about it and waits when a question was skipped'
         value => document.documentElement.setAttribute('data-bs-theme', value),
         theme
       );
-      expect(
-        await target.evaluate(
-          el =>
-            el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth
-        ),
-        `${scene} fits ${width}`
-      ).toBeTruthy();
+      await fits(target, `${scene} fits ${width}`);
       await target.screenshot({
         path: `${evidence}/${scene}-${width}-${theme}.png`,
-        animations: 'disabled'
+        animations: 'disabled',
+        // On phones the launcher floats over whatever is behind it.
+        style: '.personal-assistant-launcher { visibility: hidden; }'
       });
     }
   };
@@ -182,60 +185,51 @@ test('Arthur learns, stays quiet about it and waits when a question was skipped'
         return { name, ino, mode, mtimeMs };
       })
     );
-  const look = async () => {
-    await firstLook.click();
-    await button('Choose files and folders').click();
-    await expect(button('Ask Arthur')).toBeEnabled();
-    await button('Ask Arthur').click();
-    await expect(card.locator('[data-screen=guide]')).toBeVisible();
-  };
+  const guide = () => readFile(saved, 'utf8');
 
   if (phase === 'teach-restart') {
     await page.goto('/workspaces/documents?mode=details');
     const before = await originals();
-    await look();
-    await expect(card.locator('.doc-guide summary')).toHaveCount(3);
-    await expect(card.getByRole('radio')).toHaveCount(0);
-    await button('Review BASE.md').click();
-    // The skipped question left nothing behind, and it says so.
-    await expect(check('Papers')).not.toBeChecked();
-    // What was settled keeps its section. The new titles add nothing to it.
-    await expect(card.locator('.doc-guide input[type=checkbox]')).toHaveCount(3);
-    await expect(check('Client mixes')).toBeChecked();
-    await expect(check('Records')).toBeChecked();
-    await expect(card).toContainText('You skipped this before');
-    await page.keyboard.press('Escape');
+    // Nothing the owner left open was lost, and nothing they settled is asked.
+    await expect(waiting).toHaveText('2 questions');
     await teach.click();
-    await expect(card.getByRole('heading', { name: 'Teach Arthur' })).toBeVisible();
-    await expect(card.getByText('Questions you skipped · 2')).toBeVisible();
+    await expect(latest).toContainText('Two questions are still open');
     await shots('revisit');
-    // It was skipped last in these words.
-    await button('Answer: Where do unread papers go?').click();
-    await radio('Reading').check();
-    await button('Use this answer').click();
-    await expect(check(/Papers/)).toBeChecked();
-    await expect(card.locator('.doc-guide-changes')).toContainText('Added');
-    await button('Save BASE.md').click();
-    await expect(card).toBeHidden();
-    await expect(teach).toBeFocused();
-    expect(await readFile(saved, 'utf8')).toContain('Use Reading for papers to read.');
-    await teach.click();
-    await expect(card.getByText('Questions you skipped · 1')).toBeVisible();
-    await expect(card.getByText('Questions you answered · 3')).toBeVisible();
+    await chat('Answer them now').click();
+    await expect(latest).toContainText('Question 1 of 2');
+    await expect(latest.getByRole('heading')).toHaveText('What if Exports has a newer mix?');
+    await chat('Tell you first').click();
+    await expect(latest.getByRole('heading')).toHaveText('Where do unread papers go?');
+    await chat('Reading').click();
+    await expect(latest).toContainText('Here’s what I’d add');
+    // What the owner already saved is folded away, and the change shows both.
+    await expect(latest.locator('del')).toContainText('Use Prints for client-ready mixes.');
+    await chat('Save 2 to my guide').click();
+    await expect(latest).toContainText('I’ll use both in every chat here');
+    await expect(waiting).toBeHidden();
+    expect(await guide()).toContain('Use Reading for papers to read.');
+    expect(await guide()).toContain('Tell me when Exports is newer.');
+
     // Correct an earlier answer. The follow-up only made sense with the old one.
-    await card.getByText('Questions you answered · 3').click();
-    await button('Answer again: Which folder holds client-ready mixes?').click();
-    await expect(card).toContainText('Your guide says now');
-    await radio(/Exports/).check();
-    await button('Use this answer').click();
-    await expect(card.locator('.doc-guide-changes del')).toContainText('Use Prints');
-    await expect(card.locator('.doc-guide-changes ins')).toContainText('Use Exports');
-    await shots('correction');
-    await button('Save BASE.md').click();
+    await chat('See my guide').click();
+    await expect(card.getByRole('heading', { name: 'What Arthur knows' })).toBeVisible();
+    await card.getByText(/Questions you answered · 3/).click();
+    await inCard(/^Answer again: Which folder holds client-ready mixes/).click();
     await expect(card).toBeHidden();
-    const guide = await readFile(saved, 'utf8');
-    expect(guide).toContain('Use Exports for client-ready mixes.');
-    expect(guide).not.toContain('Use Prints');
+    await expect(latest.getByRole('heading')).toContainText('client-ready mixes');
+    await expect(chat('Keep my answer')).toBeVisible();
+    await chat('Exports').click();
+    await expect(latest.locator('del')).toContainText('Use Prints');
+    // A tapped answer never leaves the next card out of sight.
+    await expect(chat('Save 1 to my guide')).toBeInViewport({ ratio: 1 });
+    await expect(chat('New reply')).toBeHidden();
+    await shots('correction');
+    await chat('Save 1 to my guide').click();
+    await expect(latest).toContainText('Saved.');
+    const now = await guide();
+    expect(now).toContain('Use Exports for client-ready mixes.');
+    expect(now).not.toContain('Use Prints');
+    expect(now).not.toContain('Tell me when Exports is newer');
     expect(await originals()).toEqual(before);
     expect(errors).toEqual([]);
     return;
@@ -278,29 +272,20 @@ test('Arthur learns, stays quiet about it and waits when a question was skipped'
   // Teaching needs neither a first look nor a model.
   await expect(teach).toHaveAccessibleName('Teach Arthur');
   await teach.press('Enter');
-  await expect(card.getByRole('heading', { name: 'Teach Arthur' })).toBeFocused();
-  await expect(card).toContainText('Add guidance in your own words');
-  await expect(button('Save BASE.md')).toBeDisabled();
-  await button('Add guidance').click();
-  await card.getByLabel('What is it about?').fill('Deadlines');
-  await card.getByLabel('Your guidance').fill('Tell me two days before.');
-  await button('Add to draft').click();
-  await expect(check('Deadlines')).toBeChecked();
-  await expect(check('Deadlines')).toBeFocused();
-  await shots('teach-first');
-  await page.keyboard.press('Escape');
-  await expect(teach).toBeFocused();
-  await expect(stat(saved)).rejects.toMatchObject({ code: 'ENOENT' });
-  await firstLook.click();
-  await expect(button('Start first look')).toBeVisible();
-  await expect(card.locator('[data-documents-report]')).toBeHidden();
-  await page.keyboard.press('Escape');
+  await expect(latest).toContainText('I haven’t looked at the names in Documents yet');
+  await expect(latest.locator('.documents-talk__bubble')).toBeFocused();
+  await chat('Tell you something').click();
+  await expect(composer).toBeFocused();
+  await expect(composer).toHaveAttribute('placeholder', 'What should I know?');
+  await type('Tell me two days before a deadline.');
+  await expect(keep('How I work')).toBeChecked();
+  await chat('Edit How I work').click();
+  await drawer.getByLabel('What is it about?').fill('Deadlines');
+  await drawer.getByLabel(/What to remember about/).press('Escape');
+  await expect(keep('Deadlines')).toBeChecked();
+  await shots('tell-first');
 
-  // The first look runs in another tab while guidance is being written here.
-  await teach.click();
-  await button('Add guidance').click();
-  await card.getByLabel('What is it about?').fill('Deadlines');
-  await card.getByLabel('Your guidance').fill('Still being written.');
+  // A first look that finishes in another tab redraws the Overview behind it.
   const tab = await page.context().newPage();
   await installLocalCdn(tab);
   await tab.goto('/workspaces/documents?mode=details');
@@ -310,7 +295,7 @@ test('Arthur learns, stays quiet about it and waits when a question was skipped'
     tab.getByRole('button', { name: 'Start first look' }).click()
   ]);
   await tab.locator('[data-documents-first-look]').click();
-  await expect(tab.getByRole('button', { name: 'Choose files and folders' })).toBeVisible();
+  await expect(tab.getByRole('button', { name: 'Talk it through with Arthur' })).toBeVisible();
   await tab.close();
   const refreshed = await page.evaluate(async () => {
     const { showAssignedFolderLook } = await import(
@@ -324,120 +309,160 @@ test('Arthur learns, stays quiet about it and waits when a question was skipped'
     return manager !== detail.documentsManager;
   });
   expect(refreshed).toBe(true);
-  await expect(card.getByLabel('Your guidance')).toBeVisible();
-  await expect(card.getByLabel('Your guidance')).toHaveValue('Still being written.');
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
-  await expect(card).toBeHidden();
+  await expect(keep('Deadlines')).toBeChecked();
+  await expect(waiting).toHaveText('Not saved yet');
+  await chat('Not now').click();
+  await expect(stat(saved)).rejects.toMatchObject({ code: 'ENOENT' });
 
-  await look();
+  // First look leads into the chat. Nothing is sent before the owner agrees.
+  await page.reload();
+  await firstLook.click();
+  await inCard('Talk it through with Arthur').click();
+  await expect(card).toBeHidden();
+  const askThem = chat(/^Ask me about these \d+ names$/);
+  await expect(askThem).toBeEnabled();
+  await expect(latest).toContainText(/The names go to lmstudio .*· ori-synthetic-model\./);
+  await expect(latest).toContainText('I won’t open any files.');
+  await shots('consent');
+  await chat('Choose names').click();
+  await shots('names');
+  await drawer.getByRole('checkbox', { name: 'Travel', exact: true }).uncheck();
+  await expect(askThem).toBeEnabled();
+  await drawer.getByRole('checkbox', { name: 'Travel', exact: true }).check();
+  await expect(askThem).toBeEnabled();
+  await chat('Hide names').click();
+  expect(turns).toBe(0);
+  await askThem.click();
+  await expect(latest).toContainText('Question 1 of 3');
   expect(turns).toBe(1);
-  const place = card.locator('.doc-question-bar small');
-  await expect(place).toHaveText('Question 1 of 3');
-  await expect(card.getByRole('radiogroup')).toHaveAccessibleName(
-    'Which folder holds client-ready mixes?'
-  );
-  await expect(card.getByRole('radiogroup')).toHaveAccessibleDescription(/newer file/);
-  await expect(card).toContainText('Harbor v7.wav');
-  await expect(card.locator('.doc-guidance')).toContainText(
-    'Ask me before choosing between Prints and Exports.'
-  );
-  await expect(button('Next question')).toBeDisabled();
+  const heading = latest.getByRole('heading');
+  await expect(heading).toHaveText('Which folder holds client-ready mixes, Prints or Exports?');
+  await expect(latest).toContainText('Exports has a newer file');
+  await expect(composer).toHaveAttribute('placeholder', 'Or answer in your own words…');
   await shots('question');
-  // The keyboard reaches every choice, and Escape in a field keeps the draft.
-  await radio(/Prints/).focus();
-  await page.keyboard.press('Space');
-  await expect(card.locator('.doc-guidance')).toContainText('Use Prints for client-ready mixes.');
-  for (const name of ['Exports', 'Ask me each time', 'Let me explain']) {
-    await page.keyboard.press('ArrowDown');
-    await expect(radio(new RegExp(name))).toBeChecked();
-    if (name === 'Let me explain') break;
-  }
-  const words = card.getByLabel('Your guidance');
-  await expect(words).toBeFocused();
-  await expect(button('Next question')).toBeDisabled();
-  await words.fill('x'.repeat(241));
-  await expect(card).toContainText('Shorten by 1');
-  await expect(button('Next question')).toBeDisabled();
-  await words.fill('Only names ending in “approved”.');
-  await shots('explain');
-  await words.press('Escape');
-  await expect(card).toBeVisible();
-  await radio(/Prints/).check();
-  await card.getByText('Preview BASE.md').click();
-  await expect(card.locator('.doc-guide-preview pre')).toContainText('Use Prints for client-ready');
-  await expect(card.locator('.doc-guide-preview pre')).not.toContainText('approved');
+
+  // A held Enter answers one question, never the next.
+  await expect(latest.locator('.documents-talk__bubble')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(chat('Prints')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(heading).toHaveText('What if Exports has a newer mix?');
+  await expect(latest).toContainText('Question 2 of 3');
+  const noted = drawer.locator('.documents-talk__noted');
+  await expect(noted.first()).toContainText('Use Prints for client-ready mixes.');
+
+  // The owner’s own words are an answer too, and never leave this Mac.
+  await chat(/^Change: Which folder holds client-ready mixes/).click();
+  await expect(noted).toHaveCount(0);
+  await type('x'.repeat(241));
+  await expect(drawer).toContainText('Shorten this by 1.');
+  await expect(composer).toHaveValue('x'.repeat(241));
+  await type('Is it the newest one?');
+  await expect(latest).toContainText('Is that your answer, or a question for me?');
+  await expect(composer).toHaveValue('');
+  await shots('doubt');
+  await chat('Use as my answer').click();
+  await expect(noted.first()).toContainText('Is it the newest one?');
+  await expect(heading).toHaveText('Which should I use for taxes?');
+  await chat(/^Change: Which folder holds client-ready mixes/).click();
+  await chat('Prints').click();
+  await chat('Skip').click();
+  await expect(noted.last()).toContainText('I won’t assume anything');
+  await expect(heading).toHaveText('Which should I use for taxes?');
+
+  // A question of the owner’s goes to Arthur as ordinary chat, checked for
+  // private records first. The open question comes back under the reply.
+  await type('Which folder is the newest?');
+  await chat('Ask Arthur').click();
+  await expect(drawer).toContainText('Is this about private records? Nothing sent.');
+  expect(asked).toEqual([]);
+  await chat('Send as ordinary chat').click();
+  await expect(drawer).toContainText('Send Harbor v6 from Prints.');
+  await expect(drawer.locator('[data-message-role]').last()).toContainText('for taxes?');
+  await shots('asked-between');
+  await type('Statements, they are complete.');
   await shots('answered');
-  await button('Edit guidance').click();
-  await words.fill('Use Prints for client-ready mixes. Never send stems.');
-  await words.press('Escape');
-  await expect(button('Edit guidance')).toBeFocused();
 
-  // The follow-up takes the last question's place. It is still three.
-  await button('Next question').click();
-  await expect(place).toHaveText('Question 2 of 3');
-  await expect(card).toContainText('What if Exports has a newer mix?');
-  await button('Back').click();
-  await expect(card.locator('.doc-guidance')).toContainText('Never send stems.');
-  await button('Next question').click();
-  await shots('follow-up');
-  await button('Skip this question').click();
-  await expect(place).toHaveText('Question 3 of 3');
-  await expect(card).toContainText('Which should I use for taxes?');
-  await radio('Ask me each time').check();
-  await button('Review BASE.md').click();
-
-  await expect(card.getByRole('heading', { name: 'What should I remember?' })).toBeVisible();
-  await expect(check(/Client mixes/)).toBeChecked();
-  await expect(card).toContainText('You skipped: What if Exports has a newer mix?');
-  await check(/Reading room/).uncheck();
-  await button('Edit Records').click();
-  await card.getByLabel('Guidance for Records').fill('Ask me which year, then use Receipts.');
-  await card.getByLabel('Guidance for Records').press('Escape');
-  await button('Back').click();
-  await expect(place).toHaveText('Question 3 of 3');
-  await button('Review BASE.md').click();
-  await expect(check(/Reading room/)).not.toBeChecked();
-  await expect(card).toContainText('Ask me which year, then use Receipts.');
+  // Only what the owner said is chosen. A guess waits to be checked.
+  await expect(heading.first()).toHaveText('Here’s what I’d remember');
+  await expect(keep('Client mixes')).toBeChecked();
+  await expect(keep('Records')).toBeChecked();
+  await expect(keep('Trips')).not.toBeChecked();
+  await expect(latest).toContainText('I won’t use these unless you check them.');
+  await chat('Edit Records').click();
+  await drawer
+    .getByLabel('What to remember about Records')
+    .fill('Use Statements for taxes, they are complete.');
+  await chat('Done editing Records').click();
+  await expect(chat('Save 2 to my guide')).toBeEnabled();
   await shots('review');
-  await card.getByText('View BASE.md').click();
-  const preview = await card.locator('.doc-guide-preview pre').textContent();
-  await button('Save BASE.md').click();
-  await expect(card).toBeHidden();
-  const first = await readFile(saved, 'utf8');
-  expect(first).toBe(preview);
-  expect(first).toContain('Never send stems.');
-  expect(first).not.toContain('Reading room');
+  await keep('Trips').check();
+  await expect(stat(saved)).rejects.toMatchObject({ code: 'ENOENT' });
+  await chat('Save 3 to my guide').click();
+  await expect(latest).toContainText('Saved. I’ll use all three in every chat here');
+  const first = await guide();
+  expect(first).toContain('Use Prints for client-ready mixes.');
+  expect(first).toContain('Use Statements for taxes, they are complete.');
+  expect(first).toContain('Look in Travel first for bookings.');
+  expect(first).not.toContain('Reading');
+  // No answer was ever a chat message.
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toContain('Which folder is the newest?');
 
-  // The same evidence in other words: only the question nobody reached.
-  await look();
+  // The question Arthur suggests goes out as it is. It comes back with what
+  // the guide says, to compare.
+  await chat(sendWhich).click();
+  await expect(noted.last()).toContainText('Your guide on Client mixes');
+  await expect(chat('Send as ordinary chat')).toHaveCount(0);
+  expect(asked).toHaveLength(2);
+  expect(asked[1]).toContain(sendWhich);
+  expect(stop.guideTurns()).toBe(1);
+  await shots('saved');
+
+  // What is still open waits on the button, also after a reload.
+  await expect(waiting).toHaveText('2 questions');
+  await page.reload();
+  await expect(waiting).toHaveText('2 questions');
+  await closeChat();
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(
+      await teach.evaluate(button => {
+        const name = button.querySelector('.wi-teach')!;
+        const badge = button.querySelector('.wi-waiting')!.getBoundingClientRect();
+        return (
+          name.scrollWidth <= name.clientWidth &&
+          badge.width > 0 &&
+          badge.right <= button.getBoundingClientRect().right
+        );
+      }),
+      `Teach shows its name and what is waiting at ${width}`
+    ).toBe(true);
+  }
+  await shots('waiting', teach.locator('..'));
+  await teach.click();
+  await expect(latest).toContainText('You’ve taught me three things about Documents.');
+
+  // The same names in other words: only the question nobody reached.
+  await chat('Look for new questions').click();
+  await askThem.click();
+  await expect(drawer).toContainText('I have one question.');
   expect(turns).toBe(2);
-  await expect(place).toHaveText('Question 1 of 1');
-  await expect(card).toContainText('Where do unread papers go?');
+  await expect(heading).toHaveText('Where do unread papers go?');
   const skipped = page.waitForResponse(
     r => r.url().endsWith('/base-guide') && r.request().method() === 'POST'
   );
-  await button('Skip this question').click();
+  await chat('Skip').click();
   expect((await skipped).status()).toBe(200);
-  await expect(check(/Papers/)).not.toBeChecked();
-  await expect(card).toContainText('Nothing is assumed until you answer.');
-  await expect(check(/Client mixes/)).toBeChecked();
-  await expect(button('Replace BASE.md')).toBeVisible();
-  await expect(card.locator('.doc-guide-changes')).toBeHidden();
-  await expect(card).not.toContainText('From these names');
-  await shots('skipped');
-  await page.keyboard.press('Escape');
-  expect(await readFile(saved, 'utf8')).toBe(first);
+  await expect(drawer).toContainText('There’s nothing to keep this time.');
+  expect(await guide()).toBe(first);
 
   // An older tab can neither replace nor dismiss what was saved since.
-  await teach.click();
-  await expect(button('Save BASE.md')).toBeEnabled();
-  await button('Edit Client mixes').click();
-  await card.getByLabel('Guidance for Client mixes').fill('My unsaved edit.');
   const replaceElsewhere = async (overview: string) => {
-    const guide = `/api/workspaces/${row.workspace_id}/base-guide`;
-    const state = await (await request.get(guide, { headers })).json();
-    const other = await request.post(guide, {
+    const url = `/api/workspaces/${row.workspace_id}/base-guide`;
+    const state = await (await request.get(url, { headers })).json();
+    const other = await request.post(url, {
       headers,
       data: {
         action: 'replace_documents_guide',
@@ -448,26 +473,47 @@ test('Arthur learns, stays quiet about it and waits when a question was skipped'
     });
     expect(other.status(), await other.text()).toBe(200);
   };
+  await closeChat();
+  await teach.click();
+  await chat('Tell you something new').click();
+  await type('Never open anything in Archive.');
+  await expect(keep('Archive')).toBeChecked();
   await replaceElsewhere('Saved in another tab.');
-  await button('Save BASE.md').click();
-  await expect(card).toContainText('nothing was saved');
-  // The reason stays in view beside Save, however long the guide is.
-  await expect(card.getByText('nothing was saved')).toBeInViewport();
-  await expect(button('Review the latest version')).toBeFocused();
+  await chat('Save 1 to my guide').click();
+  await expect(latest).toContainText('Your guide changed, so nothing was saved.');
+  await expect(latest).toContainText('Never open anything in Archive.');
   await shots('conflict');
-  await button('Review the latest version').click();
+  await chat('Save 1 to my guide').click();
+  await expect(latest).toContainText('I’ll use it in every chat here');
+  expect(await guide()).toContain('Saved in another tab.');
+  expect(await guide()).toContain('Never open anything in Archive.');
+
+  // The guide window shows it all, and gives the chat its place back.
+  await chat('See my guide').click();
+  await expect(card.getByRole('heading', { name: 'What Arthur knows' })).toBeFocused();
+  await expect(card.getByText('Questions still open · 2')).toBeVisible();
+  await inCard('Edit Archive').click();
+  await card.getByLabel('Guidance for Archive').fill('My unsaved edit.');
+  await replaceElsewhere('Saved behind the window.');
+  await shots('guide', card);
+  await inCard('Save BASE.md').click();
+  await expect(card.getByText('nothing was saved')).toBeInViewport();
+  await expect(inCard('Review the latest version')).toBeFocused();
+  await inCard('Review the latest version').click();
   await expect(card).toContainText('My unsaved edit.');
-  expect(await readFile(saved, 'utf8')).toContain('Saved in another tab.');
   await page.keyboard.press('Escape');
   await expect(card).toBeHidden();
+  await expect(composer).toBeFocused();
+  expect(await guide()).not.toContain('My unsaved edit.');
 
-  // A fresh chat with the current manager follows the saved guide.
+  // Outside the drawer the guide is followed, and no change is suggested.
+  suggesting = true;
   const created = await request.post('/api/sessions', {
     headers,
     data: { title: 'Which mix', agent_name: 'Arthur', folder_id: row.workspace_id }
   });
   const { session } = await created.json();
-  const chat = await request.post('/api/chat', {
+  const outside = await request.post('/api/chat', {
     headers: { ...headers, 'X-Session-ID': session.id },
     data: {
       agent_name: 'Arthur',
@@ -479,33 +525,27 @@ test('Arthur learns, stays quiet about it and waits when a question was skipped'
       }
     }
   });
-  expect(chat.ok(), await chat.text()).toBeTruthy();
-  expect(stop.guideTurns()).toBe(1);
-  // Only the drawer can show a suggestion, so only the drawer gets one.
-  expect((await chat.json()).guide_update).toBeUndefined();
+  expect(outside.ok(), await outside.text()).toBeTruthy();
+  expect((await outside.json()).guide_update).toBeUndefined();
   expect(suggestions).toHaveLength(2);
 
-  // Correct Arthur in the drawer. Nothing changes until the owner saves.
-  const drawer = page.locator('#personalAssistantPanel');
+  // Correct Arthur in ordinary chat. Nothing changes until the owner saves.
   const update = drawer.getByRole('region', { name: 'Update your guide?' });
   const say = async (text: string) => {
-    await page.locator('#personalAssistantInput').fill(text);
-    await page.locator('#personalAssistantSend').click();
-    // A workspace without records set up asks where every message may go.
-    await drawer.getByRole('button', { name: 'Send as ordinary chat' }).click();
+    await type(text);
+    // The owner's own words are still checked for private records.
+    await chat('Send as ordinary chat').click();
   };
-  const approved = await readFile(saved, 'utf8');
-  await page.locator('[data-interior-action="chat"]').click();
-  await expect(page.locator('#personalAssistantInput')).toBeEnabled();
+  const approved = await guide();
   await say('No, the finished mixes are in Exports.');
-  await expect(update).toContainText('Never send stems.');
+  await expect(update).toContainText('Use Prints for client-ready mixes.');
   await expect(update.getByRole('textbox')).toHaveValue('Use Exports for client-ready mixes.');
   await expect(update.getByRole('button', { name: 'Save to BASE.md' })).toBeEnabled();
-  await shots('chat', drawer);
+  await shots('chat');
   await update.getByRole('button', { name: 'Not now' }).click();
   await expect(update).toHaveCount(0);
-  await expect(page.locator('#personalAssistantInput')).toBeFocused();
-  expect(await readFile(saved, 'utf8')).toBe(approved);
+  await expect(composer).toBeFocused();
+  expect(await guide()).toBe(approved);
   await say('Keep Prints, but tell me when Exports is newer.');
   await expect(update.getByRole('textbox')).toHaveValue(/Tell me if Exports is newer/);
   expect(systems[0]).not.toContain('dismissed your last suggestion');
@@ -519,10 +559,10 @@ test('Arthur learns, stays quiet about it and waits when a question was skipped'
   await replaceElsewhere('Saved while the card was open.');
   await update.getByRole('button', { name: 'Save to BASE.md' }).click();
   await expect(update).toContainText('nothing was saved');
-  expect(await readFile(saved, 'utf8')).not.toContain('Say so if');
+  expect(await guide()).not.toContain('Say so if');
   await update.getByRole('button', { name: 'Save to BASE.md' }).click();
   await expect(drawer).toContainText('Saved in BASE.md. Arthur can use it');
-  const final = await readFile(saved, 'utf8');
+  const final = await guide();
   expect(final).toContain('Saved while the card was open.');
   expect(final).toContain('Use Prints for client-ready mixes. Say so if Exports is newer.');
   expect(await originals()).toEqual(before);
