@@ -1,8 +1,23 @@
 import { reviewProviderMemory } from './memory-provider.js';
-import { button, node, sheet } from './personal-vault.js';
+import { button, icon, node, sheet } from './personal-vault.js';
 
 const locations = ['Documents', 'Desktop', 'Downloads', 'Music'];
 const endpoint = '/api/personal-assistant/home-categories';
+function placeIcon(name) {
+  if (name === 'Documents') return icon('notebook');
+  if (name === 'Downloads') return icon('download');
+  const svg = icon('folder');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute(
+    'd',
+    name === 'Desktop'
+      ? 'M3 4h18v12H3z M12 16v4 M8 20h8'
+      : 'M9 17V6l11-3v12 M9 10l11-3 M9 17a3 2.5 0 1 1-6 0a3 2.5 0 1 1 6 0 M20 15a3 2.5 0 1 1-6 0a3 2.5 0 1 1 6 0'
+  );
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.replaceChildren(path);
+  return svg;
+}
 
 function check(text, checked, change) {
   const label = node('label');
@@ -11,6 +26,42 @@ function check(text, checked, change) {
   input.checked = checked;
   input.addEventListener('change', () => change(input.checked));
   label.append(input, node('span', text));
+  return label;
+}
+
+// The final two components are usually the ones people recognize. Keep
+// the canonical path inspectable by touch, keyboard and screen readers.
+function folderCaption(path, category) {
+  const parts = path.split(path.startsWith('/') ? '/' : '\\');
+  const name = parts.pop();
+  const parent = parts.pop();
+  const text = node('span');
+  text.append(
+    node('strong', name),
+    node('small', [parent || path, category].filter(Boolean).join(' · '))
+  );
+  return text;
+}
+
+function folderInfo(path, category) {
+  const details = node('details', '', 'hc-folder');
+  const title = node('summary');
+  title.setAttribute('aria-label', 'Full path for ' + path);
+  title.title = path;
+  title.append(icon('folder'), folderCaption(path, category), icon('down'));
+  details.append(title, node('small', path, 'hc-full-path'));
+  return details;
+}
+
+function folderCheck(f, checked, change) {
+  const label = check('', checked, change);
+  const input = label.querySelector('input');
+  input.setAttribute('aria-label', f.path);
+  label.className = 'hc-folder-choice';
+  label.title = f.path;
+  const text = folderCaption(f.path);
+  text.append(node('small', f.path, 'hc-full-path'));
+  label.replaceChildren(input, text);
   return label;
 }
 
@@ -25,6 +76,9 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         : 'Home · Categories'
   );
   dialog.classList.add('home-categories');
+  const close = dialog.querySelector('.pv-close');
+  close.setAttribute('aria-label', 'Close');
+  close.replaceChildren(icon('x'));
   const selected = new Set();
   let controller;
   let saved;
@@ -35,14 +89,14 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     if (document.getElementById('homeCockpit')?.dataset.view === 'tree')
       document.querySelector('[data-desk-destination="map"]')?.click();
   }
-  function offerOtherSteps() {
+  function offerOtherSteps(parent = body) {
     if (!otherSteps) return;
-    actions.append(
-      button('Other first steps', () => {
-        dialog.close();
-        void otherSteps();
-      })
-    );
+    const other = button('Other first steps', () => {
+      dialog.close();
+      void otherSteps();
+    });
+    other.className = 'hc-link hc-other';
+    parent.append(other);
   }
   const ownerChanged = event => {
     const pa = event.detail?.personalAssistant;
@@ -55,6 +109,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
   });
 
   function screen(title, description) {
+    dialog.querySelector('.hc-other')?.remove();
     heading.textContent = title;
     heading.tabIndex = -1;
     body.replaceChildren(node('p', description));
@@ -68,28 +123,32 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
   function choose() {
     screen(
       'Choose where to look',
-      'Find related folders across locations. Ori checks names and file types once on this device, without opening files or asking a model.'
+      'Choose folders for a one-time scan. Ori groups them by name and file type without opening files or asking a model.'
     );
     const grid = node('div', '', 'hc-places');
     const start = button('Scan once', scan, true);
     start.disabled = !selected.size;
     for (const name of locations) {
       const key = name.toLowerCase();
-      grid.append(
-        check(name, selected.has(key), on => {
-          if (on) selected.add(key);
-          else selected.delete(key);
-          start.disabled = !selected.size;
-        })
-      );
+      const place = check(name, selected.has(key), on => {
+        if (on) selected.add(key);
+        else selected.delete(key);
+        start.disabled = !selected.size;
+      });
+      place.prepend(placeIcon(name));
+      grid.append(place);
     }
-    body.append(
-      grid,
+    const privacy = node('div', '', 'hc-privacy');
+    const privacyText = node('div');
+    privacyText.append(
+      node('strong', 'Saved only on this device'),
       node(
         'small',
-        'Ori saves the grouping and folder locations on this device. Your files stay in place. No workspaces, manager access or ongoing scans. Assistant sharing starts off.'
+        'Your files stay in place. No workspaces, manager access or ongoing scans. You choose what to share with your Assistant.'
       )
     );
+    privacy.append(icon('shield'), privacyText);
+    body.append(grid, privacy);
     if (saved?.revision) {
       body.append(
         node(
@@ -243,7 +302,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     if (kind === 'split')
       for (const f of members) {
         body.append(
-          check(f.path, false, on => {
+          folderCheck(f, false, on => {
             if (on) ids.add(f.id);
             else ids.delete(f.id);
             validate();
@@ -259,25 +318,34 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
   function groupRow(name, members) {
     const group = node('section');
     const bar = node('div', '', 'hc-bar');
-    bar.append(node('h3', (name || 'Ungrouped') + ' · ' + members.length));
+    bar.append(node('h3', name || 'Ungrouped'), node('span', String(members.length), 'hc-count'));
+    group.append(bar);
     if (name) {
+      const tools = node('div', '', 'hc-bar hc-edit');
+      tools.hidden = true;
+      const toggle = button('Edit', () => {
+        tools.hidden = !tools.hidden;
+        toggle.setAttribute('aria-expanded', String(!tools.hidden));
+      });
+      toggle.className = 'hc-link';
+      toggle.setAttribute('aria-label', 'Edit ' + name);
+      toggle.setAttribute('aria-expanded', 'false');
+      bar.append(toggle);
+      group.append(tools);
       const tool = (title, kind) => {
         const b = button(title, () => change(kind, name, members));
         b.setAttribute('aria-label', title + ' ' + name);
-        bar.append(b);
+        tools.append(b);
       };
       tool('Rename', 'rename');
       if (saved.categories.length > 1) tool('Merge', 'merge');
       if (members.length > 1) tool('Split', 'split');
     }
-    group.append(bar);
     if (!name)
       group.append(node('small', 'Where do these belong? You can leave any of them ungrouped.'));
     for (const f of members) {
       const row = node('div', '', 'hc-row');
-      const info = node('div');
-      const leaf = f.path.split(/[\\/]/).pop();
-      info.append(node('strong', leaf), node('small', f.path.slice(0, -leaf.length)));
+      const info = folderInfo(f.path);
       const menu = pick([...saved.categories, ''], 'Category for ' + f.path);
       menu.value = name;
       menu.addEventListener('change', () => {
@@ -293,17 +361,20 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
 
   function memory() {
     screen(
-      'What may your Assistant remember?',
-      'Choose category names, then any locations to include for later questions. This gives no file or manager access.'
+      'Assistant memory',
+      'Choose names and optional folder locations for later questions. This gives no file or manager access.'
     );
     const names = new Set(saved.shared.names);
     const ids = new Set(saved.shared.locations?.map(f => f.id));
     const note = node(
       'p',
-      'Providers you allow in My Memory can receive these details in Home replies. Revoking them stops future sharing here. Past replies stay in your chat.'
+      'Providers allowed in My Memory can receive these details. Revoking stops future sharing here. Past replies stay in your chat.',
+      'hc-provider'
     );
     const preview = button('Review provider settings', () => reviewProviderMemory());
-    body.append(note, preview);
+    preview.className = 'hc-link';
+    note.append(' ', preview);
+    body.append(note);
     const share = (names, ids) => save('share', { choices: { names, ids } });
     for (const name of saved.categories) {
       const group = node('section');
@@ -324,7 +395,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       if (members.length) paths.append(node('small', 'Include specific locations (optional)'));
       for (const f of members)
         paths.append(
-          check(f.path, ids.has(f.id), on => {
+          folderCheck(f, ids.has(f.id), on => {
             if (on) ids.add(f.id);
             else ids.delete(f.id);
           })
@@ -345,7 +416,9 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     screen(
       'Your categories',
       folders.length
-        ? 'Saved on this device. Changing a category leaves your files in place.'
+        ? folders.length +
+            (folders.length === 1 ? ' folder' : ' folders') +
+            ' · Saved on this device. Your files stay in place.'
         : warnings.length
           ? 'No folders to show from this scan.'
           : 'No folders found in the selected locations.'
@@ -355,16 +428,20 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     const locations = result.shared.locations || [];
     const summary = node('div', '', 'hc-memory');
     summary.setAttribute('role', 'status');
-    summary.append(
-      node('strong', names.length ? 'Assistant remembers' : 'Assistant sharing is off')
+    const status = node(
+      'strong',
+      names.length ? 'Assistant remembers' : 'Assistant sharing is off'
     );
+    status.prepend(icon(names.length ? 'memory' : 'locked'));
+    summary.append(status);
     if (names.length) {
       summary.append(node('div', names.join(' · ')));
-      for (const f of locations) summary.append(node('small', f.category + ' · ' + f.path));
+      for (const f of locations) summary.append(folderInfo(f.path, f.category));
       summary.append(node('small', 'Changed names and locations need your approval again.'));
     }
-    if (categories.length) body.append(summary);
-    const tools = node('div', '', 'hc-bar');
+    const tools = node('div', '', 'hc-bar hc-tools');
+    if (categories.length && !names.length) tools.append(summary);
+    if (names.length) body.append(summary);
     tools.append(button('New category', () => change('create')));
     if (result.can_undo) tools.append(button('Undo', () => edit({ kind: 'undo' })));
     body.append(tools);
@@ -375,10 +452,10 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         name,
         folders.filter(f => f.category === name)
       );
-    offerOtherSteps();
     actions.append(button('Choose locations', choose));
     if (categories.length) actions.append(button('Assistant memory', memory));
     actions.append(button('Done', finish, true));
+    offerOtherSteps(dialog.querySelector('.pv-eyebrow'));
   }
 
   void run(() => refresh());

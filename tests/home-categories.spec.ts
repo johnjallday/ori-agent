@@ -62,11 +62,18 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
   await installLocalCdn(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 1366, height: 900 });
-  const shot = async (name: string) =>
-    page.screenshot({
+  const shot = async (name: string) => {
+    if (await panel.isVisible()) {
+      const overflow = await panel.evaluate(el =>
+        [el, el.querySelector('.pv-body')!].some(n => n.scrollWidth > n.clientWidth + 1)
+      );
+      expect(overflow, name + ' must fit horizontally').toBe(false);
+    }
+    await page.screenshot({
       path: join('tasks/evidence-home-categories', name + '.png'),
       animations: 'disabled'
     });
+  };
   const panel = page.locator('dialog.home-categories[open]');
   const endpoint = '**/api/personal-assistant/home-categories';
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
@@ -167,6 +174,11 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     expect(scans).toHaveLength(2);
     expect(scans.every(url => url.endsWith('/home-categories'))).toBe(true);
     await shot('02-scan');
+    const releases = panel.locator('details.hc-folder').filter({ hasText: 'Releases' });
+    await releases.locator('summary').click();
+    await expect(releases.locator('.hc-full-path')).toBeVisible();
+    await expect(releases.locator('.hc-full-path')).toHaveText(join(home, 'Documents/Releases'));
+    await releases.locator('summary').click();
     await category('Releases').selectOption('Music');
     await expect(category('Releases')).toHaveValue('Music');
     await button('Undo').click();
@@ -174,12 +186,15 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     await button('New category').click();
     await panel.getByLabel('Category name').fill('Concerts');
     await button('Save changes').click();
+    await button('Edit Concerts').click();
     await button('Rename Concerts').click();
     await panel.getByLabel('Category name').fill('Stage');
     await button('Save changes').click();
+    await button('Edit Stage').click();
     await button('Merge Stage').click();
     await panel.getByLabel('Merge into').selectOption('Music');
     await button('Save changes').click();
+    await button('Edit Music').click();
     await button('Split Music').click();
     await panel.getByRole('checkbox', { name: /Studio$/ }).check();
     await panel.getByLabel('Category name').fill('Sessions');
@@ -201,6 +216,9 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     const music = panel.getByRole('checkbox', { name: 'Music', exact: true });
     await music.check();
     await panel.getByRole('checkbox', { name: /Releases$/ }).check();
+    await expect(panel.locator('.hc-full-path:visible')).toHaveText(
+      join(home, 'Documents/Releases')
+    );
     await shot('05-memory');
     // Lose the reply after the grant is committed. The cached review still
     // says sharing is off and must never be rendered as a fallback.
@@ -304,7 +322,8 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
   await expect(category('Releases')).toHaveValue('Music');
   await page.setViewportSize({ width: 390, height: 844 });
   await shot('18-first-steps-saved');
-  await expect(button('Other first steps')).toBeVisible();
+  await expect(button('Other first steps')).toBeInViewport();
+  await expect(done).toBeInViewport();
   await done.click();
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.locator('#cockpitNewWorkspaceBtn').click();
