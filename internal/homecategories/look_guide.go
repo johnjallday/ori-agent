@@ -57,7 +57,7 @@ type guideFolder struct {
 }
 
 func (g Guide) allowed(n int) bool {
-	return n > 0 && n <= len(g.selection) && !(g.answer == "exclude" && slices.Contains(g.question, n))
+	return n > 0 && n <= len(g.selection) && (g.answer != "exclude" || !slices.Contains(g.question, n))
 }
 
 func (g Guide) canInspect() bool {
