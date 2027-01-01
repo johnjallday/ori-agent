@@ -543,3 +543,33 @@ func TestHomeFolderChoicesOnlyNamesAndPinnedSelection(t *testing.T) {
 		t.Fatal("replacement was listed", got)
 	}
 }
+
+func TestSurveySelectedGapsNameFoldersAndReasons(t *testing.T) {
+	home := surveyHome(t, "Documents/Cloud/.private.icloud", "Documents/Cloud/.other.icloud",
+		"Documents/Deep/a/b/c/d/hidden.wav", "Documents/Protected/Not allowed/", "Documents/Big/one.txt", "Documents/Big/two.txt")
+	docs := filepath.Join(home, "Documents")
+	blocked := filepath.Join(docs, "Protected", "Not allowed")
+	opts := SurveyOptions{SelectedOnly: true, Roots: []SurveyRoot{{"documents", docs}}, list: func(dir string) ([]os.DirEntry, error) {
+		if dir == blocked {
+			return nil, fs.ErrPermission
+		}
+		return os.ReadDir(dir)
+	}}
+	got := survey(t, home, opts)
+	for reason, path := range map[SurveyState]string{
+		SurveyInCloud: filepath.Join(docs, "Cloud"), SurveyDepthLimit: filepath.Join(docs, "Deep", "a", "b", "c", "d"), SurveyRefused: blocked,
+	} {
+		if g := got.Gaps[reason]; g == nil || !reflect.DeepEqual(g.Paths, []string{path}) {
+			t.Fatalf("unexpected %s gap: %+v", reason, g)
+		}
+	}
+	opts.MaxEntries = 1
+	capped := survey(t, home, opts)
+	if g := capped.Gaps[SurveyEntryLimit]; g == nil || !slices.Contains(g.Paths, filepath.Join(docs, "Big")) {
+		t.Fatal("missing entry limit", g)
+	}
+	opts.SelectedOnly = false
+	if legacy := survey(t, home, opts); len(legacy.Gaps) != 0 {
+		t.Fatal("exposed paths outside selected Categories scan")
+	}
+}

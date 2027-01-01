@@ -72,6 +72,29 @@ type Selection struct {
 	Examples   bool     `json:"examples"`
 }
 
+// Batches validates the whole approval before sending the first name.
+// References in an answer are local to its batch.
+func (p Refinement) Batches(s Selection) ([]Selection, error) {
+	if len(s.IDs) == 0 || len(s.IDs) > len(p.Folders) {
+		return nil, ErrEdit
+	}
+	available := make(map[string]bool, len(p.Folders))
+	for _, f := range p.Folders {
+		available[f.ID] = true
+	}
+	for _, id := range s.IDs {
+		if !available[id] {
+			return nil, ErrEdit
+		}
+		delete(available, id)
+	}
+	var batches []Selection
+	for ids := range slices.Chunk(s.IDs, maxFolders) {
+		batches = append(batches, Selection{IDs: ids, Categories: s.Categories, Examples: s.Examples})
+	}
+	return batches, nil
+}
+
 // Folder numbers refer only to the order of this one request. Identical
 // names in different locations remain independently reviewable.
 func (p Refinement) Payload(s Selection) (string, error) {
@@ -168,7 +191,7 @@ type Assignment struct {
 // Apply is a single local edit. The user may change every proposed name.
 // Explanations and unaccepted suggestions never enter the document.
 func (d *Document) Apply(rows []Assignment) error {
-	if d.Review.Revision == "" || len(rows) == 0 || len(rows) > maxFolders {
+	if d.Review.Revision == "" || len(rows) == 0 || len(rows) > len(d.Review.Folders) {
 		return ErrEdit
 	}
 	available := map[string]bool{}
@@ -177,7 +200,7 @@ func (d *Document) Apply(rows []Assignment) error {
 	}
 	r := &d.Review
 	names := slices.Clone(r.Categories)
-	u := undoEdit{Categories: r.Categories, Created: slices.Clone(d.Created), Previous: map[string]string{}}
+	u := undoEdit{Categories: r.Categories, Created: slices.Clone(d.Created), Previous: map[string]string{}, LastRefinementSize: r.LastRefinementSize}
 	changes := map[string]string{}
 	for _, row := range rows {
 		name, ok := categoryLabel(names, strings.TrimSpace(row.Category))
@@ -192,6 +215,7 @@ func (d *Document) Apply(rows []Assignment) error {
 		u.Previous[row.ID] = ""
 		u.Automatic = append(u.Automatic, row.ID)
 	}
+	r.LastRefinementSize = len(rows)
 	d.Created = append(d.Created, names[len(r.Categories):]...)
 	slices.Sort(names)
 	r.Categories = names

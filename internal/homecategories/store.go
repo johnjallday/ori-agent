@@ -35,10 +35,11 @@ type Document struct {
 
 // Undo restores only grouping. No scan results or permissions are replayed.
 type undoEdit struct {
-	Categories []string
-	Created    []string
-	Previous   map[string]string
-	Automatic  []string
+	LastRefinementSize int
+	Categories         []string
+	Created            []string
+	Previous           map[string]string
+	Automatic          []string
 }
 
 type Store struct{ DB *sql.DB }
@@ -150,6 +151,7 @@ func (d *Document) Edit(e Edit) error {
 		u := d.Undo[last]
 		d.Undo = d.Undo[:last]
 		r.Categories, d.Created = u.Categories, u.Created
+		r.LastRefinementSize = u.LastRefinementSize
 		for id, name := range u.Previous {
 			d.Corrections[id] = name
 		}
@@ -206,7 +208,7 @@ func (d *Document) Edit(e Edit) error {
 	default:
 		return ErrEdit
 	}
-	u := undoEdit{Categories: slices.Clone(r.Categories), Created: slices.Clone(d.Created), Previous: map[string]string{}}
+	u := undoEdit{Categories: slices.Clone(r.Categories), Created: slices.Clone(d.Created), Previous: map[string]string{}, LastRefinementSize: r.LastRefinementSize}
 	if e.Kind == "rename" || e.Kind == "merge" {
 		r.Categories = slices.DeleteFunc(r.Categories, func(n string) bool { return n == e.From })
 		d.Created = slices.DeleteFunc(d.Created, func(n string) bool { return n == e.From })

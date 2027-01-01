@@ -1400,6 +1400,37 @@
   background: var(--pv-honey);
   color: var(--pv-gold);
   font-size: 0.85rem;
+  margin-bottom: 0.6rem;
+  border-radius: 8px;
+}
+.home-categories .hc-scan-status {
+  margin: -0.65rem 0 0.7rem;
+  color: var(--pv-accent);
+}
+.hc-report > summary,
+.hc-results > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.2rem 0;
+}
+.hc-report > strong {
+  display: block;
+  margin-top: 0.6rem;
+}
+.hc-results {
+  font-size: 0.87rem;
+  border-bottom: 1px solid var(--pv-rule);
+  padding: 0.25rem 0;
+}
+.hc-results .hc-folder {
+  padding: 0.4rem 0;
+}
+.pv-sheet.home-categories .hc-results + h3 {
+  margin-top: 1rem;
+}
+.home-categories strong.hc-provider {
+  display: block;
+  color: var(--pv-accent);
 }
 .home-categories section {
   margin-top: 0.6rem;

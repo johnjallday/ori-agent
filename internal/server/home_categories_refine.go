@@ -28,9 +28,10 @@ type categoryTarget struct {
 }
 
 type categoryReceipt struct {
-	target  categoryTarget
-	key     string
-	expires time.Time
+	target    categoryTarget
+	key       string
+	expires   time.Time
+	remaining []homecategories.Selection
 }
 
 type categoryReviews struct {
@@ -38,27 +39,30 @@ type categoryReviews struct {
 	pending []categoryReceipt
 }
 
-func (c *categoryReviews) issue(target categoryTarget) string {
+func (c *categoryReviews) issue(target categoryTarget, remaining []homecategories.Selection) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	key := rand.Text()
 	if len(c.pending) == 16 {
 		c.pending = slices.Delete(c.pending, 0, 1)
 	}
-	c.pending = append(c.pending, categoryReceipt{target, key, time.Now().Add(5 * time.Minute)})
+	c.pending = append(c.pending, categoryReceipt{target, key, time.Now().Add(5 * time.Minute), remaining})
 	return key
 }
 
-func (c *categoryReviews) consume(key string, target categoryTarget) bool {
+func (c *categoryReviews) consume(key string, target categoryTarget, continuation bool) ([]homecategories.Selection, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for i, receipt := range c.pending {
 		if receipt.key == key {
 			c.pending = slices.Delete(c.pending, i, i+1)
-			return receipt.target == target && time.Now().Before(receipt.expires)
+			if receipt.target != target || !time.Now().Before(receipt.expires) || continuation != (len(receipt.remaining) > 0) {
+				return nil, false
+			}
+			return receipt.remaining, true
 		}
 	}
-	return false
+	return nil, false
 }
 
 func (s *Server) refineHomeCategories(w http.ResponseWriter, r *http.Request, binding personalassistant.KnowledgeBinding, d homecategories.Document, action, key string, selection homecategories.Selection) {
@@ -76,16 +80,36 @@ func (s *Server) refineHomeCategories(w http.ResponseWriter, r *http.Request, bi
 	}
 	target := categoryTarget{binding, d.Review.Revision, reader.Model, reader.Pin}
 	if action == "refine-preview" {
-		orihttp.Success(w, map[string]any{"model": reader.Model, "review": s.categoryReviews.issue(target), "options": options})
+		orihttp.Success(w, map[string]any{"model": reader.Model, "review": s.categoryReviews.issue(target, nil), "options": options})
 		return
 	}
-	payload, err := options.Payload(selection)
-	if err != nil {
-		_ = orihttp.RespondBadRequest(w, "Choose up to 20 ungrouped folders from the preview.")
+	// The first request fixes the entire selection. Subsequent calls can
+	// only consume the next batch, never extend or replace the approval.
+	next := action == "refine-next"
+	var batches []homecategories.Selection
+	if !next {
+		var err error
+		batches, err = options.Batches(selection)
+		if err != nil {
+			orihttp.BadRequest(w, "Choose ungrouped folders from the preview.")
+			return
+		}
+	} else if len(selection.IDs) != 0 || selection.Categories || selection.Examples {
+		orihttp.BadRequest(w, "Start a new review to change the selected names.")
 		return
 	}
 	const changed = "This review is out of date. Check the folders and Assistant model again."
-	if !s.categoryReviews.consume(key, target) {
+	remaining, ok := s.categoryReviews.consume(key, target, next)
+	if !ok {
+		orihttp.Conflict(w, changed)
+		return
+	}
+	if next {
+		batches = remaining
+	}
+	batch := batches[0]
+	payload, err := options.Payload(batch)
+	if err != nil {
 		orihttp.Conflict(w, changed)
 		return
 	}
@@ -109,7 +133,7 @@ func (s *Server) refineHomeCategories(w http.ResponseWriter, r *http.Request, bi
 		orihttp.ServiceUnavailable(w, "Your Assistant couldn’t suggest categories. Your grouping hasn’t changed.")
 		return
 	}
-	rows, err := selection.ParseSuggestions(reply.Content)
+	rows, err := batch.ParseSuggestions(reply.Content)
 	if err != nil {
 		orihttp.ServiceUnavailable(w, "The suggestions couldn’t be verified. Your grouping hasn’t changed.")
 		return
@@ -119,5 +143,9 @@ func (s *Server) refineHomeCategories(w http.ResponseWriter, r *http.Request, bi
 		orihttp.Conflict(w, changed)
 		return
 	}
-	orihttp.Success(w, map[string]any{"suggestions": rows})
+	result := map[string]any{"suggestions": rows}
+	if len(batches) > 1 {
+		result["next"] = s.categoryReviews.issue(target, batches[1:])
+	}
+	orihttp.Success(w, result)
 }

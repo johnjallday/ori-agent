@@ -86,6 +86,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
   let listedHome = false;
   let controller;
   let saved;
+  let assistantStatus = '';
   const back = () => review(saved);
   const edit = data => save('edit', { edit: data });
   function finish() {
@@ -127,10 +128,11 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
   function choose() {
     screen(
       'Choose where to look',
-      'Uncheck any folders you want to skip. Ori scans once and groups folders by name and file type without opening files or asking a model.'
+      'Ori groups folders locally by name and file type. Choose Scan with Assistant to review ungrouped names before sending them for suggestions.'
     );
     const grid = node('div', '', 'hc-places');
-    const start = button('Scan once', scan, true);
+    const start = button('Scan once', () => scan(false), true);
+    const assisted = button('Scan with Assistant', () => scan(true));
     const bar = node('div', '', 'hc-bar');
     const count = node('span', '', 'hc-count');
     count.setAttribute('role', 'status');
@@ -151,7 +153,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       all.textContent =
         selected.size === locations.length + homeLocations.length ? 'Clear all' : 'Select all';
       all.disabled = reload.disabled;
-      start.disabled = reload.disabled || !selected.size;
+      assisted.disabled = start.disabled = reload.disabled || !selected.size;
     }
     function location(name, key, art) {
       const place = check(name, selected.has(key), on => {
@@ -224,10 +226,10 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     const privacy = node('div', '', 'hc-privacy');
     const privacyText = node('div');
     privacyText.append(
-      node('strong', 'Saved only on this device'),
+      node('strong', 'Your grouping stays on this device'),
       node(
         'small',
-        'Your files stay in place. No workspaces, manager access or ongoing scans. You choose what to share with your Assistant.'
+        'Ori won’t open or move files. You decide which names to send and separately what your Assistant may remember.'
       )
     );
     privacy.append(icon('shield'), privacyText);
@@ -244,7 +246,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       offerOtherSteps();
       actions.append(button('Skip for now', finish));
     }
-    actions.append(start);
+    actions.append(assisted, start);
     void loadHome();
   }
 
@@ -282,6 +284,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       return;
     }
     if (!dialog.open) return;
+    if (saved.revision !== previous) assistantStatus = '';
     if (scanning && saved.revision !== previous) {
       review(saved);
       error.textContent = 'The saved grouping changed. Showing the latest results.';
@@ -290,6 +293,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       else choose();
       error.textContent = message;
     }
+    return saved.revision;
   }
 
   function save(action, data) {
@@ -306,7 +310,8 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     });
   }
 
-  async function scan() {
+  async function scan(withAssistant) {
+    assistantStatus = '';
     screen(
       'Looking for folders…',
       'If your computer asks, allow access only to locations you chose.'
@@ -325,7 +330,14 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         { revision: saved.revision, roots: [...selected] },
         current.signal
       );
-      if (!current.signal.aborted && dialog.open) review(result);
+      if (current.signal.aborted || !dialog.open) return;
+      const ungrouped = result.folders.some(f => !f.category);
+      assistantStatus =
+        withAssistant && !ungrouped
+          ? 'No ungrouped folders · Nothing sent to the Assistant'
+          : 'Local scan · Assistant not used';
+      review(result);
+      if (withAssistant && ungrouped) await refine(true);
     } catch (e) {
       if (!current.signal.aborted && dialog.open) {
         await run(() => refresh(e.message, true));
@@ -402,7 +414,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     if (kind === 'rename') input.select();
   }
 
-  function refine() {
+  function refine(fromScan = false) {
     return run(async () => {
       let preview;
       try {
@@ -414,23 +426,28 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       const { model, review, options } = preview;
       const { folders, limit, categories = [], examples = [] } = options;
       screen(
-        'Refine with Assistant',
-        'Choose up to ' +
-          limit +
-          ' ungrouped folder names. Your Assistant will suggest categories for you to review.'
+        fromScan ? 'Review names to send' : 'Refine with Assistant',
+        (fromScan
+          ? 'Local scan saved. Uncheck any names you want to keep private.'
+          : 'Choose ungrouped folder names for your Assistant.') +
+          ' You’ll review all suggestions together.'
       );
+      scanIssues(saved);
       const notice = node('div', '', 'hc-provider');
+      const destination = node('strong');
       notice.append(
-        node('strong', 'One request to ' + model),
+        destination,
         node(
           'div',
-          'Only checked names and examples will be sent. No paths, file contents or chat history. The provider may retain what you send.'
+          'Only checked names and examples will be sent, up to ' +
+            limit +
+            ' folders per request. No paths, file contents or chat history. The provider may retain what you send.'
         ),
         node('small', 'This won’t change Assistant memory.')
       );
       body.append(notice);
       const selection = { ids: [], categories: false, examples: false };
-      const allow = button('Allow once', () => askAssistant(review, selection), true);
+      const allow = button('Allow once', () => askAssistant(review, selection, limit), true);
       const list = node('section');
       const bar = node('div', '', 'hc-bar');
       const count = node('span', '', 'hc-count');
@@ -441,14 +458,13 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         update();
       });
       all.className = 'hc-link';
-      all.hidden = folders.length > limit;
       bar.append(node('h3', 'Folder names'), count, all);
       list.append(bar);
       const paths = new Map(saved.folders.map(f => [f.id, f.path]));
       const counts = new Map();
       for (const { name } of folders) counts.set(name, (counts.get(name) || 0) + 1);
       const inputs = folders.map(({ id, name }) => {
-        const label = check(name, false, update);
+        const label = check(name, fromScan, update);
         // Disambiguate locally without sending paths.
         if (counts.get(name) > 1)
           label.lastChild.append(node('small', 'On this device · ' + paths.get(id)));
@@ -458,7 +474,10 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       function update() {
         selection.ids = folders.filter((_, i) => inputs[i].checked).map(f => f.id);
         const n = selection.ids.length;
-        for (const input of inputs) input.disabled = !input.checked && n >= limit;
+        const requests = Math.ceil(n / limit);
+        destination.textContent =
+          model + ' · ' + requests + (requests === 1 ? ' request' : ' requests');
+        allow.textContent = requests > 1 ? 'Allow ' + requests + ' requests' : 'Allow once';
         count.textContent = n + ' selected';
         all.textContent = n === folders.length ? 'Clear all' : 'Select all';
         allow.disabled = !n;
@@ -486,48 +505,130 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         );
         body.append(context);
       }
-      actions.append(button('Cancel', back), allow);
+      actions.append(button(fromScan ? 'Keep local results' : 'Cancel', back), allow);
     });
   }
 
-  async function askAssistant(review, selection) {
+  async function askAssistant(review, selection, limit) {
+    const total = Math.ceil(selection.ids.length / limit);
+    const rows = [];
+    let completed = 0;
     screen(
       'Asking your Assistant…',
-      'Stopping cancels the wait. The provider may already have received the names you chose.'
+      'Stop to cancel the remaining requests. The provider may already have received names from the current request.'
     );
+    const progress = node('strong', '', 'hc-provider');
+    progress.setAttribute('role', 'status');
+    body.append(progress);
     const current = new AbortController();
     controller = current;
     actions.append(
       button('Stop', () => {
         current.abort();
+        assistantStatus =
+          'Assistant stopped · ' + completed + ' of ' + total + ' requests completed';
         void run(() => refresh());
       })
     );
     try {
-      const result = await request(
-        'refine',
-        { revision: saved.revision, review, selection },
-        current.signal
-      );
-      if (!current.signal.aborted && dialog.open) suggestions(result.suggestions);
+      let next = review;
+      while (completed < total) {
+        progress.textContent = 'Request ' + (completed + 1) + ' of ' + total;
+        const data = { revision: saved.revision, review: next };
+        if (!completed) data.selection = selection;
+        const result = await request(completed ? 'refine-next' : 'refine', data, current.signal);
+        if (current.signal.aborted || !dialog.open) return;
+        rows.push(...result.suggestions);
+        completed++;
+        next = result.next;
+        if (completed < total && !next) throw Error('The Assistant review ended early.');
+      }
+      assistantStatus =
+        'Assistant reviewed ' +
+        selection.ids.length +
+        (selection.ids.length === 1 ? ' folder name' : ' folder names') +
+        ' in ' +
+        total +
+        (total === 1 ? ' request' : ' requests');
+      suggestions(rows);
     } catch (e) {
-      if (!current.signal.aborted && dialog.open) await run(() => refresh(e.message));
+      if (current.signal.aborted || !dialog.open) return;
+      assistantStatus =
+        'Assistant review incomplete · ' + completed + ' of ' + total + ' requests completed';
+      // A later provider failure should not lose earlier verified replies.
+      // Recheck owner and revision before showing anything from those replies.
+      const revision = saved.revision;
+      await run(async () => {
+        const verified = await refresh(e.message);
+        if (dialog.open && rows.length && verified === revision) {
+          const message =
+            'Request ' +
+            (completed + 1) +
+            ' failed. You can still review ' +
+            (rows.length === 1
+              ? 'the earlier suggestion.'
+              : 'the ' + rows.length + ' earlier suggestions.');
+          suggestions(rows, message);
+        }
+      });
     }
   }
 
-  function suggestions(rows) {
-    if (!rows.length) {
-      screen(
-        'No clear matches',
-        'Your Assistant left these folders ungrouped. You can still choose categories by hand.'
+  function scanIssues(result) {
+    const { warnings = [], skipped = [] } = result;
+    for (const message of warnings) {
+      const old = message === 'Partial results. Some folders or files couldn’t be checked.';
+      body.append(
+        node(
+          'p',
+          old ? 'Partial results. Scan again to see what was skipped and why.' : message,
+          'hc-warning'
+        )
       );
+    }
+    if (!skipped.length) return;
+    const report = node('details', '', 'hc-warning hc-report');
+    report.append(
+      node('summary', 'Partial results · ' + skipped.map(issue => issue.reason).join(' · '))
+    );
+    for (const issue of skipped) {
+      report.append(node('strong', issue.reason), node('div', issue.detail));
+      for (const path of issue.paths) report.append(node('div', path, 'hc-full-path'));
+      if (issue.more)
+        report.append(
+          node('div', 'Showing the first ' + issue.paths.length + ' affected folders.')
+        );
+    }
+    body.append(report);
+  }
+
+  function suggestions(rows, failure = '') {
+    screen(
+      rows.length ? 'Review suggestions' : 'No clear matches',
+      rows.length
+        ? 'Edit any label or uncheck a suggestion. Apply saves the checked choices together. Files and Assistant memory stay as they are.'
+        : 'Your Assistant left these folders ungrouped. You can still choose categories by hand.'
+    );
+    body.append(node('strong', assistantStatus, 'hc-provider'));
+    if (failure) body.append(node('p', failure, 'hc-warning'));
+    scanIssues(saved);
+    const proposed = new Set(rows.map(row => row.id));
+    const local = saved.folders.filter(f => f.category);
+    const remaining = saved.folders.filter(f => !f.category && !proposed.has(f.id));
+    const list = (title, folders) => {
+      if (!folders.length) return;
+      const details = node('details', '', 'hc-results');
+      details.append(node('summary', title + ' · ' + folders.length));
+      for (const f of folders) details.append(folderInfo(f.path, f.category));
+      body.append(details);
+    };
+    list('Already grouped', local);
+    list('Still ungrouped', remaining);
+    if (!rows.length) {
       actions.append(button('Back to categories', back, true));
       return;
     }
-    screen(
-      'Review suggestions',
-      'Edit any label or uncheck a folder to leave it ungrouped. Applying saves your choices on this device. Your files and Assistant memory stay as they are.'
-    );
+    body.append(node('h3', 'Assistant suggestions · ' + rows.length));
     const apply = button('Apply selected', () => save('apply', { assignments: chosen() }), true);
     const choices = [];
     const chosen = () =>
@@ -603,7 +704,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       if (members.length > 1) tool('Split', 'split');
     }
     if (!name) {
-      const assistant = button('Refine with Assistant', refine);
+      const assistant = button('Refine with Assistant', () => refine());
       assistant.className = 'hc-refine';
       bar.append(assistant);
       group.append(node('small', 'Where do these belong? You can leave any of them ungrouped.'));
@@ -685,18 +786,24 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         ? folders.length +
             (folders.length === 1 ? ' folder' : ' folders') +
             ' · Saved on this device. Your files stay in place.'
-        : warnings.length
+        : warnings.length || result.skipped?.length
           ? 'No folders to show from this scan.'
           : 'No folders found in the selected locations.'
     );
-    for (const message of warnings) body.append(node('p', message, 'hc-warning'));
+    const statusText =
+      assistantStatus ||
+      (result.last_refinement_size
+        ? 'Last Assistant review · ' + result.last_refinement_size + ' applied'
+        : '');
+    if (statusText) body.append(node('small', statusText, 'hc-scan-status'));
+    scanIssues(result);
     const names = result.shared.names || [];
     const locations = result.shared.locations || [];
     const summary = node('div', '', 'hc-memory');
     summary.setAttribute('role', 'status');
     const status = node(
       'strong',
-      names.length ? 'Assistant remembers' : 'Assistant sharing is off'
+      names.length ? 'Assistant remembers' : 'Assistant memory sharing is off'
     );
     status.prepend(icon(names.length ? 'memory' : 'locked'));
     summary.append(status);

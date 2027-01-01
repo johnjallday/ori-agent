@@ -60,3 +60,54 @@ func TestNestedSelectionRetainsOneFolderAndReplacementLosesApproval(t *testing.T
 		t.Fatal("replacement inherited the previous folder", d.Review)
 	}
 }
+
+func TestHomeCategoriesScanDetailsStayLocalAcrossRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "local.db")
+	const private = "/Documents/Archive/not-listed"
+	observed := folderdigest.Survey{
+		Places: []folderdigest.SurveyPlace{
+			{Key: "documents", Identity: "root", State: folderdigest.SurveyRead, Path: "/Documents"},
+			{In: "documents", Identity: "child", State: folderdigest.SurveyRead, Name: "Archive", Path: "/Documents/Archive"},
+		},
+		LeftOut: folderdigest.SurveyLeftOut{Deeper: true},
+		Gaps:    map[folderdigest.SurveyState]*folderdigest.SurveyGap{folderdigest.SurveyDepthLimit: {Paths: []string{private}}},
+	}
+	if !t.Run("save", func(t *testing.T) {
+		store := openStore(t, path)
+		doc := load(t, store)
+		doc.Scanned(FromSurvey("one", []string{"documents"}, observed))
+		doc = saved(t, store, doc)
+		id := doc.Review.Folders[0].ID
+		if err := doc.Apply([]Assignment{{ID: id, Category: "History"}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := doc.Share(Choices{Names: []string{"History"}}); err != nil {
+			t.Fatal(err)
+		}
+		saved(t, store, doc)
+	}) {
+		return
+	}
+
+	store := openStore(t, path)
+	doc := load(t, store)
+	id := doc.Review.Folders[0].ID
+	if len(doc.Review.Skipped) != 1 || doc.Review.Skipped[0].Reason != "Depth limit" || doc.Review.Skipped[0].Paths[0] != private || doc.Review.LastRefinementSize != 1 {
+		t.Fatal(doc.Review)
+	}
+	facts, _, err := store.Memory(t.Context(), "one")
+	if err != nil || len(facts) != 1 || facts[0] != "Folder category: History" {
+		t.Fatal(facts, err)
+	}
+	if err := doc.Edit(Edit{Kind: "undo"}); err != nil || doc.Review.LastRefinementSize != 0 || len(doc.Review.Skipped) != 1 {
+		t.Fatal(err, doc)
+	}
+	data, err := doc.Refinement().Payload(Selection{IDs: []string{id}, Categories: true, Examples: true})
+	if err != nil || data != `{"folders":["Archive"]}` {
+		t.Fatal(data, err)
+	}
+	doc.Scanned(Review{})
+	if len(doc.Review.Skipped) != 0 {
+		t.Fatal("old skip report survived a new scan")
+	}
+}

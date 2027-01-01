@@ -27,14 +27,45 @@ type HomeLocation struct {
 }
 
 type Review struct {
-	HomeLocations []HomeLocation `json:"home_locations,omitempty"`
-	Shared        Sharing        `json:"shared"`
-	Revision      string         `json:"revision"`
-	CanUndo       bool           `json:"can_undo"`
-	Roots         []string       `json:"roots"`
-	Folders       []Folder       `json:"folders"`
-	Categories    []string       `json:"categories"`
-	Warnings      []string       `json:"warnings,omitempty"`
+	HomeLocations      []HomeLocation `json:"home_locations,omitempty"`
+	Shared             Sharing        `json:"shared"`
+	Revision           string         `json:"revision"`
+	CanUndo            bool           `json:"can_undo"`
+	Roots              []string       `json:"roots"`
+	Folders            []Folder       `json:"folders"`
+	Categories         []string       `json:"categories"`
+	Warnings           []string       `json:"warnings,omitempty"`
+	Skipped            []ScanIssue    `json:"skipped,omitempty"`
+	LastRefinementSize int            `json:"last_refinement_size,omitempty"`
+}
+
+// ScanIssue belongs to the local review only. Neither sharing nor refinement
+// projects these paths into the Assistant's input.
+type ScanIssue struct {
+	Reason string   `json:"reason"`
+	Detail string   `json:"detail"`
+	Paths  []string `json:"paths"`
+	More   bool     `json:"more,omitempty"`
+}
+
+func scanIssues(s folderdigest.Survey) []ScanIssue {
+	var issues []ScanIssue
+	add := func(kind folderdigest.SurveyState, reason, detail string) {
+		if gap := s.Gaps[kind]; gap != nil {
+			issues = append(issues, ScanIssue{reason, detail, gap.Paths, gap.More})
+		}
+	}
+	add(folderdigest.SurveyRefused, "Access denied", "The system blocked access to these folders.")
+	add(folderdigest.SurveyUnanswered, "No response", "These folders didn’t respond in time.")
+	add(folderdigest.SurveyMissing, "Unavailable", "Ori couldn’t find or reach these folders.")
+	add(folderdigest.SurveyChanged, "Folder changed", "These locations changed during the scan. Check them before scanning again.")
+	add(folderdigest.SurveyPassedOver, "Protected folders", "Ori excludes its own folders from scanning.")
+	add(folderdigest.SurveyPartial, "Incomplete listing", "Ori couldn’t finish reading these folder listings.")
+	add(folderdigest.SurveyInCloud, "Cloud-only items", "Ori skipped cloud-only folders or items here to avoid downloading them.")
+	add(folderdigest.SurveyOtherDrive, "Other drives", "Ori stopped at these folders on another drive.")
+	add(folderdigest.SurveyEntryLimit, "Entry limit", fmt.Sprintf("Ori stopped here after checking %d entries in a folder tree.", folderdigest.SurveyMaxEntries))
+	add(folderdigest.SurveyDepthLimit, "Depth limit", fmt.Sprintf("Ori checks up to %d folder levels inside each location. It stopped before entering these deeper folders.", folderdigest.SurveyLevels))
+	return issues
 }
 
 func label(p folderdigest.SurveyPlace, child bool) string {
@@ -107,7 +138,7 @@ func label(p folderdigest.SurveyPlace, child bool) string {
 // FromSurvey works before WorkspaceHints. Every listed child is eligible,
 // including an empty Tax Returns folder without a single project marker.
 func FromSurvey(scope string, roots []string, survey folderdigest.Survey) Review {
-	out := Review{Roots: roots, Folders: []Folder{}, Categories: []string{}}
+	out := Review{Roots: roots, Folders: []Folder{}, Categories: []string{}, Skipped: scanIssues(survey)}
 	seen, groups := map[string]bool{}, map[string]bool{}
 	selected := map[string]bool{}
 	for _, p := range survey.Places {
@@ -122,10 +153,10 @@ func FromSurvey(scope string, roots []string, survey folderdigest.Survey) Review
 			partial = true
 		}
 		if p.Unlisted || p.Identity == "" || (p.State != folderdigest.SurveyRead && p.State != folderdigest.SurveyPartial) {
-			if homeChild {
-				out.Warnings = append(out.Warnings, "Couldn’t check a selected Home folder.")
-			} else if p.Key != "" {
-				out.Warnings = append(out.Warnings, "Couldn’t check the "+strings.ToUpper(p.Key[:1])+p.Key[1:]+" folder.")
+			if p.Path == "" && !homeChild && p.Key != "" {
+				out.Warnings = append(out.Warnings, "Couldn’t check the "+strings.ToUpper(p.Key[:1])+p.Key[1:]+" folder. This location is unavailable.")
+			} else if p.Identity == "" && p.State == folderdigest.SurveyRead {
+				out.Warnings = append(out.Warnings, "Couldn’t verify the identity of "+p.Path+".")
 			}
 			partial = true
 			continue
@@ -156,8 +187,11 @@ func FromSurvey(scope string, roots []string, survey folderdigest.Survey) Review
 		out.Warnings = append(out.Warnings, "Scan stopped. Results may be incomplete.")
 	case survey.End == folderdigest.SurveyTimedOut:
 		out.Warnings = append(out.Warnings, "Time ran out. These results are incomplete.")
-	case partial:
-		out.Warnings = append(out.Warnings, "Partial results. Some folders or files couldn’t be checked.")
+	case partial && len(out.Skipped) == 0:
+		if len(out.Warnings) == 0 {
+			out.Warnings = append(out.Warnings, "Some folders could not be listed.")
+		}
+		out.Warnings[0] = "Partial results. " + out.Warnings[0]
 	}
 	return out
 }

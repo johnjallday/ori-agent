@@ -381,13 +381,13 @@ func (s *scanner) walk(dir string, depth int, owners []*accumulator, markerOwner
 		}
 		s.incomplete = true
 		if s.tally != nil {
-			s.tally.unread(err)
+			s.tally.unread(dir, err)
 		}
 		return nil
 	}
 	if s.tally != nil {
 		defer s.tally.leave()
-		if !s.tally.enter(filepath.Base(dir), entries) {
+		if !s.tally.enter(dir, entries) {
 			return nil
 		}
 	}
@@ -398,6 +398,9 @@ func (s *scanner) walk(dir string, depth int, owners []*accumulator, markerOwner
 		s.entries++
 		if s.entries > s.opts.MaxEntries {
 			s.partialReason = PartialEntries
+			if s.tally != nil {
+				s.tally.survey.gap(SurveyEntryLimit, dir)
+			}
 			return nil
 		}
 
@@ -449,7 +452,7 @@ func (s *scanner) walk(dir string, depth int, owners []*accumulator, markerOwner
 			if skippedFolders[name] {
 				continue
 			}
-			if s.tally != nil && !s.tally.admit(entry, depth) {
+			if s.tally != nil && !s.tally.admit(dir, entry, depth) {
 				continue
 			}
 			id := s.noteEntry(parentID, depth, name, "folder")
@@ -466,6 +469,7 @@ func (s *scanner) walk(dir string, depth int, owners []*accumulator, markerOwner
 				s.incomplete = true
 				if s.tally != nil {
 					s.tally.deeper = true
+					s.tally.survey.gap(SurveyDepthLimit, child)
 				}
 			}
 			if depth+1 <= s.opts.MaxDepth {

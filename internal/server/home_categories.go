@@ -71,7 +71,7 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Action {
-	case "refine-preview", "refine":
+	case "refine-preview", "refine", "refine-next":
 		s.refineHomeCategories(w, r, binding, d, req.Action, req.Review, req.Selection)
 		return
 	case "apply":

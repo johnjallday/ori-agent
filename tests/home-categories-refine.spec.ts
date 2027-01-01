@@ -11,7 +11,7 @@ import { installLocalCdn } from './helpers/offline-cdn';
 const sandbox = process.env.ORI_REFINE_SANDBOX;
 test.skip(!sandbox, 'Requires a disposable Categories demo');
 test.describe.configure({ retries: 0, timeout: 50000 });
-test('Home Categories asks once, then lets the person edit and undo', async ({
+test('Home Categories reviews one approval across batches, then lets the person edit and undo', async ({
   page,
   request,
   baseURL
@@ -43,6 +43,7 @@ test('Home Categories asks once, then lets the person edit and undo', async ({
     messages: { role: string; content: string }[];
   }[] = [];
   let mode = 'suggest';
+  let failAt = 0;
   const server = createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     if (req.url === '/v1/models')
@@ -70,7 +71,7 @@ test('Home Categories asks once, then lets the person edit and undo', async ({
             : 'The name suggests live performances.'
       }));
       content =
-        mode === 'invalid'
+        mode === 'invalid' || calls.length === failAt
           ? 'untrusted provider error'
           : JSON.stringify({ suggestions: mode === 'empty' ? [] : rows });
     }
@@ -124,7 +125,9 @@ test('Home Categories asks once, then lets the person edit and undo', async ({
     await expect(panel).toContainText('No other available folders in Home.');
     await expect(check('Documents')).toBeChecked();
     for (const name of ['Desktop', 'Downloads', 'Music']) await check(name).uncheck();
+    await expect(button('Scan with Assistant')).toBeEnabled();
     await button('Scan once').click();
+    await expect(panel).toContainText('Local scan · Assistant not used');
     await category('Releases').selectOption('Music');
     await expect(category('Releases')).toHaveValue('Music');
     await shot('21-refine-entry');
@@ -173,7 +176,7 @@ test('Home Categories asks once, then lets the person edit and undo', async ({
     await expect(category('Masters')).toHaveValue('Music');
     await expect(category('Live Shows')).toHaveValue('Concerts');
     await expect(category('Tour dates')).toHaveValue('');
-    await expect(panel).toContainText('Assistant sharing is off');
+    await expect(panel).toContainText('Assistant memory sharing is off');
     await refine();
     await expect(panel).toContainText('Live Shows → Concerts');
     await expect(panel.locator('input:checked')).toHaveCount(0);
@@ -213,6 +216,90 @@ test('Home Categories asks once, then lets the person edit and undo', async ({
     await shot('27-refine-stop');
     await button('Stop').click();
     await expect(category('Live Shows')).toHaveValue('');
+    // A real, multi-batch scan. One name will be held back by the person.
+    await page.setViewportSize({ width: 1366, height: 900 });
+    expect(realpathSync(folder)).toBe(folder);
+    for (let n = 1; n <= 44; n++) mkdirSync(join(folder, 'Set ' + n));
+    let deep = join(folder, 'Set 1');
+    for (const part of ['a', 'b', 'c', 'beyond']) {
+      deep = join(deep, part);
+      mkdirSync(deep);
+    }
+    writeFileSync(join(folder, '.do-not-send.icloud'), 'placeholder', { flag: 'wx' });
+    const scanWithAssistant = async () => {
+      await button('Choose locations').click();
+      await expect(button('Scan with Assistant')).toBeEnabled();
+      await button('Scan with Assistant').click();
+      await expect(panel).toContainText('Review names to send');
+      await expect(panel).toContainText('48 selected');
+      await expect(panel.getByLabel('Include examples')).not.toBeChecked();
+      await expect(panel.getByLabel('Include category names')).not.toBeChecked();
+      await check('Private').uncheck();
+      await expect(panel).toContainText('47 selected');
+      await expect(button('Allow 3 requests')).toBeEnabled();
+    };
+    await scanWithAssistant();
+    await shot('33-assistant-preview');
+    await panel.locator('.hc-report summary').click();
+    await expect(panel).toContainText('Depth limit');
+    await expect(panel).toContainText('Cloud-only items');
+    await expect(panel).toContainText(deep);
+    await expect(panel).not.toContainText('do-not-send');
+    await shot('34-scan-details');
+    await button('Keep local results').click();
+    await expect(category('Masters')).toHaveValue('');
+    expect(calls).toHaveLength(5);
+    await scanWithAssistant();
+    await button('Allow 3 requests').click();
+    await expect.poll(() => calls.length).toBe(6);
+    await expect(panel).toContainText('Request 1 of 3');
+    await button('Stop').click();
+    await expect(panel).toContainText('Assistant stopped');
+    mode = 'suggest';
+    await scanWithAssistant();
+    expect(calls).toHaveLength(6);
+    failAt = 8;
+    await button('Allow 3 requests').click();
+    await expect(panel).toContainText('1 of 3 requests completed');
+    await expect(panel).toContainText(
+      'Request 2 failed. You can still review the 20 earlier suggestions.'
+    );
+    await expect(panel.locator('.hc-suggestion')).toHaveCount(20);
+    expect(calls).toHaveLength(8);
+    await shot('35-interrupted-batch');
+    await button('Discard').click();
+    await expect(category('Masters')).toHaveValue('');
+    await scanWithAssistant();
+    await button('Allow 3 requests').click();
+    await expect(panel).toContainText('Assistant reviewed 47 folder names in 3 requests');
+    const payloads = calls.slice(8).map(call => JSON.parse(call.messages[1].content));
+    expect(payloads.map(data => data.folders.length)).toEqual([20, 20, 7]);
+    for (const data of payloads) expect(Object.keys(data)).toEqual(['folders']);
+    const sentNames = payloads.flatMap(data => data.folders);
+    expect(new Set(sentNames).size).toBe(47);
+    expect(sentNames).not.toContain('Private');
+    expect(sentNames).not.toContain('Releases');
+    await expect(panel).toContainText('Already grouped · 2');
+    await expect(panel).toContainText('Still ungrouped · 1');
+    await expect(panel.locator('.hc-suggestion')).toHaveCount(47);
+    await shot('36-combined-review');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot('37-combined-narrow');
+    await button('Apply selected').click();
+    await expect(category('Masters')).toHaveValue('Music');
+    await expect(category('Private')).toHaveValue('');
+    await expect(category('Set 44')).toHaveValue('Touring');
+    await expect(panel).toContainText('Assistant memory sharing is off');
+    await button('Done').click();
+    await page.locator('[data-home-categories]').click();
+    await expect(panel).toContainText('Last Assistant review · 47 applied');
+    await expect(panel).toContainText('Depth limit');
+    await button('Undo').click();
+    await expect(category('Masters')).toHaveValue('');
+    await expect(category('Set 44')).toHaveValue('');
+    await expect(category('Releases')).toHaveValue('Music');
+    await expect(panel).not.toContainText('47 applied');
+    expect(calls).toHaveLength(11);
     await button('Done').click();
     await expect(panel).toHaveCount(0);
     expect(await workspaces()).toEqual(before);
