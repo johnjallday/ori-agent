@@ -204,6 +204,38 @@ test('Home Categories discovers editable labels first and matches folders only o
     await expect(panel).toContainText('Concerts');
     await shot('46-saved-narrow');
     await button('Done').click();
+    const places = page.locator('button.destination-menu');
+    const drawer = page.locator('#destinationDrawer');
+    await places.click();
+    const design = drawer.locator('[data-category="Design"]');
+    await expect(design).toBeInViewport();
+    await expect(design.locator('small')).toHaveText('0 folders');
+    await expect(drawer.locator('[data-category="Archives"]')).toHaveCount(0);
+    await page.screenshot({
+      path: join('tasks/evidence-home-categories', '58-places-narrow.png'),
+      animations: 'disabled'
+    });
+    await design.click();
+    await expect(drawer).toBeHidden();
+    await expect(panel.getByRole('heading', { name: 'Design', exact: true })).toBeVisible();
+    await expect(panel).toContainText('No folders yet');
+    await shot('59-empty-category-narrow');
+    await button('Match folders').click();
+    await expect(check('Design')).toBeChecked();
+    await expect(check('Music')).not.toBeChecked();
+    await expect(check('Masters')).not.toBeChecked();
+    await expect(button('Allow once')).toBeDisabled();
+    await button('Cancel').click();
+    await button('Add folders').click();
+    for (const name of ['Masters', 'Live Shows']) await check(join(folder, name)).check();
+    await shot('61-category-pick-narrow');
+    await button('Add 2 folders').click();
+    await expect(category('Masters')).toHaveValue('Design');
+    await expect(category('Live Shows')).toHaveValue('Design');
+    await button('Undo').click();
+    await expect(panel).toContainText('No folders yet');
+    await button('Done').click();
+    expect(calls).toHaveLength(1);
     await page.locator('[data-home-categories]').click();
     await expect(category('Masters')).toHaveValue('');
     await expect(category('Live Shows')).toHaveValue('');
@@ -397,6 +429,11 @@ test('Home Categories discovers editable labels first and matches folders only o
     await expect(category('Set 43')).toHaveValue('Touring');
     await expect(panel).toContainText('Assistant memory sharing is off');
     await button('Done').click();
+    await places.click();
+    await drawer.locator('[data-category="Touring"]').click();
+    await expect(category('Set 43')).toHaveValue('Touring');
+    await expect(category('Masters')).toHaveCount(0);
+    await button('Done').click();
     await page.locator('[data-home-categories]').click();
     await expect(panel).toContainText('Last Assistant review · 46 applied');
     await expect(panel.locator('.hc-report')).toHaveCount(0);
@@ -410,6 +447,10 @@ test('Home Categories discovers editable labels first and matches folders only o
     expect(calls).toHaveLength(16);
     await button('Done').click();
     await expect(panel).toHaveCount(0);
+    await places.click();
+    await expect(drawer.locator('[data-category="Touring"]')).toHaveCount(0);
+    await expect(drawer.locator('[data-category="Music"]')).toBeVisible();
+    await drawer.getByRole('button', { name: 'Close' }).click();
     expect(await workspaces()).toEqual(before);
     for (const name of names)
       expect(readFileSync(join(folder, name, 'untouched.txt'), 'utf8')).toBe('private file data');

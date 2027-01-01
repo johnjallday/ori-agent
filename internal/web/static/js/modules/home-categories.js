@@ -1,9 +1,10 @@
 import { reviewProviderMemory } from './memory-provider.js';
 import { categoryIdeas } from './category-ideas.js';
-import { button, icon, node, sheet } from './personal-vault.js';
+import { categoryRequest } from './category-places.js';
+import { prepareVisit } from './base-place.js';
+import { button, icon, link, node, sheet } from './personal-vault.js';
 
 const locations = ['Documents', 'Desktop', 'Downloads', 'Music'];
-const endpoint = '/api/personal-assistant/home-categories';
 function placeIcon(name) {
   if (name === 'Documents') return icon('notebook');
   if (name === 'Downloads') return icon('download');
@@ -66,7 +67,7 @@ function folderCheck(f, checked, change) {
   return label;
 }
 
-export function openCategories(hq, vaultReady = false, otherSteps) {
+export function openCategories(hq, { vaultReady = false, otherSteps, place } = {}) {
   if (document.querySelector('dialog[open]')) return;
   const { dialog, body, actions, heading, error, run } = sheet(
     'Choose where to look',
@@ -87,12 +88,15 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
   let listedHome = false;
   let controller;
   let saved;
+  let focusName = place?.name;
+  let createOnOpen = place?.create;
+  let undoHere = false;
   let assistantStatus = '';
   const back = () => review(saved);
   const edit = data => save('edit', { edit: data });
   function finish() {
     dialog.close();
-    if (document.getElementById('homeCockpit')?.dataset.view === 'tree')
+    if (!place && document.getElementById('homeCockpit')?.dataset.view === 'tree')
       document.querySelector('[data-desk-destination="map"]')?.click();
   }
   function offerOtherSteps(parent = body) {
@@ -104,9 +108,16 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     other.className = 'hc-link hc-other';
     parent.append(other);
   }
+  let assistantID = window.PersonalAssistantPanel?._state?.personalAssistant?.assistant_id;
   const ownerChanged = event => {
     const pa = event.detail?.personalAssistant;
-    if (pa?.state !== 'active' || pa.hq_workspace_id !== hq) dialog.close();
+    if (
+      pa?.state !== 'active' ||
+      pa.hq_workspace_id !== hq ||
+      (assistantID && pa.assistant_id !== assistantID)
+    )
+      dialog.close();
+    else assistantID = pa.assistant_id;
   };
   document.addEventListener('personal-assistant:status', ownerChanged);
   dialog.addEventListener('close', () => {
@@ -252,21 +263,14 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
   }
 
   async function request(action, data, signal) {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      cache: 'no-store',
-      signal,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ hq, action, ...data })
-    });
-    const result = await response.json().catch(() => null);
-    if (!response.ok || !result)
-      throw Error(
-        result?.error?.message ||
-          result?.message ||
-          result?.error ||
-          'Couldn’t check Categories. Reopen to try again.'
-      );
+    const result = await categoryRequest(hq, action, data, signal);
+    // Reconcile Places after writes and when a lost reply forces a re-read.
+    // The signal contains no labels, paths, or permission details.
+    if (
+      result.revision !== undefined &&
+      (action !== 'open' || (saved && saved.revision !== result.revision))
+    )
+      document.dispatchEvent(new CustomEvent('home-categories:changed', { detail: { hq } }));
     return result;
   }
 
@@ -285,7 +289,10 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       return;
     }
     if (!dialog.open) return;
-    if (saved.revision !== previous) assistantStatus = '';
+    if (saved.revision !== previous) {
+      assistantStatus = '';
+      undoHere = false;
+    }
     if (scanning && saved.revision !== previous) {
       review(saved);
       error.textContent = 'The saved grouping changed. Showing the latest results.';
@@ -300,7 +307,16 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
   function save(action, data) {
     return run(async () => {
       try {
-        review(await request(action, { revision: saved.revision, ...data }));
+        const result = await request(action, { revision: saved.revision, ...data });
+        if (!dialog.open) return;
+        const edit = data.edit;
+        if (
+          place &&
+          (edit?.kind === 'create' || (focusName && ['rename', 'merge'].includes(edit?.kind)))
+        )
+          focusName = edit.to.trim();
+        undoHere = !!focusName && edit?.kind !== 'undo';
+        review(result);
       } catch (e) {
         if (dialog.open)
           await refresh(
@@ -337,6 +353,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         withAssistant && !ungrouped
           ? 'No ungrouped folders · Nothing sent to the Assistant'
           : 'Local scan · Assistant not used';
+      focusName = undefined;
       review(result);
       if (withAssistant && ungrouped) await refine({ fromScan: true });
     } catch (e) {
@@ -357,7 +374,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     return menu;
   }
 
-  function change(kind, from = '', members = []) {
+  function change(kind, from = '', members = [], cancel = back) {
     const titles = {
       create: 'Create a category',
       rename: 'Rename ' + from,
@@ -410,7 +427,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         );
       }
     validate();
-    actions.append(button('Cancel', back), save);
+    actions.append(button('Cancel', cancel), save);
     input.focus();
     if (kind === 'rename') input.select();
   }
@@ -813,15 +830,99 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     actions.append(button('Discard', back), apply);
   }
 
-  function groupRow(name, members) {
+  function addFolders(name, folders) {
+    screen(
+      'Add folders to ' + name,
+      'Choose ungrouped folders from your last scan. Files stay in place.'
+    );
+    const ids = new Set();
+    const add = button(
+      'Add folders',
+      () => edit({ kind: 'assign', ids: [...ids], to: name }),
+      true
+    );
+    add.disabled = true;
+    for (const f of folders) {
+      body.append(
+        folderCheck(f, false, checked => {
+          if (checked) ids.add(f.id);
+          else ids.delete(f.id);
+          add.disabled = !ids.size;
+          add.textContent = ids.size
+            ? 'Add ' + ids.size + (ids.size === 1 ? ' folder' : ' folders')
+            : 'Add folders';
+        })
+      );
+    }
+    actions.append(button('Cancel', back), add);
+  }
+
+  function overview(name) {
+    const members = saved.folders.filter(f => f.category === name);
+    const ungrouped = saved.folders.filter(f => !f.category);
+    const related = place.related(members);
+    const shared = saved.shared.names?.includes(name);
+    screen(
+      name,
+      shared
+        ? 'Your Assistant remembers this category name.'
+        : 'Saved on this device. Assistant memory is off for this category.'
+    );
+    const all = button('All categories', () => {
+      focusName = undefined;
+      back();
+    });
+    const tools = node('div', '', 'hc-bar hc-overview');
+    if (ungrouped.length) {
+      tools.append(
+        button('Add folders', () => addFolders(name, ungrouped)),
+        button('Match folders', () => refine({ matching: true, approved: [name] }))
+      );
+    } else {
+      tools.append(button('Choose locations', choose));
+    }
+    if (undoHere && saved.can_undo) tools.append(button('Undo', () => edit({ kind: 'undo' })));
+    body.append(tools);
+    groupRow(name, members, true);
+    if (!members.length)
+      body.append(
+        node(
+          'small',
+          ungrouped.length
+            ? 'No folders yet. Add folders yourself or ask your Assistant to suggest matches.'
+            : 'No folders yet. Choose locations to scan or reassign a folder in All categories.',
+          'hc-empty'
+        )
+      );
+    const work = node('section', '', 'hc-related');
+    const bar = node('div', '', 'hc-bar');
+    bar.append(node('h3', 'Related workspaces'), node('span', String(related.length), 'hc-count'));
+    work.append(bar);
+    if (!related.length)
+      work.append(node('small', 'Workspaces that use these folders will appear here.'));
+    for (const { id, name, url } of related) {
+      const item = link(name, url);
+      item.addEventListener('click', event => {
+        if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) prepareVisit(id);
+      });
+      work.append(item);
+    }
+    body.append(work);
+    actions.append(all, button('Done', finish, true));
+  }
+
+  function groupRow(name, members, focused = false) {
     const group = node('section');
     const bar = node('div', '', 'hc-bar');
-    bar.append(node('h3', name || 'Ungrouped'), node('span', String(members.length), 'hc-count'));
+    bar.append(
+      node('h3', focused ? 'Folders' : name || 'Ungrouped'),
+      node('span', String(members.length), 'hc-count')
+    );
     group.append(bar);
     if (name) {
       const tools = node('div', '', 'hc-bar hc-edit');
       tools.hidden = true;
-      const toggle = button('Edit', () => {
+      const toggle = button(focused ? 'Edit category' : 'Edit', () => {
         tools.hidden = !tools.hidden;
         toggle.setAttribute('aria-expanded', String(!tools.hidden));
       });
@@ -918,6 +1019,16 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     selected.clear();
     for (const key of result.roots) selected.add(key);
     const { categories, folders, warnings = [] } = result;
+    if (createOnOpen) {
+      createOnOpen = false;
+      change('create', '', [], finish);
+      return;
+    }
+    if (focusName && categories.includes(focusName)) {
+      overview(focusName);
+      return;
+    }
+    focusName = undefined;
     screen(
       'Your categories',
       folders.length

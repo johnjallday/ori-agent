@@ -93,6 +93,34 @@ func TestEditsUndoAndRescan(t *testing.T) {
 	}
 }
 
+func TestHomeCategoriesAddFoldersTogetherAndUndo(t *testing.T) {
+	s := openStore(t, filepath.Join(t.TempDir(), "local.db"))
+	d := load(t, s)
+	r := sample()
+	r.Folders[1].Category = ""
+	d.Scanned(r)
+	d = saved(t, s, d)
+	for _, ids := range [][]string{nil, {"b", "b"}, {"b", "missing"}} {
+		if d.Edit(Edit{Kind: "assign", To: "Music", IDs: ids}) == nil || d.Review.Folders[1].Category != "" {
+			t.Fatalf("invalid selection changed the review: %v", ids)
+		}
+	}
+	if err := d.Edit(Edit{Kind: "assign", To: "Music", IDs: []string{"b", "c"}}); err != nil {
+		t.Fatal(err)
+	}
+	d = saved(t, s, d)
+	if d.Review.Folders[1].Category != "Music" || d.Review.Folders[2].Category != "Music" {
+		t.Fatal(d.Review.Folders)
+	}
+	if err := d.Edit(Edit{Kind: "undo"}); err != nil {
+		t.Fatal(err)
+	}
+	d = saved(t, s, d)
+	if !slices.Equal(d.Review.Folders, r.Folders) || d.Review.CanUndo {
+		t.Fatal(d.Review)
+	}
+}
+
 func TestRejectStaleOrInventedEdits(t *testing.T) {
 	s := openStore(t, filepath.Join(t.TempDir(), "local.db"))
 	d := load(t, s)

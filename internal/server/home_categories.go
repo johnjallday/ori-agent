@@ -63,8 +63,30 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 		orihttp.InternalError(w, "Couldn’t read your categories. Try again.")
 		return
 	}
-	if req.Action == "open" {
-		orihttp.Success(w, d.Review)
+	if req.Action == "open" || req.Action == "navigation" {
+		if current, _, err := s.Storage.PersonalAssistant.ActiveLocalIdentity(ctx, owner); err != nil || current != binding {
+			orihttp.Forbidden(w, "Reopen Categories with your active Assistant.")
+			return
+		}
+		if req.Action == "navigation" {
+			// Places is visible across pages. Keep paths, sharing decisions
+			// and scan details inside the explicitly opened review.
+			type entry struct {
+				Name  string `json:"name"`
+				Count int    `json:"count"`
+			}
+			counts := make(map[string]int)
+			for _, f := range d.Review.Folders {
+				counts[f.Category]++
+			}
+			items := make([]entry, 0, len(d.Review.Categories))
+			for _, name := range d.Review.Categories {
+				items = append(items, entry{Name: name, Count: counts[name]})
+			}
+			orihttp.Success(w, map[string]any{"categories": items})
+		} else {
+			orihttp.Success(w, d.Review)
+		}
 		return
 	}
 	if req.Revision != d.Review.Revision {

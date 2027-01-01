@@ -139,6 +139,7 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     await button('Skip for now').click();
     expect(scans).toEqual([]);
     await noPrompt();
+    await expect(page.locator('.destinations [data-categories-toggle]')).toHaveCount(0);
     const opened = await request.post('/api/personal-assistant/home-categories', {
       headers: { Origin: baseURL! },
       data: { hq: (await pa()).hq_workspace_id, action: 'open' }
@@ -401,4 +402,84 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
   await shot('13-quick-setup');
   unchanged();
   expect(await workspaceIDs()).toEqual(before);
+
+  // Now supply one pre-existing workspace link independently of Categories.
+  // Only an exact match to a saved folder should make it into the overview.
+  const create = await request.post('/api/workspaces', {
+    data: { name: 'Release desk', blank: true }
+  });
+  expect(create.ok(), await create.text()).toBeTruthy();
+  const { folder } = await create.json();
+  const attach = await request.post(`/api/workspaces/${folder.id}/directories`, {
+    data: { name: 'Releases', path: join(home, 'Documents/Releases') }
+  });
+  expect(attach.ok(), await attach.text()).toBeTruthy();
+  const withDesk = await workspaceIDs();
+  const priorScans = scans.length;
+  await page.goto('/?view=map');
+  const nav = page.locator('nav.destinations');
+  const music = nav.locator('[data-category="Music"]');
+  const toggle = nav.getByRole('button', { name: 'Categories', exact: true });
+  await expect(music).toBeVisible();
+  await expect(nav.locator('[data-category="Tax"] small')).toHaveText('1 folder');
+  await toggle.click();
+  await expect(music).toBeHidden();
+  await toggle.press('Enter');
+  await expect(music).toBeVisible();
+  await shot('56-sidebar');
+  await music.click();
+  await expect(panel.getByRole('heading', { name: 'Music', exact: true })).toBeVisible();
+  for (const name of ['Studio', 'Demos', 'Releases', 'Track Pack'])
+    await expect(category(name)).toHaveValue('Music');
+  await expect(category('Tax Returns')).toHaveCount(0);
+  await expect(panel.locator('.hc-related a')).toHaveText('Release desk');
+  await shot('57-category-overview');
+  await panel.getByRole('link', { name: /Release desk/ }).click();
+  await expect(page).toHaveURL(new RegExp('/workspaces/' + folder.folder_slug));
+  await expect(music).toBeVisible();
+  const deskURL = page.url();
+  await nav.getByRole('button', { name: 'New category' }).click();
+  await panel.getByLabel('Category name').fill('Live & stage');
+  await button('Save changes').click();
+  await expect(panel).toContainText('No folders yet');
+  await expect(panel.locator('.hc-related a')).toHaveCount(0);
+  await button('Edit Live & stage').click();
+  await button('Rename Live & stage').click();
+  await panel.getByLabel('Category name').fill('Live shows');
+  await button('Save changes').click();
+  await expect(panel.getByRole('heading', { name: 'Live shows' })).toBeVisible();
+  await button('Add folders').click();
+  await panel.getByRole('checkbox', { name: /Unknown$/ }).check();
+  await button('Add 1 folder').click();
+  await expect(category('Unknown')).toHaveValue('Live shows');
+  await shot('60-category-added');
+  await button('Undo').click();
+  await expect(panel).toContainText('No folders yet');
+  await done.click();
+  await expect(page).toHaveURL(deskURL);
+  await expect(nav.locator('[data-category="Live shows"] small')).toHaveText('0 folders');
+  await expect(nav.locator('[data-category="Live & stage"]')).toHaveCount(0);
+  await page.reload();
+  await nav.locator('[data-category="Live shows"]').click();
+  await button('All categories').click();
+  await expect(category('Unknown')).toHaveValue('');
+  await expect(summary).toContainText('sharing is off');
+  await done.click();
+  expect(scans).toHaveLength(priorScans);
+  expect(await workspaceIDs()).toEqual(withDesk);
+  expect(await preview()).toEqual([]);
+  unchanged();
+
+  // On an identity change, clear the visible list and any open private overview.
+  await music.click();
+  await expect(category('Releases')).toHaveValue('Music');
+  await page.evaluate(() =>
+    document.dispatchEvent(
+      new CustomEvent('personal-assistant:status', {
+        detail: { personalAssistant: { state: 'paused' } }
+      })
+    )
+  );
+  await expect(panel).toHaveCount(0);
+  await expect(nav.locator('[data-category]')).toHaveCount(0);
 });

@@ -190,7 +190,7 @@ func (d *Document) Edit(e Edit) error {
 	}
 	switch e.Kind {
 	case "assign":
-		if found != 1 || (!target && e.To != "") {
+		if found == 0 || (!target && e.To != "") {
 			return ErrEdit
 		}
 	case "create":

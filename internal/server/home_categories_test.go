@@ -4,11 +4,41 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/agenthttp"
 )
+
+func TestHomeCategoriesNavigationOnlyListsSavedNamesAndCounts(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "Documents", "Tax Returns"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	f := newDraftServerFixtureWithHome(t, home)
+	localMemoryPost(t, f, "/api/onboarding/skip", map[string]any{}, 200)
+	const path = "/api/personal-assistant/home-categories"
+	nav := map[string]any{"hq": f.hqID, "action": "navigation"}
+	check := func(want []any) {
+		t.Helper()
+		if got := localMemoryPost(t, f, path, nav, 200); !reflect.DeepEqual(got, map[string]any{"categories": want}) {
+			t.Fatalf("unexpected navigation projection: %#v", got)
+		}
+	}
+	check([]any{})
+	scan := localMemoryPost(t, f, path, map[string]any{"hq": f.hqID, "action": "scan", "roots": []string{"documents"}}, 200)
+	localMemoryPost(t, f, path, map[string]any{"hq": f.hqID, "action": "add-categories", "revision": scan["revision"], "labels": []string{"Design"}}, 200)
+	check([]any{
+		map[string]any{"name": "Design", "count": float64(0)},
+		map[string]any{"name": "Tax", "count": float64(1)},
+	})
+	if code, _ := f.call(t, http.MethodPost, path, nav); code != 403 {
+		t.Fatal("nonlocal navigation request accepted", code)
+	}
+	nav["hq"] = "other"
+	localMemoryPost(t, f, path, nav, 403)
+}
 
 func TestHomeCategoriesPrivateUntilApprovedAndRevocable(t *testing.T) {
 	home, err := filepath.EvalSymlinks(t.TempDir())

@@ -816,6 +816,6 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
     // A fresh First steps click and the Vault handoff start in Categories.
     // The interrupted interview, setup, team and style branches above win.
     dialog.close();
-    openCategories(hq, surface.justSelectedVault, surface.otherSteps);
+    openCategories(hq, { vaultReady: surface.justSelectedVault, otherSteps: surface.otherSteps });
   } else welcome();
 }
