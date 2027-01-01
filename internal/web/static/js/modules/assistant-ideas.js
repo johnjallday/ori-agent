@@ -1,3 +1,4 @@
+import { ideasChannel } from './category-places.js';
 import { starterBrowser } from './idea-starters.js';
 import { teamReport } from './team-report.js';
 import { ideaFinding, reviewIdea } from './assistant-ideas-reviews.js';
@@ -302,6 +303,7 @@ export function assistantIdeas({
       tabs.setAttribute('aria-label', 'Choose ideas');
       for (const [key, label] of [
         ['for', 'For you'],
+        ['saved', 'Saved'],
         ...(team.size
           ? [
               ['more', 'Try something new'],
@@ -313,8 +315,8 @@ export function assistantIdeas({
         b.setAttribute('aria-pressed', String(tab === key));
         tabs.append(b);
       }
-      if (team.size) card.append(tabs);
-      if (tab === 'for') {
+      card.append(tabs);
+      if (tab === 'for' || tab === 'saved') {
         const host = node('div', '', 'pa-starters');
         card.append(host);
         const hq = owner();
@@ -323,6 +325,7 @@ export function assistantIdeas({
           host,
           hq,
           assistant: pa,
+          saved: tab === 'saved',
           hide,
           canReview: () => available() && canReview() && !input.value,
           category,
@@ -333,7 +336,7 @@ export function assistantIdeas({
       }
     }
     const list = node('div', '', 'pa-ideas-list');
-    for (const idea of ideasFor(team, tab, recentIdeas(owner()))) {
+    for (const idea of tab === 'saved' ? [] : ideasFor(team, tab, recentIdeas(owner()))) {
       const row = button('', () => choose(idea, team, row));
       row.dataset.idea = idea.id;
       const art = node('span');
@@ -414,6 +417,10 @@ export function assistantIdeas({
   });
   document.addEventListener('personal-assistant:recipient', refresh);
   document.addEventListener('home-categories:changed', hide);
+  // Never send labels, paths or draft text between tabs.
+  ideasChannel()?.addEventListener('message', () => {
+    if (card.querySelector('.pa-starters')) hide();
+  });
   window.addEventListener('pagehide', hide);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && card.querySelector('.pa-starters')) hide();

@@ -1,6 +1,6 @@
 import { musicCopy, previewMusic } from './idea-music.js';
 import { projectCopy, projectQuestion, projectActions } from './idea-project.js';
-import { categoryRequest } from './category-places.js';
+import { categoryRequest, invalidateIdeas } from './category-places.js';
 import { button, node } from './personal-vault.js';
 
 // Curated prompts and exercises. Editing stays in this card, outside the
@@ -120,17 +120,20 @@ export function starterBrowser({
   category,
   reveal,
   canReview,
+  saved,
   hide
 }) {
   const active = () => host.isConnected && current();
   let view;
   let productionGoal = false;
   let version = 0;
-  const read = (id, review_project) =>
+  const read = (id, review_project, decision) =>
     categoryRequest(hq, 'ideas', {
       revision: view?.revision,
       idea: {
         assistant_id: assistant.assistant_id,
+        choices: view?.choices,
+        decision,
         id,
         review_project,
         production_goal: productionGoal
@@ -150,6 +153,30 @@ export function starterBrowser({
       if (version === attempt) problem();
     }
   }
+  async function decide(idea, decision) {
+    if (!active()) return;
+    const attempt = ++version;
+    host.replaceChildren(node('p', 'Updating local ideas…'));
+    try {
+      await read(idea.id, false, decision);
+      invalidateIdeas();
+      if (active() && attempt === version) await load(true);
+    } catch {
+      if (attempt === version) problem();
+    }
+  }
+  function controls(idea, title) {
+    const actions = node('div', '', 'pa-starter-options');
+    const save = button(
+      idea.saved ? 'Unsave' : 'Save',
+      () => void decide(idea, idea.saved ? 'unsave' : 'save')
+    );
+    save.prepend(node('i', '', idea.saved ? 'bi bi-bookmark-fill' : 'bi bi-bookmark'));
+    const dismiss = button('Dismiss', () => void decide(idea, 'dismiss'));
+    for (const b of [save, dismiss]) b.setAttribute('aria-label', b.textContent + ' ' + title);
+    actions.append(save, dismiss);
+    return actions;
+  }
   function focus(el) {
     el.tabIndex = -1;
     el.focus({ preventScroll: true });
@@ -166,6 +193,7 @@ export function starterBrowser({
         canReview,
         hide,
         focus,
+        controls: controls(idea, musicCopy(idea).title),
         back: () => {
           productionGoal = false;
           void load(true);
@@ -211,7 +239,7 @@ export function starterBrowser({
     };
     const actions = node('div', '', 'pa-ideas-actions');
     actions.append(
-      button('← All ideas', () => void load(true)),
+      button(saved ? '← Saved ideas' : '← All ideas', () => void load(true)),
       go
     );
     host.replaceChildren(
@@ -228,6 +256,7 @@ export function starterBrowser({
       actions,
       result
     );
+    host.append(controls(idea, title));
     if (idea.project) host.append(projectActions({ idea, check, active, canReview, hide, focus }));
     focus(heading);
   }
@@ -244,7 +273,9 @@ export function starterBrowser({
     );
     action.className = 'pa-starter ' + idea.kind;
     action.append(icon, text, node('i', '', 'bi bi-chevron-right'));
-    host.append(action);
+    const tile = node('div', '', 'pa-starter-tile');
+    tile.append(action, controls(idea, title));
+    host.append(tile);
   }
   async function load(restore = false) {
     const attempt = ++version;
@@ -253,6 +284,21 @@ export function starterBrowser({
       const data = await read();
       if (!active() || attempt !== version) return;
       view = data;
+      if (saved) {
+        const heading = node('h4', 'Saved ideas');
+        host.replaceChildren(
+          heading,
+          node('small', 'Saved on this device. Edits and Assistant memory stay separate.')
+        );
+        const kept = view.ideas.filter(i => i.saved);
+        for (const idea of kept) row(idea);
+        if (!kept.length)
+          host.append(
+            node('p', 'No saved ideas are available. Choose Save on a starter to keep it here.')
+          );
+        if (restore) focus(heading);
+        return;
+      }
       const filter = node('select');
       filter.setAttribute('aria-label', 'Ideas by category');
       filter.add(new Option('For you', ''));
@@ -280,7 +326,11 @@ export function starterBrowser({
           );
       }
       for (const idea of starterRows(view.ideas, category)) row(idea);
-      if (!base && (!category || /^music( production)?$/i.test(category))) {
+      if (
+        !view.music_dismissed &&
+        !base &&
+        (!category || /^music( production)?$/i.test(category))
+      ) {
         const goal = button('I’m making several songs. Help me track them.', () => {
           productionGoal = true;
           void load(true);

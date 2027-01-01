@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { dirname, join } from 'node:path';
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 // Fresh TMPDIR="$PWD/.tmp/" ORI_DEMO_SPLIT_PROFILE=1 ORI_DEMO_NO_CODEX=1 wt demo.
@@ -289,5 +289,48 @@ test('Explore locally without a model or folder managers', async ({ page, reques
   await shot('15-existing');
   await choose('Open Track room');
   await expect(page).toHaveURL(/\/workspaces\/[^/]+\?mode=details/);
+  expect(await workspaces()).toHaveLength(3);
+
+  await openIdeas();
+  await choose('Save Manage ori-agent');
+  await expect(ideas.getByRole('button', { name: 'Unsave Manage ori-agent' })).toBeVisible();
+  await choose('Dismiss Manage other');
+  await expect(ideas.getByText('Manage ori-agent', { exact: true })).toBeVisible();
+  await expect(ideas).not.toContainText('Manage other');
+  await openIdeas();
+  await expect(ideas).not.toContainText('Manage other');
+  await choose('Saved');
+  await expect(ideas).toContainText('Manage ori-agent');
+  await shot('16-saved');
+  await choose('Unsave Manage ori-agent');
+  await expect(ideas).toContainText('No saved ideas');
+  await shot('17-unsaved');
+  await choose('For you');
+  await choose('Save Manage ori-agent');
+  await expect(ideas.getByRole('button', { name: 'Unsave Manage ori-agent' })).toBeVisible();
+  await close();
+  await software.click();
+  await press('Ideas for Software');
+  await expect(ideas).not.toContainText('Manage other');
+  await choose('Saved');
+  await manage();
+  await field.fill('Check this before sharing');
+  expect(realpathSync(repo)).toBe(repo);
+  renameSync(repo, repo + '-old');
+  mkdirSync(repo, { mode: 0o750 });
+  await choose('Show my next step');
+  await expect(ideas).toContainText('Couldn’t verify');
+  await expect(ideas).not.toContainText('ori-agent');
+  await expect(ideas).not.toContainText('Code desk');
+  await shot('18-replaced');
+  await openIdeas();
+  await choose('Saved');
+  await expect(ideas).toContainText('No saved ideas');
+  await expect(ideas).not.toContainText('ori-agent');
+  await shot('19-cleared');
+  await choose('For you');
+  await expect(ideas).not.toContainText('Manage other');
+  await expect(ideas.locator('.pa-starter.manage')).toHaveCount(1);
+  await expect(ideas).not.toContainText('ori-agent');
   expect(await workspaces()).toHaveLength(3);
 });

@@ -111,3 +111,43 @@ func TestCategoryIdeasOnlyReviewTheChosenVisibleProject(t *testing.T) {
 	}
 	call(query, 409)
 }
+
+func TestCategoryIdeasChoicesAreLocalScopedAndCannotReviveDismissals(t *testing.T) {
+	f := newDraftServerFixture(t)
+	localMemoryPost(t, f, "/api/onboarding/skip", map[string]any{}, 200)
+	b, _, err := f.builder.personalAssistantService.ActiveLocalIdentity(t.Context(), "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pick := map[string]any{"assistant_id": b.AssistantID}
+	req := map[string]any{"action": "ideas", "hq": f.hqID, "idea": pick}
+	call := func(status int) map[string]any { t.Helper(); return localMemoryPost(t, f, ideasPath, req, status) }
+	items := func() map[string]any {
+		delete(pick, "id")
+		delete(pick, "decision")
+		return call(200)
+	}
+	id := items()["ideas"].([]any)[0].(map[string]any)["id"]
+	pick["id"], pick["decision"] = id, "save"
+	call(200)
+	call(409)
+	latest := items()
+	if latest["revision"] != "" || latest["ideas"].([]any)[0].(map[string]any)["saved"] != true {
+		t.Fatal(latest)
+	}
+	pick["id"], pick["decision"], pick["choices"] = id, "unsave", latest["choices"]
+	call(200)
+	pick["choices"] = items()["choices"]
+	pick["id"], pick["decision"] = id, "dismiss"
+	call(200)
+	pick["decision"] = "save"
+	call(409)
+	current := items()
+	if len(current["ideas"].([]any)) != 2 {
+		t.Fatal(current)
+	}
+	pick["id"], pick["decision"], pick["choices"] = id, "save", current["choices"]
+	call(409)
+	pick["assistant_id"] = "someone else"
+	call(403)
+}

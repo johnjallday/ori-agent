@@ -27,6 +27,7 @@ export async function previewMusic({
   active,
   canReview,
   hide,
+  controls,
   focus
 }) {
   const { title, why } = musicCopy(idea);
@@ -50,7 +51,8 @@ export async function previewMusic({
     node('strong', 'Music Project Management'),
     node('small', readiness[idea.music] || 'Plugin check unavailable'),
     note,
-    state
+    state,
+    controls
   );
   focus(heading);
   state.append(node('p', 'Checking your map…'));

@@ -17,6 +17,23 @@ export async function categoryRequest(hq, action, data, signal) {
         result?.error ||
         'Couldn’t check Categories. Reopen to try again.'
     );
+  if (
+    [
+      'scan',
+      'scan-discover',
+      'share',
+      'apply',
+      'add-categories',
+      'edit',
+      'look-start',
+      'look-dismiss',
+      'look-forget'
+    ].includes(action) ||
+    (action === 'look-open' && result.look_revision !== data.revision)
+  ) {
+    invalidateIdeas();
+    document.dispatchEvent(new CustomEvent('home-categories:changed', { detail: { hq } }));
+  }
   return result;
 }
 
@@ -109,4 +126,15 @@ export function categoryPlaces(update) {
     treeHQ = tree?.find(personalHQ)?.id;
     sync();
   };
+}
+
+let channel;
+export function ideasChannel() {
+  if (typeof window === 'undefined' || !window.BroadcastChannel) return null;
+  channel ??= new BroadcastChannel('ori.ideas.changed');
+  return channel;
+}
+
+export function invalidateIdeas() {
+  ideasChannel()?.postMessage(true);
 }

@@ -384,3 +384,36 @@
   font-weight: 600;
   padding: 6px 0;
 }
+.pa-starter-tile {
+  border: 1px solid var(--ori-line);
+  border-radius: 15px;
+  overflow: hidden;
+}
+.pa-starter-tile .pa-starter {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+}
+.pa-starter-tile:has(.pa-starter:hover) {
+  border-color: var(--pa-accent-text);
+}
+.pa-starter-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.pa-starter-options button {
+  font-size: 0.85rem;
+  padding: 7px 12px;
+  color: var(--pa-ink-dim);
+}
+.pa-starter-options i {
+  margin-right: 5px;
+}
+.pa-starter-options button:first-child {
+  color: var(--pa-accent-text);
+}
+.pa-starter-options button:hover {
+  text-decoration: underline;
+}

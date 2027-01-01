@@ -274,10 +274,7 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
     const result = await categoryRequest(hq, action, data, signal);
     // Reconcile Places after writes and when a lost reply forces a re-read.
     // The signal contains no labels, paths, or permission details.
-    if (
-      result.revision !== undefined &&
-      (action !== 'open' || (saved && saved.revision !== result.revision))
-    )
+    if (action === 'open' && saved && saved.revision !== result.revision)
       document.dispatchEvent(new CustomEvent('home-categories:changed', { detail: { hq } }));
     return result;
   }

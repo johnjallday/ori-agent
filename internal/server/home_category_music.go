@@ -9,8 +9,8 @@ import (
 )
 
 // Keep production intent separate from the broad Music recognition rule.
-func (s *Server) musicIdea(scope string, d homecategories.Document, goal bool) *localIdea {
-	idea := localIdea{ID: digestOf([]string{scope, "music-base"}), Kind: "music"}
+func (s *Server) musicIdea(id string, d homecategories.Document, goal bool) *localIdea {
+	idea := localIdea{ID: id, Kind: "music"}
 	for _, name := range d.Review.Categories {
 		if strings.EqualFold(strings.Join(strings.Fields(name), " "), "Music Production") && d.Confirmed(name) {
 			idea.Category, idea.Confirmed = name, true
