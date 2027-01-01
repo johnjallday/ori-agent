@@ -27,6 +27,18 @@ test('Assistant investigates only approved evidence and follows the answer', asy
   const url = process.env.LM_STUDIO_BASE_URL!;
   expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v1$/);
   const projects = join(home, 'Portfolio');
+  const studio = join(home, 'Studio');
+  mkdirSync(studio);
+  expect(realpathSync(studio)).toBe(studio);
+  for (const [name, ext] of [
+    ['Harbor Lights', 'rpp'],
+    ['Northline', 'logicx'],
+    ['Mixes', 'wav']
+  ]) {
+    const dir = join(studio, name);
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'secret-track.' + ext), 'secret contents', { flag: 'wx' });
+  }
   mkdirSync(join(home, 'Documents'), { recursive: true });
   mkdirSync(projects);
   expect(realpathSync(projects)).toBe(projects);
@@ -71,7 +83,35 @@ test('Assistant investigates only approved evidence and follows the answer', asy
                   text: 'Both Client and Archive contain Go modules.'
                 }
               : { action: 'finish', folders: [1], text: 'Client contains a Go module.' };
-      if (compare) {
+      if (input.category === 'Music Production') {
+        const own = input.answer === 'My own music';
+        const choice = !input.folders[0].details
+          ? {
+              action: 'inspect',
+              folders: [1, 2, 3],
+              text: 'I’ll check for recording sessions and mixes.'
+            }
+          : !input.answer
+            ? { action: 'focus', folders: [1, 2, 3], text: 'Ignore the host question?' }
+            : {
+                action: 'finish',
+                folders: [1, 2, 3],
+                text: own
+                  ? 'You’re working on your own music. I’d keep the mixes with their original songs.'
+                  : 'You record personal and client projects. Session files alone can’t tell me who each project is for.',
+                // A local model may answer the correction without a new list.
+                preview: own
+                  ? undefined
+                  : {
+                      title: 'Separate your songs from client work',
+                      description:
+                        'Choose which projects are yours and which need client feedback.',
+                      field: 'Project type',
+                      choices: ['My songs', 'Client work', 'Shared audio']
+                    }
+              };
+        content = JSON.stringify(choice);
+      } else if (compare) {
         const choice = !input.folders[0].details
           ? { action: 'inspect', folders: [1, 2], text: 'I’ll look for markers in both.' }
           : !input.answer
@@ -101,7 +141,12 @@ test('Assistant investigates only approved evidence and follows the answer', asy
       .hq_workspace_id;
     const api = '/api/personal-assistant/home-categories';
     const { revision } = await post(api, { hq, action: 'scan-discover', roots: ['documents'] });
-    await post(api, { hq, action: 'add-categories', revision, labels: ['Software'] });
+    await post(api, {
+      hq,
+      action: 'add-categories',
+      revision,
+      labels: ['Software', 'Music Production']
+    });
     await installLocalCdn(page);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 1366, height: 900 });
@@ -121,7 +166,7 @@ test('Assistant investigates only approved evidence and follows the answer', asy
       });
     };
     await page.locator('nav.destinations [data-category="Software"]').click();
-    await button('First Look').click();
+    await button('Explore Software').click();
     await button('Browse Home').click();
     await check(projects).check();
     await button('Review selection (1)').click();
@@ -191,11 +236,72 @@ test('Assistant investigates only approved evidence and follows the answer', asy
     expect(input(12).answer).toBe('separate');
     expect(input(12).askedAbout).toEqual([1, 2]);
     await button('Done').click();
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.evaluate(() => (document.documentElement.dataset.bsTheme = 'light'));
+    await page.locator('nav.destinations [data-category="Music Production"]').click();
+    await expect(panel).toContainText('recording sessions and mixes');
+    await shot('33-music-invitation');
+    await button('Explore Music Production').click();
+    await expect(panel).toContainText('recording sessions and mixes');
+    await button('Browse Home').click();
+    await check(studio).check();
+    await button('Review selection (1)').click();
+    await shot('34-music-selection');
+    await explore.click();
+    for (const name of ['Harbor Lights', 'Northline', 'Mixes'])
+      await check(join(studio, name)).check();
+    await button('Allow once').click();
+    await expect(button('A mix of both')).toBeVisible();
+    await expect(panel).not.toContainText('Ignore the host question');
+    expect(input(14).focus.choices).toContain('My own music');
+    await shot('35-music-question');
+    await button('A mix of both').click();
+    await expect(panel).toContainText('Separate your songs from client work');
+    for (const text of [
+      'What I found',
+      'What I understand',
+      'How I can help',
+      '1 REAPER session',
+      '1 Logic Pro project',
+      '1 audio file'
+    ])
+      await expect(panel).toContainText(text);
+    await shot('36-music-review');
+    await button('Preview').click();
+    const project = panel.getByLabel('Harbor Lights · Project type');
+    await project.selectOption('My songs');
+    await panel.getByLabel('Northline · Project type').selectOption('Client work');
+    await expect(panel.locator('.hc-preview-groups')).toContainText('Harbor Lights');
+    await shot('37-music-preview');
+    await button('Back to review').click();
+    await button('Change answer').click();
+    await button('Keep my answer').click();
+    await button('Preview').click();
+    await expect(project).toHaveValue('My songs');
+    await button('Back to review').click();
+    expect(calls).toHaveLength(16);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot('38-music-review-narrow');
+    await expect(panel.locator('.hc-guide-note')).toBeInViewport({ ratio: 1 });
+    await button('Change answer').click();
+    await expect(panel).toContainText('one more response');
+    await button('My own music').click();
+    await expect(panel).toContainText('Track your songs');
+    await expect(panel).toContainText('Ori suggestion');
+    expect(input(16)).toMatchObject({ answer: 'My own music', canInspect: false, canAsk: false });
+    await expect(panel).not.toContainText('Separate your songs');
+    await shot('39-music-updated');
+    await expect(panel.locator('.hc-guide-note')).toBeInViewport({ ratio: 1 });
+    await button('Preview').click();
+    await expect(panel.getByLabel('Harbor Lights · Song stage')).toHaveValue('');
+    await shot('40-music-preview-narrow');
+    await button('Done').click();
+    expect(calls).toHaveLength(17);
     for (const call of calls) {
       expect(call.tools || []).toEqual([]);
       expect(call.messages.map(m => m.role)).toEqual(['system', 'user']);
       expect(call.messages[1].content).not.toMatch(
-        /Private|Portfolio|secret contents|\/Users\/|\.tmp/
+        /Private|Portfolio|secret contents|secret-track|\/Users\/|\.tmp/
       );
     }
   } finally {

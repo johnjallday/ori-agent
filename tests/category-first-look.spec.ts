@@ -131,7 +131,9 @@ test('a local First Look starts with the chosen folder and nothing else', async 
   const openWorkspace = button('Open Code desk');
   if (process.env.ORI_LOOK_PHASE === 'after') {
     await software.click();
-    await button('First Look').click();
+    await expect(button('View findings')).toBeVisible();
+    await shot('32-saved-review');
+    await button('View findings').click();
     await expect(openWorkspace).toBeVisible();
     await expect(panel).toContainText('Verified linked checkout');
     await expect(panel).not.toContainText('false-match');
@@ -148,7 +150,7 @@ test('a local First Look starts with the chosen folder and nothing else', async 
     await shot('17-replaced');
     await button('Done').click();
     await software.click();
-    await button('First Look').click();
+    await button('View findings').click();
     await expect(panel).toContainText('Links to review');
     await expect(openWorkspace).toHaveCount(0);
     expect(starts()).toBe(0);
@@ -156,12 +158,18 @@ test('a local First Look starts with the chosen folder and nothing else', async 
     await button('Forget findings').click();
     await expect(button('Scan locally')).toBeDisabled();
     await shot('18-forgotten');
+    await button('Back to categories').click();
+    await expect(button('Explore Software')).toBeVisible();
+    await expect(button('View findings')).toHaveCount(0);
     return;
   }
   await page.locator('[data-first-activity]').click();
-  await button('First Look').click();
-  await panel.getByLabel('First Look category').selectOption('Software');
-  await expect(panel.getByLabel('First Look category')).toHaveValue('Software');
+  await button('Explore a category').click();
+  await expect(button('Software')).toBeVisible();
+  expect(actions.filter(a => a.startsWith('look-'))).toEqual([]);
+  await shot('30-choose-category');
+  await button('Software').click();
+  await expect(panel.getByLabel('Category to explore')).toHaveValue('Software');
   await button('Browse Home').click();
   // Dropping the parent must not make a selected child's contents
   // appear excluded when they are actually included in the review.
@@ -204,7 +212,7 @@ test('a local First Look starts with the chosen folder and nothing else', async 
   // No project workspace, manager or provider is needed for recognition.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => (document.documentElement.dataset.bsTheme = 'dark'));
-  const focus = panel.getByLabel('First Look category');
+  const focus = panel.getByLabel('Category to explore');
   for (const [kind, clue] of Object.entries({
     Music: 'REAPER session',
     Photography: '.nef',
@@ -254,7 +262,7 @@ test('a local First Look starts with the chosen folder and nothing else', async 
   await shot('11-workspace');
   const prior = starts();
   await software.click();
-  await button('First Look').click();
+  await button('View findings').click();
   await expect(openWorkspace).toBeVisible();
   expect(starts()).toBe(prior);
   await button('Not a match for ' + join(projects, 'false-match')).click();
@@ -297,7 +305,7 @@ test('a local First Look starts with the chosen folder and nothing else', async 
   await expect(panel).toContainText('saved review may have changed');
   await page.unroute(endpoint);
   await shot('21-stop-after-save');
-  await button('First Look').click();
+  await button('View findings').click();
   await expect(openWorkspace).toBeVisible();
   await expect(panel).not.toContainText('false-match');
   expect(actions.some(a => /^(refine|discover|share)/.test(a))).toBe(false);

@@ -3,9 +3,136 @@ import { prepareVisit } from './base-place.js';
 import { button, node, icon } from './personal-vault.js';
 import { guideLook } from './category-look-guide.js';
 
+const categoryKey = name => name.toLowerCase().trim().replace(/\s+/g, ' ');
+
+function invitationCopy(name, reviewed) {
+  if (!name)
+    return [
+      'What would you like to explore?',
+      'Pick one category. Then choose which folders to look through.'
+    ];
+  if (reviewed) return ['Your review is ready', 'Open your saved findings without a new scan.'];
+  switch (categoryKey(name)) {
+    case 'music production':
+      return [
+        'What are you working on in the studio?',
+        'I’ll look for recording sessions and mixes, then suggest a way to track your projects.'
+      ];
+    case 'music':
+      return [
+        'Looking for music projects?',
+        'I’ll look for recordings and mixes, then suggest a way to track your songs.'
+      ];
+    case 'video':
+    case 'video production':
+      return [
+        'How do your videos come together?',
+        'I’ll look for footage, edits and exports, then suggest a way to follow each video through production.'
+      ];
+    case 'software development':
+    case 'software':
+      return [
+        'Which folders belong to the same project?',
+        'I’ll look for repositories and development tools, then suggest a way to track your projects.'
+      ];
+    case 'photos':
+    case 'photography':
+      return [
+        'What happens after a shoot?',
+        'I’ll look for shoots and edits, then suggest a way to organize your photos.'
+      ];
+    case 'finance':
+    case 'tax':
+      return [
+        'Which records do you need to find again?',
+        'I’ll use folder names and file types to suggest how to group records without opening documents.'
+      ];
+    case 'travel':
+      return [
+        'Planning a trip or keeping memories?',
+        'I’ll look for travel plans and maps, then suggest a way to group them by trip.'
+      ];
+    case 'writing':
+      return [
+        'What are you writing?',
+        'I’ll look for manuscripts and notes, then suggest how to keep drafts and research connected.'
+      ];
+    case 'gardening':
+      return [
+        'What are you growing?',
+        'I’ll check your folders for clues and help you decide what to track in the garden.'
+      ];
+    default:
+      return [
+        'What would you like to keep track of?',
+        'I’ll look for related material, ask about your goals and suggest a way to organize it.'
+      ];
+  }
+}
+
+function portraitFor(hq) {
+  const portrait = node('span', '', 'hc-portrait');
+  portrait.setAttribute('aria-hidden', 'true');
+  const assistant = window.PersonalAssistantPanel?._state?.personalAssistant;
+  if (assistant?.hq_workspace_id === hq && window.AgentAvatar?.markup) {
+    const appearance = assistant.appearance;
+    portrait.innerHTML = window.AgentAvatar.markup(
+      {
+        name: assistant.display_name,
+        appearance,
+        character: window.CharacterCatalog?.get?.(appearance?.character?.catalog_id)
+      },
+      { size: 40 }
+    );
+  } else portrait.append(icon('search'));
+  return portrait;
+}
+
+// Only the person can pick which category to open. Rendering the invitation
+// and choosing among categories never start a scan or a model turn.
+export function lookInvitation(options, names, cancel) {
+  const { saved, hq, screen, body, actions } = options;
+  const name = names.length === 1 ? names[0] : '';
+  const hasReview = label => saved.saved_looks?.includes(label);
+  const reviewed = name && hasReview(name);
+  const [title, copy] = invitationCopy(name, reviewed);
+  const invitation = node('div', '', 'hc-invite');
+  const message = node('div');
+  message.append(node('strong', title), node('small', copy));
+  const label = reviewed ? 'View findings' : name ? 'Explore ' + name : 'Explore a category';
+  const open = button(label, () => {
+    if (name) return firstLook(options, name);
+    screen('What should we explore?', 'Choose one category to start with.');
+    for (const category of names) {
+      const choice = button('', () => firstLook(options, category));
+      choice.className = 'hc-choose-category';
+      choice.setAttribute('aria-label', category);
+      const count = saved.folders.filter(f => f.category === category).length;
+      const text = node('span');
+      text.append(
+        node('strong', category),
+        node(
+          'small',
+          hasReview(category)
+            ? 'View findings'
+            : count
+              ? count + (count === 1 ? ' folder' : ' folders')
+              : 'Choose a folder from Home'
+        )
+      );
+      choice.append(text, icon('arrow'));
+      body.append(choice);
+    }
+    actions.append(button('Back', cancel), button('Done', options.finish, true));
+  });
+  open.append(icon('arrow'));
+  invitation.append(portraitFor(hq), message, open);
+  return invitation;
+}
+
 // One instance per visit. A previous selection can be reviewed again, but
 // only Start or Refresh launches a new look. Git consent is never reused.
-export function firstLook(
+function firstLook(
   {
     hq,
     dialog,
@@ -68,6 +195,10 @@ export function firstLook(
     if (!data.look_revision) return;
     saved.revision = data.look_revision;
     hasSnapshot = !!data.look;
+    const reviews = new Set(saved.saved_looks);
+    if (hasSnapshot) reviews.add(category);
+    else reviews.delete(category);
+    saved.saved_looks = [...reviews];
     selected.clear();
     excluded.clear();
     options = new Map(data.choices.map(row => [row.path, row]));
@@ -88,8 +219,9 @@ export function firstLook(
     back();
   };
   function focus() {
+    if (saved.categories.length < 2) return;
     const label = node('label', 'Category');
-    const menu = pick(saved.categories, 'First Look category');
+    const menu = pick(saved.categories, 'Category to explore');
     menu.value = category;
     menu.addEventListener('change', () => open(menu.value));
     label.append(menu);
@@ -98,7 +230,7 @@ export function firstLook(
   // Aborting fetch cannot roll back a write that already committed.
   // Keep the picks only while the original revision is still current.
   async function stopped(cancel) {
-    screen('First Look', 'Checking the saved review…');
+    screen('Explore ' + category, 'Checking the saved review…');
     try {
       const latest = await request('open');
       if (!dialog.open) return;
@@ -112,7 +244,7 @@ export function firstLook(
     }
     dialog.removeEventListener('close', stop);
     await refresh(
-      'The saved review may have changed before Stop. Reopen First Look to check the latest findings.'
+      'The saved review may have changed before Stop. Reopen the category to check the latest findings.'
     );
   }
   async function load(action, fields, done, cancel, guidance) {
@@ -123,7 +255,7 @@ export function firstLook(
     if (guidance) guidance.progress();
     else
       screen(
-        scanning ? 'Looking through ' + category + '…' : 'First Look',
+        scanning ? 'Looking through ' + category + '…' : 'Explore ' + category,
         scanning ? 'This review ends if you stop or close this window.' : 'Checking your choices…'
       );
     actions.append(
@@ -145,7 +277,7 @@ export function firstLook(
         // The server completed the review. Stop must no longer appear to
         // cancel a committed change while navigation is still loading.
         accept(data);
-        screen('First Look · ' + category, 'Checking related workspaces…');
+        screen('Findings for ' + category, 'Checking related workspaces…');
         actions.append(button('Back to categories', leave));
         tree = [];
         try {
@@ -180,6 +312,7 @@ export function firstLook(
     guideLook({
       look,
       category,
+      portrait: () => portraitFor(hq),
       screen,
       body,
       actions,
@@ -209,11 +342,13 @@ export function firstLook(
     void load('look-open', {}, data => (data.look ? show(data) : choose()), leave);
   }
   function choose() {
-    screen(
-      'First Look',
-      'Scan locally without a model, or explore with your Assistant. Both start with a local scan. You decide which findings the Assistant can examine before anything is sent.'
-    );
+    screen('Explore ' + category);
     focus();
+    const intro = node('div', '', 'hc-speaker');
+    const message = node('div');
+    message.append(node('strong', 'Where should I look?'), node('p', invitationCopy(category)[1]));
+    intro.append(portraitFor(hq), message);
+    body.append(intro);
     const bar = node('div', '', 'hc-bar');
     const browse = button('Browse Home', () => browseAt([]));
     browse.prepend(icon('folder'));
@@ -237,7 +372,7 @@ export function firstLook(
       list.append(
         node(
           'small',
-          'No matches yet. Browse Home to choose a folder without adding it to this category.',
+          'No matches yet. Browse Home to choose a folder to review. Your category will stay as it is.',
           'hc-empty'
         )
       );
@@ -254,11 +389,16 @@ export function firstLook(
       list,
       node(
         'div',
-        'Only the selected folders and up to 3 levels inside each. Ori checks names, file types and project markers, up to 500 folders or 5,000 entries. It skips hidden folders, links and cloud-only items. Your files and Assistant memory stay unchanged.',
+        'Ori checks names, file types and project markers up to 3 levels deep in the folders you choose. It skips hidden folders, links and cloud-only items and stops at 500 folders or 5,000 entries.',
         'hc-provider'
+      ),
+      node(
+        'small',
+        'Both options start locally. Scan locally uses no model. With your Assistant, you choose which findings to share first. Your files and Assistant memory stay unchanged.',
+        'hc-guide-note'
       )
     );
-    if (category.toLowerCase() === 'software') {
+    if (['software', 'software development'].includes(categoryKey(category))) {
       const git = check('Verify Git checkouts this time', false, on => {
         verify = on;
       });
@@ -326,7 +466,7 @@ export function firstLook(
   const total = (n, kind) => n + ' ' + kind + (n === 1 ? '' : 's');
   function show({ look }) {
     screen(
-      'First Look · ' + category,
+      'Findings for ' + category,
       look.reviewed && !look.rows.length
         ? 'You dismissed all findings.'
         : look.omitted
@@ -349,7 +489,7 @@ export function firstLook(
     const tools = node('div', '', 'hc-bar hc-overview');
     const forget = button('Forget findings', () => {
       screen(
-        'Forget this First Look?',
+        'Forget these findings?',
         'This removes the saved review for ' +
           category +
           '. Your corrections, categories and files stay in place.'

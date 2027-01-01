@@ -86,7 +86,7 @@ func (s *Server) guideSnapshot(ctx context.Context, store homecategories.Store, 
 
 func (s *Server) categoryGuide(w http.ResponseWriter, r *http.Request, store homecategories.Store, scope string, t lookTarget, action, key string, req lookRequest) {
 	ctx := r.Context()
-	const changed = "This review changed or expired. Reopen First Look and check what to share."
+	const changed = "This review changed or expired. Reopen the category and check what to share."
 	look, reader, ok := s.guideSnapshot(ctx, store, scope, t)
 	if look == nil {
 		orihttp.Conflict(w, changed)
@@ -137,8 +137,13 @@ func (s *Server) categoryGuide(w http.ResponseWriter, r *http.Request, store hom
 		return
 	}
 	out := map[string]any{"step": step}
+	if step.Action == "focus" {
+		out["focus"] = guide.Focus()
+	}
 	if step.Action != "finish" {
 		out["review"] = s.lookGuides.issue(target, guide)
+	} else if revision, ok := guide.Revision(); ok {
+		out["revise"] = s.lookGuides.issue(target, revision)
 	}
 	orihttp.Success(w, out)
 }

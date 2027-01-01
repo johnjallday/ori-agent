@@ -124,3 +124,65 @@ func TestGuideBindsQuestionToAnswerChoices(t *testing.T) {
 		t.Fatal(s, err)
 	}
 }
+
+func TestGuideFocusRevisionUsesOnlyInspectedEvidence(t *testing.T) {
+	look := Look{Rows: []Finding{{Location: Location{Path: "Hidden"}}, {Location: Location{Path: "Harbor"}}, {Location: Location{Path: "Unexamined"}}}}
+	const category = "Music Production"
+	var g Guide
+	if _, err := g.Payload(category, look, []int{1, 2}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Advance(`{"action":"inspect","folders":[1],"text":"Check the sessions."}`); err != nil {
+		t.Fatal(err)
+	}
+	if payload, err := g.Payload(category, look, nil, ""); err != nil || !strings.Contains(payload, "My own music") {
+		t.Fatal(payload, err)
+	}
+	if _, err := g.Advance(`{"action":"focus","folders":[2]}`); err == nil {
+		t.Fatal("asked about uninspected evidence")
+	}
+	q, err := g.Advance(`{"action":"focus","folders":[1],"text":"Other question?"}`)
+	if err != nil || q.Text != "" || g.Focus().Choices[1] != "Client work" {
+		t.Fatal(q, err)
+	}
+	if _, err := g.Payload(category, look, nil, "include"); err == nil {
+		t.Fatal("accepted answer to another question")
+	}
+	if _, err := g.Payload(category, look, nil, "My own music"); err != nil {
+		t.Fatal(err)
+	}
+	const finish = `{"action":"finish","folders":[1],"text":"One recording project.","preview":{"title":"Track songs","description":"Choose a stage for each song.","field":"Stage","choices":["Recording","Mixing"]}}`
+	for _, bad := range []string{
+		strings.Replace(finish, "Mixing", "recording", 1),
+		strings.Replace(finish, "Mixing", "/private", 1),
+		strings.Replace(finish, "Mixing", "", 1),
+		strings.Replace(finish, "finish", "inspect", 1),
+		strings.Replace(finish, "Stage", "Stage\",\"command\":\"Open", 1),
+	} {
+		if _, err := g.Advance(bad); err == nil {
+			t.Fatal(bad)
+		}
+	}
+	if step, err := g.Advance(finish); err != nil || step.Preview == nil || step.Preview.Title != "Track songs" || step.Folders[0] != 1 {
+		t.Fatal(step, err)
+	}
+	revision, ok := g.Revision()
+	if !ok {
+		t.Fatal("missing revision")
+	}
+	if _, err := revision.Payload(category, look, []int{0}, "Client work"); err == nil {
+		t.Fatal("expanded approval")
+	}
+	next, err := revision.Payload(category, look, nil, "Client work")
+	if err != nil || strings.Contains(next, "Hidden") || strings.Contains(next, "Unexamined") || !strings.Contains(next, `"canInspect":false`) || !strings.Contains(next, `"canAsk":false`) || !strings.Contains(next, `"answer":"Client work"`) {
+		t.Fatal(next, err)
+	}
+	for _, bad := range []string{
+		`{"action":"ask","folders":[1]}`,
+		`{"action":"inspect","folders":[2],"text":"Check another."}`,
+	} {
+		if _, err := revision.Advance(bad); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}

@@ -19,7 +19,8 @@ type clues struct {
 
 var categoryClues = map[string]clues{
 	"software":    {"software code repos repositories programming projects", ".go .rs .py .js .ts .java .cpp .swift .rb .cs .tsx .jsx", folderdigest.ShapeCode},
-	"music":       {"music songs albums audio recordings mixes beats sessions", ".mp3 .flac .aiff .aif .m4a .wav .mid .midi .ogg", folderdigest.ShapeAudio},
+	"music":       {"music songs albums audio recordings mixes beats sessions", ".mp3 .flac .aiff .aif .m4a .wav .mid .midi .ogg .rpp .logicx .als .flp .ptx", folderdigest.ShapeAudio},
+	"video":       {"video videos episodes episode footage edits exports clips voice audio renders", ".mov .mp4 .m4v .mxf .webm .mkv .prproj .drp .fcpxml .aep .srt .wav", ""},
 	"photography": {"photos pictures photography portraits shoots images", ".heic .jpg .jpeg .png .raw .dng .cr2 .nef .arw .tiff .xmp .lrcat", ""},
 	"travel":      {"travel trips flights itinerary itineraries vacations bookings hotels tickets", ".gpx .kml .kmz .pkpass", ""},
 	"writing":     {"writing manuscripts drafts novels essays chapters", ".md .doc .docx .pages .odt .rtf .tex .scriv", folderdigest.ShapeManuscript},
@@ -27,12 +28,23 @@ var categoryClues = map[string]clues{
 	"tax":         {"tax taxes taxation returns w2 1099 irs", ".txf .tax .tax2024 .tax2025 .tax2026", ""},
 }
 
-func rules(category string) (clues, bool) {
-	name := strings.ToLower(category)
-	if name == "photos" {
-		name = "photography"
+func categoryKind(category string) string {
+	name := strings.ToLower(strings.Join(strings.Fields(category), " "))
+	switch name {
+	case "photos":
+		return "photography"
+	case "music production":
+		return "music"
+	case "software development":
+		return "software"
+	case "video production":
+		return "video"
 	}
-	rule, ok := categoryClues[name]
+	return name
+}
+
+func rules(category string) (clues, bool) {
+	rule, ok := categoryClues[categoryKind(category)]
 	return rule, ok
 }
 

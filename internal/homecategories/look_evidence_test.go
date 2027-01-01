@@ -23,6 +23,9 @@ func TestCategoryLookExplainsCluesWithoutReadingSource(t *testing.T) {
 	for _, tc := range []struct{ kind, path, clue string }{
 		{"Software", "Source/go.mod", "Go module"},
 		{"Music", "Sessions/private.rpp", "REAPER session"},
+		{"Music Production", "Harbor Lights/private.rpp", "1 × .rpp"},
+		{"Software Development", "Source/go.mod", "Go module"},
+		{"Video Production", "Episode 03/private.mp4", ".mp4"},
 		{"Photography", "Shoots/private.nef", ".nef"},
 		{"Photos", "Pictures/private.jpg", ".jpg"},
 		{"Travel", "Trips/private.pkpass", ".pkpass"},

@@ -245,7 +245,7 @@ func (b Boundary) Inspect(ctx context.Context, roots []Location) (Look, error) {
 	for _, r := range roots {
 		w.visit(ctx, r, 0)
 	}
-	if b.CheckGit && strings.EqualFold(b.Category, "Software") {
+	if b.CheckGit && categoryKind(b.Category) == "software" {
 		w.checkGit(ctx)
 	}
 	if err := ctx.Err(); err != nil {

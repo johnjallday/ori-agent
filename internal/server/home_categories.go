@@ -12,6 +12,23 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
+// The Categories sheet needs only the names of categories with saved reviews.
+// The look endpoints recheck folder access before returning findings.
+type categoryReviewView struct {
+	homecategories.Review
+	SavedLooks []string `json:"saved_looks,omitempty"`
+}
+
+func localCategoryReview(review homecategories.Review, looks map[string]homecategories.SavedLook) categoryReviewView {
+	view := categoryReviewView{Review: review}
+	for _, name := range review.Categories {
+		if _, ok := looks[name]; ok {
+			view.SavedLooks = append(view.SavedLooks, name)
+		}
+	}
+	return view
+}
+
 func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	owner, ok := s.chatFolderOwner(r)
@@ -86,7 +103,7 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 			}
 			orihttp.Success(w, map[string]any{"categories": items})
 		} else {
-			orihttp.Success(w, d.Review)
+			orihttp.Success(w, localCategoryReview(d.Review, d.Looks))
 		}
 		return
 	}
@@ -159,6 +176,6 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		orihttp.InternalError(w, "Couldn’t save your changes. Try again.")
 	default:
-		orihttp.Success(w, review)
+		orihttp.Success(w, localCategoryReview(review, d.Looks))
 	}
 }

@@ -1,5 +1,5 @@
 import { reviewProviderMemory } from './memory-provider.js';
-import { firstLook } from './category-first-look.js';
+import { lookInvitation } from './category-first-look.js';
 import { categoryIdeas } from './category-ideas.js';
 import { categoryRequest } from './category-places.js';
 import { prepareVisit } from './base-place.js';
@@ -80,6 +80,8 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
   );
   dialog.classList.add('home-categories');
   const close = dialog.querySelector('.pv-close');
+  const eyebrow = dialog.querySelector('.pv-eyebrow');
+  const defaultEyebrow = eyebrow.textContent;
   close.setAttribute('aria-label', 'Close');
   close.replaceChildren(icon('x'));
   // Defaults belong to a fresh local scan only. Review replaces these with
@@ -126,11 +128,13 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
     document.removeEventListener('personal-assistant:status', ownerChanged);
   });
 
-  function screen(title, description) {
+  function screen(title, description, section = defaultEyebrow) {
     dialog.querySelector('.hc-other')?.remove();
+    eyebrow.textContent = section;
     heading.textContent = title;
     heading.tabIndex = -1;
-    body.replaceChildren(node('p', description));
+    body.replaceChildren();
+    if (description) body.append(node('p', description));
     actions.replaceChildren();
     error.textContent = '';
     body.scrollTop = 0;
@@ -736,28 +740,27 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
     }
   }
 
-  function lookButton(name) {
-    return button('First Look', () =>
-      firstLook(
-        {
-          hq,
-          refresh,
-          dialog,
-          body,
-          actions,
-          error,
-          screen,
-          saved,
-          request,
-          back,
-          finish,
-          check,
-          folderCheck,
-          folderInfo,
-          pick
-        },
-        name
-      )
+  function invitation(names, cancel = back) {
+    return lookInvitation(
+      {
+        hq,
+        refresh,
+        dialog,
+        body,
+        actions,
+        error,
+        screen,
+        saved,
+        request,
+        back,
+        finish,
+        check,
+        folderCheck,
+        folderInfo,
+        pick
+      },
+      names,
+      cancel
     );
   }
 
@@ -769,35 +772,35 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
         await refresh(e.message);
         return;
       }
-      screen(
-        'Categories saved',
-        'These names are saved on this device. Your folders and Assistant memory are unchanged.'
-      );
-      const chips = node('div', '', 'hc-examples hc-kept');
-      for (const label of labels) chips.append(node('span', label));
-      const next = node('section');
-      next.append(
-        node('h3', 'Match folders now or later'),
-        node(
-          'small',
-          'You can finish here. Matching asks your Assistant for a separate set of suggestions, with your approval.'
-        )
-      );
-      const look = node('div', '', 'hc-bar hc-overview');
-      look.append(
-        lookButton(labels[0]),
-        node(
-          'small',
-          'Explore one category with your Assistant or scan locally, even without matches.'
-        )
-      );
-      body.append(chips, look, next);
-      actions.append(
-        button('View categories', back),
-        button('Match folders', () => refine({ matching: true, approved: labels, previous })),
-        button('Done', finish, true)
-      );
+      showSavedIdeas(labels, previous);
     });
+  }
+
+  function showSavedIdeas(labels, previous) {
+    screen(
+      'Categories saved',
+      'These names are saved on this device. Your folders and Assistant memory are unchanged.'
+    );
+    const chips = node('div', '', 'hc-examples hc-kept');
+    for (const label of labels) chips.append(node('span', label));
+    const next = node('section');
+    next.append(
+      node('h3', 'Match folders'),
+      node(
+        'small',
+        'Ask your Assistant to suggest where ungrouped folders belong. You choose which matches to keep.'
+      )
+    );
+    body.append(
+      chips,
+      invitation(labels, () => showSavedIdeas(labels, previous)),
+      next
+    );
+    actions.append(
+      button('View categories', back),
+      button('Match folders', () => refine({ matching: true, approved: labels, previous })),
+      button('Done', finish, true)
+    );
   }
 
   function suggestions(rows, targets, failure = '') {
@@ -903,24 +906,16 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
       name,
       shared
         ? 'Your Assistant remembers this category name.'
-        : 'Saved on this device. Assistant memory is off for this category.'
+        : 'Saved locally · Assistant memory is off for this category'
     );
+    const status = body.firstElementChild;
+    status.className = 'hc-category-status';
+    status.prepend(icon(shared ? 'memory' : 'locked'));
     const all = button('All categories', () => {
       focusName = undefined;
       back();
     });
-    const tools = node('div', '', 'hc-bar hc-overview');
-    tools.append(lookButton(name));
-    if (ungrouped.length) {
-      tools.append(
-        button('Add folders', () => addFolders(name, ungrouped)),
-        button('Match folders', () => refine({ matching: true, approved: [name] }))
-      );
-    } else {
-      tools.append(button('Choose locations', choose));
-    }
-    if (undoHere && saved.can_undo) tools.append(button('Undo', () => edit({ kind: 'undo' })));
-    body.append(tools);
+    body.append(invitation([name]));
     groupRow(name, members, true);
     if (!members.length)
       body.append(
@@ -932,6 +927,19 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
           'hc-empty'
         )
       );
+    const tools = node('div', '', 'hc-bar hc-folder-tools');
+    if (ungrouped.length) {
+      const add = button('Add folders', () => addFolders(name, ungrouped));
+      add.prepend(icon('plus'));
+      tools.append(
+        add,
+        button('Match folders', () => refine({ matching: true, approved: [name] }))
+      );
+    } else {
+      tools.append(button('Choose locations', choose));
+    }
+    if (undoHere && saved.can_undo) tools.append(button('Undo', () => edit({ kind: 'undo' })));
+    body.append(tools);
     const work = node('section', '', 'hc-related');
     const bar = node('div', '', 'hc-bar');
     bar.append(node('h3', 'Related workspaces'), node('span', String(related.length), 'hc-count'));
@@ -1102,7 +1110,7 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
     const tools = node('div', '', 'hc-bar hc-tools');
     if (categories.length && !names.length) tools.append(summary);
     if (names.length) body.append(summary);
-    if (categories.length) tools.append(lookButton(categories[0]));
+    if (categories.length) body.append(invitation(categories));
     tools.append(button('New category', () => change('create')));
     if (result.can_undo) tools.append(button('Undo', () => edit({ kind: 'undo' })));
     body.append(tools);

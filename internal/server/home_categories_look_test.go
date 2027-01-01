@@ -72,6 +72,12 @@ func TestCategoryLookOnlyStartsInExactReviewedLocation(t *testing.T) {
 	req["action"] = "look-open"
 	for _, action := range []string{"navigation", "open"} {
 		isolated := localMemoryPost(t, f, path, map[string]any{"action": action, "hq": f.hqID}, 200)
+		if action == "open" && fmt.Sprint(isolated["saved_looks"]) != "[Software]" {
+			t.Fatal("missing review state in the local sheet", isolated)
+		}
+		if action == "navigation" && isolated["saved_looks"] != nil {
+			t.Fatal("Places must not expose saved reviews", isolated)
+		}
 		if strings.Contains(fmt.Sprint(isolated), "ori-agent") {
 			t.Fatal(isolated)
 		}

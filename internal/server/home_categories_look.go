@@ -82,7 +82,7 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 		return
 	}
 	expired := func() {
-		orihttp.Conflict(w, "This folder choice changed or expired. Reopen First Look and choose again.")
+		orihttp.Conflict(w, "This folder choice changed or expired. Reopen the category and choose again.")
 	}
 	result := map[string]any{}
 	boundary.Category = req.Category

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 const GuideLimit = 40
@@ -32,15 +33,82 @@ type Guide struct {
 	inspected []int
 	question  []int
 	comparing bool
+	focus     *GuideFocus
+	revising  bool
 	answer    string
 	rounds    int
 }
 
 type GuideStep struct {
-	Action  string `json:"action"`
-	Folders []int  `json:"folders"`
-	Text    string `json:"text"`
+	Action  string        `json:"action"`
+	Folders []int         `json:"folders"`
+	Text    string        `json:"text"`
+	Preview *GuidePreview `json:"preview,omitempty"`
 }
+
+// The model may select a focus question but cannot write the question or
+// button labels. The same choices are used to validate the user's answer.
+type GuideFocus struct {
+	Question string   `json:"question"`
+	Choices  []string `json:"choices"`
+}
+
+func focusFor(category string) *GuideFocus {
+	switch categoryKind(category) {
+	case "music":
+		return &GuideFocus{"Are you recording your own music or working on client projects?", []string{"My own music", "Client work", "A mix of both"}}
+	case "video":
+		return &GuideFocus{"Are you producing a recurring series?", []string{"Yes, one series", "Separate productions", "A mix of both"}}
+	case "software":
+		return &GuideFocus{"Do you manage these projects together?", []string{"One product", "Separate projects", "A mix of both"}}
+	case "photography":
+		return &GuideFocus{"What do you usually do with these photos?", []string{"Deliver to clients", "Build my portfolio", "Keep personal photos"}}
+	case "finance", "tax":
+		return &GuideFocus{"Are these personal or business records?", []string{"Personal", "Business", "Both"}}
+	case "travel":
+		return &GuideFocus{"What are you keeping track of?", []string{"An upcoming trip", "Past trips", "Both"}}
+	case "writing":
+		return &GuideFocus{"Is this material for one long project?", []string{"One manuscript", "Several pieces", "Research only"}}
+	case "gardening":
+		return &GuideFocus{"What would be useful to keep track of?", []string{"What I planted", "Garden upkeep", "Both"}}
+	default:
+		return &GuideFocus{"What would you like help with?", []string{"Finding things again", "Tracking work in progress", "Grouping related material"}}
+	}
+}
+
+// A preview describes one editable column in a temporary local list. No
+// commands, preselected values, paths or additional folder IDs are accepted.
+type GuidePreview struct {
+	Title       string   `json:"title"`
+	Description string   `json:"description"`
+	Field       string   `json:"field"`
+	Choices     []string `json:"choices"`
+}
+
+func (p GuidePreview) valid() bool {
+	if !plainLabel(p.Title, 80) || !plainLabel(p.Description, 220) || !plainLabel(p.Field, 40) || len(p.Choices) < 2 || len(p.Choices) > 6 {
+		return false
+	}
+	for i, value := range p.Choices {
+		if !plainLabel(value, 40) || slices.ContainsFunc(p.Choices[:i], func(other string) bool { return strings.EqualFold(value, other) }) {
+			return false
+		}
+	}
+	return true
+}
+
+// A changed answer authorizes a single new synthesis, never another inspection.
+// Inclusion decisions require fresh sharing to bring an excluded folder back.
+func (g Guide) Revision() (Guide, bool) {
+	if g.answer == "" || (!g.comparing && g.focus == nil) {
+		return Guide{}, false
+	}
+	g.answer = ""
+	g.revising = true
+	return g, true
+}
+
+func (g Guide) Focus() *GuideFocus { return g.focus }
 
 type guideDetails struct {
 	Files    int      `json:"files"`
@@ -57,11 +125,12 @@ type guideFolder struct {
 }
 
 func (g Guide) allowed(n int) bool {
-	return n > 0 && n <= len(g.selection) && (g.answer != "exclude" || !slices.Contains(g.question, n))
+	return n > 0 && n <= len(g.selection) && (!g.revising || slices.Contains(g.inspected, n)) &&
+		(g.answer != "exclude" || !slices.Contains(g.question, n))
 }
 
 func (g Guide) canInspect() bool {
-	if g.rounds >= 2 {
+	if g.revising || g.rounds >= 2 {
 		return false
 	}
 	for i := range g.selection {
@@ -87,6 +156,8 @@ func (g *Guide) Payload(category string, l Look, selection []int, answer string)
 		valid := answer == "include" || answer == "exclude"
 		if g.comparing {
 			valid = answer == "related" || answer == "separate"
+		} else if g.focus != nil {
+			valid = slices.Contains(g.focus.Choices, answer)
 		}
 		if !valid {
 			return "", ErrEdit
@@ -102,7 +173,12 @@ func (g *Guide) Payload(category string, l Look, selection []int, answer string)
 		Ask      bool          `json:"canAsk"`
 		Question []int         `json:"askedAbout,omitempty"`
 		Answer   string        `json:"answer,omitempty"`
+		Focus    *GuideFocus   `json:"focus,omitempty"`
 	}{Category: category, Inspect: g.canInspect(), Ask: g.rounds > 0 && len(g.question) == 0, Question: g.question, Answer: g.answer}
+	if input.Ask {
+		g.focus = focusFor(category)
+	}
+	input.Focus = g.focus
 	options := l.GuideChoices(category)
 	for i, index := range g.selection {
 		if !slices.Contains(options, index) || slices.Contains(g.selection[:i], index) {
@@ -142,7 +218,10 @@ func (g *Guide) Advance(content string) (GuideStep, error) {
 	if decodeReply(content, 4096, &step) != nil || len(step.Folders) > 12 {
 		return GuideStep{}, errReply
 	}
-	if step.Action == "ask" || step.Action == "compare" {
+	if step.Preview != nil && (step.Action != "finish" || len(step.Folders) == 0 || !step.Preview.valid()) {
+		return GuideStep{}, errReply
+	}
+	if step.Action == "ask" || step.Action == "compare" || step.Action == "focus" {
 		// The host words both the question and the answers. A model asking
 		// something else in free text must never change the meaning of a click.
 		step.Text = ""
@@ -154,7 +233,7 @@ func (g *Guide) Advance(content string) (GuideStep, error) {
 			return GuideStep{}, errReply
 		}
 		seen := slices.Contains(g.inspected, n)
-		if step.Action == "inspect" && seen || (step.Action == "finish" || step.Action == "compare") && !seen {
+		if step.Action == "inspect" && seen || (step.Action == "finish" || step.Action == "compare" || step.Action == "focus") && !seen {
 			return GuideStep{}, errReply
 		}
 	}
@@ -165,12 +244,18 @@ func (g *Guide) Advance(content string) (GuideStep, error) {
 		}
 		g.rounds++
 		g.inspected = append(g.inspected, step.Folders...)
-	case "ask", "compare":
+	case "ask", "compare", "focus":
 		if g.rounds == 0 || len(g.question) > 0 || len(step.Folders) == 0 {
 			return GuideStep{}, errReply
 		}
 		if step.Action == "compare" && len(step.Folders) < 2 {
 			return GuideStep{}, errReply
+		}
+		if step.Action == "focus" && g.focus == nil {
+			return GuideStep{}, errReply
+		}
+		if step.Action != "focus" {
+			g.focus = nil
 		}
 		g.comparing = step.Action == "compare"
 		g.question = slices.Clone(step.Folders)
