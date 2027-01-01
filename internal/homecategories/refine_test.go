@@ -2,6 +2,7 @@ package homecategories
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -44,9 +45,65 @@ func TestHomeCategoriesRefinementOnlyReviewedLabels(t *testing.T) {
 	if got, err := p.Payload(s); err != nil || got != `{"folders":["Masters"],"examples":[{"name":"Releases","category":"Music"}]}` {
 		t.Fatal(got, err)
 	}
-	for _, ids := range [][]string{nil, {"d"}, {"a", "a"}, {"deleted"}, {"c"}, {"e"}, {"f"}, {"g"}, {"ignored"}, make([]string, 21)} {
+	for _, ids := range [][]string{nil, {"d"}, {"a", "a"}, {"deleted"}, {"c"}, {"e"}, {"f"}, {"g"}, {"ignored"}, make([]string, 101)} {
 		if _, err := p.Payload(Selection{IDs: ids}); err == nil {
 			t.Errorf("accepted %q", ids)
+		}
+	}
+}
+
+func TestHomeCategoriesGeneratedFoldersStayOutOfSavedPreviews(t *testing.T) {
+	d := refinementDoc()
+	d.Review.Folders = []Folder{
+		{"a", "/home/__pycache__", ""}, {"b", "/home/__MACOSX", ""},
+		{"c", "/home/node_modules", "Music"}, {"p", "/home/Projects", ""},
+		{"f", "/home/a/Filed", ""}, {"g", "/home/b/Filed", ""},
+	}
+	p := d.Refinement()
+	if len(p.Examples) != 0 || len(p.Folders) != 3 {
+		t.Fatal(p)
+	}
+	s := Selection{IDs: []string{"p", "f", "g"}, RetrySmaller: true}
+	if data, err := p.Payload(s); err != nil || data != `{"folders":["Projects","Filed","Filed"]}` {
+		t.Fatal(data, err)
+	}
+	if _, err := p.Batches(Selection{IDs: []string{"a"}}); err == nil {
+		t.Fatal("accepted a stale cache folder")
+	}
+}
+
+func TestHomeCategoriesBatchSizesAndRetryScope(t *testing.T) {
+	p := Document{}.Refinement()
+	if p.Limit != 100 || p.RetryLimit != 20 {
+		t.Fatal(p)
+	}
+	s := Selection{Examples: true}
+	for i := range 147 {
+		name := fmt.Sprintf("Folder %d", i)
+		p.Folders = append(p.Folders, Candidate{name, name})
+		s.IDs = append(s.IDs, name)
+	}
+	b, err := p.Batches(s)
+	if err != nil || len(b) != 2 || len(b[0].IDs) != 100 || len(b[1].IDs) != 47 || b[1].SmallerBatches() != nil {
+		t.Fatal(b, err)
+	}
+	if _, err := p.Payload(s); err == nil {
+		t.Fatal("oversized request")
+	}
+	s.RetrySmaller = true
+	b, err = p.Batches(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retries := b[1].SmallerBatches()
+	if len(retries) != 3 {
+		t.Fatal(retries)
+	}
+	for i, size := range []int{20, 20, 7} {
+		r := retries[i]
+		start := 100 + i*20
+		if !reflect.DeepEqual(r.IDs, s.IDs[start:start+size]) || !r.Examples || r.Categories || r.SmallerBatches() != nil {
+			t.Fatal(r)
 		}
 	}
 }

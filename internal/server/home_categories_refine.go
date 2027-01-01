@@ -4,13 +4,16 @@ import (
 	"context"
 	"crypto/rand"
 	_ "embed"
+	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/homecategories"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 )
 
@@ -94,7 +97,7 @@ func (s *Server) refineHomeCategories(w http.ResponseWriter, r *http.Request, bi
 			orihttp.BadRequest(w, "Choose ungrouped folders from the preview.")
 			return
 		}
-	} else if len(selection.IDs) != 0 || selection.Categories || selection.Examples {
+	} else if len(selection.IDs) != 0 || selection.Categories || selection.Examples || selection.RetrySmaller {
 		orihttp.BadRequest(w, "Start a new review to change the selected names.")
 		return
 	}
@@ -129,13 +132,12 @@ func (s *Server) refineHomeCategories(w http.ResponseWriter, r *http.Request, bi
 	turn, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	reply, err := reader.Ask(turn, categorizeFoldersSkill, payload)
-	if err != nil || turn.Err() != nil || reply == nil || len(reply.ToolCalls) != 0 {
-		orihttp.ServiceUnavailable(w, "Your Assistant couldn’t suggest categories. Your grouping hasn’t changed.")
+	if ctx.Err() != nil {
 		return
 	}
-	rows, err := batch.ParseSuggestions(reply.Content)
-	if err != nil {
-		orihttp.ServiceUnavailable(w, "The suggestions couldn’t be verified. Your grouping hasn’t changed.")
+	limited := categoryRequestLimited(turn, reply, err)
+	if !limited && (err != nil || turn.Err() != nil || reply == nil || len(reply.ToolCalls) != 0) {
+		orihttp.ServiceUnavailable(w, "Your Assistant couldn’t suggest categories. Your grouping hasn’t changed.")
 		return
 	}
 	latest, ok := s.Handlers.Session.CategoryReader(ctx, owner)
@@ -143,9 +145,46 @@ func (s *Server) refineHomeCategories(w http.ResponseWriter, r *http.Request, bi
 		orihttp.Conflict(w, changed)
 		return
 	}
-	result := map[string]any{"suggestions": rows}
-	if len(batches) > 1 {
-		result["next"] = s.categoryReviews.issue(target, batches[1:])
+	// Return a continuation for each call, even after a limit. Stop cancels
+	// the remaining work and every request rechecks the approved destination.
+	result := map[string]any{}
+	pending := batches[1:]
+	if limited {
+		smaller := batch.SmallerBatches()
+		if len(smaller) == 0 {
+			orihttp.ServiceUnavailable(w, "The request was too long or timed out. Try fewer folder names.")
+			return
+		}
+		result["retry_count"] = len(smaller)
+		pending = append(smaller, pending...)
+	} else {
+		rows, err := batch.ParseSuggestions(reply.Content)
+		if err != nil {
+			orihttp.ServiceUnavailable(w, "The suggestions couldn’t be verified. Your grouping hasn’t changed.")
+			return
+		}
+		result["suggestions"] = rows
+		result["reviewed"] = len(batch.IDs)
+	}
+	if len(pending) > 0 {
+		result["next"] = s.categoryReviews.issue(target, pending)
 	}
 	orihttp.Success(w, result)
+}
+
+func categoryRequestLimited(turn context.Context, reply *llm.ChatResponse, err error) bool {
+	if reply != nil && len(reply.ToolCalls) != 0 {
+		return false
+	}
+	if failure, ok := llm.AsProviderError(err); ok {
+		return failure.Category == llm.CategoryContextLength || failure.Category == llm.CategoryTimeout
+	}
+	if err != nil || reply == nil {
+		return errors.Is(err, context.DeadlineExceeded) || errors.Is(turn.Err(), context.DeadlineExceeded)
+	}
+	switch strings.ToLower(reply.FinishReason) {
+	case llm.FinishReasonLength, "max_tokens", "model_context_window_exceeded":
+		return true
+	}
+	return false
 }

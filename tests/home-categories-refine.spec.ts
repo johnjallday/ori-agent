@@ -58,10 +58,12 @@ test('Home Categories reviews one approval across batches, then lets the person 
     const turn = JSON.parse(body);
     const skill = turn.messages?.[0]?.content?.includes('name: categorize-folders');
     let content = 'OK';
+    let finish = 'stop';
     if (skill) {
       calls.push(turn);
       if (mode === 'wait') return;
       const sent = JSON.parse(turn.messages.at(-1).content);
+      if (mode === 'limit' && sent.folders.length > 20) finish = 'length';
       const rows = sent.folders.map((name: string, i: number) => ({
         folder: i + 1,
         category: name === 'Masters' ? 'Music' : 'Touring',
@@ -78,7 +80,7 @@ test('Home Categories reviews one approval across batches, then lets the person 
     res.end(
       JSON.stringify({
         model: turn.model,
-        choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }]
+        choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: finish }]
       })
     );
   });
@@ -216,10 +218,11 @@ test('Home Categories reviews one approval across batches, then lets the person 
     await shot('27-refine-stop');
     await button('Stop').click();
     await expect(category('Live Shows')).toHaveValue('');
-    // A real, multi-batch scan. One name will be held back by the person.
+    // Exclude generated folders locally and hold back one name by hand.
     await page.setViewportSize({ width: 1366, height: 900 });
     expect(realpathSync(folder)).toBe(folder);
     for (let n = 1; n <= 44; n++) mkdirSync(join(folder, 'Set ' + n));
+    for (const name of ['__pycache__', 'node_modules', '__MACOSX']) mkdirSync(join(folder, name));
     let deep = join(folder, 'Set 1');
     for (const part of ['a', 'b', 'c', 'beyond']) {
       deep = join(deep, part);
@@ -232,14 +235,17 @@ test('Home Categories reviews one approval across batches, then lets the person 
       await button('Scan with Assistant').click();
       await expect(panel).toContainText('Review names to send');
       await expect(panel).toContainText('48 selected');
+      await expect(panel).not.toContainText('__pycache__');
       await expect(panel.getByLabel('Include examples')).not.toBeChecked();
       await expect(panel.getByLabel('Include category names')).not.toBeChecked();
       await check('Private').uncheck();
       await expect(panel).toContainText('47 selected');
-      await expect(button('Allow 3 requests')).toBeEnabled();
+      await expect(panel).toContainText('stand-in-one (lmstudio) · 1 request');
+      await expect(panel).toContainText('Up to 3 extra requests');
+      await expect(button('Allow with retries')).toBeEnabled();
     };
     await scanWithAssistant();
-    await shot('33-assistant-preview');
+    await shot('38-one-request');
     await panel.locator('.hc-report summary').click();
     await expect(panel).toContainText('Depth limit');
     await expect(panel).toContainText('Cloud-only items');
@@ -250,41 +256,57 @@ test('Home Categories reviews one approval across batches, then lets the person 
     await expect(category('Masters')).toHaveValue('');
     expect(calls).toHaveLength(5);
     await scanWithAssistant();
-    await button('Allow 3 requests').click();
+    await button('Allow with retries').click();
     await expect.poll(() => calls.length).toBe(6);
-    await expect(panel).toContainText('Request 1 of 3');
+    await expect(panel).toContainText('Request 1 of 1');
     await button('Stop').click();
     await expect(panel).toContainText('Assistant stopped');
-    mode = 'suggest';
+    mode = 'limit';
     await scanWithAssistant();
     expect(calls).toHaveLength(6);
-    failAt = 8;
-    await button('Allow 3 requests').click();
-    await expect(panel).toContainText('1 of 3 requests completed');
+    await panel.getByLabel('Retry smaller groups').uncheck();
+    await button('Allow once').click();
+    await expect(panel).toContainText('The request was too long or timed out');
+    expect(calls).toHaveLength(7);
+    await scanWithAssistant();
+    failAt = 10;
+    await button('Allow with retries').click();
+    await expect(panel).toContainText('20 of 47 names reviewed');
     await expect(panel).toContainText(
-      'Request 2 failed. You can still review the 20 earlier suggestions.'
+      'Request 3 failed. You can still review the 20 earlier suggestions.'
     );
     await expect(panel.locator('.hc-suggestion')).toHaveCount(20);
-    expect(calls).toHaveLength(8);
-    await shot('35-interrupted-batch');
+    expect(calls).toHaveLength(10);
+    await shot('39-interrupted-retry');
     await button('Discard').click();
     await expect(category('Masters')).toHaveValue('');
     await scanWithAssistant();
-    await button('Allow 3 requests').click();
-    await expect(panel).toContainText('Assistant reviewed 47 folder names in 3 requests');
-    const payloads = calls.slice(8).map(call => JSON.parse(call.messages[1].content));
-    expect(payloads.map(data => data.folders.length)).toEqual([20, 20, 7]);
+    await button('Allow with retries').click();
+    await expect(panel).toContainText('47 folder names in 4 requests including 3 smaller retries');
+    const payloads = calls.slice(10).map(call => JSON.parse(call.messages[1].content));
+    expect(payloads.map(data => data.folders.length)).toEqual([47, 20, 20, 7]);
     for (const data of payloads) expect(Object.keys(data)).toEqual(['folders']);
-    const sentNames = payloads.flatMap(data => data.folders);
+    const sentNames = payloads.slice(1).flatMap(data => data.folders);
+    expect(sentNames).toEqual(payloads[0].folders);
     expect(new Set(sentNames).size).toBe(47);
+    expect(sentNames).not.toContain('__pycache__');
     expect(sentNames).not.toContain('Private');
     expect(sentNames).not.toContain('Releases');
+    await expect(panel.locator('.hc-suggestion')).toHaveCount(47);
+    await shot('40-smaller-retries');
+    await button('Discard').click();
+    mode = 'suggest';
+    await page.setViewportSize({ width: 390, height: 844 });
+    await scanWithAssistant();
+    await shot('41-one-request-narrow');
+    await button('Allow with retries').click();
+    await expect(panel).toContainText('Assistant reviewed 47 folder names in 1 request');
+    expect(calls).toHaveLength(15);
+    expect(JSON.parse(calls[14].messages[1].content)).toEqual({ folders: sentNames });
     await expect(panel).toContainText('Already grouped · 2');
     await expect(panel).toContainText('Still ungrouped · 1');
     await expect(panel.locator('.hc-suggestion')).toHaveCount(47);
-    await shot('36-combined-review');
-    await page.setViewportSize({ width: 390, height: 844 });
-    await shot('37-combined-narrow');
+    await shot('42-review-narrow');
     await button('Apply selected').click();
     await expect(category('Masters')).toHaveValue('Music');
     await expect(category('Private')).toHaveValue('');
@@ -299,7 +321,7 @@ test('Home Categories reviews one approval across batches, then lets the person 
     await expect(category('Set 44')).toHaveValue('');
     await expect(category('Releases')).toHaveValue('Music');
     await expect(panel).not.toContainText('47 applied');
-    expect(calls).toHaveLength(11);
+    expect(calls).toHaveLength(15);
     await button('Done').click();
     await expect(panel).toHaveCount(0);
     expect(await workspaces()).toEqual(before);

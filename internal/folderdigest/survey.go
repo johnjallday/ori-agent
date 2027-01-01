@@ -434,6 +434,9 @@ var packageExtensions = map[string]bool{
 // notes what was passed over. It stats the folder and nothing in it. unseen says
 // the folder holds something of the person's that was not looked at.
 func (v *surveyor) admit(dir string, entry os.DirEntry) (admitted, unseen bool) {
+	if v.opts.SelectedOnly && IsGeneratedDirectory(entry.Name()) {
+		return false, false
+	}
 	if packageExtensions[strings.ToLower(filepath.Ext(entry.Name()))] {
 		return false, false
 	}
@@ -461,6 +464,16 @@ func (v *surveyor) admit(dir string, entry os.DirEntry) (admitted, unseen bool) 
 		v.seen[identity] = true
 	}
 	return true, false
+}
+
+// IsGeneratedDirectory covers unambiguous tooling and archive artifacts.
+// General names like bin, logs or Projects may be useful to the person.
+func IsGeneratedDirectory(name string) bool {
+	switch name {
+	case "__pycache__", "__MACOSX", "node_modules":
+		return true
+	}
+	return false
 }
 
 func (v *surveyor) skipped(info os.FileInfo) bool {

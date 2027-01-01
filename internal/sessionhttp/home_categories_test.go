@@ -10,7 +10,8 @@ import (
 )
 
 func TestHomeCategoriesOnlyGroupsSelectedLocations(t *testing.T) {
-	h, _ := scanFixture(t, "Documents/Tax Returns/2026.pdf", "Documents/Demos/track.wav", "Documents/Records/go.mod", "Desktop/Releases/", "Desktop/Live/show.rpp", "Downloads/Private/salary.pdf")
+	h, _ := scanFixture(t, "Documents/Tax Returns/2026.pdf", "Documents/Demos/track.wav", "Documents/Records/go.mod", "Desktop/Releases/", "Desktop/Live/show.rpp", "Downloads/Private/salary.pdf",
+		"Documents/__pycache__/a.pyc", "Desktop/__MACOSX/extra/", "Desktop/Releases/__pycache__/ignored.py")
 	for _, keys := range [][]string{nil, {"documents", "documents"}, {"../Desktop"}, {"/tmp"}} {
 		if _, err := h.ScanCategories(t.Context(), "owner", keys); err == nil {
 			t.Fatalf("accepted %v", keys)
@@ -47,7 +48,7 @@ func TestHomeCategoriesEmptyAndUnavailableAreDifferent(t *testing.T) {
 }
 
 func TestHomeCategoriesChooseOnlyVisibleHomeChildren(t *testing.T) {
-	h, home := scanFixture(t, "Projects/Studio/take.wav", "Tax Returns/form.pdf", "Elsewhere/Private/salary.pdf", "Music/demo.rpp", ".keys/secret", "Library/Private/", "Applications/Example.app/", "Trash/old/", "Ori Workspaces/Agents/", "DAW.app/", "node_modules/Tool/")
+	h, home := scanFixture(t, "Projects/Studio/take.wav", "Tax Returns/form.pdf", "Elsewhere/Private/salary.pdf", "Music/demo.rpp", ".keys/secret", "Library/Private/", "Applications/Example.app/", "Trash/old/", "Ori Workspaces/Agents/", "DAW.app/", "node_modules/Tool/", "__pycache__/", "__MACOSX/")
 	if err := os.Symlink(filepath.Join(home, "Elsewhere"), filepath.Join(home, "Alias")); err != nil {
 		t.Fatal(err)
 	}

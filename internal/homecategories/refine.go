@@ -10,15 +10,20 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/sensitive"
 )
 
-const maxFolders = 20
+const (
+	maxFolders   = 100
+	retryFolders = 20
+)
 
 // Refinement is a local checklist. Only Payload can turn a selection into
 // model input. Neither the browser nor the model supplies paths to read.
 type Refinement struct {
 	Limit      int         `json:"limit"`
+	RetryLimit int         `json:"retry_limit"`
 	Folders    []Candidate `json:"folders"`
 	Categories []string    `json:"categories,omitempty"`
 	Examples   []Example   `json:"examples,omitempty"`
@@ -44,7 +49,7 @@ func plainLabel(s string, limit int) bool {
 }
 
 func (d Document) Refinement() Refinement {
-	p := Refinement{Limit: maxFolders, Folders: []Candidate{}}
+	p := Refinement{Limit: maxFolders, RetryLimit: retryFolders, Folders: []Candidate{}}
 	for _, name := range d.Review.Categories {
 		if len(p.Categories) < 30 && plainLabel(name, 60) {
 			p.Categories = append(p.Categories, name)
@@ -52,7 +57,8 @@ func (d Document) Refinement() Refinement {
 	}
 	for _, f := range d.Review.Folders {
 		name := filepath.Base(f.Path)
-		if !plainLabel(name, 160) {
+		// Older saved scans can still contain generated directories.
+		if !plainLabel(name, 160) || folderdigest.IsGeneratedDirectory(name) {
 			continue
 		}
 		correction, decided := d.Corrections[f.ID]
@@ -67,9 +73,10 @@ func (d Document) Refinement() Refinement {
 }
 
 type Selection struct {
-	IDs        []string `json:"ids"`
-	Categories bool     `json:"categories"`
-	Examples   bool     `json:"examples"`
+	IDs          []string `json:"ids"`
+	Categories   bool     `json:"categories"`
+	Examples     bool     `json:"examples"`
+	RetrySmaller bool     `json:"retry_smaller"`
 }
 
 // Batches validates the whole approval before sending the first name.
@@ -88,11 +95,26 @@ func (p Refinement) Batches(s Selection) ([]Selection, error) {
 		}
 		delete(available, id)
 	}
+	return s.split(maxFolders), nil
+}
+
+func (s Selection) split(limit int) []Selection {
 	var batches []Selection
-	for ids := range slices.Chunk(s.IDs, maxFolders) {
-		batches = append(batches, Selection{IDs: ids, Categories: s.Categories, Examples: s.Examples})
+	for ids := range slices.Chunk(s.IDs, limit) {
+		batch := s
+		batch.IDs = ids
+		batches = append(batches, batch)
 	}
-	return batches, nil
+	return batches
+}
+
+// SmallerBatches can only subdivide an approved batch once.
+func (s Selection) SmallerBatches() []Selection {
+	if !s.RetrySmaller || len(s.IDs) <= retryFolders {
+		return nil
+	}
+	s.RetrySmaller = false
+	return s.split(retryFolders)
 }
 
 // Folder numbers refer only to the order of this one request. Identical
@@ -157,7 +179,9 @@ func (s Selection) ParseSuggestions(reply string) ([]Suggestion, error) {
 			Reason   string `json:"reason"`
 		} `json:"suggestions"`
 	}
-	if len(reply) > 24<<10 || !utf8.ValidString(reply) {
+	// Allow the same bounded space per 20 suggestions for longer replies.
+	groups := (len(s.IDs) + retryFolders - 1) / retryFolders
+	if len(reply) > groups*(24<<10) || !utf8.ValidString(reply) {
 		return nil, errReply
 	}
 	// Some local models wrap an otherwise exact JSON reply in a code block.

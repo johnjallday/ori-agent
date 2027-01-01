@@ -424,7 +424,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         return;
       }
       const { model, review, options } = preview;
-      const { folders, limit, categories = [], examples = [] } = options;
+      const { folders, limit, retry_limit: retryLimit, categories = [], examples = [] } = options;
       screen(
         fromScan ? 'Review names to send' : 'Refine with Assistant',
         (fromScan
@@ -439,14 +439,17 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         destination,
         node(
           'div',
-          'Only checked names and examples will be sent, up to ' +
+          'Only checked names and examples go to the model, up to ' +
             limit +
-            ' folders per request. No paths, file contents or chat history. The provider may retain what you send.'
+            ' folders per request. Paths, files and chat history stay private. The provider may retain what you send.'
         ),
         node('small', 'This won’t change Assistant memory.')
       );
       body.append(notice);
-      const selection = { ids: [], categories: false, examples: false };
+      const selection = { ids: [], categories: false, examples: false, retry_smaller: false };
+      const retry = check('Retry smaller groups on size limits or timeouts', true, update);
+      const retryDetail = node('small');
+      retry.lastChild.append(retryDetail);
       const allow = button('Allow once', () => askAssistant(review, selection, limit), true);
       const list = node('section');
       const bar = node('div', '', 'hc-bar');
@@ -475,9 +478,22 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         selection.ids = folders.filter((_, i) => inputs[i].checked).map(f => f.id);
         const n = selection.ids.length;
         const requests = Math.ceil(n / limit);
+        const tail = n % limit;
+        const extra =
+          Math.floor(n / limit) * Math.ceil(limit / retryLimit) +
+          (tail > retryLimit ? Math.ceil(tail / retryLimit) : 0);
+        if (extra && !retry.isConnected) notice.append(retry);
+        if (!extra) retry.remove();
+        selection.retry_smaller = !!extra && retry.firstChild.checked;
+        retryDetail.textContent =
+          'Up to ' + extra + ' extra requests of ' + retryLimit + ' names or fewer.';
         destination.textContent =
           model + ' · ' + requests + (requests === 1 ? ' request' : ' requests');
-        allow.textContent = requests > 1 ? 'Allow ' + requests + ' requests' : 'Allow once';
+        allow.textContent = selection.retry_smaller
+          ? 'Allow with retries'
+          : requests > 1
+            ? 'Allow ' + requests + ' requests'
+            : 'Allow once';
         count.textContent = n + ' selected';
         all.textContent = n === folders.length ? 'Clear all' : 'Select all';
         allow.disabled = !n;
@@ -510,9 +526,16 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
   }
 
   async function askAssistant(review, selection, limit) {
-    const total = Math.ceil(selection.ids.length / limit);
+    let total = Math.ceil(selection.ids.length / limit);
+    let retries = 0;
     const rows = [];
     let completed = 0;
+    let reviewed = 0;
+    const coverage = () =>
+      reviewed +
+      ' of ' +
+      selection.ids.length +
+      (selection.ids.length === 1 ? ' name reviewed' : ' names reviewed');
     screen(
       'Asking your Assistant…',
       'Stop to cancel the remaining requests. The provider may already have received names from the current request.'
@@ -525,20 +548,30 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     actions.append(
       button('Stop', () => {
         current.abort();
-        assistantStatus =
-          'Assistant stopped · ' + completed + ' of ' + total + ' requests completed';
+        assistantStatus = 'Assistant stopped · ' + coverage();
         void run(() => refresh());
       })
     );
     try {
       let next = review;
       while (completed < total) {
-        progress.textContent = 'Request ' + (completed + 1) + ' of ' + total;
+        progress.textContent =
+          (retries ? 'Using smaller groups · ' : '') +
+          'Request ' +
+          (completed + 1) +
+          ' of ' +
+          total;
         const data = { revision: saved.revision, review: next };
         if (!completed) data.selection = selection;
         const result = await request(completed ? 'refine-next' : 'refine', data, current.signal);
         if (current.signal.aborted || !dialog.open) return;
-        rows.push(...result.suggestions);
+        if (result.retry_count && selection.retry_smaller) {
+          total += result.retry_count;
+          retries += result.retry_count;
+        } else {
+          rows.push(...result.suggestions);
+          reviewed += result.reviewed;
+        }
         completed++;
         next = result.next;
         if (completed < total && !next) throw Error('The Assistant review ended early.');
@@ -549,12 +582,12 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         (selection.ids.length === 1 ? ' folder name' : ' folder names') +
         ' in ' +
         total +
-        (total === 1 ? ' request' : ' requests');
+        (total === 1 ? ' request' : ' requests') +
+        (retries ? ' including ' + retries + ' smaller retries' : '');
       suggestions(rows);
     } catch (e) {
       if (current.signal.aborted || !dialog.open) return;
-      assistantStatus =
-        'Assistant review incomplete · ' + completed + ' of ' + total + ' requests completed';
+      assistantStatus = 'Assistant review incomplete · ' + coverage();
       // A later provider failure should not lose earlier verified replies.
       // Recheck owner and revision before showing anything from those replies.
       const revision = saved.revision;
