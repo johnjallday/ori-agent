@@ -53,7 +53,7 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 			orihttp.Forbidden(w, "Reopen Categories with your active Assistant.")
 			return
 		}
-		orihttp.Success(w, map[string]any{"locations": locations})
+		orihttp.Success(w, locations)
 		return
 	}
 	store := homecategories.Store{DB: s.Storage.SessionStore.DB().DB}

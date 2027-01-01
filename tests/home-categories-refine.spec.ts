@@ -120,6 +120,8 @@ test('Home Categories asks once, then lets the person edit and undo', async ({
       });
     };
     await page.locator('[data-home-categories]').click();
+    await expect(panel.locator('.hc-home .hc-full-path')).toHaveText(home);
+    await expect(panel).toContainText('No other available folders in Home.');
     await expect(check('Documents')).toBeChecked();
     for (const name of ['Desktop', 'Downloads', 'Music']) await check(name).uncheck();
     await button('Scan once').click();

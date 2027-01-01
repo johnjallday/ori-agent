@@ -24,6 +24,16 @@ func TestHomeCategoriesPrivateUntilApprovedAndRevocable(t *testing.T) {
 	localMemoryPost(t, f, "/api/onboarding/skip", map[string]any{}, 200)
 	const path = "/api/personal-assistant/home-categories"
 	before, agents := len(f.builder.workspaceFileStore.CachedWorkspaces()), len(f.builder.st.ListAgents())
+	list := map[string]any{"hq": f.hqID, "action": "locations"}
+	if code, _ := f.call(t, http.MethodPost, path, list); code != 403 {
+		t.Fatal("nonlocal Home listing accepted", code)
+	}
+	if got := localMemoryPost(t, f, path, list, 200); got["home_path"] != home || got["locations"] == nil {
+		t.Fatal("missing Home directory or listing", got)
+	}
+	if opened := localMemoryPost(t, f, path, map[string]any{"hq": f.hqID, "action": "open"}, 200); opened["revision"] != "" || opened["home_path"] != nil {
+		t.Fatal("listing saved a review or exposed its path outside the chooser", opened)
+	}
 	req := map[string]any{"hq": f.hqID, "action": "scan", "roots": []string{"documents"}}
 	if code, _ := f.call(t, http.MethodPost, path, req); code != 403 {
 		t.Fatal("nonlocal request accepted", code)

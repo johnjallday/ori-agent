@@ -71,20 +71,25 @@ func (b categoryBoundary) choices(ctx context.Context, scope string) ([]homeChoi
 	return choices, nil
 }
 
-// CategoryLocations is called only when the user requests the Home list.
-// Display names stay local. Only selected names are kept after a scan.
-func (h *Handler) CategoryLocations(ctx context.Context, scope string) ([]homecategories.HomeLocation, error) {
+// HomeFolderList is local to the chooser. The path describes the directory
+// we listed and is never a selectable root or part of a saved review.
+type HomeFolderList struct {
+	HomePath  string                        `json:"home_path"`
+	Locations []homecategories.HomeLocation `json:"locations"`
+}
+
+func (h *Handler) CategoryLocations(ctx context.Context, scope string) (HomeFolderList, error) {
 	b, err := h.categoryBoundary()
 	if err != nil {
-		return nil, err
+		return HomeFolderList{}, err
 	}
 	choices, err := b.choices(ctx, scope)
 	if err != nil {
-		return nil, err
+		return HomeFolderList{}, err
 	}
-	out := make([]homecategories.HomeLocation, 0, len(choices))
+	out := HomeFolderList{HomePath: b.home, Locations: make([]homecategories.HomeLocation, 0, len(choices))}
 	for _, choice := range choices {
-		out = append(out, choice.HomeLocation)
+		out.Locations = append(out.Locations, choice.HomeLocation)
 	}
 	return out, nil
 }

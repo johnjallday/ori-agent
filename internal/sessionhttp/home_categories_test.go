@@ -51,10 +51,14 @@ func TestHomeCategoriesChooseOnlyVisibleHomeChildren(t *testing.T) {
 	if err := os.Symlink(filepath.Join(home, "Elsewhere"), filepath.Join(home, "Alias")); err != nil {
 		t.Fatal(err)
 	}
-	choices, err := h.CategoryLocations(t.Context(), "owner")
+	list, err := h.CategoryLocations(t.Context(), "owner")
 	if err != nil {
 		t.Fatal(err)
 	}
+	if list.HomePath != home {
+		t.Fatalf("listed %q, want %q", list.HomePath, home)
+	}
+	choices := list.Locations
 	keys := map[string]string{}
 	for _, c := range choices {
 		if !strings.HasPrefix(c.Key, "home:") || strings.Contains(c.Key, c.Name) {

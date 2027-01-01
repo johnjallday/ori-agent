@@ -150,8 +150,8 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         selected.size + ' of ' + (locations.length + homeLocations.length) + ' selected';
       all.textContent =
         selected.size === locations.length + homeLocations.length ? 'Clear all' : 'Select all';
-      all.disabled = show.disabled;
-      start.disabled = show.disabled || !selected.size;
+      all.disabled = reload.disabled;
+      start.disabled = reload.disabled || !selected.size;
     }
     function location(name, key, art) {
       const place = check(name, selected.has(key), on => {
@@ -164,12 +164,13 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     }
     const more = node('div', '', 'hc-home');
     const extra = node('div', '', 'hc-places hc-home-places');
-    const hint = node(
-      'small',
-      listedHome || saved?.revision
-        ? 'Only checked folders will be scanned.'
-        : 'Other folders in your Home directory will start checked when you show them.'
-    );
+    const header = node('div', '', 'hc-bar');
+    const reload = button('Refresh', loadHome);
+    reload.className = 'hc-link';
+    reload.setAttribute('aria-label', 'Refresh Home folders');
+    header.append(node('h3', 'Home folders'), reload);
+    const path = node('small', '', 'hc-full-path');
+    const hint = node('small');
     hint.setAttribute('role', 'status');
     const render = () => {
       grid.replaceChildren(
@@ -181,47 +182,45 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       extra.hidden = !homeLocations.length;
       update();
     };
-    const show = button(
-      homeLocations.length ? 'Refresh Home folders' : 'Show Home folders',
-      async () => {
-        show.disabled = true;
-        update();
-        hint.textContent = 'Listing Home folder names…';
-        error.textContent = '';
-        try {
-          const result = await request('locations');
-          if (!dialog.open || !body.contains(more)) return;
-          const current = new Set(result.locations.map(item => item.key));
-          let removed = false;
-          for (const key of selected) {
-            if (key.startsWith('home:') && !current.has(key)) {
-              selected.delete(key);
-              removed = true;
-            }
+    async function loadHome() {
+      const current = new AbortController();
+      controller = current;
+      reload.disabled = true;
+      update();
+      hint.textContent = 'Listing Home folders…';
+      try {
+        const result = await request('locations', {}, current.signal);
+        if (!dialog.open || !body.contains(more)) return;
+        const keys = new Set(result.locations.map(item => item.key));
+        let removed = false;
+        for (const key of selected) {
+          if (key.startsWith('home:') && !keys.has(key)) {
+            selected.delete(key);
+            removed = true;
           }
-          if (!saved.revision && !listedHome) {
-            for (const key of current) selected.add(key);
-          }
-          listedHome = true;
-          homeLocations = result.locations;
-          render();
-          show.textContent = 'Refresh Home folders';
-          hint.textContent = removed
-            ? 'A selected folder changed or disappeared. Review your choices before scanning.'
-            : homeLocations.length
-              ? 'Only checked folders will be scanned.'
-              : 'No other available folders in Home.';
-        } catch (e) {
-          hint.textContent = e.message;
-        } finally {
-          show.disabled = false;
-          update();
         }
+        // Refreshes and retries must never reselect a folder someone excluded.
+        if (!saved.revision && !listedHome) {
+          for (const key of keys) selected.add(key);
+        }
+        listedHome = true;
+        homeLocations = result.locations;
+        path.textContent = result.home_path;
+        render();
+        hint.textContent = removed
+          ? 'A selected folder changed or disappeared. Review your choices before scanning.'
+          : homeLocations.length
+            ? ''
+            : 'No other available folders in Home.';
+      } catch (e) {
+        if (!current.signal.aborted) hint.textContent = e.message;
+      } finally {
+        reload.disabled = false;
+        update();
       }
-    );
-    show.className = 'hc-link';
+    }
     render();
-    more.append(show, hint, extra);
+    more.append(header, path, hint, extra);
     const privacy = node('div', '', 'hc-privacy');
     const privacyText = node('div');
     privacyText.append(
@@ -246,6 +245,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       actions.append(button('Skip for now', finish));
     }
     actions.append(start);
+    void loadHome();
   }
 
   async function request(action, data, signal) {

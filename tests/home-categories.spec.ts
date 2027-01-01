@@ -81,10 +81,20 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
   const endpoint = '**/api/personal-assistant/home-categories';
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
   const location = (name: string) => panel.getByRole('checkbox', { name, exact: true });
+  const homePath = panel.locator('.hc-home .hc-full-path');
   const expectDefaults = async () => {
-    for (const name of ['Documents', 'Desktop', 'Downloads', 'Music'])
+    await expect(homePath).toHaveText(home);
+    await expect(homePath).toBeVisible();
+    for (const name of [
+      'Documents',
+      'Desktop',
+      'Downloads',
+      'Music',
+      'Compositions',
+      'Tax Archive'
+    ])
       await expect(location(name)).toBeChecked();
-    await expect(panel).toContainText('4 of 4 selected');
+    await expect(panel).toContainText('6 of 6 selected');
     await expect(button('Scan once')).toBeEnabled();
   };
   const scans: string[] = [];
@@ -124,6 +134,7 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     await expect(panel).toBeVisible({ timeout: 15000 });
     const before = await workspaceIDs();
     await expectDefaults();
+    expect(listings).toBe(1);
     await shot('01-choose');
     await button('Skip for now').click();
     expect(scans).toEqual([]);
@@ -147,26 +158,23 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     await expect(button('Scan once')).toBeDisabled();
     await button('Select all').click();
     await expectDefaults();
-    expect(listings).toBe(0);
-    await button('Show Home folders').click();
-    await expect(location('Compositions')).toBeChecked();
-    await expect(location('Tax Archive')).toBeChecked();
+    expect(listings).toBe(2);
     await expect(panel.locator('.hc-places input:not(:checked)')).toHaveCount(0);
     await expect(panel).not.toContainText('.ignored');
     await expect(panel).not.toContainText('Track Pack');
     await expect(panel).not.toContainText('Private records');
     await expect(button('Scan once')).toBeEnabled();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(homePath).toBeInViewport();
     await shot('31-home-defaults');
+    await page.setViewportSize({ width: 1366, height: 900 });
     expect(scans).toEqual([]);
     await button('Skip for now').click();
     await noPrompt();
     await page.goto('/?view=tree');
     await open();
     await expectDefaults();
-    await expect(panel).not.toContainText('Compositions');
     for (const name of ['Downloads', 'Music']) await location(name).uncheck();
-    await button('Show Home folders').click();
-    await expect(location('Compositions')).toBeChecked();
     await location('Tax Archive').uncheck();
     await button('Refresh Home folders').click();
     await expect(button('Refresh Home folders')).toBeEnabled();
@@ -197,6 +205,7 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
       await pending;
       await button('Stop scan').click();
       await expect(panel).toContainText('Scan stopped');
+      await expect(homePath).toHaveText(home);
       for (const name of ['Downloads', 'Music', 'Tax Archive'])
         await expect(location(name)).not.toBeChecked();
       await shot('14-stop');
@@ -322,14 +331,15 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
   await expect(category('Releases')).toHaveValue('Music');
   expect(await preview()).toEqual([]);
   await shot('07-revoked');
+  const priorListings = listings;
   await button('Choose locations').click();
+  await expect(homePath).toHaveText(home);
   await expect(panel.getByLabel('Compositions', { exact: true })).toBeChecked();
-  await expect(panel).not.toContainText('Tax Archive');
-  expect(listings).toBe(phase === 'after' ? 0 : 3);
-  for (const name of ['Downloads', 'Music']) await expect(location(name)).not.toBeChecked();
-  await button('Refresh Home folders').click();
-  await expect(location('Tax Archive')).not.toBeChecked();
-  await expect(location('Compositions')).toBeChecked();
+  await expect(location('Tax Archive')).toBeVisible();
+  expect(listings).toBe(priorListings + 1);
+  for (const name of ['Downloads', 'Music', 'Tax Archive'])
+    await expect(location(name)).not.toBeChecked();
+  await shot('32-home-reopened');
   await panel.getByLabel('Music', { exact: true }).check();
   // The server already saved this scan when Stop arrives. A fresh read
   // must show the partial result, even though the browser missed the reply.
