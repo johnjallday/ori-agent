@@ -79,8 +79,11 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
   const close = dialog.querySelector('.pv-close');
   close.setAttribute('aria-label', 'Close');
   close.replaceChildren(icon('x'));
-  const selected = new Set();
+  // Defaults belong to a fresh local scan only. Review replaces these with
+  // saved roots, and retrying a stopped scan keeps the person's exclusions.
+  const selected = new Set(locations.map(name => name.toLowerCase()));
   let homeLocations = [];
+  let listedHome = false;
   let controller;
   let saved;
   const back = () => review(saved);
@@ -124,40 +127,65 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
   function choose() {
     screen(
       'Choose where to look',
-      'Choose folders for a one-time scan. Ori groups them by name and file type without opening files or asking a model.'
+      'Uncheck any folders you want to skip. Ori scans once and groups folders by name and file type without opening files or asking a model.'
     );
     const grid = node('div', '', 'hc-places');
     const start = button('Scan once', scan, true);
-    start.disabled = !selected.size;
+    const bar = node('div', '', 'hc-bar');
+    const count = node('span', '', 'hc-count');
+    count.setAttribute('role', 'status');
+    const all = button('Clear all', () => {
+      const select = selected.size !== locations.length + homeLocations.length;
+      selected.clear();
+      if (select) {
+        for (const name of locations) selected.add(name.toLowerCase());
+        for (const { key } of homeLocations) selected.add(key);
+      }
+      render();
+    });
+    all.className = 'hc-link';
+    bar.append(count, all);
+    function update() {
+      count.textContent =
+        selected.size + ' of ' + (locations.length + homeLocations.length) + ' selected';
+      all.textContent =
+        selected.size === locations.length + homeLocations.length ? 'Clear all' : 'Select all';
+      all.disabled = show.disabled;
+      start.disabled = show.disabled || !selected.size;
+    }
     function location(name, key, art) {
       const place = check(name, selected.has(key), on => {
         if (on) selected.add(key);
         else selected.delete(key);
-        start.disabled = !selected.size;
+        update();
       });
       place.prepend(art);
       return place;
     }
-    for (const name of locations) grid.append(location(name, name.toLowerCase(), placeIcon(name)));
-
     const more = node('div', '', 'hc-home');
     const extra = node('div', '', 'hc-places hc-home-places');
     const hint = node(
       'small',
-      'List other folders in your Home directory by name. Only checked folders will be scanned.'
+      listedHome || saved?.revision
+        ? 'Only checked folders will be scanned.'
+        : 'Other folders in your Home directory will start checked when you show them.'
     );
     hint.setAttribute('role', 'status');
     const render = () => {
+      grid.replaceChildren(
+        ...locations.map(name => location(name, name.toLowerCase(), placeIcon(name)))
+      );
       extra.replaceChildren(
         ...homeLocations.map(({ name, key }) => location(name, key, icon('folder')))
       );
       extra.hidden = !homeLocations.length;
-      start.disabled = !selected.size;
+      update();
     };
     const show = button(
       homeLocations.length ? 'Refresh Home folders' : 'Show Home folders',
       async () => {
         show.disabled = true;
+        update();
         hint.textContent = 'Listing Home folder names…';
         error.textContent = '';
         try {
@@ -171,18 +199,23 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
               removed = true;
             }
           }
+          if (!saved.revision && !listedHome) {
+            for (const key of current) selected.add(key);
+          }
+          listedHome = true;
           homeLocations = result.locations;
           render();
           show.textContent = 'Refresh Home folders';
           hint.textContent = removed
             ? 'A selected folder changed or disappeared. Review your choices before scanning.'
             : homeLocations.length
-              ? 'Choose any other folders to include. Only checked folders will be scanned.'
+              ? 'Only checked folders will be scanned.'
               : 'No other available folders in Home.';
         } catch (e) {
           hint.textContent = e.message;
         } finally {
           show.disabled = false;
+          update();
         }
       }
     );
@@ -199,7 +232,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       )
     );
     privacy.append(icon('shield'), privacyText);
-    body.append(grid, more, privacy);
+    body.append(bar, grid, more, privacy);
     if (saved?.revision) {
       body.append(
         node(
@@ -382,7 +415,9 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       const { folders, limit, categories = [], examples = [] } = options;
       screen(
         'Refine with Assistant',
-        'Uncheck any folders you want to leave out. Your Assistant will suggest categories for the rest.'
+        'Choose up to ' +
+          limit +
+          ' ungrouped folder names. Your Assistant will suggest categories for you to review.'
       );
       const notice = node('div', '', 'hc-provider');
       notice.append(
@@ -402,26 +437,18 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       count.setAttribute('role', 'status');
       const all = button('Select all', () => {
         const checked = selection.ids.length !== folders.length;
-        for (const input of inputs) input.checked = checked;
+        for (const input of list.querySelectorAll('input')) input.checked = checked;
         update();
       });
       all.className = 'hc-link';
+      all.hidden = folders.length > limit;
       bar.append(node('h3', 'Folder names'), count, all);
       list.append(bar);
-      const overLimit = node('div', '', 'hc-warning');
-      const keep = button('Keep first ' + limit, () => {
-        for (const input of inputs.filter(input => input.checked).slice(limit))
-          input.checked = false;
-        update();
-      });
-      keep.className = 'hc-link';
-      overLimit.append('Select up to ' + limit + ' names per request. ', keep);
-      list.append(overLimit);
       const paths = new Map(saved.folders.map(f => [f.id, f.path]));
       const counts = new Map();
       for (const { name } of folders) counts.set(name, (counts.get(name) || 0) + 1);
       const inputs = folders.map(({ id, name }) => {
-        const label = check(name, true, update);
+        const label = check(name, false, update);
         // Disambiguate locally without sending paths.
         if (counts.get(name) > 1)
           label.lastChild.append(node('small', 'On this device · ' + paths.get(id)));
@@ -431,10 +458,10 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       function update() {
         selection.ids = folders.filter((_, i) => inputs[i].checked).map(f => f.id);
         const n = selection.ids.length;
-        overLimit.hidden = n <= limit;
+        for (const input of inputs) input.disabled = !input.checked && n >= limit;
         count.textContent = n + ' selected';
         all.textContent = n === folders.length ? 'Clear all' : 'Select all';
-        allow.disabled = !n || n > limit;
+        allow.disabled = !n;
       }
       update();
       body.append(list);
