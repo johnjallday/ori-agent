@@ -2,15 +2,20 @@ package homecategories
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/johnjallday/ori-agent/internal/directoryid"
 )
 
 // Verification is a separate opt-in. Never invoke Git, read HEAD, remotes or
 // config, or probe a pointer destination to discover another repository.
 func (w *walk) checkGit(ctx context.Context) {
+	w.Proofs = make(map[string]linkProof)
 	mains := map[string]Location{}
 	for _, row := range w.Rows {
 		if row.Git == "directory" {
@@ -29,7 +34,7 @@ func (w *walk) checkGit(ctx context.Context) {
 }
 
 func relativeTo(dir, value string) string {
-	if value == "" {
+	if value == "" || filepath.Clean(value) != value {
 		return ""
 	}
 	if filepath.IsAbs(value) {
@@ -44,6 +49,7 @@ func (w *walk) verifyCheckout(ctx context.Context, checkout Location, mains map[
 		return ""
 	}
 	defer func() { _ = work.Close() }()
+	stamp := pointerStamp(work, ".git")
 	pointer, ok := strings.CutPrefix(gitLine(work, ".git"), "gitdir: ")
 	if !ok || pointer == "" {
 		return ""
@@ -56,30 +62,74 @@ func (w *walk) verifyCheckout(ctx context.Context, checkout Location, mains map[
 	if !observed || filepath.Base(worktrees) != "worktrees" || folderNameInvalid(name) || ctx.Err() != nil {
 		return ""
 	}
-	// Open only from the selected main folder and only the three known
-	// components. Even a link back into the selected tree is ineligible.
-	base, err := w.open(repo)
+	dir, err := w.openAdmin(repo, name)
 	if err != nil {
 		return ""
 	}
-	defer func() { _ = base.Close() }()
-	dir := base
-	for _, component := range []string{".git", "worktrees", name} {
-		child, err := pinnedChild(dir, component)
-		if err != nil {
-			return ""
-		}
-		defer func(d *os.Root) { _ = d.Close() }(child)
-		dir = child
-	}
+	defer func() { _ = dir.Close() }()
+	proof := linkProof{name, stamp, pointerStamp(dir, "commondir"), pointerStamp(dir, "gitdir")}
 	if ctx.Err() != nil || relativeTo(admin, gitLine(dir, "commondir")) != common ||
 		relativeTo(admin, gitLine(dir, "gitdir")) != filepath.Join(checkout.Path, ".git") ||
-		w.location(repo.Path) != repo || w.location(checkout.Path) != checkout {
+		w.location(repo.Path) != repo || w.location(checkout.Path) != checkout || !proof.matches(work, dir) {
 		return ""
 	}
+	w.Proofs[checkout.ID] = proof
 	return repo.ID
 }
 
 func folderNameInvalid(name string) bool {
 	return !filepath.IsLocal(name) || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".icloud") || strings.ContainsAny(name, "/\\:")
+}
+
+// Persist only the administrative entry name and file metadata witnesses.
+// Reopening can invalidate a link but cannot read pointer contents again.
+type linkProof struct {
+	Name, Work, Common, Back string
+}
+
+func pointerStamp(dir *os.Root, name string) string {
+	info, err := dir.Lstat(name)
+	if err != nil || !pointerFile(info) {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%d/%d", directoryid.Witness(info), info.Size(), info.ModTime().UnixNano()))))
+}
+
+func (p linkProof) matches(work, admin *os.Root) bool {
+	return p.Work != "" && p.Common != "" && p.Back != "" && p.Work == pointerStamp(work, ".git") && p.Common == pointerStamp(admin, "commondir") && p.Back == pointerStamp(admin, "gitdir")
+}
+
+func (b Boundary) currentLink(checkout, repo Location, proof linkProof) bool {
+	if folderNameInvalid(proof.Name) {
+		return false
+	}
+	work, err := b.open(checkout)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = work.Close() }()
+	dir, err := b.openAdmin(repo, proof.Name)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = dir.Close() }()
+	return proof.matches(work, dir)
+}
+
+// Open only from the selected main folder and only the three known
+// components. Even a link back into the selected tree is ineligible.
+func (b Boundary) openAdmin(repo Location, name string) (*os.Root, error) {
+	dir, err := b.open(repo)
+	if err != nil {
+		return nil, err
+	}
+	for _, component := range []string{".git", "worktrees", name} {
+		child, err := pinnedChild(dir, component)
+		_ = dir.Close()
+		if err != nil {
+			return nil, err
+		}
+		dir = child
+	}
+	return dir, nil
 }

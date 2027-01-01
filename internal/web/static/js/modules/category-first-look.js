@@ -1,9 +1,12 @@
+import { relatedWorkspaces } from './category-places.js';
+import { prepareVisit } from './base-place.js';
 import { button, node, icon } from './personal-vault.js';
 
-// One instance per visit. Selection belongs to this screen alone, never to
-// discovery, matching, memory, or a later visit.
+// One instance per visit. A previous selection can be reviewed again, but
+// only Start or Refresh launches a new look. Git consent is never reused.
 export function firstLook(
   {
+    hq,
     dialog,
     body,
     actions,
@@ -11,6 +14,7 @@ export function firstLook(
     screen,
     saved,
     request,
+    refresh,
     back,
     finish,
     check,
@@ -26,11 +30,24 @@ export function firstLook(
   const excluded = new Map();
   const under = (path, parent) => path.startsWith(parent + (parent.startsWith('/') ? '/' : '\\'));
   const covered = path => [...selected.keys()].some(root => under(path, root));
+  const included = path =>
+    selected.has(path) ||
+    (covered(path) && ![...excluded.keys()].some(skip => path === skip || under(path, skip)));
   function toggle(row, checked) {
     options.set(row.path, row);
     if (checked) {
+      // Checking a folder inside an exclusion selects only that folder.
+      // Never silently add its excluded parent or its siblings.
+      if ([...excluded.keys()].some(skip => under(row.path, skip) && covered(skip))) {
+        error.textContent =
+          'Uncheck the selected parent before choosing a folder inside an exclusion.';
+        return;
+      }
       excluded.delete(row.path);
-      if (!covered(row.path)) selected.set(row.path, row.id);
+      if (!covered(row.path)) {
+        for (const path of selected.keys()) if (under(path, row.path)) selected.delete(path);
+        selected.set(row.path, row.id);
+      }
     } else {
       selected.delete(row.path);
       excluded.set(row.path, row.id);
@@ -43,6 +60,24 @@ export function firstLook(
     };
   }
   let pending;
+  let hasSnapshot = false;
+  let tree = [];
+  function accept(data) {
+    if (!data.look_revision) return;
+    saved.revision = data.look_revision;
+    hasSnapshot = !!data.look;
+    selected.clear();
+    excluded.clear();
+    options = new Map(data.choices.map(row => [row.path, row]));
+    for (const row of data.picked || []) {
+      selected.set(row.path, row.id);
+      options.set(row.path, row);
+    }
+    for (const row of data.excluded || []) {
+      excluded.set(row.path, row.id);
+      options.set(row.path, row);
+    }
+  }
   const stop = () => pending?.abort();
   dialog.addEventListener('close', stop, { once: true });
   const leave = () => {
@@ -81,11 +116,39 @@ export function firstLook(
         { revision: saved.revision, look: { category, ...fields } },
         current.signal
       );
-      if (!current.signal.aborted && dialog.open) done(data);
+      // Resolve navigation from the same visible workspace tree as Places.
+      // No workspace information is stored with the snapshot.
+      if (data.look && !current.signal.aborted && dialog.open) {
+        // The server completed the review. Stop must no longer appear to
+        // cancel a committed change while navigation is still loading.
+        accept(data);
+        screen('First Look · ' + category, 'Checking related workspaces…');
+        actions.append(button('Back to categories', leave));
+        tree = [];
+        try {
+          const response = await fetch('/api/workspaces?tree=true', {
+            cache: 'no-store',
+            signal: current.signal
+          });
+          if (response.ok) tree = (await response.json()).folders || [];
+        } catch {
+          // The local review remains usable without workspace navigation.
+        }
+      }
+      if (!current.signal.aborted && dialog.open) {
+        if (!data.look) accept(data);
+        done(data);
+      }
     } catch (e) {
       if (!current.signal.aborted && dialog.open) {
-        cancel();
-        error.textContent = e.message;
+        if (action === 'look-browse') {
+          cancel();
+          error.textContent = e.message;
+        } else {
+          stop();
+          dialog.removeEventListener('close', stop);
+          await refresh(e.message);
+        }
       }
     }
   }
@@ -94,20 +157,12 @@ export function firstLook(
     selected.clear();
     excluded.clear();
     options.clear();
-    void load(
-      'look-open',
-      {},
-      ({ choices }) => {
-        options = new Map(choices.map(row => [row.path, row]));
-        choose();
-      },
-      leave
-    );
+    void load('look-open', {}, data => (data.look ? show(data) : choose()), leave);
   }
   function choose() {
     screen(
       'First Look',
-      'Choose one category to explore with your Assistant. This one-time review stays on this device and uses no model.'
+      'Choose one category to explore with your Assistant. Findings stay on this device. No model is used and access ends after this review.'
     );
     focus();
     const bar = node('div', '', 'hc-bar');
@@ -118,7 +173,7 @@ export function firstLook(
     list.append(bar);
     let verify = false;
     const start = button(
-      'Start First Look',
+      hasSnapshot ? 'Refresh findings' : 'Start First Look',
       () => load('look-start', { ...picks(), check_git: verify }, show, choose),
       true
     );
@@ -128,7 +183,7 @@ export function firstLook(
       count.textContent = selected.size + ' selected · Choose up to 12 separate folders';
       for (const input of list.querySelectorAll('input')) {
         const path = input.getAttribute('aria-label');
-        input.checked = selected.has(path) || (covered(path) && !excluded.has(path));
+        input.checked = included(path);
       }
     };
     if (!options.size)
@@ -141,14 +196,10 @@ export function firstLook(
       );
     for (const row of options.values())
       list.append(
-        folderCheck(
-          row,
-          selected.has(row.path) || (covered(row.path) && !excluded.has(row.path)),
-          checked => {
-            toggle(row, checked);
-            update();
-          }
-        )
+        folderCheck(row, included(row.path), checked => {
+          toggle(row, checked);
+          update();
+        })
       );
     update();
     list.append(count);
@@ -172,7 +223,11 @@ export function firstLook(
       );
       body.append(git);
     }
-    actions.append(button('Back to categories', leave), button('Skip for now', finish), start);
+    actions.append(
+      button('Back to categories', leave),
+      hasSnapshot ? button('Cancel', () => open(category)) : button('Skip for now', finish),
+      start
+    );
   }
   function browseAt(trail) {
     const parent = trail.at(-1);
@@ -188,20 +243,18 @@ export function firstLook(
         const confirm = button('Review selection', choose, true);
         const update = () => {
           confirm.textContent = 'Review selection (' + selected.size + ')';
+          for (const input of body.querySelectorAll('.hc-folder-choice input'))
+            input.checked = included(input.getAttribute('aria-label'));
         };
         for (const row of choices) {
           const item = node('div', '', 'hc-row');
           const inside = button('Open', () => browseAt([...trail, row]));
           inside.setAttribute('aria-label', 'Open ' + row.path);
           item.append(
-            folderCheck(
-              row,
-              selected.has(row.path) || (covered(row.path) && !excluded.has(row.path)),
-              checked => {
-                toggle(row, checked);
-                update();
-              }
-            ),
+            folderCheck(row, included(row.path), checked => {
+              toggle(row, checked);
+              update();
+            }),
             inside
           );
           body.append(item);
@@ -228,7 +281,9 @@ export function firstLook(
         ? look.rows.length
           ? 'Partial results. Some items were skipped.'
           : 'No folders were accessible.'
-        : total(look.rows.length, 'folder') + ' reviewed on this device.'
+        : look.rows.length
+          ? total(look.rows.length, 'folder') + ' · Saved on this device.'
+          : 'No findings left to show.'
     );
     focus();
     if (look.omitted) {
@@ -238,6 +293,47 @@ export function firstLook(
       if (look.omitted > look.gaps.length)
         gaps.append(node('small', 'Showing the first ' + look.gaps.length + ' omissions.'));
       body.append(gaps);
+    }
+    const tools = node('div', '', 'hc-bar hc-overview');
+    const forget = button('Forget findings', () => {
+      screen(
+        'Forget this First Look?',
+        'This removes the saved review for ' +
+          category +
+          '. Your corrections, categories and files stay in place.'
+      );
+      actions.append(
+        button('Cancel', () => open(category)),
+        button('Forget findings', () => load('look-forget', {}, choose, leave), true)
+      );
+    });
+    forget.className = 'hc-link';
+    tools.append(node('small', 'Refresh only when you choose.'), forget);
+    body.append(tools);
+    function visit(row, workspace) {
+      void load(
+        'look-open',
+        {},
+        data => {
+          const current = data.look?.rows.find(f => f.id === row.id && f.path === row.path);
+          const match =
+            current &&
+            (current.git !== 'pointer' || current.main) &&
+            relatedWorkspaces(tree, hq, [current]).find(
+              w => w.id === workspace.id && w.url === workspace.url
+            );
+          if (!match) {
+            if (data.look) show(data);
+            else choose();
+            error.textContent =
+              'This folder or workspace changed. The link is no longer available.';
+            return;
+          }
+          prepareVisit(match.id);
+          window.location.assign(match.url);
+        },
+        leave
+      );
     }
     const groups = new Map();
     const uncertain = [];
@@ -263,6 +359,21 @@ export function firstLook(
                 : 'No visible items';
       entry.append(folderInfo(row.path, summary));
       if (row.reasons?.length) entry.append(node('small', row.reasons.join(' · '), 'hc-reasons'));
+      if (row.git || row.reasons?.length) {
+        const tools = node('div', '', 'hc-bar hc-finding-tools');
+        if (row.git !== 'pointer' || row.main) {
+          for (const workspace of relatedWorkspaces(tree, hq, [row])) {
+            tools.append(button('Open ' + workspace.name, () => visit(row, workspace)));
+          }
+        }
+        const dismiss = button('Not a match', () =>
+          load('look-dismiss', { finding: row.id }, show, leave)
+        );
+        dismiss.className = 'hc-link';
+        dismiss.setAttribute('aria-label', 'Not a match for ' + row.path);
+        tools.append(dismiss);
+        entry.append(tools);
+      }
       for (const linked of groups.get(row.id) || []) render(linked, entry);
       parent.append(entry);
     }
@@ -295,7 +406,7 @@ export function firstLook(
     }
     actions.append(
       button('Back to categories', leave),
-      button('Choose folders', choose),
+      button('Review & refresh', choose),
       button('Done', finish, true)
     );
   }

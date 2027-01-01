@@ -13,6 +13,7 @@ import (
 )
 
 type lookRequest struct {
+	Finding  string   `json:"finding"`
 	CheckGit bool     `json:"check_git"`
 	Category string   `json:"category"`
 	Inside   string   `json:"inside"`
@@ -82,14 +83,21 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 		orihttp.Conflict(w, "This folder choice changed or expired. Reopen First Look and choose again.")
 	}
 	result := map[string]any{}
+	boundary.Category = req.Category
+	write := false
 	var choices []homecategories.Location
 	switch action {
 	case "look-open":
-		for _, f := range d.Review.Folders {
-			if f.Category == req.Category {
-				choices = append(choices, homecategories.Location{Path: f.Path, ID: f.ID})
-			}
+		// No discovery, refresh or pointer read on replay.
+	case "look-dismiss":
+		if d.Dismiss(req.Category, req.Finding) != nil {
+			expired()
+			return
 		}
+		write = true
+	case "look-forget":
+		delete(d.Looks, req.Category)
+		write = true
 	case "look-browse":
 		var parent homecategories.Location
 		if req.Inside != "" {
@@ -128,14 +136,25 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 			}
 			roots = append(roots, folder)
 		}
-		boundary.Category = req.Category
 		boundary.CheckGit = req.CheckGit
 		look, err := boundary.Inspect(ctx, roots)
 		if err != nil {
 			orihttp.BadRequest(w, "Choose 1–12 separate folders. Leave out a parent if you choose a folder inside it.")
 			return
 		}
-		result["look"] = look
+		d.RememberLook(boundary, look)
+		write = true
+	}
+	if action != "look-browse" {
+		// Resolve guards again after the foreground walk. Never commit an
+		// interrupted refresh or return results against changed policy.
+		fresh, err := s.Handlers.Session.CategoryLookBoundary(scope)
+		if err != nil || fresh.Home != boundary.Home {
+			expired()
+			return
+		}
+		fresh.Category = req.Category
+		write = d.Recheck(ctx, fresh) || write
 	}
 	if ctx.Err() != nil {
 		return
@@ -144,12 +163,30 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 		orihttp.Forbidden(w, "Reopen Categories with your active Assistant.")
 		return
 	}
-	if current, err := store.Read(ctx, scope); err != nil || current.Review.Revision != target.revision {
+	if write {
+		review, err := store.Save(ctx, scope, d)
+		if err != nil {
+			expired()
+			return
+		}
+		target.revision = review.Revision
+	} else if current, err := store.Read(ctx, scope); err != nil || current.Review.Revision != target.revision {
 		expired()
 		return
 	}
-	if action != "look-start" {
-		result["choices"] = s.lookChoices.offer(target, choices)
+	if action != "look-browse" {
+		result["look_revision"] = target.revision
+		if look := d.VisibleLook(req.Category); look != nil {
+			result["look"] = look
+			result["picked"] = s.lookChoices.offer(target, look.Roots)
+			result["excluded"] = s.lookChoices.offer(target, d.Looks[req.Category].Excluded)
+		}
+		for _, f := range d.Review.Folders {
+			if f.Category == req.Category {
+				choices = append(choices, homecategories.Location{Path: f.Path, ID: f.ID})
+			}
+		}
 	}
+	result["choices"] = s.lookChoices.offer(target, choices)
 	orihttp.Success(w, result)
 }

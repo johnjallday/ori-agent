@@ -27,6 +27,8 @@ func Scope(owner, hq, assistant string) string {
 // separate from current observations so a retry after an inaccessible root
 // can recover an assignment without displaying an obsolete path.
 type Document struct {
+	Looks       map[string]SavedLook       `json:",omitempty"`
+	Dismissals  map[string]map[string]bool `json:",omitempty"`
 	Review      Review
 	Corrections map[string]string
 	Created     []string
@@ -63,6 +65,7 @@ func (s Store) Read(ctx context.Context, scope string) (Document, error) {
 // Save replaces the entire state in one compare-and-swap. A slow scan or
 // stale tab cannot overwrite a later decision, including a revocation.
 func (s Store) Save(ctx context.Context, scope string, d Document) (Review, error) {
+	d.reconcileLooks()
 	d.Review.Shared = d.Review.currentSharing()
 	previous := d.Review.Revision
 	d.Review.Revision = rand.Text()
@@ -121,6 +124,7 @@ func (d *Document) Scanned(r Review) {
 	}
 	slices.Sort(r.Categories)
 	d.Review = r
+	d.Looks = nil
 	d.Undo = nil
 }
 

@@ -740,6 +740,8 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
     return button('First Look', () =>
       firstLook(
         {
+          hq,
+          refresh,
           dialog,
           body,
           actions,

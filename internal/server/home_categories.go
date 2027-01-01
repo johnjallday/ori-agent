@@ -95,7 +95,7 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Action {
-	case "look-open", "look-browse", "look-start":
+	case "look-open", "look-browse", "look-start", "look-dismiss", "look-forget":
 		s.categoryLook(w, r, store, scope, binding, d, req.Action, req.Look)
 		return
 	case "discover-preview", "discover", "discover-next", "refine-preview", "refine", "refine-next":

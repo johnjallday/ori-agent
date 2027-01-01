@@ -57,6 +57,7 @@ test('a local First Look starts with the chosen folder and nothing else', async 
   const pa = async () =>
     (await (await request.get('/api/personal-assistant')).json()).personal_assistant;
   const before = await pa();
+  if (process.env.ORI_LOOK_PHASE === 'after') expect(before.state).toBe('active');
   if (before.state === 'needs_hire') {
     const seed = (name: string, data = '') => {
       const file = join(home, name);
@@ -65,6 +66,13 @@ test('a local First Look starts with the chosen folder and nothing else', async 
       writeFileSync(file, data, { flag: 'wx', mode: 0o600 });
     };
     seed('Documents/Software/go.mod');
+    seed('Portfolio/Examples/Songs/session.rpp');
+    seed('Portfolio/Examples/Photos/shoot.nef');
+    seed('Portfolio/Examples/Flights/flight.pkpass');
+    seed('Portfolio/Examples/Drafts/outline.md');
+    seed('Portfolio/Examples/Finance/month.qfx');
+    seed('Portfolio/Examples/Tax/forms.txf');
+    seed('Portfolio/Examples/Other/collage.xyz');
     seed('Portfolio/Private/never-list-me/secret.go');
     seed('Portfolio/Projects/ori-agent/go.mod');
     seed(
@@ -94,6 +102,11 @@ test('a local First Look starts with the chosen folder and nothing else', async 
     await check('Documents').check();
     await button('Scan locally instead').click();
     await expect(panel).toContainText('Software');
+    const workspaceIDs = async () =>
+      (await (await request.get('/api/workspaces')).json()).workspaces
+        .map((w: { id: string }) => w.id)
+        .sort();
+    const initial = await workspaceIDs();
     await shot('01-first-steps');
     await button('Done').click();
     await expect(page.locator('#homeCockpit')).toHaveAttribute('data-view', 'map');
@@ -102,12 +115,52 @@ test('a local First Look starts with the chosen folder and nothing else', async 
     ).toHaveCount(0);
     expect(actions.filter(a => a.startsWith('look-'))).toEqual([]);
     await shot('02-skip-home');
-    const { folder } = await post('/api/workspaces', { name: 'Code desk', blank: true });
-    await post('/api/workspaces/' + folder.id + '/directories', { name: 'ori-agent', path: main });
+    expect(await workspaceIDs()).toEqual(initial);
+    const api = '/api/personal-assistant/home-categories';
+    const hq = (await pa()).hq_workspace_id;
+    const { revision } = await post(api, { hq, action: 'open' });
+    await post(api, {
+      hq,
+      action: 'add-categories',
+      revision,
+      labels: ['Music', 'Photography', 'Photos', 'Travel', 'Writing', 'Finance', 'Tax', 'Collage']
+    });
   }
   await page.goto('/?view=map');
-  await software.click();
+  const starts = () => actions.filter(a => a === 'look-start').length;
+  const openWorkspace = button('Open Code desk');
+  if (process.env.ORI_LOOK_PHASE === 'after') {
+    await software.click();
+    await button('First Look').click();
+    await expect(openWorkspace).toBeVisible();
+    await expect(panel).toContainText('Verified linked checkout');
+    await expect(panel).not.toContainText('false-match');
+    expect(starts()).toBe(0);
+    await shot('16-restarted');
+    expect(realpathSync(main)).toBe(main);
+    renameSync(main, main + '-retired');
+    mkdirSync(main, { mode: 0o750 });
+    await openWorkspace.click();
+    await expect(panel).toContainText('link is no longer available');
+    await expect(openWorkspace).toHaveCount(0);
+    await expect(panel).not.toContainText('Verified linked checkout');
+    await expect(panel).not.toContainText('Go module');
+    await shot('17-replaced');
+    await button('Done').click();
+    await software.click();
+    await button('First Look').click();
+    await expect(panel).toContainText('Links to review');
+    await expect(openWorkspace).toHaveCount(0);
+    expect(starts()).toBe(0);
+    await button('Forget findings').click();
+    await button('Forget findings').click();
+    await expect(button('Start First Look')).toBeDisabled();
+    await shot('18-forgotten');
+    return;
+  }
+  await page.locator('[data-first-activity]').click();
   await button('First Look').click();
+  await panel.getByLabel('First Look category').selectOption('Software');
   await expect(panel.getByLabel('First Look category')).toHaveValue('Software');
   await button('Browse Home').click();
   await button('Open ' + join(home, 'Portfolio')).click();
@@ -141,10 +194,42 @@ test('a local First Look starts with the chosen folder and nothing else', async 
   await expect(panel).toContainText('Go module');
   await expect(panel).toContainText('Links to review');
   await expect(panel).not.toContainText('Verified linked checkout');
-  await button('Choose folders').click();
+  // No project workspace, manager or provider is needed for recognition.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => (document.documentElement.dataset.bsTheme = 'dark'));
+  const focus = panel.getByLabel('First Look category');
+  for (const [kind, clue] of Object.entries({
+    Music: 'REAPER session',
+    Photography: '.nef',
+    Photos: '.nef',
+    Travel: '.pkpass',
+    Writing: 'outline.md',
+    Finance: '.qfx',
+    Tax: '.txf',
+    Collage: '.xyz'
+  })) {
+    await focus.selectOption(kind);
+    await expect(panel).toContainText('No matches yet');
+    if (kind === 'Music') await shot('14-no-matches');
+    await button('Browse Home').click();
+    await button('Open ' + join(home, 'Portfolio')).click();
+    await check(join(home, 'Portfolio/Examples')).check();
+    await button('Review selection (1)').click();
+    await button('Start First Look').click();
+    await expect(panel).toContainText(clue);
+    await shot('14-' + kind);
+  }
+  await focus.selectOption('Software');
+  await expect(panel).toContainText('Go module');
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.evaluate(() => (document.documentElement.dataset.bsTheme = 'light'));
+  // The fixture now supplies a matching workspace for the navigation check.
+  const { folder } = await post('/api/workspaces', { name: 'Code desk', blank: true });
+  await post('/api/workspaces/' + folder.id + '/directories', { name: 'ori-agent', path: main });
+  await button('Review & refresh').click();
   await panel.getByRole('checkbox', { name: /Verify Git checkouts/ }).check();
   await shot('08-opt-in');
-  await button('Start First Look').click();
+  await button('Refresh findings').click();
   const primary = panel.locator('.hc-finding').filter({ hasText: 'Go module' });
   await expect(primary).toContainText('Verified linked checkout');
   await expect(primary).toContainText('review');
@@ -156,4 +241,40 @@ test('a local First Look starts with the chosen folder and nothing else', async 
   await uncertain.evaluate(el => el.scrollIntoView({ block: 'center' }));
   await expect(uncertain).toBeInViewport({ ratio: 0.8 });
   await shot('10-uncertain');
+  await openWorkspace.click();
+  await expect(page).toHaveURL(/\/workspaces\/[^/]+/);
+  await expect(page.getByRole('heading', { name: 'Code desk', exact: true })).toBeVisible();
+  await shot('11-workspace');
+  const prior = starts();
+  await software.click();
+  await button('First Look').click();
+  await expect(openWorkspace).toBeVisible();
+  expect(starts()).toBe(prior);
+  await button('Not a match for ' + join(projects, 'false-match')).click();
+  await expect(panel).toContainText('Verified linked checkout');
+  await expect(panel).not.toContainText('false-match');
+  await shot('12-corrected');
+  await button('Review & refresh').click();
+  const consent = panel.getByRole('checkbox', { name: /Verify Git checkouts/ });
+  await expect(consent).not.toBeChecked();
+  const previousStarts = starts();
+  await consent.check();
+  await button('Refresh findings').click();
+  await expect(panel).toContainText('Verified linked checkout');
+  await expect(panel).not.toContainText('false-match');
+  expect(starts()).toBe(previousStarts + 1);
+  await shot('13-refreshed');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => (document.documentElement.dataset.bsTheme = 'dark'));
+  await focus.selectOption('Music');
+  await expect(panel).toContainText('REAPER session');
+  const count = starts();
+  await focus.selectOption('Software');
+  await expect(panel).toContainText('Verified linked checkout');
+  await expect(panel).not.toContainText('false-match');
+  await expect(openWorkspace).toBeVisible();
+  expect(starts()).toBe(count);
+  await shot('15-switched-back');
+  expect(actions.some(a => /^(refine|discover|share)/.test(a))).toBe(false);
+  await button('Done').click();
 });

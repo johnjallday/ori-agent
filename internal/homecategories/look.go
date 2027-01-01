@@ -203,10 +203,11 @@ type Finding struct {
 }
 
 type Look struct {
-	Roots   []Location `json:"roots"`
-	Rows    []Finding  `json:"rows"`
-	Gaps    []string   `json:"gaps,omitempty"`
-	Omitted int        `json:"omitted,omitempty"`
+	Proofs  map[string]linkProof `json:",omitempty"`
+	Roots   []Location           `json:"roots"`
+	Rows    []Finding            `json:"rows"`
+	Gaps    []string             `json:"gaps,omitempty"`
+	Omitted int                  `json:"omitted,omitempty"`
 }
 
 func (l *Look) gap(path, reason string) {

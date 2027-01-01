@@ -64,7 +64,21 @@ func TestCategoryLookOnlyStartsInExactReviewedLocation(t *testing.T) {
 	look["category"] = "Music"
 	call(409)
 	look["category"] = "Software"
-	got := fmt.Sprint(call(200))
+	response := call(200)
+	got := fmt.Sprint(response)
+	call(409)
+	req["revision"] = response["look_revision"]
+	call(409)
+	req["action"] = "look-open"
+	for _, action := range []string{"navigation", "open"} {
+		isolated := localMemoryPost(t, f, path, map[string]any{"action": action, "hq": f.hqID}, 200)
+		if strings.Contains(fmt.Sprint(isolated), "ori-agent") {
+			t.Fatal(isolated)
+		}
+	}
+	if reopened := fmt.Sprint(call(200)); !strings.Contains(reopened, "ori-agent") {
+		t.Fatal(reopened)
+	}
 	if !strings.Contains(got, "ori-agent") || strings.Contains(got, "Private") || strings.Contains(got, "secret") || strings.Contains(got, "Library") || !strings.Contains(got, "Link skipped") || !strings.Contains(got, "Cloud item skipped") {
 		t.Fatal(got)
 	}
@@ -74,7 +88,7 @@ func TestCategoryLookOnlyStartsInExactReviewedLocation(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(home, "Work/Projects/replacement"), 0750); err != nil {
 		t.Fatal(err)
 	}
-	if got := fmt.Sprint(call(200)); !strings.Contains(got, "Inaccessible") || strings.Contains(got, "replacement") {
+	if got := fmt.Sprint(call(200)); !strings.Contains(got, "no longer available") || strings.Contains(got, "replacement") || strings.Contains(got, "ori-agent") {
 		t.Fatal(got)
 	}
 	req["revision"] = scan["revision"]

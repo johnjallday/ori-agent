@@ -1762,3 +1762,11 @@
 .pv-sheet.home-categories .hc-finding + h3 {
   margin-top: 1.1rem;
 }
+.home-categories .hc-finding-tools {
+  margin: 0.3rem 0 0 1.85rem;
+}
+.home-categories .hc-finding-tools .hc-link {
+  color: var(--pv-sub);
+  font-weight: 500;
+  min-height: 28px;
+}
