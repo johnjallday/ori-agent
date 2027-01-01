@@ -1,7 +1,8 @@
+import { starterBrowser } from './idea-starters.js';
 import { teamReport } from './team-report.js';
 import { ideaFinding, reviewIdea } from './assistant-ideas-reviews.js';
 
-// Only a saved, staffed Quick Setup workspace can supply a starter. Home's
+// Only a saved, staffed Quick Setup workspace can supply a manager review. Home's
 // projection is a display hint. The receiving review checks access again.
 const areas = ['documents', 'downloads', 'desktop'];
 
@@ -189,7 +190,7 @@ export function assistantIdeas({
   const card = document.getElementById('assistantIdeas');
   const trigger = document.getElementById('assistantIdeasButton');
   const currentTeam = () => readyTeam(window.OriHomeCockpit?.getState()?.flattened);
-  const home = id => Boolean(id && id === owner() && currentTeam().size === areas.length);
+  const home = id => Boolean(id && id === owner());
   const personal = () =>
     owner() && window.PersonalAssistantRecipient?.current()?.kind === 'personal';
   const available = () =>
@@ -201,6 +202,8 @@ export function assistantIdeas({
     !window.PersonalAssistantLink?.hasLink?.() &&
     !window.PersonalAssistantLink?.isPending?.();
 
+  const assistant = () => panel._state.personalAssistant;
+  let shownAssistant;
   let shownTeam;
   function hide() {
     shownTeam = null;
@@ -215,8 +218,14 @@ export function assistantIdeas({
   }
   function refresh() {
     const team = currentTeam();
-    trigger.hidden = !personal() || !team.size;
-    if (!card.hidden && (trigger.hidden || shownTeam !== teamKey(team))) hide();
+    trigger.hidden = !personal();
+    if (
+      !card.hidden &&
+      (trigger.hidden ||
+        shownAssistant !== assistant()?.assistant_id ||
+        shownTeam !== teamKey(team))
+    )
+      hide();
   }
   function updateSelection() {
     if (card.hidden) return;
@@ -264,15 +273,10 @@ export function assistantIdeas({
     cancel.focus();
   }
 
-  function show(rows, tab = 'for') {
+  function show(rows, tab = 'for', category) {
     const team = currentTeam();
     const welcome = Boolean(rows);
-    if (
-      !team.size ||
-      !personal() ||
-      (welcome && (!available() || !justHired(rows, team) || input.value))
-    )
-      return;
+    if (!personal() || (welcome && (!available() || !justHired(rows, team) || input.value))) return;
     const heading = node('h3', welcome ? 'Your team is ready!' : 'Ideas');
     heading.tabIndex = -1;
     card.replaceChildren(heading);
@@ -298,14 +302,33 @@ export function assistantIdeas({
       tabs.setAttribute('aria-label', 'Choose ideas');
       for (const [key, label] of [
         ['for', 'For you'],
-        ['more', 'Try something new'],
-        ['recent', 'Recent']
+        ...(team.size
+          ? [
+              ['more', 'Try something new'],
+              ['recent', 'Recent']
+            ]
+          : [])
       ]) {
         const b = button(label, () => show(null, key));
         b.setAttribute('aria-pressed', String(tab === key));
         tabs.append(b);
       }
-      card.append(tabs);
+      if (team.size) card.append(tabs);
+      if (tab === 'for') {
+        const host = node('div', '', 'pa-starters');
+        card.append(host);
+        const hq = owner();
+        const pa = assistant();
+        starterBrowser({
+          host,
+          hq,
+          assistant: pa,
+          category,
+          current: () =>
+            personal() && hq === owner() && pa.assistant_id === assistant()?.assistant_id,
+          reveal: () => window.PersonalAssistantTranscript?.revealControl(card, true)
+        });
+      }
     }
     const list = node('div', '', 'pa-ideas-list');
     for (const idea of ideasFor(team, tab, recentIdeas(owner()))) {
@@ -322,7 +345,7 @@ export function assistantIdeas({
       row.onmouseleave = row.onblur = updateSelection;
       list.append(row);
     }
-    if (!welcome && tab === 'for') void personalize(list, team);
+    if (!welcome && team.size && tab === 'for') void personalize(list, team);
     const actions = node('div', '', 'pa-ideas-actions');
     if (welcome)
       actions.append(
@@ -336,10 +359,15 @@ export function assistantIdeas({
     const notice = node('div', '', 'pa-ideas-notice');
     notice.setAttribute('role', 'status');
     card.append(
-      list.childElementCount ? list : node('p', 'Ideas you send in this tab will appear here.'),
+      ...(list.childElementCount
+        ? [list]
+        : tab === 'recent'
+          ? [node('p', 'Ideas you send in this tab will appear here.')]
+          : []),
       notice,
       actions
     );
+    shownAssistant = assistant()?.assistant_id;
     shownTeam = teamKey(team);
     card.hidden = false;
     trigger.setAttribute('aria-expanded', 'true');
@@ -362,10 +390,10 @@ export function assistantIdeas({
     }
   }
 
-  function open(id, tile) {
+  function open(id, tile, category) {
     if (!home(id)) return;
     if (!panel.isOpen() && !panel.open(tile, { focus: false, preserveConversation: true })) return;
-    show();
+    show(null, 'for', category);
   }
 
   trigger.onclick = () => (card.hidden ? show() : back());
@@ -383,6 +411,11 @@ export function assistantIdeas({
     }
   });
   document.addEventListener('personal-assistant:recipient', refresh);
+  document.addEventListener('home-categories:changed', hide);
+  window.addEventListener('pagehide', hide);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && card.querySelector('.pa-starters')) hide();
+  });
   document.addEventListener('personal-assistant:conversation', hide);
   window.OriAssistantIdeas = {
     home,

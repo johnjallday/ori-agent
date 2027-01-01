@@ -37,6 +37,7 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		Idea        ideaRequest                 `json:"idea"`
 		Look        lookRequest                 `json:"look"`
 		Choices     *homecategories.Choices     `json:"choices"`
 		HQ          string                      `json:"hq"`
@@ -79,6 +80,10 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 	d, err := store.Read(ctx, scope)
 	if err != nil {
 		orihttp.InternalError(w, "Couldn’t read your categories. Try again.")
+		return
+	}
+	if req.Action == "ideas" {
+		s.categoryIdeas(w, r, store, scope, binding, d, req.Revision, req.Idea)
 		return
 	}
 	if req.Action == "open" || req.Action == "navigation" {

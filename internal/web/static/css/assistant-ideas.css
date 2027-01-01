@@ -301,3 +301,86 @@
     margin-bottom: 5px;
   }
 }
+
+.pa-starters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  margin-block: 12px;
+}
+.pa-starters :is(h4, p) {
+  margin: 0;
+}
+.pa-starters :is(select, textarea) {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  background: var(--ori-surface);
+  border-radius: 12px;
+  padding: 9px;
+  border: 1px solid var(--ori-line);
+}
+.pa-starters textarea {
+  display: block;
+  margin-top: 5px;
+  resize: vertical;
+}
+.pa-starters small {
+  display: block;
+  color: var(--pa-ink-dim);
+  font-size: 0.84rem;
+}
+.pa-ideas .pa-starter {
+  --tint: #329887;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  border-radius: 15px;
+  padding: 12px;
+  border: 1px solid var(--ori-line);
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--tint) 14%, transparent),
+    transparent
+  );
+  line-height: 1.4;
+}
+.pa-starter.improve {
+  --tint: #9171db;
+}
+.pa-starter.create {
+  --tint: #df9243;
+}
+.pa-starter > i:first-child {
+  display: grid;
+  place-items: center;
+  font-size: 1.25rem;
+  background: color-mix(in srgb, var(--tint) 20%, transparent);
+  width: 38px;
+  height: 38px;
+  border-radius: 13px;
+}
+.pa-starter:hover {
+  border-color: var(--tint);
+}
+.pa-starter small:first-child {
+  font-size: 0.73rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.pa-starter-result:not(:empty) {
+  padding: 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--pa-accent-text) 9%, transparent);
+}
+.pa-starter-result p {
+  margin-block: 8px;
+  white-space: pre-wrap;
+}
+.pa-starter-result button {
+  color: var(--pa-accent-text);
+  font-weight: 600;
+  padding: 6px 0;
+}

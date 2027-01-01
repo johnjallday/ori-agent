@@ -740,10 +740,20 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
     }
   }
 
+  function ideaButton(name) {
+    const ideas = window.OriAssistantIdeas;
+    if (!ideas?.home(hq)) return;
+    return button('Ideas for ' + name, () => {
+      dialog.close();
+      ideas.open(hq, document.getElementById('personalAssistantLauncher'), name);
+    });
+  }
+
   function invitation(names, cancel = back) {
     return lookInvitation(
       {
         hq,
+        ideaButton,
         refresh,
         dialog,
         body,
@@ -916,6 +926,8 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
       back();
     });
     body.append(invitation([name]));
+    const ideas = ideaButton(name);
+    if (ideas) body.append(ideas);
     groupRow(name, members, true);
     if (!members.length)
       body.append(

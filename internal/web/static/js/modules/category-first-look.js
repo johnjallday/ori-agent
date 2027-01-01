@@ -135,6 +135,7 @@ export function lookInvitation(options, names, cancel) {
 function firstLook(
   {
     hq,
+    ideaButton,
     dialog,
     body,
     actions,
@@ -502,6 +503,8 @@ function firstLook(
     forget.className = 'hc-link';
     if (look.rows.length)
       tools.append(button('Explore with my Assistant', () => explore({ look })));
+    const ideas = ideaButton(category);
+    if (ideas) tools.append(ideas);
     tools.append(node('small', 'Refresh only when you choose.'), forget);
     body.append(tools);
     function visit(row, workspace) {
