@@ -1,3 +1,4 @@
+import { projectCopy, projectQuestion, projectActions } from './idea-project.js';
 import { categoryRequest } from './category-places.js';
 import { button, node } from './personal-vault.js';
 
@@ -74,9 +75,15 @@ const topics = {
   }
 };
 const titles = { manage: 'Manage', improve: 'Improve', create: 'Create' };
-const art = { manage: 'collection', improve: 'sliders', create: 'pencil-square' };
+const art = {
+  project: 'folder2-open',
+  manage: 'collection',
+  improve: 'sliders',
+  create: 'pencil-square'
+};
 
 export function starterCopy(idea) {
+  if (idea.project) return projectCopy(idea.project);
   const name = idea.category;
   let key = name?.toLowerCase().trim().replace(/\s+/g, ' ');
   if (key === 'software development') key = 'software';
@@ -102,25 +109,34 @@ export function starterRows(ideas, category) {
     .filter(Boolean);
 }
 
-export function starterBrowser({ host, hq, assistant, current, category, reveal }) {
+export function starterBrowser({
+  host,
+  hq,
+  assistant,
+  current,
+  category,
+  reveal,
+  canReview,
+  hide
+}) {
   const active = () => host.isConnected && current();
   let view;
   let version = 0;
-  const read = id =>
+  const read = (id, review_project) =>
     categoryRequest(hq, 'ideas', {
       revision: view?.revision,
-      idea: { assistant_id: assistant.assistant_id, id }
+      idea: { assistant_id: assistant.assistant_id, id, review_project }
     });
   function problem() {
     if (active())
       host.replaceChildren(node('p', 'Couldn’t verify these ideas. Reopen Ideas to try again.'));
   }
-  async function check(idea, next) {
+  async function check(idea, next, review) {
     if (!active()) return;
     const attempt = ++version;
     try {
-      const fresh = await read(idea.id);
-      if (active() && version === attempt && fresh.id === idea.id) next(fresh);
+      const fresh = await read(idea.id, review);
+      if (active() && version === attempt && fresh.id === idea.id) await next(fresh);
     } catch {
       if (version === attempt) problem();
     }
@@ -128,7 +144,7 @@ export function starterBrowser({ host, hq, assistant, current, category, reveal 
   function focus(el) {
     el.tabIndex = -1;
     el.focus({ preventScroll: true });
-    reveal();
+    reveal(el);
   }
   function edit(idea) {
     const { title, prompt, tip, why } = starterCopy(idea);
@@ -138,6 +154,7 @@ export function starterBrowser({ host, hq, assistant, current, category, reveal 
     field.maxLength = 1000;
     field.rows = 3;
     field.value = prompt;
+    const help = idea.project && projectQuestion(idea.project, field);
     label.append(field);
     const result = node('div', '', 'pa-starter-result');
     result.setAttribute('aria-live', 'polite');
@@ -147,15 +164,18 @@ export function starterBrowser({ host, hq, assistant, current, category, reveal 
       void check(idea, () => {
         if (field.value.trim() !== text) return;
         const title = node('strong', 'Your next step');
-        const plan = text + '\n\n' + tip;
-        const copy = button('Copy plan', async () => {
-          try {
-            await navigator.clipboard.writeText(plan);
-            copy.textContent = 'Copied';
-          } catch {
-            copy.textContent = 'Select the text to copy';
-          }
-        });
+        const plan =
+          text + '\n\n' + (help ? projectCopy(idea.project, help.selectedIndex).tip : tip);
+        const copy = button('Copy plan', () =>
+          check(idea, async () => {
+            try {
+              await navigator.clipboard.writeText(plan);
+              copy.textContent = 'Copied';
+            } catch {
+              copy.textContent = 'Select the text to copy';
+            }
+          })
+        );
         result.replaceChildren(title, node('p', plan), copy);
         focus(title);
       });
@@ -173,6 +193,7 @@ export function starterBrowser({ host, hq, assistant, current, category, reveal 
     host.replaceChildren(
       heading,
       node('p', why),
+      ...(help ? [node('small', idea.project.path), help] : []),
       label,
       node(
         'small',
@@ -183,6 +204,7 @@ export function starterBrowser({ host, hq, assistant, current, category, reveal 
       actions,
       result
     );
+    if (idea.project) host.append(projectActions({ idea, check, active, canReview, hide, focus }));
     focus(heading);
   }
   function row(idea) {
@@ -191,7 +213,11 @@ export function starterBrowser({ host, hq, assistant, current, category, reveal 
     const icon = node('i', '', 'bi bi-' + art[idea.kind]);
     icon.setAttribute('aria-hidden', 'true');
     const text = node('span');
-    text.append(node('small', titles[idea.kind]), node('strong', title), node('small', why));
+    text.append(
+      node('small', titles[idea.kind] || 'Project'),
+      node('strong', title),
+      node('small', idea.project ? idea.project.path : why)
+    );
     action.className = 'pa-starter ' + idea.kind;
     action.append(icon, text, node('i', '', 'bi bi-chevron-right'));
     host.append(action);
@@ -217,6 +243,16 @@ export function starterBrowser({ host, hq, assistant, current, category, reveal 
       const heading = node('h4', 'Explore with ' + assistant.display_name);
       host.replaceChildren(heading);
       if (names.size) host.append(filter);
+      if (view.partial)
+        host.append(node('small', 'Partial First Look results. Some folders couldn’t be checked.'));
+      for (const idea of view.ideas)
+        if (idea.project && (!category || idea.category === category)) row(idea);
+      for (const [name, links] of Object.entries(view.unverified || {})) {
+        if (!category || category === name)
+          host.append(
+            node('small', 'Links to review in ' + name + ' First Look: ' + links.join(', '))
+          );
+      }
       for (const idea of starterRows(view.ideas, category)) row(idea);
       if (restore) focus(heading);
     } catch {

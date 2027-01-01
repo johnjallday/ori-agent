@@ -901,6 +901,7 @@ func (b *ServerBuilder) createDomainFacades() {
 	b.server.Handlers = handlers
 	b.server.workspaceSurfaceServices = b.workspaceSurfaceServices
 	b.server.workspaceFileStore = b.workspaceFileStore
+	b.server.folderDigest = b.personalAssistantFolderDigest
 	b.server.continuityWorker = b.continuityWorker
 	b.server.setupJourneyStore = b.setupJourneyStore
 	b.server.setupJourneys = b.setupJourneyService

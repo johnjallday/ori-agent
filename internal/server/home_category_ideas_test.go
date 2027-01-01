@@ -48,3 +48,66 @@ func TestCategoryIdeasBoundToCurrentLocalAssistantAndExplicitCategories(t *testi
 	pick["assistant_id"] = "replacement"
 	localMemoryPost(t, f, ideasPath, query, 403)
 }
+
+func TestCategoryIdeasOnlyReviewTheChosenVisibleProject(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Documents/Software/ori-agent", "Documents/Software/other"} {
+		if err = os.MkdirAll(filepath.Join(home, name), 0750); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(home, name, "go.mod"), []byte("module demo"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := newDraftServerFixtureWithHome(t, home)
+	localMemoryPost(t, f, "/api/onboarding/skip", map[string]any{}, 200)
+	b, _, err := f.builder.personalAssistantService.ActiveLocalIdentity(t.Context(), "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(query map[string]any, status int) map[string]any {
+		t.Helper()
+		query["hq"] = f.hqID
+		return localMemoryPost(t, f, ideasPath, query, status)
+	}
+	scan := call(map[string]any{"action": "scan", "roots": []string{"documents"}}, 200)
+	look := map[string]any{"category": "Software"}
+	request := map[string]any{"action": "look-open", "revision": scan["revision"], "look": look}
+	first := call(request, 200)
+	look["picks"] = []any{first["choices"].([]any)[0].(map[string]any)["id"]}
+	request["action"] = "look-start"
+	call(request, 200)
+	pick := map[string]any{"assistant_id": b.AssistantID}
+	query := map[string]any{"action": "ideas", "idea": pick}
+	data := call(query, 200)
+	id := func(name string) string {
+		for _, row := range data["ideas"].([]any) {
+			r := row.(map[string]any)
+			if p, ok := r["project"].(map[string]any); ok && p["name"] == name {
+				return r["id"].(string)
+			}
+		}
+		t.Fatal(name, data)
+		return ""
+	}
+	query["revision"] = data["revision"]
+	pick["id"] = id("ori-agent")
+	before := len(f.builder.workspaceFileStore.CachedWorkspaces())
+	if _, ok := call(query, 200)["project"]; !ok {
+		t.Fatal("missing project")
+	}
+	pick["review_project"] = true
+	res := call(query, 200)
+	offer, err := f.builder.personalAssistantFolderDigest.StoredOffer(t.Context(), "local", res["offer"].(string))
+	if err != nil || offer.Subject.Name != "ori-agent" || len(offer.Queue) != 0 || offer.SoftwareReview == nil || len(f.builder.workspaceFileStore.CachedWorkspaces()) != before {
+		t.Fatal(err, offer)
+	}
+	pick["id"] = id("other")
+	if err = os.Rename(filepath.Join(home, "Documents/Software/other"), filepath.Join(home, "old")); err != nil {
+		t.Fatal(err)
+	}
+	call(query, 409)
+}

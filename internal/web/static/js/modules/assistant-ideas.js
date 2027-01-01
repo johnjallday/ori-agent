@@ -323,10 +323,12 @@ export function assistantIdeas({
           host,
           hq,
           assistant: pa,
+          hide,
+          canReview: () => available() && canReview() && !input.value,
           category,
           current: () =>
             personal() && hq === owner() && pa.assistant_id === assistant()?.assistant_id,
-          reveal: () => window.PersonalAssistantTranscript?.revealControl(card, true)
+          reveal: el => window.PersonalAssistantTranscript?.revealControl(el, true)
         });
       }
     }

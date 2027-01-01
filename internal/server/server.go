@@ -24,6 +24,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/filesearch"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/logger"
+	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/platform"
 	"github.com/johnjallday/ori-agent/internal/privateservices"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
@@ -71,6 +72,7 @@ type Server struct {
 	blueprintReintake        *blueprintintake.ReintakeAutomation
 	workspaceSurfaceServices *workspacesurface.ServiceManager
 	workspaceFileStore       *workspace.FileStore
+	folderDigest             *personalassistant.FolderDigestService
 	// continuityWorker keeps each local workspace folder's portable
 	// checkpoint current. Stopped before stores close.
 	continuityWorker       *continuityprep.Worker
