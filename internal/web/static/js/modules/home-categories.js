@@ -382,9 +382,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       const { folders, limit, categories = [], examples = [] } = options;
       screen(
         'Refine with Assistant',
-        'Choose up to ' +
-          limit +
-          ' ungrouped folder names. Your Assistant will suggest categories for you to review.'
+        'Uncheck any folders you want to leave out. Your Assistant will suggest categories for the rest.'
       );
       const notice = node('div', '', 'hc-provider');
       notice.append(
@@ -404,18 +402,26 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       count.setAttribute('role', 'status');
       const all = button('Select all', () => {
         const checked = selection.ids.length !== folders.length;
-        for (const input of list.querySelectorAll('input')) input.checked = checked;
+        for (const input of inputs) input.checked = checked;
         update();
       });
       all.className = 'hc-link';
-      all.hidden = folders.length > limit;
       bar.append(node('h3', 'Folder names'), count, all);
       list.append(bar);
+      const overLimit = node('div', '', 'hc-warning');
+      const keep = button('Keep first ' + limit, () => {
+        for (const input of inputs.filter(input => input.checked).slice(limit))
+          input.checked = false;
+        update();
+      });
+      keep.className = 'hc-link';
+      overLimit.append('Select up to ' + limit + ' names per request. ', keep);
+      list.append(overLimit);
       const paths = new Map(saved.folders.map(f => [f.id, f.path]));
       const counts = new Map();
       for (const { name } of folders) counts.set(name, (counts.get(name) || 0) + 1);
       const inputs = folders.map(({ id, name }) => {
-        const label = check(name, false, update);
+        const label = check(name, true, update);
         // Disambiguate locally without sending paths.
         if (counts.get(name) > 1)
           label.lastChild.append(node('small', 'On this device · ' + paths.get(id)));
@@ -425,10 +431,10 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       function update() {
         selection.ids = folders.filter((_, i) => inputs[i].checked).map(f => f.id);
         const n = selection.ids.length;
-        for (const input of inputs) input.disabled = !input.checked && n >= limit;
+        overLimit.hidden = n <= limit;
         count.textContent = n + ' selected';
         all.textContent = n === folders.length ? 'Clear all' : 'Select all';
-        allow.disabled = !n;
+        allow.disabled = !n || n > limit;
       }
       update();
       body.append(list);

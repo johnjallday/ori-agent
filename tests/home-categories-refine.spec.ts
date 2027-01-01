@@ -103,9 +103,16 @@ test('Home Categories asks once, then lets the person edit and undo', async ({
     const check = (name: string) => panel.getByRole('checkbox', { name, exact: true });
     const category = (name: string) =>
       panel.getByRole('combobox', { name: new RegExp('/' + name + '$') });
-    const refine = async () => {
+    const refine = async (only?: string) => {
       await button('Refine with Assistant').click();
-      await expect(button('Allow once')).toBeDisabled();
+      await expect(button('Allow once')).toBeEnabled();
+      await expect(panel.getByLabel('Include category names')).not.toBeChecked();
+      await expect(panel.getByLabel('Include examples')).not.toBeChecked();
+      if (only) {
+        await button('Clear all').click();
+        await expect(button('Allow once')).toBeDisabled();
+        await check(only).check();
+      }
     };
     const shot = async (name: string) => {
       expect(
@@ -127,12 +134,19 @@ test('Home Categories asks once, then lets the person edit and undo', async ({
     await shot('21-refine-entry');
     await refine();
     await expect(panel).toContainText('stand-in-one (lmstudio)');
-    await expect(panel.locator('input:checked')).toHaveCount(0);
-    await check('Masters').check();
+    for (const name of ['Masters', 'Live Shows', 'Tour dates', 'Private'])
+      await expect(check(name)).toBeChecked();
+    await shot('29-refine-defaults');
+    await button('Clear all').click();
+    await expect(button('Allow once')).toBeDisabled();
+    await button('Select all').click();
+    await expect(panel.locator('input:checked')).toHaveCount(4);
+    await check('Private').uncheck();
     await button('Cancel').click();
     expect(calls).toHaveLength(0);
     await refine();
-    for (const name of ['Masters', 'Live Shows', 'Tour dates']) await check(name).check();
+    await expect(check('Private')).toBeChecked();
+    await check('Private').uncheck();
     await panel.getByLabel('Include category names').check();
     await panel.getByLabel('Include examples').check();
     await shot('22-refine-permission');
@@ -173,7 +187,7 @@ test('Home Categories asks once, then lets the person edit and undo', async ({
     await expect(panel).toContainText('Assistant sharing is off');
     await refine();
     await expect(panel).toContainText('Live Shows → Concerts');
-    await expect(panel.locator('input:checked')).toHaveCount(0);
+    await expect(panel.locator('input:checked')).toHaveCount(2);
     await shot('25-refine-examples-narrow');
     await button('Cancel').click();
     await button('Undo').click();
@@ -181,35 +195,49 @@ test('Home Categories asks once, then lets the person edit and undo', async ({
     await expect(category('Live Shows')).toHaveValue('');
     await expect(category('Releases')).toHaveValue('Music');
     await expect(panel).not.toContainText('Concerts');
-    await refine();
-    await check('Masters').check();
+    await refine('Masters');
     await button('Allow once').click();
     await button('Discard').click();
     await expect(category('Masters')).toHaveValue('');
     expect(JSON.parse(calls[1].messages[1].content)).toEqual({ folders: ['Masters'] });
     mode = 'empty';
-    await refine();
-    await check('Tour dates').check();
+    await refine('Tour dates');
     await button('Allow once').click();
     await expect(panel).toContainText('No clear matches');
     await shot('26-refine-empty');
     await button('Back to categories').click();
     mode = 'invalid';
-    await refine();
-    await check('Masters').check();
+    await refine('Masters');
     await button('Allow once').click();
     await expect(panel).toContainText('The suggestions couldn’t be verified');
     await expect(panel).not.toContainText('untrusted provider error');
     await expect(category('Masters')).toHaveValue('');
     await shot('28-refine-invalid');
     mode = 'wait';
-    await refine();
-    await check('Live Shows').check();
+    await refine('Live Shows');
     await button('Allow once').click();
     await expect.poll(() => calls.length).toBe(5);
     await shot('27-refine-stop');
     await button('Stop').click();
     await expect(category('Live Shows')).toHaveValue('');
+
+    // A long list also starts fully checked. A single approval still covers
+    // at most 20 names, and trimming the list preserves manual exclusions.
+    expect(realpathSync(folder)).toBe(folder);
+    for (let i = 1; i <= 18; i++) mkdirSync(join(folder, 'Collection ' + i));
+    await button('Choose locations').click();
+    await button('Scan once').click();
+    await button('Refine with Assistant').click();
+    await expect(panel.locator('input:checked')).toHaveCount(22);
+    await expect(button('Allow once')).toBeDisabled();
+    await shot('30-refine-limit');
+    await check('Collection 1').uncheck();
+    await button('Keep first 20').click();
+    await expect(check('Collection 1')).not.toBeChecked();
+    await expect(panel.locator('input:checked')).toHaveCount(20);
+    await expect(button('Allow once')).toBeEnabled();
+    await button('Cancel').click();
+    expect(calls).toHaveLength(5);
     await button('Done').click();
     await expect(panel).toHaveCount(0);
     expect(await workspaces()).toEqual(before);
