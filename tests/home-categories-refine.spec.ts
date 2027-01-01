@@ -221,6 +221,7 @@ test('Home Categories discovers editable labels first and matches folders only o
     await expect(panel).toContainText('Categories saved');
     await expect(panel).toContainText('Design');
     await expect(panel).toContainText('Concerts');
+    await expect(button('First Look')).toBeVisible();
     await shot('46-saved-narrow');
     await button('Done').click();
     const places = page.locator('button.destination-menu');
@@ -239,6 +240,15 @@ test('Home Categories discovers editable labels first and matches folders only o
     await expect(panel.getByRole('heading', { name: 'Design', exact: true })).toBeVisible();
     await expect(panel).toContainText('No folders yet');
     await shot('59-empty-category-narrow');
+    // Empty categories offer a local path. Leaving it must not trigger a
+    // model request or alter the separate matching and grouping choices.
+    await button('First Look').click();
+    await expect(panel.getByLabel('First Look category')).toHaveValue('Design');
+    await expect(button('Start First Look')).toBeDisabled();
+    await shot('65-first-look-narrow');
+    await button('Back to categories').click();
+    await expect(panel.getByRole('heading', { name: 'Design', exact: true })).toBeVisible();
+    expect(calls).toHaveLength(1);
     await button('Match folders').click();
     await expect(check('Design')).toBeChecked();
     await expect(check('Music')).not.toBeChecked();
