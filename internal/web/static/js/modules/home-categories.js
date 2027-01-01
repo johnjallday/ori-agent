@@ -129,7 +129,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
   function choose() {
     screen(
       'Choose where to look',
-      'Scan once groups folders locally. Scan with Assistant helps you discover categories first. You review the names to send and decide later whether to match folders.'
+      'Scan once groups folders locally by name and file type. Scan with Assistant lists only folders directly inside your selected locations. You review the names before sending them for category ideas.'
     );
     const grid = node('div', '', 'hc-places');
     const start = button('Scan once', () => scan(false), true);
@@ -454,7 +454,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         retry_smaller: false,
         targets: []
       };
-      const retry = check('Retry smaller groups on size limits or timeouts', true, update);
+      const retry = check('Automatically split large requests if needed', true, update);
       const retryDetail = node('small');
       retry.lastChild.append(retryDetail);
       const allow = button(
@@ -516,11 +516,17 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         if (!extra) retry.remove();
         selection.retry_smaller = !!extra && retry.firstChild.checked;
         retryDetail.textContent =
-          'Up to ' + extra + ' extra requests of ' + retryLimit + ' names or fewer.';
+          'Up to ' +
+          extra +
+          ' extra requests of ' +
+          retryLimit +
+          ' names or fewer if the model hits a size or time limit.';
         destination.textContent =
           model + ' · ' + requests + (requests === 1 ? ' request' : ' requests');
         allow.textContent = selection.retry_smaller
-          ? 'Allow with retries'
+          ? matching
+            ? 'Allow matching'
+            : 'Allow discovery'
           : requests > 1
             ? 'Allow ' + requests + ' requests'
             : 'Allow once';
@@ -667,20 +673,46 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         )
       );
     }
-    if (!skipped.length) return;
-    const report = node('details', '', 'hc-warning hc-report');
-    report.append(
-      node('summary', 'Partial results · ' + skipped.map(issue => issue.reason).join(' · '))
-    );
-    for (const issue of skipped) {
-      report.append(node('strong', issue.reason), node('div', issue.detail));
-      for (const path of issue.paths) report.append(node('div', path, 'hc-full-path'));
-      if (issue.more)
-        report.append(
-          node('div', 'Showing the first ' + issue.paths.length + ' affected folders.')
+    // Older snapshots store only the display reason. Keep their local
+    // sampling details available without treating these as model failures.
+    const sampling = issue => ['Depth limit', 'Entry limit'].includes(issue.reason);
+    const limits = skipped.filter(sampling);
+    const blocked = skipped.filter(issue => !sampling(issue));
+    if (blocked.length)
+      report(blocked, 'Partial results · ' + blocked.map(issue => issue.reason).join(' · '), true);
+    if (limits.length) report(limits, 'Local scan limits · No retry needed', false);
+
+    function report(issues, title, warning) {
+      const details = node(
+        'details',
+        '',
+        warning ? 'hc-warning hc-report' : 'hc-results hc-report'
+      );
+      details.append(node('summary', title));
+      if (!warning)
+        details.append(
+          node(
+            'div',
+            'Ori sampled file types in large or deep folders. You can still use their names for category ideas.'
+          )
         );
+      for (const issue of issues) {
+        details.append(node('strong', issue.reason), node('div', issue.detail));
+        let paths = details;
+        if (issue.paths.length > 3) {
+          paths = node('details', '', 'hc-results');
+          paths.append(
+            node(
+              'summary',
+              'Show ' + (issue.more ? 'first ' : '') + issue.paths.length + ' affected folders'
+            )
+          );
+          details.append(paths);
+        }
+        for (const path of issue.paths) paths.append(node('div', path, 'hc-full-path'));
+      }
+      body.append(details);
     }
-    body.append(report);
   }
 
   function saveIdeas(labels, previous) {

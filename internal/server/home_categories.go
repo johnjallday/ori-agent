@@ -86,7 +86,11 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "scan", "scan-discover":
-		review, err := s.Handlers.Session.ScanCategories(ctx, scope, req.Roots)
+		scan := s.Handlers.Session.ScanCategories
+		if req.Action == "scan-discover" {
+			scan = s.Handlers.Session.DiscoverCategoryNames
+		}
+		review, err := scan(ctx, scope, req.Roots)
 		if errors.Is(err, sessionhttp.ErrCategoryLocationChanged) {
 			orihttp.Conflict(w, "A Home folder changed. Refresh the Home folders and choose again.")
 			return

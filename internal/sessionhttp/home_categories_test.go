@@ -99,3 +99,19 @@ func TestHomeCategoriesChooseOnlyVisibleHomeChildren(t *testing.T) {
 		t.Fatal("replacement accepted", err)
 	}
 }
+
+func TestHomeCategoriesDiscoverNamesWithoutLocalFileSamples(t *testing.T) {
+	h, _ := scanFixture(t, "Documents/Studio Tools/Presets/Piano/A/B/C/sound.wav", "Documents/Studio Tools/take.wav", "Desktop/Private/other.wav")
+	roots := []string{"documents"}
+	local, err := h.ScanCategories(t.Context(), "owner", roots)
+	if err != nil || len(local.Folders) != 1 || local.Folders[0].Category != "Music" || len(local.Skipped) != 1 {
+		t.Fatal(local, err)
+	}
+	d, err := h.DiscoverCategoryNames(t.Context(), "owner", roots)
+	if err != nil || len(d.Folders) != 1 || d.Folders[0].ID != local.Folders[0].ID || d.Folders[0].Category != "" || len(d.Skipped)+len(d.Warnings) != 0 {
+		t.Fatal(d, err)
+	}
+	if _, err := h.DiscoverCategoryNames(t.Context(), "owner", []string{"../Desktop"}); err == nil {
+		t.Fatal("escaped approved roots")
+	}
+}

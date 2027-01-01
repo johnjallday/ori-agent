@@ -99,6 +99,16 @@ var ErrCategoryLocationChanged = errors.New("home folder selection changed")
 // ScanCategories accepts only location keys. Resolve Home picks against the
 // current listing, never a browser-supplied path or a replacement folder.
 func (h *Handler) ScanCategories(ctx context.Context, scope string, keys []string) (homecategories.Review, error) {
+	return h.scanCategories(ctx, scope, keys, false)
+}
+
+// DiscoverCategoryNames uses the same location and identity checks as a
+// local scan, without reading below the names the person can review.
+func (h *Handler) DiscoverCategoryNames(ctx context.Context, scope string, keys []string) (homecategories.Review, error) {
+	return h.scanCategories(ctx, scope, keys, true)
+}
+
+func (h *Handler) scanCategories(ctx context.Context, scope string, keys []string, namesOnly bool) (homecategories.Review, error) {
 	var empty homecategories.Review
 	if len(keys) == 0 {
 		return empty, errors.New("invalid selection")
@@ -110,7 +120,7 @@ func (h *Handler) ScanCategories(ctx context.Context, scope string, keys []strin
 	seen := map[string]bool{}
 	var available map[string]homeChoice
 	var picked []homecategories.HomeLocation
-	opts := folderdigest.SurveyOptions{SelectedOnly: true, Skip: b.own, Expected: map[string]string{}}
+	opts := folderdigest.SurveyOptions{SelectedOnly: true, NamesOnly: namesOnly, Skip: b.own, Expected: map[string]string{}}
 	for _, key := range keys {
 		if seen[key] {
 			return empty, errors.New("duplicate location")

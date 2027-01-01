@@ -261,6 +261,20 @@ test('Home Categories discovers editable labels first and matches folders only o
       deep = join(deep, part);
       mkdirSync(deep);
     }
+    // Local sampling can reach its normal depth boundary. All details
+    // remain available without blocking category suggestions.
+    for (let n = 2; n <= 101; n++) mkdirSync(join(folder, 'Set 1', 'a', 'b', 'c', 'Preset ' + n));
+    await button('Choose locations').click();
+    await button('Scan once').click();
+    await expect(panel).toContainText('Local scan limits · No retry needed');
+    await expect(panel).not.toContainText('Partial results');
+    await panel.getByText('Local scan limits · No retry needed').click();
+    await expect(panel).toContainText('Depth limit');
+    await expect(panel.getByText('Show first 100 affected folders')).toBeVisible();
+    await expect(panel.locator('.hc-report .hc-full-path').first()).toBeHidden();
+    await shot('54-scan-coverage');
+    await panel.getByText('Show first 100 affected folders').click();
+    await expect(panel.locator('.hc-report .hc-full-path').first()).toBeVisible();
     writeFileSync(join(folder, '.do-not-send.icloud'), 'placeholder', { flag: 'wx' });
     const scanWithAssistant = async () => {
       await button('Choose locations').click();
@@ -276,21 +290,21 @@ test('Home Categories discovers editable labels first and matches folders only o
       await expect(panel).toContainText('47 selected');
       await expect(panel).toContainText('stand-in-one (lmstudio) · 1 request');
       await expect(panel).toContainText('Up to 3 extra requests');
-      await expect(button('Allow with retries')).toBeEnabled();
+      await expect(button('Allow discovery')).toBeEnabled();
     };
     await scanWithAssistant();
-    await shot('47-discover-names');
-    await panel.locator('.hc-report summary').click();
-    await expect(panel).toContainText('Depth limit');
-    await expect(panel).toContainText('Cloud-only items');
-    await expect(panel).toContainText(deep);
+    await expect(panel.locator('.hc-report')).toHaveCount(0);
+    await expect(panel).not.toContainText('Partial results');
+    await expect(panel).not.toContainText('Depth limit');
     await expect(panel).not.toContainText('do-not-send');
-    await shot('48-discovery-details');
+    await expect(panel).not.toContainText('Preset 2');
+    await expect(check('Set 1')).toBeChecked();
+    await shot('55-shallow-discovery');
     await button('Keep local scan').click();
     await expect(category('Masters')).toHaveValue('');
     expect(calls).toHaveLength(5);
     await scanWithAssistant();
-    await button('Allow with retries').click();
+    await button('Allow discovery').click();
     await expect.poll(() => calls.length).toBe(6);
     await expect(panel).toContainText('Request 1 of 1');
     await button('Stop').click();
@@ -298,13 +312,13 @@ test('Home Categories discovers editable labels first and matches folders only o
     mode = 'limit';
     await scanWithAssistant();
     expect(calls).toHaveLength(6);
-    await panel.getByLabel('Retry smaller groups').uncheck();
+    await panel.getByLabel('Automatically split large requests').uncheck();
     await button('Allow once').click();
     await expect(panel).toContainText('The request was too long or timed out');
     expect(calls).toHaveLength(7);
     await scanWithAssistant();
     failAt = 10;
-    await button('Allow with retries').click();
+    await button('Allow discovery').click();
     await expect(panel).toContainText('20 of 47 names reviewed');
     await expect(panel).toContainText(
       'Request 3 failed. You can still review the 4 earlier suggestions.'
@@ -315,7 +329,7 @@ test('Home Categories discovers editable labels first and matches folders only o
     await button('Discard').click();
     await expect(category('Masters')).toHaveValue('');
     await scanWithAssistant();
-    await button('Allow with retries').click();
+    await button('Allow discovery').click();
     await expect(panel).toContainText('47 folder names in 4 requests including 3 smaller retries');
     const payloads = calls.slice(10).map(call => JSON.parse(call.messages[1].content));
     expect(payloads.map(data => data.folders.length)).toEqual([47, 20, 20, 7]);
@@ -332,7 +346,7 @@ test('Home Categories discovers editable labels first and matches folders only o
     mode = 'suggest';
     await page.setViewportSize({ width: 390, height: 844 });
     await scanWithAssistant();
-    await button('Allow with retries').click();
+    await button('Allow discovery').click();
     await expect(panel).toContainText('Assistant reviewed 47 folder names in 1 request');
     expect(calls).toHaveLength(15);
     expect(JSON.parse(calls[14].messages[1].content)).toEqual({ folders: sentNames });
@@ -350,7 +364,7 @@ test('Home Categories discovers editable labels first and matches folders only o
     await check('Live shows').uncheck();
     await shot('51-match-consent');
     expect(calls).toHaveLength(15);
-    await button('Allow with retries').click();
+    await button('Allow matching').click();
     await expect(panel).toContainText('Review matches');
     expect(calls).toHaveLength(16);
     expect(calls[15].messages[0].content).toContain('name: match-folders');
@@ -385,7 +399,7 @@ test('Home Categories discovers editable labels first and matches folders only o
     await button('Done').click();
     await page.locator('[data-home-categories]').click();
     await expect(panel).toContainText('Last Assistant review · 46 applied');
-    await expect(panel).toContainText('Depth limit');
+    await expect(panel.locator('.hc-report')).toHaveCount(0);
     await button('Undo').click();
     await expect(category('Masters')).toHaveValue('');
     await expect(category('Set 43')).toHaveValue('');

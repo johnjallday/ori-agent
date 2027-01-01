@@ -573,3 +573,50 @@ func TestSurveySelectedGapsNameFoldersAndReasons(t *testing.T) {
 		t.Fatal("exposed paths outside selected Categories scan")
 	}
 }
+
+func TestSurveyFolderNamesOnlyDoesNotEnterLibrariesOrProjects(t *testing.T) {
+	home := surveyHome(t,
+		"Documents/Studio Tools/Presets/Instruments/Bank/Effects/Drums/take.wav",
+		"Documents/.local.icloud", "Documents/__pycache__/temp.pyc", "Documents/loose.mp3",
+		"Projects/Experiment/Data/a.csv", "Projects/Experiment/Data/b.csv", "Projects/Other/",
+		"Desktop/Unreadable/", "Elsewhere/Private/")
+	docs, projects, desktop := filepath.Join(home, "Documents"), filepath.Join(home, "Projects"), filepath.Join(home, "Desktop")
+	if err := os.Symlink(filepath.Join(home, "Elsewhere"), filepath.Join(docs, "Link")); err != nil {
+		t.Fatal(err)
+	}
+	listed := make(chan string, 12)
+	opts := SurveyOptions{SelectedOnly: true, NamesOnly: true, MaxEntries: 1, Roots: []SurveyRoot{{"documents", docs}, {"home:projects", projects}, {"desktop", desktop}}, list: func(dir string) ([]os.DirEntry, error) {
+		listed <- dir
+		if dir == desktop {
+			return nil, fs.ErrPermission
+		}
+		return os.ReadDir(dir)
+	}}
+	got := survey(t, home, opts)
+	close(listed)
+	var dirs []string
+	for path := range listed {
+		dirs = append(dirs, path)
+	}
+	if !slices.Equal(dirs, []string{docs, projects, desktop}) || got.End != SurveyComplete || got.LeftOut.Deeper || got.LeftOut.Cloud {
+		t.Fatal(dirs, got)
+	}
+	if len(got.Gaps) != 1 || got.Gaps[SurveyRefused] == nil || !slices.Equal(got.Gaps[SurveyRefused].Paths, []string{desktop}) {
+		t.Fatal(got.Gaps)
+	}
+	var children []string
+	for _, place := range got.Places {
+		if len(place.Holds)+len(place.FileTypes)+len(place.Direct)+place.LooseFiles != 0 {
+			t.Fatal(place)
+		}
+		if place.In != "" {
+			if place.Identity == "" || place.State != SurveyRead {
+				t.Fatal(place)
+			}
+			children = append(children, place.Name)
+		}
+	}
+	if !slices.Equal(children, []string{"Studio Tools", "Experiment", "Other"}) {
+		t.Fatal(children)
+	}
+}

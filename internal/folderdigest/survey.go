@@ -88,6 +88,9 @@ type SurveyOptions struct {
 	// SelectedOnly lists just Roots. Never list home, detect installed apps or
 	// infer additional roots. Keep ordinary file types for local grouping.
 	SelectedOnly bool
+	// NamesOnly lists selected roots and their immediate folders without
+	// collecting file information or walking any child.
+	NamesOnly bool
 	// Expected pins an explicitly picked Home child across the chooser and scan.
 	Expected map[string]string
 	// Skip holds folders that are passed over wherever they are found: the
@@ -214,6 +217,9 @@ func (v *surveyor) gap(reason SurveyState, path string) {
 }
 
 func newSurveyor(ctx context.Context, home string, opts SurveyOptions) (*surveyor, error) {
+	if opts.NamesOnly && !opts.SelectedOnly {
+		return nil, errors.New("folder name discovery requires selected locations")
+	}
 	info, err := os.Lstat(home)
 	if err != nil {
 		return nil, err
@@ -442,6 +448,9 @@ func (v *surveyor) admit(dir string, entry os.DirEntry) (admitted, unseen bool) 
 	}
 	info, err := entry.Info()
 	if err != nil || !info.IsDir() {
+		if v.opts.NamesOnly {
+			v.gap(stateFor(err), filepath.Join(dir, entry.Name()))
+		}
 		return false, false
 	}
 	if v.opts.dataless(info) {
@@ -496,6 +505,8 @@ func (v *surveyor) places(entries []os.DirEntry, dir string, home bool) []Survey
 		switch {
 		case entry.Type()&os.ModeSymlink != 0:
 			v.out.LeftOut.Links = v.out.LeftOut.Links || home
+			continue
+		case v.opts.NamesOnly && !entry.IsDir():
 			continue
 		case strings.HasSuffix(name, ".icloud"):
 			v.out.LeftOut.Cloud = true
@@ -597,7 +608,7 @@ func (v *surveyor) root(root SurveyRoot, info os.FileInfo) {
 		return
 	}
 	place.Empty = !anyVisible(entries)
-	if root.Key == "desktop" || root.Key == "downloads" {
+	if !v.opts.NamesOnly && (root.Key == "desktop" || root.Key == "downloads") {
 		for _, entry := range entries {
 			name := entry.Name()
 			if !entry.Type().IsRegular() || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".icloud") {
@@ -611,14 +622,17 @@ func (v *surveyor) root(root SurveyRoot, info os.FileInfo) {
 	}
 	// A root is a place to keep things in, whatever lies loose in it: one stray
 	// package.json does not close Documents as a project of its own.
-	t.enter(root.Path, entries)
-	if v.opts.SelectedOnly {
-		place.Direct, place.FileTypes = holdings(t.total), t.fileTypes
+	var held map[string]bool
+	if !v.opts.NamesOnly {
+		t.enter(root.Path, entries)
+		held = t.frames[len(t.frames)-1]
+		if v.opts.SelectedOnly {
+			place.Direct, place.FileTypes = holdings(t.total), t.fileTypes
+		}
 	}
 	index := len(v.out.Places)
 	v.out.Places = append(v.out.Places, place)
 	place.State = SurveyRead
-	held := t.frames[len(t.frames)-1]
 	// The folders are on the root's own disk, which need not be the home's.
 	home := v.device
 	v.device = device(info)
@@ -629,6 +643,18 @@ func (v *surveyor) root(root SurveyRoot, info os.FileInfo) {
 			break
 		}
 		child.In = root.Key
+		if v.opts.NamesOnly {
+			// The name itself is the complete observation. In particular a
+			// library's presets or a project's data never consume scan budget.
+			if child.Identity == "" || v.identity(child.Path) != child.Identity {
+				v.gap(SurveyChanged, child.Path)
+				place.State = SurveyPartial
+				continue
+			}
+			child.State = SurveyRead
+			v.out.Places = append(v.out.Places, child)
+			continue
+		}
 		child = v.place(child, held)
 		for _, holding := range child.Holds {
 			t.add(holding.Shape, holding.Format, "", holding.Count, child.Newest)
