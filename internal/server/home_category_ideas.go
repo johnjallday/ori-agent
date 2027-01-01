@@ -9,9 +9,10 @@ import (
 )
 
 type ideaRequest struct {
-	ReviewProject bool   `json:"review_project"`
-	Assistant     string `json:"assistant_id"`
-	ID            string `json:"id"`
+	ProductionGoal bool   `json:"production_goal"`
+	ReviewProject  bool   `json:"review_project"`
+	Assistant      string `json:"assistant_id"`
+	ID             string `json:"id"`
 }
 
 // Separate from category discovery, Assistant memory and the one-use guide.
@@ -20,12 +21,13 @@ type localIdea struct {
 	ID        string       `json:"id"`
 	Kind      string       `json:"kind"`
 	Category  string       `json:"category,omitempty"`
+	Music     string       `json:"music,omitempty"`
 	Project   *ideaProject `json:"project,omitempty"`
 	Confirmed bool         `json:"confirmed,omitempty"`
 }
 
 type ideaShelf struct {
-	Partial    bool                `json:"partial,omitempty"`
+	Partial    []string            `json:"partial,omitempty"`
 	Unverified map[string][]string `json:"unverified,omitempty"`
 	Revision   string              `json:"revision"`
 	Ideas      []localIdea         `json:"ideas"`
@@ -54,6 +56,9 @@ func (s *Server) categoryIdeas(w http.ResponseWriter, r *http.Request, store hom
 		return
 	}
 	view := starterShelf(scope, d)
+	if m := s.musicIdea(scope, d, req.ProductionGoal); m != nil {
+		view.Ideas = append(view.Ideas, *m)
+	}
 	write := s.projectIdeas(ctx, scope, &d, &view)
 	if ctx.Err() != nil {
 		return

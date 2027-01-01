@@ -35,7 +35,9 @@ func (s *Server) projectIdeas(ctx context.Context, scope string, d *homecategori
 	}
 	b, err := s.Handlers.Session.CategoryLookBoundary(scope)
 	if err != nil {
-		view.Partial = true
+		for name := range d.Looks {
+			view.Partial = append(view.Partial, name)
+		}
 		return false
 	}
 	write := false
@@ -43,7 +45,9 @@ func (s *Server) projectIdeas(ctx context.Context, scope string, d *homecategori
 		b.Category = name
 		rows, uncertain, partial, changed := d.SoftwareProjects(ctx, b)
 		write = write || changed
-		view.Partial = view.Partial || partial
+		if partial {
+			view.Partial = append(view.Partial, name)
+		}
 		if len(uncertain) > 0 {
 			if view.Unverified == nil {
 				view.Unverified = make(map[string][]string)

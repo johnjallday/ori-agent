@@ -171,4 +171,123 @@ test('Explore locally without a model or folder managers', async ({ page, reques
   await expect(page.locator('#personalAssistantFolderOffer')).toBeInViewport();
   await shot('09-existing-review');
   expect(await workspaces()).toHaveLength(2);
+  const hq = (await pa()).hq_workspace_id;
+  const api = '/api/personal-assistant/home-categories';
+  const add = async (name: string) => {
+    const { revision } = await post(api, { hq, action: 'open' });
+    await post(api, { hq, action: 'add-categories', revision, labels: [name] });
+  };
+  const openIdeas = async () => {
+    await page.goto('/?view=map');
+    await marker.click();
+    await expect(ideas.getByLabel('Ideas by category')).toBeVisible();
+  };
+  const preview = () => ideas.getByText('Music Production Base', { exact: true }).click();
+  await add('Music');
+  await openIdeas();
+  await ideas.getByLabel('Ideas by category').selectOption('Music');
+  await expect(ideas).toContainText('Make a mixtape');
+  await expect(ideas).not.toContainText('Music Production Base');
+  await expect(ideas).not.toContainText('Partial First Look');
+  await shot('10-music');
+  await choose('I’m making several songs. Help me track them.');
+  await preview();
+  await expect(ideas).toContainText('You chose to keep track');
+  await expect(ideas).toContainText('Download and enable');
+  await expect(ideas.getByRole('button', { name: 'Review setup', exact: true })).toBeVisible();
+  await shot('11-production-goal');
+  await choose('Not now');
+  await expect(ideas).toContainText('Make a mixtape');
+  await expect(ideas).not.toContainText('Music Production Base');
+  await add('Music Production');
+  await openIdeas();
+  await preview();
+  await expect(ideas).toContainText('You confirmed Music Production');
+  await choose('Not now');
+  // Only a disposable installed-record fixture. No package, download or model.
+  const store = join(root, 'data/plugins');
+  mkdirSync(store, { recursive: true, mode: 0o750 });
+  expect(realpathSync(store)).toBe(store);
+  const record = join(store, 'installed.json');
+  writeFileSync(record, 'invalid', { flag: 'wx', mode: 0o600 });
+  await preview();
+  await expect(ideas).toContainText('Plugin check unavailable');
+  await expect(ideas).not.toContainText('Review setup');
+  await shot('12-unavailable');
+  await choose('Not now');
+  const plugin = {
+    name: 'music-project-management',
+    version: '0.17.0',
+    format: 'claude',
+    source: 'https://github.com/johnjallday/music-project-management#sha=' + 'a'.repeat(40),
+    enabled: true,
+    generation: 1,
+    component_fingerprint: 'b'.repeat(64),
+    workspace_surfaces: {
+      protocol: { min: 1, max: 1 },
+      requires_host_features: ['independent_program_homes_v1'],
+      assistant_program_homes: [
+        {
+          schema_version: 1,
+          version: 1,
+          id: 'music-producer-assistant',
+          station_name: 'Music Production',
+          default_primary_name: 'Portfolio Manager',
+          hire_title: 'Staff this Home',
+          roles: [
+            {
+              id: 'portfolio_manager',
+              label: 'Portfolio Manager',
+              required: true,
+              primary: true,
+              role: 'orchestrator',
+              system_prompt: 'Coordinate bounded work.'
+            }
+          ],
+          stages: [{ id: 'foundation', label: 'Foundation', accepted_completion_threshold: 0 }],
+          reflection: {
+            minimum_projects: 3,
+            cadence_hours: 168,
+            max_projects: 8,
+            max_events_per_project: 8,
+            max_candidates: 8,
+            max_evidence: 8,
+            rubric: 'Use approved evidence.'
+          }
+        }
+      ]
+    }
+  };
+  writeFileSync(record, JSON.stringify([plugin]));
+  await preview();
+  await expect(ideas).toContainText('Enabled and ready');
+  await expect(ideas.getByRole('button', { name: 'Review setup', exact: true })).toBeVisible();
+  await shot('13-ready');
+  expect(actions.filter(a => a.endsWith('/music-base'))).toHaveLength(0);
+  await choose('Review setup');
+  const setup = page.locator('dialog[open]');
+  await expect(setup.locator('.first-music')).toContainText('Already enabled');
+  await shot('14-setup');
+  await setup.getByRole('button', { name: 'Close setup' }).click();
+  await expect(setup).toHaveCount(0);
+  expect(actions.filter(a => a.endsWith('/music-base'))).toHaveLength(1);
+  expect(await workspaces()).toHaveLength(2);
+  const studio = (
+    await post('/api/workspaces', { name: 'Track room', kind: 'group', unstaffed_group: true })
+  ).folder;
+  // Supply only the verified Music classification. Use the real group's route.
+  await page.route('**/api/workspaces?discovery_hq=*', async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.groups[studio.id] = { kind: 'music' };
+    await route.fulfill({ response, json });
+  });
+  await openIdeas();
+  await preview();
+  await expect(ideas).not.toContainText('Review setup');
+  await expect(ideas.getByText('Open Track room')).toBeVisible();
+  await shot('15-existing');
+  await choose('Open Track room');
+  await expect(page).toHaveURL(/\/workspaces\/[^/]+\?mode=details/);
+  expect(await workspaces()).toHaveLength(3);
 });

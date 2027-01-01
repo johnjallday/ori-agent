@@ -1,3 +1,4 @@
+import { musicCopy, previewMusic } from './idea-music.js';
 import { projectCopy, projectQuestion, projectActions } from './idea-project.js';
 import { categoryRequest } from './category-places.js';
 import { button, node } from './personal-vault.js';
@@ -77,12 +78,14 @@ const topics = {
 const titles = { manage: 'Manage', improve: 'Improve', create: 'Create' };
 const art = {
   project: 'folder2-open',
+  music: 'music-note-beamed',
   manage: 'collection',
   improve: 'sliders',
   create: 'pencil-square'
 };
 
 export function starterCopy(idea) {
+  if (idea.music) return musicCopy(idea);
   if (idea.project) return projectCopy(idea.project);
   const name = idea.category;
   let key = name?.toLowerCase().trim().replace(/\s+/g, ' ');
@@ -121,11 +124,17 @@ export function starterBrowser({
 }) {
   const active = () => host.isConnected && current();
   let view;
+  let productionGoal = false;
   let version = 0;
   const read = (id, review_project) =>
     categoryRequest(hq, 'ideas', {
       revision: view?.revision,
-      idea: { assistant_id: assistant.assistant_id, id, review_project }
+      idea: {
+        assistant_id: assistant.assistant_id,
+        id,
+        review_project,
+        production_goal: productionGoal
+      }
     });
   function problem() {
     if (active())
@@ -147,6 +156,21 @@ export function starterBrowser({
     reveal(el);
   }
   function edit(idea) {
+    if (idea.music)
+      return previewMusic({
+        host,
+        hq,
+        idea,
+        check,
+        active,
+        canReview,
+        hide,
+        focus,
+        back: () => {
+          productionGoal = false;
+          void load(true);
+        }
+      });
     const { title, prompt, tip, why } = starterCopy(idea);
     const heading = node('h4', title);
     const label = node('label', 'What would you like help with?');
@@ -214,7 +238,7 @@ export function starterBrowser({
     icon.setAttribute('aria-hidden', 'true');
     const text = node('span');
     text.append(
-      node('small', titles[idea.kind] || 'Project'),
+      node('small', titles[idea.kind] || (idea.music ? 'Preview Base' : 'Project')),
       node('strong', title),
       node('small', idea.project ? idea.project.path : why)
     );
@@ -243,7 +267,9 @@ export function starterBrowser({
       const heading = node('h4', 'Explore with ' + assistant.display_name);
       host.replaceChildren(heading);
       if (names.size) host.append(filter);
-      if (view.partial)
+      const base = view.ideas.find(i => i.music);
+      if (base && (productionGoal || !category || base.category === category)) row(base);
+      if (view.partial && (!category || view.partial.includes(category)))
         host.append(node('small', 'Partial First Look results. Some folders couldn’t be checked.'));
       for (const idea of view.ideas)
         if (idea.project && (!category || idea.category === category)) row(idea);
@@ -254,6 +280,15 @@ export function starterBrowser({
           );
       }
       for (const idea of starterRows(view.ideas, category)) row(idea);
+      if (!base && (!category || /^music( production)?$/i.test(category))) {
+        const goal = button('I’m making several songs. Help me track them.', () => {
+          productionGoal = true;
+          void load(true);
+        });
+        const goals = node('div', '', 'pa-ideas-notice');
+        goals.append(node('p', 'Choose a goal for this visit'), goal);
+        host.append(goals);
+      }
       if (restore) focus(heading);
     } catch {
       if (attempt === version) problem();
