@@ -140,11 +140,14 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
   function choose() {
     screen(
       'Choose where to look',
-      'Scan once groups folders locally by name and file type. Scan with Assistant lists only folders directly inside your selected locations. You review the names before sending them for category ideas.'
+      'Ori lists the folders directly inside each selected location. You choose which names to send to your Assistant for category ideas.'
     );
     const grid = node('div', '', 'hc-places');
-    const start = button('Scan once', () => scan(false), true);
-    const assisted = button('Scan with Assistant', () => scan(true));
+    const assisted = button('Scan with Assistant', () => scan(true), true);
+    assisted.append(icon('arrow'));
+    const local = button('Scan locally instead', () => scan(false));
+    local.className = 'hc-link hc-local-scan';
+    local.title = 'Group folders by name and file type without using a model';
     const bar = node('div', '', 'hc-bar');
     const count = node('span', '', 'hc-count');
     count.setAttribute('role', 'status');
@@ -165,7 +168,7 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
       all.textContent =
         selected.size === locations.length + homeLocations.length ? 'Clear all' : 'Select all';
       all.disabled = reload.disabled;
-      assisted.disabled = start.disabled = reload.disabled || !selected.size;
+      assisted.disabled = local.disabled = reload.disabled || !selected.size;
     }
     function location(name, key, art) {
       const place = check(name, selected.has(key), on => {
@@ -241,7 +244,7 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
       node('strong', 'Your grouping stays on this device'),
       node(
         'small',
-        'Ori won’t open or move files. You decide which names to send and separately what your Assistant may remember.'
+        'Ori won’t open or move files. You decide separately what your Assistant may remember.'
       )
     );
     privacy.append(icon('shield'), privacyText);
@@ -258,7 +261,7 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
       offerOtherSteps();
       actions.append(button('Skip for now', finish));
     }
-    actions.append(assisted, start);
+    actions.append(assisted, local);
     void loadHome();
   }
 

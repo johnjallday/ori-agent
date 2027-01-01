@@ -95,13 +95,19 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     ])
       await expect(location(name)).toBeChecked();
     await expect(panel).toContainText('6 of 6 selected');
-    await expect(button('Scan once')).toBeEnabled();
+    await expect(panel.locator('.pv-actions .pv-primary')).toHaveText('Scan with Assistant');
+    await expect(button('Scan with Assistant')).toBeEnabled();
+    await expect(button('Scan locally instead')).toHaveClass(/hc-link/);
+    await expect(button('Scan locally instead')).toBeEnabled();
   };
   const scans: string[] = [];
   let listings = 0;
   page.on('request', r => {
     if (r.url().endsWith('/home-categories') && r.postDataJSON().action === 'locations') listings++;
-    if (/\/(everyday-folders|home-categories)$/.test(r.url()) && r.postDataJSON().action === 'scan')
+    if (
+      /\/(everyday-folders|home-categories)$/.test(r.url()) &&
+      ['scan', 'scan-discover'].includes(r.postDataJSON().action)
+    )
       scans.push(r.url());
   });
   const workspaceIDs = async () =>
@@ -156,7 +162,8 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     await shot('17-first-steps');
     await button('Clear all').click();
     await expect(panel.locator('input:checked')).toHaveCount(0);
-    await expect(button('Scan once')).toBeDisabled();
+    await expect(button('Scan with Assistant')).toBeDisabled();
+    await expect(button('Scan locally instead')).toBeDisabled();
     await button('Select all').click();
     await expectDefaults();
     expect(listings).toBe(2);
@@ -164,9 +171,11 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     await expect(panel).not.toContainText('.ignored');
     await expect(panel).not.toContainText('Track Pack');
     await expect(panel).not.toContainText('Private records');
-    await expect(button('Scan once')).toBeEnabled();
+    await expect(button('Scan locally instead')).toBeEnabled();
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(homePath).toBeInViewport();
+    for (const action of ['Skip for now', 'Scan with Assistant', 'Scan locally instead'])
+      await expect(button(action)).toBeInViewport({ ratio: 1 });
     await shot('31-home-defaults');
     await page.setViewportSize({ width: 1366, height: 900 });
     expect(scans).toEqual([]);
@@ -202,7 +211,7 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     );
     try {
       const pending = page.waitForRequest(endpoint);
-      await button('Scan once').click();
+      await button('Scan locally instead').click();
       await pending;
       await button('Stop scan').click();
       await expect(panel).toContainText('Scan stopped');
@@ -213,7 +222,7 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     } finally {
       release();
     }
-    await button('Scan once').click();
+    await button('Scan locally instead').click();
     for (const name of [
       'Music',
       'Software',
@@ -231,6 +240,7 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     await expect(panel).not.toContainText('Private records');
     expect(scans).toHaveLength(2);
     expect(scans.every(url => url.endsWith('/home-categories'))).toBe(true);
+    await expect(panel).toContainText('Local scan · Assistant not used');
     await shot('02-scan');
     const releases = panel.locator('details.hc-folder').filter({ hasText: 'Releases' });
     await releases.locator('summary').click();
@@ -364,7 +374,7 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     { times: 1 }
   );
   try {
-    await button('Scan once').click();
+    await button('Scan locally instead').click();
     await saved;
     await button('Stop scan').click();
     await expect(panel).toContainText('Showing the latest results');
@@ -375,7 +385,7 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     releaseReply();
   }
   await button('Choose locations').click();
-  await button('Scan once').click();
+  await button('Scan locally instead').click();
   await expect(panel).toContainText('Partial results');
   await expect(panel).toContainText('Couldn’t check the Music folder');
   await expect(category('Releases')).toHaveValue('Music');

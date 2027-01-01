@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// Discover keeps the same local scan boundaries and explicit corrections as
-// Scan once. Only Scan once applies the scanner's inferred assignments.
+// Discover preserves explicit corrections within the selected locations.
+// Only the local grouping option applies the scanner's inferred assignments.
 func (d *Document) Discover(r Review) {
 	for i := range r.Folders {
 		r.Folders[i].Category = ""

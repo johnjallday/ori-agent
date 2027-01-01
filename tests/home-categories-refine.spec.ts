@@ -147,7 +147,7 @@ test('Home Categories discovers editable labels first and matches folders only o
     await expect(check('Documents')).toBeChecked();
     for (const name of ['Desktop', 'Downloads', 'Music']) await check(name).uncheck();
     await expect(button('Scan with Assistant')).toBeEnabled();
-    await button('Scan once').click();
+    await button('Scan locally instead').click();
     await expect(panel).toContainText('Local scan · Assistant not used');
     await category('Releases').selectOption('Music');
     await expect(category('Releases')).toHaveValue('Music');
@@ -316,7 +316,7 @@ test('Home Categories discovers editable labels first and matches folders only o
     // remain available without blocking category suggestions.
     for (let n = 2; n <= 101; n++) mkdirSync(join(folder, 'Set 1', 'a', 'b', 'c', 'Preset ' + n));
     await button('Choose locations').click();
-    await button('Scan once').click();
+    await button('Scan locally instead').click();
     await expect(panel).toContainText('Local scan limits · No retry needed');
     await expect(panel).not.toContainText('Partial results');
     await panel.getByText('Local scan limits · No retry needed').click();
@@ -328,7 +328,10 @@ test('Home Categories discovers editable labels first and matches folders only o
     await expect(panel.locator('.hc-report .hc-full-path').first()).toBeVisible();
     writeFileSync(join(folder, '.do-not-send.icloud'), 'placeholder', { flag: 'wx' });
     const scanWithAssistant = async () => {
+      const requests = calls.length;
       await button('Choose locations').click();
+      await expect(panel.locator('.pv-actions .pv-primary')).toHaveText('Scan with Assistant');
+      await expect(button('Scan locally instead')).toBeEnabled();
       await expect(button('Scan with Assistant')).toBeEnabled();
       await button('Scan with Assistant').click();
       await expect(panel).toContainText('Discover categories');
@@ -342,6 +345,7 @@ test('Home Categories discovers editable labels first and matches folders only o
       await expect(panel).toContainText('stand-in-one (lmstudio) · 1 request');
       await expect(panel).toContainText('Up to 3 extra requests');
       await expect(button('Allow discovery')).toBeEnabled();
+      expect(calls).toHaveLength(requests);
     };
     await scanWithAssistant();
     await expect(panel.locator('.hc-report')).toHaveCount(0);

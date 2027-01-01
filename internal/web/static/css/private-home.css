@@ -1292,6 +1292,27 @@
   text-underline-offset: 3px;
   font-size: inherit;
 }
+.home-categories .pv-actions:has(.hc-local-scan) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 0.15rem;
+}
+.home-categories .pv-actions .pv-primary .pv-icon {
+  margin-inline-start: 0.45rem;
+  width: 1.1em;
+  height: 1.1em;
+}
+.home-categories .pv-actions .hc-local-scan {
+  grid-column: 2;
+  justify-self: center;
+  min-height: 34px;
+  color: var(--pv-sub);
+  font-size: 0.81rem;
+  font-weight: 500;
+}
+.home-categories .hc-local-scan:hover {
+  color: var(--pv-accent);
+}
 .home-categories .hc-other {
   font-size: 0.82rem;
   margin-top: 0.55rem;

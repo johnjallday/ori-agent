@@ -256,7 +256,9 @@ test('Vault → assistant suggestion → local screenshot cleanup → assistant 
       await map.locator('[data-private-site]').click();
       await map.getByRole('button', { name: 'Set up Personal Vault' }).click();
       await map.getByRole('button', { name: 'Confirm and use this Vault', exact: true }).click();
-      await expect(map.getByRole('button', { name: 'Scan once' })).toBeVisible({
+      await expect(
+        map.getByRole('button', { name: 'Scan with Assistant', exact: true })
+      ).toBeVisible({
         timeout: 15000
       });
     } finally {
