@@ -6,7 +6,10 @@ export function categoryIdeas(body, actions, error, existing, suggestions, disca
   const key = name => name.trim().toLowerCase();
   const known = new Set(existing.map(key));
   const seen = new Set(known);
-  let ideas = [];
+  const ideas = [];
+  // These edits belong only to this review. Saving starts a separate,
+  // persistent undo step for the accepted labels.
+  const removed = [];
   for (const { category, reason } of suggestions) {
     if (seen.has(key(category))) continue;
     seen.add(key(category));
@@ -22,9 +25,7 @@ export function categoryIdeas(body, actions, error, existing, suggestions, disca
   add.className = 'hc-link';
   heading.append(count, add);
   const list = node('div', '', 'hc-ideas');
-  const note = node('small');
-  note.setAttribute('role', 'status');
-  body.append(heading, list, note);
+  body.append(heading, list);
   if (existing.length) {
     const kept = node('details', '', 'hc-results');
     kept.append(
@@ -33,8 +34,18 @@ export function categoryIdeas(body, actions, error, existing, suggestions, disca
     );
     body.append(kept);
   }
+  const notice = node('div', '', 'hc-idea-undo');
+  const note = node('span');
+  note.setAttribute('role', 'status');
+  const undo = button('Undo', () => {
+    const { index, item } = removed.pop();
+    ideas.splice(index, 0, item);
+    render();
+    list.querySelectorAll('.hc-idea-edit')[index].focus();
+  });
+  notice.append(note, undo);
   const accept = button('Save categories', () => save(ideas.map(item => item.name.trim())), true);
-  actions.append(button('Discard', discard), accept);
+  actions.append(notice, button('Discard', discard), accept);
 
   function validate() {
     const names = ideas.map(item => key(item.name));
@@ -51,17 +62,14 @@ export function categoryIdeas(body, actions, error, existing, suggestions, disca
 
   function render(editing = -1) {
     list.replaceChildren();
+    notice.hidden = !removed.length;
+    note.textContent = removed.at(-1)?.message || '';
     count.textContent = ideas.length + (ideas.length === 1 ? ' new category' : ' new categories');
     add.disabled = ideas.length >= 30;
     if (!ideas.length)
       list.append(
         node('p', 'No new categories to save. Add one of your own or return to your folders.')
       );
-    const remove = index => {
-      ideas.splice(index, 1);
-      render();
-      (list.querySelectorAll('.hc-idea-edit')[Math.min(index, ideas.length - 1)] || add).focus();
-    };
     for (const [index, item] of ideas.entries()) {
       const row = node('div', '', 'hc-idea');
       const number = node('span', String(index + 1).padStart(2, '0'), 'hc-idea-number');
@@ -78,6 +86,22 @@ export function categoryIdeas(body, actions, error, existing, suggestions, disca
         row.append(edit);
         continue;
       }
+      const originalName = item.name;
+      const remove = (mergeInto = '') => {
+        ideas.splice(index, 1);
+        // Clearing the field and choosing Done also removes the suggestion.
+        // Cancelling an empty new row should leave the previous Undo intact.
+        item.name = item.name.trim() || originalName;
+        if (item.name) {
+          const message = mergeInto
+            ? 'Combined ' + item.name + ' with ' + mergeInto + '.'
+            : 'Removed ' + item.name + '.';
+          removed.push({ index, item, message });
+        }
+        render();
+        if (item.name) undo.focus({ preventScroll: true });
+        else add.focus();
+      };
       const field = node('input');
       field.setAttribute('aria-label', 'Category name');
       field.value = item.name;
@@ -89,7 +113,7 @@ export function categoryIdeas(body, actions, error, existing, suggestions, disca
       });
       const controls = node('div', '', 'hc-bar');
       const close = () => {
-        if (!item.name.trim()) return remove(index);
+        if (!item.name.trim()) return remove();
         item.name = item.name.trim();
         render();
         list.querySelectorAll('.hc-idea-edit')[index].focus();
@@ -106,15 +130,12 @@ export function categoryIdeas(body, actions, error, existing, suggestions, disca
           if (other !== item && other.name.trim()) merge.append(new Option(other.name, other.name));
         for (const label of existing) merge.append(new Option(label, label));
         merge.addEventListener('change', () => {
-          if (!merge.value) return;
-          note.textContent =
-            'Combined ' + (item.name || 'suggestion') + ' with ' + merge.value + '.';
-          remove(index);
+          if (merge.value) remove(merge.value);
         });
         controls.append(merge);
       }
       controls.append(
-        button('Remove', () => remove(index)),
+        button('Remove', () => remove()),
         button('Done editing', close)
       );
       field.focus();

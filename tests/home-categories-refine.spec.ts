@@ -189,6 +189,25 @@ test('Home Categories discovers editable labels first and matches folders only o
     await button('Edit suggestion Live shows').click();
     await panel.getByLabel('Merge into').selectOption('Concerts');
     await expect(panel.locator('.hc-idea')).toHaveCount(3);
+    const ideas = panel.locator('.hc-idea');
+    const beforeRemoval = await ideas.allTextContents();
+    await button('Edit suggestion Archives').click();
+    await button('Remove').click();
+    await expect(panel.locator('.hc-idea-undo')).toContainText('Removed Archives.');
+    await expect(button('Undo')).toBeFocused();
+    await shot('62-undo-suggestion');
+    await button('Undo').press('Enter');
+    await expect(ideas).toHaveText(beforeRemoval);
+    await expect(button('Edit suggestion Archives')).toBeFocused();
+    await expect(panel.locator('.hc-idea-undo')).toContainText(
+      'Combined Live shows with Concerts.'
+    );
+    await button('Undo').click();
+    await expect(ideas).toHaveCount(4);
+    await expect(button('Edit suggestion Concerts')).toBeVisible();
+    await expect(button('Undo')).toHaveCount(0);
+    await button('Edit suggestion Live shows').click();
+    await panel.getByLabel('Merge into').selectOption('Concerts');
     await button('Edit suggestion Archives').click();
     await button('Remove').click();
     await button('Add category').click();
@@ -383,6 +402,29 @@ test('Home Categories discovers editable labels first and matches folders only o
     expect(calls).toHaveLength(15);
     expect(JSON.parse(calls[14].messages[1].content)).toEqual({ folders: sentNames });
     await shot('50-ideas-narrow');
+    // Draft undo stays in this review, including when the final idea is removed.
+    const originalIdeas = await ideas.allTextContents();
+    for (const name of ['Recording', 'Touring', 'Archives', 'Live shows']) {
+      await button('Edit suggestion ' + name).click();
+      await button('Remove').click();
+      await expect(button('Undo')).toBeInViewport();
+    }
+    await expect(ideas).toHaveCount(0);
+    await expect(button('Save categories')).toBeDisabled();
+    await shot('63-undo-last-suggestion-narrow');
+    for (let i = 0; i < originalIdeas.length; i++) await button('Undo').click();
+    await expect(ideas).toHaveText(originalIdeas);
+    await expect(button('Undo')).toHaveCount(0);
+    await button('Edit suggestion Recording').click();
+    await panel.getByLabel('Category name', { exact: true }).clear();
+    await button('Done editing').click();
+    await expect(panel.locator('.hc-idea-undo')).toContainText('Removed Recording.');
+    await button('Undo').click();
+    await expect(ideas).toHaveText(originalIdeas);
+    await expect(button('Save categories')).toBeEnabled();
+    await expect(page.locator('nav.destinations [data-category="Recording"]')).toHaveCount(0);
+    expect(calls).toHaveLength(15);
+    await shot('64-restored-suggestions-narrow');
     await button('Save categories').click();
     await expect(panel).toContainText('Categories saved');
     expect(calls).toHaveLength(15);

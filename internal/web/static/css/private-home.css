@@ -1270,7 +1270,8 @@
   margin-top: 0.5rem;
   padding-top: 0.85rem;
 }
-.home-categories .pv-actions button:first-child:not(:last-child) {
+.home-categories .pv-actions button:first-child:not(:last-child),
+.home-categories .hc-idea-undo + button {
   margin-right: auto;
 }
 .home-categories :is(button, select) {
@@ -1594,6 +1595,29 @@
 }
 .hc-ideas {
   margin: 0.5rem 0;
+}
+.hc-idea-undo {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  background: var(--pv-mild);
+  border-radius: 10px;
+  padding: 0.25rem 0.35rem 0.25rem 0.8rem;
+  font-size: 0.87rem;
+}
+.hc-idea-undo span {
+  min-width: 0;
+}
+.home-categories .hc-idea-undo button {
+  flex: none;
+  border-color: transparent;
+  color: var(--pv-accent);
+  background: transparent;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .hc-idea-number {
   display: grid;
