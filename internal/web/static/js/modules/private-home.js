@@ -82,6 +82,11 @@ async function open(control) {
     return;
   }
   if (!hq) return;
+  if (control.matches('[data-home-categories]')) {
+    pending?.abort();
+    const { openCategories } = await import('./home-categories.js');
+    return openCategories(hq);
+  }
   if (control.matches('[data-first-activity]')) return launch(hq);
   if (control.matches('[data-private-defer]')) return finish(hq, true);
   if (progress(hq).step === 'private') return launch(hq);
@@ -99,13 +104,16 @@ window.OriPrivateHome = {
   }
 };
 const resume = document.querySelector('[data-first-activity]');
+const categories = document.querySelector('[data-home-categories]');
 if (resume) {
   document.addEventListener('personal-assistant:status', event => {
     resume.hidden = event.detail?.personalAssistant?.state !== 'active';
+    if (categories) categories.hidden = resume.hidden;
   });
   void home()
     .then(hq => {
       resume.hidden = !hq;
+      if (categories) categories.hidden = !hq;
     })
     .catch(() => {});
 }
@@ -146,7 +154,7 @@ if (settingsControl) {
 }
 document.addEventListener('click', event => {
   const control = event.target.closest(
-    '[data-private-site],[data-private-start],[data-private-defer],[data-private-controls],[data-first-activity]'
+    '[data-private-site],[data-private-start],[data-private-defer],[data-private-controls],[data-first-activity],[data-home-categories]'
   );
   if (control) void open(control);
 });

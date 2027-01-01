@@ -1,3 +1,4 @@
+import { openCategories } from './home-categories.js';
 import { reviewBaseManagers } from './base-manager-review.js';
 import { firstSetup } from './first-setup.js';
 import { projectStep } from './first-project.js';
@@ -811,5 +812,10 @@ export function discoveryStep(surface, hq, info, finish, prior, resume = false, 
   } else if (adding) manual();
   else if (team.data.stage === 'team') void run(ready);
   else if (resumed) style(team.data.refs.length ? backToTeam : pick);
-  else welcome();
+  else if (surface.otherSteps) {
+    // A fresh First steps click and the Vault handoff start in Categories.
+    // The interrupted interview, setup, team and style branches above win.
+    dialog.close();
+    openCategories(hq, { vaultReady: surface.justSelectedVault, otherSteps: surface.otherSteps });
+  } else welcome();
 }

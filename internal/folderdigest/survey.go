@@ -58,6 +58,10 @@ const (
 	SurveyMissing    SurveyState = "missing"
 	SurveyInCloud    SurveyState = "cloud"
 	SurveyPassedOver SurveyState = "passed" // a root that is one of Skip's
+	SurveyDepthLimit SurveyState = "depth"
+	SurveyEntryLimit SurveyState = "entries"
+	SurveyOtherDrive SurveyState = "drive"
+	SurveyChanged    SurveyState = "changed"
 )
 
 var (
@@ -81,6 +85,14 @@ type SurveyProgress struct {
 // SurveyOptions tunes one survey. Zero values take the bounds above.
 type SurveyOptions struct {
 	Roots []SurveyRoot
+	// SelectedOnly lists just Roots. Never list home, detect installed apps or
+	// infer additional roots. Keep ordinary file types for local grouping.
+	SelectedOnly bool
+	// NamesOnly lists selected roots and their immediate folders without
+	// collecting file information or walking any child.
+	NamesOnly bool
+	// Expected pins an explicitly picked Home child across the chooser and scan.
+	Expected map[string]string
 	// Skip holds folders that are passed over wherever they are found: the
 	// host's own. They are compared by identity, never by name.
 	Skip       []string
@@ -128,6 +140,9 @@ type SurveyPlace struct {
 	// another disk or deeper down, or it is the home folder itself.
 	Elsewhere bool
 	Holds     []Holding
+	// For selected locations, the root's own clues exclude its children.
+	Direct    []Holding
+	FileTypes map[string]int
 	// Counts from the existing root listing only. These are filename hints,
 	// never an eligibility check or a request to open the files.
 	LooseFiles, Screenshots int
@@ -162,6 +177,8 @@ type SurveyLeftOut struct {
 // was opened.
 type Survey struct {
 	Places []SurveyPlace
+	// Only the local Categories review uses directory-level diagnostics.
+	Gaps map[SurveyState]*SurveyGap `json:"-"`
 	// Nothing counts the folders directly in the home folder that were read and
 	// hold nothing the table recognizes.
 	Nothing int
@@ -170,17 +187,45 @@ type Survey struct {
 	End     SurveyEnd
 }
 
-// SurveyHome looks across home for folders worth adding. It is Scan's walk run
-// over each place in turn, under one limit: the same markers, skips, links and
-// placeholders, and no file is opened. Cancelling ctx ends it with what it has.
-// Only a home folder that cannot be listed is an error.
-func SurveyHome(ctx context.Context, home string, opts SurveyOptions) (Survey, error) {
+type SurveyGap struct {
+	Paths []string
+	More  bool
+}
+
+// Bound the saved detail for large trees. For cloud files retain only the
+// enclosing directory, never individual file names or raw OS errors.
+func (v *surveyor) gap(reason SurveyState, path string) {
+	if !v.opts.SelectedOnly || path == "" {
+		return
+	}
+	if v.out.Gaps == nil {
+		v.out.Gaps = make(map[SurveyState]*SurveyGap)
+	}
+	g := v.out.Gaps[reason]
+	if g == nil {
+		g = &SurveyGap{}
+		v.out.Gaps[reason] = g
+	}
+	if slices.Contains(g.Paths, path) {
+		return
+	}
+	if len(g.Paths) >= 100 {
+		g.More = true
+		return
+	}
+	g.Paths = append(g.Paths, path)
+}
+
+func newSurveyor(ctx context.Context, home string, opts SurveyOptions) (*surveyor, error) {
+	if opts.NamesOnly && !opts.SelectedOnly {
+		return nil, errors.New("folder name discovery requires selected locations")
+	}
 	info, err := os.Lstat(home)
 	if err != nil {
-		return Survey{}, err
+		return nil, err
 	}
 	if !info.IsDir() {
-		return Survey{}, ErrNotDirectory
+		return nil, ErrNotDirectory
 	}
 	if opts.Limit <= 0 {
 		opts.Limit = SurveyLimit
@@ -194,7 +239,7 @@ func SurveyHome(ctx context.Context, home string, opts SurveyOptions) (Survey, e
 	if opts.grace <= 0 {
 		opts.grace = surveyGrace
 	}
-	if opts.list == nil {
+	if opts.list == nil && !opts.SelectedOnly {
 		opts.list = os.ReadDir
 	}
 	if opts.dataless == nil {
@@ -204,33 +249,92 @@ func SurveyHome(ctx context.Context, home string, opts SurveyOptions) (Survey, e
 		opts.Progress = func(SurveyProgress) {}
 	}
 	v := &surveyor{ctx: ctx, opts: opts, start: time.Now(), home: info, device: device(info), seen: map[string]bool{diridentity.Of(info): true}}
-	// The person's own Applications folder is where apps are looked for, below.
-	for _, path := range append(ApplicationDirectories(home), opts.Skip...) {
-		// The home folder itself cannot be passed over: a sandbox that keeps
-		// the host's data there has everything the person has beside it.
+	skipPaths := opts.Skip
+	if !opts.SelectedOnly {
+		skipPaths = append(ApplicationDirectories(home), skipPaths...)
+	}
+	for _, path := range skipPaths {
 		if skip, statErr := os.Stat(path); statErr == nil && !os.SameFile(skip, info) {
 			v.skip = append(v.skip, skip)
 		}
 	}
-	entries, err := v.read(home)
-	if errors.Is(err, errSurveyEnded) {
-		return v.finish(), nil
+	return v, nil
+}
+
+// HomeFolderChoices lists only the immediate eligible directories. No
+// child listings, filename clues or application inventory are collected.
+func HomeFolderChoices(ctx context.Context, home string, skip []string) ([]SurveyPlace, error) {
+	v, err := newSurveyor(ctx, home, SurveyOptions{
+		SelectedOnly: true, Skip: append(ApplicationDirectories(home), skip...),
+	})
+	if err != nil {
+		return nil, err
 	}
+	v.opts.list = selectedListing(home, v.home)
+	entries, err := v.read(home)
+	if err != nil {
+		return nil, err
+	}
+	places := v.places(entries, home, true)
+	if info, err := os.Lstat(home); err != nil || !os.SameFile(info, v.home) {
+		return nil, fs.ErrPermission
+	}
+	return places, ctx.Err()
+}
+
+// SurveyHome looks across home for folders worth adding. It is Scan's walk run
+// over each place in turn, under one limit: the same markers, skips, links and
+// placeholders, and no file is opened. Cancelling ctx ends it with what it has.
+// Only a home folder that cannot be listed is an error.
+func SurveyHome(ctx context.Context, home string, opts SurveyOptions) (Survey, error) {
+	v, err := newSurveyor(ctx, home, opts)
 	if err != nil {
 		return Survey{}, err
 	}
-	v.out.Apps = DetectInstalledApps(home)
+	info := v.home
+	var entries []os.DirEntry
+	if !opts.SelectedOnly {
+		entries, err = v.read(home)
+		if errors.Is(err, errSurveyEnded) {
+			return v.finish(), nil
+		}
+		if err != nil {
+			return Survey{}, err
+		}
+		v.out.Apps = DetectInstalledApps(home)
+	}
 
 	roots := make([]os.FileInfo, len(opts.Roots))
 	for i, root := range opts.Roots {
+		if root.Path == "" {
+			continue
+		}
 		if rootInfo, statErr := os.Lstat(root.Path); statErr == nil && rootInfo.IsDir() {
+			if opts.SelectedOnly && os.SameFile(rootInfo, info) {
+				continue
+			}
 			roots[i] = rootInfo
 			v.seen[diridentity.Of(rootInfo)] = true
 		}
 	}
 	places := v.places(entries, home, true)
 	v.progress.Total = len(opts.Roots) + len(places)
+	listed := make(map[string]bool)
 	for i, root := range opts.Roots {
+		if opts.SelectedOnly {
+			if v.over() {
+				for _, pending := range opts.Roots[i:] {
+					v.gap(SurveyPartial, pending.Path)
+				}
+				break
+			}
+			if id := directoryid.At(root.Path); id != "" {
+				if listed[id] {
+					continue
+				}
+				listed[id] = true
+			}
+		}
 		v.root(root, roots[i])
 	}
 	for _, place := range places {
@@ -287,8 +391,9 @@ func (v *surveyor) read(dir string) ([]os.DirEntry, error) {
 		err     error
 	}
 	answer := make(chan listing, 1)
+	list := v.opts.list
 	go func() {
-		entries, err := v.opts.list(dir)
+		entries, err := list(dir)
 		answer <- listing{entries, err}
 	}()
 	timer := time.NewTimer(v.opts.grace)
@@ -334,20 +439,28 @@ var packageExtensions = map[string]bool{
 // admit decides whether a folder an entry names may be entered at all, and
 // notes what was passed over. It stats the folder and nothing in it. unseen says
 // the folder holds something of the person's that was not looked at.
-func (v *surveyor) admit(entry os.DirEntry) (admitted, unseen bool) {
+func (v *surveyor) admit(dir string, entry os.DirEntry) (admitted, unseen bool) {
+	if v.opts.SelectedOnly && IsGeneratedDirectory(entry.Name()) {
+		return false, false
+	}
 	if packageExtensions[strings.ToLower(filepath.Ext(entry.Name()))] {
 		return false, false
 	}
 	info, err := entry.Info()
 	if err != nil || !info.IsDir() {
+		if v.opts.NamesOnly {
+			v.gap(stateFor(err), filepath.Join(dir, entry.Name()))
+		}
 		return false, false
 	}
 	if v.opts.dataless(info) {
 		v.out.LeftOut.Cloud = true
+		v.gap(SurveyInCloud, filepath.Join(dir, entry.Name()))
 		return false, true
 	}
 	if device(info) != v.device {
 		v.out.LeftOut.Drives = true
+		v.gap(SurveyOtherDrive, filepath.Join(dir, entry.Name()))
 		return false, true
 	}
 	if v.skipped(info) {
@@ -362,8 +475,25 @@ func (v *surveyor) admit(entry os.DirEntry) (admitted, unseen bool) {
 	return true, false
 }
 
+// IsGeneratedDirectory covers unambiguous tooling and archive artifacts.
+// General names like bin, logs or Projects may be useful to the person.
+func IsGeneratedDirectory(name string) bool {
+	switch name {
+	case "__pycache__", "__MACOSX", "node_modules":
+		return true
+	}
+	return false
+}
+
 func (v *surveyor) skipped(info os.FileInfo) bool {
 	return slices.ContainsFunc(v.skip, func(skip os.FileInfo) bool { return os.SameFile(skip, info) })
+}
+
+func (v *surveyor) identity(path string) string {
+	if v.opts.SelectedOnly {
+		return directoryid.Generation(path)
+	}
+	return directoryid.At(path)
 }
 
 // places lists the folders of one listing that are places, by Scan's rules for
@@ -376,8 +506,11 @@ func (v *surveyor) places(entries []os.DirEntry, dir string, home bool) []Survey
 		case entry.Type()&os.ModeSymlink != 0:
 			v.out.LeftOut.Links = v.out.LeftOut.Links || home
 			continue
+		case v.opts.NamesOnly && !entry.IsDir():
+			continue
 		case strings.HasSuffix(name, ".icloud"):
 			v.out.LeftOut.Cloud = true
+			v.gap(SurveyInCloud, dir)
 			continue
 		case !entry.IsDir():
 			continue
@@ -390,13 +523,39 @@ func (v *surveyor) places(entries []os.DirEntry, dir string, home bool) []Survey
 		case IsProjectBundle(name):
 			continue
 		}
-		if ok, _ := v.admit(entry); ok {
+		if ok, _ := v.admit(dir, entry); ok {
 			// Taken before the place is read: what is there later may be another.
 			path := filepath.Join(dir, name)
-			found = append(found, SurveyPlace{Name: name, Path: path, Identity: directoryid.At(path)})
+			found = append(found, SurveyPlace{Name: name, Path: path, Identity: v.identity(path)})
 		}
 	}
 	return found
+}
+
+// selectedListing confines every listing to the selected directory, even
+// if a subfolder is replaced with a symlink after admission. Open inside
+// read's cancellable operation: a permission prompt can delay OpenRoot too.
+func selectedListing(path string, expected os.FileInfo) func(string) ([]os.DirEntry, error) {
+	return func(dir string) ([]os.DirEntry, error) {
+		rel, err := filepath.Rel(path, dir)
+		if err != nil || !filepath.IsLocal(rel) {
+			return nil, fs.ErrPermission
+		}
+		root, err := os.OpenRoot(path) // #nosec G304 G703 -- selected host location, checked by identity before listing
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = root.Close() }()
+		info, err := root.Stat(".")
+		if err != nil || !os.SameFile(info, expected) {
+			return nil, fs.ErrPermission
+		}
+		child, err := root.Lstat(rel)
+		if err != nil || !child.IsDir() {
+			return nil, fs.ErrPermission
+		}
+		return fs.ReadDir(root.FS(), filepath.ToSlash(rel))
+	}
 }
 
 // root reads a folder the caller already offers: what lies directly in it, and
@@ -407,11 +566,19 @@ func (v *surveyor) root(root SurveyRoot, info os.FileInfo) {
 	parent, statErr := os.Stat(filepath.Dir(root.Path))
 	place.Elsewhere = statErr != nil || !os.SameFile(parent, v.home)
 	if info == nil {
+		v.gap(SurveyMissing, root.Path)
 		v.out.Places = append(v.out.Places, place)
 		return
 	}
-	place.Identity = directoryid.At(root.Path)
+	place.Identity = v.identity(root.Path)
+	if expected := v.opts.Expected[root.Path]; expected != "" && place.Identity != expected {
+		v.gap(SurveyChanged, root.Path)
+		place.Unlisted = true
+		v.out.Places = append(v.out.Places, place)
+		return
+	}
 	if v.skipped(info) {
+		v.gap(SurveyPassedOver, root.Path)
 		place.State = SurveyPassedOver
 		v.out.Places = append(v.out.Places, place)
 		return
@@ -419,15 +586,20 @@ func (v *surveyor) root(root SurveyRoot, info os.FileInfo) {
 	if v.opts.dataless(info) {
 		// Listing it would make the system download it.
 		place.State = SurveyInCloud
+		v.gap(SurveyInCloud, root.Path)
 		v.out.LeftOut.Cloud = true
 		v.out.Places = append(v.out.Places, place)
 		return
+	}
+	if v.opts.list == nil {
+		v.opts.list = selectedListing(root.Path, info)
+		defer func() { v.opts.list = nil }()
 	}
 	v.report(place.Name, false)
 	entries, err := v.read(root.Path)
 	t := &tally{survey: v}
 	if err != nil {
-		t.unread(err)
+		t.unread(root.Path, err)
 		place.State, place.Unlisted = stateFor(err), true
 		if place.State != SurveyRefused {
 			v.out.LeftOut.Unfinished++
@@ -436,7 +608,7 @@ func (v *surveyor) root(root SurveyRoot, info os.FileInfo) {
 		return
 	}
 	place.Empty = !anyVisible(entries)
-	if root.Key == "desktop" || root.Key == "downloads" {
+	if !v.opts.NamesOnly && (root.Key == "desktop" || root.Key == "downloads") {
 		for _, entry := range entries {
 			name := entry.Name()
 			if !entry.Type().IsRegular() || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".icloud") {
@@ -450,16 +622,39 @@ func (v *surveyor) root(root SurveyRoot, info os.FileInfo) {
 	}
 	// A root is a place to keep things in, whatever lies loose in it: one stray
 	// package.json does not close Documents as a project of its own.
-	t.enter(place.Name, entries)
+	var held map[string]bool
+	if !v.opts.NamesOnly {
+		t.enter(root.Path, entries)
+		held = t.frames[len(t.frames)-1]
+		if v.opts.SelectedOnly {
+			place.Direct, place.FileTypes = holdings(t.total), t.fileTypes
+		}
+	}
 	index := len(v.out.Places)
 	v.out.Places = append(v.out.Places, place)
 	place.State = SurveyRead
-	held := t.frames[len(t.frames)-1]
 	// The folders are on the root's own disk, which need not be the home's.
 	home := v.device
 	v.device = device(info)
 	for _, child := range v.places(entries, root.Path, false) {
+		if v.opts.SelectedOnly && v.over() {
+			place.State = SurveyPartial
+			v.gap(SurveyPartial, root.Path)
+			break
+		}
 		child.In = root.Key
+		if v.opts.NamesOnly {
+			// The name itself is the complete observation. In particular a
+			// library's presets or a project's data never consume scan budget.
+			if child.Identity == "" || v.identity(child.Path) != child.Identity {
+				v.gap(SurveyChanged, child.Path)
+				place.State = SurveyPartial
+				continue
+			}
+			child.State = SurveyRead
+			v.out.Places = append(v.out.Places, child)
+			continue
+		}
 		child = v.place(child, held)
 		for _, holding := range child.Holds {
 			t.add(holding.Shape, holding.Format, "", holding.Count, child.Newest)
@@ -469,6 +664,12 @@ func (v *surveyor) root(root SurveyRoot, info os.FileInfo) {
 		}
 	}
 	v.device = home
+	if v.opts.SelectedOnly && v.identity(root.Path) != place.Identity {
+		v.gap(SurveyChanged, root.Path)
+		// The displayed path no longer names the folder that was read.
+		v.out.Places = v.out.Places[:index+1]
+		place.State, place.Unlisted = SurveyPartial, true
+	}
 	place.Holds, place.Newest = holdings(t.total), t.newest
 	v.out.Places[index] = place
 }
@@ -484,15 +685,23 @@ func (v *surveyor) place(place SurveyPlace, parent map[string]bool) SurveyPlace 
 	err := s.walk(place.Path, 0, nil, nil, true, "")
 	switch {
 	case err != nil:
-		t.unread(err)
+		t.unread(place.Path, err)
 		place.State, place.Unlisted = stateFor(err), true
 	case s.partialReason != "" || t.missed:
 		place.State = SurveyPartial
+		if s.partialReason == PartialTime {
+			v.gap(SurveyPartial, place.Path)
+		}
 	default:
 		place.State = SurveyRead
 	}
+	if v.opts.SelectedOnly && v.identity(place.Path) != place.Identity {
+		v.gap(SurveyChanged, place.Path)
+		place.State, place.Unlisted = SurveyPartial, true
+	}
 	v.out.LeftOut.Deeper = v.out.LeftOut.Deeper || t.deeper
 	place.Holds, place.Newest = holdings(t.total), t.newest
+	place.FileTypes = t.fileTypes
 	for i, name := range t.inside {
 		place.Inside = append(place.Inside, SurveyFolder{Name: name, Holds: holdings(t.byChild[i])})
 	}
@@ -553,11 +762,12 @@ type tally struct {
 	// lie directly in it: an app's backup folder is known by what surrounds it.
 	frames []map[string]bool
 	// names records the folders directly inside the place, with what they hold.
-	names   bool
-	inside  []string
-	byChild []holdingCounts
-	total   holdingCounts
-	newest  time.Time
+	names     bool
+	inside    []string
+	byChild   []holdingCounts
+	total     holdingCounts
+	fileTypes map[string]int
+	newest    time.Time
 	// unseen says something in the place is only in the cloud or on another drive.
 	unseen bool
 	deeper bool
@@ -566,8 +776,9 @@ type tally struct {
 	missed, cut bool
 }
 
-func (t *tally) unread(err error) {
+func (t *tally) unread(dir string, err error) {
 	t.missed = true
+	t.survey.gap(stateFor(err), dir)
 	// Only the place is entered: the folder that was not listed is the one just
 	// admitted directly inside it.
 	if last := len(t.inside) - 1; t.names && len(t.frames) == 2 && last >= 0 {
@@ -603,8 +814,8 @@ func (t *tally) add(shape Shape, format, label string, count int, newest time.Ti
 }
 
 // admit is asked before the walk goes into a folder.
-func (t *tally) admit(entry os.DirEntry, depth int) bool {
-	ok, unseen := t.survey.admit(entry)
+func (t *tally) admit(dir string, entry os.DirEntry, depth int) bool {
+	ok, unseen := t.survey.admit(dir, entry)
 	t.unseen = t.unseen || unseen
 	if !ok {
 		return false
@@ -620,7 +831,7 @@ func (t *tally) admit(entry os.DirEntry, depth int) bool {
 // walk goes on into it. A folder marked as a project by the folder itself (a
 // repository, a vault, a manuscript) is one project, and its insides are its
 // own; an app's backup folder holds none. Every enter has its leave.
-func (t *tally) enter(name string, entries []os.DirEntry) bool {
+func (t *tally) enter(dir string, entries []os.DirEntry) bool {
 	held := map[string]bool{}
 	type project struct {
 		marker Marker
@@ -633,8 +844,18 @@ func (t *tally) enter(name string, entries []os.DirEntry) bool {
 			continue
 		}
 		if strings.HasSuffix(entry.Name(), ".icloud") {
+			t.survey.gap(SurveyInCloud, dir)
 			t.unseen, t.survey.out.LeftOut.Cloud = true, true
 			continue
+		}
+		if t.survey.opts.SelectedOnly && entry.Type().IsRegular() && !strings.HasPrefix(entry.Name(), ".") {
+			ext := strings.ToLower(filepath.Ext(entry.Name()))
+			if ext != "" && len(ext) <= 12 {
+				if t.fileTypes == nil {
+					t.fileTypes = make(map[string]int)
+				}
+				t.fileTypes[ext]++
+			}
 		}
 		marker, ok := MatchMarker(entry.Name(), entry.IsDir())
 		if !ok {
@@ -654,6 +875,7 @@ func (t *tally) enter(name string, entries []os.DirEntry) bool {
 			continue
 		}
 		if isDataless(info) || t.survey.opts.dataless(info) {
+			t.survey.gap(SurveyInCloud, dir)
 			t.unseen, t.survey.out.LeftOut.Cloud = true, true
 			continue
 		}
@@ -668,7 +890,7 @@ func (t *tally) enter(name string, entries []os.DirEntry) bool {
 		parent = t.frames[len(t.frames)-1]
 	}
 	t.frames = append(t.frames, held)
-	if IsBackupFolder(name, held, parent) {
+	if IsBackupFolder(filepath.Base(dir), held, parent) {
 		return false
 	}
 	for _, found := range projects {
@@ -685,7 +907,7 @@ func (t *tally) enter(name string, entries []os.DirEntry) bool {
 			}
 			// The same names as anywhere else: what a survey passes over is not
 			// named because it lies in a project.
-			if ok, _ := t.survey.admit(inside); ok {
+			if ok, _ := t.survey.admit(dir, inside); ok {
 				t.inside = append(t.inside, inside.Name())
 				t.byChild = append(t.byChild, nil)
 			}

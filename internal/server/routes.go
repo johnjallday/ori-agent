@@ -1524,6 +1524,7 @@ func registerPersonalAssistantRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/{item_id}/{action}", s.Handlers.PersonalAssistant.MutateKnowledgeReview)
 		if s.Handlers.Session != nil {
 			mux.HandleFunc("POST /api/personal-assistant/music-base", s.handleMusicBase)
+			mux.HandleFunc("POST /api/personal-assistant/home-categories", s.handleHomeCategories)
 			mux.HandleFunc("POST /api/personal-assistant/everyday-folders", func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Cache-Control", "no-store")
 				owner, ok := s.chatFolderOwner(r)

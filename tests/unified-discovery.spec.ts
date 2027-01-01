@@ -67,6 +67,7 @@ test('one approved scan, an editable map and team, then a separate first look', 
   });
   await page.goto('/?view=map');
   await button('First steps').click();
+  await button('Other first steps').click();
   await expect(panel).toContainText('I’ll ask for permission');
   await shot(page, '01-welcome');
   await button('Start with Atlas').click();
@@ -80,6 +81,7 @@ test('one approved scan, an editable map and team, then a separate first look', 
   await draft.fill('');
   await page.locator('#personalAssistantClose').click();
   await button('First steps').click();
+  await button('Other first steps').click();
   await start();
   await expect(panel).toContainText('Allow one scan');
   await page.addScriptTag({ url: 'https://cdn.jsdelivr.net/npm/axe-core@4.10.3/axe.min.js' });

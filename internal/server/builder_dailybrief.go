@@ -10,6 +10,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/dailybrief"
 	"github.com/johnjallday/ori-agent/internal/dailybriefhttp"
+	"github.com/johnjallday/ori-agent/internal/homecategories"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
@@ -385,6 +386,10 @@ func (b *ServerBuilder) initializeDailyBrief() {
 		})
 		b.personalAssistantKnowledge = personalassistant.NewKnowledgeContextReader(knowledge, memoryStore, authority)
 		b.personalAssistantKnowledge.SetProviderPermission(b.configManager.AllowsMemory)
+		categories := homecategories.Store{DB: b.sessionStore.DB().DB}
+		b.personalAssistantKnowledge.SetHomeCategories(func(ctx context.Context, binding personalassistant.KnowledgeBinding) ([]string, string, error) {
+			return categories.Memory(ctx, homecategories.Scope(binding.UserID, binding.HQWorkspaceID, binding.AssistantID))
+		})
 		if b.chatHandler != nil {
 			b.chatHandler.SetReviewedMemoryReader(b.personalAssistantKnowledge)
 		}

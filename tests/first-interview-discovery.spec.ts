@@ -66,6 +66,7 @@ test.beforeEach(async ({ page }) => {
   });
   await page.goto('/?view=map');
   await button(page, 'First steps').click();
+  await button(page, 'Other first steps').click();
   await expect(discover(page)).toBeVisible();
   expect(scans).toEqual([]);
 });
@@ -266,6 +267,7 @@ test('closing a scan cancels it and a cancelled workspace still lets me finish t
   await button(panel, 'Close').click();
   await interrupted;
   await button(page, 'First steps').click();
+  await button(page, 'Other first steps').click();
   await discover(page).click();
   await button(panel, 'Allow one scan').click();
   await button(panel, 'Clear all').click({ timeout: 20000 });

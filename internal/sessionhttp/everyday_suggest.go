@@ -88,6 +88,13 @@ func (h *Handler) namesReader(ctx context.Context, owner string) (FolderNamesRea
 	return reader, ok && reader.Ask != nil
 }
 
+// CategoryReader uses the same isolated provider as Quick Setup. Categories
+// has its own one-use review, bound to the saved grouping and this destination.
+func (h *Handler) CategoryReader(ctx context.Context, owner string) (FolderNamesReader, bool) {
+	reader, ok := h.namesReader(ctx, owner)
+	return reader, ok && reader.Model != "" && reader.Pin != ""
+}
+
 // reviewedReader is the assistant's model now, when it is still the one the
 // question named.
 func (h *Handler) reviewedReader(ctx context.Context, owner, hq, review string) (FolderNamesReader, bool) {

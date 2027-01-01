@@ -196,7 +196,10 @@ export function onboardingQuestions(questions) {
       : question
   );
 }
-export async function firstActivity(hq, { styleOnly = false, result, automatic = false } = {}) {
+export async function firstActivity(
+  hq,
+  { styleOnly = false, result, automatic = false, otherSteps = false } = {}
+) {
   if (document.querySelector('.pv-sheet[open], #personalHQInterviewWizard')) return;
   const { step } = progress(hq);
   if (step === 'private')
@@ -207,6 +210,7 @@ export async function firstActivity(hq, { styleOnly = false, result, automatic =
   if (!styleOnly && (step === 'choices' || result)) return choices(hq, result);
   const surface = sheet('First steps', 'Optional interview');
   const { dialog, body, actions } = surface;
+  if (!otherSteps) surface.otherSteps = () => firstActivity(hq, { otherSteps: true });
   if (automatic && progress(hq).id) surface.justSelectedVault = true;
   const skip = () => {
     dialog.close();

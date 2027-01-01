@@ -461,3 +461,162 @@ func TestSurveyRootActivityCountsOnlyVisibleLooseFiles(t *testing.T) {
 		t.Fatalf("Desktop %+v, Downloads %+v", desktop, downloads)
 	}
 }
+
+func TestSurveySelectedOnlyNeverListsAnUnselectedLocation(t *testing.T) {
+	home := surveyHome(t, "Documents/Tax Returns/", "Documents/Nested/Tracks/mix.wav", "Desktop/Secret/song.rpp", "Documents/Refused/")
+	docs := filepath.Join(home, "Documents")
+	if err := os.Symlink(filepath.Join(home, "Desktop"), filepath.Join(docs, "shortcut")); err != nil {
+		t.Fatal(err)
+	}
+	calls := map[string]int{}
+	got := survey(t, home, SurveyOptions{SelectedOnly: true, Roots: []SurveyRoot{
+		{"documents", docs}, {"again", docs}, {"nested", filepath.Join(docs, "Nested")},
+	}, list: func(p string) ([]os.DirEntry, error) {
+		calls[p]++
+		if filepath.Base(p) == "Refused" {
+			return nil, fs.ErrPermission
+		}
+		return os.ReadDir(p)
+	}})
+	if len(calls) != 5 || len(got.Apps) > 0 {
+		t.Fatalf("unexpected listings %v, apps %v", calls, got.Apps)
+	}
+	for path, n := range calls {
+		if n != 1 || (path != docs && !strings.HasPrefix(path, docs+string(os.PathSeparator))) {
+			t.Fatalf("unexpected listing %v", calls)
+		}
+	}
+	if placeNamed(t, got, "Tax Returns").Identity == "" || placeNamed(t, got, "Tracks").FileTypes[".wav"] != 1 || placeNamed(t, got, "Refused").State != SurveyRefused {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestSurveySelectedStoppedBeforeListing(t *testing.T) {
+	home := surveyHome(t, "Desktop/Tax/")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	got, err := SurveyHome(ctx, home, SurveyOptions{Roots: everydayRoots(home), SelectedOnly: true})
+	if err != nil || got.End != SurveyStopped || len(got.Places) > 0 {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestSurveySelectedFolderReplacedByALink(t *testing.T) {
+	home := surveyHome(t, "Documents/Releases/", "Desktop/Private/song.rpp")
+	docs := filepath.Join(home, "Documents")
+	folder := filepath.Join(docs, "Releases")
+	swapped := false
+	got := survey(t, home, SurveyOptions{SelectedOnly: true, Roots: []SurveyRoot{{"documents", docs}}, Progress: func(p SurveyProgress) {
+		if p.Folder != "Releases" || swapped {
+			return
+		}
+		swapped = true
+		if err := os.Rename(folder, folder+"-old"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(home, "Desktop"), folder); err != nil {
+			t.Fatal(err)
+		}
+	}})
+	child := placeNamed(t, got, "Releases")
+	if !swapped || !child.Unlisted || child.Projects() != 0 || len(child.FileTypes) > 0 {
+		t.Fatalf("listed a replacement: %+v", child)
+	}
+}
+
+func TestHomeFolderChoicesOnlyNamesAndPinnedSelection(t *testing.T) {
+	home := surveyHome(t, "Studio/Songs/track.wav", "Private/Tax/", "Library/Secret/")
+	choices, err := HomeFolderChoices(t.Context(), home, []string{filepath.Join(home, "Private")})
+	if err != nil || len(choices) != 1 || choices[0].Name != "Studio" || choices[0].Identity == "" || len(choices[0].Holds) != 0 || len(choices[0].FileTypes) != 0 || len(choices[0].Inside) != 0 {
+		t.Fatal(choices, err)
+	}
+	p := choices[0]
+	if err := os.Rename(p.Path, p.Path+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(p.Path, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	read := false
+	got := survey(t, home, SurveyOptions{SelectedOnly: true, Roots: []SurveyRoot{{"home:pick", p.Path}}, Expected: map[string]string{p.Path: p.Identity}, list: func(string) ([]os.DirEntry, error) { read = true; return nil, nil }})
+	if read || len(got.Places) != 1 || !got.Places[0].Unlisted {
+		t.Fatal("replacement was listed", got)
+	}
+}
+
+func TestSurveySelectedGapsNameFoldersAndReasons(t *testing.T) {
+	home := surveyHome(t, "Documents/Cloud/.private.icloud", "Documents/Cloud/.other.icloud",
+		"Documents/Deep/a/b/c/d/hidden.wav", "Documents/Protected/Not allowed/", "Documents/Big/one.txt", "Documents/Big/two.txt")
+	docs := filepath.Join(home, "Documents")
+	blocked := filepath.Join(docs, "Protected", "Not allowed")
+	opts := SurveyOptions{SelectedOnly: true, Roots: []SurveyRoot{{"documents", docs}}, list: func(dir string) ([]os.DirEntry, error) {
+		if dir == blocked {
+			return nil, fs.ErrPermission
+		}
+		return os.ReadDir(dir)
+	}}
+	got := survey(t, home, opts)
+	for reason, path := range map[SurveyState]string{
+		SurveyInCloud: filepath.Join(docs, "Cloud"), SurveyDepthLimit: filepath.Join(docs, "Deep", "a", "b", "c", "d"), SurveyRefused: blocked,
+	} {
+		if g := got.Gaps[reason]; g == nil || !reflect.DeepEqual(g.Paths, []string{path}) {
+			t.Fatalf("unexpected %s gap: %+v", reason, g)
+		}
+	}
+	opts.MaxEntries = 1
+	capped := survey(t, home, opts)
+	if g := capped.Gaps[SurveyEntryLimit]; g == nil || !slices.Contains(g.Paths, filepath.Join(docs, "Big")) {
+		t.Fatal("missing entry limit", g)
+	}
+	opts.SelectedOnly = false
+	if legacy := survey(t, home, opts); len(legacy.Gaps) != 0 {
+		t.Fatal("exposed paths outside selected Categories scan")
+	}
+}
+
+func TestSurveyFolderNamesOnlyDoesNotEnterLibrariesOrProjects(t *testing.T) {
+	home := surveyHome(t,
+		"Documents/Studio Tools/Presets/Instruments/Bank/Effects/Drums/take.wav",
+		"Documents/.local.icloud", "Documents/__pycache__/temp.pyc", "Documents/loose.mp3",
+		"Projects/Experiment/Data/a.csv", "Projects/Experiment/Data/b.csv", "Projects/Other/",
+		"Desktop/Unreadable/", "Elsewhere/Private/")
+	docs, projects, desktop := filepath.Join(home, "Documents"), filepath.Join(home, "Projects"), filepath.Join(home, "Desktop")
+	if err := os.Symlink(filepath.Join(home, "Elsewhere"), filepath.Join(docs, "Link")); err != nil {
+		t.Fatal(err)
+	}
+	listed := make(chan string, 12)
+	opts := SurveyOptions{SelectedOnly: true, NamesOnly: true, MaxEntries: 1, Roots: []SurveyRoot{{"documents", docs}, {"home:projects", projects}, {"desktop", desktop}}, list: func(dir string) ([]os.DirEntry, error) {
+		listed <- dir
+		if dir == desktop {
+			return nil, fs.ErrPermission
+		}
+		return os.ReadDir(dir)
+	}}
+	got := survey(t, home, opts)
+	close(listed)
+	var dirs []string
+	for path := range listed {
+		dirs = append(dirs, path)
+	}
+	if !slices.Equal(dirs, []string{docs, projects, desktop}) || got.End != SurveyComplete || got.LeftOut.Deeper || got.LeftOut.Cloud {
+		t.Fatal(dirs, got)
+	}
+	if len(got.Gaps) != 1 || got.Gaps[SurveyRefused] == nil || !slices.Equal(got.Gaps[SurveyRefused].Paths, []string{desktop}) {
+		t.Fatal(got.Gaps)
+	}
+	var children []string
+	for _, place := range got.Places {
+		if len(place.Holds)+len(place.FileTypes)+len(place.Direct)+place.LooseFiles != 0 {
+			t.Fatal(place)
+		}
+		if place.In != "" {
+			if place.Identity == "" || place.State != SurveyRead {
+				t.Fatal(place)
+			}
+			children = append(children, place.Name)
+		}
+	}
+	if !slices.Equal(children, []string{"Studio Tools", "Experiment", "Other"}) {
+		t.Fatal(children)
+	}
+}

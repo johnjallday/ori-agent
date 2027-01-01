@@ -1,0 +1,157 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"github.com/johnjallday/ori-agent/internal/homecategories"
+	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/sessionhttp"
+	"github.com/johnjallday/ori-agent/internal/workspace"
+)
+
+func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	owner, ok := s.chatFolderOwner(r)
+	if !ok || !workspace.ExactLocalOrigin(r) || s.Storage.PersonalAssistant == nil || s.Storage.SessionStore == nil {
+		orihttp.Forbidden(w, "Open Categories locally in Ori.")
+		return
+	}
+	var req struct {
+		Choices     *homecategories.Choices     `json:"choices"`
+		HQ          string                      `json:"hq"`
+		Action      string                      `json:"action"`
+		Revision    string                      `json:"revision"`
+		Roots       []string                    `json:"roots"`
+		Edit        *homecategories.Edit        `json:"edit"`
+		Review      string                      `json:"review"`
+		Selection   homecategories.Selection    `json:"selection"`
+		Assignments []homecategories.Assignment `json:"assignments"`
+		Labels      []string                    `json:"labels"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&req) != nil || dec.Decode(new(any)) != io.EOF {
+		_ = orihttp.RespondBadRequest(w, "Check the information in Categories.")
+		return
+	}
+	ctx := r.Context()
+	binding, _, err := s.Storage.PersonalAssistant.ActiveLocalIdentity(ctx, owner)
+	if err != nil || binding.HQWorkspaceID != req.HQ {
+		orihttp.Forbidden(w, "Reopen Categories with your active Assistant.")
+		return
+	}
+	scope := homecategories.Scope(owner, req.HQ, binding.AssistantID)
+	if req.Action == "locations" {
+		locations, err := s.Handlers.Session.CategoryLocations(ctx, scope)
+		if err != nil {
+			orihttp.InternalError(w, "Couldn’t list Home folders. You can still choose the other locations.")
+			return
+		}
+		if current, _, err := s.Storage.PersonalAssistant.ActiveLocalIdentity(ctx, owner); err != nil || current != binding {
+			orihttp.Forbidden(w, "Reopen Categories with your active Assistant.")
+			return
+		}
+		orihttp.Success(w, locations)
+		return
+	}
+	store := homecategories.Store{DB: s.Storage.SessionStore.DB().DB}
+	d, err := store.Read(ctx, scope)
+	if err != nil {
+		orihttp.InternalError(w, "Couldn’t read your categories. Try again.")
+		return
+	}
+	if req.Action == "open" || req.Action == "navigation" {
+		if current, _, err := s.Storage.PersonalAssistant.ActiveLocalIdentity(ctx, owner); err != nil || current != binding {
+			orihttp.Forbidden(w, "Reopen Categories with your active Assistant.")
+			return
+		}
+		if req.Action == "navigation" {
+			// Places is visible across pages. Keep paths, sharing decisions
+			// and scan details inside the explicitly opened review.
+			type entry struct {
+				Name  string `json:"name"`
+				Count int    `json:"count"`
+			}
+			counts := make(map[string]int)
+			for _, f := range d.Review.Folders {
+				counts[f.Category]++
+			}
+			items := make([]entry, 0, len(d.Review.Categories))
+			for _, name := range d.Review.Categories {
+				items = append(items, entry{Name: name, Count: counts[name]})
+			}
+			orihttp.Success(w, map[string]any{"categories": items})
+		} else {
+			orihttp.Success(w, d.Review)
+		}
+		return
+	}
+	if req.Revision != d.Review.Revision {
+		orihttp.Conflict(w, "Your categories changed. Reopen Categories to review them.")
+		return
+	}
+	switch req.Action {
+	case "discover-preview", "discover", "discover-next", "refine-preview", "refine", "refine-next":
+		s.refineHomeCategories(w, r, binding, d, req.Action, req.Review, req.Selection)
+		return
+	case "add-categories":
+		if d.AddCategories(req.Labels) != nil {
+			orihttp.BadRequest(w, "Choose up to 30 distinct new category names without paths or private credentials.")
+			return
+		}
+	case "apply":
+		if d.Apply(req.Assignments) != nil {
+			_ = orihttp.RespondBadRequest(w, "Check your folder choices and category names.")
+			return
+		}
+	case "scan", "scan-discover":
+		scan := s.Handlers.Session.ScanCategories
+		if req.Action == "scan-discover" {
+			scan = s.Handlers.Session.DiscoverCategoryNames
+		}
+		review, err := scan(ctx, scope, req.Roots)
+		if errors.Is(err, sessionhttp.ErrCategoryLocationChanged) {
+			orihttp.Conflict(w, "A Home folder changed. Refresh the Home folders and choose again.")
+			return
+		}
+		if err != nil {
+			_ = orihttp.RespondBadRequest(w, "Couldn’t scan these locations. Check your selection and retry.")
+			return
+		}
+		if req.Action == "scan-discover" {
+			d.Discover(review)
+		} else {
+			d.Scanned(review)
+		}
+	case "share":
+		if req.Choices == nil || d.Share(*req.Choices) != nil {
+			_ = orihttp.RespondBadRequest(w, "Review which category names and locations to remember.")
+			return
+		}
+	case "edit":
+		if req.Edit == nil || d.Edit(*req.Edit) != nil {
+			_ = orihttp.RespondBadRequest(w, "Check your folder choices and use a unique category name of up to 60 characters.")
+			return
+		}
+	default:
+		_ = orihttp.RespondBadRequest(w, "Unknown Categories action.")
+		return
+	}
+	current, _, err := s.Storage.PersonalAssistant.ActiveLocalIdentity(ctx, owner)
+	if err != nil || current != binding {
+		orihttp.Forbidden(w, "Reopen Categories with your active Assistant.")
+		return
+	}
+	review, err := store.Save(ctx, scope, d)
+	switch {
+	case errors.Is(err, homecategories.ErrChanged):
+		orihttp.Conflict(w, "Your categories changed. Reopen Categories to review them.")
+	case err != nil:
+		orihttp.InternalError(w, "Couldn’t save your changes. Try again.")
+	default:
+		orihttp.Success(w, review)
+	}
+}

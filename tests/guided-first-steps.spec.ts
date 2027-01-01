@@ -113,9 +113,14 @@ test('Vault → assistant suggestion → local screenshot cleanup → assistant 
     await page.locator('#pv-form').getByLabel('Vault password', { exact: true }).fill(password);
     await page.locator('#pv-form').getByLabel('Repeat password', { exact: true }).fill(password);
     await button('Confirm and create').click();
+    await expect(page.locator('.home-categories[open]')).toContainText('Personal Vault ready', {
+      timeout: 15000
+    });
+    await button('Skip for now').click();
+    await button('First steps').click();
+    await button('Other first steps').click();
     const discover = page.getByRole('button', { name: /^Discover on my/ });
     await expect(discover).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('.first-banner')).toContainText('Personal Vault ready');
     await shot('01-vault');
     expect(api).not.toContain('scan');
     await discover.click();
@@ -251,7 +256,9 @@ test('Vault → assistant suggestion → local screenshot cleanup → assistant 
       await map.locator('[data-private-site]').click();
       await map.getByRole('button', { name: 'Set up Personal Vault' }).click();
       await map.getByRole('button', { name: 'Confirm and use this Vault', exact: true }).click();
-      await expect(map.getByRole('button', { name: /^Discover on my/ })).toBeVisible({
+      await expect(
+        map.getByRole('button', { name: 'Scan with Assistant', exact: true })
+      ).toBeVisible({
         timeout: 15000
       });
     } finally {

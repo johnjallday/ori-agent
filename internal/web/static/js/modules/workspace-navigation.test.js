@@ -59,3 +59,22 @@ test('an everyday folder is a verified link, never a name, artwork, or setup hin
   assert.match(html, /Workspaces.+data-destination="one" aria-disabled="true"/);
   assert.doesNotMatch(html, /workspaces\/one/);
 });
+
+test('saved categories sit between places and workspaces, including escaped empty labels', () => {
+  const tree = [ordinary, { id: 'docs', navigation_kind: 'documents', name: 'Documents' }];
+  assert.doesNotMatch(destinationHTML(tree), /data-categor/);
+  const categories = [
+    { name: '"Live" & <shows>', count: 0 },
+    { name: 'Tax', count: 1 }
+  ];
+  const html = destinationHTML(tree, '', new Map(), categories);
+  assert.match(html, /Everyday folders[\s\S]*data-categories-toggle[\s\S]*Workspaces/);
+  assert.match(html, /data-category="&quot;Live&quot; &amp; &lt;shows&gt;"/);
+  assert.doesNotMatch(html, /<shows>|data-destination="Tax"|href="[^"]*Tax/);
+  assert.match(html, /0<span class="visually-hidden"> folders/);
+  assert.match(html, /1<span class="visually-hidden"> folder</);
+  assert.match(
+    destinationHTML(tree, '', new Map(), categories, false),
+    /data-categories-toggle aria-expanded="false"[\s\S]*<ul hidden>/
+  );
+});
