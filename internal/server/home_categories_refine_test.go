@@ -43,7 +43,7 @@ func TestHomeCategoriesRefineRequiresCurrentApproval(t *testing.T) {
 	behavior := ""
 	reader.Ask = func(ctx context.Context, prompt, payload string) (*llm.ChatResponse, error) {
 		calls++
-		if _, ok := ctx.Deadline(); !ok || !strings.Contains(prompt, "name: categorize-folders") || payload != `{"folders":["Masters"]}` {
+		if _, ok := ctx.Deadline(); !ok || !strings.Contains(prompt, "name: match-folders") || payload != `{"folders":["Masters"],"categories":["Music"]}` {
 			t.Fatal(prompt, payload)
 		}
 		switch behavior {
@@ -80,7 +80,9 @@ func TestHomeCategoriesRefineRequiresCurrentApproval(t *testing.T) {
 	if id == "" {
 		t.Fatal(preview)
 	}
-	data["selection"] = map[string]any{"ids": []string{id}}
+	data["selection"] = map[string]any{"ids": []string{id}, "targets": []int{0}}
+	post("refine", data, 409)
+	data["review"] = post("discover-preview", map[string]any{"revision": revision}, 200)["review"]
 	post("refine", data, 409)
 	data["review"] = preview["review"]
 	reader.Pin = "different-destination"
@@ -119,7 +121,7 @@ func TestHomeCategoriesRefineRequiresCurrentApproval(t *testing.T) {
 	}
 	post("refine", data, 409)
 	data["revision"] = applied["revision"]
-	data["selection"] = map[string]any{"ids": []string{id}}
+	data["selection"] = map[string]any{"ids": []string{id}, "targets": []int{0}}
 	post("refine", data, 400)
 	if calls != 5 {
 		t.Fatal("stale review sent")
@@ -167,7 +169,10 @@ func TestHomeCategoriesApprovedBatchesCannotExpandOrChangeDestination(t *testing
 	var sent [][]string
 	mode := ""
 	reader := sessionhttp.FolderNamesReader{Model: "local", Pin: "one"}
-	reader.Ask = func(_ context.Context, _, data string) (*llm.ChatResponse, error) {
+	reader.Ask = func(_ context.Context, prompt, data string) (*llm.ChatResponse, error) {
+		if !strings.Contains(prompt, "name: categorize-folders") {
+			t.Fatal(prompt)
+		}
 		var in struct {
 			Folders []string `json:"folders"`
 		}
@@ -189,15 +194,15 @@ func TestHomeCategoriesApprovedBatchesCannotExpandOrChangeDestination(t *testing
 		case "invalid":
 			return &llm.ChatResponse{Content: "invalid"}, nil
 		}
-		return &llm.ChatResponse{Content: `{"suggestions":[{"folder":1,"category":"Samples","reason":"Similar names."}]}`}, nil
+		return &llm.ChatResponse{Content: `{"categories":[{"category":"Samples","reason":"Similar names."}]}`}, nil
 	}
 	f.builder.server.Handlers.Session.SetFolderNamesReader(func(context.Context, string) (sessionhttp.FolderNamesReader, bool) { return reader, true })
 	retry := false
 	post := func(action string, key any, ids []string, code int) map[string]any {
 		t.Helper()
-		return localMemoryPost(t, f, endpoint, map[string]any{"hq": f.hqID, "revision": revision, "action": action, "review": key, "selection": map[string]any{"ids": ids, "retry_smaller": retry && action == "refine"}}, code)
+		return localMemoryPost(t, f, endpoint, map[string]any{"hq": f.hqID, "revision": revision, "action": action, "review": key, "selection": map[string]any{"ids": ids, "retry_smaller": retry && action == "discover"}}, code)
 	}
-	preview := post("refine-preview", "", nil, 200)
+	preview := post("discover-preview", "", nil, 200)
 	var ids []string
 	for _, item := range preview["options"].(map[string]any)["folders"].([]any) {
 		ids = append(ids, item.(map[string]any)["id"].(string))
@@ -205,53 +210,53 @@ func TestHomeCategoriesApprovedBatchesCannotExpandOrChangeDestination(t *testing
 	if len(ids) != 105 {
 		t.Fatal(len(ids))
 	}
-	post("refine", preview["review"], append(ids[:46:46], ids[0]), 400)
+	post("discover", preview["review"], append(ids[:46:46], ids[0]), 400)
 	if len(sent) != 0 {
 		t.Fatal("sent an invalid selection")
 	}
-	one := post("refine", preview["review"], ids[:47], 200)
+	one := post("discover", preview["review"], ids[:47], 200)
 	if len(sent) != 1 || len(sent[0]) != 47 || one["next"] != nil {
 		t.Fatal(sent)
 	}
-	post("refine", preview["review"], ids, 409)
-	approve := func() any { return post("refine-preview", "", nil, 200)["review"] }
-	one = post("refine", approve(), ids, 200)
-	post("refine-next", one["next"], ids[100:], 400)
-	two := post("refine-next", one["next"], nil, 200)
-	post("refine-next", one["next"], nil, 409)
-	if len(sent) != 3 || len(sent[1]) != 100 || len(sent[2]) != 5 || two["next"] != nil || two["suggestions"].([]any)[0].(map[string]any)["id"] != ids[100] {
+	post("discover", preview["review"], ids, 409)
+	approve := func() any { return post("discover-preview", "", nil, 200)["review"] }
+	one = post("discover", approve(), ids, 200)
+	post("discover-next", one["next"], ids[100:], 400)
+	two := post("discover-next", one["next"], nil, 200)
+	post("discover-next", one["next"], nil, 409)
+	if len(sent) != 3 || len(sent[1]) != 100 || len(sent[2]) != 5 || two["next"] != nil || two["suggestions"].([]any)[0].(map[string]any)["category"] != "Samples" {
 		t.Fatal(sent, two)
 	}
-	preview = post("refine-preview", "", nil, 200)
-	one = post("refine", preview["review"], ids, 200)
+	preview = post("discover-preview", "", nil, 200)
+	one = post("discover", preview["review"], ids, 200)
 	reader.Pin = "other"
-	post("refine-next", one["next"], nil, 409)
+	post("discover-next", one["next"], nil, 409)
 	reader.Pin = "one"
-	post("refine-next", one["next"], nil, 409)
+	post("discover-next", one["next"], nil, 409)
 	if len(sent) != 4 {
 		t.Fatal("sent to unapproved endpoint")
 	}
 	mode = "limit"
-	post("refine", approve(), ids[:47], 503)
+	post("discover", approve(), ids[:47], 503)
 	retry = true
 	for _, failure := range []string{"quota", "invalid", "tool"} {
 		mode = failure
-		post("refine", approve(), ids[:47], 503)
+		post("discover", approve(), ids[:47], 503)
 	}
 	for _, failure := range []string{"timeout", "context", "limit"} {
 		mode = failure
-		resp := post("refine", approve(), ids[:47], 200)
+		resp := post("discover", approve(), ids[:47], 200)
 		if resp["retry_count"] != float64(3) || resp["suggestions"] != nil {
 			t.Fatal(resp)
 		}
 		original := sent[len(sent)-1]
 		mode = ""
 		var retried []string
-		for i, size := range []int{20, 20, 7} {
+		for _, size := range []int{20, 20, 7} {
 			key := resp["next"]
-			resp = post("refine-next", key, nil, 200)
-			post("refine-next", key, nil, 409)
-			if len(sent[len(sent)-1]) != size || resp["suggestions"].([]any)[0].(map[string]any)["id"] != ids[i*20] {
+			resp = post("discover-next", key, nil, 200)
+			post("discover-next", key, nil, 409)
+			if len(sent[len(sent)-1]) != size || resp["reviewed"] != float64(size) {
 				t.Fatal(resp)
 			}
 			retried = append(retried, sent[len(sent)-1]...)
@@ -261,9 +266,9 @@ func TestHomeCategoriesApprovedBatchesCannotExpandOrChangeDestination(t *testing
 		}
 	}
 	mode = "limit"
-	first := post("refine", approve(), ids[:47], 200)
-	post("refine-next", first["next"], nil, 503)
-	first = post("refine", approve(), ids[:47], 200)
+	first := post("discover", approve(), ids[:47], 200)
+	post("discover-next", first["next"], nil, 503)
+	first = post("discover", approve(), ids[:47], 200)
 	reader.Pin = "changed before retry"
-	post("refine-next", first["next"], nil, 409)
+	post("discover-next", first["next"], nil, 409)
 }

@@ -23,11 +23,15 @@ import (
 //go:embed skills/categorize-folders/SKILL.md
 var categorizeFoldersSkill string
 
+//go:embed skills/match-folders/SKILL.md
+var matchFoldersSkill string
+
 // The revision pins all the choices shown in the preview. The person can
 // send a subset once. Keep no names, paths or replies in the receipt.
 type categoryTarget struct {
 	binding              personalassistant.KnowledgeBinding
 	revision, model, pin string
+	discover             bool
 }
 
 type categoryReceipt struct {
@@ -71,7 +75,19 @@ func (c *categoryReviews) consume(key string, target categoryTarget, continuatio
 func (s *Server) refineHomeCategories(w http.ResponseWriter, r *http.Request, binding personalassistant.KnowledgeBinding, d homecategories.Document, action, key string, selection homecategories.Selection) {
 	ctx := r.Context()
 	owner := binding.UserID
-	options := d.Refinement()
+	discover := strings.HasPrefix(action, "discover")
+	var options homecategories.Refinement
+	skill := categorizeFoldersSkill
+	if discover {
+		options = d.Refinement()
+	} else {
+		options = d.MatchOptions()
+		skill = matchFoldersSkill
+		if len(options.Categories) == 0 {
+			orihttp.BadRequest(w, "Save a category before matching folders.")
+			return
+		}
+	}
 	if d.Review.Revision == "" || len(options.Folders) == 0 {
 		_ = orihttp.RespondBadRequest(w, "No eligible folder names. Your manual choices stay in place.")
 		return
@@ -81,14 +97,14 @@ func (s *Server) refineHomeCategories(w http.ResponseWriter, r *http.Request, bi
 		orihttp.ServiceUnavailable(w, "Your Assistant needs a model that can work without tools or chat history. You can still group folders by hand.")
 		return
 	}
-	target := categoryTarget{binding, d.Review.Revision, reader.Model, reader.Pin}
-	if action == "refine-preview" {
+	target := categoryTarget{binding, d.Review.Revision, reader.Model, reader.Pin, discover}
+	if strings.HasSuffix(action, "-preview") {
 		orihttp.Success(w, map[string]any{"model": reader.Model, "review": s.categoryReviews.issue(target, nil), "options": options})
 		return
 	}
 	// The first request fixes the entire selection. Subsequent calls can
 	// only consume the next batch, never extend or replace the approval.
-	next := action == "refine-next"
+	next := strings.HasSuffix(action, "-next")
 	var batches []homecategories.Selection
 	if !next {
 		var err error
@@ -97,7 +113,7 @@ func (s *Server) refineHomeCategories(w http.ResponseWriter, r *http.Request, bi
 			orihttp.BadRequest(w, "Choose ungrouped folders from the preview.")
 			return
 		}
-	} else if len(selection.IDs) != 0 || selection.Categories || selection.Examples || selection.RetrySmaller {
+	} else if len(selection.IDs) != 0 || selection.Categories || selection.Examples || selection.RetrySmaller || len(selection.Targets) > 0 {
 		orihttp.BadRequest(w, "Start a new review to change the selected names.")
 		return
 	}
@@ -131,7 +147,7 @@ func (s *Server) refineHomeCategories(w http.ResponseWriter, r *http.Request, bi
 	}
 	turn, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	reply, err := reader.Ask(turn, categorizeFoldersSkill, payload)
+	reply, err := reader.Ask(turn, skill, payload)
 	if ctx.Err() != nil {
 		return
 	}
@@ -158,7 +174,12 @@ func (s *Server) refineHomeCategories(w http.ResponseWriter, r *http.Request, bi
 		result["retry_count"] = len(smaller)
 		pending = append(smaller, pending...)
 	} else {
-		rows, err := batch.ParseSuggestions(reply.Content)
+		var rows any
+		if discover {
+			rows, err = homecategories.ParseIdeas(reply.Content)
+		} else {
+			rows, err = options.ParseMatches(batch, reply.Content)
+		}
 		if err != nil {
 			orihttp.ServiceUnavailable(w, "The suggestions couldn’t be verified. Your grouping hasn’t changed.")
 			return

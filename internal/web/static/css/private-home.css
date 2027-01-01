@@ -1557,6 +1557,53 @@
   padding: 0.15rem 0.45rem;
   border: 1px solid var(--pv-rule);
 }
+.hc-idea {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.68rem;
+  border-top: 1px solid var(--pv-rule);
+  padding: 0.8rem 0;
+}
+.hc-ideas {
+  margin: 0.5rem 0;
+}
+.hc-idea-number {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  background: var(--pv-mild);
+  color: var(--pv-accent);
+  border-radius: 10px;
+  font: 650 0.82rem var(--font-mono, monospace);
+}
+.home-categories .hc-idea :is(button, select) {
+  min-height: 34px;
+  padding: 0.3rem 0.65rem;
+  margin: 0;
+  font-size: 0.8rem;
+}
+.hc-idea:has(input) > div {
+  grid-column: 2 / -1;
+}
+.hc-idea .hc-bar {
+  margin-top: 0.5rem;
+}
+.hc-idea .hc-bar select {
+  flex: 1 1 9rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.hc-kept.hc-examples {
+  font-size: 0.95rem;
+  margin: 0.5rem 0 1rem;
+}
+.hc-kept.hc-examples > span {
+  padding: 0.4rem 0.7rem;
+  color: var(--pv-accent);
+  background: var(--pv-mild);
+}
 .hc-suggestion {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(8rem, 38%);
@@ -1567,14 +1614,18 @@
   grid-column: 1 / -1;
   padding-left: 1.85rem;
 }
-.hc-suggestion:has(:disabled) > :is(input, small) {
+.hc-suggestion > select {
+  width: 100%;
+  min-width: 0;
+}
+.hc-suggestion:has(:disabled) > :is(select, small) {
   opacity: 0.6;
 }
 @media (max-width: 520px) {
   .hc-suggestion {
     grid-template-columns: minmax(0, 1fr);
   }
-  .hc-suggestion > input {
+  .hc-suggestion > select {
     width: calc(100% - 1.85rem);
     margin: 0 0 0.25rem 1.85rem;
   }

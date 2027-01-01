@@ -27,6 +27,7 @@ type Refinement struct {
 	Folders    []Candidate `json:"folders"`
 	Categories []string    `json:"categories,omitempty"`
 	Examples   []Example   `json:"examples,omitempty"`
+	Matching   bool        `json:"matching,omitempty"`
 }
 
 type Candidate struct {
@@ -49,9 +50,17 @@ func plainLabel(s string, limit int) bool {
 }
 
 func (d Document) Refinement() Refinement {
-	p := Refinement{Limit: maxFolders, RetryLimit: retryFolders, Folders: []Candidate{}}
+	return d.refinement(false)
+}
+
+func (d Document) MatchOptions() Refinement {
+	return d.refinement(true)
+}
+
+func (d Document) refinement(matching bool) Refinement {
+	p := Refinement{Limit: maxFolders, RetryLimit: retryFolders, Folders: []Candidate{}, Matching: matching}
 	for _, name := range d.Review.Categories {
-		if len(p.Categories) < 30 && plainLabel(name, 60) {
+		if (matching || len(p.Categories) < 30) && plainLabel(name, 60) {
 			p.Categories = append(p.Categories, name)
 		}
 	}
@@ -77,11 +86,40 @@ type Selection struct {
 	Categories   bool     `json:"categories"`
 	Examples     bool     `json:"examples"`
 	RetrySmaller bool     `json:"retry_smaller"`
+	Targets      []int    `json:"targets,omitempty"`
+}
+
+// Target indices refer to the saved revision's preview. Continuations
+// store only these indices, never the user's category names.
+func (p Refinement) labels(s Selection) ([]string, error) {
+	if !p.Matching {
+		if len(s.Targets) != 0 {
+			return nil, ErrEdit
+		}
+		if s.Categories {
+			return p.Categories, nil
+		}
+		return nil, nil
+	}
+	if s.Categories || len(s.Targets) == 0 || len(s.Targets) > 30 {
+		return nil, ErrEdit
+	}
+	var labels []string
+	for _, i := range s.Targets {
+		if i < 0 || i >= len(p.Categories) || slices.Contains(labels, p.Categories[i]) {
+			return nil, ErrEdit
+		}
+		labels = append(labels, p.Categories[i])
+	}
+	return labels, nil
 }
 
 // Batches validates the whole approval before sending the first name.
 // References in an answer are local to its batch.
 func (p Refinement) Batches(s Selection) ([]Selection, error) {
+	if _, err := p.labels(s); err != nil {
+		return nil, err
+	}
 	if len(s.IDs) == 0 || len(s.IDs) > len(p.Folders) {
 		return nil, ErrEdit
 	}
@@ -139,9 +177,11 @@ func (p Refinement) Payload(s Selection) (string, error) {
 		input.Folders = append(input.Folders, names[id])
 		delete(names, id)
 	}
-	if s.Categories {
-		input.Categories = p.Categories
+	labels, err := p.labels(s)
+	if err != nil {
+		return "", err
 	}
+	input.Categories = labels
 	if s.Examples {
 		input.Examples = p.Examples
 	}
@@ -169,6 +209,23 @@ func categoryLabel(names []string, name string) (string, bool) {
 	return name, true
 }
 
+func decodeReply(reply string, limit int, answer any) error {
+	if len(reply) > limit || !utf8.ValidString(reply) {
+		return errReply
+	}
+	// Some local models wrap an otherwise exact JSON reply in a code block.
+	reply = strings.TrimSpace(reply)
+	if strings.HasPrefix(reply, "```json\n") && strings.HasSuffix(reply, "\n```") {
+		reply = strings.TrimSuffix(strings.TrimPrefix(reply, "```json\n"), "\n```")
+	}
+	dec := json.NewDecoder(strings.NewReader(reply))
+	dec.DisallowUnknownFields()
+	if dec.Decode(answer) != nil || dec.Decode(new(any)) != io.EOF {
+		return errReply
+	}
+	return nil
+}
+
 // ParseSuggestions accepts a partial answer, but never a second assignment,
 // a reference outside the selection or a command in place of a proposal.
 func (s Selection) ParseSuggestions(reply string) ([]Suggestion, error) {
@@ -179,19 +236,8 @@ func (s Selection) ParseSuggestions(reply string) ([]Suggestion, error) {
 			Reason   string `json:"reason"`
 		} `json:"suggestions"`
 	}
-	// Allow the same bounded space per 20 suggestions for longer replies.
 	groups := (len(s.IDs) + retryFolders - 1) / retryFolders
-	if len(reply) > groups*(24<<10) || !utf8.ValidString(reply) {
-		return nil, errReply
-	}
-	// Some local models wrap an otherwise exact JSON reply in a code block.
-	reply = strings.TrimSpace(reply)
-	if strings.HasPrefix(reply, "```json\n") && strings.HasSuffix(reply, "\n```") {
-		reply = strings.TrimSuffix(strings.TrimPrefix(reply, "```json\n"), "\n```")
-	}
-	dec := json.NewDecoder(strings.NewReader(reply))
-	dec.DisallowUnknownFields()
-	if dec.Decode(&answer) != nil || dec.Decode(new(any)) != io.EOF || answer.Suggestions == nil || len(answer.Suggestions) > len(s.IDs) {
+	if decodeReply(reply, groups*(24<<10), &answer) != nil || answer.Suggestions == nil || len(answer.Suggestions) > len(s.IDs) {
 		return nil, errReply
 	}
 	out := make([]Suggestion, 0, len(answer.Suggestions))
@@ -205,6 +251,23 @@ func (s Selection) ParseSuggestions(reply string) ([]Suggestion, error) {
 		out = append(out, Suggestion{s.IDs[row.Folder-1], name, row.Reason})
 	}
 	return out, nil
+}
+
+func (p Refinement) ParseMatches(s Selection, reply string) ([]Suggestion, error) {
+	labels, err := p.labels(s)
+	if !p.Matching || err != nil {
+		return nil, ErrEdit
+	}
+	rows, err := s.ParseSuggestions(reply)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if !slices.Contains(labels, row.Category) {
+			return nil, errReply
+		}
+	}
+	return rows, nil
 }
 
 type Assignment struct {

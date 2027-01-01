@@ -29,6 +29,7 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 		Review      string                      `json:"review"`
 		Selection   homecategories.Selection    `json:"selection"`
 		Assignments []homecategories.Assignment `json:"assignments"`
+		Labels      []string                    `json:"labels"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	dec.DisallowUnknownFields()
@@ -71,15 +72,20 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Action {
-	case "refine-preview", "refine", "refine-next":
+	case "discover-preview", "discover", "discover-next", "refine-preview", "refine", "refine-next":
 		s.refineHomeCategories(w, r, binding, d, req.Action, req.Review, req.Selection)
 		return
+	case "add-categories":
+		if d.AddCategories(req.Labels) != nil {
+			orihttp.BadRequest(w, "Choose up to 30 distinct new category names without paths or private credentials.")
+			return
+		}
 	case "apply":
 		if d.Apply(req.Assignments) != nil {
 			_ = orihttp.RespondBadRequest(w, "Check your folder choices and category names.")
 			return
 		}
-	case "scan":
+	case "scan", "scan-discover":
 		review, err := s.Handlers.Session.ScanCategories(ctx, scope, req.Roots)
 		if errors.Is(err, sessionhttp.ErrCategoryLocationChanged) {
 			orihttp.Conflict(w, "A Home folder changed. Refresh the Home folders and choose again.")
@@ -89,7 +95,11 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 			_ = orihttp.RespondBadRequest(w, "Couldn’t scan these locations. Check your selection and retry.")
 			return
 		}
-		d.Scanned(review)
+		if req.Action == "scan-discover" {
+			d.Discover(review)
+		} else {
+			d.Scanned(review)
+		}
 	case "share":
 		if req.Choices == nil || d.Share(*req.Choices) != nil {
 			_ = orihttp.RespondBadRequest(w, "Review which category names and locations to remember.")

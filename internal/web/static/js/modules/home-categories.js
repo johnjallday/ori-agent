@@ -1,4 +1,5 @@
 import { reviewProviderMemory } from './memory-provider.js';
+import { categoryIdeas } from './category-ideas.js';
 import { button, icon, node, sheet } from './personal-vault.js';
 
 const locations = ['Documents', 'Desktop', 'Downloads', 'Music'];
@@ -128,7 +129,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
   function choose() {
     screen(
       'Choose where to look',
-      'Ori groups folders locally by name and file type. Choose Scan with Assistant to review ungrouped names before sending them for suggestions.'
+      'Scan once groups folders locally. Scan with Assistant helps you discover categories first. You review the names to send and decide later whether to match folders.'
     );
     const grid = node('div', '', 'hc-places');
     const start = button('Scan once', () => scan(false), true);
@@ -326,7 +327,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     );
     try {
       const result = await request(
-        'scan',
+        withAssistant ? 'scan-discover' : 'scan',
         { revision: saved.revision, roots: [...selected] },
         current.signal
       );
@@ -337,7 +338,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
           ? 'No ungrouped folders · Nothing sent to the Assistant'
           : 'Local scan · Assistant not used';
       review(result);
-      if (withAssistant && ungrouped) await refine(true);
+      if (withAssistant && ungrouped) await refine({ fromScan: true });
     } catch (e) {
       if (!current.signal.aborted && dialog.open) {
         await run(() => refresh(e.message, true));
@@ -414,11 +415,12 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     if (kind === 'rename') input.select();
   }
 
-  function refine(fromScan = false) {
+  function refine({ fromScan = false, matching = false, approved = [], previous = [] } = {}) {
     return run(async () => {
+      const action = matching ? 'refine' : 'discover';
       let preview;
       try {
-        preview = await request('refine-preview', { revision: saved.revision });
+        preview = await request(action + '-preview', { revision: saved.revision });
       } catch (e) {
         await refresh(e.message);
         return;
@@ -426,11 +428,10 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       const { model, review, options } = preview;
       const { folders, limit, retry_limit: retryLimit, categories = [], examples = [] } = options;
       screen(
-        fromScan ? 'Review names to send' : 'Refine with Assistant',
-        (fromScan
-          ? 'Local scan saved. Uncheck any names you want to keep private.'
-          : 'Choose ungrouped folder names for your Assistant.') +
-          ' You’ll review all suggestions together.'
+        matching ? 'Match folders' : 'Discover categories',
+        matching
+          ? 'Review this separate request. Your Assistant will suggest matches only to checked categories. You decide which matches to apply.'
+          : 'Choose folder names to send for category ideas. Your Assistant won’t assign any folders.'
       );
       scanIssues(saved);
       const notice = node('div', '', 'hc-provider');
@@ -446,11 +447,39 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         node('small', 'This won’t change Assistant memory.')
       );
       body.append(notice);
-      const selection = { ids: [], categories: false, examples: false, retry_smaller: false };
+      const selection = {
+        ids: [],
+        categories: false,
+        examples: false,
+        retry_smaller: false,
+        targets: []
+      };
       const retry = check('Retry smaller groups on size limits or timeouts', true, update);
       const retryDetail = node('small');
       retry.lastChild.append(retryDetail);
-      const allow = button('Allow once', () => askAssistant(review, selection, limit), true);
+      const allow = button(
+        'Allow once',
+        () =>
+          askAssistant(
+            review,
+            selection,
+            limit,
+            action,
+            selection.targets.map(i => categories[i])
+          ),
+        true
+      );
+      const targets = [];
+      if (matching) {
+        const section = node('section', '', 'hc-targets');
+        section.append(node('h3', 'Categories to use'));
+        for (const category of categories) {
+          const label = check(category, approved.includes(category), update);
+          targets.push(label.firstChild);
+          section.append(label);
+        }
+        body.append(section);
+      }
       const list = node('section');
       const bar = node('div', '', 'hc-bar');
       const count = node('span', '', 'hc-count');
@@ -467,7 +496,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       const counts = new Map();
       for (const { name } of folders) counts.set(name, (counts.get(name) || 0) + 1);
       const inputs = folders.map(({ id, name }) => {
-        const label = check(name, fromScan, update);
+        const label = check(name, fromScan || previous.includes(id), update);
         // Disambiguate locally without sending paths.
         if (counts.get(name) > 1)
           label.lastChild.append(node('small', 'On this device · ' + paths.get(id)));
@@ -476,6 +505,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       });
       function update() {
         selection.ids = folders.filter((_, i) => inputs[i].checked).map(f => f.id);
+        selection.targets = targets.flatMap((target, i) => (target.checked ? [i] : []));
         const n = selection.ids.length;
         const requests = Math.ceil(n / limit);
         const tail = n % limit;
@@ -496,11 +526,13 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
             : 'Allow once';
         count.textContent = n + ' selected';
         all.textContent = n === folders.length ? 'Clear all' : 'Select all';
-        allow.disabled = !n;
+        const tooMany = selection.targets.length > 30;
+        allow.disabled = !n || (matching && !selection.targets.length) || tooMany;
+        error.textContent = tooMany ? 'Choose up to 30 categories for matching.' : '';
       }
       update();
       body.append(list);
-      if (categories.length || examples.length) {
+      if ((!matching && categories.length) || examples.length) {
         const context = node('section', '', 'hc-context');
         context.append(node('h3', 'Optional context'));
         const option = (field, title, items) => {
@@ -513,7 +545,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
           toggle.lastChild.append(labels);
           context.append(toggle);
         };
-        option('categories', 'Include category names', categories);
+        if (!matching) option('categories', 'Include category names', categories);
         option(
           'examples',
           'Include examples from my choices',
@@ -521,14 +553,30 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         );
         body.append(context);
       }
-      actions.append(button(fromScan ? 'Keep local results' : 'Cancel', back), allow);
+      actions.append(button(fromScan ? 'Keep local scan' : 'Cancel', back), allow);
     });
   }
 
-  async function askAssistant(review, selection, limit) {
+  async function askAssistant(review, selection, limit, action, targets) {
     let total = Math.ceil(selection.ids.length / limit);
     let retries = 0;
     const rows = [];
+    const present = failure => {
+      if (action === 'discover') {
+        screen(
+          'Review categories',
+          'Edit, combine or remove ideas, or add your own. Saving these names leaves every folder where it is. Matching is optional.'
+        );
+        body.append(node('small', assistantStatus, 'hc-scan-status'));
+        if (failure) body.append(node('p', failure, 'hc-warning'));
+        scanIssues(saved);
+        categoryIdeas(body, actions, error, saved.categories, rows, back, labels =>
+          saveIdeas(labels, selection.ids)
+        );
+      } else {
+        suggestions(rows, targets, failure);
+      }
+    };
     let completed = 0;
     let reviewed = 0;
     const coverage = () =>
@@ -563,7 +611,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
           total;
         const data = { revision: saved.revision, review: next };
         if (!completed) data.selection = selection;
-        const result = await request(completed ? 'refine-next' : 'refine', data, current.signal);
+        const result = await request(completed ? action + '-next' : action, data, current.signal);
         if (current.signal.aborted || !dialog.open) return;
         if (result.retry_count && selection.retry_smaller) {
           total += result.retry_count;
@@ -584,7 +632,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         total +
         (total === 1 ? ' request' : ' requests') +
         (retries ? ' including ' + retries + ' smaller retries' : '');
-      suggestions(rows);
+      present();
     } catch (e) {
       if (current.signal.aborted || !dialog.open) return;
       assistantStatus = 'Assistant review incomplete · ' + coverage();
@@ -601,7 +649,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
             (rows.length === 1
               ? 'the earlier suggestion.'
               : 'the ' + rows.length + ' earlier suggestions.');
-          suggestions(rows, message);
+          present(message);
         }
       });
     }
@@ -635,11 +683,42 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     body.append(report);
   }
 
-  function suggestions(rows, failure = '') {
+  function saveIdeas(labels, previous) {
+    return run(async () => {
+      try {
+        saved = await request('add-categories', { revision: saved.revision, labels });
+      } catch (e) {
+        await refresh(e.message);
+        return;
+      }
+      screen(
+        'Categories saved',
+        'These names are saved on this device. Your folders and Assistant memory are unchanged.'
+      );
+      const chips = node('div', '', 'hc-examples hc-kept');
+      for (const label of labels) chips.append(node('span', label));
+      const next = node('section');
+      next.append(
+        node('h3', 'Match folders now or later'),
+        node(
+          'small',
+          'You can finish here. Matching asks your Assistant for a separate set of suggestions, with your approval.'
+        )
+      );
+      body.append(chips, next);
+      actions.append(
+        button('View categories', back),
+        button('Match folders', () => refine({ matching: true, approved: labels, previous })),
+        button('Done', finish, true)
+      );
+    });
+  }
+
+  function suggestions(rows, targets, failure = '') {
     screen(
-      rows.length ? 'Review suggestions' : 'No clear matches',
+      rows.length ? 'Review matches' : 'No clear matches',
       rows.length
-        ? 'Edit any label or uncheck a suggestion. Apply saves the checked choices together. Files and Assistant memory stay as they are.'
+        ? 'Change a category or uncheck a match. Apply saves the checked choices together. Files and Assistant memory stay as they are.'
         : 'Your Assistant left these folders ungrouped. You can still choose categories by hand.'
     );
     body.append(node('strong', assistantStatus, 'hc-provider'));
@@ -678,19 +757,11 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
         ? 'Give each checked folder a category name. Avoid paths and the label Ungrouped.'
         : '';
     }
-    const names = node('datalist');
-    names.id = 'hc-category-names';
-    for (const name of saved.categories) names.append(node('option', name));
-    body.append(names);
     for (const { id, category, reason } of rows) {
       const f = saved.folders.find(f => f.id === id);
       const group = node('section', '', 'hc-suggestion');
-      const field = node('input');
+      const field = pick(targets, 'Suggested category for ' + f.path);
       field.value = category;
-      field.maxLength = 60;
-      field.autocomplete = 'off';
-      field.setAttribute('list', names.id);
-      field.setAttribute('aria-label', 'Suggested category for ' + f.path);
       field.addEventListener('input', update);
       const folder = node('div', '', 'hc-row');
       const include = node('input');
@@ -737,9 +808,11 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       if (members.length > 1) tool('Split', 'split');
     }
     if (!name) {
-      const assistant = button('Refine with Assistant', () => refine());
+      const assistant = button('Suggest categories', () => refine());
       assistant.className = 'hc-refine';
       bar.append(assistant);
+      if (saved.categories.length)
+        bar.append(button('Match folders', () => refine({ matching: true })));
       group.append(node('small', 'Where do these belong? You can leave any of them ungrouped.'));
     }
     for (const f of members) {
