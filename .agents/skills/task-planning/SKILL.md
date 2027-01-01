@@ -45,6 +45,18 @@ and leave the others closed:
 A section named in _italics_ is in this file unless the table places it in
 another.
 
+## Prototype references
+
+When a prototype guides the work, keep its entry page and assets together in
+`tasks/prototypes/<name>/` in dev. Link the reviewed screen directly from the
+task list or PRD, for example `[Reviewed prototype](prototypes/library/later.html)`.
+Include the link in a map child's task list when its design comes from the map.
+
+`wt start` copies the referenced folder into the feature's ignored `tasks/prototypes/`
+and leaves the original in dev for reuse. Open the local copy during preflight.
+If the reference is missing, report it before relying on it. The plan determines
+scope, and the prototype does not replace the acceptance demo.
+
 ## Operating modes
 
 Determine the mode from the instruction that invoked this skill.

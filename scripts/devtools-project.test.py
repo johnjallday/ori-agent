@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Ori adapter behavior without a tool clone, real builds, agents or secrets."""
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -37,10 +38,11 @@ class ProjectTests(unittest.TestCase):
             self.env.pop(key, None)
         self.command(["git", "init", "-q", "-b", "dev", self.dev])
         (self.dev / "go.mod").write_text("module github.com/johnjallday/ori-agent\n")
-        (self.dev / ".gitignore").write_text("/.env\n/.claude/\n/bin/\n")
+        (self.dev / ".gitignore").write_text("/.env\n/.claude/\n/bin/\n/tasks/\n")
         (self.dev / "scripts/lib").mkdir(parents=True)
         for name in ("devtools-project.sh", "lib/devtools-selector.sh", "lib/devtools-project.zsh",
-                     "lib/feature-claude-profile.py", "lib/plugin-worktrees.py", "demo-server.sh", "local_cache.py", "lib/local-scratch.sh"):
+                     "lib/feature-claude-profile.py", "lib/feature-prototypes.py", "lib/plugin-worktrees.py",
+                     "demo-server.sh", "local_cache.py", "lib/local-scratch.sh"):
             shutil.copy(ROOT / "scripts" / name, self.dev / "scripts" / name)
         (self.dev / "scripts/ci-local.sh").write_text("# fixture target CI marker\n")
         (self.dev / "Makefile").write_text("ci-local:\n\t@bash scripts/ci-local.sh\n")
@@ -193,11 +195,142 @@ raise SystemExit(int(os.environ.get('SERVER_EXIT', '0')))
         self.assertEqual(json.loads(profile.read_text())["permissions"],
                          {"defaultMode": "acceptEdits", "additionalDirectories": [str(tree)]})
 
-    def paired_fixture(self, names):
+    def planned_feature(self):
         self.command(["git", "worktree", "move", self.feature, self.root / "demo"], self.dev)
         self.feature = self.root / "demo"  # branch feature/demo, just as wt start creates it
         (self.dev / "tasks").mkdir()
-        plan = self.dev / "tasks/tasks-demo.md"
+        return self.dev / "tasks"
+
+    def test_provision_copies_linked_prototypes_with_assets_and_keeps_shared_originals(self):
+        tasks = self.planned_feature()
+        prototypes = tasks / "prototypes"
+        design = prototypes / "reviewed"
+        (design / "screens").mkdir(parents=True)
+        (design / "later.html").write_text('<img src="screens/Home view.png">')
+        (design / "screens/Home view.png").write_bytes(b"\x00\xff")
+        (design / "walkthrough.mp4").write_bytes(b"movie")
+        (design / ".env").write_text("private")
+        (prototypes / "single.html").write_text("single")
+        (prototypes / "unrelated").mkdir()
+        (tasks / "tasks-demo.md").write_text(
+            "[reviewed](prototypes/reviewed/later.html?step=2#done) and "
+            "[video](./prototypes/reviewed/walkthrough.mp4)")
+        (tasks / "prd-demo.md").write_text("See `tasks/prototypes/single.html`.")
+        (tasks / "issue-demo.md").write_text("See `tasks/prototypes/unrelated/`.")
+        result = self.adapter("provision", self.dev, "inherit")
+        copied = self.feature / "tasks/prototypes"
+        self.assertEqual(result.stdout.count("tasks/prototypes/reviewed"), 1)
+        self.assertNotIn("missing prototype", result.stderr)
+        self.assertEqual({p.name for p in copied.iterdir()}, {"reviewed", "single.html"})
+        self.assertFalse((copied / "reviewed/.env").exists())
+        for name in ("reviewed/later.html", "reviewed/screens/Home view.png",
+                     "reviewed/walkthrough.mp4", "single.html"):
+            self.assertEqual((copied / name).read_bytes(), (prototypes / name).read_bytes())
+        self.assertEqual(self.command(["git", "status", "--porcelain"], self.feature).stdout, "")
+        (copied / "reviewed/later.html").write_text("local")
+        self.adapter("provision", self.dev, "inherit")
+        self.assertEqual((copied / "reviewed/later.html").read_text(), "local")
+        self.assertIn("Home view", (design / "later.html").read_text())
+
+    def test_provision_reads_only_the_named_maps_intro_and_matching_feature(self):
+        tasks = self.planned_feature()
+        for name in ("shared", "mine", "sibling"):
+            (tasks / "prototypes" / name).mkdir(parents=True)
+        (tasks / "tasks-demo.md").write_text("PR map: `tasks/map-library.md`\nPR: 1\n")
+        (tasks / "prototypes/shared/index.html").write_text("demo")
+        (tasks / "map-library.md").write_text(
+            "See [overview](prototypes/shared/index.html)\n"
+            "## PR 1. Other\nFeature: `demo-extra`\n`tasks/prototypes/sibling/`\n"
+            "## PR 2. Mine\nFeature: `demo`\n`ori-agent-dev/tasks/prototypes/mine/`\n")
+        self.adapter("provision", self.dev, "acceptEdits")
+        copied = self.feature / "tasks/prototypes"
+        self.assertEqual({p.name for p in copied.iterdir()}, {"shared", "mine"})
+
+    def test_provision_requires_a_plan_and_falls_back_to_the_feature_name_with_a_prd(self):
+        tasks = self.planned_feature()
+        (tasks / "prototypes/demo").mkdir(parents=True)
+        (tasks / "prototypes/demo/index.html").write_text("demo")
+        (tasks / "issue-demo.md").write_text("prototypes/demo/index.html")
+        self.adapter("provision", self.dev, "inherit")
+        self.assertFalse((self.feature / "tasks").exists())
+        (tasks / "prd-demo.md").write_text("Follow the prototype.")
+        self.adapter("provision", self.dev, "bypassPermissions")
+        self.assertEqual((self.feature / "tasks/prototypes/demo/index.html").read_text(), "demo")
+
+    def test_provision_reports_a_missing_prototype_root_or_reviewed_screen(self):
+        tasks = self.planned_feature()
+        (tasks / "tasks-demo.md").write_text("[reviewed](prototypes/library/later.html#done)")
+        missing = self.adapter("provision", self.dev, "inherit")
+        self.assertIn("prototypes is missing", missing.stderr)
+        self.assertIn("library", missing.stderr)
+        prototypes = tasks / "prototypes"
+        prototypes.symlink_to(self.root / "dangling")
+        self.adapter("provision", self.dev, "inherit", status=1)
+        prototypes.unlink()
+        (prototypes / "library").mkdir(parents=True)
+        (prototypes / "library/index.html").write_text("still usable")
+        partial = self.adapter("provision", self.dev, "inherit")
+        self.assertIn("missing prototype reference tasks/prototypes/library/later.html", partial.stderr)
+        self.assertEqual((self.feature / "tasks/prototypes/library/index.html").read_text(), "still usable")
+
+    def test_replacing_planning_directories_cannot_redirect_a_copy_in_progress(self):
+        tasks = self.planned_feature()
+        (tasks / "tasks-demo.md").write_text("prototypes/a.html prototypes/b.html")
+        source = tasks / "prototypes"
+        target = self.feature / "tasks/prototypes"
+        source.mkdir()
+        (source / "a.html").write_text("first")
+        (source / "b.html").write_text("second")
+        other = self.root / "other"
+        other.mkdir()
+        (other / "b.html").write_text("unrelated")
+        spec = importlib.util.spec_from_file_location("prototypes", ROOT / "scripts/lib/feature-prototypes.py")
+        helper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helper)
+        original = helper.copy_entry
+
+        def swap_after_first(name, staged, parent):
+            original(name, staged, parent)
+            if name == "a.html":
+                for folder in (source, target):
+                    folder.rename(folder.with_name("original"))
+                    folder.symlink_to(other)
+
+        helper.copy_entry = swap_after_first
+        helper.provision(self.feature, self.dev)
+        self.assertEqual(list(other.iterdir()), [other / "b.html"])
+        self.assertEqual((other / "b.html").read_text(), "unrelated")
+        self.assertEqual((target.parent / "original/a.html").read_text(), "first")
+        self.assertEqual((target.parent / "original/b.html").read_text(), "second")
+
+    def test_provision_does_not_follow_links_or_read_arbitrary_paths(self):
+        tasks = self.planned_feature()
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "private").write_text("keep out")
+        (tasks / "prototypes/nested").mkdir(parents=True)
+        (tasks / "prototypes/linked").symlink_to(outside)
+        (tasks / "prototypes/nested/data").symlink_to(outside / "private")
+        (tasks / "prototypes/unrelated").mkdir()
+        (tasks / "tasks-demo.md").write_text(
+            "prototypes/linked/ prototypes/nested/ prototypes/../../outside/ "
+            "https://example.invalid/prototypes/unrelated/index.html prototypes/missing/")
+        result = self.adapter("provision", self.dev, "inherit")
+        self.assertIn("missing", result.stderr)
+        self.assertIn("linked", result.stderr)
+        self.assertIn("nested", result.stderr)
+        self.assertFalse((self.feature / "tasks/prototypes/nested").exists())
+        self.assertFalse((self.feature / "tasks/prototypes/unrelated").exists())
+        self.assertEqual(list((self.feature / "tasks/prototypes").iterdir()), [])
+        (tasks / "tasks-demo.md").write_text("prototypes/unrelated/")
+        dest = self.feature / "tasks/prototypes"
+        dest.rmdir()
+        dest.symlink_to(outside)
+        self.adapter("provision", self.dev, "inherit", status=1)
+        self.assertEqual(list(outside.iterdir()), [outside / "private"])
+
+    def paired_fixture(self, names):
+        plan = self.planned_feature() / "tasks-demo.md"
         plan.write_text(f"# Demo\n\nPaired plugins: `{names}`\n\n## Tasks\n")
         return plan
 

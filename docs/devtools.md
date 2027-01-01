@@ -214,6 +214,32 @@ For the optional actions (`post-push`, `demo-sandboxes`, `plugin-worktrees`,
 as it did before the action existed, so `post-push`, `plugin-worktrees` and
 `builder-scope` never exit 2 themselves.
 
+### Prototype references at worktree creation
+
+While the plan still lives in dev, `provision` snapshots its prototypes into
+the new worktree. This uses the existing v1 call before the companion moves
+planning Markdown and hands off to a builder. The feature's base must include
+this adapter. Existing worktrees are unchanged.
+
+- Link a reviewed screen from the task list or PRD as
+  `[Prototype](prototypes/library/index.html)`. A path like
+  `tasks/prototypes/library/index.html` also selects the whole `library`
+  folder, including its screenshots, scripts and walkthroughs. A single file
+  such as `prototypes/sketch.html` works too. Use letters, digits, dots, dashes
+  and underscores for the top-level name, starting with a letter or digit.
+- For a task list with a `PR map:` line, the map introduction and matching
+  `Feature:` section may also name designs. Without a link, the adapter looks
+  for `tasks/prototypes/<feature>/` or `tasks/prototypes/<feature>.html`.
+  Only a linked `feature/<name>` checkout with a matching task list or PRD in
+  dev qualifies. The adapter sees the same inputs for an ad-hoc checkout
+  that reuses an already planned feature's exact name.
+- The copy is independent and ignored by Git. Existing copies are kept.
+  Hidden assets are skipped. A missing entry, link, special file or copy
+  error produces a warning for that prototype. Symlinked planning directories
+  stop provisioning. Issue snapshots never select files.
+- `wt done` drops the worktree copy with the checkout. The original stays in
+  dev, where another feature can still use it.
+
 ### Local macOS gate
 
 `pre-pr` on a Mac leaves one line in the worktree's own Git directory
