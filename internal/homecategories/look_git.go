@@ -92,7 +92,7 @@ func pointerStamp(dir *os.Root, name string) string {
 	if err != nil || !pointerFile(info) {
 		return ""
 	}
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%d/%d", directoryid.Witness(info), info.Size(), info.ModTime().UnixNano()))))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%d/%d/%d/%d", directoryid.Witness(info), info.Size(), info.ModTime().UnixNano(), info.Mode(), pointerChange(info)))))
 }
 
 func (p linkProof) matches(work, admin *os.Root) bool {
@@ -123,11 +123,20 @@ func (b Boundary) openAdmin(repo Location, name string) (*os.Root, error) {
 	if err != nil {
 		return nil, err
 	}
+	path := repo.Path
 	for _, component := range []string{".git", "worktrees", name} {
+		path = filepath.Join(path, component)
 		child, err := pinnedChild(dir, component)
 		_ = dir.Close()
 		if err != nil {
 			return nil, err
+		}
+		id := b.location(path)
+		info, statErr := child.Stat(".")
+		current, pathErr := os.Lstat(path)
+		if statErr != nil || pathErr != nil || !os.SameFile(info, current) || id.ID == "" || b.excluded(id) {
+			_ = child.Close()
+			return nil, os.ErrPermission
 		}
 		dir = child
 	}

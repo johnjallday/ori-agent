@@ -37,6 +37,8 @@ type Document struct {
 
 // Undo restores only grouping. No scan results or permissions are replayed.
 type undoEdit struct {
+	RenamedFrom        string `json:",omitempty"`
+	RenamedTo          string `json:",omitempty"`
 	LastRefinementSize int
 	Categories         []string
 	Created            []string
@@ -124,7 +126,6 @@ func (d *Document) Scanned(r Review) {
 	}
 	slices.Sort(r.Categories)
 	d.Review = r
-	d.Looks = nil
 	d.Undo = nil
 }
 
@@ -154,6 +155,7 @@ func (d *Document) Edit(e Edit) error {
 		}
 		u := d.Undo[last]
 		d.Undo = d.Undo[:last]
+		d.carryDismissals(u.RenamedTo, u.RenamedFrom)
 		r.Categories, d.Created = u.Categories, u.Created
 		r.LastRefinementSize = u.LastRefinementSize
 		for id, name := range u.Previous {
@@ -245,6 +247,10 @@ func (d *Document) Edit(e Edit) error {
 			u.Previous[f.ID] = f.Category
 			r.Folders[i].Category = e.To
 		}
+	}
+	if e.Kind == "rename" {
+		u.RenamedFrom, u.RenamedTo = e.From, e.To
+		d.carryDismissals(e.From, e.To)
 	}
 	d.recordUndo(u)
 	return nil

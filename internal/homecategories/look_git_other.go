@@ -1,4 +1,4 @@
-//go:build !unix
+//go:build !linux && !darwin
 
 package homecategories
 
@@ -8,3 +8,5 @@ import "os"
 func gitLine(*os.Root, string) string { return "" }
 
 func pointerFile(os.FileInfo) bool { return false }
+
+func pointerChange(os.FileInfo) int64 { return 0 }

@@ -1,4 +1,4 @@
-//go:build unix
+//go:build linux || darwin
 
 package homecategories
 
@@ -13,7 +13,7 @@ import (
 )
 
 func pointerFile(info os.FileInfo) bool {
-	if info == nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 4096 || folderdigest.IsCloudEntry(info) {
+	if info == nil || !info.Mode().IsRegular() || info.Mode().Perm()&0444 == 0 || info.Size() <= 0 || info.Size() > 4096 || folderdigest.IsCloudEntry(info) {
 		return false
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
@@ -31,7 +31,7 @@ func gitLine(dir *os.Root, name string) string {
 	}
 	defer func() { _ = f.Close() }()
 	same := func(info os.FileInfo, err error) bool {
-		return err == nil && pointerFile(info) && os.SameFile(before, info) && before.ModTime() == info.ModTime() && before.Size() == info.Size()
+		return err == nil && pointerFile(info) && os.SameFile(before, info) && before.ModTime().Equal(info.ModTime()) && pointerChange(before) == pointerChange(info) && before.Size() == info.Size()
 	}
 	if !same(f.Stat()) {
 		return ""

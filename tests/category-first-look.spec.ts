@@ -163,8 +163,15 @@ test('a local First Look starts with the chosen folder and nothing else', async 
   await panel.getByLabel('First Look category').selectOption('Software');
   await expect(panel.getByLabel('First Look category')).toHaveValue('Software');
   await button('Browse Home').click();
+  // Dropping the parent must not make a selected child's contents
+  // appear excluded when they are actually included in the review.
+  await check(join(home, 'Portfolio')).check();
+  await check(join(home, 'Portfolio')).uncheck();
   await button('Open ' + join(home, 'Portfolio')).click();
   await check(projects).check();
+  await button('Open ' + projects).click();
+  await expect(check(main)).toBeChecked();
+  await button('Up one level').click();
   await expect(check(join(home, 'Portfolio/Private'))).not.toBeChecked();
   await shot('03-specific-folder');
   await button('Review selection (1)').click();
@@ -275,6 +282,24 @@ test('a local First Look starts with the chosen folder and nothing else', async 
   await expect(openWorkspace).toBeVisible();
   expect(starts()).toBe(count);
   await shot('15-switched-back');
+  // Now let the actual server finish a refresh before Stop, withholding
+  // only the response. The old revision must not be used on the next open.
+  await button('Review & refresh').click();
+  await consent.check();
+  await page.route(endpoint, async route => {
+    if (route.request().postDataJSON().action !== 'look-start') return route.continue();
+    const committed = await route.fetch();
+    expect(committed.ok()).toBe(true);
+    await button('Stop').click();
+    await route.abort();
+  });
+  await button('Refresh findings').click();
+  await expect(panel).toContainText('saved review may have changed');
+  await page.unroute(endpoint);
+  await shot('21-stop-after-save');
+  await button('First Look').click();
+  await expect(openWorkspace).toBeVisible();
+  await expect(panel).not.toContainText('false-match');
   expect(actions.some(a => /^(refine|discover|share)/.test(a))).toBe(false);
   await button('Done').click();
 });

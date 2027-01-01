@@ -107,3 +107,61 @@ func TestCategoryLookVerifiesOnlyReciprocalInScopeCheckouts(t *testing.T) {
 		t.Fatal(look, err)
 	}
 }
+
+func TestLookInvalidatesGitOnExclusionPermissionsAndRestoredModificationTime(t *testing.T) {
+	b := Boundary{Home: t.TempDir(), Category: "Software", Scope: "s", CheckGit: true}
+	work := writeClue(t, b.Home, "Projects/work/.git", "gitdir: ../main/.git/worktrees/work")
+	writeClue(t, b.Home, "Projects/Private/commondir", "../..")
+	writeClue(t, b.Home, "Projects/Private/gitdir", work)
+	skip := b.location(filepath.Join(b.Home, "Projects/Private"))
+	admin := filepath.Join(b.Home, "Projects/main/.git/worktrees/work")
+	if err := os.MkdirAll(filepath.Dir(admin), 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(skip.Path, admin); err != nil {
+		t.Fatal(err)
+	}
+	writeClue(t, b.Home, "Projects/private/disallowed/go.mod", "")
+	b.Excluded = []Location{skip}
+	inspect := func() Look {
+		t.Helper()
+		got, err := b.Inspect(t.Context(), []Location{b.location(filepath.Join(b.Home, "Projects"))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := inspect()
+	if len(got.Rows) != 3 || got.Rows[2].Git != "pointer" || got.Rows[2].Main != "" {
+		t.Fatalf("excluded case variant or moved admin admitted: %+v", got)
+	}
+	b.Excluded = nil
+	for _, mode := range []string{"permission", "edited"} {
+		var d Document
+		l := inspect()
+		if len(l.Proofs) != 1 {
+			t.Fatal("missing initial link", l)
+		}
+		d.RememberLook(b, l)
+		if mode == "permission" {
+			if err := os.Chmod(work, 0); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			info, err := os.Stat(work)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeClue(t, b.Home, "Projects/work/.git", "gitdir: ../main/.git/worktrees/fake")
+			if err := os.Chtimes(work, info.ModTime(), info.ModTime()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !d.Recheck(t.Context(), b) || len(d.Looks["Software"].Snapshot.Proofs) != 0 {
+			t.Fatal("stale proof", mode)
+		}
+		if err := os.Chmod(work, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

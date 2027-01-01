@@ -32,7 +32,8 @@ export function firstLook(
   const covered = path => [...selected.keys()].some(root => under(path, root));
   const included = path =>
     selected.has(path) ||
-    (covered(path) && ![...excluded.keys()].some(skip => path === skip || under(path, skip)));
+    (covered(path) &&
+      ![...excluded.keys()].some(skip => covered(skip) && (path === skip || under(path, skip))));
   function toggle(row, checked) {
     options.set(row.path, row);
     if (checked) {
@@ -93,6 +94,26 @@ export function firstLook(
     label.append(menu);
     body.append(label);
   }
+  // Aborting fetch cannot roll back a write that already committed.
+  // Keep the picks only while the original revision is still current.
+  async function stopped(cancel) {
+    screen('First Look', 'Checking the saved review…');
+    try {
+      const latest = await request('open');
+      if (!dialog.open) return;
+      if (latest.revision === saved.revision) {
+        cancel();
+        error.textContent = 'Review stopped. Check your selection before trying again.';
+        return;
+      }
+    } catch {
+      // The regular Categories recovery screen owns connection retries.
+    }
+    dialog.removeEventListener('close', stop);
+    await refresh(
+      'The saved review may have changed before Stop. Reopen First Look to check the latest findings.'
+    );
+  }
   async function load(action, fields, done, cancel) {
     stop();
     const current = new AbortController();
@@ -105,9 +126,8 @@ export function firstLook(
     actions.append(
       button(scanning ? 'Stop' : 'Cancel', () => {
         stop();
-        cancel();
-        if (scanning)
-          error.textContent = 'Review stopped. Check your selection before trying again.';
+        if (scanning) void stopped(cancel);
+        else cancel();
       })
     );
     try {
@@ -277,13 +297,15 @@ export function firstLook(
   function show({ look }) {
     screen(
       'First Look · ' + category,
-      look.omitted
-        ? look.rows.length
-          ? 'Partial results. Some items were skipped.'
-          : 'No folders were accessible.'
-        : look.rows.length
-          ? total(look.rows.length, 'folder') + ' · Saved on this device.'
-          : 'No findings left to show.'
+      look.reviewed && !look.rows.length
+        ? 'You dismissed all findings.'
+        : look.omitted
+          ? look.rows.length
+            ? 'Partial results. Some items were skipped.'
+            : 'No folders were accessible.'
+          : look.rows.length
+            ? total(look.rows.length, 'folder') + ' · Saved on this device.'
+            : 'No findings left to show.'
     );
     focus();
     if (look.omitted) {

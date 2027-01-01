@@ -52,6 +52,14 @@ func TestLookCorrectionsSurviveRestartEditsAndRacingRefresh(t *testing.T) {
 			t.Fatal(err)
 		}
 		d = saved(t, s, d)
+		if edit.Kind == "rename" {
+			b.Category = "Tunes"
+			inspect(&d)
+			if len(d.VisibleLook("Tunes").Rows) != 1 {
+				t.Fatal("rename lost dismissal")
+			}
+			b.Category = "Music"
+		}
 		if d.VisibleLook("Music") != nil {
 			t.Fatal("Undo restored an observation")
 		}
@@ -99,5 +107,38 @@ func TestLookReopenDropsStaleLinkAndReplacedChildWithoutRescanning(t *testing.T)
 	writeClue(t, b.Home, "Projects/main/package.json", "")
 	if !d.Recheck(t.Context(), b) || len(d.VisibleLook("Software").Rows) != 2 {
 		t.Fatal(d)
+	}
+}
+
+func TestLookUnrelatedDiscoveryRetainsSnapshotAndAllDismissedIsNotInaccessible(t *testing.T) {
+	s := openStore(t, filepath.Join(t.TempDir(), "test.db"))
+	d := load(t, s)
+	d.Scanned(Review{Roots: []string{"documents"}})
+	d = saved(t, s, d)
+	if err := d.AddCategories([]string{"Software"}); err != nil {
+		t.Fatal(err)
+	}
+	b := Boundary{Home: t.TempDir(), Scope: "one", Category: "Software"}
+	file := writeClue(t, b.Home, "Projects/go.mod", "")
+	writeClue(t, b.Home, "Projects/node_modules/pkg/package.json", "")
+	loc := b.location(filepath.Dir(file))
+	scan, err := b.Inspect(t.Context(), []Location{loc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.RememberLook(b, scan)
+	d = saved(t, s, d)
+	d.Discover(Review{Roots: []string{"documents"}, Folders: []Folder{{"new", "/Documents/Other", ""}}})
+	d = saved(t, s, d)
+	if old := d.VisibleLook("Software"); old == nil || len(old.Rows) != 1 {
+		t.Fatal("unrelated discovery erased look")
+	}
+	if err := d.Dismiss("Software", loc.ID); err != nil {
+		t.Fatal(err)
+	}
+	d.Recheck(t.Context(), b)
+	got := d.VisibleLook("Software")
+	if got.Reviewed != 1 || len(got.Rows) != 0 || got.Omitted == 0 {
+		t.Fatal(got)
 	}
 }

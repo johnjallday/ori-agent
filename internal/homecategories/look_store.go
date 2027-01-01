@@ -164,6 +164,7 @@ func (d Document) VisibleLook(name string) *Look {
 		return nil
 	}
 	l := saved.Snapshot
+	l.Reviewed = len(l.Rows)
 	l.Rows = make([]Finding, 0, len(saved.Snapshot.Rows))
 	for _, row := range saved.Snapshot.Rows {
 		if !d.Dismissals[name][row.ID] {
@@ -172,4 +173,18 @@ func (d Document) VisibleLook(name string) *Look {
 	}
 	l.Proofs = nil
 	return &l
+}
+
+// Renaming changes the label, not the person's corrections. Union on undo
+// as well so corrections made under the new spelling survive the reversal.
+func (d *Document) carryDismissals(from, to string) {
+	if from == "" || to == "" || len(d.Dismissals[from]) == 0 {
+		return
+	}
+	if d.Dismissals[to] == nil {
+		d.Dismissals[to] = make(map[string]bool)
+	}
+	for id := range d.Dismissals[from] {
+		d.Dismissals[to][id] = true
+	}
 }

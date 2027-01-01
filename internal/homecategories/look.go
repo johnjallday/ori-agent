@@ -44,7 +44,9 @@ func (b Boundary) location(path string) Location {
 
 func (b Boundary) excluded(loc Location) bool {
 	for _, skip := range b.Excluded {
-		if skip.ID == loc.ID || skip.Path == loc.Path || folderpath.IsAncestor(skip.Path, loc.Path) {
+		// Be conservative about case-only replacements even on volumes
+		// where the host cannot determine case sensitivity.
+		if skip.ID == loc.ID || strings.EqualFold(skip.Path, loc.Path) || folderpath.IsAncestor(skip.Path, loc.Path) {
 			return true
 		}
 	}
@@ -203,11 +205,12 @@ type Finding struct {
 }
 
 type Look struct {
-	Proofs  map[string]linkProof `json:",omitempty"`
-	Roots   []Location           `json:"roots"`
-	Rows    []Finding            `json:"rows"`
-	Gaps    []string             `json:"gaps,omitempty"`
-	Omitted int                  `json:"omitted,omitempty"`
+	Reviewed int                  `json:"reviewed"`
+	Proofs   map[string]linkProof `json:",omitempty"`
+	Roots    []Location           `json:"roots"`
+	Rows     []Finding            `json:"rows"`
+	Gaps     []string             `json:"gaps,omitempty"`
+	Omitted  int                  `json:"omitted,omitempty"`
 }
 
 func (l *Look) gap(path, reason string) {
