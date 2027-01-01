@@ -749,6 +749,7 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
           request,
           back,
           finish,
+          check,
           folderCheck,
           folderInfo,
           pick

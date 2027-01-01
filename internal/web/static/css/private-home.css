@@ -1747,3 +1747,18 @@
   overflow-wrap: anywhere;
   min-width: 0;
 }
+
+.hc-finding .hc-finding {
+  margin: 0.55rem 0 0 1rem;
+  padding: 0.35rem 0 0.35rem 0.75rem;
+  border-left: 2px solid var(--pv-accent);
+  border-top: none;
+}
+.home-categories .hc-reasons {
+  margin: 0.35rem 0 0 1.85rem;
+  color: var(--pv-accent);
+  overflow-wrap: anywhere;
+}
+.pv-sheet.home-categories .hc-finding + h3 {
+  margin-top: 1.1rem;
+}

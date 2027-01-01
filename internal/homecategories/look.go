@@ -32,6 +32,8 @@ type Location struct {
 type Boundary struct {
 	Home      string
 	Scope     string
+	Category  string
+	CheckGit  bool
 	Protected []string
 	Excluded  []Location
 }
@@ -104,6 +106,10 @@ func childRoot(parent *os.Root, name string) (*os.Root, error) {
 	if folderdigest.IsSkippedTree(name) {
 		return nil, fs.ErrPermission
 	}
+	return pinnedChild(parent, name)
+}
+
+func pinnedChild(parent *os.Root, name string) (*os.Root, error) {
 	before, err := parent.Lstat(name)
 	if err != nil || !before.IsDir() || folderdigest.IsCloudEntry(before) {
 		return nil, fs.ErrPermission
@@ -188,6 +194,9 @@ func (b Boundary) Browse(ctx context.Context, loc Location) ([]Location, bool, e
 }
 
 type Finding struct {
+	Reasons []string `json:"reasons,omitempty"`
+	Git     string   `json:"git,omitempty"`
+	Main    string   `json:"main,omitempty"`
 	Location
 	Files   int `json:"files"`
 	Folders int `json:"folders"`
@@ -232,6 +241,9 @@ func (b Boundary) Inspect(ctx context.Context, roots []Location) (Look, error) {
 	for _, r := range roots {
 		w.visit(ctx, r, 0)
 	}
+	if b.CheckGit && strings.EqualFold(b.Category, "Software") {
+		w.checkGit(ctx)
+	}
 	if err := ctx.Err(); err != nil {
 		return Look{}, err
 	}
@@ -262,6 +274,8 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 		w.gap(loc.Path, "Entry limit")
 	}
 	row := Finding{Location: loc}
+	rule, known := rules(w.Category)
+	evidence := evidence{rule: rule, general: !known, types: map[string]int{}}
 	var children []Location
 	for _, entry := range entries {
 		if ctx.Err() != nil {
@@ -280,7 +294,7 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 			w.gap(loc.Path, "Cloud item skipped")
 			continue
 		}
-		if strings.HasPrefix(name, ".") {
+		if strings.HasPrefix(name, ".") && name != ".git" {
 			continue
 		}
 		info, err := dir.Lstat(name)
@@ -292,7 +306,12 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 			w.gap(loc.Path, "Cloud item skipped")
 			continue
 		}
+		if name == ".git" && (info.Mode().IsRegular() || info.IsDir()) {
+			evidence.observe(&row, name, info.IsDir())
+			continue
+		}
 		if info.Mode().IsRegular() {
+			evidence.observe(&row, name, false)
 			row.Files++
 			continue
 		}
@@ -300,18 +319,24 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 			continue
 		}
 		path := filepath.Join(loc.Path, name)
-		if folderdigest.IsSkippedTree(name) || !w.allowed(path) {
-			w.gap(loc.Path, "Protected or skipped folder")
+		if folderdigest.IsProjectBundle(name) {
+			evidence.observe(&row, name, true)
+			row.Files++
 			continue
 		}
-		row.Folders++
-		if depth >= maxDepth {
-			w.gap(path, "Depth limit")
+		if folderdigest.IsSkippedTree(name) || !w.allowed(path) {
+			w.gap(loc.Path, "Protected or skipped folder")
 			continue
 		}
 		child := w.location(path)
 		if w.excluded(child) {
 			w.gap(loc.Path, "Excluded folder")
+			continue
+		}
+		evidence.observe(&row, name, true)
+		row.Folders++
+		if depth >= maxDepth {
+			w.gap(path, "Depth limit")
 			continue
 		}
 		children = append(children, child)
@@ -320,6 +345,7 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 		w.gap(loc.Path, "Folder changed")
 		return
 	}
+	evidence.explain(&row)
 	w.Rows = append(w.Rows, row)
 	for _, child := range children {
 		if ctx.Err() != nil {

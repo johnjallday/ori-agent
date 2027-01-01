@@ -13,6 +13,7 @@ import (
 )
 
 type lookRequest struct {
+	CheckGit bool     `json:"check_git"`
 	Category string   `json:"category"`
 	Inside   string   `json:"inside"`
 	Exclude  []string `json:"exclude"`
@@ -127,6 +128,8 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 			}
 			roots = append(roots, folder)
 		}
+		boundary.Category = req.Category
+		boundary.CheckGit = req.CheckGit
 		look, err := boundary.Inspect(ctx, roots)
 		if err != nil {
 			orihttp.BadRequest(w, "Choose 1–12 separate folders. Leave out a parent if you choose a folder inside it.")

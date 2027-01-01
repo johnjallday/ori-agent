@@ -13,6 +13,7 @@ export function firstLook(
     request,
     back,
     finish,
+    check,
     folderCheck,
     folderInfo,
     pick
@@ -115,7 +116,12 @@ export function firstLook(
     bar.append(node('h3', 'Folders to review'), browse);
     const list = node('section');
     list.append(bar);
-    const start = button('Start First Look', () => load('look-start', picks(), show, choose), true);
+    let verify = false;
+    const start = button(
+      'Start First Look',
+      () => load('look-start', { ...picks(), check_git: verify }, show, choose),
+      true
+    );
     const count = node('small');
     const update = () => {
       start.disabled = !selected.size || selected.size > 12;
@@ -154,6 +160,18 @@ export function firstLook(
         'hc-provider'
       )
     );
+    if (category.toLowerCase() === 'software') {
+      const git = check('Verify Git checkouts this time', false, on => {
+        verify = on;
+      });
+      git.lastChild.append(
+        node(
+          'small',
+          'Also read small .git, gitdir and commondir pointers inside these folders to check which checkouts belong together. Leave off to use markers alone.'
+        )
+      );
+      body.append(git);
+    }
     actions.append(button('Back to categories', leave), button('Skip for now', finish), start);
   }
   function browseAt(trail) {
@@ -221,17 +239,59 @@ export function firstLook(
         gaps.append(node('small', 'Showing the first ' + look.gaps.length + ' omissions.'));
       body.append(gaps);
     }
+    const groups = new Map();
+    const uncertain = [];
+    const other = [];
     for (const row of look.rows) {
-      const entry = node('section');
-      entry.append(
-        folderInfo(
-          row.path,
-          row.files || row.folders
-            ? total(row.files, 'file') + ' · ' + total(row.folders, 'folder')
-            : 'No visible items'
+      if (row.main) {
+        if (!groups.has(row.main)) groups.set(row.main, []);
+        groups.get(row.main).push(row);
+      } else if (row.git === 'pointer') uncertain.push(row);
+      else if (!row.reasons?.length && !row.git) other.push(row);
+    }
+    function render(row, parent) {
+      const entry = node('section', '', 'hc-finding');
+      const summary =
+        row.git === 'directory'
+          ? 'Git repository marker · .git directory'
+          : row.main
+            ? 'Verified linked checkout'
+            : row.git === 'pointer'
+              ? '.git file · Possible worktree or submodule'
+              : row.files || row.folders
+                ? total(row.files, 'file') + ' · ' + total(row.folders, 'folder')
+                : 'No visible items';
+      entry.append(folderInfo(row.path, summary));
+      if (row.reasons?.length) entry.append(node('small', row.reasons.join(' · '), 'hc-reasons'));
+      for (const linked of groups.get(row.id) || []) render(linked, entry);
+      parent.append(entry);
+    }
+    const matches = look.rows.filter(
+      row => row.git === 'directory' || (!row.git && row.reasons?.length)
+    );
+    if (matches.length) {
+      body.append(
+        node('h3', 'What I found'),
+        node(
+          'small',
+          'Names and markers suggest a fit. They can’t tell me which projects are active.'
         )
       );
-      body.append(entry);
+      for (const row of matches) render(row, body);
+    }
+    if (uncertain.length) {
+      body.append(
+        node('h3', 'Links to review'),
+        node('small', 'I couldn’t confirm a shared repository for these folders.')
+      );
+      for (const row of uncertain) render(row, body);
+    }
+    if (other.length) {
+      const rest = node('details', '', 'hc-results');
+      rest.open = !matches.length && !uncertain.length;
+      rest.append(node('summary', 'Other folders · ' + other.length));
+      for (const row of other) render(row, rest);
+      body.append(rest);
     }
     actions.append(
       button('Back to categories', leave),
