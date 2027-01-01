@@ -20,12 +20,15 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Choices  *homecategories.Choices `json:"choices"`
-		HQ       string                  `json:"hq"`
-		Action   string                  `json:"action"`
-		Revision string                  `json:"revision"`
-		Roots    []string                `json:"roots"`
-		Edit     *homecategories.Edit    `json:"edit"`
+		Choices     *homecategories.Choices     `json:"choices"`
+		HQ          string                      `json:"hq"`
+		Action      string                      `json:"action"`
+		Revision    string                      `json:"revision"`
+		Roots       []string                    `json:"roots"`
+		Edit        *homecategories.Edit        `json:"edit"`
+		Review      string                      `json:"review"`
+		Selection   homecategories.Selection    `json:"selection"`
+		Assignments []homecategories.Assignment `json:"assignments"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	dec.DisallowUnknownFields()
@@ -68,6 +71,14 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Action {
+	case "refine-preview", "refine":
+		s.refineHomeCategories(w, r, binding, d, req.Action, req.Review, req.Selection)
+		return
+	case "apply":
+		if d.Apply(req.Assignments) != nil {
+			_ = orihttp.RespondBadRequest(w, "Check your folder choices and category names.")
+			return
+		}
 	case "scan":
 		review, err := s.Handlers.Session.ScanCategories(ctx, scope, req.Roots)
 		if errors.Is(err, sessionhttp.ErrCategoryLocationChanged) {

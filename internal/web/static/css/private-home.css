@@ -1503,7 +1503,50 @@
 .hc-paths {
   padding-left: 1.9rem;
 }
+.hc-bar .hc-refine {
+  margin-left: auto;
+  color: var(--pv-accent);
+  background: var(--pv-mild);
+  border-color: transparent;
+}
+.home-categories .hc-context label:has(input) {
+  align-items: baseline;
+}
+.hc-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+.hc-examples > span {
+  border-radius: 6px;
+  background: var(--pv-surface);
+  padding: 0.15rem 0.45rem;
+  border: 1px solid var(--pv-rule);
+}
+.hc-suggestion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(8rem, 38%);
+  gap: 0.25rem 0.8rem;
+  align-items: start;
+}
+.hc-suggestion > small {
+  grid-column: 1 / -1;
+  padding-left: 1.85rem;
+}
+.hc-suggestion:has(:disabled) > :is(input, small) {
+  opacity: 0.6;
+}
 @media (max-width: 520px) {
+  .hc-suggestion {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hc-suggestion > input {
+    width: calc(100% - 1.85rem);
+    margin: 0 0 0.25rem 1.85rem;
+  }
   .home-categories .hc-tools {
     gap: 0.3rem;
   }

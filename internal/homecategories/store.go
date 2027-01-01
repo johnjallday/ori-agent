@@ -240,9 +240,13 @@ func (d *Document) Edit(e Edit) error {
 			r.Folders[i].Category = e.To
 		}
 	}
+	d.recordUndo(u)
+	return nil
+}
+
+func (d *Document) recordUndo(u undoEdit) {
 	d.Undo = append(d.Undo, u)
 	if len(d.Undo) > 20 {
 		d.Undo = d.Undo[1:]
 	}
-	return nil
 }

@@ -226,7 +226,10 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     const result = await response.json().catch(() => null);
     if (!response.ok || !result)
       throw Error(
-        result?.error?.message || result?.error || 'Couldn’t check Categories. Reopen to try again.'
+        result?.error?.message ||
+          result?.message ||
+          result?.error ||
+          'Couldn’t check Categories. Reopen to try again.'
       );
     return result;
   }
@@ -366,6 +369,180 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     if (kind === 'rename') input.select();
   }
 
+  function refine() {
+    return run(async () => {
+      let preview;
+      try {
+        preview = await request('refine-preview', { revision: saved.revision });
+      } catch (e) {
+        await refresh(e.message);
+        return;
+      }
+      const { model, review, options } = preview;
+      const { folders, limit, categories = [], examples = [] } = options;
+      screen(
+        'Refine with Assistant',
+        'Choose up to ' +
+          limit +
+          ' ungrouped folder names. Your Assistant will suggest categories for you to review.'
+      );
+      const notice = node('div', '', 'hc-provider');
+      notice.append(
+        node('strong', 'One request to ' + model),
+        node(
+          'div',
+          'Only checked names and examples will be sent. No paths, file contents or chat history. The provider may retain what you send.'
+        ),
+        node('small', 'This won’t change Assistant memory.')
+      );
+      body.append(notice);
+      const selection = { ids: [], categories: false, examples: false };
+      const allow = button('Allow once', () => askAssistant(review, selection), true);
+      const list = node('section');
+      const bar = node('div', '', 'hc-bar');
+      const count = node('span', '', 'hc-count');
+      count.setAttribute('role', 'status');
+      const all = button('Select all', () => {
+        const checked = selection.ids.length !== folders.length;
+        for (const input of list.querySelectorAll('input')) input.checked = checked;
+        update();
+      });
+      all.className = 'hc-link';
+      all.hidden = folders.length > limit;
+      bar.append(node('h3', 'Folder names'), count, all);
+      list.append(bar);
+      const paths = new Map(saved.folders.map(f => [f.id, f.path]));
+      const counts = new Map();
+      for (const { name } of folders) counts.set(name, (counts.get(name) || 0) + 1);
+      const inputs = folders.map(({ id, name }) => {
+        const label = check(name, false, update);
+        // Disambiguate locally without sending paths.
+        if (counts.get(name) > 1)
+          label.lastChild.append(node('small', 'On this device · ' + paths.get(id)));
+        list.append(label);
+        return label.querySelector('input');
+      });
+      function update() {
+        selection.ids = folders.filter((_, i) => inputs[i].checked).map(f => f.id);
+        const n = selection.ids.length;
+        for (const input of inputs) input.disabled = !input.checked && n >= limit;
+        count.textContent = n + ' selected';
+        all.textContent = n === folders.length ? 'Clear all' : 'Select all';
+        allow.disabled = !n;
+      }
+      update();
+      body.append(list);
+      if (categories.length || examples.length) {
+        const context = node('section', '', 'hc-context');
+        context.append(node('h3', 'Optional context'));
+        const option = (field, title, items) => {
+          if (!items.length) return;
+          const toggle = check(title, false, on => {
+            selection[field] = on;
+          });
+          const labels = node('span', '', 'hc-examples');
+          for (const item of items) labels.append(node('span', item));
+          toggle.lastChild.append(labels);
+          context.append(toggle);
+        };
+        option('categories', 'Include category names', categories);
+        option(
+          'examples',
+          'Include examples from my choices',
+          examples.map(e => e.name + ' → ' + e.category)
+        );
+        body.append(context);
+      }
+      actions.append(button('Cancel', back), allow);
+    });
+  }
+
+  async function askAssistant(review, selection) {
+    screen(
+      'Asking your Assistant…',
+      'Stopping cancels the wait. The provider may already have received the names you chose.'
+    );
+    const current = new AbortController();
+    controller = current;
+    actions.append(
+      button('Stop', () => {
+        current.abort();
+        void run(() => refresh());
+      })
+    );
+    try {
+      const result = await request(
+        'refine',
+        { revision: saved.revision, review, selection },
+        current.signal
+      );
+      if (!current.signal.aborted && dialog.open) suggestions(result.suggestions);
+    } catch (e) {
+      if (!current.signal.aborted && dialog.open) await run(() => refresh(e.message));
+    }
+  }
+
+  function suggestions(rows) {
+    if (!rows.length) {
+      screen(
+        'No clear matches',
+        'Your Assistant left these folders ungrouped. You can still choose categories by hand.'
+      );
+      actions.append(button('Back to categories', back, true));
+      return;
+    }
+    screen(
+      'Review suggestions',
+      'Edit any label or uncheck a folder to leave it ungrouped. Applying saves your choices on this device. Your files and Assistant memory stay as they are.'
+    );
+    const apply = button('Apply selected', () => save('apply', { assignments: chosen() }), true);
+    const choices = [];
+    const chosen = () =>
+      choices
+        .filter(row => row.check.checked)
+        .map(row => ({ id: row.id, category: row.field.value.trim() }));
+    function update() {
+      const selected = chosen();
+      const invalid = selected.some(
+        row => !row.category || /^ungrouped$|^\.{1,2}$|[/\\]/i.test(row.category)
+      );
+      apply.disabled = !selected.length || invalid;
+      error.textContent = invalid
+        ? 'Give each checked folder a category name. Avoid paths and the label Ungrouped.'
+        : '';
+    }
+    const names = node('datalist');
+    names.id = 'hc-category-names';
+    for (const name of saved.categories) names.append(node('option', name));
+    body.append(names);
+    for (const { id, category, reason } of rows) {
+      const f = saved.folders.find(f => f.id === id);
+      const group = node('section', '', 'hc-suggestion');
+      const field = node('input');
+      field.value = category;
+      field.maxLength = 60;
+      field.autocomplete = 'off';
+      field.setAttribute('list', names.id);
+      field.setAttribute('aria-label', 'Suggested category for ' + f.path);
+      field.addEventListener('input', update);
+      const folder = node('div', '', 'hc-row');
+      const include = node('input');
+      include.type = 'checkbox';
+      include.checked = true;
+      include.setAttribute('aria-label', f.path);
+      include.addEventListener('change', () => {
+        field.disabled = !include.checked;
+        update();
+      });
+      folder.append(include, folderInfo(f.path));
+      choices.push({ id, check: include, field });
+      group.append(folder, field, node('small', reason));
+      body.append(group);
+    }
+    update();
+    actions.append(button('Discard', back), apply);
+  }
+
   function groupRow(name, members) {
     const group = node('section');
     const bar = node('div', '', 'hc-bar');
@@ -392,8 +569,12 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       if (saved.categories.length > 1) tool('Merge', 'merge');
       if (members.length > 1) tool('Split', 'split');
     }
-    if (!name)
+    if (!name) {
+      const assistant = button('Refine with Assistant', refine);
+      assistant.className = 'hc-refine';
+      bar.append(assistant);
       group.append(node('small', 'Where do these belong? You can leave any of them ungrouped.'));
+    }
     for (const f of members) {
       const row = node('div', '', 'hc-row');
       const info = folderInfo(f.path);
