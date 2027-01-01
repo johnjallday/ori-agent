@@ -84,6 +84,8 @@ type SurveyOptions struct {
 	// SelectedOnly lists just Roots. Never list home, detect installed apps or
 	// infer additional roots. Keep ordinary file types for local grouping.
 	SelectedOnly bool
+	// Expected pins an explicitly picked Home child across the chooser and scan.
+	Expected map[string]string
 	// Skip holds folders that are passed over wherever they are found: the
 	// host's own. They are compared by identity, never by name.
 	Skip       []string
@@ -176,17 +178,13 @@ type Survey struct {
 	End     SurveyEnd
 }
 
-// SurveyHome looks across home for folders worth adding. It is Scan's walk run
-// over each place in turn, under one limit: the same markers, skips, links and
-// placeholders, and no file is opened. Cancelling ctx ends it with what it has.
-// Only a home folder that cannot be listed is an error.
-func SurveyHome(ctx context.Context, home string, opts SurveyOptions) (Survey, error) {
+func newSurveyor(ctx context.Context, home string, opts SurveyOptions) (*surveyor, error) {
 	info, err := os.Lstat(home)
 	if err != nil {
-		return Survey{}, err
+		return nil, err
 	}
 	if !info.IsDir() {
-		return Survey{}, ErrNotDirectory
+		return nil, ErrNotDirectory
 	}
 	if opts.Limit <= 0 {
 		opts.Limit = SurveyLimit
@@ -219,6 +217,40 @@ func SurveyHome(ctx context.Context, home string, opts SurveyOptions) (Survey, e
 			v.skip = append(v.skip, skip)
 		}
 	}
+	return v, nil
+}
+
+// HomeFolderChoices lists only the immediate eligible directories. No
+// child listings, filename clues or application inventory are collected.
+func HomeFolderChoices(ctx context.Context, home string, skip []string) ([]SurveyPlace, error) {
+	v, err := newSurveyor(ctx, home, SurveyOptions{
+		SelectedOnly: true, Skip: append(ApplicationDirectories(home), skip...),
+	})
+	if err != nil {
+		return nil, err
+	}
+	v.opts.list = selectedListing(home, v.home)
+	entries, err := v.read(home)
+	if err != nil {
+		return nil, err
+	}
+	places := v.places(entries, home, true)
+	if info, err := os.Lstat(home); err != nil || !os.SameFile(info, v.home) {
+		return nil, fs.ErrPermission
+	}
+	return places, ctx.Err()
+}
+
+// SurveyHome looks across home for folders worth adding. It is Scan's walk run
+// over each place in turn, under one limit: the same markers, skips, links and
+// placeholders, and no file is opened. Cancelling ctx ends it with what it has.
+// Only a home folder that cannot be listed is an error.
+func SurveyHome(ctx context.Context, home string, opts SurveyOptions) (Survey, error) {
+	v, err := newSurveyor(ctx, home, opts)
+	if err != nil {
+		return Survey{}, err
+	}
+	info := v.home
 	var entries []os.DirEntry
 	if !opts.SelectedOnly {
 		entries, err = v.read(home)
@@ -473,6 +505,11 @@ func (v *surveyor) root(root SurveyRoot, info os.FileInfo) {
 		return
 	}
 	place.Identity = v.identity(root.Path)
+	if expected := v.opts.Expected[root.Path]; expected != "" && place.Identity != expected {
+		place.Unlisted = true
+		v.out.Places = append(v.out.Places, place)
+		return
+	}
 	if v.skipped(info) {
 		place.State = SurveyPassedOver
 		v.out.Places = append(v.out.Places, place)

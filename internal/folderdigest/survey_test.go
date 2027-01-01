@@ -523,3 +523,23 @@ func TestSurveySelectedFolderReplacedByALink(t *testing.T) {
 		t.Fatalf("listed a replacement: %+v", child)
 	}
 }
+
+func TestHomeFolderChoicesOnlyNamesAndPinnedSelection(t *testing.T) {
+	home := surveyHome(t, "Studio/Songs/track.wav", "Private/Tax/", "Library/Secret/")
+	choices, err := HomeFolderChoices(t.Context(), home, []string{filepath.Join(home, "Private")})
+	if err != nil || len(choices) != 1 || choices[0].Name != "Studio" || choices[0].Identity == "" || len(choices[0].Holds) != 0 || len(choices[0].FileTypes) != 0 || len(choices[0].Inside) != 0 {
+		t.Fatal(choices, err)
+	}
+	p := choices[0]
+	if err := os.Rename(p.Path, p.Path+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(p.Path, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	read := false
+	got := survey(t, home, SurveyOptions{SelectedOnly: true, Roots: []SurveyRoot{{"home:pick", p.Path}}, Expected: map[string]string{p.Path: p.Identity}, list: func(string) ([]os.DirEntry, error) { read = true; return nil, nil }})
+	if read || len(got.Places) != 1 || !got.Places[0].Unlisted {
+		t.Fatal("replacement was listed", got)
+	}
+}

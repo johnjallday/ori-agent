@@ -19,14 +19,22 @@ type Folder struct {
 	Category string `json:"category"`
 }
 
+// HomeLocation names a selectable top-level directory. The browser can only
+// return the opaque key, never the path to enumerate.
+type HomeLocation struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
+}
+
 type Review struct {
-	Shared     Sharing  `json:"shared"`
-	Revision   string   `json:"revision"`
-	CanUndo    bool     `json:"can_undo"`
-	Roots      []string `json:"roots"`
-	Folders    []Folder `json:"folders"`
-	Categories []string `json:"categories"`
-	Warnings   []string `json:"warnings,omitempty"`
+	HomeLocations []HomeLocation `json:"home_locations,omitempty"`
+	Shared        Sharing        `json:"shared"`
+	Revision      string         `json:"revision"`
+	CanUndo       bool           `json:"can_undo"`
+	Roots         []string       `json:"roots"`
+	Folders       []Folder       `json:"folders"`
+	Categories    []string       `json:"categories"`
+	Warnings      []string       `json:"warnings,omitempty"`
 }
 
 func label(p folderdigest.SurveyPlace, child bool) string {
@@ -109,11 +117,14 @@ func FromSurvey(scope string, roots []string, survey folderdigest.Survey) Review
 	}
 	partial := survey.LeftOut.Unfinished > 0 || survey.LeftOut.Refused > 0 || survey.LeftOut.Cloud || survey.LeftOut.Drives || survey.LeftOut.Deeper
 	for _, p := range survey.Places {
+		homeChild := strings.HasPrefix(p.Key, "home:")
 		if p.State != folderdigest.SurveyRead {
 			partial = true
 		}
 		if p.Unlisted || p.Identity == "" || (p.State != folderdigest.SurveyRead && p.State != folderdigest.SurveyPartial) {
-			if p.Key != "" {
+			if homeChild {
+				out.Warnings = append(out.Warnings, "Couldn’t check a selected Home folder.")
+			} else if p.Key != "" {
 				out.Warnings = append(out.Warnings, "Couldn’t check the "+strings.ToUpper(p.Key[:1])+p.Key[1:]+" folder.")
 			}
 			partial = true
@@ -124,7 +135,7 @@ func FromSurvey(scope string, roots []string, survey folderdigest.Survey) Review
 		}
 		// The survey reserves selected roots before walking children. A
 		// nested root must still appear once as a child of its parent.
-		child := p.Key == "" || selected[filepath.Dir(p.Path)]
+		child := homeChild || p.Key == "" || selected[filepath.Dir(p.Path)]
 		kind := label(p, child)
 		if !child && kind == "" {
 			continue

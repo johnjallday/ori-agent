@@ -2,49 +2,150 @@ package sessionhttp
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/homecategories"
 )
 
-// ScanCategories accepts only location keys. Resolve only after explicit
-// selection, so opening the chooser never prompts for folder access.
-func (h *Handler) ScanCategories(ctx context.Context, scope string, keys []string) (homecategories.Review, error) {
-	var empty homecategories.Review
-	if h.folderManager == nil || h.workspaceStore == nil || len(keys) == 0 || len(keys) > 4 {
-		return empty, errors.New("invalid selection")
+type categoryBoundary struct {
+	home   string
+	own    []string
+	guards folderpath.RootGuards
+}
+
+func (h *Handler) categoryBoundary() (categoryBoundary, error) {
+	if h.folderManager == nil || h.workspaceStore == nil {
+		return categoryBoundary{}, errors.New("folder locations unavailable")
 	}
 	home, err := h.folderManager.EverydayHome()
-	if err != nil {
-		return empty, err
+	if err != nil || !filepath.IsAbs(home) || filepath.Dir(home) == home {
+		return categoryBoundary{}, errors.New("home unavailable")
 	}
-	own := h.everydayOwnFolders()
 	guards := h.everydayGuards()
 	guards.HomeDir = home
-	var roots []folderdigest.SurveyRoot
-	for i, key := range keys {
-		if (key != "music" && !slices.Contains(everydayKeys[:], key)) || slices.Contains(keys[:i], key) {
-			return empty, errors.New("unknown location")
-		}
-		path, err := h.folderManager.EverydayRoot(key)
-		if err != nil || !filepath.IsAbs(path) || folderpath.RejectUnsafeRoot(path, guards) != nil || folderpath.IsAncestor(path, home) {
-			path = ""
-		}
-		for _, protected := range own {
-			clean := folderpath.CleanGuard(protected)
-			if clean != "" && clean != home && folderpath.IsAncestor(clean, path) {
-				path = ""
-			}
-		}
-		roots = append(roots, folderdigest.SurveyRoot{Key: key, Path: path})
+	return categoryBoundary{home, h.everydayOwnFolders(), guards}, nil
+}
+
+func (b categoryBoundary) safe(path string) bool {
+	if !filepath.IsAbs(path) || folderpath.RejectUnsafeRoot(path, b.guards) != nil || folderpath.IsAncestor(path, b.home) {
+		return false
 	}
-	survey, err := folderdigest.SurveyHome(ctx, home, folderdigest.SurveyOptions{SelectedOnly: true, Roots: roots, Skip: own})
+	for _, protected := range b.own {
+		clean := folderpath.CleanGuard(protected)
+		if clean != "" && clean != b.home && folderpath.RootsOverlap(clean, path) {
+			return false
+		}
+	}
+	return true
+}
+
+func standardCategoryRoot(key string) bool {
+	return key == "music" || slices.Contains(everydayKeys[:], key)
+}
+
+type homeChoice struct {
+	homecategories.HomeLocation
+	path, identity string
+}
+
+func (b categoryBoundary) choices(ctx context.Context, scope string) ([]homeChoice, error) {
+	places, err := folderdigest.HomeFolderChoices(ctx, b.home, b.own)
+	if err != nil {
+		return nil, err
+	}
+	var choices []homeChoice
+	for _, p := range places {
+		if p.Identity == "" || standardCategoryRoot(strings.ToLower(p.Name)) || !b.safe(p.Path) {
+			continue
+		}
+		key := fmt.Sprintf("home:%x", sha256.Sum256([]byte(scope+"\x00"+p.Path+"\x00"+p.Identity)))
+		choices = append(choices, homeChoice{homecategories.HomeLocation{Key: key, Name: p.Name}, p.Path, p.Identity})
+	}
+	return choices, nil
+}
+
+// CategoryLocations is called only when the user requests the Home list.
+// Display names stay local. Only selected names are kept after a scan.
+func (h *Handler) CategoryLocations(ctx context.Context, scope string) ([]homecategories.HomeLocation, error) {
+	b, err := h.categoryBoundary()
+	if err != nil {
+		return nil, err
+	}
+	choices, err := b.choices(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]homecategories.HomeLocation, 0, len(choices))
+	for _, choice := range choices {
+		out = append(out, choice.HomeLocation)
+	}
+	return out, nil
+}
+
+var ErrCategoryLocationChanged = errors.New("home folder selection changed")
+
+// ScanCategories accepts only location keys. Resolve Home picks against the
+// current listing, never a browser-supplied path or a replacement folder.
+func (h *Handler) ScanCategories(ctx context.Context, scope string, keys []string) (homecategories.Review, error) {
+	var empty homecategories.Review
+	if len(keys) == 0 {
+		return empty, errors.New("invalid selection")
+	}
+	b, err := h.categoryBoundary()
 	if err != nil {
 		return empty, err
 	}
-	return homecategories.FromSurvey(scope, keys, survey), nil
+	seen := map[string]bool{}
+	var available map[string]homeChoice
+	var picked []homecategories.HomeLocation
+	opts := folderdigest.SurveyOptions{SelectedOnly: true, Skip: b.own, Expected: map[string]string{}}
+	for _, key := range keys {
+		if seen[key] {
+			return empty, errors.New("duplicate location")
+		}
+		seen[key] = true
+		var path string
+		switch {
+		case standardCategoryRoot(key):
+			path, err = h.folderManager.EverydayRoot(key)
+			if err != nil || !b.safe(path) {
+				path = ""
+			}
+		case strings.HasPrefix(key, "home:") && len(key) == len("home:")+64:
+			if available == nil {
+				choices, err := b.choices(ctx, scope)
+				if err != nil {
+					return empty, err
+				}
+				available = make(map[string]homeChoice, len(choices))
+				for _, choice := range choices {
+					available[choice.Key] = choice
+				}
+			}
+			choice, ok := available[key]
+			if !ok {
+				return empty, ErrCategoryLocationChanged
+			}
+			path = choice.path
+			opts.Expected[path] = choice.identity
+			picked = append(picked, choice.HomeLocation)
+		default:
+			return empty, errors.New("unknown location")
+		}
+		opts.Roots = append(opts.Roots, folderdigest.SurveyRoot{Key: key, Path: path})
+	}
+	survey, err := folderdigest.SurveyHome(ctx, b.home, opts)
+	if err != nil {
+		return empty, err
+	}
+	review := homecategories.FromSurvey(scope, keys, survey)
+	review.HomeLocations = picked
+	return review, nil
 }

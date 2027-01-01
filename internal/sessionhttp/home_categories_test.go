@@ -1,8 +1,11 @@
 package sessionhttp
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -40,5 +43,54 @@ func TestHomeCategoriesEmptyAndUnavailableAreDifferent(t *testing.T) {
 	missing, err := h.ScanCategories(t.Context(), "owner", []string{"music"})
 	if err != nil || len(missing.Folders) != 0 || len(missing.Warnings) == 0 {
 		t.Fatalf("%+v %v", missing, err)
+	}
+}
+
+func TestHomeCategoriesChooseOnlyVisibleHomeChildren(t *testing.T) {
+	h, home := scanFixture(t, "Projects/Studio/take.wav", "Tax Returns/form.pdf", "Elsewhere/Private/salary.pdf", "Music/demo.rpp", ".keys/secret", "Library/Private/", "Applications/Example.app/", "Trash/old/", "Ori Workspaces/Agents/", "DAW.app/", "node_modules/Tool/")
+	if err := os.Symlink(filepath.Join(home, "Elsewhere"), filepath.Join(home, "Alias")); err != nil {
+		t.Fatal(err)
+	}
+	choices, err := h.CategoryLocations(t.Context(), "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]string{}
+	for _, c := range choices {
+		if !strings.HasPrefix(c.Key, "home:") || strings.Contains(c.Key, c.Name) {
+			t.Fatal(c)
+		}
+		keys[c.Name] = c.Key
+	}
+	if len(choices) != 3 || keys["Projects"] == "" || keys["Tax Returns"] == "" || keys["Elsewhere"] == "" {
+		t.Fatal(choices)
+	}
+	scan, err := h.ScanCategories(t.Context(), "owner", []string{"documents", "desktop", "downloads", keys["Tax Returns"], keys["Projects"]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, f := range scan.Folders {
+		got[filepath.Base(f.Path)] = f.Category
+	}
+	if !reflect.DeepEqual(got, map[string]string{"Projects": "", "Tax Returns": "Tax", "Studio": "Music"}) || len(scan.HomeLocations) != 2 || len(scan.Warnings) > 0 {
+		t.Fatalf("%+v", scan)
+	}
+	for _, invalid := range []string{"home", "home:../Elsewhere", filepath.Join(home, "Elsewhere"), "home:" + strings.Repeat("x", 64)} {
+		if _, err := h.ScanCategories(t.Context(), "owner", []string{invalid}); err == nil {
+			t.Fatal("accepted", invalid)
+		}
+	}
+	if _, err := h.ScanCategories(t.Context(), "another", []string{keys["Projects"]}); !errors.Is(err, ErrCategoryLocationChanged) {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(home, "Projects"), filepath.Join(home, "Old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(home, "Projects"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ScanCategories(t.Context(), "owner", []string{keys["Projects"]}); !errors.Is(err, ErrCategoryLocationChanged) {
+		t.Fatal("replacement accepted", err)
 	}
 }

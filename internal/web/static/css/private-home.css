@@ -1359,6 +1359,25 @@
   border-color: var(--pv-accent);
   background: color-mix(in srgb, var(--pv-mild) 52%, var(--pv-surface));
 }
+.hc-home {
+  border-block: 1px solid var(--pv-rule);
+  padding: 0.7rem 0;
+  margin-bottom: 1rem;
+  font-size: 0.87rem;
+}
+.hc-home .hc-link {
+  min-height: 30px;
+}
+.home-categories .hc-home-places {
+  margin: 0.6rem 0 0.15rem;
+}
+.hc-home .hc-places label .pv-icon {
+  color: var(--pv-gold);
+  background: transparent;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+}
 .hc-privacy,
 .hc-memory > strong {
   display: flex;

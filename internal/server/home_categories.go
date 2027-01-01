@@ -8,6 +8,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/homecategories"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/sessionhttp"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -39,6 +40,19 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scope := homecategories.Scope(owner, req.HQ, binding.AssistantID)
+	if req.Action == "locations" {
+		locations, err := s.Handlers.Session.CategoryLocations(ctx, scope)
+		if err != nil {
+			orihttp.InternalError(w, "Couldn’t list Home folders. You can still choose the other locations.")
+			return
+		}
+		if current, _, err := s.Storage.PersonalAssistant.ActiveLocalIdentity(ctx, owner); err != nil || current != binding {
+			orihttp.Forbidden(w, "Reopen Categories with your active Assistant.")
+			return
+		}
+		orihttp.Success(w, map[string]any{"locations": locations})
+		return
+	}
 	store := homecategories.Store{DB: s.Storage.SessionStore.DB().DB}
 	d, err := store.Read(ctx, scope)
 	if err != nil {
@@ -56,6 +70,10 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 	switch req.Action {
 	case "scan":
 		review, err := s.Handlers.Session.ScanCategories(ctx, scope, req.Roots)
+		if errors.Is(err, sessionhttp.ErrCategoryLocationChanged) {
+			orihttp.Conflict(w, "A Home folder changed. Refresh the Home folders and choose again.")
+			return
+		}
 		if err != nil {
 			_ = orihttp.RespondBadRequest(w, "Couldn’t scan these locations. Check your selection and retry.")
 			return

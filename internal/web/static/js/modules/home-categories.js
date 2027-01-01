@@ -80,6 +80,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
   close.setAttribute('aria-label', 'Close');
   close.replaceChildren(icon('x'));
   const selected = new Set();
+  let homeLocations = [];
   let controller;
   let saved;
   const back = () => review(saved);
@@ -128,16 +129,66 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
     const grid = node('div', '', 'hc-places');
     const start = button('Scan once', scan, true);
     start.disabled = !selected.size;
-    for (const name of locations) {
-      const key = name.toLowerCase();
+    function location(name, key, art) {
       const place = check(name, selected.has(key), on => {
         if (on) selected.add(key);
         else selected.delete(key);
         start.disabled = !selected.size;
       });
-      place.prepend(placeIcon(name));
-      grid.append(place);
+      place.prepend(art);
+      return place;
     }
+    for (const name of locations) grid.append(location(name, name.toLowerCase(), placeIcon(name)));
+
+    const more = node('div', '', 'hc-home');
+    const extra = node('div', '', 'hc-places hc-home-places');
+    const hint = node(
+      'small',
+      'List other folders in your Home directory by name. Only checked folders will be scanned.'
+    );
+    hint.setAttribute('role', 'status');
+    const render = () => {
+      extra.replaceChildren(
+        ...homeLocations.map(({ name, key }) => location(name, key, icon('folder')))
+      );
+      extra.hidden = !homeLocations.length;
+      start.disabled = !selected.size;
+    };
+    const show = button(
+      homeLocations.length ? 'Refresh Home folders' : 'Show Home folders',
+      async () => {
+        show.disabled = true;
+        hint.textContent = 'Listing Home folder names…';
+        error.textContent = '';
+        try {
+          const result = await request('locations');
+          if (!dialog.open || !body.contains(more)) return;
+          const current = new Set(result.locations.map(item => item.key));
+          let removed = false;
+          for (const key of selected) {
+            if (key.startsWith('home:') && !current.has(key)) {
+              selected.delete(key);
+              removed = true;
+            }
+          }
+          homeLocations = result.locations;
+          render();
+          show.textContent = 'Refresh Home folders';
+          hint.textContent = removed
+            ? 'A selected folder changed or disappeared. Review your choices before scanning.'
+            : homeLocations.length
+              ? 'Choose any other folders to include. Only checked folders will be scanned.'
+              : 'No other available folders in Home.';
+        } catch (e) {
+          hint.textContent = e.message;
+        } finally {
+          show.disabled = false;
+        }
+      }
+    );
+    show.className = 'hc-link';
+    render();
+    more.append(show, hint, extra);
     const privacy = node('div', '', 'hc-privacy');
     const privacyText = node('div');
     privacyText.append(
@@ -148,7 +199,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
       )
     );
     privacy.append(icon('shield'), privacyText);
-    body.append(grid, privacy);
+    body.append(grid, more, privacy);
     if (saved?.revision) {
       body.append(
         node(
@@ -410,6 +461,7 @@ export function openCategories(hq, vaultReady = false, otherSteps) {
 
   function review(result) {
     saved = result;
+    homeLocations = result.home_locations || [];
     selected.clear();
     for (const key of result.roots) selected.add(key);
     const { categories, folders, warnings = [] } = result;

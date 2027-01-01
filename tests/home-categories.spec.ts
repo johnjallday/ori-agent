@@ -25,6 +25,9 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     'Desktop/Studio/session.rpp',
     'Desktop/Client/go.mod',
     'Desktop/Unknown/list.txt',
+    'Compositions/Track Pack/piano.wav',
+    'Tax Archive/Private records/statement.pdf',
+    '.ignored/Hidden/traces.txt',
     'Downloads/Private/hidden.mp3'
   ];
   const pa = async () =>
@@ -78,7 +81,9 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
   const endpoint = '**/api/personal-assistant/home-categories';
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
   const scans: string[] = [];
+  let listings = 0;
   page.on('request', r => {
+    if (r.url().endsWith('/home-categories') && r.postDataJSON().action === 'locations') listings++;
     if (/\/(everyday-folders|home-categories)$/.test(r.url()) && r.postDataJSON().action === 'scan')
       scans.push(r.url());
   });
@@ -129,13 +134,30 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     await expect(page.locator('dialog.first-discovery[open]')).toHaveCount(0);
     expect(scans).toEqual([]);
     await shot('17-first-steps');
+    expect(listings).toBe(0);
+    await button('Show Home folders').click();
+    await expect(panel.getByLabel('Compositions', { exact: true })).not.toBeChecked();
+    await expect(panel.getByLabel('Tax Archive', { exact: true })).toBeVisible();
+    await expect(panel).not.toContainText('.ignored');
+    await expect(panel).not.toContainText('Track Pack');
+    await expect(panel).not.toContainText('Private records');
+    await expect(button('Scan once')).toBeDisabled();
+    expect(scans).toEqual([]);
     await button('Skip for now').click();
     await noPrompt();
     await page.goto('/?view=tree');
     await open();
+    await expect(panel).not.toContainText('Compositions');
+    await button('Show Home folders').click();
+    await panel.getByLabel('Compositions', { exact: true }).check();
     for (const name of ['Documents', 'Desktop'])
       await panel.getByLabel(name, { exact: true }).check();
-    // Hold one request to make Stop reachable even with six tiny folders.
+    await shot('19-home-locations');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await panel.getByLabel('Compositions', { exact: true }).scrollIntoViewIfNeeded();
+    await shot('20-home-locations-narrow');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    // Hold one request to make Stop reachable even with tiny folders.
     let release!: () => void;
     const held = new Promise<void>(resolve => {
       release = resolve;
@@ -171,6 +193,9 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     ])
       await expect(panel).toContainText(name);
     await expect(panel).not.toContainText('Downloads');
+    await expect(category('Track Pack')).toHaveValue('Music');
+    await expect(panel).not.toContainText('Tax Archive');
+    await expect(panel).not.toContainText('Private records');
     expect(scans).toHaveLength(2);
     expect(scans.every(url => url.endsWith('/home-categories'))).toBe(true);
     await shot('02-scan');
@@ -253,6 +278,8 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
   const before = await workspaceIDs();
   await open();
   await expect(category('Releases')).toHaveValue('Music');
+  await expect(category('Track Pack')).toHaveValue('Music');
+  await expect(panel).not.toContainText('Tax Archive');
   await expect(category('Unknown')).toHaveValue('');
   await expect(summary).toContainText('Releases');
   await button('Assistant memory').click();
@@ -273,6 +300,9 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
   expect(await preview()).toEqual([]);
   await shot('07-revoked');
   await button('Choose locations').click();
+  await expect(panel.getByLabel('Compositions', { exact: true })).toBeChecked();
+  await expect(panel).not.toContainText('Tax Archive');
+  expect(listings).toBe(phase === 'after' ? 0 : 2);
   await panel.getByLabel('Music', { exact: true }).check();
   // The server already saved this scan when Stop arrives. A fresh read
   // must show the partial result, even though the browser missed the reply.
