@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 )
 
 func writeClue(t *testing.T, home, path, data string) string {
@@ -47,6 +49,43 @@ func TestCategoryLookExplainsCluesWithoutReadingSource(t *testing.T) {
 			reason := strings.Join(got.Rows[0].Reasons, " ")
 			if !strings.Contains(reason, tc.clue) || strings.Contains(reason, "private") || strings.Contains(reason, "sensitive") {
 				t.Fatal(reason)
+			}
+		})
+	}
+}
+
+func TestCategoryLookCountsCatalogAudioProjects(t *testing.T) {
+	for _, marker := range folderdigest.Markers {
+		if marker.Shape != folderdigest.ShapeAudio || marker.ProjectFormat == "" {
+			continue
+		}
+		t.Run(marker.ProjectFormat, func(t *testing.T) {
+			ext, bundle, ok := folderdigest.ProjectFormatFileType(marker.ProjectFormat)
+			if !ok {
+				t.Fatal("missing project file type")
+			}
+			b := Boundary{Home: t.TempDir(), Category: "Music Production", Scope: "s"}
+			dir := filepath.Join(b.Home, "Studio")
+			if err := os.Mkdir(dir, 0750); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"First" + ext, "Second" + strings.ToUpper(ext)} {
+				if bundle {
+					if err := os.Mkdir(filepath.Join(dir, name), 0750); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					writeClue(t, dir, name, "")
+				}
+			}
+			writeClue(t, dir, "unrelated.txt", "")
+			look, err := b.Inspect(t.Context(), []Location{b.location(dir)})
+			if err != nil || len(look.Rows) != 1 {
+				t.Fatal(look, err)
+			}
+			clues := strings.Join(look.Rows[0].Reasons, " ")
+			if !strings.Contains(clues, marker.Label) || !strings.Contains(clues, "2 × "+ext) || strings.Contains(clues, ".txt") {
+				t.Fatal(clues)
 			}
 		})
 	}
