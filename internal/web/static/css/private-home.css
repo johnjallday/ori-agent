@@ -1770,3 +1770,8 @@
   font-weight: 500;
   min-height: 28px;
 }
+.home-categories .hc-guide {
+  display: grid;
+  gap: 0.4rem;
+  overflow-wrap: anywhere;
+}

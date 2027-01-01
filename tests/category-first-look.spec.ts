@@ -154,7 +154,7 @@ test('a local First Look starts with the chosen folder and nothing else', async 
     expect(starts()).toBe(0);
     await button('Forget findings').click();
     await button('Forget findings').click();
-    await expect(button('Start First Look')).toBeDisabled();
+    await expect(button('Scan locally')).toBeDisabled();
     await shot('18-forgotten');
     return;
   }
@@ -186,12 +186,12 @@ test('a local First Look starts with the chosen folder and nothing else', async 
     await button('Stop').click();
     await route.abort();
   });
-  await button('Start First Look').click();
+  await button('Scan locally').click();
   await expect(panel).toContainText('Review stopped');
   await page.unroute(endpoint);
   await expect(check(projects)).toBeChecked();
   await shot('05-stopped');
-  await button('Start First Look').click();
+  await button('Scan locally').click();
   await expect(panel).toContainText('ori-agent');
   await expect(panel).not.toContainText('never-list-me');
   await expect(panel).toContainText('Partial results');
@@ -222,7 +222,7 @@ test('a local First Look starts with the chosen folder and nothing else', async 
     await button('Open ' + join(home, 'Portfolio')).click();
     await check(join(home, 'Portfolio/Examples')).check();
     await button('Review selection (1)').click();
-    await button('Start First Look').click();
+    await button('Scan locally').click();
     await expect(panel).toContainText(clue);
     await shot('14-' + kind);
   }

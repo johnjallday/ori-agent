@@ -95,6 +95,9 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Action {
+	case "look-guide-preview", "look-guide":
+		s.categoryGuide(w, r, store, scope, lookTarget{binding, d.Review.Revision, req.Look.Category}, req.Action, req.Review, req.Look)
+		return
 	case "look-open", "look-browse", "look-start", "look-dismiss", "look-forget":
 		s.categoryLook(w, r, store, scope, binding, d, req.Action, req.Look)
 		return

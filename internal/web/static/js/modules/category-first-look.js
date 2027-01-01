@@ -1,6 +1,7 @@
 import { relatedWorkspaces } from './category-places.js';
 import { prepareVisit } from './base-place.js';
 import { button, node, icon } from './personal-vault.js';
+import { guideLook } from './category-look-guide.js';
 
 // One instance per visit. A previous selection can be reviewed again, but
 // only Start or Refresh launches a new look. Git consent is never reused.
@@ -114,26 +115,28 @@ export function firstLook(
       'The saved review may have changed before Stop. Reopen First Look to check the latest findings.'
     );
   }
-  async function load(action, fields, done, cancel) {
+  async function load(action, fields, done, cancel, guidance) {
     stop();
     const current = new AbortController();
     pending = current;
     const scanning = action === 'look-start';
-    screen(
-      scanning ? 'Looking through ' + category + '…' : 'First Look',
-      scanning ? 'This review ends if you stop or close this window.' : 'Checking your choices…'
-    );
+    if (guidance) guidance.progress();
+    else
+      screen(
+        scanning ? 'Looking through ' + category + '…' : 'First Look',
+        scanning ? 'This review ends if you stop or close this window.' : 'Checking your choices…'
+      );
     actions.append(
-      button(scanning ? 'Stop' : 'Cancel', () => {
+      button(scanning || action === 'look-guide' ? 'Stop' : 'Cancel', () => {
         stop();
         if (scanning) void stopped(cancel);
-        else cancel();
+        else cancel(action === 'look-guide' ? 'Review stopped. Nothing else will be sent.' : '');
       })
     );
     try {
       const data = await request(
         action,
-        { revision: saved.revision, look: { category, ...fields } },
+        { revision: saved.revision, review: guidance?.review, look: { category, ...fields } },
         current.signal
       );
       // Resolve navigation from the same visible workspace tree as Places.
@@ -161,7 +164,8 @@ export function firstLook(
       }
     } catch (e) {
       if (!current.signal.aborted && dialog.open) {
-        if (action === 'look-browse') {
+        if (guidance) cancel(e.message);
+        else if (action === 'look-browse') {
           cancel();
           error.textContent = e.message;
         } else {
@@ -171,6 +175,31 @@ export function firstLook(
         }
       }
     }
+  }
+  function explore({ look }) {
+    guideLook({
+      look,
+      category,
+      screen,
+      body,
+      actions,
+      load,
+      folderInfo,
+      check,
+      finish,
+      local: message => {
+        void load(
+          'look-open',
+          {},
+          data => {
+            if (data.look) show(data);
+            else choose();
+            error.textContent = message || '';
+          },
+          leave
+        );
+      }
+    });
   }
   function open(name) {
     category = name;
@@ -182,7 +211,7 @@ export function firstLook(
   function choose() {
     screen(
       'First Look',
-      'Choose one category to explore with your Assistant. Findings stay on this device. No model is used and access ends after this review.'
+      'Scan locally without a model, or explore with your Assistant. Both start with a local scan. You decide which findings the Assistant can examine before anything is sent.'
     );
     focus();
     const bar = node('div', '', 'hc-bar');
@@ -192,14 +221,12 @@ export function firstLook(
     const list = node('section');
     list.append(bar);
     let verify = false;
-    const start = button(
-      hasSnapshot ? 'Refresh findings' : 'Start First Look',
-      () => load('look-start', { ...picks(), check_git: verify }, show, choose),
-      true
-    );
+    const start = next => load('look-start', { ...picks(), check_git: verify }, next, choose);
+    const local = button(hasSnapshot ? 'Refresh findings' : 'Scan locally', () => start(show));
+    const assisted = button('Explore with my Assistant', () => start(explore), true);
     const count = node('small');
     const update = () => {
-      start.disabled = !selected.size || selected.size > 12;
+      local.disabled = assisted.disabled = !selected.size || selected.size > 12;
       count.textContent = selected.size + ' selected · Choose up to 12 separate folders';
       for (const input of list.querySelectorAll('input')) {
         const path = input.getAttribute('aria-label');
@@ -243,10 +270,13 @@ export function firstLook(
       );
       body.append(git);
     }
+    const backToCategories = button('Back to categories', leave);
+    backToCategories.className = 'hc-link';
+    body.append(backToCategories);
     actions.append(
-      button('Back to categories', leave),
       hasSnapshot ? button('Cancel', () => open(category)) : button('Skip for now', finish),
-      start
+      local,
+      assisted
     );
   }
   function browseAt(trail) {
@@ -330,6 +360,8 @@ export function firstLook(
       );
     });
     forget.className = 'hc-link';
+    if (look.rows.length)
+      tools.append(button('Explore with my Assistant', () => explore({ look })));
     tools.append(node('small', 'Refresh only when you choose.'), forget);
     body.append(tools);
     function visit(row, workspace) {

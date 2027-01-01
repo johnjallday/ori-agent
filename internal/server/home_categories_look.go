@@ -13,6 +13,8 @@ import (
 )
 
 type lookRequest struct {
+	Rows     []int    `json:"rows"`
+	Answer   string   `json:"answer"`
 	Finding  string   `json:"finding"`
 	CheckGit bool     `json:"check_git"`
 	Category string   `json:"category"`

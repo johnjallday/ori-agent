@@ -244,7 +244,7 @@ test('Home Categories discovers editable labels first and matches folders only o
     // model request or alter the separate matching and grouping choices.
     await button('First Look').click();
     await expect(panel.getByLabel('First Look category')).toHaveValue('Design');
-    await expect(button('Start First Look')).toBeDisabled();
+    await expect(button('Scan locally')).toBeDisabled();
     await shot('65-first-look-narrow');
     await button('Back to categories').click();
     await expect(panel.getByRole('heading', { name: 'Design', exact: true })).toBeVisible();

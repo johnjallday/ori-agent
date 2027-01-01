@@ -786,7 +786,10 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
       const look = node('div', '', 'hc-bar hc-overview');
       look.append(
         lookButton(labels[0]),
-        node('small', 'Explore one category locally, even without matches.')
+        node(
+          'small',
+          'Explore one category with your Assistant or scan locally, even without matches.'
+        )
       );
       body.append(chips, look, next);
       actions.append(

@@ -88,6 +88,7 @@ type Server struct {
 	musicSetup       *musicBaseSetup
 	categoryReviews  categoryReviews
 	lookChoices      lookChoices
+	lookGuides       lookGuides
 	// externalMemory syncs other agents' memory into the read-only mirror once
 	// the server is serving, then daily. Stopped on shutdown.
 	externalMemory *externalmemory.Runner
