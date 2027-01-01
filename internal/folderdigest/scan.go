@@ -611,3 +611,10 @@ func (a *accumulator) finish() Candidate {
 	c.formats, c.bundles = nil, nil
 	return c
 }
+
+// IsSkippedTree is shared by the category picker and its selected-folder walk.
+func IsSkippedTree(name string) bool {
+	return strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".icloud") ||
+		IsSkippedFolder(name) || IsGeneratedDirectory(name) || IsProjectBundle(name) ||
+		packageExtensions[strings.ToLower(filepath.Ext(name))]
+}

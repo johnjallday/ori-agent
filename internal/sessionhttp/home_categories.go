@@ -164,3 +164,17 @@ func (h *Handler) scanCategories(ctx context.Context, scope string, keys []strin
 	review.HomeLocations = picked
 	return review, nil
 }
+
+// CategoryLookBoundary is rebuilt on every request, including replay. Only
+// eligible directories below this Home are available to the local chooser.
+func (h *Handler) CategoryLookBoundary(scope string) (homecategories.Boundary, error) {
+	b, err := h.categoryBoundary()
+	if err != nil {
+		return homecategories.Boundary{}, err
+	}
+	out := homecategories.Boundary{Scope: scope, Home: folderpath.CleanGuard(b.home)}
+	for _, path := range append(b.own, folderdigest.ApplicationDirectories(out.Home)...) {
+		out.Protected = append(out.Protected, folderpath.CleanGuard(path))
+	}
+	return out, nil
+}

@@ -27,6 +27,8 @@ func Scope(owner, hq, assistant string) string {
 // separate from current observations so a retry after an inaccessible root
 // can recover an assignment without displaying an obsolete path.
 type Document struct {
+	Looks       map[string]SavedLook       `json:",omitempty"`
+	Dismissals  map[string]map[string]bool `json:",omitempty"`
 	Review      Review
 	Corrections map[string]string
 	Created     []string
@@ -35,6 +37,8 @@ type Document struct {
 
 // Undo restores only grouping. No scan results or permissions are replayed.
 type undoEdit struct {
+	RenamedFrom        string `json:",omitempty"`
+	RenamedTo          string `json:",omitempty"`
 	LastRefinementSize int
 	Categories         []string
 	Created            []string
@@ -63,6 +67,7 @@ func (s Store) Read(ctx context.Context, scope string) (Document, error) {
 // Save replaces the entire state in one compare-and-swap. A slow scan or
 // stale tab cannot overwrite a later decision, including a revocation.
 func (s Store) Save(ctx context.Context, scope string, d Document) (Review, error) {
+	d.reconcileLooks()
 	d.Review.Shared = d.Review.currentSharing()
 	previous := d.Review.Revision
 	d.Review.Revision = rand.Text()
@@ -150,6 +155,7 @@ func (d *Document) Edit(e Edit) error {
 		}
 		u := d.Undo[last]
 		d.Undo = d.Undo[:last]
+		d.carryDismissals(u.RenamedTo, u.RenamedFrom)
 		r.Categories, d.Created = u.Categories, u.Created
 		r.LastRefinementSize = u.LastRefinementSize
 		for id, name := range u.Previous {
@@ -241,6 +247,10 @@ func (d *Document) Edit(e Edit) error {
 			u.Previous[f.ID] = f.Category
 			r.Folders[i].Category = e.To
 		}
+	}
+	if e.Kind == "rename" {
+		u.RenamedFrom, u.RenamedTo = e.From, e.To
+		d.carryDismissals(e.From, e.To)
 	}
 	d.recordUndo(u)
 	return nil

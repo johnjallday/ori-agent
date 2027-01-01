@@ -59,6 +59,7 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
       request_id: 'category-hire',
       if_version: before.state_version || 0,
       display_name: 'Atlas',
+      appearance: { mode: 'character', character: { catalog_id: 'project-coordinator' } },
       focus_areas: ['plan_my_day']
     });
   }
@@ -443,7 +444,22 @@ test('Home Categories uses only the requested folders', async ({ page, request, 
     await expect(category(name)).toHaveValue('Music');
   await expect(category('Tax Returns')).toHaveCount(0);
   await expect(panel.locator('.hc-related a')).toHaveText('Release desk');
+  await expect(panel.locator('.hc-invite')).toContainText('Looking for music projects?');
+  await expect(button('Explore Music')).toBeVisible();
+  await expect(button('First Look')).toHaveCount(0);
+  const portrait = panel.locator('.hc-portrait .agent-avatar');
+  await expect(portrait).toHaveAttribute('data-aa-character', 'project-coordinator');
+  await portrait.locator('img').evaluate(img => (img as HTMLImageElement).decode());
+  await expect(portrait).toHaveCSS('width', '48px');
   await shot('57-category-overview');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(portrait).toHaveCSS('width', '40px');
+  await shot('61-music-invitation-narrow');
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await button('Explore Music').click();
+  await expect(button('Scan locally')).toBeDisabled();
+  await expect(panel.getByLabel('Category to explore')).toHaveValue('Music');
+  await button('Back to categories').click();
   await panel.getByRole('link', { name: /Release desk/ }).click();
   await expect(page).toHaveURL(new RegExp('/workspaces/' + folder.folder_slug));
   await expect(music).toBeVisible();

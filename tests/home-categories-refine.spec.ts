@@ -221,7 +221,15 @@ test('Home Categories discovers editable labels first and matches folders only o
     await expect(panel).toContainText('Categories saved');
     await expect(panel).toContainText('Design');
     await expect(panel).toContainText('Concerts');
+    await expect(button('Explore a category')).toBeVisible();
+    await expect(panel.locator('.hc-portrait .agent-avatar')).toHaveCSS('width', '40px');
     await shot('46-saved-narrow');
+    await button('Explore a category').click();
+    await expect(button('Design')).toBeVisible();
+    await expect(button('Music')).toHaveCount(0);
+    await button('Back').click();
+    await expect(panel).toContainText('Categories saved');
+    expect(calls).toHaveLength(1);
     await button('Done').click();
     const places = page.locator('button.destination-menu');
     const drawer = page.locator('#destinationDrawer');
@@ -239,6 +247,15 @@ test('Home Categories discovers editable labels first and matches folders only o
     await expect(panel.getByRole('heading', { name: 'Design', exact: true })).toBeVisible();
     await expect(panel).toContainText('No folders yet');
     await shot('59-empty-category-narrow');
+    // Empty categories offer a local path. Leaving it must not trigger a
+    // model request or alter the separate matching and grouping choices.
+    await button('Explore Design').click();
+    await expect(panel.getByLabel('Category to explore')).toHaveValue('Design');
+    await expect(button('Scan locally')).toBeDisabled();
+    await shot('65-first-look-narrow');
+    await button('Back to categories').click();
+    await expect(panel.getByRole('heading', { name: 'Design', exact: true })).toBeVisible();
+    expect(calls).toHaveLength(1);
     await button('Match folders').click();
     await expect(check('Design')).toBeChecked();
     await expect(check('Music')).not.toBeChecked();

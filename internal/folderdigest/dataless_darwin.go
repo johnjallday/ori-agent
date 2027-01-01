@@ -38,3 +38,9 @@ func isDatalessFolder(info os.FileInfo) bool {
 func isDatalessSys(st *syscall.Stat_t) bool {
 	return st.Flags&sfDataless != 0
 }
+
+// IsCloudEntry also refuses nonzero logical sizes before opening Git pointers.
+func IsCloudEntry(info os.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && st != nil && isDatalessSys(st)
+}
