@@ -1736,3 +1736,14 @@
     padding-inline: 0.5rem;
   }
 }
+
+.home-categories .hc-row .hc-folder-choice {
+  flex: 1;
+  min-width: 0;
+}
+.home-categories .hc-folder-choice span,
+.home-categories .hc-full-path,
+.pv-sheet.home-categories h2 {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}

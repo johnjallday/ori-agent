@@ -13,6 +13,13 @@ import (
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
 )
 
+func folderID(scope, identity string) string {
+	if identity == "" {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(scope+"\x00"+identity)))
+}
+
 type Folder struct {
 	ID       string `json:"id"`
 	Path     string `json:"path"`
@@ -175,7 +182,7 @@ func FromSurvey(scope string, roots []string, survey folderdigest.Survey) Review
 		if kind != "" {
 			groups[kind] = true
 		}
-		id := fmt.Sprintf("%x", sha256.Sum256([]byte(scope+"\x00"+p.Identity)))
+		id := folderID(scope, p.Identity)
 		out.Folders = append(out.Folders, Folder{ID: id, Path: p.Path, Category: kind})
 	}
 	for kind := range groups {

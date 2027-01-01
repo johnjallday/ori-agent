@@ -1,4 +1,5 @@
 import { reviewProviderMemory } from './memory-provider.js';
+import { firstLook } from './category-first-look.js';
 import { categoryIdeas } from './category-ideas.js';
 import { categoryRequest } from './category-places.js';
 import { prepareVisit } from './base-place.js';
@@ -735,6 +736,28 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
     }
   }
 
+  function lookButton(name) {
+    return button('First Look', () =>
+      firstLook(
+        {
+          dialog,
+          body,
+          actions,
+          error,
+          screen,
+          saved,
+          request,
+          back,
+          finish,
+          folderCheck,
+          folderInfo,
+          pick
+        },
+        name
+      )
+    );
+  }
+
   function saveIdeas(labels, previous) {
     return run(async () => {
       try {
@@ -757,7 +780,12 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
           'You can finish here. Matching asks your Assistant for a separate set of suggestions, with your approval.'
         )
       );
-      body.append(chips, next);
+      const look = node('div', '', 'hc-bar hc-overview');
+      look.append(
+        lookButton(labels[0]),
+        node('small', 'Explore one category locally, even without matches.')
+      );
+      body.append(chips, look, next);
       actions.append(
         button('View categories', back),
         button('Match folders', () => refine({ matching: true, approved: labels, previous })),
@@ -876,6 +904,7 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
       back();
     });
     const tools = node('div', '', 'hc-bar hc-overview');
+    tools.append(lookButton(name));
     if (ungrouped.length) {
       tools.append(
         button('Add folders', () => addFolders(name, ungrouped)),
@@ -1067,6 +1096,7 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
     const tools = node('div', '', 'hc-bar hc-tools');
     if (categories.length && !names.length) tools.append(summary);
     if (names.length) body.append(summary);
+    if (categories.length) tools.append(lookButton(categories[0]));
     tools.append(button('New category', () => change('create')));
     if (result.can_undo) tools.append(button('Undo', () => edit({ kind: 'undo' })));
     body.append(tools);

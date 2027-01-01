@@ -20,6 +20,7 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		Look        lookRequest                 `json:"look"`
 		Choices     *homecategories.Choices     `json:"choices"`
 		HQ          string                      `json:"hq"`
 		Action      string                      `json:"action"`
@@ -94,6 +95,9 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Action {
+	case "look-open", "look-browse", "look-start":
+		s.categoryLook(w, r, store, scope, binding, d, req.Action, req.Look)
+		return
 	case "discover-preview", "discover", "discover-next", "refine-preview", "refine", "refine-next":
 		s.refineHomeCategories(w, r, binding, d, req.Action, req.Review, req.Selection)
 		return
