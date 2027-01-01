@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/johnjallday/ori-agent/internal/homecategories"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
@@ -56,9 +57,16 @@ func starterShelf(scope string, d homecategories.Document) ideaShelf {
 
 // A dismissal follows a project across refreshed looks. A bookmark requires
 // the same visible evidence, even if a later look finds a same-named folder.
-func (i localIdea) witness(d homecategories.Document) string {
-	if p := i.Project; p != nil {
-		return digestOf([]string{d.Looks[i.Category].Epoch, p.source.Folder.ID, p.Path, p.Marker})
+func (i localIdea) choiceKey() string {
+	if i.Project != nil {
+		return i.Project.source.Folder.ID
+	}
+	return i.ID
+}
+
+func (i localIdea) witness() string {
+	if i.Project != nil {
+		return i.ID
 	}
 	if i.Music != "" && !i.Confirmed {
 		return "goal"
@@ -69,15 +77,15 @@ func (i localIdea) witness(d homecategories.Document) string {
 	return "starter"
 }
 
-func (v *ideaShelf) applyChoices(d homecategories.Document, c homecategories.IdeaChoices, id string) *localIdea {
+func (v *ideaShelf) applyChoices(c homecategories.IdeaChoices, id string) *localIdea {
 	v.Choices = c.Revision
 	visible := v.Ideas[:0]
 	var pick *localIdea
 	for _, idea := range v.Ideas {
-		if c.Dismissed[idea.ID] {
+		if c.Dismissed[idea.choiceKey()] {
 			continue
 		}
-		idea.Saved = c.Saved[idea.ID] == idea.witness(d)
+		idea.Saved = c.Saved[idea.choiceKey()] == idea.witness()
 		if idea.ID == id {
 			pick = &idea
 		}
@@ -107,11 +115,14 @@ func (s *Server) categoryIdeas(w http.ResponseWriter, r *http.Request, store hom
 			view.Ideas = append(view.Ideas, *m)
 		}
 	}
-	write := s.projectIdeas(ctx, scope, &d, &view)
+	// A standalone exercise has no dependency on any project folder.
+	// Recheck filesystem evidence only for a shelf read or a project action.
+	standalone := slices.ContainsFunc(view.Ideas, func(i localIdea) bool { return i.ID == req.ID })
+	write := !standalone && s.projectIdeas(ctx, scope, &d, &view)
 	if ctx.Err() != nil {
 		return
 	}
-	pick := view.applyChoices(d, choices, req.ID)
+	pick := view.applyChoices(choices, req.ID)
 	if pick != nil && pick.Project != nil {
 		dest := s.projectTarget(binding, pick.Project.source)
 		pick.Project.Target = &dest
@@ -155,12 +166,12 @@ func (s *Server) categoryIdeas(w http.ResponseWriter, r *http.Request, store hom
 	case req.Decision != "":
 		switch req.Decision {
 		case "save":
-			choices.Saved[pick.ID] = pick.witness(d)
+			choices.Saved[pick.choiceKey()] = pick.witness()
 		case "unsave":
-			delete(choices.Saved, pick.ID)
+			delete(choices.Saved, pick.choiceKey())
 		case "dismiss":
-			delete(choices.Saved, pick.ID)
-			choices.Dismissed[pick.ID] = true
+			delete(choices.Saved, pick.choiceKey())
+			choices.Dismissed[pick.choiceKey()] = true
 		default:
 			orihttp.BadRequest(w, "Choose an idea action.")
 			return

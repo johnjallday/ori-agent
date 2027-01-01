@@ -28,9 +28,38 @@ func (s *FolderDigestService) ReviewSelectedSoftware(ctx context.Context, owner 
 	if !isSoftwareOffer(offer) || s.validateReviewPath(offer, homePathEntry(offer, path)) != "" {
 		return "", ErrFolderPathLost
 	}
-	_, err = s.store.Mutate(ctx, owner.UserID, func(d *FolderDigestDocument) error {
+	// Do not publish a pending offer until the disclosed read succeeds.
+	// A retry must not write to a new Assistant or replace another review.
+	check := func(d *FolderDigestDocument) error {
+		if d.Owner != owner.owner() {
+			return ErrRepairNeeded
+		}
 		if d.Pending() != nil || d.Tombstone(offer.Subject.Key) != nil {
 			return ErrFolderReviewPending
+		}
+		return ctx.Err()
+	}
+	doc, err := s.store.Read(ctx, owner.UserID)
+	if err != nil {
+		return "", err
+	}
+	if err := check(&doc); err != nil {
+		return "", err
+	}
+	inspection, err := s.deps.InspectSoftware(ctx, path)
+	if err != nil || validateSoftwareReview(&inspection.Review) != nil || inspection.Review.EvidenceRevision == "" {
+		return "", ErrFolderReviewUnavailable
+	}
+	offer.SoftwareReview = &inspection.Review
+	if b, err := s.store.Binding(ctx, owner.UserID); err != nil || b != owner {
+		return "", ErrRepairNeeded
+	}
+	_, err = s.store.Update(ctx, owner.UserID, doc.Version, func(d *FolderDigestDocument) error {
+		if err := check(d); err != nil {
+			return err
+		}
+		if s.validateReviewPath(offer, homePathEntry(offer, path)) != "" {
+			return ErrFolderPathLost
 		}
 		d.Offers = append(d.Offers, offer)
 		pruneFolderDigest(d)
@@ -40,6 +69,6 @@ func (s *FolderDigestService) ReviewSelectedSoftware(ctx context.Context, owner 
 		return "", err
 	}
 	s.rememberPath(offer.ID, path)
-	_, err = s.ReviewSoftware(ctx, owner.UserID, offer.ID, FolderSoftwareReviewInput{RequestID: s.deps.NewID()})
-	return offer.ID, err
+	s.holdEvidence(offer.ID, inspection.Evidence)
+	return offer.ID, nil
 }

@@ -41,3 +41,19 @@ func TestSoftwareProjectsRespectMarkersExclusionsAndCorrections(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSoftwareProjectsCannotRebindFirstLookToAReplacement(t *testing.T) {
+	b := Boundary{Home: t.TempDir(), Scope: "mine", Category: "Software"}
+	path := filepath.Dir(writeClue(t, b.Home, "project/go.mod", ""))
+	loc := b.location(path)
+	if _, err := b.CurrentInfo(loc); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path, path+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	writeClue(t, b.Home, "project/go.mod", "")
+	if _, err := b.CurrentInfo(loc); err == nil {
+		t.Fatal("used replacement as the review target")
+	}
+}

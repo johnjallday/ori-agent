@@ -107,7 +107,11 @@ export function starterRows(ideas, category) {
   const confirmed = [...new Set(starters.filter(i => i.confirmed).map(i => i.category))];
   return Object.keys(titles)
     .map((kind, n) =>
-      starters.find(i => i.kind === kind && i.category === confirmed[n % confirmed.length])
+      starters.find(
+        i =>
+          i.kind === kind &&
+          i.category === (confirmed.length ? confirmed[n % confirmed.length] : undefined)
+      )
     )
     .filter(Boolean);
 }
@@ -302,7 +306,9 @@ export function starterBrowser({
       const filter = node('select');
       filter.setAttribute('aria-label', 'Ideas by category');
       filter.add(new Option('For you', ''));
-      const names = new Set(view.ideas.map(i => i.category).filter(Boolean));
+      const names = new Set(
+        view.ideas.flatMap(i => i.project?.categories || [i.category]).filter(Boolean)
+      );
       for (const name of names) filter.add(new Option(name, name));
       if (!names.has(category)) category = '';
       filter.value = category;
@@ -318,7 +324,7 @@ export function starterBrowser({
       if (view.partial && (!category || view.partial.includes(category)))
         host.append(node('small', 'Partial First Look results. Some folders couldn’t be checked.'));
       for (const idea of view.ideas)
-        if (idea.project && (!category || idea.category === category)) row(idea);
+        if (idea.project && (!category || idea.project.categories.includes(category))) row(idea);
       for (const [name, links] of Object.entries(view.unverified || {})) {
         if (!category || category === name)
           host.append(

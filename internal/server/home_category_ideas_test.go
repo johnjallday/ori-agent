@@ -73,6 +73,9 @@ func TestCategoryIdeasOnlyReviewTheChosenVisibleProject(t *testing.T) {
 		query["hq"] = f.hqID
 		return localMemoryPost(t, f, ideasPath, query, status)
 	}
+	if err := os.WriteFile(filepath.Join(home, "Documents/Software/ori-agent/package.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	scan := call(map[string]any{"action": "scan", "roots": []string{"documents"}}, 200)
 	look := map[string]any{"category": "Software"}
 	request := map[string]any{"action": "look-open", "revision": scan["revision"], "look": look}
@@ -99,6 +102,23 @@ func TestCategoryIdeasOnlyReviewTheChosenVisibleProject(t *testing.T) {
 	if _, ok := call(query, 200)["project"]; !ok {
 		t.Fatal("missing project")
 	}
+	pick["decision"] = "save"
+	call(query, 200)
+	delete(pick, "id")
+	delete(pick, "decision")
+	data = call(query, 200)
+	pick["id"], pick["choices"], pick["review_project"] = id("ori-agent"), data["choices"], true
+	if err := os.Remove(filepath.Join(home, "Documents/Software/ori-agent/go.mod")); err != nil {
+		t.Fatal(err)
+	}
+	call(query, 409) // A second marker is not the one disclosed on the saved card.
+	delete(pick, "id")
+	delete(pick, "review_project")
+	data = call(query, 200)
+	query["revision"], pick["id"] = data["revision"], id("ori-agent")
+	if call(query, 200)["saved"] != nil {
+		t.Fatal("bookmark survived a different marker")
+	}
 	pick["review_project"] = true
 	res := call(query, 200)
 	offer, err := f.builder.personalAssistantFolderDigest.StoredOffer(t.Context(), "local", res["offer"].(string))
@@ -109,6 +129,10 @@ func TestCategoryIdeasOnlyReviewTheChosenVisibleProject(t *testing.T) {
 	if err = os.Rename(filepath.Join(home, "Documents/Software/other"), filepath.Join(home, "old")); err != nil {
 		t.Fatal(err)
 	}
+	delete(pick, "review_project")
+	pick["id"] = data["ideas"].([]any)[0].(map[string]any)["id"]
+	call(query, 200) // No dependence on the vanished folder for a general exercise.
+	pick["id"], pick["review_project"] = id("other"), true
 	call(query, 409)
 }
 
@@ -150,4 +174,66 @@ func TestCategoryIdeasChoicesAreLocalScopedAndCannotReviveDismissals(t *testing.
 	call(409)
 	pick["assistant_id"] = "someone else"
 	call(403)
+}
+
+func TestCategoryIdeasOneProjectAndOneDismissalAcrossLooks(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, "Code")
+	if err := os.Mkdir(path, 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "go.mod"), []byte("module demo"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(home, "Documents"), 0750); err != nil {
+		t.Fatal(err)
+	}
+	f := newDraftServerFixtureWithHome(t, home)
+	localMemoryPost(t, f, "/api/onboarding/skip", map[string]any{}, 200)
+	b, _, err := f.builder.personalAssistantService.ActiveLocalIdentity(t.Context(), "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var revision any
+	call := func(action string, body map[string]any) map[string]any {
+		t.Helper()
+		body["hq"], body["action"], body["revision"] = f.hqID, action, revision
+		return localMemoryPost(t, f, ideasPath, body, 200)
+	}
+	revision = call("scan", map[string]any{"roots": []string{"documents"}})["revision"]
+	revision = call("add-categories", map[string]any{"labels": []string{"Software", "Software Development"}})["revision"]
+	for _, name := range []string{"Software", "Software Development"} {
+		look := map[string]any{"category": name}
+		req := map[string]any{"look": look}
+		for _, choice := range call("look-browse", req)["choices"].([]any) {
+			c := choice.(map[string]any)
+			if c["path"] == path {
+				look["picks"] = []any{c["id"]}
+			}
+		}
+		revision = call("look-start", req)["look_revision"]
+	}
+	pick := map[string]any{"assistant_id": b.AssistantID}
+	items := func() []map[string]any {
+		var projects []map[string]any
+		for _, item := range call("ideas", map[string]any{"idea": pick})["ideas"].([]any) {
+			row := item.(map[string]any)
+			if row["project"] != nil {
+				projects = append(projects, row)
+			}
+		}
+		return projects
+	}
+	projects := items()
+	if len(projects) != 1 || len(projects[0]["project"].(map[string]any)["categories"].([]any)) != 2 {
+		t.Fatal(projects)
+	}
+	call("ideas", map[string]any{"idea": map[string]any{"assistant_id": b.AssistantID, "id": projects[0]["id"], "decision": "dismiss"}})
+	revision = call("look-forget", map[string]any{"look": map[string]any{"category": "Software"}})["look_revision"]
+	if got := items(); len(got) != 0 {
+		t.Fatal("second label revived a dismissal", got)
+	}
 }

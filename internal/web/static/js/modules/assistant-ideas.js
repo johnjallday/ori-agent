@@ -245,7 +245,7 @@ export function assistantIdeas({
       (idea.area
         ? currentTeam().get(idea.area)?.id === team.get(idea.area).id
         : currentTeam().size > 0);
-    const notice = card.querySelector('.pa-ideas-notice');
+    const notice = card.querySelector(':scope > .pa-ideas-notice');
     notice.replaceChildren();
     if (!valid()) {
       notice.textContent =

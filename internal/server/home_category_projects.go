@@ -2,8 +2,8 @@ package server
 
 import (
 	"context"
-	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/homecategories"
@@ -13,12 +13,13 @@ import (
 )
 
 type ideaProject struct {
-	Name   string         `json:"name"`
-	Path   string         `json:"path"`
-	Marker string         `json:"marker"`
-	Linked int            `json:"linked,omitempty"`
-	Target *projectTarget `json:"target,omitempty"`
-	source homecategories.Project
+	Name       string         `json:"name"`
+	Categories []string       `json:"categories"`
+	Path       string         `json:"path"`
+	Marker     string         `json:"marker"`
+	Linked     int            `json:"linked,omitempty"`
+	Target     *projectTarget `json:"target,omitempty"`
+	source     homecategories.Project
 }
 
 type projectTarget struct {
@@ -41,6 +42,8 @@ func (s *Server) projectIdeas(ctx context.Context, scope string, d *homecategori
 		return false
 	}
 	write := false
+	first := len(view.Ideas)
+	seen := make(map[string]*ideaProject)
 	for _, name := range d.Review.Categories {
 		b.Category = name
 		rows, uncertain, partial, changed := d.SoftwareProjects(ctx, b)
@@ -55,11 +58,41 @@ func (s *Server) projectIdeas(ctx context.Context, scope string, d *homecategori
 			view.Unverified[name] = uncertain
 		}
 		for _, p := range rows {
-			item := ideaProject{Name: filepath.Base(p.Folder.Path), Path: p.Folder.Path, Marker: p.Marker.Label, Linked: len(p.Linked), source: p}
-			view.Ideas = append(view.Ideas, localIdea{ID: digestOf([]string{scope, "project", name, p.Folder.ID, p.Folder.Path}), Category: name, Kind: "project", Project: &item})
+			item := seen[p.Folder.ID]
+			if item == nil {
+				item = &ideaProject{Name: filepath.Base(p.Folder.Path), Path: p.Folder.Path, Marker: p.Marker.Label, source: p}
+				seen[p.Folder.ID] = item
+				view.Ideas = append(view.Ideas, localIdea{Category: name, Kind: "project", Project: item})
+			}
+			item.Categories = append(item.Categories, name)
+			item.source.Restricted = item.source.Restricted || p.Restricted
+			for _, link := range p.Linked {
+				if !slices.Contains(item.source.Linked, link) {
+					item.source.Linked = append(item.source.Linked, link)
+				}
+			}
+			item.Linked = len(item.source.Linked)
 		}
 	}
+	for index := first; index < len(view.Ideas); index++ {
+		idea := &view.Ideas[index]
+		idea.ID = idea.projectID(scope, *d)
+	}
 	return write
+}
+
+// The actionable ID includes the actual disclosure and its supporting looks.
+// A new marker or a changed checkout must get a fresh review.
+func (i localIdea) projectID(scope string, d homecategories.Document) string {
+	p := i.Project
+	keys := []string{scope, "project", p.source.Folder.ID, p.Path, p.source.Marker.Name}
+	for _, name := range p.Categories {
+		keys = append(keys, name, d.Looks[name].Epoch)
+	}
+	for _, link := range p.source.Linked {
+		keys = append(keys, link.ID, link.Path)
+	}
+	return digestOf(keys)
 }
 
 // An existing workspace may point at any verified checkout, even when
@@ -70,10 +103,14 @@ func (s *Server) projectTarget(b personalassistant.KnowledgeBinding, p homecateg
 	if s.workspaceFileStore == nil {
 		return blocked
 	}
+	boundary, err := s.Handlers.Session.CategoryLookBoundary(homecategories.Scope(b.UserID, b.HQWorkspaceID, b.AssistantID))
+	if err != nil {
+		return blocked
+	}
 	files := s.workspaceFileStore.CachedWorkspaces()
 	var target projectTarget
 	for _, dir := range append([]homecategories.Location{p.Folder}, p.Linked...) {
-		info, err := os.Lstat(dir.Path) // #nosec G304 G703 -- server-held visible First Look directory
+		info, err := boundary.CurrentInfo(dir)
 		if err != nil || !info.IsDir() {
 			return blocked
 		}

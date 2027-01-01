@@ -74,6 +74,17 @@ func (d *Document) SoftwareProjects(ctx context.Context, b Boundary) (projects [
 	return
 }
 
+// CurrentInfo returns metadata for the directory pinned by First Look.
+// Never grant a new identity to whatever currently occupies the old path.
+func (b Boundary) CurrentInfo(loc Location) (os.FileInfo, error) {
+	dir, err := b.open(loc)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = dir.Close() }()
+	return dir.Stat(".")
+}
+
 // Replay fixed, already reported marker names with lstat only. Never infer a
 // project from a name, source extension, glob, or an unverified .git file.
 func (b Boundary) projectMarker(row Finding) (folderdigest.Marker, bool) {

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -275,13 +276,42 @@ test('Explore locally without a model or folder managers', async ({ page, reques
   const studio = (
     await post('/api/workspaces', { name: 'Track room', kind: 'group', unstaffed_group: true })
   ).folder;
-  // Supply only the verified Music classification. Use the real group's route.
-  await page.route('**/api/workspaces?discovery_hq=*', async route => {
-    const response = await route.fetch();
-    const json = await response.json();
-    json.groups[studio.id] = { kind: 'music' };
-    await route.fulfill({ response, json });
-  });
+  // Seed both records in the disposable demo. Let discovery validate the
+  // actual owner, matching provider pin and native experience before the visit.
+  const fixture = JSON.parse(
+    execFileSync('go', ['run', './tests/helpers/testdata/ideas-music.go'], {
+      input: JSON.stringify(plugin),
+      encoding: 'utf8'
+    })
+  );
+  const database = join(root, 'data/sessions.db');
+  const file = join(home, 'Ori Workspaces/track-room/workspace.json');
+  for (const path of [database, file, record]) expect(realpathSync(path)).toBe(path);
+  const room = JSON.parse(readFileSync(file, 'utf8'));
+  expect(room.id).toBe(studio.id);
+  expect(room.assistant_program_state).toBeUndefined();
+  execFileSync('python3', [
+    '-c',
+    `
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    row = db.execute("UPDATE workspaces SET assistant_program_json=? WHERE id=? AND owner_user_id='local' AND name='Track room' AND coalesce(assistant_program_json,'') IN ('','null','{}')", sys.argv[2:])
+    assert row.rowcount == 1
+`,
+    database,
+    JSON.stringify({ state: fixture.state }),
+    studio.id
+  ]);
+  writeFileSync(
+    file,
+    JSON.stringify({ ...room, owner_user_id: 'local', assistant_program_state: fixture.state })
+  );
+  const discovery = async () =>
+    (await (await request.get('/api/workspaces?discovery_hq=' + encodeURIComponent(hq))).json())
+      .groups[studio.id].kind;
+  expect(await discovery()).toBe('music-unavailable');
+  writeFileSync(record, JSON.stringify([fixture.record]));
+  expect(await discovery()).toBe('music');
   await openIdeas();
   await preview();
   await expect(ideas).not.toContainText('Review setup');
